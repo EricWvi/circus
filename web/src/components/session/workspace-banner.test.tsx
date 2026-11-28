@@ -205,8 +205,6 @@ describe("the workspace banner", () => {
     await openNewSession(state)
     await advance(1_000)
     expect(banner()?.textContent).toBe("Waiting for devbox to come online to prepare the folder")
-    // Not the notice that Claude can still reply: no turn runs.
-    expect(screen.queryByText(/Claude can still reply/)).toBeNull()
     // The badge says the same, in a word or two (only its icon on narrow screens).
     expect(badge()?.dataset.workspaceBadge).toBe("waitingDevice")
     expect(badge()?.textContent).toBe("Waiting for device")

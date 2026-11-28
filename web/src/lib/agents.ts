@@ -144,10 +144,6 @@ export function agentBusy(
   )
 }
 
-/** When the worker last reported its agents (it reports them all at once); 0 when never. */
-export const lastReportedAt = (worker: Pick<Worker, "agents">) =>
-  Math.max(0, ...worker.agents.map((a) => a.reportedAtUnixMs))
-
 /** Download progress in whole percent; null when the total is unknown. */
 export function installProgress(a: Pick<WorkerAgent, "downloadedBytes" | "totalBytes">): number | null {
   if (a.totalBytes <= 0) return null

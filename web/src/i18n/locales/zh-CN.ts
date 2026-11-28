@@ -290,7 +290,6 @@ export const zhCN = {
       progressUnknownTotal: "已下载 {{done}}",
       progressPercent: "{{percent}}%",
       progressLabel: "正在下载 {{agent}}",
-      lastReported: "{{ago}}报告的状态",
       pendingInstall: "正在等待工作节点开始安装…",
       pendingUninstall: "正在等待工作节点卸载…",
       pendingInstallOffline: "工作节点连接后会安装。",
@@ -680,8 +679,6 @@ export const zhCN = {
   session: {
     onDevice: "在 {{device}} 上",
     deviceOfflineMark: "{{device}} 已离线",
-    deviceOffline:
-      "{{device}} 已离线（上次在线：{{ago}}）。Claude 仍可回复，但在它重新连接前，其上的工具都会失败。",
     untitled: "新会话",
     actions: "会话操作",
     stopSession: "停止会话",

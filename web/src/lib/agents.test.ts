@@ -11,7 +11,6 @@ import {
   formatBytes,
   installProgress,
   installs,
-  lastReportedAt,
   localWorker,
   pendingWish,
   runsAgent,
@@ -142,11 +141,6 @@ describe("a worker's agent", () => {
     expect(agentBusy(worker(false, { state: "uninstalling", ...notWanted }))).toBe(false)
     expect(agentBusy(worker(false, { state: "not_installed" }))).toBe(false)
     expect(agentBusy({ online: true, agents: [] })).toBe(false)
-  })
-
-  it("was last reported when the worker's latest report came", () => {
-    expect(lastReportedAt({ agents: [] })).toBe(0)
-    expect(lastReportedAt({ agents: [agent({ reportedAtUnixMs: 7 }), agent({ reportedAtUnixMs: 9 })] })).toBe(9)
   })
 
   it("shows download progress only when the total is known", () => {

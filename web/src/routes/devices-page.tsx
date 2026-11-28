@@ -338,7 +338,6 @@ function MachineCard({
             aligned={aligned}
             onAction={onAction}
             lastSeen={lastSeenAgo(w, workersAt)}
-            reportedAgo={agentsReportedAgo(w, workersAt)}
           />
         ))}
       </ul>
@@ -517,18 +516,12 @@ const DeviceRow = memo(function DeviceRow({
  * none when it is online (its report is current) or never reported. A
  * worker reports all its agents at once.
  */
-function agentsReportedAgo(worker: Worker, now: number): string | undefined {
-  const at = Math.max(0, ...worker.agents.map((a) => a.reportedAtUnixMs))
-  return worker.online || at === 0 ? undefined : formatTimeAgo(at, now)
-}
-
-/** Memoized, like DeviceRow; `reportedAgo` is from agentsReportedAgo. */
+/** Memoized, like DeviceRow. */
 const WorkerRow = memo(function WorkerRow({
   worker,
   machine,
   aligned,
   lastSeen,
-  reportedAgo,
   onAction,
 }: {
   worker: Worker
@@ -537,7 +530,6 @@ const WorkerRow = memo(function WorkerRow({
   aligned: boolean
   onAction: (action: RowAction) => void
   lastSeen: string | undefined
-  reportedAgo: string | undefined
 }) {
   const { t } = useTranslation()
   return (
@@ -553,7 +545,7 @@ const WorkerRow = memo(function WorkerRow({
         lastSeen={lastSeen}
         onAction={onAction}
       />
-      <WorkerAgents worker={worker} reportedAgo={reportedAgo} />
+      <WorkerAgents worker={worker} />
       <IntegratorGrant worker={worker} />
     </li>
   )

@@ -192,7 +192,7 @@ describe("a worker's agents", () => {
     }
   })
 
-  it("show an offline worker's last report and its time once, and the wish it will act on when it connects", async () => {
+  it("show an offline worker's last report and the wish it will act on when it connects", async () => {
     const demo = agentsDemo()
     // Between two minutes: the time still reads in full hours and days.
     vi.setSystemTime(NOW + 30_000)
@@ -203,12 +203,10 @@ describe("a worker's agents", () => {
     // Waiting for the worker to connect: a clock, not a spinner.
     expect(spinners("travel-mbp")).toBe(0)
     expect(item("travel-mbp").querySelector("svg.lucide-clock")).toBeTruthy()
-    expect(agents("travel-mbp").getAllByText("As reported 3h ago")).toHaveLength(1)
     expect(sideNames("travel-mbp")).toEqual(["Keep installed"])
 
     expect(label("nas")).toBe("Claude Code, not installed")
     expect(announced("nas")).toBe("Will install when the worker connects.")
-    expect(agents("nas").getByText("As reported 5d ago")).toBeTruthy()
     // Taking the wish back is beside the chip; the chip opens nothing.
     expect(chip("nas")!.getAttribute("aria-haspopup")).toBeNull()
     expect(sideNames("nas")).toEqual(["Cancel install"])
@@ -230,8 +228,7 @@ describe("a worker's agents", () => {
       "20.1 MB of 74.5 MB (26%) The worker went offline during this. It reports again when it connects.",
     )
     expect(sideNames("field-laptop")).toEqual([])
-    // An online worker's report is current: no time, and no wish.
-    expect(agents("devbox").queryByText(/As reported/)).toBeNull()
+    // An online worker's report is current: no wish.
     expect(announced("devbox")).toBe("")
   })
 
@@ -839,7 +836,6 @@ describe("a worker's agents", () => {
     expect(details("ci-runner-2")).toBe("已下载 12.8 MB")
     expect(details("build-mac")).toBe("已安装 2.0.9，但这个工作节点运行的是 2.1.3。更新之前，会话不会在它上面运行。")
     expect(details("nas")).toBe("工作节点连接后会安装。")
-    expect(agents("nas").getByText("5 天前报告的状态")).toBeTruthy()
     expect(claude("travel-mbp").getByRole("button", { name: "在 travel-mbp 上保留 Claude Code" }).textContent).toBe("保留安装")
     expect(chip("legacy-runner")!.getAttribute("aria-label")).toBe("Claude Code，不支持")
     expect(details("legacy-runner")).toBe("这个工作节点的版本不支持 Claude Code。")

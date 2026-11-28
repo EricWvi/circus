@@ -1,8 +1,7 @@
-import { MonitorOffIcon, TriangleAlertIcon, UnplugIcon } from "lucide-react"
+import { TriangleAlertIcon, UnplugIcon } from "lucide-react"
 import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import type { Device } from "@/api/types"
 import { DisabledReason } from "@/components/disabled-reason"
 import { Button } from "@/components/ui/button"
 import {
@@ -16,7 +15,6 @@ import {
 } from "@/components/ui/dialog"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useSeconds } from "@/hooks/use-seconds"
-import { formatTimeAgo } from "@/lib/time"
 import { workerDisconnectedText } from "@/lib/worker-link"
 
 /** Takes the composer's place in a stopped session. */
@@ -117,19 +115,6 @@ export function BrokenCard({
         </DialogContent>
       </Dialog>
     </section>
-  )
-}
-
-/** The session's device is offline: Claude can reply, its tools can't run. */
-export function DeviceOfflineNotice({ device }: { device: Device }) {
-  const { t } = useTranslation()
-  return (
-    <div className="flex gap-2 border px-3 py-2 text-sm text-muted-foreground">
-      <MonitorOffIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <p className="text-pretty">
-        {t("session.deviceOffline", { device: device.name, ago: formatTimeAgo(device.lastSeenUnixMs) })}
-      </p>
-    </div>
   )
 }
 

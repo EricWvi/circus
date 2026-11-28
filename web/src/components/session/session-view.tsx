@@ -45,7 +45,7 @@ import { useSessionWatch } from "@/state/use-session-watch"
 import { ConnectionBanner } from "./connection-banner"
 import { EventItem, TurnErrorRow } from "./event-list"
 import { SessionMenu } from "./session-menu"
-import { BrokenCard, DeviceOfflineNotice, GoneNotice, StoppedNotice, WorkerDisconnectedNotice } from "./session-notices"
+import { BrokenCard, GoneNotice, StoppedNotice, WorkerDisconnectedNotice } from "./session-notices"
 import { SessionPrompt } from "./session-prompt"
 import { SessionPermissionMode } from "./permission-mode"
 import { LedgerButton, SessionLedgerSheet } from "./session-ledger"
@@ -191,7 +191,8 @@ export function SessionView({ project, session }: { project: Project; session: S
   }
 
   // At most one notice above the composer: gone > stopped (instead of it) >
-  // broken > worker disconnected > device offline.
+  // broken > worker disconnected. A device offline is only marked in the
+  // header.
   let notice = null
   if (session.state === "broken" && !watch.gone) {
     notice = (
@@ -211,9 +212,6 @@ export function SessionView({ project, session }: { project: Project; session: S
         clockKnown={watch.clockKnown}
       />
     )
-  } else if (!stopped && device && deviceOffline && !waitsForFolder) {
-    // While the folder waits, its banner already says the device is offline.
-    notice = <DeviceOfflineNotice device={device} />
   }
 
   return (

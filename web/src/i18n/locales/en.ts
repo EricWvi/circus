@@ -288,7 +288,6 @@ export const en = {
       progressUnknownTotal: "{{done}} downloaded",
       progressPercent: "{{percent}}%",
       progressLabel: "Downloading {{agent}}",
-      lastReported: "As reported {{ago}}",
       pendingInstall: "Waiting for the worker to start the install…",
       pendingUninstall: "Waiting for the worker to uninstall it…",
       pendingInstallOffline: "Will install when the worker connects.",
@@ -694,8 +693,6 @@ export const en = {
   session: {
     onDevice: "on {{device}}",
     deviceOfflineMark: "{{device}} is offline",
-    deviceOffline:
-      "{{device}} is offline (last seen {{ago}}). Claude can still reply, but tools on it will fail until it reconnects.",
     untitled: "New session",
     actions: "Session actions",
     stopSession: "Stop session",

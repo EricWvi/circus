@@ -30,26 +30,22 @@ import {
   formatBytes,
   installProgress,
   installs,
-  lastReportedAt,
   pendingWish,
   shownError,
   shownState,
   type AgentAction,
   type AgentContext,
 } from "@/lib/agents"
-import { formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
 /**
  * The agents of a worker as a row of chips, like the same-machine devices
  * above them: each agent this client knows, whether or not the worker
  * reported it, then those still to come. Under them, why a request was
- * refused, and, for an offline worker, how long ago it reported its agents
- * (`reportedAgo`, unset for an online one).
+ * refused.
  */
-export function WorkerAgents({ worker, reportedAgo }: { worker: Worker; reportedAgo: string | undefined }) {
+export function WorkerAgents({ worker }: { worker: Worker }) {
   const { t } = useTranslation()
-  const reportedAt = lastReportedAt(worker)
   // Where a refused request is said: under the chips, not in them.
   const [alerts, setAlerts] = useState<HTMLDivElement | null>(null)
   return (
@@ -68,17 +64,6 @@ export function WorkerAgents({ worker, reportedAgo }: { worker: Worker; reported
         ))}
       </ul>
       <div ref={setAlerts} className="flex flex-col gap-1 empty:hidden" />
-      {reportedAgo !== undefined && reportedAt > 0 && (
-        <InfoTip content={formatDateTime(reportedAt)} side="top" align="start">
-          <time
-            tabIndex={0}
-            dateTime={new Date(reportedAt).toISOString()}
-            className="w-fit cursor-default rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-          >
-            {t("devices.agents.lastReported", { ago: reportedAgo })}
-          </time>
-        </InfoTip>
-      )}
     </div>
   )
 }

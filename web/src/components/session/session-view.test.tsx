@@ -898,14 +898,12 @@ describe("notes to Claude", () => {
 
 describe("notices above the composer", () => {
   const broken = "Part of this session's history couldn't be saved"
-  const offlineNotice = /is offline \(last seen/
 
   it("shows broken over device offline", async () => {
     const state = seedState()
     state.devices.find((d) => d.name === "palace-builder")!.online = false
     await renderSession("/p/palace/s/libvips", { state })
     expect(screen.getByText(broken)).toBeTruthy()
-    expect(screen.queryByText(offlineNotice)).toBeNull()
     expect(composer().disabled).toBe(true)
   })
 
@@ -916,15 +914,16 @@ describe("notices above the composer", () => {
     await renderSession("/p/palace/s/libvips", { state })
     expect(screen.getByText("This session is stopped.")).toBeTruthy()
     expect(screen.queryByText(broken)).toBeNull()
-    expect(screen.queryByText(offlineNotice)).toBeNull()
     expect(screen.queryByRole("textbox")).toBeNull()
   })
 
-  it("shows device offline alone, with the composer enabled", async () => {
+  it("marks device offline only in the header, with the composer enabled", async () => {
     const state = seedState()
     state.devices.find((d) => d.name === "devbox")!.online = false
     await renderSession("/p/toolbox/s/golangci-v2", { state })
-    expect(screen.getByText(offlineNotice)).toBeTruthy()
+    // Once per header layout (wide and narrow), and nothing above the composer.
+    expect(screen.getAllByTitle("devbox is offline")).toHaveLength(2)
+    expect(screen.queryByText("devbox is offline", { selector: "p" })).toBeNull()
     expect(composer().disabled).toBe(false)
   })
 })
