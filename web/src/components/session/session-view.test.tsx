@@ -896,6 +896,27 @@ describe("notes to Claude", () => {
   })
 })
 
+describe("an empty view", () => {
+  // A stream that never sends: the history hasn't arrived.
+  const silent = withSessions(() => ({
+    watchSession: (): AsyncIterable<RawSessionEvent> => ({
+      [Symbol.asyncIterator]: () => ({ next: () => new Promise<never>(() => {}) }),
+    }),
+  }))
+
+  it("is blank while a session with turns loads its history", async () => {
+    await renderSession("/p/toolbox/s/golangci-v2", { wrapClient: silent })
+    expect(screen.queryByText("No messages yet")).toBeNull()
+  })
+
+  it("says there are no messages in a session without turns", async () => {
+    const state = seedState()
+    state.sessions.find((s) => s.sessionId === "golangci-v2")!.turns = 0
+    await renderSession("/p/toolbox/s/golangci-v2", { state, wrapClient: silent })
+    expect(screen.getByText("No messages yet")).toBeTruthy()
+  })
+})
+
 describe("notices above the composer", () => {
   const broken = "Part of this session's history couldn't be saved"
 
@@ -917,12 +938,19 @@ describe("notices above the composer", () => {
     expect(screen.queryByRole("textbox")).toBeNull()
   })
 
+  it("names an online device in the header, without offline", async () => {
+    await renderSession("/p/toolbox/s/golangci-v2", { state: seedState() })
+    expect(screen.getByTitle("On devbox").textContent).toBe("devbox")
+  })
+
   it("marks device offline only in the header, with the composer enabled", async () => {
     const state = seedState()
     state.devices.find((d) => d.name === "devbox")!.online = false
     await renderSession("/p/toolbox/s/golangci-v2", { state })
     // Once per header layout (wide and narrow), and nothing above the composer.
     expect(screen.getAllByTitle("devbox is offline")).toHaveLength(2)
+    // The wide one names the device in its box.
+    expect(screen.getAllByTitle("devbox is offline")[0].textContent).toBe("devboxoffline")
     expect(screen.queryByText("devbox is offline", { selector: "p" })).toBeNull()
     expect(composer().disabled).toBe(false)
   })

@@ -691,7 +691,7 @@ export const en = {
   },
 
   session: {
-    onDevice: "on {{device}}",
+    onDevice: "On {{device}}",
     deviceOfflineMark: "{{device}} is offline",
     untitled: "New session",
     actions: "Session actions",

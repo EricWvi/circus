@@ -1,4 +1,4 @@
-import { FileWarningIcon, HourglassIcon, MessageSquareDashedIcon, MonitorOffIcon } from "lucide-react"
+import { FileWarningIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
 import { useEffect, useMemo, useReducer, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
@@ -40,6 +40,7 @@ import { interruptedTurnInput, latestInterruptId } from "@/lib/turns"
 import { useOutbox, useOutboxMessages } from "@/state/outbox-context"
 import { currentWorkerDisconnectedAt } from "@/lib/worker-link"
 import { currentWorkspace, workspaceBlocks, workspaceEventText } from "@/lib/workspace"
+import { cn } from "@/lib/utils"
 import { useSessionWatch } from "@/state/use-session-watch"
 
 import { ConnectionBanner } from "./connection-banner"
@@ -59,6 +60,15 @@ export function SessionView({ project, session }: { project: Project; session: S
   const outbox = useOutbox()
   const outboxMessages = useOutboxMessages(sessionId)
   const events = useMemo(() => withOutbox(transcript.events, outboxMessages), [transcript.events, outboxMessages])
+  // Opening a session shows its latest events at once; scrolling along
+  // smoothly starts once the history it opened with has settled.
+  const hasEvents = events.length > 0
+  const [scrollAnimation, setScrollAnimation] = useState<"instant" | "smooth">("instant")
+  useEffect(() => {
+    if (!hasEvents || scrollAnimation === "smooth") return
+    const timer = setTimeout(() => setScrollAnimation("smooth"), HISTORY_SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [hasEvents, scrollAnimation])
 
   // Messages the stream shows now leave the outbox (also once a send that
   // the stream answered first has finished).
@@ -221,10 +231,7 @@ export function SessionView({ project, session }: { project: Project; session: S
           <>
             {/* The session's repository state will sit beside its Ledger. */}
             <LedgerButton ref={ledgerButton} status={session.ledger} onOpen={() => openLedger(true)} />
-            <span className="hidden shrink-0 items-center gap-1.5 text-xs text-muted-foreground md:flex">
-              {t("session.onDevice", { device: session.device })}
-              {deviceOffline && <OfflineMark device={session.device} />}
-            </span>
+            <DeviceMark device={session.device} offline={deviceOffline} className="hidden md:inline-flex" />
             <SessionPermissionMode mode={session.permissionMode} className="hidden px-1 md:flex" />
             <SessionProviderPicker
               className="max-w-44"
@@ -304,15 +311,18 @@ export function SessionView({ project, session }: { project: Project; session: S
         />
       )}
 
-      <Conversation className="min-h-0">
-        <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 py-6">
+      <Conversation className="min-h-0" initial={scrollAnimation} resize={scrollAnimation}>
+        <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-6 pb-16">
           {events.length === 0 ? (
-            <ConversationEmptyState
-              className="min-h-[50vh]"
-              icon={<MessageSquareDashedIcon className="size-8" />}
-              title={t("session.noMessages")}
-              description={t("session.noMessagesHint", { device: session.device })}
-            />
+            // A session with turns is loading its history: blank, not "no messages".
+            session.turnCount === 0 && (
+              <ConversationEmptyState
+                className="min-h-[50vh]"
+                icon={<MessageSquareDashedIcon className="size-8" />}
+                title={t("session.noMessages")}
+                description={t("session.noMessagesHint", { device: session.device })}
+              />
+            )
           ) : (
             events.map((event) => (
               <EventItem
@@ -542,6 +552,28 @@ function QueueNotice({
         )}
       </span>
     </p>
+  )
+}
+
+/** How long after the first events arrive the view keeps jumping to the bottom instead of scrolling. */
+const HISTORY_SETTLE_MS = 500
+
+/** The session's device in a box, and "offline" in it while the device is offline. */
+function DeviceMark({ device, offline, className }: { device: string; offline: boolean; className?: string }) {
+  const { t } = useTranslation()
+  const Icon = offline ? MonitorOffIcon : MonitorIcon
+  return (
+    <span
+      className={cn(
+        "min-w-0 shrink-0 items-center gap-1 border px-1.5 text-xs leading-5 text-muted-foreground",
+        className,
+      )}
+      title={offline ? t("session.deviceOfflineMark", { device }) : t("session.onDevice", { device })}
+    >
+      <Icon className="size-3 shrink-0" aria-hidden />
+      <span className="max-w-40 truncate">{device}</span>
+      {offline && <span>{t("common.offline")}</span>}
+    </span>
   )
 }
 
