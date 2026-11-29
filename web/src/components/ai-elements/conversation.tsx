@@ -77,8 +77,9 @@ export const ConversationScrollButton = ({
 }: ConversationScrollButtonProps) => {
   const { isAtBottom, scrollToBottom } = useStickToBottomContext();
 
+  // Jump straight to the end; a smooth scroll through a long transcript is slow.
   const handleScrollToBottom = useCallback(() => {
-    scrollToBottom();
+    scrollToBottom("instant");
   }, [scrollToBottom]);
 
   return (

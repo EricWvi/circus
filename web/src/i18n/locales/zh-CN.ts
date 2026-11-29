@@ -764,9 +764,9 @@ export const zhCN = {
       other: "已向 Claude 发送说明",
     },
     connection: {
-      reconnecting: "正在重新连接…{{seconds}} 秒后重试",
       reconnectingNow: "正在重新连接…",
       retryNow: "立即重试",
+      retryIn: "{{seconds}} 秒后重试",
       offline: "你已离线",
       disconnected: "已与服务器断开连接，请等待重新连接。",
     },

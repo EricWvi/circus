@@ -36,7 +36,7 @@ describe("ConnectionBanner", () => {
     rerender(<ConnectionBanner connection={reconnecting(Date.now() + 4_000)} noticed onRetryNow={onRetryNow} />)
     expect(screen.getByRole("status")).toBe(region)
     expect(region.textContent).toBe("Reconnecting…")
-    expect(screen.getByText("Reconnecting… retrying in 4s")).toBeTruthy()
+    expect(screen.getByText("Retrying in 4s")).toBeTruthy()
 
     rerender(<ConnectionBanner connection={{ kind: "connected" }} noticed={false} onRetryNow={onRetryNow} />)
     expect(screen.getByRole("status")).toBe(region)

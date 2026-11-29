@@ -782,9 +782,9 @@ export const en = {
       other: "Sent Claude a note",
     },
     connection: {
-      reconnecting: "Reconnecting… retrying in {{seconds}}s",
       reconnectingNow: "Reconnecting…",
       retryNow: "Retry now",
+      retryIn: "Retrying in {{seconds}}s",
       offline: "You're offline",
       disconnected: "Disconnected from the server. Wait until it reconnects.",
     },

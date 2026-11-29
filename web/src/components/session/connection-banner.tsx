@@ -62,12 +62,15 @@ export function ConnectionBanner({
     banner = (
       <div className="flex shrink-0 items-center gap-3 border-b bg-muted/60 px-4 py-1.5 text-sm">
         <Spinner className="text-muted-foreground" aria-hidden />
-        {/* The countdown changes every second; only the status before it is announced. */}
-        <span className="min-w-0 flex-1 tabular-nums" aria-hidden>
-          {seconds > 0
-            ? t("session.connection.reconnecting", { seconds })
-            : t("session.connection.reconnectingNow")}
+        <span className="min-w-0 flex-1" aria-hidden>
+          {t("session.connection.reconnectingNow")}
         </span>
+        {/* The countdown changes every second; only the status is announced. */}
+        {seconds > 0 && (
+          <span className="shrink-0 tabular-nums text-muted-foreground" aria-hidden>
+            {t("session.connection.retryIn", { seconds })}
+          </span>
+        )}
         {/* aria-disabled rather than disabled while an attempt runs, so a
             keyboard user's focus stays on the button. */}
         <Button
