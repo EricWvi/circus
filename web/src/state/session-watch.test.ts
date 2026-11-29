@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
-import type { RawSessionEvent, SessionEventKind } from "@/api/types"
+import { event, input, keepalive, server } from "@/test/session-stream"
 
 import { FIRST_RETRY_MS, retryDelayMs } from "./connection"
 import { createSessionWatch, HEALTHY_STREAM_MS, type SessionWatch } from "./session-watch"
@@ -11,65 +11,6 @@ beforeEach(() => {
   vi.setSystemTime(Date.parse("2026-11-21T10:00:00Z"))
 })
 afterEach(() => vi.useRealTimers())
-
-const event = (seq: number, kind: SessionEventKind, payload: object | null = {}): RawSessionEvent => ({
-  seq,
-  tsUnixMs: Date.now(),
-  kind,
-  payloadJson: payload === null ? "" : JSON.stringify(payload),
-  ephemeral: seq === 0,
-  truncated: false,
-})
-const keepalive = event(0, "unspecified", null)
-const input = (seq: number, id: string) =>
-  event(seq, "input_accepted", { input_id: `in-${id}`, client_msg_id: id, priority: "normal", text: `text ${id}` })
-
-/**
- * A fake WatchSession: each call opens a stream the test feeds with `send`
- * and ends with `fail` or `end`.
- */
-function server() {
-  const streams: {
-    afterSeq: number
-    signal: AbortSignal
-    send: (...events: RawSessionEvent[]) => void
-    fail: (error: unknown) => void
-    end: () => void
-  }[] = []
-  return {
-    streams,
-    watchSession: ({ afterSeq, signal }: { sessionId: string; afterSeq: number; signal: AbortSignal }) => {
-      const queue: (RawSessionEvent | { error: unknown } | null)[] = []
-      let wake: (() => void) | null = null
-      const push = (item: RawSessionEvent | { error: unknown } | null) => {
-        queue.push(item)
-        wake?.()
-      }
-      streams.push({
-        afterSeq,
-        signal,
-        send: (...events) => events.forEach(push),
-        fail: (error) => push({ error }),
-        end: () => push(null),
-      })
-      return (async function* () {
-        while (!signal.aborted) {
-          const item = queue.shift()
-          if (item === undefined) {
-            await new Promise<void>((resolve) => {
-              wake = resolve
-              signal.addEventListener("abort", () => resolve(), { once: true })
-            })
-            continue
-          }
-          if (item === null) return
-          if ("error" in item) throw item.error
-          yield item
-        }
-      })()
-    },
-  }
-}
 
 const tick = () => vi.advanceTimersByTimeAsync(0)
 let current: SessionWatch | undefined
@@ -256,6 +197,98 @@ describe("the session watch", () => {
     expect(s.streams).toHaveLength(1)
     watch.start()
     expect(s.streams[1].afterSeq).toBe(1)
+  })
+
+  it("drops what streamed live on stop, keeping the rest for a later start", async () => {
+    const s = server()
+    const { watch } = start(s)
+    const partial = (sdkEvent: object) => event(0, "assistant", { type: "stream_event", event: sdkEvent })
+    s.streams[0].send(
+      keepalive,
+      input(1, "a"),
+      partial({ type: "message_start", message: { id: "m" } }),
+      partial({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }),
+      partial({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hal" } }),
+    )
+    await tick()
+    expect(watch.get().transcript.events.map((e) => e.kind)).toEqual(["user_message", "assistant_text"])
+    watch.stop()
+    expect(watch.get().transcript.events.map((e) => e.kind)).toEqual(["user_message"])
+    watch.start()
+    expect(watch.get().transcript.events.map((e) => e.kind)).toEqual(["user_message"])
+  })
+
+  it("leaves out live text in the background, applying the rest, and goes on as after a reconnect when shown", async () => {
+    const s = server()
+    const { watch, onBoundary } = start(s)
+    const partial = (sdkEvent: object) => event(0, "assistant", { type: "stream_event", event: sdkEvent })
+    const start1 = partial({ type: "message_start", message: { id: "m1" } })
+    const block = partial({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })
+    const delta = (text: string) => partial({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } })
+    const kinds = () => watch.get().transcript.events.map((e) => e.kind)
+    s.streams[0].send(keepalive, input(1, "a"), start1, block, delta("Hal"))
+    await tick()
+    expect(kinds()).toEqual(["user_message", "assistant_text"])
+
+    watch.setShown(false)
+    // What was streaming goes; more of it, and another message, is left out.
+    expect(kinds()).toEqual(["user_message"])
+    s.streams[0].send(
+      delta("lo"),
+      partial({ type: "message_start", message: { id: "m2" } }),
+      block,
+      delta("Bye"),
+      event(0, "queue", { queue_reason: "provider_full" }),
+      event(0, "ledger", { event: "collected" }),
+      input(2, "b"),
+    )
+    await tick()
+    expect(kinds()).toEqual(["user_message", "user_message"])
+    expect(watch.get().transcript.queue?.reason).toBe("provider_full")
+    expect(onBoundary).toHaveBeenLastCalledWith(new Set(["ledger", "input_accepted"]), false)
+
+    // Shown again mid-message: its rest waits for its durable copy.
+    watch.setShown(true)
+    s.streams[0].send(delta(" there"))
+    await tick()
+    expect(kinds()).toEqual(["user_message", "user_message"])
+    s.streams[0].send(partial({ type: "message_start", message: { id: "m3" } }), block, delta("Hi"))
+    await tick()
+    expect(kinds()).toEqual(["user_message", "user_message", "assistant_text"])
+    s.streams[0].send(input(3, "c"))
+    await tick()
+    expect(onBoundary).toHaveBeenLastCalledWith(new Set(["input_accepted"]), true)
+  })
+
+  it("tells when the stream shows the session stopped", async () => {
+    const s = server()
+    const { watch } = start(s)
+    s.streams[0].send(keepalive, input(1, "a"), event(2, "session_state", { state: "idle" }))
+    await tick()
+    expect(watch.get().stopped).toBe(false)
+    s.streams[0].send(event(3, "session_state", { state: "stopped" }))
+    await tick()
+    expect(watch.get().stopped).toBe(true)
+  })
+
+  it("reports a stream refused as one too many once its attempt has settled, so a retry goes at once", async () => {
+    const s = server()
+    const onExhausted = vi.fn()
+    const watch = createSessionWatch({ sessions: s, sessionId: "s1", onExhausted })
+    current = watch
+    watch.start()
+    // Retrying from the callback, as the cache does after making room.
+    onExhausted.mockImplementation(() => watch.retryNow())
+    s.streams[0].fail(new ApiError("resource_exhausted", "too many streams"))
+    await tick()
+    expect(onExhausted).toHaveBeenCalledTimes(1)
+    expect(s.streams).toHaveLength(2)
+    // Other failures aren't reported.
+    onExhausted.mockReset()
+    s.streams[1].fail(new ApiError("unavailable", "down"))
+    await tick()
+    expect(onExhausted).not.toHaveBeenCalled()
+    expect(s.streams).toHaveLength(2)
   })
 
   it("closes the stream when the browser goes offline and reconnects at once when it is back", async () => {

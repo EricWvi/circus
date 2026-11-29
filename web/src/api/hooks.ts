@@ -17,6 +17,7 @@ import { useShowNotice } from "@/components/notice-context"
 import { i18n } from "@/i18n/i18n"
 import { agentBusy, agentOf } from "@/lib/agents"
 import { localDeadline } from "@/lib/enroll"
+import { sessionWatches } from "@/state/session-watch-cache"
 
 import { useClient } from "./context"
 import { ApiError, isApiError, isLedgerBusy } from "./errors"
@@ -156,13 +157,56 @@ export function useSession(sessionId: string) {
     },
     structuralSharing: (old, next) => shareSessionRead(sessionId, old, next),
     refetchInterval: SESSIONS_LIVE_INTERVAL_MS,
+    // Kept like its transcript (`session-watch-cache`), so a session opened
+    // again shows at once; dropped with the user's other data.
+    gcTime: Infinity,
   })
 }
 
-/** Refetches what a change to a session may have moved: it and the lists. */
+/**
+ * Refetches what a change to a session may have moved: it and the lists
+ * (see `invalidateSessionLists`).
+ */
 export function invalidateSession(queryClient: QueryClient, sessionId: string) {
-  void queryClient.invalidateQueries({ queryKey: queryKeys.session(sessionId) })
+  invalidateSessionRead(queryClient, sessionId)
+  invalidateSessionLists(queryClient)
+}
+
+/**
+ * Refetches the session's read, even while no page shows it: a session
+ * streaming in the background is current when its page opens again.
+ */
+export function invalidateSessionRead(queryClient: QueryClient, sessionId: string) {
+  void queryClient.invalidateQueries({ queryKey: queryKeys.session(sessionId), refetchType: "all" })
+}
+
+/** The window over which `invalidateSessionLists` folds its calls into one refetch. */
+export const SESSION_LISTS_COALESCE_MS = 400
+
+/** Per query client: a refetch of the lists is wanted when the current window closes. */
+const sessionListWindows = new WeakMap<QueryClient, { again: boolean }>()
+
+/**
+ * Refetches the session lists, at most once per `SESSION_LISTS_COALESCE_MS`
+ * whatever the sessions asking: the first call at once, and the calls
+ * during the window that follows once, when it closes.
+ */
+export function invalidateSessionLists(queryClient: QueryClient) {
+  const open = sessionListWindows.get(queryClient)
+  if (open) {
+    open.again = true
+    return
+  }
+  const slot = { again: false }
+  sessionListWindows.set(queryClient, slot)
   void queryClient.invalidateQueries({ queryKey: queryKeys.allSessions })
+  const close = () => {
+    if (!slot.again) return void sessionListWindows.delete(queryClient)
+    slot.again = false
+    void queryClient.invalidateQueries({ queryKey: queryKeys.allSessions })
+    setTimeout(close, SESSION_LISTS_COALESCE_MS)
+  }
+  setTimeout(close, SESSION_LISTS_COALESCE_MS)
 }
 
 /** A session action: the call, then a refresh of the session and the lists. */
@@ -291,11 +335,12 @@ export function useSessionLedgerFollows(sessionId: string, version: number) {
 
 /**
  * Refetches a session's snapshot (its diffs follow its new version) and
- * what shows it: the session and the lists.
+ * what shows it: the session and, unless `lists` is false, the lists.
  */
-export function invalidateSessionLedger(queryClient: QueryClient, sessionId: string) {
+export function invalidateSessionLedger(queryClient: QueryClient, sessionId: string, { lists = true } = {}) {
   void queryClient.invalidateQueries({ queryKey: queryKeys.sessionLedger(sessionId), exact: true })
-  invalidateSession(queryClient, sessionId)
+  if (lists) invalidateSession(queryClient, sessionId)
+  else invalidateSessionRead(queryClient, sessionId)
 }
 
 /**
@@ -383,11 +428,15 @@ export function useRetryWorkspace() {
   })
 }
 
+/** Approves or denies a tool call, or answers or dismisses a question; the session is working from then on. */
 export function useResolveApproval() {
   const client = useClient()
+  const queryClient = useQueryClient()
   return useSessionAction(
-    (req: { sessionId: string; approvalId: string; approve: boolean; answers?: ApprovalAnswer[] }) =>
-      client.sessions.resolveApproval({ approvalId: req.approvalId, approve: req.approve, answers: req.answers }),
+    (req: { sessionId: string; approvalId: string; approve: boolean; answers?: ApprovalAnswer[] }) => {
+      sessionWatches.markWorking({ client, queryClient }, req.sessionId)
+      return client.sessions.resolveApproval({ approvalId: req.approvalId, approve: req.approve, answers: req.answers })
+    },
     (r) => r.sessionId,
   )
 }
@@ -1121,6 +1170,8 @@ export function useCreateSession() {
       return { ...session, readSentAtMs }
     },
     onSuccess: (session: SessionDetails, req) => {
+      // Created here: its stream goes on once its page leaves.
+      sessionWatches.markWorking({ client, queryClient }, session.sessionId)
       // Put the session into the cache right away, so its page and the
       // lists show it before the refetch lands.
       queryClient.setQueryData(queryKeys.session(session.sessionId), session)

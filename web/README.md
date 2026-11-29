@@ -226,8 +226,8 @@ sure that server's `public_url` is the Vite origin.
 
 ## Following a session
 
-- The open session, and only it, is watched with `WatchSession` from the
-  last durable event applied (`src/state/session-watch.ts`). A stream that
+- The open session is watched with `WatchSession` from the last durable
+  event applied (`src/state/session-watch.ts`). A stream that
   ends or fails (including the server's hourly end of every stream) is
   reopened: at once when it had served for a while, otherwise on the
   backoff schedule of `src/state/connection.ts`. The reconnect banner, and
@@ -235,6 +235,44 @@ sure that server's `public_url` is the Vite origin.
   streaming when the stream broke is dropped; the durable events replace
   it. A deleted session stops the watch, and a request rejected as
   unauthenticated, from any call, signs the user out (`src/api/unauthenticated.ts`).
+- Watches and their transcripts stay in memory for the life of the tab
+  (`src/state/session-watch-cache.ts`), so a session opened again shows
+  at once and resumes after its last event. Sessions the user worked in
+  here (sent a message, decided an approval, answered a question, created
+  the session) keep streaming in the background after their page closes;
+  the rest stop and keep the 8 most recently viewed transcripts. Signing
+  out or switching users drops them all.
+- Background streams are shared by every tab of the origin: a working
+  session streams in the background only while it holds one of N slots,
+  Web Locks named `circus-background-stream-<i>`
+  (`src/state/stream-slots.ts`). It takes one when its page closes and
+  keeps it, shown again or not, until it is stopped, demoted or dropped,
+  or the tab closes; slots never move between tabs. N depends on the
+  protocol the browser reaches the API over, read from the Resource Timing
+  of API requests (`nextHopProtocol`, through a `PerformanceObserver`, so
+  a full timing buffer doesn't hide it; `src/api/http-protocol.ts`): 16
+  over HTTP/2 or HTTP/3 (`BACKGROUND_STREAMS_MULTIPLEXED`), 3 over
+  HTTP/1.1 or while unknown (`BACKGROUND_STREAMS_HTTP1`). When none is
+  free, the session acted on longest ago among the one going to the
+  background and those holding this tab's slots is demoted to viewed (its
+  stream stops, its transcript stays), its slot handed over without being
+  released; if this tab holds none, the newcomer is demoted. "Acted on
+  longest ago goes first" holds within a tab: another tab's idle sessions
+  keep their slots. The shown session needs no slot. Without Web Locks (an
+  old browser, a page that isn't a secure context) the bound holds per
+  tab, demoting the session acted on longest ago.
+- Over HTTP/1.1 (the Vite dev proxy, plaintext dev) each stream holds one
+  of the six connections the browser allows per origin, shared by all
+  tabs. The slots bound only the background streams: several tabs, each
+  showing a session, plus the background streams can still use up all
+  six, and further requests then wait for a connection.
+- A stopped session is demoted too, after its last boundary refreshed its
+  read. When the server refuses the shown session's stream as one too
+  many for the user (32 across tabs), the connected background stream
+  acted on longest ago stops (one per refusal, none again for half a
+  second), and the shown one retries 200 ms later. In the background a
+  session refreshes only its own read (the lists keep polling) and leaves
+  out live text, which its durable events bring.
 - `src/lib/session-events/transcript.ts` turns the raw events into the view
   model of `src/lib/types.ts`. Its tests, and some of the session view's,
   replay what the scripted worker's scenarios stream from a real control

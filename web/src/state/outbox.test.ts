@@ -57,6 +57,18 @@ describe("the outbox", () => {
     expect(outbox.messages("s1")[0]).toMatchObject({ delivery: "accepted" })
   })
 
+  it("tells when a message, new or sent again, goes out", async () => {
+    const s = server()
+    const sending: string[] = []
+    const outbox = createOutbox(s, { onSending: (id) => sending.push(id) })
+    const first = outbox.send("s1", "hello")
+    expect(sending).toEqual(["s1"])
+    s.calls[0].reject(new ApiError("unavailable", "down"))
+    await expect(first).rejects.toBeInstanceOf(ApiError)
+    void outbox.retry(outbox.messages("s1")[0].clientMsgId)
+    expect(sending).toEqual(["s1", "s1"])
+  })
+
   it("forgets what the stream shows, but not a send still under way", async () => {
     const s = server()
     const outbox = createOutbox(s)

@@ -1,7 +1,20 @@
-// Tests read UI text in English.
-import { initI18n } from "@/i18n/i18n"
+import { afterEach } from "vitest"
 
+import { initI18n } from "@/i18n/i18n"
+import { sessionWatches } from "@/state/session-watch-cache"
+
+import { installFakeLocks } from "./locks"
+
+// Background slots come from a lock manager of this test file's own, not
+// the runtime's (shared by every test file in the process).
+installFakeLocks()
+
+// Tests read UI text in English.
 initI18n("en")
+
+// The tab's kept session watches (working ones stream on after their page
+// leaves) don't outlive a test. Runs after the test's own cleanup.
+afterEach(() => sessionWatches.clear())
 
 // happy-dom's fetch Response lacks bytes(), which Shiki uses to load its
 // inlined WebAssembly when a test renders highlighted code.

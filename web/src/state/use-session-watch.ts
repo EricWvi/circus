@@ -2,20 +2,34 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState, useSyncExternalStore } from "react"
 
 import { useClient } from "@/api/context"
-import { invalidateSession, invalidateSessionLedger, trackLiveArrivals } from "@/api/hooks"
+import {
+  invalidateSession,
+  invalidateSessionLedger,
+  invalidateSessionRead,
+  trackLiveArrivals,
+} from "@/api/hooks"
 
 import { lostSince, LOST_NOTICE_MS } from "./connection"
-import { createSessionWatch, type SessionWatch, type SessionWatchState } from "./session-watch"
+import { createSessionWatch, type SessionWatchState } from "./session-watch"
+import { sessionWatches } from "./session-watch-cache"
 
-const browserOnline = () => (typeof navigator === "undefined" ? true : navigator.onLine)
+const browserOnline = () => typeof navigator === "undefined" || navigator.onLine !== false
 
 /**
  * Watches the session while the calling component is mounted (key it by
  * session). Boundary events refresh the session and the lists; ledger
- * events (live ones too) the session's snapshot as well.
+ * events (live ones too) the session's snapshot as well. The watch is kept
+ * after unmount (see `session-watch-cache`): a working session's goes on in
+ * the background, refreshing only the session's own read (the lists poll),
+ * and a viewed one's stops; mounting again shows the transcript so far at
+ * once and goes on (or resumes) after its last event.
  */
 export function useSessionWatch(sessionId: string): SessionWatchState & {
-  /** The current loss has lasted long enough to show (see `LOST_NOTICE_MS`). */
+  /**
+   * The current loss has lasted long enough to show (see
+   * `LOST_NOTICE_MS`), counted from no earlier than when this page showed
+   * the session: one that began in the background gets its retry first.
+   */
   lossNoticed: boolean
   retryNow: () => void
   /** The server's clock now, as far as the stream shows it. */
@@ -23,39 +37,39 @@ export function useSessionWatch(sessionId: string): SessionWatchState & {
 } {
   const client = useClient()
   const queryClient = useQueryClient()
-  const [watch] = useState<SessionWatch>(() =>
-    createSessionWatch({
-      sessions: client.sessions,
-      sessionId,
-      online: browserOnline(),
-      onBoundary: (kinds) =>
-        kinds.has("ledger") ? invalidateSessionLedger(queryClient, sessionId) : invalidateSession(queryClient, sessionId),
-      // Every stream after the first (not on mount, which fetches anyway),
-      // a loss's reconnect included: the session may have moved on
-      // meanwhile, live-only values too.
-      onReopen: () => invalidateSessionLedger(queryClient, sessionId),
+  const [kept, setKept] = useState(() =>
+    sessionWatches.get({ client, queryClient }, sessionId, ({ onExhausted }) => {
+      const watch = createSessionWatch({
+        sessions: client.sessions,
+        sessionId,
+        online: browserOnline(),
+        onBoundary: (kinds, shown) => {
+          if (kinds.has("ledger")) invalidateSessionLedger(queryClient, sessionId, { lists: shown })
+          else if (shown) invalidateSession(queryClient, sessionId)
+          else invalidateSessionRead(queryClient, sessionId)
+        },
+        // Every stream after the first (not on the first mount, which
+        // fetches anyway): a loss's reconnect, and a kept watch resumed by
+        // a later mount. The session may have moved on meanwhile, live-only
+        // values too.
+        onReopen: (shown) => invalidateSessionLedger(queryClient, sessionId, { lists: shown }),
+        onExhausted,
+      })
+      // For as long as the watch is kept: the session is read in the
+      // background too, while its stream goes on.
+      return { watch, attach: () => trackLiveArrivals(sessionId, () => watch.liveArrivals()) }
     }),
   )
+  const { watch } = kept
 
-  useEffect(
-    () =>
-      trackLiveArrivals(sessionId, () => watch.liveArrivals()),
-    [sessionId, watch],
-  )
-
+  const [shownAt] = useState(() => Date.now())
   useEffect(() => {
-    const online = () => watch.setOnline(true)
-    const offline = () => watch.setOnline(false)
-    window.addEventListener("online", online)
-    window.addEventListener("offline", offline)
-    watch.setOnline(browserOnline())
-    watch.start()
-    return () => {
-      window.removeEventListener("online", online)
-      window.removeEventListener("offline", offline)
-      watch.stop()
-    }
-  }, [watch])
+    // Another watch when this one was dropped between render and mount.
+    const shown = sessionWatches.retain(kept)
+    // oxlint-disable-next-line react/set-state-in-effect -- the cache replaced it at mount; rare, and only then
+    if (shown !== kept) setKept(shown)
+    return () => sessionWatches.release(shown)
+  }, [kept])
 
   const state = useSyncExternalStore(watch.subscribe, watch.get)
   const lostAt = lostSince(state.connection)
@@ -64,10 +78,10 @@ export function useSessionWatch(sessionId: string): SessionWatchState & {
     if (lostAt === null) return
     const timer = window.setTimeout(
       () => setNoticedLoss(lostAt),
-      Math.max(0, lostAt + LOST_NOTICE_MS - Date.now()),
+      Math.max(0, Math.max(lostAt, shownAt) + LOST_NOTICE_MS - Date.now()),
     )
     return () => window.clearTimeout(timer)
-  }, [lostAt])
+  }, [lostAt, shownAt])
 
   return {
     ...state,

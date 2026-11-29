@@ -5,6 +5,7 @@ import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
+import { useProjects } from "@/api/hooks"
 import { addQueueDemo, addWorkerDemo, seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient, RawSessionEvent, SessionDetails, SessionService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
@@ -31,12 +32,23 @@ async function renderSession(
       </Profiler>
     </SidebarProvider>
   )
-  const router = createMemoryRouter([{ path: "/p/:projectId/s/:sessionId", element: page }], {
-    initialEntries: [path],
-  })
+  const router = createMemoryRouter(
+    [
+      { path: "/p/:projectId/s/:sessionId", element: page },
+      // Somewhere else to go, leaving the session's page.
+      { path: "/p/:projectId", element: <Elsewhere /> },
+    ],
+    { initialEntries: [path] },
+  )
   const result = await renderWithBackend(<RouterProvider router={router} />, { state, wrapClient })
   await advance(50)
   return { ...result, router }
+}
+
+/** Another page; it reads the projects, as the app's sidebar always does. */
+function Elsewhere() {
+  useProjects()
+  return <p data-testid="elsewhere" />
 }
 
 /** A stream that fails with `error` before it sends anything. */
@@ -914,6 +926,39 @@ describe("an empty view", () => {
     state.sessions.find((s) => s.sessionId === "golangci-v2")!.turns = 0
     await renderSession("/p/toolbox/s/golangci-v2", { state, wrapClient: silent })
     expect(screen.getByText("No messages yet")).toBeTruthy()
+  })
+})
+
+describe("coming back to a session", () => {
+  it("shows what it had at once, without a blank or empty view, and goes on after it", async () => {
+    const afterSeqs: number[] = []
+    const { router } = await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions((mock) => ({
+        watchSession: (req) => {
+          afterSeqs.push(req.afterSeq)
+          // Only the first stream sends: what shows on the way back is what was kept.
+          if (afterSeqs.length === 1) return mock.watchSession(req)
+          return { [Symbol.asyncIterator]: () => ({ next: () => new Promise<never>(() => {}) }) }
+        },
+      })),
+    })
+    const bubbles = () => document.querySelectorAll(".is-user").length
+    const before = bubbles()
+    expect(before).toBeGreaterThan(0)
+
+    await act(() => router.navigate("/p/circus"))
+    // Away longer than a query no page uses is normally kept.
+    await advance(6 * 60_000)
+    expect(screen.getByTestId("elsewhere")).toBeTruthy()
+    expect(bubbles()).toBe(0)
+
+    await act(() => router.navigate("/p/circus/s/web-vite"))
+    expect(bubbles()).toBe(before)
+    expect(screen.queryByText("No messages yet")).toBeNull()
+    await advance(50)
+    expect(afterSeqs).toHaveLength(2)
+    expect(afterSeqs[1]).toBeGreaterThan(0)
+    expect(bubbles()).toBe(before)
   })
 })
 

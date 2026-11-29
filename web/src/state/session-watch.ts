@@ -4,7 +4,8 @@
 // shows (`lib/session-events`).
 //
 // - `unavailable` (including the server's hourly end of every stream),
-//   `resource_exhausted` (too many open streams), network errors and a
+//   `resource_exhausted` (too many open streams; also reported through
+//   `onExhausted`), network errors and a
 //   plain end of the stream: reconnect with `after_seq`; at once after a
 //   stream that served a while, with the backoff after one that broke soon
 //   after it opened (see `HEALTHY_STREAM_MS`).
@@ -14,6 +15,12 @@
 //
 // Events arrive in small batches: those received together are applied in
 // one step, so a long replay renders once.
+//
+// While no page shows the session (`setShown(false)`: it streams in the
+// background), what streams live as text and thinking is dropped and not
+// applied; the rest, live queue, worker and ledger events included, is.
+// Shown again, the view goes on as after a reconnect: the durable events
+// bring what streamed meanwhile.
 
 import { isApiError } from "@/api/errors"
 import type { RawSessionEvent, SessionEventKind, SessionService } from "@/api/types"
@@ -36,6 +43,8 @@ export interface SessionWatchState {
    * that, the server's time is this browser's.
    */
   clockKnown: boolean
+  /** The stream showed the session stopped (for good). */
+  stopped: boolean
 }
 
 export interface SessionWatch {
@@ -43,10 +52,19 @@ export interface SessionWatch {
   subscribe(listener: () => void): () => void
   /** Opens the stream (or resumes reconnecting); call from an effect's setup. */
   start(): void
-  /** Closes the stream and stops timers; `start` resumes after the last event applied. */
+  /**
+   * Closes the stream and stops timers, dropping what was streaming live;
+   * `start` resumes after the last event applied.
+   */
   stop(): void
   /** Tries to reconnect now, without moving the automatic schedule. */
   retryNow(): void
+  /**
+   * Whether a page shows the session (it does when the watch is created).
+   * Not shown, what was streaming live is dropped, and live text and
+   * thinking are ignored until it is shown again.
+   */
+  setShown(shown: boolean): void
   /** The browser's own network state. */
   setOnline(online: boolean): void
   /**
@@ -100,18 +118,35 @@ export interface SessionWatchOptions {
    * `liveBoundaryKinds` (once per batch, only between `start` and `stop`). After a RESULT it is called once more,
    * `afterResultMs` later: the worker publishes RESULT just before it
    * reports the turn's end, so the session read right after may still run.
+   * `shown`: whether a page shows the session now (see `setShown`).
    */
-  onBoundary?: (kinds: ReadonlySet<SessionEventKind>) => void
+  onBoundary?: (kinds: ReadonlySet<SessionEventKind>, shown: boolean) => void
   /**
    * A stream opened again after an earlier one (only between `start` and
    * `stop`): what is live only (queue reason, worker disconnect time) may
    * have changed unannounced while it was closed, so the session should be
    * read again. The live values are kept meanwhile: they are newer than
-   * any read sent before they arrived.
+   * any read sent before they arrived. `shown` as for `onBoundary`.
    */
-  onReopen?: () => void
+  onReopen?: (shown: boolean) => void
+  /**
+   * Opening a stream was refused as one too many for the user
+   * (`resource_exhausted`; only between `start` and `stop`). Called once
+   * the refusal is settled, so `retryNow` then tries again at once.
+   */
+  onExhausted?: () => void
   afterResultMs?: number
   online?: boolean
+}
+
+/** Whether a SESSION_STATE event's payload says the session stopped. */
+function stoppedState(payloadJson: string): boolean {
+  try {
+    const p: unknown = JSON.parse(payloadJson)
+    return typeof p === "object" && p !== null && (p as { state?: unknown }).state === "stopped"
+  } catch {
+    return false
+  }
 }
 
 export function createSessionWatch({
@@ -119,12 +154,15 @@ export function createSessionWatch({
   sessionId,
   onBoundary = () => {},
   onReopen = () => {},
+  onExhausted = () => {},
   afterResultMs = 1_000,
   online = true,
 }: SessionWatchOptions): SessionWatch {
   const resultTimers = new Set<ReturnType<typeof setTimeout>>()
   let transcript = emptyTranscript
   let gone = false
+  let stopped = false
+  let shown = true
   /** Watching ended for good (gone, or signed out). */
   let ended = false
   /** Between `start` and `stop`. */
@@ -143,7 +181,7 @@ export function createSessionWatch({
   const listeners = new Set<() => void>()
 
   const controller = createConnectionController({ attempt: () => attempt(), online })
-  let state: SessionWatchState = { transcript, connection: controller.get(), gone, clockKnown }
+  let state: SessionWatchState = { transcript, connection: controller.get(), gone, clockKnown, stopped }
 
   const publish = () => {
     const connection = controller.get()
@@ -156,8 +194,9 @@ export function createSessionWatch({
       transcript.workspace === state.transcript.workspace &&
       transcript.queue === state.transcript.queue &&
       transcript.worker === state.transcript.worker
-    if (sameView && connection === state.connection && gone === state.gone && clockKnown === state.clockKnown) return
-    state = { transcript, connection, gone, clockKnown }
+    const same = sameView && connection === state.connection && gone === state.gone && clockKnown === state.clockKnown
+    if (same && stopped === state.stopped) return
+    state = { transcript, connection, gone, clockKnown, stopped }
     for (const listener of listeners) listener()
   }
   controller.subscribe(publish)
@@ -175,14 +214,15 @@ export function createSessionWatch({
       const durable = e.seq > before && boundaryKinds.has(e.kind)
       const live = e.seq === 0 && liveBoundaryKinds.has(e.kind)
       if (durable || live) kinds.add(e.kind)
+      if (e.kind === "session_state" && e.seq > 0 && stoppedState(e.payloadJson)) stopped = true
     }
     publish()
     if (kinds.size === 0 || !running) return
-    onBoundary(kinds)
+    onBoundary(kinds, shown)
     if (kinds.has("result")) {
       const timer = setTimeout(() => {
         resultTimers.delete(timer)
-        if (running) onBoundary(new Set<SessionEventKind>(["result"]))
+        if (running) onBoundary(new Set<SessionEventKind>(["result"]), shown)
       }, afterResultMs)
       resultTimers.add(timer)
     }
@@ -200,6 +240,9 @@ export function createSessionWatch({
       clockKnown = true
     }
     lastReceivedAt = now
+    // In the background, text and thinking streaming live are left out:
+    // the durable events bring them.
+    if (!shown && event.seq === 0 && event.kind === "assistant") return
     // Queue reasons and worker disconnect times are weighed against reads
     // of the session by when they arrived (see `SessionDetails.readSentAtMs`).
     pending.push(event.kind === "queue" || event.kind === "worker" ? { ...event, receivedAtMs: now } : event)
@@ -254,7 +297,7 @@ export function createSessionWatch({
               transcript = withoutStreaming(transcript)
               publish()
               resolve("opened")
-              if (openedBefore && running) onReopen()
+              if (openedBefore && running) onReopen(shown)
               openedBefore = true
             }
             receive(event)
@@ -270,6 +313,12 @@ export function createSessionWatch({
           }
           if (stream === abort) stream = null
           resolve("failed")
+          // Reported once the failed attempt has settled into the backoff.
+          if (isApiError(error, "resource_exhausted")) {
+            setTimeout(() => {
+              if (running && !ended && stream === null) onExhausted()
+            }, 0)
+          }
           // A stream that broke after it opened is a loss. Reported after
           // the attempt that opened it has settled as connected.
           if (opened) {
@@ -319,11 +368,24 @@ export function createSessionWatch({
       running = false
       closeStream()
       flush()
+      // As when a stream opens again: whatever streamed live won't come
+      // again, so a later `start` shows none of it, not even before its
+      // stream opens.
+      transcript = withoutStreaming(transcript)
+      publish()
       for (const timer of resultTimers) clearTimeout(timer)
       resultTimers.clear()
       controller.dispose()
     },
     retryNow: () => controller.retryNow(),
+    setShown(next) {
+      if (next === shown) return
+      shown = next
+      if (shown) return
+      flush()
+      transcript = withoutStreaming(transcript)
+      publish()
+    },
     serverOffsetMs: () => serverOffset,
     liveArrivals: () => {
       const out: number[] = []

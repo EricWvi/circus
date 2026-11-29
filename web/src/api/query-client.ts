@@ -53,10 +53,30 @@ export function resetAuth(queryClient: QueryClient, auth: CachedAuth) {
   // A whoAmI started before this change would answer for the old cookie.
   void queryClient.cancelQueries({ queryKey: queryKeys.auth }, { revert: false, silent: true })
   queryClient.removeQueries({ predicate: (q) => !isAuthQuery(q) })
+  userReset(queryClient)
   queryClient.setQueryData<CachedAuth>(queryKeys.auth, auth)
   if (auth.kind === "signed_out" && !auth.methods) {
     void queryClient.invalidateQueries({ queryKey: queryKeys.auth })
   }
+}
+
+const userResetListeners = new WeakMap<QueryClient, Set<() => void>>()
+
+/**
+ * Calls `listener` whenever the previous user's data is dropped from
+ * `queryClient` (sign-in, sign-out, a change of user), so what is kept
+ * for the user outside the query cache goes too. Returns the unsubscribe.
+ */
+export function onUserReset(queryClient: QueryClient, listener: () => void): () => void {
+  let listeners = userResetListeners.get(queryClient)
+  if (!listeners) userResetListeners.set(queryClient, (listeners = new Set()))
+  const added = listeners
+  added.add(listener)
+  return () => void added.delete(listener)
+}
+
+function userReset(queryClient: QueryClient) {
+  for (const listener of [...(userResetListeners.get(queryClient) ?? [])]) listener()
 }
 
 /** Who the cached auth state belongs to, for spotting a change of user. */
@@ -107,6 +127,7 @@ export function createQueryClient(): QueryClient {
     const others = { predicate: (q: { queryKey: readonly unknown[] }) => !isAuthQuery(q) }
     if (auth?.kind === "signed_in") void queryClient.resetQueries(others)
     else queryClient.removeQueries(others)
+    userReset(queryClient)
   })
 
 

@@ -53,9 +53,12 @@ const none: readonly OutboxMessage[] = []
 export function createOutbox(
   sessions: Pick<SessionService, "sendMessage">,
   {
+    onSending = () => {},
     onSent = () => {},
     now = Date.now,
   }: {
+    /** A message (new or sent again) is on its way to the session. */
+    onSending?: (sessionId: string) => void
     /** A message reached the server (the session's title and activity moved). */
     onSent?: (sessionId: string) => void
     now?: () => number
@@ -93,6 +96,7 @@ export function createOutbox(
     const { sessionId, clientMsgId, text, priority } = message
     inFlight.add(clientMsgId)
     update(clientMsgId, { delivery: "sending", failure: undefined })
+    onSending(sessionId)
     try {
       const { eventSeq } = await sessions.sendMessage({ sessionId, clientMsgId, text, priority })
       // eventSeq 0: the session's view is full, so the stream will never
