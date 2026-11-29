@@ -4,9 +4,13 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { UIMessage } from "ai";
 import { ArrowDownIcon, DownloadIcon } from "lucide-react";
-import type { ComponentProps } from "react";
-import { useCallback } from "react";
-import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
+import type { ComponentProps, RefObject } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import {
+  StickToBottom,
+  type StickToBottomState,
+  useStickToBottomContext,
+} from "use-stick-to-bottom";
 
 export type ConversationProps = ComponentProps<typeof StickToBottom>;
 
@@ -26,22 +30,226 @@ export type ConversationContentProps = ComponentProps<
   typeof StickToBottom.Content
 >;
 
+const CARD_TRIGGER = '[data-slot="collapsible-trigger"]';
+
+/**
+ * The room to leave after the content so a view whose top is at `scrollTop`
+ * still fits: the browser would otherwise pull a view past the end back up.
+ * A view at the top needs none, however short the content.
+ */
+export const endPadding = ({
+  scrollTop,
+  clientHeight,
+  contentHeight,
+}: {
+  scrollTop: number;
+  clientHeight: number;
+  contentHeight: number;
+}): number =>
+  scrollTop > 0
+    ? Math.max(0, Math.ceil(scrollTop + clientHeight - contentHeight))
+    : 0;
+
+const topIn = (scroll: Element, element: Element) =>
+  element.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+
+/** Keys that scroll the view, as the reader's own scrolling. */
+const SCROLL_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  " ",
+]);
+
+/**
+ * Keeps a clicked card's trigger where it is on screen while the card opens
+ * or closes: after every change in the content's size, and before it is
+ * painted, scrolls the view by however far the trigger moved. Where the
+ * content got too short to keep the view (a card closing near the end), the
+ * end is padded by the missing height. The padding stays until new content
+ * fills it, or goes at once when the content's end is below the view again,
+ * so the reader can scroll down into it and catch up with the end. The card
+ * is held until the reader scrolls (or reaches for the view) or something
+ * else scrolls it.
+ */
+const useHeldCard = (
+  scrollRef: RefObject<HTMLElement | null>,
+  contentRef: RefObject<HTMLElement | null>,
+  stopScroll: () => void,
+  state: StickToBottomState
+) => {
+  // The held trigger, its top in the view, whether the view followed the
+  // end when it was clicked, and the view and content as last settled.
+  const held = useRef<{
+    trigger: Element;
+    top: number;
+    following: boolean;
+    scrollTop: number;
+    height: number;
+  }>(null);
+
+  useEffect(() => {
+    const scroll = scrollRef.current;
+    const content = contentRef.current;
+    if (!(scroll && content)) {
+      return;
+    }
+    let padding = 0;
+    let lastHeight = content.getBoundingClientRect().height;
+    let lastScrollTop = scroll.scrollTop;
+    const release = () => {
+      held.current = null;
+      // The browser's own scroll anchoring would move the view while the
+      // card is held; it is back once the card is let go.
+      scroll.style.overflowAnchor = "";
+    };
+    const settle = () => {
+      const height = content.getBoundingClientRect().height;
+      const { clientHeight } = scroll;
+      const card = held.current;
+      if (card) {
+        // With scroll anchoring off, the browser moves the view only to
+        // pull it up as content got shorter, by no more than it shrank:
+        // that is the card's to undo. Any other scroll is the reader's, or
+        // following the end, and lets the card go.
+        const { scrollTop } = scroll;
+        const pulledUp =
+          height < card.height &&
+          scrollTop < card.scrollTop &&
+          card.scrollTop - scrollTop <= card.height - height + 1;
+        if (
+          !card.trigger.isConnected ||
+          (!pulledUp && Math.abs(scrollTop - card.scrollTop) > 1)
+        ) {
+          release();
+        }
+      }
+      let { scrollTop } = scroll;
+      // When the content changes, the padding's end keeps its place in the
+      // view: new content at the end fills the padding, while content
+      // growing above the view (which scroll anchoring scrolls past) leaves
+      // it as it is. A scroll alone leaves it as it is too.
+      let next =
+        height === lastHeight
+          ? padding
+          : Math.max(
+              0,
+              Math.ceil(lastHeight + padding - lastScrollTop + scrollTop - height)
+            );
+      if (held.current) {
+        const drift = topIn(scroll, held.current.trigger) - held.current.top;
+        if (Math.abs(drift) >= 0.5) {
+          scrollTop += drift;
+        }
+        next = Math.max(
+          next,
+          endPadding({ scrollTop, clientHeight, contentHeight: height })
+        );
+      }
+      if (scrollTop + clientHeight <= height) {
+        next = 0;
+      }
+      if (next !== padding) {
+        padding = next;
+        scroll.style.paddingBottom = padding ? `${padding}px` : "";
+      }
+      if (scrollTop !== scroll.scrollTop) {
+        scroll.scrollTop = scrollTop;
+      }
+      lastHeight = height;
+      lastScrollTop = scroll.scrollTop;
+      if (held.current) {
+        held.current.scrollTop = scroll.scrollTop;
+        held.current.height = height;
+        // Content getting shorter near the end makes the library follow the
+        // end again; a view that was not following stays put.
+        if (!held.current.following && state.isAtBottom) {
+          stopScroll();
+        }
+      }
+    };
+    const onIntent = (event: Event) => {
+      const card = held.current;
+      if (!card) {
+        return;
+      }
+      if (event.type === "keydown" && !SCROLL_KEYS.has((event as KeyboardEvent).key)) {
+        return;
+      }
+      if (
+        (event.type === "pointerdown" || event.type === "touchstart") &&
+        card.trigger.contains(event.target as Node)
+      ) {
+        return;
+      }
+      release();
+    };
+    const intents = ["wheel", "touchstart", "pointerdown", "keydown"];
+    const observer = new ResizeObserver(settle);
+    observer.observe(content);
+    scroll.addEventListener("scroll", settle, { passive: true });
+    for (const type of intents) {
+      scroll.addEventListener(type, onIntent, { passive: true });
+    }
+    return () => {
+      observer.disconnect();
+      scroll.removeEventListener("scroll", settle);
+      for (const type of intents) {
+        scroll.removeEventListener(type, onIntent);
+      }
+      held.current = null;
+      scroll.style.paddingBottom = "";
+      scroll.style.overflowAnchor = "";
+    };
+  }, [scrollRef, contentRef, stopScroll, state]);
+
+  return useCallback(
+    (trigger: Element, following: boolean) => {
+      const scroll = scrollRef.current;
+      if (!scroll) {
+        return;
+      }
+      held.current = {
+        trigger,
+        top: topIn(scroll, trigger),
+        following,
+        scrollTop: scroll.scrollTop,
+        height: contentRef.current?.getBoundingClientRect().height ?? 0,
+      };
+      scroll.style.overflowAnchor = "none";
+    },
+    [scrollRef, contentRef]
+  );
+};
+
 export const ConversationContent = ({
   className,
   onClickCapture,
   ...props
 }: ConversationContentProps) => {
-  const { stopScroll } = useStickToBottomContext();
+  const { stopScroll, scrollRef, contentRef, state } =
+    useStickToBottomContext();
+  const holdCard = useHeldCard(scrollRef, contentRef, stopScroll, state);
   return (
     <StickToBottom.Content
       className={cn("flex flex-col gap-8 p-4", className)}
-      // Opening a card pushes what follows down instead of scrolling the
-      // card up to keep the end in view: stop following before it grows.
-      // Capture runs before the trigger toggles, so aria-expanded is still
-      // the state being left.
+      // Opening or closing a card keeps it where it is. Opening also stops
+      // following the end, which would scroll the card up to keep the end in
+      // view; closing keeps following, as nothing is added. Capture runs
+      // before the trigger toggles, so aria-expanded is still the state
+      // being left.
       onClickCapture={(event) => {
-        const target = event.target as Element;
-        if (target.closest?.('[data-slot="collapsible-trigger"][aria-expanded="false"]')) stopScroll();
+        const trigger = (event.target as Element).closest?.(CARD_TRIGGER);
+        if (trigger) {
+          const opening = trigger.getAttribute("aria-expanded") === "false";
+          if (opening) {
+            stopScroll();
+          }
+          holdCard(trigger, state.isAtBottom && !opening);
+        }
         onClickCapture?.(event);
       }}
       {...props}

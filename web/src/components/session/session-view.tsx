@@ -496,7 +496,9 @@ function KeepBottomOnShrink() {
       const wasAtBottom = element.scrollHeight - element.scrollTop - before <= 8
       if (height < before && wasAtBottom) element.scrollTop = element.scrollHeight
     })
-    observer.observe(element)
+    // The border box: the conversation pads the end of the view's content
+    // box while it holds a clicked card in place.
+    observer.observe(element, { box: "border-box" })
     return () => observer.disconnect()
   }, [scrollRef])
   return null
