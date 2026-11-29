@@ -227,6 +227,11 @@ Claude Code **2.1.330** (the version the worker installs), and its peers
 4.6.7. Attach reports the SDK version; the agent status carries Claude
 Code's.
 
+Upgrading it follows `docs/agents/sdk-upgrade.md`: the committed API
+surface snapshot `sdk-surface.generated.md` (`npm run sdk-surface`) and the
+table of what the worker does with each SDK message (`SDK_MESSAGES` in
+`src/runner/triage.ts`) both fail the worker's checks until reviewed.
+
 Each session runs one `query()` on the main thread with: `cwd` the
 `SessionConfig.cwds` entry of `default_device`; `settingSources: ['user',
 'project', 'local']`; the `claude_code` preset system prompt, with a section

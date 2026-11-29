@@ -3,6 +3,7 @@ import { SessionEvent_Kind as Kind } from "@circus/proto/circus/v1/session_pb";
 import { PublishEventsSchema, PublishEvents_EventSchema, type PublishEvents_Event } from "@circus/proto/circus/v1/worker_link_pb";
 import type { Logger } from "../log.js";
 import { RejectedError, type SessionOps } from "./ops.js";
+import { dispositionOf } from "./triage.js";
 
 export { Kind };
 
@@ -61,38 +62,22 @@ export function isInterruptAnnotation(message: Record<string, unknown>): boolean
 }
 
 /**
- * The view event an SDK message is forwarded as, or undefined for messages
- * the view does not show (system/init, status, lifecycle, ...). The payload
- * is the SDK message JSON unchanged, except that the CLI's annotation of a
- * user's interrupt is marked as the user_interrupt note the fake worker
- * publishes (not when the worker interrupted the turn itself).
+ * The view event an SDK message is forwarded as (its view in SDK_MESSAGES),
+ * or undefined for messages the view does not show (system/init, status,
+ * lifecycle, ...). The payload is the SDK message JSON unchanged, except
+ * that the CLI's annotation of a user's interrupt is marked as the
+ * user_interrupt note the fake worker publishes (not when the worker
+ * interrupted the turn itself).
  */
 export function sdkEvent(
   message: Record<string, unknown>, options: { interruptNote?: boolean } = {},
 ): { kind: Kind; json: string; ephemeral: boolean } | undefined {
-  switch (message.type) {
-    case "assistant":
-      return { kind: Kind.ASSISTANT, json: JSON.stringify(message), ephemeral: false };
-    case "stream_event":
-      return { kind: Kind.ASSISTANT, json: JSON.stringify(message), ephemeral: true };
-    case "user": {
-      const note = (options.interruptNote ?? true) && isInterruptAnnotation(message);
-      const payload = note ? { ...message, isSynthetic: true, circus_note: "user_interrupt" } : message;
-      return { kind: Kind.USER, json: JSON.stringify(payload), ephemeral: false };
-    }
-    case "result":
-      return { kind: Kind.RESULT, json: JSON.stringify(message), ephemeral: false };
-    case "system":
-      switch (message.subtype) {
-        case "permission_denied":
-          return { kind: Kind.PERMISSION_DENIED, json: JSON.stringify(message), ephemeral: false };
-        case "task_started":
-          return { kind: Kind.BGTASK_STARTED, json: JSON.stringify(message), ephemeral: false };
-        case "task_notification":
-          return { kind: Kind.BGTASK_ENDED, json: JSON.stringify(message), ephemeral: false };
-      }
-  }
-  return undefined;
+  const disposition = dispositionOf(message);
+  const view = disposition === "ignored" ? undefined : disposition?.view;
+  if (!view) return undefined;
+  const note = message.type === "user" && (options.interruptNote ?? true) && isInterruptAnnotation(message);
+  const payload = note ? { ...message, isSynthetic: true, circus_note: "user_interrupt" } : message;
+  return { kind: view.kind, json: JSON.stringify(payload), ephemeral: view.ephemeral === true };
 }
 
 export const MAX_BATCH_EVENTS = 128;

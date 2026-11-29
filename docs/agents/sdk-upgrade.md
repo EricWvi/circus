@@ -1,0 +1,180 @@
+# Upgrading the Claude Agent SDK
+
+The worker pins `@anthropic-ai/claude-agent-sdk` in `worker/package.json`
+(see "Claude Agent SDK" in `worker/README.md`); each SDK release bundles one
+Claude Code version, the only one the worker installs and runs. An upgrade
+should tell us what the SDK newly supports, not only whether our code still
+compiles. Much of it is only stated in doc comments of `sdk.d.ts` (new
+message subtypes, control requests the `Query` object implements without
+declaring them, new options, `system/init` capabilities), so the upgrade
+checks four layers.
+
+## 1. Surface snapshot
+
+`worker/sdk-surface.generated.md` records the SDK's API surface with every
+item's doc comment: the SDK and Claude Code versions, every `SDKMessage`
+member by discriminant with its fields (and the union aliases it is reached
+through, such as `SDKResultMessage`, with their docs), every control request
+(`SDKControlRequestInner`) with the method that sends it and its response
+type, the control requests `sdk.mjs` sends that the union does not list,
+every type of `sdk.d.ts` whose name ends in `Response` or `Result` (so a
+response changes in the diff even when no request is linked to it), the
+`Query` methods, the `Options` keys, `BUILTIN_TOOL_NAMES` and every tool
+input schema of `sdk-tools.d.ts`.
+
+Names are resolved with the checker, through aliases, intersections,
+extended interfaces and merged declarations of the SDK's own files, so an
+equivalent refactor of the declarations does not change the content. A
+response type is the one named after the request (`SDKControl<Name>Response`),
+else the declared type the sending `Query` method resolves to, else that
+method's return type as text, else "not declared"; which method sends which
+subtype is found by scanning the bundled `sdk.mjs` for
+`request({subtype:"..."})` calls (a heuristic: a request built elsewhere,
+such as `initialize`, shows as sent by no method). The script fails when
+a section that should be large (`SDKMessage`, control requests, the
+`sdk.mjs` scan, responses and results, `Query`, `Options`, tool inputs)
+comes out small or empty.
+
+The snapshot is a review aid, not a proof. Known gaps: a base type with
+type arguments (`extends Base<string>`, `Base<T> & {...}`) and any type
+declared outside the SDK's own files are kept as text, not expanded; a
+response that a method returns wrapped (`Promise<X[]>`, `Promise<A | B>`)
+or that comes back through an option callback is not linked to its
+request (it is still listed under "Responses and results" if its name
+ends in `Response` or `Result`).
+
+Regenerate it with `npm -w @circus/worker run sdk-surface`
+(`worker/scripts/sdk-surface.mjs`). `worker/test/sdk-surface.test.ts` fails
+while the committed file differs from what the installed SDK gives, so a
+bump fails `npm -w @circus/worker test` until the snapshot is regenerated;
+commit its diff with the bump. A missing snapshot fails the same way. The
+test runs the script in a child process (`--stdout`) in its own process
+group, which is killed after 30 s, so a hung compiler fails the test
+instead of hanging the run or staying behind. The file is
+LF only (`.gitattributes`). The script reads the declarations with
+TypeScript's `typescript/unstable/sync` API; when a TypeScript upgrade
+breaks it, fix the script rather than the snapshot.
+
+It is Markdown, not JSON, because the diff is read by people: doc comments
+keep their source lines, so a changed sentence shows as that line, and
+type text needs no escaping. Fields keep their declared order; messages,
+control requests, tools and the members of union aliases are sorted by
+name, so a reordered union is no diff.
+
+Read the whole diff. What matters:
+
+- **New message types or subtypes** (`### ` headings under `SDKMessage`):
+  each also fails the compile-time triage below.
+- **New control requests or Query methods**: a request may be implemented by
+  the SDK before `Query` declares a method for it (`get_task_output` was;
+  `sdk.mjs` had `getTaskOutput`): look for "not declared on `Query`" and the
+  section of requests not in `SDKControlRequestInner`.
+- **New `Options` keys**, notably ones that change what the CLI sends (for
+  example `perTaskStopAffordance`).
+- **Changed doc comments** of anything the worker uses: a field that is now
+  absent in some case, a message whose order or meaning changed, a
+  capability that now gates a behaviour.
+- **New tool input fields and new built-in tools**: what the Web UI renders
+  and what approvals show (`AskUserQuestion` especially).
+
+## 2. Compile-time triage
+
+`SDK_MESSAGES` in `worker/src/runner/triage.ts` gives every SDK message
+discriminant a disposition: forwarded to the view as which event, handled
+by the runner (`SessionRunner.#onMessage` in `worker/src/runner/runner.ts`)
+and how, or deliberately ignored. A discriminant is the message's `type`,
+or `<type>/<subtype>` for a message with a `subtype` field (system and
+result messages: `system/init`, `result/success`, `result/error_max_turns`,
+...; an optional subtype gives one key per value). The table is checked against
+the SDK's `SDKMessage` union with
+`satisfies Record<SdkDiscriminant, Disposition>`, so after a bump `tsc`
+(`npm -w @circus/worker run typecheck`, also `task lint`) fails:
+
+- `Property '"system/<new>"' is missing ...` (or `"result/<new>"`): the
+  SDK added a message or a result subtype. Read
+  its doc comment in the snapshot and decide: ignored (the default when the
+  view does not need it; say why if not obvious), forwarded (a view event
+  kind, which needs the control plane and the Web UI to know it), or
+  handled by the runner (write the handling in `#onMessage`).
+- `Object literal may only specify known properties, and '"..."' does not
+  exist`: the SDK removed or renamed one; drop or rename the entry and its
+  handling.
+- `Type '"none"' is not assignable to type '"<name>"'`: the SDK now
+  declares a message listed in `Undeclared` (messages the CLI sends and the
+  SDK passes on without declaring them, such as `command_lifecycle`); move
+  it out of `Undeclared`.
+- An error at `unkeyable` naming a member type: its `type` or `subtype` is
+  not a string literal (`string`, a template literal type, a number, a
+  subtype that can only be `undefined`), or its `type` contains `/`, so no
+  run-time key could tell it apart. An error at `mixed` naming a type: it has members
+  both with and without a subtype. Neither can be keyed as is: extend
+  `triage.ts` deliberately.
+
+A new result subtype is a result to the runner whatever its key: the turn
+ends `STOPPED` (or `ERROR`) when `terminal_reason` says it was aborted,
+else `COMPLETED` only for `success` without `is_error`, `ERROR` otherwise.
+Give it the shared `RESULT` disposition unless it needs more.
+
+Forwarded entries drive `sdkEvent` (`worker/src/runner/events.ts`); runner
+entries describe code in `#onMessage`, so keep the two in step.
+
+## 3. Run-time feature detection
+
+Implemented: a message the table does not know (the CLI sends something
+the types lack) is ignored and logged once per worker process per kind:
+`unknown SDK message ignored`, with `type`, `subtype` and
+`claude_code_version`, never the payload. Only a string `type` without `/`
+(and, for system messages, a string `subtype`) is looked up; anything else
+is unknown. A result whose subtype the table does not know (new, missing
+or not a string) is handled as every result is: forwarded, and the turn
+settled by the rules above (so `STOPPED` or `ERROR`, as it is not a
+`success`); it is logged as `unknown SDK result subtype handled as a
+result`. Kinds are told apart by their whole values; logged values are cut
+to 128 characters. At most 1024 kinds are logged per process: after that
+one `too many unknown SDK message kinds` line, and later new kinds are not
+logged. Search worker logs for these after an
+upgrade.
+
+**Planned, not implemented:** record `system/init`'s `capabilities` (the
+CLI's own feature list; its doc says to feature-detect instead of
+version-sniffing) and `claude_code_version` per session, and gate behaviour
+on a capability rather than on a version wherever a capability exists (for
+example `interrupt_receipt_v1` for the interrupt response).
+
+## 4. Live probe
+
+**Planned, not implemented:** a script that runs the bundled CLI through
+the SDK on fixed scenarios (a background Bash with output polling and stop,
+a subagent, an interrupt, an approval, an AskUserQuestion), records the raw
+message stream with run-specific values (ids, paths, times) replaced by
+placeholders, and diffs it against the previous version's recording. It
+costs API usage, so it runs by hand on each upgrade.
+
+Until then: the replayed recordings in `worker/test/fixtures/sdk/` (see
+its README) are made against a fake Messages API and are to be re-recorded
+when the SDK version changes. Also read the upstream changelog entries of
+the SDK and of Claude Code between the two versions.
+
+## Checklist
+
+1. Bump `@anthropic-ai/claude-agent-sdk` in `worker/package.json` (and its
+   peers `@anthropic-ai/sdk`, `@modelcontextprotocol/sdk`, `zod` if it
+   requires), then `npm install` at the repository root so
+   `package-lock.json` has the new SDK and platform packages.
+2. `npm -w @circus/worker run manifest` (rewrites the ignored
+   `worker/src/agents/claude-code.generated.ts`; build, typecheck and test
+   run it too) and `npm -w @circus/worker run sdk-surface`.
+3. `npm -w @circus/worker run typecheck`; triage every error in
+   `SDK_MESSAGES` (layer 2) and fix other type errors.
+4. Read the surface diff (layer 1) and the changelogs; note what is new
+   and what the worker should use.
+5. Update the version references: `worker/README.md`, the recordings in
+   `worker/test/fixtures/sdk/` (re-recorded), and tests that name the
+   versions (`git grep` the old SDK and Claude Code versions).
+6. `npm -w @circus/worker test`, then the CI gate: `task lint test
+   check-gen` and `task e2e`.
+7. Probe (layer 4) once it exists; meanwhile check the worker log for
+   `unknown SDK message ignored` and `unknown SDK result subtype` while
+   using a session.
+8. Note the findings (new features, changed semantics, follow-up work) in
+   the commit or the change's description.

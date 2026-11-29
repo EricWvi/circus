@@ -36,6 +36,7 @@ import { PROVIDER_DEFAULT_MODEL, launchPlan } from "./launch.js";
 import { ledgerNoteKinds, ledgerPrompt } from "./ledger.js";
 import { PushQueue } from "./push.js";
 import { RetainedBudget, TranscriptLostError, TranscriptStore } from "./store.js";
+import { isResult, triage } from "./triage.js";
 
 export type QueryFactory = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => Query;
 
@@ -795,12 +796,15 @@ export class SessionRunner {
   }
 
   async #onMessage(message: SDKMessage & Record<string, unknown>): Promise<void> {
-    const subtype = message.type === "system" ? message.subtype as string : "";
-    if (message.type === "system" && subtype === "init") {
+    // What to do with each kind of message is listed in SDK_MESSAGES.
+    const triaged = triage(message, this.#log);
+    if (!triaged || triaged.disposition === "ignored") return;
+    const { key, disposition } = triaged;
+    if (key === "system/init") {
       if (!this.#turn && !this.#silentInit(message)) await this.#startTurn(resultUuids(message));
       return;
     }
-    if ((message.type as string) === "command_lifecycle") {
+    if (key === "command_lifecycle") {
       const uuid = (message.command_uuid ?? message.uuid) as string | undefined;
       if (uuid && this.#pushed.has(uuid) && (message.state === "queued" || message.state === "started")) this.#announced.add(uuid);
       // A cancelled input runs no turn: it no longer holds off the bound,
@@ -812,23 +816,27 @@ export class SessionRunner {
     }
     if (this.#quiet) {
       // The silent notes' own result: no model call, no turn, nothing to show.
-      if (message.type === "result") {
+      if (isResult(key)) {
         this.#quiet = false;
         this.#silentResult(message);
         return;
       }
       // A model call after all: a real turn starts. Other system messages
       // (status, task events) leave the notes silent.
-      if (["assistant", "stream_event", "user"].includes(message.type)) this.#quiet = false;
+      if (key === "assistant" || key === "stream_event" || key === "user") this.#quiet = false;
     }
-    if (!this.#turn && ["assistant", "stream_event", "user", "result"].includes(message.type)) await this.#startTurn();
+    if (!this.#turn && (key === "assistant" || key === "stream_event" || key === "user" || isResult(key))) await this.#startTurn();
     // Task events are published by #task, for background tasks only.
-    const event = subtype.startsWith("task_") ? undefined : sdkEvent(message, { interruptNote: !this.#turn?.workerAbort });
+    const event = disposition.view?.byRunner ? undefined : sdkEvent(message, { interruptNote: !this.#turn?.workerAbort });
     if (event) {
       this.#publisher.add(event.kind, event.json, event.ephemeral);
       await this.#publisher.drained();
     }
-    switch (message.type) {
+    if (isResult(key)) {
+      await this.#endTurn(message);
+      return;
+    }
+    switch (key) {
       case "assistant":
         // The query's login no longer works (an expired copied token): the
         // next input starts a new query, which copies the current login.
@@ -837,28 +845,22 @@ export class SessionRunner {
           if (!this.#toolUses.get(use.id)) this.#toolUses.remember(use.id, { tool: use.name, input: use.input, agentId: "" });
         }
         break;
-      case "result":
-        await this.#endTurn(message);
+      case "system/permission_denied":
+        await this.#denied(message);
         break;
-      case "system":
-        switch (subtype) {
-          case "permission_denied":
-            await this.#denied(message);
-            break;
-          case "task_started":
-          case "task_updated":
-          case "task_notification":
-            await this.#task(subtype, message);
-            break;
-          case "mirror_error":
-            this.#mirrorError(message);
-            break;
-          case "informational":
-            if (message.tag === "auto_mode_no_server_check") {
-              this.#publisher.add(Kind.ERROR, errorPayload(clipUtf8(String(message.content ?? ""), 4096)));
-            }
-            break;
+      case "system/task_started":
+      case "system/task_updated":
+      case "system/task_notification":
+        await this.#task(key, message);
+        break;
+      case "system/mirror_error":
+        this.#mirrorError(message);
+        break;
+      case "system/informational":
+        if (message.tag === "auto_mode_no_server_check") {
+          this.#publisher.add(Kind.ERROR, errorPayload(clipUtf8(String(message.content ?? ""), 4096)));
         }
+        break;
     }
   }
 
@@ -1648,11 +1650,11 @@ export class SessionRunner {
    * and recorded with the control plane; a foreground task is kept only
    * until its turn ends, and published if it moves to the background.
    */
-  async #task(subtype: string, message: Record<string, unknown>): Promise<void> {
+  async #task(key: "system/task_started" | "system/task_updated" | "system/task_notification", message: Record<string, unknown>): Promise<void> {
     const taskId = typeof message.task_id === "string" ? message.task_id : "";
     if (!taskId) return;
     let task = this.#tasks.get(taskId);
-    if (subtype === "task_started") {
+    if (key === "system/task_started") {
       if (message.ambient === true || task || this.#tasks.size >= MAX_TRACKED) return;
       const json = JSON.stringify(message);
       task = {
@@ -1668,7 +1670,7 @@ export class SessionRunner {
         this.#publisher.add(Kind.BGTASK_STARTED, json);
         task.published = true;
       }
-    } else if (subtype === "task_updated") {
+    } else if (key === "system/task_updated") {
       const patch = message.patch as { is_backgrounded?: unknown } | undefined;
       if (!task || task.backgrounded || patch?.is_backgrounded !== true) return;
       task.backgrounded = true;

@@ -8,6 +8,7 @@
   },
   "scripts": {
     "manifest": "node scripts/agent-manifest.mjs",
+    "sdk-surface": "node scripts/sdk-surface.mjs",
     "build": "npm -w @circus/proto run build && node scripts/agent-manifest.mjs && tsc -p tsconfig.json",
     "typecheck": "npm -w @circus/proto run build && node scripts/agent-manifest.mjs && tsc --noEmit -p tsconfig.test.json",
     "test": "npm -w @circus/proto run build && node scripts/agent-manifest.mjs && vitest run"
