@@ -22,7 +22,7 @@ import { isValidElement } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
-import { CodeBlock } from "./code-block";
+import { CodeBlock, type CodeBlockPreview } from "./code-block";
 
 export type ToolProps = ComponentProps<typeof Collapsible>;
 
@@ -44,6 +44,8 @@ export type ToolState = ToolPart["state"] | "output-interrupted";
 export type ToolHeaderProps = {
   title?: string;
   className?: string;
+  // False for a card that is always open: the header is no toggle.
+  collapsible?: boolean;
 } & (
   | { type: ToolUIPart["type"]; state: ToolState; toolName?: never }
   | {
@@ -88,12 +90,32 @@ export const ToolHeader = ({
   type,
   state,
   toolName,
+  collapsible = true,
   ...props
 }: ToolHeaderProps) => {
   const { t } = useTranslation();
   const derivedName =
     type === "dynamic-tool" ? toolName : type.split("-").slice(1).join("-");
+  const heading = (
+    <div className="flex min-w-0 items-center gap-2">
+      <WrenchIcon className="size-4 shrink-0 text-muted-foreground" />
+      <span className="truncate font-medium text-sm">
+        {title ?? derivedName}
+      </span>
+      {getStatusBadge(state, t)}
+    </div>
+  );
 
+  if (!collapsible) {
+    return (
+      <div
+        className={cn("flex w-full items-center gap-4 p-3", className)}
+        {...props}
+      >
+        {heading}
+      </div>
+    );
+  }
   return (
     <CollapsibleTrigger
       className={cn(
@@ -102,13 +124,7 @@ export const ToolHeader = ({
       )}
       {...props}
     >
-      <div className="flex min-w-0 items-center gap-2">
-        <WrenchIcon className="size-4 shrink-0 text-muted-foreground" />
-        <span className="truncate font-medium text-sm">
-          {title ?? derivedName}
-        </span>
-        {getStatusBadge(state, t)}
-      </div>
+      {heading}
       <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
     </CollapsibleTrigger>
   );
@@ -147,12 +163,15 @@ export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
 export type ToolOutputProps = ComponentProps<"div"> & {
   output: ToolPart["output"];
   errorText: ToolPart["errorText"];
+  // Offers to enlarge the output when it doesn't fit.
+  preview?: CodeBlockPreview;
 };
 
 export const ToolOutput = ({
   className,
   output,
   errorText,
+  preview,
   ...props
 }: ToolOutputProps) => {
   const { t } = useTranslation();
@@ -168,6 +187,7 @@ export const ToolOutput = ({
         capHeight
         code={JSON.stringify(output, null, 2)}
         language="json"
+        preview={preview}
         scrollLabel={t("session.tool.result")}
       />
     );
@@ -177,6 +197,7 @@ export const ToolOutput = ({
         capHeight
         code={output}
         language="json"
+        preview={preview}
         scrollLabel={t("session.tool.result")}
       />
     );

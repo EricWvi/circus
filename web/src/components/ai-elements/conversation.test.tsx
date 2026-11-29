@@ -12,12 +12,23 @@ import { Conversation, ConversationContent, ConversationScrollButton, endPadding
 const context = createRef<StickToBottomContext>()
 const stick = () => context.current as StickToBottomContext
 
-function View({ defaultOpen = false, children = "details" }: { defaultOpen?: boolean; children?: ReactNode }) {
+/** `item` names the card, and a new `renderKey` renders it anew. */
+function View({
+  defaultOpen = false,
+  children = "details",
+  item,
+  renderKey,
+}: {
+  defaultOpen?: boolean
+  children?: ReactNode
+  item?: string
+  renderKey?: string
+}) {
   return (
     <Conversation contextRef={context}>
       <ConversationContent>
         <p>before</p>
-        <Collapsible defaultOpen={defaultOpen}>
+        <Collapsible key={renderKey} defaultOpen={defaultOpen} data-tool-call={item}>
           <CollapsibleTrigger>card</CollapsibleTrigger>
           <CollapsibleContent>{children}</CollapsibleContent>
         </Collapsible>
@@ -283,6 +294,24 @@ describe("Conversation", () => {
       view.observe()
       expect(stick().state.isAtBottom).toBe(false)
       expect(view.scroll.scrollTop).toBe(400)
+    })
+
+    it("finds a card rendered anew again by its id, and keeps holding it", () => {
+      vi.stubGlobal("ResizeObserver", FakeResizeObserver)
+      const rendered = render(<View item="tool:1" renderKey="flat" />)
+      const view = layout()
+      fireEvent.click(view.trigger)
+      // Its turn ends: the card moves into its group, under the group's header.
+      rendered.rerender(<View item="tool:1" renderKey="grouped" />)
+      const again = screen.getByRole("button", { name: "card" })
+      expect(again).not.toBe(view.trigger)
+      vi.spyOn(again, "getBoundingClientRect").mockImplementation(
+        () => ({ top: 550 - view.scroll.scrollTop, height: 40, bottom: 590 - view.scroll.scrollTop }) as DOMRect,
+      )
+      view.resize(1100)
+      view.observe()
+      expect(view.scroll.style.overflowAnchor).toBe("none")
+      expect(again.getBoundingClientRect().top).toBe(150)
     })
 
     it("is let go as soon as the reader reaches to scroll", () => {

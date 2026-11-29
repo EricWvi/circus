@@ -1094,3 +1094,120 @@ describe("a turn that fails", () => {
     expect(t.events[1]).toMatchObject({ failed: true })
   })
 })
+
+describe("the open turn's events", () => {
+  it("are those added since the turn started, and none once it ended", () => {
+    const events = raw("tool")
+    const running = run(until(events, (e) => e.kind === "user" && e.payloadJson.includes("tool_result")))
+    const [message] = ofKind(running, "user_message")
+    const [tool] = tools(running)
+    // The message was accepted before the turn started.
+    expect([...running.openTurnEvents!]).toEqual([tool.id])
+    expect(running.openTurnEvents!.has(message.id)).toBe(false)
+    const done = run(events)
+    expect(done.openTurnEvents).toBeNull()
+  })
+
+  it("start again with each turn, streamed blocks included", () => {
+    const events = raw("approve")
+    const second = events.findLastIndex((e) => e.kind === "turn_started")
+    const firstTurn = run(events.slice(0, second))
+    expect(firstTurn.openTurnEvents).toBeNull()
+    const [denied] = tools(firstTurn)
+    const retrying = run(until(events.slice(second), (e) => e.kind === "result"), firstTurn)
+    const open = retrying.openTurnEvents!
+    expect(open.has(denied.id)).toBe(false)
+    const [, retry] = tools(retrying)
+    expect(open.has(retry.id)).toBe(true)
+    const after = retrying.events.slice(retrying.events.indexOf(retry))
+    expect(after.map((e) => e.kind)).toContain("assistant_text")
+    for (const e of after) expect(open.has(e.id)).toBe(true)
+  })
+
+  it("take in a block that streamed before its turn started once it is durable", () => {
+    const events = raw("text")
+    const started = events.findIndex((e) => e.kind === "turn_started")
+    const durable = events.findIndex((e) => e.kind === "assistant" && !e.ephemeral)
+    // The live stream got ahead of the turn's start; durable events keep their order.
+    const early = events.slice(started, durable).filter((e) => e.ephemeral)
+    const reordered = [
+      ...events.slice(0, started),
+      ...early,
+      ...events.slice(started, durable).filter((e) => !e.ephemeral),
+      ...events.slice(durable),
+    ]
+    const at = reordered.findIndex((e) => e.kind === "assistant" && !e.ephemeral)
+    const streamed = run(reordered.slice(0, at))
+    const [text] = ofKind(streamed, "assistant_text")
+    expect(text.streaming).toBe(true)
+    expect(streamed.openTurnEvents!.has(text.id)).toBe(false)
+    const durableText = run(reordered.slice(at, at + 1), streamed)
+    const [saved] = ofKind(durableText, "assistant_text")
+    expect(saved.id).toBe(text.id)
+    expect(saved.streaming).toBeUndefined()
+    expect(durableText.openTurnEvents!.has(text.id)).toBe(true)
+  })
+
+  it("end with the session stopped, without any other end", () => {
+    const events = raw("tool")
+    const running = run(until(events, (e) => e.kind === "result"))
+    expect(running.openTurnEvents).not.toBeNull()
+    const stopped = run(
+      [
+        {
+          seq: running.lastSeq + 1,
+          tsUnixMs: Date.parse("2026-11-21T10:01:00Z"),
+          kind: "session_state",
+          payloadJson: JSON.stringify({ state: "stopped", reason: "user" }),
+          ephemeral: false,
+          truncated: false,
+        },
+      ],
+      running,
+    )
+    expect(stopped.openTurnEvents).toBeNull()
+  })
+
+  it("end with a stop or an interruption too", () => {
+    expect(run(raw("interrupt_tool")).openTurnEvents).toBeNull()
+    expect(run(raw("crash")).openTurnEvents).toBeNull()
+    expect(run(raw("stop")).openTurnEvents).toBeNull()
+  })
+})
+
+describe("approvals that outlast their turn", () => {
+  it("are the calls still waiting for approval when the turn ended", () => {
+    for (const scenario of ["approve", "deny", "approval_expired"] as const) {
+      const t = run(raw(scenario))
+      const [first] = tools(t)
+      expect([...t.approvalsAfterTurn]).toEqual([first.id])
+    }
+  })
+
+  it("include an approval asked for after its turn ended", () => {
+    const events = raw("approve")
+    const pending = events.findIndex((e) => e.kind === "approval_pending")
+    const result = events.findIndex((e) => e.kind === "result")
+    // The request arrives once the turn is over.
+    const late = [...events.slice(0, pending), ...events.slice(pending + 1, result + 1), events[pending]]
+    const t = run(late.map((e, i) => ({ ...e, seq: e.seq > 0 ? i + 1 : 0 })))
+    const [first] = tools(t)
+    expect(first.status).toBe("awaiting_approval")
+    expect(t.approvalsAfterTurn.has(first.id)).toBe(true)
+  })
+
+  it("include a turn's approvals once the next turn starts without the turn's end recorded", () => {
+    // Its RESULT never reached the stream: the server ended the turn.
+    const events = raw("approve").filter((e) => e.kind !== "result")
+    const second = events.findLastIndex((e) => e.kind === "turn_started")
+    const decided = run(events.slice(0, second))
+    const [first] = tools(decided)
+    expect(first.approval?.decision).toBe("approved")
+    expect(decided.approvalsAfterTurn.has(first.id)).toBe(false)
+    expect(run(events.slice(second, second + 1), decided).approvalsAfterTurn.has(first.id)).toBe(true)
+  })
+
+  it("are none for calls that ran", () => {
+    expect(run(raw("tool")).approvalsAfterTurn.size).toBe(0)
+  })
+})

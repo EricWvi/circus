@@ -25,6 +25,8 @@ import {
   ConversationEmptyState,
   ConversationScrollButton,
 } from "@/components/ai-elements/conversation"
+import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
+import { CodeScrollContext } from "@/components/ai-elements/code-preview-context"
 import { Shimmer } from "@/components/ai-elements/shimmer"
 import { SessionProviderPicker } from "@/components/model-providers/provider-picker"
 import { PageHeader } from "@/components/page-header"
@@ -33,6 +35,8 @@ import { StatusBadge, WorkspaceBadge } from "@/components/status-dot"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
 import { currentQueueReason, fixedOnProvidersSection, queueReasonText } from "@/lib/queue-reason"
 import { withOutbox } from "@/lib/session-events/outbox"
+import { groupOpen, itemOpen, previewOpened, setGroupOpen, setItemOpen } from "@/lib/session-events/tool-cards"
+import { conversationRows } from "@/lib/session-events/tool-groups"
 import { approvalLapsed, showsTurnFailure, turnRunning } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
 import { projectPath } from "@/lib/tree"
@@ -41,14 +45,17 @@ import { useOutbox, useOutboxMessages } from "@/state/outbox-context"
 import { currentWorkerDisconnectedAt } from "@/lib/worker-link"
 import { currentWorkspace, workspaceBlocks, workspaceEventText } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
+import { codeScrollMemory, useToolCards } from "@/state/tool-cards"
 import { useSessionWatch } from "@/state/use-session-watch"
 
 import { ConnectionBanner } from "./connection-banner"
 import { EventItem, TurnErrorRow } from "./event-list"
+import { KeepPlaceOnRegroup } from "./keep-place"
 import { SessionMenu } from "./session-menu"
 import { BrokenCard, GoneNotice, StoppedNotice, WorkerDisconnectedNotice } from "./session-notices"
 import { SessionPrompt } from "./session-prompt"
 import { SessionPermissionMode } from "./permission-mode"
+import { ToolGroup } from "./tool-group"
 import { LedgerButton, SessionLedgerSheet } from "./session-ledger"
 import { WorkspaceBanner, WorkspaceComposerNote } from "./workspace-banner"
 
@@ -68,6 +75,8 @@ export function SessionView({ project, session }: { project: Project; session: S
     for (const e of transcript.events) if (e.kind === "user_message" && e.clientMsgId) shown.add(e.clientMsgId)
     outbox.forget(sessionId, shown)
   }, [outbox, sessionId, transcript.events, outboxMessages])
+  const [cards, updateCards] = useToolCards(sessionId)
+  const codeScroll = useMemo(() => codeScrollMemory(sessionId), [sessionId])
 
   const interrupt = useInterrupt()
   const stopSession = useStopSession()
@@ -125,6 +134,21 @@ export function SessionView({ project, session }: { project: Project; session: S
   const lapsed = (approval: ApprovalRequest) => approvalLapsed(approval, session, now)
 
   const busy = turnRunning(transcript, session)
+  // The running turn's tool calls one by one, open; those of turns that
+  // ended in groups, closed (see tool-groups.ts and tool-cards.ts). A turn
+  // whose end never reached the stream ends when the server says so.
+  const openTurn = busy ? transcript.openTurnEvents : null
+  // Approvals that outlast their turn stay where they are as their own
+  // cards; for a turn the server ended without its end reaching the
+  // stream, any approval of it.
+  const unrecordedTurn = busy ? null : transcript.openTurnEvents
+  const standalone = useMemo(() => {
+    if (!unrecordedTurn) return transcript.approvalsAfterTurn
+    const ids = new Set(transcript.approvalsAfterTurn)
+    for (const e of transcript.events) if (e.kind === "tool_call" && e.approval && unrecordedTurn.has(e.id)) ids.add(e.id)
+    return ids
+  }, [unrecordedTurn, transcript.approvalsAfterTurn, transcript.events])
+  const rows = useMemo(() => conversationRows(events, openTurn, standalone), [events, openTurn, standalone])
   // A pending approval or question is what the user has to act on, whatever runs.
   const state =
     busy && session.state !== "awaiting_approval" ? "running" : waitingFor(session.state, events, lapsed)
@@ -301,75 +325,101 @@ export function SessionView({ project, session }: { project: Project; session: S
         />
       )}
 
-      <Conversation className="min-h-0">
-        <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-6 pb-16">
-          {events.length === 0 ? (
-            // A session with turns is loading its history: blank, not "no messages".
-            session.turnCount === 0 && (
-              <ConversationEmptyState
-                className="min-h-[50vh]"
-                icon={<MessageSquareDashedIcon className="size-8" />}
-                title={t("session.noMessages")}
-                description={t("session.noMessagesHint", { device: session.device })}
-              />
-            )
-          ) : (
-            events.map((event) => (
-              <EventItem
-                key={event.id}
-                event={event}
-                projectId={project.projectId}
-                deviceName={session.device}
-                actionsDisabledReason={disconnected}
-                approvalDisabledReason={approvalBlocked}
-                questionDisabledReason={questionBlocked}
-                interruptedActions={
-                  event.id === interruptId
-                    ? {
-                        onRetry: () => {
-                          const text = interruptedTurnInput(events)
-                          if (text !== null) send(text)
-                          focusComposer()
-                        },
-                        onContinue: () => {
-                          send(t("session.continuePrompt"))
-                          focusComposer()
-                        },
-                        disabledReason: disconnected,
+      <CodePreviewProvider>
+        <CodeScrollContext.Provider value={codeScroll}>
+          <Conversation className="min-h-0">
+            <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-6 pb-16">
+              {events.length === 0 ? (
+                // A session with turns is loading its history: blank, not "no messages".
+                session.turnCount === 0 && (
+                  <ConversationEmptyState
+                    className="min-h-[50vh]"
+                    icon={<MessageSquareDashedIcon className="size-8" />}
+                    title={t("session.noMessages")}
+                    description={t("session.noMessagesHint", { device: session.device })}
+                  />
+                )
+              ) : (
+                rows.map((row) => {
+                  if (row.kind === "tool_group") {
+                    return (
+                      <ToolGroup
+                        key={row.id}
+                        id={row.id}
+                        items={row.items}
+                        toolCalls={row.toolCalls}
+                        open={groupOpen(cards, row)}
+                        onOpenChange={(open) => updateCards((s) => setGroupOpen(s, row.id, open))}
+                        itemOpen={(item) => itemOpen(cards, item, false)}
+                        onItemOpenChange={(item, open) => updateCards((s) => setItemOpen(s, item.id, open, false))}
+                      />
+                    )
+                  }
+                  const { event, live } = row
+                  const card = event.kind === "tool_call" || event.kind === "reasoning"
+                  return (
+                    <EventItem
+                      key={event.id}
+                      event={event}
+                      open={card ? itemOpen(cards, event, live) : undefined}
+                      onOpenChange={card ? (open) => updateCards((s) => setItemOpen(s, event.id, open, live)) : undefined}
+                      onPreview={() => updateCards((s) => previewOpened(s, event.id, openTurn))}
+                      projectId={project.projectId}
+                      deviceName={session.device}
+                      actionsDisabledReason={disconnected}
+                      approvalDisabledReason={approvalBlocked}
+                      questionDisabledReason={questionBlocked}
+                      interruptedActions={
+                        event.id === interruptId
+                          ? {
+                              onRetry: () => {
+                                const text = interruptedTurnInput(events)
+                                if (text !== null) send(text)
+                                focusComposer()
+                              },
+                              onContinue: () => {
+                                send(t("session.continuePrompt"))
+                                focusComposer()
+                              },
+                              disabledReason: disconnected,
+                            }
+                          : undefined
                       }
-                    : undefined
-                }
-                onRetrySend={(clientMsgId) => {
-                  outbox.retry(clientMsgId).catch(() => {})
-                }}
-                onDecide={(approvalId, approve) => act(resolveApproval, { sessionId, approvalId, approve })}
-                onResolveQuestion={resolveQuestion}
-              />
-            ))
-          )}
-          {showsTurnFailure(transcript, session, busy) && <TurnErrorRow message="" />}
-          {showWorking && (
-            <div className="text-sm">
-              <Shimmer>{t("session.working")}</Shimmer>
-            </div>
-          )}
-          {waiting && (
-            <QueueNotice
-              reason={queueReason}
-              provider={provider}
-              onChangeProvider={providerBlocked === null ? () => setProviderOpen(true) : undefined}
-            />
-          )}
-          {session.viewTruncated && (
-            <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-              <FileWarningIcon className="mt-px size-3 shrink-0" aria-hidden />
-              {t("session.viewFull")}
-            </p>
-          )}
-        </ConversationContent>
-        <ConversationScrollButton aria-label={t("session.scrollToLatest")} />
-        <KeepBottomOnShrink />
-      </Conversation>
+                      onRetrySend={(clientMsgId) => {
+                        outbox.retry(clientMsgId).catch(() => {})
+                      }}
+                      onDecide={(approvalId, approve) => act(resolveApproval, { sessionId, approvalId, approve })}
+                      onResolveQuestion={resolveQuestion}
+                    />
+                  )
+                })
+              )}
+              <KeepPlaceOnRegroup turn={openTurn === null ? null : transcript.turnNo} />
+              {showsTurnFailure(transcript, session, busy) && <TurnErrorRow message="" />}
+              {showWorking && (
+                <div className="text-sm">
+                  <Shimmer>{t("session.working")}</Shimmer>
+                </div>
+              )}
+              {waiting && (
+                <QueueNotice
+                  reason={queueReason}
+                  provider={provider}
+                  onChangeProvider={providerBlocked === null ? () => setProviderOpen(true) : undefined}
+                />
+              )}
+              {session.viewTruncated && (
+                <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                  <FileWarningIcon className="mt-px size-3 shrink-0" aria-hidden />
+                  {t("session.viewFull")}
+                </p>
+              )}
+            </ConversationContent>
+            <ConversationScrollButton aria-label={t("session.scrollToLatest")} />
+            <KeepBottomOnShrink />
+          </Conversation>
+        </CodeScrollContext.Provider>
+      </CodePreviewProvider>
 
       <div ref={composer} className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-4 pb-4">
         {actionError !== null && (

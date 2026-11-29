@@ -14,6 +14,7 @@ import { NO_RESULT_TOOL_ERROR } from "@/lib/settle"
 import type { ToolCallEvent } from "@/lib/types"
 
 import { NoteDisclosure } from "./note-disclosure"
+import { TOOL_CALL_ATTRIBUTE, toolCallTrigger } from "./tool-anchors"
 import { toolCallPartState } from "./tool-state"
 
 const languageByExtension: Record<string, BundledLanguage> = {
@@ -74,9 +75,17 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function Body({ event }: { event: ToolCallEvent }) {
+function Body({ event, onPreview }: { event: ToolCallEvent; onPreview?: () => void }) {
   const { t } = useTranslation()
   const { tool, input, output, error } = event
+  // A block that doesn't fit can be enlarged; `part` tells the card's blocks apart.
+  const preview = (part: string, title: string) => ({
+    id: `${event.id}:${part}`,
+    title,
+    onOpen: onPreview,
+    // The card closed meanwhile (its turn ended): its toggle, or its group's.
+    focusFallback: () => toolCallTrigger(event.id),
+  })
 
   const errorBlock = error ? (
     <ToolOutput output={undefined} errorText={error} className="[&>div]:p-3" />
@@ -87,11 +96,21 @@ function Body({ event }: { event: ToolCallEvent }) {
       return (
         <>
           <Section label={t("session.tool.command")}>
-            <CodeBlock code={str(input.command)} language="bash" />
+            <CodeBlock
+              code={str(input.command)}
+              language="bash"
+              preview={preview("command", t("session.tool.command"))}
+            />
           </Section>
           {output !== undefined && (
             <Section label={t("session.tool.output")}>
-              <CodeBlock code={output} language="log" capHeight scrollLabel={t("session.tool.output")} />
+              <CodeBlock
+                code={output}
+                language="log"
+                capHeight
+                scrollLabel={t("session.tool.output")}
+                preview={preview("output", t("session.tool.output"))}
+              />
             </Section>
           )}
           {errorBlock}
@@ -107,6 +126,7 @@ function Body({ event }: { event: ToolCallEvent }) {
               showLineNumbers
               capHeight
               scrollLabel={str(input.file_path)}
+              preview={preview("output", str(input.file_path) || t("session.tool.result"))}
             />
           )}
           {errorBlock}
@@ -123,7 +143,7 @@ function Body({ event }: { event: ToolCallEvent }) {
       return (
         <>
           <ToolInput input={input} />
-          <ToolOutput output={output} errorText={error} />
+          <ToolOutput output={output} errorText={error} preview={preview("output", t("session.tool.result"))} />
         </>
       )
   }
@@ -140,15 +160,38 @@ const decisionKeys = {
   expired: "session.tool.approvalExpired",
 } as const
 
-export function ToolCall({ event }: { event: ToolCallEvent }) {
+/**
+ * A tool call's card. Open by default, or as `open` says (with
+ * `onOpenChange`); a card that isn't `collapsible` is always open.
+ * `onPreview` is called when the reader enlarges one of its blocks.
+ */
+export function ToolCall({
+  event,
+  open,
+  onOpenChange,
+  collapsible = true,
+  onPreview,
+}: {
+  event: ToolCallEvent
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  collapsible?: boolean
+  onPreview?: () => void
+}) {
   const { t } = useTranslation()
   const target = summary(event)
   const decision = event.approval?.decision
   const interruption = event.status === "interrupted" ? (event.interruption ?? "cut_off") : undefined
 
   return (
-    <Tool className="mb-0" defaultOpen={false}>
+    <Tool
+      className="mb-0"
+      defaultOpen
+      {...(collapsible ? { open, onOpenChange } : { open: true })}
+      {...{ [TOOL_CALL_ATTRIBUTE]: event.id }}
+    >
       <ToolHeader
+        collapsible={collapsible}
         type="dynamic-tool"
         toolName={event.tool}
         state={toolCallPartState(event)}
@@ -164,6 +207,7 @@ export function ToolCall({ event }: { event: ToolCallEvent }) {
             // other error text comes from the agent and is shown as it is.
             event.error === NO_RESULT_TOOL_ERROR ? { ...event, error: t("session.tool.noResult") } : event
           }
+          onPreview={onPreview}
         />
         {interruption === "stopped_by_user" && event.agentText && (
           <NoteDisclosure label={t("session.tool.toldClaude")} text={event.agentText} />

@@ -28,6 +28,16 @@ export interface Transcript {
   readonly events: readonly SessionEvent[]
   /** A turn has started and its end hasn't arrived yet. */
   readonly turnOpen: boolean
+  /**
+   * While a turn is open, the ids of the view events it added; everything
+   * else belongs to turns that ended. Null while no turn is open.
+   */
+  readonly openTurnEvents: ReadonlySet<string> | null
+  /**
+   * Tool calls whose approval was still pending when their turn ended:
+   * decided later, they stay where they are, never in a group.
+   */
+  readonly approvalsAfterTurn: ReadonlySet<string>
   /** The number of the latest turn that started, 0 before any. */
   readonly turnNo: number
   /**
@@ -78,6 +88,10 @@ interface Internal {
   skipped: Map<string, number>
   /** Tool calls the permission system denied; their error result is not shown. */
   denied: Set<string>
+  /** The ids of the view events added since the open turn started. */
+  turnEvents: Set<string>
+  /** See `Transcript.approvalsAfterTurn`. */
+  approvalsAfterTurn: Set<string>
   /** When a streamed block started, by event id (for thinking time). */
   started: Map<string, number>
   /** The API message being streamed, from its message_start. */
@@ -107,6 +121,8 @@ export const emptyTranscript: Transcript = {
   lastSeq: 0,
   events: [],
   turnOpen: false,
+  openTurnEvents: null,
+  approvalsAfterTurn: new Set(),
   turnNo: 0,
   turnFailureShown: false,
   workspace: null,
@@ -122,6 +138,8 @@ export const emptyTranscript: Transcript = {
     blocks: new Map(),
     skipped: new Map(),
     denied: new Set(),
+    turnEvents: new Set(),
+    approvalsAfterTurn: new Set(),
     started: new Map(),
     streaming: null,
     failedTurn: null,
@@ -297,6 +315,8 @@ class Builder {
       blocks: new Map(i.blocks),
       skipped: new Map(i.skipped),
       denied: new Set(i.denied),
+      turnEvents: new Set(i.turnEvents),
+      approvalsAfterTurn: new Set(i.approvalsAfterTurn),
       started: new Map(i.started),
       streaming: i.streaming,
       failedTurn: i.failedTurn,
@@ -316,6 +336,8 @@ class Builder {
     return {
       lastSeq: this.lastSeq,
       turnOpen: this.turnOpen,
+      openTurnEvents: this.turnOpen ? this.internal.turnEvents : null,
+      approvalsAfterTurn: this.internal.approvalsAfterTurn,
       turnNo: this.turnNo,
       turnFailureShown: this.internal.turnErrors.length > 0 || this.internal.failedTurn !== null,
       workspace: this.workspace,
@@ -344,6 +366,8 @@ class Builder {
       return
     }
     if (existing) order.splice(order.indexOf(event.id), 1)
+    // A block streamed before its turn started belongs to it once durable.
+    this.addedToTurn(event.id)
     const tail = order.findIndex((id) => isStreaming(byId.get(id)!))
     order.splice(tail < 0 ? order.length : tail, 0, event.id)
     byId.set(event.id, event)
@@ -362,13 +386,20 @@ class Builder {
     if (after !== null && i === 0) return this.add(event)
     order.splice(i, 0, event.id)
     byId.set(event.id, event)
+    this.addedToTurn(event.id)
     this.changed = true
+  }
+
+  /** A new view event belongs to the open turn, if one is. */
+  private addedToTurn(id: string) {
+    if (this.turnOpen) this.internal.turnEvents.add(id)
   }
 
   /** Adds a block that starts streaming, after everything else. */
   private addStreaming(event: AssistantTextEvent | ReasoningEvent) {
     this.internal.order.push(event.id)
     this.internal.byId.set(event.id, event)
+    this.addedToTurn(event.id)
     this.changed = true
   }
 
@@ -394,6 +425,7 @@ class Builder {
 
   /** Ends what nothing will finish: running tool calls end, streamed text stays unsaved. */
   private settle(keepStreamedText: boolean, reason?: SettleReason) {
+    this.approvalsOutlastTurn()
     if (!keepStreamedText) this.dropStreaming()
     const events = this.internal.order.map((id) => this.get(id)!)
     const marked = events.map((e): SessionEvent => {
@@ -408,6 +440,20 @@ class Builder {
       if (e !== events[i]) this.put(e)
     })
     this.internal.streaming = null
+  }
+
+  /**
+   * The turn ends: approvals still pending outlast it (see
+   * `Transcript.approvalsAfterTurn`). `unrecorded`: its end never reached
+   * the stream, so any approval of the turn may have been decided after
+   * the server ended it.
+   */
+  private approvalsOutlastTurn(unrecorded = false) {
+    for (const id of unrecorded ? this.internal.turnEvents : this.internal.order) {
+      const e = this.get(id)
+      if (e?.kind !== "tool_call") continue
+      if (e.status === "awaiting_approval" || (unrecorded && e.approval)) this.internal.approvalsAfterTurn.add(id)
+    }
   }
 
   apply(raw: RawSessionEvent) {
@@ -433,7 +479,11 @@ class Builder {
       case "input_accepted":
         return this.inputAccepted(p, at)
       case "turn_started": {
+        // The turn before ended without its end reaching the stream: its
+        // approvals outlasted it as well.
+        if (this.turnOpen) this.approvalsOutlastTurn(true)
         this.turnOpen = true
+        this.internal.turnEvents = new Set()
         this.internal.failedTurn = null
         this.internal.turnErrors = []
         const no = Number(str(p.turn_no))
@@ -879,6 +929,8 @@ class Builder {
     const event = this.get(id)
     this.internal.approvals.set(approvalId, id)
     this.internal.denied.add(id)
+    // Asked after its turn ended: it outlasts the turn too.
+    if (!this.turnOpen) this.internal.approvalsAfterTurn.add(id)
     if (event?.kind === "tool_call") {
       if (event.approval?.decision) return
       this.put({ ...event, status: "awaiting_approval", error: undefined, approval })

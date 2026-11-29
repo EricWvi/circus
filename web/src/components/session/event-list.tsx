@@ -16,7 +16,6 @@ import { useTranslation } from "react-i18next"
 
 import type { WorkspaceStatus } from "@/api/types"
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message"
-import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning"
 import { DisabledReason } from "@/components/disabled-reason"
 import { DecisionLinks, DecisionRefArea } from "@/components/ledger/decision-links"
 import { Button } from "@/components/ui/button"
@@ -38,6 +37,7 @@ import { workspaceEventText } from "@/lib/workspace"
 import { ApprovalCard } from "./approval-card"
 import { NoteDisclosure } from "./note-disclosure"
 import { QuestionAnswerMessage, QuestionCard } from "./question-card"
+import { ThinkingBlock } from "./thinking-block"
 import { ToolCall } from "./tool-call"
 
 /** The end of a turn that failed: with the worker's or CLI's message, when there is one. */
@@ -233,11 +233,19 @@ export function EventItem({
   approvalDisabledReason = () => actionsDisabledReason,
   questionDisabledReason = () => actionsDisabledReason,
   interruptedActions,
+  open,
+  onOpenChange,
+  onPreview,
   onRetrySend,
   onDecide,
   onResolveQuestion,
 }: {
   event: SessionEvent
+  /** Whether a tool card or thinking block is open; its own default when unset. */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** A tool card's block was enlarged. */
+  onPreview?: () => void
   /** The session's project, whose Ledger decisions it links to. */
   projectId: string
   /** Device the session's tools execute on. */
@@ -325,17 +333,7 @@ export function EventItem({
         </div>
       )
     case "reasoning":
-      return (
-        <Reasoning
-          defaultOpen={false}
-          isStreaming={event.streaming}
-          duration={event.durationSeconds}
-          className="mb-0"
-        >
-          <ReasoningTrigger />
-          <ReasoningContent>{event.text}</ReasoningContent>
-        </Reasoning>
-      )
+      return <ThinkingBlock event={event} open={open} onOpenChange={onOpenChange} />
     case "turn_error":
       return <TurnErrorRow message={event.message} />
     case "note":
@@ -363,7 +361,7 @@ export function EventItem({
           />
         )
       }
-      return <ToolCall event={event} />
+      return <ToolCall event={event} open={open} onOpenChange={onOpenChange} onPreview={onPreview} />
     }
     case "question": {
       const approvalId = event.approvalId ?? ""

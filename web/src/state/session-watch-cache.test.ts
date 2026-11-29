@@ -19,6 +19,8 @@ import {
   type SessionWatchOwner,
 } from "./session-watch-cache"
 import { createStreamSlots, type StreamSlots } from "./stream-slots"
+import { emptyToolCards, setGroupOpen } from "@/lib/session-events/tool-cards"
+import { resetToolCards, toolCardsOf, updateToolCards } from "./tool-cards"
 import { createFakeLocks } from "@/test/locks"
 
 /**
@@ -154,6 +156,24 @@ describe("session watch cache", () => {
     await visit("s4")
     expect(cache.sessionIds()).toEqual(["s1", "s4"])
     expect(shown.watch.running).toBe(true)
+  })
+
+  it("forgets which tool cards are open along with an evicted session's transcript, and everything for another user", async () => {
+    resetToolCards()
+    const { cache, visit } = setup({ viewedLimit: 2 })
+    const opened = (id: string) => updateToolCards(id, (s) => setGroupOpen(s, "tools:a", true))
+    for (const id of ["s1", "s2"]) {
+      await visit(id)
+      opened(id)
+    }
+    await visit("s3")
+    expect(toolCardsOf("s1")).toBe(emptyToolCards)
+    expect(toolCardsOf("s2")).not.toBe(emptyToolCards)
+    // One the cache doesn't keep (any more) goes for another user too.
+    opened("s9")
+    cache.clear()
+    expect(toolCardsOf("s2")).toBe(emptyToolCards)
+    expect(toolCardsOf("s9")).toBe(emptyToolCards)
   })
 
   it("holds the viewed bound with the default limit", async () => {

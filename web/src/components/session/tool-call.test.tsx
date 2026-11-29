@@ -30,10 +30,9 @@ const denied = (decision: ApprovalRequest["decision"]): ToolCallEvent => ({
   approval: approval(decision),
 })
 
-/** Renders the card and opens it, as a denied card starts closed. */
+/** Renders the card, open as it starts. */
 function open(event: ToolCallEvent) {
   render(<ToolCall event={event} />)
-  fireEvent.click(screen.getByRole("button", { name: /rm -rf build/ }))
 }
 
 describe("ToolCall after an approval", () => {
@@ -80,12 +79,11 @@ const interrupted = (interruption: ToolCallEvent["interruption"]): ToolCallEvent
 const header = () => screen.getByRole("button", { name: /sleep 20/ })
 
 describe("ToolCall that was interrupted", () => {
-  it("reads as interrupted, starts closed and shows no error", () => {
+  it("reads as interrupted and shows no error", () => {
     render(<ToolCall event={interrupted("stopped_by_user")} />)
     expect(header().textContent).toContain("Interrupted")
     expect(header().textContent).not.toContain("Error")
-    expect(header().getAttribute("aria-expanded")).toBe("false")
-    expect(screen.queryByText("You stopped this call. It may have run in part.")).toBeNull()
+    expect(screen.queryByText("Error")).toBeNull()
     // A neutral state, not a failure: nothing in the header is red.
     const icons = header().querySelectorAll("svg")
     expect(icons.length).toBeGreaterThan(0)
@@ -94,7 +92,6 @@ describe("ToolCall that was interrupted", () => {
 
   it("says the user stopped it, shows the command, and keeps what Claude was told behind a disclosure", () => {
     render(<ToolCall event={interrupted("stopped_by_user")} />)
-    fireEvent.click(header())
     expect(screen.getByText("You stopped this call. It may have run in part.")).toBeTruthy()
     expect(screen.getByText("Command")).toBeTruthy()
     expect(screen.queryByText("Error")).toBeNull()
@@ -107,8 +104,6 @@ describe("ToolCall that was interrupted", () => {
 
   it("says a cut-off call was interrupted before it finished, with nothing to disclose", () => {
     render(<ToolCall event={interrupted("cut_off")} />)
-    expect(header().getAttribute("aria-expanded")).toBe("false")
-    fireEvent.click(header())
     expect(screen.getByText("Interrupted before the tool finished. It may have run in part.")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Told Claude: the call was stopped" })).toBeNull()
   })
@@ -117,13 +112,11 @@ describe("ToolCall that was interrupted", () => {
     await i18n.changeLanguage("zh-CN")
     render(<ToolCall event={interrupted("stopped_by_user")} />)
     expect(header().textContent).toContain("已中断")
-    fireEvent.click(header())
     expect(screen.getByText("你停止了这次调用，可能已部分执行。")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "已告知 Claude：调用已被停止" }))
     expect(screen.getByText(agentText)).toBeTruthy()
     cleanup()
     render(<ToolCall event={interrupted("cut_off")} />)
-    fireEvent.click(header())
     expect(screen.getByText("工具结束前被中断，可能已部分执行。")).toBeTruthy()
   })
 })
@@ -142,7 +135,6 @@ describe("ToolCall title", () => {
     render(<ToolCall event={bash({ command: "ls -la", description: "List all files" })} />)
     const title = screen.getByRole("button", { name: /List all files/ })
     expect(title.textContent).not.toContain("ls -la")
-    fireEvent.click(title)
     expect(screen.getByText("ls -la")).toBeTruthy()
   })
 
@@ -164,7 +156,6 @@ describe("ToolCall Read", () => {
       status: "completed",
     }
     const { container } = render(<ToolCall event={event} />)
-    fireEvent.click(screen.getByRole("button", { name: /AGENTS\.md/ }))
     const code = container.querySelector("pre")?.textContent ?? ""
     expect(code).toContain("- first")
     expect(code).not.toMatch(/\d\s*- first/)

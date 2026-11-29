@@ -3,8 +3,9 @@
 // Claude Agent SDK message shapes the Go fake worker publishes), so the
 // pages and the transcript reducer run the same code as against a server:
 // streamed text, one Bash call, an approval when the message asks for one
-// ("approve" anywhere in it), and AskUserQuestion questions when it asks
-// for those ("question" anywhere in it).
+// ("approve" anywhere in it), AskUserQuestion questions when it asks
+// for those ("question" anywhere in it), and several calls with thinking
+// between them when it asks to "look around".
 
 import { nanoid } from "nanoid"
 
@@ -420,6 +421,65 @@ const TEST_RUN_OUTPUT = [
   ]),
 ].join("\n")
 
+/** A directory listing, for "look around". */
+const LISTING_OUTPUT = [
+  "total 120",
+  "drwxr-xr-x 14 eric eric  4096 Nov 29 10:12 .",
+  "drwxr-xr-x  8 eric eric  4096 Nov 20 09:01 ..",
+  "drwxr-xr-x  8 eric eric  4096 Nov 29 10:12 .git",
+  "-rw-r--r--  1 eric eric   211 Nov 20 09:01 AGENTS.md",
+  "-rw-r--r--  1 eric eric  4412 Nov 27 16:40 README.md",
+  "-rw-r--r--  1 eric eric  9120 Nov 28 11:05 Taskfile.yml",
+  "drwxr-xr-x  4 eric eric  4096 Nov 21 14:22 cmd",
+  "drwxr-xr-x  3 eric eric  4096 Nov 25 08:47 docs",
+  "drwxr-xr-x 18 eric eric  4096 Nov 28 19:30 internal",
+  "drwxr-xr-x  5 eric eric  4096 Nov 27 12:02 proto",
+  "drwxr-xr-x  7 eric eric  4096 Nov 29 10:12 web",
+  "drwxr-xr-x  6 eric eric  4096 Nov 26 17:15 worker",
+].join("\n")
+
+/** A README as the Read tool returns it (numbered like `cat -n`), with lines too long for the card. */
+const README_OUTPUT = [
+  "# circus",
+  "",
+  "circus runs Claude Code sessions on your own devices and lets you follow and steer them from a browser, wherever you are, with every tool call, approval and question in one place.",
+  "",
+  "## Layout",
+  "",
+  "- `cmd/`: the control plane's and the daemon's entry points, and the development CLI that talks to a running control plane over its API.",
+  "- `internal/`: the control plane (sessions, workers, devices, the Ledger) and everything it shares with the daemon.",
+  "- `worker/`: the worker that runs Claude Code for one session and streams its events back to the control plane.",
+  "- `web/`: the Web UI, a React app that also runs against an in-memory mock of the API (see web/README.md).",
+  "- `proto/`: the API's Protobuf definitions; `gen/` holds the code generated from them.",
+  "",
+  "## Development",
+  "",
+  "Run `task` to list the tasks. `task check` runs every check the CI runs: Go vet and tests, the Web UI's typecheck, lint and tests, and the Protobuf lint.",
+  "",
+  "## License",
+  "",
+  "MIT",
+  "",
+]
+  .map((line, i) => `${String(i + 1).padStart(6)}\t${line}`)
+  .join("\n")
+
+/** Recent commits, for "look around": lines wider than the card. */
+const GIT_LOG_OUTPUT = [
+  "9ddd8c0 2026-11-29 09:58:12 +0800 Robin Doe fix: drop a Read card's line numbers also when the file ends with a newline",
+  "46f2740 2026-11-29 09:12:40 +0800 Robin Doe feat: start tool cards collapsed, and cap a tool's output at about ten lines with fading edges where more is hidden",
+  "a78080f 2026-11-28 21:03:55 +0800 Robin Doe feat: keep a clicked card where it is in the conversation, opening or closing, padding the end while it would otherwise move",
+  "45787fc 2026-11-28 17:44:09 +0800 Robin Doe feat: keep viewed sessions' transcripts in the tab and keep working sessions streaming in the background",
+  "43fb610 2026-11-28 11:20:31 +0800 Robin Doe feat: follow the conversation's end without scroll animations, and title a Bash card with its description",
+  "1c2d3e4 2026-11-27 18:02:17 +0800 Robin Doe feat: show the session's Ledger changes in a drawer next to the conversation",
+  "5f6a7b8 2026-11-27 10:41:50 +0800 Robin Doe fix: keep the composer's draft when the session's stream reconnects",
+  "9c0d1e2 2026-11-26 22:15:03 +0800 Robin Doe feat: prepare a project's default folder on the device before its first session starts",
+  "3f4a5b6 2026-11-26 15:33:48 +0800 Robin Doe docs: describe the wire format of the worker's notes to Claude",
+  "7c8d9e0 2026-11-25 19:07:26 +0800 Robin Doe feat: answer Claude's questions in the Web UI, with previews of the options",
+  "b1c2d3e 2026-11-25 09:55:14 +0800 Robin Doe fix: settle a tool call whose result was too large to keep",
+  "f4a5b6c 2026-11-24 20:30:42 +0800 Robin Doe chore: bump the Web UI's dependencies",
+].join("\n")
+
 // --- Seeds --------------------------------------------------------------
 
 const MINUTE = 60_000
@@ -724,6 +784,35 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     ]
   }
 
+  /** A recorded call of any tool, then its result. */
+  function callSteps(s: MockSession, turn: () => Turn | undefined, name: string, input: object, output: string) {
+    const r = recorder(s)
+    const toolId = `toolu_${nanoid()}`
+    return [
+      () => {
+        r.durable("assistant", assistantMessage(`msg_${nanoid()}`, { type: "tool_use", id: toolId, name, input }))
+        turn()!.tool = toolId
+        return host.timing.stepMs * 2
+      },
+      () => {
+        r.durable(
+          "user",
+          toolResult(nanoid(), toolId, output, false, { type: "text" }, {
+            permission_decision: { decision: "accept", reason_type: "classifier", source: "config" },
+          }),
+        )
+        turn()!.tool = null
+      },
+    ]
+  }
+
+  /** A recorded thinking block. */
+  function thinkingStep(s: MockSession, thinking: string) {
+    return () => {
+      recorder(s).durable("assistant", assistantMessage(`msg_${nanoid()}`, { type: "thinking", thinking, signature: "" }))
+    }
+  }
+
   /** Starts a turn for the next queued input, if the session can run one (and its folder is ready). */
   function startNext(s: MockSession) {
     if (turns.has(s.sessionId) || s.state === "stopped" || s.state === "broken") return
@@ -804,6 +893,25 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         ...toolSteps(s, current, "go test -v ./internal/...", TEST_RUN_OUTPUT, false),
         ...streamSteps(s, current, "All tests pass."),
         finish("All tests pass."),
+      ]
+    } else if (/look around/i.test(input.text)) {
+      steps = [
+        start,
+        ...streamSteps(s, current, "Let me look around the repository first."),
+        thinkingStep(s, "An overview first: the top level, then the README, which should explain the layout."),
+        ...callSteps(s, current, "Bash", { command: "ls -la", description: "List the repository's top level" }, LISTING_OUTPUT),
+        thinkingStep(s, "There is a README at the top. Reading it should be quicker than opening every folder."),
+        ...callSteps(s, current, "Read", { file_path: `${s.cwd}/README.md` }, README_OUTPUT),
+        ...streamSteps(s, current, "The README explains the layout. One more look, at the recent history."),
+        ...callSteps(
+          s,
+          current,
+          "Bash",
+          { command: "git log -n 12 --format='%h %ad %an %s' --date=iso", description: "Show the recent commits" },
+          GIT_LOG_OUTPUT,
+        ),
+        ...streamSteps(s, current, "That's the lay of the land: a Go control plane, a worker and a Web UI."),
+        finish("Done."),
       ]
     } else if (/approve/i.test(input.text)) {
       const command = "git push -u origin HEAD"

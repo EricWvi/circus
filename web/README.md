@@ -84,6 +84,9 @@ short scripted reply: streamed text, a Bash call and more text. A message
 containing "approve" asks for approval to run its Bash call instead, and
 runs it once approved. A message containing "run the tests" runs a Bash
 call whose output is long enough to scroll in its card. A message
+containing "look around" makes several calls (Bash and Read, some lines
+too wide for their card) with thinking between them, in two groups once
+the turn ends. A message
 containing "401" fails its turn the way Claude Code does when the provider
 rejects the key: its own "Failed to authenticate" text and an error result. A new session keeps the permission
 mode it was created with (`auto` when none); the mock accepts any mode, as

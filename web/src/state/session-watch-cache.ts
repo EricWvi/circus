@@ -36,7 +36,8 @@
 //   `KEPT_VIEWED_SESSIONS` are kept, the ones shown now included; the least
 //   recently viewed that no page shows goes first. A dropped session's read
 //   goes too unless something shows it, so a read never outlives its
-//   transcript.
+//   transcript, and so does which of its tool cards are open
+//   (`tool-cards.ts`).
 // - Shown again while waiting to reconnect, a watch tries at once rather
 //   than at the deadline its backoff set while nobody looked.
 // - The watches belong to one API client and query client (their callbacks
@@ -55,6 +56,7 @@ import type { CircusClient } from "@/api/types"
 
 import type { SessionWatch } from "./session-watch"
 import { browserLocks, createStreamSlots, type StreamSlots } from "./stream-slots"
+import { forgetToolCards, resetToolCards } from "./tool-cards"
 
 /** How many viewed (not working) sessions' transcripts are kept, those shown now included. */
 export const KEPT_VIEWED_SESSIONS = 8
@@ -232,6 +234,8 @@ export function createSessionWatchCache({
     if (entries.get(entry.sessionId) === entry) {
       entries.delete(entry.sessionId)
       working.delete(entry.sessionId)
+      // Which of its cards are open goes with the transcript.
+      forgetToolCards(entry.sessionId)
     }
     const detach = entry.detach
     entry.detach = null
@@ -244,6 +248,7 @@ export function createSessionWatchCache({
     epoch = {}
     for (const entry of [...entries.values()]) drop(entry)
     working.clear()
+    resetToolCards()
   }
 
   /** Evicts the least recently viewed sessions no page shows, down to the bound. */

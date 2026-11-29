@@ -287,6 +287,24 @@ describe("mock sessions", () => {
     expect(call && "output" in call ? call.output?.split("\n").length : 0).toBeGreaterThan(20)
   })
 
+  it("makes several calls with thinking between them when asked to look around", async () => {
+    const { client } = mock()
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "l", text: "look around" })
+    const t = view(await watchUntil(client, "web-vite", has("result", 2)))
+    const turn = t.events.slice(t.events.findLastIndex((e) => e.kind === "user_message") + 1)
+    expect(turn.map((e) => (e.kind === "tool_call" ? e.tool : e.kind))).toEqual([
+      "assistant_text",
+      "reasoning",
+      "Bash",
+      "reasoning",
+      "Read",
+      "assistant_text",
+      "Bash",
+      "assistant_text",
+    ])
+    expect(turn.filter((e) => e.kind === "tool_call").map((e) => e.status)).toEqual(["completed", "completed", "completed"])
+  })
+
   it("fails a turn as Claude Code does when the provider rejects the key", async () => {
     const { client } = mock()
     await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "k", text: "try 401" })

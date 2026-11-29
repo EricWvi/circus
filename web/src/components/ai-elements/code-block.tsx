@@ -9,7 +9,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, Maximize2Icon } from "lucide-react";
 import type { ComponentProps, CSSProperties, HTMLAttributes } from "react";
 import {
   createContext,
@@ -17,10 +17,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import type {
   BundledLanguage,
   BundledTheme,
@@ -29,6 +31,13 @@ import type {
 } from "shiki";
 import { createHighlighter } from "shiki";
 
+import {
+  CODE_BLOCK_ATTRIBUTE,
+  CodePreviewContext,
+  type CodeScrollMemory,
+  CodeScrollContext,
+  PREVIEW_ID_ATTRIBUTE,
+} from "./code-preview-context";
 import { ScrollFade } from "./scroll-fade";
 
 // Shiki uses bitflags for font styles: 1=italic, 2=bold, 4=underline
@@ -93,15 +102,31 @@ const LINE_NUMBER_CLASSES = cn(
   "before:select-none"
 );
 
+// Wrapped lines go on under the line's text, not under its number: the
+// gutter (its width and margin) hangs out of the line's padding.
+const WRAPPED_NUMBERED_LINE = cn(
+  "pl-[calc(var(--code-font-size)*24/7)]",
+  "-indent-[calc(var(--code-font-size)*24/7)]",
+  "before:indent-0"
+);
+
 // Line rendering component
 const LineSpan = ({
   keyedLine,
   showLineNumbers,
+  wrap,
 }: {
   keyedLine: KeyedLine;
   showLineNumbers: boolean;
+  wrap: boolean;
 }) => (
-  <span className={showLineNumbers ? LINE_NUMBER_CLASSES : "block"}>
+  <span
+    className={
+      showLineNumbers
+        ? cn(LINE_NUMBER_CLASSES, wrap && WRAPPED_NUMBERED_LINE)
+        : "block"
+    }
+  >
     {keyedLine.tokens.length === 0
       ? "\n"
       : keyedLine.tokens.map(({ token, key }) => (
@@ -119,7 +144,21 @@ type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
   capHeight?: boolean;
   // Names that scroll box for assistive technology.
   scrollLabel?: string;
+  // Offers an enlarge button, while the code doesn't fit its box, that
+  // shows it in the preview dialog (where one is provided).
+  preview?: CodeBlockPreview;
 };
+
+export interface CodeBlockPreview {
+  /** Names the block across renders; see `CodePreview.id`. */
+  id: string;
+  /** The dialog's title. */
+  title: string;
+  /** Called when the reader opens the preview. */
+  onOpen?: () => void;
+  /** See `CodePreview.focusFallback`. */
+  focusFallback?: () => HTMLElement | null;
+}
 
 interface TokenizedCode {
   tokens: ThemedToken[][];
@@ -252,14 +291,17 @@ export const highlightCode = (
   return null;
 };
 
-const CodeBlockBody = memo(
+export const CodeBlockBody = memo(
   ({
     tokenized,
     showLineNumbers,
+    wrap = false,
     className,
   }: {
     tokenized: TokenizedCode;
     showLineNumbers: boolean;
+    // Long lines wrap instead of scrolling sideways.
+    wrap?: boolean;
     className?: string;
   }) => {
     const preStyle = useMemo(
@@ -279,6 +321,7 @@ const CodeBlockBody = memo(
       <pre
         className={cn(
           "dark:!bg-[var(--shiki-dark-bg)] dark:!text-[var(--shiki-dark)] m-0 p-4 text-sm",
+          wrap && "whitespace-pre-wrap [overflow-wrap:anywhere]",
           className
         )}
         style={preStyle}
@@ -294,6 +337,7 @@ const CodeBlockBody = memo(
               key={keyedLine.key}
               keyedLine={keyedLine}
               showLineNumbers={showLineNumbers}
+              wrap={wrap}
             />
           ))}
         </code>
@@ -303,6 +347,7 @@ const CodeBlockBody = memo(
   (prevProps, nextProps) =>
     prevProps.tokenized === nextProps.tokenized &&
     prevProps.showLineNumbers === nextProps.showLineNumbers &&
+    prevProps.wrap === nextProps.wrap &&
     prevProps.className === nextProps.className
 );
 
@@ -381,19 +426,14 @@ export const CodeBlockActions = ({
 // Ten lines of code at the code line height (see index.css) plus the pre's padding.
 const CAPPED_HEIGHT = "max-h-[calc(var(--code-font-size)*100/7+2rem)]";
 
-export const CodeBlockContent = ({
-  code,
-  language,
-  showLineNumbers = false,
-  capHeight = false,
-  scrollLabel,
-}: {
-  code: string;
-  language: BundledLanguage;
-  showLineNumbers?: boolean;
-  capHeight?: boolean;
-  scrollLabel?: string;
-}) => {
+/**
+ * The code's tokens: plain at once, highlighted as soon as the highlighter
+ * has them (at once when cached).
+ */
+export const useTokenizedCode = (
+  code: string,
+  language: BundledLanguage
+): TokenizedCode => {
   // Memoized raw tokens for immediate display
   const rawTokens = useMemo(() => createRawTokens(code), [code]);
 
@@ -430,19 +470,155 @@ export const CodeBlockContent = ({
     };
   }, [code, language]);
 
-  const tokenized = asyncTokens ?? syncTokens;
+  return asyncTokens ?? syncTokens;
+};
+
+// Fractional layout sizes leave a pixel of slack.
+const OVERFLOW_SLACK = 1;
+
+/** Whether a scroll box's content doesn't fit it, either way. */
+export const overflows = (box: {
+  scrollWidth: number;
+  clientWidth: number;
+  scrollHeight: number;
+  clientHeight: number;
+}): boolean =>
+  box.scrollWidth > box.clientWidth + OVERFLOW_SLACK ||
+  box.scrollHeight > box.clientHeight + OVERFLOW_SLACK;
+
+/**
+ * Whether the scroll box given to the returned ref overflows, measured
+ * while `watch` is set, and again whenever the box or its content changes
+ * size, the code's width included (its `pre` is as wide as its longest
+ * line), and once web fonts have loaded.
+ */
+const useOverflows = (watch: boolean) => {
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const [overflowing, setOverflowing] = useState(false);
+  useLayoutEffect(() => {
+    if (!(watch && box)) {
+      return;
+    }
+    const measure = () => setOverflowing(overflows(box));
+    measure();
+    const fonts = typeof document === "undefined" ? undefined : document.fonts;
+    let gone = false;
+    fonts?.ready.then(() => {
+      if (!gone) {
+        measure();
+      }
+    });
+    fonts?.addEventListener("loadingdone", measure);
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(measure);
+    for (const element of [box, ...box.children, ...box.querySelectorAll("pre")]) {
+      observer?.observe(element);
+    }
+    return () => {
+      gone = true;
+      fonts?.removeEventListener("loadingdone", measure);
+      observer?.disconnect();
+    };
+  }, [watch, box]);
+  return [box, setBox, watch && overflowing] as const;
+};
+
+/**
+ * Keeps how far a named block is scrolled in `memory`, so the block
+ * rendered anew (a tool card moving into its group as its turn ends) shows
+ * the same part. Returns the cleanup.
+ */
+const keepScroll = (box: HTMLElement, id: string, memory: CodeScrollMemory) => {
+  const last = memory.get(id);
+  if (last) {
+    box.scrollTop = last.top;
+    box.scrollLeft = last.left;
+  }
+  const remember = () =>
+    memory.set(id, { top: box.scrollTop, left: box.scrollLeft });
+  box.addEventListener("scroll", remember, { passive: true });
+  return () => box.removeEventListener("scroll", remember);
+};
+
+export const CodeBlockContent = ({
+  code,
+  language,
+  showLineNumbers = false,
+  capHeight = false,
+  scrollLabel,
+  preview,
+}: {
+  code: string;
+  language: BundledLanguage;
+  showLineNumbers?: boolean;
+  capHeight?: boolean;
+  scrollLabel?: string;
+  preview?: CodeBlockPreview;
+}) => {
+  const { t } = useTranslation();
+  const tokenized = useTokenizedCode(code, language);
+  const openPreview = useContext(CodePreviewContext);
+  const enlargeable = preview !== undefined && openPreview !== null;
+  const [boxElement, boxRef, overflowing] = useOverflows(enlargeable);
+  const previewId = preview?.id;
+  const scrollMemory = useContext(CodeScrollContext);
+  useLayoutEffect(
+    () =>
+      boxElement && previewId && scrollMemory
+        ? keepScroll(boxElement, previewId, scrollMemory)
+        : undefined,
+    [boxElement, previewId, scrollMemory]
+  );
   const body = (
-    <CodeBlockBody showLineNumbers={showLineNumbers} tokenized={tokenized} />
+    <CodeBlockBody
+      // As wide as its longest line: its size tells when the code grows sideways.
+      className="w-max min-w-full"
+      showLineNumbers={showLineNumbers}
+      tokenized={tokenized}
+    />
   );
 
-  if (capHeight) {
-    return (
-      <ScrollFade className={CAPPED_HEIGHT} label={scrollLabel}>
-        {body}
-      </ScrollFade>
-    );
+  const box = capHeight ? (
+    <ScrollFade className={CAPPED_HEIGHT} label={scrollLabel} ref={boxRef}>
+      {body}
+    </ScrollFade>
+  ) : (
+    <div className="relative overflow-auto" ref={boxRef}>
+      {body}
+    </div>
+  );
+  if (!(enlargeable && overflowing)) {
+    return box;
   }
-  return <div className="relative overflow-auto">{body}</div>;
+  return (
+    <>
+      {box}
+      <Button
+        aria-label={t("session.tool.enlarge", { title: preview.title })}
+        className="absolute top-1.5 right-1.5 bg-background/90 text-muted-foreground shadow-xs hover:text-foreground"
+        onClick={() => {
+          preview.onOpen?.();
+          openPreview({
+            id: preview.id,
+            title: preview.title,
+            code,
+            language,
+            showLineNumbers,
+            focusFallback: preview.focusFallback,
+          });
+        }}
+        size="icon-xs"
+        title={t("session.tool.enlarge", { title: preview.title })}
+        type="button"
+        variant="outline"
+        {...{ [PREVIEW_ID_ATTRIBUTE]: preview.id }}
+      >
+        <Maximize2Icon aria-hidden />
+      </Button>
+    </>
+  );
 };
 
 export const CodeBlock = ({
@@ -451,6 +627,7 @@ export const CodeBlock = ({
   showLineNumbers = false,
   capHeight = false,
   scrollLabel,
+  preview,
   className,
   children,
   ...props
@@ -459,7 +636,12 @@ export const CodeBlock = ({
 
   return (
     <CodeBlockContext.Provider value={contextValue}>
-      <CodeBlockContainer className={className} language={language} {...props}>
+      <CodeBlockContainer
+        className={className}
+        language={language}
+        {...(preview ? { [CODE_BLOCK_ATTRIBUTE]: preview.id } : {})}
+        {...props}
+      >
         {children}
         <CodeBlockContent
           code={code}
@@ -467,6 +649,7 @@ export const CodeBlock = ({
           showLineNumbers={showLineNumbers}
           capHeight={capHeight}
           scrollLabel={scrollLabel}
+          preview={preview}
         />
       </CodeBlockContainer>
     </CodeBlockContext.Provider>

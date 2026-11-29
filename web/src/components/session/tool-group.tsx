@@ -1,0 +1,77 @@
+import { ChevronDownIcon, WrenchIcon } from "lucide-react"
+import { useTranslation } from "react-i18next"
+
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import type { ToolGroupItem } from "@/lib/session-events/tool-groups"
+import { cn } from "@/lib/utils"
+
+import { ThinkingBlock } from "./thinking-block"
+import { TOOL_GROUP_ITEMS_ATTRIBUTE } from "./tool-anchors"
+import { ToolCall } from "./tool-call"
+
+/**
+ * The tool calls of a turn that ended, between two pieces of its text, with
+ * the thinking among them: one quiet row with their count, like a thinking
+ * block's, that opens to them. With several calls they show as closed
+ * cards; a single call shows its whole card, which doesn't close on its own.
+ */
+export function ToolGroup({
+  id,
+  items,
+  toolCalls,
+  open,
+  onOpenChange,
+  itemOpen,
+  onItemOpenChange,
+}: {
+  id: string
+  items: readonly ToolGroupItem[]
+  toolCalls: number
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Whether an item of the group is open. */
+  itemOpen: (item: ToolGroupItem) => boolean
+  onItemOpenChange: (item: ToolGroupItem, open: boolean) => void
+}) {
+  const { t } = useTranslation()
+  const single = toolCalls === 1
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={onOpenChange}
+      className="not-prose"
+      data-tool-group={id}
+      {...{ [TOOL_GROUP_ITEMS_ATTRIBUTE]: items.map((item) => item.id).join(" ") }}
+    >
+      <CollapsibleTrigger className="flex w-full items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
+        <WrenchIcon className="size-4 shrink-0" aria-hidden />
+        <span>{t("session.tool.group", { count: toolCalls })}</span>
+        <ChevronDownIcon
+          className={cn("size-4 shrink-0 transition-transform", open ? "rotate-180" : "rotate-0")}
+          aria-hidden
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="mt-3 ml-2 flex flex-col gap-3 border-l pl-4">
+        {items.map((item) =>
+          item.kind === "reasoning" ? (
+            <ThinkingBlock
+              key={item.id}
+              event={item}
+              open={itemOpen(item)}
+              onOpenChange={(next) => onItemOpenChange(item, next)}
+            />
+          ) : single ? (
+            <ToolCall key={item.id} event={item} collapsible={false} />
+          ) : (
+            <ToolCall
+              key={item.id}
+              event={item}
+              open={itemOpen(item)}
+              onOpenChange={(next) => onItemOpenChange(item, next)}
+            />
+          ),
+        )}
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}

@@ -854,6 +854,10 @@ export const zhCN = {
       cutOff: "工具结束前被中断，可能已部分执行。",
       toldClaude: "已告知 Claude：调用已被停止",
       noResult: "这一轮结束时没有收到这次调用的结果。",
+      group_one: "执行了 {{count}} 次工具调用",
+      group_other: "执行了 {{count}} 次工具调用",
+      enlarge: "放大查看：{{title}}",
+      wrapLines: "自动换行",
       states: {
         approvalRequested: "等待批准",
         approvalResponded: "已批准",

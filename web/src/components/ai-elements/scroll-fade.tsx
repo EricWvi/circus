@@ -1,5 +1,5 @@
-import type { HTMLAttributes } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import type { HTMLAttributes, Ref } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -24,6 +24,8 @@ export function fadeEdges(box: {
 export type ScrollFadeProps = HTMLAttributes<HTMLDivElement> & {
   // Names the box for assistive technology once it scrolls and takes focus.
   label?: string;
+  // The scroll box itself.
+  ref?: Ref<HTMLDivElement>;
 };
 
 /*
@@ -37,9 +39,21 @@ export const ScrollFade = ({
   className,
   children,
   label,
+  ref,
   ...props
 }: ScrollFadeProps) => {
   const boxRef = useRef<HTMLDivElement>(null);
+  const setBox = useCallback(
+    (element: HTMLDivElement | null) => {
+      boxRef.current = element;
+      if (typeof ref === "function") {
+        ref(element);
+      } else if (ref) {
+        ref.current = element;
+      }
+    },
+    [ref]
+  );
   const contentRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState<FadeEdges>({ top: false, bottom: false });
   const [scrolls, setScrolls] = useState(false);
@@ -80,7 +94,7 @@ export const ScrollFade = ({
       )}
       data-fade-bottom={edges.bottom ? "" : undefined}
       data-fade-top={edges.top ? "" : undefined}
-      ref={boxRef}
+      ref={setBox}
       role={scrolls ? "region" : undefined}
       tabIndex={scrolls ? 0 : undefined}
       {...props}

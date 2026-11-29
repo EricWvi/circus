@@ -1,0 +1,135 @@
+import type { ReactNode } from "react";
+import { useCallback, useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+
+import { CodeBlockBody, useTokenizedCode } from "./code-block";
+import {
+  type CodePreview,
+  CodePreviewContext,
+  PREVIEW_ID_ATTRIBUTE,
+} from "./code-preview-context";
+
+/**
+ * Lets the code blocks inside offer their enlarge button, and shows the
+ * block it was pressed for in a large dialog. The dialog lives here, not in
+ * the block, so it stays open while the block is rendered anew (a tool card
+ * moving into its group when its turn ends). Closing it focuses the block's
+ * enlarge button again, wherever that is now.
+ */
+export const CodePreviewProvider = ({ children }: { children: ReactNode }) => {
+  // Each opening is a new dialog: the wrap toggle starts off again.
+  const [preview, setPreview] = useState<{
+    block: CodePreview;
+    opening: number;
+  } | null>(null);
+  // The preview stays rendered while the dialog animates out.
+  const [open, setOpen] = useState(false);
+  const shown = useRef<CodePreview | null>(null);
+  const openPreview = useCallback((next: CodePreview) => {
+    shown.current = next;
+    setPreview((last) => ({ block: next, opening: (last?.opening ?? 0) + 1 }));
+    setOpen(true);
+  }, []);
+  // The block's enlarge button, else what the block names; else the
+  // dialog's own default (what had focus before, if it is still there).
+  const returnFocus = useCallback((event: Event) => {
+    const block = shown.current;
+    if (block === null) {
+      return;
+    }
+    const target =
+      document.querySelector<HTMLElement>(
+        `[${PREVIEW_ID_ATTRIBUTE}="${CSS.escape(block.id)}"]`
+      ) ?? block.focusFallback?.();
+    if (target) {
+      event.preventDefault();
+      target.focus({ preventScroll: true });
+    }
+  }, []);
+  return (
+    <CodePreviewContext.Provider value={openPreview}>
+      {children}
+      {preview && (
+        <CodePreviewDialog
+          key={preview.opening}
+          onCloseAutoFocus={returnFocus}
+          onOpenChange={setOpen}
+          open={open}
+          preview={preview.block}
+        />
+      )}
+    </CodePreviewContext.Provider>
+  );
+};
+
+const CodePreviewDialog = ({
+  preview,
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
+}: {
+  preview: CodePreview;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus: (event: Event) => void;
+}) => {
+  const { t } = useTranslation();
+  const tokenized = useTokenizedCode(preview.code, preview.language);
+  // Off at first: long lines scroll sideways, as the code is.
+  const [wrap, setWrap] = useState(false);
+  const wrapId = useId();
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent
+        aria-describedby={undefined}
+        className="flex h-[calc(100dvh-2rem)] max-h-none flex-col gap-3 sm:max-w-[min(96rem,calc(100%-4rem))] sm:h-[calc(100dvh-4rem)]"
+        data-code-preview-dialog
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
+        <DialogHeader className="flex-row flex-wrap items-center gap-x-4 gap-y-2 pr-8">
+          {/* Cut from the start, so a path keeps its file name in view. */}
+          <DialogTitle
+            className="min-w-0 flex-1 truncate text-left font-mono text-sm leading-normal [direction:rtl]"
+            title={preview.title}
+          >
+            <bdi dir="ltr">{preview.title}</bdi>
+          </DialogTitle>
+          <div className="flex items-center gap-2">
+            <Switch
+              checked={wrap}
+              id={wrapId}
+              onCheckedChange={setWrap}
+              size="sm"
+            />
+            <Label className="font-normal text-muted-foreground" htmlFor={wrapId}>
+              {t("session.tool.wrapLines")}
+            </Label>
+          </div>
+        </DialogHeader>
+        <section
+          aria-label={preview.title}
+          className="min-h-0 flex-1 overflow-auto rounded-md border bg-background text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          // The keyboard scrolls the code once it has focus.
+          tabIndex={0}
+        >
+          <CodeBlockBody
+            // Unwrapped, the code's background spans its longest line.
+            className={wrap ? "min-h-full" : "min-h-full w-max min-w-full"}
+            showLineNumbers={preview.showLineNumbers}
+            tokenized={tokenized}
+            wrap={wrap}
+          />
+        </section>
+      </DialogContent>
+    </Dialog>
+  );
+};

@@ -5,9 +5,17 @@ import { cn } from "@/lib/utils";
 import type { UIMessage } from "ai";
 import { ArrowDownIcon, DownloadIcon } from "lucide-react";
 import type { ComponentProps, RefObject } from "react";
-import { useCallback, useEffect, useRef } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 import {
   StickToBottom,
+  type StickToBottomContext,
   type StickToBottomState,
   useStickToBottomContext,
 } from "use-stick-to-bottom";
@@ -31,6 +39,19 @@ export type ConversationContentProps = ComponentProps<
 >;
 
 const CARD_TRIGGER = '[data-slot="collapsible-trigger"]';
+
+// A card that may be rendered anew (a tool card moving into its group as
+// its turn ends) names itself with this attribute, so a held trigger can be
+// found again.
+const ITEM_ATTRIBUTE = "data-tool-call";
+
+/** The trigger of the card named `item`, found again after it was rendered anew. */
+const findTrigger = (content: Element, item: string | null) =>
+  item === null
+    ? null
+    : (content
+        .querySelector(`[${ITEM_ATTRIBUTE}="${CSS.escape(item)}"]`)
+        ?.querySelector(`:scope > ${CARD_TRIGGER}`) ?? null);
 
 /**
  * The room to leave after the content so a view whose top is at `scrollTop`
@@ -64,16 +85,47 @@ const SCROLL_KEYS = new Set([
   " ",
 ]);
 
+/** How to hold an element in place (see `ConversationHold.holdPlace`). */
+export interface HoldOptions {
+  /** Whether the view followed the end before; if not, it doesn't start to. */
+  following: boolean;
+  /**
+   * The view's scroll position and the content's height from before the
+   * change that moved the element, when the change happened before the
+   * hold: the browser pulling the view up as the content got shorter is
+   * then the hold's to undo, not the reader's scrolling.
+   */
+  before?: { scrollTop: number; height: number };
+  /** The element again once it was rendered anew; when none, the hold ends. */
+  findAgain?: () => Element | null;
+}
+
+export interface ConversationHold {
+  /**
+   * Keeps `element` with its top at `top` in the view (relative to the
+   * view's top), as a clicked card is kept, until the reader scrolls.
+   */
+  holdPlace: (element: Element, top: number, options: HoldOptions) => void;
+  /** The element held now and its top in the view; null when none is. */
+  held: () => { element: Element; top: number } | null;
+}
+
+const ConversationHoldContext = createContext<ConversationHold | null>(null);
+
+/** Holding elements in place in the conversation; null outside its content. */
+export const useConversationHold = () => useContext(ConversationHoldContext);
+
 /**
- * Keeps a clicked card's trigger where it is on screen while the card opens
- * or closes: after every change in the content's size, and before it is
- * painted, scrolls the view by however far the trigger moved. Where the
- * content got too short to keep the view (a card closing near the end), the
- * end is padded by the missing height. The padding stays until new content
- * fills it, or goes at once when the content's end is below the view again,
- * so the reader can scroll down into it and catch up with the end. The card
- * is held until the reader scrolls (or reaches for the view) or something
- * else scrolls it.
+ * Keeps an element where it is on screen, a clicked card's trigger while
+ * the card opens or closes, or what the reader looked at when the
+ * conversation changes under it: after every change in the content's
+ * size, and before it is painted, scrolls the view by however far the
+ * element moved. Where the content got too short to keep the view (a card
+ * closing near the end), the end is padded by the missing height. The
+ * padding stays until new content fills it, or goes at once when the
+ * content's end is below the view again, so the reader can scroll down into
+ * it and catch up with the end. The element is held until the reader
+ * scrolls (or reaches for the view) or something else scrolls it.
  */
 const useHeldCard = (
   scrollRef: RefObject<HTMLElement | null>,
@@ -81,14 +133,19 @@ const useHeldCard = (
   stopScroll: () => void,
   state: StickToBottomState
 ) => {
-  // The held trigger, its top in the view, whether the view followed the
-  // end when it was clicked, and the view and content as last settled.
+  // The held element, how to find it again, its top in the view, whether
+  // the view followed the end when it was held, and the view and content as
+  // last settled.
   const held = useRef<{
-    trigger: Element;
+    target: Element;
+    findAgain: (() => Element | null) | null;
     top: number;
     following: boolean;
     scrollTop: number;
     height: number;
+    // Held after the change that moved it: the end gets only the padding the
+    // view needs, as the content changed both above and below it.
+    afterChange: boolean;
   }>(null);
 
   useEffect(() => {
@@ -110,19 +167,30 @@ const useHeldCard = (
       const height = content.getBoundingClientRect().height;
       const { clientHeight } = scroll;
       const card = held.current;
+      if (card && !card.target.isConnected) {
+        const again = card.findAgain?.();
+        if (again) {
+          card.target = again;
+        }
+      }
       if (card) {
         // With scroll anchoring off, the browser moves the view only to
         // pull it up as content got shorter, by no more than it shrank:
         // that is the card's to undo. Any other scroll is the reader's, or
-        // following the end, and lets the card go.
+        // following the end, and lets the card go. Not so for a hold made
+        // after a change: the browser may have moved the view since (scroll
+        // anchoring, while something laid the change out before the hold),
+        // and the correction below undoes whatever it did.
         const { scrollTop } = scroll;
         const pulledUp =
           height < card.height &&
           scrollTop < card.scrollTop &&
           card.scrollTop - scrollTop <= card.height - height + 1;
         if (
-          !card.trigger.isConnected ||
-          (!pulledUp && Math.abs(scrollTop - card.scrollTop) > 1)
+          !card.target.isConnected ||
+          (!card.afterChange &&
+            !pulledUp &&
+            Math.abs(scrollTop - card.scrollTop) > 1)
         ) {
           release();
         }
@@ -140,9 +208,13 @@ const useHeldCard = (
               Math.ceil(lastHeight + padding - lastScrollTop + scrollTop - height)
             );
       if (held.current) {
-        const drift = topIn(scroll, held.current.trigger) - held.current.top;
+        const drift = topIn(scroll, held.current.target) - held.current.top;
         if (Math.abs(drift) >= 0.5) {
           scrollTop += drift;
+        }
+        if (held.current.afterChange) {
+          held.current.afterChange = false;
+          next = 0;
         }
         next = Math.max(
           next,
@@ -181,7 +253,7 @@ const useHeldCard = (
       }
       if (
         (event.type === "pointerdown" || event.type === "touchstart") &&
-        card.trigger.contains(event.target as Node)
+        card.target.contains(event.target as Node)
       ) {
         return;
       }
@@ -206,21 +278,32 @@ const useHeldCard = (
     };
   }, [scrollRef, contentRef, stopScroll, state]);
 
-  return useCallback(
-    (trigger: Element, following: boolean) => {
-      const scroll = scrollRef.current;
-      if (!scroll) {
-        return;
-      }
-      held.current = {
-        trigger,
-        top: topIn(scroll, trigger),
-        following,
-        scrollTop: scroll.scrollTop,
-        height: contentRef.current?.getBoundingClientRect().height ?? 0,
-      };
-      scroll.style.overflowAnchor = "none";
-    },
+  return useMemo(
+    (): ConversationHold => ({
+      holdPlace: (target, top, { following, before, findAgain }) => {
+        const scroll = scrollRef.current;
+        if (!scroll) {
+          return;
+        }
+        held.current = {
+          target,
+          findAgain: findAgain ?? null,
+          top,
+          following,
+          scrollTop: before?.scrollTop ?? scroll.scrollTop,
+          height:
+            before?.height ??
+            contentRef.current?.getBoundingClientRect().height ??
+            0,
+          afterChange: before !== undefined,
+        };
+        scroll.style.overflowAnchor = "none";
+      },
+      held: () => {
+        const card = held.current;
+        return card ? { element: card.target, top: card.top } : null;
+      },
+    }),
     [scrollRef, contentRef]
   );
 };
@@ -228,11 +311,12 @@ const useHeldCard = (
 export const ConversationContent = ({
   className,
   onClickCapture,
+  children,
   ...props
 }: ConversationContentProps) => {
   const { stopScroll, scrollRef, contentRef, state } =
     useStickToBottomContext();
-  const holdCard = useHeldCard(scrollRef, contentRef, stopScroll, state);
+  const hold = useHeldCard(scrollRef, contentRef, stopScroll, state);
   return (
     <StickToBottom.Content
       className={cn("flex flex-col gap-8 p-4", className)}
@@ -248,12 +332,33 @@ export const ConversationContent = ({
           if (opening) {
             stopScroll();
           }
-          holdCard(trigger, state.isAtBottom && !opening);
+          const scroll = scrollRef.current;
+          const content = contentRef.current;
+          if (scroll && content) {
+            const item = trigger.parentElement?.getAttribute(ITEM_ATTRIBUTE) ?? null;
+            hold.holdPlace(trigger, topIn(scroll, trigger), {
+              following: state.isAtBottom && !opening,
+              findAgain: () => findTrigger(content, item),
+            });
+          }
         }
         onClickCapture?.(event);
       }}
       {...props}
-    />
+    >
+      {/* Its content may hold what the reader looks at in place too. */}
+      {typeof children === "function" ? (
+        (context: StickToBottomContext) => (
+          <ConversationHoldContext.Provider value={hold}>
+            {children(context)}
+          </ConversationHoldContext.Provider>
+        )
+      ) : (
+        <ConversationHoldContext.Provider value={hold}>
+          {children}
+        </ConversationHoldContext.Provider>
+      )}
+    </StickToBottom.Content>
   );
 };
 

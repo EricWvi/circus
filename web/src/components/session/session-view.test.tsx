@@ -12,6 +12,7 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
 import { SessionPage } from "@/routes/session-page"
 import { HEALTHY_STREAM_MS } from "@/state/session-watch"
+import { resetToolCards } from "@/state/tool-cards"
 import { fakeWorkerEvents, type Scenario } from "@/test/fake-worker-events"
 import { advance, renderWithBackend } from "@/test/render"
 
@@ -105,6 +106,8 @@ beforeEach(() => {
 })
 afterEach(async () => {
   cleanup()
+  resetToolCards()
+  vi.restoreAllMocks()
   vi.useRealTimers()
   await i18n.changeLanguage("en")
 })
@@ -245,6 +248,9 @@ describe("a reply", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy()
     await advance(5_000)
     expect(screen.getByText(/this is the mock backend/)).toBeTruthy()
+    // The turn ended: its call is in a closed group.
+    expect(screen.queryByText(/^Bash\s+git status --short$/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Ran 1 tool call" }))
     expect(screen.getByText(/^Bash\s+git status --short$/)).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
   })
@@ -628,9 +634,18 @@ async function renderRecorded(
     upTo,
     startMs,
     session = {},
-  }: { upTo?: number; startMs?: number; session?: Partial<SessionDetails> } = {},
+    omit = () => false,
+  }: {
+    upTo?: number
+    startMs?: number
+    session?: Partial<SessionDetails>
+    /** Events that never reached the stream. */
+    omit?: (e: RawSessionEvent) => boolean
+  } = {},
 ) {
-  const events = fakeWorkerEvents(scenario, startMs).slice(0, upTo)
+  const events = fakeWorkerEvents(scenario, startMs)
+    .slice(0, upTo)
+    .filter((e) => !omit(e))
   return renderSession("/p/circus/s/web-vite", {
     wrapClient: withSessions((mock) => ({
       watchSession: ({ signal }) => replayStream(events, signal),
@@ -662,9 +677,9 @@ describe("recorded fake worker sessions", () => {
   it("settles a call whose result was too large to show", async () => {
     await renderRecorded("truncated_tool_result")
     expect(screen.getByText("Too large to show here.")).toBeTruthy()
-    // Tool cards start closed, an errored one too.
+    // The turn ended: its call is in a closed group, an errored one too.
     expect(screen.queryByText("The turn ended without a result for this call.")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: /Bash/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Ran 1 tool call" }))
     expect(screen.getByText("The turn ended without a result for this call.")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
   })
@@ -1625,5 +1640,127 @@ describe("a disconnected worker", () => {
     await renderSession("/p/palace/s/worker-gone-idle", { state })
     expect(notice()?.textContent).toBe(idle)
     expect(screen.queryByText(/is offline \(last seen/)).toBeNull()
+  })
+})
+
+describe("tool cards", () => {
+  const card = () => screen.getByRole("button", { name: /^Bash\s+go test -v/ })
+  const group = () => screen.queryByRole("button", { name: "Ran 1 tool call" })
+  // Highlighting splits the output's lines into tokens.
+  const output = () => screen.getByRole("log").textContent?.includes("=== RUN   TestAuthCase1")
+  /** Runs "run the tests" up to its call's output. */
+  async function runTests() {
+    await type("run the tests")
+    for (let i = 0; i < 100 && !output(); i++) await advance(50)
+    expect(output()).toBeTruthy()
+  }
+
+  it("shows the running turn's calls open, and groups them closed when it ends", async () => {
+    await renderSession("/p/circus/s/web-vite")
+    await runTests()
+    expect(card().getAttribute("aria-expanded")).toBe("true")
+    expect(group()).toBeNull()
+    await advance(5_000)
+    expect(screen.getByText("All tests pass.")).toBeTruthy()
+    expect(group()!.getAttribute("aria-expanded")).toBe("false")
+    expect(output()).toBe(false)
+  })
+
+  it("keeps the group of the card previewed last open when the turn ends, and keeps it so when coming back", async () => {
+    // Every box is too wide for its content: the blocks offer to enlarge.
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(10_000)
+    const { router } = await renderSession("/p/circus/s/web-vite")
+    await runTests()
+    fireEvent.click(screen.getByRole("button", { name: "Enlarge Output" }))
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Output" }), { key: "Escape" })
+    await advance(5_000)
+    expect(screen.getByText("All tests pass.")).toBeTruthy()
+    expect(group()!.getAttribute("aria-expanded")).toBe("true")
+    // A single call's card shows whole.
+    expect(output()).toBeTruthy()
+    // An earlier turn's group stays closed.
+    const earlier = screen.getAllByRole("button", { name: /^Ran \d+ tool calls?$/ })
+    expect(earlier.filter((b) => b.getAttribute("aria-expanded") === "true")).toEqual([group()])
+    // The reader closes it; leaving and coming back keeps it closed.
+    fireEvent.click(group()!)
+    await act(() => router.navigate("/p/circus"))
+    await advance(50)
+    await act(() => router.navigate("/p/circus/s/web-vite"))
+    await advance(50)
+    expect(group()!.getAttribute("aria-expanded")).toBe("false")
+    fireEvent.click(group()!)
+    await act(() => router.navigate("/p/circus"))
+    await advance(50)
+    await act(() => router.navigate("/p/circus/s/web-vite"))
+    await advance(50)
+    expect(group()!.getAttribute("aria-expanded")).toBe("true")
+  })
+
+  it("keeps nothing open for a preview opened after the turn ended", async () => {
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(10_000)
+    await renderSession("/p/circus/s/web-vite")
+    await runTests()
+    await advance(5_000)
+    fireEvent.click(group()!)
+    fireEvent.click(screen.getByRole("button", { name: "Enlarge Output" }))
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Output" }), { key: "Escape" })
+    // Another turn ends: nothing closes or opens on its own.
+    await type("hello")
+    await advance(5_000)
+    expect(screen.getByText(/this is the mock backend/)).toBeTruthy()
+    const [tests, status] = screen.getAllByRole("button", { name: "Ran 1 tool call" })
+    expect(tests.getAttribute("aria-expanded")).toBe("true")
+    expect(output()).toBeTruthy()
+    expect(status.getAttribute("aria-expanded")).toBe("false")
+  })
+
+  it("keeps the previewed card's group open for a turn that ended while the session was in the background", async () => {
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(10_000)
+    const { router } = await renderSession("/p/circus/s/web-vite")
+    await runTests()
+    fireEvent.click(screen.getByRole("button", { name: "Enlarge Output" }))
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Output" }), { key: "Escape" })
+    // Away while the turn ends: the session streams in the background, without live text.
+    await act(() => router.navigate("/p/circus"))
+    await advance(5_000)
+    await act(() => router.navigate("/p/circus/s/web-vite"))
+    await advance(50)
+    expect(screen.getByText("All tests pass.")).toBeTruthy()
+    expect(group()!.getAttribute("aria-expanded")).toBe("true")
+    expect(output()).toBeTruthy()
+  })
+
+  it("groups a turn whose end never reached the stream once the server says it is over", async () => {
+    const result = fakeWorkerEvents("tool").findIndex((e) => e.kind === "result")
+    await renderRecorded("tool", { upTo: result, session: { serverState: "idle", state: "idle", turnCount: 1 } })
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Ran 1 tool call" }).getAttribute("aria-expanded")).toBe("false")
+  })
+
+  it("leaves a call whose approval outlasted its turn where it is once decided, as its own card", async () => {
+    await renderRecorded("approval_expired")
+    expect(screen.queryByRole("button", { name: /^Ran \d+ tool call/ })).toBeNull()
+    expect(screen.getByRole("button", { name: /^Bash/ }).textContent).toContain("Denied")
+  })
+
+  it("leaves a call decided after the server ended its turn, whose end never reached the stream, as its own card", async () => {
+    await renderRecorded("approval_expired", {
+      omit: (e) => e.kind === "result",
+      session: { serverState: "idle", state: "idle", turnCount: 1 },
+    })
+    expect(screen.queryByRole("button", { name: /^Ran \d+ tool call/ })).toBeNull()
+    expect(screen.getByRole("button", { name: /^Bash/ }).textContent).toContain("Denied")
+  })
+
+  it("opens a session with the turns that ended grouped and closed, and the running one open", async () => {
+    await renderRecorded("tool")
+    expect(screen.getByRole("button", { name: "Ran 1 tool call" }).getAttribute("aria-expanded")).toBe("false")
+    expect(screen.queryByRole("button", { name: /^Bash/ })).toBeNull()
+    cleanup()
+    resetToolCards()
+    const result = fakeWorkerEvents("tool").findIndex((e) => e.kind === "result")
+    await renderRecorded("tool", { upTo: result, session: { serverState: "running", state: "running", turnCount: 1 } })
+    expect(screen.queryByRole("button", { name: /^Ran \d+ tool call/ })).toBeNull()
+    expect(screen.getByRole("button", { name: /^Bash\s+Run echo/ }).getAttribute("aria-expanded")).toBe("true")
   })
 })

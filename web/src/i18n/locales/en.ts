@@ -877,6 +877,12 @@ export const en = {
       cutOff: "Interrupted before the tool finished. It may have run in part.",
       toldClaude: "Told Claude: the call was stopped",
       noResult: "The turn ended without a result for this call.",
+      // A turn's tool calls between two pieces of its text, once it ended.
+      group_one: "Ran {{count}} tool call",
+      group_other: "Ran {{count}} tool calls",
+      // Shows a code block that doesn't fit in a large dialog.
+      enlarge: "Enlarge {{title}}",
+      wrapLines: "Wrap lines",
       states: {
         approvalRequested: "Awaiting Approval",
         approvalResponded: "Approved",
