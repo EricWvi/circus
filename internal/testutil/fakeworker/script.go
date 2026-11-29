@@ -142,7 +142,10 @@ func (s *session) partial(r *apiRequest, event object, thinking bool) {
 
 // assistant records block as r's next durable assistant message.
 func (s *session) assistant(t *turn, r *apiRequest, block object, outputTokens int, aborted bool) error {
-	message := sdkAssistant(s.sdkID, uuid.NewString(), r.id, s.model, block)
+	return s.recordAssistant(t, r, sdkAssistant(s.sdkID, uuid.NewString(), r.id, s.model, block), outputTokens, aborted)
+}
+
+func (s *session) recordAssistant(t *turn, r *apiRequest, message sdkMessage, outputTokens int, aborted bool) error {
 	message.payload["message"].(object)["usage"] = messageUsage(r.input, outputTokens)
 	if r.first && r.blocks == 0 {
 		nameUserMessage(message.payload, t.userMessageID)
@@ -170,11 +173,19 @@ func (s *session) stream(t *turn, text string, delay time.Duration, mode streamM
 	r := s.begin(t)
 	index, thinkingTokens := 0, 0
 	if mode == thinkFirst {
+		// The block is timed, as Claude Code times it, from its
+		// content_block_start to its durable message; its start and
+		// thinking reach the view first.
 		block := thinkingBlock()
+		started := s.w.opts.Clock.Now()
 		s.partial(r, object{"type": "content_block_start", "index": index, "content_block": object{"type": "thinking", "thinking": "", "signature": ""}}, true)
 		s.partial(r, object{"type": "content_block_delta", "index": index, "delta": object{"type": "thinking_delta", "thinking": block["thinking"]}}, true)
+		if err := s.flush(); err != nil {
+			return err
+		}
 		s.partial(r, object{"type": "content_block_delta", "index": index, "delta": object{"type": "signature_delta", "signature": block["signature"]}}, false)
-		if err := s.assistant(t, r, block, 1, false); err != nil {
+		message := withThinkingDuration(sdkAssistant(s.sdkID, uuid.NewString(), r.id, s.model, block), s.w.opts.Clock.Now().Sub(started))
+		if err := s.recordAssistant(t, r, message, 1, false); err != nil {
 			return err
 		}
 		s.partial(r, blockStop(index), false)

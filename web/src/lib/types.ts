@@ -102,7 +102,11 @@ export interface ReasoningEvent extends EventBase {
   kind: "reasoning"
   text: string
   streaming?: boolean
-  /** How long the model thought, when this browser saw it stream. */
+  /**
+   * How long the model thought, in whole seconds: Claude Code's
+   * `thinking_duration_ms` when the durable message carries it, else what
+   * this browser measured while the block streamed; absent when neither is known.
+   */
   durationSeconds?: number
 }
 

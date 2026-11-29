@@ -6,7 +6,7 @@ package fakeworker
 // recording keeps them as type markers (MaskUnstable), and the e2e tests
 // mask the real worker's events the same way before comparing them with it.
 var UnstableFields = map[string]bool{
-	"timestamp": true, "duration_ms": true, "duration_api_ms": true, "total_cost_usd": true,
+	"timestamp": true, "duration_ms": true, "duration_api_ms": true, "thinking_duration_ms": true, "total_cost_usd": true,
 	"usage": true, "modelUsage": true, "diagnostics": true, "context_management": true, "container": true,
 }
 

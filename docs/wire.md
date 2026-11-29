@@ -1775,6 +1775,20 @@ thinking and `tool_use` blocks all stream: a `tool_use` block starts with
 (`partial_json`); the response then ends with `message_delta`
 (`stop_reason: "tool_use"`) and `message_stop`.
 
+The durable message of a streamed thinking block may carry Claude Code's
+own timing of it, `thinking_duration_ms`, beside `message` (never inside
+`message.content`, so it is not replayed to the model). It is an internal,
+undocumented field of the SDK (Claude Code 2.1.330 sends it): a positive
+integer, the whole milliseconds from the block's `content_block_start` to
+its `content_block_stop` or the interrupt that cut it, sent only on a
+message whose one content block is that thinking block. Older CLIs never
+send it, and a CLI does not send it for history it replays. The worker
+forwards it unchanged, and the fake worker sends it for `/fake think`,
+measured the same way. The Web shows a thinking block's time from this
+field (on replay too); without it, from the time between the block's
+`content_block_start` and its durable message as that browser saw them
+stream; without either, no time ("Thought for a few seconds").
+
 A `USER` event for a message the worker wrote for the model, rather than
 the user's input or a tool result, adds a top-level `circus_note` string
 naming its kind. The field is part of the view event only and is not

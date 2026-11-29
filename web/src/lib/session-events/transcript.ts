@@ -283,6 +283,24 @@ const isStreaming = (e: SessionEvent) => (e.kind === "assistant_text" || e.kind 
 const isSubagent = (p: Json) => typeof p.parent_tool_use_id === "string" && p.parent_tool_use_id !== ""
 
 /**
+ * How long Claude Code says the thinking block of a durable assistant
+ * message took to stream: `thinking_duration_ms`, an internal field of the
+ * SDK's envelope (not of the API message), whole milliseconds from the
+ * block's content_block_start to its content_block_stop or the interrupt
+ * that cut it, at least 1. Sent only on a message whose one content block
+ * is a streamed thinking block, never by older CLIs or on messages replayed
+ * from history (docs/wire.md); undefined then, and for anything but a
+ * positive number.
+ */
+const thinkingMs = (p: Json): number | undefined => {
+  const ms = p.thinking_duration_ms
+  return typeof ms === "number" && Number.isFinite(ms) && ms > 0 ? ms : undefined
+}
+
+/** Whole seconds of thinking as the card shows them: at least one. */
+const seconds = (ms: number) => Math.max(1, Math.round(ms / 1000))
+
+/**
  * Drops what was streamed live and never became durable: after a reconnect
  * nothing replays it, and the durable events take its place.
  */
@@ -871,7 +889,11 @@ class Builder {
         }
         case "thinking": {
           const event: ReasoningEvent = { kind: "reasoning", id: blockId, at, text: str(block.thinking) }
-          if (startedAt !== undefined) event.durationSeconds = Math.max(1, Math.round((ts - startedAt) / 1000))
+          // Claude Code's own timing first, kept in the event for replays;
+          // then what this browser saw stream; else none (the card's fallback).
+          const ms = blocks.length === 1 ? thinkingMs(p) : undefined
+          if (ms !== undefined) event.durationSeconds = seconds(ms)
+          else if (startedAt !== undefined) event.durationSeconds = seconds(ts - startedAt)
           this.add(event)
           break
         }

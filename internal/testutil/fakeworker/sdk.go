@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"maps"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -106,16 +107,28 @@ func sdkUserMessage(sessionID, id string, content any, note string, synthetic bo
 
 // sdkAssistant is the durable message of one content block. Claude Code
 // publishes it after the block's last delta, before its
-// content_block_stop.
+// content_block_stop. A streamed thinking block's message also carries
+// thinking_duration_ms (withThinkingDuration).
 func sdkAssistant(sessionID, id, messageID, model string, block object) sdkMessage {
 	m := sdkEnvelope("assistant", sessionID, id)
 	m["message"] = apiMessage(messageID, model, []object{block})
 	m["message"].(object)["context_management"] = nil
 	if block["type"] == "thinking" {
 		m["thinking_display"] = thinkingDisplay
-		m["thinking_duration_ms"] = placeholderMs
 	}
 	return sdkMessage{pb.SessionEvent_KIND_ASSISTANT, m}
+}
+
+// withThinkingDuration sets thinking_duration_ms on the durable message of
+// a streamed thinking block: as Claude Code measures it, the time from the
+// block's content_block_start to its end, in whole milliseconds, at least 1.
+func withThinkingDuration(m sdkMessage, d time.Duration) sdkMessage {
+	m.payload["thinking_duration_ms"] = thinkingMs(d)
+	return m
+}
+
+func thinkingMs(d time.Duration) int64 {
+	return max(1, int64(math.Round(float64(d)/float64(time.Millisecond))))
 }
 
 func apiMessage(id, model string, blocks []object) object {

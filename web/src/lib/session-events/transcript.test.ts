@@ -63,6 +63,48 @@ describe("thinking", () => {
     expect(reasoning.streaming).toBeUndefined()
     expect(reasoning.durationSeconds).toBeGreaterThanOrEqual(1)
   })
+
+  const at = (tsUnixMs: number, seq: number, payload: object): RawSessionEvent => ({
+    seq,
+    tsUnixMs,
+    ephemeral: seq === 0,
+    truncated: false,
+    kind: "assistant",
+    payloadJson: JSON.stringify(payload),
+  })
+  // Thinking streams from 1 s to 4 s by the events' times.
+  const stream = [
+    at(0, 0, { type: "stream_event", event: { type: "message_start", message: { id: "m" } } }),
+    at(1_000, 0, {
+      type: "stream_event",
+      event: { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } },
+    }),
+  ]
+  const thinking = { type: "thinking", thinking: "Hmm.", signature: "s" }
+  const durable = (extra: object, content: object[] = [thinking]) =>
+    at(4_000, 1, { type: "assistant", message: { id: "m", content }, ...extra })
+  const duration = (events: RawSessionEvent[]) => ofKind(run(events), "reasoning")[0].durationSeconds
+
+  it("shows Claude Code's thinking time over what streamed, live and on replay", () => {
+    const recorded = durable({ thinking_duration_ms: 12_400 })
+    expect(duration([...stream, recorded])).toBe(12)
+    expect(duration([recorded])).toBe(12)
+    expect(duration([durable({ thinking_duration_ms: 300 })])).toBe(1)
+  })
+
+  it("falls back to the time it streamed, then to none", () => {
+    expect(duration([...stream, durable({})])).toBe(3)
+    expect(duration([durable({})])).toBeUndefined()
+    for (const odd of [0, -5, "1200", null, Number.NaN]) {
+      expect(duration([...stream, durable({ thinking_duration_ms: odd })])).toBe(3)
+      expect(duration([durable({ thinking_duration_ms: odd })])).toBeUndefined()
+    }
+  })
+
+  it("does not take the timing of a message with other blocks for its thinking", () => {
+    const text = { type: "text", text: "Done." }
+    expect(duration([durable({ thinking_duration_ms: 12_400 }, [thinking, text])])).toBeUndefined()
+  })
 })
 
 describe("tool calls", () => {
@@ -241,7 +283,8 @@ describe("reconnecting", () => {
       const comparable = (list: readonly SessionEvent[]) =>
         resumed.events.some((e) => streamedOnly.has(e.id)) ? list : list.filter((e) => !streamedOnly.has(e.id))
       expect(resumed.events.map((e) => e.id)).toEqual(comparable(once.events).map((e) => e.id))
-      // Thinking time is known only for thinking seen streaming.
+      // Without Claude Code's timing (the fixture masks it to 0), thinking
+      // time is known only for thinking seen streaming.
       const timeless = (list: readonly SessionEvent[]) =>
         list.map((e) => (e.kind === "reasoning" ? { ...e, durationSeconds: undefined } : e))
       expect(timeless(resumed.events)).toEqual(timeless(comparable(once.events)))

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"os"
 	"testing"
+	"time"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 )
@@ -42,7 +43,7 @@ func TestSDKMessages(t *testing.T) {
 		partial(messageDelta(nil, 25, 3, 0)),
 		partial(object{"type": "message_stop"}),
 		text,
-		sdkAssistant(sessionID, eventID, "msg_fake", model, thinkingBlock()),
+		withThinkingDuration(sdkAssistant(sessionID, eventID, "msg_fake", model, thinkingBlock()), 1200*time.Millisecond),
 		sdkAssistant(sessionID, eventID, "msg_fake", model, toolUse(toolID, "Bash", object{"command": "echo hi"})),
 		sdkToolResult(sessionID, eventID, toolID, "hi", false, toolUseResult("Bash", "", "hi", false), allowedMeta(toolID, false)),
 		sdkToolResult(sessionID, eventID, toolID, "hi", false, toolUseResult("Bash", "", "hi", false), allowedMeta(toolID, true)),

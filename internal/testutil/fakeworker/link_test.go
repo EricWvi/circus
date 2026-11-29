@@ -12,6 +12,7 @@ import (
 	"time"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 	"github.com/EricWvi/circus/internal/wire"
@@ -46,6 +47,8 @@ type fakeLink struct {
 	hints chan *pb.WorkerEvent
 	// ended is how many ENDED reports run waits for (default 1).
 	ended int
+	// clock is the worker's clock (the real one by default).
+	clock clock.Clock
 }
 
 // run serves the fake worker until it has reported a turn ENDED, then
@@ -59,7 +62,7 @@ func (f *fakeLink) run(t *testing.T) {
 	go func() {
 		done <- Run(ctx, Options{
 			Credential:  credfile.File{ControlPlaneURL: server.URL, Role: credfile.RoleWorker, PrincipalID: linkWorkerID, Token: "token"},
-			StreamDelay: time.Millisecond, Logger: slog.New(slog.DiscardHandler),
+			StreamDelay: time.Millisecond, Clock: f.clock, Logger: slog.New(slog.DiscardHandler),
 		})
 	}()
 	wait.For(t, func() bool {
