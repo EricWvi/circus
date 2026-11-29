@@ -151,3 +151,22 @@ describe("ToolCall title", () => {
     expect(screen.getByRole("button", { name: /ls -la/ })).toBeTruthy()
   })
 })
+
+describe("ToolCall Read", () => {
+  it("drops the line numbers, also before a final empty line", () => {
+    const event: ToolCallEvent = {
+      kind: "tool_call",
+      id: "tool:toolu_3",
+      at: "2026-11-23T12:00:00Z",
+      tool: "Read",
+      input: { file_path: "/repo/AGENTS.md" },
+      output: "1\t- first\n2\t- second\n3",
+      status: "completed",
+    }
+    const { container } = render(<ToolCall event={event} />)
+    fireEvent.click(screen.getByRole("button", { name: /AGENTS\.md/ }))
+    const code = container.querySelector("pre")?.textContent ?? ""
+    expect(code).toContain("- first")
+    expect(code).not.toMatch(/\d\s*- first/)
+  })
+})

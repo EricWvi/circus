@@ -36,7 +36,8 @@ function languageFor(path: string): BundledLanguage {
 /** Strip `cat -n` style line-number prefixes, as returned by the Read tool. */
 function stripLineNumbers(text: string): string {
   const lines = text.split("\n")
-  const numbered = /^\s*\d+\t/
+  // "N\tline"; a final empty line is the number alone, as the Read tool writes it.
+  const numbered = /^\s*\d+(?:\t|$)/
   if (!lines.every((l) => numbered.test(l))) return text
   return lines.map((l) => l.replace(numbered, "")).join("\n")
 }
