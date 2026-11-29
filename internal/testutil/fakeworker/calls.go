@@ -32,15 +32,29 @@ func (s *session) newToolCall(command, arg string) toolCall {
 		call.Tool = &pb.DeviceCall_Read{Read: &pb.ReadRequest{Path: arg, Cwd: s.cwd}}
 	} else {
 		background := command == "job"
+		description := bashDescription(arg, background)
+		input["description"] = description
 		if background {
 			input["run_in_background"] = true
 		}
 		call.Tool = &pb.DeviceCall_Bash{Bash: &pb.BashRequest{
 			Command: arg, Cwd: s.cwd, WorkingDirs: []string{s.root},
-			RunInBackground: background, Description: clipUTF8(arg, 1024),
+			RunInBackground: background, Description: description,
 		}}
 	}
 	return toolCall{call: call, id: "toolu_" + uuid.NewString(), name: name, input: input}
+}
+
+// bashDescription stands in for the short summary the model writes in a
+// Bash call's description: the fake can't summarize, so it names the
+// program the command runs.
+func bashDescription(command string, background bool) string {
+	program, _, _ := strings.Cut(strings.TrimSpace(command), " ")
+	description := "Run " + clipUTF8(program, 200)
+	if background {
+		description += " in the background"
+	}
+	return description
 }
 
 // useResult is the call's tool_use_result (toolUseResult). A Write or

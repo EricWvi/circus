@@ -127,3 +127,27 @@ describe("ToolCall that was interrupted", () => {
     expect(screen.getByText("工具结束前被中断，可能已部分执行。")).toBeTruthy()
   })
 })
+
+describe("ToolCall title", () => {
+  const bash = (input: Record<string, unknown>): ToolCallEvent => ({
+    kind: "tool_call",
+    id: "tool:toolu_2",
+    at: "2026-11-23T12:00:00Z",
+    tool: "Bash",
+    input,
+    status: "completed",
+  })
+
+  it("shows a Bash call's description, and the command in the body", () => {
+    render(<ToolCall event={bash({ command: "ls -la", description: "List all files" })} />)
+    const title = screen.getByRole("button", { name: /List all files/ })
+    expect(title.textContent).not.toContain("ls -la")
+    fireEvent.click(title)
+    expect(screen.getByText("ls -la")).toBeTruthy()
+  })
+
+  it("falls back to the command without a description", () => {
+    render(<ToolCall event={bash({ command: "ls -la", description: "  " })} />)
+    expect(screen.getByRole("button", { name: /ls -la/ })).toBeTruthy()
+  })
+})

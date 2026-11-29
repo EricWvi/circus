@@ -60,16 +60,6 @@ export function SessionView({ project, session }: { project: Project; session: S
   const outbox = useOutbox()
   const outboxMessages = useOutboxMessages(sessionId)
   const events = useMemo(() => withOutbox(transcript.events, outboxMessages), [transcript.events, outboxMessages])
-  // Opening a session shows its latest events at once; scrolling along
-  // smoothly starts once the history it opened with has settled.
-  const hasEvents = events.length > 0
-  const [scrollAnimation, setScrollAnimation] = useState<"instant" | "smooth">("instant")
-  useEffect(() => {
-    if (!hasEvents || scrollAnimation === "smooth") return
-    const timer = setTimeout(() => setScrollAnimation("smooth"), HISTORY_SETTLE_MS)
-    return () => clearTimeout(timer)
-  }, [hasEvents, scrollAnimation])
-
   // Messages the stream shows now leave the outbox (also once a send that
   // the stream answered first has finished).
   useEffect(() => {
@@ -311,7 +301,7 @@ export function SessionView({ project, session }: { project: Project; session: S
         />
       )}
 
-      <Conversation className="min-h-0" initial={scrollAnimation} resize={scrollAnimation}>
+      <Conversation className="min-h-0">
         <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-6 pb-16">
           {events.length === 0 ? (
             // A session with turns is loading its history: blank, not "no messages".
@@ -554,9 +544,6 @@ function QueueNotice({
     </p>
   )
 }
-
-/** How long after the first events arrive the view keeps jumping to the bottom instead of scrolling. */
-const HISTORY_SETTLE_MS = 500
 
 /** The session's device in a box, and "offline" in it while the device is offline. */
 function DeviceMark({ device, offline, className }: { device: string; offline: boolean; className?: string }) {

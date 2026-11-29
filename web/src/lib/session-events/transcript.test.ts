@@ -70,7 +70,7 @@ describe("tool calls", () => {
     const events = raw("tool")
     const running = run(until(events, (e) => e.kind === "user" && e.payloadJson.includes("tool_result")))
     expect(tools(running)).toEqual([
-      expect.objectContaining({ tool: "Bash", input: { command: "echo hi" }, status: "running" }),
+      expect.objectContaining({ tool: "Bash", input: { command: "echo hi", description: "Run echo" }, status: "running" }),
     ])
     const done = run(events)
     expect(kinds(done)).toEqual(["user_message", "tool_call", "assistant_text"])

@@ -53,7 +53,8 @@ function summary(event: ToolCallEvent): string {
   const { tool, input } = event
   switch (tool) {
     case "Bash":
-      return str(input.command)
+      // The model's short summary when it wrote one; the body shows the command.
+      return str(input.description).trim() || str(input.command)
     case "Read":
     case "Edit":
     case "Write":

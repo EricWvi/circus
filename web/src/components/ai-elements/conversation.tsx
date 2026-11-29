@@ -10,11 +10,13 @@ import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
 export type ConversationProps = ComponentProps<typeof StickToBottom>;
 
+// Following the end jumps rather than animates: opening a session, new
+// events, a card opening or closing and sending all land at once.
 export const Conversation = ({ className, ...props }: ConversationProps) => (
   <StickToBottom
     className={cn("relative flex-1 overflow-y-hidden", className)}
-    initial="smooth"
-    resize="smooth"
+    initial="instant"
+    resize="instant"
     role="log"
     {...props}
   />
@@ -26,13 +28,26 @@ export type ConversationContentProps = ComponentProps<
 
 export const ConversationContent = ({
   className,
+  onClickCapture,
   ...props
-}: ConversationContentProps) => (
-  <StickToBottom.Content
-    className={cn("flex flex-col gap-8 p-4", className)}
-    {...props}
-  />
-);
+}: ConversationContentProps) => {
+  const { stopScroll } = useStickToBottomContext();
+  return (
+    <StickToBottom.Content
+      className={cn("flex flex-col gap-8 p-4", className)}
+      // Opening a card pushes what follows down instead of scrolling the
+      // card up to keep the end in view: stop following before it grows.
+      // Capture runs before the trigger toggles, so aria-expanded is still
+      // the state being left.
+      onClickCapture={(event) => {
+        const target = event.target as Element;
+        if (target.closest?.('[data-slot="collapsible-trigger"][aria-expanded="false"]')) stopScroll();
+        onClickCapture?.(event);
+      }}
+      {...props}
+    />
+  );
+};
 
 export type ConversationEmptyStateProps = ComponentProps<"div"> & {
   title: string;
