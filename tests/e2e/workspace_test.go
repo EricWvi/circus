@@ -271,13 +271,15 @@ func TestWorkspacePreparationWithFakeDaemon(t *testing.T) {
 	for _, id := range []string{s.id, second.GetSessionId()} {
 		_, err := api.StopSession(ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: id}))
 		must(t, err)
+		// Wait for the holder to give the lease back, with plain reads:
+		// CheckSessionDeletable outside a Tx begins a write transaction, and
+		// polling one from this second process every millisecond keeps the
+		// database's write lock from the control plane, whose release then
+		// times out. DeleteProject checks the rest of the preconditions.
 		testwait.For(t, func() bool {
-			err := h.st.CheckSessionDeletable(ctx, id, time.Now().UnixMilli())
-			if errors.Is(err, store.ErrSessionActive) {
-				return false
-			}
+			l, err := h.st.GetLease(ctx, id)
 			must(t, err)
-			return true
+			return !l.Live(time.Now().UnixMilli())
 		})
 	}
 

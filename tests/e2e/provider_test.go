@@ -440,9 +440,17 @@ func TestProviderFullReleasesIdleLease(t *testing.T) {
 	running, err := w.h.st.GetLease(a.ctx, a.id)
 	must(t, err)
 	b.send("after a", pb.InputPriority_INPUT_PRIORITY_NORMAL)
-	if got := b.state(pb.Session_STATE_QUEUED, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); got.GetQueueReason() != pb.QueueReason_QUEUE_REASON_PROVIDER_FULL {
-		t.Fatalf("b while a runs: %v", got)
-	}
+	// b can read QUEUED before the scheduler has evaluated it; the reason
+	// is recorded by that evaluation, so wait for both.
+	testwait.For(t, func() bool {
+		got, err := w.sessions.GetSession(b.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: b.id}))
+		must(t, err)
+		if got.Msg.GetTurnCount() != 1 {
+			t.Fatalf("b while a runs: %v", got.Msg)
+		}
+		return got.Msg.GetState() == pb.Session_STATE_QUEUED && got.Msg.GetLastTurnOutcome() == pb.TurnOutcome_TURN_OUTCOME_COMPLETED &&
+			got.Msg.GetQueueReason() == pb.QueueReason_QUEUE_REASON_PROVIDER_FULL
+	})
 	// a's turn completes on the lease it started with; then b runs.
 	if got := a.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); got.GetTurnCount() != 2 {
 		t.Fatalf("a after its slow turn: %v", got)
