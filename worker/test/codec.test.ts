@@ -163,6 +163,15 @@ describe("protobuf limits", () => {
       .toThrow("field count limit");
   });
 
+  it("caps a Nudge at six reasons", () => {
+    const nudge = (n: number) => toBinary(WorkerDownlinkSchema, create(WorkerDownlinkSchema, {
+      requestId: 1n,
+      payload: { case: "workerEvent", value: { event: { case: "nudge", value: { sessionId: "s", reasons: Array.from({ length: n }, (_, i) => i % 6 + 1) } } } },
+    }));
+    expect(() => decodeEnvelope(WorkerDownlinkSchema, nudge(6), 1 << 20)).not.toThrow();
+    expect(() => decodeEnvelope(WorkerDownlinkSchema, nudge(7), 1 << 20)).toThrow("repeated field limit");
+  });
+
   it("caps a launch environment at 72 variables", () => {
     const launch = (n: number) => new BinaryWriter().tag(12, WireType.LengthDelimited).bytes(toBinary(SessionReplySchema, create(SessionReplySchema, {
       result: { case: "launchEnv", value: { providerId: "p", env: Array.from({ length: n }, (_, i) => ({ name: `V${i}`, value: "x" })) } },

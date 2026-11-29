@@ -182,6 +182,105 @@
     }
   },
   {
+    "name": "note_bgtask_stopped",
+    "kind": "KIND_USER",
+    "ephemeral": false,
+    "payload": {
+      "circus_note": "bgtask_stopped",
+      "isSynthetic": true,
+      "message": {
+        "content": "The user asked to stop background task task-1 (\"Run sleep in the background\") from the circus UI. Do not start it again unless the user asks.",
+        "role": "user"
+      },
+      "parent_tool_use_id": null,
+      "session_id": "018f0000-0000-7000-8000-000000000001",
+      "timestamp": "2026-01-02T03:04:05.006Z",
+      "type": "user",
+      "uuid": "018f0000-0000-7000-8000-000000000003"
+    }
+  },
+  {
+    "name": "note_bgtask_stopped_without_description",
+    "kind": "KIND_USER",
+    "ephemeral": false,
+    "payload": {
+      "circus_note": "bgtask_stopped",
+      "isSynthetic": true,
+      "message": {
+        "content": "The user asked to stop background task task-1 from the circus UI. Do not start it again unless the user asks.",
+        "role": "user"
+      },
+      "parent_tool_use_id": null,
+      "session_id": "018f0000-0000-7000-8000-000000000001",
+      "timestamp": "2026-01-02T03:04:05.006Z",
+      "type": "user",
+      "uuid": "018f0000-0000-7000-8000-000000000003"
+    }
+  },
+  {
+    "name": "closed_task_released",
+    "kind": "KIND_BGTASK_ENDED",
+    "ephemeral": false,
+    "payload": {
+      "output_file": "/tmp/task-1.output",
+      "reason": "session_released",
+      "run_id": "0mx1vh5wk-b143e83d",
+      "session_id": "018f0000-0000-7000-8000-000000000001",
+      "status": "stopped",
+      "subtype": "task_notification",
+      "summary": "Background command \"Run sleep\" was stopped",
+      "task_id": "task-1",
+      "tool_use_id": "toolu_fake",
+      "type": "system",
+      "uuid": "018f0000-0000-7000-8000-000000000003"
+    }
+  },
+  {
+    "name": "closed_task_stopped",
+    "kind": "KIND_BGTASK_ENDED",
+    "ephemeral": false,
+    "payload": {
+      "output_file": "",
+      "reason": "session_stopped",
+      "session_id": "018f0000-0000-7000-8000-000000000001",
+      "status": "stopped",
+      "subtype": "task_notification",
+      "summary": "Background task task-1 was stopped",
+      "task_id": "task-1",
+      "type": "system",
+      "uuid": "018f0000-0000-7000-8000-000000000003"
+    }
+  },
+  {
+    "name": "closed_task_agent",
+    "kind": "KIND_BGTASK_ENDED",
+    "ephemeral": false,
+    "payload": {
+      "output_file": "",
+      "reason": "session_released",
+      "session_id": "018f0000-0000-7000-8000-000000000001",
+      "status": "stopped",
+      "subtype": "task_notification",
+      "summary": "Background task \"Review\" was stopped",
+      "task_id": "task-1",
+      "tool_use_id": "toolu_fake",
+      "type": "system",
+      "uuid": "018f0000-0000-7000-8000-000000000003"
+    }
+  },
+  {
+    "name": "bgtask_output",
+    "kind": "KIND_BGTASK_OUTPUT",
+    "ephemeral": false,
+    "payload": {
+      "output": "a\n",
+      "task_id": "task-1",
+      "tool_use_id": "toolu_fake",
+      "total_bytes": 9000,
+      "truncated": true
+    }
+  },
+  {
     "name": "note_ledger_problems",
     "kind": "KIND_USER",
     "ephemeral": false,

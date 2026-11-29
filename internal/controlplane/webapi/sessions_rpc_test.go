@@ -387,6 +387,62 @@ func TestInterruptStopDelete(t *testing.T) {
 	wantCode(t, err, connect.CodeNotFound)
 }
 
+// TestStopBackgroundTask: a stop request needs a recorded, running task of
+// the user's own session, is idempotent and nudges the holder each time.
+func TestStopBackgroundTask(t *testing.T) {
+	h, super := newHarness(t)
+	ctx := t.Context()
+	_, sess := sessionSetup(t, h, super)
+	id := sess.SessionId
+	stop := func(c *client, sessionID, taskID string) error {
+		_, err := c.sessions.StopBackgroundTask(ctx, connect.NewRequest(&circusv1.StopBackgroundTaskRequest{SessionId: sessionID, TaskId: taskID}))
+		return err
+	}
+	wantCode(t, stop(super, id, "t1"), connect.CodeNotFound)
+	wantCode(t, stop(super, id, ""), connect.CodeNotFound)
+	wantCode(t, stop(super, "absent", "t1"), connect.CodeNotFound)
+	wantField(t, stop(super, id, strings.Repeat("t", store.MaxIDBytes+1)), connect.CodeInvalidArgument, "task_id")
+	wantCalls(t, "refused requests wake nothing", h.waker.take())
+
+	fence := h.lease(t, id)
+	if err := h.st.PatchSessionRecords(ctx, fence, store.RecordsPatch{BgTasksStarted: []store.BgTask{{TaskID: "t1", Kind: "local_bash"}}}); err != nil {
+		t.Fatal(err)
+	}
+	stranger := h.signIn(t, "stranger", "stranger@example.com")
+	wantCode(t, stop(stranger, id, "t1"), connect.CodeNotFound)
+	wantCalls(t, "a stranger wakes nothing", h.waker.take())
+
+	if err := stop(super, id, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	wantCalls(t, "stop wakes", h.waker.take(), id+":BGTASK_STOP")
+	recs, err := h.st.GetSessionRecords(ctx, fence, store.RecordsRequest{Sections: store.RecordBgTasks, MaxBytes: store.MaxTranscriptPageBytes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs.BgTasks) != 1 || recs.BgTasks[0].StopRequestedAt == 0 {
+		t.Fatalf("tasks = %+v", recs.BgTasks)
+	}
+	if err := stop(super, id, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	wantCalls(t, "a repeat wakes again", h.waker.take(), id+":BGTASK_STOP")
+
+	// A stopped session's tasks are gone with its CLI, rows or not.
+	if _, err := super.sessions.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: id})); err != nil {
+		t.Fatal(err)
+	}
+	h.waker.take()
+	wantCode(t, stop(super, id, "t1"), connect.CodeNotFound)
+	wantCalls(t, "a stopped session wakes nothing", h.waker.take())
+
+	if err := h.st.PatchSessionRecords(ctx, fence, store.RecordsPatch{BgTasksEnded: []string{"t1"}}); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, stop(super, id, "t1"), connect.CodeNotFound)
+	wantCalls(t, "an ended task wakes nothing", h.waker.take())
+}
+
 func TestRecoverSession(t *testing.T) {
 	h, super := newHarness(t)
 	ctx := t.Context()

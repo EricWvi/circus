@@ -105,6 +105,28 @@ func TestSessionPublishEventsExemptFromMetadataLimit(t *testing.T) {
 	}
 }
 
+// A Nudge carries at most six reasons.
+func TestNudgeReasonsCap(t *testing.T) {
+	encode := func(n int) []byte {
+		reasons := make([]circusv1.WorkerEvent_Nudge_Reason, n)
+		for i := range reasons {
+			reasons[i] = circusv1.WorkerEvent_Nudge_Reason(i%6 + 1)
+		}
+		data, err := proto.Marshal(&circusv1.WorkerDownlink{RequestId: 1, Payload: &circusv1.WorkerDownlink_WorkerEvent{WorkerEvent: &circusv1.WorkerEvent{
+			Event: &circusv1.WorkerEvent_Nudge_{Nudge: &circusv1.WorkerEvent_Nudge{SessionId: "s", Reasons: reasons}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	if _, err := wire.Decode(wire.WorkerDownlink, encode(6), wire.DefaultMaxMessageBytes); err != nil {
+		t.Fatalf("six reasons refused: %v", err)
+	}
+	if _, err := wire.Decode(wire.WorkerDownlink, encode(7), wire.DefaultMaxMessageBytes); err == nil {
+		t.Fatal("seven reasons accepted")
+	}
+}
+
 func TestNudgeReasonsRejectPackedEncoding(t *testing.T) {
 	packed := protowire.AppendTag(nil, 1, protowire.BytesType)
 	packed = protowire.AppendString(packed, "session")

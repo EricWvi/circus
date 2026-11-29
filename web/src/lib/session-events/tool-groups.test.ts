@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { SessionEvent, ToolCallEvent } from "@/lib/types"
 import { fakeWorkerEvents } from "@/test/fake-worker-events"
 
-import { conversationRows, type ConversationRow } from "./tool-groups"
+import { conversationRows, placeOf, type ConversationRow } from "./tool-groups"
 import { applyEvents, emptyTranscript, withoutStreaming } from "./transcript"
 
 const at = "2026-11-29T10:00:00Z"
@@ -150,5 +150,18 @@ describe("conversationRows", () => {
     const replayed = applyEvents(emptyTranscript, events)
     expect(shown).toEqual(conversationRows(replayed.events, replayed.openTurnEvents, replayed.approvalsAfterTurn))
     expect(shown.map((r) => r.kind)).toEqual(["event", "tool_group", "event"])
+  })
+})
+
+describe("placeOf", () => {
+  it("finds a call in its group, in a row of its own, or nowhere", () => {
+    const events = [user("u"), text("t1"), tool("a"), tool("b"), text("t2"), tool("c"), text("t3"), user("u2"), tool("d")]
+    const rows = conversationRows(events, new Set(["u2", "d"]))
+    expect(placeOf(rows, "a")).toEqual({ group: "tools:a", single: false })
+    expect(placeOf(rows, "b")).toEqual({ group: "tools:a", single: false })
+    expect(placeOf(rows, "c")).toEqual({ group: "tools:c", single: true })
+    expect(placeOf(rows, "d")).toEqual({ group: null, live: true })
+    expect(placeOf(rows, "t1")).toEqual({ group: null, live: false })
+    expect(placeOf(rows, "x")).toBeNull()
   })
 })

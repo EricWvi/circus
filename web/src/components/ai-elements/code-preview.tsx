@@ -11,10 +11,11 @@ import {
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 
-import { CodeBlockBody, useTokenizedCode } from "./code-block";
+import { CodeBlockBody, useFollowTail, useTokenizedCode } from "./code-block";
 import {
   type CodePreview,
   CodePreviewContext,
+  CodePreviewRefreshContext,
   PREVIEW_ID_ATTRIBUTE,
 } from "./code-preview-context";
 
@@ -23,7 +24,9 @@ import {
  * block it was pressed for in a large dialog. The dialog lives here, not in
  * the block, so it stays open while the block is rendered anew (a tool card
  * moving into its group when its turn ends). Closing it focuses the block's
- * enlarge button again, wherever that is now.
+ * enlarge button again, wherever that is now. While the block's code
+ * changes (a running task's output), the dialog shows the new code, as long
+ * as the block is rendered.
  */
 export const CodePreviewProvider = ({ children }: { children: ReactNode }) => {
   // Each opening is a new dialog: the wrap toggle starts off again.
@@ -38,6 +41,15 @@ export const CodePreviewProvider = ({ children }: { children: ReactNode }) => {
     shown.current = next;
     setPreview((last) => ({ block: next, opening: (last?.opening ?? 0) + 1 }));
     setOpen(true);
+  }, []);
+  const refreshPreview = useCallback((id: string, code: string) => {
+    const block = shown.current;
+    if (block === null || block.id !== id || block.code === code) {
+      return;
+    }
+    const next = { ...block, code };
+    shown.current = next;
+    setPreview((last) => (last && last.block.id === id ? { ...last, block: next } : last));
   }, []);
   // The block's enlarge button, else what the block names; else the
   // dialog's own default (what had focus before, if it is still there).
@@ -57,7 +69,9 @@ export const CodePreviewProvider = ({ children }: { children: ReactNode }) => {
   }, []);
   return (
     <CodePreviewContext.Provider value={openPreview}>
-      {children}
+      <CodePreviewRefreshContext.Provider value={refreshPreview}>
+        {children}
+      </CodePreviewRefreshContext.Provider>
       {preview && (
         <CodePreviewDialog
           key={preview.opening}
@@ -87,6 +101,8 @@ const CodePreviewDialog = ({
   // Off at first: long lines scroll sideways, as the code is.
   const [wrap, setWrap] = useState(false);
   const wrapId = useId();
+  const [box, setBox] = useState<HTMLElement | null>(null);
+  useFollowTail(box, preview.followTail === true);
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
@@ -119,6 +135,7 @@ const CodePreviewDialog = ({
           aria-label={preview.title}
           className="min-h-0 flex-1 overflow-auto rounded-md border bg-background text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           // The keyboard scrolls the code once it has focus.
+          ref={setBox}
           tabIndex={0}
         >
           <CodeBlockBody

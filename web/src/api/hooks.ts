@@ -402,6 +402,17 @@ export function useStopSession() {
   return useSessionAction((req: { sessionId: string }) => client.sessions.stopSession(req), (r) => r.sessionId)
 }
 
+/**
+ * Stops one of the session's running background tasks. The session isn't
+ * read again: the task's end comes on the stream.
+ */
+export function useStopBackgroundTask() {
+  const client = useClient()
+  return useMutation({
+    mutationFn: (req: { sessionId: string; taskId: string }) => client.sessions.stopBackgroundTask(req),
+  })
+}
+
 /** Lets a broken session go on without the history it lost. */
 export function useRecoverSession() {
   const client = useClient()

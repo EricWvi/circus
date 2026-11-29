@@ -53,6 +53,11 @@ func TestSDKMessages(t *testing.T) {
 		sdkResult(sessionID, eventID, "Bash finished.", "", 20),
 		sdkResult(sessionID, eventID, "", "scripted worker error", 20),
 	}
+	// A background Bash call's tool_result names its task.
+	backgroundUse := toolUseResult("Bash", "", "", false).(object)
+	backgroundUse["backgroundTaskId"] = "task-1"
+	backgroundBash := sdkToolResult(sessionID, eventID, toolID, "Command running in background with ID: task-1. Output is being written to: /tmp/task-1.output. "+
+		"You will be notified when it completes. To check interim output, use Read on that file path.", false, backgroundUse, allowedMeta(toolID, false))
 	aborted := sdkAssistant(sessionID, eventID, "msg_aborted", model, textBlock("You said:"))
 	aborted.payload["aborted"] = true
 	if bytes.Contains([]byte(aborted.transcript("").GetJson()), []byte(`"aborted":`)) {
@@ -75,8 +80,9 @@ func TestSDKMessages(t *testing.T) {
 		sdkUser(sessionID, eventID, []object{{"type": "text", "text": "[Request interrupted by user for tool use]"}}, noteUserInterrupt),
 		interrupt, interruptTool, now, sdkPermissionDenied(sessionID, eventID, toolID),
 		sdkDenialResult(sessionID, eventID, toolID),
-		sdkTaskStarted(sessionID, eventID, "task-1", toolID, "Background", "local_bash"),
-		sdkTaskNotification(sessionID, eventID, "task-1", toolID, "completed", "Background finished", "/tmp/task-1.output"),
+		sdkTaskStarted(sessionID, eventID, "task-1", toolID, "Background", "local_bash", "0mx1vh5wk-b143e83d"),
+		sdkTaskNotification(sessionID, eventID, "task-1", toolID, "completed", "Background finished", "/tmp/task-1.output", "0mx1vh5wk-b143e83d"),
+		backgroundBash,
 	)
 	type goldenEvent struct {
 		KindName  string          `json:"kind"`
@@ -152,6 +158,18 @@ func TestWorkerEventPayloads(t *testing.T) {
 		{"note_previous_turn_interrupted", pb.SessionEvent_KIND_USER, user(eventID, "The previous turn was interrupted.", notePreviousTurnInterrupted)},
 		{"note_lost_bgtask", pb.SessionEvent_KIND_USER, user(eventID, "Background task task-1 was lost.", noteLostBgtask)},
 		{"note_history_missing", pb.SessionEvent_KIND_USER, user(eventID, "Part of the conversation history is missing.", noteHistoryMissing)},
+		// The real worker's text, built by both workers from the same inputs.
+		{"note_bgtask_stopped", pb.SessionEvent_KIND_USER, user(eventID, bgtaskStoppedText("task-1", "Run sleep in the background"), noteBgtaskStopped)},
+		{"note_bgtask_stopped_without_description", pb.SessionEvent_KIND_USER, user(eventID, bgtaskStoppedText("task-1", ""), noteBgtaskStopped)},
+		{"closed_task_released", pb.SessionEvent_KIND_BGTASK_ENDED, endedTaskPayload(sessionID, eventID,
+			&pb.PatchSessionState_BackgroundTask{TaskId: "task-1", ToolUseId: "toolu_fake"}, closedTaskSummary("task-1", "local_bash", "Run sleep"), "session_released",
+			knownTask{outputFile: "/tmp/task-1.output", runID: "0mx1vh5wk-b143e83d"})},
+		{"closed_task_stopped", pb.SessionEvent_KIND_BGTASK_ENDED, endedTaskPayload(sessionID, eventID,
+			&pb.PatchSessionState_BackgroundTask{TaskId: "task-1"}, closedTaskSummary("task-1", "local_agent", ""), "session_stopped", knownTask{})},
+		{"closed_task_agent", pb.SessionEvent_KIND_BGTASK_ENDED, endedTaskPayload(sessionID, eventID,
+			&pb.PatchSessionState_BackgroundTask{TaskId: "task-1", ToolUseId: "toolu_fake"}, closedTaskSummary("task-1", "local_agent", "Review"), "session_released", knownTask{})},
+		{"bgtask_output", pb.SessionEvent_KIND_BGTASK_OUTPUT, bgtaskOutputPayload("task-1", "toolu_fake",
+			bgTaskOutput{Output: "a\n", TotalBytes: 9000, Truncated: true})},
 		// A ledger note is not synthetic; its view event names it.
 		{"note_ledger_problems", pb.SessionEvent_KIND_USER, ledgerNote(inputID, "[circus ledger] The ledger collection found problems.", noteLedgerProblems)},
 		// The user's answers are not synthetic either; the view event names them.

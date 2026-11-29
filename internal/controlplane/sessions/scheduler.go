@@ -18,7 +18,7 @@ type reasonSet uint8
 
 const allReasons = reasonSet(1<<circusv1.WorkerEvent_Nudge_REASON_INPUT | 1<<circusv1.WorkerEvent_Nudge_REASON_JOB |
 	1<<circusv1.WorkerEvent_Nudge_REASON_INTERRUPT | 1<<circusv1.WorkerEvent_Nudge_REASON_STOP |
-	1<<circusv1.WorkerEvent_Nudge_REASON_APPROVAL)
+	1<<circusv1.WorkerEvent_Nudge_REASON_APPROVAL | 1<<circusv1.WorkerEvent_Nudge_REASON_BGTASK_STOP)
 
 func reasonsOf(rs ...circusv1.WorkerEvent_Nudge_Reason) reasonSet {
 	var out reasonSet
@@ -32,7 +32,7 @@ func reasonsOf(rs ...circusv1.WorkerEvent_Nudge_Reason) reasonSet {
 
 func (r reasonSet) list() []circusv1.WorkerEvent_Nudge_Reason {
 	var out []circusv1.WorkerEvent_Nudge_Reason
-	for v := circusv1.WorkerEvent_Nudge_REASON_INPUT; v <= circusv1.WorkerEvent_Nudge_REASON_APPROVAL; v++ {
+	for v := circusv1.WorkerEvent_Nudge_REASON_INPUT; v <= circusv1.WorkerEvent_Nudge_REASON_BGTASK_STOP; v++ {
 		if r&(1<<v) != 0 {
 			out = append(out, v)
 		}
@@ -50,6 +50,9 @@ const (
 	reasonInterrupt = reasonSet(1 << circusv1.WorkerEvent_Nudge_REASON_INTERRUPT)
 	reasonStop      = reasonSet(1 << circusv1.WorkerEvent_Nudge_REASON_STOP)
 	reasonApproval  = reasonSet(1 << circusv1.WorkerEvent_Nudge_REASON_APPROVAL)
+	// reasonBgtaskStop: the user asked to stop background tasks; it stays
+	// pending until the holder reads SECTION_BGTASK_STOPS.
+	reasonBgtaskStop = reasonSet(1 << circusv1.WorkerEvent_Nudge_REASON_BGTASK_STOP)
 )
 
 // holder is a lease as this process last saw it in the store.

@@ -23,6 +23,12 @@ func (s *session) recoverCalls(t *turn) error {
 		}
 	}
 	for _, call := range r.GetCalls() {
+		if strings.HasPrefix(call.GetToolUseId(), internalToolUse) {
+			// The fake's own call (a read of a task's output, a stop),
+			// cut off before it was marked: never the model's.
+			t.marks.CallIds = append(t.marks.CallIds, call.GetCallId())
+			continue
+		}
 		if err := s.recoverCall(t, call); err != nil {
 			return err
 		}
@@ -99,6 +105,9 @@ func (s *session) pollOwed() error {
 }
 
 func (s *session) deliverNotices(t *turn) error {
+	if err := s.deliverStopNotes(); err != nil {
+		return err
+	}
 	for _, u := range s.notices {
 		call := s.owed[u.GetCallId()]
 		output, _ := callOutput(u)
@@ -126,6 +135,8 @@ func (s *session) deliverNotices(t *turn) error {
 			"device": job.GetDevice(), "state": state, "exit_code": job.GetExitCode(), "output_path": job.GetOutputPath(),
 		})
 		t.marks.Jobs = append(t.marks.Jobs, job.GetKey())
+		// Handed: an end kept for a task that never started is done with.
+		delete(s.endedJobs, job.GetKey().GetJobId())
 		if err := s.flush(); err != nil {
 			return err
 		}

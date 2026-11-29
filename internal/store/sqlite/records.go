@@ -229,11 +229,12 @@ func scanSessionJob(s scanner) (store.SessionJob, error) {
 	return x, mapErr(err)
 }
 
-const bgTaskCols = `task_id, tool_use_id, kind, description, epoch, started_at`
+const bgTaskCols = `task_id, tool_use_id, kind, description, epoch, started_at, stop_requested_at`
 
 func scanBgTask(s scanner) (store.BgTask, error) {
 	var b store.BgTask
-	return b, mapErr(s.Scan(&b.TaskID, nullStr{&b.ToolUseID}, &b.Kind, nullStr{&b.Description}, &b.Epoch, &b.StartedAt))
+	return b, mapErr(s.Scan(&b.TaskID, nullStr{&b.ToolUseID}, &b.Kind, nullStr{&b.Description}, &b.Epoch, &b.StartedAt,
+		nullInt{&b.StopRequestedAt}))
 }
 
 func scanCwd(s scanner) (store.SessionCwd, error) {

@@ -835,6 +835,9 @@ func (c *Conn) getState(ctx context.Context, f store.Fence, r *circusv1.GetSessi
 	if recs&store.RecordJobs != 0 {
 		c.s.clearReasons(f.SessionID, f.Epoch, reasonJob, g)
 	}
+	if recs&store.RecordBgTasks != 0 {
+		c.s.clearReasons(f.SessionID, f.Epoch, reasonBgtaskStop, g)
+	}
 	return &circusv1.SessionReply{Result: &circusv1.SessionReply_State{State: &circusv1.SessionReply_SessionStateReply{State: st}}}
 }
 
@@ -1204,6 +1207,12 @@ func (c *Conn) resume(ctx context.Context, r *circusv1.ResumeLeases, sum *resume
 			}
 			if lr.Stopped {
 				s.addReasons(e, reasonStop)
+			}
+			// Stop requests the holder may not have acted on (one read
+			// before a restart of this process, a hint lost with it): it
+			// looks again, and ignores tasks it already stopped.
+			if lr.BgTaskStops {
+				s.addReasons(e, reasonBgtaskStop)
 			}
 			s.nudge(lr.SessionID, e)
 		case errors.As(lr.Err, &fe):

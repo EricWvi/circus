@@ -175,6 +175,7 @@ export function createConnectSessions(transport: Transport): SessionService {
       stream(() => client.watchSession({ sessionId, afterSeq: BigInt(afterSeq) }, { signal }), toRawEvent),
     interrupt: (req) => call(async () => void (await client.interrupt(req))),
     stopSession: (req) => call(async () => void (await client.stopSession(req))),
+    stopBackgroundTask: (req) => call(async () => void (await client.stopBackgroundTask(req))),
     listApprovals: (req) => call(async () => (await client.listApprovals(req)).approvals.map(toApproval)),
     resolveApproval: (req) =>
       call(

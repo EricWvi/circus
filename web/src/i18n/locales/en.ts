@@ -775,6 +775,7 @@ export const en = {
       callNotice: "Told Claude: a tool call finished",
       jobNotice: "Told Claude: a background job finished",
       lostBgtask: "Told Claude: a background task was lost",
+      bgtaskStopped: "Told Claude: you stopped a background task",
       historyMissing: "Told Claude: part of the history is missing",
       ledgerProblems: "Told Claude: problems in its ledger changes",
       ledgerMerged: "Told Claude: its ledger changes were merged",
@@ -892,6 +893,63 @@ export const en = {
         denied: "Denied",
         error: "Error",
         interrupted: "Interrupted",
+      },
+    },
+    // Background Bash tasks: a Bash call Claude ran with run_in_background.
+    bgtask: {
+      // The status on the card of the call that started the task.
+      states: {
+        running: "Running in background",
+        completed: "Completed",
+        completedExit: "Completed, exit code {{code}}",
+        failed: "Failed",
+        failedExit: "Failed, exit code {{code}}",
+        stopped: "Stopped",
+        lost: "Lost",
+        // The worker closed Claude Code as the session stopped or was released.
+        withSession: "Ended with the session",
+      },
+      // The same, short, on a narrow screen.
+      short: {
+        running: "Running",
+        exit: "Exit {{code}}",
+        completed: "Completed",
+        failed: "Failed",
+        stopped: "Stopped",
+        lost: "Lost",
+        withSession: "Ended",
+      },
+      // Under the card of a task that ended with its session (stopped) or was
+      // taken along when Claude Code was closed while the session was idle.
+      withSessionStopped: "The session was stopped, and Claude Code with it, so the task stopped.",
+      withSessionReleased: "Claude Code was closed while the session was idle, so the task stopped. The session can go on.",
+      // Kept from before the stream reconnected; the worker sends output only when it changes.
+      stale: "May be out of date: nothing new since reconnecting",
+      stop: "Stop",
+      stopping: "Stopping…",
+      stopLabel: "Stop background task {{description}}",
+      // After a reload, a running task's output shows once the worker sends it again.
+      waitingForOutput: "Waiting for output…",
+      noOutput: "No output",
+      truncated: "Showing the last {{shown}} of {{total}}",
+      lost: "Lost: the process running this session stopped before the task finished.",
+      // The call's own result, which Claude got at once.
+      toldClaude: "Told Claude: the command runs in the background",
+      // The session header's indicator, and the list it opens.
+      running_one: "{{count}} background task running",
+      running_other: "{{count}} background tasks running",
+      listTitle: "Background tasks",
+      elapsed: "Running for {{elapsed}}",
+      showCard: "Show {{description}} in the conversation",
+      // A tool group holding a call whose task still runs.
+      groupBadge: "Running in background",
+      // One line where the task's end was recorded.
+      ended: {
+        completed: "Background task “{{description}}” completed",
+        completedExit: "Background task “{{description}}” completed (exit code {{code}})",
+        failed: "Background task “{{description}}” failed",
+        failedExit: "Background task “{{description}}” failed (exit code {{code}})",
+        stopped: "Background task “{{description}}” was stopped",
       },
     },
   },

@@ -25,7 +25,7 @@ function requireWire(condition: unknown, message: string): asserts condition {
 const repeatedLimits = new Map<string, number>(Object.entries({
   "CallUpdate.DeviceOffline.online_devices": 256,
   "ToolOutput.content": 128,
-  "WorkerEvent.Nudge.reasons": 5,
+  "WorkerEvent.Nudge.reasons": 6,
   "SessionConfig.cwds": 256,
   "AppendTranscript.entries": MAX_NODES - 3,
   "ReportTurn.Persisted.input_ids": 32,
@@ -45,6 +45,7 @@ const repeatedLimits = new Map<string, number>(Object.entries({
   "SessionState.jobs": 1024,
   "SessionState.calls": 1040,
   "SessionState.grants": 32,
+  "SessionState.bgtask_stop_ids": 64,
   "Recovery.calls": 1040,
   "Recovery.lost_bgtasks": 64,
   "PublishEvents.events": 128,

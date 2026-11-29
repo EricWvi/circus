@@ -155,6 +155,7 @@ func Run(t *testing.T, b Backend) {
 		{"SessionTurns", testSessionTurns},
 		{"SessionRecovery", testSessionRecovery},
 		{"SessionRecords", testSessionRecords},
+		{"BgTaskStops", testBgTaskStops},
 		{"SessionEvents", testSessionEvents},
 		{"SessionApprovals", testSessionApprovals},
 		{"SessionAdmit", testSessionAdmit},

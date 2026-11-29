@@ -34,6 +34,7 @@ import { createHighlighter } from "shiki";
 import {
   CODE_BLOCK_ATTRIBUTE,
   CodePreviewContext,
+  CodePreviewRefreshContext,
   type CodeScrollMemory,
   CodeScrollContext,
   PREVIEW_ID_ATTRIBUTE,
@@ -147,6 +148,9 @@ type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
   // Offers an enlarge button, while the code doesn't fit its box, that
   // shows it in the preview dialog (where one is provided).
   preview?: CodeBlockPreview;
+  // The code grows at its end (a running task's output): a capped box
+  // shows its end and keeps showing it, unless scrolled away from it.
+  followTail?: boolean;
 };
 
 export interface CodeBlockPreview {
@@ -476,6 +480,65 @@ export const useTokenizedCode = (
 // Fractional layout sizes leave a pixel of slack.
 const OVERFLOW_SLACK = 1;
 
+/** Whether a scroll box shows the end of its content. */
+export const atEnd = (box: {
+  scrollTop: number;
+  clientHeight: number;
+  scrollHeight: number;
+}): boolean => box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+
+/** Shows the end of a scroll box's content. */
+const scrollToEnd = (box: HTMLElement) => {
+  box.scrollTop = box.scrollHeight;
+};
+
+/**
+ * Keeps `box` at the end of its content while `follow` is set, as long as
+ * the reader hasn't scrolled away from the end; back at the end, it
+ * follows again. It follows as the content grows (its size changes).
+ * `startAtEnd`: whether it starts at the end (else where it is, for a box
+ * whose place was kept).
+ */
+export const useFollowTail = (
+  box: HTMLElement | null,
+  follow: boolean,
+  startAtEnd: () => boolean = () => true
+) => {
+  const start = useRef(startAtEnd);
+  useLayoutEffect(() => {
+    start.current = startAtEnd;
+  });
+  useLayoutEffect(() => {
+    if (!(follow && box)) {
+      return;
+    }
+    let following = start.current();
+    if (following) {
+      scrollToEnd(box);
+    }
+    const onScroll = () => {
+      following = atEnd(box);
+    };
+    const grown = () => {
+      if (following) {
+        scrollToEnd(box);
+      }
+    };
+    box.addEventListener("scroll", onScroll, { passive: true });
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(grown);
+    for (const element of [box, ...box.children]) {
+      observer?.observe(element);
+    }
+    return () => {
+      box.removeEventListener("scroll", onScroll);
+      observer?.disconnect();
+    };
+  }, [follow, box]);
+};
+
 /** Whether a scroll box's content doesn't fit it, either way. */
 export const overflows = (box: {
   scrollWidth: number;
@@ -549,6 +612,7 @@ export const CodeBlockContent = ({
   capHeight = false,
   scrollLabel,
   preview,
+  followTail = false,
 }: {
   code: string;
   language: BundledLanguage;
@@ -556,6 +620,7 @@ export const CodeBlockContent = ({
   capHeight?: boolean;
   scrollLabel?: string;
   preview?: CodeBlockPreview;
+  followTail?: boolean;
 }) => {
   const { t } = useTranslation();
   const tokenized = useTokenizedCode(code, language);
@@ -571,6 +636,19 @@ export const CodeBlockContent = ({
         : undefined,
     [boxElement, previewId, scrollMemory]
   );
+  // A block rendered anew where the reader had scrolled stays there.
+  useFollowTail(boxElement, followTail, () =>
+    previewId && scrollMemory?.get(previewId) && boxElement
+      ? atEnd(boxElement)
+      : true
+  );
+  // The dialog showing this block shows its new code.
+  const refreshPreview = useContext(CodePreviewRefreshContext);
+  useEffect(() => {
+    if (previewId) {
+      refreshPreview?.(previewId, code);
+    }
+  }, [refreshPreview, previewId, code]);
   const body = (
     <CodeBlockBody
       // As wide as its longest line: its size tells when the code grows sideways.
@@ -607,6 +685,7 @@ export const CodeBlockContent = ({
             language,
             showLineNumbers,
             focusFallback: preview.focusFallback,
+            followTail,
           });
         }}
         size="icon-xs"
@@ -628,6 +707,7 @@ export const CodeBlock = ({
   capHeight = false,
   scrollLabel,
   preview,
+  followTail,
   className,
   children,
   ...props
@@ -650,6 +730,7 @@ export const CodeBlock = ({
           capHeight={capHeight}
           scrollLabel={scrollLabel}
           preview={preview}
+          followTail={followTail}
         />
       </CodeBlockContainer>
     </CodeBlockContext.Provider>

@@ -21,6 +21,8 @@ type input = pb.SessionReply_Inputs_Input
 
 type hints struct {
 	inputs, jobs, stop bool
+	// bgtaskStop: Nudge BGTASK_STOP; served between turns (stopBgTasks).
+	bgtaskStop bool
 	// release: a ReleaseIdle for the held epoch arrived.
 	release   bool
 	interrupt uint64
@@ -72,6 +74,20 @@ type session struct {
 	recovery *pb.Recovery
 	owed     map[string]*pb.SessionState_Call
 	notices  []*pb.CallUpdate
+
+	// Background tasks (bgtasks.go): the running /fake jobs by job id, in
+	// start order; when their output is read next; a BGTASK_STOP to serve;
+	// the notes of tasks the user stopped, for the next turn.
+	bgTasks     map[string]*bgTask
+	bgOrder     []string
+	nextPoll    time.Time
+	stopsWanted bool
+	stopNotes   []string
+	// endedJobs are the ended jobs SECTION_JOBS listed, by job id: a job
+	// can end before the Bash result that starts its task arrives.
+	endedJobs map[string]*pb.SessionState_Job
+	// boundCtx, while set, bounds device calls (bounded).
+	boundCtx context.Context
 }
 
 type turn struct {
@@ -158,6 +174,7 @@ func (s *session) launch() error {
 }
 
 func (s *session) release(ctx context.Context, reason pb.ReleaseLease_Reason) error {
+	s.closeBgTasks(reason == pb.ReleaseLease_REASON_STOPPED)
 	// The turn has stopped and any tool watch has been joined before release.
 	flushErr := s.flushWith(ctx)
 	_, err := s.requestWith(ctx, wc.Release(s.id, s.epoch, reason))
@@ -221,6 +238,9 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 		if err := s.serviceHints(nil); err != nil {
 			return err
 		}
+		if err := s.serveBgTasks(); err != nil {
+			return err
+		}
 		if len(s.owed) != 0 && !s.broken {
 			if err := s.pollOwed(); err != nil {
 				return err
@@ -237,9 +257,14 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 		// turn's serviceHints), is overwritten by the next pass: dropped,
 		// as the real worker drops one for a busy session. Owed call
 		// notices and a broken transcript keep the session too.
+		// A running background task keeps the session, as the real
+		// worker's do.
+		if s.running() {
+			idleUntil = s.w.opts.Clock.Now().Add(s.w.opts.IdleRelease)
+		}
 		if s.releaseAsked {
 			s.releaseAsked = false
-			if len(s.owed) == 0 && !s.broken {
+			if len(s.owed) == 0 && !s.broken && !s.running() {
 				s.w.log.Info("session idle; releasing", "session_id", s.id, "requested", true)
 				return nil
 			}
@@ -250,6 +275,9 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 		}
 		if len(s.owed) != 0 && !s.broken {
 			delay = min(delay, time.Second)
+		}
+		if s.running() && !s.broken {
+			delay = max(min(delay, s.nextPoll.Sub(s.w.opts.Clock.Now())), 0)
 		}
 		select {
 		case <-s.wake:
@@ -303,6 +331,7 @@ func (s *session) serviceHints(t *turn) error {
 	if h.stop {
 		return errStopped
 	}
+	s.stopsWanted = s.stopsWanted || h.bgtaskStop
 	// Read by serve's idle pass only (see there).
 	s.releaseAsked = h.release
 	if h.inputs {
@@ -351,6 +380,7 @@ func (s *session) popInput(i int) *input {
 }
 
 func (s *session) setJobs(jobs []*pb.SessionState_Job) {
+	s.noteJobEnds(jobs)
 	s.jobs = s.jobs[:0]
 	for _, job := range jobs {
 		switch job.GetState() {

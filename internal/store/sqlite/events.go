@@ -8,7 +8,8 @@ import (
 )
 
 // checkEvents validates a batch's events; a worker's (worker true) may not
-// carry a kind only the control plane records.
+// carry a kind only the control plane records, nor store an ephemeral-only
+// kind.
 func checkEvents(events []store.EventInput, worker bool) error {
 	if len(events) == 0 || len(events) > store.MaxEventBatch {
 		return invalid("1..%d events per batch", store.MaxEventBatch)
@@ -19,6 +20,9 @@ func checkEvents(events []store.EventInput, worker bool) error {
 		}
 		if worker && store.ControlPlaneOnlyKind(e.Kind) {
 			return invalid("event kind %s is recorded by the control plane only", e.Kind)
+		}
+		if worker && store.EphemeralOnlyKind(e.Kind) {
+			return invalid("event kind %s is ephemeral only", e.Kind)
 		}
 		if err := store.CheckOptionalID("event format", e.Format); err != nil {
 			return err

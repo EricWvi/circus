@@ -284,6 +284,18 @@ replay):
   user messages starting with `[circus ledger]`, which the ledger section of
   the system prompt explains (the model refused the prefixed ones as
   possible injection); other control-plane notes stay synthetic.
+- `stopTask(taskId)` ends a background task at once (`task_updated`
+  `killed`, `task_notification` `stopped`), then the CLI starts a turn by
+  itself to tell the model, which assumes nothing about who stopped it. A
+  user message pushed just before or after `stopTask` is read in that same
+  turn, so the worker pushes the `bgtask_stopped` note (a
+  `<system-reminder>`, not `isSynthetic`, since it tells what the user did)
+  just before `stopTask`. `getTaskOutput(taskId)` (implemented on the Query,
+  not declared in `sdk.d.ts`) returns the last at most 8 KiB a background
+  shell task wrote, while it runs and once after it ended (ending in
+  `[exited with code N]` or `[killed]`; after the end it answers in
+  2-17 ms). An `interrupt()` spares background
+  Bash; `close()` kills it.
 - A query that resumes from the SessionStore runs Claude Code with a
   temporary `CLAUDE_CONFIG_DIR` (`$TMPDIR/claude-resume-*`, with copies of
   the credentials and settings) that the SDK deletes when the query ends.

@@ -62,6 +62,11 @@ func (o *faultyOps) InterruptSession(ctx context.Context, sessionID string, at i
 	return s, l, changed, err
 }
 
+func (o *faultyOps) RequestBgTaskStop(ctx context.Context, sessionID, taskID string, at int64) (changed bool, err error) {
+	err = o.write(ctx, func(x store.Ops) error { changed, err = x.RequestBgTaskStop(ctx, sessionID, taskID, at); return err })
+	return changed, err
+}
+
 func (o *faultyOps) SettleSession(ctx context.Context, sessionID string, now int64) (v store.SessionSettled, err error) {
 	err = o.write(ctx, func(x store.Ops) error { v, err = x.SettleSession(ctx, sessionID, now); return err })
 	return v, err

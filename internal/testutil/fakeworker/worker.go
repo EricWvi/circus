@@ -17,7 +17,9 @@
 //	/fake crash             Drop the process mid-turn and return with a new boot.
 //	/fake blip              Drop the link, resume the current boot and finish the turn.
 //	/fake break             Report a transcript mirror failure. Recover in the Web UI.
-//	/fake job <command>      Run Bash in the background and deliver the completion notice.
+//	/fake job <command>      Run Bash in the background as a background task (its output
+//	                        published while it runs, StopBackgroundTask stops it) and
+//	                        deliver the completion notice.
 //	/fake error             End the turn with a scripted error.
 //	/fake ledger-path       Answer "ledger path: <path>" (or "none") from the lease.
 //	/fake ledger <json>     Change the lease's ledger snapshot: a JSON array of
@@ -448,6 +450,8 @@ func (w *worker) hint(l *connection, event *pb.WorkerEvent) {
 			s.pending.jobs = true
 		case pb.WorkerEvent_Nudge_REASON_STOP:
 			s.pending.stop = true
+		case pb.WorkerEvent_Nudge_REASON_BGTASK_STOP:
+			s.pending.bgtaskStop = true
 		}
 	}
 	s.signal()

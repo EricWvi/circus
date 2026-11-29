@@ -123,6 +123,12 @@ export interface ToolCallEvent extends EventBase {
   /** The tool result text Claude received for an interrupted call, when there was one. */
   agentText?: string
   approval?: ApprovalRequest
+  /**
+   * The background task the call started (a Bash call with
+   * `run_in_background`), once the view knows it: from the task's start or
+   * the call's result. Its state is in `Transcript.bgtasks`.
+   */
+  backgroundTaskId?: string
 }
 
 /** One option of an AskUserQuestion question. */
@@ -237,6 +243,7 @@ export type NoteKind =
   | "call_notice"
   | "job_notice"
   | "lost_bgtask"
+  | "bgtask_stopped"
   | "history_missing"
   | "ledger_problems"
   | "ledger_merged"
@@ -270,6 +277,22 @@ export type LedgerEvent = EventBase & { kind: "ledger" } & (
     | { change: "discarded"; reason: string }
   )
 
+/**
+ * A background Bash task ended (its BGTASK_ENDED, where it was recorded):
+ * completed or failed, with its exit code when known, or stopped. A task
+ * lost with its worker has no such row: its `lost_bgtask` note says it.
+ */
+export interface BgTaskEndedEvent extends EventBase {
+  kind: "bgtask_ended"
+  taskId: string
+  /** The call that started it, as its card's event id; empty when not in the view. */
+  toolCallId: string
+  /** What the command does, or the command itself; may be empty. */
+  description: string
+  status: "completed" | "failed" | "stopped"
+  exitCode: number | null
+}
+
 export type SessionEvent =
   | UserMessageEvent
   | AssistantTextEvent
@@ -285,3 +308,4 @@ export type SessionEvent =
   | NoteEvent
   | WorkspaceEvent
   | LedgerEvent
+  | BgTaskEndedEvent

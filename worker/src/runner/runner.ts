@@ -22,12 +22,14 @@ import {
   DISALLOWED_TOOLS, PublishedToolUses, QUESTION_INPUT_BYTES, QUESTION_TOOL, ToolUses, approvalReason, approvalSubject, clipUtf8, denials,
   questionDisplay, toolUsesOf, type ApprovalSubject,
 } from "./approvals.js";
+import { TASK_OUTPUT_BUDGET_MS, TaskOutputPoller, readTaskOutput, type TaskOutput } from "./bgtasks.js";
 import {
-  EventPublisher, Kind, QUESTION_ANSWER_NOTE, errorPayload, gapDetectedPayload, lostTaskPayload, sdkEvent, turnStartedPayload,
-  userMessagePayload, type NoteKind, type TurnOriginName,
+  EventPublisher, Kind, QUESTION_ANSWER_NOTE, bgtaskOutputPayload, closedTaskSummary, endedTaskPayload, errorPayload, gapDetectedPayload, lostTaskPayload, sdkEvent,
+  turnStartedPayload, userMessagePayload, type NoteKind, type TurnOriginName,
 } from "./events.js";
 import {
-  historyMissingText, lostTaskSummary, lostTaskText, previousTurnInterruptedText, systemReminder, undeliveredTaskText,
+  bgtaskStoppedText, historyMissingText, lostTaskSummary, lostTaskText, previousTurnInterruptedText, systemReminder,
+  undeliveredTaskText,
 } from "./notes.js";
 import {
   BrokenError, FencedError, RejectedError, SessionOps, StoppedError, type LinkPort, type ReadyWaiter, type Semaphore,
@@ -75,6 +77,10 @@ export interface RunnerDeps {
   retained?: RetainedBudget;
   /** The worker's environment, the base of a provider's CLI environment; process.env by default. */
   env?: NodeJS.ProcessEnv;
+  /** How often a running background shell task's output is read; two seconds. */
+  taskOutputIntervalMs?: number;
+  /** How long the read of an ended task's output may hold its caller before the last one read stands in; 250 ms. */
+  taskOutputBudgetMs?: number;
 }
 
 /** released: the lease was released; failed: released with ERROR; lost: dropped without a release. */
@@ -114,6 +120,12 @@ interface Note {
    * session is not released on request while it is owed.
    */
   workerOnly?: boolean;
+  /**
+   * A task whose record waits for this note: an undelivered notice of a
+   * task that ended, its bgtasks_ended sent once the note is persisted
+   * (no loss event of its own: the task's end is published already).
+   */
+  rowTask?: string;
 }
 
 /** An input pushed to the SDK, until a turn takes it. */
@@ -131,6 +143,12 @@ interface Delivery {
   recorded?: boolean;
   /** What was pushed (a silent note is pushed again when the CLI failed to record it). */
   message: SDKUserMessage;
+  /**
+   * The worker's own message (a note it pushes by itself, not a
+   * control-plane input): its id is never marked persisted, and a turn it
+   * starts with is still the CLI's.
+   */
+  worker?: boolean;
 }
 
 class Turn {
@@ -141,6 +159,8 @@ class Turn {
   inputIds: string[] = [];
   gapNotice = 0n;
   lostTasks: string[] = [];
+  /** Tasks whose notice, owed by the CLI while idle, this turn delivers: their records end when it is persisted. */
+  endedTasks: string[] = [];
   /** A user Interrupt or NOW input was applied to this turn. */
   userAbort = false;
   interruptSent = false;
@@ -166,6 +186,8 @@ interface Generation {
   closing: boolean;
   /** The tool uses its message loop has published, for its approvals to wait on. */
   published: PublishedToolUses;
+  /** Polls its running background shell tasks' output. */
+  poller: TaskOutputPoller;
   done?: Promise<void>;
 }
 
@@ -180,7 +202,18 @@ interface Task {
   published: boolean;
   /** A foreground task's task_started, published if it moves to the background. */
   held?: string;
+  /** The user asked to stop it and stopTask was called (reset when it failed, for a retry). */
+  stopRequested?: boolean;
+  /** The bgtask_stopped note was pushed: a retried stop pushes none. */
+  noted?: boolean;
+  /** The CLI's run_id of the task (task_started). */
+  runId?: string;
+  /** Where the CLI writes its output (the Bash tool_result names it). */
+  outputFile?: string;
 }
+
+/** The task kind whose output is polled and attached to its end: background Bash. */
+const SHELL_TASK = "local_bash";
 
 const origins: Record<TurnOriginName, TurnOrigin> = {
   input: TurnOrigin.INPUT, notification: TurnOrigin.NOTIFICATION, cli: TurnOrigin.CLI,
@@ -250,8 +283,12 @@ export class SessionRunner {
   #brokenItems?: ReportTurn_Persisted;
   #brokenLostTasks: string[] = [];
   #tasks = new Map<string, Task>();
+  /** Tasks whose loss notice is owed: from its note until its bgtasks_ended is acknowledged. */
+  #owedLost = new Set<string>();
+  /** The poller of the query closed last (by a release, or by the CLI's exit), for its cached outputs. */
+  #closedPoller?: TaskOutputPoller;
   /** Background tasks that ended between turns: the CLI has yet to start the turn telling the model. */
-  #undelivered = new Map<string, { toolUseId: string; status: string; summary: string }>();
+  #undelivered = new Map<string, { toolUseId: string; status: string; summary: string; patched: boolean }>();
   #stopping = false;
   /** The CLI ended on its own: the session ends with ERROR and no other CLI starts. */
   #cliFailed = false;
@@ -268,6 +305,8 @@ export class SessionRunner {
   #granted = new Map<string, string>();
   #inputsBusy = false;
   #inputsAgain = false;
+  #stopsBusy = false;
+  #stopsAgain = false;
   /** A turn's ENDED is being reported and its marks applied. */
   #settling = false;
   /** When a ReleaseIdle refused because the session was busy arrived (0: none wanted). */
@@ -339,6 +378,8 @@ export class SessionRunner {
     }
     void this.#checkInterrupt();
     if (reasons.includes(Reason.INPUT) || reasons.includes(Reason.APPROVAL)) this.#kickInputs();
+    // Pending until the holder reads the section, as JOB below.
+    if (reasons.includes(Reason.BGTASK_STOP)) this.#kickStops();
     // The control plane keeps JOB pending until the holder reads the jobs
     // section (docs/wire.md, the hint table), and raises it whenever
     // earlier hints may be lost (a resumption after its restart, a
@@ -514,6 +555,7 @@ export class SessionRunner {
     if (recovery?.previousTurnInterrupted) this.#notes.push({ kind: "previous_turn_interrupted", text: previousTurnInterruptedText });
     for (const task of recovery?.lostBgtasks ?? []) {
       this.#notes.push({ kind: "lost_bgtask", text: lostTaskText(task.taskId, task.toolUseId, task.description), task });
+      this.#owedLost.add(task.taskId);
     }
     this.#kickInputs();
   }
@@ -577,6 +619,11 @@ export class SessionRunner {
     const graceful = "release" in how && how.release === ReleaseLease_Reason.IDLE && !this.#stopping && !this.#abort.signal.aborted &&
       this.#cliIdle();
     const deadline = performance.now() + this.#abortGraceMs;
+    // The background tasks the close kills: their last output, read while
+    // the query can still answer (one budget for all).
+    // The CLI may have exited by itself already: its closed query's poller still has the last outputs.
+    const poller = this.#gen?.poller ?? this.#closedPoller;
+    if ("release" in how && !this.#abort.signal.aborted) await this.#readClosingTasks();
     await this.#closeQuery(true, graceful ? deadline : undefined);
     // Its last writes reach the control plane before the store goes.
     if (graceful) await within(Promise.race([this.#store.drained(), this.#cutShort.promise]), deadline);
@@ -586,6 +633,7 @@ export class SessionRunner {
       this.#publisher.close();
       return "lost";
     }
+    this.#publishClosedTasks(poller, (this.#lateReason ?? how.release) === ReleaseLease_Reason.STOPPED);
     try {
       await this.#publisher.flush();
     } catch (error) {
@@ -682,7 +730,11 @@ export class SessionRunner {
       ...(plan.env ? { env: plan.env } : {}),
     };
     const query = this.deps.query({ prompt, options });
-    const gen: Generation = { query, prompt, closing: false, published };
+    const poller = new TaskOutputPoller(
+      (taskId) => readTaskOutput(query, taskId),
+      (taskId, toolUseId, output) => this.#publisher.add(Kind.BGTASK_OUTPUT, bgtaskOutputPayload(taskId, toolUseId, output), true),
+      this.#log, this.sessionId, this.deps.taskOutputIntervalMs);
+    const gen: Generation = { query, prompt, closing: false, published, poller };
     this.#gen = gen;
     // Later queries of this epoch resume what this one writes.
     this.#hasTranscript = true;
@@ -726,6 +778,9 @@ export class SessionRunner {
       return;
     }
     this.#gen = undefined;
+    gen.poller.close();
+    // Its last outputs stay for the ends of the tasks the close killed.
+    this.#closedPoller = gen.poller;
     if (graceful !== undefined && gen.done) {
       this.#exiting = true;
       gen.prompt.end();
@@ -848,6 +903,9 @@ export class SessionRunner {
       case "system/permission_denied":
         await this.#denied(message);
         break;
+      case "user":
+        this.#noteTaskOutputFile(message);
+        break;
       case "system/task_started":
       case "system/task_updated":
       case "system/task_notification":
@@ -960,10 +1018,11 @@ export class SessionRunner {
 
   /** Adds what delivery carried to a persisted set. */
   #markDelivered(delivery: Delivery, marks: ReportTurn_Persisted, lostTasks: string[]): void {
-    marks.inputIds.push(delivery.inputId);
+    if (!delivery.worker) marks.inputIds.push(delivery.inputId);
     for (const note of delivery.notes) {
       if (note.gap) marks.gapNoticeTurnNo = note.gap;
       if (note.task) lostTasks.push(note.task.taskId);
+      if (note.rowTask) lostTasks.push(note.rowTask);
     }
   }
 
@@ -989,10 +1048,14 @@ export class SessionRunner {
     // The init names the inputs it starts with: they are this turn's even
     // when their announcement was missed.
     for (const uuid of claimed) this.#attribute(uuid);
-    const origin: TurnOriginName = this.#nextTurn.length ? "input" : "cli";
-    // A CLI turn delivers the notices of tasks that ended while idle.
+    // The worker's own notes ride on a turn the CLI starts (a stopped task's notice).
+    const origin: TurnOriginName = this.#nextTurn.some((d) => !d.worker) ? "input" : "cli";
+    // A CLI turn delivers the notices of tasks that ended while idle:
+    // their records end once it is persisted.
+    const delivers = [...this.#undelivered].filter(([, notice]) => notice.patched).map(([taskId]) => taskId);
     this.#undelivered.clear();
     const turn = new Turn(++this.#localSeq, origin);
+    turn.endedTasks = delivers;
     this.#turn = turn;
     this.#quiet = false;
     if (this.#silentTimer) clearTimeout(this.#silentTimer);
@@ -1035,10 +1098,16 @@ export class SessionRunner {
   }
 
   #deliver(turn: Turn, delivery: Delivery): void {
-    turn.inputIds.push(delivery.inputId);
+    if (!delivery.worker) turn.inputIds.push(delivery.inputId);
+    else {
+      // Never marked: delivered once a turn takes it.
+      this.#pushed.delete(delivery.inputId);
+      this.#announced.delete(delivery.inputId);
+    }
     for (const note of delivery.notes) {
       if (note.gap) turn.gapNotice = note.gap;
       if (note.task) turn.lostTasks.push(note.task.taskId);
+      if (note.rowTask) turn.lostTasks.push(note.rowTask);
     }
     for (const event of delivery.events) this.#publisher.add(event.kind, event.payload);
   }
@@ -1102,6 +1171,7 @@ export class SessionRunner {
       if (marks.gapNoticeTurnNo) this.#brokenItems.gapNoticeTurnNo = marks.gapNoticeTurnNo;
       this.#brokenLostTasks.push(...turn.lostTasks);
     }
+    if (turn.incomplete) this.#brokenLostTasks.push(...turn.endedTasks);
     const persisted = turn.incomplete ? undefined : marks;
     await this.ops.call({
       case: "reportTurn",
@@ -1111,6 +1181,8 @@ export class SessionRunner {
       }),
     });
     if (persisted) await this.#persisted(persisted, turn.lostTasks);
+    // The notices this turn delivered are in the transcript: their tasks' records end.
+    if (!turn.incomplete && turn.endedTasks.length) await this.#endTaskRecords(turn.endedTasks);
     if (turn.authFailed && !this.#repair && !this.#stopping) {
       this.#log.warn("Claude Code failed authentication; the next input starts a new query", { session_id: this.sessionId });
       this.#closeAfterAuth = true;
@@ -1137,6 +1209,7 @@ export class SessionRunner {
     if (marks.gapNoticeTurnNo && marks.gapNoticeTurnNo === this.#gapMark) this.#gapMark = 0n;
     if (lostTasks.length) {
       await this.ops.call({ case: "patchState", value: create(PatchSessionStateSchema, { bgtasksEnded: lostTasks }) });
+      for (const id of lostTasks) this.#owedLost.delete(id);
     }
   }
 
@@ -1181,6 +1254,8 @@ export class SessionRunner {
       turn.inputIds = [];
       turn.gapNotice = 0n;
       turn.lostTasks = [];
+      // Their records stay: the next holder tells the model of their loss.
+      turn.endedTasks = [];
       await this.#reportEnded(turn, TurnOutcome.ERROR, "");
     }
     this.#turn = undefined;
@@ -1293,6 +1368,7 @@ export class SessionRunner {
     this.#brokenItems = undefined;
     this.#brokenLostTasks = [];
     if (items) await this.#persisted(items, lostTasks);
+    else if (lostTasks.length) await this.#endTaskRecords(lostTasks);
     this.#broken = false;
     this.#repair = false;
     this.#log.info("transcript repaired", { session_id: this.sessionId });
@@ -1313,11 +1389,15 @@ export class SessionRunner {
         kind: "lost_bgtask", text: lostTaskText(taskId, task.toolUseId, task.description),
         task: create(PatchSessionState_BackgroundTaskSchema, { taskId, toolUseId: task.toolUseId, kind: task.kind, description: task.description }),
       });
+      if (task.patched) this.#owedLost.add(taskId);
     }
     this.#tasks.clear();
     for (const [taskId, notice] of this.#undelivered) {
+      // A recorded task keeps its record until the notice is persisted: the
+      // control plane knows of it. One never recorded is only this worker's.
       this.#notes.push({
-        kind: "lost_bgtask", text: undeliveredTaskText(taskId, notice.toolUseId, notice.status, notice.summary), workerOnly: true,
+        kind: "lost_bgtask", text: undeliveredTaskText(taskId, notice.toolUseId, notice.status, notice.summary),
+        ...(notice.patched ? { rowTask: taskId } : { workerOnly: true }),
       });
     }
     this.#undelivered.clear();
@@ -1648,7 +1728,11 @@ export class SessionRunner {
   /**
    * The CLI's task_* messages. Background tasks are published (BGTASK_*)
    * and recorded with the control plane; a foreground task is kept only
-   * until its turn ends, and published if it moves to the background.
+   * until its turn ends, and published if it moves to the background. A
+   * background shell task's output is polled while it runs and read once
+   * more at its end for its BGTASK_ENDED (circus_output): that read holds
+   * the message loop, so BGTASK_ENDED keeps its place before the turn the
+   * CLI starts to tell the model.
    */
   async #task(key: "system/task_started" | "system/task_updated" | "system/task_notification", message: Record<string, unknown>): Promise<void> {
     const taskId = typeof message.task_id === "string" ? message.task_id : "";
@@ -1664,11 +1748,13 @@ export class SessionRunner {
         kind: clipUtf8(typeof message.task_type === "string" && message.task_type ? message.task_type : "unknown", 128),
         backgrounded: message.is_backgrounded === true, patched: false, published: false,
         held: message.is_backgrounded === true || json.length > MAX_HELD_TASK_EVENT ? undefined : json,
+        ...(typeof message.run_id === "string" ? { runId: clipUtf8(message.run_id, 128) } : {}),
       };
       this.#tasks.set(taskId, task);
       if (task.backgrounded) {
         this.#publisher.add(Kind.BGTASK_STARTED, json);
         task.published = true;
+        this.#pollOutput(taskId, task);
       }
     } else if (key === "system/task_updated") {
       const patch = message.patch as { is_backgrounded?: unknown } | undefined;
@@ -1677,19 +1763,34 @@ export class SessionRunner {
       if (task.held) {
         this.#publisher.add(Kind.BGTASK_STARTED, task.held);
         task.published = true;
+        this.#pollOutput(taskId, task);
       }
       task.held = undefined;
     } else {
       this.#tasks.delete(taskId);
-      if (task?.published) this.#publisher.add(Kind.BGTASK_ENDED, JSON.stringify(message));
-      if (task?.backgrounded && !this.#turn) {
+      // Before any await: the CLI owes the model its notice (a release
+      // meanwhile must not take the CLI for idle).
+      // Its record stays until the turn that delivers the notice is
+      // persisted: a worker that dies before leaves the record, and the next
+      // lease tells the model of the task's loss.
+      const owed = task?.backgrounded === true && !this.#turn;
+      if (task && owed) {
         // The CLI starts a turn to tell the model; until then the notice is only in the CLI.
         this.#undelivered.set(taskId, {
           toolUseId: task.toolUseId, status: String(message.status ?? ""), summary: clipUtf8(String(message.summary ?? ""), 1024),
+          patched: task.patched,
         });
+        if (task.patched) this.#owedLost.add(taskId);
         if (this.#undelivered.size > MAX_TRACKED) this.#undelivered.delete(this.#undelivered.keys().next().value!);
       }
-      if (task?.patched) await this.#patchTasks({ bgtasksEnded: [taskId] });
+      const poller = this.#gen?.poller;
+      if (task?.published) {
+        // One bounded wait at most per message (the poller's budget).
+        const output = task.kind === SHELL_TASK ? await poller?.final(taskId, this.#outputBudgetMs) : undefined;
+        this.#publisher.add(Kind.BGTASK_ENDED, JSON.stringify(output ? { ...message, circus_output: output } : message));
+      }
+      poller?.remove(taskId);
+      if (task?.patched && !owed) await this.#patchTasks({ bgtasksEnded: [taskId] });
       this.#armIdle();
       return;
     }
@@ -1701,6 +1802,200 @@ export class SessionRunner {
         })],
       });
     }
+  }
+
+  /** The published background tasks still running (not ended in the view). */
+  #runningTasks(): Array<[string, Task]> {
+    return [...this.#tasks].filter(([, task]) => task.published && task.backgrounded);
+  }
+
+  /**
+   * Before the query closes for a release or a stop: the last output of
+   * its running shell tasks, read in parallel within one budget (the
+   * poller keeps it).
+   */
+  async #readClosingTasks(): Promise<void> {
+    const poller = this.#gen?.poller;
+    if (!poller) return;
+    await Promise.all(this.#runningTasks().filter(([, task]) => task.kind === SHELL_TASK)
+      .map(([taskId]) => poller.final(taskId, this.#outputBudgetMs)));
+  }
+
+  /**
+   * BGTASK_ENDED for the tasks the closed query killed, so the view does
+   * not show them running (reason session_stopped or session_released).
+   * Taken once the message loop has stopped: a task that ended meanwhile
+   * has its own end and left the tasks, one that started meanwhile is
+   * here, with the output last read when there is one. The model is told
+   * nothing here: their records stay, and the next lease delivers the
+   * lost-task notice as for a worker that died.
+   */
+  #publishClosedTasks(poller: TaskOutputPoller | undefined, stopped: boolean): void {
+    for (const [taskId, task] of this.#runningTasks()) {
+      const payload = endedTaskPayload(this.#claudeSessionId, randomUUID(), { taskId, toolUseId: task.toolUseId },
+        closedTaskSummary(taskId, task.kind, task.description), stopped ? "session_stopped" : "session_released",
+        { outputFile: task.outputFile, runId: task.runId });
+      const output = task.kind === SHELL_TASK ? poller?.cached(taskId) : undefined;
+      this.#publisher.add(Kind.BGTASK_ENDED, output ? { ...payload, circus_output: output } : payload);
+      // Published: never again for this task instance.
+      task.published = false;
+    }
+  }
+
+  /** A published background shell task: its output is polled while it runs (KIND_BGTASK_OUTPUT). */
+  #pollOutput(taskId: string, task: Task): void {
+    if (task.kind === SHELL_TASK) this.#gen?.poller.add(taskId, task.toolUseId);
+  }
+
+  get #outputBudgetMs(): number {
+    return this.deps.taskOutputBudgetMs ?? TASK_OUTPUT_BUDGET_MS;
+  }
+
+  /**
+   * A Bash tool_result naming a background task (tool_use_result
+   * .backgroundTaskId): the output file its text names, kept for the
+   * task's synthetic end.
+   */
+  #noteTaskOutputFile(message: Record<string, unknown>): void {
+    const result = message.tool_use_result as { backgroundTaskId?: unknown } | undefined;
+    const task = typeof result?.backgroundTaskId === "string" ? this.#tasks.get(result.backgroundTaskId) : undefined;
+    if (!task) return;
+    const content = (message.message as { content?: unknown } | undefined)?.content;
+    for (const block of Array.isArray(content) ? content as Array<Record<string, unknown>> : []) {
+      const text = typeof block.content === "string" ? block.content
+        : Array.isArray(block.content) ? (block.content as Array<{ text?: unknown }>).map((b) => typeof b.text === "string" ? b.text : "").join("") : "";
+      const file = /Output is being written to: (\S+?)\.(?:\s|$)/.exec(text)?.[1];
+      if (file) task.outputFile = clipUtf8(file, 4096);
+    }
+  }
+
+  /** Nudge BGTASK_STOP: read the stop requests, one read at a time (a Nudge meanwhile reads again after it). */
+  #kickStops(): void {
+    if (this.#stopsBusy) {
+      this.#stopsAgain = true;
+      return;
+    }
+    this.#stopsBusy = true;
+    void (async () => {
+      try {
+        do {
+          this.#stopsAgain = false;
+          await this.#readStops();
+        } while (this.#stopsAgain && !this.#ending);
+      } catch (error) {
+        this.#fatal(error);
+      } finally {
+        this.#stopsBusy = false;
+      }
+    })();
+  }
+
+  /**
+   * GetSessionState with SECTION_BGTASK_STOPS, which acknowledges the
+   * reason. A listed task this worker runs and has not stopped yet is
+   * stopped (stopTask), and the model told that the user stopped it. A
+   * listed task it does not run (ended, lost with an earlier worker, or
+   * never its own) is ended with the control plane so that it leaves the
+   * list, telling the model nothing; one whose loss notice is still owed is
+   * left to that notice, whose delivery ends it.
+   */
+  async #readStops(): Promise<void> {
+    if (this.#ending) return;
+    const reply = await this.ops.call({
+      case: "getState", value: create(GetSessionStateSchema, { sections: [GetSessionState_Section.BGTASK_STOPS] }),
+    });
+    if (reply.state?.stopped) {
+      this.stop();
+      return;
+    }
+    const ended: string[] = [];
+    for (const taskId of reply.state?.bgtaskStopIds ?? []) {
+      if (this.#ending) return;
+      const task = this.#tasks.get(taskId);
+      if (task?.patched) {
+        if (!task.stopRequested) await this.#stopTask(taskId, task);
+      } else if (!this.#lostTaskOwed(taskId)) {
+        ended.push(taskId);
+      }
+    }
+    if (ended.length && !this.#ending) {
+      this.#log.info("stop requested for background tasks this worker does not run; ending them", {
+        session_id: this.sessionId, tasks: ended.length,
+      });
+      await this.#patchTasks({ bgtasksEnded: ended });
+    }
+  }
+
+  /**
+   * A task named by a loss notice whose bgtasks_ended has not been sent:
+   * waiting, pushed, taken by a turn, or in that turn's settling.
+   */
+  #lostTaskOwed(taskId: string): boolean {
+    return this.#owedLost.has(taskId);
+  }
+
+  /**
+   * Stops a running background task at the user's request. The CLI ends it
+   * (task_notification "stopped") and then starts a turn by itself to tell
+   * the model; the note pushed just before stopTask joins that turn, so the
+   * model learns there that the user asked to stop the task (measured with
+   * Claude Code 2.1.330: a message pushed just before or after stopTask is
+   * read in the same turn). During a turn, both reach the running turn or
+   * the next. A failed stopTask is logged; the note stands, and a later
+   * request may retry the stop.
+   */
+  async #stopTask(taskId: string, task: Task): Promise<void> {
+    const gen = this.#gen;
+    if (!gen || gen.closing || this.#ending || this.#exiting) return;
+    task.stopRequested = true;
+    this.#log.info("stopping a background task at the user's request", { session_id: this.sessionId, task_id: taskId.slice(0, 128) });
+    // The note goes first, so it is queued in the CLI before the stopped
+    // notice starts the CLI's turn; it says what the user asked, which
+    // stays true if the stop fails.
+    if (!task.noted) {
+      task.noted = true;
+      this.#pushWorkerNote(gen, { kind: "bgtask_stopped", text: bgtaskStoppedText(taskId, task.description), workerOnly: true });
+    }
+    try {
+      await withTimeout(gen.query.stopTask(taskId), this.#abortGraceMs);
+    } catch (error) {
+      task.stopRequested = false;
+      this.#log.warn("stopping a background task failed", {
+        session_id: this.sessionId, task_id: taskId.slice(0, 128), error: String(error).slice(0, 512),
+      });
+    }
+  }
+
+  /**
+   * Pushes a note of the worker's own to the CLI at once, as a
+   * <system-reminder> user message under a new uuid: the CLI records it in
+   * the transcript (so a resumed CLI reads it again) and reads it with the
+   * turn that takes it, whose start publishes its USER view event
+   * (synthetic, with its circus_note; durable, so replays show it), as for
+   * any input. It is never marked persisted. The message itself is not
+   * isSynthetic: the CLI would mark it as not from the user, and it tells
+   * what the user did. A query closed before a turn took it hands the note
+   * to the next input, like the notes of an input never taken.
+   */
+  #pushWorkerNote(gen: Generation, note: Note): void {
+    const uuid = randomUUID();
+    const message: SDKUserMessage = {
+      type: "user", message: { role: "user", content: systemReminder(note.text) }, parent_tool_use_id: null,
+      uuid: uuid as SDKUserMessage["uuid"],
+    };
+    const payload = userMessagePayload(this.#claudeSessionId, uuid, note.text, note.kind, new Date().toISOString());
+    this.#pushed.add(uuid);
+    this.#deliveries.set(uuid, {
+      inputId: uuid, worker: true, notes: [note], events: [{ kind: Kind.USER, payload }], pushedAtSeq: this.#localSeq, message,
+    });
+    this.#clearIdle();
+    gen.prompt.push(message);
+  }
+
+  /** Ends the records of tasks whose notice the model has (bgtasks_ended), and their owed loss notices. */
+  async #endTaskRecords(taskIds: string[]): Promise<void> {
+    await this.#patchTasks({ bgtasksEnded: taskIds });
+    for (const id of taskIds) this.#owedLost.delete(id);
   }
 
   async #patchTasks(patch: { bgtasksStarted?: PatchSessionState_BackgroundTask[]; bgtasksEnded?: string[] }): Promise<void> {

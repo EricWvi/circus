@@ -12,7 +12,8 @@ export { Kind };
 // compared by test/events.test.ts).
 
 /** circus_note kinds of messages the worker writes for the model (docs/wire.md). */
-export type NoteKind = "approval_retry" | "user_interrupt" | "previous_turn_interrupted" | "lost_bgtask" | "history_missing";
+export type NoteKind = "approval_retry" | "user_interrupt" | "previous_turn_interrupted" | "lost_bgtask" | "history_missing" |
+  "bgtask_stopped";
 
 /** circus_note of the user's answers to a question (a KIND_ANSWER input), pushed as an ordinary user message. */
 export const QUESTION_ANSWER_NOTE = "question_answer";
@@ -25,13 +26,35 @@ export const errorPayload = (message: string) => ({ message });
 
 export const gapDetectedPayload = (subpath: string, unknownParents: string[]) => ({ subpath, unknown_parents: unknownParents });
 
-/** The CLI's task_notification shape for an SDK background task lost with its worker. */
-export function lostTaskPayload(sessionId: string, uuid: string, task: { taskId: string; toolUseId: string }, summary: string) {
+/** KIND_BGTASK_OUTPUT: the current output of a running background shell task (ephemeral). */
+export const bgtaskOutputPayload = (taskId: string, toolUseId: string, out: { output: string; total_bytes: number; truncated: boolean }) => ({
+  task_id: taskId, tool_use_id: toolUseId, output: out.output, total_bytes: out.total_bytes, truncated: out.truncated,
+});
+
+/**
+ * The CLI's task_notification shape for an SDK background task the worker
+ * ends itself: lost with its worker (worker_restart), or killed when the
+ * session's CLI closed for a release (session_released) or a stop
+ * (session_stopped).
+ */
+export function endedTaskPayload(sessionId: string, uuid: string, task: { taskId: string; toolUseId: string }, summary: string,
+  reason: "worker_restart" | "session_released" | "session_stopped", known: { outputFile?: string; runId?: string } = {}) {
   return {
     type: "system", subtype: "task_notification", uuid, session_id: sessionId, task_id: task.taskId,
-    status: "stopped", reason: "worker_restart", summary, output_file: "",
+    status: "stopped", reason, summary, output_file: known.outputFile ?? "",
     ...(task.toolUseId ? { tool_use_id: task.toolUseId } : {}),
+    ...(known.runId ? { run_id: known.runId } : {}),
   };
+}
+
+/** The CLI's task_notification shape for an SDK background task lost with its worker. */
+export const lostTaskPayload = (sessionId: string, uuid: string, task: { taskId: string; toolUseId: string }, summary: string) =>
+  endedTaskPayload(sessionId, uuid, task, summary, "worker_restart");
+
+/** The summary of a task killed with its session's CLI, worded like the CLI's for a stopped task. */
+export function closedTaskSummary(taskId: string, kind: string, description: string): string {
+  if (!description) return `Background task ${taskId} was stopped`;
+  return kind === "local_bash" ? `Background command "${description}" was stopped` : `Background task "${description}" was stopped`;
 }
 
 /**

@@ -1185,7 +1185,10 @@ type LeaseResumed struct {
 	SessionID string
 	Lease     Lease
 	Stopped   bool
-	Err       error
+	// BgTaskStops reports that the session has a background task whose
+	// stop the user requested and that has not ended (RequestBgTaskStop).
+	BgTaskStops bool
+	Err         error
 }
 
 // LeaseLoss reports one lease released by ReleaseLease,
@@ -1591,6 +1594,9 @@ type BgTask struct {
 	Description string // at most MaxDescriptionBytes
 	Epoch       int64
 	StartedAt   int64
+	// StopRequestedAt is when the user asked to stop the task
+	// (RequestBgTaskStop); 0 when never.
+	StopRequestedAt int64
 }
 
 // Size is the row's page size.
@@ -1711,6 +1717,17 @@ func ControlPlaneOnlyKind(kind string) bool {
 		return true
 	}
 	return false
+}
+
+// EventKindBgTaskOutput is the live output of a worker's running
+// background task: always ephemeral, so the store never records it. A
+// worker batch with a durable one is dropped as invalid.
+const EventKindBgTaskOutput = "BGTASK_OUTPUT"
+
+// EphemeralOnlyKind reports kinds a worker may publish only as ephemeral
+// events: a worker batch storing one is dropped as invalid.
+func EphemeralOnlyKind(kind string) bool {
+	return kind == EventKindBgTaskOutput
 }
 
 // EventPublish marks events a worker publishes: the fence of its

@@ -193,7 +193,8 @@ export function createSessionWatch({
       transcript.turnNo === state.transcript.turnNo &&
       transcript.workspace === state.transcript.workspace &&
       transcript.queue === state.transcript.queue &&
-      transcript.worker === state.transcript.worker
+      transcript.worker === state.transcript.worker &&
+      transcript.bgtasks === state.transcript.bgtasks
     const same = sameView && connection === state.connection && gone === state.gone && clockKnown === state.clockKnown
     if (same && stopped === state.stopped) return
     state = { transcript, connection, gone, clockKnown, stopped }
@@ -383,7 +384,8 @@ export function createSessionWatch({
       shown = next
       if (shown) return
       flush()
-      transcript = withoutStreaming(transcript)
+      // The stream goes on: the tasks' output it brings stays current.
+      transcript = withoutStreaming(transcript, { streamClosed: false })
       publish()
     },
     serverOffsetMs: () => serverOffset,

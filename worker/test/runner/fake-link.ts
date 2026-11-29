@@ -92,6 +92,10 @@ export class FakeLink implements LinkPort {
   released: number[] = [];
   repaired = 0;
   stopped = false;
+  /** Background tasks recorded (bgtasks_started) and not ended. */
+  bgtasks = new Set<string>();
+  /** Recorded tasks the user asked to stop (StopBackgroundTask). */
+  bgtaskStops = new Set<string>();
   /** The GetLaunchEnv reply; local login unless a test sets a provider's. */
   launchEnv: () => SessionReply = () => reply({ case: "launchEnv", value: { localLogin: true } });
 
@@ -143,6 +147,13 @@ export class FakeLink implements LinkPort {
     const input = create(SessionReply_Inputs_InputSchema, init);
     this.pending.push(input);
     return input;
+  }
+
+  /** StopBackgroundTask: false (NOT_FOUND) unless the task is recorded and not ended. */
+  requestStop(taskId: string): boolean {
+    if (!this.bgtasks.has(taskId)) return false;
+    this.bgtaskStops.add(taskId);
+    return true;
   }
 
   grant(tool: string, matchKey: string, device = ""): void {
@@ -225,11 +236,21 @@ export class FakeLink implements LinkPort {
       }
       case "patchState":
         for (const id of op.value.persisted?.inputIds ?? []) this.persistedInputs.add(id);
+        for (const task of op.value.bgtasksStarted) this.bgtasks.add(task.taskId);
+        for (const id of op.value.bgtasksEnded) {
+          this.bgtasks.delete(id);
+          this.bgtaskStops.delete(id);
+        }
         return ok();
       case "getState":
         return reply({
           case: "state",
-          value: { state: create(SessionStateSchema, { stopped: this.stopped, grants: this.grants.map((g) => create(SessionState_GrantSchema, g)) }) },
+          value: {
+            state: create(SessionStateSchema, {
+              stopped: this.stopped, grants: this.grants.map((g) => create(SessionState_GrantSchema, g)),
+              bgtaskStopIds: [...this.bgtaskStops],
+            }),
+          },
         });
       case "publishEvents": {
         if (this.#eventEpoch !== epoch) {

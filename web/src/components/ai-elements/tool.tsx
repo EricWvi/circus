@@ -46,6 +46,8 @@ export type ToolHeaderProps = {
   className?: string;
   // False for a card that is always open: the header is no toggle.
   collapsible?: boolean;
+  // Shown instead of the state's badge (a background task's status).
+  badge?: ReactNode;
 } & (
   | { type: ToolUIPart["type"]; state: ToolState; toolName?: never }
   | {
@@ -91,6 +93,7 @@ export const ToolHeader = ({
   state,
   toolName,
   collapsible = true,
+  badge,
   ...props
 }: ToolHeaderProps) => {
   const { t } = useTranslation();
@@ -102,7 +105,7 @@ export const ToolHeader = ({
       <span className="truncate font-medium text-sm">
         {title ?? derivedName}
       </span>
-      {getStatusBadge(state, t)}
+      {badge ?? getStatusBadge(state, t)}
     </div>
   );
 

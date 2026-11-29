@@ -387,6 +387,41 @@ func (o *ops) InterruptSession(ctx context.Context, sessionID string, at int64) 
 	return s, l, changed, err
 }
 
+func (o *ops) RequestBgTaskStop(ctx context.Context, sessionID, taskID string, at int64) (bool, error) {
+	if err := store.CheckID("session id", sessionID); err != nil {
+		return false, err
+	}
+	if err := store.CheckID("task id", taskID); err != nil {
+		return false, err
+	}
+	if at == 0 {
+		return false, invalid("RequestBgTaskStop needs a time")
+	}
+	var changed bool
+	err := o.unit(ctx, func(tx *ops) error {
+		// Running: recorded under the live lease's epoch of a session not
+		// stopped. Otherwise its CLI is gone (a release, a stop or a lost
+		// holder ended it).
+		var requested *int64
+		err := tx.q.QueryRow(ctx, `SELECT b.stop_requested_at FROM session_bgtasks b
+			JOIN session_leases l ON l.session_id = b.session_id
+			JOIN sessions s ON s.session_id = b.session_id
+			WHERE b.session_id = ? AND b.task_id = ? AND b.epoch = l.epoch AND l.holder_worker_id IS NOT NULL
+				AND l.expires_at > ? AND s.state <> 'stopped'`,
+			sessionID, taskID, at).Scan(&requested)
+		if err != nil {
+			return mapErr(err)
+		}
+		if requested != nil {
+			return nil
+		}
+		changed = true
+		_, err = tx.exec(ctx, `UPDATE session_bgtasks SET stop_requested_at = ? WHERE session_id = ? AND task_id = ?`, at, sessionID, taskID)
+		return err
+	})
+	return changed, err
+}
+
 func (o *ops) DeleteSession(ctx context.Context, sessionID string, now int64) error {
 	if err := store.CheckID("session id", sessionID); err != nil {
 		return err
@@ -1381,6 +1416,11 @@ func (o *ops) ResumeLeases(ctx context.Context, workerID, bootID, connID string,
 				return err
 			}
 			out[i].Lease, out[i].Stopped = l, s.State == store.SessionStopped
+			stops, err := tx.count(ctx, `SELECT COUNT(*) FROM session_bgtasks WHERE session_id = ? AND stop_requested_at IS NOT NULL`, k.SessionID)
+			if err != nil {
+				return err
+			}
+			out[i].BgTaskStops = stops > 0
 		}
 		return nil
 	})

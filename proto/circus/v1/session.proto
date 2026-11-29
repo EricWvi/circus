@@ -29,6 +29,7 @@ service SessionService {
   rpc ResolveApproval(ResolveApprovalRequest) returns (ResolveApprovalResponse);
   rpc Interrupt(InterruptRequest) returns (InterruptResponse);
   rpc StopSession(StopSessionRequest) returns (StopSessionResponse);
+  rpc StopBackgroundTask(StopBackgroundTaskRequest) returns (StopBackgroundTaskResponse);
   rpc DeleteSession(DeleteSessionRequest) returns (DeleteSessionResponse);
   rpc RecoverSession(RecoverSessionRequest) returns (RecoverSessionResponse);
   rpc RetryWorkspace(RetryWorkspaceRequest) returns (RetryWorkspaceResponse);
@@ -238,7 +239,13 @@ message SessionEvent {
     // {"state":"stopped","reason":"user"} (StopSession) or
     // {"state":"stopped","reason":"transcript_full"} (the transcript quota).
     KIND_SESSION_STATE = 10;
+    // Published by a worker when a CLI background task starts in, or moves
+    // to, the background: the CLI's task_started message.
     KIND_BGTASK_STARTED = 11;
+    // Published by a worker when a background task ends: the CLI's
+    // task_notification message, plus "circus_output":{"output",
+    // "total_bytes","truncated"} (the last at most 8 KiB the task wrote,
+    // as KIND_BGTASK_OUTPUT) when the worker could read it.
     KIND_BGTASK_ENDED = 12;
     KIND_NOTIFICATION_DELIVERED = 13;
     KIND_ERROR = 14;
@@ -284,6 +291,12 @@ message SessionEvent {
     // only), "reason" (discarded only)}, at most 4 KiB. Clients fetch
     // GetSessionLedger for the details.
     KIND_LEDGER = 22;
+    // Published by a worker, always ephemeral (seq 0): the current output of
+    // a running background Bash task, sent when it changed, at most every
+    // two seconds per task. payload_json: {"task_id","tool_use_id",
+    // "output","total_bytes","truncated"}; output is the last at most
+    // 8 KiB the task wrote, as UTF-8 text, and replaces the previous one.
+    KIND_BGTASK_OUTPUT = 23;
   }
   Kind kind = 3;
   // Opaque SDK message JSON; durable view payloads over 256 KiB are truncated.
@@ -475,6 +488,16 @@ message StopSessionRequest {
   string session_id = 1;
 }
 message StopSessionResponse {}
+// StopBackgroundTask asks the session's worker to stop one running
+// background task (task_id from its KIND_BGTASK_STARTED). Idempotent while
+// the task runs; NOT_FOUND when the session has no such running task. The
+// worker stops it and tells the model that the user stopped it; the task's
+// KIND_BGTASK_ENDED follows.
+message StopBackgroundTaskRequest {
+  string session_id = 1;
+  string task_id = 2;
+}
+message StopBackgroundTaskResponse {}
 // DeleteSession deletes a session and everything recorded for it. It is
 // refused with FAILED_PRECONDITION, deleting nothing, unless the session is
 // stopped, holds no unexpired lease and has no non-terminal call. NOT_FOUND

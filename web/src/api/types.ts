@@ -604,6 +604,7 @@ export type SessionEventKind =
   | "queue"
   | "worker"
   | "ledger"
+  | "bgtask_output"
 
 /**
  * A session event as the control plane streams it. Durable events have
@@ -710,6 +711,11 @@ export interface SessionService {
   interrupt(req: { sessionId: string }): Promise<void>
   /** Ends the session for good. */
   stopSession(req: { sessionId: string }): Promise<void>
+  /**
+   * Stops one running background task (`taskId` from its BGTASK_STARTED);
+   * its BGTASK_ENDED follows. `not_found` once the task no longer runs.
+   */
+  stopBackgroundTask(req: { sessionId: string; taskId: string }): Promise<void>
   listApprovals(req: { sessionId: string }): Promise<SessionApproval[]>
   /**
    * Approves or denies a tool call, or answers (`approve` with one answer

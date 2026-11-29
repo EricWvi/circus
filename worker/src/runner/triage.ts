@@ -96,7 +96,7 @@ export const SDK_MESSAGES = {
   },
   "stream_event": { view: { kind: Kind.ASSISTANT, ephemeral: true }, runner: "starts a turn if none runs" },
   // sdkEvent marks the CLI's annotation of a user's interrupt as a user_interrupt note.
-  "user": { view: { kind: Kind.USER }, runner: "starts a turn if none runs" },
+  "user": { view: { kind: Kind.USER }, runner: "starts a turn if none runs; notes a background task's output file from its Bash result" },
   // Every result alike; the turn's outcome is COMPLETED for a success that is not is_error, ERROR otherwise.
   "result/success": RESULT,
   "result/error_during_execution": RESULT,

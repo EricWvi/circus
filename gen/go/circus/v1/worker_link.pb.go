@@ -235,6 +235,9 @@ const (
 	WorkerEvent_Nudge_REASON_INTERRUPT   WorkerEvent_Nudge_Reason = 3
 	WorkerEvent_Nudge_REASON_STOP        WorkerEvent_Nudge_Reason = 4
 	WorkerEvent_Nudge_REASON_APPROVAL    WorkerEvent_Nudge_Reason = 5
+	// The user asked to stop background tasks: GetSessionState with
+	// SECTION_BGTASK_STOPS.
+	WorkerEvent_Nudge_REASON_BGTASK_STOP WorkerEvent_Nudge_Reason = 6
 )
 
 // Enum value maps for WorkerEvent_Nudge_Reason.
@@ -246,6 +249,7 @@ var (
 		3: "REASON_INTERRUPT",
 		4: "REASON_STOP",
 		5: "REASON_APPROVAL",
+		6: "REASON_BGTASK_STOP",
 	}
 	WorkerEvent_Nudge_Reason_value = map[string]int32{
 		"REASON_UNSPECIFIED": 0,
@@ -254,6 +258,7 @@ var (
 		"REASON_INTERRUPT":   3,
 		"REASON_STOP":        4,
 		"REASON_APPROVAL":    5,
+		"REASON_BGTASK_STOP": 6,
 	}
 )
 
@@ -395,13 +400,14 @@ func (ReportTurn_Phase) EnumDescriptor() ([]byte, []int) {
 type GetSessionState_Section int32
 
 const (
-	GetSessionState_SECTION_UNSPECIFIED GetSessionState_Section = 0
-	GetSessionState_SECTION_CWDS        GetSessionState_Section = 1
-	GetSessionState_SECTION_FILES       GetSessionState_Section = 2
-	GetSessionState_SECTION_JOBS        GetSessionState_Section = 3
-	GetSessionState_SECTION_CALLS       GetSessionState_Section = 4
-	GetSessionState_SECTION_GRANTS      GetSessionState_Section = 5
-	GetSessionState_SECTION_NONE        GetSessionState_Section = 6
+	GetSessionState_SECTION_UNSPECIFIED  GetSessionState_Section = 0
+	GetSessionState_SECTION_CWDS         GetSessionState_Section = 1
+	GetSessionState_SECTION_FILES        GetSessionState_Section = 2
+	GetSessionState_SECTION_JOBS         GetSessionState_Section = 3
+	GetSessionState_SECTION_CALLS        GetSessionState_Section = 4
+	GetSessionState_SECTION_GRANTS       GetSessionState_Section = 5
+	GetSessionState_SECTION_NONE         GetSessionState_Section = 6
+	GetSessionState_SECTION_BGTASK_STOPS GetSessionState_Section = 7
 )
 
 // Enum value maps for GetSessionState_Section.
@@ -414,15 +420,17 @@ var (
 		4: "SECTION_CALLS",
 		5: "SECTION_GRANTS",
 		6: "SECTION_NONE",
+		7: "SECTION_BGTASK_STOPS",
 	}
 	GetSessionState_Section_value = map[string]int32{
-		"SECTION_UNSPECIFIED": 0,
-		"SECTION_CWDS":        1,
-		"SECTION_FILES":       2,
-		"SECTION_JOBS":        3,
-		"SECTION_CALLS":       4,
-		"SECTION_GRANTS":      5,
-		"SECTION_NONE":        6,
+		"SECTION_UNSPECIFIED":  0,
+		"SECTION_CWDS":         1,
+		"SECTION_FILES":        2,
+		"SECTION_JOBS":         3,
+		"SECTION_CALLS":        4,
+		"SECTION_GRANTS":       5,
+		"SECTION_NONE":         6,
+		"SECTION_BGTASK_STOPS": 7,
 	}
 )
 
@@ -2707,8 +2715,12 @@ type SessionState struct {
 	Stopped bool `protobuf:"varint,6,opt,name=stopped,proto3" json:"stopped,omitempty"`
 	// The highest turn_no the user asked to interrupt, or zero.
 	InterruptTurnNo uint64 `protobuf:"varint,7,opt,name=interrupt_turn_no,json=interruptTurnNo,proto3" json:"interrupt_turn_no,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Task ids of running background tasks (recorded by bgtasks_started, not
+	// yet ended) the user asked to stop; at most 64. A task leaves the list
+	// when PatchSessionState.bgtasks_ended names it.
+	BgtaskStopIds []string `protobuf:"bytes,8,rep,name=bgtask_stop_ids,json=bgtaskStopIds,proto3" json:"bgtask_stop_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SessionState) Reset() {
@@ -2788,6 +2800,13 @@ func (x *SessionState) GetInterruptTurnNo() uint64 {
 		return x.InterruptTurnNo
 	}
 	return 0
+}
+
+func (x *SessionState) GetBgtaskStopIds() []string {
+	if x != nil {
+		return x.BgtaskStopIds
+	}
+	return nil
 }
 
 // Recovery lists every item not yet acknowledged, whichever epoch produced
@@ -4062,7 +4081,7 @@ func (x *WorkerEvent_Offer) GetSessionId() string {
 type WorkerEvent_Nudge struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	// At most five distinct reasons. Unpacked for bounded structural scanning.
+	// At most six distinct reasons. Unpacked for bounded structural scanning.
 	Reasons []WorkerEvent_Nudge_Reason `protobuf:"varint,2,rep,name=reasons,proto3,enum=circus.v1.WorkerEvent_Nudge_Reason" json:"reasons,omitempty"`
 	// The session's interrupt level, as SessionState.interrupt_turn_no; set on
 	// every Nudge. Interrupt the current turn only if its turn_no is at most
@@ -6223,7 +6242,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\rAutoModeCheck\x12\x1f\n" +
 	"\x1bAUTO_MODE_CHECK_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19AUTO_MODE_CHECK_AVAILABLE\x10\x01\x12\x1f\n" +
-	"\x1bAUTO_MODE_CHECK_UNAVAILABLE\x10\x02J\x04\b\x03\x10\x04R\x0eclaude_version\"\xae\b\n" +
+	"\x1bAUTO_MODE_CHECK_UNAVAILABLE\x10\x02J\x04\b\x03\x10\x04R\x0eclaude_version\"\xc7\b\n" +
 	"\vWorkerEvent\x124\n" +
 	"\x05offer\x18\x01 \x01(\v2\x1c.circus.v1.WorkerEvent.OfferH\x00R\x05offer\x124\n" +
 	"\x05nudge\x18\x02 \x01(\v2\x1c.circus.v1.WorkerEvent.NudgeH\x00R\x05nudge\x12J\n" +
@@ -6233,12 +6252,12 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x0eupdate_machine\x18\x06 \x01(\v2\x18.circus.v1.UpdateMachineH\x00R\rupdateMachine\x1a&\n" +
 	"\x05Offer\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\x1a\x95\x02\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x1a\xae\x02\n" +
 	"\x05Nudge\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12A\n" +
 	"\areasons\x18\x02 \x03(\x0e2#.circus.v1.WorkerEvent.Nudge.ReasonB\x02\x10\x00R\areasons\x12*\n" +
-	"\x11interrupt_turn_no\x18\x03 \x01(\x04R\x0finterruptTurnNo\"~\n" +
+	"\x11interrupt_turn_no\x18\x03 \x01(\x04R\x0finterruptTurnNo\"\x96\x01\n" +
 	"\x06Reason\x12\x16\n" +
 	"\x12REASON_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fREASON_INPUT\x10\x01\x12\x0e\n" +
@@ -6246,7 +6265,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"REASON_JOB\x10\x02\x12\x14\n" +
 	"\x10REASON_INTERRUPT\x10\x03\x12\x0f\n" +
 	"\vREASON_STOP\x10\x04\x12\x13\n" +
-	"\x0fREASON_APPROVAL\x10\x05\x1aC\n" +
+	"\x0fREASON_APPROVAL\x10\x05\x12\x16\n" +
+	"\x12REASON_BGTASK_STOP\x10\x06\x1aC\n" +
 	"\fLeaseRevoked\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
@@ -6358,9 +6378,9 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x1e\n" +
 	"\vtool_use_id\x18\x02 \x01(\tR\ttoolUseId\x12\x12\n" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\x12 \n" +
-	"\vdescription\x18\x04 \x01(\tR\vdescription\"\xea\x01\n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\"\x84\x02\n" +
 	"\x0fGetSessionState\x12B\n" +
-	"\bsections\x18\x01 \x03(\x0e2\".circus.v1.GetSessionState.SectionB\x02\x10\x00R\bsections\"\x92\x01\n" +
+	"\bsections\x18\x01 \x03(\x0e2\".circus.v1.GetSessionState.SectionB\x02\x10\x00R\bsections\"\xac\x01\n" +
 	"\aSection\x12\x17\n" +
 	"\x13SECTION_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fSECTION_CWDS\x10\x01\x12\x11\n" +
@@ -6368,7 +6388,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\fSECTION_JOBS\x10\x03\x12\x11\n" +
 	"\rSECTION_CALLS\x10\x04\x12\x12\n" +
 	"\x0eSECTION_GRANTS\x10\x05\x12\x10\n" +
-	"\fSECTION_NONE\x10\x06\"\xe2\b\n" +
+	"\fSECTION_NONE\x10\x06\x12\x18\n" +
+	"\x14SECTION_BGTASK_STOPS\x10\a\"\x8a\t\n" +
 	"\fSessionState\x124\n" +
 	"\x04cwds\x18\x01 \x03(\v2 .circus.v1.PatchSessionState.CwdR\x04cwds\x12=\n" +
 	"\x05files\x18\x02 \x03(\v2'.circus.v1.PatchSessionState.FileRecordR\x05files\x12/\n" +
@@ -6376,7 +6397,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05calls\x18\x04 \x03(\v2\x1c.circus.v1.SessionState.CallR\x05calls\x125\n" +
 	"\x06grants\x18\x05 \x03(\v2\x1d.circus.v1.SessionState.GrantR\x06grants\x12\x18\n" +
 	"\astopped\x18\x06 \x01(\bR\astopped\x12*\n" +
-	"\x11interrupt_turn_no\x18\a \x01(\x04R\x0finterruptTurnNo\x1a\xa4\x02\n" +
+	"\x11interrupt_turn_no\x18\a \x01(\x04R\x0finterruptTurnNo\x12&\n" +
+	"\x0fbgtask_stop_ids\x18\b \x03(\tR\rbgtaskStopIds\x1a\xa4\x02\n" +
 	"\x03Job\x12#\n" +
 	"\x03key\x18\x01 \x01(\v2\x11.circus.v1.JobKeyR\x03key\x12\x17\n" +
 	"\acall_id\x18\x02 \x01(\tR\x06callId\x12\x1e\n" +

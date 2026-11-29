@@ -413,3 +413,91 @@ describe("the worker demo", () => {
     expect(s.turns).toBe(turns + 1)
   })
 })
+
+describe("mock background tasks", () => {
+  function backend(bgTickMs: number) {
+    const state = seedState()
+    state.cookie = SEED_OWNER_ID
+    return createMockBackend({ state, latency: () => 0, sessionTiming: { stepMs: 1, chunkMs: 1, bgTickMs } })
+  }
+  const payload = (e: RawSessionEvent) => JSON.parse(e.payloadJson) as Record<string, unknown>
+
+  it("starts two background Bash tasks whose output grows live: one completes, one fails", async () => {
+    const { client } = backend(3)
+    const s = await client.sessions.createSession({ projectId: "circus", locationIndex: 0, clientRequestId: crypto.randomUUID() })
+    await client.sessions.sendMessage({ sessionId: s.sessionId, clientMsgId: "c1", text: "Run them in the background" })
+    const events = await watchUntil(client, s.sessionId, has("bgtask_ended", 2))
+    const starts = events.filter((e) => e.kind === "bgtask_started")
+    expect(starts.map((e) => payload(e).task_type)).toEqual(["local_bash", "local_bash"])
+    const live = events.filter((e) => e.kind === "bgtask_output")
+    expect(live.every((e) => e.ephemeral && e.seq === 0)).toBe(true)
+    const e2e = payload(starts[0]).task_id
+    const outputs = live.filter((e) => payload(e).task_id === e2e).map((e) => String(payload(e).output))
+    expect(outputs.length).toBeGreaterThan(5)
+    // Each one replaces the one before: it holds everything so far.
+    for (const [i, text] of outputs.entries()) if (i > 0) expect(text.startsWith(outputs[i - 1])).toBe(true)
+
+    const t = view(events)
+    const tasks = [...t.bgtasks.byId.values()]
+    expect(tasks.map((task) => [task.description, task.status, task.exitCode])).toEqual([
+      ["Run the end-to-end suite", "completed", 0],
+      ["Vet the Go packages", "failed", 1],
+    ])
+    expect(tasks[0].output?.text).toMatch(/42 passed \(31\.4s\)\n\n\[exited with code 0\]\n$/)
+    const calls = t.events.filter((e) => e.kind === "tool_call")
+    expect(calls.map((c) => c.kind === "tool_call" && c.backgroundTaskId)).toEqual(tasks.map((task) => task.taskId))
+    expect(t.events.filter((e) => e.kind === "bgtask_ended").map((e) => e.kind === "bgtask_ended" && e.status)).toEqual(
+      expect.arrayContaining(["completed", "failed"]),
+    )
+  })
+
+  it("stops a running task as the CLI does: its end, the stop's note and a short reply; then it is not found", async () => {
+    const { client } = backend(10_000)
+    const s = await client.sessions.createSession({ projectId: "circus", locationIndex: 0, clientRequestId: crypto.randomUUID() })
+    await client.sessions.sendMessage({ sessionId: s.sessionId, clientMsgId: "c1", text: "background please" })
+    const first = await watchUntil(client, s.sessionId, has("result"))
+    const taskId = String(payload(first.find((e) => e.kind === "bgtask_started")!).task_id)
+    await client.sessions.stopBackgroundTask({ sessionId: s.sessionId, taskId })
+    const events = await watchUntil(client, s.sessionId, has("result", 2))
+    const after = events.slice(events.findIndex((e) => e.kind === "result") + 1)
+    expect(after.filter((e) => !e.ephemeral).map((e) => e.kind)).toEqual(["bgtask_ended", "turn_started", "user", "assistant", "result"])
+    const end = payload(after.find((e) => e.kind === "bgtask_ended")!)
+    expect(end).toMatchObject({ task_id: taskId, status: "stopped", summary: "Run the end-to-end suite" })
+    expect((end.circus_output as { output: string }).output).toMatch(/\n\[killed\]\n$/)
+    expect(payload(after.find((e) => e.kind === "turn_started")!)).toMatchObject({ origin: "notification" })
+    expect(payload(after.find((e) => e.kind === "user")!)).toMatchObject({ isSynthetic: true, circus_note: "bgtask_stopped" })
+
+    const t = view(events)
+    expect(t.bgtasks.byId.get(taskId)).toMatchObject({ status: "stopped", exitCode: null })
+    expect(t.events.filter((e) => e.kind === "note").map((e) => e.kind === "note" && e.noteKind)).toEqual(["bgtask_stopped"])
+
+    await expect(client.sessions.stopBackgroundTask({ sessionId: s.sessionId, taskId })).rejects.toMatchObject({ code: "not_found" })
+    await expect(client.sessions.stopBackgroundTask({ sessionId: s.sessionId, taskId: "nope" })).rejects.toMatchObject({ code: "not_found" })
+  })
+
+  it("seeds a session whose tasks ended, failed and were lost, and whose dev server writes again once watched", async () => {
+    const { client } = backend(3)
+    const events = await watchUntil(client, "e2e-speedup", has("bgtask_output"))
+    const t = view(events)
+    expect([...t.bgtasks.byId.values()].map((task) => [task.description, task.status])).toEqual([
+      ["Follow the server log", "lost"],
+      ["Run the end-to-end suite", "completed"],
+      ["Vet the Go packages", "failed"],
+      ["Start the Web UI dev server", "running"],
+    ])
+    expect(t.events.filter((e) => e.kind === "bgtask_ended")).toHaveLength(2)
+    const replay = view(events.filter((e) => !e.ephemeral))
+    expect([...replay.bgtasks.byId.values()].at(-1)).toMatchObject({ status: "running", output: null })
+    expect([...t.bgtasks.byId.values()].at(-1)?.output?.text).toContain("VITE")
+  })
+
+  it("ends the running tasks with the session, without a reply", async () => {
+    const { client } = backend(10_000)
+    await watchUntil(client, "e2e-speedup", has("unspecified"))
+    await client.sessions.stopSession({ sessionId: "e2e-speedup" })
+    const events = await watchUntil(client, "e2e-speedup", has("session_state"))
+    const t = view(events)
+    expect([...t.bgtasks.byId.values()].at(-1)).toMatchObject({ status: "stopped" })
+    expect(events.at(-1)?.kind).toBe("session_state")
+  })
+})

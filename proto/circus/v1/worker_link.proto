@@ -254,7 +254,7 @@ message WorkerEvent {
   // INTERRUPT: compare interrupt_turn_no with the current turn.
   message Nudge {
     string session_id = 1;
-    // At most five distinct reasons. Unpacked for bounded structural scanning.
+    // At most six distinct reasons. Unpacked for bounded structural scanning.
     repeated Reason reasons = 2 [packed = false];
     // The session's interrupt level, as SessionState.interrupt_turn_no; set on
     // every Nudge. Interrupt the current turn only if its turn_no is at most
@@ -268,6 +268,9 @@ message WorkerEvent {
       REASON_INTERRUPT = 3;
       REASON_STOP = 4;
       REASON_APPROVAL = 5;
+      // The user asked to stop background tasks: GetSessionState with
+      // SECTION_BGTASK_STOPS.
+      REASON_BGTASK_STOP = 6;
     }
   }
   message LeaseRevoked {
@@ -607,6 +610,7 @@ message GetSessionState {
     SECTION_CALLS = 4;
     SECTION_GRANTS = 5;
     SECTION_NONE = 6;
+    SECTION_BGTASK_STOPS = 7;
   }
 }
 
@@ -626,6 +630,10 @@ message SessionState {
   bool stopped = 6;
   // The highest turn_no the user asked to interrupt, or zero.
   uint64 interrupt_turn_no = 7;
+  // Task ids of running background tasks (recorded by bgtasks_started, not
+  // yet ended) the user asked to stop; at most 64. A task leaves the list
+  // when PatchSessionState.bgtasks_ended names it.
+  repeated string bgtask_stop_ids = 8;
   message Job {
     JobKey key = 1;
     // At most 128 bytes each: call_id, tool_use_id and device.

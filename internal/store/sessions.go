@@ -209,6 +209,7 @@ import "context"
 //	ListApprovals               ListApprovals
 //	ResolveApproval             ResolveApproval
 //	Interrupt                   InterruptSession
+//	StopBackgroundTask          RequestBgTaskStop
 //	StopSession                 StopSession
 //	RecoverSession              RecoverSession
 //	DeleteSession               DeleteSession
@@ -298,6 +299,17 @@ type SessionOps interface {
 	// repeated or late hint never interrupts a later turn. ErrNotFound if
 	// absent.
 	InterruptSession(ctx context.Context, sessionID string, at int64) (s Session, lease Lease, changed bool, err error)
+	// RequestBgTaskStop records that the user asked to stop the session's
+	// running background task taskID: its row gets StopRequestedAt = at
+	// unless it has one already (changed false). The request lasts until
+	// the task's row is deleted (PatchSessionRecords BgTasksEnded, or a
+	// persisted loss notice). Running means recorded under the epoch of
+	// the session's live lease (unexpired at at) while the session is not
+	// stopped. ErrNotFound otherwise: the session or the row is absent
+	// (never recorded, or ended), or the task's CLI is gone (the session
+	// was stopped or released, or its holder lost the lease) although its
+	// row waits for the next holder's loss notice.
+	RequestBgTaskStop(ctx context.Context, sessionID, taskID string, at int64) (changed bool, err error)
 	// DeleteSession deletes the session and everything that belongs to it:
 	// lease, transcript, inputs, turns, events, working directories, file
 	// records, jobs, background tasks, approvals, grants, its calls rows and
@@ -446,7 +458,8 @@ type SessionOps interface {
 	// connection connID: for each key, the lease must have that epoch,
 	// workerID and bootID (any connection) and must not have expired at
 	// now; it is then rebound to connID and extended to expiresAt, stopped
-	// sessions included (Stopped reports it). Results are per key, in input
+	// sessions included (Stopped reports it; BgTaskStops reports pending
+	// background task stop requests). Results are per key, in input
 	// order: Err nil, *FencedError (another epoch, holder or boot, or
 	// expired), or ErrNotFound. len(keys) ≤ MaxResumeLeases. Idempotent.
 	ResumeLeases(ctx context.Context, workerID, bootID, connID string, keys []SessionEpoch, now, expiresAt int64) ([]LeaseResumed, error)
@@ -684,8 +697,9 @@ type SessionOps interface {
 	// consumed: a batch at or below it is Deduplicated (nothing written); one
 	// beyond it plus one is ErrInvalid and consumes nothing; one exactly
 	// next is consumed, and if any of its events fails validation (an
-	// over-cap field, or a kind only the control plane records,
-	// ControlPlaneOnlyKind) the whole batch is recorded as
+	// over-cap field, a kind only the control plane records,
+	// ControlPlaneOnlyKind, or an ephemeral-only kind, EphemeralOnlyKind)
+	// the whole batch is recorded as
 	// dropped (Session.DroppedEventBatches + 1) and the result reports
 	// Dropped with a DropReason matching ErrInvalid; the error is nil, so
 	// the consumption commits. A worker batch with no events (its events

@@ -415,8 +415,14 @@ const (
 	// Recorded by the control plane only. A stop records
 	// {"state":"stopped","reason":"user"} (StopSession) or
 	// {"state":"stopped","reason":"transcript_full"} (the transcript quota).
-	SessionEvent_KIND_SESSION_STATE          SessionEvent_Kind = 10
-	SessionEvent_KIND_BGTASK_STARTED         SessionEvent_Kind = 11
+	SessionEvent_KIND_SESSION_STATE SessionEvent_Kind = 10
+	// Published by a worker when a CLI background task starts in, or moves
+	// to, the background: the CLI's task_started message.
+	SessionEvent_KIND_BGTASK_STARTED SessionEvent_Kind = 11
+	// Published by a worker when a background task ends: the CLI's
+	// task_notification message, plus "circus_output":{"output",
+	// "total_bytes","truncated"} (the last at most 8 KiB the task wrote,
+	// as KIND_BGTASK_OUTPUT) when the worker could read it.
 	SessionEvent_KIND_BGTASK_ENDED           SessionEvent_Kind = 12
 	SessionEvent_KIND_NOTIFICATION_DELIVERED SessionEvent_Kind = 13
 	SessionEvent_KIND_ERROR                  SessionEvent_Kind = 14
@@ -462,6 +468,12 @@ const (
 	// only), "reason" (discarded only)}, at most 4 KiB. Clients fetch
 	// GetSessionLedger for the details.
 	SessionEvent_KIND_LEDGER SessionEvent_Kind = 22
+	// Published by a worker, always ephemeral (seq 0): the current output of
+	// a running background Bash task, sent when it changed, at most every
+	// two seconds per task. payload_json: {"task_id","tool_use_id",
+	// "output","total_bytes","truncated"}; output is the last at most
+	// 8 KiB the task wrote, as UTF-8 text, and replaces the previous one.
+	SessionEvent_KIND_BGTASK_OUTPUT SessionEvent_Kind = 23
 )
 
 // Enum value maps for SessionEvent_Kind.
@@ -490,6 +502,7 @@ var (
 		20: "KIND_QUEUE",
 		21: "KIND_WORKER",
 		22: "KIND_LEDGER",
+		23: "KIND_BGTASK_OUTPUT",
 	}
 	SessionEvent_Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED":             0,
@@ -515,6 +528,7 @@ var (
 		"KIND_QUEUE":                   20,
 		"KIND_WORKER":                  21,
 		"KIND_LEDGER":                  22,
+		"KIND_BGTASK_OUTPUT":           23,
 	}
 )
 
@@ -2106,6 +2120,99 @@ func (*StopSessionResponse) Descriptor() ([]byte, []int) {
 	return file_circus_v1_session_proto_rawDescGZIP(), []int{21}
 }
 
+// StopBackgroundTask asks the session's worker to stop one running
+// background task (task_id from its KIND_BGTASK_STARTED). Idempotent while
+// the task runs; NOT_FOUND when the session has no such running task. The
+// worker stops it and tells the model that the user stopped it; the task's
+// KIND_BGTASK_ENDED follows.
+type StopBackgroundTaskRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	TaskId        string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StopBackgroundTaskRequest) Reset() {
+	*x = StopBackgroundTaskRequest{}
+	mi := &file_circus_v1_session_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StopBackgroundTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StopBackgroundTaskRequest) ProtoMessage() {}
+
+func (x *StopBackgroundTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_session_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StopBackgroundTaskRequest.ProtoReflect.Descriptor instead.
+func (*StopBackgroundTaskRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *StopBackgroundTaskRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *StopBackgroundTaskRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+type StopBackgroundTaskResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StopBackgroundTaskResponse) Reset() {
+	*x = StopBackgroundTaskResponse{}
+	mi := &file_circus_v1_session_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StopBackgroundTaskResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StopBackgroundTaskResponse) ProtoMessage() {}
+
+func (x *StopBackgroundTaskResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_session_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StopBackgroundTaskResponse.ProtoReflect.Descriptor instead.
+func (*StopBackgroundTaskResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{23}
+}
+
 // DeleteSession deletes a session and everything recorded for it. It is
 // refused with FAILED_PRECONDITION, deleting nothing, unless the session is
 // stopped, holds no unexpired lease and has no non-terminal call. NOT_FOUND
@@ -2127,7 +2234,7 @@ type DeleteSessionRequest struct {
 
 func (x *DeleteSessionRequest) Reset() {
 	*x = DeleteSessionRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[22]
+	mi := &file_circus_v1_session_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2139,7 +2246,7 @@ func (x *DeleteSessionRequest) String() string {
 func (*DeleteSessionRequest) ProtoMessage() {}
 
 func (x *DeleteSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[22]
+	mi := &file_circus_v1_session_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2152,7 +2259,7 @@ func (x *DeleteSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSessionRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSessionRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{22}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *DeleteSessionRequest) GetSessionId() string {
@@ -2177,7 +2284,7 @@ type DeleteSessionResponse struct {
 
 func (x *DeleteSessionResponse) Reset() {
 	*x = DeleteSessionResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[23]
+	mi := &file_circus_v1_session_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2189,7 +2296,7 @@ func (x *DeleteSessionResponse) String() string {
 func (*DeleteSessionResponse) ProtoMessage() {}
 
 func (x *DeleteSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[23]
+	mi := &file_circus_v1_session_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2202,7 +2309,7 @@ func (x *DeleteSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSessionResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSessionResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{23}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{25}
 }
 
 // RecoverSession accepts a gap in a broken session's transcript. Allowed only
@@ -2234,7 +2341,7 @@ type RecoverSessionRequest struct {
 
 func (x *RecoverSessionRequest) Reset() {
 	*x = RecoverSessionRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[24]
+	mi := &file_circus_v1_session_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2246,7 +2353,7 @@ func (x *RecoverSessionRequest) String() string {
 func (*RecoverSessionRequest) ProtoMessage() {}
 
 func (x *RecoverSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[24]
+	mi := &file_circus_v1_session_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2259,7 +2366,7 @@ func (x *RecoverSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverSessionRequest.ProtoReflect.Descriptor instead.
 func (*RecoverSessionRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{24}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RecoverSessionRequest) GetSessionId() string {
@@ -2284,7 +2391,7 @@ type RecoverSessionResponse struct {
 
 func (x *RecoverSessionResponse) Reset() {
 	*x = RecoverSessionResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[25]
+	mi := &file_circus_v1_session_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2296,7 +2403,7 @@ func (x *RecoverSessionResponse) String() string {
 func (*RecoverSessionResponse) ProtoMessage() {}
 
 func (x *RecoverSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[25]
+	mi := &file_circus_v1_session_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2309,7 +2416,7 @@ func (x *RecoverSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverSessionResponse.ProtoReflect.Descriptor instead.
 func (*RecoverSessionResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{25}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{27}
 }
 
 // RetryWorkspace starts the session's workspace over after a failure:
@@ -2325,7 +2432,7 @@ type RetryWorkspaceRequest struct {
 
 func (x *RetryWorkspaceRequest) Reset() {
 	*x = RetryWorkspaceRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[26]
+	mi := &file_circus_v1_session_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2337,7 +2444,7 @@ func (x *RetryWorkspaceRequest) String() string {
 func (*RetryWorkspaceRequest) ProtoMessage() {}
 
 func (x *RetryWorkspaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[26]
+	mi := &file_circus_v1_session_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2350,7 +2457,7 @@ func (x *RetryWorkspaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryWorkspaceRequest.ProtoReflect.Descriptor instead.
 func (*RetryWorkspaceRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{26}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *RetryWorkspaceRequest) GetSessionId() string {
@@ -2369,7 +2476,7 @@ type RetryWorkspaceResponse struct {
 
 func (x *RetryWorkspaceResponse) Reset() {
 	*x = RetryWorkspaceResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[27]
+	mi := &file_circus_v1_session_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2381,7 +2488,7 @@ func (x *RetryWorkspaceResponse) String() string {
 func (*RetryWorkspaceResponse) ProtoMessage() {}
 
 func (x *RetryWorkspaceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[27]
+	mi := &file_circus_v1_session_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2394,7 +2501,7 @@ func (x *RetryWorkspaceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryWorkspaceResponse.ProtoReflect.Descriptor instead.
 func (*RetryWorkspaceResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{27}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *RetryWorkspaceResponse) GetWorkspace() *WorkspaceStatus {
@@ -2416,7 +2523,7 @@ type SessionConfig_Cwd struct {
 
 func (x *SessionConfig_Cwd) Reset() {
 	*x = SessionConfig_Cwd{}
-	mi := &file_circus_v1_session_proto_msgTypes[28]
+	mi := &file_circus_v1_session_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2428,7 +2535,7 @@ func (x *SessionConfig_Cwd) String() string {
 func (*SessionConfig_Cwd) ProtoMessage() {}
 
 func (x *SessionConfig_Cwd) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[28]
+	mi := &file_circus_v1_session_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2504,7 +2611,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\fSTATE_QUEUED\x10\x02\x12\x11\n" +
 	"\rSTATE_RUNNING\x10\x03\x12\x11\n" +
 	"\rSTATE_STOPPED\x10\x04\x12\x10\n" +
-	"\fSTATE_BROKEN\x10\x05\"\xf2\x05\n" +
+	"\fSTATE_BROKEN\x10\x05\"\x8a\x06\n" +
 	"\fSessionEvent\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x1c\n" +
 	"\n" +
@@ -2512,7 +2619,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x04kind\x18\x03 \x01(\x0e2\x1c.circus.v1.SessionEvent.KindR\x04kind\x12!\n" +
 	"\fpayload_json\x18\x04 \x01(\tR\vpayloadJson\x12\x1c\n" +
 	"\tephemeral\x18\x05 \x01(\bR\tephemeral\x12\x1c\n" +
-	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\xa0\x04\n" +
+	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\xb8\x04\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11KIND_TURN_STARTED\x10\x01\x12\x12\n" +
@@ -2539,7 +2646,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\n" +
 	"KIND_QUEUE\x10\x14\x12\x0f\n" +
 	"\vKIND_WORKER\x10\x15\x12\x0f\n" +
-	"\vKIND_LEDGER\x10\x16\"\xcc\x02\n" +
+	"\vKIND_LEDGER\x10\x16\x12\x16\n" +
+	"\x12KIND_BGTASK_OUTPUT\x10\x17\"\xcc\x02\n" +
 	"\x14CreateSessionRequest\x120\n" +
 	"\x06config\x18\x01 \x01(\v2\x18.circus.v1.SessionConfigR\x06config\x12-\n" +
 	"\x10pinned_worker_id\x18\x02 \x01(\tH\x00R\x0epinnedWorkerId\x88\x01\x01\x12\x1d\n" +
@@ -2627,7 +2735,12 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x12StopSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"\x15\n" +
-	"\x13StopSessionResponse\"k\n" +
+	"\x13StopSessionResponse\"S\n" +
+	"\x19StopBackgroundTaskRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x17\n" +
+	"\atask_id\x18\x02 \x01(\tR\x06taskId\"\x1c\n" +
+	"\x1aStopBackgroundTaskResponse\"k\n" +
 	"\x14DeleteSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x124\n" +
@@ -2671,7 +2784,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x19APPROVAL_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12APPROVAL_KIND_TOOL\x10\x01\x12\x1a\n" +
 	"\x16APPROVAL_KIND_QUESTION\x10\x02\x12\x16\n" +
-	"\x12APPROVAL_KIND_PLAN\x10\x032\x9a\b\n" +
+	"\x12APPROVAL_KIND_PLAN\x10\x032\xfd\b\n" +
 	"\x0eSessionService\x12R\n" +
 	"\rCreateSession\x12\x1f.circus.v1.CreateSessionRequest\x1a .circus.v1.CreateSessionResponse\x12L\n" +
 	"\vSendMessage\x12\x1d.circus.v1.SendMessageRequest\x1a\x1e.circus.v1.SendMessageResponse\x12I\n" +
@@ -2683,7 +2796,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\rListApprovals\x12\x1f.circus.v1.ListApprovalsRequest\x1a .circus.v1.ListApprovalsResponse\x12X\n" +
 	"\x0fResolveApproval\x12!.circus.v1.ResolveApprovalRequest\x1a\".circus.v1.ResolveApprovalResponse\x12F\n" +
 	"\tInterrupt\x12\x1b.circus.v1.InterruptRequest\x1a\x1c.circus.v1.InterruptResponse\x12L\n" +
-	"\vStopSession\x12\x1d.circus.v1.StopSessionRequest\x1a\x1e.circus.v1.StopSessionResponse\x12R\n" +
+	"\vStopSession\x12\x1d.circus.v1.StopSessionRequest\x1a\x1e.circus.v1.StopSessionResponse\x12a\n" +
+	"\x12StopBackgroundTask\x12$.circus.v1.StopBackgroundTaskRequest\x1a%.circus.v1.StopBackgroundTaskResponse\x12R\n" +
 	"\rDeleteSession\x12\x1f.circus.v1.DeleteSessionRequest\x1a .circus.v1.DeleteSessionResponse\x12U\n" +
 	"\x0eRecoverSession\x12 .circus.v1.RecoverSessionRequest\x1a!.circus.v1.RecoverSessionResponse\x12U\n" +
 	"\x0eRetryWorkspace\x12 .circus.v1.RetryWorkspaceRequest\x1a!.circus.v1.RetryWorkspaceResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
@@ -2701,57 +2815,59 @@ func file_circus_v1_session_proto_rawDescGZIP() []byte {
 }
 
 var file_circus_v1_session_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_circus_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_circus_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_circus_v1_session_proto_goTypes = []any{
-	(InputPriority)(0),              // 0: circus.v1.InputPriority
-	(TurnOrigin)(0),                 // 1: circus.v1.TurnOrigin
-	(TurnOutcome)(0),                // 2: circus.v1.TurnOutcome
-	(QueueReason)(0),                // 3: circus.v1.QueueReason
-	(ApprovalKind)(0),               // 4: circus.v1.ApprovalKind
-	(Session_State)(0),              // 5: circus.v1.Session.State
-	(SessionEvent_Kind)(0),          // 6: circus.v1.SessionEvent.Kind
-	(*SessionConfig)(nil),           // 7: circus.v1.SessionConfig
-	(*Session)(nil),                 // 8: circus.v1.Session
-	(*SessionEvent)(nil),            // 9: circus.v1.SessionEvent
-	(*CreateSessionRequest)(nil),    // 10: circus.v1.CreateSessionRequest
-	(*CreateSessionResponse)(nil),   // 11: circus.v1.CreateSessionResponse
-	(*SendMessageRequest)(nil),      // 12: circus.v1.SendMessageRequest
-	(*SendMessageResponse)(nil),     // 13: circus.v1.SendMessageResponse
-	(*WatchSessionRequest)(nil),     // 14: circus.v1.WatchSessionRequest
-	(*ListSessionsRequest)(nil),     // 15: circus.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),    // 16: circus.v1.ListSessionsResponse
-	(*GetSessionRequest)(nil),       // 17: circus.v1.GetSessionRequest
-	(*UpdateSessionRequest)(nil),    // 18: circus.v1.UpdateSessionRequest
-	(*SessionApproval)(nil),         // 19: circus.v1.SessionApproval
-	(*ListApprovalsRequest)(nil),    // 20: circus.v1.ListApprovalsRequest
-	(*ListApprovalsResponse)(nil),   // 21: circus.v1.ListApprovalsResponse
-	(*ResolveApprovalRequest)(nil),  // 22: circus.v1.ResolveApprovalRequest
-	(*QuestionAnswer)(nil),          // 23: circus.v1.QuestionAnswer
-	(*ResolveApprovalResponse)(nil), // 24: circus.v1.ResolveApprovalResponse
-	(*InterruptRequest)(nil),        // 25: circus.v1.InterruptRequest
-	(*InterruptResponse)(nil),       // 26: circus.v1.InterruptResponse
-	(*StopSessionRequest)(nil),      // 27: circus.v1.StopSessionRequest
-	(*StopSessionResponse)(nil),     // 28: circus.v1.StopSessionResponse
-	(*DeleteSessionRequest)(nil),    // 29: circus.v1.DeleteSessionRequest
-	(*DeleteSessionResponse)(nil),   // 30: circus.v1.DeleteSessionResponse
-	(*RecoverSessionRequest)(nil),   // 31: circus.v1.RecoverSessionRequest
-	(*RecoverSessionResponse)(nil),  // 32: circus.v1.RecoverSessionResponse
-	(*RetryWorkspaceRequest)(nil),   // 33: circus.v1.RetryWorkspaceRequest
-	(*RetryWorkspaceResponse)(nil),  // 34: circus.v1.RetryWorkspaceResponse
-	(*SessionConfig_Cwd)(nil),       // 35: circus.v1.SessionConfig.Cwd
-	(AgentKind)(0),                  // 36: circus.v1.AgentKind
-	(*WorkspaceStatus)(nil),         // 37: circus.v1.WorkspaceStatus
-	(*SessionLedgerStatus)(nil),     // 38: circus.v1.SessionLedgerStatus
+	(InputPriority)(0),                 // 0: circus.v1.InputPriority
+	(TurnOrigin)(0),                    // 1: circus.v1.TurnOrigin
+	(TurnOutcome)(0),                   // 2: circus.v1.TurnOutcome
+	(QueueReason)(0),                   // 3: circus.v1.QueueReason
+	(ApprovalKind)(0),                  // 4: circus.v1.ApprovalKind
+	(Session_State)(0),                 // 5: circus.v1.Session.State
+	(SessionEvent_Kind)(0),             // 6: circus.v1.SessionEvent.Kind
+	(*SessionConfig)(nil),              // 7: circus.v1.SessionConfig
+	(*Session)(nil),                    // 8: circus.v1.Session
+	(*SessionEvent)(nil),               // 9: circus.v1.SessionEvent
+	(*CreateSessionRequest)(nil),       // 10: circus.v1.CreateSessionRequest
+	(*CreateSessionResponse)(nil),      // 11: circus.v1.CreateSessionResponse
+	(*SendMessageRequest)(nil),         // 12: circus.v1.SendMessageRequest
+	(*SendMessageResponse)(nil),        // 13: circus.v1.SendMessageResponse
+	(*WatchSessionRequest)(nil),        // 14: circus.v1.WatchSessionRequest
+	(*ListSessionsRequest)(nil),        // 15: circus.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),       // 16: circus.v1.ListSessionsResponse
+	(*GetSessionRequest)(nil),          // 17: circus.v1.GetSessionRequest
+	(*UpdateSessionRequest)(nil),       // 18: circus.v1.UpdateSessionRequest
+	(*SessionApproval)(nil),            // 19: circus.v1.SessionApproval
+	(*ListApprovalsRequest)(nil),       // 20: circus.v1.ListApprovalsRequest
+	(*ListApprovalsResponse)(nil),      // 21: circus.v1.ListApprovalsResponse
+	(*ResolveApprovalRequest)(nil),     // 22: circus.v1.ResolveApprovalRequest
+	(*QuestionAnswer)(nil),             // 23: circus.v1.QuestionAnswer
+	(*ResolveApprovalResponse)(nil),    // 24: circus.v1.ResolveApprovalResponse
+	(*InterruptRequest)(nil),           // 25: circus.v1.InterruptRequest
+	(*InterruptResponse)(nil),          // 26: circus.v1.InterruptResponse
+	(*StopSessionRequest)(nil),         // 27: circus.v1.StopSessionRequest
+	(*StopSessionResponse)(nil),        // 28: circus.v1.StopSessionResponse
+	(*StopBackgroundTaskRequest)(nil),  // 29: circus.v1.StopBackgroundTaskRequest
+	(*StopBackgroundTaskResponse)(nil), // 30: circus.v1.StopBackgroundTaskResponse
+	(*DeleteSessionRequest)(nil),       // 31: circus.v1.DeleteSessionRequest
+	(*DeleteSessionResponse)(nil),      // 32: circus.v1.DeleteSessionResponse
+	(*RecoverSessionRequest)(nil),      // 33: circus.v1.RecoverSessionRequest
+	(*RecoverSessionResponse)(nil),     // 34: circus.v1.RecoverSessionResponse
+	(*RetryWorkspaceRequest)(nil),      // 35: circus.v1.RetryWorkspaceRequest
+	(*RetryWorkspaceResponse)(nil),     // 36: circus.v1.RetryWorkspaceResponse
+	(*SessionConfig_Cwd)(nil),          // 37: circus.v1.SessionConfig.Cwd
+	(AgentKind)(0),                     // 38: circus.v1.AgentKind
+	(*WorkspaceStatus)(nil),            // 39: circus.v1.WorkspaceStatus
+	(*SessionLedgerStatus)(nil),        // 40: circus.v1.SessionLedgerStatus
 }
 var file_circus_v1_session_proto_depIdxs = []int32{
-	35, // 0: circus.v1.SessionConfig.cwds:type_name -> circus.v1.SessionConfig.Cwd
-	36, // 1: circus.v1.SessionConfig.agent:type_name -> circus.v1.AgentKind
+	37, // 0: circus.v1.SessionConfig.cwds:type_name -> circus.v1.SessionConfig.Cwd
+	38, // 1: circus.v1.SessionConfig.agent:type_name -> circus.v1.AgentKind
 	5,  // 2: circus.v1.Session.state:type_name -> circus.v1.Session.State
 	2,  // 3: circus.v1.Session.last_turn_outcome:type_name -> circus.v1.TurnOutcome
 	7,  // 4: circus.v1.Session.config:type_name -> circus.v1.SessionConfig
-	37, // 5: circus.v1.Session.workspace:type_name -> circus.v1.WorkspaceStatus
+	39, // 5: circus.v1.Session.workspace:type_name -> circus.v1.WorkspaceStatus
 	3,  // 6: circus.v1.Session.queue_reason:type_name -> circus.v1.QueueReason
-	38, // 7: circus.v1.Session.ledger:type_name -> circus.v1.SessionLedgerStatus
+	40, // 7: circus.v1.Session.ledger:type_name -> circus.v1.SessionLedgerStatus
 	6,  // 8: circus.v1.SessionEvent.kind:type_name -> circus.v1.SessionEvent.Kind
 	7,  // 9: circus.v1.CreateSessionRequest.config:type_name -> circus.v1.SessionConfig
 	8,  // 10: circus.v1.CreateSessionResponse.session:type_name -> circus.v1.Session
@@ -2760,7 +2876,7 @@ var file_circus_v1_session_proto_depIdxs = []int32{
 	4,  // 13: circus.v1.SessionApproval.kind:type_name -> circus.v1.ApprovalKind
 	19, // 14: circus.v1.ListApprovalsResponse.approvals:type_name -> circus.v1.SessionApproval
 	23, // 15: circus.v1.ResolveApprovalRequest.answers:type_name -> circus.v1.QuestionAnswer
-	37, // 16: circus.v1.RetryWorkspaceResponse.workspace:type_name -> circus.v1.WorkspaceStatus
+	39, // 16: circus.v1.RetryWorkspaceResponse.workspace:type_name -> circus.v1.WorkspaceStatus
 	10, // 17: circus.v1.SessionService.CreateSession:input_type -> circus.v1.CreateSessionRequest
 	12, // 18: circus.v1.SessionService.SendMessage:input_type -> circus.v1.SendMessageRequest
 	14, // 19: circus.v1.SessionService.WatchSession:input_type -> circus.v1.WatchSessionRequest
@@ -2771,24 +2887,26 @@ var file_circus_v1_session_proto_depIdxs = []int32{
 	22, // 24: circus.v1.SessionService.ResolveApproval:input_type -> circus.v1.ResolveApprovalRequest
 	25, // 25: circus.v1.SessionService.Interrupt:input_type -> circus.v1.InterruptRequest
 	27, // 26: circus.v1.SessionService.StopSession:input_type -> circus.v1.StopSessionRequest
-	29, // 27: circus.v1.SessionService.DeleteSession:input_type -> circus.v1.DeleteSessionRequest
-	31, // 28: circus.v1.SessionService.RecoverSession:input_type -> circus.v1.RecoverSessionRequest
-	33, // 29: circus.v1.SessionService.RetryWorkspace:input_type -> circus.v1.RetryWorkspaceRequest
-	11, // 30: circus.v1.SessionService.CreateSession:output_type -> circus.v1.CreateSessionResponse
-	13, // 31: circus.v1.SessionService.SendMessage:output_type -> circus.v1.SendMessageResponse
-	9,  // 32: circus.v1.SessionService.WatchSession:output_type -> circus.v1.SessionEvent
-	16, // 33: circus.v1.SessionService.ListSessions:output_type -> circus.v1.ListSessionsResponse
-	8,  // 34: circus.v1.SessionService.GetSession:output_type -> circus.v1.Session
-	8,  // 35: circus.v1.SessionService.UpdateSession:output_type -> circus.v1.Session
-	21, // 36: circus.v1.SessionService.ListApprovals:output_type -> circus.v1.ListApprovalsResponse
-	24, // 37: circus.v1.SessionService.ResolveApproval:output_type -> circus.v1.ResolveApprovalResponse
-	26, // 38: circus.v1.SessionService.Interrupt:output_type -> circus.v1.InterruptResponse
-	28, // 39: circus.v1.SessionService.StopSession:output_type -> circus.v1.StopSessionResponse
-	30, // 40: circus.v1.SessionService.DeleteSession:output_type -> circus.v1.DeleteSessionResponse
-	32, // 41: circus.v1.SessionService.RecoverSession:output_type -> circus.v1.RecoverSessionResponse
-	34, // 42: circus.v1.SessionService.RetryWorkspace:output_type -> circus.v1.RetryWorkspaceResponse
-	30, // [30:43] is the sub-list for method output_type
-	17, // [17:30] is the sub-list for method input_type
+	29, // 27: circus.v1.SessionService.StopBackgroundTask:input_type -> circus.v1.StopBackgroundTaskRequest
+	31, // 28: circus.v1.SessionService.DeleteSession:input_type -> circus.v1.DeleteSessionRequest
+	33, // 29: circus.v1.SessionService.RecoverSession:input_type -> circus.v1.RecoverSessionRequest
+	35, // 30: circus.v1.SessionService.RetryWorkspace:input_type -> circus.v1.RetryWorkspaceRequest
+	11, // 31: circus.v1.SessionService.CreateSession:output_type -> circus.v1.CreateSessionResponse
+	13, // 32: circus.v1.SessionService.SendMessage:output_type -> circus.v1.SendMessageResponse
+	9,  // 33: circus.v1.SessionService.WatchSession:output_type -> circus.v1.SessionEvent
+	16, // 34: circus.v1.SessionService.ListSessions:output_type -> circus.v1.ListSessionsResponse
+	8,  // 35: circus.v1.SessionService.GetSession:output_type -> circus.v1.Session
+	8,  // 36: circus.v1.SessionService.UpdateSession:output_type -> circus.v1.Session
+	21, // 37: circus.v1.SessionService.ListApprovals:output_type -> circus.v1.ListApprovalsResponse
+	24, // 38: circus.v1.SessionService.ResolveApproval:output_type -> circus.v1.ResolveApprovalResponse
+	26, // 39: circus.v1.SessionService.Interrupt:output_type -> circus.v1.InterruptResponse
+	28, // 40: circus.v1.SessionService.StopSession:output_type -> circus.v1.StopSessionResponse
+	30, // 41: circus.v1.SessionService.StopBackgroundTask:output_type -> circus.v1.StopBackgroundTaskResponse
+	32, // 42: circus.v1.SessionService.DeleteSession:output_type -> circus.v1.DeleteSessionResponse
+	34, // 43: circus.v1.SessionService.RecoverSession:output_type -> circus.v1.RecoverSessionResponse
+	36, // 44: circus.v1.SessionService.RetryWorkspace:output_type -> circus.v1.RetryWorkspaceResponse
+	31, // [31:45] is the sub-list for method output_type
+	17, // [17:31] is the sub-list for method input_type
 	17, // [17:17] is the sub-list for extension type_name
 	17, // [17:17] is the sub-list for extension extendee
 	0,  // [0:17] is the sub-list for field type_name
@@ -2810,7 +2928,7 @@ func file_circus_v1_session_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_session_proto_rawDesc), len(file_circus_v1_session_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   29,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

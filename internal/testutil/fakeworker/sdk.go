@@ -59,6 +59,9 @@ const (
 	noteJobNotice               = "job_notice"
 	noteLostBgtask              = "lost_bgtask"
 	noteHistoryMissing          = "history_missing"
+	// noteBgtaskStopped: the user stopped a background task from the
+	// circus UI (StopBackgroundTask).
+	noteBgtaskStopped = "bgtask_stopped"
 	// noteQuestionAnswer is the user's answers to a question (an input of
 	// KIND_ANSWER), pushed as an ordinary user message.
 	noteQuestionAnswer = "question_answer"
@@ -451,8 +454,9 @@ func gapDetectedPayload(subpath string, unknownParents []string) object {
 	return object{"subpath": subpath, "unknown_parents": unknownParents}
 }
 
-// sdkTaskStarted is the CLI's task_started message for a background task.
-func sdkTaskStarted(sessionID, id, taskID, toolUseID, description, taskType string) sdkMessage {
+// sdkTaskStarted is the CLI's task_started message for a background task;
+// runID, the CLI's run_id, is left out when empty.
+func sdkTaskStarted(sessionID, id, taskID, toolUseID, description, taskType, runID string) sdkMessage {
 	m := object{
 		"type": "system", "subtype": "task_started", "uuid": id, "session_id": sessionID,
 		"task_id": taskID, "description": description, "task_type": taskType, "is_backgrounded": true,
@@ -460,11 +464,15 @@ func sdkTaskStarted(sessionID, id, taskID, toolUseID, description, taskType stri
 	if toolUseID != "" {
 		m["tool_use_id"] = toolUseID
 	}
+	if runID != "" {
+		m["run_id"] = runID
+	}
 	return sdkMessage{pb.SessionEvent_KIND_BGTASK_STARTED, m}
 }
 
-// sdkTaskNotification is the CLI's task_notification message for an ended task.
-func sdkTaskNotification(sessionID, id, taskID, toolUseID, status, summary, outputFile string) sdkMessage {
+// sdkTaskNotification is the CLI's task_notification message for an ended
+// task; runID is left out when empty.
+func sdkTaskNotification(sessionID, id, taskID, toolUseID, status, summary, outputFile, runID string) sdkMessage {
 	m := object{
 		"type": "system", "subtype": "task_notification", "uuid": id, "session_id": sessionID,
 		"task_id": taskID, "status": status, "summary": summary, "output_file": outputFile,
@@ -472,13 +480,40 @@ func sdkTaskNotification(sessionID, id, taskID, toolUseID, status, summary, outp
 	if toolUseID != "" {
 		m["tool_use_id"] = toolUseID
 	}
+	if runID != "" {
+		m["run_id"] = runID
+	}
 	return sdkMessage{pb.SessionEvent_KIND_BGTASK_ENDED, m}
 }
 
 // lostTaskPayload simulates the CLI's own task_notification for an SDK
 // background task orphaned with its worker.
 func lostTaskPayload(sessionID, id string, task *pb.PatchSessionState_BackgroundTask, summary string) object {
-	payload := sdkTaskNotification(sessionID, id, task.GetTaskId(), task.GetToolUseId(), "stopped", summary, "").payload
-	payload["reason"] = "worker_restart"
+	return endedTaskPayload(sessionID, id, task, summary, "worker_restart", knownTask{})
+}
+
+// knownTask is what the worker may know of a task it ends itself: where
+// the CLI wrote its output, and the CLI's run_id.
+type knownTask struct{ outputFile, runID string }
+
+// endedTaskPayload is the task_notification the worker writes for a task it
+// ends itself: lost with its worker (worker_restart), or killed when the
+// session's CLI closed for a release (session_released) or a stop
+// (session_stopped).
+func endedTaskPayload(sessionID, id string, task *pb.PatchSessionState_BackgroundTask, summary, reason string, known knownTask) object {
+	payload := sdkTaskNotification(sessionID, id, task.GetTaskId(), task.GetToolUseId(), "stopped", summary, known.outputFile, known.runID).payload
+	payload["reason"] = reason
 	return payload
+}
+
+// closedTaskSummary words a task killed with its session's CLI like the
+// CLI's summary of a stopped task (worker/src/runner/events.ts).
+func closedTaskSummary(taskID, kind, description string) string {
+	switch {
+	case description == "":
+		return "Background task " + taskID + " was stopped"
+	case kind == shellTask:
+		return `Background command "` + description + `" was stopped`
+	}
+	return `Background task "` + description + `" was stopped`
 }

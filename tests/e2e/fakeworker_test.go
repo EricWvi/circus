@@ -453,9 +453,15 @@ func TestFakeWorkerSessions(t *testing.T) {
 		watch.expect(pb.SessionEvent_KIND_TURN_STARTED)
 		watch.expect(pb.SessionEvent_KIND_USER)
 		use := watch.expect(pb.SessionEvent_KIND_ASSISTANT)
-		watch.expect(pb.SessionEvent_KIND_USER) // Bash returned the background job.
+		task := watch.expect(pb.SessionEvent_KIND_BGTASK_STARTED) // The job is a background task.
+		watch.expect(pb.SessionEvent_KIND_USER)                   // Bash returned the background job.
 		watch.expect(pb.SessionEvent_KIND_ASSISTANT)
 		watch.expect(pb.SessionEvent_KIND_RESULT)
+		// The task's end comes before the turn that delivers its notice.
+		if ended := watch.expect(pb.SessionEvent_KIND_BGTASK_ENDED); eventString(t, ended, "task_id") != eventString(t, task, "task_id") ||
+			eventString(t, ended, "status") != "completed" {
+			t.Fatalf("task end %v, start %v", ended, task)
+		}
 		watch.expect(pb.SessionEvent_KIND_TURN_STARTED)
 		watch.expect(pb.SessionEvent_KIND_USER) // The job notice delivered to the model.
 		notice := watch.expect(pb.SessionEvent_KIND_NOTIFICATION_DELIVERED)
@@ -474,6 +480,99 @@ func TestFakeWorkerSessions(t *testing.T) {
 		watch.expect(pb.SessionEvent_KIND_RESULT)
 		if state := s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); state.GetTurnCount() != 2 {
 			t.Fatalf("missing job notification turn: %v", state)
+		}
+	})
+
+	t.Run("background task stop", func(t *testing.T) {
+		s := open(t)
+		watch := s.watch(0)
+		watch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
+		s.send("/fake job for i in $(seq 1 3000); do echo tick-$i; sleep 0.1; done", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+		started := watch.until(durableContains(pb.SessionEvent_KIND_BGTASK_STARTED, `"task_type":"local_bash"`))
+		id := eventString(t, started, "task_id")
+		watch.until(durableContains(pb.SessionEvent_KIND_USER, `"backgroundTaskId":"`+id+`"`))
+		output := watch.until(func(e *pb.SessionEvent) bool {
+			return e.GetEphemeral() && e.GetKind() == pb.SessionEvent_KIND_BGTASK_OUTPUT && strings.Contains(e.GetPayloadJson(), `"output":"tick-1\n`)
+		})
+		if eventString(t, output, "task_id") != id || eventString(t, output, "tool_use_id") != eventString(t, started, "tool_use_id") {
+			t.Fatalf("output %v of task %v", output, started)
+		}
+		_, err := api.StopBackgroundTask(s.ctx, connect.NewRequest(&pb.StopBackgroundTaskRequest{SessionId: s.id, TaskId: id}))
+		must(t, err)
+		ended := watch.until(durableContains(pb.SessionEvent_KIND_BGTASK_ENDED, `"task_id":"`+id+`"`))
+		var end struct {
+			Status, Summary string
+			Output          struct {
+				Output string `json:"output"`
+			} `json:"circus_output"`
+		}
+		must(t, json.Unmarshal([]byte(ended.GetPayloadJson()), &end))
+		if end.Status != "stopped" || end.Summary != eventString(t, started, "description") ||
+			!strings.HasPrefix(end.Output.Output, "tick-1\n") || !strings.HasSuffix(end.Output.Output, "\n[killed]\n") {
+			t.Fatalf("task end %v", ended)
+		}
+		// The CLI's turn for the ended task carries the note that the user
+		// stopped it, then the job's notice.
+		watch.expect(pb.SessionEvent_KIND_TURN_STARTED)
+		note := watch.expect(pb.SessionEvent_KIND_USER)
+		var user struct {
+			Note      string `json:"circus_note"`
+			Synthetic bool   `json:"isSynthetic"`
+			Message   struct{ Content string }
+		}
+		must(t, json.Unmarshal([]byte(note.GetPayloadJson()), &user))
+		if user.Note != "bgtask_stopped" || !user.Synthetic || !strings.Contains(user.Message.Content, "background task "+id) ||
+			!strings.Contains(user.Message.Content, "circus UI") {
+			t.Fatalf("stop note %v", note)
+		}
+		watch.expect(pb.SessionEvent_KIND_USER)
+		watch.until(contains(pb.SessionEvent_KIND_NOTIFICATION_DELIVERED, `"state":"killed"`))
+		watch.expect(pb.SessionEvent_KIND_RESULT)
+		// The request ended with the task.
+		_, err = api.StopBackgroundTask(s.ctx, connect.NewRequest(&pb.StopBackgroundTaskRequest{SessionId: s.id, TaskId: id}))
+		if connect.CodeOf(err) != connect.CodeNotFound {
+			t.Fatalf("stop after the end: %v", err)
+		}
+	})
+
+	t.Run("stop ends a running background task", func(t *testing.T) {
+		s := open(t)
+		watch := s.watch(0)
+		watch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
+		s.send("/fake job for i in $(seq 1 3000); do echo tick-$i; sleep 0.1; done", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+		started := watch.until(durableContains(pb.SessionEvent_KIND_BGTASK_STARTED, `"task_type":"local_bash"`))
+		watch.until(contains(pb.SessionEvent_KIND_RESULT, "started a background job"))
+		_, err := api.StopSession(s.ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: s.id}))
+		must(t, err)
+		ended := watch.until(durableContains(pb.SessionEvent_KIND_BGTASK_ENDED, `"task_id":"`+eventString(t, started, "task_id")+`"`))
+		if eventString(t, ended, "reason") != "session_stopped" || eventString(t, ended, "status") != "stopped" {
+			t.Fatalf("task end %v", ended)
+		}
+		s.state(pb.Session_STATE_STOPPED, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	})
+
+	t.Run("release ends and stops a running background task", func(t *testing.T) {
+		s := open(t)
+		watch := s.watch(0)
+		watch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
+		s.send("/fake job while [ ! -e release-never ]; do sleep 0.05; done", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+		started := watch.until(durableContains(pb.SessionEvent_KIND_BGTASK_STARTED, `"task_type":"local_bash"`))
+		watch.until(contains(pb.SessionEvent_KIND_RESULT, "started a background job"))
+		// A failed turn releases the lease with ERROR.
+		s.send("/fake error", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+		ended := watch.until(durableContains(pb.SessionEvent_KIND_BGTASK_ENDED, `"task_id":"`+eventString(t, started, "task_id")+`"`))
+		if eventString(t, ended, "reason") != "session_released" {
+			t.Fatalf("task end %v", ended)
+		}
+		// Like the CLI's close, the release killed the job, whose end is no
+		// pending work: the session stays idle, its notice handled.
+		testwait.For(t, func() bool {
+			rows, err := h.st.ListJobs(s.ctx, store.JobFilter{SessionID: s.id, Limit: 1})
+			must(t, err)
+			return len(rows) == 1 && rows[0].State == store.JobKilled
+		})
+		if state := s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_ERROR); state.GetTurnCount() != 2 {
+			t.Fatalf("a turn after the release: %v", state)
 		}
 	})
 
@@ -641,9 +740,9 @@ type sessionWatch struct {
 	// atNextDurable runs, and is cleared, when the next durable event
 	// arrives, with that event's index in all.
 	atNextDurable []func(end int)
-	stream  *connect.ServerStreamForClient[pb.SessionEvent]
-	seq     uint64
-	durable []*pb.SessionEvent
+	stream        *connect.ServerStreamForClient[pb.SessionEvent]
+	seq           uint64
+	durable       []*pb.SessionEvent
 	// all keeps every event received, ephemeral ones too.
 	all []*pb.SessionEvent
 	// expired is set when a bounded wait closed the stream (within).

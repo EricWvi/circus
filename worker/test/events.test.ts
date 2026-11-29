@@ -3,9 +3,10 @@ import { SessionEvent_Kind as Kind } from "@circus/proto/circus/v1/session_pb";
 import { SessionReply_Rejected_Code as Code } from "@circus/proto/circus/v1/worker_link_pb";
 import { describe, expect, test } from "vitest";
 import {
-  EventPublisher, MAX_BATCH_EVENTS, errorPayload, gapDetectedPayload, lostTaskPayload, sdkEvent,
+  EventPublisher, MAX_BATCH_EVENTS, bgtaskOutputPayload, closedTaskSummary, endedTaskPayload, errorPayload, gapDetectedPayload, lostTaskPayload, sdkEvent,
   turnStartedPayload, userMessagePayload,
 } from "../src/runner/events.js";
+import { bgtaskStoppedText } from "../src/runner/notes.js";
 import { Semaphore, SessionOps } from "../src/runner/ops.js";
 import { FakeLink, rejected } from "./runner/fake-link.js";
 import { captureLogger, waitFor } from "./runner/harness.js";
@@ -41,6 +42,12 @@ describe("event payloads equal the Go fake worker's", () => {
     note_previous_turn_interrupted: [Kind.USER, userMessagePayload(SESSION, EVENT, "The previous turn was interrupted.", "previous_turn_interrupted", STAMP)],
     note_lost_bgtask: [Kind.USER, userMessagePayload(SESSION, EVENT, "Background task task-1 was lost.", "lost_bgtask", STAMP)],
     note_history_missing: [Kind.USER, userMessagePayload(SESSION, EVENT, "Part of the conversation history is missing.", "history_missing", STAMP)],
+    note_bgtask_stopped: [Kind.USER, userMessagePayload(SESSION, EVENT, bgtaskStoppedText("task-1", "Run sleep in the background"), "bgtask_stopped", STAMP)],
+    note_bgtask_stopped_without_description: [Kind.USER, userMessagePayload(SESSION, EVENT, bgtaskStoppedText("task-1", ""), "bgtask_stopped", STAMP)],
+    closed_task_released: [Kind.BGTASK_ENDED, endedTaskPayload(SESSION, EVENT, { taskId: "task-1", toolUseId: "toolu_fake" }, closedTaskSummary("task-1", "local_bash", "Run sleep"), "session_released", { outputFile: "/tmp/task-1.output", runId: "0mx1vh5wk-b143e83d" })],
+    closed_task_stopped: [Kind.BGTASK_ENDED, endedTaskPayload(SESSION, EVENT, { taskId: "task-1", toolUseId: "" }, closedTaskSummary("task-1", "local_agent", ""), "session_stopped")],
+    closed_task_agent: [Kind.BGTASK_ENDED, endedTaskPayload(SESSION, EVENT, { taskId: "task-1", toolUseId: "toolu_fake" }, closedTaskSummary("task-1", "local_agent", "Review"), "session_released")],
+    bgtask_output: [Kind.BGTASK_OUTPUT, bgtaskOutputPayload("task-1", "toolu_fake", { output: "a\n", total_bytes: 9000, truncated: true })],
     // A control-plane note (a KIND_NOTE input) keeps its category; a ledger
     // note is not synthetic.
     note_ledger_problems: [Kind.USER, userMessagePayload(SESSION, INPUT, "[circus ledger] The ledger collection found problems.", "ledger_problems", STAMP, false)],

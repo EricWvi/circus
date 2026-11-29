@@ -11,7 +11,7 @@
 // - Choices made after the turn ended are kept as they are: nothing closes
 //   on its own any more.
 
-import type { ToolGroupItem } from "./tool-groups"
+import type { RowPlace, ToolGroupItem } from "./tool-groups"
 
 export interface ToolCardsState {
   /** What the reader opened or closed while the item's turn ran, by event id. */
@@ -68,4 +68,15 @@ export function previewOpened(s: ToolCardsState, id: string, openTurn: ReadonlyS
   const kept = new Set([...s.kept].filter((k) => !openTurn.has(k)))
   kept.add(id)
   return { ...s, kept }
+}
+
+/**
+ * Opens what it takes to see an event's card, wherever it is (`placeOf`):
+ * its group and, unless it is the group's only card (always open), the
+ * card in it; or the card itself.
+ */
+export function cardShown(s: ToolCardsState, id: string, place: RowPlace): ToolCardsState {
+  if (place.group === null) return setItemOpen(s, id, true, place.live)
+  const opened = setGroupOpen(s, place.group, true)
+  return place.single ? opened : setItemOpen(opened, id, true, false)
 }

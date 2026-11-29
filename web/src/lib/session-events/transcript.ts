@@ -14,12 +14,24 @@ import { ASK_USER_QUESTION, parseAnswers, parseQuestions } from "@/lib/questions
 import { settleEvents, type SettleReason } from "../settle"
 import type {
   AssistantTextEvent,
+  BgTaskEndedEvent,
   NoteKind,
   QuestionEvent,
   ReasoningEvent,
   SessionEvent,
   ToolCallEvent,
 } from "../types"
+import {
+  emptyBgTasks,
+  outputsStale,
+  taskEnded,
+  taskIdOfToolUse,
+  taskOutput,
+  taskStarted,
+  tasksClosed,
+  tasksLost,
+  type BgTasks,
+} from "./bgtasks"
 
 export interface Transcript {
   /** The highest durable seq applied; the next stream starts after it. */
@@ -52,6 +64,12 @@ export interface Transcript {
   readonly queue: LiveQueueReason | null
   /** The latest worker disconnect time the stream announced (live only); null before any. */
   readonly worker: LiveWorkerLink | null
+  /**
+   * The session's background Bash tasks, from their recorded starts and
+   * ends and their live output (`bgtasks.ts`); their calls link to them
+   * by `ToolCallEvent.backgroundTaskId`.
+   */
+  readonly bgtasks: BgTasks
   /** Bookkeeping; opaque to callers. */
   readonly internal: Internal
 }
@@ -128,6 +146,7 @@ export const emptyTranscript: Transcript = {
   workspace: null,
   queue: null,
   worker: null,
+  bgtasks: emptyBgTasks,
   internal: {
     order: [],
     byId: new Map(),
@@ -216,6 +235,7 @@ const shownNotes = new Set<string>([
   "call_notice",
   "job_notice",
   "lost_bgtask",
+  "bgtask_stopped",
   "history_missing",
   "ledger_problems",
   "ledger_merged",
@@ -303,11 +323,16 @@ const seconds = (ms: number) => Math.max(1, Math.round(ms / 1000))
 /**
  * Drops what was streamed live and never became durable: after a reconnect
  * nothing replays it, and the durable events take its place.
+ * `streamClosed`: the stream closed (or opened anew), so the background
+ * tasks' live output it brought, which isn't replayed either, may be out of
+ * date; false when only the streamed text is left out (a session hidden
+ * while its stream goes on).
  */
-export function withoutStreaming(transcript: Transcript): Transcript {
+export function withoutStreaming(transcript: Transcript, { streamClosed = true } = {}): Transcript {
   const t = new Builder(transcript)
   t.dropStreaming()
   t.internal.streaming = null
+  if (streamClosed) t.bgtasks = outputsStale(t.bgtasks)
   return t.build()
 }
 
@@ -319,6 +344,7 @@ class Builder {
   workspace: LiveWorkspace | null
   queue: LiveQueueReason | null
   worker: LiveWorkerLink | null
+  bgtasks: BgTasks
   private changed = false
 
   constructor(private readonly base: Transcript) {
@@ -347,6 +373,7 @@ class Builder {
     this.workspace = base.workspace
     this.queue = base.queue
     this.worker = base.worker
+    this.bgtasks = base.bgtasks
   }
 
   build(): Transcript {
@@ -361,6 +388,7 @@ class Builder {
       workspace: this.workspace,
       queue: this.queue,
       worker: this.worker,
+      bgtasks: this.bgtasks,
       events: this.changed ? order.map((id) => byId.get(id)!) : this.base.events,
       internal: this.internal,
     }
@@ -542,6 +570,8 @@ class Builder {
         if (p.state === "stopped") {
           this.turnOpen = false
           this.settle(false)
+          // Its CLI closed: the background tasks still running ended with it.
+          if (raw.seq > 0) this.bgtasks = tasksClosed(this.bgtasks)
         }
         return
       case "transcript_gap_accepted":
@@ -565,8 +595,16 @@ class Builder {
         // Live only, like a queue reason: the latest one received counts.
         this.worker = { disconnectedAtUnixMs: workerDisconnectedAtFromPayload(p), receivedAtMs: raw.receivedAtMs ?? 0 }
         return
+      case "bgtask_started":
+        this.bgtasks = taskStarted(this.bgtasks, p, raw.tsUnixMs)
+        return this.linkTask(str(p.task_id))
+      case "bgtask_output":
+        this.bgtasks = taskOutput(this.bgtasks, p)
+        return this.linkTask(str(p.task_id))
+      case "bgtask_ended":
+        return this.taskEnded(p, at)
       default:
-        // Progress, background tasks, notices and kinds this view doesn't know.
+        // Progress, notices and kinds this view doesn't know.
         return
     }
   }
@@ -616,6 +654,49 @@ class Builder {
     if (failed.lineId) this.remove(new Set([failed.lineId]))
     const text = failed.textId ? this.get(failed.textId) : undefined
     if (text?.kind === "assistant_text") this.put({ ...text, failed: undefined })
+  }
+
+  /**
+   * A background task ended. A Bash task that was running gets a row where
+   * its end was recorded, unless it was lost with its worker (its note
+   * says that).
+   */
+  private taskEnded(p: Json, at: string) {
+    const taskId = str(p.task_id)
+    const before = this.bgtasks.byId.get(taskId)
+    this.bgtasks = taskEnded(this.bgtasks, p, (toolUseId) => {
+      const call = this.get(toolEventId(toolUseId))
+      return call?.kind === "tool_call" && call.tool === "Bash"
+    })
+    this.linkTask(taskId)
+    const task = this.bgtasks.byId.get(taskId)
+    // Rows are for ends the model hears of: not for a task the session
+    // took along, nor for one whose session had already stopped.
+    if (!task || task.withSession || (before && before.status !== "running")) return
+    if (task.status !== "completed" && task.status !== "failed" && task.status !== "stopped") return
+    const toolCallId = task.toolUseId ? toolEventId(task.toolUseId) : ""
+    const call = toolCallId ? this.get(toolCallId) : undefined
+    const input = call?.kind === "tool_call" ? call.input : {}
+    const description = task.description || str(input.description).trim() || str(input.command)
+    const event: BgTaskEndedEvent = {
+      kind: "bgtask_ended",
+      id: `bgtask:${taskId}`,
+      at,
+      taskId,
+      toolCallId: call ? toolCallId : "",
+      description,
+      status: task.status,
+      exitCode: task.exitCode,
+    }
+    this.add(event)
+  }
+
+  /** Links a task's Bash call to it, once both are in the view. */
+  private linkTask(taskId: string) {
+    const task = this.bgtasks.byId.get(taskId)
+    if (!task?.toolUseId) return
+    const call = this.get(toolEventId(task.toolUseId))
+    if (call?.kind === "tool_call" && call.backgroundTaskId !== taskId) this.put({ ...call, backgroundTaskId: taskId })
   }
 
   /**
@@ -735,7 +816,11 @@ class Builder {
       ? content.filter((block): block is Json => isObject(block) && block.type === "tool_result")
       : []
     const stopped = userRejected(p.tool_result_meta)
-    for (const block of results) this.toolResult(block, stopped)
+    // Claude Code's own record of the result names the background task a
+    // Bash call started; a message with one result is that call's.
+    const useResult = isObject(p.tool_use_result) ? p.tool_use_result : {}
+    const taskId = results.length === 1 ? str(useResult.backgroundTaskId) : ""
+    for (const block of results) this.toolResult(block, stopped, taskId)
     if (results.length > 0) return
     // What the worker tells the agent (recovery, notices, gaps) is a note.
     // An unmarked message is neither: the user's own messages enter the
@@ -747,13 +832,15 @@ class Builder {
     if (!uuid && seq <= 0) return
     if (note === "question_answer") return this.questionAnswer(uuid, seq, at, content)
     const id = uuid ? `note:${uuid}` : `note:${seq}`
+    const text = noteText(content)
     this.add({
       kind: "note",
       id,
       at,
       noteKind: shownNotes.has(note) ? (note as NoteKind) : "other",
-      text: ledgerNotes.has(note) ? withoutLedgerMarker(noteText(content)) : noteText(content),
+      text: ledgerNotes.has(note) ? withoutLedgerMarker(text) : text,
     })
+    if (note === "lost_bgtask") this.bgtasks = tasksLost(this.bgtasks, text)
     this.internal.notesBefore = [...notesBefore, id]
   }
 
@@ -776,7 +863,8 @@ class Builder {
       (e.kind === "user_message" && e.delivery !== "delivered") ||
       e.kind === "ledger" ||
       e.kind === "workspace" ||
-      e.kind === "history_gap"
+      e.kind === "history_gap" ||
+      e.kind === "bgtask_ended"
     for (const id of order.slice(at + 1, last)) {
       if (!moved.has(id) && !crossable(byId.get(id)!)) return
     }
@@ -800,8 +888,12 @@ class Builder {
     this.add({ kind: "question_answer", id, at, answers, text: contentText(content) })
   }
 
-  /** `stopped`: the ids of the calls the user stopped, from the message's `tool_result_meta`. */
-  private toolResult(block: Json, stopped: ReadonlySet<string>) {
+  /**
+   * `stopped`: the ids of the calls the user stopped, from the message's
+   * `tool_result_meta`; `taskId`: the background task the call started,
+   * from its `tool_use_result`, or empty.
+   */
+  private toolResult(block: Json, stopped: ReadonlySet<string>, taskId: string) {
     const toolUseId = str(block.tool_use_id)
     const id = toolEventId(toolUseId)
     const event = this.get(id)
@@ -816,6 +908,7 @@ class Builder {
     if (this.internal.denied.has(id)) return
     const text = contentText(block.content)
     const call: ToolCallEvent = { ...event, interruption: undefined, agentText: undefined }
+    if (taskId && !call.backgroundTaskId && !this.bgtasks.ignored.has(taskId)) call.backgroundTaskId = taskId
     let next: ToolCallEvent
     if (block.is_error !== true) next = { ...call, status: "completed", output: text, error: undefined }
     else if (stopped.has(toolUseId)) {
@@ -917,14 +1010,18 @@ class Builder {
             this.add({ kind: "question", id, at, questions, status: "asked" })
             break
           }
-          this.add({
+          const call: ToolCallEvent = {
             kind: "tool_call",
             id,
             at,
             tool: str(block.name),
             input: isObject(block.input) ? block.input : {},
             status: "running",
-          })
+          }
+          // Its task started before the call reached the view.
+          const taskId = taskIdOfToolUse(this.bgtasks, str(block.id))
+          if (taskId) call.backgroundTaskId = taskId
+          this.add(call)
           break
         }
         default:

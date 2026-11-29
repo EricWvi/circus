@@ -18,6 +18,9 @@ export interface SeedProject {
  * - `stopped_tool`: the user stopped the second turn while its Bash call ran.
  * - `queued`: the second message waits for a worker to take the session.
  * - `running`: the second turn is still running.
+ * - `bgtasks`: the second turn started background Bash tasks: one
+ *   completed, one failed, one was lost with its worker and one (a dev
+ *   server) still runs.
  */
 export type SeedEnding =
   | "idle"
@@ -28,6 +31,7 @@ export type SeedEnding =
   | "stopped_tool"
   | "queued"
   | "running"
+  | "bgtasks"
 
 export interface SeedSession {
   id: string
@@ -134,6 +138,16 @@ export const sessions: SeedSession[] = [
     device: "eric-win",
     ending: "interrupted",
     followUp: "Rewrite install.sh in Go",
+  },
+  {
+    id: "e2e-speedup",
+    projectId: "circus",
+    title: "Speed up the end-to-end suite",
+    minutesAgo: 12,
+    device: "devbox",
+    ending: "bgtasks",
+    followUp: "Run the e2e suite and go vet in the background, and start the dev server",
+    leased: true,
   },
   {
     id: "golangci-v2",

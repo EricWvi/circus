@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"time"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
@@ -229,14 +230,26 @@ func (s *session) callTool(t *turn, u toolCall, arg string, hook bool) (*pb.Call
 			}}
 		}
 	}
+	// A background job is a background task: published (BGTASK_STARTED)
+	// before the tool_result, as Claude Code does, and recorded with the
+	// call's patch.
+	jobID := result.GetBash().GetJobId()
+	if jobID != "" {
+		s.startBgTask(u, result.GetBash(), patch)
+	}
 	if _, err := s.request(wc.Patch(s.id, s.epoch, patch)); err != nil {
 		return nil, false, err
 	}
 	blocks, failed := callOutput(update)
 	content := resultContent(blocks)
 	output, _ := content.(string)
-	message := sdkToolResult(s.sdkID, uuid.NewString(), toolID, content, failed,
-		u.useResult(arg, output, result, failed), allowedMeta(toolID, hook))
+	useResult := u.useResult(arg, output, result, failed)
+	if use, ok := useResult.(object); ok && jobID != "" {
+		// As Claude Code's: the start notice is the tool_result's text only.
+		use["stdout"] = ""
+		use["backgroundTaskId"] = jobID
+	}
+	message := sdkToolResult(s.sdkID, uuid.NewString(), toolID, content, failed, useResult, allowedMeta(toolID, hook))
 	if err := s.record(message); err != nil {
 		return nil, false, err
 	}
@@ -288,7 +301,7 @@ func (s *session) submit(t *turn, req *pb.SubmitCall) (*pb.CallUpdate, bool, err
 		return err
 	}
 	for {
-		l, err := s.w.connection(s.ctx)
+		l, err := s.w.connection(s.opCtx())
 		if err != nil {
 			return nil, attempted, err
 		}
@@ -304,7 +317,7 @@ func (s *session) submit(t *turn, req *pb.SubmitCall) (*pb.CallUpdate, bool, err
 				return update, true, nil
 			}
 			// An identical Submit joins an existing call stream after a link loss.
-			l, err = s.w.connection(s.ctx)
+			l, err = s.w.connection(s.opCtx())
 			if err != nil {
 				return nil, attempted, err
 			}
@@ -333,8 +346,8 @@ func (s *session) watchCall(t *turn, l *connection, req *pb.SubmitCall) (*pb.Cal
 			defer func() { <-l.calls }()
 		case <-l.c.Done():
 			return nil, false, errLink
-		case <-s.ctx.Done():
-			return nil, false, context.Cause(s.ctx)
+		case <-s.opCtx().Done():
+			return nil, false, context.Cause(s.opCtx())
 		case <-s.wake:
 			if err := s.serviceHints(t); err != nil {
 				return nil, false, err
@@ -343,9 +356,9 @@ func (s *session) watchCall(t *turn, l *connection, req *pb.SubmitCall) (*pb.Cal
 		}
 		break
 	}
-	call, err := l.c.Submit(s.ctx, req)
+	call, err := l.c.Submit(s.opCtx(), req)
 	if err != nil {
-		if errors.Is(err, wire.ErrBusy) || errors.Is(err, wire.ErrTooLarge) || s.ctx.Err() != nil {
+		if errors.Is(err, wire.ErrBusy) || errors.Is(err, wire.ErrTooLarge) || s.opCtx().Err() != nil {
 			return nil, false, err
 		}
 		_ = l.c.Close()
@@ -356,7 +369,7 @@ func (s *session) watchCall(t *turn, l *connection, req *pb.SubmitCall) (*pb.Cal
 		update *pb.CallUpdate
 		err    error
 	}
-	ctx, cancel := context.WithCancel(s.ctx)
+	ctx, cancel := context.WithCancel(s.opCtx())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -383,10 +396,10 @@ func (s *session) watchCall(t *turn, l *connection, req *pb.SubmitCall) (*pb.Cal
 		select {
 		case <-s.wake:
 		case <-ctx.Done():
-			return nil, true, context.Cause(s.ctx)
+			return nil, true, context.Cause(s.opCtx())
 		case <-done:
-			if s.ctx.Err() != nil {
-				return nil, true, context.Cause(s.ctx)
+			if s.opCtx().Err() != nil {
+				return nil, true, context.Cause(s.opCtx())
 			}
 			if result.err != nil || !s.isCurrent(l) {
 				return nil, true, errLink
@@ -405,14 +418,14 @@ func (s *session) isCurrent(l *connection) bool {
 
 func (s *session) callOnce(id string, cancelCall bool) (*pb.CallUpdate, error) {
 	for {
-		l, err := s.w.connection(s.ctx)
+		l, err := s.w.connection(s.opCtx())
 		if err != nil {
 			return nil, err
 		}
 		if cancelCall {
 			// CancelCall itself is unfenced. Confirm the lease on this same
 			// connection, and abandon the attempt on stop or fence.
-			ctx, cancel := context.WithTimeout(s.ctx, opTimeout)
+			ctx, cancel := context.WithTimeout(s.opCtx(), opTimeout)
 			r, err := sessionOp(ctx, l, wc.State(s.id, s.epoch, pb.GetSessionState_SECTION_NONE))
 			cancel()
 			if err != nil {
@@ -429,12 +442,12 @@ func (s *session) callOnce(id string, cancelCall bool) (*pb.CallUpdate, error) {
 			}
 		}
 
-		u, err := callOp(s.ctx, l, id, cancelCall)
+		u, err := callOp(s.opCtx(), l, id, cancelCall)
 		if err == nil && s.isCurrent(l) {
 			return u, nil
 		}
-		if s.ctx.Err() != nil {
-			return nil, context.Cause(s.ctx)
+		if s.opCtx().Err() != nil {
+			return nil, context.Cause(s.opCtx())
 		}
 		if cancelCall {
 			return nil, err
@@ -442,8 +455,8 @@ func (s *session) callOnce(id string, cancelCall bool) (*pb.CallUpdate, error) {
 		if err != nil && !errors.Is(err, wire.ErrBusy) && !errors.Is(err, context.DeadlineExceeded) {
 			_ = l.c.Close()
 		}
-		if !s.w.sleep(s.ctx, retryDelay) {
-			return nil, context.Cause(s.ctx)
+		if !s.w.sleep(s.opCtx(), retryDelay) {
+			return nil, context.Cause(s.opCtx())
 		}
 	}
 }
@@ -483,4 +496,23 @@ func callSummary(call *pb.SessionState_Call) string {
 		outcome += fmt.Sprintf(" (exit %d)", call.GetExitCode())
 	}
 	return fmt.Sprintf("Recovered %s call %s on %s: %s.", call.GetTool(), call.GetCallId(), call.GetDevice(), outcome)
+}
+
+// opCtx bounds the device calls of the session: the session's context, or
+// a shorter one while bounded runs.
+func (s *session) opCtx() context.Context {
+	if s.boundCtx != nil {
+		return s.boundCtx
+	}
+	return s.ctx
+}
+
+// bounded runs fn with its device calls cut at d (release-time work that
+// must not hold the release).
+func (s *session) bounded(d time.Duration, fn func()) {
+	ctx, cancel := context.WithTimeout(s.ctx, d)
+	defer cancel()
+	s.boundCtx = ctx
+	defer func() { s.boundCtx = nil }()
+	fn()
 }

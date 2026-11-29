@@ -282,6 +282,8 @@ func textDelta(events []*pb.SessionEvent) bool {
 type stack struct {
 	api     circusv1connect.SessionServiceClient
 	project string
+	// work is the project's directory on the device, where Bash runs.
+	work string
 	// skew moves the control plane's clock forward.
 	skew atomic.Int64
 }
@@ -388,6 +390,7 @@ func startStack(t *testing.T) *stack {
 	}
 	env.api = circusv1connect.NewSessionServiceClient(client, base)
 	env.project = project.Msg.GetProject().GetProjectId()
+	env.work = work
 	env.probe(ctx, t)
 	return env
 }

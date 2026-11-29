@@ -218,6 +218,29 @@ describe("the session watch", () => {
     expect(watch.get().transcript.events.map((e) => e.kind)).toEqual(["user_message"])
   })
 
+  it("keeps a background task's live output current while hidden, and marks it out of date once the stream reopens", async () => {
+    const s = server()
+    const { watch } = start(s)
+    const output = (text: string) => event(0, "bgtask_output", { task_id: "b1", tool_use_id: "t1", output: text, total_bytes: text.length, truncated: false })
+    const task = () => watch.get().transcript.bgtasks.byId.get("b1")
+    s.streams[0].send(keepalive, event(1, "bgtask_started", { task_id: "b1", tool_use_id: "t1", task_type: "local_bash" }), output("A-1\n"))
+    await tick()
+    watch.setShown(false)
+    expect(task()?.output).toEqual({ text: "A-1\n", totalBytes: 4, truncated: false })
+    s.streams[0].send(output("A-2\n"))
+    await tick()
+    watch.setShown(true)
+    expect(task()?.output).toEqual({ text: "A-2\n", totalBytes: 4, truncated: false })
+
+    await vi.advanceTimersByTimeAsync(HEALTHY_STREAM_MS)
+    s.streams[0].fail(new ApiError("unavailable", "lifetime"))
+    await vi.advanceTimersByTimeAsync(1)
+    s.streams.at(-1)!.send(keepalive)
+    await tick()
+    expect(s.streams.length).toBeGreaterThan(1)
+    expect(task()?.output?.stale).toBe(true)
+  })
+
   it("leaves out live text in the background, applying the rest, and goes on as after a reconnect when shown", async () => {
     const s = server()
     const { watch, onBoundary } = start(s)

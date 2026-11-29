@@ -1190,3 +1190,48 @@ func sessionAgent(cfg *circusv1.SessionConfig) store.AgentKind {
 	}
 	return store.AgentClaudeCode
 }
+
+var errBgTaskNotFound = errors.New("background task not found")
+
+// StopBackgroundTask records the user's request to stop one running
+// background task of the session and nudges the holder (BGTASK_STOP), which
+// reads the requests with SECTION_BGTASK_STOPS. Repeats are harmless and
+// nudge again. A task runs only under the session's live lease, recorded
+// in its epoch, while the session is not stopped: one of a stopped or
+// released session, or of a lost holder, is NOT_FOUND (its CLI is gone,
+// and the view shows it ended or will at the next holder's loss notice).
+func (s *Service) StopBackgroundTask(ctx context.Context, req *connect.Request[circusv1.StopBackgroundTaskRequest]) (*connect.Response[circusv1.StopBackgroundTaskResponse], error) {
+	u, err := user(ctx)
+	if err != nil {
+		return nil, err
+	}
+	id, taskID := req.Msg.GetSessionId(), req.Msg.GetTaskId()
+	if err := sessionIDArg(id); err != nil {
+		return nil, err
+	}
+	if len(taskID) > store.MaxIDBytes {
+		return nil, invalidField("task_id", "task id is too long")
+	}
+	if taskID == "" {
+		return nil, connect.NewError(connect.CodeNotFound, errBgTaskNotFound)
+	}
+	var changed bool
+	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+		now := s.now().UnixMilli()
+		if _, err := ownSession(ctx, tx, u, id, now); err != nil {
+			return err
+		}
+		changed, err = tx.RequestBgTaskStop(ctx, id, taskID, now)
+		if errors.Is(err, store.ErrNotFound) {
+			return connect.NewError(connect.CodeNotFound, errBgTaskNotFound)
+		}
+		return err
+	})
+	if err != nil {
+		return nil, s.sessionError(ctx, "stop background task", err)
+	}
+	s.waker.Wake(id, circusv1.WorkerEvent_Nudge_REASON_BGTASK_STOP)
+	s.logger.LogAttrs(ctx, slog.LevelInfo, "background task stop requested", slog.String("session_id", id),
+		slog.String("task_id", taskID), slog.Bool("changed", changed))
+	return connect.NewResponse(&circusv1.StopBackgroundTaskResponse{}), nil
+}

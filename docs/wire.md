@@ -446,7 +446,8 @@ Further size rules:
 | `ToolOutput.content` elements | 128 |
 | `BashRequest.working_dirs` elements | 256 |
 | `CallUpdate.DeviceOffline.online_devices` elements | 256 |
-| `WorkerEvent.Nudge.reasons`, `GetSessionState.sections` | 5 each, unpacked enums |
+| `WorkerEvent.Nudge.reasons` | 6, unpacked enums |
+| `GetSessionState.sections` | 5, unpacked enums |
 | `Attach.agents`, `ReportAgents.agents`, `WorkerEvent.AgentsWanted.agents` | 16 each |
 | `SessionConfig.cwds`, `PatchSessionState.cwds`, `SessionState.cwds` | 256 each |
 | `PatchSessionState.files`, `SessionState.files` | 4096 each |
@@ -459,7 +460,7 @@ Further size rules:
 | `SessionState.jobs` | 1024 |
 | `SessionState.calls`, `Recovery.calls` | 1040 each (1024 unpersisted plus 16 with a notice owed) |
 | `SessionState.grants` | 32 |
-| `Recovery.lost_bgtasks` | 64 |
+| `Recovery.lost_bgtasks`, `SessionState.bgtask_stop_ids` | 64 each |
 | `PublishEvents.events` | 128 |
 | `ResumeLeases.leases`, `SessionReply.Resumed.leases` | 64 each |
 | `SessionReply.TranscriptKeys.subpaths` | 1024 |
@@ -1528,6 +1529,7 @@ reason withdraws an Offer the session no longer needs.
 | Nudge JOB | GetSessionState with `SECTION_JOBS`. The control plane registers a session call's background job with the session (`SessionState.jobs`) when the call's result reports it (`BashResult.job_id`), or, for a call settled lost without its result, when it is settled lost (from the job already stored for the call's device and boot), when a late result arrives, or when a JobEvent or snapshot entry of the job from that device and boot names the call; only calls admitted under the session's lease (`tool_use_id`) of the session's own user register. Its end, by event or snapshot, sends Nudge JOB (only when the session is one of the reporting daemon's user) to the holder, or offers the session when no lease is held (an ended job whose notice was not handed is pending work). The job's description is filled only when the call's request is still held at the result. |
 | Nudge INTERRUPT | Interrupt the current turn only if its `turn_no` ≤ `Nudge.interrupt_turn_no`. If STARTED has not been answered yet, wait for its `turn_no`, then compare. |
 | Nudge STOP | Stopping is permanent, so the hint suffices: flush, close the query, ReleaseLease with `REASON_STOPPED`. |
+| Nudge BGTASK_STOP | GetSessionState with `SECTION_BGTASK_STOPS` (Stopping a background task, below). |
 | LeaseRevoked for the held epoch | The fencing procedure above. |
 | ReleaseIdle for the held epoch | If the session is idle (no turn running or starting, no turn end being reported, no input being taken or pushed and not yet answered, no background task running or ended and not yet told to the model, in the CLI or only in the worker's notes, no transcript repair, no transcript append unacknowledged), release exactly as the idle timer does: end the CLI's input and let it exit by itself (closed after a grace; meanwhile no turn starts and every tool use is denied), confirm its exit, store what it wrote as it exited (within the same grace), flush, ReleaseLease with `REASON_IDLE`. A session busy only for a moment (a turn end being reported, an append in flight) is released once that is over, unless a turn starts first or 30 seconds pass. Otherwise keep it: no answer. A Nudge for the session queued before the request is consumed drops it. |
 | ReleaseIdle for another epoch, a session being acquired or released, or one not held | Ignore it. |
@@ -1557,11 +1559,59 @@ rejection (recording the stop event `KIND_SESSION_STATE`
 `{"state":"stopped","reason":"transcript_full"}` in the same transaction);
 the worker then releases with `REASON_STOPPED` rather than dropping entries.
 
+#### Stopping a background task
+
+`SessionService.StopBackgroundTask(session_id, task_id)` records the user's
+request to stop one running background task on its `session_bgtasks` row:
+`stop_requested_at`, set once. A task runs when its row was recorded (by
+`bgtasks_started`, not ended since) under the epoch of the session's live
+lease and the session is not stopped. The call is idempotent while the
+task runs and NOT_FOUND otherwise: no such session (of another user, or
+deleted) or row, a stopped session, or a released or lost lease (the CLI
+that ran the task is gone; the view shows the task ended, or will at the
+next holder's loss notice, while its row waits for that notice). Every
+successful call wakes the scheduler with `BGTASK_STOP`, which stays
+pending, and is re-sent after ResumeLeases, until the holder reads
+`SECTION_BGTASK_STOPS`. `SessionState.bgtask_stop_ids` lists the requested
+tasks (at most 64, the cap of recorded tasks) until they end:
+`bgtasks_ended`, or the persisted loss notice of a lost task, deletes the
+row and its request. A successful ResumeLeases of a session with requests
+listed raises `BGTASK_STOP` again, so a holder that read the section before
+a control-plane restart looks again. `AcquireLease`'s `state` does not list
+the requests.
+
+On `BGTASK_STOP` the holder reads the section. For each listed task it
+runs and has not been asked to stop yet, it first pushes a note to the SDK,
+then stops the task (the SDK's `stopTask`): the CLI ends it and starts a
+turn by itself to tell the model, and the note, already queued, is read in
+that turn (measured with Claude Code 2.1.330: a message pushed just before
+or after `stopTask` folds into that turn). The note is a user message (a
+`<system-reminder>`, not `isSynthetic`, which would mark it as not from the
+user), published as a `USER` view event with `circus_note` `bgtask_stopped`
+and `isSynthetic` when the turn takes it, text "The user asked to stop
+background task `<task_id>` ("`<description>`") from the circus UI. Do not
+start it again unless the user asks." It says what the user asked, so it
+stays true when `stopTask` fails, which is only logged (a later request may
+retry). The message is in the transcript, so a resumed CLI reads it again;
+its id is never marked persisted (it is not an input), and a turn that
+starts with it alone is still reported with origin `cli`. A note pushed
+right before the worker shuts down (or the query otherwise closes) can be
+lost when no turn took it: it goes back to the worker's memory for the
+next input, which a shutdown discards; the task's loss notice still
+reaches the model with the next lease, since a task's record stays until
+the turn that tells the model of its end is persisted (below). A listed task the holder does not
+run (it ended, or it was never this CLI's) is ended with `bgtasks_ended` so
+it leaves the list, and the model is told nothing; one whose loss notice is
+still owed (waiting, pushed, or in the turn that is settling) is left to
+that notice, whose persistence ends it. A stop requested while a turn runs
+works the same way: the note and the stopped notice reach that turn or the
+next.
+
 #### Operations
 
 | Session op | Successful SessionReply | Rules |
 | --- | --- | --- |
-| AcquireLease | lease | `fresh` as above. epoch, stable claude_session_id, has_transcript, `state` (every section except calls), `recovery`, shared SessionConfig, `reattached` and `transcript_gap_turn_no` (broken transcripts below). NOT_OFFERED and STOPPED as above. A new holder of a session with a provider: PROVIDER_UNAVAILABLE or PROVIDER_FULL, nothing written (Providers and the launch environment); a reattaching one is not gated. |
+| AcquireLease | lease | `fresh` as above. epoch, stable claude_session_id, has_transcript, `state` (cwds, files, jobs and grants), `recovery`, shared SessionConfig, `reattached` and `transcript_gap_turn_no` (broken transcripts below). NOT_OFFERED and STOPPED as above. A new holder of a session with a provider: PROVIDER_UNAVAILABLE or PROVIDER_FULL, nothing written (Providers and the launch environment); a reattaching one is not gated. |
 | ReleaseLease | ok | Reason IDLE, STOPPED, ERROR, FENCED or PROVIDER; relinquishes ownership; repeats as above. |
 | GetLaunchEnv | launch_env | Before every CLI start. `local_login` without a provider; otherwise the provider's variables, at most 72. PROVIDER_UNAVAILABLE when the provider is deleted, not assigned to this worker or its secrets cannot be decrypted. Never logged. |
 | LoadTranscript | transcript_page | Opaque subpath (empty = main), exclusive after_seq, max_bytes 1..8 MiB. Return at least one entry if available, even if it alone exceeds max_bytes; it must fit M with its envelope. Continue at next_seq until done. |
@@ -1570,7 +1620,7 @@ the worker then releases with `REASON_STOPPED` rather than dropping entries.
 | TakeInputs | inputs | Atomically take pending input; return all taken in this epoch and not yet persisted, at most 32, each text at most 256 KiB. |
 | ReportTurn | turn | STARTED and ENDED return the same assigned turn_no. Rules below. |
 | PatchSessionState | ok | Idempotent upserts/marks. Cwd by (agent_id, device), files by (device, path), CLI tasks by task_id. Empty sha256 forgets a file. Mark returned calls as soon as MCP returns, handed jobs when delivered to the SDK; `persisted` and `awaiting_call_ids` below. |
-| GetSessionState | state | Empty sections = all; otherwise at most five distinct sections (cwds, files, jobs, calls, grants), or `SECTION_NONE` alone for no data. `stopped` and `interrupt_turn_no` always. Metadata only; use CallQuery for call output. |
+| GetSessionState | state | Empty sections = all; otherwise at most five distinct sections (cwds, files, jobs, calls, grants, bgtask stops), or `SECTION_NONE` alone for no data. `stopped` and `interrupt_turn_no` always. `SECTION_JOBS` acknowledges Nudge JOB, `SECTION_BGTASK_STOPS` (`bgtask_stop_ids`) Nudge BGTASK_STOP. Metadata only; use CallQuery for call output. |
 | PublishEvents | ok | At most 128 per batch, normally every 100 ms; shared SessionEvent.Kind with json and ephemeral. `batch_seq` per epoch, retry rules as AppendTranscript. |
 | RequestApproval | approval | TOOL: merge pending requests by (session, tool, device, match_key); reply includes approval_id and deduplicated. `match_key` is the SHA-256, in 64 lowercase hex digits, of the bash command verbatim or of the write/edit path; display, reason and tool_use_id do not change it. QUESTION: merge by tool_use_id; a new one supersedes the session's pending question (an `APPROVAL_RESOLVED` `superseded` event each). |
 | ConsumeGrant | grant | Atomically find and consume one matching unexpired grant for `tool_use_id`. Repeating with the same tool_use_id and the same (tool, device, match_key) while that grant would still be unexpired replays `allowed = true` without consuming another; the same tool_use_id with another key gets `allowed = false`. Only allowed=true permits a hook to allow. |
@@ -1799,7 +1849,9 @@ carries `circus_note` without `isSynthetic`), `user_interrupt` (the annotation o
 `previous_turn_interrupted`, `recovered_call` (a call result returned on
 recovery), `call_notice` (a late call's completion), `job_notice` (a device
 background job's completion), `lost_bgtask` (an SDK background task lost
-with its worker) and `history_missing` (the missing-history reminder).
+with its worker), `bgtask_stopped` (the user asked to stop a background task
+with StopBackgroundTask; see Stopping a background task) and
+`history_missing` (the missing-history reminder).
 A note input the control plane writes (`Inputs.Input` of `KIND_NOTE`) is
 published with its `note` as the kind: `ledger_problems` (the problems of
 a collection of the session's ledger snapshot), `ledger_merged` (the
@@ -1933,12 +1985,92 @@ The worker forwards the CLI's own SDK `task_notification` messages under this ki
 | `tool_use_id` | Optional originating tool-use ID string |
 | `status` | `completed`, `failed`, or `stopped` |
 | `summary`, `output_file` | Display summary and output path strings. The path may be empty |
-| `reason` | Optional string `worker_restart` for an orphaned SDK task |
+| `reason` | Optional, set when the worker ends the task itself (`status` `stopped`): `worker_restart` for a task lost with its worker, delivered with the loss notice; `session_released` or `session_stopped` for a task killed when the worker closed the CLI (below) |
+| `circus_output` | Optional, added by the worker: `{"output","total_bytes","truncated"}` as in BGTASK_OUTPUT, the task's last output (Claude Code ends it with `\n[exited with code N]\n` or `\n[killed]\n`). Background Bash only (`task_type` `local_bash`); absent when the worker has none |
+
+The worker reads that output at the task's end, one read per task at a
+time: a poll of the task in flight (sent before the end, so its tail may
+lack the last lines) is awaited, then the task is read once more. The
+message loop waits for this at most 250 ms (measured: reads after the end
+answer in 2-17 ms), and the ends handled within one two-second polling
+period share that budget (what earlier ends waited counts), so a burst of
+notifications holds the loop for 250 ms per two seconds at most. Out of
+time, the newest output read stands in. BGTASK_ENDED thus comes before the
+turn the CLI starts to tell the model. A task's end that arrives while no
+turn runs is a notice the CLI owes the model from the moment it arrives:
+no idle release takes the CLI meanwhile, and the task's record
+(`session_bgtasks`) stays until the turn that delivers the notice is
+persisted (its `bgtasks_ended` follows that turn's ENDED). A worker that
+dies or shuts down before thus leaves the record, and the next lease tells
+the model of the task's loss. When the CLI closes first (a repair), the
+notice goes to the model with the next input, as a loss notice does, and
+the record ends once that input's turn is persisted.
+
+When the worker closes a session's CLI to release the lease (an idle
+release, including one past the two-hour task hold or requested by the
+control plane, an error, a worker shutdown) or because the session was
+stopped (StopSession), the close kills the CLI's background tasks. Before
+it releases the lease, the worker publishes a BGTASK_ENDED for each
+background task it published that is still running once its message loop
+has stopped (a task that ended meanwhile has its own end; one that started
+meanwhile is included): the CLI's `task_notification` shape with `status`
+`stopped`, a summary worded like the CLI's (`Background command
+"<description>" was stopped`), `output_file` when known (from the Bash
+`tool_result` that named the task), the CLI's `run_id` when known, `reason`
+`session_stopped` for a stop and `session_released` otherwise, and
+`circus_output`: the shell tasks' last outputs are read in parallel before
+the close within the same 250 ms budget, else the last polled one stands
+in. The model is told nothing then: the tasks' records stay (no
+`bgtasks_ended`), so the next lease delivers the loss notice (and its
+`worker_restart` BGTASK_ENDED, which clients ignore for a task already
+ended) as for a worker that died. A lost lease or a worker crash publishes
+nothing; the view learns of the task at that recovery.
+
+**BGTASK_OUTPUT**
+
+Always ephemeral (seq 0, never stored or replayed; a worker batch with a
+durable one is dropped as INVALID). While a background Bash task
+(`task_type` `local_bash`) runs, the worker reads its output (the SDK's
+`getTaskOutput`, the CLI's `get_task_output`: the last at most 8 KiB the
+command wrote) about every two seconds, one read at a time for the
+session, and publishes this event when `total_bytes` or `output` changed.
+It stops reading a task at its end, after a refused read and when the
+CLI closes. Background subagents get none. The payload is at most about
+50 KiB (8 KiB of output, JSON-escaped), well under the 256 KiB live
+payload cap.
+
+| Field | Type and meaning |
+| --- | --- |
+| `task_id`, `tool_use_id` | Task ID from BGTASK_STARTED and its Bash tool-use ID |
+| `output` | The last at most 8 KiB the task wrote, UTF-8 text with escape sequences included; replaces the previous one |
+| `total_bytes` | JSON integer: the size of the whole output in bytes |
+| `truncated` | Boolean: `output` holds only the end of a longer output |
 
 **NOTIFICATION_DELIVERED**
 
 Device background jobs use this kind when the worker delivers their completion
-notice. Their lifecycle emits no BGTASK events.
+notice. The Go fake worker (remote mode) also publishes a device background
+Bash job as the real worker publishes Claude Code's background Bash, with
+the job id as `task_id`: BGTASK_STARTED before the `tool_result` (whose
+`tool_use_result.backgroundTaskId` names it), BGTASK_OUTPUT read from the
+job's output file on the device while the session is between turns (one
+Bash call per read: its size and its last 8 KiB, marked persisted at once),
+BGTASK_ENDED with `circus_output` before the turn that
+delivers this notice, and StopBackgroundTask as above (TaskStop on the
+device, the `bgtask_stopped` note in that turn; a job that exited by itself
+meanwhile keeps its exit status). It serves stop requests and reads output
+only between turns: a long turn delays both. On a release (not a stop,
+whose jobs the control plane stops) it stops its running device jobs and
+marks their notices persisted, as Claude Code's close kills its tasks, so a
+job has no effect after the release and the next lease tells the model of
+its loss only; these device calls and the last reads are bounded (a
+shutdown makes none). Its own device calls carry a `tool_use_id` starting
+with `circus_` and are marked persisted at once; recovery never hands one
+to the model. Fake limitations: the bound covers the device calls, not its
+session operations (GetSessionState, PatchSessionState) at release, which
+retry like any other; and a job whose TaskStop timed out at release still
+has its notice marked persisted, so on a very slow device it can run on
+after the release without a notice.
 
 | Field | Type and meaning |
 | --- | --- |
@@ -2216,7 +2348,8 @@ These kinds (with `TURN_INTERRUPTED`, `TURN_STOPPED` and
 `TRANSCRIPT_GAP_ACCEPTED`, and the live-only `KIND_QUEUE` and `KIND_WORKER`
 announcements) are recorded by the control plane only: a worker event batch
 with any of them, durable or ephemeral, is dropped as INVALID. A worker
-publishes `KIND_USER` for the SDK's user messages.
+publishes `KIND_USER` for the SDK's user messages. `KIND_BGTASK_OUTPUT` is
+ephemeral only: a worker batch with a durable one is dropped as INVALID.
 
 A repeated SendMessage returns the seq stored with its input. After
 commit the server announces new durable events to watchers and hints the
@@ -2224,7 +2357,7 @@ scheduler: SendMessage with a new input INPUT, plus INTERRUPT for
 INPUT_PRIORITY_NOW while a turn runs (NOW does not raise the interrupt
 level); an approval APPROVAL; an Interrupt that raised the level
 INTERRUPT; a StopSession that stopped the session STOP; RecoverSession
-INPUT. Every StopSession also asks the session's devices to stop its
+INPUT; every successful StopBackgroundTask BGTASK_STOP. Every StopSession also asks the session's devices to stop its
 background jobs (best effort; a device offline is skipped and a later
 StopSession retries). The approval input reads "The user approved this
 <tool> call on device "<name>" once: <display>" followed by "Retry it
@@ -2364,7 +2497,9 @@ origin. Ephemeral events have seq=0 and are not stored or replayed. Durable
 view payloads over 256 KiB are truncated; after the 64 MiB view fills only
 turn boundaries are stored and Session.view_truncated is set. Interrupt
 raises the interrupt level as above; StopSession is idempotent, prevents new
-turns and stops session jobs. RecoverSession accepts a broken session's
+turns and stops session jobs. StopBackgroundTask asks the holder to stop one
+running background task (Stopping a background task, section 7);
+NOT_FOUND when the session has no such running task. RecoverSession accepts a broken session's
 transcript gap (section 7, broken transcripts). DeleteSession deletes a stopped session with no
 unexpired lease and no non-terminal call (else FAILED_PRECONDITION); it is
 NOT_FOUND once deleted and finishes an interrupted delete when called again.

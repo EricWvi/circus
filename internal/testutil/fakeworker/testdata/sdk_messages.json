@@ -1127,6 +1127,7 @@
     "payload": {
       "description": "Background",
       "is_backgrounded": true,
+      "run_id": "0mx1vh5wk-b143e83d",
       "session_id": "018f0000-0000-7000-8000-000000000001",
       "subtype": "task_started",
       "task_id": "task-1",
@@ -1141,6 +1142,7 @@
     "ephemeral": false,
     "payload": {
       "output_file": "/tmp/task-1.output",
+      "run_id": "0mx1vh5wk-b143e83d",
       "session_id": "018f0000-0000-7000-8000-000000000001",
       "status": "completed",
       "subtype": "task_notification",
@@ -1148,6 +1150,45 @@
       "task_id": "task-1",
       "tool_use_id": "toolu_fake",
       "type": "system",
+      "uuid": "018f0000-0000-7000-8000-000000000003"
+    }
+  },
+  {
+    "kind": "KIND_USER",
+    "ephemeral": false,
+    "payload": {
+      "message": {
+        "content": [
+          {
+            "content": "Command running in background with ID: task-1. Output is being written to: /tmp/task-1.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+            "is_error": false,
+            "tool_use_id": "toolu_fake",
+            "type": "tool_result"
+          }
+        ],
+        "role": "user"
+      },
+      "parent_tool_use_id": null,
+      "session_id": "018f0000-0000-7000-8000-000000000001",
+      "tool_result_meta": [
+        {
+          "id": "toolu_fake",
+          "permission_decision": {
+            "decision": "accept",
+            "reason_type": "classifier",
+            "source": "config"
+          }
+        }
+      ],
+      "tool_use_result": {
+        "backgroundTaskId": "task-1",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false,
+        "stderr": "",
+        "stdout": ""
+      },
+      "type": "user",
       "uuid": "018f0000-0000-7000-8000-000000000003"
     }
   }

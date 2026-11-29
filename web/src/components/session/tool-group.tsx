@@ -1,10 +1,14 @@
 import { ChevronDownIcon, WrenchIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
+import { Badge } from "@/components/ui/badge"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { taskOf } from "@/lib/session-events/bgtasks"
 import type { ToolGroupItem } from "@/lib/session-events/tool-groups"
 import { cn } from "@/lib/utils"
 
+import { LiveDot } from "./bgtask"
+import { useBgTasks } from "./bgtask-context"
 import { ThinkingBlock } from "./thinking-block"
 import { TOOL_GROUP_ITEMS_ATTRIBUTE } from "./tool-anchors"
 import { ToolCall } from "./tool-call"
@@ -14,6 +18,7 @@ import { ToolCall } from "./tool-call"
  * the thinking among them: one quiet row with their count, like a thinking
  * block's, that opens to them. With several calls they show as closed
  * cards; a single call shows its whole card, which doesn't close on its own.
+ * A group with a call whose background task still runs says so.
  */
 export function ToolGroup({
   id,
@@ -34,7 +39,11 @@ export function ToolGroup({
   onItemOpenChange: (item: ToolGroupItem, open: boolean) => void
 }) {
   const { t } = useTranslation()
+  const bgtasks = useBgTasks()
   const single = toolCalls === 1
+  const running =
+    bgtasks !== null &&
+    items.some((item) => item.kind === "tool_call" && taskOf(bgtasks.tasks, item)?.status === "running")
   return (
     <Collapsible
       open={open}
@@ -46,6 +55,12 @@ export function ToolGroup({
       <CollapsibleTrigger className="flex w-full items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
         <WrenchIcon className="size-4 shrink-0" aria-hidden />
         <span>{t("session.tool.group", { count: toolCalls })}</span>
+        {running && (
+          <Badge variant="secondary" className="gap-1.5 rounded-full text-xs" data-bgtask-running>
+            <LiveDot />
+            {t("session.bgtask.groupBadge")}
+          </Badge>
+        )}
         <ChevronDownIcon
           className={cn("size-4 shrink-0 transition-transform", open ? "rotate-180" : "rotate-0")}
           aria-hidden

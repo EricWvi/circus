@@ -26,7 +26,8 @@
 // service calls Bus.Durable with the highest sequence written; live-only
 // events of PublishEvents go to Bus.Ephemeral and never reach the store.
 // Workers may not publish the kinds only the control plane records
-// (store.ControlPlaneOnlyKind). A stop by the transcript quota records its
+// (store.ControlPlaneOnlyKind), nor durable events of an ephemeral-only kind
+// (store.EphemeralOnlyKind). A stop by the transcript quota records its
 // view event with AppendStopEvent, the helper StopSession uses too, in the
 // transaction of the stop. The call router registers a session call's
 // background job with its session when the result reports one (or, for a

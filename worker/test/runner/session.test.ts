@@ -682,7 +682,7 @@ describe("ending the CLI", () => {
       cli.slice(0, cli.indexOf(s)).some((p) => p.t === "msg" && p.m.subtype === "task_notification"));
     const h = withInput(new Harness([[...cli.slice(0, cut), ...lingering()]], { deps: { abortGraceMs: 5_000, idleMs: 50 } }));
     await h.start();
-    await waitFor(() => h.link.ops("patchState").some((p) => p.bgtasksEnded.length), "task ended");
+    await waitFor(() => h.link.durable().some((e) => e.kind === Kind.BGTASK_ENDED), "task ended");
     const begun = performance.now();
     expect(await h.done).toBe("released");
     expect(performance.now() - begun).toBeLessThan(2_000);
@@ -800,10 +800,10 @@ describe("deferred requests and jobs", () => {
 });
 
 describe("ReleaseIdle and task notices", () => {
-  test("a task notice not yet told to the model keeps the session, in the CLI or in the worker's notes", async () => {
+  test("a task notice not yet told to the model keeps the session while only the CLI holds it; on record, its loss is the next holder's", async () => {
     // The background task ends while idle and the CLI has yet to start its
     // notification turn; then a repair closes that CLI and the notice
-    // moves to the worker's notes, which only the next input delivers.
+    // moves to the worker's notes, its task kept on record.
     const cli = steps("cli-turn");
     const firstResult = cli.findIndex((s) => s.t === "msg" && s.m.type === "result");
     const cut = cli.findIndex((s) => s.t === "msg" && s.m.type === "system" && s.m.subtype === "background_tasks_changed" &&
@@ -816,23 +816,18 @@ describe("ReleaseIdle and task notices", () => {
     ];
     const h = withInput(new Harness([script, steps("text")], { replay: { retryDelays: [10, 10] } }));
     await h.start();
-    await waitFor(() => h.link.ops("patchState").some((p) => p.bgtasksEnded.length), "task ended");
+    await waitFor(() => h.link.durable().some((e) => e.kind === Kind.BGTASK_ENDED), "task ended");
     await sleep(30);
     expect(h.runner.releaseIdle()).toBe(false);
     h.query.emit({ type: "system", subtype: "mirror_error", error: "x", key: { projectKey: "p", sessionId: h.link.claudeSessionId }, uuid: crypto.randomUUID(), session_id: h.link.claudeSessionId });
     await waitFor(() => h.link.repaired === 1, "repaired");
-    await sleep(30);
-    expect(h.runner.releaseIdle()).toBe(false);
-    expect(h.link.ops("releaseLease")).toEqual([]);
-    withInput(h, INPUT2, "again");
-    h.runner.nudge([Reason.INPUT], 0n);
-    await waitFor(() => ended(h).length === 2, "next turn");
-    // That turn's start voided the deferred requests: nothing is released
-    // until the control plane asks again.
-    await sleep(50);
-    expect(h.link.ops("releaseLease")).toEqual([]);
-    await waitFor(() => h.runner.releaseIdle(), "the request honoured");
+    // The notice waits in the worker's notes, its task still on record: the
+    // control plane would tell the next holder, so the deferred release
+    // request is honoured.
     expect(await h.done).toBe("released");
+    expect(h.link.ops("releaseLease")).toHaveLength(1);
+    expect([...h.link.bgtasks]).toHaveLength(1);
+    expect(h.link.ops("patchState").some((p) => p.bgtasksEnded.length)).toBe(false);
   });
 });
 
@@ -844,8 +839,8 @@ describe("mirror_error between turns", () => {
       cli.slice(0, cli.indexOf(s)).some((p) => p.t === "msg" && p.m.subtype === "task_notification"));
     const h = withInput(new Harness([cli.slice(0, cut), steps("text")], { replay: { retryDelays: [10, 10] } }));
     await h.start();
-    await waitFor(() => h.link.ops("patchState").some((p) => p.bgtasksEnded.length), "task ended");
-    const taskId = h.link.ops("patchState").find((p) => p.bgtasksEnded.length)!.bgtasksEnded[0];
+    await waitFor(() => h.link.durable().some((e) => e.kind === Kind.BGTASK_ENDED), "task ended");
+    const taskId = h.link.durable().find((e) => e.kind === Kind.BGTASK_ENDED)!.payload.task_id as string;
     h.query.emit({ type: "system", subtype: "mirror_error", error: "x", key: { projectKey: "p", sessionId: h.link.claudeSessionId }, uuid: crypto.randomUUID(), session_id: h.link.claudeSessionId });
     await waitFor(() => h.link.repaired === 1, "repaired");
     withInput(h, INPUT2, "again");
@@ -854,6 +849,10 @@ describe("mirror_error between turns", () => {
     const content = h.replay.instances[1].pushed[0].message.content as Array<{ text: string }>;
     expect(content[0].text).toContain(`<task-id>${taskId}</task-id>`);
     expect(content[0].text).toContain("<status>completed</status>");
+    // The record ends once the turn that told the model is persisted.
+    await waitFor(() => h.link.ops("patchState").some((p) => p.bgtasksEnded.includes(taskId)), "the record ended");
+    expect(h.link.indexOf((c) => c.op.case === "patchState" && c.op.value.bgtasksEnded.includes(taskId)))
+      .toBeGreaterThan(h.link.indexOf((c) => c.op.case === "reportTurn" && c.op.value.phase === ReportTurn_Phase.ENDED && c.op.value.localSeq === 2n));
     h.runner.shutdown();
     await h.done;
   });

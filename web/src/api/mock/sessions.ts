@@ -4,8 +4,9 @@
 // pages and the transcript reducer run the same code as against a server:
 // streamed text, one Bash call, an approval when the message asks for one
 // ("approve" anywhere in it), AskUserQuestion questions when it asks
-// for those ("question" anywhere in it), and several calls with thinking
-// between them when it asks to "look around".
+// for those ("question" anywhere in it), several calls with thinking
+// between them when it asks to "look around", and background Bash tasks
+// with live output when it mentions "background".
 
 import { nanoid } from "nanoid"
 
@@ -88,6 +89,23 @@ export interface MockSession {
   leased?: boolean
   /** The session's ledger snapshot; missing for a session without one. */
   ledger?: MockSessionLedger
+  /** Its background Bash tasks; missing before the first. */
+  bgtasks?: MockBgTask[]
+}
+
+/** What a mock background task runs; see `BG_SCRIPTS`. */
+export type MockBgScript = "e2e" | "vet" | "dev" | "logs"
+
+/** A background Bash task of a mock session. */
+export interface MockBgTask {
+  taskId: string
+  toolUseId: string
+  script: MockBgScript
+  /** Everything it wrote so far. */
+  output: string
+  /** How many times it wrote (every `BG_TICK_MS`). */
+  ticks: number
+  running: boolean
 }
 
 /** How the scripted replies pace themselves; tests shorten it. */
@@ -96,6 +114,8 @@ export interface MockSessionTiming {
   stepMs: number
   /** Between the chunks of streamed text. */
   chunkMs: number
+  /** Between the writes of a background task; `BG_TICK_MS` when unset. */
+  bgTickMs?: number
 }
 
 export const defaultSessionTiming: MockSessionTiming = { stepMs: 400, chunkMs: 120 }
@@ -175,7 +195,13 @@ const messageDelta = (messageId: string, stopReason: "end_turn" | "tool_use" | n
         },
   )
 const textBlock = (text: string) => ({ type: "text", text })
-const toolUse = (id: string, command: string) => ({ type: "tool_use", id, name: "Bash", input: { command } })
+/** A Bash tool use: its command, or its whole input. */
+const toolUse = (id: string, input: string | object) => ({
+  type: "tool_use",
+  id,
+  name: "Bash",
+  input: typeof input === "string" ? { command: input } : input,
+})
 
 /** What the mock asks when a message asks for questions. */
 export const MOCK_QUESTIONS: MockQuestionInput = {
@@ -391,10 +417,11 @@ export class Recorder {
     return inputId
   }
 
-  turnStarted() {
+  /** `origin`: what started it, the user's input or a background task's notification. */
+  turnStarted(origin: "input" | "notification" = "input") {
     this.session.turns++
     this.session.state = "running"
-    this.durable("turn_started", { turn_no: String(this.session.turns), origin: "input" })
+    this.durable("turn_started", { turn_no: String(this.session.turns), origin })
   }
 
   text(text: string, messageId = `msg_${nanoid()}`, aborted = false, userMessageId?: string) {
@@ -479,6 +506,180 @@ const GIT_LOG_OUTPUT = [
   "b1c2d3e 2026-11-25 09:55:14 +0800 Robin Doe fix: settle a tool call whose result was too large to keep",
   "f4a5b6c 2026-11-24 20:30:42 +0800 Robin Doe chore: bump the Web UI's dependencies",
 ].join("\n")
+
+// --- Background tasks ---------------------------------------------------
+// Background Bash tasks write every two seconds, as the worker reads their
+// output, and end as their script says; the worker's view of them is
+// published as BGTASK_STARTED, BGTASK_OUTPUT (live) and BGTASK_ENDED.
+
+/** How often a background task writes, and the worker publishes its output. */
+export const BG_TICK_MS = 2_000
+
+/** The last part of a task's output the worker publishes. */
+const BG_OUTPUT_MAX = 8 * 1024
+
+const E2E_SPECS = ["auth", "projects", "sessions", "devices", "ledger", "settings", "approvals", "questions"]
+
+interface BgScript {
+  command: string
+  description: string
+  /** What the task writes at tick `n` (from 1), and its exit code when it ends then. */
+  tick(n: number): { text: string; exit?: number }
+  /** What Claude says once it ended, in the turn its notification starts. */
+  reply(exit: number | null): string
+}
+
+export const BG_SCRIPTS: Record<MockBgScript, BgScript> = {
+  // About thirty seconds of test progress, then a pass.
+  e2e: {
+    command: "npm run e2e -- --reporter=line",
+    description: "Run the end-to-end suite",
+    tick: (n) => {
+      if (n === 1) return { text: "Running 42 tests using 4 workers\n" }
+      if (n >= 15) return { text: "\n  42 passed (31.4s)\n", exit: 0 }
+      const spec = E2E_SPECS[(n - 2) % E2E_SPECS.length]
+      const lines = [1, 2, 3].map((i) => `  ✓  ${(n - 2) * 3 + i} [chromium] › ${spec}.spec.ts:${12 * i} › case ${i} (${(0.4 + i * 0.3).toFixed(1)}s)`)
+      return { text: lines.join("\n") + "\n" }
+    },
+    reply: (exit) =>
+      exit === 0 ? "The end-to-end suite passed: 42 tests in about 31 seconds." : "The end-to-end suite failed; its output is on its card.",
+  },
+  // A short vet that finds a problem.
+  vet: {
+    command: "go vet ./...",
+    description: "Vet the Go packages",
+    tick: (n) => {
+      if (n === 1) return { text: "# github.com/example/circus/internal/sessions\n" }
+      if (n === 2) return { text: "internal/sessions/watch.go:88:2: unreachable code\n" }
+      return { text: "", exit: 1 }
+    },
+    reply: () => "`go vet` found unreachable code in internal/sessions/watch.go:88. Want me to fix it?",
+  },
+  // A dev server: it runs until stopped.
+  dev: {
+    command: "npm run dev -- --port 5173",
+    description: "Start the Web UI dev server",
+    tick: (n) => {
+      if (n === 1) return { text: "\n  VITE v7.1.4  ready in 412 ms\n\n  ➜  Local:   http://localhost:5173/\n" }
+      const files = ["src/App.tsx", "src/components/session/tool-call.tsx", "src/index.css", "src/routes/session-page.tsx"]
+      return { text: `${new Date(Date.UTC(2026, 10, 29, 9, 0, n * 2)).toISOString().slice(11, 19)} [vite] hmr update /${files[n % files.length]}\n` }
+    },
+    reply: () => "The dev server stopped.",
+  },
+  // A log follower: it runs until stopped.
+  logs: {
+    command: "tail -f .tmp/dev/server.log",
+    description: "Follow the server log",
+    tick: (n) => ({ text: `{"level":"INFO","msg":"request","path":"/circus.v1.SessionService/WatchSession","n":${n}}\n` }),
+    reply: () => "The log follower stopped.",
+  },
+}
+
+/** The last part of what a task wrote, as the worker publishes it. */
+function bgOutput(text: string) {
+  const totalBytes = new TextEncoder().encode(text).length
+  const truncated = text.length > BG_OUTPUT_MAX
+  return { output: truncated ? text.slice(-BG_OUTPUT_MAX) : text, total_bytes: totalBytes, truncated }
+}
+
+const bgOutputFile = (taskId: string) => `/tmp/claude-1000/mock/tasks/${taskId}.output`
+
+const bgToolUse = (toolId: string, script: MockBgScript) =>
+  toolUse(toolId, { command: BG_SCRIPTS[script].command, description: BG_SCRIPTS[script].description, run_in_background: true })
+
+/** Claude Code's task_started for a background Bash task. */
+const bgStarted = (task: MockBgTask) => ({
+  type: "system",
+  subtype: "task_started",
+  task_id: task.taskId,
+  tool_use_id: task.toolUseId,
+  description: BG_SCRIPTS[task.script].description,
+  is_backgrounded: true,
+  task_type: "local_bash",
+  uuid: nanoid(),
+  session_id: "mock",
+})
+
+/** The result of a Bash call that started a background task. */
+const bgResult = (task: MockBgTask) =>
+  toolResult(
+    nanoid(),
+    task.toolUseId,
+    `Command running in background with ID: ${task.taskId}. Output is being written to: ${bgOutputFile(task.taskId)}. ` +
+      "You will be notified when it completes. To check interim output, use Read on that file path.",
+    false,
+    { stdout: "", stderr: "", interrupted: false, isImage: false, noOutputExpected: false, backgroundTaskId: task.taskId },
+    { permission_decision: { decision: "accept", reason_type: "classifier", source: "config" } },
+  )
+
+/**
+ * Claude Code's task_notification for a task that ended, with the output
+ * the worker read: `exit` for one that exited, null for one stopped.
+ * `reason`: the worker's, for a task its session took along when it
+ * stopped (`session_stopped`) or was released (`session_released`).
+ */
+function bgEnded(task: MockBgTask, exit: number | null, reason?: "session_stopped" | "session_released") {
+  const description = BG_SCRIPTS[task.script].description
+  let status = "stopped"
+  // A stopped task's summary is its description.
+  let summary = description
+  if (exit !== null) {
+    status = exit === 0 ? "completed" : "failed"
+    summary = `Background command "${description}" ${status} (exit code ${exit})`
+  }
+  return {
+    type: "system",
+    subtype: "task_notification",
+    task_id: task.taskId,
+    tool_use_id: task.toolUseId,
+    status,
+    output_file: bgOutputFile(task.taskId),
+    summary,
+    uuid: nanoid(),
+    session_id: "mock",
+    circus_output: bgOutput(task.output),
+    ...(reason ? { reason } : {}),
+  }
+}
+
+/** What the worker tells Claude when the user stopped a background task (a `bgtask_stopped` note). */
+const bgStoppedNote = (task: MockBgTask) => ({
+  ...envelope("user", nanoid()),
+  message: {
+    role: "user",
+    content: [
+      textBlock(
+        `The user stopped background task ${task.taskId} (${BG_SCRIPTS[task.script].description}) from the Web UI. Its output so far is in ${bgOutputFile(task.taskId)}.`,
+      ),
+    ],
+  },
+  isSynthetic: true,
+  circus_note: "bgtask_stopped",
+})
+
+/** A new background task of `script`, started by the Bash call `toolUseId`. */
+const newBgTask = (script: MockBgScript, toolUseId: string): MockBgTask => ({
+  taskId: `b${nanoid(8).toLowerCase().replace(/[^a-z0-9]/g, "x")}`,
+  toolUseId,
+  script,
+  output: "",
+  ticks: 0,
+  running: true,
+})
+
+/** Lets a task write its first `ticks` times, as it had before the page loaded. */
+function advance(task: MockBgTask, ticks: number): number | null {
+  for (let i = 0; i < ticks; i++) {
+    const step = BG_SCRIPTS[task.script].tick(++task.ticks)
+    task.output += step.text
+    if (step.exit !== undefined) {
+      task.output += `\n[exited with code ${step.exit}]\n`
+      task.running = false
+      return step.exit
+    }
+  }
+  return null
+}
 
 // --- Seeds --------------------------------------------------------------
 
@@ -590,6 +791,67 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number): M
       r.turnStarted()
       r.durable("user", userMessage(inputId, text))
       r.response({ text: "Starting the suite; it takes a few minutes." }, inputId)
+      break
+    }
+    case "bgtasks": {
+      // As a page load after a while finds them: the suite and the vet
+      // ended, the log follower was lost with its worker, the dev server
+      // runs (its output shows once the mock's worker reads it again).
+      const text = seed.followUp ?? "Go on"
+      const inputId = r.input(text)
+      r.turnStarted()
+      r.durable("user", userMessage(inputId, text))
+      r.response({ text: "Starting them in the background, with the server log followed too." }, inputId)
+      const tasks = (["logs", "e2e", "vet", "dev"] as const).map((script) => {
+        const task = newBgTask(script, `toolu_${nanoid()}`)
+        r.durable("assistant", assistantMessage(`msg_${nanoid()}`, bgToolUse(task.toolUseId, script)))
+        r.durable("bgtask_started", bgStarted(task))
+        r.durable("user", bgResult(task))
+        return task
+      })
+      r.text("They run in the background; I'll report back as they finish.")
+      r.durable("result", result("They run in the background.", inputId))
+      const [logs, e2e, vet] = tasks
+      for (const task of [vet, e2e]) {
+        const exit = advance(task, 20)
+        r.durable("bgtask_ended", bgEnded(task, exit))
+        r.turnStarted("notification")
+        r.text(BG_SCRIPTS[task.script].reply(exit))
+        r.durable("result", result(BG_SCRIPTS[task.script].reply(exit), undefined))
+      }
+      session.bgtasks = tasks
+      // The worker that ran the log follower restarted: it was lost.
+      advance(logs, 3)
+      logs.running = false
+      const lost = logs
+      r.durable("user", {
+        ...envelope("user", nanoid()),
+        message: {
+          role: "user",
+          content: [
+            textBlock(
+              `<task-notification>\n<task-id>${lost.taskId}</task-id>\n<tool-use-id>${lost.toolUseId}</tool-use-id>\n<status>failed</status>\n` +
+                `<summary>Background task ${lost.taskId} (Follow the server log) was lost: the process running this session stopped before the task finished, so its result will never arrive.</summary>\n</task-notification>`,
+            ),
+          ],
+        },
+        isSynthetic: true,
+        circus_note: "lost_bgtask",
+      })
+      r.durable("bgtask_ended", {
+        type: "system",
+        subtype: "task_notification",
+        uuid: nanoid(),
+        session_id: "mock",
+        task_id: lost.taskId,
+        tool_use_id: lost.toolUseId,
+        status: "stopped",
+        reason: "worker_restart",
+        summary: `Background task ${lost.taskId} was lost when the process running this session stopped.`,
+        output_file: "",
+      })
+      session.state = "idle"
+      session.lastTurnOutcome = "completed"
       break
     }
   }
@@ -711,6 +973,96 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     return turn
   }
 
+  /** The timers of the background tasks that run, by task id. */
+  const bgTimers = new Map<string, ReturnType<typeof setInterval>>()
+
+  /** Most a never-ending task writes before the mock stops making it write (it still runs). */
+  const BG_MAX_TICKS = 900
+
+  /** Lets a running task write every tick, as the worker reads it, until it ends. */
+  function runTask(s: MockSession, task: MockBgTask) {
+    if (!task.running || bgTimers.has(task.taskId)) return
+    const timer = setInterval(() => {
+      if (!task.running || task.ticks >= BG_MAX_TICKS) {
+        clearInterval(timer)
+        return
+      }
+      const step = BG_SCRIPTS[task.script].tick(++task.ticks)
+      task.output += step.text
+      if (step.exit !== undefined) return endTask(s, task, step.exit, true)
+      if (step.text !== "") {
+        recorder(s).ephemeral("bgtask_output", { task_id: task.taskId, tool_use_id: task.toolUseId, ...bgOutput(task.output) })
+      }
+    }, host.timing.bgTickMs ?? BG_TICK_MS)
+    bgTimers.set(task.taskId, timer)
+  }
+
+  /**
+   * A task ends: it exited (`exit`), or was stopped (null). Its end is
+   * recorded; then, when `notify` and the session can run a turn, Claude
+   * Code starts one for its notification, as it does when idle: the note
+   * of a stop the user asked for, and a short reply. While a turn runs,
+   * the note is told in it and nothing more. `reason`: the session took it
+   * along (see `bgEnded`).
+   */
+  function endTask(
+    s: MockSession,
+    task: MockBgTask,
+    exit: number | null,
+    notify: boolean,
+    reason?: "session_stopped" | "session_released",
+  ) {
+    const timer = bgTimers.get(task.taskId)
+    if (timer !== undefined) clearInterval(timer)
+    bgTimers.delete(task.taskId)
+    task.running = false
+    task.output += exit === null ? "\n[killed]\n" : `\n[exited with code ${exit}]\n`
+    const r = recorder(s)
+    r.durable("bgtask_ended", bgEnded(task, exit, reason))
+    if (!notify || s.state === "stopped" || s.state === "broken") return
+    const stopped = exit === null
+    if (turns.has(s.sessionId)) {
+      if (stopped) r.durable("user", bgStoppedNote(task))
+      return
+    }
+    const reply = BG_SCRIPTS[task.script].reply(exit)
+    schedule(s, [
+      () => {
+        r.turnStarted("notification")
+        if (stopped) r.durable("user", bgStoppedNote(task))
+      },
+      ...streamSteps(s, () => turns.get(s.sessionId), reply),
+      () => {
+        r.durable("result", result(reply, undefined))
+        s.state = "idle"
+        s.lastTurnOutcome = "completed"
+      },
+    ])
+  }
+
+  /**
+   * The steps of a Bash call that starts a background task: the call, then
+   * the task's start and the call's result, which names the task.
+   */
+  function backgroundSteps(s: MockSession, turn: () => Turn | undefined, script: MockBgScript) {
+    const r = recorder(s)
+    const toolId = `toolu_${nanoid()}`
+    return [
+      () => {
+        streamToolUse(r, turn()!, toolId, bgToolUse(toolId, script).input)
+        turn()!.tool = toolId
+      },
+      () => {
+        const task = newBgTask(script, toolId)
+        s.bgtasks = [...(s.bgtasks ?? []), task]
+        r.durable("bgtask_started", bgStarted(task))
+        r.durable("user", bgResult(task))
+        turn()!.tool = null
+        runTask(s, task)
+      },
+    ]
+  }
+
   /** Starts a response's stream; the turn's first one names the input that started it. */
   function begin(r: Recorder, turn: Turn, messageId: string) {
     const startedBy = turn.startedBy
@@ -752,11 +1104,11 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     ]
   }
 
-  /** A streamed Bash tool use, whose durable block comes before its content_block_stop. */
-  function streamToolUse(r: Recorder, turn: Turn, toolId: string, command: string) {
+  /** A streamed Bash tool use (its command, or its whole input), whose durable block comes before its content_block_stop. */
+  function streamToolUse(r: Recorder, turn: Turn, toolId: string, command: string | object) {
     const messageId = `msg_${nanoid()}`
     const startedBy = begin(r, turn, messageId)
-    const input = JSON.stringify({ command })
+    const input = JSON.stringify(typeof command === "string" ? { command } : command)
     const half = Math.floor(input.length / 2)
     r.ephemeral("assistant", streamEvent(messageId, { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: toolId, name: "Bash", input: {} } }))
     for (const partial of [input.slice(0, half), input.slice(half)]) {
@@ -913,6 +1265,15 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         ...streamSteps(s, current, "That's the lay of the land: a Go control plane, a worker and a Web UI."),
         finish("Done."),
       ]
+    } else if (/background/i.test(input.text)) {
+      steps = [
+        start,
+        ...streamSteps(s, current, "I'll run the end-to-end suite and `go vet` in the background."),
+        ...backgroundSteps(s, current, "e2e"),
+        ...backgroundSteps(s, current, "vet"),
+        ...streamSteps(s, current, "Both run in the background; I'll report back when they finish."),
+        finish("Both run in the background."),
+      ]
     } else if (/approve/i.test(input.text)) {
       const command = "git push -u origin HEAD"
       const toolId = `toolu_${nanoid()}`
@@ -981,6 +1342,8 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
   async function* watchSession({ sessionId, afterSeq, signal }: { sessionId: string; afterSeq: number; signal: AbortSignal }) {
     await host.delay()
     const s = host.own(sessionId)
+    // Tasks seeded as running write again once the session is watched.
+    for (const task of s.bgtasks ?? []) runTask(s, task)
     // A keepalive first, as the server opens every stream.
     const queue: RawSessionEvent[] = [
       { seq: 0, tsUnixMs: host.now(), kind: "unspecified", payloadJson: "", ephemeral: true, truncated: false },
@@ -1074,12 +1437,22 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         recorder(s).durable("approval_resolved", { approval_id: a.approvalId, kind: "question", state: "expired" })
       }
       recorder(s).durable("session_state", { state: "stopped", reason: "user" })
+      // The worker closes its CLI, and its background tasks with it: it
+      // ends each one, with no note and no reply.
+      for (const task of s.bgtasks ?? []) if (task.running) endTask(s, task, null, false, "session_stopped")
       // The lease ends here (its live announcements first), then the turn.
       host.stopped?.(s)
       if (running) {
         recorder(s).durable("turn_interrupted", { turn_no: String(s.turns), outcome: "interrupted" })
         s.lastTurnOutcome = "interrupted"
       }
+    },
+    stopBackgroundTask: async ({ sessionId, taskId }) => {
+      await host.delay()
+      const s = host.own(sessionId)
+      const task = s.bgtasks?.find((t) => t.taskId === taskId && t.running)
+      if (!task) throw new ApiError("not_found", "The session has no such running background task.")
+      endTask(s, task, null, true)
     },
     listApprovals: async ({ sessionId }) => {
       await host.delay()

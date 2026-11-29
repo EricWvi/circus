@@ -12,6 +12,7 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
 import { SessionPage } from "@/routes/session-page"
 import { HEALTHY_STREAM_MS } from "@/state/session-watch"
+import { resetBgTaskStops, STOP_WAIT_MS, NOT_RUNNING_MS } from "@/state/bgtask-stops"
 import { resetToolCards } from "@/state/tool-cards"
 import { fakeWorkerEvents, type Scenario } from "@/test/fake-worker-events"
 import { advance, renderWithBackend } from "@/test/render"
@@ -107,6 +108,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup()
   resetToolCards()
+  resetBgTaskStops()
   vi.restoreAllMocks()
   vi.useRealTimers()
   await i18n.changeLanguage("en")
@@ -1762,5 +1764,264 @@ describe("tool cards", () => {
     await renderRecorded("tool", { upTo: result, session: { serverState: "running", state: "running", turnCount: 1 } })
     expect(screen.queryByRole("button", { name: /^Ran \d+ tool call/ })).toBeNull()
     expect(screen.getByRole("button", { name: /^Bash\s+Run echo/ }).getAttribute("aria-expanded")).toBe("true")
+  })
+})
+
+describe("background tasks", () => {
+  const indicator = (count: number) =>
+    screen.queryByRole("button", { name: `${count} background task${count === 1 ? "" : "s"} running` })
+  const card = (taskId: string) => document.querySelector<HTMLElement>(`[data-bgtask="${taskId}"]`)
+  const devTask = (state: MockState) => state.sessions.find((s) => s.sessionId === "e2e-speedup")!.bgtasks!.at(-1)!
+  const group = () => screen.getByRole("button", { name: /Ran 4 tool calls/ })
+
+  it("counts the running ones in the header, and marks the closed group that holds one", async () => {
+    await renderSession("/p/circus/s/e2e-speedup")
+    expect(indicator(1)).toBeTruthy()
+    expect(group().getAttribute("aria-expanded")).toBe("false")
+    expect(group().textContent).toContain("Running in background")
+    // The ended tasks' lines, where their ends were recorded; the lost one has its note instead.
+    expect(screen.getByText("Background task “Vet the Go packages” failed (exit code 1)")).toBeTruthy()
+    expect(screen.getByText("Background task “Run the end-to-end suite” completed (exit code 0)")).toBeTruthy()
+    expect(screen.getByText("Told Claude: a background task was lost")).toBeTruthy()
+    expect(screen.queryByText(/Follow the server log”/)).toBeNull()
+  })
+
+  it("shows the card of a task chosen in the header's list: its group and card open, focused and highlighted", async () => {
+    const { state } = await renderSession("/p/circus/s/e2e-speedup")
+    const dev = devTask(state)
+    fireEvent.click(indicator(1)!)
+    await advance(10)
+    fireEvent.click(screen.getByRole("button", { name: "Show Start the Web UI dev server in the conversation" }))
+    await advance(50)
+    expect(group().getAttribute("aria-expanded")).toBe("true")
+    const shown = card(dev.taskId)!
+    const toggle = shown.querySelector(':scope > [data-slot="collapsible-trigger"]')!
+    expect(toggle.getAttribute("aria-expanded")).toBe("true")
+    expect(document.activeElement).toBe(toggle)
+    expect(shown.hasAttribute("data-highlighted")).toBe(true)
+    // Its output once the worker reads it again; until then it waits for it.
+    expect(within(shown).getByText("Waiting for output…")).toBeTruthy()
+    await advance(2_100)
+    expect(shown.textContent).toContain("VITE v7.1.4")
+    await advance(2_000)
+    expect(shown.hasAttribute("data-highlighted")).toBe(false)
+    // The other cards of the group stay closed.
+    const others = [...document.querySelectorAll("[data-bgtask]")].filter((e) => e !== shown)
+    expect(others.map((e) => e.getAttribute("data-state"))).toEqual(["closed", "closed", "closed"])
+  })
+
+  it("shows the card of a task whose end line is chosen", async () => {
+    const { state } = await renderSession("/p/circus/s/e2e-speedup")
+    const e2e = state.sessions.find((s) => s.sessionId === "e2e-speedup")!.bgtasks![1]
+    fireEvent.click(screen.getByRole("button", { name: "Background task “Run the end-to-end suite” completed (exit code 0)" }))
+    await advance(50)
+    expect(group().getAttribute("aria-expanded")).toBe("true")
+    expect(card(e2e.taskId)!.getAttribute("data-state")).toBe("open")
+    expect(card(e2e.taskId)!.textContent).toContain("42 passed (31.4s)")
+    expect(within(card(e2e.taskId)!).getByText("Completed, exit code 0")).toBeTruthy()
+  })
+
+  it("stops a task: Stopping… until its end comes, then its line, the stop's note and Claude's reply", async () => {
+    let release: () => void = () => {}
+    const { state } = await renderSession("/p/circus/s/e2e-speedup", {
+      wrapClient: withSessions((mock) => ({
+        stopBackgroundTask: async (req) => {
+          await new Promise<void>((resolve) => (release = resolve))
+          return mock.stopBackgroundTask(req)
+        },
+      })),
+    })
+    const dev = devTask(state)
+    fireEvent.click(indicator(1)!)
+    await advance(10)
+    fireEvent.click(screen.getByRole("button", { name: "Stop background task Start the Web UI dev server" }))
+    await advance(10)
+    expect(screen.getByRole("button", { name: "Stopping…" }).getAttribute("aria-disabled")).toBe("true")
+    act(() => release())
+    await advance(2_000)
+    expect(indicator(1)).toBeNull()
+    expect(screen.getByText("Background task “Start the Web UI dev server” was stopped")).toBeTruthy()
+    expect(screen.getByText("Told Claude: you stopped a background task")).toBeTruthy()
+    expect(screen.getByText("The dev server stopped.")).toBeTruthy()
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Background task “Start the Web UI dev server” was stopped" }))
+    await advance(50)
+    expect(within(card(dev.taskId)!).getAllByText("Stopped").length).toBeGreaterThan(0)
+    expect(within(card(dev.taskId)!).queryByRole("button", { name: /^Stop background task/ })).toBeNull()
+  })
+
+  it("takes a task the server no longer runs as ended: no error, no Stop", async () => {
+    await renderSession("/p/circus/s/e2e-speedup", {
+      wrapClient: withSessions(() => ({
+        stopBackgroundTask: async () => {
+          throw new ApiError("not_found", "no such task")
+        },
+      })),
+    })
+    fireEvent.click(indicator(1)!)
+    await advance(10)
+    fireEvent.click(screen.getByRole("button", { name: "Stop background task Start the Web UI dev server" }))
+    await advance(10)
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.queryByRole("button", { name: /Stop background task/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Stopping…" })).toBeNull()
+  })
+
+  it("says why a stop failed for anything else, and offers Stop again", async () => {
+    await renderSession("/p/circus/s/e2e-speedup", {
+      wrapClient: withSessions(() => ({
+        stopBackgroundTask: async () => {
+          throw new ApiError("internal", "Something broke.")
+        },
+      })),
+    })
+    fireEvent.click(indicator(1)!)
+    await advance(10)
+    fireEvent.click(screen.getByRole("button", { name: "Stop background task Start the Web UI dev server" }))
+    await advance(10)
+    expect(screen.getByRole("alert")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Stop background task Start the Web UI dev server" })).toBeTruthy()
+  })
+
+  it("leaves focus on the chosen card once the list has closed for good", async () => {
+    const { state } = await renderSession("/p/circus/s/e2e-speedup")
+    const dev = devTask(state)
+    const button = indicator(1)!
+    fireEvent.click(button)
+    await advance(10)
+    // Focus never goes back to the list's button on the way.
+    const visits = vi.fn()
+    button.addEventListener("focus", visits)
+    fireEvent.click(screen.getByRole("button", { name: "Show Start the Web UI dev server in the conversation" }))
+    await advance(1_000)
+    expect(visits).not.toHaveBeenCalled()
+    expect(screen.queryByRole("dialog", { name: "Background tasks" })).toBeNull()
+    expect(document.activeElement).toBe(card(dev.taskId)!.querySelector(':scope > [data-slot="collapsible-trigger"]'))
+  })
+
+  it("puts focus on the composer when the last task ends while its Stop in the list has focus", async () => {
+    await renderSession("/p/circus/s/e2e-speedup")
+    fireEvent.click(indicator(1)!)
+    await advance(10)
+    const stop = screen.getByRole("button", { name: "Stop background task Start the Web UI dev server" })
+    stop.focus()
+    fireEvent.click(stop)
+    await advance(50)
+    expect(indicator(1)).toBeNull()
+    expect(document.activeElement).toBe(composer())
+  })
+
+  it("ends the running tasks with the session: no Stop, no count, no line, said on the card", async () => {
+    const { client, state } = await renderSession("/p/circus/s/e2e-speedup")
+    const dev = devTask(state)
+    const rows = document.querySelectorAll("[data-bgtask-ended]").length
+    void client.sessions.stopSession({ sessionId: "e2e-speedup" })
+    await advance(100)
+    expect(indicator(1)).toBeNull()
+    expect(document.querySelectorAll("[data-bgtask-ended]")).toHaveLength(rows)
+    expect(group().textContent).not.toContain("Running in background")
+    fireEvent.click(group())
+    await advance(10)
+    fireEvent.click(card(dev.taskId)!.querySelector(':scope > [data-slot="collapsible-trigger"]')!)
+    await advance(10)
+    expect(card(dev.taskId)!.querySelector("[data-bgtask-status]")!.getAttribute("data-bgtask-status")).toBe("with_session")
+    expect(within(card(dev.taskId)!).queryByRole("button", { name: /^Stop background task/ })).toBeNull()
+  })
+
+  it("offers Stop again a while after the server said the task doesn't run, or once it writes more", async () => {
+    await renderSession("/p/circus/s/e2e-speedup", {
+      wrapClient: withSessions(() => ({
+        stopBackgroundTask: async () => {
+          throw new ApiError("not_found", "no such task")
+        },
+      })),
+    })
+    fireEvent.click(indicator(1)!)
+    await advance(10)
+    fireEvent.click(screen.getByRole("button", { name: "Stop background task Start the Web UI dev server" }))
+    await advance(10)
+    expect(screen.queryByRole("button", { name: /Stop background task/ })).toBeNull()
+    // The dev server writes every two seconds: Stop is back with its next output.
+    await advance(2_100)
+    expect(screen.getByRole("button", { name: "Stop background task Start the Web UI dev server" })).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Stop background task Start the Web UI dev server" }))
+    await advance(10)
+    expect(screen.queryByRole("button", { name: /Stop background task/ })).toBeNull()
+  })
+
+  it("offers Stop again when a taken stop's end doesn't come, and keeps a stop under way across a visit elsewhere", async () => {
+    let release: () => void = () => {}
+    const { router } = await renderSession("/p/circus/s/e2e-speedup", {
+      wrapClient: withSessions(() => ({
+        // Taken, but nothing stops the task.
+        stopBackgroundTask: () => new Promise<void>((resolve) => (release = resolve)),
+      })),
+    })
+    fireEvent.click(indicator(1)!)
+    await advance(10)
+    fireEvent.click(screen.getByRole("button", { name: "Stop background task Start the Web UI dev server" }))
+    await advance(10)
+    await act(() => router.navigate("/p/circus"))
+    await advance(50)
+    await act(() => router.navigate("/p/circus/s/e2e-speedup"))
+    await advance(50)
+    fireEvent.click(indicator(1)!)
+    await advance(10)
+    expect(screen.getByRole("button", { name: "Stopping…" })).toBeTruthy()
+    act(() => release())
+    await advance(STOP_WAIT_MS - 1_000)
+    expect(screen.getByRole("button", { name: "Stopping…" })).toBeTruthy()
+    await advance(1_100)
+    expect(screen.getByRole("button", { name: "Stop background task Start the Web UI dev server" })).toBeTruthy()
+  })
+
+  it("shows no error for a stop that failed after the task ended", async () => {
+    await renderSession("/p/circus/s/e2e-speedup", {
+      wrapClient: withSessions((mock) => ({
+        stopBackgroundTask: async (req) => {
+          await mock.stopBackgroundTask(req)
+          await new Promise((resolve) => setTimeout(resolve, 500))
+          throw new ApiError("unavailable", "The connection broke.")
+        },
+      })),
+    })
+    fireEvent.click(indicator(1)!)
+    await advance(10)
+    fireEvent.click(screen.getByRole("button", { name: "Stop background task Start the Web UI dev server" }))
+    await advance(1_000)
+    expect(indicator(1)).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(NOT_RUNNING_MS).toBeGreaterThan(0)
+  })
+
+  it("shows a turn's background tasks running with growing output, then grouped with the badge, then their ends", async () => {
+    await renderSession("/p/circus/s/web-vite")
+    await type("Run the checks in the background")
+    await advance(700)
+    // While the turn runs, its cards are open on their own, the task's waiting for output.
+    const e2e = () => document.querySelector<HTMLElement>("[data-bgtask]")!
+    expect(e2e().getAttribute("data-state")).toBe("open")
+    expect(within(e2e()).getByText("Running in background")).toBeTruthy()
+    expect(within(e2e()).getByText("Waiting for output…")).toBeTruthy()
+    await advance(1_300)
+    expect(indicator(2)).toBeTruthy()
+    // The turn ended: its calls are in a closed group that says they still run.
+    const turnGroup = () => screen.getByRole("button", { name: /Ran 2 tool calls/ })
+    expect(turnGroup().getAttribute("aria-expanded")).toBe("false")
+    expect(turnGroup().textContent).toContain("Running in background")
+    fireEvent.click(turnGroup())
+    fireEvent.click(e2e().querySelector(':scope > [data-slot="collapsible-trigger"]')!)
+    await advance(1_000)
+    expect(e2e().textContent).toContain("Running 42 tests using 4 workers")
+    await advance(2_000)
+    // Each output replaces the one before, which it holds.
+    expect(e2e().textContent).toMatch(/Running 42 tests using 4 workers[\s\S]*auth\.spec\.ts/)
+    await advance(2_000)
+    expect(screen.getByText("Background task “Vet the Go packages” failed (exit code 1)")).toBeTruthy()
+    await advance(30_000)
+    expect(indicator(1)).toBeNull()
+    expect(indicator(2)).toBeNull()
+    expect(screen.getByText("Background task “Run the end-to-end suite” completed (exit code 0)")).toBeTruthy()
+    expect(screen.getByRole("button", { name: /Ran 2 tool calls/ }).textContent).not.toContain("Running in background")
   })
 })

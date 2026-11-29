@@ -1,6 +1,7 @@
 // Texts the worker writes for the model. Each is pushed as a
-// <system-reminder> block in front of the next user input, and published as
-// a USER view event with its circus_note kind.
+// <system-reminder> block in front of the next user input (bgtaskStoppedText
+// by itself, at once), and published as a USER view event with its
+// circus_note kind.
 
 export const previousTurnInterruptedText =
   "The previous turn was interrupted before it finished: the process running this session stopped. " +
@@ -39,4 +40,10 @@ export function undeliveredTaskText(taskId: string, toolUseId: string, status: s
     `<summary>${summary || `Background task ${taskId} ended.`}</summary>`,
     "</task-notification>",
   ].join("\n");
+}
+
+/** The user asked to stop a background task from the circus UI (StopBackgroundTask). */
+export function bgtaskStoppedText(taskId: string, description: string): string {
+  return `The user asked to stop background task ${taskId}${description ? ` ("${description}")` : ""} from the circus UI. ` +
+    "Do not start it again unless the user asks.";
 }

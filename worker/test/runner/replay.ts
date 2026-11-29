@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type {
   HookCallback, HookJSONOutput, Options, PermissionResult, Query, SDKUserMessage, SessionStore,
 } from "@anthropic-ai/claude-agent-sdk";
+import type { TaskOutput } from "../../src/runner/bgtasks.js";
 import type { QueryFactory } from "../../src/runner/runner.js";
 
 // Replays SDK message sequences recorded from the real SDK and CLI (see
@@ -46,6 +47,8 @@ export interface ReplayOptions {
   retryDelays?: [number, number];
   /** The query ends when its script does, with appends still in flight (as the SDK may when the CLI exits). */
   endBeforeAppends?: boolean;
+  /** Called with each new query before it plays (to answer getTaskOutput, stopTask). */
+  onQuery?: (q: ReplayQuery) => void;
 }
 
 export class Replay {
@@ -75,6 +78,15 @@ export class ReplayQuery {
   interrupts = 0;
   closed = false;
   error?: unknown;
+  /** Answers getTaskOutput (the SDK's undeclared method); unset, every read is refused. */
+  taskOutput?: (taskId: string) => TaskOutput | Promise<TaskOutput>;
+  /** Every getTaskOutput call's task id, and how many are still answering. */
+  readonly outputReads: string[] = [];
+  outputReading = 0;
+  /** Every stopTask call's task id. */
+  readonly stopped: string[] = [];
+  /** Runs inside stopTask before it resolves, as the CLI ends the task first (task_updated, task_notification). */
+  onStopTask?: (taskId: string, q: ReplayQuery) => void | Promise<void>;
   readonly sessionId: string;
   readonly done: Promise<void>;
   #out: unknown[] = [];
@@ -91,6 +103,7 @@ export class ReplayQuery {
 
   constructor(steps: Step[], readonly params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }, readonly opts: ReplayOptions) {
     this.sessionId = params.options.sessionId ?? params.options.resume ?? "";
+    opts.onQuery?.(this);
     void this.#pull();
     this.done = this.#play(steps);
   }
@@ -265,6 +278,25 @@ export class ReplayQuery {
   close(): void {
     this.closed = true;
     this.#notify();
+  }
+
+  async getTaskOutput(taskId: string): Promise<TaskOutput> {
+    this.outputReads.push(taskId);
+    this.outputReading++;
+    this.#notify();
+    try {
+      if (!this.taskOutput) throw new Error(`Task ${taskId} is not a shell task of this session`);
+      return await this.taskOutput(taskId);
+    } finally {
+      this.outputReading--;
+      this.#notify();
+    }
+  }
+
+  async stopTask(taskId: string): Promise<void> {
+    this.stopped.push(taskId);
+    this.#notify();
+    await this.onStopTask?.(taskId, this);
   }
 
   [Symbol.asyncIterator](): AsyncIterator<unknown> {

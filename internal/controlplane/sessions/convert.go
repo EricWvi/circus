@@ -299,7 +299,7 @@ func sha256Bytes(h string) ([]byte, bool) {
 // UNSPECIFIED, a repeat, or NONE beside another section.
 func sections(in []circusv1.GetSessionState_Section) (recs store.RecordSections, calls bool, valid bool) {
 	if len(in) == 0 {
-		return store.RecordCwds | store.RecordFiles | store.RecordJobs | store.RecordGrants, true, true
+		return store.RecordCwds | store.RecordFiles | store.RecordJobs | store.RecordGrants | store.RecordBgTasks, true, true
 	}
 	if len(in) > 5 {
 		return 0, false, false
@@ -321,6 +321,8 @@ func sections(in []circusv1.GetSessionState_Section) (recs store.RecordSections,
 			calls = true
 		case circusv1.GetSessionState_SECTION_GRANTS:
 			recs |= store.RecordGrants
+		case circusv1.GetSessionState_SECTION_BGTASK_STOPS:
+			recs |= store.RecordBgTasks
 		case circusv1.GetSessionState_SECTION_NONE:
 			if len(in) != 1 {
 				return 0, false, false
@@ -331,6 +333,10 @@ func sections(in []circusv1.GetSessionState_Section) (recs store.RecordSections,
 	}
 	return recs, calls, true
 }
+
+// maxBgTaskStops bounds SessionState.bgtask_stop_ids (store.MaxSessionBgTasks
+// bounds the tasks anyway).
+const maxBgTaskStops = 64
 
 // buildState reads the selected sections of the fenced session's state.
 // The scalars (stopped, interrupt level) come from sess.
@@ -371,6 +377,11 @@ func buildState(ctx context.Context, tx store.Ops, d *devices, f store.Fence, se
 				pj.ExitCode = *j.ExitCode
 			}
 			st.Jobs = append(st.Jobs, pj)
+		}
+		for _, b := range page.BgTasks {
+			if b.StopRequestedAt != 0 && len(st.BgtaskStopIds) < maxBgTaskStops {
+				st.BgtaskStopIds = append(st.BgtaskStopIds, b.TaskID)
+			}
 		}
 		for _, g := range page.Grants {
 			name, err := d.name(ctx, g.Key.DeviceID)

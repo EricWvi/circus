@@ -1,5 +1,5 @@
 import { FileWarningIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
-import { useEffect, useMemo, useReducer, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import { useStickToBottomContext } from "use-stick-to-bottom"
@@ -15,6 +15,7 @@ import {
   useResolveApproval,
   useRetryWorkspace,
   useSessionLedgerFollows,
+  useStopBackgroundTask,
   useStopSession,
 } from "@/api/hooks"
 import type { ModelProvider, Project, QueueReason, SessionDetails, WorkspaceStatus } from "@/api/types"
@@ -34,9 +35,10 @@ import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { StatusBadge, WorkspaceBadge } from "@/components/status-dot"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
 import { currentQueueReason, fixedOnProvidersSection, queueReasonText } from "@/lib/queue-reason"
+import { runningTasks } from "@/lib/session-events/bgtasks"
 import { withOutbox } from "@/lib/session-events/outbox"
-import { groupOpen, itemOpen, previewOpened, setGroupOpen, setItemOpen } from "@/lib/session-events/tool-cards"
-import { conversationRows } from "@/lib/session-events/tool-groups"
+import { cardShown, groupOpen, itemOpen, previewOpened, setGroupOpen, setItemOpen } from "@/lib/session-events/tool-cards"
+import { conversationRows, placeOf } from "@/lib/session-events/tool-groups"
 import { approvalLapsed, showsTurnFailure, turnRunning } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
 import { projectPath } from "@/lib/tree"
@@ -45,9 +47,12 @@ import { useOutbox, useOutboxMessages } from "@/state/outbox-context"
 import { currentWorkerDisconnectedAt } from "@/lib/worker-link"
 import { currentWorkspace, workspaceBlocks, workspaceEventText } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
+import { stopBgTask, useBgTaskStops } from "@/state/bgtask-stops"
 import { codeScrollMemory, useToolCards } from "@/state/tool-cards"
 import { useSessionWatch } from "@/state/use-session-watch"
 
+import { BgTaskContext, type BgTaskView } from "./bgtask-context"
+import { BgTaskIndicator } from "./bgtask-indicator"
 import { ConnectionBanner } from "./connection-banner"
 import { EventItem, TurnErrorRow } from "./event-list"
 import { KeepPlaceOnRegroup } from "./keep-place"
@@ -55,6 +60,7 @@ import { SessionMenu } from "./session-menu"
 import { BrokenCard, GoneNotice, StoppedNotice, WorkerDisconnectedNotice } from "./session-notices"
 import { SessionPrompt } from "./session-prompt"
 import { SessionPermissionMode } from "./permission-mode"
+import { toolCallTrigger, toolCardElement } from "./tool-anchors"
 import { ToolGroup } from "./tool-group"
 import { LedgerButton, SessionLedgerSheet } from "./session-ledger"
 import { WorkspaceBanner, WorkspaceComposerNote } from "./workspace-banner"
@@ -214,6 +220,59 @@ export function SessionView({ project, session }: { project: Project; session: S
     return disconnected
   }
 
+  // Background tasks: Stop, and showing the card of the call that started one.
+  const stopTask = useStopBackgroundTask()
+  const running = useMemo(() => runningTasks(transcript.bgtasks), [transcript.bgtasks])
+  // Kept per session, so a stop under way outlives a visit elsewhere.
+  const stops = useBgTaskStops(sessionId)
+  // The tasks as they are now, for a stop that fails after they changed.
+  const latestTasks = useRef(transcript.bgtasks)
+  useLayoutEffect(() => {
+    latestTasks.current = transcript.bgtasks
+  })
+  const stopBackgroundTask = (taskId: string) => {
+    setActionError(null)
+    stopBgTask(sessionId, taskId, {
+      stop: () => stopTask.mutateAsync({ sessionId, taskId }),
+      output: transcript.bgtasks.byId.get(taskId)?.output ?? null,
+      stillRunning: () => latestTasks.current.byId.get(taskId)?.status === "running",
+      onError: setActionError,
+    })
+  }
+  // The card to bring into view next (`n` tells repeats apart), then highlight.
+  const [shownCard, setShownCard] = useState<{ id: string; n: number } | null>(null)
+  const [highlighted, setHighlighted] = useState<{ id: string; n: number } | null>(null)
+  useEffect(() => {
+    if (!highlighted) return
+    const timer = window.setTimeout(() => setHighlighted(null), CARD_HIGHLIGHT_MS)
+    return () => window.clearTimeout(timer)
+  }, [highlighted])
+  /** Shows the card of the call that started a task; false when the view has none. */
+  const showTaskCard = (taskId: string) => {
+    const call = events.find((e) => e.kind === "tool_call" && e.backgroundTaskId === taskId)
+    const place = call ? placeOf(rows, call.id) : null
+    if (!call || !place) return false
+    updateCards((s) => cardShown(s, call.id, place))
+    setShownCard((previous) => ({ id: call.id, n: (previous?.n ?? 0) + 1 }))
+    return true
+  }
+  // Where focus goes when the header's list (or its button) goes away under
+  // it, the last task having ended: the composer, else the session's title.
+  const title = useRef<HTMLHeadingElement>(null)
+  const focusAfterTasks = () => {
+    const target = composer.current?.querySelector("textarea") ?? title.current
+    target?.focus({ preventScroll: true })
+  }
+  const bgTaskView: BgTaskView = {
+    tasks: transcript.bgtasks,
+    stopping: stops.stopping,
+    notRunning: stops.notRunning,
+    stopDisabledReason: stopped ? t("session.approval.sessionStopped") : disconnected,
+    onStop: stopBackgroundTask,
+    onShowCard: showTaskCard,
+    highlighted: highlighted?.id ?? null,
+  }
+
   // At most one notice above the composer: gone > stopped (instead of it) >
   // broken > worker disconnected. A device offline is only marked in the
   // header.
@@ -239,212 +298,254 @@ export function SessionView({ project, session }: { project: Project; session: S
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <PageHeader
-        actions={
-          <>
-            {/* The session's repository state will sit beside its Ledger. */}
-            <LedgerButton ref={ledgerButton} status={session.ledger} onOpen={() => openLedger(true)} />
-            <DeviceMark device={session.device} offline={deviceOffline} className="hidden md:inline-flex" />
-            <SessionPermissionMode mode={session.permissionMode} className="hidden px-1 md:flex" />
-            <SessionProviderPicker
-              className="max-w-44"
-              providerId={session.providerId}
-              providers={providers.data}
-              stopped={stopped || watch.gone}
-              disabledReason={providerBlocked}
-              open={providerOpen}
-              onOpenChange={setProviderOpen}
-              onChange={(providerId) => {
-                setActionError(null)
-                changeProvider.mutate(
-                  { sessionId, providerId },
-                  { onError: (error) => setActionError(new ProviderChangeError(error)) },
-                )
-              }}
-            />
-            {/* On narrow screens, the folder's badge and banner already say it. */}
-            {deviceOffline && !waitsForFolder && (
-              <span className="flex shrink-0 md:hidden">
-                <OfflineMark device={session.device} />
-              </span>
-            )}
-            {!watch.gone && (
-              <SessionMenu
-                sessionId={sessionId}
-                projectId={project.projectId}
-                ledger={session.ledger}
-                stopped={stopped}
-                disabledReason={disconnected}
-                onStopSession={() => act(stopSession, { sessionId })}
+    <BgTaskContext.Provider value={bgTaskView}>
+      <div className="flex h-full min-h-0 flex-col">
+        <PageHeader
+          actions={
+            <>
+              <BgTaskIndicator
+                tasks={running}
+                serverNow={watch.serverNow}
+                onShowCard={showTaskCard}
+                onEmptied={focusAfterTasks}
               />
-            )}
-          </>
-        }
-      >
-        <Link
-          to={projectPath(project.projectId)}
-          className="hidden shrink-0 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 sm:inline"
-        >
-          {project.name}
-        </Link>
-        <span className="hidden text-muted-foreground sm:inline" aria-hidden>
-          /
-        </span>
-        <h1 className="min-w-0 truncate font-medium">{sessionTitle(session.title)}</h1>
-        {waitsForFolder && session.state !== "broken" ? (
-          <WorkspaceBadge workspace={workspace} />
-        ) : (
-          <StatusBadge state={state} />
-        )}
-      </PageHeader>
-
-      <SessionLedgerSheet
-        open={ledgerOpen}
-        onOpenChange={openLedger}
-        onCloseAutoFocus={ledgerCloseFocus}
-        sessionId={sessionId}
-        projectId={project.projectId}
-        turnRunning={busy}
-        deviceOffline={deviceOffline}
-      />
-      <ConnectionBanner connection={connection} noticed={watch.lossNoticed} onRetryNow={watch.retryNow} />
-      <span aria-live="polite" className="sr-only" data-workspace-announcement>
-        {announcement}
-      </span>
-      {waitsForFolder && (
-        <WorkspaceBanner
-          workspace={workspace}
-          serverNow={watch.serverNow}
-          retryDisabledReason={disconnected}
-          retrying={retryWorkspace.isPending}
-          onRetry={() => {
-            setActionError(null)
-            retryWorkspace.mutate({ sessionId }, { onError: setActionError, onSuccess: focusComposer })
-          }}
-        />
-      )}
-
-      <CodePreviewProvider>
-        <CodeScrollContext.Provider value={codeScroll}>
-          <Conversation className="min-h-0">
-            <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-6 pb-16">
-              {events.length === 0 ? (
-                // A session with turns is loading its history: blank, not "no messages".
-                session.turnCount === 0 && (
-                  <ConversationEmptyState
-                    className="min-h-[50vh]"
-                    icon={<MessageSquareDashedIcon className="size-8" />}
-                    title={t("session.noMessages")}
-                    description={t("session.noMessagesHint", { device: session.device })}
-                  />
-                )
-              ) : (
-                rows.map((row) => {
-                  if (row.kind === "tool_group") {
-                    return (
-                      <ToolGroup
-                        key={row.id}
-                        id={row.id}
-                        items={row.items}
-                        toolCalls={row.toolCalls}
-                        open={groupOpen(cards, row)}
-                        onOpenChange={(open) => updateCards((s) => setGroupOpen(s, row.id, open))}
-                        itemOpen={(item) => itemOpen(cards, item, false)}
-                        onItemOpenChange={(item, open) => updateCards((s) => setItemOpen(s, item.id, open, false))}
-                      />
-                    )
-                  }
-                  const { event, live } = row
-                  const card = event.kind === "tool_call" || event.kind === "reasoning"
-                  return (
-                    <EventItem
-                      key={event.id}
-                      event={event}
-                      open={card ? itemOpen(cards, event, live) : undefined}
-                      onOpenChange={card ? (open) => updateCards((s) => setItemOpen(s, event.id, open, live)) : undefined}
-                      onPreview={() => updateCards((s) => previewOpened(s, event.id, openTurn))}
-                      projectId={project.projectId}
-                      deviceName={session.device}
-                      actionsDisabledReason={disconnected}
-                      approvalDisabledReason={approvalBlocked}
-                      questionDisabledReason={questionBlocked}
-                      interruptedActions={
-                        event.id === interruptId
-                          ? {
-                              onRetry: () => {
-                                const text = interruptedTurnInput(events)
-                                if (text !== null) send(text)
-                                focusComposer()
-                              },
-                              onContinue: () => {
-                                send(t("session.continuePrompt"))
-                                focusComposer()
-                              },
-                              disabledReason: disconnected,
-                            }
-                          : undefined
-                      }
-                      onRetrySend={(clientMsgId) => {
-                        outbox.retry(clientMsgId).catch(() => {})
-                      }}
-                      onDecide={(approvalId, approve) => act(resolveApproval, { sessionId, approvalId, approve })}
-                      onResolveQuestion={resolveQuestion}
-                    />
+              {/* The session's repository state will sit beside its Ledger. */}
+              <LedgerButton ref={ledgerButton} status={session.ledger} onOpen={() => openLedger(true)} />
+              <DeviceMark device={session.device} offline={deviceOffline} className="hidden md:inline-flex" />
+              <SessionPermissionMode mode={session.permissionMode} className="hidden px-1 md:flex" />
+              <SessionProviderPicker
+                className="max-w-44"
+                providerId={session.providerId}
+                providers={providers.data}
+                stopped={stopped || watch.gone}
+                disabledReason={providerBlocked}
+                open={providerOpen}
+                onOpenChange={setProviderOpen}
+                onChange={(providerId) => {
+                  setActionError(null)
+                  changeProvider.mutate(
+                    { sessionId, providerId },
+                    { onError: (error) => setActionError(new ProviderChangeError(error)) },
                   )
-                })
+                }}
+              />
+              {/* On narrow screens, the folder's badge and banner already say it. */}
+              {deviceOffline && !waitsForFolder && (
+                <span className="flex shrink-0 md:hidden">
+                  <OfflineMark device={session.device} />
+                </span>
               )}
-              <KeepPlaceOnRegroup turn={openTurn === null ? null : transcript.turnNo} />
-              {showsTurnFailure(transcript, session, busy) && <TurnErrorRow message="" />}
-              {showWorking && (
-                <div className="text-sm">
-                  <Shimmer>{t("session.working")}</Shimmer>
-                </div>
-              )}
-              {waiting && (
-                <QueueNotice
-                  reason={queueReason}
-                  provider={provider}
-                  onChangeProvider={providerBlocked === null ? () => setProviderOpen(true) : undefined}
+              {!watch.gone && (
+                <SessionMenu
+                  sessionId={sessionId}
+                  projectId={project.projectId}
+                  ledger={session.ledger}
+                  stopped={stopped}
+                  disabledReason={disconnected}
+                  onStopSession={() => act(stopSession, { sessionId })}
                 />
               )}
-              {session.viewTruncated && (
-                <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-                  <FileWarningIcon className="mt-px size-3 shrink-0" aria-hidden />
-                  {t("session.viewFull")}
-                </p>
-              )}
-            </ConversationContent>
-            <ConversationScrollButton aria-label={t("session.scrollToLatest")} />
-            <KeepBottomOnShrink />
-          </Conversation>
-        </CodeScrollContext.Provider>
-      </CodePreviewProvider>
+            </>
+          }
+        >
+          <Link
+            to={projectPath(project.projectId)}
+            className="hidden shrink-0 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 sm:inline"
+          >
+            {project.name}
+          </Link>
+          <span className="hidden text-muted-foreground sm:inline" aria-hidden>
+            /
+          </span>
+          <h1 ref={title} tabIndex={-1} className="min-w-0 truncate font-medium outline-none">{sessionTitle(session.title)}</h1>
+          {waitsForFolder && session.state !== "broken" ? (
+            <WorkspaceBadge workspace={workspace} />
+          ) : (
+            <StatusBadge state={state} />
+          )}
+        </PageHeader>
 
-      <div ref={composer} className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-4 pb-4">
-        {actionError !== null && (
-          <p role="alert" className="px-1 text-sm text-destructive">
-            {actionErrorMessage(actionError, stopped)}
-          </p>
-        )}
-        {notice}
-        {watch.gone ? (
-          <GoneNotice />
-        ) : stopped ? (
-          <StoppedNotice />
-        ) : (
-          <SessionPrompt
-            busy={busy}
-            sendDisabledReason={disconnected}
-            disabledReason={session.state === "broken" ? t("session.broken.composerDisabled") : null}
-            onSend={send}
-            onStop={() => act(interrupt, { sessionId })}
+        <SessionLedgerSheet
+          open={ledgerOpen}
+          onOpenChange={openLedger}
+          onCloseAutoFocus={ledgerCloseFocus}
+          sessionId={sessionId}
+          projectId={project.projectId}
+          turnRunning={busy}
+          deviceOffline={deviceOffline}
+        />
+        <ConnectionBanner connection={connection} noticed={watch.lossNoticed} onRetryNow={watch.retryNow} />
+        <span aria-live="polite" className="sr-only" data-workspace-announcement>
+          {announcement}
+        </span>
+        {waitsForFolder && (
+          <WorkspaceBanner
+            workspace={workspace}
+            serverNow={watch.serverNow}
+            retryDisabledReason={disconnected}
+            retrying={retryWorkspace.isPending}
+            onRetry={() => {
+              setActionError(null)
+              retryWorkspace.mutate({ sessionId }, { onError: setActionError, onSuccess: focusComposer })
+            }}
           />
         )}
-        {waitsForFolder && <WorkspaceComposerNote />}
+
+        <CodePreviewProvider>
+          <CodeScrollContext.Provider value={codeScroll}>
+            <Conversation className="min-h-0">
+              <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-6 pb-16">
+                {events.length === 0 ? (
+                  // A session with turns is loading its history: blank, not "no messages".
+                  session.turnCount === 0 && (
+                    <ConversationEmptyState
+                      className="min-h-[50vh]"
+                      icon={<MessageSquareDashedIcon className="size-8" />}
+                      title={t("session.noMessages")}
+                      description={t("session.noMessagesHint", { device: session.device })}
+                    />
+                  )
+                ) : (
+                  rows.map((row) => {
+                    if (row.kind === "tool_group") {
+                      return (
+                        <ToolGroup
+                          key={row.id}
+                          id={row.id}
+                          items={row.items}
+                          toolCalls={row.toolCalls}
+                          open={groupOpen(cards, row)}
+                          onOpenChange={(open) => updateCards((s) => setGroupOpen(s, row.id, open))}
+                          itemOpen={(item) => itemOpen(cards, item, false)}
+                          onItemOpenChange={(item, open) => updateCards((s) => setItemOpen(s, item.id, open, false))}
+                        />
+                      )
+                    }
+                    const { event, live } = row
+                    const card = event.kind === "tool_call" || event.kind === "reasoning"
+                    return (
+                      <EventItem
+                        key={event.id}
+                        event={event}
+                        open={card ? itemOpen(cards, event, live) : undefined}
+                        onOpenChange={card ? (open) => updateCards((s) => setItemOpen(s, event.id, open, live)) : undefined}
+                        onPreview={() => updateCards((s) => previewOpened(s, event.id, openTurn))}
+                        projectId={project.projectId}
+                        deviceName={session.device}
+                        actionsDisabledReason={disconnected}
+                        approvalDisabledReason={approvalBlocked}
+                        questionDisabledReason={questionBlocked}
+                        interruptedActions={
+                          event.id === interruptId
+                            ? {
+                                onRetry: () => {
+                                  const text = interruptedTurnInput(events)
+                                  if (text !== null) send(text)
+                                  focusComposer()
+                                },
+                                onContinue: () => {
+                                  send(t("session.continuePrompt"))
+                                  focusComposer()
+                                },
+                                disabledReason: disconnected,
+                              }
+                            : undefined
+                        }
+                        onRetrySend={(clientMsgId) => {
+                          outbox.retry(clientMsgId).catch(() => {})
+                        }}
+                        onDecide={(approvalId, approve) => act(resolveApproval, { sessionId, approvalId, approve })}
+                        onResolveQuestion={resolveQuestion}
+                      />
+                    )
+                  })
+                )}
+                <KeepPlaceOnRegroup turn={openTurn === null ? null : transcript.turnNo} />
+                {showsTurnFailure(transcript, session, busy) && <TurnErrorRow message="" />}
+                {showWorking && (
+                  <div className="text-sm">
+                    <Shimmer>{t("session.working")}</Shimmer>
+                  </div>
+                )}
+                {waiting && (
+                  <QueueNotice
+                    reason={queueReason}
+                    provider={provider}
+                    onChangeProvider={providerBlocked === null ? () => setProviderOpen(true) : undefined}
+                  />
+                )}
+                {session.viewTruncated && (
+                  <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                    <FileWarningIcon className="mt-px size-3 shrink-0" aria-hidden />
+                    {t("session.viewFull")}
+                  </p>
+                )}
+              </ConversationContent>
+              <ConversationScrollButton aria-label={t("session.scrollToLatest")} />
+              <KeepBottomOnShrink />
+              <BringCardIntoView target={shownCard} onShown={setHighlighted} />
+            </Conversation>
+          </CodeScrollContext.Provider>
+        </CodePreviewProvider>
+
+        <div ref={composer} className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-4 pb-4">
+          {actionError !== null && (
+            <p role="alert" className="px-1 text-sm text-destructive">
+              {actionErrorMessage(actionError, stopped)}
+            </p>
+          )}
+          {notice}
+          {watch.gone ? (
+            <GoneNotice />
+          ) : stopped ? (
+            <StoppedNotice />
+          ) : (
+            <SessionPrompt
+              busy={busy}
+              sendDisabledReason={disconnected}
+              disabledReason={session.state === "broken" ? t("session.broken.composerDisabled") : null}
+              onSend={send}
+              onStop={() => act(interrupt, { sessionId })}
+            />
+          )}
+          {waitsForFolder && <WorkspaceComposerNote />}
+        </div>
       </div>
-    </div>
+    </BgTaskContext.Provider>
   )
+}
+
+/** How long a card shown from elsewhere (a background task's line or list) stays highlighted. */
+const CARD_HIGHLIGHT_MS = 2_000
+
+/**
+ * Brings the tool card `target` names into view once it is rendered open
+ * (its group opened with it), the reader's toggle for it focused, and then
+ * tells `onShown`, which highlights it. Following the end stops, so the
+ * view stays at the card.
+ */
+function BringCardIntoView({
+  target,
+  onShown,
+}: {
+  target: { id: string; n: number } | null
+  onShown: (shown: { id: string; n: number }) => void
+}) {
+  const { stopScroll } = useStickToBottomContext()
+  useEffect(() => {
+    if (!target) return
+    // The group and the card open with this render; their content is laid out by the next frame.
+    const frame = window.requestAnimationFrame(() => {
+      const card = toolCardElement(target.id)
+      if (!card) return
+      stopScroll()
+      card.scrollIntoView({ block: "center" })
+      toolCallTrigger(target.id)?.focus({ preventScroll: true })
+      onShown(target)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [target, stopScroll, onShown])
+  return null
 }
 
 /**

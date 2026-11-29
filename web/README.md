@@ -78,15 +78,32 @@ the tab's memory only (`src/api/mock/sessions.ts`), and each page load
 starts with the demo sessions of the demo projects that still exist. One of
 them waits for an approval (`Fix flaky auth token refresh tests`), one was
 interrupted (`Rewrite the dotfiles installer in Go`), one is broken
-(`Migrate thumbnailer to libvips`), one is stopped and in one the user
-stopped a running Bash call (`Add a health check endpoint`). Every message gets a
+(`Migrate thumbnailer to libvips`), one is stopped, in one the user
+stopped a running Bash call (`Add a health check endpoint`), and one has
+background Bash tasks (`Speed up the end-to-end suite`): one completed,
+one failed, one was lost with its worker and a dev server still runs. As
+after a reload, its card waits for output until the session is watched
+and the mock's worker publishes it again, every two seconds. Every message gets a
 short scripted reply: streamed text, a Bash call and more text. A message
 containing "approve" asks for approval to run its Bash call instead, and
 runs it once approved. A message containing "run the tests" runs a Bash
 call whose output is long enough to scroll in its card. A message
 containing "look around" makes several calls (Bash and Read, some lines
 too wide for their card) with thinking between them, in two groups once
-the turn ends. A message
+the turn ends. A message containing "background" starts two background
+Bash tasks, as Claude Code does with `run_in_background`: the end-to-end
+suite, whose output grows every two seconds for about thirty seconds and
+which then completes (exit code 0), and `go vet`, which fails after about
+six seconds (exit code 1). Their live output is published every two
+seconds, as the worker does. When a task ends while no turn runs, Claude
+Code starts a turn for its notification with a short reply. Stopping a
+task (its card's Stop, or the list behind the session header's "running"
+indicator) ends it as stopped with `[killed]` at the end of its output,
+then that turn starts with the note that the user stopped it; stopping a
+task that no longer runs fails with `not_found`. Stopping the session
+closes the worker's CLI, as the worker does: after the stop, each running
+task ends as stopped with the reason `session_stopped`, without a note
+or a reply. A message
 containing "401" fails its turn the way Claude Code does when the provider
 rejects the key: its own "Failed to authenticate" text and an error result. A new session keeps the permission
 mode it was created with (`auto` when none); the mock accepts any mode, as

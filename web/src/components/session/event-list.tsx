@@ -35,6 +35,7 @@ import { cn } from "@/lib/utils"
 import { workspaceEventText } from "@/lib/workspace"
 
 import { ApprovalCard } from "./approval-card"
+import { BgTaskEndRow } from "./bgtask"
 import { NoteDisclosure } from "./note-disclosure"
 import { QuestionAnswerMessage, QuestionCard } from "./question-card"
 import { ThinkingBlock } from "./thinking-block"
@@ -109,6 +110,7 @@ const noteKeys = {
   call_notice: "session.note.callNotice",
   job_notice: "session.note.jobNotice",
   lost_bgtask: "session.note.lostBgtask",
+  bgtask_stopped: "session.note.bgtaskStopped",
   history_missing: "session.note.historyMissing",
   ledger_problems: "session.note.ledgerProblems",
   ledger_merged: "session.note.ledgerMerged",
@@ -376,5 +378,7 @@ export function EventItem({
     }
     case "question_answer":
       return <QuestionAnswerMessage event={event} />
+    case "bgtask_ended":
+      return <BgTaskEndRow event={event} />
   }
 }

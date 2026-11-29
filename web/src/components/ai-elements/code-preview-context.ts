@@ -19,11 +19,24 @@ export interface CodePreview {
    * button is gone (its card closed, say); none by default.
    */
   focusFallback?: () => HTMLElement | null;
+  /**
+   * The code grows at its end (a running task's output): the dialog opens
+   * at the end and stays there while it grows, unless scrolled away.
+   */
+  followTail?: boolean;
 }
 
 /** Opens the preview dialog; null where no dialog is provided. */
 export const CodePreviewContext = createContext<
   ((preview: CodePreview) => void) | null
+>(null);
+
+/**
+ * Tells the preview dialog a block's code changed (by preview id), so the
+ * dialog showing it shows the new code; null where no dialog is provided.
+ */
+export const CodePreviewRefreshContext = createContext<
+  ((id: string, code: string) => void) | null
 >(null);
 
 /** The attribute that marks a block's enlarge button with the block's preview id. */
