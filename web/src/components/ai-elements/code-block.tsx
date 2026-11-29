@@ -29,6 +29,8 @@ import type {
 } from "shiki";
 import { createHighlighter } from "shiki";
 
+import { ScrollFade } from "./scroll-fade";
+
 // Shiki uses bitflags for font styles: 1=italic, 2=bold, 4=underline
 // oxlint-disable-next-line eslint(no-bitwise)
 const isItalic = (fontStyle: number | undefined) => fontStyle && fontStyle & 1;
@@ -113,6 +115,10 @@ type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
   code: string;
   language: BundledLanguage;
   showLineNumbers?: boolean;
+  // Caps the code at about ten lines; longer code scrolls in a box with faded edges.
+  capHeight?: boolean;
+  // Names that scroll box for assistive technology.
+  scrollLabel?: string;
 };
 
 interface TokenizedCode {
@@ -372,14 +378,21 @@ export const CodeBlockActions = ({
   </div>
 );
 
+// Ten lines of code at the code line height (see index.css) plus the pre's padding.
+const CAPPED_HEIGHT = "max-h-[calc(var(--code-font-size)*100/7+2rem)]";
+
 export const CodeBlockContent = ({
   code,
   language,
   showLineNumbers = false,
+  capHeight = false,
+  scrollLabel,
 }: {
   code: string;
   language: BundledLanguage;
   showLineNumbers?: boolean;
+  capHeight?: boolean;
+  scrollLabel?: string;
 }) => {
   // Memoized raw tokens for immediate display
   const rawTokens = useMemo(() => createRawTokens(code), [code]);
@@ -418,18 +431,26 @@ export const CodeBlockContent = ({
   }, [code, language]);
 
   const tokenized = asyncTokens ?? syncTokens;
-
-  return (
-    <div className="relative overflow-auto">
-      <CodeBlockBody showLineNumbers={showLineNumbers} tokenized={tokenized} />
-    </div>
+  const body = (
+    <CodeBlockBody showLineNumbers={showLineNumbers} tokenized={tokenized} />
   );
+
+  if (capHeight) {
+    return (
+      <ScrollFade className={CAPPED_HEIGHT} label={scrollLabel}>
+        {body}
+      </ScrollFade>
+    );
+  }
+  return <div className="relative overflow-auto">{body}</div>;
 };
 
 export const CodeBlock = ({
   code,
   language,
   showLineNumbers = false,
+  capHeight = false,
+  scrollLabel,
   className,
   children,
   ...props
@@ -444,6 +465,8 @@ export const CodeBlock = ({
           code={code}
           language={language}
           showLineNumbers={showLineNumbers}
+          capHeight={capHeight}
+          scrollLabel={scrollLabel}
         />
       </CodeBlockContainer>
     </CodeBlockContext.Provider>

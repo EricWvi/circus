@@ -82,9 +82,10 @@ interrupted (`Rewrite the dotfiles installer in Go`), one is broken
 stopped a running Bash call (`Add a health check endpoint`). Every message gets a
 short scripted reply: streamed text, a Bash call and more text. A message
 containing "approve" asks for approval to run its Bash call instead, and
-runs it once approved. A message containing "401" fails its turn the way
-Claude Code does when the provider rejects the key: its own "Failed to
-authenticate" text and an error result. A new session keeps the permission
+runs it once approved. A message containing "run the tests" runs a Bash
+call whose output is long enough to scroll in its card. A message
+containing "401" fails its turn the way Claude Code does when the provider
+rejects the key: its own "Failed to authenticate" text and an error result. A new session keeps the permission
 mode it was created with (`auto` when none); the mock accepts any mode, as
 the control plane does. The session header shows it as the start mode:
 Claude can leave it during the session (after a plan is approved, say),

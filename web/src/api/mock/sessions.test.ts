@@ -278,6 +278,15 @@ describe("mock sessions", () => {
     expect((await client.sessions.getSession({ sessionId: "libvips" })).state).toBe("failed")
   })
 
+  it("runs a Bash call with long output when asked to run the tests", async () => {
+    const { client } = mock()
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "t", text: "please run the tests" })
+    const t = view(await watchUntil(client, "web-vite", has("result", 2)))
+    const call = t.events.findLast((e) => e.kind === "tool_call")
+    expect(call).toMatchObject({ tool: "Bash", input: { command: "go test -v ./internal/..." } })
+    expect(call && "output" in call ? call.output?.split("\n").length : 0).toBeGreaterThan(20)
+  })
+
   it("fails a turn as Claude Code does when the provider rejects the key", async () => {
     const { client } = mock()
     await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "k", text: "try 401" })

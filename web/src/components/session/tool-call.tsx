@@ -90,7 +90,7 @@ function Body({ event }: { event: ToolCallEvent }) {
           </Section>
           {output !== undefined && (
             <Section label={t("session.tool.output")}>
-              <CodeBlock code={output} language="log" />
+              <CodeBlock code={output} language="log" capHeight scrollLabel={t("session.tool.output")} />
             </Section>
           )}
           {errorBlock}
@@ -104,6 +104,8 @@ function Body({ event }: { event: ToolCallEvent }) {
               code={stripLineNumbers(output)}
               language={languageFor(str(input.file_path))}
               showLineNumbers
+              capHeight
+              scrollLabel={str(input.file_path)}
             />
           )}
           {errorBlock}
@@ -144,7 +146,7 @@ export function ToolCall({ event }: { event: ToolCallEvent }) {
   const interruption = event.status === "interrupted" ? (event.interruption ?? "cut_off") : undefined
 
   return (
-    <Tool className="mb-0" defaultOpen={event.status === "error" || event.status === "running"}>
+    <Tool className="mb-0" defaultOpen={false}>
       <ToolHeader
         type="dynamic-tool"
         toolName={event.tool}

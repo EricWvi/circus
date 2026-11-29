@@ -408,6 +408,18 @@ export class Recorder {
   }
 }
 
+/** A test run long enough to scroll in its tool card. */
+const TEST_RUN_OUTPUT = [
+  ...["auth", "ledger", "sessions", "workers"].flatMap((pkg) => [
+    ...[1, 2, 3, 4, 5, 6].flatMap((n) => [
+      `=== RUN   Test${pkg[0].toUpperCase()}${pkg.slice(1)}Case${n}`,
+      `--- PASS: Test${pkg[0].toUpperCase()}${pkg.slice(1)}Case${n} (0.0${n}s)`,
+    ]),
+    "PASS",
+    `ok  \tgithub.com/example/circus/internal/${pkg}\t0.${pkg.length}12s`,
+  ]),
+].join("\n")
+
 // --- Seeds --------------------------------------------------------------
 
 const MINUTE = 60_000
@@ -785,6 +797,13 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
           s.lastTurnOutcome = "error"
           host.turnEnded?.(s, input.text)
         },
+      ]
+    } else if (/run the tests/i.test(input.text)) {
+      steps = [
+        start,
+        ...toolSteps(s, current, "go test -v ./internal/...", TEST_RUN_OUTPUT, false),
+        ...streamSteps(s, current, "All tests pass."),
+        finish("All tests pass."),
       ]
     } else if (/approve/i.test(input.text)) {
       const command = "git push -u origin HEAD"

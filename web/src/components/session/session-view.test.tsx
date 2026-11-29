@@ -662,6 +662,9 @@ describe("recorded fake worker sessions", () => {
   it("settles a call whose result was too large to show", async () => {
     await renderRecorded("truncated_tool_result")
     expect(screen.getByText("Too large to show here.")).toBeTruthy()
+    // Tool cards start closed, an errored one too.
+    expect(screen.queryByText("The turn ended without a result for this call.")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /Bash/ }))
     expect(screen.getByText("The turn ended without a result for this call.")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
   })

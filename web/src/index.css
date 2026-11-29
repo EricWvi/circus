@@ -236,6 +236,32 @@ samp,
   margin-right: calc(var(--code-font-size) * 16 / 14);
 }
 /*
+ * A scroll box's edges fade where content is hidden past them (see
+ * components/ai-elements/scroll-fade.tsx). A mask rather than a coloured
+ * overlay, so it suits any background, theme and forced colours. The fade is
+ * about 1.75 lines of code tall.
+ */
+.scroll-fade {
+  --scroll-fade-size: calc(var(--code-font-size) * 2.5);
+  --scroll-fade-top: 0px;
+  --scroll-fade-bottom: 0px;
+}
+.scroll-fade[data-fade-top] {
+  --scroll-fade-top: var(--scroll-fade-size);
+}
+.scroll-fade[data-fade-bottom] {
+  --scroll-fade-bottom: var(--scroll-fade-size);
+}
+.scroll-fade:is([data-fade-top], [data-fade-bottom]) {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--scroll-fade-top),
+    #000 calc(100% - var(--scroll-fade-bottom)),
+    transparent
+  );
+}
+/*
  * See use-quiet-autofocus.ts: no ring for focus placed on page load.
  * Unlayered on purpose, so it wins over the input's ring utilities.
  */

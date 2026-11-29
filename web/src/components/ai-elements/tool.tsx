@@ -164,10 +164,22 @@ export const ToolOutput = ({
 
   if (typeof output === "object" && !isValidElement(output)) {
     Output = (
-      <CodeBlock code={JSON.stringify(output, null, 2)} language="json" />
+      <CodeBlock
+        capHeight
+        code={JSON.stringify(output, null, 2)}
+        language="json"
+        scrollLabel={t("session.tool.result")}
+      />
     );
   } else if (typeof output === "string") {
-    Output = <CodeBlock code={output} language="json" />;
+    Output = (
+      <CodeBlock
+        capHeight
+        code={output}
+        language="json"
+        scrollLabel={t("session.tool.result")}
+      />
+    );
   }
 
   return (
