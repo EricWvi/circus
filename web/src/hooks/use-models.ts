@@ -2,7 +2,7 @@ import { useState } from "react"
 
 import { useModelProviders, useWorkers } from "@/api/hooks"
 import type { AgentKind } from "@/api/types"
-import { availableModels, loadSelection, saveSelection, type ModelSelection } from "@/lib/models"
+import { availableModels, loadSelection, modelName, saveSelection, type ModelName, type ModelSelection } from "@/lib/models"
 
 /** What the models a location's sessions can choose are made of, as far as it has loaded. */
 export interface AvailableModels {
@@ -28,6 +28,17 @@ export function useAvailableModels(device: string, agent?: AgentKind): Available
       if (providersFailed) void providers.refetch()
     },
   }
+}
+
+/**
+ * Names model values, resolved through the user's providers ("Opus 5.5")
+ * once they have loaded and one of them knows the value; until then, and
+ * otherwise, by the alias's name or the value itself.
+ */
+export function useModelNames(): (model: string) => ModelName {
+  const providers = useModelProviders()
+  const list = providers.data ?? []
+  return (model) => modelName(model, list)
 }
 
 /**

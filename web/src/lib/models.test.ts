@@ -9,6 +9,8 @@ import {
   eligibleWorkers,
   isModelAlias,
   loadSelection,
+  modelName,
+  resolvedModel,
   saveSelection,
   sessionEffort,
 } from "./models"
@@ -131,5 +133,46 @@ describe("the stored selection", () => {
     expect(effectiveModel("legacy-opus", ["fable", "opus"])).toBe("fable")
     expect(effectiveModel("", ["sonnet"])).toBe("sonnet")
     expect(effectiveModel("opus", [])).toBe("")
+  })
+})
+
+describe("a model's resolved name", () => {
+  const resolved = (at: number, ...entries: [value: string, modelId: string, displayName: string][]) => ({
+    resolvedAtUnixMs: at,
+    resolvedModels: entries.map(([value, modelId, displayName]) => ({ value, modelId, displayName })),
+  })
+
+  it("is today's name while no provider resolved the value", () => {
+    expect(resolvedModel("opus", [])).toBeUndefined()
+    expect(modelName("opus", [])).toEqual({ name: "Opus" })
+    expect(modelName("proxy-opus", [resolved(5, ["sonnet", "claude-sonnet-5-5", "Sonnet 5.5"])])).toEqual({ name: "proxy-opus" })
+  })
+
+  it("is the resolved name, with the model id, once a provider resolved it", () => {
+    const list = [resolved(0), resolved(5, ["opus", "claude-opus-5-5", "Opus 5.5"])]
+    expect(modelName("opus", list)).toEqual({ name: "Opus 5.5", modelId: "claude-opus-5-5" })
+    // A model id resolves like an alias does.
+    expect(modelName("proxy-x", [resolved(5, ["proxy-x", "claude-haiku-5-5", "Haiku 5.5"])])).toEqual({
+      name: "Haiku 5.5",
+      modelId: "claude-haiku-5-5",
+    })
+  })
+
+  it("falls back to the model id when the CLI gave no name", () => {
+    expect(modelName("opus", [resolved(5, ["opus", "claude-opus-5-5", ""])])).toEqual({
+      name: "claude-opus-5-5",
+      modelId: "claude-opus-5-5",
+    })
+  })
+
+  it("is the newest report's when providers resolve the value differently, whatever their order", () => {
+    const old = resolved(100, ["opus", "claude-opus-5-0", "Opus 5"])
+    const newer = resolved(200, ["opus", "claude-opus-5-5", "Opus 5.5"])
+    // The newest report doesn't have it: the older one that does counts.
+    const newest = resolved(300, ["sonnet", "claude-sonnet-5-5", "Sonnet 5.5"])
+    expect(modelName("opus", [old, newer, newest]).name).toBe("Opus 5.5")
+    expect(modelName("opus", [newest, newer, old]).name).toBe("Opus 5.5")
+    // On a tie the first in the list counts.
+    expect(modelName("opus", [resolved(200, ["opus", "a", "A"]), resolved(200, ["opus", "b", "B"])]).name).toBe("A")
   })
 })

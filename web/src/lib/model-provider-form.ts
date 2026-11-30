@@ -1,10 +1,15 @@
 // Form state and checks for creating and editing a model provider.
 //
-// Secrets are write-only: editing starts with the key and every variable
-// value empty. An empty key keeps the stored one; a variable whose value is
-// left empty keeps the value stored under its name, if there is one. Once
-// the stored secrets can't be read, nothing can be kept: the key is
-// required and every value is sent as typed.
+// A provider authenticates with an API endpoint and key or with an OAuth
+// token; the form keeps both kinds' fields and sends the chosen one's.
+//
+// Secrets are write-only: editing starts with the key, the token and every
+// variable value empty. An empty key (or token) keeps the stored one, as
+// long as the credential stays of that kind: switching to the other kind
+// needs its secret. A variable whose value is left empty keeps the value
+// stored under its name, if there is one. Once the stored secrets can't be
+// read, nothing can be kept: the key or token is required and every value
+// is sent as typed.
 
 import { nanoid } from "nanoid"
 
@@ -19,9 +24,10 @@ import {
   maxSessionsProblem,
   modelProblem,
   providerNameProblem,
+  tokenProblem,
   utf8Length,
 } from "@/api/provider-rules"
-import type { ModelProvider, ModelProviderInput, ProviderScheme } from "@/api/types"
+import type { ModelProvider, ModelProviderInput, ProviderCredential, ProviderScheme } from "@/api/types"
 import { sameProjectName } from "@/api/validation"
 import { i18n } from "@/i18n/i18n"
 
@@ -40,6 +46,7 @@ export interface EnvRow {
 
 export interface ProviderFormValues {
   name: string
+  credential: ProviderCredential
   baseUrl: string
   /** "unspecified" for a scheme this client doesn't know: the user must choose. */
   scheme: ProviderScheme | "unspecified"
@@ -49,6 +56,8 @@ export interface ProviderFormValues {
   opusModel: string
   sonnetModel: string
   haikuModel: string
+  /** Empty keeps the stored token, when editing an OAuth provider. */
+  token: string
   env: readonly EnvRow[]
   /** As typed; empty means unlimited. */
   maxSessions: string
@@ -56,6 +65,7 @@ export interface ProviderFormValues {
 
 export type ProviderField =
   | "name"
+  | "credential"
   | "baseUrl"
   | "scheme"
   | "key"
@@ -63,6 +73,7 @@ export type ProviderField =
   | "opusModel"
   | "sonnetModel"
   | "haikuModel"
+  | "token"
   | "env"
   | "maxSessions"
 
@@ -88,35 +99,53 @@ export const maskedSecret = (last4: string) => (last4 === "" ? "••••" : 
 
 export const newEnvRow = (): EnvRow => ({ key: nanoid(), name: "", value: "" })
 
-/** The form for a new provider, or for editing `provider` (secrets empty). */
+/**
+ * The form for a new provider, or for editing `provider` (secrets empty).
+ * An OAuth provider has no endpoint (its scheme reads "unspecified"): its
+ * endpoint fields start as a new provider's, ready for a switch.
+ */
 export function providerFormValues(provider?: ModelProvider): ProviderFormValues {
-  if (!provider) {
-    return {
-      name: "",
-      baseUrl: "",
-      scheme: "x_api_key",
-      key: "",
-      fableModel: "",
-      opusModel: "",
-      sonnetModel: "",
-      haikuModel: "",
-      env: [],
-      maxSessions: "",
-    }
+  const fresh: ProviderFormValues = {
+    name: "",
+    credential: "api",
+    baseUrl: "",
+    scheme: "x_api_key",
+    key: "",
+    fableModel: "",
+    opusModel: "",
+    sonnetModel: "",
+    haikuModel: "",
+    token: "",
+    env: [],
+    maxSessions: "",
   }
-  return {
+  if (!provider) return fresh
+  const values: ProviderFormValues = {
+    ...fresh,
     name: provider.name,
+    credential: provider.credential,
+    env: provider.env.map((v) => ({ key: nanoid(), name: v.name, value: "" })),
+    maxSessions: provider.maxSessions === 0 ? "" : String(provider.maxSessions),
+  }
+  if (provider.credential === "oauth") return values
+  return {
+    ...values,
     baseUrl: provider.baseUrl,
     scheme: provider.scheme,
-    key: "",
     fableModel: provider.fableModel,
     opusModel: provider.opusModel,
     sonnetModel: provider.sonnetModel,
     haikuModel: provider.haikuModel,
-    env: provider.env.map((v) => ({ key: nanoid(), name: v.name, value: "" })),
-    maxSessions: provider.maxSessions === 0 ? "" : String(provider.maxSessions),
   }
 }
+
+/**
+ * Whether the form needs the chosen credential's secret typed: always for a
+ * new provider, one switching to the other kind, or secrets that can't be
+ * read; otherwise an empty one keeps the stored secret.
+ */
+export const secretRequired = (values: Pick<ProviderFormValues, "credential">, editing: ModelProvider | undefined) =>
+  !editing || editing.secretsUnreadable || editing.credential !== values.credential
 
 /**
  * The stored variable a row keeps the value of: the one of the same name,
@@ -187,30 +216,39 @@ export function validateProviderForm(
   if (!fields.name && others.some((p) => sameProjectName(p.name, values.name))) {
     fields.name = i18n.t("validation.providerNameTaken", { name: values.name.trim() })
   }
-  fields.baseUrl = baseUrlProblem(values.baseUrl.trim()) ?? undefined
-  const keyRequired = !editing || editing.secretsUnreadable
-  fields.key = keyProblem(values.key.trim(), keyRequired) ?? undefined
-  for (const field of ["fableModel", "opusModel", "sonnetModel", "haikuModel"] as const) {
-    fields[field] = modelProblem(values[field].trim()) ?? undefined
+  const required = secretRequired(values, editing)
+  // Only the chosen credential's fields are checked; the other's aren't sent.
+  if (values.credential === "api") {
+    fields.baseUrl = baseUrlProblem(values.baseUrl.trim()) ?? undefined
+    fields.key = keyProblem(values.key.trim(), required) ?? undefined
+    for (const field of ["fableModel", "opusModel", "sonnetModel", "haikuModel"] as const) {
+      fields[field] = modelProblem(values[field].trim()) ?? undefined
+    }
+    if (values.scheme === "unspecified") fields.scheme = i18n.t("validation.schemeRequired")
+  } else {
+    fields.token = tokenProblem(values.token.trim(), required) ?? undefined
   }
   fields.env = envListProblem(values)
   fields.maxSessions = maxSessionsProblem(parseMaxSessions(values.maxSessions)) ?? undefined
-  if (values.scheme === "unspecified") fields.scheme = i18n.t("validation.schemeRequired")
   return { fields, env: validateEnvRows(values, editing) }
 }
 
 /** The request for a valid form. */
 export function toProviderInput(values: ProviderFormValues, editing?: ModelProvider): ModelProviderInput {
-  if (values.scheme === "unspecified") throw new Error("no scheme chosen")
+  const api = values.credential === "api"
+  if (api && values.scheme === "unspecified") throw new Error("no scheme chosen")
   return {
     name: values.name.trim(),
-    baseUrl: values.baseUrl.trim(),
-    scheme: values.scheme,
-    key: values.key.trim(),
-    fableModel: values.fableModel.trim(),
-    opusModel: values.opusModel.trim(),
-    sonnetModel: values.sonnetModel.trim(),
-    haikuModel: values.haikuModel.trim(),
+    credential: values.credential,
+    // The other credential's fields go empty: only the chosen one is sent.
+    baseUrl: api ? values.baseUrl.trim() : "",
+    scheme: api && values.scheme !== "unspecified" ? values.scheme : "x_api_key",
+    key: api ? values.key.trim() : "",
+    fableModel: api ? values.fableModel.trim() : "",
+    opusModel: api ? values.opusModel.trim() : "",
+    sonnetModel: api ? values.sonnetModel.trim() : "",
+    haikuModel: api ? values.haikuModel.trim() : "",
+    token: api ? "" : values.token.trim(),
     env: sentRows(values).map((row) => {
       const name = row.name.trim()
       // Left empty: keeps the stored value of that name, if there is one.
@@ -223,22 +261,23 @@ export function toProviderInput(values: ProviderFormValues, editing?: ModelProvi
 
 /** Whether the form would change the provider; a typed secret always does. */
 export function providerFormChanged(provider: ModelProvider, values: ProviderFormValues): boolean {
-  if (values.scheme === "unspecified") return true
+  if (values.credential !== provider.credential) return true
+  if (values.credential === "api" && values.scheme === "unspecified") return true
   const input = toProviderInput(values, provider)
   const sameEnv =
     input.env.length === provider.env.length &&
     input.env.every((v, i) => v.value === undefined && v.name === provider.env[i].name)
+  const same = input.name === provider.name && sameEnv && input.maxSessions === provider.maxSessions
+  if (input.credential === "oauth") return !same || input.token !== ""
   return (
-    input.name !== provider.name ||
+    !same ||
     input.baseUrl !== provider.baseUrl ||
     input.scheme !== provider.scheme ||
     input.key !== "" ||
     input.fableModel !== provider.fableModel ||
     input.opusModel !== provider.opusModel ||
     input.sonnetModel !== provider.sonnetModel ||
-    input.haikuModel !== provider.haikuModel ||
-    !sameEnv ||
-    input.maxSessions !== provider.maxSessions
+    input.haikuModel !== provider.haikuModel
   )
 }
 
@@ -283,6 +322,14 @@ export function mapProviderServerError(
   }
   if (error.code === "invalid_argument") {
     if (field === "name") return only({ name: local.fields.name ?? i18n.t("validation.providerNameRejected") })
+    if (field === "credential") return only({ credential: i18n.t("validation.credentialRequired") })
+    if (field === "oauth.token") {
+      // An empty token the server wants is one it couldn't keep.
+      const message =
+        local.fields.token ??
+        (values.token.trim() === "" ? i18n.t("validation.tokenRequired") : i18n.t("validation.tokenRejected"))
+      return only({ token: message })
+    }
     const api = apiFields[field]
     if (api) {
       const fallback = {

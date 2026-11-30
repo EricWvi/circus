@@ -73,11 +73,17 @@ it has Claude Code installed; one in a location on a device whose machine
 has a worker runs only on that worker.
 
 Providers live in the tab's memory too, each with its computed `models`
-(per alias, the model id it maps the alias to, else the alias) and the
-workers that use it. Claude Code runs with "Anthropic" on `cloud-runner`
-and `eric-mbp` and with "Team proxy" on `devbox`; `eric-win` has no
-provider yet, so its chip says so and a session in a location on it has no
-model to choose. "Legacy key", whose secrets can't be read, is used by no
+(per alias, the model id it maps the alias to, else the alias; an OAuth
+token provider always offers the four aliases) and the workers that use
+it. Claude Code runs with "Claude Max", an OAuth token, on `cloud-runner`,
+with "Anthropic" on `eric-mbp` and with "Team proxy" on `devbox`;
+`eric-win` has no provider yet, so its chip says so and a session in a
+location on it has no model to choose. "Claude Max" comes with the usage
+a CLI reported (the five-hour window at 41 %, the weekly one at 80 % with
+a warning, the weekly Opus one past its reset, so unknown, and a window the
+UI doesn't name) and with what its aliases resolve to (Fable 5.2, Opus
+5.5, Sonnet 5.5, Haiku 5.5), which every model choice shows. Each reply of
+a session leased with it moves its usage up a little. "Legacy key", whose secrets can't be read, is used by no
 worker until `?mock=queue` gives it to `eric-mbp`. Choosing a worker's
 provider on `/devices` applies to the next session it takes; deleting a
 provider that a worker uses, or that a session holds a lease with, is

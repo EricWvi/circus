@@ -16,6 +16,7 @@ import {
 const stored: ModelProvider = {
   providerId: "p1",
   name: "Proxy",
+  credential: "api",
   baseUrl: "https://proxy.example.com/v1",
   scheme: "bearer",
   keyLast4: "k9Qz",
@@ -23,6 +24,7 @@ const stored: ModelProvider = {
   opusModel: "big",
   sonnetModel: "",
   haikuModel: "",
+  tokenLast4: "",
   env: [
     { name: "TEAM", valueLast4: "-web" },
     { name: "EMPTY", valueLast4: "" },
@@ -34,6 +36,8 @@ const stored: ModelProvider = {
   secretsUnreadable: false,
   createdAtUnixMs: 0,
   updatedAtUnixMs: "5",
+  resolvedModels: [],
+  resolvedAtUnixMs: 0,
 }
 
 const valid = (over: Partial<ProviderFormValues> = {}): ProviderFormValues => ({
@@ -379,6 +383,94 @@ describe("mapping server errors to the form", () => {
     expect(mapProviderServerError(new ApiError("unavailable", "x"), values, context).form).toBe(
       "Can't reach the server. Try again.",
     )
+  })
+})
+
+describe("an OAuth token provider", () => {
+  const oauthStored: ModelProvider = {
+    ...stored,
+    credential: "oauth",
+    // As the server returns one: no endpoint, so no scheme.
+    baseUrl: "",
+    scheme: "unspecified",
+    keyLast4: "",
+    fableModel: "",
+    opusModel: "",
+    tokenLast4: "c3Xe",
+    models: ["fable", "opus", "sonnet", "haiku"],
+  }
+  const oauth = (over: Partial<ProviderFormValues> = {}) => valid({ credential: "oauth", key: "", ...over })
+  const shown = (errors: ReturnType<typeof check>) =>
+    Object.fromEntries(Object.entries(errors.fields).filter(([, message]) => message !== undefined))
+
+  it("needs the token on create, checked like a key, and nothing of the endpoint", () => {
+    // The endpoint's fields, left in a bad state, aren't checked or sent.
+    const leftover = { baseUrl: "not a url", sonnetModel: "with space", scheme: "unspecified" as const }
+    expect(shown(check(oauth(leftover)))).toEqual({ token: "Enter the token." })
+    expect(shown(check(oauth({ ...leftover, token: "has space" })))).toEqual({
+      token: "Tokens hold only printable ASCII characters, without spaces.",
+    })
+    expect(shown(check(oauth({ token: "x".repeat(4097) })))).toEqual({ token: "Tokens are at most 4096 bytes." })
+    expect(shown(check(oauth({ ...leftover, token: " sk-ant-oat01-abcd " })))).toEqual({})
+    expect(toProviderInput(oauth({ ...leftover, key: "sk-left", token: " sk-ant-oat01-abcd " }))).toEqual({
+      name: "Anthropic",
+      credential: "oauth",
+      baseUrl: "",
+      scheme: "x_api_key",
+      key: "",
+      fableModel: "",
+      opusModel: "",
+      sonnetModel: "",
+      haikuModel: "",
+      token: "sk-ant-oat01-abcd",
+      env: [],
+      maxSessions: 0,
+    })
+    // And an API provider sends no token.
+    expect(toProviderInput(valid({ token: "sk-ant-oat01-left" })).token).toBe("")
+  })
+
+  it("keeps the stored token when editing leaves it empty, unless it can't be read", () => {
+    const values = providerFormValues(oauthStored)
+    expect(values).toMatchObject({ credential: "oauth", token: "" })
+    expect(shown(check(values, oauthStored))).toEqual({})
+    expect(toProviderInput(values, oauthStored).token).toBe("")
+    expect(providerFormChanged(oauthStored, values)).toBe(false)
+    expect(providerFormChanged(oauthStored, { ...values, token: "sk-new" })).toBe(true)
+    expect(providerFormChanged(oauthStored, { ...values, maxSessions: "3" })).toBe(true)
+    // The endpoint's fields don't count for an OAuth provider.
+    expect(providerFormChanged(oauthStored, { ...values, baseUrl: "https://x.example.com" })).toBe(false)
+    expect(shown(check(values, { ...oauthStored, secretsUnreadable: true }))).toEqual({ token: "Enter the token." })
+  })
+
+  it("needs the other kind's secret to switch, either way", () => {
+    // API → OAuth: the token.
+    const toOAuth = { ...providerFormValues(stored), credential: "oauth" as const }
+    expect(shown(check(toOAuth, stored))).toEqual({ token: "Enter the token." })
+    expect(providerFormChanged(stored, { ...toOAuth, token: "sk-ant-oat01-abcd" })).toBe(true)
+    // OAuth → API: the key, with the endpoint's fields as a new provider's.
+    const toApi = { ...providerFormValues(oauthStored), credential: "api" as const }
+    expect(toApi).toMatchObject({ baseUrl: "", scheme: "x_api_key", fableModel: "", opusModel: "" })
+    expect(shown(check(toApi, oauthStored))).toEqual({ key: "Enter the key." })
+    expect(shown(check({ ...toApi, key: "sk-1234" }, oauthStored))).toEqual({})
+    expect(providerFormChanged(oauthStored, { ...toApi, key: "sk-1234" })).toBe(true)
+  })
+
+  it("puts the server's token and credential violations on their fields", () => {
+    const context = { others: [], editing: oauthStored }
+    const invalid = (field: string) => new ApiError("invalid_argument", "server text", field)
+    const values = providerFormValues(oauthStored)
+    // An empty token the server wants is one it couldn't keep.
+    expect(mapProviderServerError(invalid("oauth.token"), values, context).fields).toEqual({ token: "Enter the token." })
+    expect(mapProviderServerError(invalid("oauth.token"), { ...values, token: "sk-ok" }, context).fields).toEqual({
+      token: "This token can't be used.",
+    })
+    expect(mapProviderServerError(invalid("oauth.token"), { ...values, token: "a b" }, context).fields).toEqual({
+      token: "Tokens hold only printable ASCII characters, without spaces.",
+    })
+    expect(mapProviderServerError(invalid("credential"), values, context).fields).toEqual({
+      credential: "Choose an API endpoint or an OAuth token.",
+    })
   })
 })
 

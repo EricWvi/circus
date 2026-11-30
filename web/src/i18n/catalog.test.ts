@@ -53,6 +53,7 @@ describe("catalogs", () => {
       "devices.add.expires": ["in"],
       "folders.startFailed": ["reason"],
       "ledger.updated": ["ago"],
+      "providers.usage.resetsIn": ["when"],
     }
     const han = "[\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff]"
     const latin = "(?:[A-Za-z0-9]|\\{\\{\\s*([^},\\s]+)[^}]*\\}\\})"

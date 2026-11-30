@@ -526,9 +526,11 @@ describe("persistence", () => {
 describe("model providers", () => {
   const base = {
     name: "Staging",
+    credential: "api" as const,
     baseUrl: "",
     scheme: "x_api_key" as const,
     key: "sk-staging-1234",
+    token: "",
     fableModel: "",
     opusModel: "",
     sonnetModel: "",
@@ -575,11 +577,112 @@ describe("model providers", () => {
     const of = (id: string) => list.find((p) => p.providerId === id)!
     expect(of("provider-anthropic").models).toEqual(["fable", "opus", "sonnet", "haiku"])
     expect(of("provider-proxy").models).toEqual(["proxy-fable-max", "opus", "proxy-sonnet-medium", "proxy-haiku-small"])
-    expect(of("provider-anthropic").workerIds).toEqual(["worker-cloud-runner", "worker-eric-mbp"])
+    expect(of("provider-claude-max").models).toEqual(["fable", "opus", "sonnet", "haiku"])
+    expect(of("provider-anthropic").workerIds).toEqual(["worker-eric-mbp"])
+    expect(of("provider-claude-max").workerIds).toEqual(["worker-cloud-runner"])
     expect(of("provider-legacy").workerIds).toEqual([])
     const created = await client.modelProviders.createProvider({ ...base, opusModel: "same", sonnetModel: "same" })
     expect(created.models).toEqual(["fable", "same", "haiku"])
     expect(created.workerIds).toEqual([])
+  })
+
+  it("take an OAuth token instead of an endpoint, check it, and keep it when an update leaves it empty", async () => {
+    const state = asOwner(seedState())
+    const { client } = backend(state)
+    const oauth = { ...base, credential: "oauth" as const, key: "", token: "" }
+    expect(await fieldOf(client.modelProviders.createProvider(oauth))).toBe("oauth.token")
+    expect(await fieldOf(client.modelProviders.createProvider({ ...oauth, token: "a b" }))).toBe("oauth.token")
+    expect(await fieldOf(client.modelProviders.createProvider({ ...oauth, credential: "x" as "api" }))).toBe("credential")
+    // The endpoint's fields aren't looked at, nor kept.
+    const created = await client.modelProviders.createProvider({
+      ...oauth,
+      baseUrl: "bad url",
+      sonnetModel: "proxy-sonnet",
+      token: "sk-ant-oat01-0000-wxyz",
+    })
+    expect(created).toMatchObject({ credential: "oauth", tokenLast4: "wxyz", keyLast4: "", baseUrl: "", sonnetModel: "" })
+    expect(created.models).toEqual(["fable", "opus", "sonnet", "haiku"])
+    expect(JSON.stringify(await client.modelProviders.listProviders())).not.toContain("sk-ant-oat01")
+    const update = { ...oauth, providerId: created.providerId, name: "Renamed", env: [{ name: "REGION" }] }
+    await client.modelProviders.updateProvider(update)
+    expect(state.providers.find((p) => p.providerId === created.providerId)!.token).toBe("sk-ant-oat01-0000-wxyz")
+  })
+
+  it("need the other kind's secret to switch, and drop the old one", async () => {
+    const state = asOwner(seedState())
+    const { client } = backend(state)
+    const max = await client.modelProviders.getProvider({ providerId: "provider-claude-max" })
+    const update = { ...base, providerId: max.providerId, name: max.name, key: "", env: [] }
+    expect(await fieldOf(client.modelProviders.updateProvider(update))).toBe("api.key")
+    const switched = await client.modelProviders.updateProvider({ ...update, key: "sk-api-0000-abcd" })
+    expect(switched).toMatchObject({ credential: "api", keyLast4: "abcd", tokenLast4: "" })
+    const anthropic = await client.modelProviders.getProvider({ providerId: "provider-anthropic" })
+    const toOAuth = { ...base, credential: "oauth" as const, providerId: anthropic.providerId, name: anthropic.name, key: "", token: "", env: [] }
+    expect(await fieldOf(client.modelProviders.updateProvider(toOAuth))).toBe("oauth.token")
+    await client.modelProviders.updateProvider({ ...toOAuth, token: "sk-ant-oat01-efgh" })
+    expect(state.providers.find((p) => p.providerId === "provider-anthropic")).toMatchObject({
+      credential: "oauth",
+      key: "",
+      token: "sk-ant-oat01-efgh",
+    })
+  })
+
+  it("return the subscription's usage and resolved models, and drop resolutions of values no longer offered", async () => {
+    const state = asOwner(seedState())
+    const { client } = backend(state)
+    const max = await client.modelProviders.getProvider({ providerId: "provider-claude-max" })
+    expect(max.usage?.windows.map((w) => [w.name, w.status])).toEqual([
+      ["five_hour", "allowed"],
+      ["seven_day", "allowed_warning"],
+      ["seven_day_opus", "allowed"],
+      ["seven_day_oauth_apps", "allowed"],
+    ])
+    expect(max.resolvedModels.map((m) => [m.value, m.displayName])).toEqual([
+      ["fable", "Fable 5.2"],
+      ["opus", "Opus 5.5"],
+      ["sonnet", "Sonnet 5.5"],
+      ["haiku", "Haiku 5.5"],
+    ])
+    // Switched to an endpoint that maps opus to an id of its own: the opus entry goes.
+    state.providers.find((p) => p.providerId === "provider-claude-max")!.credential = "api"
+    state.providers.find((p) => p.providerId === "provider-claude-max")!.opusModel = "own-opus"
+    const after = await client.modelProviders.getProvider({ providerId: "provider-claude-max" })
+    expect(after.resolvedModels.map((m) => m.value)).toEqual(["fable", "sonnet", "haiku"])
+    expect(after.usage).toBeDefined()
+  })
+
+  it("nudge the lease's provider's usage up when a reply ends, starting a window past its reset over", async () => {
+    const T = Date.now()
+    const state = asOwner(seedState(T))
+    const { client } = createMockBackend({ state, latency: () => 0, now: () => T + 60_000, sessionTiming: { stepMs: 1, chunkMs: 1 } })
+    // palace-builder has no worker of its own: the session goes to cloud-runner, which uses the subscription.
+    const session = await client.sessions.createSession({ projectId: "palace", locationIndex: 0, clientRequestId: "k", model: "opus" })
+    await client.sessions.sendMessage({ sessionId: session.sessionId, clientMsgId: "m1", text: "hi" })
+    await vi.waitFor(async () => expect((await client.sessions.getSession({ sessionId: session.sessionId })).turnCount).toBe(1))
+    expect((await client.sessions.getSession({ sessionId: session.sessionId })).leaseProviderId).toBe("provider-claude-max")
+    await vi.waitFor(() =>
+      expect(state.providers.find((p) => p.providerId === "provider-claude-max")!.usage!.observedAtUnixMs).toBe(T + 60_000),
+    )
+    const usage = state.providers.find((p) => p.providerId === "provider-claude-max")!.usage!
+    expect(usage.windows.map((w) => [w.name, Number(w.utilization.toFixed(3)), w.status])).toEqual([
+      ["five_hour", 0.43, "allowed"],
+      ["seven_day", 0.805, "allowed_warning"],
+      ["seven_day_opus", 0.005, "allowed"],
+      ["seven_day_oauth_apps", 0.105, "allowed"],
+    ])
+    expect(usage.windows[2].resetsAtUnixMs).toBe(T + 60_000 + 7 * 24 * 3_600_000)
+    expect(usage.windows[0].resetsAtUnixMs).toBe(T + 2 * 3_600_000 + 14 * 60_000)
+    // An API provider without usage stays without.
+    expect(state.providers.find((p) => p.providerId === "provider-anthropic")!.usage).toBeUndefined()
+  })
+
+  it("tell a leased session's provider, its worker's when the lease recorded none", async () => {
+    const { client } = backend(asOwner(seedState()))
+    // e2e-speedup was seeded holding a lease on devbox, whose worker uses the team proxy.
+    const listed = await client.sessions.listSessions({})
+    expect(listed.find((s) => s.sessionId === "e2e-speedup")!.leaseProviderId).toBe("provider-proxy")
+    expect(listed.find((s) => s.sessionId === "golangci-v2")!.leaseProviderId).toBe("")
+    expect((await client.sessions.getSession({ sessionId: "e2e-speedup" })).leaseProviderId).toBe("provider-proxy")
   })
 
   it("choose a worker's provider, which the provider's workers then list", async () => {

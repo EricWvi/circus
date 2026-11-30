@@ -949,6 +949,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if op, ok := admit(rid); ok {
 				read(rid, op, sc.ListDevices())
 			}
+		case *circusv1.WorkerUplink_ProviderReport:
+			// One-way telemetry (request_id 0, no reply, no operation): the
+			// session service checks it and hands it to its background
+			// writer without waiting for the store. It never closes the link.
+			if sc != nil {
+				sc.Report(v.ProviderReport)
+			}
 		case *circusv1.WorkerUplink_Heartbeat:
 		default:
 			h.cfg.Logger.WarnContext(ctx, "worker protocol error closed link", "reason", "unexpected payload")

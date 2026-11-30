@@ -158,7 +158,7 @@ func (d *deviceNames) name(ctx context.Context, id string) (string, error) {
 
 // listSession is the Session of ListSessions: without config. A queued
 // session carries the scheduler's queue reason; every session, whether its
-// lease holder is disconnected.
+// lease holder is disconnected and its lease's provider.
 func (s *Service) listSession(sess store.Session) *circusv1.Session {
 	out := &circusv1.Session{
 		SessionId: sess.ID, State: protoState(sess.State), LastTurnOutcome: protoOutcome(sess.LastTurnOutcome),
@@ -166,6 +166,7 @@ func (s *Service) listSession(sess store.Session) *circusv1.Session {
 		ViewTruncated: sess.ViewTruncated, PinnedWorkerId: sess.PinnedWorkerID, ProjectId: sess.ProjectID,
 		Title: sess.Title, LastActivityAtUnixMs: sess.LastActivityAt, PendingApprovalCount: sess.PendingApprovalCount,
 		WorkerDisconnectedAtUnixMs: s.scheduler.WorkerDisconnectedAt(sess.ID),
+		LeaseProviderId:            sess.LeaseProviderID,
 	}
 	if sess.State == store.SessionQueued {
 		out.QueueReason = s.scheduler.QueueReason(sess.ID)
@@ -314,7 +315,9 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		if err != nil {
 			return err
 		}
-		old, err := tx.GetSessionByClientRequestID(ctx, p.ID, m.GetClientRequestId(), now)
+		// A replay returns the session as GetSession does, its lease
+		// (lease_provider_id) judged on the scheduler's clock.
+		old, err := tx.GetSessionByClientRequestID(ctx, p.ID, m.GetClientRequestId(), s.scheduler.Now().UnixMilli())
 		switch {
 		case err == nil:
 			if !old.MatchesCreate(m.LocationIndex, m.GetPinnedWorkerId(), cfg.GetModel(), cfg.GetEffort(), cfg.GetPermissionMode()) ||
@@ -628,7 +631,8 @@ func (s *Service) ListSessions(ctx context.Context, req *connect.Request[circusv
 	case size > maxSessionPage:
 		return nil, invalidField("page_size", "page size is larger than 1000")
 	}
-	filter := store.SessionFilter{Now: s.now().UnixMilli()}
+	// Leases (lease_provider_id) are judged on the scheduler's clock.
+	filter := store.SessionFilter{Now: s.scheduler.Now().UnixMilli()}
 	if m.GetPageToken() != "" {
 		var ok bool
 		if filter.After, ok = decodeCursor(m.GetPageToken()); !ok {
@@ -706,7 +710,8 @@ func (s *Service) GetSession(ctx context.Context, req *connect.Request[circusv1.
 	}
 	var out *circusv1.Session
 	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		sess, err := ownSession(ctx, tx, u, req.Msg.GetSessionId(), s.now().UnixMilli())
+		// Leases (lease_provider_id) are judged on the scheduler's clock.
+		sess, err := ownSession(ctx, tx, u, req.Msg.GetSessionId(), s.scheduler.Now().UnixMilli())
 		if err != nil {
 			return err
 		}
@@ -771,7 +776,9 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 				return err
 			}
 		}
-		sess, err := tx.GetSession(ctx, m.GetSessionId(), now)
+		// Read back with the lease (lease_provider_id) judged on the
+		// scheduler's clock, as GetSession does.
+		sess, err := tx.GetSession(ctx, m.GetSessionId(), s.scheduler.Now().UnixMilli())
 		if err != nil {
 			return err
 		}

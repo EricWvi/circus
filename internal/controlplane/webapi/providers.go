@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
@@ -26,7 +27,6 @@ const (
 
 var (
 	errProviderNotFound = errors.New("provider not found")
-	errUnreadableKey    = "the stored secrets cannot be decrypted; enter the key again"
 	errUnreadableValue  = "the stored secrets cannot be decrypted; enter every value again"
 )
 
@@ -39,6 +39,10 @@ type Scheduler interface {
 	// lost its last connection (Unix ms), 0 while it is connected, without
 	// a lease, or unknown.
 	WorkerDisconnectedAt(sessionID string) int64
+	// Now is the scheduler's clock. Session reads judge leases on it
+	// (Session.lease_provider_id), so the Web API and the scheduler agree
+	// on which lease is live.
+	Now() time.Time
 	// ProvidersChanged re-evaluates the user's queued sessions after one
 	// of the user's providers was created, changed or deleted.
 	ProvidersChanged(userID string)
@@ -50,8 +54,10 @@ type Scheduler interface {
 	RefreshWorkerAgents(ctx context.Context, workerID string) error
 }
 
-type noScheduler struct{}
+// noScheduler stands in without a scheduler; its clock is the Web API's.
+type noScheduler struct{ now func() time.Time }
 
+func (n noScheduler) Now() time.Time                                  { return n.now() }
 func (noScheduler) QueueReason(string) circusv1.QueueReason           { return 0 }
 func (noScheduler) WorkerDisconnectedAt(string) int64                 { return 0 }
 func (noScheduler) ProvidersChanged(string)                           {}
@@ -81,13 +87,18 @@ func protoScheme(s store.ProviderScheme) circusv1.Provider_ApiEndpoint_Scheme {
 func (s *Service) protoProvider(p store.Provider) *circusv1.Provider {
 	out := &circusv1.Provider{
 		ProviderId: p.ID, Name: p.Name, Kind: circusv1.Provider_KIND_CLAUDE_CODE,
-		Api: &circusv1.Provider_ApiEndpoint{
-			BaseUrl: p.BaseURL, Scheme: protoScheme(p.Scheme), KeyLast4: p.KeyLast4,
-			FableModel: p.FableModel, OpusModel: p.OpusModel, SonnetModel: p.SonnetModel, HaikuModel: p.HaikuModel,
-		},
 		WorkerIds: append([]string{}, p.WorkerIDs...), MaxSessions: uint32(max(p.MaxSessions, 0)), Models: p.Models(),
 		LeasedSessions: uint32(max(p.LeasedSessions, 0)), SecretsUnreadable: !s.secrets.Readable(p),
 		CreatedAtUnixMs: p.CreatedAt, UpdatedAtUnixMs: p.UpdatedAt,
+		Usage: providers.ProtoUsage(p.Usage), ResolvedModels: providers.ProtoResolved(p), ResolvedAtUnixMs: p.ResolvedAt,
+	}
+	if p.Credential == store.ProviderCredentialOAuth {
+		out.Credential = &circusv1.Provider_Oauth{Oauth: &circusv1.Provider_OAuthToken{TokenLast4: p.KeyLast4}}
+	} else {
+		out.Credential = &circusv1.Provider_Api{Api: &circusv1.Provider_ApiEndpoint{
+			BaseUrl: p.BaseURL, Scheme: protoScheme(p.Scheme), KeyLast4: p.KeyLast4,
+			FableModel: p.FableModel, OpusModel: p.OpusModel, SonnetModel: p.SonnetModel, HaikuModel: p.HaikuModel,
+		}}
 	}
 	for i, n := range p.EnvNames {
 		out.Env = append(out.Env, &circusv1.Provider_EnvVar{Name: n, ValueLast4: p.EnvLast4[i]})
@@ -300,20 +311,29 @@ func checkModel(m string) string {
 	return "model id has whitespace or control characters"
 }
 
-// checkKey returns why a nonempty key is refused, or "": longer than
-// store.MaxProviderKeyBytes, or holding anything but printable ASCII
-// (0x21 to 0x7E, so no space): the worker sends the key in an HTTP
-// header, which carries nothing else as typed.
-func checkKey(k string) string {
+// checkKey returns why a nonempty key or token (what) is refused, or "":
+// longer than store.MaxProviderKeyBytes, or holding anything but printable
+// ASCII (0x21 to 0x7E, so no space): the CLI sends it in an HTTP header,
+// which carries nothing else as typed.
+func checkKey(k, what string) string {
 	if len(k) > store.MaxProviderKeyBytes {
-		return "key is longer than 4096 bytes"
+		return what + " is longer than 4096 bytes"
 	}
 	for i := 0; i < len(k); i++ {
 		if k[i] < 0x21 || k[i] > 0x7e {
-			return "key may hold only printable ASCII, without spaces"
+			return what + " may hold only printable ASCII, without spaces"
 		}
 	}
 	return ""
+}
+
+// secretField is the request field of the key or token of credential c,
+// and what it is called in messages.
+func secretField(c store.ProviderCredential) (field, what string) {
+	if c == store.ProviderCredentialOAuth {
+		return "oauth.token", "token"
+	}
+	return "api.key", "key"
 }
 
 // envInput is one requested variable; value nil keeps the stored one.
@@ -326,7 +346,7 @@ type envInput struct {
 // secrets' merge, which needs the stored provider on update.
 type providerInput struct {
 	p   store.Provider // without secrets and their last four characters
-	key string         // "" keeps the stored key (update only)
+	key string         // the key or token; "" keeps the stored one (update only)
 	env []envInput
 }
 
@@ -344,35 +364,22 @@ func (s *Service) checkProvider(ctx context.Context, u store.User, m *circusv1.P
 	if m.GetKind() != circusv1.Provider_KIND_CLAUDE_CODE {
 		return in, invalidField("kind", "kind must be Claude Code")
 	}
-	api := m.GetApi()
-	if api == nil {
-		return in, invalidField("api", "an API endpoint is required")
-	}
-	if problem := checkBaseURL(api.GetBaseUrl()); problem != "" {
-		return in, invalidField("api.base_url", problem)
-	}
-	var scheme store.ProviderScheme
-	switch api.GetScheme() {
-	case circusv1.Provider_ApiEndpoint_SCHEME_X_API_KEY:
-		scheme = store.ProviderSchemeXAPIKey
-	case circusv1.Provider_ApiEndpoint_SCHEME_BEARER:
-		scheme = store.ProviderSchemeBearer
-	default:
-		return in, invalidField("api.scheme", "scheme must be x-api-key or bearer")
-	}
-	if create && api.GetKey() == "" {
-		return in, invalidField("api.key", "enter the key")
-	}
-	if problem := checkKey(api.GetKey()); problem != "" {
-		return in, invalidField("api.key", problem)
-	}
-	for _, f := range []struct{ field, v string }{
-		{"api.fable_model", api.GetFableModel()}, {"api.opus_model", api.GetOpusModel()},
-		{"api.sonnet_model", api.GetSonnetModel()}, {"api.haiku_model", api.GetHaikuModel()},
-	} {
-		if problem := checkModel(f.v); problem != "" {
-			return in, invalidField(f.field, problem)
+	in.p = store.Provider{UserID: u.ID, Name: name, Kind: store.ProviderKindClaudeCode, MaxSessions: int(m.GetMaxSessions())}
+	switch c := m.GetCredential().(type) {
+	case *circusv1.Provider_Api:
+		if err := checkEndpoint(c.Api, create, &in); err != nil {
+			return in, err
 		}
+	case *circusv1.Provider_Oauth:
+		in.p.Credential, in.key = store.ProviderCredentialOAuth, c.Oauth.GetToken()
+		if create && in.key == "" {
+			return in, invalidField("oauth.token", "enter the token")
+		}
+		if problem := checkKey(in.key, "token"); problem != "" {
+			return in, invalidField("oauth.token", problem)
+		}
+	default:
+		return in, invalidField("credential", "an API endpoint or an OAuth token is required")
 	}
 	if len(m.GetEnv()) > store.MaxProviderEnv {
 		return in, invalidField("env", fmt.Sprintf("at most %d variables", store.MaxProviderEnv))
@@ -381,6 +388,9 @@ func (s *Service) checkProvider(ctx context.Context, u store.User, m *circusv1.P
 	for i, e := range m.GetEnv() {
 		if problem := providers.CheckEnvName(e.GetName()); problem != "" {
 			return in, invalidField(envField(i, "name"), problem)
+		}
+		if in.p.Credential == store.ProviderCredentialOAuth && strings.HasPrefix(e.GetName(), providers.EnvAnthropicPrefix) {
+			return in, invalidField(envField(i, "name"), "an OAuth token provider uses Anthropic's endpoint: no ANTHROPIC_* variable")
 		}
 		if seen[e.GetName()] {
 			return in, invalidField(envField(i, "name"), "variable is listed twice")
@@ -402,14 +412,45 @@ func (s *Service) checkProvider(ctx context.Context, u store.User, m *circusv1.P
 	if m.GetMaxSessions() > store.MaxProviderMaxSessions {
 		return in, invalidField("max_sessions", fmt.Sprintf("max sessions is at most %d", store.MaxProviderMaxSessions))
 	}
-	in.key = api.GetKey()
-	in.p = store.Provider{
-		UserID: u.ID, Name: name, Kind: store.ProviderKindClaudeCode, BaseURL: api.GetBaseUrl(), Scheme: scheme,
-		FableModel: api.GetFableModel(), OpusModel: api.GetOpusModel(), SonnetModel: api.GetSonnetModel(),
-		HaikuModel:  api.GetHaikuModel(),
-		MaxSessions: int(m.GetMaxSessions()),
-	}
 	return in, nil
+}
+
+// checkEndpoint validates a requested API endpoint into in.
+func checkEndpoint(api *circusv1.Provider_ApiEndpoint, create bool, in *providerInput) error {
+	if api == nil {
+		return invalidField("api", "an API endpoint is required")
+	}
+	if problem := checkBaseURL(api.GetBaseUrl()); problem != "" {
+		return invalidField("api.base_url", problem)
+	}
+	var scheme store.ProviderScheme
+	switch api.GetScheme() {
+	case circusv1.Provider_ApiEndpoint_SCHEME_X_API_KEY:
+		scheme = store.ProviderSchemeXAPIKey
+	case circusv1.Provider_ApiEndpoint_SCHEME_BEARER:
+		scheme = store.ProviderSchemeBearer
+	default:
+		return invalidField("api.scheme", "scheme must be x-api-key or bearer")
+	}
+	if create && api.GetKey() == "" {
+		return invalidField("api.key", "enter the key")
+	}
+	if problem := checkKey(api.GetKey(), "key"); problem != "" {
+		return invalidField("api.key", problem)
+	}
+	for _, f := range []struct{ field, v string }{
+		{"api.fable_model", api.GetFableModel()}, {"api.opus_model", api.GetOpusModel()},
+		{"api.sonnet_model", api.GetSonnetModel()}, {"api.haiku_model", api.GetHaikuModel()},
+	} {
+		if problem := checkModel(f.v); problem != "" {
+			return invalidField(f.field, problem)
+		}
+	}
+	in.key = api.GetKey()
+	in.p.Credential, in.p.BaseURL, in.p.Scheme = store.ProviderCredentialAPI, api.GetBaseUrl(), scheme
+	in.p.FableModel, in.p.OpusModel = api.GetFableModel(), api.GetOpusModel()
+	in.p.SonnetModel, in.p.HaikuModel = api.GetSonnetModel(), api.GetHaikuModel()
+	return nil
 }
 
 // envBytes returns why the variables, with kept values from stored, are
@@ -431,15 +472,20 @@ func envBytes(env []envInput, stored providers.Secrets) string {
 }
 
 // seal completes in for provider id: the secrets merged with what is
-// stored (old, readable or not), sealed unless they did not change, and
-// their last four characters.
-func (s *Service) seal(id string, in providerInput, old providers.Secrets, oldSealed []byte, readable bool) (store.Provider, error) {
+// stored (old, readable or not, under credential oldCredential), sealed
+// unless they did not change, and their last four characters. A stored
+// key or token is kept only under the same credential.
+func (s *Service) seal(id string, in providerInput, oldCredential store.ProviderCredential, old providers.Secrets, oldSealed []byte, readable bool) (store.Provider, error) {
 	p := in.p
 	p.ID = id
 	next := providers.Secrets{Key: in.key}
 	if next.Key == "" {
-		if !readable {
-			return p, invalidField("api.key", errUnreadableKey)
+		field, what := secretField(p.Credential)
+		switch {
+		case oldCredential != p.Credential:
+			return p, invalidField(field, "enter the "+what+": the provider used another credential")
+		case !readable:
+			return p, invalidField(field, "the stored secrets cannot be decrypted; enter the "+what+" again")
 		}
 		next.Key = old.Key
 	}
@@ -514,7 +560,7 @@ func (s *Service) CreateProvider(ctx context.Context, req *connect.Request[circu
 	if err != nil {
 		return nil, s.internal(ctx, "provider id", err)
 	}
-	p, err := s.seal(id, in, providers.Secrets{}, nil, true)
+	p, err := s.seal(id, in, in.p.Credential, providers.Secrets{}, nil, true)
 	if err != nil {
 		return nil, s.providerError(ctx, "seal provider", err)
 	}
@@ -591,7 +637,7 @@ func (s *Service) UpdateProvider(ctx context.Context, req *connect.Request[circu
 			return store.ErrProviderStale
 		}
 		old, openErr := s.secrets.OpenProvider(cur)
-		p, err := s.seal(id, in, old, cur.Secrets, openErr == nil)
+		p, err := s.seal(id, in, cur.Credential, old, cur.Secrets, openErr == nil)
 		if err != nil {
 			return err
 		}

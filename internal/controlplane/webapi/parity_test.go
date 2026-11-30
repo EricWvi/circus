@@ -532,7 +532,7 @@ func runWebParityCase(t *testing.T, fn string, args []string) webParityCase {
 		checked(raw, checkBaseURL(raw))
 	case "checkProviderKey":
 		raw := arg(1)[0]
-		checked(raw, checkKey(raw))
+		checked(raw, checkKey(raw, "key"))
 	case "checkEnvName":
 		raw := arg(1)[0]
 		checked(raw, providers.CheckEnvName(raw))

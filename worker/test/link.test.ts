@@ -1,14 +1,14 @@
 import { once } from "node:events";
 import { create } from "@bufbuild/protobuf";
 import {
-  AcquireLeaseSchema, AppendTranscriptSchema, SessionReply_Rejected_Code, ReleaseLeaseSchema, ReleaseLease_Reason, WorkerEvent_Nudge_Reason as Reason,
+  AcquireLeaseSchema, AppendTranscriptSchema, ProviderReportSchema, SessionReply_Rejected_Code, ReleaseLeaseSchema, ReleaseLease_Reason, WorkerEvent_Nudge_Reason as Reason,
   WorkerUplinkSchema,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LinkLostError, TerminalLinkError, type ResumeOutcome, WorkerLink } from "../src/link/index.js";
+import { LinkLostError, MAX_QUEUED_REPORTS, TerminalLinkError, type ResumeOutcome, WorkerLink } from "../src/link/index.js";
 import { decodeEnvelope, measureUplink } from "../src/wire/codec.js";
 import { WireConnection } from "../src/wire/connection.js";
-import { workerEndpoint } from "../src/wire/socket.js";
+import { LinkSocket, workerEndpoint } from "../src/wire/socket.js";
 import { attach, hello, type Peer, serve, workerOptions } from "./peer.js";
 
 const release = { case: "releaseLease", value: create(ReleaseLeaseSchema, { reason: ReleaseLease_Reason.IDLE }) } as const;
@@ -37,6 +37,59 @@ describe("WorkerLink operations", () => {
 
   beforeEach(async () => { server = await serve(); });
   afterEach(async () => { await server.close(); });
+
+  it("queues at most MAX_QUEUED_REPORTS unwritten reports: a session operation still goes out behind them", async () => {
+    const link = server.link();
+    const attached = ready(link);
+    link.start();
+    const peer = await server.peers.take();
+    await initialize(peer);
+    await attached;
+    // The socket stops draining: its writes complete only when released.
+    const send = LinkSocket.prototype.send;
+    const held: Array<() => void> = [];
+    const stall = vi.spyOn(LinkSocket.prototype, "send").mockImplementation(function (this: LinkSocket, ...args: Parameters<LinkSocket["send"]>) {
+      held.push(() => send.apply(this, args));
+    });
+    const report = create(ProviderReportSchema, { sessionId: "s1", epoch: 3n, observedAtUnixMs: 1n,
+      usage: { windows: [{ name: "five_hour", utilization: 0.5, resetsAtUnixMs: 1n, status: 1 }] } });
+    let accepted = 0;
+    for (let i = 0; i < 300; i++) if (link.report(report)) accepted++;
+    expect(accepted).toBe(MAX_QUEUED_REPORTS);
+    const op = link.session("s0", 1n, release).then(() => "ok", (error: unknown) => String(error));
+    // The socket drains again.
+    stall.mockRestore();
+    for (const write of held.splice(0)) write();
+    for (let i = 0; i < MAX_QUEUED_REPORTS; i++) expect((await peer.receive()).payload.case).toBe("providerReport");
+    const request = await peer.receive();
+    expect(request.payload.case).toBe("session");
+    peer.ok(request.requestId);
+    expect(await op).toBe("ok");
+    // Written, the reports free their room.
+    expect(link.report(report)).toBe(true);
+    expect((await peer.receive()).payload.case).toBe("providerReport");
+    await link.close();
+  });
+
+  it("sends a provider report one-way, with request ID 0 and no operation, only while connected", async () => {
+    const link = server.link();
+    const report = create(ProviderReportSchema, { sessionId: "s1", epoch: 3n, observedAtUnixMs: 1n, models: [{ value: "opus", modelId: "m", displayName: "M" }] });
+    expect(link.report(report)).toBe(false); // not connected yet: dropped
+    const attached = ready(link);
+    link.start();
+    const peer = await server.peers.take();
+    await initialize(peer);
+    await attached;
+    expect(link.report(report)).toBe(true);
+    expect(await peer.receive()).toMatchObject({ requestId: 0n, payload: { case: "providerReport", value: { sessionId: "s1", epoch: 3n } } });
+    // It holds no operation slot: 63 operations still fit beside Attach.
+    const requests = Array.from({ length: 63 }, (_, i) => link.session("s" + i, 1n, release));
+    for (let i = 0; i < 63; i++) expect((await peer.receive()).payload.case).toBe("session");
+    for (let id = 3n; id < 66n; id++) peer.ok(id);
+    await Promise.all(requests);
+    await link.close();
+    expect(link.report(report)).toBe(false);
+  });
 
   it("accounts for Attach, rejects excess work, and reuses a slot behind Unwatch", async () => {
     const link = server.link();

@@ -27,11 +27,21 @@ const (
 func fakeProvider(name string) *circusv1.Provider {
 	return &circusv1.Provider{
 		Name: name, Kind: circusv1.Provider_KIND_CLAUDE_CODE,
-		Api: &circusv1.Provider_ApiEndpoint{BaseUrl: "https://gateway.example/v1", Scheme: circusv1.Provider_ApiEndpoint_SCHEME_BEARER,
-			Key: fakeKey, FableModel: "fable-fake", OpusModel: "opus-fake", SonnetModel: "sonnet-fake"},
+		Credential: &circusv1.Provider_Api{Api: &circusv1.Provider_ApiEndpoint{BaseUrl: "https://gateway.example/v1", Scheme: circusv1.Provider_ApiEndpoint_SCHEME_BEARER,
+			Key: fakeKey, FableModel: "fable-fake", OpusModel: "opus-fake", SonnetModel: "sonnet-fake"}},
 		Env:         []*circusv1.Provider_EnvVar{{Name: "FAKE_TOKEN", Value: proto.String(fakeValue)}, {Name: "EMPTY", Value: proto.String("")}},
 		MaxSessions: 2,
 	}
+}
+
+// The fake OAuth tokens of these tests.
+const (
+	fakeToken  = "sk-ant-oat01-fake-token-QRST"
+	fakeToken2 = "sk-ant-oat01-fake-other-LMNO"
+)
+
+func oauthToken(token string) *circusv1.Provider_Oauth {
+	return &circusv1.Provider_Oauth{Oauth: &circusv1.Provider_OAuthToken{Token: token}}
 }
 
 // fakeModels are the models fakeProvider offers.
@@ -113,7 +123,7 @@ func noSecrets(t *testing.T, m proto.Message) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{fakeKey, fakeValue, fakeKey2} {
+	for _, secret := range []string{fakeKey, fakeValue, fakeKey2, fakeToken, fakeToken2} {
 		if bytes.Contains(bin, []byte(secret)) || bytes.Contains(js, []byte(secret)) {
 			t.Fatalf("response holds a secret: %s", js)
 		}
@@ -131,8 +141,8 @@ func TestProviderCRUD(t *testing.T) {
 	created := super.mustProvider(t, in)
 	want := &circusv1.Provider{
 		ProviderId: created.GetProviderId(), Name: "Gateway", Kind: circusv1.Provider_KIND_CLAUDE_CODE,
-		Api: &circusv1.Provider_ApiEndpoint{BaseUrl: "https://gateway.example/v1", Scheme: circusv1.Provider_ApiEndpoint_SCHEME_BEARER,
-			KeyLast4: "6789", FableModel: "fable-fake", OpusModel: "opus-fake", SonnetModel: "sonnet-fake"},
+		Credential: &circusv1.Provider_Api{Api: &circusv1.Provider_ApiEndpoint{BaseUrl: "https://gateway.example/v1", Scheme: circusv1.Provider_ApiEndpoint_SCHEME_BEARER,
+			KeyLast4: "6789", FableModel: "fable-fake", OpusModel: "opus-fake", SonnetModel: "sonnet-fake"}},
 		Env:         []*circusv1.Provider_EnvVar{{Name: "FAKE_TOKEN", ValueLast4: "XYZW"}, {Name: "EMPTY"}},
 		MaxSessions: 2, Models: fakeModels,
 		CreatedAtUnixMs: h.clock.Load(), UpdatedAtUnixMs: h.clock.Load(),
@@ -180,7 +190,7 @@ func TestProviderCRUD(t *testing.T) {
 	// alias models.
 	h.clock.Add(10)
 	up := fakeProvider("Gateway")
-	up.ProviderId, up.Api.Key, up.Api.HaikuModel = created.GetProviderId(), "", "haiku-fake"
+	up.ProviderId, up.GetApi().Key, up.GetApi().HaikuModel = created.GetProviderId(), "", "haiku-fake"
 	up.Env = []*circusv1.Provider_EnvVar{{Name: "EMPTY", Value: proto.String("now-set")}, {Name: "FAKE_TOKEN"}}
 	updated, err := super.updateProvider(t, up, proto.Int64(created.GetUpdatedAtUnixMs()))
 	if err != nil {
@@ -254,23 +264,34 @@ func TestProviderValidation(t *testing.T) {
 		{"name", func(p *circusv1.Provider) { p.Name = strings.Repeat("n", 65) }},
 		{"name", func(p *circusv1.Provider) { p.Name = "a\tb" }},
 		{"kind", func(p *circusv1.Provider) { p.Kind = circusv1.Provider_KIND_UNSPECIFIED }},
-		{"api", func(p *circusv1.Provider) { p.Api = nil }},
-		{"api.base_url", func(p *circusv1.Provider) { p.Api.BaseUrl = "ftp://host/" }},
-		{"api.base_url", func(p *circusv1.Provider) { p.Api.BaseUrl = "/relative" }},
-		{"api.base_url", func(p *circusv1.Provider) { p.Api.BaseUrl = "https://user:pw@host/" }},
-		{"api.base_url", func(p *circusv1.Provider) { p.Api.BaseUrl = "https://host/?q=1" }},
-		{"api.base_url", func(p *circusv1.Provider) { p.Api.BaseUrl = "https://host/#frag" }},
-		{"api.base_url", func(p *circusv1.Provider) { p.Api.BaseUrl = "https://host/" + strings.Repeat("p", 2048) }},
-		{"api.scheme", func(p *circusv1.Provider) { p.Api.Scheme = circusv1.Provider_ApiEndpoint_SCHEME_UNSPECIFIED }},
-		{"api.key", func(p *circusv1.Provider) { p.Api.Key = "" }},
-		{"api.key", func(p *circusv1.Provider) { p.Api.Key = strings.Repeat("k", 4097) }},
-		{"api.key", func(p *circusv1.Provider) { p.Api.Key = "sk-fake\n" }},
-		{"api.base_url", func(p *circusv1.Provider) { p.Api.BaseUrl = "https://host:99999" }},
+		{"credential", func(p *circusv1.Provider) { p.Credential = nil }},
+		{"oauth.token", func(p *circusv1.Provider) { p.Credential = &circusv1.Provider_Oauth{} }},
+		{"oauth.token", func(p *circusv1.Provider) { p.Credential = oauthToken("") }},
+		{"oauth.token", func(p *circusv1.Provider) { p.Credential = oauthToken(strings.Repeat("t", 4097)) }},
+		{"oauth.token", func(p *circusv1.Provider) { p.Credential = oauthToken("sk-ant-oat01 fake") }},
+		{"env[0].name", func(p *circusv1.Provider) {
+			p.Credential, p.Env[0].Name = oauthToken(fakeToken), "CLAUDE_CODE_OAUTH_TOKEN"
+		}},
+		{"env[1].name", func(p *circusv1.Provider) { p.Credential, p.Env[1].Name = oauthToken(fakeToken), "ANTHROPIC_MODEL" }},
+		{"env[0].name", func(p *circusv1.Provider) {
+			p.Credential, p.Env[0].Name = oauthToken(fakeToken), "ANTHROPIC_SMALL_FAST_MODEL"
+		}},
+		{"api.base_url", func(p *circusv1.Provider) { p.GetApi().BaseUrl = "ftp://host/" }},
+		{"api.base_url", func(p *circusv1.Provider) { p.GetApi().BaseUrl = "/relative" }},
+		{"api.base_url", func(p *circusv1.Provider) { p.GetApi().BaseUrl = "https://user:pw@host/" }},
+		{"api.base_url", func(p *circusv1.Provider) { p.GetApi().BaseUrl = "https://host/?q=1" }},
+		{"api.base_url", func(p *circusv1.Provider) { p.GetApi().BaseUrl = "https://host/#frag" }},
+		{"api.base_url", func(p *circusv1.Provider) { p.GetApi().BaseUrl = "https://host/" + strings.Repeat("p", 2048) }},
+		{"api.scheme", func(p *circusv1.Provider) { p.GetApi().Scheme = circusv1.Provider_ApiEndpoint_SCHEME_UNSPECIFIED }},
+		{"api.key", func(p *circusv1.Provider) { p.GetApi().Key = "" }},
+		{"api.key", func(p *circusv1.Provider) { p.GetApi().Key = strings.Repeat("k", 4097) }},
+		{"api.key", func(p *circusv1.Provider) { p.GetApi().Key = "sk-fake\n" }},
+		{"api.base_url", func(p *circusv1.Provider) { p.GetApi().BaseUrl = "https://host:99999" }},
 		{"env[0].name", func(p *circusv1.Provider) { p.Env[0].Name = "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST" }},
-		{"api.fable_model", func(p *circusv1.Provider) { p.Api.FableModel = "tab\tsep" }},
-		{"api.opus_model", func(p *circusv1.Provider) { p.Api.OpusModel = "has space" }},
-		{"api.sonnet_model", func(p *circusv1.Provider) { p.Api.SonnetModel = strings.Repeat("m", 257) }},
-		{"api.haiku_model", func(p *circusv1.Provider) { p.Api.HaikuModel = "ctl\x01" }},
+		{"api.fable_model", func(p *circusv1.Provider) { p.GetApi().FableModel = "tab\tsep" }},
+		{"api.opus_model", func(p *circusv1.Provider) { p.GetApi().OpusModel = "has space" }},
+		{"api.sonnet_model", func(p *circusv1.Provider) { p.GetApi().SonnetModel = strings.Repeat("m", 257) }},
+		{"api.haiku_model", func(p *circusv1.Provider) { p.GetApi().HaikuModel = "ctl\x01" }},
 		{"env", func(p *circusv1.Provider) { p.Env = manyEnv }},
 		{"env", func(p *circusv1.Provider) { p.Env = bigEnv }},
 		{"env[1].name", func(p *circusv1.Provider) { p.Env[1].Name = "lower" }},
@@ -289,9 +310,12 @@ func TestProviderValidation(t *testing.T) {
 	}
 	// The largest valid provider passes.
 	big := fakeProvider("Big")
-	big.Api.Key, big.MaxSessions = strings.Repeat("k", 4096), 1024
+	big.GetApi().Key, big.MaxSessions = strings.Repeat("k", 4096), 1024
 	big.Env = []*circusv1.Provider_EnvVar{{Name: "A", Value: proto.String(strings.Repeat("a", 64<<10-2))}, {Name: "B", Value: proto.String("")}}
 	super.mustProvider(t, big)
+	bigToken := fakeProvider("Big token")
+	bigToken.Credential = oauthToken(strings.Repeat("t", 4096))
+	super.mustProvider(t, bigToken)
 
 	// provider_id.
 	_, err := super.getProvider(t, strings.Repeat("p", 129))
@@ -308,7 +332,7 @@ func TestProviderValidation(t *testing.T) {
 	super.mustProvider(t, fakeProvider("Dup"))
 	_, err = super.createProvider(t, fakeProvider("DUP"))
 	wantField(t, err, connect.CodeAlreadyExists, "name")
-	for i := 2; i < store.MaxProvidersPerUser; i++ {
+	for i := 3; i < store.MaxProvidersPerUser; i++ { // Big, Big token and Dup exist
 		super.mustProvider(t, fakeProvider(fmt.Sprintf("P%d", i)))
 	}
 	_, err = super.createProvider(t, fakeProvider("One too many"))
@@ -404,6 +428,156 @@ func TestSetWorkerAgentProvider(t *testing.T) {
 	}
 }
 
+// openSecrets returns provider id's stored secrets, opened.
+func openSecrets(t *testing.T, h *harness, id string) providers.Secrets {
+	t.Helper()
+	stored, err := h.st.GetProvider(t.Context(), h.owner.ID, id, h.clock.Load())
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets, err := h.box.OpenProvider(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return secrets
+}
+
+// TestProviderOAuth: a provider's credential is an OAuth token, write-only
+// like a key, offering the four aliases; an update keeps the token when
+// it is left empty, and switching credentials needs the other's secret.
+func TestProviderOAuth(t *testing.T) {
+	h, super := newHarness(t)
+	in := fakeProvider("Subscription")
+	in.Credential = oauthToken(fakeToken)
+	created := super.mustProvider(t, in)
+	want := &circusv1.Provider{
+		ProviderId: created.GetProviderId(), Name: "Subscription", Kind: circusv1.Provider_KIND_CLAUDE_CODE,
+		Credential:  &circusv1.Provider_Oauth{Oauth: &circusv1.Provider_OAuthToken{TokenLast4: "QRST"}},
+		Env:         []*circusv1.Provider_EnvVar{{Name: "FAKE_TOKEN", ValueLast4: "XYZW"}, {Name: "EMPTY"}},
+		MaxSessions: 2, Models: []string{"fable", "opus", "sonnet", "haiku"},
+		CreatedAtUnixMs: h.clock.Load(), UpdatedAtUnixMs: h.clock.Load(),
+	}
+	if !proto.Equal(created, want) {
+		t.Fatalf("created %v\nwant %v", created, want)
+	}
+	if got := openSecrets(t, h, created.GetProviderId()); got.Key != fakeToken {
+		t.Fatal("token not stored")
+	}
+
+	// An empty token keeps the stored one.
+	h.clock.Add(10)
+	up := proto.CloneOf(in)
+	up.ProviderId, up.Credential, up.MaxSessions = created.GetProviderId(), oauthToken(""), 3
+	got, err := super.updateProvider(t, up, nil)
+	if err != nil || got.GetOauth().GetTokenLast4() != "QRST" || got.GetMaxSessions() != 3 {
+		t.Fatalf("kept %v, %v", got, err)
+	}
+	if openSecrets(t, h, created.GetProviderId()).Key != fakeToken {
+		t.Fatal("kept token changed")
+	}
+
+	// To an endpoint: its key is required, the token is not kept.
+	toAPI := fakeProvider("Subscription")
+	toAPI.ProviderId, toAPI.GetApi().Key = created.GetProviderId(), ""
+	_, err = super.updateProvider(t, toAPI, nil)
+	wantField(t, err, connect.CodeInvalidArgument, "api.key")
+	toAPI.GetApi().Key = fakeKey
+	got, err = super.updateProvider(t, toAPI, nil)
+	if err != nil || got.GetApi().GetKeyLast4() != "6789" || !slices.Equal(got.GetModels(), fakeModels) {
+		t.Fatalf("to api %v, %v", got, err)
+	}
+	// An endpoint's ANTHROPIC_* variable does not come along to a token.
+	toAPI.GetApi().Key = ""
+	toAPI.Env = append(toAPI.Env, &circusv1.Provider_EnvVar{Name: "ANTHROPIC_MODEL", Value: proto.String("gateway-model")})
+	if _, err := super.updateProvider(t, toAPI, nil); err != nil {
+		t.Fatal(err)
+	}
+	withModel := proto.CloneOf(up)
+	withModel.Credential = oauthToken(fakeToken2)
+	withModel.Env = []*circusv1.Provider_EnvVar{{Name: "FAKE_TOKEN"}, {Name: "EMPTY"}, {Name: "ANTHROPIC_MODEL"}}
+	_, err = super.updateProvider(t, withModel, nil)
+	wantField(t, err, connect.CodeInvalidArgument, "env[2].name")
+	// And back: the key is not kept as a token.
+	_, err = super.updateProvider(t, up, nil)
+	wantField(t, err, connect.CodeInvalidArgument, "oauth.token")
+	up.Credential = oauthToken(fakeToken2)
+	got, err = super.updateProvider(t, up, nil)
+	if err != nil || got.GetOauth().GetTokenLast4() != "LMNO" || got.GetApi() != nil {
+		t.Fatalf("to oauth %v, %v", got, err)
+	}
+	if openSecrets(t, h, created.GetProviderId()).Key != fakeToken2 {
+		t.Fatal("new token not stored")
+	}
+
+	// Unreadable secrets need the token again.
+	stored, err := h.st.GetProvider(t.Context(), h.owner.ID, created.GetProviderId(), h.clock.Load())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := providers.NewBox(bytes.Repeat([]byte{9}, providers.KeyBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Secrets, err = other.Seal(stored.ID, providers.Secrets{Key: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.st.UpdateProvider(t.Context(), h.owner.ID, stored, nil); err != nil {
+		t.Fatal(err)
+	}
+	up.Credential = oauthToken("")
+	_, err = super.updateProvider(t, up, nil)
+	wantField(t, err, connect.CodeInvalidArgument, "oauth.token")
+}
+
+// TestProviderReportsShown: the usage and resolved models CLIs reported
+// are shown, the resolved models only for values the provider still
+// offers, in the order of its models; neither moves updated_at.
+func TestProviderReportsShown(t *testing.T) {
+	h, super := newHarness(t)
+	p := super.mustProvider(t, fakeProvider("Gateway"))
+	if p.GetUsage() != nil || p.GetResolvedModels() != nil || p.GetResolvedAtUnixMs() != 0 {
+		t.Fatalf("reports before any: %v", p)
+	}
+	ctx := t.Context()
+	usage := store.ProviderUsage{ObservedAt: 1000, Windows: []store.UsageWindow{
+		{Name: "five_hour", Utilization: 0.5, ResetsAt: 2000, Status: store.UsageAllowedWarning},
+		{Name: "seven_day", Utilization: 0.25},
+	}}
+	if _, err := h.st.SetProviderUsage(ctx, p.GetProviderId(), usage); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.st.SetProviderResolvedModels(ctx, p.GetProviderId(), []store.ResolvedModel{
+		{Value: "haiku", ModelID: "claude-haiku-5-5", DisplayName: "Haiku 5.5"},
+		{Value: "opus-fake", ModelID: "opus-fake", DisplayName: "opus-fake"},
+	}, 3000); err != nil {
+		t.Fatal(err)
+	}
+	got, err := super.getProvider(t, p.GetProviderId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantUsage := &circusv1.ProviderUsage{ObservedAtUnixMs: 1000, Windows: []*circusv1.ProviderUsage_Window{
+		{Name: "five_hour", Utilization: 0.5, ResetsAtUnixMs: 2000, Status: circusv1.ProviderUsage_Window_STATUS_ALLOWED_WARNING},
+		{Name: "seven_day", Utilization: 0.25},
+	}}
+	wantResolved := []*circusv1.ResolvedModel{
+		{Value: "opus-fake", ModelId: "opus-fake", DisplayName: "opus-fake"},
+		{Value: "haiku", ModelId: "claude-haiku-5-5", DisplayName: "Haiku 5.5"},
+	}
+	if !proto.Equal(got.GetUsage(), wantUsage) || got.GetResolvedAtUnixMs() != 3000 || got.GetUpdatedAtUnixMs() != p.GetUpdatedAtUnixMs() ||
+		!slices.EqualFunc(got.GetResolvedModels(), wantResolved, func(a, b *circusv1.ResolvedModel) bool { return proto.Equal(a, b) }) {
+		t.Fatalf("reports %v", got)
+	}
+	// The haiku alias becomes a model id: its resolution is not shown.
+	up := fakeProvider("Gateway")
+	up.ProviderId, up.GetApi().Key, up.GetApi().HaikuModel = p.GetProviderId(), "", "haiku-fake"
+	got, err = super.updateProvider(t, up, nil)
+	if err != nil || len(got.GetResolvedModels()) != 1 || got.GetResolvedModels()[0].GetValue() != "opus-fake" ||
+		!proto.Equal(got.GetUsage(), wantUsage) {
+		t.Fatalf("after update %v, %v", got, err)
+	}
+}
+
 func TestProviderUnreadableSecrets(t *testing.T) {
 	h, super := newHarness(t)
 	p := super.mustProvider(t, fakeProvider("Gateway"))
@@ -431,10 +605,10 @@ func TestProviderUnreadableSecrets(t *testing.T) {
 	}
 	// An update must enter the key and every value again.
 	up := fakeProvider("Gateway")
-	up.ProviderId, up.Api.Key = p.GetProviderId(), ""
+	up.ProviderId, up.GetApi().Key = p.GetProviderId(), ""
 	_, err = super.updateProvider(t, up, nil)
 	wantField(t, err, connect.CodeInvalidArgument, "api.key")
-	up.Api.Key = fakeKey2
+	up.GetApi().Key = fakeKey2
 	up.Env[1].Value = nil
 	_, err = super.updateProvider(t, up, nil)
 	wantField(t, err, connect.CodeInvalidArgument, "env[1].value")
@@ -501,7 +675,7 @@ func TestCreateSessionModelAndEffort(t *testing.T) {
 	// both are at most 256 bytes without whitespace or control
 	// characters.
 	long := fakeProvider("Long ids")
-	long.Api.OpusModel = strings.Repeat("o", 256)
+	long.GetApi().OpusModel = strings.Repeat("o", 256)
 	offered := super.mustProvider(t, long).GetModels()
 	for _, m := range offered {
 		if s, err := create(&circusv1.SessionConfig{Model: m}); err != nil || s.GetConfig().GetModel() != m {
@@ -660,6 +834,33 @@ func TestSessionQueueReason(t *testing.T) {
 		if s.GetSessionId() == queued.GetSessionId() && s.GetQueueReason() != circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE {
 			t.Fatalf("listed %v", s)
 		}
+	}
+}
+
+// TestSessionLeaseProvider: GetSession and ListSessions tell the
+// provider of the session's lease live at the time of the read, as stored
+// (so right after a control-plane restart too), and none once it expired.
+func TestSessionLeaseProvider(t *testing.T) {
+	h, super := newHarness(t)
+	_, sess := sessionSetup(t, h, super)
+	id := sess.GetSessionId()
+	if got := super.getSession(t, id); got.GetLeaseProviderId() != "" {
+		t.Fatalf("without a lease %v", got)
+	}
+	h.lease(t, id) // expires in an hour
+	if got := super.getSession(t, id); got.GetLeaseProviderId() != "lease-provider" {
+		t.Fatalf("get %v", got)
+	}
+	resp, err := super.sessions.ListSessions(t.Context(), connect.NewRequest(&circusv1.ListSessionsRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.Msg.GetSessions(); len(got) != 1 || got[0].GetLeaseProviderId() != "lease-provider" {
+		t.Fatalf("listed %v", got)
+	}
+	h.clock.Add(3_600_000)
+	if got := super.getSession(t, id); got.GetLeaseProviderId() != "" {
+		t.Fatalf("after the lease expired %v", got)
 	}
 }
 

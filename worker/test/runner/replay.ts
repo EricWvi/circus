@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type {
-  HookCallback, HookJSONOutput, Options, PermissionResult, Query, SDKUserMessage, SessionStore,
+  HookCallback, HookJSONOutput, ModelInfo, Options, PermissionResult, Query, SDKUserMessage, SessionStore,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { TaskOutput } from "../../src/runner/bgtasks.js";
 import type { QueryFactory } from "../../src/runner/runner.js";
@@ -85,6 +85,10 @@ export class ReplayQuery {
   outputReading = 0;
   /** Every stopTask call's task id. */
   readonly stopped: string[] = [];
+  /** Answers supportedModels(); unset, the CLI lists no model. */
+  models?: () => ModelInfo[] | Promise<ModelInfo[]>;
+  /** How many times supportedModels() was called. */
+  modelCalls = 0;
   /** Runs inside stopTask before it resolves, as the CLI ends the task first (task_updated, task_notification). */
   onStopTask?: (taskId: string, q: ReplayQuery) => void | Promise<void>;
   readonly sessionId: string;
@@ -291,6 +295,12 @@ export class ReplayQuery {
       this.outputReading--;
       this.#notify();
     }
+  }
+
+  async supportedModels(): Promise<ModelInfo[]> {
+    this.modelCalls++;
+    this.#notify();
+    return this.models ? await this.models() : [];
   }
 
   async stopTask(taskId: string): Promise<void> {

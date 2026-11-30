@@ -119,6 +119,58 @@ func (Provider_ApiEndpoint_Scheme) EnumDescriptor() ([]byte, []int) {
 	return file_circus_v1_provider_proto_rawDescGZIP(), []int{0, 0, 0}
 }
 
+type ProviderUsage_Window_Status int32
+
+const (
+	ProviderUsage_Window_STATUS_UNSPECIFIED     ProviderUsage_Window_Status = 0
+	ProviderUsage_Window_STATUS_ALLOWED         ProviderUsage_Window_Status = 1
+	ProviderUsage_Window_STATUS_ALLOWED_WARNING ProviderUsage_Window_Status = 2
+	ProviderUsage_Window_STATUS_REJECTED        ProviderUsage_Window_Status = 3
+)
+
+// Enum value maps for ProviderUsage_Window_Status.
+var (
+	ProviderUsage_Window_Status_name = map[int32]string{
+		0: "STATUS_UNSPECIFIED",
+		1: "STATUS_ALLOWED",
+		2: "STATUS_ALLOWED_WARNING",
+		3: "STATUS_REJECTED",
+	}
+	ProviderUsage_Window_Status_value = map[string]int32{
+		"STATUS_UNSPECIFIED":     0,
+		"STATUS_ALLOWED":         1,
+		"STATUS_ALLOWED_WARNING": 2,
+		"STATUS_REJECTED":        3,
+	}
+)
+
+func (x ProviderUsage_Window_Status) Enum() *ProviderUsage_Window_Status {
+	p := new(ProviderUsage_Window_Status)
+	*p = x
+	return p
+}
+
+func (x ProviderUsage_Window_Status) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ProviderUsage_Window_Status) Descriptor() protoreflect.EnumDescriptor {
+	return file_circus_v1_provider_proto_enumTypes[2].Descriptor()
+}
+
+func (ProviderUsage_Window_Status) Type() protoreflect.EnumType {
+	return &file_circus_v1_provider_proto_enumTypes[2]
+}
+
+func (x ProviderUsage_Window_Status) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ProviderUsage_Window_Status.Descriptor instead.
+func (ProviderUsage_Window_Status) EnumDescriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{1, 0, 0}
+}
+
 type Provider struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	ProviderId string                 `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
@@ -126,9 +178,15 @@ type Provider struct {
 	// per user ignoring case.
 	Name string        `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	Kind Provider_Kind `protobuf:"varint,3,opt,name=kind,proto3,enum=circus.v1.Provider_Kind" json:"kind,omitempty"`
-	// Required. (An OAuth token credential may come later.)
-	Api *Provider_ApiEndpoint `protobuf:"bytes,4,opt,name=api,proto3" json:"api,omitempty"`
-	Env []*Provider_EnvVar    `protobuf:"bytes,5,rep,name=env,proto3" json:"env,omitempty"`
+	// Required: one of them. An update may switch between them; switching to
+	// the other needs its secret (api.key or oauth.token).
+	//
+	// Types that are valid to be assigned to Credential:
+	//
+	//	*Provider_Api
+	//	*Provider_Oauth
+	Credential isProvider_Credential `protobuf_oneof:"credential"`
+	Env        []*Provider_EnvVar    `protobuf:"bytes,5,rep,name=env,proto3" json:"env,omitempty"`
 	// Output only: the workers whose agent of this provider's kind uses it
 	// (MachineService.SetWorkerAgentProvider), ordered by worker id. Ignored
 	// in requests.
@@ -144,18 +202,32 @@ type Provider struct {
 	SecretsUnreadable bool  `protobuf:"varint,10,opt,name=secrets_unreadable,json=secretsUnreadable,proto3" json:"secrets_unreadable,omitempty"`
 	CreatedAtUnixMs   int64 `protobuf:"varint,11,opt,name=created_at_unix_ms,json=createdAtUnixMs,proto3" json:"created_at_unix_ms,omitempty"`
 	// The version of every field except worker_ids, leased_sessions,
-	// secrets_unreadable and models; moves forward on each change that
-	// changes something.
+	// secrets_unreadable, models, usage and resolved_models; moves forward on
+	// each change that changes something.
 	UpdatedAtUnixMs int64 `protobuf:"varint,12,opt,name=updated_at_unix_ms,json=updatedAtUnixMs,proto3" json:"updated_at_unix_ms,omitempty"`
 	// Output only: the models this provider offers, the values a session's
 	// SessionConfig.model may take to run with it. For each of the fable,
-	// opus, sonnet and haiku aliases in that order: the configured model id
-	// (api.fable_model ...), else the alias itself ("fable", "opus",
-	// "sonnet", "haiku"), which Claude Code resolves to its default model.
-	// Distinct, first occurrence kept.
-	Models        []string `protobuf:"bytes,13,rep,name=models,proto3" json:"models,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// opus, sonnet and haiku aliases in that order: with api, the configured
+	// model id (api.fable_model ...), else the alias itself ("fable", "opus",
+	// "sonnet", "haiku"), which Claude Code resolves to its default model;
+	// with oauth, always the four aliases. Distinct, first occurrence kept.
+	Models []string `protobuf:"bytes,13,rep,name=models,proto3" json:"models,omitempty"`
+	// Output only: the account's usage windows as a CLI running with this
+	// provider last reported them (worker_link ProviderReport). Unset
+	// until one did. Shown as stored, however old: a window whose
+	// resets_at_unix_ms has passed is unknown.
+	Usage *ProviderUsage `protobuf:"bytes,15,opt,name=usage,proto3" json:"usage,omitempty"`
+	// Output only: what the aliases among models resolved to in the CLI that
+	// last reported them, in the order of models; empty until a CLI started
+	// with this provider. Entries for values that are not in models any more
+	// are dropped. Different workers' CLIs may resolve differently; the last
+	// report wins.
+	ResolvedModels []*ResolvedModel `protobuf:"bytes,16,rep,name=resolved_models,json=resolvedModels,proto3" json:"resolved_models,omitempty"`
+	// Output only: when the CLI that reported resolved_models learned them
+	// (ProviderReport.observed_at_unix_ms); zero until then.
+	ResolvedAtUnixMs int64 `protobuf:"varint,17,opt,name=resolved_at_unix_ms,json=resolvedAtUnixMs,proto3" json:"resolved_at_unix_ms,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Provider) Reset() {
@@ -209,9 +281,27 @@ func (x *Provider) GetKind() Provider_Kind {
 	return Provider_KIND_UNSPECIFIED
 }
 
+func (x *Provider) GetCredential() isProvider_Credential {
+	if x != nil {
+		return x.Credential
+	}
+	return nil
+}
+
 func (x *Provider) GetApi() *Provider_ApiEndpoint {
 	if x != nil {
-		return x.Api
+		if x, ok := x.Credential.(*Provider_Api); ok {
+			return x.Api
+		}
+	}
+	return nil
+}
+
+func (x *Provider) GetOauth() *Provider_OAuthToken {
+	if x != nil {
+		if x, ok := x.Credential.(*Provider_Oauth); ok {
+			return x.Oauth
+		}
 	}
 	return nil
 }
@@ -272,6 +362,167 @@ func (x *Provider) GetModels() []string {
 	return nil
 }
 
+func (x *Provider) GetUsage() *ProviderUsage {
+	if x != nil {
+		return x.Usage
+	}
+	return nil
+}
+
+func (x *Provider) GetResolvedModels() []*ResolvedModel {
+	if x != nil {
+		return x.ResolvedModels
+	}
+	return nil
+}
+
+func (x *Provider) GetResolvedAtUnixMs() int64 {
+	if x != nil {
+		return x.ResolvedAtUnixMs
+	}
+	return 0
+}
+
+type isProvider_Credential interface {
+	isProvider_Credential()
+}
+
+type Provider_Api struct {
+	Api *Provider_ApiEndpoint `protobuf:"bytes,4,opt,name=api,proto3,oneof"`
+}
+
+type Provider_Oauth struct {
+	Oauth *Provider_OAuthToken `protobuf:"bytes,14,opt,name=oauth,proto3,oneof"`
+}
+
+func (*Provider_Api) isProvider_Credential() {}
+
+func (*Provider_Oauth) isProvider_Credential() {}
+
+// ProviderUsage is a subscription's rate-limit windows, from the CLI's
+// rate_limit_event (its unified windows).
+type ProviderUsage struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// When the worker received the event (set from
+	// ProviderReport.observed_at_unix_ms). A report older than the stored one
+	// is ignored.
+	ObservedAtUnixMs int64 `protobuf:"varint,1,opt,name=observed_at_unix_ms,json=observedAtUnixMs,proto3" json:"observed_at_unix_ms,omitempty"`
+	// At most 16, distinct names, in the order the CLI gave them.
+	Windows       []*ProviderUsage_Window `protobuf:"bytes,2,rep,name=windows,proto3" json:"windows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProviderUsage) Reset() {
+	*x = ProviderUsage{}
+	mi := &file_circus_v1_provider_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProviderUsage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProviderUsage) ProtoMessage() {}
+
+func (x *ProviderUsage) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProviderUsage.ProtoReflect.Descriptor instead.
+func (*ProviderUsage) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ProviderUsage) GetObservedAtUnixMs() int64 {
+	if x != nil {
+		return x.ObservedAtUnixMs
+	}
+	return 0
+}
+
+func (x *ProviderUsage) GetWindows() []*ProviderUsage_Window {
+	if x != nil {
+		return x.Windows
+	}
+	return nil
+}
+
+// ResolvedModel is what one of a provider's model values resolves to in the
+// CLI (the SDK's supportedModels()).
+type ResolvedModel struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A value of Provider.models, at most 256 bytes.
+	Value string `protobuf:"bytes,1,opt,name=value,proto3" json:"value,omitempty"`
+	// The model id it resolves to ("claude-opus-5-5"), at most 256 bytes.
+	ModelId string `protobuf:"bytes,2,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	// The name to show ("Opus 5.5"): the CLI's description up to " · ", else
+	// model_id. At most 128 bytes.
+	DisplayName   string `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolvedModel) Reset() {
+	*x = ResolvedModel{}
+	mi := &file_circus_v1_provider_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolvedModel) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolvedModel) ProtoMessage() {}
+
+func (x *ResolvedModel) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolvedModel.ProtoReflect.Descriptor instead.
+func (*ResolvedModel) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ResolvedModel) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *ResolvedModel) GetModelId() string {
+	if x != nil {
+		return x.ModelId
+	}
+	return ""
+}
+
+func (x *ResolvedModel) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
 type CreateProviderRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// provider_id and the output-only fields are ignored. api.key and every
@@ -283,7 +534,7 @@ type CreateProviderRequest struct {
 
 func (x *CreateProviderRequest) Reset() {
 	*x = CreateProviderRequest{}
-	mi := &file_circus_v1_provider_proto_msgTypes[1]
+	mi := &file_circus_v1_provider_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -295,7 +546,7 @@ func (x *CreateProviderRequest) String() string {
 func (*CreateProviderRequest) ProtoMessage() {}
 
 func (x *CreateProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[1]
+	mi := &file_circus_v1_provider_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -308,7 +559,7 @@ func (x *CreateProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProviderRequest.ProtoReflect.Descriptor instead.
 func (*CreateProviderRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{1}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CreateProviderRequest) GetProvider() *Provider {
@@ -327,7 +578,7 @@ type CreateProviderResponse struct {
 
 func (x *CreateProviderResponse) Reset() {
 	*x = CreateProviderResponse{}
-	mi := &file_circus_v1_provider_proto_msgTypes[2]
+	mi := &file_circus_v1_provider_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -339,7 +590,7 @@ func (x *CreateProviderResponse) String() string {
 func (*CreateProviderResponse) ProtoMessage() {}
 
 func (x *CreateProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[2]
+	mi := &file_circus_v1_provider_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -352,7 +603,7 @@ func (x *CreateProviderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProviderResponse.ProtoReflect.Descriptor instead.
 func (*CreateProviderResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{2}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *CreateProviderResponse) GetProvider() *Provider {
@@ -370,7 +621,7 @@ type ListProvidersRequest struct {
 
 func (x *ListProvidersRequest) Reset() {
 	*x = ListProvidersRequest{}
-	mi := &file_circus_v1_provider_proto_msgTypes[3]
+	mi := &file_circus_v1_provider_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -382,7 +633,7 @@ func (x *ListProvidersRequest) String() string {
 func (*ListProvidersRequest) ProtoMessage() {}
 
 func (x *ListProvidersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[3]
+	mi := &file_circus_v1_provider_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -395,7 +646,7 @@ func (x *ListProvidersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProvidersRequest.ProtoReflect.Descriptor instead.
 func (*ListProvidersRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{3}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{5}
 }
 
 type ListProvidersResponse struct {
@@ -407,7 +658,7 @@ type ListProvidersResponse struct {
 
 func (x *ListProvidersResponse) Reset() {
 	*x = ListProvidersResponse{}
-	mi := &file_circus_v1_provider_proto_msgTypes[4]
+	mi := &file_circus_v1_provider_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -419,7 +670,7 @@ func (x *ListProvidersResponse) String() string {
 func (*ListProvidersResponse) ProtoMessage() {}
 
 func (x *ListProvidersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[4]
+	mi := &file_circus_v1_provider_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -432,7 +683,7 @@ func (x *ListProvidersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProvidersResponse.ProtoReflect.Descriptor instead.
 func (*ListProvidersResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{4}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListProvidersResponse) GetProviders() []*Provider {
@@ -451,7 +702,7 @@ type GetProviderRequest struct {
 
 func (x *GetProviderRequest) Reset() {
 	*x = GetProviderRequest{}
-	mi := &file_circus_v1_provider_proto_msgTypes[5]
+	mi := &file_circus_v1_provider_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -463,7 +714,7 @@ func (x *GetProviderRequest) String() string {
 func (*GetProviderRequest) ProtoMessage() {}
 
 func (x *GetProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[5]
+	mi := &file_circus_v1_provider_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -476,7 +727,7 @@ func (x *GetProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProviderRequest.ProtoReflect.Descriptor instead.
 func (*GetProviderRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{5}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetProviderRequest) GetProviderId() string {
@@ -495,7 +746,7 @@ type GetProviderResponse struct {
 
 func (x *GetProviderResponse) Reset() {
 	*x = GetProviderResponse{}
-	mi := &file_circus_v1_provider_proto_msgTypes[6]
+	mi := &file_circus_v1_provider_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -507,7 +758,7 @@ func (x *GetProviderResponse) String() string {
 func (*GetProviderResponse) ProtoMessage() {}
 
 func (x *GetProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[6]
+	mi := &file_circus_v1_provider_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -520,7 +771,7 @@ func (x *GetProviderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProviderResponse.ProtoReflect.Descriptor instead.
 func (*GetProviderResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{6}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetProviderResponse) GetProvider() *Provider {
@@ -550,7 +801,7 @@ type UpdateProviderRequest struct {
 
 func (x *UpdateProviderRequest) Reset() {
 	*x = UpdateProviderRequest{}
-	mi := &file_circus_v1_provider_proto_msgTypes[7]
+	mi := &file_circus_v1_provider_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -562,7 +813,7 @@ func (x *UpdateProviderRequest) String() string {
 func (*UpdateProviderRequest) ProtoMessage() {}
 
 func (x *UpdateProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[7]
+	mi := &file_circus_v1_provider_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -575,7 +826,7 @@ func (x *UpdateProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateProviderRequest.ProtoReflect.Descriptor instead.
 func (*UpdateProviderRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{7}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *UpdateProviderRequest) GetProvider() *Provider {
@@ -601,7 +852,7 @@ type UpdateProviderResponse struct {
 
 func (x *UpdateProviderResponse) Reset() {
 	*x = UpdateProviderResponse{}
-	mi := &file_circus_v1_provider_proto_msgTypes[8]
+	mi := &file_circus_v1_provider_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -613,7 +864,7 @@ func (x *UpdateProviderResponse) String() string {
 func (*UpdateProviderResponse) ProtoMessage() {}
 
 func (x *UpdateProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[8]
+	mi := &file_circus_v1_provider_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -626,7 +877,7 @@ func (x *UpdateProviderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateProviderResponse.ProtoReflect.Descriptor instead.
 func (*UpdateProviderResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{8}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *UpdateProviderResponse) GetProvider() *Provider {
@@ -645,7 +896,7 @@ type DeleteProviderRequest struct {
 
 func (x *DeleteProviderRequest) Reset() {
 	*x = DeleteProviderRequest{}
-	mi := &file_circus_v1_provider_proto_msgTypes[9]
+	mi := &file_circus_v1_provider_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -657,7 +908,7 @@ func (x *DeleteProviderRequest) String() string {
 func (*DeleteProviderRequest) ProtoMessage() {}
 
 func (x *DeleteProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[9]
+	mi := &file_circus_v1_provider_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -670,7 +921,7 @@ func (x *DeleteProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteProviderRequest.ProtoReflect.Descriptor instead.
 func (*DeleteProviderRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{9}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DeleteProviderRequest) GetProviderId() string {
@@ -688,7 +939,7 @@ type DeleteProviderResponse struct {
 
 func (x *DeleteProviderResponse) Reset() {
 	*x = DeleteProviderResponse{}
-	mi := &file_circus_v1_provider_proto_msgTypes[10]
+	mi := &file_circus_v1_provider_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -700,7 +951,7 @@ func (x *DeleteProviderResponse) String() string {
 func (*DeleteProviderResponse) ProtoMessage() {}
 
 func (x *DeleteProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[10]
+	mi := &file_circus_v1_provider_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -713,7 +964,7 @@ func (x *DeleteProviderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteProviderResponse.ProtoReflect.Descriptor instead.
 func (*DeleteProviderResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{10}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{12}
 }
 
 // An Anthropic-compatible API endpoint and key.
@@ -744,7 +995,7 @@ type Provider_ApiEndpoint struct {
 
 func (x *Provider_ApiEndpoint) Reset() {
 	*x = Provider_ApiEndpoint{}
-	mi := &file_circus_v1_provider_proto_msgTypes[11]
+	mi := &file_circus_v1_provider_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -756,7 +1007,7 @@ func (x *Provider_ApiEndpoint) String() string {
 func (*Provider_ApiEndpoint) ProtoMessage() {}
 
 func (x *Provider_ApiEndpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[11]
+	mi := &file_circus_v1_provider_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -828,6 +1079,68 @@ func (x *Provider_ApiEndpoint) GetFableModel() string {
 	return ""
 }
 
+// A Claude subscription's long-lived OAuth token, as `claude setup-token`
+// prints it (valid for a year, no refresh token). Sets
+// CLAUDE_CODE_OAUTH_TOKEN and no ANTHROPIC_* variable: the CLI uses
+// Anthropic's endpoint. Such a provider offers the fable, opus, sonnet and
+// haiku aliases (see models; resolved_models tells what they resolve to).
+// An expired or revoked token is not detected: the CLI's authentication
+// error ends the turn.
+type Provider_OAuthToken struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Write-only: 1 to 4096 bytes on create; empty in responses, and empty
+	// on update keeps the stored token.
+	Token string `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	// Output only: the token's last four characters.
+	TokenLast4    string `protobuf:"bytes,2,opt,name=token_last4,json=tokenLast4,proto3" json:"token_last4,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Provider_OAuthToken) Reset() {
+	*x = Provider_OAuthToken{}
+	mi := &file_circus_v1_provider_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Provider_OAuthToken) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Provider_OAuthToken) ProtoMessage() {}
+
+func (x *Provider_OAuthToken) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Provider_OAuthToken.ProtoReflect.Descriptor instead.
+func (*Provider_OAuthToken) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{0, 1}
+}
+
+func (x *Provider_OAuthToken) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *Provider_OAuthToken) GetTokenLast4() string {
+	if x != nil {
+		return x.TokenLast4
+	}
+	return ""
+}
+
 // A custom environment variable for the CLI. The name matches
 // [A-Z_][A-Z0-9_]* (at most 128 bytes) and is none of CLAUDE_CONFIG_DIR,
 // HOME, PATH, CIRCUS_*, CLAUDE_CODE_OAUTH_TOKEN,
@@ -853,7 +1166,7 @@ type Provider_EnvVar struct {
 
 func (x *Provider_EnvVar) Reset() {
 	*x = Provider_EnvVar{}
-	mi := &file_circus_v1_provider_proto_msgTypes[12]
+	mi := &file_circus_v1_provider_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -865,7 +1178,7 @@ func (x *Provider_EnvVar) String() string {
 func (*Provider_EnvVar) ProtoMessage() {}
 
 func (x *Provider_EnvVar) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[12]
+	mi := &file_circus_v1_provider_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -878,7 +1191,7 @@ func (x *Provider_EnvVar) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Provider_EnvVar.ProtoReflect.Descriptor instead.
 func (*Provider_EnvVar) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{0, 1}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{0, 2}
 }
 
 func (x *Provider_EnvVar) GetName() string {
@@ -902,17 +1215,93 @@ func (x *Provider_EnvVar) GetValueLast4() string {
 	return ""
 }
 
+type ProviderUsage_Window struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The CLI's window name, 1 to 64 bytes of [a-z0-9_]: "five_hour",
+	// "seven_day", "seven_day_opus", "seven_day_sonnet" and the like. Names
+	// the Web does not know are not shown.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The fraction used, 0 to 1 (the CLI's utilization; values above 1 are
+	// stored as 1).
+	Utilization float64 `protobuf:"fixed64,2,opt,name=utilization,proto3" json:"utilization,omitempty"`
+	// Zero when the CLI gave none.
+	ResetsAtUnixMs int64                       `protobuf:"varint,3,opt,name=resets_at_unix_ms,json=resetsAtUnixMs,proto3" json:"resets_at_unix_ms,omitempty"`
+	Status         ProviderUsage_Window_Status `protobuf:"varint,4,opt,name=status,proto3,enum=circus.v1.ProviderUsage_Window_Status" json:"status,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ProviderUsage_Window) Reset() {
+	*x = ProviderUsage_Window{}
+	mi := &file_circus_v1_provider_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProviderUsage_Window) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProviderUsage_Window) ProtoMessage() {}
+
+func (x *ProviderUsage_Window) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProviderUsage_Window.ProtoReflect.Descriptor instead.
+func (*ProviderUsage_Window) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{1, 0}
+}
+
+func (x *ProviderUsage_Window) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ProviderUsage_Window) GetUtilization() float64 {
+	if x != nil {
+		return x.Utilization
+	}
+	return 0
+}
+
+func (x *ProviderUsage_Window) GetResetsAtUnixMs() int64 {
+	if x != nil {
+		return x.ResetsAtUnixMs
+	}
+	return 0
+}
+
+func (x *ProviderUsage_Window) GetStatus() ProviderUsage_Window_Status {
+	if x != nil {
+		return x.Status
+	}
+	return ProviderUsage_Window_STATUS_UNSPECIFIED
+}
+
 var File_circus_v1_provider_proto protoreflect.FileDescriptor
 
 const file_circus_v1_provider_proto_rawDesc = "" +
 	"\n" +
-	"\x18circus/v1/provider.proto\x12\tcircus.v1\"\xed\a\n" +
+	"\x18circus/v1/provider.proto\x12\tcircus.v1\"\x9c\n" +
+	"\n" +
 	"\bProvider\x12\x1f\n" +
 	"\vprovider_id\x18\x01 \x01(\tR\n" +
 	"providerId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +
-	"\x04kind\x18\x03 \x01(\x0e2\x18.circus.v1.Provider.KindR\x04kind\x121\n" +
-	"\x03api\x18\x04 \x01(\v2\x1f.circus.v1.Provider.ApiEndpointR\x03api\x12,\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x18.circus.v1.Provider.KindR\x04kind\x123\n" +
+	"\x03api\x18\x04 \x01(\v2\x1f.circus.v1.Provider.ApiEndpointH\x00R\x03api\x126\n" +
+	"\x05oauth\x18\x0e \x01(\v2\x1e.circus.v1.Provider.OAuthTokenH\x00R\x05oauth\x12,\n" +
 	"\x03env\x18\x05 \x03(\v2\x1a.circus.v1.Provider.EnvVarR\x03env\x12\x1d\n" +
 	"\n" +
 	"worker_ids\x18\x06 \x03(\tR\tworkerIds\x12!\n" +
@@ -922,7 +1311,10 @@ const file_circus_v1_provider_proto_rawDesc = "" +
 	" \x01(\bR\x11secretsUnreadable\x12+\n" +
 	"\x12created_at_unix_ms\x18\v \x01(\x03R\x0fcreatedAtUnixMs\x12+\n" +
 	"\x12updated_at_unix_ms\x18\f \x01(\x03R\x0fupdatedAtUnixMs\x12\x16\n" +
-	"\x06models\x18\r \x03(\tR\x06models\x1a\xe6\x02\n" +
+	"\x06models\x18\r \x03(\tR\x06models\x12.\n" +
+	"\x05usage\x18\x0f \x01(\v2\x18.circus.v1.ProviderUsageR\x05usage\x12A\n" +
+	"\x0fresolved_models\x18\x10 \x03(\v2\x18.circus.v1.ResolvedModelR\x0eresolvedModels\x12-\n" +
+	"\x13resolved_at_unix_ms\x18\x11 \x01(\x03R\x10resolvedAtUnixMs\x1a\xe6\x02\n" +
 	"\vApiEndpoint\x12\x19\n" +
 	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12>\n" +
 	"\x06scheme\x18\x02 \x01(\x0e2&.circus.v1.Provider.ApiEndpoint.SchemeR\x06scheme\x12\x10\n" +
@@ -938,7 +1330,12 @@ const file_circus_v1_provider_proto_rawDesc = "" +
 	"\x06Scheme\x12\x16\n" +
 	"\x12SCHEME_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10SCHEME_X_API_KEY\x10\x01\x12\x11\n" +
-	"\rSCHEME_BEARER\x10\x02\x1ab\n" +
+	"\rSCHEME_BEARER\x10\x02\x1aC\n" +
+	"\n" +
+	"OAuthToken\x12\x14\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\x12\x1f\n" +
+	"\vtoken_last4\x18\x02 \x01(\tR\n" +
+	"tokenLast4\x1ab\n" +
 	"\x06EnvVar\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
 	"\x05value\x18\x02 \x01(\tH\x00R\x05value\x88\x01\x01\x12\x1f\n" +
@@ -947,8 +1344,27 @@ const file_circus_v1_provider_proto_rawDesc = "" +
 	"\x06_value\"2\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
-	"\x10KIND_CLAUDE_CODE\x10\x01J\x04\b\b\x10\tR\n" +
-	"is_default\"H\n" +
+	"\x10KIND_CLAUDE_CODE\x10\x01B\f\n" +
+	"\n" +
+	"credentialJ\x04\b\b\x10\tR\n" +
+	"is_default\"\x8c\x03\n" +
+	"\rProviderUsage\x12-\n" +
+	"\x13observed_at_unix_ms\x18\x01 \x01(\x03R\x10observedAtUnixMs\x129\n" +
+	"\awindows\x18\x02 \x03(\v2\x1f.circus.v1.ProviderUsage.WindowR\awindows\x1a\x90\x02\n" +
+	"\x06Window\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vutilization\x18\x02 \x01(\x01R\vutilization\x12)\n" +
+	"\x11resets_at_unix_ms\x18\x03 \x01(\x03R\x0eresetsAtUnixMs\x12>\n" +
+	"\x06status\x18\x04 \x01(\x0e2&.circus.v1.ProviderUsage.Window.StatusR\x06status\"e\n" +
+	"\x06Status\x12\x16\n" +
+	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
+	"\x0eSTATUS_ALLOWED\x10\x01\x12\x1a\n" +
+	"\x16STATUS_ALLOWED_WARNING\x10\x02\x12\x13\n" +
+	"\x0fSTATUS_REJECTED\x10\x03\"c\n" +
+	"\rResolvedModel\x12\x14\n" +
+	"\x05value\x18\x01 \x01(\tR\x05value\x12\x19\n" +
+	"\bmodel_id\x18\x02 \x01(\tR\amodelId\x12!\n" +
+	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\"H\n" +
 	"\x15CreateProviderRequest\x12/\n" +
 	"\bprovider\x18\x01 \x01(\v2\x13.circus.v1.ProviderR\bprovider\"I\n" +
 	"\x16CreateProviderResponse\x12/\n" +
@@ -990,51 +1406,61 @@ func file_circus_v1_provider_proto_rawDescGZIP() []byte {
 	return file_circus_v1_provider_proto_rawDescData
 }
 
-var file_circus_v1_provider_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_circus_v1_provider_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_circus_v1_provider_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_circus_v1_provider_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_circus_v1_provider_proto_goTypes = []any{
 	(Provider_Kind)(0),               // 0: circus.v1.Provider.Kind
 	(Provider_ApiEndpoint_Scheme)(0), // 1: circus.v1.Provider.ApiEndpoint.Scheme
-	(*Provider)(nil),                 // 2: circus.v1.Provider
-	(*CreateProviderRequest)(nil),    // 3: circus.v1.CreateProviderRequest
-	(*CreateProviderResponse)(nil),   // 4: circus.v1.CreateProviderResponse
-	(*ListProvidersRequest)(nil),     // 5: circus.v1.ListProvidersRequest
-	(*ListProvidersResponse)(nil),    // 6: circus.v1.ListProvidersResponse
-	(*GetProviderRequest)(nil),       // 7: circus.v1.GetProviderRequest
-	(*GetProviderResponse)(nil),      // 8: circus.v1.GetProviderResponse
-	(*UpdateProviderRequest)(nil),    // 9: circus.v1.UpdateProviderRequest
-	(*UpdateProviderResponse)(nil),   // 10: circus.v1.UpdateProviderResponse
-	(*DeleteProviderRequest)(nil),    // 11: circus.v1.DeleteProviderRequest
-	(*DeleteProviderResponse)(nil),   // 12: circus.v1.DeleteProviderResponse
-	(*Provider_ApiEndpoint)(nil),     // 13: circus.v1.Provider.ApiEndpoint
-	(*Provider_EnvVar)(nil),          // 14: circus.v1.Provider.EnvVar
+	(ProviderUsage_Window_Status)(0), // 2: circus.v1.ProviderUsage.Window.Status
+	(*Provider)(nil),                 // 3: circus.v1.Provider
+	(*ProviderUsage)(nil),            // 4: circus.v1.ProviderUsage
+	(*ResolvedModel)(nil),            // 5: circus.v1.ResolvedModel
+	(*CreateProviderRequest)(nil),    // 6: circus.v1.CreateProviderRequest
+	(*CreateProviderResponse)(nil),   // 7: circus.v1.CreateProviderResponse
+	(*ListProvidersRequest)(nil),     // 8: circus.v1.ListProvidersRequest
+	(*ListProvidersResponse)(nil),    // 9: circus.v1.ListProvidersResponse
+	(*GetProviderRequest)(nil),       // 10: circus.v1.GetProviderRequest
+	(*GetProviderResponse)(nil),      // 11: circus.v1.GetProviderResponse
+	(*UpdateProviderRequest)(nil),    // 12: circus.v1.UpdateProviderRequest
+	(*UpdateProviderResponse)(nil),   // 13: circus.v1.UpdateProviderResponse
+	(*DeleteProviderRequest)(nil),    // 14: circus.v1.DeleteProviderRequest
+	(*DeleteProviderResponse)(nil),   // 15: circus.v1.DeleteProviderResponse
+	(*Provider_ApiEndpoint)(nil),     // 16: circus.v1.Provider.ApiEndpoint
+	(*Provider_OAuthToken)(nil),      // 17: circus.v1.Provider.OAuthToken
+	(*Provider_EnvVar)(nil),          // 18: circus.v1.Provider.EnvVar
+	(*ProviderUsage_Window)(nil),     // 19: circus.v1.ProviderUsage.Window
 }
 var file_circus_v1_provider_proto_depIdxs = []int32{
 	0,  // 0: circus.v1.Provider.kind:type_name -> circus.v1.Provider.Kind
-	13, // 1: circus.v1.Provider.api:type_name -> circus.v1.Provider.ApiEndpoint
-	14, // 2: circus.v1.Provider.env:type_name -> circus.v1.Provider.EnvVar
-	2,  // 3: circus.v1.CreateProviderRequest.provider:type_name -> circus.v1.Provider
-	2,  // 4: circus.v1.CreateProviderResponse.provider:type_name -> circus.v1.Provider
-	2,  // 5: circus.v1.ListProvidersResponse.providers:type_name -> circus.v1.Provider
-	2,  // 6: circus.v1.GetProviderResponse.provider:type_name -> circus.v1.Provider
-	2,  // 7: circus.v1.UpdateProviderRequest.provider:type_name -> circus.v1.Provider
-	2,  // 8: circus.v1.UpdateProviderResponse.provider:type_name -> circus.v1.Provider
-	1,  // 9: circus.v1.Provider.ApiEndpoint.scheme:type_name -> circus.v1.Provider.ApiEndpoint.Scheme
-	3,  // 10: circus.v1.ProviderService.CreateProvider:input_type -> circus.v1.CreateProviderRequest
-	5,  // 11: circus.v1.ProviderService.ListProviders:input_type -> circus.v1.ListProvidersRequest
-	7,  // 12: circus.v1.ProviderService.GetProvider:input_type -> circus.v1.GetProviderRequest
-	9,  // 13: circus.v1.ProviderService.UpdateProvider:input_type -> circus.v1.UpdateProviderRequest
-	11, // 14: circus.v1.ProviderService.DeleteProvider:input_type -> circus.v1.DeleteProviderRequest
-	4,  // 15: circus.v1.ProviderService.CreateProvider:output_type -> circus.v1.CreateProviderResponse
-	6,  // 16: circus.v1.ProviderService.ListProviders:output_type -> circus.v1.ListProvidersResponse
-	8,  // 17: circus.v1.ProviderService.GetProvider:output_type -> circus.v1.GetProviderResponse
-	10, // 18: circus.v1.ProviderService.UpdateProvider:output_type -> circus.v1.UpdateProviderResponse
-	12, // 19: circus.v1.ProviderService.DeleteProvider:output_type -> circus.v1.DeleteProviderResponse
-	15, // [15:20] is the sub-list for method output_type
-	10, // [10:15] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	16, // 1: circus.v1.Provider.api:type_name -> circus.v1.Provider.ApiEndpoint
+	17, // 2: circus.v1.Provider.oauth:type_name -> circus.v1.Provider.OAuthToken
+	18, // 3: circus.v1.Provider.env:type_name -> circus.v1.Provider.EnvVar
+	4,  // 4: circus.v1.Provider.usage:type_name -> circus.v1.ProviderUsage
+	5,  // 5: circus.v1.Provider.resolved_models:type_name -> circus.v1.ResolvedModel
+	19, // 6: circus.v1.ProviderUsage.windows:type_name -> circus.v1.ProviderUsage.Window
+	3,  // 7: circus.v1.CreateProviderRequest.provider:type_name -> circus.v1.Provider
+	3,  // 8: circus.v1.CreateProviderResponse.provider:type_name -> circus.v1.Provider
+	3,  // 9: circus.v1.ListProvidersResponse.providers:type_name -> circus.v1.Provider
+	3,  // 10: circus.v1.GetProviderResponse.provider:type_name -> circus.v1.Provider
+	3,  // 11: circus.v1.UpdateProviderRequest.provider:type_name -> circus.v1.Provider
+	3,  // 12: circus.v1.UpdateProviderResponse.provider:type_name -> circus.v1.Provider
+	1,  // 13: circus.v1.Provider.ApiEndpoint.scheme:type_name -> circus.v1.Provider.ApiEndpoint.Scheme
+	2,  // 14: circus.v1.ProviderUsage.Window.status:type_name -> circus.v1.ProviderUsage.Window.Status
+	6,  // 15: circus.v1.ProviderService.CreateProvider:input_type -> circus.v1.CreateProviderRequest
+	8,  // 16: circus.v1.ProviderService.ListProviders:input_type -> circus.v1.ListProvidersRequest
+	10, // 17: circus.v1.ProviderService.GetProvider:input_type -> circus.v1.GetProviderRequest
+	12, // 18: circus.v1.ProviderService.UpdateProvider:input_type -> circus.v1.UpdateProviderRequest
+	14, // 19: circus.v1.ProviderService.DeleteProvider:input_type -> circus.v1.DeleteProviderRequest
+	7,  // 20: circus.v1.ProviderService.CreateProvider:output_type -> circus.v1.CreateProviderResponse
+	9,  // 21: circus.v1.ProviderService.ListProviders:output_type -> circus.v1.ListProvidersResponse
+	11, // 22: circus.v1.ProviderService.GetProvider:output_type -> circus.v1.GetProviderResponse
+	13, // 23: circus.v1.ProviderService.UpdateProvider:output_type -> circus.v1.UpdateProviderResponse
+	15, // 24: circus.v1.ProviderService.DeleteProvider:output_type -> circus.v1.DeleteProviderResponse
+	20, // [20:25] is the sub-list for method output_type
+	15, // [15:20] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_provider_proto_init() }
@@ -1042,15 +1468,19 @@ func file_circus_v1_provider_proto_init() {
 	if File_circus_v1_provider_proto != nil {
 		return
 	}
-	file_circus_v1_provider_proto_msgTypes[7].OneofWrappers = []any{}
-	file_circus_v1_provider_proto_msgTypes[12].OneofWrappers = []any{}
+	file_circus_v1_provider_proto_msgTypes[0].OneofWrappers = []any{
+		(*Provider_Api)(nil),
+		(*Provider_Oauth)(nil),
+	}
+	file_circus_v1_provider_proto_msgTypes[9].OneofWrappers = []any{}
+	file_circus_v1_provider_proto_msgTypes[15].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_provider_proto_rawDesc), len(file_circus_v1_provider_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   13,
+			NumEnums:      3,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

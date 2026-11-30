@@ -25,6 +25,12 @@
 //	/fake ledger <json>     Change the lease's ledger snapshot: a JSON array of
 //	                        operations on paths relative to it, one device call
 //	                        each (see ledgerOp).
+//
+// Like the real worker, it reports what its scripted CLI learns about the
+// lease's provider (provider.go): after each CLI start, what the aliases
+// the provider offers as such resolve to (fable to claude-fable-5-2 "Fable
+// 5.2", and so on), and with each reply five_hour and seven_day usage
+// windows whose utilization moves a little from reply to reply.
 package fakeworker
 
 import (
@@ -34,6 +40,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
@@ -154,6 +161,8 @@ type worker struct {
 	// reports are agent statuses waiting to be sent, in order.
 	reports []*pb.AgentStatus
 	wg      sync.WaitGroup
+	// replies counts the replies of every session, for the usage reported.
+	replies atomic.Int64
 	// agents joins the agent goroutines (uninstall, reports), which wait
 	// for connections: never joined with the sessions.
 	agents sync.WaitGroup

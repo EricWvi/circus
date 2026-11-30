@@ -740,9 +740,14 @@ type Session struct {
 	// applied to the snapshot (unless problems of the snapshot, which the
 	// agent is told to fix, stop that); FAILED does not hold turns: the
 	// session runs without a ledger.
-	Ledger        *SessionLedgerStatus `protobuf:"bytes,18,opt,name=ledger,proto3" json:"ledger,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Ledger *SessionLedgerStatus `protobuf:"bytes,18,opt,name=ledger,proto3" json:"ledger,omitempty"`
+	// The provider of the session's current lease (the one its CLI runs
+	// with), to show its usage and resolved models; empty while no lease is
+	// held. Not announced live: read it with GetSession (or ListSessions)
+	// when it is needed.
+	LeaseProviderId string `protobuf:"bytes,19,opt,name=lease_provider_id,json=leaseProviderId,proto3" json:"lease_provider_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -892,6 +897,13 @@ func (x *Session) GetLedger() *SessionLedgerStatus {
 		return x.Ledger
 	}
 	return nil
+}
+
+func (x *Session) GetLeaseProviderId() string {
+	if x != nil {
+		return x.LeaseProviderId
+	}
+	return ""
 }
 
 // SessionEvent is the user-facing view, not the authoritative transcript.
@@ -2578,7 +2590,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x06effort\x18\a \x01(\tR\x06effort\x1a/\n" +
 	"\x03Cwd\x12\x16\n" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12\x10\n" +
-	"\x03cwd\x18\x02 \x01(\tR\x03cwd\"\xb9\a\n" +
+	"\x03cwd\x18\x02 \x01(\tR\x03cwd\"\xe5\a\n" +
 	"\aSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12.\n" +
@@ -2600,7 +2612,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\tworkspace\x18\x0e \x01(\v2\x1a.circus.v1.WorkspaceStatusR\tworkspace\x129\n" +
 	"\fqueue_reason\x18\x10 \x01(\x0e2\x16.circus.v1.QueueReasonR\vqueueReason\x12B\n" +
 	"\x1eworker_disconnected_at_unix_ms\x18\x11 \x01(\x03R\x1aworkerDisconnectedAtUnixMs\x126\n" +
-	"\x06ledger\x18\x12 \x01(\v2\x1e.circus.v1.SessionLedgerStatusR\x06ledger\"x\n" +
+	"\x06ledger\x18\x12 \x01(\v2\x1e.circus.v1.SessionLedgerStatusR\x06ledger\x12*\n" +
+	"\x11lease_provider_id\x18\x13 \x01(\tR\x0fleaseProviderId\"x\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +

@@ -1,7 +1,8 @@
 // Package providers seals and opens the secrets of model providers and
 // builds the environment a worker gives the Claude Code CLI.
 //
-// A provider's key and custom variable values are one JSON document sealed
+// A provider's key (or OAuth token) and custom variable values are one JSON
+// document sealed
 // with AES-256-GCM: a random 12-byte nonce per write, stored in front of
 // the ciphertext, and the provider id as additional data, so a sealed blob
 // moved to another provider does not open. The 32-byte key lives in its
@@ -60,8 +61,9 @@ type EnvValue struct {
 	Value string `json:"v"`
 }
 
-// Secrets is what a provider keeps sealed: the API key and the value of
-// every custom variable, in the provider's order.
+// Secrets is what a provider keeps sealed: the API key, or the OAuth token
+// of a provider with that credential, and the value of every custom
+// variable, in the provider's order.
 type Secrets struct {
 	Key string     `json:"k"`
 	Env []EnvValue `json:"e"`
@@ -178,12 +180,30 @@ const (
 	EnvHaikuModel  = "ANTHROPIC_DEFAULT_HAIKU_MODEL"
 )
 
+// EnvOAuthToken is the variable an OAuth token provider sets.
+const EnvOAuthToken = "CLAUDE_CODE_OAUTH_TOKEN"
+
+// EnvAnthropicPrefix starts the variables an OAuth token provider's CLI
+// never gets: its endpoint, credentials and models are Anthropic's own.
+const EnvAnthropicPrefix = "ANTHROPIC_"
+
 // LaunchEnv returns the environment of p with its opened secrets s: the
-// endpoint's variables (base URL when set, the key under the scheme's
-// name, then the alias models that are set), then the custom variables in
-// p's order.
+// credential's variables, then the custom variables in p's order. An OAuth
+// token sets EnvOAuthToken, and no ANTHROPIC_* variable: a custom one
+// (refused on write, but stored before) is left out. An API endpoint sets
+// the base URL when set, the key under the scheme's name, then the alias
+// models that are set.
 func LaunchEnv(p store.Provider, s Secrets) []Var {
 	out := make([]Var, 0, 6+len(s.Env))
+	if p.Credential == store.ProviderCredentialOAuth {
+		out = append(out, Var{EnvOAuthToken, s.Key})
+		for _, e := range s.Env {
+			if !strings.HasPrefix(e.Name, EnvAnthropicPrefix) {
+				out = append(out, Var(e))
+			}
+		}
+		return out
+	}
 	if p.BaseURL != "" {
 		out = append(out, Var{EnvBaseURL, p.BaseURL})
 	}
@@ -211,9 +231,9 @@ func Last4(s string) string {
 }
 
 // reservedEnv are the names a custom variable may not take: the worker's
-// own and the endpoint's.
+// own and the credentials'.
 var reservedEnv = map[string]bool{
-	"CLAUDE_CONFIG_DIR": true, "HOME": true, "PATH": true, "CLAUDE_CODE_OAUTH_TOKEN": true,
+	"CLAUDE_CONFIG_DIR": true, "HOME": true, "PATH": true, EnvOAuthToken: true,
 	// The worker sets it itself when it starts the CLI with a provider.
 	"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": true,
 	// The endpoint's.

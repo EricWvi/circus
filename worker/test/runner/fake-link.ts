@@ -3,7 +3,7 @@ import { SessionConfigSchema, type ApprovalKind } from "@circus/proto/circus/v1/
 import {
   RecoverySchema, ReportTurn_Phase, SessionReplySchema, SessionReply_Inputs_InputSchema, SessionReply_Inputs_Input_Kind, SessionReply_LeaseSchema,
   SessionReply_Rejected_Code as Code, SessionStateSchema, SessionState_GrantSchema, WorkerEventSchema,
-  type PublishEvents_Event, type ReportTurn, type SessionReply, type SessionReply_Inputs_Input,
+  type PublishEvents_Event, type ProviderReport, type ReportTurn, type SessionReply, type SessionReply_Inputs_Input,
   type SessionReply_Lease, type TranscriptEntry, type WorkerEvent,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import type { MessageInitShape } from "@bufbuild/protobuf";
@@ -91,6 +91,10 @@ export class FakeLink implements LinkPort {
   consumed = new Map<string, string>();
   released: number[] = [];
   repaired = 0;
+  /** Every ProviderReport sent, in order. */
+  providerStates: ProviderReport[] = [];
+  /** Whether report() finds the link connected (sending), else it drops. */
+  connected = true;
   stopped = false;
   /** Background tasks recorded (bgtasks_started) and not ended. */
   bgtasks = new Set<string>();
@@ -111,6 +115,12 @@ export class FakeLink implements LinkPort {
   }
 
   // ---- LinkPort ----
+
+  report(report: ProviderReport): boolean {
+    if (!this.connected) return false;
+    this.providerStates.push(report);
+    return true;
+  }
 
   async session(sessionId: string, epoch: bigint, op: SessionOp, signal?: AbortSignal): Promise<SessionReply> {
     signal?.throwIfAborted();

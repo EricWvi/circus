@@ -538,6 +538,8 @@ export interface SessionSummary {
    * snapshots existed. `LedgerService.getSessionLedger` has its changes.
    */
   ledger?: SessionLedgerStatus
+  /** The provider of the session's current lease; empty while no lease is held. Not announced live. */
+  leaseProviderId: string
 }
 
 /**
@@ -784,14 +786,50 @@ export interface ProviderEnvVar {
   valueLast4: string
 }
 
+/** What a provider authenticates with: an API endpoint and key, or a Claude subscription's OAuth token. */
+export type ProviderCredential = "api" | "oauth"
+
+/** A usage window's status, by the proto names without `STATUS_`. */
+export type UsageWindowStatus = "unspecified" | "allowed" | "allowed_warning" | "rejected"
+
+/** One of a subscription's rate-limit windows, as a CLI last reported it. */
+export interface UsageWindow {
+  /** The CLI's name: "five_hour", "seven_day", "seven_day_opus", ... */
+  name: string
+  /** The fraction used, 0 to 1. */
+  utilization: number
+  /** 0 when the CLI gave none. */
+  resetsAtUnixMs: number
+  status: UsageWindowStatus
+}
+
+/** A provider's usage windows, as a CLI running with it last reported them. */
+export interface ProviderUsage {
+  observedAtUnixMs: number
+  windows: UsageWindow[]
+}
+
+/** What one of a provider's model values resolves to in the CLI. */
+export interface ResolvedModel {
+  /** A value of `ModelProvider.models`. */
+  value: string
+  /** "claude-opus-5-5". */
+  modelId: string
+  /** "Opus 5.5"; the model id when the CLI gave no name. */
+  displayName: string
+}
+
 /**
  * A model provider: the credentials and environment a worker gives Claude
- * Code when it starts the CLI for a session. Secrets (the key and the
- * variable values) are write-only; only their last four characters come back.
+ * Code when it starts the CLI for a session. Secrets (the key, the token
+ * and the variable values) are write-only; only their last four characters
+ * come back. The API endpoint's fields are empty for an OAuth provider, and
+ * `tokenLast4` for an API one.
  */
 export interface ModelProvider {
   providerId: string
   name: string
+  credential: ProviderCredential
   /** Empty: Claude Code's default endpoint. */
   baseUrl: string
   /** "unspecified" for a scheme this client doesn't know (from a newer server). */
@@ -801,6 +839,8 @@ export interface ModelProvider {
   opusModel: string
   sonnetModel: string
   haikuModel: string
+  /** The OAuth token's last four characters. */
+  tokenLast4: string
   env: ProviderEnvVar[]
   /** The workers whose agent uses this provider, ordered by worker id. */
   workerIds: string[]
@@ -809,28 +849,42 @@ export interface ModelProvider {
   /**
    * The models it offers, which a session's model may be: for each of the
    * fable, opus, sonnet and haiku aliases, the configured model id, else
-   * the alias itself (Claude Code's default model for it). Distinct.
+   * the alias itself (Claude Code's default model for it); an OAuth
+   * provider always offers the four aliases. Distinct.
    */
   models: string[]
   /** Sessions with this provider holding a lease now. */
   leasedSessions: number
-  /** The stored secrets can't be decrypted; the key and every value must be entered again. */
+  /** The stored secrets can't be decrypted; the key (or token) and every value must be entered again. */
   secretsUnreadable: boolean
   createdAtUnixMs: number
   updatedAtUnixMs: ProviderVersion
+  /** Unset until a CLI running with it reported usage. Shown however old. */
+  usage?: ProviderUsage
+  /** What its models resolved to in the CLI that last reported them; empty until one did. */
+  resolvedModels: ResolvedModel[]
+  /** When `resolvedModels` was reported; 0 until then. */
+  resolvedAtUnixMs: number
 }
 
 /** A provider as a create or update request carries it. */
 export interface ModelProviderInput {
   name: string
+  credential: ProviderCredential
+  /** The API endpoint's fields, sent only with `credential: "api"`. */
   baseUrl: string
   scheme: ProviderScheme
-  /** Required on create; on update "" keeps the stored key. */
+  /** Required on create and when switching to it; otherwise "" keeps the stored key. */
   key: string
   fableModel: string
   opusModel: string
   sonnetModel: string
   haikuModel: string
+  /**
+   * Sent only with `credential: "oauth"`: required on create and when
+   * switching to it; otherwise "" keeps the stored token.
+   */
+  token: string
   /**
    * Replaces the list. A variable without `value` keeps the value stored
    * under the same name (update only).
@@ -841,9 +895,10 @@ export interface ModelProviderInput {
 
 /**
  * The signed-in user's model providers. Invalid input is `invalid_argument`
- * with the field ("name", "api.base_url", "api.key", "env[1].name", ...);
- * a name in use is `already_exists` on "name"; more than 32 providers is
- * `resource_exhausted`; another user's provider is `not_found`.
+ * with the field ("name", "credential", "api.base_url", "api.key",
+ * "oauth.token", "env[1].name", ...); a name in use is `already_exists` on
+ * "name"; more than 32 providers is `resource_exhausted`; another user's
+ * provider is `not_found`.
  */
 export interface ModelProviderService {
   createProvider(req: ModelProviderInput): Promise<ModelProvider>

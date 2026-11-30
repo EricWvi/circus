@@ -53,6 +53,7 @@ export const groups = {
     "TestProviderChangesAndLeases",
     "TestProviderChoiceAndModel",
     "TestProviderFullReleasesIdleLease",
+    "TestProviderOAuthUsage",
     "TestProviderScheduling",
   ],
   calls: [

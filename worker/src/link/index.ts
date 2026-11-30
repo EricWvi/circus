@@ -25,7 +25,7 @@ import {
   AttachSchema, GetSessionState_Section, ReportAgentsSchema, ResumeLeasesSchema, SessionReply_Rejected_Code, SessionRequestSchema,
   UnwatchSchema, WorkerUplinkSchema,
   type Attach, type SessionReply, type SessionReply_Resumed_Outcome, type SessionRequest,
-  type WorkerEvent, type WorkerUplink,
+  type ProviderReport, type WorkerEvent, type WorkerUplink,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { UpdateFailedSchema } from "@circus/proto/circus/v1/link_pb";
 import { readBoundedFile } from "../config.js";
@@ -107,8 +107,18 @@ interface Operation {
   retired?: () => void;
 }
 
+/**
+ * ProviderReports queued on a connection and not yet written, at most: a
+ * report past them is dropped, so reports never take the room in the send
+ * queue that operations (64 with Attach, their Unwatches, ResumeLeases)
+ * need.
+ */
+export const MAX_QUEUED_REPORTS = 8;
+
 class Connection {
   #nextId = 0n;
+  /** ProviderReports queued and not yet written (MAX_QUEUED_REPORTS). */
+  #reports = 0;
   #attachId = 0n;
   #ops = new Map<bigint, Operation>();
   #acquiring = new Set<string>();
@@ -167,6 +177,20 @@ class Connection {
       throw error;
     }
     return ++this.#nextId;
+  }
+
+  /** Queues a one-way ProviderReport; false (dropped) past MAX_QUEUED_REPORTS or when the queue refuses it. */
+  report(report: ProviderReport): boolean {
+    if (this.#reports >= MAX_QUEUED_REPORTS) return false;
+    this.#reports++;
+    try {
+      this.wire.send(create(WorkerUplinkSchema, { requestId: 0n, payload: { case: "providerReport", value: report } }), undefined,
+        () => { this.#reports--; });
+      return true;
+    } catch {
+      this.#reports--;
+      return false;
+    }
   }
 
   attach(value: Attach): void {
@@ -380,6 +404,19 @@ export class WorkerLink {
       const { code, message } = reply.result.value;
       throw new Error(`UpdateFailed rejected (code ${SessionReply_Rejected_Code[code] ?? code}): ${message.slice(0, 512)}`);
     }
+  }
+
+  /**
+   * Sends a one-way ProviderReport (request_id 0, no reply, no operation
+   * slot) on the ready connection, now. Returns false, sending nothing,
+   * when the link is not connected or cannot take it now (MAX_QUEUED_REPORTS
+   * reports not written yet, its send queue full, the report past the
+   * transport limits): the report is dropped, never retried or waited for.
+   */
+  report(report: ProviderReport): boolean {
+    const connection = this.#active;
+    if (!connection?.wire.active) return false;
+    return connection.report(report);
   }
 
   setHeld(sessionId: string, epoch: bigint | null): void {

@@ -1,4 +1,4 @@
-import { SessionReply_Rejected_Code as Code } from "@circus/proto/circus/v1/worker_link_pb";
+import { SessionReply_Rejected_Code as Code, type ProviderReport } from "@circus/proto/circus/v1/worker_link_pb";
 import type { ResumeOutcome, SessionOp, SessionReply, WorkerEvent } from "../link/index.js";
 import { LinkLostError } from "../link/index.js";
 
@@ -6,6 +6,8 @@ import { LinkLostError } from "../link/index.js";
 // an in-memory link.
 export interface LinkPort {
   session(sessionId: string, epoch: bigint, op: SessionOp, signal?: AbortSignal): Promise<SessionReply>;
+  /** Sends a one-way ProviderReport now; false (dropped) when the link cannot take it now. */
+  report(report: ProviderReport): boolean;
   setHeld(sessionId: string, epoch: bigint | null): void;
   onReady(listener: (resumed: ResumeOutcome[]) => void): () => void;
   hints(): AsyncIterable<WorkerEvent>;

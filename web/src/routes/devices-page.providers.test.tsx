@@ -9,6 +9,7 @@ import { seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient, ModelProviderService, ProjectService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
+import { formatClock, formatDateTime, formatTimeAgo } from "@/lib/time"
 import { addMenuTrigger, chooseAdd } from "@/test/add-menu"
 import { advance, renderWithBackend } from "@/test/render"
 
@@ -249,7 +250,7 @@ describe("the provider list", () => {
     const state = seedState(NOW)
     await renderProviders(state)
     const names = section().getAllByText(/./, { selector: "li > div > span.font-medium" }).map((e) => e.textContent)
-    expect(names).toEqual(["Anthropic", "Legacy key", "Team proxy"])
+    expect(names).toEqual(["Anthropic", "Claude Max", "Legacy key", "Team proxy"])
 
     const anthropic = row("Anthropic")
     expect(anthropic.queryByText("default")).toBeNull()
@@ -257,7 +258,9 @@ describe("the provider list", () => {
     expect(anthropic.getByText("x-api-key")).toBeTruthy()
     expect(anthropic.getByText("Key ••••7Qa2")).toBeTruthy()
     expect(anthropic.getByText("Sessions 0 / unlimited")).toBeTruthy()
-    expect(anthropic.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["cloud-runner", "eric-mbp"])
+    expect(anthropic.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["eric-mbp"])
+    // No usage reported: nothing in its place.
+    expect(anthropic.queryByRole("list", { name: "Usage" })).toBeNull()
     expect(row("Legacy key").getByText("No worker uses it")).toBeTruthy()
 
     const proxy = row("Team proxy")
@@ -488,8 +491,8 @@ describe("the agent of a provider", () => {
   it("keeps a saved provider on Claude Code", async () => {
     await renderProviders()
     fireEvent.click(row("Team proxy").getByRole("button", { name: "Edit Team proxy" }))
-    expect(dialog().queryByRole("radiogroup")).toBeNull()
-    expect(dialog().queryByRole("radio")).toBeNull()
+    expect(dialog().queryByRole("radiogroup", { name: "Agent" })).toBeNull()
+    expect(dialog().queryByRole("radio", { name: "Claude Code" })).toBeNull()
     const shown = dialog().getByRole("group", { name: "Agent" })
     expect(shown.textContent).toBe("AgentClaude Code")
     expect(fieldsShown()).toBe(true)
@@ -655,6 +658,7 @@ describe("editing a provider", () => {
         ...p,
         scheme: "bearer",
         key: "",
+        token: "",
         env: p.env.map((v) => ({ name: v.name })),
         name: "Shared proxy",
       }),
@@ -679,6 +683,7 @@ describe("editing a provider", () => {
 describe("deleting a provider", () => {
   it("asks first, and names the workers that use it, which need another provider first", async () => {
     const state = seedState(NOW)
+    state.workers.find((w) => w.name === "eric-win")!.agents[0].providerId = "provider-anthropic"
     await renderProviders(state)
     fireEvent.click(row("Anthropic").getByRole("button", { name: "Delete Anthropic" }))
     const confirm = within(screen.getByRole("dialog", { name: "Delete Anthropic?" }))
@@ -686,7 +691,7 @@ describe("deleting a provider", () => {
     fireEvent.click(confirm.getByRole("button", { name: "Delete" }))
     await advance(50)
     expect(confirm.getByRole("alert").textContent).toBe(
-      "cloud-runner, eric-mbp use this provider. Choose another provider for them on their Claude Code chips first.",
+      "eric-mbp, eric-win use this provider. Choose another provider for them on their Claude Code chips first.",
     )
     expect(state.providers.some((p) => p.providerId === "provider-anthropic")).toBe(true)
   })
@@ -744,5 +749,236 @@ describe("deleting a provider", () => {
     expect(confirm.getByRole("alert").textContent).toBe(
       "devbox 正在使用此提供方。请先在其 Claude Code 小卡片上另选提供方。",
     )
+  })
+})
+
+describe("an OAuth token provider", () => {
+  const credentials = () => dialog().getByRole("radiogroup", { name: "Credential" })
+  const credential = (name: "API endpoint" | "OAuth token") => within(credentials()).getByRole("radio", { name })
+  const MINUTE = 60_000
+  const HOUR = 60 * MINUTE
+  const DAY = 24 * HOUR
+  /** The usage windows of a row, as their text and tone. */
+  const windows = (name: string, label = "Usage") =>
+    within(row(name).getByRole("list", { name: label }))
+      .getAllByRole("listitem")
+      .map((li) => [li.textContent, li.dataset.tone])
+
+  it("shows its token's last four in place of an endpoint and key, and its usage as bars", async () => {
+    await renderProviders()
+    const max = row("Claude Max")
+    expect(max.getByText("OAuth token ••••c3Xe")).toBeTruthy()
+    expect(max.queryByText("Default endpoint")).toBeNull()
+    expect(max.queryByText(/^Key /)).toBeNull()
+    expect(max.queryByText("x-api-key")).toBeNull()
+    expect(max.getAllByRole("listitem").at(-1)!.textContent).toBe("cloud-runner")
+    // Known windows in the CLI's order; the weekly Opus one is past its reset, the unknown name is left out.
+    expect(windows("Claude Max")).toEqual([
+      ["5-hour41%Resets in 2 hours", "neutral"],
+      [`Weekly80% Near its limitResets ${formatClock(NOW + 3 * DAY + 5 * HOUR, NOW)}`, "warning"],
+      ["Weekly · OpusUnknown", "neutral"],
+    ])
+    const opus = row("Claude Max").getByText("Unknown").closest("li")!
+    // Each window's hover text ends with when the usage was reported.
+    const reported = `Usage as reported ${formatTimeAgo(NOW - 12 * MINUTE, NOW)}`
+    expect(opus.title).toBe(
+      `Reset since it was last reported; it is known again once a session runs with this provider.\n${reported}`,
+    )
+    const five = row("Claude Max").getByText("5-hour").closest("li")!
+    expect(five.title).toBe(`Resets ${formatDateTime(NOW + 2 * HOUR + 14 * MINUTE)}\n${reported}`)
+    expect(document.body.textContent).not.toContain("not-a-real-token")
+  })
+
+  it("turns a window unknown once its reset time passes, leaving the others", async () => {
+    await renderProviders()
+    await advance(2 * HOUR + 14 * MINUTE + 30_000)
+    expect(windows("Claude Max").map(([text]) => text)).toEqual([
+      "5-hourUnknown",
+      `Weekly80% Near its limitResets ${formatClock(NOW + 3 * DAY + 5 * HOUR, NOW + 2 * HOUR + 15 * MINUTE)}`,
+      "Weekly · OpusUnknown",
+    ])
+  })
+
+  it("paints a warning amber and a refusal red, in the bar and the percentage", async () => {
+    const state = seedState(NOW)
+    const max = stored(state, "Claude Max")
+    max.usage!.windows[0] = { ...max.usage!.windows[0], utilization: 1, status: "rejected" }
+    await renderProviders(state)
+    const parts = (name: string) => {
+      const li = row("Claude Max").getByText(name).closest("li")!
+      return { bar: li.querySelector("[aria-hidden] > span")!.className, percent: li.querySelector(".tabular-nums")!.className }
+    }
+    expect(parts("Weekly").bar).toContain("bg-amber-500")
+    expect(parts("Weekly").percent).toContain("text-amber-700")
+    expect(parts("5-hour").bar).toContain("bg-destructive")
+    expect(parts("5-hour").percent).toContain("text-destructive")
+    max.usage!.windows[0].status = "allowed"
+    max.usage!.windows[0].utilization = 0.41
+    await advance(60_000)
+    expect(parts("5-hour").bar).toContain("bg-foreground/50")
+    expect(parts("5-hour").percent).not.toMatch(/amber|destructive/)
+  })
+
+  it("shows a reset's time once the relative phrase would say a day, to the minute", async () => {
+    const state = seedState(NOW)
+    const [five, week] = stored(state, "Claude Max").usage!.windows
+    // 23 h 58 min 30 s away: still "in 23 hours". 23 h 59 min 30 s: a day by
+    // the phrase's rounding, so the time.
+    five.resetsAtUnixMs = NOW + 23 * HOUR + 58 * MINUTE + 30_000
+    week.resetsAtUnixMs = NOW + 23 * HOUR + 59 * MINUTE + 30_000
+    await renderProviders(state)
+    expect(windows("Claude Max").map(([text]) => text)).toEqual([
+      "5-hour41%Resets in 23 hours",
+      `Weekly80% Near its limitResets ${formatClock(week.resetsAtUnixMs, NOW)}`,
+      "Weekly · OpusUnknown",
+    ])
+  })
+
+  it("colours a refused window red and shows nothing for usage without known windows", async () => {
+    const state = seedState(NOW)
+    const max = stored(state, "Claude Max")
+    max.usage!.windows[0] = { ...max.usage!.windows[0], utilization: 1, status: "rejected" }
+    stored(state, "Anthropic").usage = {
+      observedAtUnixMs: NOW,
+      windows: [{ name: "seven_day_oauth_apps", utilization: 0.5, resetsAtUnixMs: NOW + DAY, status: "allowed" }],
+    }
+    await renderProviders(state)
+    expect(windows("Claude Max")[0]).toEqual(["5-hour100% Limit reachedResets in 2 hours", "danger"])
+    expect(row("Anthropic").queryByRole("list", { name: "Usage" })).toBeNull()
+  })
+
+  it("reads in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await renderProviders()
+    expect(row("Claude Max").getByText("OAuth 令牌 ••••c3Xe")).toBeTruthy()
+    expect(windows("Claude Max", "用量").map(([text]) => text)).toEqual([
+      "5 小时41%2 小时后重置",
+      `每周80% 接近上限${formatClock(NOW + 3 * DAY + 5 * HOUR, NOW, "zh-CN")} 重置`,
+      "每周 · Opus未知",
+    ])
+  })
+
+  it("is added with a token from claude setup-token, without an endpoint or models", async () => {
+    const { state } = await renderProviders()
+    await chooseAdd("Add model provider")
+    expect(within(credentials()).getByRole("radio", { checked: true }).textContent).toBe("API endpoint")
+    type("Base URL", "https://left.example.com")
+    fireEvent.click(credential("OAuth token"))
+    expect(dialog().queryByLabelText("Base URL")).toBeNull()
+    expect(dialog().queryByLabelText("Sonnet")).toBeNull()
+    expect(dialog().queryByRole("combobox", { name: "Authentication" })).toBeNull()
+    const token = input("Token")
+    expect(token.hasAttribute("data-secret-masked")).toBe(true)
+    expect(dialog().getByText("claude setup-token", { selector: "code" })).toBeTruthy()
+    expect(token.getAttribute("aria-describedby")).toBe("provider-token-help")
+    expect(document.getElementById("provider-token-help")!.textContent).toBe(
+      "Paste the token that claude setup-token prints for your Claude subscription.",
+    )
+    expect(input("Session limit")).toBeTruthy()
+    expect(dialog().getByRole("button", { name: "Add variable" })).toBeTruthy()
+
+    type("Name", "Subscription")
+    await save("Create")
+    expect(dialog().getByText("Enter the token.")).toBeTruthy()
+    expect(token.getAttribute("aria-invalid")).toBe("true")
+    type("Token", "sk-ant-oat01-new-abcd")
+    await save("Create")
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(stored(state, "Subscription")).toMatchObject({ credential: "oauth", token: "sk-ant-oat01-new-abcd", baseUrl: "", key: "" })
+    expect(row("Subscription").getByText("OAuth token ••••abcd")).toBeTruthy()
+  })
+
+  it("is chosen with Enter too, which doesn't submit the form", async () => {
+    const { state } = await renderProviders()
+    const before = state.providers.length
+    await chooseAdd("Add model provider")
+    type("Name", "Subscription")
+    credential("OAuth token").focus()
+    fireEvent.keyDown(credential("OAuth token"), { key: "Enter" })
+    await advance(50)
+    expect(credential("OAuth token").getAttribute("aria-checked")).toBe("true")
+    expect(input("Token")).toBeTruthy()
+    expect(screen.getByRole("dialog")).toBeTruthy()
+    expect(dialog().queryByText("Enter the token.")).toBeNull()
+    expect(state.providers.length).toBe(before)
+  })
+
+  it("says its token goes when it is deleted", async () => {
+    await renderProviders()
+    fireEvent.click(row("Claude Max").getByRole("button", { name: "Delete Claude Max" }))
+    const confirm = within(screen.getByRole("dialog", { name: "Delete Claude Max?" }))
+    expect(confirm.getByText("Its token and variable values are deleted. A provider that workers use can't be deleted.")).toBeTruthy()
+  })
+
+  it("keeps its stored token when editing leaves it empty", async () => {
+    const { state } = await renderProviders()
+    fireEvent.click(row("Claude Max").getByRole("button", { name: "Edit Claude Max" }))
+    expect(credential("OAuth token").getAttribute("aria-checked")).toBe("true")
+    expect(input("Token").value).toBe("")
+    expect(input("Token").placeholder).toBe("Stored: ••••c3Xe")
+    expect(dialog().getByText("Leave empty to keep the stored token.")).toBeTruthy()
+    type("Name", "Claude Max 2")
+    await save()
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(stored(state, "Claude Max 2")).toMatchObject({ credential: "oauth", token: "sk-ant-oat01-mock-not-a-real-token-c3Xe" })
+  })
+
+  it("switches kind only with the other kind's secret, both ways", async () => {
+    const { state } = await renderProviders()
+    fireEvent.click(row("Claude Max").getByRole("button", { name: "Edit Claude Max" }))
+    fireEvent.click(credential("API endpoint"))
+    // The server returns an OAuth provider without an endpoint: the endpoint
+    // starts as a new provider's, with a scheme chosen.
+    expect(input("Base URL").value).toBe("")
+    expect(dialog().getByRole("combobox", { name: "Authentication" }).textContent).toBe("API key (x-api-key)")
+    expect(input("Key").placeholder).toBe("")
+    expect(dialog().getByText("Switching to an API endpoint needs its key.")).toBeTruthy()
+    await save()
+    expect(dialog().getByText("Enter the key.")).toBeTruthy()
+    expect(stored(state, "Claude Max").credential).toBe("oauth")
+    type("Key", "sk-ant-api-0000-wxyz")
+    await save()
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(stored(state, "Claude Max")).toMatchObject({ credential: "api", key: "sk-ant-api-0000-wxyz", token: "" })
+    expect(row("Claude Max").getByText("Key ••••wxyz")).toBeTruthy()
+
+    fireEvent.click(row("Anthropic").getByRole("button", { name: "Edit Anthropic" }))
+    fireEvent.click(credential("OAuth token"))
+    expect(dialog().getByText("Switching to an OAuth token needs the token.")).toBeTruthy()
+    await save()
+    expect(dialog().getByText("Enter the token.")).toBeTruthy()
+    type("Token", "sk-ant-oat01-0000-efgh")
+    await save()
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(stored(state, "Anthropic")).toMatchObject({ credential: "oauth", token: "sk-ant-oat01-0000-efgh", key: "" })
+  })
+
+  it("puts the server's token and credential violations on their fields", async () => {
+    let field = "oauth.token"
+    await renderProviders(seedState(NOW), () => ({
+      updateProvider: () => Promise.reject(new ApiError("invalid_argument", "server text", field)),
+    }))
+    fireEvent.click(row("Claude Max").getByRole("button", { name: "Edit Claude Max" }))
+    type("Token", "sk-ant-oat01-0000")
+    await save()
+    expect(dialog().getByText("This token can't be used.")).toBeTruthy()
+    expect(input("Token").getAttribute("aria-invalid")).toBe("true")
+    expect(document.body.textContent).not.toContain("server text")
+    // Editing the token takes its error away.
+    type("Token", "sk-ant-oat01-0001")
+    expect(dialog().queryByText("This token can't be used.")).toBeNull()
+
+    field = "credential"
+    await save()
+    expect(credentials().getAttribute("aria-invalid")).toBe("true")
+    expect(dialog().getByText("Choose an API endpoint or an OAuth token.")).toBeTruthy()
+    // The group and each option are described by the error.
+    for (const element of [credentials(), credential("API endpoint"), credential("OAuth token")]) {
+      expect(document.getElementById(element.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+        "Choose an API endpoint or an OAuth token.",
+      )
+    }
+    fireEvent.click(credential("API endpoint"))
+    expect(dialog().queryByText("Choose an API endpoint or an OAuth token.")).toBeNull()
   })
 })

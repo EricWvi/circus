@@ -228,12 +228,13 @@ Each envelope has a single `oneof payload`.
 | --- | --- |
 | `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16 |
 | `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16 |
-| `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19 |
+| `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21 |
 | `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13 (11 and `job_event` reserved) |
 
 Both worker envelopes also have `uint64 request_id = 20` beside the oneof
 (section 7). It is 0 (absent) on hello, welcome, reject, heartbeat and
-fragment frames; receivers ignore it there.
+fragment frames, and on the one-way provider_report; receivers ignore it
+there.
 
 A received envelope MUST contain exactly one field of its `payload` oneof,
 encoded as a length-delimited field (`scan`). Other known fields
@@ -261,7 +262,7 @@ scheduling metadata; nothing about them is on the wire.
 | device_query, device_query_result | Data | `device_query/<request_id>` for valid IDs |
 | job_event (daemon uplink) | Data | one key for the whole boot |
 | session (worker uplink) | Data | `session/<session_id>` |
-| list_devices, report_agents, session_reply, worker_event, update_machine, update_failed | Data | none |
+| list_devices, report_agents, session_reply, worker_event, update_machine, update_failed, provider_report | Data | none |
 | result, call_status, job_snapshot (and hello, welcome, reject) | Data | none |
 
 Independently of the class, a message is **small** if its serialized
@@ -466,6 +467,7 @@ Further size rules:
 | `SessionReply.TranscriptKeys.subpaths` | 1024 |
 | `SessionReply.Devices.devices` | 256 |
 | `SessionReply.LaunchEnv.env` | 72 |
+| `ProviderReport.models`, `ProviderUsage.windows` | 16 each (a frame past them does not fit the transport limits) |
 | `PrepareLedgerRequest.files`, `CollectLedgerRequest.known`, `CollectLedgerResult.changes`, `CollectLedgerResult.reverted`, `RebaseLedgerRequest.edits`, `RebaseLedgerRequest.known` | 4096 each (`MaxLedgerSnapshotFiles`) |
 | `CollectLedgerResult.problems` | 1024 |
 
@@ -1151,7 +1153,7 @@ the ID lives only on the worker envelope.
   end it locally while the server still holds its slot, so the client's
   count of open operations would fall below the server's and a later
   operation would trip the cap and close the link.
-- On any business uplink payload, `request_id = 0` closes the link;
+- On any business uplink payload but ProviderReport, `request_id = 0` closes the link;
   so does an opening payload whose ID names an operation that is
   still open (the server can only detect reuse of an open id).
 - Every `CallUpdate`, `SessionReply` and `WorkerEvent` carries the `request_id` of the
@@ -1172,6 +1174,7 @@ the ID lives only on the worker envelope.
 | `ListDevices{}` | List the user's devices. | One SessionReply.devices, at most 256 devices with name, online, os, arch, hostname, last_seen_unix_ms. | At that reply (or Unwatch). |
 | `ReportAgents{agents}` | Replace the worker's reported agent states (same rules as `Attach.agents`); sent on every change, at most once a second for install progress. A session is offered to a worker only while it reports the session's agent INSTALLED at its target version and the user still wants it. | One SessionReply: ok, or `rejected INVALID` for a field rule, a replaced boot, or a connection older than the worker's latest attached one (a late report there is older than that Attach's). An Attach of a replaced boot closes the link. | At that reply (or Unwatch). |
 | `UpdateFailed{update_id, error}` | Report that `circus update` run for the UpdateMachine `update_id` failed (see "Machine updates"). | One SessionReply: ok once recorded, or ignored as not the machine's running attempt; `rejected INVALID` for an `update_id` that is not 1-128 bytes of `[A-Za-z0-9_-]`; `rejected STORE_UNAVAILABLE` when it could not be recorded. | At that reply (or Unwatch). |
+| `ProviderReport{session_id, epoch, observed_at_unix_ms, usage, models}` | One-way telemetry about the lease's provider ("What the CLI reports" under "Providers and the launch environment"): `request_id` 0, opens no operation and does not count toward the cap. A report the control plane cannot use is dropped (logged at debug); one that fits the transport limits never closes the link. | **None.** | Not an operation. |
 | `Unwatch{}` | Stop delivery for the open operation named by `request_id` (normally a Submit; on a Query or Cancel it abandons the reply). Never cancels the call. Unknown or finished ids: no-op. | **None.** Updates already in flight may still arrive and are dropped. | Immediately. |
 
 `CallUpdate` variants:
@@ -1292,17 +1295,25 @@ serves the path picker.
 
 #### Providers and the launch environment
 
-A provider belongs to a Web user and carries an API endpoint
-(`ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`, and
-the `ANTHROPIC_DEFAULT_{FABLE,OPUS,SONNET,HAIKU}_MODEL` aliases) plus custom
-variables. The control plane stores its secrets encrypted and never returns
+A provider belongs to a Web user and carries one credential plus custom
+variables: an API endpoint (`ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` or
+`ANTHROPIC_AUTH_TOKEN`, and the
+`ANTHROPIC_DEFAULT_{FABLE,OPUS,SONNET,HAIKU}_MODEL` aliases), or a Claude
+subscription's long-lived OAuth token (`claude setup-token`), which sets
+`CLAUDE_CODE_OAUTH_TOKEN` alone and no `ANTHROPIC_*` variable, so the CLI
+uses Anthropic's endpoint. Its custom variables may not be named
+`ANTHROPIC_*` (`env[i].name`; one stored before is left out of the launch
+environment). An update may switch between them; the other credential's
+secret is then required. An expired or revoked token is not
+detected: the CLI's authentication error ends the turn. The control plane stores its secrets encrypted and never returns
 them on the user-side API. A provider is plain configuration: a worker's
 agent uses one provider at a time, chosen by the user
 (`MachineService.SetWorkerAgentProvider`), and a session chooses a model
 (`SessionConfig.model`, required) and an effort, not a provider. There is no
 local login: a worker whose Claude Code has no provider runs no session.
 A provider offers, per alias fable, opus, sonnet and haiku, its configured
-model id or else the alias name (`Provider.models`).
+model id or else the alias name (`Provider.models`); an OAuth token provider
+always offers the four aliases.
 
 - **Scheduling.** A session is offered only to a worker whose agent is
   installed and whose provider for it offers the session's model, can be
@@ -1352,6 +1363,62 @@ model id or else the alias name (`Provider.models`).
   session's model) means start no CLI and release with `REASON_PROVIDER`.
 - **Model and effort.** The CLI starts with `SessionConfig.model` as its
   model and, when set, `SessionConfig.effort` as its effort.
+- **What the CLI reports.** The holder tells the control plane what its
+  CLI learns about the lease's provider in one-way `ProviderReport`
+  uplinks (session_id, epoch, `observed_at_unix_ms`: when it learned it).
+  After every CLI start it calls the SDK's `supportedModels()` once and
+  reports `models`: each row whose value is one of the provider's models
+  (from the launch environment: each alias's `ANTHROPIC_DEFAULT_*_MODEL`,
+  else the alias), its `resolvedModel` as `model_id`, and as
+  `display_name` its description up to `" · "`, trimmed, else the model
+  id (rows without a resolved model are left out; at most 16 counted
+  after that filter). On every `rate_limit_event` carrying unified
+  windows it reports `usage`: each window by the CLI's name, its
+  utilization (a fraction), `resetsAt` (Unix seconds) in milliseconds and
+  its status. Neither delays the turn. A report is sent only while the
+  link is connected, never queued, retried or waited for: one the link
+  cannot take now is dropped (logged at debug).
+
+  The control plane checks a report on the receive loop and hands it to
+  one background writer per control plane; nothing on the receive loop
+  waits for the store, and no operation slot or read permit is taken. A
+  report it cannot use is dropped and logged at debug: content past the
+  limits of `ProviderUsage` (at most 16 windows of distinct names of 1 to
+  64 bytes of `[a-z0-9_]`, a finite utilization of at least 0, a reset
+  time not negative, a known status) or `ResolvedModel` (value and model
+  id of 1 to 256 bytes without whitespace or control characters, display
+  name of 1 to 128 bytes without control or invisible characters),
+  neither usage nor models, no observation time, an unknown session, or a
+  lease that is not this connection's current one at session_id/epoch,
+  checked on receipt and again, in the transaction that writes, when the
+  writer applies it; so is one observed more than a minute past the
+  control plane's clock (a worker clock running fast must not freeze what
+  the provider shows). A utilization above 1 is stored as 1. The writer
+  keeps, per provider, its usage and its models separately, of each the
+  newest observation of every session reporting under a lease of that
+  provider, so what waits is bounded by the sessions the control plane
+  tracks; it applies a provider's parts of a kind newest first and stops
+  at the first whose lease is still current, so a newer report whose lease
+  ended before it was applied does not cost an older one that still
+  applies. What is pending when the control plane stops is dropped. It stores them on the lease's provider, not on
+  the session: the usage observed at `observed_at_unix_ms`, unless the
+  stored one was observed later, and the resolved models whose value the
+  provider offers (in the order of `Provider.models`), with
+  `resolved_at_unix_ms` the report's `observed_at_unix_ms`, unless the
+  stored ones were learned later: neither ever moves back in time.
+  `Provider.usage`, `resolved_models` and `resolved_at_unix_ms` show them,
+  kept across restarts and outside `updated_at_unix_ms`; an entry whose
+  value the provider no longer offers is not shown. Different workers'
+  CLIs may resolve an alias differently: the latest observation wins.
+- **The session's provider.** `Session.lease_provider_id` is the provider
+  of the session's lease live at the time of the read (as stored, so also
+  right after a control-plane restart), empty without one or once it
+  expired; GetSession, ListSessions and the writes fill it, judging the
+  lease on the scheduler's clock, so they agree with the scheduler on
+  which lease is live (a new session has none). It is not announced live.
+  The Web API's other lease checks (a provider's `leased_sessions`, its
+  deletion while a lease is live) use the Web API's clock, which is the
+  same real time in production.
 - **Changes.** Provider edits reach the next CLI start; running CLIs keep
   their environment, and lowering `max_sessions` revokes no lease.
   Choosing another provider for a worker's agent leaves held leases alone:
@@ -1634,7 +1701,7 @@ next.
 | --- | --- | --- |
 | AcquireLease | lease | `fresh` as above. epoch, stable claude_session_id, has_transcript, `state` (cwds, files, jobs and grants), `recovery`, shared SessionConfig, `reattached` and `transcript_gap_turn_no` (broken transcripts below). NOT_OFFERED and STOPPED as above. A new holder is gated by this worker's provider for the session's agent: none chosen, or one not offering the session's model, is PROVIDER_UNAVAILABLE, one at its cap PROVIDER_FULL, nothing written (Providers and the launch environment); a reattaching one is not gated. |
 | ReleaseLease | ok | Reason IDLE, STOPPED, ERROR, FENCED or PROVIDER; relinquishes ownership; repeats as above. |
-| GetLaunchEnv | launch_env | Before every CLI start. The variables of the lease's provider, at most 72. PROVIDER_UNAVAILABLE when its secrets cannot be decrypted or it no longer offers the session's model. Never logged. |
+| GetLaunchEnv | launch_env | Before every CLI start. The variables of the lease's provider, at most 72: the credential's (`ANTHROPIC_*` for an API endpoint, `CLAUDE_CODE_OAUTH_TOKEN` for an OAuth token), then the custom ones. PROVIDER_UNAVAILABLE when its secrets cannot be decrypted or it no longer offers the session's model. Never logged. |
 | LoadTranscript | transcript_page | Opaque subpath (empty = main), exclusive after_seq, max_bytes 1..8 MiB. Return at least one entry if available, even if it alone exceeds max_bytes; it must fit M with its envelope. Continue at next_seq until done. |
 | ListTranscriptKeys | transcript_keys | At most 1024 subpaths. |
 | AppendTranscript | ok | Atomic append; at most 8 MiB encoded entries, or one larger entry fitting M. JSON is opaque and never parsed. Retry rules below. |

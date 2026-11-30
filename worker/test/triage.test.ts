@@ -40,12 +40,12 @@ describe("SDK_MESSAGES", () => {
     expect(at({ type: "system", subtype: "task_started" })).toMatchObject({ view: { kind: Kind.BGTASK_STARTED, byRunner: true } });
     expect(at({ type: "system", subtype: "task_notification" })).toMatchObject({ view: { kind: Kind.BGTASK_ENDED, byRunner: true } });
     for (const handled of [{ type: "system", subtype: "init" }, { type: "command_lifecycle" }, { type: "system", subtype: "task_updated" },
-      { type: "system", subtype: "mirror_error" }, { type: "system", subtype: "informational" }]) {
+      { type: "system", subtype: "mirror_error" }, { type: "system", subtype: "informational" }, { type: "rate_limit_event" }]) {
       const disposition = at(handled);
       expect(disposition !== "ignored" && disposition?.runner && !disposition.view, JSON.stringify(handled)).toBe(true);
     }
     for (const ignored of [{ type: "system", subtype: "status" }, { type: "system", subtype: "background_tasks_changed" },
-      { type: "system", subtype: "task_progress" }, { type: "tool_progress" }, { type: "rate_limit_event" }, { type: "active_goal" }]) {
+      { type: "system", subtype: "task_progress" }, { type: "tool_progress" }, { type: "active_goal" }]) {
       expect(at(ignored), JSON.stringify(ignored)).toBe("ignored");
     }
     // Only a string type without "/", and a string subtype for system messages, has a key.

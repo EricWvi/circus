@@ -146,7 +146,7 @@ func TestCheckBaseURL(t *testing.T) {
 
 func TestCheckKey(t *testing.T) {
 	for _, c := range keyCases {
-		if got := checkKey(c.key); (got == "") != c.ok {
+		if got := checkKey(c.key, "key"); (got == "") != c.ok {
 			t.Errorf("checkKey(%q) = %q, want ok %v", c.key, got, c.ok)
 		}
 	}

@@ -4,9 +4,11 @@ import type { SessionReply_LaunchEnv } from "@circus/proto/circus/v1/worker_link
 // The environment of a Claude Code CLI, which always starts with the lease's
 // provider.
 //
-// GetLaunchEnv returns the provider's variables (secrets). The worker removes
-// every inherited variable that selects a credential or an API endpoint and
-// sets the returned ones in the CLI's process environment, together with
+// GetLaunchEnv returns the provider's variables (secrets): ANTHROPIC_* for an
+// API endpoint, CLAUDE_CODE_OAUTH_TOKEN for an OAuth token, then the custom
+// ones. The worker removes every inherited variable that selects a
+// credential or an API endpoint and sets the returned ones in the CLI's
+// process environment, together with
 // CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1: with it, Claude Code ignores the
 // provider, credential and model-alias variables (and apiKeyHelper) of every
 // settings file, including the user's ~/.claude/settings.json, which would
@@ -66,8 +68,14 @@ export function isCleared(name: string): boolean {
 }
 
 const NAME = /^[A-Z_][A-Z0-9_]*$/;
-/** The worker's own: a provider never sets them (the control plane refuses them too). */
-const RESERVED = new Set(["HOME", "PATH", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", MANAGED_BY_HOST]);
+/**
+ * The worker's own: a provider never sets them (the control plane refuses
+ * them too). CLAUDE_CODE_OAUTH_TOKEN is not among them: it is an OAuth
+ * token provider's credential. The reply does not tell the credential's
+ * variables from the custom ones, so it is taken wherever it appears; the
+ * control plane refuses it as a custom variable.
+ */
+const RESERVED = new Set(["HOME", "PATH", "CLAUDE_CONFIG_DIR", MANAGED_BY_HOST]);
 
 export interface LaunchPlan {
   /** The CLI's environment. */

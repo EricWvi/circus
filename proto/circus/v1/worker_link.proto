@@ -5,6 +5,7 @@ package circus.v1;
 import "circus/v1/agent.proto";
 import "circus/v1/device.proto";
 import "circus/v1/link.proto";
+import "circus/v1/provider.proto";
 import "circus/v1/session.proto";
 
 option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
@@ -60,9 +61,52 @@ message WorkerUplink {
     // update_id, Rejected STORE_UNAVAILABLE when it could not be recorded.
     // Only for an UpdateMachine this worker received.
     UpdateFailed update_failed = 19;
+    // One-way: carries request_id 0, opens no operation, has no reply and
+    // does not count toward the per-connection operation cap.
+    ProviderReport provider_report = 21;
   }
-  // Nonzero on every business payload; 0 on Hello, Heartbeat and Fragment.
+  // Nonzero on every business payload except ProviderReport; 0 on Hello,
+  // Heartbeat, Fragment and ProviderReport.
   uint64 request_id = 20;
+}
+
+// ProviderReport tells the control plane what a CLI started with a lease's
+// provider learned about that provider; the control plane stores it on the
+// provider (Provider.usage, resolved_models, resolved_at_unix_ms), not on
+// the session. It is telemetry: one-way, best effort, never blocking a
+// session.
+//
+// Worker: send usage on every rate_limit_event that carries unified
+// windows, and models once per CLI start, after the SDK's supportedModels()
+// answers; either may be absent, not both. Send it only while the link is
+// connected; never queue, retry or wait for it; a report the link cannot
+// take now is dropped. Building it never delays a turn.
+//
+// Control plane: never replies and never closes the link for a report that
+// fits the transport limits; a report it cannot use (invalid content past
+// the limits of ProviderUsage and ResolvedModel, an unknown session, a lease
+// that is not this connection's current one at session_id/epoch when the
+// report is applied, an observed time more than a minute past the control
+// plane's clock) is dropped and logged at debug. Reports are applied off
+// the receive loop by a background writer that keeps, per provider and per
+// part (usage, models), the newest part of each session, and applies the
+// newest whose lease is still current; it holds no session operation slot
+// or read permit. Stored usage or models observed earlier than what is
+// stored are ignored, so neither ever moves back in time.
+message ProviderReport {
+  // Required, as in SessionRequest.
+  string session_id = 1;
+  // The lease epoch the CLI runs under; nonzero.
+  uint64 epoch = 2;
+  // When the worker learned it (the rate_limit_event's arrival or the
+  // supportedModels() answer). Usage's own observed_at_unix_ms is ignored
+  // and replaced by this value; resolved_at_unix_ms becomes this value.
+  int64 observed_at_unix_ms = 3;
+  ProviderUsage usage = 4;
+  // At most 16. Each value is a model value the CLI listed, filtered by the
+  // worker to the provider's models; the control plane keeps only those in
+  // the provider's models.
+  repeated ResolvedModel models = 5;
 }
 
 // WorkerDownlink carries replies and hints for open worker operations.
@@ -814,6 +858,7 @@ message TranscriptRepaired {}
 // The reply holds secrets: the worker never logs it or publishes it.
 message GetLaunchEnv {}
 
+
 message ResumeLeases {
   repeated Held leases = 1;
   message Held {
@@ -990,8 +1035,10 @@ message SessionReply {
     reserved "local_login";
     // The provider the variables come from (the lease's), for logs.
     string provider_id = 2;
-    // Distinct names. The credential's variables, then the provider's
-    // custom variables, decrypted.
+    // Distinct names. The credential's variables (ANTHROPIC_* for api,
+    // CLAUDE_CODE_OAUTH_TOKEN for oauth: the worker sets it although it is
+    // reserved for custom variables), then the provider's custom
+    // variables, decrypted.
     repeated Var env = 3;
     message Var {
       string name = 1;

@@ -49,6 +49,7 @@ describe("the Connect session client", () => {
       getSession: () => ({
         ...protoSession,
         config: { defaultDevice: "box", cwds: [{ device: "other", cwd: "/o" }, { device: "box", cwd: "/src" }] },
+        leaseProviderId: "prov-1",
       }),
     })
     expect(await client.getSession({ sessionId: "s1" })).toEqual({
@@ -70,6 +71,7 @@ describe("the Connect session client", () => {
       effort: "",
       queueReason: "unspecified",
       workerDisconnectedAtUnixMs: 0,
+      leaseProviderId: "prov-1",
     })
   })
 

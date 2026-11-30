@@ -119,6 +119,7 @@ func TestChoiceSeenThroughRefusal(t *testing.T) {
 	f.session("s", 0)
 	f.input("s", "1", store.InputNormal)
 	offerTo(t, ev0, "s")
+	f.settle() // no evaluation still queued sees the change below
 	// Stored, but the scheduler is not told.
 	_, err := f.st.SetWorkerAgentProvider(t.Context(), f.user.ID, f.workers[0].Identity.ID, store.AgentClaudeCode, q.ID)
 	must(t, err)
@@ -179,6 +180,9 @@ func TestRefusalRacedByProviderFix(t *testing.T) {
 	f.session("s", 0)
 	f.input("s", "1", store.InputNormal)
 	offerTo(t, ev0, "s")
+	// No evaluation still queued sees the change below and withdraws the
+	// Offer first.
+	f.settle()
 	// Stored without telling the scheduler: its scan would only race.
 	broken := otherModels(p)
 	broken.UpdatedAt = ms(f)
@@ -210,6 +214,7 @@ func TestRefusalRacedByChoiceFix(t *testing.T) {
 	f.session("s", 0)
 	f.input("s", "1", store.InputNormal)
 	offerTo(t, ev0, "s")
+	f.settle() // no evaluation still queued sees the change below
 	_, err := f.st.SetWorkerAgentProvider(t.Context(), f.user.ID, f.workers[0].Identity.ID, store.AgentClaudeCode, q.ID)
 	must(t, err)
 	h.fix = func() { f.use(p.ID, 0) }

@@ -89,7 +89,7 @@ func TestDeleteStopsBetweenChunks(t *testing.T) {
 // the "opus" alias.
 func useTestProvider(ctx context.Context, d store.Store, user, worker string, now int64) error {
 	if _, err := d.CreateProvider(ctx, store.Provider{ID: "prov", UserID: user, Name: "Provider", Kind: store.ProviderKindClaudeCode,
-		Scheme: store.ProviderSchemeXAPIKey, Secrets: []byte("sealed"), CreatedAt: now, UpdatedAt: now}); err != nil {
+		Credential: store.ProviderCredentialAPI, Scheme: store.ProviderSchemeXAPIKey, Secrets: []byte("sealed"), CreatedAt: now, UpdatedAt: now}); err != nil {
 		return err
 	}
 	_, err := d.SetWorkerAgentProvider(ctx, user, worker, store.AgentClaudeCode, "prov")

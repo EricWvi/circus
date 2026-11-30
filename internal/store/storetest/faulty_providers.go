@@ -33,3 +33,11 @@ func (o *faultyOps) SetSessionModel(ctx context.Context, sessionID string, model
 	err = o.write(ctx, func(x store.Ops) error { v, err = x.SetSessionModel(ctx, sessionID, model, effort, at); return err })
 	return
 }
+func (o *faultyOps) SetProviderUsage(ctx context.Context, providerID string, u store.ProviderUsage) (v bool, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, err = x.SetProviderUsage(ctx, providerID, u); return err })
+	return
+}
+func (o *faultyOps) SetProviderResolvedModels(ctx context.Context, providerID string, ms []store.ResolvedModel, at int64) (v bool, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, err = x.SetProviderResolvedModels(ctx, providerID, ms, at); return err })
+	return
+}

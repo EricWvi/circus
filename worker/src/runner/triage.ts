@@ -119,11 +119,11 @@ export const SDK_MESSAGES = {
   },
   "system/mirror_error": { runner: "the SessionStore transcript is broken: publishes an ERROR event and repairs it" },
   "system/informational": { runner: "the auto_mode_no_server_check tag is published as an ERROR event; other lines are ignored" },
+  "rate_limit_event": { runner: "reports its unified windows as the provider's usage (a one-way ProviderReport)" },
 
   "auth_status": "ignored",
   "conversation_reset": "ignored",
   "prompt_suggestion": "ignored",
-  "rate_limit_event": "ignored",
   "tool_progress": "ignored",
   "tool_use_summary": "ignored",
   "system/api_retry": "ignored",

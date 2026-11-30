@@ -1,4 +1,15 @@
-import type { Device, Location, LoginMethods, ProviderScheme, Role, Worker, WorkerAgent } from "@/api/types"
+import type {
+  Device,
+  Location,
+  LoginMethods,
+  ProviderCredential,
+  ProviderScheme,
+  ProviderUsage,
+  ResolvedModel,
+  Role,
+  Worker,
+  WorkerAgent,
+} from "@/api/types"
 import {
   projects as seedProjects,
   queueDemoSessions,
@@ -70,11 +81,16 @@ interface RunsAs {
 /** An enrolled device. `deviceId` is unique; a name can be enrolled again. */
 export type MockDevice = Omit<Device, "updateVersion" | "update"> & { owner: string } & RunsAs
 
-/** A stored model provider, secrets in the clear (the mock has nothing to protect). */
+/**
+ * A stored model provider, secrets in the clear (the mock has nothing to
+ * protect). The API endpoint's fields are empty for an OAuth provider, and
+ * `token` for an API one.
+ */
 export interface MockProvider {
   owner: string
   providerId: string
   name: string
+  credential: ProviderCredential
   baseUrl: string
   scheme: ProviderScheme
   key: string
@@ -82,12 +98,17 @@ export interface MockProvider {
   opusModel: string
   sonnetModel: string
   haikuModel: string
+  token: string
   env: { name: string; value: string }[]
   maxSessions: number
   /** Stands in for a lost encryption key: the secrets above count as unreadable. */
   secretsUnreadable: boolean
   createdAtUnixMs: number
   updatedAtUnixMs: number
+  /** As a CLI running with it last reported them. */
+  usage?: ProviderUsage
+  resolvedModels: ResolvedModel[]
+  resolvedAtUnixMs: number
 }
 
 /**
@@ -244,13 +265,13 @@ const seedWorker = (w: SeedWorker): MockWorker => ({
  * machine of its own, the only integrator. All have Claude Code installed
  * (the offline one as it last reported). The one on devbox runs in the
  * foreground, so only devbox's device card offers its machine's update.
- * Claude Code runs with Anthropic, on devbox with the team proxy; the
- * offline one has no provider yet, so sessions in its locations have no
- * model to choose.
+ * Claude Code runs with the Claude subscription on cloud-runner, with
+ * Anthropic on eric-mbp and with the team proxy on devbox; the offline one
+ * has no provider yet, so sessions in its locations have no model to choose.
  */
 export function seedWorkers(now: number = Date.now()): MockWorker[] {
   return [
-    { name: "cloud-runner", online: true, lastSeenUnixMs: now, os: "linux", arch: "amd64", integrator: true, provider: "provider-anthropic" },
+    { name: "cloud-runner", online: true, lastSeenUnixMs: now, os: "linux", arch: "amd64", integrator: true, provider: "provider-claude-max" },
     { name: "devbox", online: true, lastSeenUnixMs: now, os: "linux", arch: "amd64", foreground: true, provider: "provider-proxy" },
     { name: "eric-mbp", online: true, lastSeenUnixMs: now, os: "darwin", arch: "arm64", provider: "provider-anthropic" },
     { name: "eric-win", online: false, lastSeenUnixMs: now - 2 * DAY, os: "windows", arch: "amd64", provider: "" },
@@ -334,24 +355,31 @@ export function addAgentsDemo(state: MockState, now: number = Date.now()) {
 
 /**
  * The demo owner's model providers, with fake keys: Anthropic with Claude
- * Code's default models, a proxy limited to two sessions that maps three
- * of the aliases to its own model ids, and one whose secrets can't be
- * read any more (which no worker uses until the queue demo).
+ * Code's default models, a Claude subscription's OAuth token with the usage
+ * and resolved models a CLI reported (the five-hour window at 41 %, the
+ * weekly one at 80 % with a warning, the weekly Opus one past its reset), a
+ * proxy limited to two sessions that maps three of the aliases to its own
+ * model ids, and one whose secrets can't be read any more (which no worker
+ * uses until the queue demo).
  */
 export function seedProviders(now: number = Date.now()): MockProvider[] {
   const base = {
     owner: SEED_OWNER_ID,
+    credential: "api" as const,
     baseUrl: "",
     scheme: "x_api_key" as const,
     fableModel: "",
     opusModel: "",
     sonnetModel: "",
     haikuModel: "",
+    token: "",
     env: [],
     maxSessions: 0,
     secretsUnreadable: false,
     createdAtUnixMs: now - 20 * DAY,
     updatedAtUnixMs: now - 20 * DAY,
+    resolvedModels: [],
+    resolvedAtUnixMs: 0,
   }
   return [
     {
@@ -359,6 +387,34 @@ export function seedProviders(now: number = Date.now()): MockProvider[] {
       providerId: "provider-anthropic",
       name: "Anthropic",
       key: "sk-ant-mock-not-a-real-key-7Qa2",
+    },
+    {
+      ...base,
+      providerId: "provider-claude-max",
+      name: "Claude Max",
+      credential: "oauth",
+      key: "",
+      token: "sk-ant-oat01-mock-not-a-real-token-c3Xe",
+      createdAtUnixMs: now - 2 * DAY,
+      updatedAtUnixMs: now - 2 * DAY,
+      usage: {
+        observedAtUnixMs: now - 12 * MINUTE,
+        windows: [
+          { name: "five_hour", utilization: 0.41, resetsAtUnixMs: now + 2 * HOUR + 14 * MINUTE, status: "allowed" },
+          { name: "seven_day", utilization: 0.8, resetsAtUnixMs: now + 3 * DAY + 5 * HOUR, status: "allowed_warning" },
+          // Reset since it was reported: unknown until a CLI reports it again.
+          { name: "seven_day_opus", utilization: 0.62, resetsAtUnixMs: now - 3 * HOUR, status: "allowed" },
+          // A name the Web doesn't know: not shown.
+          { name: "seven_day_oauth_apps", utilization: 0.1, resetsAtUnixMs: now + 3 * DAY, status: "allowed" },
+        ],
+      },
+      resolvedModels: [
+        { value: "fable", modelId: "claude-fable-5-2", displayName: "Fable 5.2" },
+        { value: "opus", modelId: "claude-opus-5-5", displayName: "Opus 5.5" },
+        { value: "sonnet", modelId: "claude-sonnet-5-5", displayName: "Sonnet 5.5" },
+        { value: "haiku", modelId: "claude-haiku-5-5", displayName: "Haiku 5.5" },
+      ],
+      resolvedAtUnixMs: now - 12 * MINUTE,
     },
     {
       ...base,

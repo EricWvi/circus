@@ -890,7 +890,12 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number): M
 
 // --- The service --------------------------------------------------------
 
-export function summaryOf(s: MockSession): SessionSummary {
+/** The provider a session's lease counts toward; the one it recorded when the host doesn't say. */
+export type LeaseProviderOf = (s: MockSession) => string | undefined
+
+const recordedLeaseProvider: LeaseProviderOf = (s) => s.leaseProviderId
+
+export function summaryOf(s: MockSession, leaseProviderOf: LeaseProviderOf = recordedLeaseProvider): SessionSummary {
   const pendingApprovalCount = s.approvals.filter((a) => a.state === "pending").length
   return {
     sessionId: s.sessionId,
@@ -907,11 +912,12 @@ export function summaryOf(s: MockSession): SessionSummary {
     queueReason: s.state === "queued" ? (s.queueReason ?? "unspecified") : "unspecified",
     workerDisconnectedAtUnixMs: s.workerDisconnectedAtUnixMs ?? 0,
     ...(s.ledger ? { ledger: ledgerStatusOf(s.ledger) } : {}),
+    leaseProviderId: s.leased ? (leaseProviderOf(s) ?? "") : "",
   }
 }
 
-export const detailsOf = (s: MockSession): SessionDetails => ({
-  ...summaryOf(s),
+export const detailsOf = (s: MockSession, leaseProviderOf?: LeaseProviderOf): SessionDetails => ({
+  ...summaryOf(s, leaseProviderOf),
   device: s.device,
   cwd: s.cwd,
   permissionMode: sessionPermissionMode(s.permissionMode ?? ""),
@@ -943,6 +949,8 @@ export interface MockSessionHost {
   setModel?(s: MockSession, change: { model?: string; effort?: Effort }): void
   /** The session stopped: its lease, if any, is released. */
   stopped?(s: MockSession): void
+  /** The provider a leased session's lease counts toward (`Session.lease_provider_id`). */
+  leaseProviderOf?: LeaseProviderOf
 }
 
 type Live = (event: RawSessionEvent) => void
@@ -1409,7 +1417,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
   const service: MockSessionRuntime["service"] = {
     getSession: async ({ sessionId }) => {
       await host.delay()
-      return detailsOf(host.own(sessionId))
+      return detailsOf(host.own(sessionId), host.leaseProviderOf)
     },
     sendMessage: async ({ sessionId, clientMsgId, text }) => {
       await host.delay()
@@ -1585,7 +1593,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       }
       if (trimmed !== undefined) s.title = trimmed
       startNext(s)
-      return detailsOf(s)
+      return detailsOf(s, host.leaseProviderOf)
     },
   }
 

@@ -353,10 +353,14 @@ the session ends with ERROR.
   `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL`, `CLAUDE_CODE_AUTO_MODE_MODEL`,
   `CLAUDE_CODE_BG_CLASSIFIER_MODEL`, `CLAUDE_CODE_MODEL_CATALOG` and
   `CLAUDE_CODE_MODEL_CATALOG_URL`. Proxy, CA and general AWS/GCP variables
-  stay. Returned variables named `HOME`, `PATH`, `CLAUDE_CONFIG_DIR`,
-  `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` or
+  stay. The returned variables are the credential's (`ANTHROPIC_*` for an
+  API endpoint, `CLAUDE_CODE_OAUTH_TOKEN` for an OAuth token provider),
+  then the provider's custom ones. Returned variables named `HOME`, `PATH`,
+  `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` or
   `CIRCUS_*`, malformed names and values with NUL are not applied (logged
-  by name only).
+  by name only). `CLAUDE_CODE_OAUTH_TOKEN` is applied wherever it appears:
+  the reply does not tell the credential's variables from the custom ones,
+  and the control plane refuses it as a custom variable.
 - The model: `SessionConfig.model`, always set (a model id the provider
   offers, or an alias such as `opus` that the provider's
   `ANTHROPIC_DEFAULT_*_MODEL` variables may map), is passed as it is, so no
@@ -365,6 +369,22 @@ the session ends with ERROR.
   `max`) is passed as the SDK's `effort`; an empty one passes none and the
   CLI uses its default. A level the SDK does not know (only a newer control
   plane could send one) is logged and not passed either.
+- What the CLI learns about the provider goes to the control plane as a
+  one-way ProviderReport uplink (request_id 0, no reply, no operation
+  slot) carrying the session id, the lease's epoch and when it was learned
+  (`WorkerLink.report`): sent only while the link is connected, never
+  queued, retried or waited for; a report the link cannot take now (not
+  connected, its send queue full) is dropped and logged at debug. After
+  every CLI start, `supportedModels()` once (it answers without a prompt,
+  so the first turn's input is not held up): each row whose value is one
+  of the provider's models (from the launch environment) with its
+  `resolvedModel` as the model id and its description up to `" · "` as the
+  display name, else the model id (a failure, or an answer that is not a
+  list, is logged and nothing is reported); and on every
+  `rate_limit_event` whose `rate_limit_info.unifiedWindows` (not in the
+  SDK's types) has windows, each window by its name with its utilization,
+  `resetsAt` (Unix seconds) in milliseconds and its status. Entries past
+  the protocol's limits are left out (`src/runner/provider-state.ts`).
 - `PROVIDER_UNAVAILABLE`: no CLI starts; the query is closed and the lease
   released with `PROVIDER`. Fenced, STOPPED and other rejections end the
   session as for any session operation.

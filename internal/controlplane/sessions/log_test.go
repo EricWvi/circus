@@ -260,7 +260,7 @@ func (f *fixture) markedProvider(box *providers.Box, id string, scheme store.Pro
 	f.t.Helper()
 	sealed, err := box.Seal(id, providers.Secrets{Key: key, Env: []providers.EnvValue{{Name: markEnvName, Value: markEnv}}})
 	must(f.t, err)
-	_, err = f.st.CreateProvider(f.t.Context(), store.Provider{ID: id, UserID: f.user.ID, Name: id, Kind: store.ProviderKindClaudeCode,
+	_, err = f.st.CreateProvider(f.t.Context(), store.Provider{ID: id, UserID: f.user.ID, Name: id, Kind: store.ProviderKindClaudeCode, Credential: store.ProviderCredentialAPI,
 		Scheme: scheme, BaseURL: "https://" + markBaseURL + ".example", SonnetModel: "m", Secrets: sealed, KeyLast4: "last",
 		EnvNames: []string{markEnvName}, EnvLast4: []string{"last"},
 		CreatedAt: ms(f), UpdatedAt: ms(f)})

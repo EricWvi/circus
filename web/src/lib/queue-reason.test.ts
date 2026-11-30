@@ -62,7 +62,7 @@ describe("queue reasons", () => {
       "No provider of the workers that can run this session offers its model.",
     )
     expect(queueReasonText("provider_secrets_unreadable", "opus")).toBe(
-      "The key and variable values of the provider that would run this session can't be read. Enter them again.",
+      "The key or token and the variable values of the provider that would run this session can't be read. Enter them again.",
     )
     expect(queueReasonText("worker_offline", "opus")).toBe("The worker that runs this session is offline.")
     expect(queueReasonText("unspecified", "opus")).toBe("Waiting for a worker to pick this up…")

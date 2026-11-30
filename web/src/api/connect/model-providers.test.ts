@@ -4,6 +4,7 @@ import {
   ProviderService,
   Provider_ApiEndpoint_Scheme,
   Provider_Kind,
+  ProviderUsage_Window_Status,
   type Provider,
   type UpdateProviderRequest,
 } from "@circus/proto/circus/v1/provider_pb"
@@ -25,20 +26,22 @@ function providers(impl: Partial<ServiceImpl<typeof ProviderService>>) {
 
 const BIG = 9_007_199_254_740_993n
 
+const protoApi = {
+  baseUrl: "https://proxy.example.com",
+  scheme: Provider_ApiEndpoint_Scheme.BEARER,
+  key: "",
+  keyLast4: "k9Qz",
+  fableModel: "huge",
+  opusModel: "big",
+  sonnetModel: "",
+  haikuModel: "small",
+}
+
 const protoProvider = {
   providerId: "prov-1",
   name: "Proxy",
   kind: Provider_Kind.CLAUDE_CODE,
-  api: {
-    baseUrl: "https://proxy.example.com",
-    scheme: Provider_ApiEndpoint_Scheme.BEARER,
-    key: "",
-    keyLast4: "k9Qz",
-    fableModel: "huge",
-    opusModel: "big",
-    sonnetModel: "",
-    haikuModel: "small",
-  },
+  credential: { case: "api" as const, value: protoApi },
   env: [{ name: "TEAM", valueLast4: "-web" }],
   workerIds: ["w1"],
   maxSessions: 2,
@@ -51,6 +54,7 @@ const protoProvider = {
 
 const input: ModelProviderInput = {
   name: "Proxy",
+  credential: "api",
   baseUrl: "",
   scheme: "x_api_key",
   key: "",
@@ -58,6 +62,7 @@ const input: ModelProviderInput = {
   opusModel: "",
   sonnetModel: "",
   haikuModel: "",
+  token: "",
   env: [{ name: "KEEP" }, { name: "NEW", value: "" }],
   maxSessions: 0,
 }
@@ -77,6 +82,7 @@ describe("model providers over Connect", () => {
     expect(p).toEqual({
       providerId: "prov-1",
       name: "Proxy",
+      credential: "api",
       baseUrl: "https://proxy.example.com",
       scheme: "bearer",
       keyLast4: "k9Qz",
@@ -84,6 +90,7 @@ describe("model providers over Connect", () => {
       opusModel: "big",
       sonnetModel: "",
       haikuModel: "small",
+      tokenLast4: "",
       env: [{ name: "TEAM", valueLast4: "-web" }],
       workerIds: ["w1"],
       maxSessions: 2,
@@ -92,16 +99,74 @@ describe("model providers over Connect", () => {
       secretsUnreadable: false,
       createdAtUnixMs: 1_000,
       updatedAtUnixMs: "9007199254740993",
+      resolvedModels: [],
+      resolvedAtUnixMs: 0,
     })
+  })
+
+  it("maps an OAuth provider, its usage and what its models resolve to", async () => {
+    const [p] = await providers({
+      listProviders: () => ({
+        providers: [
+          {
+            ...protoProvider,
+            credential: { case: "oauth" as const, value: { token: "", tokenLast4: "c3Xe" } },
+            models: ["fable", "opus", "sonnet", "haiku"],
+            usage: {
+              observedAtUnixMs: 5_000n,
+              windows: [
+                { name: "five_hour", utilization: 0.4, resetsAtUnixMs: 9_000n, status: ProviderUsage_Window_Status.ALLOWED },
+                { name: "seven_day", utilization: 0.8, resetsAtUnixMs: 0n, status: ProviderUsage_Window_Status.ALLOWED_WARNING },
+                { name: "seven_day_opus", utilization: 1, resetsAtUnixMs: 1n, status: ProviderUsage_Window_Status.REJECTED },
+                { name: "later", utilization: 0, resetsAtUnixMs: 1n, status: 9 as ProviderUsage_Window_Status },
+              ],
+            },
+            resolvedModels: [{ value: "opus", modelId: "claude-opus-5-5", displayName: "Opus 5.5" }],
+            resolvedAtUnixMs: 6_000n,
+          },
+        ],
+      }),
+    }).listProviders()
+    expect(p).toMatchObject({
+      credential: "oauth",
+      tokenLast4: "c3Xe",
+      baseUrl: "",
+      keyLast4: "",
+      usage: {
+        observedAtUnixMs: 5_000,
+        windows: [
+          { name: "five_hour", utilization: 0.4, resetsAtUnixMs: 9_000, status: "allowed" },
+          { name: "seven_day", utilization: 0.8, resetsAtUnixMs: 0, status: "allowed_warning" },
+          { name: "seven_day_opus", utilization: 1, resetsAtUnixMs: 1, status: "rejected" },
+          { name: "later", utilization: 0, resetsAtUnixMs: 1, status: "unspecified" },
+        ],
+      },
+      resolvedModels: [{ value: "opus", modelId: "claude-opus-5-5", displayName: "Opus 5.5" }],
+      resolvedAtUnixMs: 6_000,
+    })
+  })
+
+  it("sends only the chosen credential", async () => {
+    let received: Provider | undefined
+    const client = providers({
+      createProvider: (req) => {
+        received = req.provider
+        return { provider: protoProvider }
+      },
+    })
+    await client.createProvider({ ...input, credential: "oauth", key: "ignored", token: "sk-ant-oat01-abcd" })
+    expect(received?.credential).toMatchObject({ case: "oauth", value: { token: "sk-ant-oat01-abcd" } })
+    await client.createProvider({ ...input, key: "sk-1234", token: "ignored" })
+    expect(received?.credential).toMatchObject({ case: "api", value: { key: "sk-1234" } })
   })
 
   it("reads a scheme it doesn't know as unspecified, not as one it knows", async () => {
     const list = await providers({
       listProviders: () => ({
         providers: [
-          { ...protoProvider, api: { ...protoProvider.api, scheme: Provider_ApiEndpoint_Scheme.UNSPECIFIED } },
-          { ...protoProvider, providerId: "p2", api: { ...protoProvider.api, scheme: 7 as Provider_ApiEndpoint_Scheme } },
-          { ...protoProvider, providerId: "p3", api: { ...protoProvider.api, scheme: Provider_ApiEndpoint_Scheme.X_API_KEY } },
+          { ...protoProvider, credential: { case: "api" as const, value: { ...protoApi, scheme: Provider_ApiEndpoint_Scheme.UNSPECIFIED } } },
+          { ...protoProvider, providerId: "p2", credential: { case: "api" as const, value: { ...protoApi, scheme: 7 as Provider_ApiEndpoint_Scheme } } },
+          { ...protoProvider, providerId: "p3", credential: { case: "api" as const, value: { ...protoApi, scheme: Provider_ApiEndpoint_Scheme.X_API_KEY } } },
         ],
       }),
     }).listProviders()
@@ -121,8 +186,10 @@ describe("model providers over Connect", () => {
     const sent = received?.provider as Provider
     expect(sent.providerId).toBe("prov-1")
     expect(sent.kind).toBe(Provider_Kind.CLAUDE_CODE)
-    expect(sent.api?.key).toBe("")
-    expect(sent.api?.scheme).toBe(Provider_ApiEndpoint_Scheme.X_API_KEY)
+    expect(sent.credential.case).toBe("api")
+    const api = sent.credential.case === "api" ? sent.credential.value : undefined
+    expect(api?.key).toBe("")
+    expect(api?.scheme).toBe(Provider_ApiEndpoint_Scheme.X_API_KEY)
     // An absent value keeps the stored one; an empty one is a value.
     expect(sent.env.map((v) => [v.name, v.value])).toEqual([
       ["KEEP", undefined],

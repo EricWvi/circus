@@ -955,6 +955,9 @@ type Session struct {
 	LastActivityAt int64
 	// PendingApprovalCount excludes approvals expired at the read's supplied now.
 	PendingApprovalCount uint32
+	// LeaseProviderID, filled by reads, is the provider of the session's
+	// lease live at the read's supplied now (Lease.Live), "" without one.
+	LeaseProviderID string
 	// ClaudeSessionID is the CLI's session id, generated at creation.
 	// Unique.
 	ClaudeSessionID string

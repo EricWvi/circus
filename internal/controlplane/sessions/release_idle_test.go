@@ -72,6 +72,10 @@ func (f *fixture) heldIdle(c *wc.Client, ev wc.Events, id string) uint64 {
 	f.input(id, "1", store.InputNormal)
 	offerTo(f.t, ev, id)
 	epoch := acquire(f.t, c, id)
+	// Every evaluation still queued runs before the turn takes its input:
+	// one that read the store earlier would raise the input reason again
+	// after TakeInputs, and the lease would not count as idle.
+	f.settle()
 	turn(f.t, c, id, epoch, 1)
 	return epoch
 }

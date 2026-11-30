@@ -9,6 +9,7 @@ import { queryKeys } from "@/api/query-client"
 import type { ModelProvider, Worker } from "@/api/types"
 import { AgentMark } from "@/components/model-providers/provider-agent"
 import { ProviderForm } from "@/components/model-providers/provider-dialog"
+import { ProviderUsageBars } from "@/components/model-providers/provider-usage"
 import { DeviceStatusDot } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import {
@@ -211,15 +212,22 @@ function ProviderRow({
         </Button>
       </div>
       <p className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <Endpoint provider={provider} />
-        <span>{t(`providers.schemes.${provider.scheme}`)}</span>
-        <span className="font-mono">{t("providers.keyLabel", { masked: maskedSecret(provider.keyLast4) })}</span>
+        {provider.credential === "oauth" ? (
+          <span className="font-mono">{t("providers.tokenLabel", { masked: maskedSecret(provider.tokenLast4) })}</span>
+        ) : (
+          <>
+            <Endpoint provider={provider} />
+            <span>{t(`providers.schemes.${provider.scheme}`)}</span>
+            <span className="font-mono">{t("providers.keyLabel", { masked: maskedSecret(provider.keyLast4) })}</span>
+          </>
+        )}
         {provider.env.length > 0 && (
           <span title={provider.env.map((v) => v.name).join("\n")}>
             {t("providers.variables", { count: provider.env.length })}
           </span>
         )}
       </p>
+      <ProviderUsageBars usage={provider.usage} />
       {assigned.length === 0 ? (
         <p className="text-xs text-muted-foreground">{t("providers.noWorkers")}</p>
       ) : (
@@ -235,7 +243,9 @@ function ProviderRow({
       {provider.secretsUnreadable && (
         <div role="alert" className="flex items-start gap-2 border border-destructive/40 px-3 py-2 text-sm text-destructive">
           <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1">{t("providers.secretsUnreadable")}</span>
+          <span className="min-w-0 flex-1">
+            {t(provider.credential === "oauth" ? "providers.secretsUnreadableOAuth" : "providers.secretsUnreadable")}
+          </span>
           <Button variant="outline" size="sm" className="shrink-0" onClick={(e) => onEdit(e.currentTarget)}>
             {t("providers.reenterSecrets")}
           </Button>
@@ -278,7 +288,9 @@ function DeleteDialog({
       <DialogContent showCloseButton={false} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{t("providers.deleteTitle", { name: shown?.name ?? "" })}</DialogTitle>
-          <DialogDescription>{t("providers.deleteDescription")}</DialogDescription>
+          <DialogDescription>
+            {t(shown?.credential === "oauth" ? "providers.deleteDescriptionOAuth" : "providers.deleteDescription")}
+          </DialogDescription>
         </DialogHeader>
         {error && (
           <p role="alert" className="text-sm text-destructive">

@@ -10,7 +10,7 @@ import { ApprovalKind, InputPriority, TurnOrigin, TurnOutcome, type SessionConfi
 import {
   ConsumeGrantSchema, GetLaunchEnvSchema, GetSessionStateSchema, GetSessionState_Section, PatchSessionStateSchema,
   PatchSessionState_BackgroundTaskSchema, ReleaseLeaseSchema, ReleaseLease_Reason, ReportTurnSchema,
-  ReportTurn_PersistedSchema, ReportTurn_Phase, RequestApprovalSchema, SessionReply_Inputs_Input_Kind as InputKind,
+  ProviderReportSchema, ReportTurn_PersistedSchema, ReportTurn_Phase, RequestApprovalSchema, SessionReply_Inputs_Input_Kind as InputKind,
   SessionReply_Rejected_Code as RejectCode,
   TakeInputsSchema, TranscriptRepairedSchema, WorkerEvent_Nudge_Reason as Reason,
   type PatchSessionState_BackgroundTask, type ReportTurn_Persisted, type SessionReply_Inputs_Input, type SessionReply_Lease,
@@ -32,10 +32,11 @@ import {
   undeliveredTaskText,
 } from "./notes.js";
 import {
-  BrokenError, FencedError, RejectedError, SessionOps, StoppedError, type LinkPort, type ReadyWaiter, type Semaphore,
+  BrokenError, FencedError, RejectedError, SessionOps, StoppedError, type LinkPort, type ReadyWaiter, Semaphore,
 } from "./ops.js";
 import { isEffortLevel, launchPlan } from "./launch.js";
 import { ledgerNoteKinds, ledgerPrompt } from "./ledger.js";
+import { modelsOf, offeredModels, usageOf, type Resolved, type UsageWindow } from "./provider-state.js";
 import { PushQueue } from "./push.js";
 import { RetainedBudget, TranscriptLostError, TranscriptStore } from "./store.js";
 import { isResult, triage } from "./triage.js";
@@ -47,6 +48,8 @@ export interface RunnerDeps {
   ready: ReadyWaiter;
   /** Shared by every session: bounds open link operations. */
   slots: Semaphore;
+  /** The time a provider report was observed at (Unix ms); Date.now by default. */
+  now?: () => number;
   /** Shared by every session: bounds concurrent transcript loads (memory). */
   loadSlots: Semaphore;
   log: Logger;
@@ -188,8 +191,11 @@ interface Generation {
   published: PublishedToolUses;
   /** Polls its running background shell tasks' output. */
   poller: TaskOutputPoller;
+  /** The model values its provider offers (from its launch environment). */
+  offered: string[];
   done?: Promise<void>;
 }
+
 
 interface Task {
   startedAt: number;
@@ -743,12 +749,70 @@ export class SessionRunner {
       (taskId) => readTaskOutput(query, taskId),
       (taskId, toolUseId, output) => this.#publisher.add(Kind.BGTASK_OUTPUT, bgtaskOutputPayload(taskId, toolUseId, output), true),
       this.#log, this.sessionId, this.deps.taskOutputIntervalMs);
-    const gen: Generation = { query, prompt, closing: false, published, poller };
+    const gen: Generation = {
+      query, prompt, closing: false, published, poller, offered: offeredModels(reply.env),
+    };
     this.#gen = gen;
     // Later queries of this epoch resume what this one writes.
     this.#hasTranscript = true;
     gen.done = this.#consume(gen);
+    this.#reportModels(gen);
     return gen;
+  }
+
+  // ---- What the CLI learns about the provider ----
+
+  /**
+   * Reports what the provider's model values resolve to in this CLI, once
+   * per start: supportedModels() answers without a prompt, and neither it
+   * nor the report holds up the first turn's input. A failure, or an answer
+   * that is not a list, is logged and nothing is reported.
+   */
+  #reportModels(gen: Generation): void {
+    void (async () => {
+      try {
+        const models: unknown = await gen.query.supportedModels();
+        if (!Array.isArray(models)) {
+          this.#log.warn("Claude Code's model list is not a list; their resolution is not reported", {
+            session_id: this.sessionId, type: models === null ? "null" : typeof models,
+          });
+          return;
+        }
+        const resolved = modelsOf(models, gen.offered);
+        if (resolved) this.#report({ models: resolved });
+      } catch (error) {
+        const log = gen.closing || this.#ending ? this.#log.debug : this.#log.warn;
+        log("listing Claude Code's models failed; their resolution is not reported", {
+          session_id: this.sessionId, error: String(error).slice(0, 512),
+        });
+      }
+    })();
+  }
+
+  /** Reports a rate_limit_event's unified windows as the provider's usage; never throws. */
+  #reportUsage(message: Record<string, unknown>): void {
+    try {
+      const windows = usageOf(message.rate_limit_info);
+      if (windows) this.#report({ usage: { windows } });
+    } catch (error) {
+      this.#log.debug("provider usage not reported", { session_id: this.sessionId, error: String(error).slice(0, 512) });
+    }
+  }
+
+  /**
+   * Sends a one-way ProviderReport for this lease, observed now: only while
+   * the link is connected, never queued, retried or waited for (a report
+   * the link cannot take now is dropped, logged at debug).
+   */
+  #report(parts: { usage?: { windows: UsageWindow[] }; models?: Resolved[] }): void {
+    const now = (this.deps.now ?? Date.now)();
+    if (!Number.isSafeInteger(now) || now <= 0) return;
+    const report = create(ProviderReportSchema, {
+      sessionId: this.sessionId, epoch: this.ops.epoch, observedAtUnixMs: BigInt(now), usage: parts.usage, models: parts.models ?? [],
+    });
+    if (!this.deps.link.report(report)) {
+      this.#log.debug("provider report dropped", { session_id: this.sessionId });
+    }
   }
 
   /**
@@ -922,6 +986,9 @@ export class SessionRunner {
         break;
       case "system/mirror_error":
         this.#mirrorError(message);
+        break;
+      case "rate_limit_event":
+        this.#reportUsage(message);
         break;
       case "system/informational":
         if (message.tag === "auto_mode_no_server_check") {

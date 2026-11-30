@@ -186,6 +186,11 @@ message Session {
   // agent is told to fix, stop that); FAILED does not hold turns: the
   // session runs without a ledger.
   SessionLedgerStatus ledger = 18;
+  // The provider of the session's current lease (the one its CLI runs
+  // with), to show its usage and resolved models; empty while no lease is
+  // held. Not announced live: read it with GetSession (or ListSessions)
+  // when it is needed.
+  string lease_provider_id = 19;
 }
 
 // QueueReason says why a queued session cannot be leased now.

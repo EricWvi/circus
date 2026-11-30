@@ -197,14 +197,14 @@ func New(cfg Config) (*Service, error) {
 	if s.version == "" {
 		s.version = "dev"
 	}
-	if s.scheduler == nil {
-		s.scheduler = noScheduler{}
-	}
 	if s.onlineWorkers == nil {
 		s.onlineWorkers = func(context.Context, string) (map[string]bool, error) { return map[string]bool{}, nil }
 	}
 	if s.now == nil {
 		s.now = time.Now
+	}
+	if s.scheduler == nil {
+		s.scheduler = noScheduler{now: s.now}
 	}
 	if s.keepalive <= 0 {
 		s.keepalive = DefaultWatchKeepalive

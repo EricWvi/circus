@@ -42,6 +42,12 @@ type fakeLink struct {
 	reports          []*pb.ReportTurn
 	calls            []*pb.SubmitCall
 	releases         []pb.ReleaseLease_Reason
+	states           []*pb.ProviderReport
+
+	// env is the launch environment GetLaunchEnv returns.
+	env []*pb.SessionReply_LaunchEnv_Var
+	// wantStates is how many ProviderReport run waits for besides.
+	wantStates int
 
 	// hints, when set, are sent on the Attach stream as they come.
 	hints chan *pb.WorkerEvent
@@ -65,6 +71,13 @@ func (f *fakeLink) run(t *testing.T) {
 			StreamDelay: time.Millisecond, Clock: f.clock, Logger: slog.New(slog.DiscardHandler),
 		})
 	}()
+	defer func() {
+		if t.Failed() {
+			f.mu.Lock()
+			t.Logf("reports %v states %v", f.reports, f.states)
+			f.mu.Unlock()
+		}
+	}()
 	wait.For(t, func() bool {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -74,7 +87,8 @@ func (f *fakeLink) run(t *testing.T) {
 				n++
 			}
 		}
-		return n >= max(f.ended, 1) && f.reports[len(f.reports)-1].GetPhase() == pb.ReportTurn_PHASE_ENDED
+		return n >= max(f.ended, 1) && f.reports[len(f.reports)-1].GetPhase() == pb.ReportTurn_PHASE_ENDED &&
+			len(f.states) >= f.wantStates
 	})
 	cancel()
 	if err := wait.Recv(t, done); err != nil && !errors.Is(err, context.Canceled) {
@@ -134,6 +148,15 @@ func (f *fakeLink) serve(w http.ResponseWriter, r *http.Request) {
 			down.Payload = sessionReply(f.session(up.GetSession()))
 		case up.GetSubmitCall() != nil:
 			down.Payload = &pb.WorkerDownlink_CallUpdate{CallUpdate: f.submit(up.GetSubmitCall())}
+		case up.GetProviderReport() != nil:
+			// One-way: recorded, never answered.
+			if up.GetRequestId() != 0 {
+				panic("provider report with a request id")
+			}
+			f.mu.Lock()
+			f.states = append(f.states, up.GetProviderReport())
+			f.mu.Unlock()
+			continue
 		default:
 			continue
 		}
@@ -157,7 +180,7 @@ func (f *fakeLink) session(req *pb.SessionRequest) *pb.SessionReply {
 			Config: &pb.SessionConfig{DefaultDevice: linkDevice, Cwds: []*pb.SessionConfig_Cwd{{Device: linkDevice, Cwd: linkCwd}}},
 		}}}
 	case *pb.SessionRequest_GetLaunchEnv:
-		return &pb.SessionReply{Result: &pb.SessionReply_LaunchEnv_{LaunchEnv: &pb.SessionReply_LaunchEnv{ProviderId: "p1"}}}
+		return &pb.SessionReply{Result: &pb.SessionReply_LaunchEnv_{LaunchEnv: &pb.SessionReply_LaunchEnv{ProviderId: "p1", Env: f.env}}}
 	case *pb.SessionRequest_TakeInputs:
 		inputs := f.inputs
 		f.inputs = nil

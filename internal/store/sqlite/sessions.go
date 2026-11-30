@@ -61,7 +61,9 @@ const sessionCols = `session_id, user_id, claude_session_id, state, default_devi
 	view_truncated, last_event_seq, dropped_event_batches, reason, created_at, updated_at, stopped_at,
 	project_id, client_request_id, location_index, title, last_activity_at, workspace, local, pin_derived, effort, agent, ` + workspaceBlocked + `,
 	(SELECT COUNT(*) FROM session_approvals a WHERE a.session_id = sessions.session_id
-		AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?1))`
+		AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?1)),
+	COALESCE((SELECT l.provider_id FROM session_leases l WHERE l.session_id = sessions.session_id
+		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), '')`
 
 func scanSession(s scanner) (store.Session, error) {
 	var x store.Session
@@ -73,7 +75,8 @@ func scanSession(s scanner) (store.Session, error) {
 		&x.Usage.CacheCreationInputTokens, &x.Usage.CostMicroUSD, &x.Usage.DurationMs,
 		&x.TranscriptBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches, nullStr{&x.Reason},
 		&x.CreatedAt, &x.UpdatedAt, nullInt{&x.StoppedAt},
-		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.PinDerived, &x.Effort, &x.Agent, &x.WorkspaceBlocked, &x.PendingApprovalCount)
+		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.PinDerived, &x.Effort, &x.Agent, &x.WorkspaceBlocked, &x.PendingApprovalCount,
+		&x.LeaseProviderID)
 	x.State = store.SessionState(state)
 	x.LastTurnOutcome = store.TurnOutcome(outcome)
 	x.ViewTruncated = truncated != 0

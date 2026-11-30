@@ -17,14 +17,15 @@ option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 // unknown one. Invalid input is INVALID_ARGUMENT with a google.rpc.BadRequest
 // field violation naming the field: "name", "kind", "api", "api.base_url",
 // "api.scheme", "api.key", "api.fable_model", "api.opus_model",
-// "api.sonnet_model", "api.haiku_model", "env", "env[i].name",
+// "api.sonnet_model", "api.haiku_model", "credential" (neither api nor
+// oauth set), "oauth.token", "env", "env[i].name",
 // "env[i].value", "max_sessions" or "provider_id". A name another of the
 // user's providers already has is ALREADY_EXISTS with field "name". A user
 // has at most 32 providers; a create past that is RESOURCE_EXHAUSTED.
 //
-// Secrets are write-only: the API key and every environment variable value
-// are stored encrypted and never returned; a response carries only their
-// last four characters.
+// Secrets are write-only: the API key, the OAuth token and every
+// environment variable value are stored encrypted and never returned; a
+// response carries only their last four characters.
 service ProviderService {
   rpc CreateProvider(CreateProviderRequest) returns (CreateProviderResponse);
   // Ordered by name (case-insensitive), then provider_id.
@@ -72,6 +73,20 @@ message Provider {
     string haiku_model = 7;
     string fable_model = 8;
   }
+  // A Claude subscription's long-lived OAuth token, as `claude setup-token`
+  // prints it (valid for a year, no refresh token). Sets
+  // CLAUDE_CODE_OAUTH_TOKEN and no ANTHROPIC_* variable: the CLI uses
+  // Anthropic's endpoint. Such a provider offers the fable, opus, sonnet and
+  // haiku aliases (see models; resolved_models tells what they resolve to).
+  // An expired or revoked token is not detected: the CLI's authentication
+  // error ends the turn.
+  message OAuthToken {
+    // Write-only: 1 to 4096 bytes on create; empty in responses, and empty
+    // on update keeps the stored token.
+    string token = 1;
+    // Output only: the token's last four characters.
+    string token_last4 = 2;
+  }
   // A custom environment variable for the CLI. The name matches
   // [A-Z_][A-Z0-9_]* (at most 128 bytes) and is none of CLAUDE_CONFIG_DIR,
   // HOME, PATH, CIRCUS_*, CLAUDE_CODE_OAUTH_TOKEN,
@@ -97,8 +112,12 @@ message Provider {
   // per user ignoring case.
   string name = 2;
   Kind kind = 3;
-  // Required. (An OAuth token credential may come later.)
-  ApiEndpoint api = 4;
+  // Required: one of them. An update may switch between them; switching to
+  // the other needs its secret (api.key or oauth.token).
+  oneof credential {
+    ApiEndpoint api = 4;
+    OAuthToken oauth = 14;
+  }
   repeated EnvVar env = 5;
   // Output only: the workers whose agent of this provider's kind uses it
   // (MachineService.SetWorkerAgentProvider), ordered by worker id. Ignored
@@ -117,16 +136,71 @@ message Provider {
   bool secrets_unreadable = 10;
   int64 created_at_unix_ms = 11;
   // The version of every field except worker_ids, leased_sessions,
-  // secrets_unreadable and models; moves forward on each change that
-  // changes something.
+  // secrets_unreadable, models, usage and resolved_models; moves forward on
+  // each change that changes something.
   int64 updated_at_unix_ms = 12;
   // Output only: the models this provider offers, the values a session's
   // SessionConfig.model may take to run with it. For each of the fable,
-  // opus, sonnet and haiku aliases in that order: the configured model id
-  // (api.fable_model ...), else the alias itself ("fable", "opus",
-  // "sonnet", "haiku"), which Claude Code resolves to its default model.
-  // Distinct, first occurrence kept.
+  // opus, sonnet and haiku aliases in that order: with api, the configured
+  // model id (api.fable_model ...), else the alias itself ("fable", "opus",
+  // "sonnet", "haiku"), which Claude Code resolves to its default model;
+  // with oauth, always the four aliases. Distinct, first occurrence kept.
   repeated string models = 13;
+  // Output only: the account's usage windows as a CLI running with this
+  // provider last reported them (worker_link ProviderReport). Unset
+  // until one did. Shown as stored, however old: a window whose
+  // resets_at_unix_ms has passed is unknown.
+  ProviderUsage usage = 15;
+  // Output only: what the aliases among models resolved to in the CLI that
+  // last reported them, in the order of models; empty until a CLI started
+  // with this provider. Entries for values that are not in models any more
+  // are dropped. Different workers' CLIs may resolve differently; the last
+  // report wins.
+  repeated ResolvedModel resolved_models = 16;
+  // Output only: when the CLI that reported resolved_models learned them
+  // (ProviderReport.observed_at_unix_ms); zero until then.
+  int64 resolved_at_unix_ms = 17;
+}
+
+// ProviderUsage is a subscription's rate-limit windows, from the CLI's
+// rate_limit_event (its unified windows).
+message ProviderUsage {
+  // When the worker received the event (set from
+  // ProviderReport.observed_at_unix_ms). A report older than the stored one
+  // is ignored.
+  int64 observed_at_unix_ms = 1;
+  // At most 16, distinct names, in the order the CLI gave them.
+  repeated Window windows = 2;
+  message Window {
+    // The CLI's window name, 1 to 64 bytes of [a-z0-9_]: "five_hour",
+    // "seven_day", "seven_day_opus", "seven_day_sonnet" and the like. Names
+    // the Web does not know are not shown.
+    string name = 1;
+    // The fraction used, 0 to 1 (the CLI's utilization; values above 1 are
+    // stored as 1).
+    double utilization = 2;
+    // Zero when the CLI gave none.
+    int64 resets_at_unix_ms = 3;
+    enum Status {
+      STATUS_UNSPECIFIED = 0;
+      STATUS_ALLOWED = 1;
+      STATUS_ALLOWED_WARNING = 2;
+      STATUS_REJECTED = 3;
+    }
+    Status status = 4;
+  }
+}
+
+// ResolvedModel is what one of a provider's model values resolves to in the
+// CLI (the SDK's supportedModels()).
+message ResolvedModel {
+  // A value of Provider.models, at most 256 bytes.
+  string value = 1;
+  // The model id it resolves to ("claude-opus-5-5"), at most 256 bytes.
+  string model_id = 2;
+  // The name to show ("Opus 5.5"): the CLI's description up to " · ", else
+  // model_id. At most 128 bytes.
+  string display_name = 3;
 }
 
 message CreateProviderRequest {

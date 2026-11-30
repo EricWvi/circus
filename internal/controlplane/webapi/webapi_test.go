@@ -100,6 +100,7 @@ func newHarness(t *testing.T, options ...func(*webapi.Config)) (*harness, *clien
 	h.st = st
 	t.Cleanup(func() { st.Close() })
 	now := func() time.Time { return time.UnixMilli(h.clock.Load()) }
+	h.sched.now = now
 	mux := http.NewServeMux()
 	// As the server's top-level handler does: a request starts without the
 	// write deadline the previous one on the connection left.
@@ -188,6 +189,8 @@ type recordingScheduler struct {
 	mu      sync.Mutex
 	reasons map[string]circusv1.QueueReason
 	gone    map[string]int64
+	// now is the scheduler's clock: the harness's.
+	now     func() time.Time
 	changed []string
 	// refreshed records RefreshWorkerAgents calls by worker id.
 	refreshed []string
@@ -219,6 +222,8 @@ func (r *recordingScheduler) WorkerDisconnectedAt(id string) int64 {
 	defer r.mu.Unlock()
 	return r.gone[id]
 }
+
+func (r *recordingScheduler) Now() time.Time { return r.now() }
 
 func (r *recordingScheduler) ProvidersChanged(userID string) {
 	r.mu.Lock()

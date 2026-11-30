@@ -33,7 +33,7 @@ type Machines interface {
 // Spec is a provider that offers Model, with key as its API key.
 func Spec(name, key string) *pb.Provider {
 	return &pb.Provider{Name: name, Kind: pb.Provider_KIND_CLAUDE_CODE,
-		Api: &pb.Provider_ApiEndpoint{Scheme: pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, Key: key, SonnetModel: Model}}
+		Credential: &pb.Provider_Api{Api: &pb.Provider_ApiEndpoint{Scheme: pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, Key: key, SonnetModel: Model}}}
 }
 
 // Use creates a provider named name that offers Model and chooses it for
@@ -82,7 +82,7 @@ func Stored(ctx context.Context, t testing.TB, st store.Ops, box *providers.Box,
 		}
 		now := time.Now().UnixMilli()
 		if _, err := st.CreateProvider(ctx, store.Provider{ID: id, UserID: user, Name: "Test provider", Kind: store.ProviderKindClaudeCode,
-			Scheme: store.ProviderSchemeXAPIKey, SonnetModel: Model, Secrets: sealed, CreatedAt: now, UpdatedAt: now}); err != nil {
+			Credential: store.ProviderCredentialAPI, Scheme: store.ProviderSchemeXAPIKey, SonnetModel: Model, Secrets: sealed, CreatedAt: now, UpdatedAt: now}); err != nil {
 			t.Fatalf("store provider: %v", err)
 		}
 	}

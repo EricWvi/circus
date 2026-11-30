@@ -458,6 +458,7 @@ export function createMockBackend({
     delay: () => sleep(latency()),
     now,
     timing: sessionTiming,
+    leaseProviderOf,
     admit(s) {
       // The lease's holder is away: nothing runs until it is back or the lease ends.
       if (s.workerDisconnectedAtUnixMs) return false
@@ -483,6 +484,7 @@ export function createMockBackend({
       }
     },
     turnEnded(s, input) {
+      providers.reportUsage(leaseProviderOf(s))
       // A message that asks for a discard plays an integrator discarding the changes.
       if (/\bdiscard\b/i.test(input)) {
         const discarded = discardSessionLedger(s.ledger, now())
@@ -822,7 +824,7 @@ export function createMockBackend({
         const owned = new Set(state.projects.filter((p) => p.owner === owner).map((p) => p.projectId))
         return state.sessions
           .filter((s) => owned.has(s.projectId) && (req.projectId === undefined || s.projectId === req.projectId))
-          .map(summaryOf)
+          .map((s) => summaryOf(s, leaseProviderOf))
           .sort((a, b) => b.lastActivityAtUnixMs - a.lastActivityAtUnixMs)
       }),
 
@@ -855,7 +857,7 @@ export function createMockBackend({
           ) {
             throw new ApiError("already_exists", "client_request_id was used for another request.", "client_request_id")
           }
-          return earlier && detailsOf(earlier)
+          return earlier && detailsOf(earlier, leaseProviderOf)
         }
         const first = retried()
         if (first) {
@@ -909,7 +911,7 @@ export function createMockBackend({
           ledger: readyLedger(sessionId, at),
         }
         state.sessions.push(session)
-        return detailsOf(session)
+        return detailsOf(session, leaseProviderOf)
       }),
 
       retryWorkspace: callAsync(async ({ sessionId }: { sessionId: string }) => {

@@ -115,20 +115,46 @@ describe("launch plan", () => {
     const plan = launchPlan(create(SessionReply_LaunchEnvSchema, provider("k", [
       { name: "PATH", value: "/evil" }, { name: "CIRCUS_X", value: "x" }, { name: MANAGED_BY_HOST, value: "0" },
       { name: "bad name=secret-in-name", value: "v" }, { name: "NUL", value: "a\0b" },
-      { name: "HOME", value: "/evil-home" }, { name: "CLAUDE_CONFIG_DIR", value: "/evil-config" }, { name: "CLAUDE_CODE_OAUTH_TOKEN", value: "t" },
+      { name: "HOME", value: "/evil-home" }, { name: "CLAUDE_CONFIG_DIR", value: "/evil-config" },
     ])), inherited);
     expect(plan.env?.PATH).toBe("/usr/bin:/bin");
     expect(plan.env?.HOME).toBe("/home/worker");
     expect(plan.env).not.toHaveProperty("CLAUDE_CONFIG_DIR");
-    expect(plan.env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
     expect(plan.env?.[MANAGED_BY_HOST]).toBe("1");
     expect(plan.env).not.toHaveProperty("CIRCUS_X");
     expect(plan.env).not.toHaveProperty("NUL");
-    expect(plan.skipped).toEqual(["PATH", "CIRCUS_X", MANAGED_BY_HOST, "(invalid)", "NUL", "HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"]);
+    expect(plan.skipped).toEqual(["PATH", "CIRCUS_X", MANAGED_BY_HOST, "(invalid)", "NUL", "HOME", "CLAUDE_CONFIG_DIR"]);
+  });
+
+  test("an OAuth token provider's CLAUDE_CODE_OAUTH_TOKEN is set, the inherited one and every ANTHROPIC_* removed", () => {
+    const plan = launchPlan(create(SessionReply_LaunchEnvSchema, {
+      providerId: "prov-oauth", env: [{ name: "CLAUDE_CODE_OAUTH_TOKEN", value: "provider-oauth-token" }, { name: "MY_FLAG", value: "on" }],
+    }), inherited);
+    expect(plan.env).toEqual({
+      PATH: "/usr/bin:/bin", HOME: "/home/worker", LANG: "C.UTF-8", HTTPS_PROXY: "http://proxy:3128",
+      CLAUDE_CODE_OAUTH_TOKEN: "provider-oauth-token", MY_FLAG: "on", [MANAGED_BY_HOST]: "1",
+    });
+    expect(plan.skipped).toEqual([]);
   });
 });
 
 describe("launch environment", () => {
+  test("an OAuth token provider's token reaches the CLI, with no ANTHROPIC_* variable", async () => {
+    const h = new Harness([text()], { deps: { env: inherited } });
+    launches(h, [{ providerId: "prov-oauth", env: [{ name: "CLAUDE_CODE_OAUTH_TOKEN", value: "provider-oauth-token" }] }]);
+    h.link.addInput({ inputId: ID1, text: "hello" });
+    await h.start();
+    await waitFor(() => ended(h).length === 1, "ENDED");
+    const env = h.query.options.env!;
+    // Compared, not printed: a failure must not show the token.
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN === "provider-oauth-token", "the provider's token").toBe(true);
+    expect(Object.keys(env).filter((name) => name.startsWith("ANTHROPIC_"))).toEqual([]);
+    expect(env[MANAGED_BY_HOST]).toBe("1");
+    expect(h.log.lines.some((l) => l.message === "launch environment variables not applied")).toBe(false);
+    h.runner.shutdown();
+    await h.done;
+  });
+
   test("GetLaunchEnv precedes the CLI start: inherited credentials and model choices are removed, the provider's set", async () => {
     const h = new Harness([text()], { deps: { env: inherited } });
     const queriesAt = launches(h, [provider("provider-key")]);

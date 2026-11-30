@@ -503,6 +503,12 @@ func Patch(session string, epoch uint64, p *circusv1.PatchSessionState) *circusv
 	return &circusv1.SessionRequest{SessionId: session, Epoch: epoch, Op: &circusv1.SessionRequest_PatchState{PatchState: p}}
 }
 
+// ProviderReport is a one-way ProviderReport uplink (request_id 0), to send
+// with SendRaw.
+func ProviderReport(r *circusv1.ProviderReport) *circusv1.WorkerUplink {
+	return &circusv1.WorkerUplink{Payload: &circusv1.WorkerUplink_ProviderReport{ProviderReport: r}}
+}
+
 // Op wraps any other operation.
 func Op(session string, epoch uint64, op any) *circusv1.SessionRequest {
 	r := &circusv1.SessionRequest{SessionId: session, Epoch: epoch}

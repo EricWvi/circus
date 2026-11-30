@@ -39,7 +39,7 @@ func (f *fixture) storeProvider(box *providers.Box, id string, maxSessions int) 
 	f.t.Helper()
 	sealed, err := box.Seal(id, providers.Secrets{Key: "sk-fake-" + id, Env: []providers.EnvValue{{Name: "FAKE_VAR", Value: "fake-value-" + id}}})
 	must(f.t, err)
-	p := store.Provider{ID: id, UserID: f.user.ID, Name: id, Kind: store.ProviderKindClaudeCode, Scheme: store.ProviderSchemeBearer,
+	p := store.Provider{ID: id, UserID: f.user.ID, Name: id, Kind: store.ProviderKindClaudeCode, Credential: store.ProviderCredentialAPI, Scheme: store.ProviderSchemeBearer,
 		BaseURL: "https://gw.example", SonnetModel: "m", Secrets: sealed, KeyLast4: "last", EnvNames: []string{"FAKE_VAR"},
 		EnvLast4: []string{"last"}, MaxSessions: maxSessions, CreatedAt: ms(f), UpdatedAt: ms(f)}
 	got, err := f.st.CreateProvider(f.t.Context(), p)
@@ -468,6 +468,9 @@ func TestAcquireRefusesUnreadableSecrets(t *testing.T) {
 			f.session("s", -1)
 			f.input("s", "1", store.InputNormal)
 			offerTo(t, ev0, "s")
+			// No evaluation still queued sees the change below and
+			// withdraws the Offer first.
+			f.settle()
 			// Resealed with another key behind the Offer's back.
 			sealed, err := newBox(t, bytes.Repeat([]byte{5}, providers.KeyBytes)).Seal(p.ID, providers.Secrets{Key: "k", Env: []providers.EnvValue{{Name: "FAKE_VAR"}}})
 			must(t, err)

@@ -28,11 +28,10 @@ import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
 import { CodeScrollContext } from "@/components/ai-elements/code-preview-context"
 import { Shimmer } from "@/components/ai-elements/shimmer"
 import { PageHeader } from "@/components/page-header"
-import { useAvailableModels } from "@/hooks/use-models"
+import { useAvailableModels, useModelNames } from "@/hooks/use-models"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { StatusBadge, WorkspaceBadge } from "@/components/status-dot"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
-import { modelDisplayName } from "@/lib/models"
 import { currentQueueReason, queueReasonFix, queueReasonText } from "@/lib/queue-reason"
 import { listedTasks } from "@/lib/session-events/bgtasks"
 import { withOutbox } from "@/lib/session-events/outbox"
@@ -626,14 +625,16 @@ function QueueNotice({
   onChooseModel?: () => void
 }) {
   const { t } = useTranslation()
+  const nameOf = useModelNames()
   if (reason === "unspecified") return <p className="text-sm text-muted-foreground">{t("session.queued")}</p>
   const action = "rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
   const fix = queueReasonFix(reason)
-  const text = queueReasonText(reason, modelDisplayName(model))
+  const name = nameOf(model)
+  const text = queueReasonText(reason, name.name)
   return (
     <p role="status" data-queue-reason={reason} className="flex items-start gap-2 text-sm text-muted-foreground">
       <HourglassIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-      <span className="min-w-0">
+      <span className="min-w-0" title={reason === "model_unavailable" ? name.modelId : undefined}>
         {text}
         {/* No space after Chinese punctuation. */}
         {/[。！？]$/.test(text) ? "" : " "}

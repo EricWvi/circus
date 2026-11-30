@@ -10,6 +10,7 @@ export const BASE_URL_MAX_BYTES = 2048
 /** A host name's bytes (ASCII). */
 export const HOST_MAX_BYTES = 253
 export const KEY_MAX_BYTES = 4096
+export const TOKEN_MAX_BYTES = 4096
 export const MODEL_MAX_BYTES = 256
 export const ENV_NAME_MAX_BYTES = 128
 export const MAX_ENV_VARS = 64
@@ -150,6 +151,18 @@ export function keyProblem(key: string, required: boolean): string | null {
   if (key === "") return required ? i18n.t("validation.keyRequired") : null
   if (utf8Length(key) > KEY_MAX_BYTES) return i18n.t("validation.keyTooLong", { max: KEY_MAX_BYTES })
   if (!/^[\x21-\x7e]*$/.test(key)) return i18n.t("validation.keyChars")
+  return null
+}
+
+/**
+ * Why an OAuth token is refused, or null. Empty is refused only when
+ * `required`; otherwise at most 4096 bytes of printable ASCII without
+ * spaces, as `claude setup-token` prints it.
+ */
+export function tokenProblem(token: string, required: boolean): string | null {
+  if (token === "") return required ? i18n.t("validation.tokenRequired") : null
+  if (utf8Length(token) > TOKEN_MAX_BYTES) return i18n.t("validation.tokenTooLong", { max: TOKEN_MAX_BYTES })
+  if (!/^[\x21-\x7e]*$/.test(token)) return i18n.t("validation.tokenChars")
   return null
 }
 

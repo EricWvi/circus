@@ -912,11 +912,12 @@ describe("deleting", () => {
     await renderDevices(seedState(NOW))
     const providers = () => within(document.getElementById("providers")!)
     const anthropic = () => within(providers().getByText("Anthropic", { selector: "span.font-medium" }).closest("li")!)
-    expect(anthropic().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["cloud-runner", "eric-mbp"])
+    expect(anthropic().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["eric-mbp"])
     await openDelete("worker", "eric-mbp")
     fireEvent.click(screen.getByRole("button", { name: "Delete" }))
     await advance(50)
-    expect(anthropic().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["cloud-runner"])
+    expect(anthropic().queryAllByRole("listitem")).toEqual([])
+    expect(anthropic().getByText("No worker uses it")).toBeTruthy()
   })
 
   it("confirms with what deleting a device does, then deletes it", async () => {

@@ -211,3 +211,7 @@ func Unsent(s *Service, id string) bool {
 	}
 	return false
 }
+
+// SetReportHook makes fn run before (done false) and after (done true)
+// each provider report part is written or dropped.
+func SetReportHook(s *Service, fn func(done bool)) { s.reportHook.Store(&fn) }

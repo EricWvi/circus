@@ -18,6 +18,7 @@ import (
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/gen/go/circus/v1/circusv1connect"
 	"github.com/EricWvi/circus/internal/auth"
+	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/testutil/fakeworker"
@@ -54,8 +55,14 @@ type launch struct {
 	reply  *pb.SessionReply
 }
 
+// String names the variables but never shows a value: a test's failure
+// must not print a credential.
 func (l launch) String() string {
-	return l.worker + ":" + l.reply.GetLaunchEnv().GetProviderId() + "[" + strings.Join(envOf(l.reply), " ") + "]" + l.reply.GetRejected().GetCode().String()
+	var names []string
+	for _, v := range l.reply.GetLaunchEnv().GetEnv() {
+		names = append(names, v.GetName())
+	}
+	return l.worker + ":" + l.reply.GetLaunchEnv().GetProviderId() + "[" + strings.Join(names, " ") + "]" + l.reply.GetRejected().GetCode().String()
 }
 
 // once checks that session id was offered only to workers in offered,
@@ -111,11 +118,18 @@ func newProviderWorld(t *testing.T) *providerWorld {
 // run starts a fake worker as name until the test ends.
 func (w *providerWorld) run(t *testing.T, name string, idle time.Duration) {
 	t.Helper()
+	w.runWith(t, name, idle, nil)
+}
+
+// runWith is run with clk as the fake worker's clock (the real one when
+// nil).
+func (w *providerWorld) runWith(t *testing.T, name string, idle time.Duration, clk clock.Clock) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
 		done <- fakeworker.Run(ctx, fakeworker.Options{
-			Name: name, Credential: w.workers[name], MaxSessions: 4, IdleRelease: idle, StreamDelay: 20 * time.Millisecond,
+			Name: name, Credential: w.workers[name], MaxSessions: 4, IdleRelease: idle, StreamDelay: 20 * time.Millisecond, Clock: clk,
 			Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 			LaunchEnv: func(id string, r *pb.SessionReply) {
 				w.mu.Lock()
@@ -174,7 +188,7 @@ func (w *providerWorld) choose(t *testing.T, name, id string) {
 func (w *providerWorld) update(t *testing.T, p *pb.Provider) *pb.Provider {
 	t.Helper()
 	p = proto.Clone(p).(*pb.Provider)
-	p.Api.Key = ""
+	p.GetApi().Key = ""
 	for _, v := range p.Env {
 		v.Value = nil
 	}
@@ -230,7 +244,7 @@ func (w *providerWorld) queuedWith(t *testing.T, s *sessionBrowser, reason pb.Qu
 func (w *providerWorld) worker(name string) string { return w.workers[name].PrincipalID }
 
 func apiProvider(name string, scheme pb.Provider_ApiEndpoint_Scheme, key string) *pb.Provider {
-	return &pb.Provider{Name: name, Kind: pb.Provider_KIND_CLAUDE_CODE, Api: &pb.Provider_ApiEndpoint{Scheme: scheme, Key: key}}
+	return &pb.Provider{Name: name, Kind: pb.Provider_KIND_CLAUDE_CODE, Credential: &pb.Provider_Api{Api: &pb.Provider_ApiEndpoint{Scheme: scheme, Key: key}}}
 }
 
 func envOf(r *pb.SessionReply) []string {
@@ -264,8 +278,8 @@ func TestProviderScheduling(t *testing.T) {
 	}
 	// beta's maps every alias (two to the same id) and allows one lease.
 	bearer := apiProvider("bearer", pb.Provider_ApiEndpoint_SCHEME_BEARER, "fake-bearer-token")
-	bearer.Api.BaseUrl = "https://gateway.example/anthropic"
-	bearer.Api.FableModel, bearer.Api.OpusModel, bearer.Api.SonnetModel, bearer.Api.HaikuModel = "fable-fake", "opus-fake", "sonnet-fake", "opus-fake"
+	bearer.GetApi().BaseUrl = "https://gateway.example/anthropic"
+	bearer.GetApi().FableModel, bearer.GetApi().OpusModel, bearer.GetApi().SonnetModel, bearer.GetApi().HaikuModel = "fable-fake", "opus-fake", "sonnet-fake", "opus-fake"
 	bearer.Env = []*pb.Provider_EnvVar{{Name: "FAKE_REGION", Value: proto.String("fake-east")}, {Name: "FAKE_EMPTY", Value: proto.String("")}}
 	bearer.MaxSessions = 1
 	full := w.provider(t, bearer, "beta")
@@ -336,7 +350,7 @@ func TestProviderChoiceAndModel(t *testing.T) {
 	w := newProviderWorld(t)
 	onAlpha := w.provider(t, apiProvider("on alpha", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-alpha"), "alpha")
 	betaSpec := apiProvider("on beta", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-beta")
-	betaSpec.Api.SonnetModel = "beta-sonnet"
+	betaSpec.GetApi().SonnetModel = "beta-sonnet"
 	onBeta := w.provider(t, betaSpec, "beta")
 	w.run(t, "alpha", time.Hour)
 	w.run(t, "beta", time.Hour)
@@ -413,7 +427,7 @@ func TestProviderChoiceAndModel(t *testing.T) {
 func TestProviderChangesAndLeases(t *testing.T) {
 	w := newProviderWorld(t)
 	spec := apiProvider("on gamma", pb.Provider_ApiEndpoint_SCHEME_BEARER, "fake-gamma-token")
-	spec.Api.SonnetModel = "gamma-sonnet"
+	spec.GetApi().SonnetModel = "gamma-sonnet"
 	onGamma := w.provider(t, spec, "gamma")
 	other := w.provider(t, apiProvider("other", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-other"))
 
@@ -472,7 +486,7 @@ func TestProviderChangesAndLeases(t *testing.T) {
 	// The provider stops offering the session's model: nothing is
 	// revoked, but the next CLI start is refused.
 	changed := proto.Clone(onGamma).(*pb.Provider)
-	changed.Api.SonnetModel = "gamma-sonnet-2"
+	changed.GetApi().SonnetModel = "gamma-sonnet-2"
 	changed = w.update(t, changed)
 	if got := strings.Join(changed.GetModels(), " "); got != "fable opus gamma-sonnet-2 haiku" {
 		t.Fatalf("models after the update %q", got)

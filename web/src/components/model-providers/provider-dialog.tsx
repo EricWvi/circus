@@ -1,11 +1,12 @@
 import { InfoIcon, PlusIcon, XIcon } from "lucide-react"
+import { RadioGroup as RadioGroupPrimitive } from "radix-ui"
 import { useId, useRef, useState, type FormEvent } from "react"
-import { useTranslation } from "react-i18next"
+import { Trans, useTranslation } from "react-i18next"
 
 import { isApiError } from "@/api/errors"
 import { useCreateModelProvider, useUpdateModelProvider } from "@/api/hooks"
 import { MAX_ENV_VARS } from "@/api/provider-rules"
-import type { ModelProvider } from "@/api/types"
+import type { ModelProvider, ProviderCredential } from "@/api/types"
 import { InfoTip } from "@/components/info-tip"
 import { busyClass } from "@/components/projects/busy"
 import { Button } from "@/components/ui/button"
@@ -30,6 +31,12 @@ import { SecretInput } from "./secret-input"
 import { useProviderForm } from "./use-provider-form"
 
 const SCHEMES = ["x_api_key", "bearer"] as const
+const CREDENTIALS: readonly ProviderCredential[] = ["api", "oauth"]
+const KEY_HINT_ID = "provider-key-hint"
+const TOKEN_HINT_ID = "provider-token-hint"
+const TOKEN_HELP_ID = "provider-token-help"
+// The global code size is for code blocks; a command inside a hint keeps the hint's size.
+const INHERIT_SIZE = { fontSize: "inherit", lineHeight: "inherit" } as const
 const MODEL_FIELDS = ["fableModel", "opusModel", "sonnetModel", "haikuModel"] as const
 
 /**
@@ -40,6 +47,8 @@ const MODEL_FIELDS = ["fableModel", "opusModel", "sonnetModel", "haikuModel"] as
  * A new provider starts by choosing its agent. Only Claude Code has
  * providers so far: Codex and opencode are offered for later, with no
  * fields and nothing to create. A saved provider's agent can't change.
+ * Its credential is an API endpoint or an OAuth token, which editing may
+ * switch; each kind's fields stay as typed while the other is shown.
  */
 export function ProviderForm({
   editing,
@@ -146,15 +155,32 @@ export function ProviderForm({
   const nameProps = fieldProps("name", errors.fields.name)
   const baseUrlProps = fieldProps("baseUrl", errors.fields.baseUrl)
   const keyProps = fieldProps("key", errors.fields.key)
+  const tokenProps = fieldProps("token", errors.fields.token)
   const maxSessionsProps = fieldProps("maxSessions", errors.fields.maxSessions)
+  const oauth = values.credential === "oauth"
 
-  let keyPlaceholder: string | undefined
-  let keyHint: string | undefined
-  if (unreadable) keyHint = t("providers.form.keyReenterHint")
-  else if (base) {
-    keyPlaceholder = t("providers.form.keyStored", { masked: maskedSecret(base.keyLast4) })
-    keyHint = t("providers.form.keyKeepHint")
+  // The chosen credential's secret: kept when left empty, unless it can't
+  // be read or the provider switches to this kind.
+  let secretPlaceholder: string | undefined
+  let secretHint: string | undefined
+  let secretHintAlert = false
+  if (base && base.credential !== values.credential) {
+    secretHint = t(oauth ? "providers.form.tokenSwitchHint" : "providers.form.keySwitchHint")
+  } else if (unreadable) {
+    secretHint = t(oauth ? "providers.form.tokenReenterHint" : "providers.form.keyReenterHint")
+    secretHintAlert = true
+  } else if (base) {
+    secretPlaceholder = oauth
+      ? t("providers.form.tokenStored", { masked: maskedSecret(base.tokenLast4) })
+      : t("providers.form.keyStored", { masked: maskedSecret(base.keyLast4) })
+    secretHint = t(oauth ? "providers.form.tokenKeepHint" : "providers.form.keyKeepHint")
   }
+  const secretHintLine = (id: string) =>
+    secretHint && (
+      <FieldDescription id={id} className={cn("text-xs", secretHintAlert && "text-destructive")}>
+        {secretHint}
+      </FieldDescription>
+    )
 
   return (
     <form
@@ -181,6 +207,13 @@ export function ProviderForm({
 
       {/* Hidden rather than unmounted: switching back finds them as left. */}
       <div hidden={unavailable} className="flex flex-col gap-6">
+        <CredentialChoice
+          value={values.credential}
+          onChange={(credential) => form.set("credential", credential)}
+          disabled={busy}
+          error={errors.fields.credential}
+        />
+
         <Field>
           <FieldLabel htmlFor="provider-name">{t("common.name")}</FieldLabel>
           <Input
@@ -201,79 +234,91 @@ export function ProviderForm({
           {errors.fields.name && <FieldError>{errors.fields.name}</FieldError>}
         </Field>
 
-        <FieldSet className="gap-4">
-          <FieldLegend variant="label" className="mb-2">
-            {t("providers.form.endpoint")}
-          </FieldLegend>
+        {oauth ? (
           <Field>
-            <FieldLabel htmlFor="provider-base-url">{t("providers.form.baseUrl")}</FieldLabel>
-            <Input
-              id="provider-base-url"
-              autoComplete="off"
-              spellCheck={false}
-              inputMode="url"
-              placeholder={t("providers.form.baseUrlPlaceholder")}
-              value={values.baseUrl}
-              onChange={(e) => form.set("baseUrl", e.target.value)}
-              {...baseUrlProps}
+            <FieldLabel htmlFor="provider-token">{t("providers.form.token")}</FieldLabel>
+            <SecretInput
+              id="provider-token"
+              placeholder={secretPlaceholder}
+              value={values.token}
+              aria-describedby={secretHint ? `${TOKEN_HELP_ID} ${TOKEN_HINT_ID}` : TOKEN_HELP_ID}
+              onChange={(e) => form.set("token", e.target.value)}
+              {...tokenProps}
             />
-            {errors.fields.baseUrl && <FieldError>{errors.fields.baseUrl}</FieldError>}
+            {errors.fields.token ? <FieldError>{errors.fields.token}</FieldError> : secretHintLine(TOKEN_HINT_ID)}
+            <FieldDescription id={TOKEN_HELP_ID} className="text-xs">
+              <Trans i18nKey="providers.form.tokenHelp" components={{ cmd: <code className="font-mono text-foreground" style={INHERIT_SIZE} /> }} />
+            </FieldDescription>
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <SchemeField
-              value={values.scheme}
-              busy={busy}
-              error={errors.fields.scheme}
-              onChange={(scheme) => form.set("scheme", scheme)}
-            />
-            <Field>
-              <FieldLabel htmlFor="provider-key">{t("providers.form.key")}</FieldLabel>
-              <SecretInput
-                id="provider-key"
-                placeholder={keyPlaceholder}
-                value={values.key}
-                aria-describedby={keyHint ? "provider-key-hint" : undefined}
-                onChange={(e) => form.set("key", e.target.value)}
-                {...keyProps}
-              />
-              {errors.fields.key ? (
-                <FieldError>{errors.fields.key}</FieldError>
-              ) : (
-                keyHint && (
-                  <FieldDescription id="provider-key-hint" className={cn("text-xs", unreadable && "text-destructive")}>
-                    {keyHint}
-                  </FieldDescription>
-                )
-              )}
-            </Field>
-          </div>
-        </FieldSet>
-
-        <FieldSet className="gap-3">
-          <FieldLegend variant="label" className="mb-2 flex items-center gap-1">
-            {t("providers.form.models")}
-            <HintTip id="provider-models-hint" text={t("providers.form.modelsHint")} />
-          </FieldLegend>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {MODEL_FIELDS.map((field) => (
-              <Field key={field} className="gap-1.5">
-                <FieldLabel htmlFor={`provider-${field}`} className="text-xs text-muted-foreground">
-                  {t(`providers.form.${field}`)}
-                </FieldLabel>
+        ) : (
+          <>
+            <FieldSet className="gap-4">
+              <FieldLegend variant="label" className="mb-2">
+                {t("providers.form.endpoint")}
+              </FieldLegend>
+              <Field>
+                <FieldLabel htmlFor="provider-base-url">{t("providers.form.baseUrl")}</FieldLabel>
                 <Input
-                  id={`provider-${field}`}
+                  id="provider-base-url"
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder={t("providers.form.modelPlaceholder")}
-                  value={values[field]}
-                  onChange={(e) => form.set(field, e.target.value)}
-                  {...fieldProps(field, errors.fields[field])}
+                  inputMode="url"
+                  placeholder={t("providers.form.baseUrlPlaceholder")}
+                  value={values.baseUrl}
+                  onChange={(e) => form.set("baseUrl", e.target.value)}
+                  {...baseUrlProps}
                 />
-                {errors.fields[field] && <FieldError>{errors.fields[field]}</FieldError>}
+                {errors.fields.baseUrl && <FieldError>{errors.fields.baseUrl}</FieldError>}
               </Field>
-            ))}
-          </div>
-        </FieldSet>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <SchemeField
+                  value={values.scheme}
+                  busy={busy}
+                  error={errors.fields.scheme}
+                  onChange={(scheme) => form.set("scheme", scheme)}
+                />
+                <Field>
+                  <FieldLabel htmlFor="provider-key">{t("providers.form.key")}</FieldLabel>
+                  <SecretInput
+                    id="provider-key"
+                    placeholder={secretPlaceholder}
+                    value={values.key}
+                    aria-describedby={secretHint ? KEY_HINT_ID : undefined}
+                    onChange={(e) => form.set("key", e.target.value)}
+                    {...keyProps}
+                  />
+                  {errors.fields.key ? <FieldError>{errors.fields.key}</FieldError> : secretHintLine(KEY_HINT_ID)}
+                </Field>
+              </div>
+            </FieldSet>
+
+            <FieldSet className="gap-3">
+              <FieldLegend variant="label" className="mb-2 flex items-center gap-1">
+                {t("providers.form.models")}
+                <HintTip id="provider-models-hint" text={t("providers.form.modelsHint")} />
+              </FieldLegend>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {MODEL_FIELDS.map((field) => (
+                  <Field key={field} className="gap-1.5">
+                    <FieldLabel htmlFor={`provider-${field}`} className="text-xs text-muted-foreground">
+                      {t(`providers.form.${field}`)}
+                    </FieldLabel>
+                    <Input
+                      id={`provider-${field}`}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={t("providers.form.modelPlaceholder")}
+                      value={values[field]}
+                      onChange={(e) => form.set(field, e.target.value)}
+                      {...fieldProps(field, errors.fields[field])}
+                    />
+                    {errors.fields[field] && <FieldError>{errors.fields[field]}</FieldError>}
+                  </Field>
+                ))}
+              </div>
+            </FieldSet>
+          </>
+        )}
 
         <VariablesField form={form} editing={base} busy={busy} />
 
@@ -350,6 +395,74 @@ export function ProviderForm({
         </Button>
       </DialogFooter>
     </form>
+  )
+}
+
+/**
+ * What the provider authenticates with: one radio group of two options,
+ * like the agent choice above it. Arrow keys move and select; Enter
+ * selects too and never submits the form.
+ */
+function CredentialChoice({
+  value,
+  onChange,
+  disabled,
+  error,
+}: {
+  value: ProviderCredential
+  onChange: (credential: ProviderCredential) => void
+  disabled: boolean
+  error: string | undefined
+}) {
+  const { t } = useTranslation()
+  const labelId = useId()
+  const errorId = useId()
+  // The error is the group's description, and each option's: a screen
+  // reader on an option hears why the choice is refused.
+  const describedBy = error ? errorId : undefined
+  return (
+    <div className="flex flex-col gap-2">
+      <span id={labelId} className="text-sm leading-snug font-medium">
+        {t("providers.form.credential")}
+      </span>
+      <RadioGroupPrimitive.Root
+        aria-labelledby={labelId}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        value={value}
+        disabled={disabled}
+        onValueChange={(v) => {
+          const credential = CREDENTIALS.find((c) => c === v)
+          if (credential) onChange(credential)
+        }}
+        loop
+        className="grid grid-cols-2 gap-2"
+      >
+        {CREDENTIALS.map((credential) => (
+          <RadioGroupPrimitive.Item
+            key={credential}
+            value={credential}
+            aria-describedby={describedBy}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || disabled) return
+              event.preventDefault()
+              onChange(credential)
+            }}
+            className={cn(
+              "min-w-0 border px-3 py-2 text-sm transition-colors",
+              "outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-hidden",
+              "disabled:cursor-not-allowed disabled:opacity-50",
+              credential === value
+                ? "border-foreground/60 bg-muted/60 text-foreground forced-colors:border-[Highlight]"
+                : "text-muted-foreground enabled:hover:border-muted-foreground enabled:hover:text-foreground focus-visible:text-foreground",
+            )}
+          >
+            {t(`providers.form.credentials.${credential}`)}
+          </RadioGroupPrimitive.Item>
+        ))}
+      </RadioGroupPrimitive.Root>
+      {error && <FieldError id={errorId}>{error}</FieldError>}
+    </div>
   )
 }
 

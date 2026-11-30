@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/provider.proto.
  */
 export const file_circus_v1_provider: GenFile = /*@__PURE__*/
-  fileDesc("ChhjaXJjdXMvdjEvcHJvdmlkZXIucHJvdG8SCWNpcmN1cy52MSL9BQoIUHJvdmlkZXISEwoLcHJvdmlkZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRImCgRraW5kGAMgASgOMhguY2lyY3VzLnYxLlByb3ZpZGVyLktpbmQSLAoDYXBpGAQgASgLMh8uY2lyY3VzLnYxLlByb3ZpZGVyLkFwaUVuZHBvaW50EicKA2VudhgFIAMoCzIaLmNpcmN1cy52MS5Qcm92aWRlci5FbnZWYXISEgoKd29ya2VyX2lkcxgGIAMoCRIUCgxtYXhfc2Vzc2lvbnMYByABKA0SFwoPbGVhc2VkX3Nlc3Npb25zGAkgASgNEhoKEnNlY3JldHNfdW5yZWFkYWJsZRgKIAEoCBIaChJjcmVhdGVkX2F0X3VuaXhfbXMYCyABKAMSGgoSdXBkYXRlZF9hdF91bml4X21zGAwgASgDEg4KBm1vZGVscxgNIAMoCRqWAgoLQXBpRW5kcG9pbnQSEAoIYmFzZV91cmwYASABKAkSNgoGc2NoZW1lGAIgASgOMiYuY2lyY3VzLnYxLlByb3ZpZGVyLkFwaUVuZHBvaW50LlNjaGVtZRILCgNrZXkYAyABKAkSEQoJa2V5X2xhc3Q0GAQgASgJEhIKCm9wdXNfbW9kZWwYBSABKAkSFAoMc29ubmV0X21vZGVsGAYgASgJEhMKC2hhaWt1X21vZGVsGAcgASgJEhMKC2ZhYmxlX21vZGVsGAggASgJIkkKBlNjaGVtZRIWChJTQ0hFTUVfVU5TUEVDSUZJRUQQABIUChBTQ0hFTUVfWF9BUElfS0VZEAESEQoNU0NIRU1FX0JFQVJFUhACGkkKBkVudlZhchIMCgRuYW1lGAEgASgJEhIKBXZhbHVlGAIgASgJSACIAQESEwoLdmFsdWVfbGFzdDQYAyABKAlCCAoGX3ZhbHVlIjIKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEhQKEEtJTkRfQ0xBVURFX0NPREUQAUoECAgQCVIKaXNfZGVmYXVsdCI+ChVDcmVhdGVQcm92aWRlclJlcXVlc3QSJQoIcHJvdmlkZXIYASABKAsyEy5jaXJjdXMudjEuUHJvdmlkZXIiPwoWQ3JlYXRlUHJvdmlkZXJSZXNwb25zZRIlCghwcm92aWRlchgBIAEoCzITLmNpcmN1cy52MS5Qcm92aWRlciIWChRMaXN0UHJvdmlkZXJzUmVxdWVzdCI/ChVMaXN0UHJvdmlkZXJzUmVzcG9uc2USJgoJcHJvdmlkZXJzGAEgAygLMhMuY2lyY3VzLnYxLlByb3ZpZGVyIikKEkdldFByb3ZpZGVyUmVxdWVzdBITCgtwcm92aWRlcl9pZBgBIAEoCSI8ChNHZXRQcm92aWRlclJlc3BvbnNlEiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyIogBChVVcGRhdGVQcm92aWRlclJlcXVlc3QSJQoIcHJvdmlkZXIYASABKAsyEy5jaXJjdXMudjEuUHJvdmlkZXISKAobZXhwZWN0ZWRfdXBkYXRlZF9hdF91bml4X21zGAIgASgDSACIAQFCHgocX2V4cGVjdGVkX3VwZGF0ZWRfYXRfdW5peF9tcyI/ChZVcGRhdGVQcm92aWRlclJlc3BvbnNlEiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyIiwKFURlbGV0ZVByb3ZpZGVyUmVxdWVzdBITCgtwcm92aWRlcl9pZBgBIAEoCSIYChZEZWxldGVQcm92aWRlclJlc3BvbnNlMrgDCg9Qcm92aWRlclNlcnZpY2USVQoOQ3JlYXRlUHJvdmlkZXISIC5jaXJjdXMudjEuQ3JlYXRlUHJvdmlkZXJSZXF1ZXN0GiEuY2lyY3VzLnYxLkNyZWF0ZVByb3ZpZGVyUmVzcG9uc2USUgoNTGlzdFByb3ZpZGVycxIfLmNpcmN1cy52MS5MaXN0UHJvdmlkZXJzUmVxdWVzdBogLmNpcmN1cy52MS5MaXN0UHJvdmlkZXJzUmVzcG9uc2USTAoLR2V0UHJvdmlkZXISHS5jaXJjdXMudjEuR2V0UHJvdmlkZXJSZXF1ZXN0Gh4uY2lyY3VzLnYxLkdldFByb3ZpZGVyUmVzcG9uc2USVQoOVXBkYXRlUHJvdmlkZXISIC5jaXJjdXMudjEuVXBkYXRlUHJvdmlkZXJSZXF1ZXN0GiEuY2lyY3VzLnYxLlVwZGF0ZVByb3ZpZGVyUmVzcG9uc2USVQoORGVsZXRlUHJvdmlkZXISIC5jaXJjdXMudjEuRGVsZXRlUHJvdmlkZXJSZXF1ZXN0GiEuY2lyY3VzLnYxLkRlbGV0ZVByb3ZpZGVyUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
+  fileDesc("ChhjaXJjdXMvdjEvcHJvdmlkZXIucHJvdG8SCWNpcmN1cy52MSLpBwoIUHJvdmlkZXISEwoLcHJvdmlkZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRImCgRraW5kGAMgASgOMhguY2lyY3VzLnYxLlByb3ZpZGVyLktpbmQSLgoDYXBpGAQgASgLMh8uY2lyY3VzLnYxLlByb3ZpZGVyLkFwaUVuZHBvaW50SAASLwoFb2F1dGgYDiABKAsyHi5jaXJjdXMudjEuUHJvdmlkZXIuT0F1dGhUb2tlbkgAEicKA2VudhgFIAMoCzIaLmNpcmN1cy52MS5Qcm92aWRlci5FbnZWYXISEgoKd29ya2VyX2lkcxgGIAMoCRIUCgxtYXhfc2Vzc2lvbnMYByABKA0SFwoPbGVhc2VkX3Nlc3Npb25zGAkgASgNEhoKEnNlY3JldHNfdW5yZWFkYWJsZRgKIAEoCBIaChJjcmVhdGVkX2F0X3VuaXhfbXMYCyABKAMSGgoSdXBkYXRlZF9hdF91bml4X21zGAwgASgDEg4KBm1vZGVscxgNIAMoCRInCgV1c2FnZRgPIAEoCzIYLmNpcmN1cy52MS5Qcm92aWRlclVzYWdlEjEKD3Jlc29sdmVkX21vZGVscxgQIAMoCzIYLmNpcmN1cy52MS5SZXNvbHZlZE1vZGVsEhsKE3Jlc29sdmVkX2F0X3VuaXhfbXMYESABKAMalgIKC0FwaUVuZHBvaW50EhAKCGJhc2VfdXJsGAEgASgJEjYKBnNjaGVtZRgCIAEoDjImLmNpcmN1cy52MS5Qcm92aWRlci5BcGlFbmRwb2ludC5TY2hlbWUSCwoDa2V5GAMgASgJEhEKCWtleV9sYXN0NBgEIAEoCRISCgpvcHVzX21vZGVsGAUgASgJEhQKDHNvbm5ldF9tb2RlbBgGIAEoCRITCgtoYWlrdV9tb2RlbBgHIAEoCRITCgtmYWJsZV9tb2RlbBgIIAEoCSJJCgZTY2hlbWUSFgoSU0NIRU1FX1VOU1BFQ0lGSUVEEAASFAoQU0NIRU1FX1hfQVBJX0tFWRABEhEKDVNDSEVNRV9CRUFSRVIQAhowCgpPQXV0aFRva2VuEg0KBXRva2VuGAEgASgJEhMKC3Rva2VuX2xhc3Q0GAIgASgJGkkKBkVudlZhchIMCgRuYW1lGAEgASgJEhIKBXZhbHVlGAIgASgJSACIAQESEwoLdmFsdWVfbGFzdDQYAyABKAlCCAoGX3ZhbHVlIjIKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEhQKEEtJTkRfQ0xBVURFX0NPREUQAUIMCgpjcmVkZW50aWFsSgQICBAJUgppc19kZWZhdWx0IsYCCg1Qcm92aWRlclVzYWdlEhsKE29ic2VydmVkX2F0X3VuaXhfbXMYASABKAMSMAoHd2luZG93cxgCIAMoCzIfLmNpcmN1cy52MS5Qcm92aWRlclVzYWdlLldpbmRvdxrlAQoGV2luZG93EgwKBG5hbWUYASABKAkSEwoLdXRpbGl6YXRpb24YAiABKAESGQoRcmVzZXRzX2F0X3VuaXhfbXMYAyABKAMSNgoGc3RhdHVzGAQgASgOMiYuY2lyY3VzLnYxLlByb3ZpZGVyVXNhZ2UuV2luZG93LlN0YXR1cyJlCgZTdGF0dXMSFgoSU1RBVFVTX1VOU1BFQ0lGSUVEEAASEgoOU1RBVFVTX0FMTE9XRUQQARIaChZTVEFUVVNfQUxMT1dFRF9XQVJOSU5HEAISEwoPU1RBVFVTX1JFSkVDVEVEEAMiRgoNUmVzb2x2ZWRNb2RlbBINCgV2YWx1ZRgBIAEoCRIQCghtb2RlbF9pZBgCIAEoCRIUCgxkaXNwbGF5X25hbWUYAyABKAkiPgoVQ3JlYXRlUHJvdmlkZXJSZXF1ZXN0EiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyIj8KFkNyZWF0ZVByb3ZpZGVyUmVzcG9uc2USJQoIcHJvdmlkZXIYASABKAsyEy5jaXJjdXMudjEuUHJvdmlkZXIiFgoUTGlzdFByb3ZpZGVyc1JlcXVlc3QiPwoVTGlzdFByb3ZpZGVyc1Jlc3BvbnNlEiYKCXByb3ZpZGVycxgBIAMoCzITLmNpcmN1cy52MS5Qcm92aWRlciIpChJHZXRQcm92aWRlclJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiPAoTR2V0UHJvdmlkZXJSZXNwb25zZRIlCghwcm92aWRlchgBIAEoCzITLmNpcmN1cy52MS5Qcm92aWRlciKIAQoVVXBkYXRlUHJvdmlkZXJSZXF1ZXN0EiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyEigKG2V4cGVjdGVkX3VwZGF0ZWRfYXRfdW5peF9tcxgCIAEoA0gAiAEBQh4KHF9leHBlY3RlZF91cGRhdGVkX2F0X3VuaXhfbXMiPwoWVXBkYXRlUHJvdmlkZXJSZXNwb25zZRIlCghwcm92aWRlchgBIAEoCzITLmNpcmN1cy52MS5Qcm92aWRlciIsChVEZWxldGVQcm92aWRlclJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiGAoWRGVsZXRlUHJvdmlkZXJSZXNwb25zZTK4AwoPUHJvdmlkZXJTZXJ2aWNlElUKDkNyZWF0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLkNyZWF0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5DcmVhdGVQcm92aWRlclJlc3BvbnNlElIKDUxpc3RQcm92aWRlcnMSHy5jaXJjdXMudjEuTGlzdFByb3ZpZGVyc1JlcXVlc3QaIC5jaXJjdXMudjEuTGlzdFByb3ZpZGVyc1Jlc3BvbnNlEkwKC0dldFByb3ZpZGVyEh0uY2lyY3VzLnYxLkdldFByb3ZpZGVyUmVxdWVzdBoeLmNpcmN1cy52MS5HZXRQcm92aWRlclJlc3BvbnNlElUKDlVwZGF0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLlVwZGF0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5VcGRhdGVQcm92aWRlclJlc3BvbnNlElUKDkRlbGV0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLkRlbGV0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5EZWxldGVQcm92aWRlclJlc3BvbnNlQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z");
 
 /**
  * @generated from message circus.v1.Provider
@@ -35,11 +35,24 @@ export type Provider = Message<"circus.v1.Provider"> & {
   kind: Provider_Kind;
 
   /**
-   * Required. (An OAuth token credential may come later.)
+   * Required: one of them. An update may switch between them; switching to
+   * the other needs its secret (api.key or oauth.token).
    *
-   * @generated from field: circus.v1.Provider.ApiEndpoint api = 4;
+   * @generated from oneof circus.v1.Provider.credential
    */
-  api?: Provider_ApiEndpoint | undefined;
+  credential: {
+    /**
+     * @generated from field: circus.v1.Provider.ApiEndpoint api = 4;
+     */
+    value: Provider_ApiEndpoint;
+    case: "api";
+  } | {
+    /**
+     * @generated from field: circus.v1.Provider.OAuthToken oauth = 14;
+     */
+    value: Provider_OAuthToken;
+    case: "oauth";
+  } | { case: undefined; value?: undefined };
 
   /**
    * @generated from field: repeated circus.v1.Provider.EnvVar env = 5;
@@ -86,8 +99,8 @@ export type Provider = Message<"circus.v1.Provider"> & {
 
   /**
    * The version of every field except worker_ids, leased_sessions,
-   * secrets_unreadable and models; moves forward on each change that
-   * changes something.
+   * secrets_unreadable, models, usage and resolved_models; moves forward on
+   * each change that changes something.
    *
    * @generated from field: int64 updated_at_unix_ms = 12;
    */
@@ -96,14 +109,43 @@ export type Provider = Message<"circus.v1.Provider"> & {
   /**
    * Output only: the models this provider offers, the values a session's
    * SessionConfig.model may take to run with it. For each of the fable,
-   * opus, sonnet and haiku aliases in that order: the configured model id
-   * (api.fable_model ...), else the alias itself ("fable", "opus",
-   * "sonnet", "haiku"), which Claude Code resolves to its default model.
-   * Distinct, first occurrence kept.
+   * opus, sonnet and haiku aliases in that order: with api, the configured
+   * model id (api.fable_model ...), else the alias itself ("fable", "opus",
+   * "sonnet", "haiku"), which Claude Code resolves to its default model;
+   * with oauth, always the four aliases. Distinct, first occurrence kept.
    *
    * @generated from field: repeated string models = 13;
    */
   models: string[];
+
+  /**
+   * Output only: the account's usage windows as a CLI running with this
+   * provider last reported them (worker_link ProviderReport). Unset
+   * until one did. Shown as stored, however old: a window whose
+   * resets_at_unix_ms has passed is unknown.
+   *
+   * @generated from field: circus.v1.ProviderUsage usage = 15;
+   */
+  usage?: ProviderUsage | undefined;
+
+  /**
+   * Output only: what the aliases among models resolved to in the CLI that
+   * last reported them, in the order of models; empty until a CLI started
+   * with this provider. Entries for values that are not in models any more
+   * are dropped. Different workers' CLIs may resolve differently; the last
+   * report wins.
+   *
+   * @generated from field: repeated circus.v1.ResolvedModel resolved_models = 16;
+   */
+  resolvedModels: ResolvedModel[];
+
+  /**
+   * Output only: when the CLI that reported resolved_models learned them
+   * (ProviderReport.observed_at_unix_ms); zero until then.
+   *
+   * @generated from field: int64 resolved_at_unix_ms = 17;
+   */
+  resolvedAtUnixMs: bigint;
 };
 
 /**
@@ -213,6 +255,41 @@ export const Provider_ApiEndpoint_SchemeSchema: GenEnum<Provider_ApiEndpoint_Sch
   enumDesc(file_circus_v1_provider, 0, 0, 0);
 
 /**
+ * A Claude subscription's long-lived OAuth token, as `claude setup-token`
+ * prints it (valid for a year, no refresh token). Sets
+ * CLAUDE_CODE_OAUTH_TOKEN and no ANTHROPIC_* variable: the CLI uses
+ * Anthropic's endpoint. Such a provider offers the fable, opus, sonnet and
+ * haiku aliases (see models; resolved_models tells what they resolve to).
+ * An expired or revoked token is not detected: the CLI's authentication
+ * error ends the turn.
+ *
+ * @generated from message circus.v1.Provider.OAuthToken
+ */
+export type Provider_OAuthToken = Message<"circus.v1.Provider.OAuthToken"> & {
+  /**
+   * Write-only: 1 to 4096 bytes on create; empty in responses, and empty
+   * on update keeps the stored token.
+   *
+   * @generated from field: string token = 1;
+   */
+  token: string;
+
+  /**
+   * Output only: the token's last four characters.
+   *
+   * @generated from field: string token_last4 = 2;
+   */
+  tokenLast4: string;
+};
+
+/**
+ * Describes the message circus.v1.Provider.OAuthToken.
+ * Use `create(Provider_OAuthTokenSchema)` to create a new message.
+ */
+export const Provider_OAuthTokenSchema: GenMessage<Provider_OAuthToken> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 0, 1);
+
+/**
  * A custom environment variable for the CLI. The name matches
  * [A-Z_][A-Z0-9_]* (at most 128 bytes) and is none of CLAUDE_CONFIG_DIR,
  * HOME, PATH, CIRCUS_*, CLAUDE_CODE_OAUTH_TOKEN,
@@ -254,7 +331,7 @@ export type Provider_EnvVar = Message<"circus.v1.Provider.EnvVar"> & {
  * Use `create(Provider_EnvVarSchema)` to create a new message.
  */
 export const Provider_EnvVarSchema: GenMessage<Provider_EnvVar> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 0, 1);
+  messageDesc(file_circus_v1_provider, 0, 2);
 
 /**
  * @generated from enum circus.v1.Provider.Kind
@@ -280,6 +357,146 @@ export const Provider_KindSchema: GenEnum<Provider_Kind> = /*@__PURE__*/
   enumDesc(file_circus_v1_provider, 0, 0);
 
 /**
+ * ProviderUsage is a subscription's rate-limit windows, from the CLI's
+ * rate_limit_event (its unified windows).
+ *
+ * @generated from message circus.v1.ProviderUsage
+ */
+export type ProviderUsage = Message<"circus.v1.ProviderUsage"> & {
+  /**
+   * When the worker received the event (set from
+   * ProviderReport.observed_at_unix_ms). A report older than the stored one
+   * is ignored.
+   *
+   * @generated from field: int64 observed_at_unix_ms = 1;
+   */
+  observedAtUnixMs: bigint;
+
+  /**
+   * At most 16, distinct names, in the order the CLI gave them.
+   *
+   * @generated from field: repeated circus.v1.ProviderUsage.Window windows = 2;
+   */
+  windows: ProviderUsage_Window[];
+};
+
+/**
+ * Describes the message circus.v1.ProviderUsage.
+ * Use `create(ProviderUsageSchema)` to create a new message.
+ */
+export const ProviderUsageSchema: GenMessage<ProviderUsage> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 1);
+
+/**
+ * @generated from message circus.v1.ProviderUsage.Window
+ */
+export type ProviderUsage_Window = Message<"circus.v1.ProviderUsage.Window"> & {
+  /**
+   * The CLI's window name, 1 to 64 bytes of [a-z0-9_]: "five_hour",
+   * "seven_day", "seven_day_opus", "seven_day_sonnet" and the like. Names
+   * the Web does not know are not shown.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The fraction used, 0 to 1 (the CLI's utilization; values above 1 are
+   * stored as 1).
+   *
+   * @generated from field: double utilization = 2;
+   */
+  utilization: number;
+
+  /**
+   * Zero when the CLI gave none.
+   *
+   * @generated from field: int64 resets_at_unix_ms = 3;
+   */
+  resetsAtUnixMs: bigint;
+
+  /**
+   * @generated from field: circus.v1.ProviderUsage.Window.Status status = 4;
+   */
+  status: ProviderUsage_Window_Status;
+};
+
+/**
+ * Describes the message circus.v1.ProviderUsage.Window.
+ * Use `create(ProviderUsage_WindowSchema)` to create a new message.
+ */
+export const ProviderUsage_WindowSchema: GenMessage<ProviderUsage_Window> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 1, 0);
+
+/**
+ * @generated from enum circus.v1.ProviderUsage.Window.Status
+ */
+export enum ProviderUsage_Window_Status {
+  /**
+   * @generated from enum value: STATUS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: STATUS_ALLOWED = 1;
+   */
+  ALLOWED = 1,
+
+  /**
+   * @generated from enum value: STATUS_ALLOWED_WARNING = 2;
+   */
+  ALLOWED_WARNING = 2,
+
+  /**
+   * @generated from enum value: STATUS_REJECTED = 3;
+   */
+  REJECTED = 3,
+}
+
+/**
+ * Describes the enum circus.v1.ProviderUsage.Window.Status.
+ */
+export const ProviderUsage_Window_StatusSchema: GenEnum<ProviderUsage_Window_Status> = /*@__PURE__*/
+  enumDesc(file_circus_v1_provider, 1, 0, 0);
+
+/**
+ * ResolvedModel is what one of a provider's model values resolves to in the
+ * CLI (the SDK's supportedModels()).
+ *
+ * @generated from message circus.v1.ResolvedModel
+ */
+export type ResolvedModel = Message<"circus.v1.ResolvedModel"> & {
+  /**
+   * A value of Provider.models, at most 256 bytes.
+   *
+   * @generated from field: string value = 1;
+   */
+  value: string;
+
+  /**
+   * The model id it resolves to ("claude-opus-5-5"), at most 256 bytes.
+   *
+   * @generated from field: string model_id = 2;
+   */
+  modelId: string;
+
+  /**
+   * The name to show ("Opus 5.5"): the CLI's description up to " · ", else
+   * model_id. At most 128 bytes.
+   *
+   * @generated from field: string display_name = 3;
+   */
+  displayName: string;
+};
+
+/**
+ * Describes the message circus.v1.ResolvedModel.
+ * Use `create(ResolvedModelSchema)` to create a new message.
+ */
+export const ResolvedModelSchema: GenMessage<ResolvedModel> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 2);
+
+/**
  * @generated from message circus.v1.CreateProviderRequest
  */
 export type CreateProviderRequest = Message<"circus.v1.CreateProviderRequest"> & {
@@ -297,7 +514,7 @@ export type CreateProviderRequest = Message<"circus.v1.CreateProviderRequest"> &
  * Use `create(CreateProviderRequestSchema)` to create a new message.
  */
 export const CreateProviderRequestSchema: GenMessage<CreateProviderRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 1);
+  messageDesc(file_circus_v1_provider, 3);
 
 /**
  * @generated from message circus.v1.CreateProviderResponse
@@ -314,7 +531,7 @@ export type CreateProviderResponse = Message<"circus.v1.CreateProviderResponse">
  * Use `create(CreateProviderResponseSchema)` to create a new message.
  */
 export const CreateProviderResponseSchema: GenMessage<CreateProviderResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 2);
+  messageDesc(file_circus_v1_provider, 4);
 
 /**
  * @generated from message circus.v1.ListProvidersRequest
@@ -327,7 +544,7 @@ export type ListProvidersRequest = Message<"circus.v1.ListProvidersRequest"> & {
  * Use `create(ListProvidersRequestSchema)` to create a new message.
  */
 export const ListProvidersRequestSchema: GenMessage<ListProvidersRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 3);
+  messageDesc(file_circus_v1_provider, 5);
 
 /**
  * @generated from message circus.v1.ListProvidersResponse
@@ -344,7 +561,7 @@ export type ListProvidersResponse = Message<"circus.v1.ListProvidersResponse"> &
  * Use `create(ListProvidersResponseSchema)` to create a new message.
  */
 export const ListProvidersResponseSchema: GenMessage<ListProvidersResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 4);
+  messageDesc(file_circus_v1_provider, 6);
 
 /**
  * @generated from message circus.v1.GetProviderRequest
@@ -361,7 +578,7 @@ export type GetProviderRequest = Message<"circus.v1.GetProviderRequest"> & {
  * Use `create(GetProviderRequestSchema)` to create a new message.
  */
 export const GetProviderRequestSchema: GenMessage<GetProviderRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 5);
+  messageDesc(file_circus_v1_provider, 7);
 
 /**
  * @generated from message circus.v1.GetProviderResponse
@@ -378,7 +595,7 @@ export type GetProviderResponse = Message<"circus.v1.GetProviderResponse"> & {
  * Use `create(GetProviderResponseSchema)` to create a new message.
  */
 export const GetProviderResponseSchema: GenMessage<GetProviderResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 6);
+  messageDesc(file_circus_v1_provider, 8);
 
 /**
  * UpdateProviderRequest replaces the provider's fields with provider's. An
@@ -413,7 +630,7 @@ export type UpdateProviderRequest = Message<"circus.v1.UpdateProviderRequest"> &
  * Use `create(UpdateProviderRequestSchema)` to create a new message.
  */
 export const UpdateProviderRequestSchema: GenMessage<UpdateProviderRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 7);
+  messageDesc(file_circus_v1_provider, 9);
 
 /**
  * @generated from message circus.v1.UpdateProviderResponse
@@ -430,7 +647,7 @@ export type UpdateProviderResponse = Message<"circus.v1.UpdateProviderResponse">
  * Use `create(UpdateProviderResponseSchema)` to create a new message.
  */
 export const UpdateProviderResponseSchema: GenMessage<UpdateProviderResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 8);
+  messageDesc(file_circus_v1_provider, 10);
 
 /**
  * @generated from message circus.v1.DeleteProviderRequest
@@ -447,7 +664,7 @@ export type DeleteProviderRequest = Message<"circus.v1.DeleteProviderRequest"> &
  * Use `create(DeleteProviderRequestSchema)` to create a new message.
  */
 export const DeleteProviderRequestSchema: GenMessage<DeleteProviderRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 9);
+  messageDesc(file_circus_v1_provider, 11);
 
 /**
  * @generated from message circus.v1.DeleteProviderResponse
@@ -460,7 +677,7 @@ export type DeleteProviderResponse = Message<"circus.v1.DeleteProviderResponse">
  * Use `create(DeleteProviderResponseSchema)` to create a new message.
  */
 export const DeleteProviderResponseSchema: GenMessage<DeleteProviderResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 10);
+  messageDesc(file_circus_v1_provider, 12);
 
 /**
  * ProviderService manages the signed-in browser user's model providers: the
@@ -476,14 +693,15 @@ export const DeleteProviderResponseSchema: GenMessage<DeleteProviderResponse> = 
  * unknown one. Invalid input is INVALID_ARGUMENT with a google.rpc.BadRequest
  * field violation naming the field: "name", "kind", "api", "api.base_url",
  * "api.scheme", "api.key", "api.fable_model", "api.opus_model",
- * "api.sonnet_model", "api.haiku_model", "env", "env[i].name",
+ * "api.sonnet_model", "api.haiku_model", "credential" (neither api nor
+ * oauth set), "oauth.token", "env", "env[i].name",
  * "env[i].value", "max_sessions" or "provider_id". A name another of the
  * user's providers already has is ALREADY_EXISTS with field "name". A user
  * has at most 32 providers; a create past that is RESOURCE_EXHAUSTED.
  *
- * Secrets are write-only: the API key and every environment variable value
- * are stored encrypted and never returned; a response carries only their
- * last four characters.
+ * Secrets are write-only: the API key, the OAuth token and every
+ * environment variable value are stored encrypted and never returned; a
+ * response carries only their last four characters.
  *
  * @generated from service circus.v1.ProviderService
  */

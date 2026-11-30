@@ -509,11 +509,13 @@ describe("the model of a new session", () => {
     const state = onMbp()
     const before = new Set(state.sessions.map((s) => s.sessionId))
     await renderProject("circus", state, recording(creates))
-    expect(trigger().textContent).toBe("Fable")
+    expect(trigger().textContent).toBe("Fable 5.2")
     await open()
     expect(models()).toEqual(["fable", "opus", "sonnet", "haiku"])
-    // Aliases read as names, as Claude Code's default models.
-    expect(document.querySelector('[data-model="opus"]')!.textContent).toBe("OpusClaude Code's default")
+    // Aliases read as what the subscription's CLI resolved them to, the model id under the name.
+    expect(document.querySelector('[data-model="opus"]')!.textContent).toBe("Opus 5.5claude-opus-5-5")
+    expect(document.querySelector('[data-model="opus"] [title]')!.getAttribute("title")).toBe("claude-opus-5-5")
+    expect(trigger().title).toBe("claude-fable-5-2")
     expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.textContent)).toEqual([
       "Default",
       "Low",
@@ -525,7 +527,7 @@ describe("the model of a new session", () => {
     fireEvent.click(document.querySelector('[data-model="sonnet"]')!)
     await advance(0)
     await pick('[data-effort="high"]')
-    expect(trigger().textContent).toBe("Sonnet · High")
+    expect(trigger().textContent).toBe("Sonnet 5.5 · High")
     expect(stored()).toEqual({ agent: "claude_code", model: "sonnet", effort: "high" })
 
     await start()
@@ -536,16 +538,16 @@ describe("the model of a new session", () => {
   it("starts from the stored choice, or the first model when the stored one isn't offered here", async () => {
     window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "claude_code", model: "opus", effort: "max" }))
     await renderProject("circus", onMbp())
-    expect(trigger().textContent).toBe("Opus · Max")
+    expect(trigger().textContent).toBe("Opus 5.5 · Max")
     cleanup()
     window.localStorage.setItem("circus.modelSelection", JSON.stringify({ model: "proxy-sonnet-medium", effort: "low" }))
     await renderProject("circus", onMbp())
-    expect(trigger().textContent).toBe("Fable · Low")
+    expect(trigger().textContent).toBe("Fable 5.2 · Low")
     cleanup()
     // Unreadable: nothing chosen yet.
     window.localStorage.setItem("circus.modelSelection", "{")
     await renderProject("circus", onMbp())
-    expect(trigger().textContent).toBe("Fable")
+    expect(trigger().textContent).toBe("Fable 5.2")
   })
 
   it("offers the models of every worker with Claude Code and a provider where no worker shares the location's machine", async () => {
@@ -615,9 +617,11 @@ describe("the model of a new session", () => {
     await renderProject("circus", state, recording(creates))
     await pick('[data-model="sonnet"]')
     // Anthropic maps sonnet to a model of its own meanwhile, in another tab,
-    // and so does the only other provider that offered it.
+    // and so does the only other API provider that offered it; the
+    // subscription, which always offers it, is deleted.
     state.providers.find((p) => p.providerId === "provider-anthropic")!.sonnetModel = "claude-sonnet-x"
     state.providers.find((p) => p.providerId === "provider-legacy")!.sonnetModel = "legacy-sonnet"
+    state.providers = state.providers.filter((p) => p.providerId !== "provider-claude-max")
     await start("Hello")
     expect(screen.getByRole("alert").textContent).toBe("That model is no longer offered. Choose another.")
     await advance(1_000)
@@ -629,7 +633,7 @@ describe("the model of a new session", () => {
   it("stores the model it fell back to when only the effort is chosen", async () => {
     window.localStorage.setItem("circus.modelSelection", JSON.stringify({ model: "proxy-sonnet-medium", effort: "" }))
     await renderProject("circus", onMbp())
-    expect(trigger().textContent).toBe("Fable")
+    expect(trigger().textContent).toBe("Fable 5.2")
     await pick('[data-effort="max"]')
     expect(stored()).toEqual({ agent: "claude_code", model: "fable", effort: "max" })
   })
@@ -673,7 +677,7 @@ describe("the model of a new session", () => {
     failing = false
     fireEvent.click(within(failed).getByRole("button", { name: "Try again" }))
     await advance(50)
-    expect(trigger().textContent).toBe("Fable")
+    expect(trigger().textContent).toBe("Fable 5.2")
     expect(submit.hasAttribute("disabled")).toBe(false)
   })
 

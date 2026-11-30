@@ -101,8 +101,8 @@ func TestProviderSecretsNeverLogged(t *testing.T) {
 	provs := circusv1connect.NewProviderServiceClient(client, h.base)
 	created, err := provs.CreateProvider(ctx, connect.NewRequest(&circusv1.CreateProviderRequest{Provider: &circusv1.Provider{
 		Name: "Gateway", Kind: circusv1.Provider_KIND_CLAUDE_CODE,
-		Api: &circusv1.Provider_ApiEndpoint{BaseUrl: "https://gateway.example", Scheme: circusv1.Provider_ApiEndpoint_SCHEME_BEARER, Key: logKey, HaikuModel: "haiku-fake"},
-		Env: []*circusv1.Provider_EnvVar{{Name: "FAKE_SECRET", Value: proto.String(logValue)}},
+		Credential: &circusv1.Provider_Api{Api: &circusv1.Provider_ApiEndpoint{BaseUrl: "https://gateway.example", Scheme: circusv1.Provider_ApiEndpoint_SCHEME_BEARER, Key: logKey, HaikuModel: "haiku-fake"}},
+		Env:        []*circusv1.Provider_EnvVar{{Name: "FAKE_SECRET", Value: proto.String(logValue)}},
 	}}))
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestProviderSecretsNeverLogged(t *testing.T) {
 	pid := created.Msg.GetProvider().GetProviderId()
 	// Update it, entering new secrets, so the flow seals twice.
 	up := proto.CloneOf(created.Msg.GetProvider())
-	up.Api.Key, up.Env[0].Value = logKey2, proto.String(logValue2)
+	up.GetApi().Key, up.Env[0].Value = logKey2, proto.String(logValue2)
 	if _, err := provs.UpdateProvider(ctx, connect.NewRequest(&circusv1.UpdateProviderRequest{Provider: up})); err != nil {
 		t.Fatal(err)
 	}

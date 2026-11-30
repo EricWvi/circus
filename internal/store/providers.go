@@ -23,7 +23,7 @@ const (
 	// MaxProviderModelBytes bounds each alias model id and a session's
 	// model.
 	MaxProviderModelBytes = 256
-	// MaxProviderKeyBytes bounds the API key.
+	// MaxProviderKeyBytes bounds the API key and the OAuth token.
 	MaxProviderKeyBytes = 4096
 	// MaxProviderEnv bounds a provider's custom environment variables.
 	MaxProviderEnv = 64
@@ -40,6 +40,14 @@ const (
 	MaxProviderSecretsBytes = 6*(MaxProviderKeyBytes+MaxProviderEnvBytes) + 4096
 	// MaxLast4Bytes bounds a stored last-four-characters string.
 	MaxLast4Bytes = 16
+	// MaxUsageWindows bounds the windows of a ProviderUsage.
+	MaxUsageWindows = 16
+	// MaxUsageWindowNameBytes bounds a usage window's name.
+	MaxUsageWindowNameBytes = 64
+	// MaxResolvedModels bounds a provider's resolved models.
+	MaxResolvedModels = 16
+	// MaxResolvedNameBytes bounds a resolved model's display name.
+	MaxResolvedNameBytes = 128
 )
 
 // ProviderKind is what runs with a provider's credentials.
@@ -47,6 +55,20 @@ type ProviderKind string
 
 // ProviderKindClaudeCode is Claude Code through the Agent SDK, the only kind.
 const ProviderKindClaudeCode ProviderKind = "claude_code"
+
+// ProviderCredential is what a provider's CLI authenticates with.
+type ProviderCredential string
+
+const (
+	// ProviderCredentialAPI is an API endpoint: an optional base URL, a key
+	// sent under a scheme and optional alias models.
+	ProviderCredentialAPI ProviderCredential = "api"
+	// ProviderCredentialOAuth is a Claude subscription's long-lived OAuth
+	// token (CLAUDE_CODE_OAUTH_TOKEN) against Anthropic's endpoint. Such a
+	// provider has no base URL, scheme or alias models, and offers the
+	// four aliases.
+	ProviderCredentialOAuth ProviderCredential = "oauth"
+)
 
 // ProviderScheme is how the API key is sent.
 type ProviderScheme string
@@ -96,25 +118,33 @@ var ErrUnknownProvider = fmt.Errorf("%w: unknown provider", ErrNotFound)
 // start. Nothing was written.
 var ErrTurnRunning = errors.New("store: a turn is running")
 
-// Provider is a Web user's model provider: an API endpoint, alias models,
-// custom environment variables and how many of its sessions may hold
-// leases at once. It is plain configuration: a worker's agent uses one
+// Provider is a Web user's model provider: a credential (an API endpoint
+// with alias models, or an OAuth token), custom environment variables and
+// how many of its sessions may hold leases at once. It is plain configuration: a worker's agent uses one
 // provider at a time (AgentOps.SetWorkerAgentProvider).
 //
-// The store keeps the key and the variable values only as Secrets, an
-// opaque sealed blob it never opens; it keeps the variable names, their
-// order and the last four characters of each secret in the clear.
+// The store keeps the key (or token) and the variable values only as
+// Secrets, an opaque sealed blob it never opens; it keeps the variable
+// names, their order and the last four characters of each secret in the
+// clear.
+//
+// Usage, ResolvedModels and ResolvedAt are what CLIs running with the
+// provider last reported (SetProviderUsage, SetProviderResolvedModels):
+// filled by reads, ignored by the other writes, and outside UpdatedAt.
 type Provider struct {
 	ID     string
 	UserID string
 	// Name is unique per user ignoring case (ProjectNameKey).
-	Name    string
-	Kind    ProviderKind
+	Name       string
+	Kind       ProviderKind
+	Credential ProviderCredential
+	// BaseURL, Scheme and the alias models are the API endpoint's; empty
+	// with an OAuth token.
 	BaseURL string
 	Scheme  ProviderScheme
 	// The alias models; empty means not set.
 	FableModel, OpusModel, SonnetModel, HaikuModel string
-	// KeyLast4 is the key's last four characters.
+	// KeyLast4 is the last four characters of the key or the token.
 	KeyLast4 string
 	// EnvNames are the custom variables' names in order; EnvLast4 holds
 	// each value's last four characters, index for index.
@@ -133,10 +163,128 @@ type Provider struct {
 	// lease under this provider at the read's time.
 	LeasedSessions int
 	CreatedAt      int64
-	// UpdatedAt is the version of every stored field; on writes, the time
-	// of the change (see UpdateProvider).
+	// UpdatedAt is the version of every stored field but the reported
+	// ones; on writes, the time of the change (see UpdateProvider).
 	UpdatedAt int64
+	// Usage is the last usage reported, nil until one was.
+	Usage *ProviderUsage
+	// ResolvedModels are the resolved models last reported, those the
+	// provider offered then, in the order of its Models then (see
+	// Resolved); ResolvedAt is when the reporting CLI learned them, 0
+	// until then.
+	ResolvedModels []ResolvedModel
+	ResolvedAt     int64
 }
+
+// ProviderUsage is a subscription's rate-limit windows as a CLI reported
+// them.
+type ProviderUsage struct {
+	// ObservedAt is when the worker received them (Unix ms), positive.
+	ObservedAt int64 `json:"observed_at"`
+	// Windows have distinct names, at most MaxUsageWindows.
+	Windows []UsageWindow `json:"windows"`
+}
+
+// UsageWindow is one rate-limit window.
+type UsageWindow struct {
+	// Name is 1 to MaxUsageWindowNameBytes bytes of [a-z0-9_].
+	Name string `json:"name"`
+	// Utilization is the fraction used, 0 to 1.
+	Utilization float64 `json:"utilization"`
+	// ResetsAt is when the window resets (Unix ms), 0 when unknown.
+	ResetsAt int64       `json:"resets_at"`
+	Status   UsageStatus `json:"status"`
+}
+
+// UsageStatus is a window's status; "" when the CLI gave none the store
+// knows.
+type UsageStatus string
+
+const (
+	UsageAllowed        UsageStatus = "allowed"
+	UsageAllowedWarning UsageStatus = "allowed_warning"
+	UsageRejected       UsageStatus = "rejected"
+)
+
+// ResolvedModel is what one of a provider's model values resolves to in
+// a CLI.
+type ResolvedModel struct {
+	// Value is a value of the provider's Models (ValidModel).
+	Value string `json:"value"`
+	// ModelID is the model it resolves to (ValidModel).
+	ModelID string `json:"model_id"`
+	// DisplayName is 1 to MaxResolvedNameBytes bytes of valid UTF-8
+	// without control or invisible characters (IsForbiddenDisplayRune).
+	DisplayName string `json:"display_name"`
+}
+
+// CheckProviderUsage validates a usage report as the store keeps it.
+func CheckProviderUsage(u ProviderUsage) error {
+	if u.ObservedAt <= 0 {
+		return invalid("usage needs an observation time")
+	}
+	if len(u.Windows) > MaxUsageWindows {
+		return invalid("at most %d usage windows", MaxUsageWindows)
+	}
+	names := make(map[string]bool, len(u.Windows))
+	for _, w := range u.Windows {
+		if w.Name == "" || len(w.Name) > MaxUsageWindowNameBytes ||
+			strings.ContainsFunc(w.Name, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') }) {
+			return invalid("a usage window name must be 1 to %d bytes of [a-z0-9_]", MaxUsageWindowNameBytes)
+		}
+		if names[w.Name] {
+			return invalid("usage window %q listed twice", w.Name)
+		}
+		names[w.Name] = true
+		// NaN fails both comparisons.
+		if !(w.Utilization >= 0 && w.Utilization <= 1) {
+			return invalid("usage window utilization must be 0 to 1")
+		}
+		if w.ResetsAt < 0 {
+			return invalid("usage window reset time must not be negative")
+		}
+		switch w.Status {
+		case "", UsageAllowed, UsageAllowedWarning, UsageRejected:
+		default:
+			return invalid("unknown usage window status %q", w.Status)
+		}
+	}
+	return nil
+}
+
+// CheckResolvedModels validates resolved models as the store takes them:
+// at most MaxResolvedModels, each as ResolvedModel says.
+func CheckResolvedModels(ms []ResolvedModel) error {
+	if len(ms) > MaxResolvedModels {
+		return invalid("at most %d resolved models", MaxResolvedModels)
+	}
+	for _, m := range ms {
+		if !ValidModel(m.Value) || !ValidModel(m.ModelID) {
+			return invalid("a resolved model needs a value and a model id of at most %d bytes without whitespace or control characters", MaxProviderModelBytes)
+		}
+		if m.DisplayName == "" || len(m.DisplayName) > MaxResolvedNameBytes || !utf8.ValidString(m.DisplayName) ||
+			strings.ContainsFunc(m.DisplayName, IsForbiddenDisplayRune) {
+			return invalid("a resolved model's display name must be 1 to %d bytes of valid UTF-8 without control or invisible characters", MaxResolvedNameBytes)
+		}
+	}
+	return nil
+}
+
+// OfferedModels returns those of ms whose value p offers, in the order of
+// p's Models, the first of each value kept.
+func (p Provider) OfferedModels(ms []ResolvedModel) []ResolvedModel {
+	var out []ResolvedModel
+	for _, v := range p.Models() {
+		if i := slices.IndexFunc(ms, func(m ResolvedModel) bool { return m.Value == v }); i >= 0 {
+			out = append(out, ms[i])
+		}
+	}
+	return out
+}
+
+// Resolved returns the stored resolved models whose value p still offers,
+// in the order of p's Models.
+func (p Provider) Resolved() []ResolvedModel { return p.OfferedModels(p.ResolvedModels) }
 
 // ValidModel reports whether m is a model id: 1 to MaxProviderModelBytes
 // bytes without whitespace or control characters, as a provider's alias
@@ -149,6 +297,7 @@ func ValidModel(m string) bool {
 // Models returns the models the provider offers: for each of the fable,
 // opus, sonnet and haiku aliases in that order, the configured model id,
 // else the alias itself, which Claude Code resolves to its default model.
+// An OAuth token provider has no alias models: it offers the four aliases.
 // Distinct, first occurrence kept.
 func (p Provider) Models() []string {
 	out := make([]string, 0, 4)
@@ -184,8 +333,9 @@ type ProviderOps interface {
 	// of the name, then id, with LeasedSessions counted at now.
 	ListProviders(ctx context.Context, userID string, now int64) ([]Provider, error)
 	// UpdateProvider replaces every stored field of the user's provider
-	// p.ID with p's (the name, base URL, scheme, models, secrets and their
-	// last four characters, variable names and MaxSessions) in one
+	// p.ID with p's (the name, credential, base URL, scheme, models,
+	// secrets and their last four characters, variable names and
+	// MaxSessions; not the reported usage and resolved models) in one
 	// transaction, and returns the result. CreatedAt is
 	// kept. With expectedUpdatedAt set and different from the stored
 	// UpdatedAt it returns ErrProviderStale and writes nothing. UpdatedAt
@@ -201,11 +351,23 @@ type ProviderOps interface {
 	// CountProviderLeases counts the live leases at now acquired under the
 	// provider.
 	CountProviderLeases(ctx context.Context, providerID string, now int64) (int, error)
+	// SetProviderUsage stores u (CheckProviderUsage) as the provider's
+	// usage unless the stored one was observed later, and reports whether
+	// it did. UpdatedAt does not move. ErrNotFound for an unknown
+	// provider.
+	SetProviderUsage(ctx context.Context, providerID string, u ProviderUsage) (bool, error)
+	// SetProviderResolvedModels stores those of ms (CheckResolvedModels)
+	// the provider offers (OfferedModels) as its resolved models, learned
+	// at at, replacing the stored ones unless those were learned later, and
+	// reports whether it did. UpdatedAt does not move. ErrNotFound for an
+	// unknown provider.
+	SetProviderResolvedModels(ctx context.Context, providerID string, ms []ResolvedModel, at int64) (bool, error)
 }
 
 // CheckProvider validates what every backend requires of a provider before
 // writing it: ids, a name of 1 to MaxProviderNameRunes code points, a known
-// kind and scheme, the size of every string, a nonempty sealed secret of
+// kind and credential, a known scheme with an API endpoint and no base URL,
+// scheme or alias models with an OAuth token, the size of every string, a nonempty sealed secret of
 // at most MaxProviderSecretsBytes, 0 to MaxProviderEnv distinct variable
 // names with as many last-four strings, MaxSessions in
 // 0..MaxProviderMaxSessions, and times. WorkerIDs is not checked: writes
@@ -223,8 +385,17 @@ func CheckProvider(p Provider) error {
 	if p.Kind != ProviderKindClaudeCode {
 		return invalid("unknown provider kind %q", p.Kind)
 	}
-	if p.Scheme != ProviderSchemeXAPIKey && p.Scheme != ProviderSchemeBearer {
-		return invalid("unknown provider scheme %q", p.Scheme)
+	switch p.Credential {
+	case ProviderCredentialAPI:
+		if p.Scheme != ProviderSchemeXAPIKey && p.Scheme != ProviderSchemeBearer {
+			return invalid("unknown provider scheme %q", p.Scheme)
+		}
+	case ProviderCredentialOAuth:
+		if p.Scheme != "" || p.BaseURL != "" || p.FableModel != "" || p.OpusModel != "" || p.SonnetModel != "" || p.HaikuModel != "" {
+			return invalid("an OAuth token provider has no base URL, scheme or alias models")
+		}
+	default:
+		return invalid("unknown provider credential %q", p.Credential)
 	}
 	if err := CheckText("base URL", p.BaseURL, MaxProviderBaseURLBytes, true); err != nil {
 		return err

@@ -166,7 +166,7 @@ func (h *harness) leaseProvider(t *testing.T, worker string) {
 			t.Fatal(err)
 		}
 		if _, err := h.st.CreateProvider(ctx, store.Provider{ID: id, UserID: h.owner.ID, Name: "Lease provider", Kind: store.ProviderKindClaudeCode,
-			Scheme: store.ProviderSchemeXAPIKey, SonnetModel: testModel, Secrets: sealed, CreatedAt: h.clock.Load(), UpdatedAt: h.clock.Load()}); err != nil {
+			Credential: store.ProviderCredentialAPI, Scheme: store.ProviderSchemeXAPIKey, SonnetModel: testModel, Secrets: sealed, CreatedAt: h.clock.Load(), UpdatedAt: h.clock.Load()}); err != nil {
 			t.Fatal(err)
 		}
 	}

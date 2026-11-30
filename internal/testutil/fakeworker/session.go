@@ -171,6 +171,9 @@ func (s *session) launch() error {
 	if err == nil && r.GetLaunchEnv() == nil {
 		return fmt.Errorf("launch env %s: unexpected reply", s.id)
 	}
+	if err == nil {
+		s.reportModels(r.GetLaunchEnv())
+	}
 	return err
 }
 
@@ -566,6 +569,7 @@ func (s *session) finishTurn(t *turn, workErr error) error {
 		return err
 	}
 	s.events = append(s.events, result.event())
+	s.reportUsage()
 	if err := s.flush(); err != nil {
 		return err
 	}

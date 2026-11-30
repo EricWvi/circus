@@ -366,6 +366,9 @@ func (s *Service) WorkerDisconnectedAt(id string) int64 {
 	return 0
 }
 
+// Now is the scheduler's clock: the time it judges leases at.
+func (s *Service) Now() time.Time { return s.clk.Now() }
+
 // QueueReason returns why queued session id is not running yet, as of its
 // last evaluation; UNSPECIFIED when nothing is known against it.
 func (s *Service) QueueReason(id string) circusv1.QueueReason {

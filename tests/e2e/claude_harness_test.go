@@ -364,7 +364,7 @@ func newStack(t *testing.T, launcher string, opts fakemodel.Options, workerEnv .
 	// Code at the fake model with a fake key.
 	p, err := s.provs.CreateProvider(testwait.Ctx(t), connect.NewRequest(&pb.CreateProviderRequest{Provider: &pb.Provider{
 		Name: "Fake model", Kind: pb.Provider_KIND_CLAUDE_CODE,
-		Api: &pb.Provider_ApiEndpoint{BaseUrl: s.fake.URL(), Scheme: pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, Key: fakeAPIKey},
+		Credential: &pb.Provider_Api{Api: &pb.Provider_ApiEndpoint{BaseUrl: s.fake.URL(), Scheme: pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, Key: fakeAPIKey}},
 	}}))
 	must(t, err)
 	s.providerID = p.Msg.GetProvider().GetProviderId()

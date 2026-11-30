@@ -424,13 +424,22 @@
 //     large batches come from the upkeep loop (fallback) and the
 //     connections' link goroutines (Connect, Close), others hold a few
 //     records (a sender's detach at most 64): (C + 1) · 5.4 MiB = 49 MiB;
-//   - goroutines: the scheduler and the upkeep loop, one hint sender per
+//   - provider reports waiting for the background writer (reports.go): per
+//     session at most one usage part (16 windows of up to 64-byte names,
+//     about 2 KiB) and one models part (16 entries of up to 256 + 256 +
+//     128 bytes, about 11 KiB), each with its lease's ids (about 0.5 KiB),
+//     and the maps' overhead: about 14 KiB a session, MaxTracked ·
+//     14 KiB = about 115 MiB pending; the writer holds the reports of the
+//     pass it is applying (taken all at once) while as many accumulate for
+//     the next: 2 · 115 = about 230 MiB at the worst;
+//   - goroutines: the scheduler, the upkeep loop and the provider report
+//     writer, one hint sender per
 //     attached connection, at most 4 job-stop calls after a
 //     transcript-quota stop, and one per open read operation (at most 64
 //     per connection, all but ReadConcurrency waiting for a permit or a
 //     send).
 //
-// At the defaults that is about 1,135 MiB. Live-only events handed to the
+// At the defaults that is about 1,365 MiB. Live-only events handed to the
 // Bus (at most 128 per batch, each payload at most 256 KiB; KIND_QUEUE and
 // KIND_WORKER announcements under 64 bytes each) are charged to
 // each watcher's queue (bus.go) and counted with the watch streams; a

@@ -10,7 +10,8 @@ import { AgentMark } from "@/components/model-providers/provider-agent"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { AGENT_KINDS } from "@/lib/agents"
-import { EFFORTS, isModelAlias, modelDisplayName } from "@/lib/models"
+import { useModelNames } from "@/hooks/use-models"
+import { EFFORTS, isModelAlias } from "@/lib/models"
 import { cn } from "@/lib/utils"
 
 /** An effort's label; the CLI's default is "default". */
@@ -28,7 +29,9 @@ const ITEM_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring/50
  * when there is more than one), the models and the efforts. `models` is
  * what the session can choose from; `model` is kept and shown, marked as
  * not offered, when the list lacks it. With no models the trigger says so,
- * and the popover says how to get some.
+ * and the popover says how to get some. A model a provider's CLI resolved
+ * shows by its resolved name ("Opus 5.5"), its model id under it in the
+ * list and on hover over the trigger.
  */
 export function ModelPanel({
   agent,
@@ -62,9 +65,11 @@ export function ModelPanel({
   const effortName = useEffortName()
   const { triggerRef, onOpenChange: overlayOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
   const id = useId()
+  const nameOf = useModelNames()
   const none = model === "" && models.length === 0
   const listed = model !== "" && !models.includes(model) ? [model, ...models] : models
-  const label = none ? t("models.noModels") : modelDisplayName(model)
+  const current = none ? undefined : nameOf(model)
+  const label = current?.name ?? t("models.noModels")
   const summary = effort === "" ? label : `${label} · ${effortName(effort)}`
   // How to get models: on Devices, where workers get Claude Code and a provider.
   const noModels = (
@@ -100,6 +105,7 @@ export function ModelPanel({
             disabled={disabledReason !== null}
             aria-label={t("models.triggerLabel", { model: label, effort: effortName(effort) })}
             data-model-panel-trigger
+            title={current?.modelId}
             className={cn(
               "flex h-8 max-w-full min-w-0 items-center gap-2 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 dark:hover:bg-muted/50",
               ITEM_FOCUS,
@@ -158,6 +164,7 @@ export function ModelPanel({
             >
               {listed.map((m) => {
                 const offered = models.includes(m)
+                const name = nameOf(m)
                 return (
                   <RadioGroupPrimitive.Item
                     key={m}
@@ -173,10 +180,14 @@ export function ModelPanel({
                       aria-hidden
                       className="size-1.5 shrink-0 rounded-full bg-transparent group-data-[state=checked]:bg-foreground"
                     />
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className={cn("truncate", isModelAlias(m) ? "font-medium" : "font-mono")}>{modelDisplayName(m)}</span>
+                    <span className="flex min-w-0 flex-1 flex-col" title={name.modelId}>
+                      <span className={cn("truncate", name.modelId || isModelAlias(m) ? "font-medium" : "font-mono")}>
+                        {name.name}
+                      </span>
                       {!offered ? (
                         <span className="text-destructive">{t("models.unavailable")}</span>
+                      ) : name.modelId ? (
+                        <span className="truncate font-mono text-muted-foreground">{name.modelId}</span>
                       ) : (
                         isModelAlias(m) && <span className="text-muted-foreground">{t("models.aliasHint")}</span>
                       )}

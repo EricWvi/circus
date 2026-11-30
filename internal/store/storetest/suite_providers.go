@@ -15,7 +15,8 @@ import (
 // (as its opus model).
 func newProvider(id, user, name string) store.Provider {
 	return store.Provider{
-		ID: id, UserID: user, Name: name, Kind: store.ProviderKindClaudeCode, Scheme: store.ProviderSchemeXAPIKey,
+		ID: id, UserID: user, Name: name, Kind: store.ProviderKindClaudeCode, Credential: store.ProviderCredentialAPI,
+		Scheme:  store.ProviderSchemeXAPIKey,
 		BaseURL: "https://api.example.com", FableModel: "fable-x", OpusModel: "model", KeyLast4: "abcd", Secrets: []byte("sealed-" + id),
 		EnvNames: []string{"FOO", "BAR"}, EnvLast4: []string{"1234", ""}, CreatedAt: t0, UpdatedAt: t0,
 	}
@@ -209,11 +210,18 @@ func testProviderBounds(t *testing.T, b Backend) {
 	mustIs(t, errOf(s.CreateProvider(ctx, newProvider("extra", "u1", "Extra"))), store.ErrLimit)
 
 	for name, mutate := range map[string]func(*store.Provider){
-		"no id":            func(p *store.Provider) { p.ID = "" },
-		"empty name":       func(p *store.Provider) { p.Name = "" },
-		"long name":        func(p *store.Provider) { p.Name = strings.Repeat("é", store.MaxProviderNameRunes+1) },
-		"kind":             func(p *store.Provider) { p.Kind = "other" },
-		"scheme":           func(p *store.Provider) { p.Scheme = "" },
+		"no id":      func(p *store.Provider) { p.ID = "" },
+		"empty name": func(p *store.Provider) { p.Name = "" },
+		"long name":  func(p *store.Provider) { p.Name = strings.Repeat("é", store.MaxProviderNameRunes+1) },
+		"kind":       func(p *store.Provider) { p.Kind = "other" },
+		"scheme":     func(p *store.Provider) { p.Scheme = "" },
+		"credential": func(p *store.Provider) { p.Credential = "" },
+		"oauth with url": func(p *store.Provider) {
+			p.Credential, p.Scheme, p.OpusModel, p.FableModel = store.ProviderCredentialOAuth, "", "", ""
+		},
+		"oauth with model": func(p *store.Provider) {
+			p.Credential, p.Scheme, p.BaseURL, p.FableModel = store.ProviderCredentialOAuth, "", "", ""
+		},
 		"base url":         func(p *store.Provider) { p.BaseURL = strings.Repeat("u", store.MaxProviderBaseURLBytes+1) },
 		"model":            func(p *store.Provider) { p.HaikuModel = strings.Repeat("m", store.MaxProviderModelBytes+1) },
 		"fable model":      func(p *store.Provider) { p.FableModel = strings.Repeat("m", store.MaxProviderModelBytes+1) },
@@ -255,6 +263,130 @@ func testProviderBounds(t *testing.T, b Backend) {
 }
 
 func isInvalid(err error) bool { return errors.Is(err, store.ErrInvalid) }
+
+// oauthProvider is newProvider with an OAuth token instead of an endpoint.
+func oauthProvider(id, user, name string) store.Provider {
+	p := newProvider(id, user, name)
+	p.Credential, p.Scheme, p.BaseURL = store.ProviderCredentialOAuth, "", ""
+	p.FableModel, p.OpusModel, p.SonnetModel, p.HaikuModel = "", "", "", ""
+	return p
+}
+
+// testProviderOAuth: a provider's credential is an endpoint or an OAuth
+// token, which offers the four aliases; an update switches between them.
+func testProviderOAuth(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	seedBare(t, s)
+	p := oauthProvider("p1", "u1", "Sub")
+	got := createProvider(t, s, p)
+	mustEqual(t, "created", got, read(p, 0))
+	mustEqual(t, "models", got.Models(), []string{"fable", "opus", "sonnet", "haiku"})
+
+	// To an endpoint and back; each switch is a change.
+	q := newProvider("p1", "u1", "Sub")
+	q.UpdatedAt = t0 + 1
+	got, err := s.UpdateProvider(ctx, "u1", q, nil)
+	must(t, err)
+	mustEqual(t, "to api", []any{got.Credential, got.Scheme, got.Models(), got.UpdatedAt},
+		[]any{store.ProviderCredentialAPI, store.ProviderSchemeXAPIKey, []string{"fable-x", "model", "sonnet", "haiku"}, t0 + 1})
+	p.UpdatedAt = t0 + 1
+	got, err = s.UpdateProvider(ctx, "u1", p, nil)
+	must(t, err)
+	mustEqual(t, "to oauth", []any{got.Credential, got.Scheme, got.BaseURL, got.UpdatedAt},
+		[]any{store.ProviderCredentialOAuth, store.ProviderScheme(""), "", t0 + 2})
+}
+
+// testProviderReports: the usage and resolved models CLIs report are kept
+// per provider, outside its version; an older usage is ignored and
+// models the provider does not offer are dropped.
+func testProviderReports(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	seedBare(t, s)
+	p := createProvider(t, s, newProvider("p1", "u1", "Prod"))
+	mustEqual(t, "none yet", []any{p.Usage, p.ResolvedModels, p.ResolvedAt}, []any{(*store.ProviderUsage)(nil), []store.ResolvedModel(nil), int64(0)})
+
+	u := store.ProviderUsage{ObservedAt: t0 + 10, Windows: []store.UsageWindow{
+		{Name: "five_hour", Utilization: 0.25, ResetsAt: t0 + 3600_000, Status: store.UsageAllowed},
+		{Name: "seven_day", Utilization: 1, Status: store.UsageAllowedWarning},
+	}}
+	stored, err := s.SetProviderUsage(ctx, "p1", u)
+	must(t, err)
+	mustEqual(t, "stored", stored, true)
+	older := store.ProviderUsage{ObservedAt: t0 + 9, Windows: []store.UsageWindow{{Name: "five_hour", Utilization: 0.5}}}
+	stored, err = s.SetProviderUsage(ctx, "p1", older)
+	must(t, err)
+	mustEqual(t, "older ignored", stored, false)
+	mustEqual(t, "usage", getProvider(t, s, "u1", "p1", t0).Usage, &u)
+	same := store.ProviderUsage{ObservedAt: t0 + 10, Windows: []store.UsageWindow{{Name: "five_hour", Utilization: 0.3, Status: store.UsageRejected}}}
+	stored, err = s.SetProviderUsage(ctx, "p1", same)
+	must(t, err)
+	mustEqual(t, "same time replaces", []any{stored, getProvider(t, s, "u1", "p1", t0).Usage}, []any{true, &same})
+
+	// Only the values the provider offers, in the order of its models.
+	stored, err = s.SetProviderResolvedModels(ctx, "p1", []store.ResolvedModel{
+		{Value: "default", ModelID: "claude-x", DisplayName: "Default"},
+		{Value: "haiku", ModelID: "claude-haiku-5-5", DisplayName: "Haiku 5.5"},
+		{Value: "fable-x", ModelID: "claude-fable-5-2", DisplayName: "Fable 5.2"},
+		{Value: "haiku", ModelID: "claude-haiku-9", DisplayName: "Second"},
+	}, t0+20)
+	must(t, err)
+	got := getProvider(t, s, "u1", "p1", t0)
+	want := []store.ResolvedModel{
+		{Value: "fable-x", ModelID: "claude-fable-5-2", DisplayName: "Fable 5.2"},
+		{Value: "haiku", ModelID: "claude-haiku-5-5", DisplayName: "Haiku 5.5"},
+	}
+	mustEqual(t, "resolved", []any{stored, got.ResolvedModels, got.ResolvedAt, got.UpdatedAt}, []any{true, want, t0 + 20, t0})
+	// Models learned earlier than the stored ones are ignored.
+	stored, err = s.SetProviderResolvedModels(ctx, "p1", []store.ResolvedModel{{Value: "haiku", ModelID: "older", DisplayName: "Older"}}, t0+19)
+	must(t, err)
+	got = getProvider(t, s, "u1", "p1", t0)
+	mustEqual(t, "older models ignored", []any{stored, got.ResolvedModels, got.ResolvedAt}, []any{false, want, t0 + 20})
+
+	// An update keeps the reports; a model no longer offered is not shown.
+	q := newProvider("p1", "u1", "Prod")
+	q.FableModel, q.UpdatedAt = "fable-y", t0+30
+	got, err = s.UpdateProvider(ctx, "u1", q, nil)
+	must(t, err)
+	mustEqual(t, "kept", []any{got.Usage, got.ResolvedModels, got.ResolvedAt}, []any{&same, want, t0 + 20})
+	mustEqual(t, "shown", got.Resolved(), want[1:])
+
+	mustIs(t, errOf(s.SetProviderUsage(ctx, "nope", u)), store.ErrNotFound)
+	mustIs(t, errOf(s.SetProviderResolvedModels(ctx, "nope", want, t0)), store.ErrNotFound)
+	for name, bad := range map[string]store.ProviderUsage{
+		"no time":    {Windows: u.Windows},
+		"over one":   {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", Utilization: 1.01}}},
+		"negative":   {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", Utilization: -0.1}}},
+		"name":       {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "Five"}}},
+		"empty name": {ObservedAt: 1, Windows: []store.UsageWindow{{}}},
+		"long name":  {ObservedAt: 1, Windows: []store.UsageWindow{{Name: strings.Repeat("a", store.MaxUsageWindowNameBytes+1)}}},
+		"twice":      {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a"}, {Name: "a"}}},
+		"status":     {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", Status: "other"}}},
+		"reset":      {ObservedAt: 1, Windows: []store.UsageWindow{{Name: "a", ResetsAt: -1}}},
+		"too many":   {ObservedAt: 1, Windows: make([]store.UsageWindow, store.MaxUsageWindows+1)},
+	} {
+		if _, err := s.SetProviderUsage(ctx, "p1", bad); !isInvalid(err) {
+			t.Fatalf("usage %s: %v", name, err)
+		}
+	}
+	for name, bad := range map[string]store.ResolvedModel{
+		"no value":  {ModelID: "m", DisplayName: "M"},
+		"no model":  {Value: "haiku", DisplayName: "M"},
+		"no name":   {Value: "haiku", ModelID: "m"},
+		"long name": {Value: "haiku", ModelID: "m", DisplayName: strings.Repeat("n", store.MaxResolvedNameBytes+1)},
+		"control":   {Value: "haiku", ModelID: "m", DisplayName: "a\nb"},
+		"spaced id": {Value: "haiku", ModelID: "m m", DisplayName: "M"},
+	} {
+		if _, err := s.SetProviderResolvedModels(ctx, "p1", []store.ResolvedModel{bad}, t0+30); !isInvalid(err) {
+			t.Fatalf("model %s: %v", name, err)
+		}
+	}
+	if _, err := s.SetProviderResolvedModels(ctx, "p1", make([]store.ResolvedModel, store.MaxResolvedModels+1), t0+30); !isInvalid(err) {
+		t.Fatalf("too many models: %v", err)
+	}
+	mustEqual(t, "refusals wrote nothing", getProvider(t, s, "u1", "p1", t0).ResolvedAt, t0+20)
+}
 
 // testProviderLeases: AcquireLease gates new holders by the provider their
 // worker chose for the session's agent (chosen, offering the session's
@@ -506,6 +638,36 @@ func testIdleLeasesTakenHeldNote(t *testing.T, b Backend) {
 
 // testProviderLeaseRelease: the provider recorded on a lease is cleared
 // when it loses its holder, and deletion is refused until then.
+// testSessionLeaseProvider: a session read tells the provider of its
+// lease live at the read's time: none before, after it expired, or once
+// released.
+func testSessionLeaseProvider(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	f := seed(t, s)
+	createProvider(t, s, newProvider("p1", "u1", "Prod"))
+	createSession(t, s, f, "s1")
+	leaseProvider := func(now int64) []string {
+		t.Helper()
+		got, err := s.GetSession(ctx, "s1", now)
+		must(t, err)
+		list, err := s.ListSessions(ctx, store.SessionFilter{UserID: "u1", Now: now, Limit: 10})
+		must(t, err)
+		out := []string{got.LeaseProviderID}
+		for _, l := range list {
+			out = append(out, l.LeaseProviderID)
+		}
+		return out
+	}
+	mustEqual(t, "before", leaseProvider(t0), []string{"", ""})
+	fence := acquireWith(t, s, "s1", "w1", "b1", "p1", t0)
+	mustEqual(t, "held", leaseProvider(t0+1), []string{"p1", "p1"})
+	mustEqual(t, "expired", leaseProvider(t0+ttl), []string{"", ""})
+	_, err := s.ReleaseLease(ctx, at(fence, t0+2))
+	must(t, err)
+	mustEqual(t, "released", leaseProvider(t0+3), []string{"", ""})
+}
+
 func testProviderLeaseRelease(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()

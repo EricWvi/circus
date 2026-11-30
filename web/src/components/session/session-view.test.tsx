@@ -1083,7 +1083,7 @@ describe("the session's model and effort", () => {
       })),
     })
     expect(trigger().closest("form")).toBeTruthy()
-    expect(trigger().textContent).toBe("Opus")
+    expect(trigger().textContent).toBe("Opus 5.5")
     await open()
     expect(screen.getByText("Takes effect the next time Claude Code starts for this session.")).toBeTruthy()
     // web-vite runs on devbox, whose worker uses the team proxy: its models only.
@@ -1223,7 +1223,7 @@ describe("the session's model and effort", () => {
     expect(log.at(-1)).toBe("end opus")
     await advance(1_000)
     expect(state.sessions.find((s) => s.sessionId === "web-vite")!.model).toBe("opus")
-    expect(trigger().textContent).toBe("Opus")
+    expect(trigger().textContent).toBe("Opus 5.5")
     expect(JSON.parse(window.localStorage.getItem("circus.modelSelection")!)).toMatchObject({ model: "opus" })
   })
 
@@ -1234,7 +1234,7 @@ describe("the session's model and effort", () => {
     // the second change's answer must not give way to that read.
     fireEvent.click(document.querySelector('[data-model="opus"]')!)
     await advance(0)
-    expect(trigger().textContent).toBe("Opus")
+    expect(trigger().textContent).toBe("Opus 5.5")
   })
 
   it("stops at once when the server answers without the change, saying so and showing its values", async () => {
@@ -1251,7 +1251,7 @@ describe("the session's model and effort", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       "The server didn't apply the change. This shows the model and effort it has.",
     )
-    expect(trigger().textContent).toBe("Opus")
+    expect(trigger().textContent).toBe("Opus 5.5")
     expect(window.localStorage.getItem("circus.modelSelection")).toBeNull()
   })
 
@@ -1321,7 +1321,7 @@ describe("the session's model and effort", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       "The change took too long. This shows the model and effort the server has.",
     )
-    expect(trigger().textContent).toBe("Opus")
+    expect(trigger().textContent).toBe("Opus 5.5")
   })
 
   it("keeps new sessions' choice when the server refuses the change", async () => {
@@ -1333,7 +1333,7 @@ describe("the session's model and effort", () => {
     await chooseModel("proxy-fable-max")
     expect(window.localStorage.getItem("circus.modelSelection")).toBeNull()
     // The panel shows the session's model again.
-    expect(trigger().textContent).toBe("Opus")
+    expect(trigger().textContent).toBe("Opus 5.5")
   })
 
   // A message sent meanwhile; the change is answered when the test says so.
@@ -1378,7 +1378,7 @@ describe("the session's model and effort", () => {
     const { log } = await sendDuringChange(() => Promise.reject(new ApiError("failed_precondition", "a turn runs")))
     expect(log).toEqual(["change answered", "send Look around"])
     expect(screen.getByRole("alert").textContent).toBe("A turn started meanwhile. Change it once the turn ends.")
-    expect(trigger().textContent).toBe("Opus")
+    expect(trigger().textContent).toBe("Opus 5.5")
   })
 
   it("can't be changed while disconnected from the server", async () => {
@@ -1439,7 +1439,7 @@ describe("the session's model and effort", () => {
     failing = false
     fireEvent.click(within(failed).getByRole("button", { name: "Try again" }))
     await advance(50)
-    expect(trigger().textContent).toBe("Opus")
+    expect(trigger().textContent).toBe("Opus 5.5")
   })
 
   it("says how to get models when none is offered", async () => {
@@ -1457,7 +1457,7 @@ describe("the session's model and effort", () => {
     const state = seedState()
     addQueueDemo(state)
     await renderSession("/p/toolbox/s/queue-model", { state })
-    expect(trigger().textContent).toBe("Sonnet · High")
+    expect(trigger().textContent).toBe("Sonnet 5.5 · High")
     await open()
     const kept = document.querySelector<HTMLElement>('[data-model="sonnet"]')!
     expect(kept.hasAttribute("disabled")).toBe(true)
@@ -1477,7 +1477,7 @@ describe("a queued session", () => {
     [
       "queue-secrets",
       "provider_secrets_unreadable",
-      "The key and variable values of the provider that would run this session can't be read. Enter them again. Open Providers",
+      "The key or token and the variable values of the provider that would run this session can't be read. Enter them again. Open Providers",
     ],
     ["queue-offline", "worker_offline", "The worker that runs this session is offline. "],
     [
@@ -1489,7 +1489,7 @@ describe("a queued session", () => {
       "queue-model",
       "model_unavailable",
       // The model by the name the panel gives it.
-      "No provider of the workers that can run this session offers Sonnet. Choose another model",
+      "No provider of the workers that can run this session offers Sonnet 5.5. Choose another model",
     ],
   ])("%s says why it waits (%s)", async (id, reason, text) => {
     const state = seedState()
@@ -1505,8 +1505,22 @@ describe("a queued session", () => {
     const state = seedState()
     addQueueDemo(state)
     await renderSession("/p/toolbox/s/queue-model", { state })
-    expect(notice()?.textContent).toBe("能运行此会话的工作节点的提供方都不提供 Sonnet。另选模型")
+    expect(notice()?.textContent).toBe("能运行此会话的工作节点的提供方都不提供 Sonnet 5.5。另选模型")
     await act(() => i18n.changeLanguage("en"))
+  })
+
+  it("names the model it waits for as a provider resolved it, its model id on hover, or as the alias", async () => {
+    const state = seedState()
+    addQueueDemo(state)
+    await renderSession("/p/toolbox/s/queue-model", { state })
+    expect(notice()!.querySelector("[title]")!.getAttribute("title")).toBe("claude-sonnet-5-5")
+    cleanup()
+    const unresolved = seedState()
+    addQueueDemo(unresolved)
+    for (const p of unresolved.providers) p.resolvedModels = []
+    await renderSession("/p/toolbox/s/queue-model", { state: unresolved })
+    expect(notice()?.textContent).toBe("No provider of the workers that can run this session offers Sonnet. Choose another model")
+    expect(notice()!.querySelector("[title]")).toBeNull()
   })
 
   it.each(["queue-full", "queue-secrets"])(

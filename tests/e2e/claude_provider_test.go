@@ -121,10 +121,10 @@ func (s *providerStack) startProviderWorker(extra ...string) *child {
 func (s *providerStack) providerSpec(name, endpoint string, scheme pb.Provider_ApiEndpoint_Scheme, key string) *pb.Provider {
 	return &pb.Provider{
 		Name: name, Kind: pb.Provider_KIND_CLAUDE_CODE,
-		Api: &pb.Provider_ApiEndpoint{
+		Credential: &pb.Provider_Api{Api: &pb.Provider_ApiEndpoint{
 			BaseUrl: s.front.url(endpoint), Scheme: scheme, Key: key,
 			FableModel: providerFable, OpusModel: providerOpus, SonnetModel: providerSonnet, HaikuModel: providerHaiku,
-		},
+		}},
 		Env: []*pb.Provider_EnvVar{
 			{Name: "E2E_PROVIDER_CUSTOM_ONE", Value: proto.String(customOneValue)},
 			{Name: "E2E_PROVIDER_CUSTOM_TWO", Value: proto.String(customTwoValue)},
@@ -483,7 +483,7 @@ func TestClaudeProviderResume(t *testing.T) {
 	before := len(s.front.records())
 
 	// A new key; the variables keep their stored values.
-	p.Api.Key = rotatedBearer
+	p.GetApi().Key = rotatedBearer
 	for _, v := range p.Env {
 		v.Value = nil
 	}

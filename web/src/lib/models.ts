@@ -3,7 +3,7 @@
 // workers that can run it. The choice for new sessions is one global
 // selection kept in this browser.
 
-import type { AgentKind, Effort, ModelProvider, Worker } from "@/api/types"
+import type { AgentKind, Effort, ModelProvider, ResolvedModel, Worker } from "@/api/types"
 import { i18n } from "@/i18n/i18n"
 import { agentOf, DEFAULT_AGENT, localWorker } from "@/lib/agents"
 
@@ -29,6 +29,45 @@ export const isModelAlias = (model: string): model is ModelAlias => (MODEL_ALIAS
 /** A model as the UI names it: an alias by its name, any other model id as it is. */
 export const modelDisplayName = (model: string): string =>
   isModelAlias(model) ? i18n.t(`models.aliases.${model}`) : model
+
+/**
+ * What a model value resolves to, as the CLIs of the user's providers
+ * reported it: the entry of the provider whose report is newest (the
+ * first such provider on a tie); undefined when none has one.
+ */
+export function resolvedModel(
+  model: string,
+  providers: readonly Pick<ModelProvider, "resolvedModels" | "resolvedAtUnixMs">[],
+): ResolvedModel | undefined {
+  let found: ResolvedModel | undefined
+  let foundAt = -Infinity
+  for (const p of providers) {
+    const entry = p.resolvedModels.find((m) => m.value === model)
+    if (entry && p.resolvedAtUnixMs > foundAt) {
+      found = entry
+      foundAt = p.resolvedAtUnixMs
+    }
+  }
+  return found
+}
+
+/** How the UI names a model value: the resolved name with its model id when one is known. */
+export interface ModelName {
+  /** "Opus 5.5" when resolved; else `modelDisplayName` ("Opus", or the value as it is). */
+  name: string
+  /** "claude-opus-5-5" when resolved, for hover or secondary text. */
+  modelId?: string
+}
+
+/** The name of a model value, resolved through the user's providers when one of them knows it. */
+export function modelName(
+  model: string,
+  providers: readonly Pick<ModelProvider, "resolvedModels" | "resolvedAtUnixMs">[],
+): ModelName {
+  const resolved = resolvedModel(model, providers)
+  if (!resolved) return { name: modelDisplayName(model) }
+  return { name: resolved.displayName || resolved.modelId, modelId: resolved.modelId }
+}
 
 /**
  * The workers that could run a session in a location on `device`: the

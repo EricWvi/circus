@@ -103,19 +103,38 @@ func TestSecretsNeverFormat(t *testing.T) {
 	}
 }
 
-func TestLaunchEnv(t *testing.T) {
-	x := store.Provider{Scheme: store.ProviderSchemeXAPIKey}
-	if got, want := providers.LaunchEnv(x, providers.Secrets{Key: "k1"}), []providers.Var{{"ANTHROPIC_API_KEY", "k1"}}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("x-api-key = %v", got)
+// names lists the variables' names only: a failure never prints a value.
+func names(vs []providers.Var) []string {
+	var out []string
+	for _, v := range vs {
+		out = append(out, v.Name)
 	}
-	bearer := store.Provider{Scheme: store.ProviderSchemeBearer, BaseURL: "https://gw.example/v1", FableModel: "f", OpusModel: "o", HaikuModel: "h", EnvNames: []string{"FOO", "EMPTY"}}
+	return out
+}
+
+func TestLaunchEnv(t *testing.T) {
+	x := store.Provider{Credential: store.ProviderCredentialAPI, Scheme: store.ProviderSchemeXAPIKey}
+	if got, want := providers.LaunchEnv(x, providers.Secrets{Key: "k1"}), []providers.Var{{"ANTHROPIC_API_KEY", "k1"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("x-api-key: %v", names(got))
+	}
+	bearer := store.Provider{Credential: store.ProviderCredentialAPI, Scheme: store.ProviderSchemeBearer, BaseURL: "https://gw.example/v1", FableModel: "f", OpusModel: "o", HaikuModel: "h", EnvNames: []string{"FOO", "EMPTY"}}
 	want := []providers.Var{
 		{"ANTHROPIC_BASE_URL", "https://gw.example/v1"}, {"ANTHROPIC_AUTH_TOKEN", secrets.Key},
 		{"ANTHROPIC_DEFAULT_FABLE_MODEL", "f"}, {"ANTHROPIC_DEFAULT_OPUS_MODEL", "o"}, {"ANTHROPIC_DEFAULT_HAIKU_MODEL", "h"},
 		{"FOO", "foo-value"}, {"EMPTY", ""},
 	}
 	if got := providers.LaunchEnv(bearer, secrets); !reflect.DeepEqual(got, want) {
-		t.Fatalf("bearer = %v", got)
+		t.Fatalf("bearer: %v", names(got))
+	}
+	// An OAuth token sets CLAUDE_CODE_OAUTH_TOKEN and no ANTHROPIC_*
+	// variable, whatever endpoint fields are left over.
+	// A custom ANTHROPIC_* variable stored before it was refused is left
+	// out too.
+	oauth := store.Provider{Credential: store.ProviderCredentialOAuth, BaseURL: "https://gw.example/v1", OpusModel: "o", EnvNames: []string{"FOO", "ANTHROPIC_MODEL", "EMPTY"}}
+	withModel := providers.Secrets{Key: secrets.Key, Env: []providers.EnvValue{{Name: "FOO", Value: "foo-value"}, {Name: "ANTHROPIC_MODEL", Value: "m"}, {Name: "EMPTY"}}}
+	want = []providers.Var{{"CLAUDE_CODE_OAUTH_TOKEN", secrets.Key}, {"FOO", "foo-value"}, {"EMPTY", ""}}
+	if got := providers.LaunchEnv(oauth, withModel); !reflect.DeepEqual(got, want) {
+		t.Fatalf("oauth: %v", names(got))
 	}
 }
 

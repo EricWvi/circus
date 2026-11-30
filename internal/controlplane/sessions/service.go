@@ -214,6 +214,13 @@ type Service struct {
 	// maxTracked is MaxTracked (lowered by tests).
 	maxTracked int
 
+	// reports holds the provider reports waiting for the background
+	// writer (reports.go).
+	reports reportWriter
+	// reportHook, set by tests, runs before (false) and after (true) each
+	// report part is written or dropped.
+	reportHook atomic.Pointer[func(done bool)]
+
 	started, closed bool
 	stop            context.CancelFunc
 	loops           sync.WaitGroup
@@ -261,6 +268,7 @@ func New(cfg Config) (*Service, error) {
 		jobStops:     make(chan struct{}, maxJobStopCalls),
 		conns:        make(map[string]*Conn),
 		entries:      make(map[string]*entry),
+		reports:      newReportWriter(),
 		wakes:        make(map[string]reasonSet),
 		rescan:       make(map[string]struct{}),
 		userScans:    make(map[string]struct{}),
@@ -315,9 +323,10 @@ func (s *Service) Start(ctx context.Context) error {
 	s.unlock()
 	now := s.clk.Now()
 	alarm := clock.Until(s.clk, now.Add(SweepInterval))
-	s.loops.Add(2)
+	s.loops.Add(3)
 	go s.schedule(bg)
 	go s.upkeep(bg, now, alarm)
+	go s.writeReports(bg)
 	return nil
 }
 

@@ -87,6 +87,7 @@ export function toSummary(session: ProtoSession): SessionSummary {
     queueReason: queueReasons[session.queueReason] ?? "unspecified",
     workerDisconnectedAtUnixMs: Number(session.workerDisconnectedAtUnixMs),
     ...(session.ledger ? { ledger: toSessionLedgerStatus(session.ledger) } : {}),
+    leaseProviderId: session.leaseProviderId,
   }
 }
 

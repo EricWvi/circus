@@ -78,7 +78,7 @@ func setupRevocationTarget(t *testing.T, f *fixture, kind store.PrincipalKind) a
 			t.Fatal(err)
 		}
 		if _, err := f.st.CreateProvider(ctx, store.Provider{
-			ID: "p1", UserID: f.user.ID, Name: "P", Kind: store.ProviderKindClaudeCode, Scheme: store.ProviderSchemeXAPIKey,
+			ID: "p1", UserID: f.user.ID, Name: "P", Kind: store.ProviderKindClaudeCode, Credential: store.ProviderCredentialAPI, Scheme: store.ProviderSchemeXAPIKey,
 			Secrets: []byte("sealed"), WorkerIDs: []string{en.Identity.ID}, CreatedAt: t0.UnixMilli(), UpdatedAt: t0.UnixMilli(),
 		}); err != nil {
 			t.Fatal(err)

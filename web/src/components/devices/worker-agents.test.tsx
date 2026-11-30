@@ -896,6 +896,7 @@ describe("a worker's provider", () => {
     const options = menu.getAllByRole("menuitemradio")
     expect(options.map((o) => [o.textContent, o.getAttribute("aria-checked")])).toEqual([
       ["Anthropic", "false"],
+      ["Claude Max", "false"],
       ["Legacy key", "false"],
       ["Team proxy", "true"],
     ])
@@ -940,11 +941,7 @@ describe("a worker's provider", () => {
     expect(document.activeElement).toBe(button)
     // The providers' list of workers is read again, before its next poll.
     const anthropic = document.getElementById("providers")!.querySelector<HTMLElement>("li:has(> div > span.font-medium)")!
-    expect(within(anthropic).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-      "cloud-runner",
-      "eric-mbp",
-      "eric-win",
-    ])
+    expect(within(anthropic).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["eric-mbp", "eric-win"])
   })
 
   it("keeps a failed first choice's error once another try changes nothing", async () => {
