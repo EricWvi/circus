@@ -26,10 +26,6 @@ export function useHeldFocus() {
     () => ({
       /** Whether focus is still held (see above). */
       holds: () => held.current,
-      /** Forgets it: focus was dealt with. */
-      release: () => {
-        held.current = false
-      },
       handlers: {
         onFocus: (event: FocusEvent) => {
           for (const holder of holders.current) if (!holder.isConnected) holders.current.delete(holder)

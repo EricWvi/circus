@@ -4,9 +4,9 @@ import type { BgTaskOutput, BgTasks } from "@/lib/session-events/bgtasks"
 
 /**
  * What the conversation's cards and rows need of the session's background
- * tasks: their state (`Transcript.bgtasks`), stopping one and showing the
- * card of one. Provided by the session view; without it, background Bash
- * calls show as plain Bash calls.
+ * tasks: their state (`Transcript.bgtasks`) and stopping one. Provided by
+ * the session view; without it, background Bash calls show as plain Bash
+ * calls.
  */
 export interface BgTaskView {
   tasks: BgTasks
@@ -20,10 +20,6 @@ export interface BgTaskView {
   /** Why Stop can't be used now; null when it can. */
   stopDisabledReason: string | null
   onStop: (taskId: string) => void
-  /** Shows the card of the call that started the task; false when the view has none. */
-  onShowCard: (taskId: string) => boolean
-  /** The tool card that was just shown this way, highlighted for a moment; null when none. */
-  highlighted: string | null
 }
 
 export const BgTaskContext = createContext<BgTaskView | null>(null)

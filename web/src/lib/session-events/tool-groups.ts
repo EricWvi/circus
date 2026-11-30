@@ -73,21 +73,3 @@ export function conversationRows(
   flush()
   return rows
 }
-
-/**
- * Where an event is among the rows: in a tool group (`group`, with whether
- * it is the group's only tool call, whose card is always open), or a row of
- * its own (`live`: its turn runs). Null while it isn't shown.
- */
-export type RowPlace = { group: string; single: boolean } | { group: null; live: boolean }
-
-export function placeOf(rows: readonly ConversationRow[], eventId: string): RowPlace | null {
-  for (const row of rows) {
-    if (row.kind === "event") {
-      if (row.event.id === eventId) return { group: null, live: row.live }
-    } else if (row.items.some((item) => item.id === eventId)) {
-      return { group: row.id, single: row.toolCalls === 1 }
-    }
-  }
-  return null
-}

@@ -81,9 +81,11 @@ interrupted (`Rewrite the dotfiles installer in Go`), one is broken
 (`Migrate thumbnailer to libvips`), one is stopped, in one the user
 stopped a running Bash call (`Add a health check endpoint`), and one has
 background Bash tasks (`Speed up the end-to-end suite`): one completed,
-one failed, one was lost with its worker and a dev server still runs. As
-after a reload, its card waits for output until the session is watched
-and the mock's worker publishes it again, every two seconds. Every message gets a
+one failed, one the user stopped, one was lost with its worker and a dev
+server still runs. The stop's and the loss's notes are in those tasks' end
+rows. As after a reload, the dev server's output preview (from the session
+header's background task list) waits for output until the session is
+watched and the mock's worker publishes it again, every two seconds. Every message gets a
 short scripted reply: streamed text, a Bash call and more text. A message
 containing "approve" asks for approval to run its Bash call instead, and
 runs it once approved. A message containing "run the tests" runs a Bash
@@ -97,8 +99,8 @@ which then completes (exit code 0), and `go vet`, which fails after about
 six seconds (exit code 1). Their live output is published every two
 seconds, as the worker does. When a task ends while no turn runs, Claude
 Code starts a turn for its notification with a short reply. Stopping a
-task (its card's Stop, or the list behind the session header's "running"
-indicator) ends it as stopped with `[killed]` at the end of its output,
+task (its card's Stop, its output preview's, or the list behind the
+session header's background task count) ends it as stopped with `[killed]` at the end of its output,
 then that turn starts with the note that the user stopped it; stopping a
 task that no longer runs fails with `not_found`. Stopping the session
 closes the worker's CLI, as the worker does: after the stop, each running

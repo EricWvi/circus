@@ -1,5 +1,5 @@
 import { ChevronDownIcon, MessageSquareShareIcon } from "lucide-react"
-import { useLayoutEffect, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { cn } from "@/lib/utils"
@@ -39,16 +39,27 @@ export function NoteText({ text, label, className }: { text: string; label: stri
 
 /**
  * Something Claude was told: one quiet row, collapsed, that opens to the
- * exact text Claude received. Without text it is just the row.
+ * exact text Claude received, and to `children` after it. Without either
+ * it is just the row. `icon` takes the place of the message icon.
  */
-export function NoteDisclosure({ label, text }: { label: string; text: string }) {
-  const row = "flex max-w-full items-center gap-1.5 text-left text-xs text-muted-foreground"
-  const icon = <MessageSquareShareIcon className="size-3 shrink-0" aria-hidden />
-  if (text === "") {
+export function NoteDisclosure({
+  label,
+  text,
+  icon,
+  children,
+}: {
+  label: string
+  text: string
+  icon?: ReactNode
+  children?: ReactNode
+}) {
+  const row = "flex max-w-full items-start gap-1.5 text-left text-xs text-muted-foreground"
+  const shownIcon = icon ?? <MessageSquareShareIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
+  if (text === "" && !children) {
     return (
       <p className={row}>
-        {icon}
-        <span className="min-w-0">{label}</span>
+        {shownIcon}
+        <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
       </p>
     )
   }
@@ -57,15 +68,16 @@ export function NoteDisclosure({ label, text }: { label: string; text: string })
       <CollapsibleTrigger
         className={`${row} rounded-sm outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50`}
       >
-        {icon}
-        <span className="min-w-0">{label}</span>
+        {shownIcon}
+        <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
         <ChevronDownIcon
-          className="size-3 shrink-0 transition-transform group-data-[state=open]/note:rotate-180"
+          className="mt-0.5 size-3 shrink-0 transition-transform group-data-[state=open]/note:rotate-180"
           aria-hidden
         />
       </CollapsibleTrigger>
       <CollapsibleContent className="data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 outline-none data-[state=closed]:animate-out data-[state=open]:animate-in">
-        <NoteText text={text} label={label} />
+        {text !== "" && <NoteText text={text} label={label} />}
+        {children}
       </CollapsibleContent>
     </Collapsible>
   )

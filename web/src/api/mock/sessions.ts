@@ -94,7 +94,7 @@ export interface MockSession {
 }
 
 /** What a mock background task runs; see `BG_SCRIPTS`. */
-export type MockBgScript = "e2e" | "vet" | "dev" | "logs"
+export type MockBgScript = "e2e" | "vet" | "dev" | "logs" | "types"
 
 /** A background Bash task of a mock session. */
 export interface MockBgTask {
@@ -566,6 +566,17 @@ export const BG_SCRIPTS: Record<MockBgScript, BgScript> = {
     },
     reply: () => "The dev server stopped.",
   },
+  // A type checker in watch mode: it runs until stopped.
+  types: {
+    command: "npx tsc --noEmit --watch --preserveWatchOutput",
+    description: "Watch the TypeScript types",
+    tick: (n) => {
+      if (n === 1) return { text: "Starting compilation in watch mode...\n" }
+      const time = new Date(Date.UTC(2026, 10, 29, 9, 0, n * 2)).toISOString().slice(11, 19)
+      return { text: `[${time}] Found 0 errors. Watching for file changes.\n` }
+    },
+    reply: () => "The type watcher stopped.",
+  },
   // A log follower: it runs until stopped.
   logs: {
     command: "tail -f .tmp/dev/server.log",
@@ -642,14 +653,15 @@ function bgEnded(task: MockBgTask, exit: number | null, reason?: "session_stoppe
   }
 }
 
-/** What the worker tells Claude when the user stopped a background task (a `bgtask_stopped` note). */
+/** What the worker tells Claude when the user stopped a background task (a `bgtask_stopped` note), as the real worker words it. */
 const bgStoppedNote = (task: MockBgTask) => ({
   ...envelope("user", nanoid()),
   message: {
     role: "user",
     content: [
       textBlock(
-        `The user stopped background task ${task.taskId} (${BG_SCRIPTS[task.script].description}) from the Web UI. Its output so far is in ${bgOutputFile(task.taskId)}.`,
+        `The user asked to stop background task ${task.taskId} ("${BG_SCRIPTS[task.script].description}") from the circus UI. ` +
+          "Do not start it again unless the user asks.",
       ),
     ],
   },
@@ -795,14 +807,15 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number): M
     }
     case "bgtasks": {
       // As a page load after a while finds them: the suite and the vet
-      // ended, the log follower was lost with its worker, the dev server
-      // runs (its output shows once the mock's worker reads it again).
+      // ended, the user stopped the type watcher, the log follower was lost
+      // with its worker, the dev server runs (its output shows once the
+      // mock's worker reads it again).
       const text = seed.followUp ?? "Go on"
       const inputId = r.input(text)
       r.turnStarted()
       r.durable("user", userMessage(inputId, text))
       r.response({ text: "Starting them in the background, with the server log followed too." }, inputId)
-      const tasks = (["logs", "e2e", "vet", "dev"] as const).map((script) => {
+      const tasks = (["logs", "e2e", "vet", "types", "dev"] as const).map((script) => {
         const task = newBgTask(script, `toolu_${nanoid()}`)
         r.durable("assistant", assistantMessage(`msg_${nanoid()}`, bgToolUse(task.toolUseId, script)))
         r.durable("bgtask_started", bgStarted(task))
@@ -811,7 +824,7 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number): M
       })
       r.text("They run in the background; I'll report back as they finish.")
       r.durable("result", result("They run in the background.", inputId))
-      const [logs, e2e, vet] = tasks
+      const [logs, e2e, vet, types] = tasks
       for (const task of [vet, e2e]) {
         const exit = advance(task, 20)
         r.durable("bgtask_ended", bgEnded(task, exit))
@@ -819,6 +832,16 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number): M
         r.text(BG_SCRIPTS[task.script].reply(exit))
         r.durable("result", result(BG_SCRIPTS[task.script].reply(exit), undefined))
       }
+      // The user stopped the type watcher: its end, then the turn the CLI
+      // starts for it, which reads the stop's note.
+      advance(types, 6)
+      types.output += "\n[killed]\n"
+      types.running = false
+      r.durable("bgtask_ended", bgEnded(types, null))
+      r.turnStarted("notification")
+      r.durable("user", bgStoppedNote(types))
+      r.text(BG_SCRIPTS.types.reply(null))
+      r.durable("result", result(BG_SCRIPTS.types.reply(null), undefined))
       session.bgtasks = tasks
       // The worker that ran the log follower restarted: it was lost.
       advance(logs, 3)

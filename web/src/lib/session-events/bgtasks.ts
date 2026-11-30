@@ -45,6 +45,8 @@ export interface BgTask {
   startedAtUnixMs: number
   /** The end's summary, as the CLI wrote it; empty before the end. */
   summary: string
+  /** Its BGTASK_ENDED came (a lost task may be shown as lost before). */
+  ended: boolean
   /**
    * It ended because its worker closed the CLI and took it along: the
    * session was stopped, or released (idle, or its lease ended; the session
@@ -110,6 +112,7 @@ const blank = (taskId: string, toolUseId: string): BgTask => ({
   output: null,
   startedAtUnixMs: 0,
   summary: "",
+  ended: false,
   withSession: null,
   closedBySession: false,
 })
@@ -175,8 +178,8 @@ function endStatus(p: Json): BgTaskStatus {
  * A BGTASK_ENDED: the CLI's `task_notification`, with the worker's
  * `circus_output` when it could read it. `isBash` says whether a task not
  * seen before was started by a Bash call (by its tool_use id): only then
- * is it shown. A second end changes nothing, except that a task a note
- * said was lost takes the output its end brings.
+ * is it shown. A second end changes nothing; the first end of a task a
+ * note said was lost brings its summary and output.
  */
 export function taskEnded(tasks: BgTasks, p: Json, isBash: (toolUseId: string) => boolean): BgTasks {
   const taskId = str(p.task_id)
@@ -187,8 +190,8 @@ export function taskEnded(tasks: BgTasks, p: Json, isBash: (toolUseId: string) =
   const task = known ?? blank(taskId, toolUseId)
   const output = isObject(p.circus_output) ? outputOf(p.circus_output) : null
   if (task.status !== "running" && !task.closedBySession) {
-    if (task.status !== "lost" || task.summary !== "" || !output) return tasks
-    return withTask(tasks, { ...task, summary: str(p.summary), output })
+    if (task.status !== "lost" || task.ended) return tasks
+    return withTask(tasks, { ...task, summary: str(p.summary), output: output ?? task.output, ended: true })
   }
   const status = endStatus(p)
   const summary = str(p.summary)
@@ -204,6 +207,7 @@ export function taskEnded(tasks: BgTasks, p: Json, isBash: (toolUseId: string) =
     summary,
     exitCode,
     output: finalOutput,
+    ended: true,
     withSession: sessionEnd(p),
     closedBySession: false,
   })
@@ -236,9 +240,57 @@ export function outputsStale(tasks: BgTasks): BgTasks {
   return next
 }
 
-/** The task ids a `lost_bgtask` note names (`<task-id>…</task-id>`). */
+/**
+ * The task ids a `lost_bgtask` note names: its `<task-id>…</task-id>`
+ * tags, else the task of "Background task <id> was lost" (the Go fake
+ * worker's wording).
+ */
 export function lostTaskIds(text: string): string[] {
-  return [...text.matchAll(/<task-id>([^<]+)<\/task-id>/g)].map((m) => m[1].trim()).filter((id) => id !== "")
+  const tagged = [...text.matchAll(/<task-id>([^<]+)<\/task-id>/g)].map((m) => m[1].trim()).filter((id) => id !== "")
+  if (tagged.length > 0) return tagged
+  const named = /\bBackground task (\S+) (?:\([^)]*\) )?was lost\b/.exec(text)?.[1]
+  return named ? [named] : []
+}
+
+/** The task a `bgtask_stopped` note names ("The user asked to stop background task <id> …"); empty for none. */
+export function stoppedTaskId(text: string): string {
+  return /\bThe user asked to stop background task (\S+)/.exec(text)?.[1] ?? ""
+}
+
+/** The tasks a note about background tasks names, by its `circus_note` kind; none for other notes. */
+export function noteTaskIds(note: string, text: string): string[] {
+  if (note === "lost_bgtask") return lostTaskIds(text)
+  if (note === "bgtask_stopped") return [stoppedTaskId(text)].filter((id) => id !== "")
+  return []
+}
+
+/**
+ * The notification Claude Code injects for a task's end, rebuilt from its
+ * BGTASK_ENDED: a line per field, none for an empty one. Empty for an end
+ * the worker made up (a task lost with its worker, or taken along with its
+ * session): the CLI never told the model of those.
+ */
+export function taskNotification(p: Json): string {
+  if (str(p.reason) !== "") return ""
+  const field = (tag: string, value: string) => (value === "" ? [] : [`<${tag}>${value}</${tag}>`])
+  return [
+    "<task-notification>",
+    ...field("task-id", str(p.task_id)),
+    ...field("tool-use-id", str(p.tool_use_id)),
+    ...field("output-file", str(p.output_file)),
+    ...field("status", str(p.status)),
+    ...field("summary", str(p.summary)),
+    "</task-notification>",
+  ].join("\n")
+}
+
+/**
+ * What Claude was told of a task's end, as its end row shows it: the note
+ * of a stop the user asked for, the note of its loss, then the CLI's own
+ * notification; a blank line between them.
+ */
+export function endToldText(end: { stoppedNote: string; lostNote: string; notification: string }): string {
+  return [end.stoppedNote, end.lostNote, end.notification].filter((text) => text !== "").join("\n\n")
 }
 
 /** A `lost_bgtask` note: the running tasks it names were lost with their worker. */
@@ -254,9 +306,13 @@ export function tasksLost(tasks: BgTasks, noteText: string): BgTasks {
 /** What a task is called in lines and labels: what the model said it does, else its id. */
 export const taskName = (task: Pick<BgTask, "description" | "taskId">) => task.description || task.taskId
 
-/** The tasks that run, oldest first. */
-export function runningTasks(tasks: BgTasks): BgTask[] {
-  return [...tasks.byId.values()].filter((task) => task.status === "running")
+/**
+ * The tasks as the session header lists them: those that run, then those
+ * that ended; the latest known first in each.
+ */
+export function listedTasks(tasks: BgTasks): BgTask[] {
+  const latest = [...tasks.byId.values()].reverse()
+  return [...latest.filter((task) => task.status === "running"), ...latest.filter((task) => task.status !== "running")]
 }
 
 /** The task a Bash call started, once the transcript linked them (`ToolCallEvent.backgroundTaskId`). */

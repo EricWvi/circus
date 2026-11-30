@@ -773,7 +773,6 @@ export const en = {
       previousTurnInterrupted: "Told Claude: the previous turn was interrupted",
       recoveredCall: "Told Claude: what happened to an interrupted tool call",
       callNotice: "Told Claude: a tool call finished",
-      jobNotice: "Told Claude: a background job finished",
       lostBgtask: "Told Claude: a background task was lost",
       bgtaskStopped: "Told Claude: you stopped a background task",
       historyMissing: "Told Claude: part of the history is missing",
@@ -928,28 +927,31 @@ export const en = {
       stop: "Stop",
       stopping: "Stopping…",
       stopLabel: "Stop background task {{description}}",
-      // After a reload, a running task's output shows once the worker sends it again.
+      // In a task's output preview. After a reload, a running task's output
+      // shows once the worker sends it again.
       waitingForOutput: "Waiting for output…",
       noOutput: "No output",
       truncated: "Showing the last {{shown}} of {{total}}",
       lost: "Lost: the process running this session stopped before the task finished.",
-      // The call's own result, which Claude got at once.
-      toldClaude: "Told Claude: the command runs in the background",
-      // The session header's indicator, and the list it opens.
-      running_one: "{{count}} background task running",
-      running_other: "{{count}} background tasks running",
+      // The session header's indicator (counting the tasks that run), and the
+      // list it opens; choosing a task there opens its output.
+      count_one: "{{count}} background task",
+      count_other: "{{count}} background tasks",
       listTitle: "Background tasks",
       elapsed: "Running for {{elapsed}}",
-      showCard: "Show {{description}} in the conversation",
+      showOutput: "Show the output of {{description}}",
+      // Under what Claude was told of a task's end.
+      viewOutput: "View output",
       // A tool group holding a call whose task still runs.
       groupBadge: "Running in background",
-      // One line where the task's end was recorded.
+      // One row where the task's end was recorded; it opens to what Claude was told.
       ended: {
         completed: "Background task “{{description}}” completed",
         completedExit: "Background task “{{description}}” completed (exit code {{code}})",
         failed: "Background task “{{description}}” failed",
         failedExit: "Background task “{{description}}” failed (exit code {{code}})",
         stopped: "Background task “{{description}}” was stopped",
+        lost: "Background task “{{description}}” was lost",
       },
     },
   },

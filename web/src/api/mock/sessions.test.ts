@@ -469,13 +469,18 @@ describe("mock background tasks", () => {
 
     const t = view(events)
     expect(t.bgtasks.byId.get(taskId)).toMatchObject({ status: "stopped", exitCode: null })
-    expect(t.events.filter((e) => e.kind === "note").map((e) => e.kind === "note" && e.noteKind)).toEqual(["bgtask_stopped"])
+    // The stop's note is in the end's row, not a row of its own.
+    expect(t.events.filter((e) => e.kind === "note")).toEqual([])
+    expect(t.events.find((e) => e.kind === "bgtask_ended")).toMatchObject({
+      status: "stopped",
+      stoppedNote: expect.stringMatching(new RegExp(`^The user asked to stop background task ${taskId} `)),
+    })
 
     await expect(client.sessions.stopBackgroundTask({ sessionId: s.sessionId, taskId })).rejects.toMatchObject({ code: "not_found" })
     await expect(client.sessions.stopBackgroundTask({ sessionId: s.sessionId, taskId: "nope" })).rejects.toMatchObject({ code: "not_found" })
   })
 
-  it("seeds a session whose tasks ended, failed and were lost, and whose dev server writes again once watched", async () => {
+  it("seeds a session whose tasks ended, failed, were stopped and lost, and whose dev server writes again once watched", async () => {
     const { client } = backend(3)
     const events = await watchUntil(client, "e2e-speedup", has("bgtask_output"))
     const t = view(events)
@@ -483,9 +488,18 @@ describe("mock background tasks", () => {
       ["Follow the server log", "lost"],
       ["Run the end-to-end suite", "completed"],
       ["Vet the Go packages", "failed"],
+      ["Watch the TypeScript types", "stopped"],
       ["Start the Web UI dev server", "running"],
     ])
-    expect(t.events.filter((e) => e.kind === "bgtask_ended")).toHaveLength(2)
+    // The stop's and the loss's notes are in their end rows.
+    const rows = t.events.filter((e) => e.kind === "bgtask_ended")
+    expect(rows.map((e) => [e.description, e.status, e.stoppedNote !== "", e.lostNote !== ""])).toEqual([
+      ["Vet the Go packages", "failed", false, false],
+      ["Run the end-to-end suite", "completed", false, false],
+      ["Watch the TypeScript types", "stopped", true, false],
+      ["Follow the server log", "lost", false, true],
+    ])
+    expect(t.events.filter((e) => e.kind === "note")).toEqual([])
     const replay = view(events.filter((e) => !e.ephemeral))
     expect([...replay.bgtasks.byId.values()].at(-1)).toMatchObject({ status: "running", output: null })
     expect([...t.bgtasks.byId.values()].at(-1)?.output?.text).toContain("VITE")

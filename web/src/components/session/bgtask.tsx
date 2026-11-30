@@ -1,4 +1,12 @@
-import { CheckCircleIcon, CircleCheckIcon, CircleStopIcon, CircleXIcon, SquareIcon, UnplugIcon, XCircleIcon } from "lucide-react"
+import {
+  CheckCircleIcon,
+  CircleCheckIcon,
+  CircleStopIcon,
+  CircleXIcon,
+  SquareIcon,
+  UnplugIcon,
+  XCircleIcon,
+} from "lucide-react"
 import { useLayoutEffect, useRef, type FocusEvent } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -6,24 +14,28 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { formatBytes } from "@/lib/agents"
-import { taskName, type BgTask } from "@/lib/session-events/bgtasks"
+import { endToldText, taskName, type BgTask } from "@/lib/session-events/bgtasks"
 import type { BgTaskEndedEvent } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 import { useBgTasks } from "./bgtask-context"
+import { taskStateText, useOpenTaskPreview } from "./bgtask-state"
 import { useHeldFocus } from "./held-focus"
+import { NoteDisclosure } from "./note-disclosure"
 
 /**
- * A pulsing dot: the task runs. Still where motion is reduced; drawn in
- * the system's text color where colors are forced (backgrounds would turn
- * into the canvas).
+ * A dot: the task runs. It doesn't move. Drawn in the system's text color
+ * where colors are forced (backgrounds would turn into the canvas).
  */
 export function LiveDot({ className }: { className?: string }) {
   return (
-    <span className={cn("relative inline-flex size-2.5 shrink-0 items-center justify-center", className)} aria-hidden>
-      <span className="absolute inset-0 animate-ping rounded-full bg-foreground/40 motion-reduce:animate-none forced-colors:hidden" />
-      <span className="relative size-2 rounded-full bg-foreground forced-colors:bg-[CanvasText] forced-colors:[forced-color-adjust:none]" />
-    </span>
+    <span
+      className={cn(
+        "inline-block size-2 shrink-0 rounded-full bg-foreground forced-colors:bg-[CanvasText] forced-colors:[forced-color-adjust:none]",
+        className,
+      )}
+      aria-hidden
+    />
   )
 }
 
@@ -33,38 +45,12 @@ export function LiveDot({ className }: { className?: string }) {
  */
 export function BgTaskBadge({ task }: { task: BgTask }) {
   const { t } = useTranslation()
+  const { text, short } = taskStateText(task, t)
   let icon = <LiveDot />
-  let text: string = t("session.bgtask.states.running")
-  let short: string = t("session.bgtask.short.running")
-  switch (task.status) {
-    case "completed":
-      icon = <CheckCircleIcon className="size-4 text-muted-foreground" />
-      text =
-        task.exitCode === null
-          ? t("session.bgtask.states.completed")
-          : t("session.bgtask.states.completedExit", { code: task.exitCode })
-      short =
-        task.exitCode === null ? t("session.bgtask.short.completed") : t("session.bgtask.short.exit", { code: task.exitCode })
-      break
-    case "failed":
-      icon = <XCircleIcon className="size-4 text-destructive" />
-      text =
-        task.exitCode === null
-          ? t("session.bgtask.states.failed")
-          : t("session.bgtask.states.failedExit", { code: task.exitCode })
-      short = task.exitCode === null ? t("session.bgtask.short.failed") : t("session.bgtask.short.exit", { code: task.exitCode })
-      break
-    case "stopped":
-      icon = <CircleStopIcon className="size-4 text-muted-foreground" />
-      text = task.withSession ? t("session.bgtask.states.withSession") : t("session.bgtask.states.stopped")
-      short = task.withSession ? t("session.bgtask.short.withSession") : t("session.bgtask.short.stopped")
-      break
-    case "lost":
-      icon = <UnplugIcon className="size-4 text-muted-foreground" />
-      text = t("session.bgtask.states.lost")
-      short = t("session.bgtask.short.lost")
-      break
-  }
+  if (task.status === "completed") icon = <CheckCircleIcon className="size-4 text-muted-foreground" />
+  else if (task.status === "failed") icon = <XCircleIcon className="size-4 text-destructive" />
+  else if (task.status === "stopped") icon = <CircleStopIcon className="size-4 text-muted-foreground" />
+  else if (task.status === "lost") icon = <UnplugIcon className="size-4 text-muted-foreground" />
   return (
     <Badge
       className="shrink-0 gap-1.5 rounded-full text-xs"
@@ -87,7 +73,7 @@ export function BgTaskBadge({ task }: { task: BgTask }) {
  * Stop that can't be used stays focusable (`aria-disabled`), so keyboard
  * focus isn't dropped when it is pressed; when Stop goes away with focus
  * on it (the task ended), focus goes to what holds it: the card's toggle,
- * or the next task in the header's list.
+ * the task in the header's list, or the output in the preview dialog.
  */
 export function StopTaskButton({ task, className }: { task: BgTask; className?: string }) {
   const { t } = useTranslation()
@@ -96,10 +82,11 @@ export function StopTaskButton({ task, className }: { task: BgTask; className?: 
     view !== null &&
     task.status === "running" &&
     !(view.notRunning.has(task.taskId) && view.notRunning.get(task.taskId) === task.output)
-  // Where focus was when it came to Stop: the card or the list holding it;
-  // and whether Stop still holds focus, though it may be gone.
+  // Where focus was when it came to Stop: the card, list or dialog holding
+  // it; and whether Stop still holds focus, though it may be gone.
   const holder = useRef<Element | null>(null)
   const { holds, handlers } = useHeldFocus()
+  const taskId = task.taskId
   useLayoutEffect(() => {
     if (!shown) return
     // Stop goes away (the task ended, or its row did): once the page is
@@ -109,15 +96,18 @@ export function StopTaskButton({ task, className }: { task: BgTask; className?: 
       holder.current = null
       if (!at || !holds()) return
       queueMicrotask(() => {
-        if (document.activeElement !== null && document.activeElement !== document.body) return
+        // A dialog's focus trap puts focus that fell to nothing on the dialog itself.
+        const active = document.activeElement
+        if (active !== null && active !== document.body && active !== at) return
         if (!at.isConnected) return
         const target =
           at.querySelector<HTMLElement>(':scope > [data-slot="collapsible-trigger"]') ??
-          at.querySelector<HTMLElement>("[data-bgtask-item], [data-bgtask-stop]")
+          at.querySelector<HTMLElement>(`[data-bgtask-item="${CSS.escape(taskId)}"]`) ??
+          at.querySelector<HTMLElement>("[data-code-preview-body]")
         target?.focus({ preventScroll: true })
       })
     }
-  }, [shown, holds])
+  }, [shown, holds, taskId])
   if (!view || !shown) return null
   const stopping = view.stopping.has(task.taskId)
   const reason = view.stopDisabledReason
@@ -135,7 +125,7 @@ export function StopTaskButton({ task, className }: { task: BgTask; className?: 
         if (!unusable) view.onStop(task.taskId)
       }}
       onFocus={(event: FocusEvent<HTMLButtonElement>) => {
-        holder.current = event.currentTarget.closest("[data-tool-call], [data-bgtask-list]")
+        holder.current = event.currentTarget.closest("[data-tool-call], [data-bgtask-list], [data-code-preview-dialog]")
         handlers.onFocus(event)
       }}
       onBlur={handlers.onBlur}
@@ -153,9 +143,36 @@ export function TruncatedNote({ task }: { task: BgTask }) {
   if (!task.output?.truncated) return null
   const shown = new TextEncoder().encode(task.output.text).length
   return (
-    <p className="text-xs text-muted-foreground">
+    <p className="text-xs text-muted-foreground" data-bgtask-truncated>
       {t("session.bgtask.truncated", { shown: formatBytes(shown), total: formatBytes(task.output.totalBytes) })}
     </p>
+  )
+}
+
+/**
+ * What the preview of a task's output says under it: how the task ended
+ * (a status, so the end is read out while the dialog hides the rest of the
+ * page), and that the output may be out of date or is only its end.
+ */
+export function TaskOutputNotes({ task }: { task: BgTask }) {
+  const { t } = useTranslation()
+  const running = task.status === "running"
+  const stale = running && task.output?.stale === true
+  const shown = !running || stale || task.output?.truncated === true
+  return (
+    // With nothing to show, it takes no room in the dialog (no box, no gap).
+    <div className={shown ? "flex flex-col gap-1" : "contents"}>
+      {/* In the page while the task runs, empty and out of the layout, so its end is announced. */}
+      <p role="status" className={cn("text-xs text-muted-foreground", running && "sr-only")} data-bgtask-preview-state>
+        {running ? "" : taskStateText(task, t).text}
+      </p>
+      {stale && (
+        <p className="text-xs text-muted-foreground" data-bgtask-stale>
+          {t("session.bgtask.stale")}
+        </p>
+      )}
+      <TruncatedNote task={task} />
+    </div>
   )
 }
 
@@ -163,45 +180,48 @@ const endKeys = {
   completed: ["session.bgtask.ended.completed", "session.bgtask.ended.completedExit"],
   failed: ["session.bgtask.ended.failed", "session.bgtask.ended.failedExit"],
   stopped: ["session.bgtask.ended.stopped", "session.bgtask.ended.stopped"],
+  lost: ["session.bgtask.ended.lost", "session.bgtask.ended.lost"],
 } as const
 
 /**
- * Where a background task's end was recorded: one quiet line, which shows
- * the card of the call that started it.
+ * Where a background task's end was recorded: one quiet row, collapsed,
+ * that opens to what Claude was told of it (`endToldText`) and a button
+ * that shows the task's output.
  */
 export function BgTaskEndRow({ event }: { event: BgTaskEndedEvent }) {
   const { t } = useTranslation()
   const view = useBgTasks()
+  const openTaskPreview = useOpenTaskPreview()
+  const viewButton = useRef<HTMLButtonElement>(null)
   const [plain, withCode] = endKeys[event.status]
   const description = event.description || event.taskId
-  const text =
-    event.exitCode === null || event.status === "stopped"
+  const label =
+    event.exitCode === null || event.status === "stopped" || event.status === "lost"
       ? t(plain, { description })
       : t(withCode, { description, code: event.exitCode })
-  let icon = <CircleCheckIcon className="mt-px size-3 shrink-0" aria-hidden />
-  if (event.status === "failed") icon = <CircleXIcon className="mt-px size-3 shrink-0 text-destructive" aria-hidden />
-  else if (event.status === "stopped") icon = <CircleStopIcon className="mt-px size-3 shrink-0" aria-hidden />
-  const line = "flex max-w-full items-start gap-1.5 text-left text-xs text-muted-foreground"
-  if (!view || event.toolCallId === "") {
-    return (
-      <p className={line} data-bgtask-ended={event.taskId}>
-        {icon}
-        <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
-      </p>
-    )
-  }
+  const iconClass = "mt-0.5 size-3 shrink-0"
+  let icon = <CircleCheckIcon className={iconClass} aria-hidden />
+  if (event.status === "failed") icon = <CircleXIcon className={cn(iconClass, "text-destructive")} aria-hidden />
+  else if (event.status === "stopped") icon = <CircleStopIcon className={iconClass} aria-hidden />
+  else if (event.status === "lost") icon = <UnplugIcon className={iconClass} aria-hidden />
+  const task = view?.tasks.byId.get(event.taskId)
   return (
-    <button
-      type="button"
-      className={cn(
-        line,
-        "rounded-sm outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
-      )}
-      onClick={() => view.onShowCard(event.taskId)}
-      data-bgtask-ended={event.taskId}
-    >
-      {icon}
-      <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
-    </button>
+    <div data-bgtask-ended={event.taskId}>
+      <NoteDisclosure label={label} text={endToldText(event)} icon={icon}>
+        {task && openTaskPreview && (
+          <Button
+            ref={viewButton}
+            type="button"
+            variant="outline"
+            size="xs"
+            className="mt-2"
+            onClick={() => openTaskPreview(task, () => viewButton.current)}
+            data-bgtask-view-output={event.taskId}
+          >
+            {t("session.bgtask.viewOutput")}
+          </Button>
+        )}
+      </NoteDisclosure>
+    </div>
   )
 }

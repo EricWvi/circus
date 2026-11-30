@@ -241,7 +241,6 @@ export type NoteKind =
   | "previous_turn_interrupted"
   | "recovered_call"
   | "call_notice"
-  | "job_notice"
   | "lost_bgtask"
   | "bgtask_stopped"
   | "history_missing"
@@ -279,8 +278,10 @@ export type LedgerEvent = EventBase & { kind: "ledger" } & (
 
 /**
  * A background Bash task ended (its BGTASK_ENDED, where it was recorded):
- * completed or failed, with its exit code when known, or stopped. A task
- * lost with its worker has no such row: its `lost_bgtask` note says it.
+ * completed or failed, with its exit code when known, stopped, or lost
+ * with its worker. It holds what Claude was told of that end: the notes
+ * about the task (shown here, not as rows of their own) and the CLI's
+ * notification (see `endToldText`).
  */
 export interface BgTaskEndedEvent extends EventBase {
   kind: "bgtask_ended"
@@ -289,8 +290,14 @@ export interface BgTaskEndedEvent extends EventBase {
   toolCallId: string
   /** What the command does, or the command itself; may be empty. */
   description: string
-  status: "completed" | "failed" | "stopped"
+  status: "completed" | "failed" | "stopped" | "lost"
   exitCode: number | null
+  /** The text of the `bgtask_stopped` note of a stop the user asked for; empty for none. */
+  stoppedNote: string
+  /** The text of the `lost_bgtask` note that told of its loss; empty for none. */
+  lostNote: string
+  /** The CLI's notification, rebuilt from the end (`taskNotification`); empty for an end the worker made up. */
+  notification: string
 }
 
 export type SessionEvent =

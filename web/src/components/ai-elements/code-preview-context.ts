@@ -1,4 +1,4 @@
-import { createContext } from "react";
+import { createContext, type ReactNode } from "react";
 import type { BundledLanguage } from "shiki";
 
 /** A code block to show on its own, large, in the preview dialog. */
@@ -11,6 +11,8 @@ export interface CodePreview {
   id: string;
   /** The dialog's title: what the block is (an output, a file's path). */
   title: string;
+  /** The title is no path: one too long is cut at its end, not its start. */
+  plainTitle?: boolean;
   code: string;
   language: BundledLanguage;
   showLineNumbers: boolean;
@@ -24,6 +26,12 @@ export interface CodePreview {
    * at the end and stays there while it grows, unless scrolled away.
    */
   followTail?: boolean;
+  /** Said in place of the code while it is empty; the empty code otherwise. */
+  placeholder?: string;
+  /** Shown under the code (what it is short of, say). */
+  notes?: ReactNode;
+  /** Shown in the dialog's header, before the wrap toggle. */
+  actions?: ReactNode;
 }
 
 /** Opens the preview dialog; null where no dialog is provided. */

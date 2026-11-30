@@ -5,13 +5,20 @@ import type { BgTaskEndedEvent, ToolCallEvent } from "@/lib/types"
 
 import {
   emptyBgTasks,
+  endToldText,
   outputsStale,
   exitCodeOfOutput,
   exitCodeOfSummary,
-  runningTasks,
+  listedTasks,
+  lostTaskIds,
+  noteTaskIds,
   shownOutput,
+  stoppedTaskId,
+  taskNotification,
   taskOf,
   taskOutput,
+  type BgTask,
+  type BgTasks,
 } from "./bgtasks"
 import { applyEvents, emptyTranscript, withoutStreaming, type Transcript } from "./transcript"
 
@@ -106,12 +113,13 @@ describe("background tasks", () => {
       output: null,
       startedAtUnixMs: 1_002_000,
       summary: "",
+      ended: false,
       withSession: null,
       closedBySession: false,
     })
     expect(call(t)).toMatchObject({ status: "completed", backgroundTaskId: "b1" })
     expect(taskOf(t.bgtasks, call(t))).toBe(task(t))
-    expect(runningTasks(t.bgtasks)).toEqual([task(t)])
+    expect(listedTasks(t.bgtasks)).toEqual([task(t)])
   })
 
   it("links the call by the start's tool use alone, before any result, output or end", () => {
@@ -159,7 +167,7 @@ describe("background tasks", () => {
     const tail = "A-1\nA-2\n\n[exited with code 0]\n"
     const t = run([...start, output("b1", "toolu_1", "A-1\n"), ended(4, "b1", "toolu_1", circusOutput(tail))])
     expect(task(t)).toMatchObject({ status: "completed", exitCode: 0, output: { text: tail } })
-    expect(runningTasks(t.bgtasks)).toEqual([])
+    expect(listedTasks(t.bgtasks).filter((x) => x.status === "running")).toEqual([])
   })
 
   it("takes a failure's exit code from its summary when its end carries no output, keeping the last live output", () => {
@@ -205,6 +213,11 @@ describe("background tasks", () => {
         description: "Run the end-to-end suite",
         status: "failed",
         exitCode: 3,
+        stoppedNote: "",
+        lostNote: "",
+        notification:
+          "<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<output-file>/tmp/tasks/b1.output</output-file>\n" +
+          '<status>failed</status>\n<summary>Background command "Run the end-to-end suite" completed (exit code 0)</summary>\n</task-notification>',
       },
     ])
   })
@@ -232,25 +245,72 @@ describe("background tasks", () => {
     expect(t.bgtasks.byId.size).toBe(1)
   })
 
-  it("marks a task lost by its note, and keeps it lost through its end, without a row", () => {
+  it("marks a task lost by its note, shown as a note until its end, whose row then holds it", () => {
     const noted = run([...start, note(4, "lost_bgtask", lostText("b1", "toolu_1"))])
     expect(task(noted)?.status).toBe("lost")
-    expect(runningTasks(noted.bgtasks)).toEqual([])
-    const t = run([ended(5, "b1", "toolu_1", { status: "stopped", reason: "worker_restart", summary: "lost", output_file: "" })], noted)
-    expect(task(t)?.status).toBe("lost")
-    expect(endRows(t)).toEqual([])
-    expect(t.events.filter((e) => e.kind === "note").map((e) => e.kind === "note" && e.noteKind)).toEqual(["lost_bgtask"])
+    expect(listedTasks(noted.bgtasks).filter((x) => x.status === "running")).toEqual([])
+    expect(noted.events.at(-1)).toMatchObject({ kind: "note", noteKind: "lost_bgtask" })
+    const t = run(
+      [ended(5, "b1", "toolu_1", { status: "stopped", reason: "worker_restart", summary: "lost", output_file: "", ...circusOutput("A-1\n") })],
+      noted,
+    )
+    expect(task(t)).toMatchObject({ status: "lost", ended: true, summary: "lost", output: { text: "A-1\n" } })
+    expect(t.events.map((e) => e.kind)).toEqual(["tool_call", "bgtask_ended"])
+    // The worker made that end up: Claude was told only the note.
+    expect(endRows(t)).toEqual([expect.objectContaining({ status: "lost", lostNote: lostText("b1", "toolu_1"), notification: "" })])
+    // A second end changes nothing.
+    expect(run([ended(6, "b1", "toolu_1", { status: "stopped", reason: "worker_restart" })], t).events).toBe(t.events)
   })
 
-  it("marks a task lost by an orphan's end alone", () => {
+  it("marks a task lost by an orphan's end alone, with a row", () => {
     const t = run([...start, ended(4, "b1", "toolu_1", { status: "stopped", reason: "worker_restart" })])
     expect(task(t)).toMatchObject({ status: "lost", exitCode: null })
+    expect(endRows(t)).toEqual([expect.objectContaining({ status: "lost", lostNote: "", notification: "" })])
+  })
+
+  it("leaves a task that ended as it is when a loss note names it, and puts the note in its row in place of the notification it never got", () => {
+    const t = run([...start, ended(4, "b1", "toolu_1"), note(5, "lost_bgtask", lostText("b1", "toolu_1"))])
+    expect(task(t)?.status).toBe("completed")
+    expect(t.events.map((e) => e.kind)).toEqual(["tool_call", "bgtask_ended"])
+    // The CLI closed before it told the model: the worker's notice is all the model got.
+    expect(endRows(t)[0]).toMatchObject({ status: "completed", lostNote: lostText("b1", "toolu_1"), notification: "" })
+  })
+
+  it("puts the note of a stop the user asked for in the row of the task's end, whichever comes first", () => {
+    const stop = "The user asked to stop background task b1 (\"Run the end-to-end suite\") from the circus UI. Do not start it again unless the user asks."
+    const after = run([...start, ended(4, "b1", "toolu_1", { status: "stopped" }), note(5, "bgtask_stopped", stop)])
+    expect(after.events.map((e) => e.kind)).toEqual(["tool_call", "bgtask_ended"])
+    expect(endRows(after)[0]).toMatchObject({ status: "stopped", stoppedNote: stop })
+    const before = run([...start, note(4, "bgtask_stopped", stop)])
+    expect(before.events.at(-1)).toMatchObject({ kind: "note", noteKind: "bgtask_stopped", text: stop })
+    const then = run([ended(5, "b1", "toolu_1", { status: "stopped" })], before)
+    expect(then.events.map((e) => e.kind)).toEqual(["tool_call", "bgtask_ended"])
+    expect(endRows(then)[0]).toMatchObject({ stoppedNote: stop })
+  })
+
+  it("keeps a note about a task without an end row as a note: unknown, still running, or ended with its session", () => {
+    const stop = "The user asked to stop background task b9 from the circus UI."
+    const unknown = run([...start, note(4, "bgtask_stopped", stop), note(5, "lost_bgtask", lostText("b9", "toolu_9"))])
+    expect(unknown.events.filter((e) => e.kind === "note").map((e) => e.kind === "note" && e.noteKind)).toEqual(["bgtask_stopped", "lost_bgtask"])
+    const released = run([
+      ...start,
+      ended(4, "b1", "toolu_1", { status: "stopped", reason: "session_released" }),
+      note(5, "lost_bgtask", lostText("b1", "toolu_1")),
+      ended(6, "b1", "toolu_1", { status: "stopped", reason: "worker_restart" }),
+    ])
+    expect(endRows(released)).toEqual([])
+    expect(released.events.at(-1)).toMatchObject({ kind: "note", noteKind: "lost_bgtask" })
+  })
+
+  it("gives no row to the end of a task the session stopped, even one that says it completed", () => {
+    const t = run([...start, raw(4, "session_state", { state: "stopped", reason: "user" }), ended(5, "b1", "toolu_1", circusOutput("ok\n\n[exited with code 0]\n"))])
+    expect(task(t)).toMatchObject({ ended: true, withSession: null })
     expect(endRows(t)).toEqual([])
   })
 
-  it("leaves a task that ended as it is when a note names it", () => {
-    const t = run([...start, ended(4, "b1", "toolu_1"), note(5, "lost_bgtask", lostText("b1", "toolu_1"))])
-    expect(task(t)?.status).toBe("completed")
+  it("shows no device job notice", () => {
+    const t = run([...start, note(4, "job_notice", "Background job j1 finished.")])
+    expect(t.events.map((e) => e.kind)).toEqual(["tool_call"])
   })
 
   it("shows a task after a reload as the recorded events say: running without output until the next live one", () => {
@@ -296,9 +356,9 @@ describe("background tasks", () => {
     expect(endRows(unknown)).toEqual([])
   })
 
-  it("shows the note of a stop the user asked for as a note, not as the user's message", () => {
-    const t = run([...start, ended(4, "b1", "toolu_1", { status: "stopped" }), note(5, "bgtask_stopped", "The user stopped background task b1.")])
-    expect(t.events.at(-1)).toMatchObject({ kind: "note", noteKind: "bgtask_stopped", text: "The user stopped background task b1." })
+  it("shows the note of a stop the user asked for as a note, not as the user's message, while it names no task with a row", () => {
+    const t = run([...start, note(4, "bgtask_stopped", "The user asked to stop background task b1 from the circus UI.")])
+    expect(t.events.at(-1)).toMatchObject({ kind: "note", noteKind: "bgtask_stopped" })
     expect(t.events.some((e) => e.kind === "user_message")).toBe(false)
   })
 
@@ -312,7 +372,7 @@ describe("background tasks", () => {
     ])
     expect(task(t)).toMatchObject({ status: "stopped", closedBySession: true, withSession: null, exitCode: null })
     expect(task(t, "b2")).toMatchObject({ status: "completed", closedBySession: false })
-    expect(runningTasks(t.bgtasks)).toEqual([])
+    expect(listedTasks(t.bgtasks).filter((x) => x.status === "running")).toEqual([])
     expect(endRows(t).map((e) => e.taskId)).toEqual(["b2"])
     // The worker's end for it, after the stop: ended with the session, still no row.
     const tail = "A-1\n\n[killed]\n"
@@ -328,7 +388,7 @@ describe("background tasks", () => {
       const t = run([...start, ended(4, "b1", "toolu_1", { status: "stopped", reason, summary: "Run the end-to-end suite" })])
       expect(task(t)).toMatchObject({ status: "stopped", withSession: reason.slice("session_".length), exitCode: null })
       expect(endRows(t)).toEqual([])
-      expect(runningTasks(t.bgtasks)).toEqual([])
+      expect(listedTasks(t.bgtasks).filter((x) => x.status === "running")).toEqual([])
     }
   })
 
@@ -372,5 +432,105 @@ describe("exit codes and shown output", () => {
     expect(shownOutput("A-1\nA-2\n\n[exited with code 0]\n")).toBe("A-1\nA-2")
     expect(shownOutput("B-1\n\n[killed]\n")).toBe("B-1")
     expect(shownOutput("A-1\nA-2\n")).toBe("A-1\nA-2")
+  })
+})
+
+describe("what Claude was told of a task's end", () => {
+  it("rebuilds the CLI's notification from the end, without a line for an empty field", () => {
+    const end = { task_id: "b1", tool_use_id: "toolu_1", output_file: "/tmp/b1.output", status: "completed", summary: "Done" }
+    expect(taskNotification(end)).toBe(
+      "<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<output-file>/tmp/b1.output</output-file>\n" +
+        "<status>completed</status>\n<summary>Done</summary>\n</task-notification>",
+    )
+    expect(taskNotification({ ...end, tool_use_id: "", output_file: "" })).toBe(
+      "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Done</summary>\n</task-notification>",
+    )
+  })
+
+  it("has none for an end the worker made up", () => {
+    for (const reason of ["worker_restart", "session_released", "session_stopped"]) {
+      expect(taskNotification({ task_id: "b1", status: "stopped", summary: "x", reason })).toBe("")
+    }
+  })
+
+  it("puts the stop note, the loss note and the notification in that order, a blank line apart", () => {
+    expect(endToldText({ stoppedNote: "S", lostNote: "L", notification: "N" })).toBe("S\n\nL\n\nN")
+    expect(endToldText({ stoppedNote: "S", lostNote: "", notification: "N" })).toBe("S\n\nN")
+    expect(endToldText({ stoppedNote: "", lostNote: "L", notification: "" })).toBe("L")
+    expect(endToldText({ stoppedNote: "", lostNote: "", notification: "" })).toBe("")
+  })
+
+  it("finds the tasks a note names", () => {
+    expect(lostTaskIds(lostText("b1", "toolu_1"))).toEqual(["b1"])
+    expect(lostTaskIds("Background task b2 was lost (tool use toolu_2).")).toEqual(["b2"])
+    expect(lostTaskIds("Something else")).toEqual([])
+    expect(stoppedTaskId('The user asked to stop background task b3 ("Run it") from the circus UI.')).toBe("b3")
+    expect(stoppedTaskId("The user stopped it")).toBe("")
+    expect(noteTaskIds("bgtask_stopped", "The user asked to stop background task b3 from the circus UI.")).toEqual(["b3"])
+    expect(noteTaskIds("lost_bgtask", lostText("b1", "toolu_1"))).toEqual(["b1"])
+    expect(noteTaskIds("call_notice", lostText("b1", "toolu_1"))).toEqual([])
+  })
+})
+
+describe("the header's list of tasks", () => {
+  const listed = (...tasks: [string, BgTask["status"]][]): BgTasks => ({
+    byId: new Map(
+      tasks.map(([taskId, status]) => [
+        taskId,
+        { taskId, toolUseId: "", description: "", status, exitCode: null, output: null, startedAtUnixMs: 0, summary: "", ended: status !== "running", withSession: null, closedBySession: false },
+      ]),
+    ),
+    ignored: new Set(),
+  })
+
+  it("lists those that run, then those that ended, the latest known first in each", () => {
+    const tasks = listed(["a", "completed"], ["b", "running"], ["c", "lost"], ["d", "running"], ["e", "stopped"])
+    expect(listedTasks(tasks).map((t) => t.taskId)).toEqual(["d", "b", "e", "c", "a"])
+    expect(listedTasks(emptyBgTasks)).toEqual([])
+  })
+})
+
+describe("notes delivered with the user's message", () => {
+  const accepted = raw(10, "input_accepted", { input_id: "in-1", client_msg_id: "c1", text: "go on" })
+  const delivered = raw(20, "user", { type: "user", uuid: "in-1", message: { role: "user", content: "go on" } })
+  const turn = raw(11, "turn_started", { turn_no: "2" })
+  const lostEnd = (seq: number, taskId: string, toolUseId: string) =>
+    ended(seq, taskId, toolUseId, { status: "stopped", reason: "worker_restart", summary: `Background task ${taskId} was lost.`, output_file: "" })
+  const tail = (t: Transcript) => t.events.map((e) => e.id).filter((id) => !id.startsWith("tool:"))
+
+  it("puts the end rows of tasks lost with the worker before it, with the other notes", () => {
+    const t = run([
+      ...start,
+      bashUse(4, "toolu_2"),
+      started(5, "b2", "toolu_2"),
+      accepted,
+      turn,
+      note(12, "previous_turn_interrupted", "The previous turn was interrupted."),
+      note(13, "lost_bgtask", lostText("b1", "toolu_1")),
+      lostEnd(14, "b1", "toolu_1"),
+      note(15, "lost_bgtask", lostText("b2", "toolu_2")),
+      lostEnd(16, "b2", "toolu_2"),
+      delivered,
+    ])
+    expect(tail(t)).toEqual(["note:n12", "bgtask:b1", "bgtask:b2", "msg:c1"])
+  })
+
+  it("moves the notes delivered before a note taken into an earlier end row", () => {
+    const t = run([
+      ...start,
+      ended(4, "b1", "toolu_1"),
+      accepted,
+      turn,
+      note(12, "history_missing", "Part of the history is missing."),
+      note(13, "lost_bgtask", lostText("b1", "toolu_1")),
+      delivered,
+    ])
+    expect(tail(t)).toEqual(["bgtask:b1", "note:n12", "msg:c1"])
+    expect(endRows(t)[0].lostNote).toBe(lostText("b1", "toolu_1"))
+  })
+
+  it("moves the notes delivered before a device job's notice, which isn't shown", () => {
+    const t = run([accepted, turn, note(12, "history_missing", "Part of the history is missing."), note(13, "job_notice", "Job j1 finished."), delivered])
+    expect(tail(t)).toEqual(["note:n12", "msg:c1"])
   })
 })

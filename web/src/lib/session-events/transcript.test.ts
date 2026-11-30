@@ -631,7 +631,7 @@ describe("notes to Claude", () => {
     expect(ofKind(run(raw("crash_recover")), "note")[0].id).toBe(id)
   })
 
-  it("names each known kind and joins the text blocks Claude was sent", () => {
+  it("names each known kind and joins the text blocks Claude was sent, leaving out a device job's notice", () => {
     const t = run([
       note(1, "recovered_call", [
         { type: "text", text: "Bash call c1 on box returned." },
@@ -647,12 +647,11 @@ describe("notes to Claude", () => {
     expect(notes(t)).toEqual([
       ["recovered_call", "Bash call c1 on box returned.\nhi\n"],
       ["call_notice", "Bash call c2 on box finished."],
-      ["job_notice", "Background job j1 on box exited (exit 0)."],
       ["lost_bgtask", "Background task t1 was lost (tool use toolu_1)."],
       ["previous_turn_interrupted", "The previous turn was interrupted."],
       ["history_missing", "Part of the conversation history is missing."],
     ])
-    expect(t.events.map((e) => e.id)).toEqual(["note:u1", "note:u2", "note:u3", "note:u4", "note:u5", "note:u6"])
+    expect(t.events.map((e) => e.id)).toEqual(["note:u1", "note:u2", "note:u4", "note:u5", "note:u6"])
   })
 
   it("shows an unknown kind, or a synthetic message without one, as a generic note", () => {
@@ -670,35 +669,35 @@ describe("notes to Claude", () => {
       ledger(1, "ledger_problems", "[circus ledger] The ledger snapshot at /s has problems."),
       ledger(2, "ledger_merged", "[circus ledger] Your ledger changes were merged."),
       ledger(3, "ledger_discarded", "[circus ledger] Your ledger changes were discarded. [circus ledger] stays."),
-      note(4, "job_notice", "[circus ledger] only a ledger note loses it"),
+      note(4, "call_notice", "[circus ledger] only a ledger note loses it"),
     ])
     expect(notes(t)).toEqual([
       ["ledger_problems", "The ledger snapshot at /s has problems."],
       ["ledger_merged", "Your ledger changes were merged."],
       ["ledger_discarded", "Your ledger changes were discarded. [circus ledger] stays."],
-      ["job_notice", "[circus ledger] only a ledger note loses it"],
+      ["call_notice", "[circus ledger] only a ledger note loses it"],
     ])
   })
 
   it("marks by circus_note even without isSynthetic", () => {
-    const t = run([user(1, { uuid: "u1", circus_note: "job_notice", message: { role: "user", content: "done" } })])
-    expect(notes(t)).toEqual([["job_notice", "done"]])
+    const t = run([user(1, { uuid: "u1", circus_note: "call_notice", message: { role: "user", content: "done" } })])
+    expect(notes(t)).toEqual([["call_notice", "done"]])
   })
 
   it("doesn't throw on malformed content, and keeps the rest of the batch", () => {
     const t = run([
       note(1, "call_notice", 42),
       note(2, "call_notice", [null, 1, "text", { type: "text" }, { type: "text", text: 7 }]),
-      user(3, { uuid: "u3", circus_note: "job_notice", message: "not an object" }),
-      user(4, { uuid: "u4", circus_note: ["job_notice"], isSynthetic: true }),
-      note(5, "job_notice", "still here"),
+      user(3, { uuid: "u3", circus_note: "call_notice", message: "not an object" }),
+      user(4, { uuid: "u4", circus_note: ["call_notice"], isSynthetic: true }),
+      note(5, "call_notice", "still here"),
     ])
     expect(notes(t)).toEqual([
       ["call_notice", ""],
       ["call_notice", ""],
-      ["job_notice", ""],
+      ["call_notice", ""],
       ["other", ""],
-      ["job_notice", "still here"],
+      ["call_notice", "still here"],
     ])
   })
 

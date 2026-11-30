@@ -10,12 +10,11 @@ import {
   ToolInput,
   ToolOutput,
 } from "@/components/ai-elements/tool"
-import { shownOutput, taskOf, type BgTask } from "@/lib/session-events/bgtasks"
+import { taskOf, type BgTask } from "@/lib/session-events/bgtasks"
 import { NO_RESULT_TOOL_ERROR } from "@/lib/settle"
 import type { ToolCallEvent } from "@/lib/types"
-import { cn } from "@/lib/utils"
 
-import { BgTaskBadge, StopTaskButton, TruncatedNote } from "./bgtask"
+import { BgTaskBadge, StopTaskButton } from "./bgtask"
 import { useBgTasks } from "./bgtask-context"
 import { NoteDisclosure } from "./note-disclosure"
 import { TOOL_CALL_ATTRIBUTE, toolCallTrigger } from "./tool-anchors"
@@ -106,29 +105,9 @@ function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask;
   switch (tool) {
     case "Bash":
       if (task) {
-        // The task's output takes the result's place, growing while it runs;
-        // the result Claude got at once ("Command running in background…")
-        // stays behind a note.
-        const text = task.output ? shownOutput(task.output.text) : ""
-        let shown: ReactNode
-        if (text !== "") {
-          shown = (
-            <CodeBlock
-              code={text}
-              language="log"
-              capHeight
-              followTail={task.status === "running"}
-              scrollLabel={t("session.tool.output")}
-              preview={preview("output", t("session.tool.output"))}
-            />
-          )
-        } else {
-          shown = (
-            <p className="text-xs text-muted-foreground" data-bgtask-no-output>
-              {task.status === "running" ? t("session.bgtask.waitingForOutput") : t("session.bgtask.noOutput")}
-            </p>
-          )
-        }
+        // The output is the result Claude got at once ("Command running in
+        // background…"); what the task writes shows in the header's list
+        // and its end row.
         return (
           <>
             <Section label={t("session.tool.command")}>
@@ -138,19 +117,21 @@ function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask;
                 preview={preview("command", t("session.tool.command"))}
               />
             </Section>
-            <Section label={t("session.tool.output")} action={<StopTaskButton task={task} />}>
-              {/* The conversation is a live region: output that changes every
-                  couple of seconds isn't read out; the end's line says how it ended. */}
-              <div aria-live="off" className="space-y-2" data-bgtask-output>
-                {shown}
-                {task.status === "running" && task.output?.stale && (
-                  <p className="text-xs text-muted-foreground" data-bgtask-stale>
-                    {t("session.bgtask.stale")}
-                  </p>
-                )}
-                <TruncatedNote task={task} />
+            {output !== undefined ? (
+              <Section label={t("session.tool.output")} action={<StopTaskButton task={task} />}>
+                <CodeBlock
+                  code={output}
+                  language="log"
+                  capHeight
+                  scrollLabel={t("session.tool.output")}
+                  preview={preview("output", t("session.tool.output"))}
+                />
+              </Section>
+            ) : (
+              <div className="flex justify-end empty:hidden">
+                <StopTaskButton task={task} />
               </div>
-            </Section>
+            )}
             {task.status === "lost" && <p className="text-xs text-muted-foreground">{t("session.bgtask.lost")}</p>}
             {task.withSession && (
               <p className="text-xs text-muted-foreground">
@@ -160,9 +141,6 @@ function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask;
               </p>
             )}
             {errorBlock}
-            {event.output && (
-              <NoteDisclosure label={t("session.bgtask.toldClaude")} text={event.output} />
-            )}
           </>
         )
       }
@@ -258,19 +236,13 @@ export function ToolCall({
   const interruption = event.status === "interrupted" ? (event.interruption ?? "cut_off") : undefined
   // A Bash call that started a background task shows the task.
   const task = bgtasks && event.tool === "Bash" ? taskOf(bgtasks.tasks, event) : undefined
-  const highlighted = bgtasks?.highlighted === event.id
 
   return (
     <Tool
-      className={cn(
-        "mb-0 transition-shadow duration-500",
-        highlighted &&
-          "ring-2 ring-ring ring-offset-2 ring-offset-background forced-colors:outline-2 forced-colors:outline-offset-2 forced-colors:outline-[Highlight] forced-colors:outline-solid",
-      )}
+      className="mb-0"
       defaultOpen
       {...(collapsible ? { open, onOpenChange } : { open: true })}
       {...{ [TOOL_CALL_ATTRIBUTE]: event.id }}
-      {...(highlighted ? { "data-highlighted": "" } : {})}
       {...(task ? { "data-bgtask": task.taskId } : {})}
     >
       <ToolHeader

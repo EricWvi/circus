@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { useContext } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { i18n } from "@/i18n/i18n"
 
 import { CodeBlock } from "./code-block"
 import { CodePreviewProvider } from "./code-preview"
-import { type CodeScroll, CodeScrollContext } from "./code-preview-context"
+import { type CodePreview, CodePreviewContext, type CodeScroll, CodeScrollContext } from "./code-preview-context"
 
 // happy-dom lays nothing out: every box has the sizes set here, and the
 // observers report a change when the test says so.
@@ -240,6 +241,40 @@ describe("the preview dialog", () => {
     expect(title.querySelector("bdi")?.getAttribute("dir")).toBe("ltr")
   })
 
+  it("cuts a title that is no path at its end", () => {
+    render(
+      <CodePreviewProvider>
+        <Opener preview={{ ...opened, title: "Start the Web UI dev server", plainTitle: true }} />
+      </CodePreviewProvider>,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "open" }))
+    const title = screen.getByRole("heading", { name: "Start the Web UI dev server" })
+    expect(title.className).toContain("truncate")
+    expect(title.className).not.toContain("[direction:rtl]")
+  })
+
+  it("starts focus on the code when its header holds actions, so a key press doesn't use one", async () => {
+    render(
+      <CodePreviewProvider>
+        <Opener preview={{ ...opened, actions: <button type="button">Stop</button> }} />
+      </CodePreviewProvider>,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "open" }))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy()
+    expect(document.activeElement).toBe(document.querySelector("[data-code-preview-body]"))
+    cleanup()
+    // Without actions, where the dialog puts it: its first control.
+    render(
+      <CodePreviewProvider>
+        <Opener preview={opened} />
+      </CodePreviewProvider>,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "open" }))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    expect(document.activeElement).toBe(screen.getByRole("switch", { name: "Wrap lines" }))
+  })
+
   it("says it in Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
     sizes.scrollHeight = 600
@@ -256,3 +291,15 @@ describe("the preview dialog", () => {
     expect(screen.getByRole("button", { name: "放大查看：输出" })).toBeTruthy()
   })
 })
+
+const opened: CodePreview = { id: "task:1", title: "Output", code: "a\nb", language: "log", showLineNumbers: false }
+
+/** Opens `preview` from outside a code block, as a background task's list does. */
+function Opener({ preview }: { preview: CodePreview }) {
+  const open = useContext(CodePreviewContext)
+  return (
+    <button type="button" onClick={() => open?.(preview)}>
+      open
+    </button>
+  )
+}

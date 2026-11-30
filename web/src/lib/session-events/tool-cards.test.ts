@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 
 import {
-  cardShown,
   emptyToolCards,
   groupOpen,
   itemOpen,
@@ -84,26 +83,5 @@ describe("tool card open states", () => {
     expect(itemOpen(s, card("b"), false)).toBe(false)
     s = setGroupOpen(s, "tools:x", true)
     expect(groupOpen(s, group(card("x")))).toBe(true)
-  })
-})
-
-describe("showing a card from elsewhere", () => {
-  it("opens its closed group and the card in it", () => {
-    const s = cardShown(emptyToolCards, "b", { group: "tools:a", single: false })
-    expect(groupOpen(s, group(card("a"), card("b")))).toBe(true)
-    expect(itemOpen(s, card("b"), false)).toBe(true)
-    expect(itemOpen(s, card("a"), false)).toBe(false)
-  })
-
-  it("opens only the group of a group's only card, which is always open", () => {
-    const s = cardShown(emptyToolCards, "a", { group: "tools:a", single: true })
-    expect(s.groups.get("tools:a")).toBe(true)
-    expect(s.ended.size).toBe(0)
-  })
-
-  it("opens a card of its own, of a running turn or one that ended", () => {
-    const closed = setItemOpen(emptyToolCards, "a", false, true)
-    expect(itemOpen(cardShown(closed, "a", { group: null, live: true }), card("a"), true)).toBe(true)
-    expect(itemOpen(cardShown(emptyToolCards, "a", { group: null, live: false }), card("a"), false)).toBe(true)
   })
 })

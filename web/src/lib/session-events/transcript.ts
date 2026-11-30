@@ -23,8 +23,10 @@ import type {
 } from "../types"
 import {
   emptyBgTasks,
+  noteTaskIds,
   outputsStale,
   taskEnded,
+  taskNotification,
   taskIdOfToolUse,
   taskOutput,
   taskStarted,
@@ -88,6 +90,11 @@ interface Internal {
    * ends the run; a live-only one, which a reload does not replay, does not.
    */
   notesBefore: string[]
+  /**
+   * Notes about a background task shown as rows while the task has no end
+   * row: task id → their event ids. Its end row takes them in.
+   */
+  taskNotes: Map<string, string[]>
   /** Approval id → the tool call's or question's event id. */
   approvals: Map<string, string>
   /**
@@ -152,6 +159,7 @@ export const emptyTranscript: Transcript = {
     byId: new Map(),
     inputs: new Map(),
     notesBefore: [],
+    taskNotes: new Map(),
     approvals: new Map(),
     answerInputs: new Map(),
     blocks: new Map(),
@@ -233,7 +241,6 @@ const shownNotes = new Set<string>([
   "previous_turn_interrupted",
   "recovered_call",
   "call_notice",
-  "job_notice",
   "lost_bgtask",
   "bgtask_stopped",
   "history_missing",
@@ -253,10 +260,28 @@ function withoutLedgerMarker(text: string): string {
 }
 
 /**
- * Notes the view already says in its own way: the approval card shows the
- * retry an approval starts, and "You stopped this turn" the interrupt.
+ * Notes the view already says in its own way, or not at all: the approval
+ * card shows the retry an approval starts, "You stopped this turn" the
+ * interrupt; a device job's notice (the Go fake worker's) isn't shown.
  */
-const hiddenNotes = new Set(["approval_retry", "user_interrupt"])
+const hiddenNotes = new Set(["approval_retry", "user_interrupt", "job_notice"])
+
+/** The end row of a background task, by task id. */
+const endRowId = (taskId: string) => `bgtask:${taskId}`
+
+/**
+ * An end row with a note about its task in it; other notes change nothing.
+ * A loss note is the only notice the model got of the end: of a task lost
+ * with its worker, or of one that ended while the CLI that owed its notice
+ * closed. The rebuilt notification goes then.
+ */
+function withNote(row: BgTaskEndedEvent, kind: NoteKind, text: string): BgTaskEndedEvent {
+  if (kind === "bgtask_stopped") return { ...row, stoppedNote: row.stoppedNote ? `${row.stoppedNote}\n\n${text}` : text }
+  if (kind === "lost_bgtask") {
+    return { ...row, lostNote: row.lostNote ? `${row.lostNote}\n\n${text}` : text, notification: "" }
+  }
+  return row
+}
 
 /**
  * Applies a batch of raw events in order. Durable events at or below
@@ -354,6 +379,7 @@ class Builder {
       byId: new Map(i.byId),
       inputs: new Map(i.inputs),
       notesBefore: i.notesBefore,
+      taskNotes: new Map(i.taskNotes),
       approvals: new Map(i.approvals),
       answerInputs: new Map(i.answerInputs),
       blocks: new Map(i.blocks),
@@ -657,9 +683,9 @@ class Builder {
   }
 
   /**
-   * A background task ended. A Bash task that was running gets a row where
-   * its end was recorded, unless it was lost with its worker (its note
-   * says that).
+   * A background task ended. A Bash task that was running, or that a note
+   * said was lost, gets a row where its end was recorded. The notes about
+   * it shown so far move into that row.
    */
   private taskEnded(p: Json, at: string) {
     const taskId = str(p.task_id)
@@ -672,23 +698,45 @@ class Builder {
     const task = this.bgtasks.byId.get(taskId)
     // Rows are for ends the model hears of: not for a task the session
     // took along, nor for one whose session had already stopped.
-    if (!task || task.withSession || (before && before.status !== "running")) return
-    if (task.status !== "completed" && task.status !== "failed" && task.status !== "stopped") return
+    if (!task?.ended || before?.ended || before?.closedBySession || task.withSession) return
+    if (task.status === "running") return
     const toolCallId = task.toolUseId ? toolEventId(task.toolUseId) : ""
     const call = toolCallId ? this.get(toolCallId) : undefined
     const input = call?.kind === "tool_call" ? call.input : {}
     const description = task.description || str(input.description).trim() || str(input.command)
-    const event: BgTaskEndedEvent = {
+    let event: BgTaskEndedEvent = {
       kind: "bgtask_ended",
-      id: `bgtask:${taskId}`,
+      id: endRowId(taskId),
       at,
       taskId,
       toolCallId: call ? toolCallId : "",
       description,
       status: task.status,
       exitCode: task.exitCode,
+      stoppedNote: "",
+      lostNote: "",
+      notification: taskNotification(p),
     }
+    const notes = this.internal.taskNotes.get(taskId) ?? []
+    this.internal.taskNotes.delete(taskId)
+    const taken = new Set<string>()
+    for (const id of notes) {
+      const note = this.get(id)
+      if (note?.kind !== "note") continue
+      event = withNote(event, note.noteKind, note.text)
+      taken.add(id)
+    }
+    this.remove(taken)
     this.add(event)
+    // Notes it took that were delivered with an input: the row goes before
+    // that input in their place.
+    const chain = this.internal.notesBefore
+    const first = chain.findIndex((id) => taken.has(id))
+    if (first >= 0) {
+      const rest = chain.filter((id) => !taken.has(id))
+      rest.splice(first, 0, event.id)
+      this.internal.notesBefore = rest
+    }
   }
 
   /** Links a task's Bash call to it, once both are in the view. */
@@ -827,12 +875,36 @@ class Builder {
     // view as INPUT_ACCEPTED.
     const note = str(p.circus_note)
     if (!note && p.isSynthetic !== true) return
-    if (hiddenNotes.has(note)) return
+    // Not shown, but still one of the notes delivered with the next input.
+    if (hiddenNotes.has(note)) {
+      this.internal.notesBefore = notesBefore
+      return
+    }
     const uuid = str(p.uuid)
     if (!uuid && seq <= 0) return
     if (note === "question_answer") return this.questionAnswer(uuid, seq, at, content)
     const id = uuid ? `note:${uuid}` : `note:${seq}`
     const text = noteText(content)
+    if (note === "lost_bgtask") this.bgtasks = tasksLost(this.bgtasks, text)
+    // A note about a background task goes into the task's end row: at once
+    // when it has one, else when it gets one. Until then it is a row.
+    const taskIds = noteTaskIds(note, text)
+    let told = false
+    for (const named of taskIds) {
+      const row = this.get(endRowId(named))
+      if (row?.kind !== "bgtask_ended") continue
+      this.put(withNote(row, note as NoteKind, text))
+      told = true
+    }
+    if (told) {
+      // Its row is where the end was recorded; the notes delivered with it
+      // and after it still go before the input they came with.
+      this.internal.notesBefore = notesBefore
+      return
+    }
+    for (const named of taskIds) {
+      this.internal.taskNotes.set(named, [...(this.internal.taskNotes.get(named) ?? []), id])
+    }
     this.add({
       kind: "note",
       id,
@@ -840,7 +912,6 @@ class Builder {
       noteKind: shownNotes.has(note) ? (note as NoteKind) : "other",
       text: ledgerNotes.has(note) ? withoutLedgerMarker(text) : text,
     })
-    if (note === "lost_bgtask") this.bgtasks = tasksLost(this.bgtasks, text)
     this.internal.notesBefore = [...notesBefore, id]
   }
 

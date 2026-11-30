@@ -1,64 +1,47 @@
-import { useLayoutEffect, useState } from "react"
+import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useSeconds } from "@/hooks/use-seconds"
 import { taskName, type BgTask } from "@/lib/session-events/bgtasks"
+import { cn } from "@/lib/utils"
 import { formatElapsed } from "@/lib/workspace"
 
 import { LiveDot, StopTaskButton } from "./bgtask"
-import { useHeldFocus } from "./held-focus"
+import { taskStateText, useOpenTaskPreview } from "./bgtask-state"
 
 /**
- * "2 background tasks running" in the session's header, hidden while none
- * runs; on a narrow screen just the count. It opens the list of them, each
- * with how long it has run and its Stop; choosing one shows its card.
- *
- * Focus: choosing a task moves it to the card, which closes the list (focus
- * went outside it; a non-modal popover closed that way leaves focus where
- * it went, not on its button). A task without a card in the view closes the list, which returns
- * focus to its button. When the last task ends while focus is in the list
- * or on its button, both go away: `onEmptied` puts focus somewhere stable.
+ * "2 background tasks" in the session's header, counting those that run,
+ * once the session has had one; on a narrow screen just the count. It opens
+ * the list of them all (`listedTasks`), each with how long it has run or
+ * how it ended, and Stop while it runs; choosing one shows its output in
+ * the preview dialog, which gives focus back to this button when it closes.
  */
 export function BgTaskIndicator({
   tasks,
   serverNow,
-  onShowCard,
-  onEmptied,
 }: {
-  /** The running tasks, oldest first. */
+  /** The session's background tasks, as listed. */
   tasks: readonly BgTask[]
   /** The server's clock now, which the tasks' start times are in. */
   serverNow: () => number
-  /** Shows the card of a task; false when the view has none. */
-  onShowCard: (taskId: string) => boolean
-  /** Focus was in the list or on its button when the last task ended. */
-  onEmptied: () => void
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  // Whether focus is in the list or on its button, though they may be gone.
-  const { holds, release, handlers: track } = useHeldFocus()
+  const button = useRef<HTMLButtonElement>(null)
+  const openTaskPreview = useOpenTaskPreview()
   const now = useSeconds(open, serverNow)
-  const empty = tasks.length === 0
-  // The list closes with its last task, to open empty no more.
-  if (empty && open) setOpen(false)
-  useLayoutEffect(() => {
-    if (!empty) return
-    const lost = document.activeElement === null || document.activeElement === document.body
-    if (holds() && lost) onEmptied()
-    release()
-  }, [empty, onEmptied, holds, release])
-  if (empty) return null
-  const label = t("session.bgtask.running", { count: tasks.length })
+  if (tasks.length === 0) return null
+  const running = tasks.filter((task) => task.status === "running").length
+  const label = t("session.bgtask.count", { count: running })
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" className="shrink-0 px-2" aria-label={label} data-bgtask-indicator {...track}>
-          <LiveDot />
+        <Button ref={button} variant="ghost" size="sm" className="shrink-0 px-2" aria-label={label} data-bgtask-indicator>
+          <LiveDot className={cn(running === 0 && "bg-muted-foreground/50")} />
           <span className="@3xl:hidden" aria-hidden>
-            {tasks.length}
+            {running}
           </span>
           <span className="hidden @3xl:inline" aria-hidden>
             {label}
@@ -69,28 +52,23 @@ export function BgTaskIndicator({
         align="end"
         className="w-[min(22rem,calc(100vw-2rem))] gap-1 p-1.5"
         aria-label={t("session.bgtask.listTitle")}
-        {...track}
       >
         <p className="px-2 pt-1 pb-0.5 text-xs font-medium text-muted-foreground">{t("session.bgtask.listTitle")}</p>
-        <ul className="flex flex-col" data-bgtask-list>
+        <ul className="flex max-h-[min(24rem,60dvh)] flex-col overflow-y-auto" data-bgtask-list>
           {tasks.map((task) => (
             <li key={task.taskId} className="flex items-center gap-2 rounded-md pr-1 hover:bg-muted/60">
               <button
                 type="button"
                 className="flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                aria-label={t("session.bgtask.showCard", { description: taskName(task) })}
+                aria-label={t("session.bgtask.showOutput", { description: taskName(task) })}
                 onClick={() => {
-                  // The card, once focused, closes the list; without one, close it here.
-                  if (!onShowCard(task.taskId)) setOpen(false)
+                  setOpen(false)
+                  openTaskPreview?.(task, () => button.current)
                 }}
                 data-bgtask-item={task.taskId}
               >
                 <span className="w-full truncate text-sm">{taskName(task)}</span>
-                {task.startedAtUnixMs > 0 && (
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {t("session.bgtask.elapsed", { elapsed: formatElapsed(task.startedAtUnixMs, now) })}
-                  </span>
-                )}
+                <TaskLine task={task} now={now} />
               </button>
               <StopTaskButton task={task} />
             </li>
@@ -98,5 +76,23 @@ export function BgTaskIndicator({
         </ul>
       </PopoverContent>
     </Popover>
+  )
+}
+
+/** Under a listed task: how long it has run, or how it ended. */
+function TaskLine({ task, now }: { task: BgTask; now: number }) {
+  const { t } = useTranslation()
+  if (task.status !== "running") {
+    return (
+      <span className="text-xs text-muted-foreground" data-bgtask-item-state={task.status}>
+        {taskStateText(task, t).text}
+      </span>
+    )
+  }
+  if (task.startedAtUnixMs === 0) return null
+  return (
+    <span className="text-xs text-muted-foreground tabular-nums" data-bgtask-item-state="running">
+      {t("session.bgtask.elapsed", { elapsed: formatElapsed(task.startedAtUnixMs, now) })}
+    </span>
   )
 }

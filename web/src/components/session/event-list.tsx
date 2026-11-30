@@ -108,7 +108,6 @@ const noteKeys = {
   previous_turn_interrupted: "session.note.previousTurnInterrupted",
   recovered_call: "session.note.recoveredCall",
   call_notice: "session.note.callNotice",
-  job_notice: "session.note.jobNotice",
   lost_bgtask: "session.note.lostBgtask",
   bgtask_stopped: "session.note.bgtaskStopped",
   history_missing: "session.note.historyMissing",
