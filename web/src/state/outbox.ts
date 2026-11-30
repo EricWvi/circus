@@ -55,12 +55,18 @@ export function createOutbox(
   {
     onSending = () => {},
     onSent = () => {},
+    ready,
     now = Date.now,
   }: {
     /** A message (new or sent again) is on its way to the session. */
     onSending?: (sessionId: string) => void
     /** A message reached the server (the session's title and activity moved). */
     onSent?: (sessionId: string) => void
+    /**
+     * What a message waits for before it goes to the server, showing as
+     * sending meanwhile (a change of the session's model under way).
+     */
+    ready?: (sessionId: string) => Promise<void>
     now?: () => number
   } = {},
 ): Outbox {
@@ -98,6 +104,7 @@ export function createOutbox(
     update(clientMsgId, { delivery: "sending", failure: undefined })
     onSending(sessionId)
     try {
+      if (ready) await ready(sessionId)
       const { eventSeq } = await sessions.sendMessage({ sessionId, clientMsgId, text, priority })
       // eventSeq 0: the session's view is full, so the stream will never
       // show this message; it stays here, saying so.

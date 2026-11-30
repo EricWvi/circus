@@ -1301,17 +1301,23 @@ describe("the session's model and effort", () => {
     })
   })
 
-  it("gives up on a change that takes too long, and lets messages go again", async () => {
+  it("gives up on a change that takes too long, and then sends a message that waited for it", async () => {
+    const sends: string[] = []
     await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions(() => ({ updateSession: () => new Promise(() => {}) })),
+      wrapClient: withSessions((mock) => ({
+        updateSession: () => new Promise(() => {}),
+        sendMessage: (req) => (sends.push(req.text), mock.sendMessage(req)),
+      })),
     })
     await chooseModel("proxy-fable-max")
-    const submit = () => screen.getByRole("button", { name: "Submit" })
-    expect(submit().hasAttribute("disabled")).toBe(true)
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(0)
+    expect(screen.getByRole("button", { name: "Submit" }).hasAttribute("disabled")).toBe(false)
+    await type("Look around")
     await advance(MODEL_CHANGE_TIMEOUT_MS - 100)
-    expect(submit().hasAttribute("disabled")).toBe(true)
+    expect(sends).toEqual([])
     await advance(200)
-    expect(submit().hasAttribute("disabled")).toBe(false)
+    expect(sends).toEqual(["Look around"])
     expect(screen.getByRole("alert").textContent).toBe(
       "The change took too long. This shows the model and effort the server has.",
     )
@@ -1330,31 +1336,49 @@ describe("the session's model and effort", () => {
     expect(trigger().textContent).toBe("Opus")
   })
 
-  it("holds a message back while a change is under way, so its turn runs with the new model", async () => {
-    let answer = () => {}
-    const sends: string[] = []
-    const { state } = await renderSession("/p/circus/s/web-vite", {
+  // A message sent meanwhile; the change is answered when the test says so.
+  async function sendDuringChange(answer: (mock: SessionService, req: UpdateReq) => Promise<SessionDetails>) {
+    let release = () => {}
+    const log: string[] = []
+    const rendered = await renderSession("/p/circus/s/web-vite", {
       wrapClient: withSessions((mock) => ({
         updateSession: async (req) => {
-          await new Promise<void>((resolve) => (answer = resolve))
-          return mock.updateSession(req)
+          await new Promise<void>((resolve) => (release = resolve))
+          log.push("change answered")
+          return answer(mock, req)
         },
-        sendMessage: (req) => (sends.push(req.text), mock.sendMessage(req)),
+        sendMessage: (req) => (log.push(`send ${req.text}`), mock.sendMessage(req)),
       })),
     })
     await chooseModel("proxy-fable-max")
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     await advance(0)
     const submit = screen.getByRole("button", { name: "Submit" })
-    expect(submit.hasAttribute("disabled")).toBe(true)
-    expect(submit.closest("[aria-label]:not(button)")?.getAttribute("aria-label")).toBe("Saving the model change…")
+    // Sending works as ever while the change is under way.
+    expect(submit.hasAttribute("disabled")).toBe(false)
+    expect(submit.closest("[aria-label]:not(button)")).toBeNull()
     await type("Look around")
-    expect(sends).toEqual([])
-    act(() => answer())
+    expect(composer().value).toBe("")
+    expect(screen.getByText("Look around")).toBeTruthy()
+    await advance(1_000)
+    expect(log).toEqual([])
+    act(() => release())
     await advance(50)
+    return { ...rendered, log }
+  }
+  type UpdateReq = Parameters<SessionService["updateSession"]>[0]
+
+  it("sends a message sent during a change once the change is answered, so its turn runs with the new model", async () => {
+    const { log, state } = await sendDuringChange((mock, req) => mock.updateSession(req))
+    expect(log).toEqual(["change answered", "send Look around"])
     expect(state.sessions.find((s) => s.sessionId === "web-vite")!.model).toBe("proxy-fable-max")
-    await type("Look around")
-    expect(sends).toEqual(["Look around"])
+  })
+
+  it("still sends a message sent during a change that fails", async () => {
+    const { log } = await sendDuringChange(() => Promise.reject(new ApiError("failed_precondition", "a turn runs")))
+    expect(log).toEqual(["change answered", "send Look around"])
+    expect(screen.getByRole("alert").textContent).toBe("A turn started meanwhile. Change it once the turn ends.")
+    expect(trigger().textContent).toBe("Opus")
   })
 
   it("can't be changed while disconnected from the server", async () => {

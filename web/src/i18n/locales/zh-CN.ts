@@ -664,7 +664,6 @@ export const zhCN = {
     noModelsHint: "能在这里运行会话的工作节点都没有装好 Claude Code 并选好提供方。请在<devices>设备</devices>页设置。",
     noModelsReason: "没有可用的模型。请先在设备页为工作节点装好 Claude Code 并选好提供方。",
     loadFailed: "无法加载模型。",
-    changing: "正在保存模型的更改…",
     notApplied: "服务端没有应用这次更改，这里显示的是服务端当前的模型和推理强度。",
     changeTimedOut: "更改超时，这里显示的是服务端当前的模型和推理强度。",
     modelGone: "该模型已不再提供，请另选一个。",

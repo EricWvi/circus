@@ -458,8 +458,8 @@ export function SessionView({ project, session }: { project: Project; session: S
             ) : (
               <SessionPrompt
                 busy={busy}
-                // A message waits for a model change, so that its turn runs with the new model.
-                sendDisabledReason={disconnected ?? (modelChanges.changing ? t("models.changing") : null)}
+                // A message sent during a model change waits for it in the outbox.
+                sendDisabledReason={disconnected}
                 disabledReason={session.state === "broken" ? t("session.broken.composerDisabled") : null}
                 onSend={send}
                 draftKey={sessionDraftKey(sessionId)}

@@ -42,8 +42,6 @@ export function useModelChanges(
   return {
     model: choice.model,
     effort: choice.effort,
-    /** A change is under way: a message sent now could start a turn with the old model. */
-    changing: changes.changing,
     choose(change: Partial<ModelChoice>) {
       chooseModel({ client, queryClient, agent: session.agent }, sessionId, choice, change)
     },

@@ -673,7 +673,6 @@ export const en = {
       "No worker that can run sessions here has Claude Code installed with a provider chosen. Set one up on <devices>Devices</devices>.",
     noModelsReason: "No model to run it with. On Devices, install Claude Code on a worker and choose its provider first.",
     loadFailed: "Couldn't load the models.",
-    changing: "Saving the model change…",
     notApplied: "The server didn't apply the change. This shows the model and effort it has.",
     changeTimedOut: "The change took too long. This shows the model and effort the server has.",
     modelGone: "That model is no longer offered. Choose another.",

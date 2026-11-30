@@ -12,7 +12,7 @@ import { queryKeys } from "@/api/query-client"
 import type { AgentKind, CircusClient, Effort, SessionDetails } from "@/api/types"
 import { saveSelection } from "@/lib/models"
 
-/** How long a change may take before it counts as failed and messages can be sent again. */
+/** How long a change may take before it counts as failed and waiting messages go. */
 export const MODEL_CHANGE_TIMEOUT_MS = 15_000
 
 /** A session's model and effort. */
@@ -48,6 +48,8 @@ const states = new Map<string, ModelChanges>()
 const listeners = new Map<string, Set<() => void>>()
 /** The latest choice not yet sent, per session with a change under way. */
 const wanted = new Map<string, ModelChoice>()
+/** What waits for a session's change under way to settle. */
+const waiters = new Map<string, (() => void)[]>()
 
 export const modelChangesOf = (sessionId: string): ModelChanges => states.get(sessionId) ?? idle
 
@@ -55,6 +57,23 @@ function set(sessionId: string, next: ModelChanges) {
   if (next === idle || (!next.choice && !next.error)) states.delete(sessionId)
   else states.set(sessionId, next)
   for (const listener of listeners.get(sessionId) ?? []) listener()
+  if (!next.changing) settle(sessionId)
+}
+
+function settle(sessionId: string) {
+  const waiting = waiters.get(sessionId)
+  waiters.delete(sessionId)
+  for (const resolve of waiting ?? []) resolve()
+}
+
+/**
+ * Resolves once the session has no change under way: at once without one,
+ * else when it is confirmed, fails or times out. A message waits for it,
+ * so that its turn runs with the new model.
+ */
+export function modelChangeSettled(sessionId: string): Promise<void> {
+  if (!modelChangesOf(sessionId).changing) return Promise.resolve()
+  return new Promise((resolve) => waiters.set(sessionId, [...(waiters.get(sessionId) ?? []), resolve]))
 }
 
 export interface ModelChangeContext {
@@ -172,4 +191,5 @@ export function useModelChangesOf(sessionId: string): ModelChanges {
 export function resetModelChanges() {
   states.clear()
   wanted.clear()
+  for (const sessionId of [...waiters.keys()]) settle(sessionId)
 }
