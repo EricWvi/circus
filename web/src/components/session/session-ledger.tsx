@@ -71,7 +71,8 @@ export function LedgerButton({
             onClick={onOpen}
           >
             {view.kind === "failed" ? <CloudOffIcon aria-hidden /> : <BookMarkedIcon aria-hidden />}
-            {t("sessionLedger.entry")}
+            {/* A narrow header shows only the icon (and the count); the label says it. */}
+            <span className="hidden @xl:inline">{t("sessionLedger.entry")}</span>
           </Button>
         </TooltipTrigger>
         <TooltipContent className="max-w-xs">{tip}</TooltipContent>
@@ -92,7 +93,7 @@ export function LedgerButton({
       onClick={onOpen}
     >
       {view.problems ? <CircleAlertIcon aria-hidden /> : <BookMarkedIcon aria-hidden />}
-      {t("sessionLedger.entry")}
+      <span className="hidden @xl:inline">{t("sessionLedger.entry")}</span>
       {view.changes > 0 && (
         <span
           className={cn(

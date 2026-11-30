@@ -26,12 +26,23 @@ import { cn } from "@/lib/utils"
 const quietTrigger =
   "max-w-full border-transparent bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-muted hover:text-foreground dark:bg-transparent dark:hover:bg-muted/50"
 
-function Choice({ icon, children, className }: { icon: "provider" | "local"; children: ReactNode; className?: string }) {
+function Choice({
+  icon,
+  children,
+  className,
+  compact = false,
+}: {
+  icon: "provider" | "local"
+  children: ReactNode
+  className?: string
+  /** Show only the icon in a narrow header (the name stays for screen readers). */
+  compact?: boolean
+}) {
   const Icon = icon === "local" ? LaptopIcon : KeyRoundIcon
   return (
     <span className={cn("flex min-w-0 items-center gap-2", className)}>
       <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-      <span className="truncate">{children}</span>
+      <span className={compact ? "sr-only @xl:not-sr-only @xl:truncate" : "truncate"}>{children}</span>
     </span>
   )
 }
@@ -129,11 +140,13 @@ export function SessionProviderPicker({
   const { t } = useTranslation()
   const { triggerRef, onOpenChange: overlayOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
   const { label, deleted } = sessionProviderName(providerId, providers)
-  const content = (
-    <Choice icon={providerId === "" ? "local" : "provider"} className={cn(deleted && "text-destructive")}>
+  const choice = (compact: boolean) => (
+    <Choice icon={providerId === "" ? "local" : "provider"} className={cn(deleted && "text-destructive")} compact={compact}>
       {label}
     </Choice>
   )
+  // The header leaves the session's title room on narrow screens; the list doesn't need to.
+  const content = choice(true)
   if (label === "") return null
   if (stopped) {
     return (
@@ -169,7 +182,7 @@ export function SessionProviderPicker({
           <p className="px-2 py-1.5 text-xs text-muted-foreground">{t("session.provider.changeDescription")}</p>
           {deleted && (
             <SelectItem value={providerId} disabled className="text-xs">
-              {content}
+              {choice(false)}
             </SelectItem>
           )}
           {(providers ?? []).map((p) => (

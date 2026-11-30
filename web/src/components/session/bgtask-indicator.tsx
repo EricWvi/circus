@@ -57,10 +57,10 @@ export function BgTaskIndicator({
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm" className="shrink-0 px-2" aria-label={label} data-bgtask-indicator {...track}>
           <LiveDot />
-          <span className="sm:hidden" aria-hidden>
+          <span className="@3xl:hidden" aria-hidden>
             {tasks.length}
           </span>
-          <span className="hidden sm:inline" aria-hidden>
+          <span className="hidden @3xl:inline" aria-hidden>
             {label}
           </span>
         </Button>

@@ -311,8 +311,8 @@ export function SessionView({ project, session }: { project: Project; session: S
               />
               {/* The session's repository state will sit beside its Ledger. */}
               <LedgerButton ref={ledgerButton} status={session.ledger} onOpen={() => openLedger(true)} />
-              <DeviceMark device={session.device} offline={deviceOffline} className="hidden md:inline-flex" />
-              <SessionPermissionMode mode={session.permissionMode} className="hidden px-1 md:flex" />
+              <DeviceMark device={session.device} offline={deviceOffline} className="hidden @4xl:inline-flex" />
+              <SessionPermissionMode mode={session.permissionMode} className="hidden px-1 @4xl:flex" />
               <SessionProviderPicker
                 className="max-w-44"
                 providerId={session.providerId}
@@ -329,9 +329,9 @@ export function SessionView({ project, session }: { project: Project; session: S
                   )
                 }}
               />
-              {/* On narrow screens, the folder's badge and banner already say it. */}
+              {/* In a narrow header, the folder's badge and banner already say it. */}
               {deviceOffline && !waitsForFolder && (
-                <span className="flex shrink-0 md:hidden">
+                <span className="flex shrink-0 @4xl:hidden">
                   <OfflineMark device={session.device} />
                 </span>
               )}
@@ -350,11 +350,11 @@ export function SessionView({ project, session }: { project: Project; session: S
         >
           <Link
             to={projectPath(project.projectId)}
-            className="hidden shrink-0 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 sm:inline"
+            className="hidden shrink-0 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 @2xl:inline"
           >
             {project.name}
           </Link>
-          <span className="hidden text-muted-foreground sm:inline" aria-hidden>
+          <span className="hidden text-muted-foreground @2xl:inline" aria-hidden>
             /
           </span>
           <h1 ref={title} tabIndex={-1} className="min-w-0 truncate font-medium outline-none">{sessionTitle(session.title)}</h1>
