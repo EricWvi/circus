@@ -49,6 +49,43 @@ function Group({ items }: { items: ToolGroupItem[] }) {
 const header = (name: string | RegExp) => screen.getByRole("button", { name })
 
 describe("ToolGroup", () => {
+  it("names a single call by what it did: a command's description or first line, a file's verb and name", async () => {
+    const call = (id: string, tool: string, input: Record<string, unknown>): ToolGroupItem => ({
+      kind: "tool_call",
+      id,
+      at,
+      tool,
+      input,
+      status: "completed",
+      output: "",
+    })
+    render(<Group items={[call("a", "Bash", { command: "sleep 30", description: "Run sleep in the background" })]} />)
+    const row = header("Run sleep in the background")
+    expect(row.querySelector("[data-tool-group-label]")?.getAttribute("title")).toBe("Run sleep in the background")
+    cleanup()
+    render(<Group items={[call("a", "Bash", { command: "go test ./...\ngo vet ./..." })]} />)
+    header("go test ./...")
+    cleanup()
+    render(<Group items={[call("a", "Read", { file_path: "/srv/app/main.go" })]} />)
+    expect(header("Read main.go").querySelector("[data-tool-group-label]")?.getAttribute("title")).toBe("/srv/app/main.go")
+    cleanup()
+    render(<Group items={[call("a", "Edit", { file_path: "/srv/app/a.ts" })]} />)
+    header("Edited a.ts")
+    cleanup()
+    await i18n.changeLanguage("zh-CN")
+    render(<Group items={[call("a", "Write", { file_path: "C:\\src\\b.ts" })]} />)
+    header("写了 b.ts")
+    cleanup()
+    // Another tool shows what its card's header shows; two calls keep the count.
+    await i18n.changeLanguage("en")
+    render(<Group items={[call("a", "Grep", { pattern: "x" })]} />)
+    expect(header("Grep x").querySelector("[data-tool-group-label]")?.getAttribute("title")).toBe("Grep  x")
+    expect(screen.queryByRole("button", { name: "Ran 1 tool call" })).toBeNull()
+    cleanup()
+    render(<Group items={[call("a", "Read", { file_path: "/a" }), call("b", "Read", { file_path: "/b" })]} />)
+    header("Ran 2 tool calls")
+  })
+
   it("shows the count of its calls, closed", () => {
     render(<Group items={[bash("a", "ls"), thinking, bash("b", "pwd")]} />)
     expect(header("Ran 2 tool calls").getAttribute("aria-expanded")).toBe("false")
@@ -71,12 +108,12 @@ describe("ToolGroup", () => {
 
   it("opens a single call's whole card, which has no toggle of its own", () => {
     render(<Group items={[thinking, bash("a", "ls")]} />)
-    fireEvent.click(header("Ran 1 tool call"))
+    fireEvent.click(header("ls"))
     expect(screen.getByText("ls done")).toBeTruthy()
     expect(screen.queryByRole("button", { name: /^Bash\s+ls/ })).toBeNull()
     // Thinking stays its own disclosure.
     expect(header(/Thought/).getAttribute("aria-expanded")).toBe("false")
-    fireEvent.click(header("Ran 1 tool call"))
+    fireEvent.click(header("ls"))
     expect(screen.queryByText("ls done")).toBeNull()
   })
 
@@ -98,7 +135,7 @@ describe("ToolGroup", () => {
     cleanup()
     // A single call's card has no toggle of its own.
     render(<Group items={[bash("c", "ls")]} />)
-    fireEvent.click(header("Ran 1 tool call"))
-    expect(toolCallTrigger("c")).toBe(header("Ran 1 tool call"))
+    fireEvent.click(header("ls"))
+    expect(toolCallTrigger("c")).toBe(header("ls"))
   })
 })

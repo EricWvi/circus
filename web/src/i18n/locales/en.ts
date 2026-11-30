@@ -899,6 +899,11 @@ export const en = {
       // A turn's tool calls between two pieces of its text, once it ended.
       group_one: "Ran {{count}} tool call",
       group_other: "Ran {{count}} tool calls",
+      single: {
+        read: "Read {{file}}",
+        edit: "Edited {{file}}",
+        write: "Wrote {{file}}",
+      },
       // Shows a code block that doesn't fit in a large dialog.
       enlarge: "Enlarge {{title}}",
       wrapLines: "Wrap lines",

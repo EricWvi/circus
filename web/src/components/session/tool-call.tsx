@@ -18,6 +18,7 @@ import { BgTaskBadge, StopTaskButton } from "./bgtask"
 import { useBgTasks } from "./bgtask-context"
 import { NoteDisclosure } from "./note-disclosure"
 import { TOOL_CALL_ATTRIBUTE, toolCallTrigger } from "./tool-anchors"
+import { toolCallSummary } from "./tool-labels"
 import { toolCallPartState } from "./tool-state"
 
 const languageByExtension: Record<string, BundledLanguage> = {
@@ -53,21 +54,6 @@ function toDiff(oldText: string, newText: string): string {
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "")
-
-function summary(event: ToolCallEvent): string {
-  const { tool, input } = event
-  switch (tool) {
-    case "Bash":
-      // The model's short summary when it wrote one; the body shows the command.
-      return str(input.description).trim() || str(input.command)
-    case "Read":
-    case "Edit":
-    case "Write":
-      return str(input.file_path)
-    default:
-      return ""
-  }
-}
 
 function Section({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
   const heading = <h4 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</h4>
@@ -231,7 +217,7 @@ export function ToolCall({
 }) {
   const { t } = useTranslation()
   const bgtasks = useBgTasks()
-  const target = summary(event)
+  const target = toolCallSummary(event)
   const decision = event.approval?.decision
   const interruption = event.status === "interrupted" ? (event.interruption ?? "cut_off") : undefined
   // A Bash call that started a background task shows the task.

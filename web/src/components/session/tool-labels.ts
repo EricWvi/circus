@@ -1,0 +1,73 @@
+// What a tool call is called where it shows: its card's header, and the row
+// of a group that holds only it.
+
+import type { TFunction } from "i18next"
+
+import type { ToolGroupItem } from "@/lib/session-events/tool-groups"
+import type { ToolCallEvent } from "@/lib/types"
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "")
+
+/**
+ * The row's text for a group of one call, with the full text for its
+ * tooltip: a Bash call's description (else its command's first line); for
+ * Read, Edit and Write the verb and the file's name; a notebook's name; for
+ * other tools, and when those have nothing to say, what the call's card
+ * header shows.
+ */
+export function singleCallLabel(item: ToolGroupItem, t: TFunction): { text: string; full: string } | null {
+  if (item.kind !== "tool_call") return null
+  const { tool, input } = item
+  if (tool === "Bash") {
+    const text = str(input.description).trim() || str(input.command).trim().split("\n")[0]!.trim()
+    if (text) return { text, full: str(input.description).trim() || str(input.command) }
+    return { text: tool, full: tool }
+  }
+  const verb = { Read: "session.tool.single.read", Edit: "session.tool.single.edit", Write: "session.tool.single.write" } as const
+  if (tool === "Read" || tool === "Edit" || tool === "Write") {
+    const path = str(input.file_path)
+    const name = path.split(/[\\/]/).filter(Boolean).at(-1)
+    if (name) return { text: t(verb[tool], { file: name }), full: path }
+    return { text: tool, full: tool }
+  }
+  if (tool === "NotebookEdit") {
+    const path = str(input.notebook_path)
+    const name = path.split(/[\\/]/).filter(Boolean).at(-1)
+    return name ? { text: `${tool}  ${name}`, full: path } : { text: tool, full: tool }
+  }
+  const target = toolCallSummary(item)
+  const text = target ? `${tool}  ${target}` : tool
+  // Where Grep looked shows on hover only.
+  const where = tool === "Grep" && target ? str(input.path).trim() : ""
+  return { text, full: where ? `${text}  ${where}` : text }
+}
+
+/** What a tool call's card names after the tool: empty for tools without one telling field. */
+export function toolCallSummary(event: ToolCallEvent): string {
+  const { tool, input } = event
+  switch (tool) {
+    case "Bash":
+      // The model's short summary when it wrote one; the body shows the command.
+      return str(input.description).trim() || str(input.command)
+    case "Read":
+    case "Edit":
+    case "Write":
+      return str(input.file_path)
+    case "NotebookEdit":
+      return str(input.notebook_path)
+    case "Grep":
+    case "Glob":
+      return str(input.pattern)
+    case "WebFetch":
+      return str(input.url)
+    case "WebSearch":
+      return str(input.query)
+    case "Agent":
+      // The model's short summary of the subagent's task.
+      return str(input.description).trim()
+    case "Skill":
+      return str(input.skill)
+    default:
+      return ""
+  }
+}

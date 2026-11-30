@@ -276,7 +276,7 @@ describe("a reply", () => {
     expect(screen.getByText(/this is the mock backend/)).toBeTruthy()
     // The turn ended: its call is in a closed group.
     expect(screen.queryByText(/^Bash\s+git status --short$/)).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Ran 1 tool call" }))
+    fireEvent.click(screen.getByRole("button", { name: "git status --short" }))
     expect(screen.getByText(/^Bash\s+git status --short$/)).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
   })
@@ -705,7 +705,7 @@ describe("recorded fake worker sessions", () => {
     expect(screen.getByText("Too large to show here.")).toBeTruthy()
     // The turn ended: its call is in a closed group, an errored one too.
     expect(screen.queryByText("The turn ended without a result for this call.")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Ran 1 tool call" }))
+    fireEvent.click(screen.getByRole("button", { name: "Run yes" }))
     expect(screen.getByText("The turn ended without a result for this call.")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
   })
@@ -1956,7 +1956,7 @@ describe("a disconnected worker", () => {
 
 describe("tool cards", () => {
   const card = () => screen.getByRole("button", { name: /^Bash\s+go test -v/ })
-  const group = () => screen.queryByRole("button", { name: "Ran 1 tool call" })
+  const group = () => screen.queryByRole("button", { name: "go test -v ./internal/..." })
   // Highlighting splits the output's lines into tokens.
   const output = () => screen.getByRole("log").textContent?.includes("=== RUN   TestAuthCase1")
   /** Runs "run the tests" up to its call's output. */
@@ -1990,7 +1990,7 @@ describe("tool cards", () => {
     // A single call's card shows whole.
     expect(output()).toBeTruthy()
     // An earlier turn's group stays closed.
-    const earlier = screen.getAllByRole("button", { name: /^Ran \d+ tool calls?$/ })
+    const earlier = [...document.querySelectorAll("[data-tool-group] > [data-slot=collapsible-trigger]")]
     expect(earlier.filter((b) => b.getAttribute("aria-expanded") === "true")).toEqual([group()])
     // The reader closes it; leaving and coming back keeps it closed.
     fireEvent.click(group()!)
@@ -2019,7 +2019,8 @@ describe("tool cards", () => {
     await type("hello")
     await advance(5_000)
     expect(screen.getByText(/this is the mock backend/)).toBeTruthy()
-    const [tests, status] = screen.getAllByRole("button", { name: "Ran 1 tool call" })
+    const tests = group()!
+    const status = screen.getByRole("button", { name: "git status --short" })
     expect(tests.getAttribute("aria-expanded")).toBe("true")
     expect(output()).toBeTruthy()
     expect(status.getAttribute("aria-expanded")).toBe("false")
@@ -2045,12 +2046,12 @@ describe("tool cards", () => {
     const result = fakeWorkerEvents("tool").findIndex((e) => e.kind === "result")
     await renderRecorded("tool", { upTo: result, session: { serverState: "idle", state: "idle", turnCount: 1 } })
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Ran 1 tool call" }).getAttribute("aria-expanded")).toBe("false")
+    expect(screen.getByRole("button", { name: "Run echo" }).getAttribute("aria-expanded")).toBe("false")
   })
 
   it("leaves a call whose approval outlasted its turn where it is once decided, as its own card", async () => {
     await renderRecorded("approval_expired")
-    expect(screen.queryByRole("button", { name: /^Ran \d+ tool call/ })).toBeNull()
+    expect(document.querySelector("[data-tool-group]")).toBeNull()
     expect(screen.getByRole("button", { name: /^Bash/ }).textContent).toContain("Denied")
   })
 
@@ -2059,19 +2060,19 @@ describe("tool cards", () => {
       omit: (e) => e.kind === "result",
       session: { serverState: "idle", state: "idle", turnCount: 1 },
     })
-    expect(screen.queryByRole("button", { name: /^Ran \d+ tool call/ })).toBeNull()
+    expect(document.querySelector("[data-tool-group]")).toBeNull()
     expect(screen.getByRole("button", { name: /^Bash/ }).textContent).toContain("Denied")
   })
 
   it("opens a session with the turns that ended grouped and closed, and the running one open", async () => {
     await renderRecorded("tool")
-    expect(screen.getByRole("button", { name: "Ran 1 tool call" }).getAttribute("aria-expanded")).toBe("false")
+    expect(screen.getByRole("button", { name: "Run echo" }).getAttribute("aria-expanded")).toBe("false")
     expect(screen.queryByRole("button", { name: /^Bash/ })).toBeNull()
     cleanup()
     resetToolCards()
     const result = fakeWorkerEvents("tool").findIndex((e) => e.kind === "result")
     await renderRecorded("tool", { upTo: result, session: { serverState: "running", state: "running", turnCount: 1 } })
-    expect(screen.queryByRole("button", { name: /^Ran \d+ tool call/ })).toBeNull()
+    expect(document.querySelector("[data-tool-group]")).toBeNull()
     expect(screen.getByRole("button", { name: /^Bash\s+Run echo/ }).getAttribute("aria-expanded")).toBe("true")
   })
 })

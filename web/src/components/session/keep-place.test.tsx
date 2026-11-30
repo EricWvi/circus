@@ -57,7 +57,7 @@ function View({ shape, turn }: { shape: Shape; turn: number | null }) {
         ) : (
           <div data-row="group" data-tool-group-items="r1 tool:1">
             <button type="button" data-slot="collapsible-trigger" aria-expanded="false" data-row="head">
-              Ran 1 tool call
+              Run the tests
             </button>
             {shape === "kept" && card(true)}
             {shape === "only" && card(false)}

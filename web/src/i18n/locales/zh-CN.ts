@@ -876,6 +876,11 @@ export const zhCN = {
       noResult: "这一轮结束时没有收到这次调用的结果。",
       group_one: "执行了 {{count}} 次工具调用",
       group_other: "执行了 {{count}} 次工具调用",
+      single: {
+        read: "读了 {{file}}",
+        edit: "编辑了 {{file}}",
+        write: "写了 {{file}}",
+      },
       enlarge: "放大查看：{{title}}",
       wrapLines: "自动换行",
       states: {

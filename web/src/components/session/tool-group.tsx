@@ -12,12 +12,14 @@ import { useBgTasks } from "./bgtask-context"
 import { ThinkingBlock } from "./thinking-block"
 import { TOOL_GROUP_ITEMS_ATTRIBUTE } from "./tool-anchors"
 import { ToolCall } from "./tool-call"
+import { singleCallLabel } from "./tool-labels"
 
 /**
  * The tool calls of a turn that ended, between two pieces of its text, with
- * the thinking among them: one quiet row with their count, like a thinking
- * block's, that opens to them. With several calls they show as closed
- * cards; a single call shows its whole card, which doesn't close on its own.
+ * the thinking among them: one quiet row with their count (a single call
+ * names what it did instead), like a thinking block's, that opens to them.
+ * With several calls they show as closed cards; a single call shows its
+ * whole card, which doesn't close on its own.
  * A group with a call whose background task still runs says so.
  */
 export function ToolGroup({
@@ -41,6 +43,8 @@ export function ToolGroup({
   const { t } = useTranslation()
   const bgtasks = useBgTasks()
   const single = toolCalls === 1
+  const call = single ? items.find((item) => item.kind === "tool_call") : undefined
+  const label = call ? singleCallLabel(call, t) : null
   const running =
     bgtasks !== null &&
     items.some((item) => item.kind === "tool_call" && taskOf(bgtasks.tasks, item)?.status === "running")
@@ -54,7 +58,17 @@ export function ToolGroup({
     >
       <CollapsibleTrigger className="flex w-full items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
         <WrenchIcon className="size-4 shrink-0" aria-hidden />
-        <span>{t("session.tool.group", { count: toolCalls })}</span>
+        {label ? (
+          <span
+            className="min-w-0 overflow-hidden text-ellipsis whitespace-pre"
+            title={label.full}
+            data-tool-group-label="single"
+          >
+            {label.text}
+          </span>
+        ) : (
+          <span>{t("session.tool.group", { count: toolCalls })}</span>
+        )}
         {running && (
           <Badge variant="secondary" className="gap-1.5 rounded-full text-xs" data-bgtask-running>
             <LiveDot />
