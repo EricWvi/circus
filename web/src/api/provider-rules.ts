@@ -15,7 +15,6 @@ export const ENV_NAME_MAX_BYTES = 128
 export const MAX_ENV_VARS = 64
 /** Names and values together. */
 export const MAX_ENV_BYTES = 64 * 1024
-export const MAX_PROVIDER_WORKERS = 256
 export const MAX_PROVIDER_SESSIONS = 1024
 /** Per user. */
 export const MAX_PROVIDERS = 32

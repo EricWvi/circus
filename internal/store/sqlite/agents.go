@@ -9,14 +9,15 @@ import (
 // Worker agents.
 
 const workerAgentCols = `worker_id, agent, state, installed_version, target_version, error, downloaded_bytes, total_bytes,
-	reported_at, wanted, wanted_version, wanted_attempt`
+	reported_at, wanted, wanted_version, wanted_attempt, provider_id`
 
 func scanWorkerAgent(s scanner) (store.WorkerAgent, error) {
 	var a store.WorkerAgent
 	var agent, state string
 	var wanted *int64
 	err := s.Scan(&a.WorkerID, &agent, nullStr{&state}, &a.Status.InstalledVersion, &a.Status.TargetVersion, &a.Status.Error,
-		&a.Status.DownloadedBytes, &a.Status.TotalBytes, nullInt{&a.ReportedAt}, &wanted, nullStr{&a.WantedVersion}, &a.WantedAttempt)
+		&a.Status.DownloadedBytes, &a.Status.TotalBytes, nullInt{&a.ReportedAt}, &wanted, nullStr{&a.WantedVersion}, &a.WantedAttempt,
+		nullStr{&a.ProviderID})
 	a.Agent, a.Status.Agent, a.Status.State = store.AgentKind(agent), store.AgentKind(agent), store.AgentState(state)
 	a.Wished = wanted != nil
 	a.Wanted = wanted != nil && *wanted == 1
@@ -113,13 +114,13 @@ func (o *ops) ReportWorkerAgents(ctx context.Context, workerID string, from stor
 			reported = append(reported, string(s.Agent))
 		}
 		// Agents the report leaves out: their state goes, and so do
-		// entries without a wish to keep.
+		// entries without a wish or a provider to keep.
 		notIn := ``
 		if len(reported) > 0 {
 			notIn = ` AND agent NOT IN (` + placeholders(len(reported)) + `)`
 		}
 		args := append([]any{workerID}, reported...)
-		if _, err := tx.exec(ctx, `DELETE FROM worker_agents WHERE worker_id = ? AND wanted IS NOT 1`+notIn, args...); err != nil {
+		if _, err := tx.exec(ctx, `DELETE FROM worker_agents WHERE worker_id = ? AND wanted IS NOT 1 AND provider_id IS NULL`+notIn, args...); err != nil {
 			return err
 		}
 		if _, err := tx.exec(ctx, `UPDATE worker_agents SET state = NULL, installed_version = '', target_version = '', error = '',
@@ -177,6 +178,47 @@ func (o *ops) SetWorkerAgentWish(ctx context.Context, workerID string, agent sto
 			wanted_attempt = worker_agents.wanted_attempt + excluded.wanted
 			WHERE excluded.wanted = 1 OR worker_agents.wanted IS NOT excluded.wanted OR worker_agents.wanted_version IS NOT excluded.wanted_version`,
 			workerID, string(agent), b2i(wanted), nstr(version))
+		if err != nil || n == 0 {
+			return err
+		}
+		changed = true
+		_, err = tx.exec(ctx, `UPDATE workers SET agents_rev = agents_rev + 1 WHERE id = ?`, workerID)
+		return err
+	})
+	return changed, err
+}
+
+func (o *ops) SetWorkerAgentProvider(ctx context.Context, userID, workerID string, agent store.AgentKind, providerID string) (bool, error) {
+	for _, c := range []struct{ what, v string }{{"user id", userID}, {"worker id", workerID}, {"provider id", providerID}} {
+		if err := store.CheckID(c.what, c.v); err != nil {
+			return false, err
+		}
+	}
+	if !agent.Valid() {
+		return false, invalid("unknown agent %q", agent)
+	}
+	changed := false
+	err := o.atomic(ctx, func(tx *ops) error {
+		n, err := tx.count(ctx, `SELECT COUNT(*) FROM workers WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, workerID, userID)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return store.ErrNotFound
+		}
+		var kind string
+		if err := tx.q.QueryRow(ctx, `SELECT kind FROM providers WHERE id = ? AND user_id = ?`, providerID, userID).Scan(&kind); err != nil {
+			if isNotFound(mapErr(err)) {
+				return store.ErrUnknownProvider
+			}
+			return mapErr(err)
+		}
+		if kind != string(agent) {
+			return invalid("provider %q is not of agent %q", providerID, agent)
+		}
+		n, err = tx.exec(ctx, `INSERT INTO worker_agents (worker_id, agent, provider_id) VALUES (?1, ?2, ?3)
+			ON CONFLICT (worker_id, agent) DO UPDATE SET provider_id = excluded.provider_id
+			WHERE worker_agents.provider_id IS NOT excluded.provider_id`, workerID, string(agent), providerID)
 		if err != nil || n == 0 {
 			return err
 		}

@@ -11,6 +11,7 @@ import (
 	"github.com/EricWvi/circus/internal/controlplane/calls"
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 	"github.com/EricWvi/circus/internal/wire"
 )
@@ -33,9 +34,10 @@ func newJobFixture(t *testing.T, configure ...func(*calls.Config, *gateway.Confi
 	}}, configure...)...)
 	f := j.fixture
 	must(t, f.db.CreateIdentity(f.ctx, store.Identity{Kind: store.KindWorker, ID: "w", UserID: "u", Name: "w", MachineID: "mw", CreatedAt: 1}))
+	providertest.Stored(f.ctx, t, f.db, nil, "u", "w")
 	_, err := f.db.CreateProject(f.ctx, store.Project{ID: "p", UserID: "u", Name: "p", CreatedAt: 1, UpdatedAt: 1})
 	must(t, err)
-	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "s", ClientRequestID: "s", UserID: "u", ProjectID: "p", ClaudeSessionID: "c", DefaultDeviceID: "d", CreatedAt: 1}, nil, 10); err != nil {
+	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "s", ClientRequestID: "s", UserID: "u", ProjectID: "p", ClaudeSessionID: "c", Model: providertest.Model, DefaultDeviceID: "d", CreatedAt: 1}, nil, 10); err != nil {
 		t.Fatal(err)
 	}
 	now := f.clock.Now().UnixMilli()
@@ -230,9 +232,10 @@ func TestCrossUserJobRegistration(t *testing.T) {
 	must(t, f.db.CreateUser(f.ctx, store.User{ID: "u2", Name: "other", CreatedAt: 1}))
 	must(t, f.db.CreateIdentity(f.ctx, store.Identity{Kind: store.KindDevice, ID: "d2", UserID: "u2", Name: "desk2", MachineID: "m2", CreatedAt: 1}))
 	must(t, f.db.CreateIdentity(f.ctx, store.Identity{Kind: store.KindWorker, ID: "w2", UserID: "u2", Name: "w2", MachineID: "m3", CreatedAt: 1}))
+	providertest.Stored(f.ctx, t, f.db, nil, "u2", "w2")
 	_, err = f.db.CreateProject(f.ctx, store.Project{ID: "p2", UserID: "u2", Name: "p", CreatedAt: 1, UpdatedAt: 1})
 	must(t, err)
-	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "theirs", ClientRequestID: "theirs", UserID: "u2", ProjectID: "p2", ClaudeSessionID: "c2", DefaultDeviceID: "d2", CreatedAt: 1}, nil, 10); err != nil {
+	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "theirs", ClientRequestID: "theirs", UserID: "u2", ProjectID: "p2", ClaudeSessionID: "c2", Model: providertest.Model, DefaultDeviceID: "d2", CreatedAt: 1}, nil, 10); err != nil {
 		t.Fatal(err)
 	}
 	now := f.clock.Now().UnixMilli()
@@ -273,7 +276,7 @@ func TestNonAdmittedCallRegistersNoJob(t *testing.T) {
 	must(t, err)
 	defer s2.Close()
 	j.dispatched("loose2")
-	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "later", ClientRequestID: "later", UserID: "u", ProjectID: "p", ClaudeSessionID: "c-later", DefaultDeviceID: "d", CreatedAt: 1}, nil, 10); err != nil {
+	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "later", ClientRequestID: "later", UserID: "u", ProjectID: "p", ClaudeSessionID: "c-later", Model: providertest.Model, DefaultDeviceID: "d", CreatedAt: 1}, nil, 10); err != nil {
 		t.Fatal(err)
 	}
 	now := f.clock.Now().UnixMilli()

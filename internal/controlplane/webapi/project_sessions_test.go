@@ -31,7 +31,7 @@ func wantDeleteError(t *testing.T, err error, code connect.Code, message string)
 
 func projectSession(t *testing.T, h *harness, projectID, id string) store.Session {
 	t.Helper()
-	sess := store.Session{ID: id, ClientRequestID: id, UserID: h.owner.ID, ProjectID: projectID, ClaudeSessionID: "claude-" + id, DefaultDeviceID: "d1", CreatedAt: h.clock.Load()}
+	sess := store.Session{ID: id, ClientRequestID: id, UserID: h.owner.ID, ProjectID: projectID, ClaudeSessionID: "claude-" + id, DefaultDeviceID: "d1", Model: testModel, CreatedAt: h.clock.Load()}
 	if _, err := h.st.CreateSession(t.Context(), sess, nil, 100); err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +52,7 @@ func sessionWorker(t *testing.T, h *harness, id string) store.Fence {
 	if err := h.st.CreateIdentity(ctx, store.Identity{ID: "w1", Kind: store.KindWorker, UserID: h.owner.ID, Name: "worker", MachineID: "machine", CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
+	h.leaseProvider(t, "w1")
 	lease, err := h.st.AcquireLease(ctx, store.LeaseRequest{SessionID: id, WorkerID: "w1", BootID: "boot", ConnID: "conn", Now: now, ExpiresAt: now + 60_000})
 	if err != nil {
 		t.Fatal(err)

@@ -59,6 +59,13 @@ const MAX_WAITING_OFFERS = 256;
 const FAILURE_BACKOFF_MS = 30_000;
 const MAX_FAILURE_BACKOFF_MS = 10 * 60_000;
 const MAX_BACKOFFS = 1024;
+/**
+ * How long a session's Offers wait after AcquireLease refused it as
+ * PROVIDER_UNAVAILABLE: fixed and short, since the control plane already
+ * stops offering a session a worker refused until something changes; this
+ * only keeps a disagreement from becoming a tight loop.
+ */
+const UNAVAILABLE_BACKOFF_MS = 2_000;
 const READY_POLL_MS = 1_000;
 /** How long shutdown still waits for releases in flight after its deadline. */
 const RELEASE_WAIT_MS = 5_000;
@@ -82,6 +89,8 @@ export class SessionPool {
   readonly #offers = new Map<string, number>();
   readonly #reoffered = new Set<string>();
   readonly #backoff = new Map<string, { until: number; delay: number }>();
+  /** Sessions refused as PROVIDER_UNAVAILABLE: until when their Offers wait. */
+  readonly #unavailable = new Map<string, number>();
   #readyWaiters = new Set<() => void>();
   #stopping = false;
   readonly #ended = new Set<Promise<unknown>>();
@@ -157,13 +166,31 @@ export class SessionPool {
     if (this.#stopping) return;
     const backoff = this.#backoff.get(id);
     if (backoff && backoff.until > performance.now()) return;
+    if (this.#waiting(id, performance.now())) {
+      // Admitted when the wait ends (#admit), not dropped.
+      if (event.case === "offer") this.#queueOffer(id);
+      return;
+    }
     if (this.held < this.#opts.maxSessions) {
       void this.#acquire(id);
     } else if (event.case === "offer") {
-      this.#offers.delete(id);
-      this.#offers.set(id, performance.now());
-      if (this.#offers.size > MAX_WAITING_OFFERS) this.#offers.delete(this.#offers.keys().next().value!);
+      this.#queueOffer(id);
     }
+  }
+
+  #queueOffer(id: string): void {
+    this.#offers.delete(id);
+    this.#offers.set(id, performance.now());
+    if (this.#offers.size > MAX_WAITING_OFFERS) this.#offers.delete(this.#offers.keys().next().value!);
+  }
+
+  /** Whether the session's Offers still wait after a PROVIDER_UNAVAILABLE refusal at now. */
+  #waiting(id: string, now: number): boolean {
+    const until = this.#unavailable.get(id);
+    if (until === undefined) return false;
+    if (until > now) return true;
+    this.#unavailable.delete(id);
+    return false;
   }
 
   /** Stops taking leases, releases every held one and waits, bounded in time. */
@@ -278,6 +305,11 @@ export class SessionPool {
           backoff = Math.min(backoff * 2, 2_000);
           continue;
         }
+        // PROVIDER_UNAVAILABLE: this worker's provider cannot run the session
+        // (none chosen, the model not offered, unreadable secrets); its Offers
+        // wait UNAVAILABLE_BACKOFF_MS, so a control plane that keeps offering
+        // it anyway costs one refusal per wait, not a loop.
+        if (code === Code.PROVIDER_UNAVAILABLE) this.#waitUnavailable(id);
         // PROVIDER_FULL: the provider's other sessions hold its leases; it is offered again later.
         if (code !== Code.NOT_OFFERED && code !== Code.STOPPED && code !== Code.PROVIDER_FULL) {
           this.#log.warn("AcquireLease rejected", { session_id: id, code: Code[code] ?? code, error: message.slice(0, 512) });
@@ -318,10 +350,7 @@ export class SessionPool {
     this.#log.info("session ended", { session_id: id, end });
     if (end === "failed") {
       // A session whose CLI keeps failing is not acquired again at once.
-      const delay = Math.min((this.#backoff.get(id)?.delay ?? FAILURE_BACKOFF_MS / 2) * 2, MAX_FAILURE_BACKOFF_MS);
-      this.#backoff.delete(id);
-      this.#backoff.set(id, { until: performance.now() + delay, delay });
-      if (this.#backoff.size > MAX_BACKOFFS) this.#backoff.delete(this.#backoff.keys().next().value!);
+      this.#backOff(id);
       this.#reoffered.delete(id);
     } else if (end === "released") {
       this.#backoff.delete(id);
@@ -332,11 +361,31 @@ export class SessionPool {
     this.#admit();
   }
 
+  /** Makes the session's Offers wait UNAVAILABLE_BACKOFF_MS, then admits a waiting one. */
+  #waitUnavailable(id: string): void {
+    this.#unavailable.delete(id);
+    this.#unavailable.set(id, performance.now() + UNAVAILABLE_BACKOFF_MS);
+    if (this.#unavailable.size > MAX_BACKOFFS) this.#unavailable.delete(this.#unavailable.keys().next().value!);
+    // A little after the wait ends: a timer may fire a fraction of a
+    // millisecond early against performance.now().
+    const timer = setTimeout(() => this.#admit(), UNAVAILABLE_BACKOFF_MS + 5);
+    (timer as { unref?: () => void }).unref?.();
+  }
+
+  /** Ignores the session's Offers for a while, doubling each time it is called again. */
+  #backOff(id: string): void {
+    const delay = Math.min((this.#backoff.get(id)?.delay ?? FAILURE_BACKOFF_MS / 2) * 2, MAX_FAILURE_BACKOFF_MS);
+    this.#backoff.delete(id);
+    this.#backoff.set(id, { until: performance.now() + delay, delay });
+    if (this.#backoff.size > MAX_BACKOFFS) this.#backoff.delete(this.#backoff.keys().next().value!);
+  }
+
   #admit(): void {
     if (this.#stopping) return;
     const now = performance.now();
     for (const [id, at] of this.#offers) {
       if (this.held >= this.#opts.maxSessions) return;
+      if (now - at <= OFFER_MS && this.#waiting(id, now)) continue; // admitted when its wait ends
       this.#offers.delete(id);
       if (now - at > OFFER_MS || this.has(id)) continue;
       const backoff = this.#backoff.get(id);

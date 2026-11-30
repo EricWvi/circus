@@ -4,11 +4,26 @@ import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 
 import { errorMessage, isApiError } from "@/api/errors"
-import { AGENT_ANSWER_WAIT_MS, answeredReport, useSetWorkerAgent, useWorkerAgentStates } from "@/api/hooks"
+import {
+  AGENT_ANSWER_WAIT_MS,
+  answeredReport,
+  useModelProviders,
+  useSetWorkerAgent,
+  useSetWorkerAgentProvider,
+  useWorkerAgentStates,
+} from "@/api/hooks"
 import type { AgentKind, AgentState, Worker, WorkerAgent } from "@/api/types"
 import { InfoTip } from "@/components/info-tip"
 import { AgentMark } from "@/components/model-providers/provider-agent"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   Dialog,
   DialogClose,
@@ -29,10 +44,12 @@ import {
   agentOf,
   formatBytes,
   installProgress,
+  needsProvider,
   installs,
   pendingWish,
   shownError,
   shownState,
+  usesProvider,
   type AgentAction,
   type AgentContext,
 } from "@/lib/agents"
@@ -151,6 +168,9 @@ const isSideAction = (action: AgentAction): action is SideAction =>
  * The others undo or take back, and come out on hover or focus.
  */
 const shownAtOnce = (action: SideAction) => action === "update"
+
+/** The edge of a chip whose agent has no provider yet: it can't run sessions. */
+const NO_PROVIDER = "border-amber-600/70 dark:border-amber-400/60"
 
 /** The chip's edge and text, by what it shows. */
 const LOOKS: Partial<Record<AgentState, string>> = {
@@ -273,14 +293,27 @@ function AgentItem({ worker, agent: a, alerts }: { worker: Worker; agent: Worker
   const actions = agentActions(a, ctx)
   const dialog = agentDialog(a, ctx)
   const side = dialog ? [] : actions.filter(isSideAction)
+  // The provider: chosen beside the chip (not in a dialog's chip), and
+  // asked for at once while there is none.
+  const providers = useModelProviders()
+  const missingProvider = needsProvider(a)
+  const providerName = !usesProvider(a)
+    ? ""
+    : (providers.data?.find((p) => p.providerId === a.providerId)?.name ?? "")
+  const choosesProvider = usesProvider(a) && !dialog
   // An offline worker's "installing" or "uninstalling" is an old report, not work under way.
   const working = worker.online && (a.state === "installing" || a.state === "uninstalling")
   const version =
     a.state === "installing" ? a.targetVersion : state === "installed" || state === "outdated" || state === "uninstalling" ? a.installedVersion : ""
   const stateText = t(`devices.agents.states.${state}`)
-  const label = version
+  const baseLabel = version
     ? t("devices.agents.chipLabelVersion", { agent: name, state: stateText, version })
     : t("devices.agents.chipLabel", { agent: name, state: stateText })
+  const label = missingProvider
+    ? t("devices.agents.provider.chipLabelNone", { label: baseLabel })
+    : providerName
+      ? t("devices.agents.provider.chipLabel", { label: baseLabel, provider: providerName })
+      : baseLabel
   const progress = a.state === "installing" ? progressTexts(a) : null
 
   // What doesn't fit in the chip: in its dialog, or else in a tooltip.
@@ -304,6 +337,17 @@ function AgentItem({ worker, agent: a, alerts }: { worker: Worker; agent: Worker
       {/* Outdated is said by more than the colour; the chip's name says it in words. */}
       {state === "outdated" && <TriangleAlertIcon className="size-3 text-amber-700 dark:text-amber-400" aria-hidden />}
       {state === "failed" && <span className="text-destructive">{t("devices.agents.installFailed")}</span>}
+      {missingProvider ? (
+        <span className="truncate text-amber-700 dark:text-amber-400" data-no-provider>
+          {t("devices.agents.provider.none")}
+        </span>
+      ) : (
+        providerName && (
+          <span className="truncate text-muted-foreground" data-provider-name>
+            {providerName}
+          </span>
+        )
+      )}
       {working || pending || (wish && worker.online) ? (
         <Spinner className="size-3" aria-hidden />
       ) : (
@@ -333,6 +377,18 @@ function AgentItem({ worker, agent: a, alerts }: { worker: Worker; agent: Worker
     </Button>
   )
 
+  const providerButton = (
+    <ProviderMenu
+      key="provider"
+      worker={worker}
+      agent={a.agent}
+      name={name}
+      providerId={a.providerId}
+      alerts={alerts}
+      urgent={missingProvider}
+    />
+  )
+
   let body: ReactNode
   if (dialog) {
     body = (
@@ -351,6 +407,7 @@ function AgentItem({ worker, agent: a, alerts }: { worker: Worker; agent: Worker
           FOCUS,
           "group cursor-pointer transition-colors hover:bg-muted aria-disabled:cursor-not-allowed",
           LOOKS[state],
+          missingProvider && state !== "failed" && NO_PROVIDER,
         )}
         onClick={(event) => pressChip(dialog, event.currentTarget, event.detail)}
       >
@@ -362,7 +419,7 @@ function AgentItem({ worker, agent: a, alerts }: { worker: Worker; agent: Worker
       // Where the buttons don't fit beside the name (a narrow phone, with
       // Update and Uninstall both out), they go to a second line of the chip
       // rather than cut the name short.
-      <div className={cn(CHIP, "group/chip h-auto min-h-6 flex-wrap", LOOKS[state])}>
+      <div className={cn(CHIP, "group/chip h-auto min-h-6 flex-wrap", LOOKS[state], missingProvider && state !== "failed" && NO_PROVIDER)}>
         {details.length > 0 ? (
           <InfoTip content={<Lines lines={details} />} contentClassName="max-w-64" side="top" align="start">
             <button
@@ -370,18 +427,29 @@ function AgentItem({ worker, agent: a, alerts }: { worker: Worker; agent: Worker
               type="button"
               aria-label={label}
               aria-describedby={described}
-              className={cn(FACE, FOCUS, "cursor-default", side.length > 0 && "pr-1")}
+              className={cn(FACE, FOCUS, "cursor-default", (side.length > 0 || choosesProvider) && "pr-1")}
             >
               {face}
             </button>
           </InfoTip>
         ) : (
-          <span className={cn(FACE, side.length > 0 && "pr-1")}>{face}</span>
+          <span className={cn(FACE, (side.length > 0 || choosesProvider) && "pr-1")}>{face}</span>
         )}
         {side.some(shownAtOnce) && (
           <span className="flex items-center pr-0.5">{side.filter(shownAtOnce).map(sideButton)}</span>
         )}
-        {side.some((action) => !shownAtOnce(action)) && <Reveal>{side.filter((action) => !shownAtOnce(action)).map(sideButton)}</Reveal>}
+        {(choosesProvider || side.some((action) => !shownAtOnce(action))) && (
+          // Both folds at the chip's end together, also on a line of their own.
+          <span className="ml-auto flex items-center">
+            {/* A fold of its own, out at once while no provider is chosen: the
+                button stays the same element when the first one is, so it
+                keeps focus and its request's state. */}
+            {choosesProvider && <Reveal shown={missingProvider}>{providerButton}</Reveal>}
+            {side.some((action) => !shownAtOnce(action)) && (
+              <Reveal>{side.filter((action) => !shownAtOnce(action)).map(sideButton)}</Reveal>
+            )}
+          </span>
+        )}
         {a.state === "installing" && <ProgressLine agent={a} name={name} live={worker.online} />}
       </div>
     )
@@ -515,19 +583,120 @@ function AgentItem({ worker, agent: a, alerts }: { worker: Worker; agent: Worker
 }
 
 /**
+ * The Provider button beside a chip, and the menu it opens: the user's
+ * providers of the agent's kind, one of them chosen. There is no way back
+ * to none. A failure shows under the chips until the next choice.
+ */
+function ProviderMenu({
+  worker,
+  agent,
+  name,
+  providerId,
+  alerts,
+  urgent,
+}: {
+  worker: Worker
+  agent: AgentKind
+  name: string
+  providerId: string
+  alerts: HTMLElement | null
+  /** None is chosen: the button stands out. */
+  urgent: boolean
+}) {
+  const { t } = useTranslation()
+  const providers = useModelProviders()
+  const set = useSetWorkerAgentProvider(worker.workerId, agent)
+  const failure = set.error && providerErrorMessage(set.error)
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="xs"
+            aria-label={t("devices.agents.provider.buttonLabel", { agent: name, worker: worker.name })}
+            aria-busy={set.isPending || undefined}
+            data-provider-button
+            className={cn(
+              "h-5 px-1 focus-visible:ring-2 focus-visible:ring-inset",
+              urgent ? "text-amber-700 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-300" : "text-muted-foreground",
+            )}
+          >
+            {set.isPending && <Spinner className="size-3" aria-hidden />}
+            {t("devices.agents.provider.button")}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-64 max-w-[calc(100vw-2rem)]">
+          <DropdownMenuLabel className="text-xs text-muted-foreground">
+            {t("devices.agents.provider.menuTitle", { agent: name })}
+          </DropdownMenuLabel>
+          {providers.data?.length === 0 ? (
+            <p className="px-2 pb-1.5 text-xs text-muted-foreground">
+              {t("devices.agents.provider.noProviders", { agent: name })}
+            </p>
+          ) : (
+            <DropdownMenuRadioGroup
+              value={providerId}
+              onValueChange={(next) => {
+                if (next === providerId || set.isPending) return
+                set.mutate({ providerId: next })
+              }}
+            >
+              {providers.data?.map((p) => (
+                <DropdownMenuRadioItem key={p.providerId} value={p.providerId} className="text-xs">
+                  <span className="truncate">{p.name}</span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          )}
+          {providers.isPending && (
+            <span className="flex px-2 py-1.5">
+              <Spinner className="size-3" aria-label={t("common.loading")} />
+            </span>
+          )}
+          <p className="max-w-60 px-2 pt-1 pb-1.5 text-xs text-muted-foreground">
+            {urgent ? t("devices.agents.provider.noneHint", { agent: name }) : t("devices.agents.provider.note")}
+          </p>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {failure &&
+        alerts &&
+        createPortal(
+          <p role="alert" className="text-xs text-destructive">
+            {failure}
+          </p>,
+          alerts,
+        )}
+    </>
+  )
+}
+
+/** Why choosing a provider failed, as one line. */
+function providerErrorMessage(error: unknown): string {
+  if (isApiError(error, "not_found")) return i18n.t("devices.agents.provider.gone")
+  return errorMessage(error)
+}
+
+/**
  * The chip's actions, folded away until the chip is hovered or has focus
  * inside (a folded button still takes focus, which unfolds it); always out
- * where nothing hovers. Unfolding widens the chip from its end; on a line
- * of its own (a narrow chip wraps) it keeps to the right.
+ * where nothing hovers, and while `shown`. Unfolding widens the chip from its end; on a line
+ * of its own (a narrow chip wraps) its container keeps it to the right.
  */
-function Reveal({ children }: { children: ReactNode }) {
+function Reveal({ shown = false, children }: { shown?: boolean; children: ReactNode }) {
   return (
     <span
+      data-reveal={shown ? "shown" : "folded"}
       className={cn(
-        "ml-auto grid grid-cols-[minmax(0,0fr)] opacity-0 transition-[grid-template-columns,opacity] duration-200 ease-out motion-reduce:transition-none",
-        "group-hover/chip:grid-cols-[minmax(0,1fr)] group-hover/chip:opacity-100",
-        "group-focus-within/chip:grid-cols-[minmax(0,1fr)] group-focus-within/chip:opacity-100",
-        "[@media(hover:none)]:grid-cols-[minmax(0,1fr)] [@media(hover:none)]:opacity-100",
+        "grid transition-[grid-template-columns,opacity] duration-200 ease-out motion-reduce:transition-none",
+        shown
+          ? "grid-cols-[minmax(0,1fr)] opacity-100"
+          : [
+              "grid-cols-[minmax(0,0fr)] opacity-0",
+              "group-hover/chip:grid-cols-[minmax(0,1fr)] group-hover/chip:opacity-100",
+              "group-focus-within/chip:grid-cols-[minmax(0,1fr)] group-focus-within/chip:opacity-100",
+              "[@media(hover:none)]:grid-cols-[minmax(0,1fr)] [@media(hover:none)]:opacity-100",
+            ],
       )}
     >
       <span className="min-w-0 overflow-hidden">

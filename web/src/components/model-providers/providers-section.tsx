@@ -1,9 +1,11 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { KeyRoundIcon, PlusIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react"
 import { memo, useImperativeHandle, useRef, useState, type Ref } from "react"
 import { useTranslation } from "react-i18next"
 
 import { isApiError } from "@/api/errors"
 import { useDeleteModelProvider, useModelProviders, useWorkers } from "@/api/hooks"
+import { queryKeys } from "@/api/query-client"
 import type { ModelProvider, Worker } from "@/api/types"
 import { AgentMark } from "@/components/model-providers/provider-agent"
 import { ProviderForm } from "@/components/model-providers/provider-dialog"
@@ -22,6 +24,7 @@ import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/comp
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { useReturnFocus } from "@/hooks/use-return-focus"
+import { i18n } from "@/i18n/i18n"
 import { maskedSecret, providerErrorMessage } from "@/lib/model-provider-form"
 
 /** What the provider dialog shows: a new provider, or one to edit. */
@@ -36,18 +39,15 @@ export interface ProvidersSectionHandle {
  * The signed-in user's model providers, a section of the devices page:
  * list, edit, delete, and add (from the page's Add menu through `ref`, or
  * the empty state). Memoized, with stable props: the page's renders (each
- * change of the devices) leave it, and its dialogs, alone. `onAddWorker`
- * opens the page's add dialog for a worker, from `trigger` (where focus
- * returns); `fallbackFocus` is where focus goes once a dialog's opener is
- * gone and the empty state isn't there either.
+ * change of the devices) leave it, and its dialogs, alone.
+ * `fallbackFocus` is where focus goes once a dialog's opener is gone and
+ * the empty state isn't there either.
  */
 export const ProvidersSection = memo(function ProvidersSection({
   ref,
-  onAddWorker,
   fallbackFocus,
 }: {
   ref?: Ref<ProvidersSectionHandle>
-  onAddWorker: (trigger: HTMLElement | null) => void
   fallbackFocus: () => HTMLElement | null
 }) {
   const { t } = useTranslation()
@@ -75,13 +75,6 @@ export const ProvidersSection = memo(function ProvidersSection({
   const openDelete = (next: ModelProvider, trigger: HTMLElement) => {
     focus.opened(trigger)
     setDeleting(next)
-  }
-  // The form has no workers to offer: it closes for the add dialog, which
-  // returns focus to the form's opener.
-  const addWorker = () => {
-    const opener = focus.handOff()
-    closeForm()
-    onAddWorker(opener)
   }
   // The provider as the server has it now; undefined once it is gone.
   const reload = async (providerId: string) => {
@@ -155,7 +148,6 @@ export const ProvidersSection = memo(function ProvidersSection({
               providers={providers.data ?? []}
               onDone={closeForm}
               reload={reload}
-              onAddWorker={addWorker}
             />
           )}
         </DialogContent>
@@ -203,11 +195,6 @@ function ProviderRow({
         {/* Only Claude Code has providers so far. */}
         <AgentMark agent="claude_code" className="size-4" />
         <span className="truncate text-sm font-medium">{provider.name}</span>
-        {provider.isDefault && (
-          <span className="shrink-0 border px-1.5 text-xs leading-5 text-muted-foreground">
-            {t("providers.defaultMark")}
-          </span>
-        )}
         <span className="flex-1" />
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{sessions}</span>
         <Button variant="ghost" size="sm" aria-label={t("providers.editFor", { name: provider.name })} onClick={(e) => onEdit(e.currentTarget)}>
@@ -278,9 +265,14 @@ function DeleteDialog({
     setShown(provider)
     remove.reset()
   }
+  // A refusal is told once the lists are read again: the provider as the
+  // list has it now, and the workers as last read (subscribing to them would
+  // render the dialog again with every poll of their list).
+  const providers = useModelProviders()
+  const queryClient = useQueryClient()
+  const current = providers.data?.find((p) => p.providerId === shown?.providerId) ?? shown
   const error =
-    remove.error &&
-    (isApiError(remove.error, "failed_precondition") ? t("providers.deleteBlocked") : providerErrorMessage(remove.error))
+    remove.error && deleteErrorMessage(remove.error, current, queryClient.getQueryData<Worker[]>(queryKeys.workers))
   return (
     <Dialog open={provider !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent showCloseButton={false} onCloseAutoFocus={onCloseAutoFocus}>
@@ -320,6 +312,18 @@ function DeleteDialog({
       </DialogContent>
     </Dialog>
   )
+}
+
+/**
+ * Why a delete failed. Refused while in use: the workers that use the
+ * provider are named, as the user has to choose another one for them
+ * first; with none, sessions still hold leases with it.
+ */
+function deleteErrorMessage(error: unknown, provider: ModelProvider | null, workers: Worker[] | undefined): string {
+  if (!isApiError(error, "failed_precondition")) return providerErrorMessage(error)
+  const names = (provider?.workerIds ?? []).map((id) => workers?.find((w) => w.workerId === id)?.name ?? id)
+  if (names.length === 0) return i18n.t("providers.deleteBlocked")
+  return i18n.t("providers.deleteInUse", { count: names.length, workers: names.join(i18n.t("common.listSeparator")) })
 }
 
 function LoadingList() {

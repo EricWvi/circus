@@ -128,7 +128,23 @@ type fixture struct {
 
 type option func(*sessions.Config)
 
+// newFixture is a fixture whose workers' Claude Code uses provider
+// baseProvider, which offers the fixture sessions' model.
 func newFixture(t *testing.T, opts ...option) *fixture {
+	t.Helper()
+	return newFixtureWith(t, true, opts...)
+}
+
+// newBareFixture is a fixture whose workers chose no provider.
+func newBareFixture(t *testing.T, opts ...option) *fixture {
+	t.Helper()
+	return newFixtureWith(t, false, opts...)
+}
+
+// baseProvider is the provider newFixture's workers use.
+const baseProvider = "base"
+
+func newFixtureWith(t *testing.T, withProvider bool, opts ...option) *fixture {
 	t.Helper()
 	baseline := goleak.IgnoreCurrent()
 	t.Cleanup(func() { goleak.VerifyNone(t, baseline) })
@@ -169,7 +185,17 @@ func newFixture(t *testing.T, opts ...option) *fixture {
 	for _, o := range opts {
 		o(&cfg)
 	}
+	if cfg.Secrets == nil {
+		cfg.Secrets = newBox(t, testKey)
+	}
 	f.cfg = cfg
+	if withProvider {
+		f.storeProvider(cfg.Secrets, baseProvider, 0)
+		for _, w := range f.workers {
+			_, err := st.SetWorkerAgentProvider(ctx, f.user.ID, w.Identity.ID, store.AgentClaudeCode, baseProvider)
+			must(t, err)
+		}
+	}
 	f.serve()
 	t.Cleanup(func() {
 		f.srv.Close()

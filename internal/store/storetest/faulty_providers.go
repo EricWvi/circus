@@ -29,7 +29,7 @@ func (o *faultyOps) CountProviderLeases(ctx context.Context, providerID string, 
 	err = o.read(ctx, func(x store.Ops) error { v, err = x.CountProviderLeases(ctx, providerID, now); return err })
 	return
 }
-func (o *faultyOps) SetSessionProvider(ctx context.Context, sessionID, providerID string, at int64) (v store.SessionProviderSet, err error) {
-	err = o.write(ctx, func(x store.Ops) error { v, err = x.SetSessionProvider(ctx, sessionID, providerID, at); return err })
+func (o *faultyOps) SetSessionModel(ctx context.Context, sessionID string, model, effort *string, at int64) (v store.SessionModelSet, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, err = x.SetSessionModel(ctx, sessionID, model, effort, at); return err })
 	return
 }

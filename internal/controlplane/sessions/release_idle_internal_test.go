@@ -81,48 +81,52 @@ func TestAskable(t *testing.T) {
 	}
 }
 
-// TestRunnable: a waiting session counts as demand only while a live,
-// attached connection of its user and of its worker's current boot may run
-// it (pin and local mode honoured, the session's agent installed and
-// wanted there) and the provider is assigned to that worker.
+// TestRunnable: a waiting session counts as demand for provider p only
+// while a live, attached connection of its user and of its worker's
+// current boot may run it (pin and local mode honoured, the session's
+// agent installed and wanted there) and that worker's provider for the
+// agent is p.
 func TestRunnable(t *testing.T) {
-	allowed := gate{provider: "p", workers: map[string]bool{"w1": true}}
 	cases := []struct {
 		name   string
 		mutate func(s *Service, e *entry, c *Conn)
-		g      gate
+		p      string
 		ok     bool
 	}{
-		{"runnable", nil, allowed, true},
-		{"worker not assigned", nil, gate{provider: "p", workers: map[string]bool{"w2": true}}, false},
-		{"not attached", func(_ *Service, _ *entry, c *Conn) { c.attached = false }, allowed, false},
-		{"closed", func(_ *Service, _ *entry, c *Conn) { c.closed = true }, allowed, false},
-		{"stale boot", func(s *Service, _ *entry, _ *Conn) { s.boots["w1"] = bootRec{boot: "b2"} }, allowed, false},
-		{"another user", func(_ *Service, e *entry, _ *Conn) { e.user = "u2" }, allowed, false},
-		{"pinned elsewhere", func(_ *Service, e *entry, _ *Conn) { e.pin = "w2" }, allowed, false},
-		{"pinned here", func(_ *Service, e *entry, _ *Conn) { e.pin = "w1" }, allowed, true},
-		{"local-only connection, session not local", func(_ *Service, _ *entry, c *Conn) { c.localOnly = true }, allowed, false},
-		{"agent not installed", func(s *Service, _ *entry, _ *Conn) { s.agents["w1"] = agentView{} }, allowed, false},
-		{"agent not wanted", func(s *Service, _ *entry, _ *Conn) {
-			v := s.agents["w1"]
-			v.agents.Agents[0].Wanted = false
-			s.agents["w1"] = v
-		}, allowed, false},
+		{"runnable", nil, "p", true},
+		{"the worker uses another provider", nil, "q", false},
+		{"the worker chose none", func(s *Service, _ *entry, _ *Conn) { s.agents["w1"].agents.Agents[0].ProviderID = "" }, "p", false},
+		{"not attached", func(_ *Service, _ *entry, c *Conn) { c.attached = false }, "p", false},
+		{"closed", func(_ *Service, _ *entry, c *Conn) { c.closed = true }, "p", false},
+		{"stale boot", func(s *Service, _ *entry, _ *Conn) { s.boots["w1"] = bootRec{boot: "b2"} }, "p", false},
+		{"another user", func(_ *Service, e *entry, _ *Conn) { e.user = "u2" }, "p", false},
+		{"pinned elsewhere", func(_ *Service, e *entry, _ *Conn) { e.pin = "w2" }, "p", false},
+		{"pinned here", func(_ *Service, e *entry, _ *Conn) { e.pin = "w1" }, "p", true},
+		{"local-only connection, session not local", func(_ *Service, _ *entry, c *Conn) { c.localOnly = true }, "p", false},
+		{"agent not installed", func(s *Service, _ *entry, _ *Conn) { s.agents["w1"] = agentView{} }, "p", false},
+		{"agent not wanted", func(s *Service, _ *entry, _ *Conn) { s.agents["w1"].agents.Agents[0].Wanted = false }, "p", false},
 	}
 	for _, tc := range cases {
 		c := &Conn{id: "c1", workerID: "w1", bootID: "b1", userID: "u1", attached: true}
-		installed := store.AgentStatus{Agent: store.AgentClaudeCode, State: store.AgentInstalled, InstalledVersion: "1", TargetVersion: "1"}
 		s := &Service{conns: map[string]*Conn{"c1": c}, boots: map[string]bootRec{"w1": {boot: "b1"}},
-			agents: map[string]agentView{"w1": {agents: store.WorkerAgents{WorkerID: "w1", Agents: []store.WorkerAgent{{
-				WorkerID: "w1", Agent: store.AgentClaudeCode, Status: installed, Wished: true, Wanted: true, WantedVersion: "1"}}}}}}
+			agents: map[string]agentView{"w1": installedView("w1", "p")}}
 		e := &entry{user: "u1", agent: store.AgentClaudeCode}
 		if tc.mutate != nil {
 			tc.mutate(s, e, c)
 		}
-		if got := s.runnable(e, tc.g); got != tc.ok {
+		if got := s.runnable(e, tc.p); got != tc.ok {
 			t.Errorf("%s: runnable = %v, want %v", tc.name, got, tc.ok)
 		}
 	}
+}
+
+// installedView is worker's view with Claude Code installed, wanted and
+// using provider.
+func installedView(worker, provider string) agentView {
+	installed := store.AgentStatus{Agent: store.AgentClaudeCode, State: store.AgentInstalled, InstalledVersion: "1", TargetVersion: "1"}
+	return agentView{agents: store.WorkerAgents{WorkerID: worker, Agents: []store.WorkerAgent{{
+		WorkerID: worker, Agent: store.AgentClaudeCode, Status: installed, Wished: true, Wanted: true, WantedVersion: "1",
+		ProviderID: provider}}}}
 }
 
 // TestDetachVoidsRequests: when a connection's hint stream ends, the

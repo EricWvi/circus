@@ -63,12 +63,12 @@ func (f *fixture) noReleaseIdle(c *wc.Client, ev wc.Events) {
 	}
 }
 
-// heldIdle offers, acquires and runs one turn of a new session id under
-// provider p on c, leaving it idle with its lease held; it returns the
-// epoch.
-func (f *fixture) heldIdle(c *wc.Client, ev wc.Events, id, p string) uint64 {
+// heldIdle offers, acquires and runs one turn of a new session id on c
+// (under the provider c's worker uses), leaving it idle with its lease
+// held; it returns the epoch.
+func (f *fixture) heldIdle(c *wc.Client, ev wc.Events, id string) uint64 {
 	f.t.Helper()
-	f.providerSession(id, p, -1)
+	f.session(id, -1)
 	f.input(id, "1", store.InputNormal)
 	offerTo(f.t, ev, id)
 	epoch := acquire(f.t, c, id)
@@ -83,13 +83,13 @@ func (f *fixture) heldIdle(c *wc.Client, ev wc.Events, id, p string) uint64 {
 func TestReleaseIdleForProviderFull(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
-	p := f.provider(box, "prov", 1, 0)
+	f.provider(box, "prov", 1, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	epoch := f.heldIdle(c0, ev0, "a", p.ID)
+	epoch := f.heldIdle(c0, ev0, "a")
 	f.noReleaseIdle(c0, ev0)
 
-	f.providerSession("b", p.ID, -1)
+	f.session("b", -1)
 	f.input("b", "1", store.InputNormal)
 	f.waitReason("b", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
 	r := f.releaseIdle(c0, ev0)
@@ -110,17 +110,17 @@ func TestReleaseIdleForProviderFull(t *testing.T) {
 func TestReleaseIdleSkipsBusy(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
-	p := f.provider(box, "prov", 1, 0)
+	f.provider(box, "prov", 1, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	f.providerSession("a", p.ID, -1)
+	f.session("a", -1)
 	f.input("a", "1", store.InputNormal)
 	offerTo(t, ev0, "a")
 	epoch := acquire(t, c0, "a")
 	ins := call(t, c0, wc.TakeInputs("a", epoch)).GetInputs().GetInputs()
 	call(t, c0, wc.Started("a", epoch, 1, circusv1.TurnOrigin_TURN_ORIGIN_INPUT))
 
-	f.providerSession("b", p.ID, -1)
+	f.session("b", -1)
 	f.input("b", "1", store.InputNormal)
 	f.waitReason("b", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
 	f.noReleaseIdle(c0, ev0)
@@ -147,11 +147,11 @@ func TestReleaseIdleSkipsBusy(t *testing.T) {
 func TestReleaseIdleInputRace(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
-	p := f.provider(box, "prov", 1, 0)
+	f.provider(box, "prov", 1, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	epoch := f.heldIdle(c0, ev0, "a", p.ID)
-	f.providerSession("b", p.ID, -1)
+	epoch := f.heldIdle(c0, ev0, "a")
+	f.session("b", -1)
 	f.input("b", "1", store.InputNormal)
 	f.releaseIdle(c0, ev0)
 
@@ -210,14 +210,14 @@ func TestReleaseIdleAsManyAsNeeded(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
 	sessions.DisableFallback(f.svc)
-	p := f.provider(box, "prov", 2, 0)
+	f.provider(box, "prov", 2, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	e1 := f.heldIdle(c0, ev0, "a1", p.ID)
+	e1 := f.heldIdle(c0, ev0, "a1")
 	f.clk.Advance(time.Second)
-	e2 := f.heldIdle(c0, ev0, "a2", p.ID)
+	e2 := f.heldIdle(c0, ev0, "a2")
 
-	f.providerSession("b1", p.ID, -1)
+	f.session("b1", -1)
 	f.input("b1", "1", store.InputNormal)
 	if r := f.releaseIdle(c0, ev0); r.GetSessionId() != "a1" || r.GetEpoch() != e1 {
 		t.Fatalf("first request %v", r)
@@ -233,7 +233,7 @@ func TestReleaseIdleAsManyAsNeeded(t *testing.T) {
 		t.Fatalf("request after the timeout %v", r)
 	}
 	// A second waiting session: a1 again (a2's request is outstanding).
-	f.providerSession("b2", p.ID, -1)
+	f.session("b2", -1)
 	f.input("b2", "1", store.InputNormal)
 	if r := f.releaseIdle(c0, ev0); r.GetSessionId() != "a1" {
 		t.Fatalf("request for the second waiting session %v", r)
@@ -249,27 +249,28 @@ func TestReleaseIdleAsManyAsNeeded(t *testing.T) {
 	}
 }
 
-// TestReleaseIdleNotForOtherProviders: leases without a provider, or of
-// another provider, are never asked back.
+// TestReleaseIdleNotForOtherProviders: leases of other providers are
+// never asked back.
 func TestReleaseIdleNotForOtherProviders(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
-	p := f.provider(box, "prov", 1, 0)
+	p := f.provider(box, "prov", 1)
 	other := f.provider(box, "other", 0, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	f.heldIdle(c0, ev0, "o", other.ID)
-	f.session("local", -1)
-	f.input("local", "1", store.InputNormal)
-	offerTo(t, ev0, "local")
-	le := acquire(t, c0, "local")
-	turn(t, c0, "local", le, 1)
-	ea := f.heldIdle(c0, ev0, "a", p.ID)
+	f.heldIdle(c0, ev0, "o")
+	f.use(baseProvider, 0)
+	f.heldIdle(c0, ev0, "base")
+	f.use(p.ID, 0)
+	ea := f.heldIdle(c0, ev0, "a")
+	if f.lease("o").ProviderID != other.ID || f.lease("base").ProviderID != baseProvider {
+		t.Fatalf("leases %+v %+v", f.lease("o"), f.lease("base"))
+	}
 	// a turns busy: b waits, and nothing else is asked.
 	f.input("a", "2", store.InputNormal)
 	call(t, c0, wc.TakeInputs("a", ea))
 	call(t, c0, wc.Started("a", ea, 2, circusv1.TurnOrigin_TURN_ORIGIN_INPUT))
-	f.providerSession("b", p.ID, -1)
+	f.session("b", -1)
 	f.input("b", "1", store.InputNormal)
 	f.waitReason("b", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
 	f.noReleaseIdle(c0, ev0)
@@ -277,19 +278,19 @@ func TestReleaseIdleNotForOtherProviders(t *testing.T) {
 }
 
 // TestReleaseIdleOnlyForRunnableWaiters: a waiter pinned to a worker with
-// no connection could not take a freed lease, so nothing is asked back
-// for it; once its worker attaches, the idle lease is asked back and the
-// waiter runs there.
+// no connection could not take a freed lease (it waits as WORKER_OFFLINE),
+// so nothing is asked back for it; once its worker attaches, it waits as
+// PROVIDER_FULL, the idle lease is asked back and the waiter runs there.
 func TestReleaseIdleOnlyForRunnableWaiters(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
-	p := f.provider(box, "prov", 1, 0, 1)
+	f.provider(box, "prov", 1, 0, 1)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	epoch := f.heldIdle(c0, ev0, "a", p.ID)
-	f.providerSession("b", p.ID, 1)
+	epoch := f.heldIdle(c0, ev0, "a")
+	f.session("b", 1)
 	f.input("b", "1", store.InputNormal)
-	f.waitReason("b", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
+	f.waitReason("b", circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE)
 	f.noReleaseIdle(c0, ev0)
 	// Re-derived and looked at again by the fallback: still nothing.
 	f.svc.Wake("b")
@@ -298,6 +299,7 @@ func TestReleaseIdleOnlyForRunnableWaiters(t *testing.T) {
 
 	c1 := f.dial(1, "b1")
 	ev1 := f.attach(c1, 8)
+	f.waitReason("b", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
 	if r := f.releaseIdle(c0, ev0); r.GetSessionId() != "a" || r.GetEpoch() != epoch {
 		t.Fatalf("release request %v", r)
 	}
@@ -313,10 +315,10 @@ func TestReleaseIdleOnlyForRunnableWaiters(t *testing.T) {
 func TestReleaseIdleWaitsForPendingReasons(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
-	p := f.provider(box, "prov", 1, 0)
+	f.provider(box, "prov", 1, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	epoch := f.heldIdle(c0, ev0, "a", p.ID)
+	epoch := f.heldIdle(c0, ev0, "a")
 	f.restart()
 	<-c0.Done()
 	c1 := f.redial("b0", 1)
@@ -325,7 +327,7 @@ func TestReleaseIdleWaitsForPendingReasons(t *testing.T) {
 	}
 	ev1 := f.attach(c1, 8)
 	call(t, c1, wc.TakeInputs("a", epoch))
-	f.providerSession("b", p.ID, -1)
+	f.session("b", -1)
 	f.input("b", "1", store.InputNormal)
 	f.waitReason("b", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
 	f.noReleaseIdle(c1, ev1)
@@ -343,11 +345,11 @@ func TestReleaseIdleVoidedByTurn(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
 	sessions.DisableFallback(f.svc)
-	p := f.provider(box, "prov", 1, 0)
+	f.provider(box, "prov", 1, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	epoch := f.heldIdle(c0, ev0, "a", p.ID)
-	f.providerSession("b", p.ID, -1)
+	epoch := f.heldIdle(c0, ev0, "a")
+	f.session("b", -1)
 	f.input("b", "1", store.InputNormal)
 	f.releaseIdle(c0, ev0)
 	f.input("a", "2", store.InputNormal)
@@ -366,15 +368,15 @@ func TestReleaseIdleRebindAndClose(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
 	sessions.DisableFallback(f.svc)
-	p := f.provider(box, "prov", 2, 0)
+	f.provider(box, "prov", 2, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	e1 := f.heldIdle(c0, ev0, "a1", p.ID)
+	e1 := f.heldIdle(c0, ev0, "a1")
 	f.clk.Advance(time.Second)
 	c1 := f.dial(0, "b0")
 	ev1 := f.attach(c1, 8)
-	e2 := f.heldIdle(c1, ev1, "a2", p.ID)
-	f.providerSession("b", p.ID, -1)
+	e2 := f.heldIdle(c1, ev1, "a2")
+	f.session("b", -1)
 	f.input("b", "1", store.InputNormal)
 	if r := f.releaseIdle(c0, ev0); r.GetSessionId() != "a1" {
 		t.Fatalf("first request %v", r)
@@ -411,15 +413,15 @@ func TestReleaseIdleTriggers(t *testing.T) {
 		t.Run(how, func(t *testing.T) {
 			box := newBox(t, testKey)
 			f := newFixture(t, withSecrets(box))
-			p := f.provider(box, "prov", 1, 0)
+			f.provider(box, "prov", 1, 0)
 			c0 := f.dial(0, "b0")
 			// One session per connection: with it full, the fallback's
 			// rescan of the user stops at once, so only the fallback's
 			// own look at the waiting sessions asks the lease back.
 			ev0 := f.attach(c0, 1)
-			epoch := f.heldIdle(c0, ev0, "a", p.ID)
+			epoch := f.heldIdle(c0, ev0, "a")
 			call(t, c0, wc.Patch("a", epoch, &circusv1.PatchSessionState{BgtasksStarted: []*circusv1.PatchSessionState_BackgroundTask{{TaskId: "t1", Kind: "agent"}}}))
-			f.providerSession("b", p.ID, -1)
+			f.session("b", -1)
 			f.input("b", "1", store.InputNormal)
 			f.waitReason("b", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
 			f.noReleaseIdle(c0, ev0)
@@ -451,10 +453,10 @@ func TestReleaseIdleTriggers(t *testing.T) {
 func TestReleaseIdleWithHeldNote(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
-	p := f.provider(box, "prov", 1, 0)
+	f.provider(box, "prov", 1, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	epoch := f.heldIdle(c0, ev0, "a", p.ID)
+	epoch := f.heldIdle(c0, ev0, "a")
 	_, err := f.st.SubmitInput(t.Context(), store.Input{InputID: "a-note", SessionID: "a", ClientMsgID: "note-1", Kind: store.InputNote,
 		Note: "ledger_merged", Text: "merged", Priority: store.InputNormal, Deferred: true, CreatedAt: ms(f)})
 	must(t, err)
@@ -463,7 +465,7 @@ func TestReleaseIdleWithHeldNote(t *testing.T) {
 	if ins := call(t, c0, wc.TakeInputs("a", epoch)).GetInputs().GetInputs(); len(ins) != 0 {
 		t.Fatalf("a held note was taken alone: %v", ins)
 	}
-	f.providerSession("b", p.ID, -1)
+	f.session("b", -1)
 	f.input("b", "1", store.InputNormal)
 	if r := f.releaseIdle(c0, ev0); r.GetSessionId() != "a" || r.GetEpoch() != epoch {
 		t.Fatalf("release request %v", r)
@@ -498,18 +500,18 @@ func TestReleaseIdleReadsEveryPage(t *testing.T) {
 	f := newFixture(t, withSecrets(box))
 	sessions.DisableFallback(f.svc)
 	sessions.SetIdlePage(f.svc, 1)
-	p := f.provider(box, "prov", 2, 0)
+	f.provider(box, "prov", 2, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	f.heldIdle(c0, ev0, "a1", p.ID)
+	f.heldIdle(c0, ev0, "a1")
 	f.clk.Advance(time.Second)
-	e2 := f.heldIdle(c0, ev0, "a2", p.ID)
-	f.providerSession("b1", p.ID, -1)
+	e2 := f.heldIdle(c0, ev0, "a2")
+	f.session("b1", -1)
 	f.input("b1", "1", store.InputNormal)
 	if r := f.releaseIdle(c0, ev0); r.GetSessionId() != "a1" {
 		t.Fatalf("first request %v", r)
 	}
-	f.providerSession("b2", p.ID, -1)
+	f.session("b2", -1)
 	f.input("b2", "1", store.InputNormal)
 	if r := f.releaseIdle(c0, ev0); r.GetSessionId() != "a2" || r.GetEpoch() != e2 {
 		t.Fatalf("request from the second page %v", r)
@@ -525,14 +527,14 @@ func TestReleaseIdleAfterSpuriousReason(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
 	sessions.DisableFallback(f.svc)
-	p := f.provider(box, "prov", 1, 0)
+	f.provider(box, "prov", 1, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	epoch := f.heldIdle(c0, ev0, "a", p.ID)
+	epoch := f.heldIdle(c0, ev0, "a")
 	// The spurious reason: a Wake without an input.
 	f.svc.Wake("a", circusv1.WorkerEvent_Nudge_REASON_INPUT)
 	nudge(t, ev0, "a", circusv1.WorkerEvent_Nudge_REASON_INPUT)
-	f.providerSession("b", p.ID, -1)
+	f.session("b", -1)
 	f.input("b", "1", store.InputNormal)
 	f.waitReason("b", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
 	f.settle()
@@ -552,5 +554,131 @@ func TestReleaseIdleAfterSpuriousReason(t *testing.T) {
 	}
 	if r := f.releaseIdle(c0, ev0); r.GetSessionId() != "a" || r.GetEpoch() != epoch {
 		t.Fatalf("release request %v", r)
+	}
+}
+
+// TestReleaseIdleOncePerWaiter: a session waiting as PROVIDER_FULL on two
+// workers whose different providers are both full, each with an idle
+// lease, gets one lease asked back, not one per provider.
+func TestReleaseIdleOncePerWaiter(t *testing.T) {
+	box := newBox(t, testKey)
+	f := newFixture(t, withSecrets(box))
+	sessions.DisableFallback(f.svc)
+	f.provider(box, "p0", 1, 0)
+	f.provider(box, "p1", 1, 1)
+	c0, c1 := f.dial(0, "b0"), f.dial(1, "b1")
+	ev0, ev1 := f.attach(c0, 8), f.attach(c1, 8)
+	held := map[int]uint64{}
+	for i, c := range []*wc.Client{c0, c1} {
+		ev := []wc.Events{ev0, ev1}[i]
+		id := []string{"a0", "a1"}[i]
+		f.session(id, i)
+		f.input(id, "1", store.InputNormal)
+		offerTo(t, ev, id)
+		held[i] = acquire(t, c, id)
+		turn(t, c, id, held[i], 1)
+	}
+	f.noReleaseIdle(c0, ev0)
+	f.noReleaseIdle(c1, ev1)
+	f.session("b", -1)
+	f.input("b", "1", store.InputNormal)
+	f.waitReason("b", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
+	f.settle()
+	got := append(f.releases(c0, ev0), f.releases(c1, ev1)...)
+	if len(got) != 1 || !(got[0].GetSessionId() == "a0" && got[0].GetEpoch() == held[0] ||
+		got[0].GetSessionId() == "a1" && got[0].GetEpoch() == held[1]) {
+		t.Fatalf("release requests %v, want one, of a0 or a1", got)
+	}
+}
+
+// releases returns the ReleaseIdle requests that arrive on ev once the
+// scheduler has settled (and within a short time after), acting on the
+// other hints as drain does.
+func (f *fixture) releases(c *wc.Client, ev wc.Events) []*circusv1.WorkerEvent_ReleaseIdle {
+	f.t.Helper()
+	f.settle()
+	var out []*circusv1.WorkerEvent_ReleaseIdle
+	ctx, cancel := context.WithTimeout(f.t.Context(), 200*time.Millisecond)
+	defer cancel()
+	for {
+		e, err := ev.Next(ctx)
+		if err != nil {
+			return out
+		}
+		if r := e.GetReleaseIdle(); r != nil {
+			out = append(out, r)
+			continue
+		}
+		f.drain(c, e)
+	}
+}
+
+// TestReleaseIdleFromAnyFullProvider: a waiter on two full providers
+// whose first by id has only a busy lease gets the other's idle lease
+// asked back at once, not after a worker's idle timer.
+func TestReleaseIdleFromAnyFullProvider(t *testing.T) {
+	box := newBox(t, testKey)
+	f := newFixture(t, withSecrets(box))
+	sessions.DisableFallback(f.svc)
+	f.provider(box, "p0", 1, 0)
+	f.provider(box, "p1", 1, 1)
+	c0, c1 := f.dial(0, "b0"), f.dial(1, "b1")
+	ev0, ev1 := f.attach(c0, 8), f.attach(c1, 8)
+	f.session("a0", 0)
+	f.input("a0", "1", store.InputNormal)
+	offerTo(t, ev0, "a0")
+	e0 := acquire(t, c0, "a0")
+	call(t, c0, wc.TakeInputs("a0", e0))
+	call(t, c0, wc.Started("a0", e0, 1, circusv1.TurnOrigin_TURN_ORIGIN_INPUT)) // busy: its turn runs
+	f.session("a1", 1)
+	f.input("a1", "1", store.InputNormal)
+	offerTo(t, ev1, "a1")
+	e1 := acquire(t, c1, "a1")
+	turn(t, c1, "a1", e1, 1) // idle
+	f.noReleaseIdle(c1, ev1)
+	f.session("b", -1)
+	f.input("b", "1", store.InputNormal)
+	f.waitReason("b", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
+	if r := f.releaseIdle(c1, ev1); r.GetSessionId() != "a1" || r.GetEpoch() != e1 {
+		t.Fatalf("release request %v", r)
+	}
+	if got := f.releases(c0, ev0); len(got) != 0 {
+		t.Fatalf("the busy lease was asked too: %v", got)
+	}
+}
+
+// TestReleaseIdleNotForUnrunnableWaiter: a waiter that waits as
+// PROVIDER_FULL for a provider it can no longer run on (its pinned
+// worker's connection closed before its reason was derived again) asks
+// back no idle lease of that provider held on another worker.
+func TestReleaseIdleNotForUnrunnableWaiter(t *testing.T) {
+	box := newBox(t, testKey)
+	f := newFixture(t, withSecrets(box))
+	sessions.DisableFallback(f.svc)
+	f.provider(box, "p", 1, 0, 1)
+	c0, c1 := f.dial(0, "b0"), f.dial(1, "b1")
+	ev0, ev1 := f.attach(c0, 8), f.attach(c1, 8)
+	f.session("a", 1)
+	f.input("a", "1", store.InputNormal)
+	offerTo(t, ev1, "a")
+	ea := acquire(t, c1, "a")
+	in := call(t, c1, wc.TakeInputs("a", ea)).GetInputs().GetInputs()
+	call(t, c1, wc.Started("a", ea, 1, circusv1.TurnOrigin_TURN_ORIGIN_INPUT)) // busy for now
+	f.session("w", 0)
+	f.input("w", "1", store.InputNormal)
+	f.waitReason("w", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
+	noOffer(t, ev0)
+	// Until the service has unregistered c0 the waiter is runnable, and a
+	// request would be right: wait for that before a's turn ends.
+	f.drop(c0, 1)
+	f.settle()
+	if r := f.reason("w"); r != circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL {
+		t.Fatalf("w waits as %v, want PROVIDER_FULL still (not derived again)", r)
+	}
+	// a's turn ends: its lease is idle, and the scheduler looks for
+	// waiters of p.
+	call(t, c1, wc.Ended("a", ea, 1, circusv1.TurnOutcome_TURN_OUTCOME_COMPLETED, &circusv1.ReportTurn_Persisted{InputIds: []string{in[0].GetInputId()}}))
+	if got := f.releases(c1, ev1); len(got) != 0 {
+		t.Fatalf("asked back for a waiter no connection can run: %v", got)
 	}
 }

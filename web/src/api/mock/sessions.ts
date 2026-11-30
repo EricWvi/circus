@@ -13,6 +13,7 @@ import { nanoid } from "nanoid"
 import { ApiError } from "@/api/errors"
 import type {
   ApprovalAnswer,
+  Effort,
   QueueReason,
   RawSessionEvent,
   SessionApproval,
@@ -68,11 +69,15 @@ export interface MockSession {
   queue: { inputId: string; text: string; approval: boolean; answer?: boolean }[]
   turns: number
   /** The request that created the session, for retries of it; forgotten with the session. */
-  created?: { clientRequestId: string; locationIndex: number; providerId?: string; permissionMode: string }
+  created?: { clientRequestId: string; locationIndex: number; model: string; effort: string; permissionMode: string }
   /** Created in a default location: its folder, which holds turns until ready. */
   workspace?: MockWorkspace
-  /** The model provider's id; empty or missing for local login. */
-  providerId?: string
+  /** The session's model; missing for "opus". */
+  model?: string
+  /** The session's effort; missing for the CLI's default. */
+  effort?: Effort
+  /** The provider the lease counts toward, from when it was taken; missing without a lease. */
+  leaseProviderId?: string
   /** The permission mode the session was created with; empty or missing for the default. */
   permissionMode?: string
   /** Why the session waits; missing or `unspecified` when it doesn't. */
@@ -84,7 +89,7 @@ export interface MockSession {
   workerDisconnectedAtUnixMs?: number
   /**
    * Taken by a worker: the mock keeps the lease from the first turn until
-   * the session stops or changes provider, as a worker keeping its CLI.
+   * the session stops or changes model or effort, as a worker keeping its CLI.
    */
   leased?: boolean
   /** The session's ledger snapshot; missing for a session without one. */
@@ -714,7 +719,8 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number): M
     approvals: [],
     queue: [],
     turns: 0,
-    providerId: seed.provider ?? "",
+    model: seed.model ?? "opus",
+    effort: seed.effort ?? "",
     ...(seed.leased ? { leased: true } : {}),
     ...(seed.workerDisconnectedSecondsAgo !== undefined
       ? { workerDisconnectedAtUnixMs: loadedAt - seed.workerDisconnectedSecondsAgo * 1_000 }
@@ -898,7 +904,6 @@ export function summaryOf(s: MockSession): SessionSummary {
     pendingApprovalCount,
     createdAtUnixMs: s.createdAtUnixMs,
     ...(s.workspace ? { workspace: workspaceStatus(s.workspace) } : {}),
-    providerId: s.providerId ?? "",
     queueReason: s.state === "queued" ? (s.queueReason ?? "unspecified") : "unspecified",
     workerDisconnectedAtUnixMs: s.workerDisconnectedAtUnixMs ?? 0,
     ...(s.ledger ? { ledger: ledgerStatusOf(s.ledger) } : {}),
@@ -910,6 +915,9 @@ export const detailsOf = (s: MockSession): SessionDetails => ({
   device: s.device,
   cwd: s.cwd,
   permissionMode: sessionPermissionMode(s.permissionMode ?? ""),
+  agent: "claude_code",
+  model: s.model ?? "opus",
+  effort: s.effort ?? "",
 })
 
 /** What the session service needs from the rest of the mock backend. */
@@ -929,10 +937,10 @@ export interface MockSessionHost {
   /** A turn completed; `input` is the message it answered. */
   turnEnded?(s: MockSession, input: string): void
   /**
-   * Changes the session's provider ("" for local login) once the session
-   * runs no turn and isn't stopped; throws as the server refuses.
+   * Changes the session's model or effort once the session runs no turn
+   * and isn't stopped; throws as the server refuses.
    */
-  setProvider?(s: MockSession, providerId: string): void
+  setModel?(s: MockSession, change: { model?: string; effort?: Effort }): void
   /** The session stopped: its lease, if any, is released. */
   stopped?(s: MockSession): void
 }
@@ -1558,22 +1566,22 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       recorder(s).durable("transcript_gap_accepted", null)
       startNext(s)
     },
-    updateSession: async ({ sessionId, title, providerId }) => {
+    updateSession: async ({ sessionId, title, model, effort }) => {
       await host.delay()
       const s = host.own(sessionId)
-      if (title === undefined && providerId === undefined) {
+      if (title === undefined && model === undefined && effort === undefined) {
         throw new ApiError("invalid_argument", "Nothing to change.", "session_id")
       }
       const trimmed = title?.trim()
       if (trimmed !== undefined && (trimmed === "" || [...trimmed].length > 200)) {
         throw new ApiError("invalid_argument", "Invalid title.", "title")
       }
-      if (providerId !== undefined) {
+      if (model !== undefined || effort !== undefined) {
         if (s.state === "running" || turns.has(s.sessionId)) {
           throw new ApiError("failed_precondition", "A turn is running.")
         }
         if (s.state === "stopped") throw new ApiError("failed_precondition", "The session is stopped.")
-        host.setProvider?.(s, providerId)
+        host.setModel?.(s, { model, effort })
       }
       if (trimmed !== undefined) s.title = trimmed
       startNext(s)

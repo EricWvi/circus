@@ -138,12 +138,15 @@ describe("the mock's agents", () => {
   })
 
   it("hold sessions back until a worker that may run them has it installed", async () => {
+    // web-vite runs on devbox, whose worker lacks Claude Code here.
     const state = seedState()
-    addQueueDemo(state)
+    const devbox = state.workers.find((w) => w.workerId === "worker-devbox")!
+    Object.assign(devbox.agents[0], { state: "not_installed", installedVersion: "", wanted: false, wantedVersion: "" })
     const c = client(state)
-    const reason = async () => (await settled(c.sessions.getSession({ sessionId: "queue-agent" }))).queueReason
+    await settled(c.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "m1", text: "Look around" }))
+    const reason = async () => (await settled(c.sessions.getSession({ sessionId: "web-vite" }))).queueReason
     expect(await reason()).toBe("agent_not_installed")
-    await settled(c.machines.setWorkerAgent({ workerId: "worker-gpu-box", agent: "claude_code", install: true }))
+    await settled(c.machines.setWorkerAgent({ workerId: "worker-devbox", agent: "claude_code", install: true }))
     expect(await reason()).toBe("agent_not_installed")
     await settle(200)
     expect(await reason()).toBe("unspecified")

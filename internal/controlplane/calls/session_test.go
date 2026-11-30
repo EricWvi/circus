@@ -10,6 +10,7 @@ import (
 	"github.com/EricWvi/circus/internal/controlplane/calls"
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 )
 
 // TestJobEndedHook: a job of a session that ends, by event, by snapshot or
@@ -26,7 +27,7 @@ func TestJobEndedHook(t *testing.T) {
 	_, err := f.db.CreateProject(f.ctx, store.Project{ID: "p", UserID: "u", Name: "p", CreatedAt: 1, UpdatedAt: 1})
 	must(t, err)
 	for _, id := range []string{"s-a", "s-b", "s-c"} {
-		if _, err := f.db.CreateSession(f.ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u", ProjectID: "p", ClaudeSessionID: "c-" + id, DefaultDeviceID: "d", CreatedAt: 1}, nil, 10); err != nil {
+		if _, err := f.db.CreateSession(f.ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u", ProjectID: "p", ClaudeSessionID: "c-" + id, Model: providertest.Model, DefaultDeviceID: "d", CreatedAt: 1}, nil, 10); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -34,7 +35,7 @@ func TestJobEndedHook(t *testing.T) {
 	must(t, f.db.CreateIdentity(f.ctx, store.Identity{Kind: store.KindDevice, ID: "d2", UserID: "u2", Name: "desk2", MachineID: "m2", CreatedAt: 1}))
 	_, err = f.db.CreateProject(f.ctx, store.Project{ID: "p2", UserID: "u2", Name: "p", CreatedAt: 1, UpdatedAt: 1})
 	must(t, err)
-	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "theirs", ClientRequestID: "theirs", UserID: "u2", ProjectID: "p2", ClaudeSessionID: "c2", DefaultDeviceID: "d2", CreatedAt: 1}, nil, 10); err != nil {
+	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "theirs", ClientRequestID: "theirs", UserID: "u2", ProjectID: "p2", ClaudeSessionID: "c2", Model: providertest.Model, DefaultDeviceID: "d2", CreatedAt: 1}, nil, 10); err != nil {
 		t.Fatal(err)
 	}
 	l := f.connect("boot")
@@ -93,9 +94,10 @@ func TestJobEndedHook(t *testing.T) {
 func TestSessionAdmission(t *testing.T) {
 	f := setup(t)
 	must(t, f.db.CreateIdentity(f.ctx, store.Identity{Kind: store.KindWorker, ID: "w", UserID: "u", Name: "w", MachineID: "m", CreatedAt: 1}))
+	providertest.Stored(f.ctx, t, f.db, nil, "u", "w")
 	_, err := f.db.CreateProject(f.ctx, store.Project{ID: "p", UserID: "u", Name: "p", CreatedAt: 1, UpdatedAt: 1})
 	must(t, err)
-	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "s", ClientRequestID: "s", UserID: "u", ProjectID: "p", ClaudeSessionID: "c", DefaultDeviceID: "d", CreatedAt: 1}, nil, 10); err != nil {
+	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "s", ClientRequestID: "s", UserID: "u", ProjectID: "p", ClaudeSessionID: "c", Model: providertest.Model, DefaultDeviceID: "d", CreatedAt: 1}, nil, 10); err != nil {
 		t.Fatal(err)
 	}
 	now := f.clock.Now().UnixMilli()
@@ -150,7 +152,7 @@ func TestNonSessionCallOtherUsersSession(t *testing.T) {
 	must(t, f.db.CreateIdentity(f.ctx, store.Identity{Kind: store.KindDevice, ID: "d2", UserID: "u2", Name: "desk2", MachineID: "m2", CreatedAt: 1}))
 	_, err := f.db.CreateProject(f.ctx, store.Project{ID: "p2", UserID: "u2", Name: "p", CreatedAt: 1, UpdatedAt: 1})
 	must(t, err)
-	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "theirs", ClientRequestID: "theirs", UserID: "u2", ProjectID: "p2", ClaudeSessionID: "c2", DefaultDeviceID: "d2", CreatedAt: 1}, nil, 10); err != nil {
+	if _, err := f.db.CreateSession(f.ctx, store.Session{ID: "theirs", ClientRequestID: "theirs", UserID: "u2", ProjectID: "p2", ClaudeSessionID: "c2", Model: providertest.Model, DefaultDeviceID: "d2", CreatedAt: 1}, nil, 10); err != nil {
 		t.Fatal(err)
 	}
 	s, err := f.router.Submit(f.ctx, "u", "desk", &circusv1.DeviceCall{CallId: "mine", SessionId: "theirs", Tool: &circusv1.DeviceCall_Bash{Bash: &circusv1.BashRequest{Command: "true", Cwd: "/tmp"}}})

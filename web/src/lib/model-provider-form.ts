@@ -50,10 +50,8 @@ export interface ProviderFormValues {
   sonnetModel: string
   haikuModel: string
   env: readonly EnvRow[]
-  workerIds: readonly string[]
   /** As typed; empty means unlimited. */
   maxSessions: string
-  isDefault: boolean
 }
 
 export type ProviderField =
@@ -66,7 +64,6 @@ export type ProviderField =
   | "sonnetModel"
   | "haikuModel"
   | "env"
-  | "workerIds"
   | "maxSessions"
 
 export type EnvRowErrors = Partial<Record<"name" | "value", string>>
@@ -104,9 +101,7 @@ export function providerFormValues(provider?: ModelProvider): ProviderFormValues
       sonnetModel: "",
       haikuModel: "",
       env: [],
-      workerIds: [],
       maxSessions: "",
-      isDefault: false,
     }
   }
   return {
@@ -119,9 +114,7 @@ export function providerFormValues(provider?: ModelProvider): ProviderFormValues
     sonnetModel: provider.sonnetModel,
     haikuModel: provider.haikuModel,
     env: provider.env.map((v) => ({ key: nanoid(), name: v.name, value: "" })),
-    workerIds: [...provider.workerIds],
     maxSessions: provider.maxSessions === 0 ? "" : String(provider.maxSessions),
-    isDefault: provider.isDefault,
   }
 }
 
@@ -224,9 +217,7 @@ export function toProviderInput(values: ProviderFormValues, editing?: ModelProvi
       if (row.empty) return { name, value: "" }
       return row.value === "" && storedVariable(row, editing) ? { name } : { name, value: row.value }
     }),
-    workerIds: [...values.workerIds],
     maxSessions: parseMaxSessions(values.maxSessions),
-    isDefault: values.isDefault,
   }
 }
 
@@ -247,10 +238,7 @@ export function providerFormChanged(provider: ModelProvider, values: ProviderFor
     input.sonnetModel !== provider.sonnetModel ||
     input.haikuModel !== provider.haikuModel ||
     !sameEnv ||
-    input.workerIds.length !== provider.workerIds.length ||
-    input.workerIds.some((id) => !provider.workerIds.includes(id)) ||
-    input.maxSessions !== provider.maxSessions ||
-    input.isDefault !== provider.isDefault
+    input.maxSessions !== provider.maxSessions
   )
 }
 
@@ -330,9 +318,6 @@ export function mapProviderServerError(
           ? (local.env[row.key]?.name ?? i18n.t("validation.envNameRejected"))
           : i18n.t("validation.envValueRejected")
       return { fields: {}, env: { [row.key]: { [which]: message } } }
-    }
-    if (field === "worker_ids" || field.startsWith("worker_ids[")) {
-      return only({ workerIds: i18n.t("validation.workersRejected") })
     }
     if (field === "max_sessions") {
       return only({ maxSessions: local.fields.maxSessions ?? i18n.t("validation.maxSessionsRange", { max: 1024 }) })

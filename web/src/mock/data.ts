@@ -1,4 +1,4 @@
-import type { Location } from "@/api/types"
+import type { Effort, Location } from "@/api/types"
 
 /** Demo data of the mock backend (`api/mock`). */
 
@@ -46,8 +46,10 @@ export interface SeedSession {
   followUp?: string
   /** The command waiting for approval (`approval`) or stopped while running (`stopped_tool`). */
   command?: string
-  /** The model provider's id; local login when missing. */
-  provider?: string
+  /** The session's model; "opus" when missing. */
+  model?: string
+  /** The session's effort; the CLI's default when missing. */
+  effort?: Effort
   /** The session holds a lease (it was taken by a worker and keeps it while idle). */
   leased?: boolean
   /**
@@ -160,10 +162,10 @@ export const sessions: SeedSession[] = [
 ]
 
 /**
- * Sessions that wait, one for each reason a session can't be leased (the
- * mock's `?mock=queue` mode). "Team proxy" is limited to one session then,
- * which `proxy-holder` holds, and "GPU pool" runs only on a worker without
- * Claude Code.
+ * Sessions that wait, one for most reasons a session can't be leased (the
+ * mock's `?mock=queue` mode, which also changes workers and providers:
+ * see `addQueueDemo`). "Team proxy" is limited to one session then, which
+ * `proxy-holder` holds.
  */
 export const queueDemoSessions: SeedSession[] = [
   {
@@ -173,7 +175,6 @@ export const queueDemoSessions: SeedSession[] = [
     minutesAgo: 12,
     device: "devbox",
     ending: "idle",
-    provider: "provider-proxy",
     leased: true,
   },
   {
@@ -184,37 +185,36 @@ export const queueDemoSessions: SeedSession[] = [
     device: "devbox",
     ending: "queued",
     followUp: "Now cover the Chinese catalog too",
-    provider: "provider-proxy",
   },
   {
-    id: "queue-no-worker",
+    id: "queue-model",
     projectId: "toolbox",
-    title: "Package the installer for Windows",
+    title: "Port the release script to Go",
     minutesAgo: 6,
-    device: "eric-win",
+    device: "devbox",
     ending: "queued",
-    followUp: "Build the MSI",
-    provider: "provider-anthropic",
+    followUp: "Keep the flags as they are",
+    model: "sonnet",
+    effort: "high",
   },
   {
-    id: "queue-deleted",
+    id: "queue-no-provider",
     projectId: "palace",
     title: "Tune the image cache size",
     minutesAgo: 7,
     device: "palace-builder",
     ending: "queued",
     followUp: "Try 512 MiB",
-    provider: "provider-gone",
   },
   {
     id: "queue-secrets",
     projectId: "palace",
     title: "Summarize last week's crash reports",
     minutesAgo: 8,
-    device: "palace-builder",
+    device: "eric-mbp",
     ending: "queued",
     followUp: "Group them by module",
-    provider: "provider-legacy",
+    model: "sonnet",
   },
   {
     id: "queue-offline",
@@ -224,16 +224,6 @@ export const queueDemoSessions: SeedSession[] = [
     device: "eric-win",
     ending: "queued",
     followUp: "Remove the unused aliases",
-  },
-  {
-    id: "queue-agent",
-    projectId: "palace",
-    title: "Profile the thumbnail pipeline",
-    minutesAgo: 10,
-    device: "palace-builder",
-    ending: "queued",
-    followUp: "Start with the JPEG decoder",
-    provider: "provider-gpu",
   },
 ]
 

@@ -25,7 +25,7 @@ func SetIdlePage(s *Service, n int) {
 func Idle(s *Service) bool {
 	s.mu.Lock()
 	defer s.unlock()
-	return len(s.wakes) == 0 && len(s.rescan) == 0 && len(s.provScans) == 0 && len(s.reclaims) == 0 && s.busy == 0
+	return len(s.wakes) == 0 && len(s.rescan) == 0 && len(s.userScans) == 0 && len(s.reclaims) == 0 && s.busy == 0
 }
 
 // Tracked returns the number of sessions in the in-memory table.

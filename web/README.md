@@ -38,7 +38,8 @@ path either way.
 In mock mode, `?mock=fresh` starts an uninitialized server (the setup link is
 printed in the browser console), `?mock=reset` restores the demo data and
 `?mock=nooidc` hides the OIDC button until the next load; they combine with
-commas. `?mock=queue` adds sessions that wait, one for each queue reason, and
+commas. `?mock=queue` adds sessions that wait, one for each queue reason but
+a missing agent (which `?mock=noagents` shows), and
 `?mock=agents` adds workers with Claude Code in every state an agent can be
 in (for the agents on `/devices`), and `?mock=noagents` takes Claude Code off
 every worker; these last until the next load. The demo accounts are `eric@example.com` (super user) and
@@ -70,6 +71,19 @@ worker holds a session's lease (`devbox` in `?mock=queue`). A session waits
 with the reason `agent_not_installed` while no online worker that may run
 it has Claude Code installed; one in a location on a device whose machine
 has a worker runs only on that worker.
+
+Providers live in the tab's memory too, each with its computed `models`
+(per alias, the model id it maps the alias to, else the alias) and the
+workers that use it. Claude Code runs with "Anthropic" on `cloud-runner`
+and `eric-mbp` and with "Team proxy" on `devbox`; `eric-win` has no
+provider yet, so its chip says so and a session in a location on it has no
+model to choose. "Legacy key", whose secrets can't be read, is used by no
+worker until `?mock=queue` gives it to `eric-mbp`. Choosing a worker's
+provider on `/devices` applies to the next session it takes; deleting a
+provider that a worker uses, or that a session holds a lease with, is
+refused. A session waits with `no_provider` while no worker that may run it
+has a provider, and with `model_unavailable` while none of their providers
+offers its model.
 
 ### Mock sessions
 
@@ -107,11 +121,14 @@ closes the worker's CLI, as the worker does: after the stop, each running
 task ends as stopped with the reason `session_stopped`, without a note
 or a reply. A message
 containing "401" fails its turn the way Claude Code does when the provider
-rejects the key: its own "Failed to authenticate" text and an error result. A new session keeps the permission
-mode it was created with (`auto` when none); the mock accepts any mode, as
-the control plane does. The session header shows it as the start mode:
-Claude can leave it during the session (after a plan is approved, say),
-and no event tells the view. Stopping the turn, stopping the session and
+rejects the key: its own "Failed to authenticate" text and an error result. A new session needs a model
+some provider of the user offers, and takes an effort; both change between
+turns, and a change ends an idle lease, as on the server. A new session
+keeps the permission mode it was created with (`auto` when none); the mock
+accepts any mode, as the control plane does. The session's composer shows
+it, without a way to change it, as the start mode: Claude can leave it
+during the session (after a plan is approved, say), and no event tells the
+view. Stopping the turn, stopping the session and
 continuing a broken session work as on the server. For anything more
 (reconnects, a lost worker, broken transcripts on demand), run against the
 control plane with the scripted worker below.

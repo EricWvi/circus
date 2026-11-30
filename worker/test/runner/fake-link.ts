@@ -96,13 +96,17 @@ export class FakeLink implements LinkPort {
   bgtasks = new Set<string>();
   /** Recorded tasks the user asked to stop (StopBackgroundTask). */
   bgtaskStops = new Set<string>();
-  /** The GetLaunchEnv reply; local login unless a test sets a provider's. */
-  launchEnv: () => SessionReply = () => reply({ case: "launchEnv", value: { localLogin: true } });
+  /** The GetLaunchEnv reply: a provider's, unless a test sets another. */
+  launchEnv: () => SessionReply = () => reply({
+    case: "launchEnv", value: { providerId: "prov-default", env: [{ name: "ANTHROPIC_API_KEY", value: "fake-provider-key" }] },
+  });
 
   constructor(cwd: string, readonly sessionId = "sess-1", readonly claudeSessionId = "00000000-0000-4000-8000-0000000000aa") {
     this.lease = create(SessionReply_LeaseSchema, {
       claudeSessionId, hasTranscript: false, state: create(SessionStateSchema), recovery: create(RecoverySchema),
-      config: create(SessionConfigSchema, { local: true, defaultDevice: "box", cwds: [{ device: "box", cwd }], agent: AgentKind.CLAUDE_CODE }),
+      config: create(SessionConfigSchema, {
+        local: true, defaultDevice: "box", cwds: [{ device: "box", cwd }], agent: AgentKind.CLAUDE_CODE, model: "opus",
+      }),
     });
   }
 

@@ -64,19 +64,29 @@ const item = (worker: string) => list(worker).querySelector<HTMLElement>("li[dat
 const claude = (worker: string) => within(item(worker))
 /** The worker's agents: the list, and the refusals and the time of an offline worker's report under it. */
 const agents = (worker: string) => within(list(worker).parentElement!)
-/** The item's name: the agent, its state and its version. */
-const label = (worker: string) => document.getElementById(item(worker).getAttribute("aria-labelledby")!)!.textContent
+/** The item's name in full: the agent, its state, its version and its provider. */
+const fullLabel = (worker: string) =>
+  document.getElementById(item(worker).getAttribute("aria-labelledby")!)!.textContent
+/** The item's name without its provider: the agent, its state and its version. */
+const label = (worker: string) => fullLabel(worker).replace(/(, |，)(no provider|provider .*|未选提供方|提供方 .*)$/, "")
 const state = (worker: string) => item(worker).getAttribute("data-agent-state")
 /** The chip, when it is a button (it opens the agent's dialog, or its tooltip); null when it isn't. */
-const chip = (worker: string) => item(worker).querySelector<HTMLButtonElement>("button:not([data-slot=button])")
+const chip = (worker: string) =>
+  item(worker).querySelector<HTMLButtonElement>("button:not([data-slot=button]):not([data-provider-button])")
 /** What doesn't fit in the chip, as its description (its tooltip says the same). */
 const details = (worker: string) => {
   // The first id is the chip's own; an open tooltip adds its own after it.
   const id = chip(worker)?.getAttribute("aria-describedby")?.split(" ")[0]
   return id ? document.getElementById(id)!.textContent : null
 }
-/** What the chip shows. */
-const shown = (worker: string) => item(worker).querySelector("[data-agent-mark]")!.parentElement!.textContent
+/** What the chip shows, without its provider. */
+const shown = (worker: string) => {
+  const face = item(worker).querySelector("[data-agent-mark]")!.parentElement!.cloneNode(true) as HTMLElement
+  face.querySelectorAll("[data-provider-name], [data-no-provider]").forEach((e) => e.remove())
+  return face.textContent
+}
+/** The Provider button beside the chip; null without one. */
+const providerButton = (worker: string) => item(worker).querySelector<HTMLButtonElement>("[data-provider-button]")
 /** The actions beside the chip, which come out on hover or focus. */
 const side = (worker: string) => claude(worker).queryAllByRole("button").filter((b) => b.dataset.slot === "button")
 const sideNames = (worker: string) => side(worker).map((b) => b.textContent)
@@ -569,7 +579,9 @@ describe("a worker's agents", () => {
     ]) {
       expect(fold.classList.contains(name)).toBe(true)
     }
-    expect(fold.parentElement!.classList.contains("group/chip")).toBe(true)
+    // In the chip, through the container that keeps the folds at its end.
+    expect(fold.parentElement!.classList.contains("ml-auto")).toBe(true)
+    expect(fold.parentElement!.parentElement!.classList.contains("group/chip")).toBe(true)
   })
 
   it("let the user change an offline worker's wish either way", async () => {
@@ -844,5 +856,158 @@ describe("a worker's agents", () => {
     await advance(10)
     expect(dialog().getByRole("heading").textContent).toBe("在 spare-box 上安装 Claude Code？")
     expect(footer()).toEqual(["取消", "安装"])
+  })
+})
+
+describe("a worker's provider", () => {
+  /** Opens the Provider menu beside the worker's chip. */
+  async function openMenu(worker: string) {
+    fireEvent.pointerDown(providerButton(worker)!, { button: 0, ctrlKey: false })
+    await advance(0)
+    return within(screen.getByRole("menu"))
+  }
+  const fold = (b: HTMLElement) => b.closest(".group-hover\\/chip\\:grid-cols-\\[minmax\\(0\\,1fr\\)\\]")
+
+  it("shows the provider of an installed agent, and chooses another from the Provider menu", async () => {
+    const requests: unknown[] = []
+    const demo = seedState(NOW)
+    await renderDevices(demo, (real) => ({
+      setWorkerAgentProvider: (req) => (requests.push(req), real.setWorkerAgentProvider(req)),
+    }))
+    expect(fullLabel("devbox")).toBe("Claude Code, installed, 2.1.3, provider Team proxy")
+    expect(item("devbox").querySelector("[data-provider-name]")!.textContent).toBe("Team proxy")
+    expect(item("devbox").querySelector("[data-no-provider]")).toBeNull()
+    // Left of Uninstall, folded away with it until hover or focus.
+    const button = providerButton("devbox")!
+    expect(button.textContent).toBe("Provider")
+    expect(button.getAttribute("aria-label")).toBe("Choose the provider of Claude Code on devbox")
+    expect(fold(button)).not.toBeNull()
+    expect(button.compareDocumentPosition(claude("devbox").getByRole("button", { name: /^Uninstall/ }))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+
+    const menu = await openMenu("devbox")
+    expect(menu.getByText("Provider of Claude Code")).toBeTruthy()
+    // Every provider of the user, one chosen; no local login, no none.
+    const options = menu.getAllByRole("menuitemradio")
+    expect(options.map((o) => [o.textContent, o.getAttribute("aria-checked")])).toEqual([
+      ["Anthropic", "false"],
+      ["Legacy key", "false"],
+      ["Team proxy", "true"],
+    ])
+    expect(menu.getByText("Applies to sessions started from now on; running ones keep theirs.")).toBeTruthy()
+    fireEvent.click(menu.getByRole("menuitemradio", { name: "Anthropic" }))
+    await advance(50)
+    expect(requests).toEqual([{ workerId: "worker-devbox", agent: "claude_code", providerId: "provider-anthropic" }])
+    expect(demo.workers.find((w) => w.name === "devbox")!.agents[0].providerId).toBe("provider-anthropic")
+    expect(item("devbox").querySelector("[data-provider-name]")!.textContent).toBe("Anthropic")
+  })
+
+  it("makes a wanted agent that never had a provider stand out, with Provider out at once", async () => {
+    // eric-win's Claude Code is installed (as it last reported), without a provider.
+    await renderDevices(seedState(NOW))
+    expect(fullLabel("eric-win")).toBe("Claude Code, installed, 2.1.3, no provider")
+    expect(item("eric-win").querySelector("[data-no-provider]")!.textContent).toBe("No provider")
+    expect(item("eric-win").querySelector("[data-agent-mark]")!.closest("div")!.className).toContain("border-amber")
+    expect(item("devbox").querySelector("[data-agent-mark]")!.closest("div")!.className).not.toContain("border-amber")
+    expect(fold(providerButton("eric-win")!)).toBeNull()
+
+    const menu = await openMenu("eric-win")
+    expect(menu.getAllByRole("menuitemradio").every((o) => o.getAttribute("aria-checked") === "false")).toBe(true)
+    expect(menu.getByText("Choose a provider: without one, this worker runs no Claude Code sessions.")).toBeTruthy()
+    fireEvent.click(menu.getByRole("menuitemradio", { name: "Anthropic" }))
+    await advance(50)
+    expect(item("eric-win").querySelector("[data-no-provider]")).toBeNull()
+    expect(fullLabel("eric-win")).toBe("Claude Code, installed, 2.1.3, provider Anthropic")
+    expect(fold(providerButton("eric-win")!)).not.toBeNull()
+  })
+
+  it("keeps focus on the Provider button once a first provider is chosen, and lists the worker under it at once", async () => {
+    await renderDevices(seedState(NOW))
+    const button = providerButton("eric-win")!
+    button.focus()
+    const menu = await openMenu("eric-win")
+    fireEvent.click(menu.getByRole("menuitemradio", { name: "Anthropic" }))
+    await advance(1_500)
+    expect(item("eric-win").querySelector("[data-no-provider]")).toBeNull()
+    // The same button, folded now with the chip's other actions, still has focus.
+    expect(providerButton("eric-win")).toBe(button)
+    expect(button.closest("[data-reveal]")!.getAttribute("data-reveal")).toBe("folded")
+    expect(document.activeElement).toBe(button)
+    // The providers' list of workers is read again, before its next poll.
+    const anthropic = document.getElementById("providers")!.querySelector<HTMLElement>("li:has(> div > span.font-medium)")!
+    expect(within(anthropic).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "cloud-runner",
+      "eric-mbp",
+      "eric-win",
+    ])
+  })
+
+  it("keeps a failed first choice's error once another try changes nothing", async () => {
+    let calls = 0
+    await renderDevices(seedState(NOW), (real) => ({
+      setWorkerAgentProvider: (req) => {
+        calls++
+        // The first try lands but its answer is lost; the list shows it chosen.
+        return real.setWorkerAgentProvider(req).then(() => Promise.reject(new ApiError("unavailable", "lost")))
+      },
+    }))
+    const button = providerButton("eric-win")!
+    const menu = await openMenu("eric-win")
+    fireEvent.click(menu.getByRole("menuitemradio", { name: "Anthropic" }))
+    await advance(1_500)
+    expect(calls).toBe(1)
+    // Chosen after all, as the list read again says: the button moved to its fold, and stayed itself.
+    expect(item("eric-win").querySelector("[data-no-provider]")).toBeNull()
+    expect(providerButton("eric-win")).toBe(button)
+    expect(agents("eric-win").getByRole("alert").textContent).toBe("Can't reach the server. Try again.")
+  })
+
+  it("keeps Provider and Uninstall together at the chip's end, with or without a provider", async () => {
+    await renderDevices(seedState(NOW))
+    for (const worker of ["devbox", "eric-win"]) {
+      const end = providerButton(worker)!.closest(".ml-auto")!
+      // One container pushed to the end: a wrapped chip doesn't split the two.
+      expect(within(end as HTMLElement).getByRole("button", { name: /^Uninstall/ })).toBeTruthy()
+      expect(item(worker).querySelectorAll(".ml-auto")).toHaveLength(1)
+    }
+  })
+
+  it("asks for no provider for an agent that isn't wanted", async () => {
+    await renderDevices(agentsDemo())
+    // Not installed, and uninstalling.
+    for (const worker of ["spare-box", "old-laptop"]) {
+      expect(providerButton(worker)).toBeNull()
+      expect(item(worker).querySelector("[data-no-provider]")).toBeNull()
+    }
+  })
+
+  it("says when there is no provider to choose", async () => {
+    const demo = seedState(NOW)
+    demo.providers = []
+    await renderDevices(demo)
+    const menu = await openMenu("eric-win")
+    expect(menu.queryAllByRole("menuitemradio")).toEqual([])
+    expect(menu.getByText("No Claude Code providers yet. Add one under Providers below.")).toBeTruthy()
+  })
+
+  it("explains a choice that failed under the chips", async () => {
+    await renderDevices(seedState(NOW), () => ({
+      setWorkerAgentProvider: () => Promise.reject(new ApiError("not_found", "gone", "provider_id")),
+    }))
+    const menu = await openMenu("eric-win")
+    fireEvent.click(menu.getByRole("menuitemradio", { name: "Team proxy" }))
+    await advance(50)
+    expect(agents("eric-win").getByRole("alert").textContent).toBe("That provider or worker no longer exists.")
+  })
+
+  it("reads in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await renderDevices(seedState(NOW))
+    expect(fullLabel("eric-win")).toBe("Claude Code，已安装，2.1.3，未选提供方")
+    expect(item("eric-win").querySelector("[data-no-provider]")!.textContent).toBe("未选提供方")
+    expect(providerButton("eric-win")!.textContent).toBe("提供方")
+    const menu = await openMenu("eric-win")
+    expect(menu.getByText("Claude Code 的提供方")).toBeTruthy()
   })
 })

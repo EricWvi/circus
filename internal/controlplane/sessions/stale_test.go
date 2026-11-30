@@ -25,7 +25,7 @@ type pauseStore struct {
 	mu       sync.Mutex
 	settle   string        // session whose next SettleSession pauses after reading
 	tx       bool          // the next Tx pauses before it starts
-	prov     bool          // the next GetProvider outside a Tx pauses after reading
+	prov     bool          // the next ListProviders outside a Tx pauses after reading
 	entered  chan struct{} // a pause began
 	resume   chan struct{} // ends a paused read
 	txResume chan struct{} // ends a paused transaction
@@ -62,8 +62,8 @@ func (p *pauseStore) Tx(ctx context.Context, fn func(ctx context.Context, tx sto
 	return p.Store.Tx(ctx, fn)
 }
 
-func (p *pauseStore) GetProvider(ctx context.Context, userID, id string, now int64) (store.Provider, error) {
-	out, err := p.Store.GetProvider(ctx, userID, id, now)
+func (p *pauseStore) ListProviders(ctx context.Context, userID string, now int64) ([]store.Provider, error) {
+	out, err := p.Store.ListProviders(ctx, userID, now)
 	p.mu.Lock()
 	hold := p.prov
 	p.prov = false
@@ -117,14 +117,13 @@ func (f *fixture) stillBound(id string) {
 // TestStaleEvaluationKeepsNewLease: an evaluation that read the session
 // queued without a lease, while a worker acquired it before the scheduler
 // took its lock, neither revokes the new lease nor offers the session
-// again, and the lease stays bound (extended). It runs for a local-login
-// session (the window between the read and the lock predates providers)
-// and for a session with a provider (whose provider read widened it).
+// again, and the lease stays bound (extended). It runs under an uncapped
+// provider and a capped one.
 func TestStaleEvaluationKeepsNewLease(t *testing.T) {
 	for _, withProvider := range []bool{false, true} {
-		name := "local login"
+		name := "uncapped provider"
 		if withProvider {
-			name = "provider"
+			name = "capped provider"
 		}
 		t.Run(name, func(t *testing.T) {
 			box := newBox(t, testKey)
@@ -134,11 +133,9 @@ func TestStaleEvaluationKeepsNewLease(t *testing.T) {
 			c0 := f.dial(0, "b0")
 			ev0 := f.attach(c0, 8)
 			if withProvider {
-				prov := f.provider(box, "prov", 1, 0)
-				f.providerSession("s", prov.ID, -1)
-			} else {
-				f.session("s", -1)
+				f.provider(box, "prov", 1, 0)
 			}
+			f.session("s", -1)
 			f.input("s", "1", store.InputNormal)
 			offerTo(t, ev0, "s")
 			f.settle()
@@ -209,15 +206,15 @@ func TestStaleEvaluationWaitsForAcquisition(t *testing.T) {
 // while its holder released it before the scheduler took its lock,
 // neither binds the released lease again nor sends the holder a
 // LeaseRevoked for it (then, or from the next extension round), and the
-// connection's capacity is free for the next session. It runs for a
-// local-login session and for a session with a provider, which then hold
-// no further work (the release forgets the entry), and for a session
-// with work left (the release keeps the entry and offers it again).
+// connection's capacity is free for the next session. It runs for
+// sessions under an uncapped and a capped provider, which then hold no
+// further work (the release forgets the entry), and for a session with
+// work left (the release keeps the entry and offers it again).
 func TestStaleLiveReadAfterRelease(t *testing.T) {
 	for _, tc := range []struct {
 		name               string
 		provider, workLeft bool
-	}{{"local login", false, false}, {"provider", true, false}, {"work left", false, true}} {
+	}{{"uncapped provider", false, false}, {"capped provider", true, false}, {"work left", false, true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			box := newBox(t, testKey)
 			p := newPauseStore()
@@ -226,13 +223,10 @@ func TestStaleLiveReadAfterRelease(t *testing.T) {
 			c0 := f.dial(0, "b0")
 			ev0 := f.attach(c0, 1)
 			if tc.provider {
-				prov := f.provider(box, "prov", 1, 0)
-				f.providerSession("s", prov.ID, -1)
-				f.providerSession("t", prov.ID, -1)
-			} else {
-				f.session("s", -1)
-				f.session("t", -1)
+				f.provider(box, "prov", 1, 0)
 			}
+			f.session("s", -1)
+			f.session("t", -1)
 			f.input("s", "1", store.InputNormal)
 			offerTo(t, ev0, "s")
 			epoch := acquire(t, c0, "s")

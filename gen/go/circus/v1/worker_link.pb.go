@@ -479,9 +479,9 @@ const (
 	// the worker stops calling them until TranscriptRepaired, or until a
 	// RecoverSession ends its lease.
 	SessionReply_Rejected_CODE_BROKEN SessionReply_Rejected_Code = 8
-	// AcquireLease or GetLaunchEnv: the session's provider is deleted,
-	// not assigned to this worker, or its secrets cannot be decrypted.
-	// Not retryable for this lease.
+	// AcquireLease or GetLaunchEnv: this worker has no provider for the
+	// session's agent, it does not offer the session's model, or its
+	// secrets cannot be decrypted. Not retryable for this lease.
 	SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE SessionReply_Rejected_Code = 9
 	// AcquireLease: the provider's max_sessions sessions hold leases.
 	// Nothing was written; the control plane offers the session again
@@ -1973,15 +1973,18 @@ func (*SessionRequest_GetLaunchEnv) isSessionRequest_Op() {}
 // a time; a session with an AcquireLease in flight counts as held, and hints
 // for it are ignored until the reply arrives.
 //
-// The session's provider (Session.provider_id) gates acquisition in the
-// same transaction: a deleted provider, one not assigned to this worker or
-// one whose secrets cannot be decrypted is Rejected PROVIDER_UNAVAILABLE,
-// and a provider whose max_sessions sessions already hold leases is
-// Rejected PROVIDER_FULL; either leaves the session queued with its
-// queue_reason. Local login (no provider) is not gated. The lease records
-// the provider; it counts toward that provider's max_sessions until it is
-// released, revoked or expires. A provider change through UpdateSession
-// revokes the lease (see SessionService).
+// The provider this worker chose for the session's agent
+// (MachineService.SetWorkerAgentProvider) gates acquisition in the same
+// transaction: no provider chosen, one that does not offer the session's
+// model (Provider.models) or one whose secrets cannot be decrypted is
+// Rejected PROVIDER_UNAVAILABLE, and a provider whose max_sessions sessions
+// already hold leases is Rejected PROVIDER_FULL; either leaves the session
+// queued with its queue_reason. The lease records that provider: it counts
+// toward the provider's max_sessions, and GetLaunchEnv uses it, until the
+// lease is released, revoked or expires. Choosing another provider for the
+// worker's agent leaves held leases alone; it applies from the next
+// acquisition. A model or effort change through UpdateSession revokes an
+// idle lease (see SessionService).
 type AcquireLease struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Set whenever the worker holds no local state for the session (no epoch,
@@ -3214,15 +3217,15 @@ func (*TranscriptRepaired) Descriptor() ([]byte, []int) {
 // GetLaunchEnv returns the environment for the next Claude Code CLI the
 // worker starts for this session. The worker calls it before every CLI start
 // (a new session, a resume, a replacement query) and never caches it across
-// starts, so provider edits reach the next CLI. With a provider, the worker
+// starts, so edits of the lease's provider reach the next CLI. The worker
 // first removes every inherited authentication and endpoint variable
 // (ANTHROPIC_*, CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_USE_BEDROCK,
 // CLAUDE_CODE_USE_VERTEX, CLAUDE_CODE_USE_FOUNDRY, AWS_BEARER_TOKEN_BEDROCK
-// and the like; the list is the worker's) and then sets env. With
-// local_login it starts the CLI with its own environment unchanged.
+// and the like; the list is the worker's) and then sets env. There is no
+// local login: every CLI starts with the lease's provider.
 //
-// Rejected PROVIDER_UNAVAILABLE when the provider was deleted, is no longer
-// assigned to this worker or its secrets cannot be decrypted: the worker
+// Rejected PROVIDER_UNAVAILABLE when the lease's provider's secrets cannot
+// be decrypted or it no longer offers the session's model: the worker
 // starts no CLI, closes the query and releases with REASON_PROVIDER. A
 // provider at max_sessions does not refuse it: the lease already counts.
 // The reply holds secrets: the worker never logs it or publishes it.
@@ -4196,9 +4199,9 @@ func (x *WorkerEvent_LeaseRevoked) GetEpoch() uint64 {
 }
 
 // ReleaseIdle asks the holder of the session's lease at epoch to give it
-// back now if the session is idle, because a session of the same
-// provider waits as PROVIDER_FULL and a connection of a worker that may
-// run it is live. The control plane sends it only for a lease bound to
+// back now if the session is idle, because a session that this lease's
+// provider would run waits as PROVIDER_FULL and a connection of a worker
+// that may run it is live. The control plane sends it only for a lease bound to
 // this connection whose session it finds idle (state IDLE; no input
 // pending or taken; no pending TOOL approval, a pending question not
 // counting; no ended job whose notice is not yet persisted; no
@@ -5745,11 +5748,7 @@ func (x *SessionReply_Devices) GetDevices() []*SessionReply_Devices_Device {
 // At most 72 variables and 96 KiB in all.
 type SessionReply_LaunchEnv struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// No provider: keep the worker's own login and environment; env is
-	// empty.
-	LocalLogin bool `protobuf:"varint,1,opt,name=local_login,json=localLogin,proto3" json:"local_login,omitempty"`
-	// The provider the variables come from, for logs; empty with
-	// local_login.
+	// The provider the variables come from (the lease's), for logs.
 	ProviderId string `protobuf:"bytes,2,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
 	// Distinct names. The credential's variables, then the provider's
 	// custom variables, decrypted.
@@ -5786,13 +5785,6 @@ func (x *SessionReply_LaunchEnv) ProtoReflect() protoreflect.Message {
 // Deprecated: Use SessionReply_LaunchEnv.ProtoReflect.Descriptor instead.
 func (*SessionReply_LaunchEnv) Descriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{29, 12}
-}
-
-func (x *SessionReply_LaunchEnv) GetLocalLogin() bool {
-	if x != nil {
-		return x.LocalLogin
-	}
-	return false
 }
 
 func (x *SessionReply_LaunchEnv) GetProviderId() string {
@@ -6465,7 +6457,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\"\r\n" +
 	"\vListDevices\">\n" +
 	"\fReportAgents\x12.\n" +
-	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xef\x17\n" +
+	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xe1\x17\n" +
 	"\fSessionReply\x12,\n" +
 	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.SessionReply.OkH\x00R\x02ok\x128\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
@@ -6555,16 +6547,14 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x02os\x18\x03 \x01(\tR\x02os\x12\x12\n" +
 	"\x04arch\x18\x04 \x01(\tR\x04arch\x12\x1a\n" +
 	"\bhostname\x18\x05 \x01(\tR\bhostname\x12)\n" +
-	"\x11last_seen_unix_ms\x18\x06 \x01(\x03R\x0elastSeenUnixMs\x1a\xb7\x01\n" +
+	"\x11last_seen_unix_ms\x18\x06 \x01(\x03R\x0elastSeenUnixMs\x1a\xa9\x01\n" +
 	"\tLaunchEnv\x12\x1f\n" +
-	"\vlocal_login\x18\x01 \x01(\bR\n" +
-	"localLogin\x12\x1f\n" +
 	"\vprovider_id\x18\x02 \x01(\tR\n" +
 	"providerId\x127\n" +
 	"\x03env\x18\x03 \x03(\v2%.circus.v1.SessionReply.LaunchEnv.VarR\x03env\x1a/\n" +
 	"\x03Var\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\x1a\xb4\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05valueJ\x04\b\x01\x10\x02R\vlocal_login\x1a\xb4\x01\n" +
 	"\aResumed\x12?\n" +
 	"\x06leases\x18\x01 \x03(\v2'.circus.v1.SessionReply.Resumed.OutcomeR\x06leases\x1ah\n" +
 	"\aOutcome\x12\x1d\n" +

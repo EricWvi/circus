@@ -31,7 +31,7 @@ func TestTypeScriptWorkerLink(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
 	defer cancel()
 	reply, err := api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{
-		ClientRequestId: uuid.NewString(), ProjectId: project,
+		ClientRequestId: uuid.NewString(), ProjectId: project, Config: sessionConfig(),
 	}))
 	must(t, err)
 	session := reply.Msg.GetSession()

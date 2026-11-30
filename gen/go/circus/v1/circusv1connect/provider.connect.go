@@ -57,12 +57,9 @@ type ProviderServiceClient interface {
 	ListProviders(context.Context, *connect.Request[v1.ListProvidersRequest]) (*connect.Response[v1.ListProvidersResponse], error)
 	GetProvider(context.Context, *connect.Request[v1.GetProviderRequest]) (*connect.Response[v1.GetProviderResponse], error)
 	UpdateProvider(context.Context, *connect.Request[v1.UpdateProviderRequest]) (*connect.Response[v1.UpdateProviderResponse], error)
-	// Refused with FAILED_PRECONDITION while a session using the provider
-	// holds a lease. Otherwise the provider is deleted, and sessions,
-	// projects and the user default that named it keep naming it: such a
-	// session stays queued (QUEUE_REASON_PROVIDER_DELETED) until the user
-	// picks another provider with UpdateSession. A project default or user
-	// default naming a deleted provider resolves as unset.
+	// Refused with FAILED_PRECONDITION while a worker's agent uses the
+	// provider (worker_ids is not empty) or a session holds a lease with it:
+	// the user first chooses another provider for those workers.
 	DeleteProvider(context.Context, *connect.Request[v1.DeleteProviderRequest]) (*connect.Response[v1.DeleteProviderResponse], error)
 }
 
@@ -151,12 +148,9 @@ type ProviderServiceHandler interface {
 	ListProviders(context.Context, *connect.Request[v1.ListProvidersRequest]) (*connect.Response[v1.ListProvidersResponse], error)
 	GetProvider(context.Context, *connect.Request[v1.GetProviderRequest]) (*connect.Response[v1.GetProviderResponse], error)
 	UpdateProvider(context.Context, *connect.Request[v1.UpdateProviderRequest]) (*connect.Response[v1.UpdateProviderResponse], error)
-	// Refused with FAILED_PRECONDITION while a session using the provider
-	// holds a lease. Otherwise the provider is deleted, and sessions,
-	// projects and the user default that named it keep naming it: such a
-	// session stays queued (QUEUE_REASON_PROVIDER_DELETED) until the user
-	// picks another provider with UpdateSession. A project default or user
-	// default naming a deleted provider resolves as unset.
+	// Refused with FAILED_PRECONDITION while a worker's agent uses the
+	// provider (worker_ids is not empty) or a session holds a lease with it:
+	// the user first chooses another provider for those workers.
 	DeleteProvider(context.Context, *connect.Request[v1.DeleteProviderRequest]) (*connect.Response[v1.DeleteProviderResponse], error)
 }
 

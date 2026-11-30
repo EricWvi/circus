@@ -13,6 +13,7 @@ import { i18n } from "@/i18n/i18n"
 import { SessionPage } from "@/routes/session-page"
 import { HEALTHY_STREAM_MS } from "@/state/session-watch"
 import { resetBgTaskStops, STOP_WAIT_MS, NOT_RUNNING_MS } from "@/state/bgtask-stops"
+import { MODEL_CHANGE_TIMEOUT_MS, resetModelChanges } from "@/state/model-changes"
 import { resetToolCards } from "@/state/tool-cards"
 import { fakeWorkerEvents, type Scenario } from "@/test/fake-worker-events"
 import { advance, renderWithBackend } from "@/test/render"
@@ -109,6 +110,7 @@ afterEach(async () => {
   cleanup()
   resetToolCards()
   resetBgTaskStops()
+  resetModelChanges()
   vi.restoreAllMocks()
   vi.useRealTimers()
   await i18n.changeLanguage("en")
@@ -804,7 +806,7 @@ describe("a failed turn", () => {
 })
 
 describe("the session's permission mode", () => {
-  it("shows in the header, with what it means", async () => {
+  it("shows in the composer, only shown, with what it means", async () => {
     await renderSession("/p/circus/s/web-vite", {
       wrapClient: withSessions((mock) => ({
         getSession: async (req) => ({ ...(await mock.getSession(req)), permissionMode: "acceptEdits" }),
@@ -812,7 +814,11 @@ describe("the session's permission mode", () => {
     })
     const mode = document.querySelector<HTMLElement>("[data-session-permission-mode]")!
     expect(mode.dataset.sessionPermissionMode).toBe("acceptEdits")
-    expect(mode.querySelector("span[aria-hidden]")?.textContent).toBe("Start mode: Accept edits")
+    expect(mode.querySelector("span[aria-hidden]")?.textContent).toBe("Accept edits")
+    // Beside the send button, not in the header, and nothing to press.
+    expect(mode.closest("form")).toBeTruthy()
+    expect(document.querySelector("header [data-session-permission-mode]")).toBeNull()
+    expect(mode.closest("button")).toBeNull()
     // It is the mode the session started in: Claude may leave it.
     expect(mode.getAttribute("title")).toBe(
       "Permission mode the session started with: Accept edits\n" +
@@ -826,7 +832,7 @@ describe("the session's permission mode", () => {
 
   it("shows auto for a session created without one, and a mode it doesn't know by its name", async () => {
     await renderSession("/p/circus/s/web-vite")
-    expect(document.querySelector("[data-session-permission-mode]")?.textContent).toContain("Start mode: Auto")
+    expect(document.querySelector("[data-session-permission-mode] span[aria-hidden]")?.textContent).toBe("Auto")
     cleanup()
     await renderSession("/p/circus/s/web-vite", {
       wrapClient: withSessions((mock) => ({
@@ -1021,16 +1027,30 @@ describe("notices above the composer", () => {
   })
 })
 
-describe("the session's provider", () => {
-  const picker = () => screen.getByRole("combobox", { name: "Change provider" })
-  async function choose(name: string) {
-    fireEvent.click(picker())
+describe("the session's model and effort", () => {
+  const trigger = () => screen.getByRole("button", { name: /^Model: / })
+  const blockedReason = () => trigger().parentElement?.closest("[aria-label]")?.getAttribute("aria-label")
+  async function open() {
+    // The panel stays open after a choice: the model and the effort are chosen together.
+    if (document.querySelector("[data-effort]")) return
+    fireEvent.click(trigger())
     await advance(0)
-    fireEvent.click(screen.getByRole("option", { name }))
+  }
+  const models = () => [...document.querySelectorAll<HTMLElement>("[data-model]")].map((m) => m.dataset.model)
+  async function chooseModel(model: string) {
+    await open()
+    fireEvent.click(document.querySelector(`[data-model="${model}"]`)!)
+    await advance(50)
+  }
+  async function chooseEffort(effort: string) {
+    await open()
+    fireEvent.click(document.querySelector(`[data-effort="${effort}"]`)!)
     await advance(50)
   }
 
-  it("shows it in the header and changes it between turns, taking effect at the next start", async () => {
+  beforeEach(() => window.localStorage.clear())
+
+  it("shows them in the composer and changes them between turns, for new sessions too", async () => {
     const updates: Parameters<SessionService["updateSession"]>[0][] = []
     const { state } = await renderSession("/p/circus/s/web-vite", {
       wrapClient: withSessions((mock) => ({
@@ -1040,37 +1060,46 @@ describe("the session's provider", () => {
         },
       })),
     })
-    expect(picker().textContent).toBe("Local login")
-    fireEvent.click(picker())
-    await advance(0)
+    expect(trigger().closest("form")).toBeTruthy()
+    expect(trigger().textContent).toBe("Opus")
+    await open()
     expect(screen.getByText("Takes effect the next time Claude Code starts for this session.")).toBeTruthy()
-    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
-      "Anthropic",
-      "Legacy key",
-      "Team proxy",
-      "Local login",
-    ])
-    fireEvent.click(screen.getByRole("option", { name: "Team proxy" }))
+    // web-vite runs on devbox, whose worker uses the team proxy: its models only.
+    expect(models()).toEqual(["proxy-fable-max", "opus", "proxy-sonnet-medium", "proxy-haiku-small"])
+    fireEvent.click(document.querySelector('[data-model="proxy-sonnet-medium"]')!)
     await advance(50)
-    expect(updates).toEqual([{ sessionId: "web-vite", providerId: "provider-proxy" }])
-    expect(state.sessions.find((s) => s.sessionId === "web-vite")!.providerId).toBe("provider-proxy")
-    expect(picker().textContent).toBe("Team proxy")
+    expect(updates).toEqual([{ sessionId: "web-vite", model: "proxy-sonnet-medium" }])
+    expect(state.sessions.find((s) => s.sessionId === "web-vite")!.model).toBe("proxy-sonnet-medium")
+    expect(trigger().textContent).toBe("proxy-sonnet-medium")
 
-    await choose("Local login")
-    expect(updates.at(-1)).toEqual({ sessionId: "web-vite", providerId: "" })
+    await chooseEffort("high")
+    expect(updates.at(-1)).toEqual({ sessionId: "web-vite", effort: "high" })
+    expect(trigger().textContent).toBe("proxy-sonnet-medium · High")
+    expect(JSON.parse(window.localStorage.getItem("circus.modelSelection")!)).toEqual({
+      agent: "claude_code",
+      model: "proxy-sonnet-medium",
+      effort: "high",
+    })
+  })
+
+  it("sends nothing when the same choice is made again", async () => {
+    const updates: unknown[] = []
+    await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions((mock) => ({ updateSession: (req) => (updates.push(req), mock.updateSession(req)) })),
+    })
+    await chooseEffort("default")
+    expect(updates).toEqual([])
   })
 
   it("can't be changed while a turn runs", async () => {
     await renderSession("/p/circus/s/web-vite")
     await type("Look around")
     await advance(300)
-    expect(picker().hasAttribute("disabled")).toBe(true)
-    expect(picker().closest("[aria-label]:not([role=combobox])")?.getAttribute("aria-label")).toBe(
-      "Can't change it while a turn runs.",
-    )
+    expect(trigger().hasAttribute("disabled")).toBe(true)
+    expect(blockedReason()).toBe("Can't change it while a turn runs.")
     // The turn ends: it can change again.
     await advance(10_000)
-    expect(picker().hasAttribute("disabled")).toBe(false)
+    expect(trigger().hasAttribute("disabled")).toBe(false)
   })
 
   it("can't be changed while the server runs a turn the stream hasn't shown", async () => {
@@ -1080,7 +1109,242 @@ describe("the session's provider", () => {
         getSession: async (req) => ({ ...(await mock.getSession(req)), serverState: "running" as const, state: "running" as const }),
       })),
     })
-    expect(picker().hasAttribute("disabled")).toBe(true)
+    expect(trigger().hasAttribute("disabled")).toBe(true)
+  })
+
+  it("closes its panel once a change isn't allowed", async () => {
+    let running = false
+    await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions((mock) => ({
+        getSession: async (req) => {
+          const s = await mock.getSession(req)
+          return running ? { ...s, serverState: "running" as const, state: "running" as const } : s
+        },
+      })),
+    })
+    await open()
+    expect(models().length).toBeGreaterThan(0)
+    // Another tab starts a turn; the next read says so.
+    running = true
+    await advance(5_000)
+    expect(models()).toEqual([])
+    // Once the turn is over, the panel stays closed until opened again.
+    running = false
+    await advance(5_000)
+    expect(trigger().hasAttribute("disabled")).toBe(false)
+    expect(models()).toEqual([])
+  })
+
+  it("says the session was stopped when that refused the change", async () => {
+    await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions((mock) => ({
+        // Stopped elsewhere just before the change arrives.
+        updateSession: async (req) => {
+          await mock.stopSession({ sessionId: req.sessionId })
+          return mock.updateSession(req)
+        },
+      })),
+    })
+    await chooseModel("proxy-fable-max")
+    await advance(50)
+    expect(screen.getByRole("alert").textContent).toBe("The session was stopped, so its model can't change.")
+  })
+
+  it("says why a change was refused", async () => {
+    await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions(() => ({
+        updateSession: () => Promise.reject(new ApiError("failed_precondition", "a turn runs")),
+      })),
+    })
+    await chooseModel("proxy-fable-max")
+    expect(screen.getByRole("alert").textContent).toBe("A turn started meanwhile. Change it once the turn ends.")
+  })
+
+  it("is gone with the composer once the session is stopped", async () => {
+    await renderSession("/p/circus/s/quic-spike")
+    expect(screen.queryByRole("button", { name: /^Model: / })).toBeNull()
+  })
+
+  it("sends a quick change back after the change before it, one request at a time, showing the latest choice", async () => {
+    const log: string[] = []
+    // Each change is answered when the test says so.
+    const answers: (() => void)[] = []
+    const answer = async () => {
+      act(() => answers.shift()!())
+      await advance(50)
+    }
+    const { state } = await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions((mock) => ({
+        updateSession: async (req) => {
+          log.push(`start ${req.model}`)
+          await new Promise<void>((resolve) => answers.push(resolve))
+          const s = await mock.updateSession(req)
+          log.push(`end ${req.model}`)
+          return s
+        },
+      })),
+    })
+    const checked = () => document.querySelector<HTMLElement>("[data-model][aria-checked=true]")?.dataset.model
+    await chooseModel("proxy-fable-max")
+    // Not answered yet, and the panel already shows the choice.
+    expect(checked()).toBe("proxy-fable-max")
+    expect(trigger().textContent).toBe("proxy-fable-max")
+    // Back to Opus before the answer: it waits for it.
+    fireEvent.click(document.querySelector('[data-model="opus"]')!)
+    await advance(50)
+    expect(checked()).toBe("opus")
+    expect(log).toEqual(["start proxy-fable-max"])
+    await answer()
+    expect(log).toEqual(["start proxy-fable-max", "end proxy-fable-max", "start opus"])
+    expect(checked()).toBe("opus")
+    await answer()
+    expect(log.at(-1)).toBe("end opus")
+    await advance(1_000)
+    expect(state.sessions.find((s) => s.sessionId === "web-vite")!.model).toBe("opus")
+    expect(trigger().textContent).toBe("Opus")
+    expect(JSON.parse(window.localStorage.getItem("circus.modelSelection")!)).toMatchObject({ model: "opus" })
+  })
+
+  it("keeps showing a change until the session's read has it", async () => {
+    await renderSession("/p/circus/s/web-vite")
+    await chooseModel("proxy-fable-max")
+    // The first change is answered, and the session is being read again;
+    // the second change's answer must not give way to that read.
+    fireEvent.click(document.querySelector('[data-model="opus"]')!)
+    await advance(0)
+    expect(trigger().textContent).toBe("Opus")
+  })
+
+  it("stops at once when the server answers without the change, saying so and showing its values", async () => {
+    const updates: unknown[] = []
+    await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions((mock) => ({
+        // A server that ignores the effort.
+        updateSession: (req) => (updates.push(req), mock.getSession({ sessionId: req.sessionId })),
+      })),
+    })
+    await chooseEffort("high")
+    await advance(1_000)
+    expect(updates).toEqual([{ sessionId: "web-vite", effort: "high" }])
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The server didn't apply the change. This shows the model and effort it has.",
+    )
+    expect(trigger().textContent).toBe("Opus")
+    expect(window.localStorage.getItem("circus.modelSelection")).toBeNull()
+  })
+
+  it("asks once more when the server answers with other values, then stops", async () => {
+    const updates: unknown[] = []
+    await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions((mock) => ({
+        // A server that runs another model than asked for, another one each time.
+        updateSession: (req) => {
+          updates.push(req.model)
+          return mock.updateSession({ ...req, model: ["proxy-haiku-small", "proxy-sonnet-medium", "opus"][updates.length - 1] })
+        },
+      })),
+    })
+    await chooseModel("proxy-fable-max")
+    await advance(1_000)
+    expect(updates).toEqual(["proxy-fable-max", "proxy-fable-max"])
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The server didn't apply the change. This shows the model and effort it has.",
+    )
+    expect(trigger().textContent).toBe("proxy-sonnet-medium")
+  })
+
+  it("sends the choice that waits, and stores it, after the page left the session", async () => {
+    const answers: (() => void)[] = []
+    const { state, router } = await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions((mock) => ({
+        updateSession: async (req) => {
+          await new Promise<void>((resolve) => answers.push(resolve))
+          return mock.updateSession(req)
+        },
+      })),
+    })
+    await chooseModel("proxy-fable-max")
+    fireEvent.click(document.querySelector('[data-model="proxy-sonnet-medium"]')!)
+    await advance(0)
+    await act(() => router.navigate("/p/circus"))
+    await advance(0)
+    expect(screen.getByTestId("elsewhere")).toBeTruthy()
+    act(() => answers.shift()!())
+    await advance(50)
+    act(() => answers.shift()!())
+    await advance(50)
+    expect(state.sessions.find((s) => s.sessionId === "web-vite")!.model).toBe("proxy-sonnet-medium")
+    expect(JSON.parse(window.localStorage.getItem("circus.modelSelection")!)).toMatchObject({
+      model: "proxy-sonnet-medium",
+    })
+  })
+
+  it("gives up on a change that takes too long, and lets messages go again", async () => {
+    await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions(() => ({ updateSession: () => new Promise(() => {}) })),
+    })
+    await chooseModel("proxy-fable-max")
+    const submit = () => screen.getByRole("button", { name: "Submit" })
+    expect(submit().hasAttribute("disabled")).toBe(true)
+    await advance(MODEL_CHANGE_TIMEOUT_MS - 100)
+    expect(submit().hasAttribute("disabled")).toBe(true)
+    await advance(200)
+    expect(submit().hasAttribute("disabled")).toBe(false)
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The change took too long. This shows the model and effort the server has.",
+    )
+    expect(trigger().textContent).toBe("Opus")
+  })
+
+  it("keeps new sessions' choice when the server refuses the change", async () => {
+    await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions(() => ({
+        updateSession: () => Promise.reject(new ApiError("failed_precondition", "a turn runs")),
+      })),
+    })
+    await chooseModel("proxy-fable-max")
+    expect(window.localStorage.getItem("circus.modelSelection")).toBeNull()
+    // The panel shows the session's model again.
+    expect(trigger().textContent).toBe("Opus")
+  })
+
+  it("holds a message back while a change is under way, so its turn runs with the new model", async () => {
+    let answer = () => {}
+    const sends: string[] = []
+    const { state } = await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions((mock) => ({
+        updateSession: async (req) => {
+          await new Promise<void>((resolve) => (answer = resolve))
+          return mock.updateSession(req)
+        },
+        sendMessage: (req) => (sends.push(req.text), mock.sendMessage(req)),
+      })),
+    })
+    await chooseModel("proxy-fable-max")
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(0)
+    const submit = screen.getByRole("button", { name: "Submit" })
+    expect(submit.hasAttribute("disabled")).toBe(true)
+    expect(submit.closest("[aria-label]:not(button)")?.getAttribute("aria-label")).toBe("Saving the model change…")
+    await type("Look around")
+    expect(sends).toEqual([])
+    act(() => answer())
+    await advance(50)
+    expect(state.sessions.find((s) => s.sessionId === "web-vite")!.model).toBe("proxy-fable-max")
+    await type("Look around")
+    expect(sends).toEqual(["Look around"])
+  })
+
+  it("can't be changed while disconnected from the server", async () => {
+    await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions(() => ({
+        watchSession: () => failingStream(new ApiError("unavailable", "down")),
+      })),
+    })
+    expect(trigger().hasAttribute("disabled")).toBe(false)
+    await advance(2_500)
+    expect(trigger().hasAttribute("disabled")).toBe(true)
+    expect(blockedReason()).toBe("Disconnected from the server. Wait until it reconnects.")
   })
 
   it("can't be changed while the stream shows a turn the server hasn't reported", async () => {
@@ -1095,65 +1359,63 @@ describe("the session's provider", () => {
         },
       })),
     })
-    expect(picker().hasAttribute("disabled")).toBe(false)
+    expect(trigger().hasAttribute("disabled")).toBe(false)
     await type("Look around")
     await advance(300)
-    expect(picker().hasAttribute("disabled")).toBe(true)
+    expect(trigger().hasAttribute("disabled")).toBe(true)
   })
 
-  it("closes its menu once a change isn't allowed", async () => {
-    let running = false
-    await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions((mock) => ({
-        getSession: async (req) => {
-          const s = await mock.getSession(req)
-          return running ? { ...s, serverState: "running" as const, state: "running" as const } : s
-        },
-      })),
-    })
-    fireEvent.click(picker())
-    await advance(0)
-    expect(screen.getAllByRole("option").length).toBeGreaterThan(0)
-    // Another tab starts a turn; the next read says so.
-    running = true
-    await advance(5_000)
-    expect(screen.queryAllByRole("option")).toEqual([])
-    // Once the turn is over, the menu stays closed until opened again.
-    running = false
-    await advance(5_000)
-    expect(picker().hasAttribute("disabled")).toBe(false)
-    expect(screen.queryAllByRole("option")).toEqual([])
-  })
-
-  it("says the session was stopped when that refused the change", async () => {
-    await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions((mock) => ({
-        // Stopped elsewhere just before the change arrives.
-        updateSession: async (req) => {
-          await mock.stopSession({ sessionId: req.sessionId })
-          return mock.updateSession(req)
-        },
-      })),
-    })
-    await choose("Anthropic")
-    await advance(50)
-    expect(screen.getByRole("alert").textContent).toBe("The session was stopped, so its provider can't change.")
-  })
-
-  it("is only shown for a stopped session", async () => {
-    await renderSession("/p/circus/s/quic-spike")
-    expect(screen.queryByRole("combobox", { name: "Change provider" })).toBeNull()
-    expect(screen.getByText("Local login")).toBeTruthy()
-  })
-
-  it("says why a change was refused", async () => {
+  it.each(["model", "config.model"])("says the model is no longer offered when the server refuses it (%s)", async (field) => {
     await renderSession("/p/circus/s/web-vite", {
       wrapClient: withSessions(() => ({
-        updateSession: () => Promise.reject(new ApiError("failed_precondition", "a turn runs")),
+        updateSession: () => Promise.reject(new ApiError("invalid_argument", "not offered", field)),
       })),
     })
-    await choose("Anthropic")
-    expect(screen.getByRole("alert").textContent).toBe("A turn started meanwhile. Change the provider once it ends.")
+    await chooseModel("proxy-fable-max")
+    expect(screen.getByRole("alert").textContent).toBe("That model is no longer offered. Choose another.")
+  })
+
+  it("says so when the workers can't be read, and reads them again", async () => {
+    let failing = true
+    await renderSession("/p/circus/s/web-vite", {
+      wrapClient: (client) => ({
+        ...client,
+        machines: {
+          ...client.machines,
+          listWorkers: () => (failing ? Promise.reject(new ApiError("unavailable", "down")) : client.machines.listWorkers()),
+        },
+      }),
+    })
+    await advance(10_000)
+    const failed = document.querySelector<HTMLElement>("[data-models-failed]")!
+    expect(failed.textContent).toBe("Couldn't load the models.Try again")
+    expect(screen.queryByRole("button", { name: /^Model: / })).toBeNull()
+    failing = false
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }))
+    await advance(50)
+    expect(trigger().textContent).toBe("Opus")
+  })
+
+  it("says how to get models when none is offered", async () => {
+    const state = seedState()
+    state.workers.find((w) => w.name === "devbox")!.agents[0].providerId = ""
+    await renderSession("/p/circus/s/web-vite", { state })
+    await open()
+    expect(models()).toEqual(["opus"])
+    expect(document.querySelector("[data-no-models]")?.textContent).toBe(
+      "No worker that can run sessions here has Claude Code installed with a provider chosen. Set one up on Devices.",
+    )
+  })
+
+  it("keeps a model no provider offers, marked so", async () => {
+    const state = seedState()
+    addQueueDemo(state)
+    await renderSession("/p/toolbox/s/queue-model", { state })
+    expect(trigger().textContent).toBe("Sonnet · High")
+    await open()
+    const kept = document.querySelector<HTMLElement>('[data-model="sonnet"]')!
+    expect(kept.hasAttribute("disabled")).toBe(true)
+    expect(kept.textContent).toContain("Not offered now")
   })
 })
 
@@ -1161,12 +1423,28 @@ describe("a queued session", () => {
   const notice = () => document.querySelector("[data-queue-reason]")
 
   it.each([
-    ["queue-full", "provider_full", "Team proxy already runs as many sessions as it allows. This one starts when one of them ends. Open Providers"],
-    ["queue-no-worker", "no_assigned_worker", "No online worker assigned to Anthropic can run this session. Open Providers"],
-    ["queue-secrets", "provider_secrets_unreadable", "The key and variable values of Legacy key can't be read. Enter them again. Open Providers"],
+    [
+      "queue-full",
+      "provider_full",
+      "The providers of the workers that can run this session run as many sessions as they allow. This one starts when one of them ends. Open Providers",
+    ],
+    [
+      "queue-secrets",
+      "provider_secrets_unreadable",
+      "The key and variable values of the provider that would run this session can't be read. Enter them again. Open Providers",
+    ],
     ["queue-offline", "worker_offline", "The worker that runs this session is offline. "],
-    ["queue-agent", "agent_not_installed", "No online worker that can run this session has Claude Code installed. Open Devices"],
-    ["queue-deleted", "provider_deleted", "This session's provider was deleted. Pick another provider to go on. Change provider"],
+    [
+      "queue-no-provider",
+      "no_provider",
+      "No online worker that can run this session has a provider chosen for Claude Code. Open Devices",
+    ],
+    [
+      "queue-model",
+      "model_unavailable",
+      // The model by the name the panel gives it.
+      "No provider of the workers that can run this session offers Sonnet. Choose another model",
+    ],
   ])("%s says why it waits (%s)", async (id, reason, text) => {
     const state = seedState()
     addQueueDemo(state)
@@ -1176,7 +1454,16 @@ describe("a queued session", () => {
     expect(notice()?.textContent).toBe(text)
   })
 
-  it.each(["queue-full", "queue-no-worker", "queue-secrets"])(
+  it("puts no space after Chinese punctuation before its action", async () => {
+    await act(() => i18n.changeLanguage("zh-CN"))
+    const state = seedState()
+    addQueueDemo(state)
+    await renderSession("/p/toolbox/s/queue-model", { state })
+    expect(notice()?.textContent).toBe("能运行此会话的工作节点的提供方都不提供 Sonnet。另选模型")
+    await act(() => i18n.changeLanguage("en"))
+  })
+
+  it.each(["queue-full", "queue-secrets"])(
     "links to the providers on the Devices page (%s)",
     async (id) => {
       const state = seedState()
@@ -1188,10 +1475,10 @@ describe("a queued session", () => {
     },
   )
 
-  it("links to Devices when no worker that may run it has Claude Code", async () => {
+  it("links to Devices when no worker that may run it has a provider", async () => {
     const state = seedState()
     addQueueDemo(state)
-    await renderSession("/p/palace/s/queue-agent", { state })
+    await renderSession("/p/palace/s/queue-no-provider", { state })
     const link = within(notice() as HTMLElement).getByRole("link", { name: "Open Devices" })
     expect(link.getAttribute("href")).toBe("/devices")
   })
@@ -1201,25 +1488,25 @@ describe("a queued session", () => {
     async (outcome) => {
       const state = seedState()
       addQueueDemo(state)
-      state.sessions.find((s) => s.sessionId === "queue-deleted")!.lastTurnOutcome = outcome
-      await renderSession("/p/palace/s/queue-deleted", { state })
+      state.sessions.find((s) => s.sessionId === "queue-model")!.lastTurnOutcome = outcome
+      await renderSession("/p/toolbox/s/queue-model", { state })
       expect(screen.getByText("Queued")).toBeTruthy()
-      expect(notice()?.getAttribute("data-queue-reason")).toBe("provider_deleted")
-      expect(screen.getByRole("button", { name: "Change provider" })).toBeTruthy()
+      expect(notice()?.getAttribute("data-queue-reason")).toBe("model_unavailable")
+      expect(screen.getByRole("button", { name: "Choose another model" })).toBeTruthy()
     },
   )
 
-  it("offers another provider when its own was deleted, and goes on with it", async () => {
+  it("offers another model when no provider offers its own, and goes on with it", async () => {
     const state = seedState()
     addQueueDemo(state)
-    await renderSession("/p/palace/s/queue-deleted", { state })
-    expect(screen.getByRole("combobox", { name: "Change provider" }).textContent).toBe("Deleted provider")
-    fireEvent.click(screen.getByRole("button", { name: "Change provider" }))
+    // The team proxy has room again.
+    state.providers.find((p) => p.providerId === "provider-proxy")!.maxSessions = 0
+    await renderSession("/p/toolbox/s/queue-model", { state })
+    fireEvent.click(screen.getByRole("button", { name: "Choose another model" }))
     await advance(0)
-    fireEvent.click(screen.getByRole("option", { name: "Anthropic" }))
+    fireEvent.click(document.querySelector('[data-model="proxy-sonnet-medium"]')!)
     await advance(50)
-    // palace-builder has no worker of its own: any of Anthropic's takes it.
-    expect(state.sessions.find((s) => s.sessionId === "queue-deleted")!.providerId).toBe("provider-anthropic")
+    expect(state.sessions.find((s) => s.sessionId === "queue-model")!.model).toBe("proxy-sonnet-medium")
     await advance(10_000)
     expect(notice()).toBeNull()
     expect(screen.getByText(/this is the mock backend/)).toBeTruthy()
@@ -1291,12 +1578,12 @@ describe("a queued session", () => {
     hold = new Promise<void>((resolve) => (release = resolve))
     await advance(5_000)
     // The poll's read is under way when the reason changes.
-    act(() => control.push(queueEvent("no_assigned_worker")))
+    act(() => control.push(queueEvent("no_provider")))
     await advance(10)
     act(() => release())
     hold = null
     await advance(10)
-    expect(reason()).toBe("no_assigned_worker")
+    expect(reason()).toBe("no_provider")
   })
 
   it("keeps the stream's reason when the stream opens again, until a later read lands", async () => {

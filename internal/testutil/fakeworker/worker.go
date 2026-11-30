@@ -59,7 +59,7 @@ var (
 	errNow      = errors.New("turn preempted by NOW input")
 	errShutdown = errors.New("worker shutting down")
 	errCrash    = errors.New("scripted process crash")
-	errProvider = errors.New("session provider unavailable")
+	errProvider = errors.New("the worker's provider is unavailable")
 )
 
 func isAbort(err error) bool { return errors.Is(err, errAbort) || errors.Is(err, errNow) }

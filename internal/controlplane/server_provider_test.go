@@ -24,6 +24,7 @@ import (
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/testutil/fakeworker"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 	"google.golang.org/protobuf/proto"
 )
@@ -101,7 +102,7 @@ func TestProviderSecretsNeverLogged(t *testing.T) {
 	created, err := provs.CreateProvider(ctx, connect.NewRequest(&circusv1.CreateProviderRequest{Provider: &circusv1.Provider{
 		Name: "Gateway", Kind: circusv1.Provider_KIND_CLAUDE_CODE,
 		Api: &circusv1.Provider_ApiEndpoint{BaseUrl: "https://gateway.example", Scheme: circusv1.Provider_ApiEndpoint_SCHEME_BEARER, Key: logKey, HaikuModel: "haiku-fake"},
-		Env: []*circusv1.Provider_EnvVar{{Name: "FAKE_SECRET", Value: proto.String(logValue)}}, WorkerIds: []string{worker.Identity.ID},
+		Env: []*circusv1.Provider_EnvVar{{Name: "FAKE_SECRET", Value: proto.String(logValue)}},
 	}}))
 	if err != nil {
 		t.Fatal(err)
@@ -113,21 +114,20 @@ func TestProviderSecretsNeverLogged(t *testing.T) {
 	if _, err := provs.UpdateProvider(ctx, connect.NewRequest(&circusv1.UpdateProviderRequest{Provider: up})); err != nil {
 		t.Fatal(err)
 	}
+	providertest.Choose(ctx, t, circusv1connect.NewMachineServiceClient(client, h.base), worker.Identity.ID, pid)
 	project, err := circusv1connect.NewProjectServiceClient(client, h.base).CreateProject(ctx, connect.NewRequest(&circusv1.CreateProjectRequest{
-		Name: "Project", Locations: []*circusv1.Project_Location{{Device: "box", Path: "/work"}}, DefaultProviderId: pid,
+		Name: "Project", Locations: []*circusv1.Project_Location{{Device: "box", Path: "/work"}},
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	api := circusv1connect.NewSessionServiceClient(client, h.base)
-	sess, err := api.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{ClientRequestId: "c", ProjectId: project.Msg.GetProject().GetProjectId()}))
+	sess, err := api.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{ClientRequestId: "c", ProjectId: project.Msg.GetProject().GetProjectId(),
+		Config: &circusv1.SessionConfig{Model: "haiku-fake"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := sess.Msg.GetSession().GetSessionId()
-	if sess.Msg.GetSession().GetProviderId() != pid {
-		t.Fatalf("session provider %q", sess.Msg.GetSession().GetProviderId())
-	}
 
 	var mu sync.Mutex
 	var got *circusv1.SessionReply

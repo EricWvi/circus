@@ -1292,27 +1292,45 @@ serves the path picker.
 
 #### Providers and the launch environment
 
-A session names a provider (`Session.provider_id`) or none, which means
-local login: the worker's own Claude Code login and environment. A
-provider belongs to a Web user and carries an API endpoint
+A provider belongs to a Web user and carries an API endpoint
 (`ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`, and
 the `ANTHROPIC_DEFAULT_{FABLE,OPUS,SONNET,HAIKU}_MODEL` aliases) plus custom
 variables. The control plane stores its secrets encrypted and never returns
-them on the user-side API.
+them on the user-side API. A provider is plain configuration: a worker's
+agent uses one provider at a time, chosen by the user
+(`MachineService.SetWorkerAgentProvider`), and a session chooses a model
+(`SessionConfig.model`, required) and an effort, not a provider. There is no
+local login: a worker whose Claude Code has no provider runs no session.
+A provider offers, per alias fable, opus, sonnet and haiku, its configured
+model id or else the alias name (`Provider.models`).
 
-- **Scheduling.** A session with a provider is offered only to workers the
-  provider is assigned to, and only while fewer than its `max_sessions`
-  sessions hold leases across the control plane. AcquireLease checks both
-  again in its transaction (`PROVIDER_UNAVAILABLE`, `PROVIDER_FULL`); the
-  lease records the provider and counts until it ends. A session that
-  cannot be leased stays QUEUED with a `queue_reason`, announced by
-  ephemeral `KIND_QUEUE` events (`{"queue_reason":"<name>"}`). While
-  sessions wait as `PROVIDER_FULL`, the control plane asks holders of the
-  provider's idle leases to give them back (`WorkerEvent.ReleaseIdle`),
-  one per waiting session that a live connection of a worker it may run
-  on (its pin and local mode honoured, the worker assigned) could take,
-  beyond the requests still outstanding (30 seconds; a request queued on
-  a connection that closes or detaches no longer counts), least recent activity first, only for a lease bound to the
+- **Scheduling.** A session is offered only to a worker whose agent is
+  installed and whose provider for it offers the session's model, can be
+  decrypted and has fewer than its `max_sessions` sessions holding leases
+  across the control plane; a local session stays pinned to its worker.
+  AcquireLease checks the worker's provider, the model and the cap again in
+  its transaction (`PROVIDER_UNAVAILABLE`, `PROVIDER_FULL`); the lease
+  records that provider and counts toward its cap until it ends. A session
+  that cannot be leased stays QUEUED with a `queue_reason`, announced by
+  ephemeral `KIND_QUEUE` events (`{"queue_reason":"<name>"}`):
+  `worker_offline` when no live worker may run it, else what the online
+  worker that got furthest lacks, in this order: `agent_not_installed`,
+  `no_provider`, `model_unavailable`, `provider_secrets_unreadable`,
+  `provider_full`. A provider created, updated or deleted, or a worker's
+  new provider choice, re-evaluates the user's queued sessions. After a
+  `PROVIDER_UNAVAILABLE` refusal of AcquireLease the control plane offers
+  the session to that worker again only once the providers, the worker's
+  provider choice or the session's model change, and the session waits
+  with the refusal's reason meanwhile; the worker makes the session's
+  Offers wait about 2 seconds after such a refusal (an Offer arriving
+  meanwhile is taken when the wait ends). While
+  sessions wait as `PROVIDER_FULL`, the control plane asks holders of idle
+  leases under the full providers to give them back
+  (`WorkerEvent.ReleaseIdle`), one per waiting session (under whichever
+  of its full providers has an idle lease first) that a live
+  connection of a worker using that provider may run on (its pin and local
+  mode honoured), beyond the requests still outstanding (30 seconds; a
+  request queued on a connection that closes or detaches no longer counts), least recent activity first, only for a lease bound to the
   holder's live connection with no Nudge reason pending. Idle there means
   state IDLE, no input pending or taken, no pending TOOL approval (a pending question does not count), no ended
   job whose notice is not yet persisted, no background task recorded at
@@ -1323,20 +1341,23 @@ them on the user-side API.
   `worker_disconnected_at_unix_ms` and its `KIND_WORKER` events
   (**Disconnected holder** under "Fencing and leases"), it is kept in
   memory and filled on every
-  Session that GetSession, ListSessions and the writes return.
+  Session that GetSession, ListSessions and the writes return. This
+  scheduling is a first, simplest design.
 - **Launch.** Before every CLI start (new session, resume, replacement
-  query) the holder calls `GetLaunchEnv`. With a provider it removes the
-  inherited authentication and endpoint variables, then sets the returned
-  ones; with `local_login` it keeps its environment. The reply holds
-  secrets and is never logged or published. `PROVIDER_UNAVAILABLE` means
-  start no CLI and release with `REASON_PROVIDER`.
-- **Model.** An empty `SessionConfig.model` starts the CLI without a model,
-  so its default alias applies through the provider's alias variables.
+  query) the holder calls `GetLaunchEnv`, which returns the variables of
+  the lease's provider. The holder removes the inherited authentication
+  and endpoint variables, then sets the returned ones. The reply holds
+  secrets and is never logged or published. `PROVIDER_UNAVAILABLE` (the
+  provider's secrets cannot be decrypted, or it no longer offers the
+  session's model) means start no CLI and release with `REASON_PROVIDER`.
+- **Model and effort.** The CLI starts with `SessionConfig.model` as its
+  model and, when set, `SessionConfig.effort` as its effort.
 - **Changes.** Provider edits reach the next CLI start; running CLIs keep
-  their environment, and lowering `max_sessions` or unassigning a worker
-  revokes no lease. Changing a session's provider (UpdateSession) is
-  refused while a turn runs; with an idle lease it revokes the lease and
-  the session is scheduled again under the new provider.
+  their environment, and lowering `max_sessions` revokes no lease.
+  Choosing another provider for a worker's agent leaves held leases alone:
+  it applies from the next acquisition. Changing a session's model or
+  effort (UpdateSession) is refused while a turn runs; with an idle lease
+  it revokes the lease and the session is scheduled again.
 
 #### Fencing and leases
 
@@ -1611,9 +1632,9 @@ next.
 
 | Session op | Successful SessionReply | Rules |
 | --- | --- | --- |
-| AcquireLease | lease | `fresh` as above. epoch, stable claude_session_id, has_transcript, `state` (cwds, files, jobs and grants), `recovery`, shared SessionConfig, `reattached` and `transcript_gap_turn_no` (broken transcripts below). NOT_OFFERED and STOPPED as above. A new holder of a session with a provider: PROVIDER_UNAVAILABLE or PROVIDER_FULL, nothing written (Providers and the launch environment); a reattaching one is not gated. |
+| AcquireLease | lease | `fresh` as above. epoch, stable claude_session_id, has_transcript, `state` (cwds, files, jobs and grants), `recovery`, shared SessionConfig, `reattached` and `transcript_gap_turn_no` (broken transcripts below). NOT_OFFERED and STOPPED as above. A new holder is gated by this worker's provider for the session's agent: none chosen, or one not offering the session's model, is PROVIDER_UNAVAILABLE, one at its cap PROVIDER_FULL, nothing written (Providers and the launch environment); a reattaching one is not gated. |
 | ReleaseLease | ok | Reason IDLE, STOPPED, ERROR, FENCED or PROVIDER; relinquishes ownership; repeats as above. |
-| GetLaunchEnv | launch_env | Before every CLI start. `local_login` without a provider; otherwise the provider's variables, at most 72. PROVIDER_UNAVAILABLE when the provider is deleted, not assigned to this worker or its secrets cannot be decrypted. Never logged. |
+| GetLaunchEnv | launch_env | Before every CLI start. The variables of the lease's provider, at most 72. PROVIDER_UNAVAILABLE when its secrets cannot be decrypted or it no longer offers the session's model. Never logged. |
 | LoadTranscript | transcript_page | Opaque subpath (empty = main), exclusive after_seq, max_bytes 1..8 MiB. Return at least one entry if available, even if it alone exceeds max_bytes; it must fit M with its envelope. Continue at next_seq until done. |
 | ListTranscriptKeys | transcript_keys | At most 1024 subpaths. |
 | AppendTranscript | ok | Atomic append; at most 8 MiB encoded entries, or one larger entry fitting M. JSON is opaque and never parsed. Retry rules below. |
@@ -2241,9 +2262,9 @@ are not part of the decoder (section 5).
 
 | Cap | Fields |
 | --- | --- |
-| 128 B | every id: session, call, input, approval, client message, worker and Claude session ids, `tool_use_id`, `agent_id`, `TranscriptEntry.uuid`, `JobKey` parts, background task ids and `kind`; every device name; `SessionConfig.model` and `permission_mode` |
+| 128 B | every id: session, call, input, approval, client message, worker and Claude session ids, `tool_use_id`, `agent_id`, `TranscriptEntry.uuid`, `JobKey` parts, background task ids and `kind`; every device name; `SessionConfig.permission_mode` |
 | 64 hex digits | `match_key`; `FileRecord.sha256` (or empty) |
-| 256 B | `tool`; every Attach string; `Devices.Device` `os`, `arch` and `hostname` |
+| 256 B | `tool`; `SessionConfig.model` and every provider model id; every Attach string; `Devices.Device` `os`, `arch` and `hostname` |
 | 1 KiB | `subpath`, job and background task `description`, `display`, `reason`, `Rejected.message` |
 | 4 KiB | `Cwd.cwd`, `FileRecord.path`, `Job.output_path`, `usage_json` |
 | 256 KiB | input text |
@@ -2253,7 +2274,7 @@ are not part of the decoder (section 5).
 
 | Reply | Encoded bytes |
 | --- | --- |
-| Lease | 26,737,645 (≤ 25.5 MiB): files 16.8 MiB, jobs 5.8 MiB, cwds 1.1 MiB, config cwds 1.0 MiB, recovery calls 0.7 MiB, the rest under 0.2 MiB |
+| Lease | 26,737,781 (≤ 25.5 MiB): files 16.8 MiB, jobs 5.8 MiB, cwds 1.1 MiB, config cwds 1.0 MiB, recovery calls 0.7 MiB, the rest under 0.2 MiB |
 | SessionStateReply, all sections | 25,562,376 (≤ 24.5 MiB) |
 | TranscriptKeys | 1,051,668 (≤ 1028 KiB) |
 

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"os/exec"
@@ -30,6 +31,7 @@ import (
 	"github.com/EricWvi/circus/internal/gitenv"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/store/sqlite"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	testwait "github.com/EricWvi/circus/internal/testutil/wait"
 	"github.com/EricWvi/circus/internal/wire"
 	"github.com/EricWvi/circus/internal/workerclient"
@@ -260,6 +262,9 @@ type harness struct {
 	st                  *sqlite.DB
 	worker              credfile.File
 	userID              string
+	// providerID is the provider the worker's Claude Code uses (see
+	// newHarness).
+	providerID string
 }
 
 func newHarness(t *testing.T, grace ...string) *harness {
@@ -285,12 +290,39 @@ func newHarnessWithDaemon(t *testing.T, startDaemon bool, grace ...string) *harn
 	h.st, err = sqlite.Open(t.Context(), h.db, sqlite.Options{})
 	must(t, err)
 	t.Cleanup(func() { _ = h.st.Close() })
+	// A worker runs no session without a provider for its agent, and a
+	// session only with a model that provider offers: the worker gets one
+	// offering providertest.Model, the model sessions choose
+	// (sessionConfig). A stack that runs real Claude Code chooses its own
+	// provider, on its fake model, instead.
+	browser := h.browser()
+	h.providerID = providertest.Use(testwait.Ctx(t), t, circusv1connect.NewProviderServiceClient(browser, h.base),
+		circusv1connect.NewMachineServiceClient(browser, h.base), "E2E", h.worker.PrincipalID)
 	if startDaemon {
 		h.startDaemon()
 		h.readyDaemon()
 	}
 	return h
 }
+
+// sessionConfig is the config of a session the fake worker runs: the model
+// the harness's provider offers.
+func sessionConfig() *circusv1.SessionConfig { return providertest.Config() }
+
+// browser is an HTTP client signed in as the Web user.
+func (h *harness) browser() *http.Client {
+	h.t.Helper()
+	jar, err := cookiejar.New(nil)
+	must(h.t, err)
+	c := &http.Client{Jar: jar, Transport: http.DefaultTransport.(*http.Transport).Clone()}
+	h.t.Cleanup(c.CloseIdleConnections)
+	_, err = circusv1connect.NewAuthServiceClient(c, h.base).Login(testwait.Ctx(h.t), connect.NewRequest(&circusv1.LoginRequest{
+		Email: enrollmentEmail, Password: enrollmentPassword,
+	}))
+	must(h.t, err)
+	return c
+}
+
 func (h *harness) start(extra []string, input string, args ...string) *child {
 	h.t.Helper()
 	cmd := exec.Command(binary, args...)

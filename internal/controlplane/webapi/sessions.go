@@ -165,7 +165,7 @@ func (s *Service) listSession(sess store.Session) *circusv1.Session {
 		TurnCount: uint64(max(sess.TurnCount, 0)), CreatedAtUnixMs: sess.CreatedAt, StoppedAtUnixMs: sess.StoppedAt,
 		ViewTruncated: sess.ViewTruncated, PinnedWorkerId: sess.PinnedWorkerID, ProjectId: sess.ProjectID,
 		Title: sess.Title, LastActivityAtUnixMs: sess.LastActivityAt, PendingApprovalCount: sess.PendingApprovalCount,
-		ProviderId: sess.ProviderID, WorkerDisconnectedAtUnixMs: s.scheduler.WorkerDisconnectedAt(sess.ID),
+		WorkerDisconnectedAtUnixMs: s.scheduler.WorkerDisconnectedAt(sess.ID),
 	}
 	if sess.State == store.SessionQueued {
 		out.QueueReason = s.scheduler.QueueReason(sess.ID)
@@ -198,7 +198,7 @@ func (s *Service) fullSession(ctx context.Context, ops store.Ops, sess store.Ses
 		return nil, err
 	}
 	out.Config = &circusv1.SessionConfig{DefaultDevice: device, Model: sess.Model, PermissionMode: sess.PermissionMode, Local: sess.Local,
-		Agent: sessions.AgentKindProto(sess.Agent)}
+		Agent: sessions.AgentKindProto(sess.Agent), Effort: sess.Effort}
 	for _, c := range cwds {
 		name, err := names.name(ctx, c.DeviceID)
 		if err != nil {
@@ -281,8 +281,10 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		return nil, invalidField("config.default_device", "the device comes from the project location")
 	case len(cfg.GetCwds()) > 0:
 		return nil, invalidField("config.cwds", "the working directory comes from the project location")
-	case len(cfg.GetModel()) > store.MaxIDBytes:
-		return nil, invalidField("config.model", "model is longer than 128 bytes")
+	case checkSessionModel(cfg.GetModel()) != "":
+		return nil, invalidField("config.model", checkSessionModel(cfg.GetModel()))
+	case !store.ValidEffort(cfg.GetEffort()):
+		return nil, invalidField("config.effort", effortProblem)
 	case len(cfg.GetPermissionMode()) > store.MaxIDBytes:
 		return nil, invalidField("config.permission_mode", "permission mode is longer than 128 bytes")
 	case cfg.GetPermissionMode() == "plan":
@@ -295,8 +297,6 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		return nil, invalidField("config.agent", "unknown agent")
 	case len(m.GetPinnedWorkerId()) > store.MaxIDBytes:
 		return nil, invalidField("pinned_worker_id", "worker id is too long")
-	case len(m.GetProviderId()) > store.MaxIDBytes:
-		return nil, invalidField("provider_id", "provider id is too long")
 	}
 	now := s.now().UnixMilli()
 	var out *circusv1.Session
@@ -317,7 +317,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		old, err := tx.GetSessionByClientRequestID(ctx, p.ID, m.GetClientRequestId(), now)
 		switch {
 		case err == nil:
-			if !old.MatchesCreate(m.LocationIndex, m.GetPinnedWorkerId(), cfg.GetModel(), cfg.GetPermissionMode(), m.ProviderId) ||
+			if !old.MatchesCreate(m.LocationIndex, m.GetPinnedWorkerId(), cfg.GetModel(), cfg.GetEffort(), cfg.GetPermissionMode()) ||
 				old.Agent != sessionAgent(cfg) {
 				return fieldError(connect.CodeAlreadyExists, "client_request_id", requestConflict)
 			}
@@ -355,10 +355,6 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		if err != nil {
 			return err
 		}
-		provider, err := resolveProvider(ctx, tx, u, p, m.ProviderId, now)
-		if err != nil {
-			return err
-		}
 		id, err := newID()
 		if err != nil {
 			return err
@@ -385,8 +381,8 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		sess := store.Session{
 			ID: id, UserID: u.ID, ProjectID: p.ID, ClaudeSessionID: uuid.NewString(), State: store.SessionIdle,
 			ClientRequestID: m.GetClientRequestId(), LocationIndex: uint32(index), Workspace: l.Path == "",
-			DefaultDeviceID: l.DeviceID, Model: cfg.GetModel(), PermissionMode: cfg.GetPermissionMode(),
-			PinnedWorkerID: pin, PinDerived: derived, Local: local, ProviderID: provider, Agent: sessionAgent(cfg),
+			DefaultDeviceID: l.DeviceID, Model: cfg.GetModel(), Effort: cfg.GetEffort(), PermissionMode: cfg.GetPermissionMode(),
+			PinnedWorkerID: pin, PinDerived: derived, Local: local, Agent: sessionAgent(cfg),
 			CreatedAt: now, UpdatedAt: now, LastActivityAt: now,
 		}
 		cwds := []store.SessionCwd{{DeviceID: l.DeviceID, Cwd: cwd, UpdatedAt: now}}
@@ -456,7 +452,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 	if c := created; c.ID != "" {
 		s.logger.LogAttrs(ctx, slog.LevelInfo, "session created", slog.String("session_id", c.ID), slog.String("user_id", c.UserID),
 			slog.String("project_id", c.ProjectID), slog.String("device_id", c.DefaultDeviceID), slog.String("pinned_worker_id", c.PinnedWorkerID),
-			slog.Bool("local", c.Local), slog.String("provider_id", c.ProviderID))
+			slog.Bool("local", c.Local), slog.String("effort", c.Effort))
 	}
 	return connect.NewResponse(&circusv1.CreateSessionResponse{Session: out}), nil
 }
@@ -732,8 +728,8 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 	if err := sessionIDArg(m.GetSessionId()); err != nil {
 		return nil, err
 	}
-	if m.Title == nil && m.ProviderId == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("set the title or the provider"))
+	if m.Title == nil && m.Model == nil && m.Effort == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("set the title, the model or the effort"))
 	}
 	var title string
 	if m.Title != nil {
@@ -742,42 +738,35 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 			return nil, invalidField("title", problem)
 		}
 	}
-	if len(m.GetProviderId()) > store.MaxIDBytes {
-		return nil, invalidField("provider_id", "provider id is too long")
+	if m.Model != nil {
+		if problem := checkSessionModel(m.GetModel()); problem != "" {
+			return nil, invalidField("model", problem)
+		}
+	}
+	if m.Effort != nil && !store.ValidEffort(m.GetEffort()) {
+		return nil, invalidField("effort", effortProblem)
 	}
 	var out *circusv1.Session
-	var set store.SessionProviderSet
-	var oldProvider string
+	var set store.SessionModelSet
+	var old store.Session
 	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		now := s.now().UnixMilli()
-		set = store.SessionProviderSet{}
-		cur, err := ownSession(ctx, tx, u, m.GetSessionId(), now)
-		if err != nil {
+		set = store.SessionModelSet{}
+		var err error
+		if old, err = ownSession(ctx, tx, u, m.GetSessionId(), now); err != nil {
 			return err
 		}
-		oldProvider = cur.ProviderID
 		if m.Title != nil {
 			if err := tx.SetSessionTitle(ctx, m.GetSessionId(), title); err != nil {
 				return err
 			}
 		}
-		// The current provider again is no change, in any state.
-		if m.ProviderId != nil && m.GetProviderId() != cur.ProviderID {
-			if pid := m.GetProviderId(); pid != "" {
-				_, err := tx.GetProvider(ctx, u.ID, pid, now)
-				if errors.Is(err, store.ErrNotFound) {
-					return invalidField("provider_id", "unknown provider")
-				}
-				if err != nil {
-					return err
-				}
-			}
-			set, err = tx.SetSessionProvider(ctx, m.GetSessionId(), m.GetProviderId(), now)
+		// The current values again are no change, in any state.
+		if m.Model != nil || m.Effort != nil {
+			set, err = tx.SetSessionModel(ctx, m.GetSessionId(), m.Model, m.Effort, now)
 			switch {
 			case errors.Is(err, store.ErrTurnRunning):
 				return connect.NewError(connect.CodeFailedPrecondition, errors.New("a turn is running; interrupt it or wait until it ends"))
-			case errors.Is(err, store.ErrUnknownProvider):
-				return invalidField("provider_id", "unknown provider")
 			case err != nil:
 				return err
 			}
@@ -797,16 +786,36 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 			s.bus.Durable(m.GetSessionId(), uint64(l.Session.LastEventSeq))
 		}
 		// The scheduler finds the lease released: it revokes it on the
-		// holder's connection and schedules the session under its new
-		// provider.
+		// holder's connection and schedules the session again, on a
+		// worker whose provider offers its model.
 		s.waker.Wake(m.GetSessionId())
-		s.logger.LogAttrs(ctx, slog.LevelInfo, "session provider changed", slog.String("session_id", m.GetSessionId()),
-			slog.String("old_provider_id", oldProvider), slog.String("provider_id", set.Session.ProviderID))
+		// The model is free-form text and never logged; the effort is one
+		// of a few words.
+		s.logger.LogAttrs(ctx, slog.LevelInfo, "session model changed", slog.String("session_id", m.GetSessionId()),
+			slog.Bool("model_changed", old.Model != set.Session.Model),
+			slog.String("old_effort", old.Effort), slog.String("effort", set.Session.Effort))
 		if l := set.Loss; l != nil {
-			sessions.LogLeaseEnded(ctx, s.logger, *l, sessions.LeaseEndProviderChanged)
+			sessions.LogLeaseEnded(ctx, s.logger, *l, sessions.LeaseEndModelChanged)
 		}
 	}
 	return connect.NewResponse(out), nil
+}
+
+// effortProblem is why an effort is refused.
+const effortProblem = "effort must be empty, low, medium, high, xhigh or max"
+
+// checkSessionModel returns why a session's model is refused, or "": it
+// is a model id as a provider's (store.ValidModel), required.
+func checkSessionModel(m string) string {
+	switch {
+	case store.ValidModel(m):
+		return ""
+	case m == "":
+		return "choose a model"
+	case len(m) > store.MaxProviderModelBytes:
+		return "model is longer than 256 bytes"
+	}
+	return "model has whitespace or control characters"
 }
 
 func protoApproval(a store.Approval, device string) *circusv1.SessionApproval {

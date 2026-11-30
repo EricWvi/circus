@@ -67,4 +67,9 @@ message WorkerAgent {
   string wanted_version = 3;
   // When status was last reported.
   int64 reported_at_unix_ms = 4;
+  // The provider the user chose for this agent on this worker
+  // (MachineService.SetWorkerAgentProvider); empty when none was ever
+  // chosen. Only AGENT_KIND_CLAUDE_CODE has providers. The worker runs no
+  // session of this agent without one (QUEUE_REASON_NO_PROVIDER).
+  string provider_id = 5;
 }

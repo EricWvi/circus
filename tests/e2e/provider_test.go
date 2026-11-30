@@ -8,8 +8,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net/http"
-	"net/http/cookiejar"
 	"slices"
 	"strings"
 	"sync"
@@ -23,20 +21,22 @@ import (
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/testutil/fakeworker"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	testwait "github.com/EricWvi/circus/internal/testutil/wait"
 	"github.com/EricWvi/circus/internal/testutil/workerclient"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
-// providerWorld is a harness with two workers on machines of their own, a
-// device without a worker (so its sessions are not pinned) and the
-// browser's clients.
+// providerWorld is a harness with three workers on machines of their own,
+// none of which has chosen a provider yet, a device without a worker (so
+// its sessions are not local) and the browser's clients.
 type providerWorld struct {
 	h        *harness
 	projects circusv1connect.ProjectServiceClient
 	sessions circusv1connect.SessionServiceClient
 	provs    circusv1connect.ProviderServiceClient
+	machines circusv1connect.MachineServiceClient
 	workers  map[string]credfile.File // by name
 	project  string
 
@@ -60,14 +60,14 @@ func (l launch) String() string {
 
 // once checks that session id was offered only to workers in offered,
 // acquired exactly once and started exactly once, by worker (any worker
-// when ""), with exactly env; it returns that worker.
-func (w *providerWorld) once(t *testing.T, what, id, worker, env string, offered ...string) string {
+// when ""), with exactly env from provider; it returns that worker.
+func (w *providerWorld) once(t *testing.T, what, id, worker, provider, env string, offered ...string) string {
 	t.Helper()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	ls, acq, offers := w.envs[id], w.acquired[id], w.offers[id]
 	if len(acq) != 1 || len(ls) != 1 || (worker != "" && acq[0] != worker) || ls[0].worker != acq[0] ||
-		strings.Join(envOf(ls[0].reply), " ") != env || ls[0].reply.GetLaunchEnv() == nil {
+		strings.Join(envOf(ls[0].reply), " ") != env || ls[0].reply.GetLaunchEnv().GetProviderId() != provider {
 		t.Fatalf("%s: acquisitions %v, launches %v", what, acq, ls)
 	}
 	for _, o := range offers {
@@ -82,16 +82,12 @@ func newProviderWorld(t *testing.T) *providerWorld {
 	t.Helper()
 	h := newHarness(t)
 	w := &providerWorld{h: h, workers: map[string]credfile.File{}, envs: map[string][]launch{}, offers: map[string][]string{}, acquired: map[string][]string{}}
-	jar, err := cookiejar.New(nil)
-	must(t, err)
-	httpClient := &http.Client{Jar: jar, Transport: http.DefaultTransport.(*http.Transport).Clone()}
-	t.Cleanup(httpClient.CloseIdleConnections)
+	browser := h.browser()
 	ctx := testwait.Ctx(t)
-	_, err = circusv1connect.NewAuthServiceClient(httpClient, h.base).Login(ctx, connect.NewRequest(&pb.LoginRequest{Email: enrollmentEmail, Password: enrollmentPassword}))
-	must(t, err)
-	w.projects = circusv1connect.NewProjectServiceClient(httpClient, h.base)
-	w.sessions = circusv1connect.NewSessionServiceClient(httpClient, h.base)
-	w.provs = circusv1connect.NewProviderServiceClient(httpClient, h.base)
+	w.projects = circusv1connect.NewProjectServiceClient(browser, h.base)
+	w.sessions = circusv1connect.NewSessionServiceClient(browser, h.base)
+	w.provs = circusv1connect.NewProviderServiceClient(browser, h.base)
+	w.machines = circusv1connect.NewMachineServiceClient(browser, h.base)
 	for _, name := range []string{"alpha", "beta", "gamma"} {
 		token, _, err := auth.CreateEnrollToken(ctx, h.st, h.user(), store.KindWorker, time.Hour, time.Now())
 		must(t, err)
@@ -152,33 +148,89 @@ func (w *providerWorld) launches(id string) []launch {
 	return append([]launch(nil), w.envs[id]...)
 }
 
-func (w *providerWorld) provider(t *testing.T, p *pb.Provider) *pb.Provider {
+// provider creates p, chooses it for the Claude Code of workers (by
+// name) and returns it as GetProvider then has it.
+func (w *providerWorld) provider(t *testing.T, p *pb.Provider, workers ...string) *pb.Provider {
 	t.Helper()
 	res, err := w.provs.CreateProvider(testwait.Ctx(t), connect.NewRequest(&pb.CreateProviderRequest{Provider: p}))
 	must(t, err)
-	return res.Msg.GetProvider()
+	id := res.Msg.GetProvider().GetProviderId()
+	for _, name := range workers {
+		w.choose(t, name, id)
+	}
+	got, err := w.provs.GetProvider(testwait.Ctx(t), connect.NewRequest(&pb.GetProviderRequest{ProviderId: id}))
+	must(t, err)
+	return got.Msg.GetProvider()
 }
 
+// choose chooses provider id for the Claude Code of worker name.
+func (w *providerWorld) choose(t *testing.T, name, id string) {
+	t.Helper()
+	providertest.Choose(testwait.Ctx(t), t, w.machines, w.worker(name), id)
+}
+
+// update replaces p's fields, keeping its stored secrets (write-only, an
+// update without them keeps them).
 func (w *providerWorld) update(t *testing.T, p *pb.Provider) *pb.Provider {
 	t.Helper()
+	p = proto.Clone(p).(*pb.Provider)
+	p.Api.Key = ""
+	for _, v := range p.Env {
+		v.Value = nil
+	}
 	res, err := w.provs.UpdateProvider(testwait.Ctx(t), connect.NewRequest(&pb.UpdateProviderRequest{Provider: p}))
 	must(t, err)
 	return res.Msg.GetProvider()
 }
 
-func (w *providerWorld) session(t *testing.T, provider *string) *sessionBrowser {
+// session creates a session with model, pinned to worker pin unless pin
+// is "".
+func (w *providerWorld) session(t *testing.T, model, pin string) *sessionBrowser {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	t.Cleanup(cancel)
-	res, err := w.sessions.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: w.project, ProviderId: provider}))
+	req := &pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: w.project, Config: &pb.SessionConfig{Model: model}}
+	if pin != "" {
+		req.PinnedWorkerId = proto.String(w.worker(pin))
+	}
+	res, err := w.sessions.CreateSession(ctx, connect.NewRequest(req))
 	must(t, err)
+	if got := res.Msg.GetSession().GetConfig().GetModel(); got != model {
+		t.Fatalf("created session's model %q, want %q", got, model)
+	}
 	return &sessionBrowser{t: t, ctx: ctx, api: w.sessions, id: res.Msg.GetSession().GetSessionId()}
+}
+
+// setModel changes a session's model with UpdateSession.
+func (w *providerWorld) setModel(t *testing.T, s *sessionBrowser, model string) *pb.Session {
+	t.Helper()
+	res, err := w.sessions.UpdateSession(s.ctx, connect.NewRequest(&pb.UpdateSessionRequest{SessionId: s.id, Model: proto.String(model)}))
+	must(t, err)
+	if res.Msg.GetConfig().GetModel() != model {
+		t.Fatalf("updated %v", res.Msg)
+	}
+	return res.Msg
+}
+
+// queuedWith waits until s is queued with reason.
+func (w *providerWorld) queuedWith(t *testing.T, s *sessionBrowser, reason pb.QueueReason) *pb.Session {
+	t.Helper()
+	var got *pb.Session
+	// A session can read QUEUED before the scheduler has evaluated it; the
+	// reason is recorded by that evaluation, so wait for both.
+	testwait.For(t, func() bool {
+		res, err := w.sessions.GetSession(s.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: s.id}))
+		must(t, err)
+		got = res.Msg
+		return got.GetState() == pb.Session_STATE_QUEUED && got.GetQueueReason() == reason
+	})
+	return got
 }
 
 func (w *providerWorld) worker(name string) string { return w.workers[name].PrincipalID }
 
-func apiProvider(name string, scheme pb.Provider_ApiEndpoint_Scheme, key string, workers ...string) *pb.Provider {
-	return &pb.Provider{Name: name, Kind: pb.Provider_KIND_CLAUDE_CODE, Api: &pb.Provider_ApiEndpoint{Scheme: scheme, Key: key}, WorkerIds: workers}
+func apiProvider(name string, scheme pb.Provider_ApiEndpoint_Scheme, key string) *pb.Provider {
+	return &pb.Provider{Name: name, Kind: pb.Provider_KIND_CLAUDE_CODE, Api: &pb.Provider_ApiEndpoint{Scheme: scheme, Key: key}}
 }
 
 func envOf(r *pb.SessionReply) []string {
@@ -199,50 +251,52 @@ func queueReason(t *testing.T, e *pb.SessionEvent) string {
 	return p.QueueReason
 }
 
-// TestProviderScheduling drives providers end to end with fake workers:
-// assignment decides where a session runs, max_sessions queues the next
-// session with PROVIDER_FULL until a lease ends, and GetLaunchEnv returns
-// exactly the provider's variables (local login without one).
+// TestProviderScheduling drives providers end to end with fake workers: the
+// worker's provider and the session's model decide where a session runs,
+// max_sessions queues the next session with PROVIDER_FULL until a lease
+// ends, and GetLaunchEnv returns exactly the provider's variables.
 func TestProviderScheduling(t *testing.T) {
 	w := newProviderWorld(t)
-	xKey := w.provider(t, apiProvider("x-api-key", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-x-key", w.worker("alpha")))
-	bearer := apiProvider("bearer", pb.Provider_ApiEndpoint_SCHEME_BEARER, "fake-bearer-token", w.worker("alpha"), w.worker("beta"))
+	// alpha's provider maps no alias: it offers the four aliases.
+	xKey := w.provider(t, apiProvider("x-api-key", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-x-key"), "alpha")
+	if got := strings.Join(xKey.GetModels(), " "); got != "fable opus sonnet haiku" || !slices.Equal(xKey.GetWorkerIds(), []string{w.worker("alpha")}) {
+		t.Fatalf("x-api-key provider %v", xKey)
+	}
+	// beta's maps every alias (two to the same id) and allows one lease.
+	bearer := apiProvider("bearer", pb.Provider_ApiEndpoint_SCHEME_BEARER, "fake-bearer-token")
 	bearer.Api.BaseUrl = "https://gateway.example/anthropic"
-	bearer.Api.FableModel, bearer.Api.OpusModel, bearer.Api.SonnetModel, bearer.Api.HaikuModel = "fable-fake", "opus-fake", "sonnet-fake", "haiku-fake"
+	bearer.Api.FableModel, bearer.Api.OpusModel, bearer.Api.SonnetModel, bearer.Api.HaikuModel = "fable-fake", "opus-fake", "sonnet-fake", "opus-fake"
 	bearer.Env = []*pb.Provider_EnvVar{{Name: "FAKE_REGION", Value: proto.String("fake-east")}, {Name: "FAKE_EMPTY", Value: proto.String("")}}
 	bearer.MaxSessions = 1
-	full := w.provider(t, bearer)
+	full := w.provider(t, bearer, "beta")
+	if got := strings.Join(full.GetModels(), " "); got != "fable-fake opus-fake sonnet-fake" {
+		t.Fatalf("bearer provider's models %q", got)
+	}
 	w.run(t, "alpha", 500*time.Millisecond)
 	w.run(t, "beta", 500*time.Millisecond)
 
-	// Assigned to alpha only: alpha runs it, with exactly the endpoint key.
-	s := w.session(t, proto.String(xKey.GetProviderId()))
+	// Only alpha's provider offers "sonnet": alpha runs it, with exactly
+	// the endpoint key.
+	s := w.session(t, "sonnet", "")
 	s.send("hello x", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	// beta is attached with room, but only alpha is offered the session.
-	w.once(t, "x-api-key", s.id, "alpha", "ANTHROPIC_API_KEY=sk-fake-x-key", "alpha")
-	if ls := w.launches(s.id); ls[0].reply.GetLaunchEnv().GetProviderId() != xKey.GetProviderId() {
-		t.Fatalf("x-api-key launches %v", ls)
-	}
-
-	// Local login: nothing to set.
-	local := w.session(t, proto.String(""))
-	local.send("hello local", pb.InputPriority_INPUT_PRIORITY_NORMAL)
-	local.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
-	w.once(t, "local login", local.id, "", "")
-	if l := w.launches(local.id)[0]; !l.reply.GetLaunchEnv().GetLocalLogin() || l.reply.GetLaunchEnv().GetProviderId() != "" {
-		t.Fatalf("local login launch %v", l)
-	}
+	w.once(t, "x-api-key", s.id, "alpha", xKey.GetProviderId(), "ANTHROPIC_API_KEY=sk-fake-x-key", "alpha")
 
 	// max_sessions 1: the second session waits with PROVIDER_FULL while
 	// the first holds its lease, then runs once it is released.
-	first, second := w.session(t, proto.String(full.GetProviderId())), w.session(t, proto.String(full.GetProviderId()))
+	first, second := w.session(t, "opus-fake", ""), w.session(t, "opus-fake", "")
 	firstWatch, secondWatch := first.watch(0), second.watch(0)
 	firstWatch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
 	secondWatch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
 	first.send("/fake slow 2", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	firstWatch.expect(pb.SessionEvent_KIND_INPUT_ACCEPTED)
 	firstWatch.expect(pb.SessionEvent_KIND_TURN_STARTED)
+	held, err := w.h.st.GetLease(first.ctx, first.id)
+	must(t, err)
+	if held.WorkerID != w.worker("beta") || held.ProviderID != full.GetProviderId() {
+		t.Fatalf("first's lease %+v", held)
+	}
 	second.send("after the first", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	secondWatch.expect(pb.SessionEvent_KIND_INPUT_ACCEPTED)
 	queued := secondWatch.until(func(e *pb.SessionEvent) bool { return e.GetKind() == pb.SessionEvent_KIND_QUEUE })
@@ -260,44 +314,69 @@ func TestProviderScheduling(t *testing.T) {
 	first.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	const bearerEnv = "ANTHROPIC_BASE_URL=https://gateway.example/anthropic ANTHROPIC_AUTH_TOKEN=fake-bearer-token " +
 		"ANTHROPIC_DEFAULT_FABLE_MODEL=fable-fake ANTHROPIC_DEFAULT_OPUS_MODEL=opus-fake ANTHROPIC_DEFAULT_SONNET_MODEL=sonnet-fake " +
-		"ANTHROPIC_DEFAULT_HAIKU_MODEL=haiku-fake FAKE_REGION=fake-east FAKE_EMPTY="
+		"ANTHROPIC_DEFAULT_HAIKU_MODEL=opus-fake FAKE_REGION=fake-east FAKE_EMPTY="
 	for _, id := range []string{first.id, second.id} {
-		w.once(t, "bearer", id, "", bearerEnv)
-		if l := w.launches(id)[0]; l.reply.GetLaunchEnv().GetProviderId() != full.GetProviderId() {
-			t.Fatalf("bearer launch %v", l)
-		}
+		w.once(t, "bearer", id, "beta", full.GetProviderId(), bearerEnv, "beta")
+	}
+
+	// A provider in use cannot be deleted.
+	_, err = w.provs.DeleteProvider(s.ctx, connect.NewRequest(&pb.DeleteProviderRequest{ProviderId: xKey.GetProviderId()}))
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("delete a provider in use: %v", err)
 	}
 }
 
-// TestProviderChangesAndLeases: changing a session's provider while it
-// holds an idle lease revokes the lease and the session runs under the new
-// provider's worker; unassigning the holder's worker revokes nothing, but
-// its next GetLaunchEnv is PROVIDER_UNAVAILABLE and, released with
-// REASON_PROVIDER, the session queues with NO_ASSIGNED_WORKER.
-func TestProviderChangesAndLeases(t *testing.T) {
+// TestProviderChoiceAndModel: a worker without a provider runs nothing
+// (NO_PROVIDER) until one is chosen for it; a session whose model the
+// worker's provider does not offer waits (MODEL_UNAVAILABLE) until
+// UpdateSession changes its model; a model change while the session holds
+// an idle lease revokes the lease and the session runs where its new model
+// is offered, with that worker's provider.
+func TestProviderChoiceAndModel(t *testing.T) {
 	w := newProviderWorld(t)
-	onAlpha := w.provider(t, apiProvider("on alpha", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-alpha", w.worker("alpha")))
-	onBeta := w.provider(t, apiProvider("on beta", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-beta", w.worker("beta")))
+	onAlpha := w.provider(t, apiProvider("on alpha", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-alpha"), "alpha")
+	betaSpec := apiProvider("on beta", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-beta")
+	betaSpec.Api.SonnetModel = "beta-sonnet"
+	onBeta := w.provider(t, betaSpec, "beta")
 	w.run(t, "alpha", time.Hour)
 	w.run(t, "beta", time.Hour)
+	w.run(t, "gamma", time.Hour)
 
-	s := w.session(t, proto.String(onAlpha.GetProviderId()))
+	// gamma runs no session until it has a provider; then with that
+	// provider's environment.
+	pinned := w.session(t, "sonnet", "gamma")
+	pinned.send("hello gamma", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	w.queuedWith(t, pinned, pb.QueueReason_QUEUE_REASON_NO_PROVIDER)
+	w.choose(t, "gamma", onAlpha.GetProviderId())
+	pinned.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	w.once(t, "gamma's provider", pinned.id, "gamma", onAlpha.GetProviderId(), "ANTHROPIC_API_KEY=sk-fake-alpha", "gamma")
+
+	// gamma's provider does not offer beta-sonnet; with "opus" it runs.
+	unoffered := w.session(t, "beta-sonnet", "gamma")
+	unoffered.send("which model", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	w.queuedWith(t, unoffered, pb.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE)
+	w.setModel(t, unoffered, "opus")
+	if got := unoffered.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); got.GetConfig().GetModel() != "opus" {
+		t.Fatalf("after the model change %v", got)
+	}
+	w.once(t, "after the model change", unoffered.id, "gamma", onAlpha.GetProviderId(), "ANTHROPIC_API_KEY=sk-fake-alpha", "gamma")
+
+	// Unpinned "sonnet": only alpha and gamma offer it.
+	s := w.session(t, "sonnet", "")
 	s.send("hello", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	before := w.once(t, "before the change", s.id, "", onAlpha.GetProviderId(), "ANTHROPIC_API_KEY=sk-fake-alpha", "alpha", "gamma")
 	held, err := w.h.st.GetLease(s.ctx, s.id)
 	must(t, err)
-	if held.WorkerID != w.worker("alpha") || held.ProviderID != onAlpha.GetProviderId() {
+	if held.WorkerID != w.worker(before) || held.ProviderID != onAlpha.GetProviderId() {
 		t.Fatalf("lease %+v", held)
 	}
-	w.once(t, "before the change", s.id, "alpha", "ANTHROPIC_API_KEY=sk-fake-alpha", "alpha")
 	w.mu.Lock()
 	offersBefore := len(w.offers[s.id])
 	w.mu.Unlock()
-	res, err := w.sessions.UpdateSession(s.ctx, connect.NewRequest(&pb.UpdateSessionRequest{SessionId: s.id, ProviderId: proto.String(onBeta.GetProviderId())}))
-	must(t, err)
-	if res.Msg.GetProviderId() != onBeta.GetProviderId() {
-		t.Fatalf("updated %v", res.Msg)
-	}
+	// Only beta's provider offers beta-sonnet: the idle lease is revoked
+	// and beta runs the next input with its own provider.
+	w.setModel(t, s, "beta-sonnet")
 	s.send("hello beta", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	testwait.For(t, func() bool {
 		got, err := w.sessions.GetSession(s.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: s.id}))
@@ -307,13 +386,15 @@ func TestProviderChangesAndLeases(t *testing.T) {
 	if l, err := w.h.st.GetLease(s.ctx, s.id); err != nil || l.WorkerID != w.worker("beta") || l.Epoch <= held.Epoch || l.ProviderID != onBeta.GetProviderId() {
 		t.Fatalf("lease after the change %+v, %v", l, err)
 	}
-	// One acquisition and one start each: alpha's with alpha's key before
-	// the change, beta's with beta's key after it, offered only to beta.
+	// One acquisition and one start each: the first worker's with alpha's
+	// key before the change, beta's with beta's after it, offered only to
+	// beta.
 	w.mu.Lock()
 	acq, ls, after := w.acquired[s.id], w.envs[s.id], w.offers[s.id][offersBefore:]
 	w.mu.Unlock()
-	if strings.Join(acq, " ") != "alpha beta" || len(ls) != 2 || ls[1].worker != "beta" ||
-		strings.Join(envOf(ls[1].reply), " ") != "ANTHROPIC_API_KEY=sk-fake-beta" {
+	if strings.Join(acq, " ") != before+" beta" || len(ls) != 2 || ls[1].worker != "beta" ||
+		strings.Join(envOf(ls[1].reply), " ") != "ANTHROPIC_API_KEY=sk-fake-beta ANTHROPIC_DEFAULT_SONNET_MODEL=beta-sonnet" ||
+		ls[1].reply.GetLaunchEnv().GetProviderId() != onBeta.GetProviderId() {
 		t.Fatalf("after the change: acquisitions %v, launches %v", acq, ls)
 	}
 	for _, o := range after {
@@ -321,19 +402,29 @@ func TestProviderChangesAndLeases(t *testing.T) {
 			t.Fatalf("offers after the change %v", after)
 		}
 	}
+}
 
-	// A scripted holder (worker gamma, no fake worker): unassigning its
-	// worker revokes nothing; the next GetLaunchEnv passes the fence and is
-	// PROVIDER_UNAVAILABLE.
+// TestProviderChangesAndLeases: a scripted holder (worker gamma, no fake
+// worker) keeps its lease and its lease's provider when the worker chooses
+// another provider, and when its provider stops offering the session's
+// model; that one's next GetLaunchEnv passes the fence and is
+// PROVIDER_UNAVAILABLE, and, released with REASON_PROVIDER, the session
+// queues with MODEL_UNAVAILABLE until its model is offered again.
+func TestProviderChangesAndLeases(t *testing.T) {
+	w := newProviderWorld(t)
+	spec := apiProvider("on gamma", pb.Provider_ApiEndpoint_SCHEME_BEARER, "fake-gamma-token")
+	spec.Api.SonnetModel = "gamma-sonnet"
+	onGamma := w.provider(t, spec, "gamma")
+	other := w.provider(t, apiProvider("other", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-other"))
+
 	gamma := w.workers["gamma"]
-	onGamma := w.provider(t, apiProvider("on gamma", pb.Provider_ApiEndpoint_SCHEME_BEARER, "fake-gamma-token", gamma.PrincipalID))
 	ctx := testwait.Ctx(t)
 	c, err := workerclient.Dial(ctx, workerclient.Options{URL: w.h.base, Token: gamma.Token, PrincipalID: gamma.PrincipalID, BootID: uuid.Must(uuid.NewV7()).String()})
 	must(t, err)
 	t.Cleanup(func() { _ = c.Close() })
 	hints, err := c.Attach(ctx, &pb.Attach{MaxSessions: 1, Agents: workerclient.ClaudeInstalled()})
 	must(t, err)
-	scripted := w.session(t, proto.String(onGamma.GetProviderId()))
+	scripted := w.session(t, "gamma-sonnet", "gamma")
 	scripted.send("hello gamma", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	for {
 		e, err := hints.Next(ctx)
@@ -349,32 +440,54 @@ func TestProviderChangesAndLeases(t *testing.T) {
 		return r
 	}
 	lease := op(workerclient.Acquire(scripted.id, true)).GetLease()
-	if lease.GetEpoch() == 0 {
-		t.Fatal("no lease")
+	if lease.GetEpoch() == 0 || lease.GetConfig().GetModel() != "gamma-sonnet" {
+		t.Fatalf("lease %v", lease)
 	}
-	if env := envOf(op(workerclient.LaunchEnv(scripted.id, lease.GetEpoch()))); strings.Join(env, " ") != "ANTHROPIC_AUTH_TOKEN=fake-gamma-token" {
+	const gammaEnv = "ANTHROPIC_AUTH_TOKEN=fake-gamma-token ANTHROPIC_DEFAULT_SONNET_MODEL=gamma-sonnet"
+	if env := envOf(op(workerclient.LaunchEnv(scripted.id, lease.GetEpoch()))); strings.Join(env, " ") != gammaEnv {
 		t.Fatalf("gamma env %v", env)
 	}
-	onGamma.WorkerIds = nil
-	w.update(t, onGamma)
+	// Another provider for the worker leaves the held lease alone: its next
+	// CLI still starts with the lease's provider.
+	w.choose(t, "gamma", other.GetProviderId())
+	if r := op(workerclient.LaunchEnv(scripted.id, lease.GetEpoch())); strings.Join(envOf(r), " ") != gammaEnv ||
+		r.GetLaunchEnv().GetProviderId() != onGamma.GetProviderId() {
+		t.Fatalf("GetLaunchEnv after another provider was chosen = %v", r)
+	}
+	// Neither provider can be deleted: a lease holds the first, which no
+	// worker uses now, and a worker uses the other.
+	got, err := w.provs.GetProvider(ctx, connect.NewRequest(&pb.GetProviderRequest{ProviderId: onGamma.GetProviderId()}))
+	must(t, err)
+	if len(got.Msg.GetProvider().GetWorkerIds()) != 0 || got.Msg.GetProvider().GetLeasedSessions() != 1 {
+		t.Fatalf("the lease's provider %v", got.Msg.GetProvider())
+	}
+	for _, p := range []*pb.Provider{onGamma, other} {
+		_, err := w.provs.DeleteProvider(ctx, connect.NewRequest(&pb.DeleteProviderRequest{ProviderId: p.GetProviderId()}))
+		if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			t.Fatalf("delete provider %s: %v", p.GetName(), err)
+		}
+	}
+	w.choose(t, "gamma", onGamma.GetProviderId())
+
+	// The provider stops offering the session's model: nothing is
+	// revoked, but the next CLI start is refused.
+	changed := proto.Clone(onGamma).(*pb.Provider)
+	changed.Api.SonnetModel = "gamma-sonnet-2"
+	changed = w.update(t, changed)
+	if got := strings.Join(changed.GetModels(), " "); got != "fable opus gamma-sonnet-2 haiku" {
+		t.Fatalf("models after the update %q", got)
+	}
 	r := op(workerclient.LaunchEnv(scripted.id, lease.GetEpoch()))
 	if r.GetRejected().GetCode() != pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE {
-		t.Fatalf("GetLaunchEnv after unassignment = %v", r)
+		t.Fatalf("GetLaunchEnv after the model went away = %v", r)
 	}
 	if l, err := w.h.st.GetLease(ctx, scripted.id); err != nil || l.WorkerID != gamma.PrincipalID || l.Epoch != int64(lease.GetEpoch()) {
-		t.Fatalf("unassignment touched the lease: %+v, %v", l, err)
+		t.Fatalf("the update touched the lease: %+v, %v", l, err)
 	}
 	if op(workerclient.Release(scripted.id, lease.GetEpoch(), pb.ReleaseLease_REASON_PROVIDER)).GetOk() == nil {
 		t.Fatal("release refused")
 	}
-	if got := scripted.state(pb.Session_STATE_QUEUED, pb.TurnOutcome_TURN_OUTCOME_UNSPECIFIED); got.GetProviderId() != onGamma.GetProviderId() {
-		t.Fatalf("queued %v", got)
-	}
-	testwait.For(t, func() bool {
-		got, err := w.sessions.GetSession(ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: scripted.id}))
-		must(t, err)
-		return got.Msg.GetQueueReason() == pb.QueueReason_QUEUE_REASON_NO_ASSIGNED_WORKER
-	})
+	w.queuedWith(t, scripted, pb.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE)
 	// No LeaseRevoked reached the holder for that lease.
 	for {
 		hctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
@@ -387,6 +500,24 @@ func TestProviderChangesAndLeases(t *testing.T) {
 			t.Fatalf("lease revoked: %v", e)
 		}
 	}
+
+	// With a model the provider offers, the session is offered again and
+	// its next CLI starts with the provider's new environment.
+	w.setModel(t, scripted, "gamma-sonnet-2")
+	for {
+		e, err := hints.Next(ctx)
+		must(t, err)
+		if e.GetOffer().GetSessionId() == scripted.id {
+			break
+		}
+	}
+	again := op(workerclient.Acquire(scripted.id, true)).GetLease()
+	if again.GetEpoch() <= lease.GetEpoch() || again.GetConfig().GetModel() != "gamma-sonnet-2" {
+		t.Fatalf("lease after the model change %v", again)
+	}
+	if env := envOf(op(workerclient.LaunchEnv(scripted.id, again.GetEpoch()))); strings.Join(env, " ") != "ANTHROPIC_AUTH_TOKEN=fake-gamma-token ANTHROPIC_DEFAULT_SONNET_MODEL=gamma-sonnet-2" {
+		t.Fatalf("gamma env after the model change %v", env)
+	}
 }
 
 // TestProviderFullReleasesIdleLease: with max_sessions 1, a session queued
@@ -397,12 +528,12 @@ func TestProviderChangesAndLeases(t *testing.T) {
 // has ended, which completes rather than being interrupted.
 func TestProviderFullReleasesIdleLease(t *testing.T) {
 	w := newProviderWorld(t)
-	capped := apiProvider("capped", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-capped", w.worker("alpha"))
+	capped := apiProvider("capped", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-capped")
 	capped.MaxSessions = 1
-	p := w.provider(t, capped)
+	w.provider(t, capped, "alpha")
 	w.run(t, "alpha", time.Hour)
 
-	a := w.session(t, proto.String(p.GetProviderId()))
+	a := w.session(t, "sonnet", "")
 	a.send("hello a", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	a.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	held, err := w.h.st.GetLease(a.ctx, a.id)
@@ -412,7 +543,7 @@ func TestProviderFullReleasesIdleLease(t *testing.T) {
 	}
 
 	// b waits for the cap only until a's idle lease is given back.
-	b := w.session(t, proto.String(p.GetProviderId()))
+	b := w.session(t, "sonnet", "")
 	begun := time.Now()
 	b.send("hello b", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	b.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)

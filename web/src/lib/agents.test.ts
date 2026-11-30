@@ -30,6 +30,7 @@ const agent = (fields: Partial<WorkerAgent> = {}): WorkerAgent => ({
   wanted: true,
   wantedVersion: "2.1.3",
   reportedAtUnixMs: 1,
+  providerId: "",
   ...fields,
 })
 

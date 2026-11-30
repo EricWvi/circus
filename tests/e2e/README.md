@@ -57,6 +57,11 @@ metadata, marker files or bounded polling; no sleep establishes test ordering.
   period, 64 Accepted watches fill one connection; the next Submit is refused
   locally, and after closing one stream (Unwatch) it is admitted at once by
   the server while the unwatched call stays Accepted and uncancelled.
+Every harness gives its worker a Claude Code provider through the Web
+API (`internal/testutil/providertest`): a worker runs no session without
+one, and a session only with a model its provider offers. Sessions the
+fake workers run choose `providertest.Model`.
+
 - TestSessionTurn: a session with pending input (written to the server's
   database) is offered to a worker that attaches over the test client
   (`internal/testutil/workerclient`); the worker acquires it, takes the
@@ -124,9 +129,12 @@ from a local npm registry (`internal/testutil/npmstub`, its
 taken from npm's cache (else downloaded once into `.tmp/npm-tarballs/` and
 verified against the lockfile's digest), into the test's
 `XDG_DATA_HOME`; a restarted worker finds it installed. The model is `internal/testutil/fakemodel`, an
-in-process fake Messages API that each test scripts with a Go closure;
-the worker gets `ANTHROPIC_BASE_URL` pointing at it, a fake
-`ANTHROPIC_API_KEY`, `CIRCUS_BIN` pointing at the built `circus` (for
+in-process fake Messages API that each test scripts with a Go closure.
+Every CLI starts with its lease's provider, so the stack creates a
+provider whose endpoint is the fake, with a fake key, and chooses it for
+the worker's Claude Code (`MachineService.SetWorkerAgentProvider`); its
+sessions choose the `opus` alias, which that provider offers. The worker
+gets `CIRCUS_BIN` pointing at the built `circus` (for
 `internal exec-guard`), and `HOME`, `CLAUDE_CONFIG_DIR` and
 `XDG_RUNTIME_DIR` under the test's directories. The worker's environment,
 which Claude Code and every Bash command the fake model scripts inherit, is
@@ -244,6 +252,16 @@ CIRCUS_E2E_RECORD_REAL=.tmp/real-events.json go test -tags e2e ./tests/e2e/ -run
 - TestClaudeMissingDirectory: the session's directory is gone when the
   worker takes it: an ERROR event is published before the lease is
   released, and no Claude Code starts.
+- TestClaudeProvider*: every endpoint (a provider's, the worker's
+  inherited one, the user's and the project's settings) is a path of one
+  recording front before the fake, so each request shows its endpoint,
+  credential, model and effort (`output_config.effort`). x-api-key and
+  bearer providers; a provider overriding conflicting worker, user and
+  project configuration; a model the provider does not offer
+  (MODEL_UNAVAILABLE) until UpdateSession changes it, and a model and
+  effort change revoking the idle lease so the next CLI starts under the
+  worker's newly chosen provider; a rotated key reaching a resumed CLI;
+  max_sessions with ReleaseIdle after a control-plane restart.
 
 The normal suite completes in about a minute including the builds; the
 real-worker tests take a few seconds each. Tests have individual deadlines and never start Docker or BuildKit.

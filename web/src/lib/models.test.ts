@@ -1,0 +1,135 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+import type { Worker, WorkerAgent } from "@/api/types"
+
+import {
+  availableModels,
+  effectiveModel,
+  eligibleWorkers,
+  isModelAlias,
+  loadSelection,
+  saveSelection,
+  sessionEffort,
+} from "./models"
+
+const agent = (fields: Partial<WorkerAgent> = {}): WorkerAgent => ({
+  agent: "claude_code",
+  state: "installed",
+  installedVersion: "2.1.3",
+  targetVersion: "2.1.3",
+  error: "",
+  downloadedBytes: 0,
+  totalBytes: 0,
+  wanted: true,
+  wantedVersion: "2.1.3",
+  reportedAtUnixMs: 1,
+  providerId: "",
+  ...fields,
+})
+
+const worker = (name: string, providerId: string, fields: Partial<Worker> = {}) => ({
+  workerId: `w-${name}`,
+  localDevices: [] as string[],
+  agents: [agent({ providerId })],
+  ...fields,
+})
+
+const providers = [
+  { providerId: "anthropic", models: ["fable", "opus", "sonnet", "haiku"] },
+  { providerId: "legacy", models: ["fable", "legacy-opus", "sonnet", "haiku"] },
+  { providerId: "proxy", models: ["proxy-fable", "opus", "proxy-sonnet", "proxy-haiku"] },
+]
+
+describe("the models a session can choose", () => {
+  it("are those of the worker on the location's machine alone, whatever it has installed", () => {
+    const workers = [
+      worker("devbox", "proxy", { localDevices: ["devbox"], agents: [agent({ providerId: "proxy", state: "not_installed" })] }),
+      worker("cloud", "anthropic"),
+    ]
+    expect(eligibleWorkers(workers, "devbox").map((w) => w.workerId)).toEqual(["w-devbox"])
+    expect(availableModels(workers, providers, "devbox")).toEqual(["proxy-fable", "opus", "proxy-sonnet", "proxy-haiku"])
+  })
+
+  it("are none when the location's own worker has no provider, even if others do", () => {
+    const workers = [worker("win", "", { localDevices: ["win"] }), worker("cloud", "anthropic")]
+    expect(availableModels(workers, providers, "win")).toEqual([])
+  })
+
+  it("are those of every worker with the agent installed and a provider, distinct, in the providers' order", () => {
+    const workers = [
+      worker("b", "proxy"),
+      worker("a", "anthropic"),
+      worker("c", "anthropic"),
+      // No provider, not installed (at its target version), or another machine's: left out.
+      worker("d", ""),
+      worker("e", "legacy", { agents: [agent({ providerId: "legacy", state: "outdated" })] }),
+      worker("f", "legacy", { localDevices: ["other"] }),
+    ]
+    expect(eligibleWorkers(workers, "builder").map((w) => w.workerId)).toEqual(["w-b", "w-a", "w-c", "w-f"])
+    expect(availableModels(workers, providers, "builder")).toEqual([
+      "fable",
+      "opus",
+      "sonnet",
+      "haiku",
+      "legacy-opus",
+      "proxy-fable",
+      "proxy-sonnet",
+      "proxy-haiku",
+    ])
+  })
+
+  it("leave out providers the list doesn't have (deleted since)", () => {
+    expect(availableModels([worker("a", "gone")], providers, "builder")).toEqual([])
+  })
+
+  it("tell Claude Code's aliases from model ids", () => {
+    expect(["fable", "opus", "sonnet", "haiku"].every(isModelAlias)).toBe(true)
+    expect(isModelAlias("claude-opus-4-5")).toBe(false)
+    expect(isModelAlias("Opus")).toBe(false)
+  })
+})
+
+describe("the effort", () => {
+  it("reads a level this client doesn't know as the default", () => {
+    expect(sessionEffort("xhigh")).toBe("xhigh")
+    expect(sessionEffort("")).toBe("")
+    expect(sessionEffort("ultra")).toBe("")
+  })
+})
+
+describe("the stored selection", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    window.localStorage.clear()
+  })
+
+  it("round-trips through this browser's storage", () => {
+    expect(loadSelection()).toEqual({ agent: "claude_code", model: "", effort: "" })
+    saveSelection({ agent: "claude_code", model: "opus", effort: "high" })
+    expect(loadSelection()).toEqual({ agent: "claude_code", model: "opus", effort: "high" })
+  })
+
+  it("drops what it can't read", () => {
+    window.localStorage.setItem("circus.modelSelection", "{")
+    expect(loadSelection()).toEqual({ agent: "claude_code", model: "", effort: "" })
+    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "codex", model: 7, effort: "ultra" }))
+    expect(loadSelection()).toEqual({ agent: "claude_code", model: "", effort: "" })
+  })
+
+  it("works without storage", () => {
+    // Blocked site data: the accessor itself throws.
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new Error("blocked")
+    })
+    expect(() => saveSelection({ agent: "claude_code", model: "opus", effort: "" })).not.toThrow()
+    expect(loadSelection()).toEqual({ agent: "claude_code", model: "", effort: "" })
+  })
+
+  it("falls back to the first model offered when the stored one isn't", () => {
+    expect(effectiveModel("opus", ["fable", "opus"])).toBe("opus")
+    expect(effectiveModel("legacy-opus", ["fable", "opus"])).toBe("fable")
+    expect(effectiveModel("", ["sonnet"])).toBe("sonnet")
+    expect(effectiveModel("opus", [])).toBe("")
+  })
+})

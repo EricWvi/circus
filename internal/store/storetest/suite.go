@@ -90,13 +90,12 @@ func Run(t *testing.T, b Backend) {
 		{"ProviderLeaseRelease", testProviderLeaseRelease},
 		{"IdleLeases", testIdleLeases},
 		{"IdleLeasesTakenHeldNote", testIdleLeasesTakenHeldNote},
-		{"SessionProvider", testSessionProvider},
-		{"ProjectDefaultProvider", testProjectDefaultProvider},
+		{"SessionModel", testSessionModel},
+		{"WorkerAgentProvider", testWorkerAgentProvider},
 		{"ProviderConcurrentAcquire", testProviderConcurrentAcquire},
 		{"ProviderRestartCap", testProviderRestartCap},
 		{"ExtendLeasesAfterRestartPaged", testExtendLeasesAfterRestartPaged},
 		{"ProviderOwnLeaseAndExpired", testProviderOwnLeaseAndExpired},
-		{"SessionProviderSameIsNoChange", testSessionProviderSameIsNoChange},
 		{"WorkspaceTransitions", testWorkspaceTransitions},
 		{"WorkspaceConcurrent", testWorkspaceConcurrent},
 		{"WorkspaceReadyTransaction", testWorkspaceReadyTransaction},
@@ -273,7 +272,23 @@ type fixture struct {
 
 const t0 = int64(1_700_000_000_000) // a fixed epoch for every test
 
+// baseProvider is the provider seed gives the user's workers' Claude Code;
+// it offers newSession's model.
+const baseProvider = "base"
+
+// seed is seedBare with baseProvider chosen for w1's Claude Code (and for
+// u1's workers addWorker adds), so its sessions can be leased.
 func seed(t testing.TB, ops store.Ops) fixture {
+	t.Helper()
+	f := seedBare(t, ops)
+	createProvider(t, ops, newProvider(baseProvider, f.user.ID, "Base"))
+	must(t, errOf(ops.SetWorkerAgentProvider(context.Background(), f.user.ID, f.worker.ID, store.AgentClaudeCode, baseProvider)))
+	return f
+}
+
+// seedBare stores user u1 with device d1, worker w1 (no provider chosen)
+// and the project sessions are created in.
+func seedBare(t testing.TB, ops store.Ops) fixture {
 	t.Helper()
 	ctx := context.Background()
 	f := fixture{

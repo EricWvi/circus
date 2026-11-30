@@ -1017,6 +1017,111 @@ func (x *SetWorkerAgentResponse) GetWorker() *Worker {
 	return nil
 }
 
+type SetWorkerAgentProviderRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	WorkerId string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	Agent    AgentKind              `protobuf:"varint,2,opt,name=agent,proto3,enum=circus.v1.AgentKind" json:"agent,omitempty"`
+	// Required: one of the caller's providers.
+	ProviderId    string `protobuf:"bytes,3,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetWorkerAgentProviderRequest) Reset() {
+	*x = SetWorkerAgentProviderRequest{}
+	mi := &file_circus_v1_machine_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetWorkerAgentProviderRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetWorkerAgentProviderRequest) ProtoMessage() {}
+
+func (x *SetWorkerAgentProviderRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_machine_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetWorkerAgentProviderRequest.ProtoReflect.Descriptor instead.
+func (*SetWorkerAgentProviderRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *SetWorkerAgentProviderRequest) GetWorkerId() string {
+	if x != nil {
+		return x.WorkerId
+	}
+	return ""
+}
+
+func (x *SetWorkerAgentProviderRequest) GetAgent() AgentKind {
+	if x != nil {
+		return x.Agent
+	}
+	return AgentKind_AGENT_KIND_UNSPECIFIED
+}
+
+func (x *SetWorkerAgentProviderRequest) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
+type SetWorkerAgentProviderResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Worker        *Worker                `protobuf:"bytes,1,opt,name=worker,proto3" json:"worker,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetWorkerAgentProviderResponse) Reset() {
+	*x = SetWorkerAgentProviderResponse{}
+	mi := &file_circus_v1_machine_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetWorkerAgentProviderResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetWorkerAgentProviderResponse) ProtoMessage() {}
+
+func (x *SetWorkerAgentProviderResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_machine_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetWorkerAgentProviderResponse.ProtoReflect.Descriptor instead.
+func (*SetWorkerAgentProviderResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *SetWorkerAgentProviderResponse) GetWorker() *Worker {
+	if x != nil {
+		return x.Worker
+	}
+	return nil
+}
+
 type ListWorkersResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Workers       []*Worker              `protobuf:"bytes,1,rep,name=workers,proto3" json:"workers,omitempty"`
@@ -1026,7 +1131,7 @@ type ListWorkersResponse struct {
 
 func (x *ListWorkersResponse) Reset() {
 	*x = ListWorkersResponse{}
-	mi := &file_circus_v1_machine_proto_msgTypes[12]
+	mi := &file_circus_v1_machine_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1038,7 +1143,7 @@ func (x *ListWorkersResponse) String() string {
 func (*ListWorkersResponse) ProtoMessage() {}
 
 func (x *ListWorkersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_machine_proto_msgTypes[12]
+	mi := &file_circus_v1_machine_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1051,7 +1156,7 @@ func (x *ListWorkersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkersResponse.ProtoReflect.Descriptor instead.
 func (*ListWorkersResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_machine_proto_rawDescGZIP(), []int{12}
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListWorkersResponse) GetWorkers() []*Worker {
@@ -1070,7 +1175,7 @@ type DeleteDeviceRequest struct {
 
 func (x *DeleteDeviceRequest) Reset() {
 	*x = DeleteDeviceRequest{}
-	mi := &file_circus_v1_machine_proto_msgTypes[13]
+	mi := &file_circus_v1_machine_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1082,7 +1187,7 @@ func (x *DeleteDeviceRequest) String() string {
 func (*DeleteDeviceRequest) ProtoMessage() {}
 
 func (x *DeleteDeviceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_machine_proto_msgTypes[13]
+	mi := &file_circus_v1_machine_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1095,7 +1200,7 @@ func (x *DeleteDeviceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteDeviceRequest.ProtoReflect.Descriptor instead.
 func (*DeleteDeviceRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_machine_proto_rawDescGZIP(), []int{13}
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *DeleteDeviceRequest) GetDeviceId() string {
@@ -1113,7 +1218,7 @@ type DeleteDeviceResponse struct {
 
 func (x *DeleteDeviceResponse) Reset() {
 	*x = DeleteDeviceResponse{}
-	mi := &file_circus_v1_machine_proto_msgTypes[14]
+	mi := &file_circus_v1_machine_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1125,7 +1230,7 @@ func (x *DeleteDeviceResponse) String() string {
 func (*DeleteDeviceResponse) ProtoMessage() {}
 
 func (x *DeleteDeviceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_machine_proto_msgTypes[14]
+	mi := &file_circus_v1_machine_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1138,7 +1243,7 @@ func (x *DeleteDeviceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteDeviceResponse.ProtoReflect.Descriptor instead.
 func (*DeleteDeviceResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_machine_proto_rawDescGZIP(), []int{14}
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{16}
 }
 
 type DeleteWorkerRequest struct {
@@ -1150,7 +1255,7 @@ type DeleteWorkerRequest struct {
 
 func (x *DeleteWorkerRequest) Reset() {
 	*x = DeleteWorkerRequest{}
-	mi := &file_circus_v1_machine_proto_msgTypes[15]
+	mi := &file_circus_v1_machine_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1162,7 +1267,7 @@ func (x *DeleteWorkerRequest) String() string {
 func (*DeleteWorkerRequest) ProtoMessage() {}
 
 func (x *DeleteWorkerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_machine_proto_msgTypes[15]
+	mi := &file_circus_v1_machine_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1175,7 +1280,7 @@ func (x *DeleteWorkerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWorkerRequest.ProtoReflect.Descriptor instead.
 func (*DeleteWorkerRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_machine_proto_rawDescGZIP(), []int{15}
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *DeleteWorkerRequest) GetWorkerId() string {
@@ -1193,7 +1298,7 @@ type DeleteWorkerResponse struct {
 
 func (x *DeleteWorkerResponse) Reset() {
 	*x = DeleteWorkerResponse{}
-	mi := &file_circus_v1_machine_proto_msgTypes[16]
+	mi := &file_circus_v1_machine_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1205,7 +1310,7 @@ func (x *DeleteWorkerResponse) String() string {
 func (*DeleteWorkerResponse) ProtoMessage() {}
 
 func (x *DeleteWorkerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_machine_proto_msgTypes[16]
+	mi := &file_circus_v1_machine_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1218,7 +1323,7 @@ func (x *DeleteWorkerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWorkerResponse.ProtoReflect.Descriptor instead.
 func (*DeleteWorkerResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_machine_proto_rawDescGZIP(), []int{16}
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{18}
 }
 
 type CreateEnrollLinkRequest struct {
@@ -1237,7 +1342,7 @@ type CreateEnrollLinkRequest struct {
 
 func (x *CreateEnrollLinkRequest) Reset() {
 	*x = CreateEnrollLinkRequest{}
-	mi := &file_circus_v1_machine_proto_msgTypes[17]
+	mi := &file_circus_v1_machine_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1249,7 +1354,7 @@ func (x *CreateEnrollLinkRequest) String() string {
 func (*CreateEnrollLinkRequest) ProtoMessage() {}
 
 func (x *CreateEnrollLinkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_machine_proto_msgTypes[17]
+	mi := &file_circus_v1_machine_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1262,7 +1367,7 @@ func (x *CreateEnrollLinkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEnrollLinkRequest.ProtoReflect.Descriptor instead.
 func (*CreateEnrollLinkRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_machine_proto_rawDescGZIP(), []int{17}
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CreateEnrollLinkRequest) GetRole() EnrollRole {
@@ -1294,7 +1399,7 @@ type CreateEnrollLinkResponse struct {
 
 func (x *CreateEnrollLinkResponse) Reset() {
 	*x = CreateEnrollLinkResponse{}
-	mi := &file_circus_v1_machine_proto_msgTypes[18]
+	mi := &file_circus_v1_machine_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1306,7 +1411,7 @@ func (x *CreateEnrollLinkResponse) String() string {
 func (*CreateEnrollLinkResponse) ProtoMessage() {}
 
 func (x *CreateEnrollLinkResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_machine_proto_msgTypes[18]
+	mi := &file_circus_v1_machine_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1319,7 +1424,7 @@ func (x *CreateEnrollLinkResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEnrollLinkResponse.ProtoReflect.Descriptor instead.
 func (*CreateEnrollLinkResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_machine_proto_rawDescGZIP(), []int{18}
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *CreateEnrollLinkResponse) GetLink() string {
@@ -1357,7 +1462,7 @@ type ListDirectoryRequest struct {
 
 func (x *ListDirectoryRequest) Reset() {
 	*x = ListDirectoryRequest{}
-	mi := &file_circus_v1_machine_proto_msgTypes[19]
+	mi := &file_circus_v1_machine_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1369,7 +1474,7 @@ func (x *ListDirectoryRequest) String() string {
 func (*ListDirectoryRequest) ProtoMessage() {}
 
 func (x *ListDirectoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_machine_proto_msgTypes[19]
+	mi := &file_circus_v1_machine_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1382,7 +1487,7 @@ func (x *ListDirectoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDirectoryRequest.ProtoReflect.Descriptor instead.
 func (*ListDirectoryRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_machine_proto_rawDescGZIP(), []int{19}
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListDirectoryRequest) GetDevice() string {
@@ -1416,7 +1521,7 @@ type ListDirectoryResponse struct {
 
 func (x *ListDirectoryResponse) Reset() {
 	*x = ListDirectoryResponse{}
-	mi := &file_circus_v1_machine_proto_msgTypes[20]
+	mi := &file_circus_v1_machine_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1428,7 +1533,7 @@ func (x *ListDirectoryResponse) String() string {
 func (*ListDirectoryResponse) ProtoMessage() {}
 
 func (x *ListDirectoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_machine_proto_msgTypes[20]
+	mi := &file_circus_v1_machine_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1441,7 +1546,7 @@ func (x *ListDirectoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDirectoryResponse.ProtoReflect.Descriptor instead.
 func (*ListDirectoryResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_machine_proto_rawDescGZIP(), []int{20}
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ListDirectoryResponse) GetResult() *ListDirectoryResult {
@@ -1463,7 +1568,7 @@ type GetGitRemoteRequest struct {
 
 func (x *GetGitRemoteRequest) Reset() {
 	*x = GetGitRemoteRequest{}
-	mi := &file_circus_v1_machine_proto_msgTypes[21]
+	mi := &file_circus_v1_machine_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1475,7 +1580,7 @@ func (x *GetGitRemoteRequest) String() string {
 func (*GetGitRemoteRequest) ProtoMessage() {}
 
 func (x *GetGitRemoteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_machine_proto_msgTypes[21]
+	mi := &file_circus_v1_machine_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1488,7 +1593,7 @@ func (x *GetGitRemoteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGitRemoteRequest.ProtoReflect.Descriptor instead.
 func (*GetGitRemoteRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_machine_proto_rawDescGZIP(), []int{21}
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *GetGitRemoteRequest) GetDevice() string {
@@ -1515,7 +1620,7 @@ type GetGitRemoteResponse struct {
 
 func (x *GetGitRemoteResponse) Reset() {
 	*x = GetGitRemoteResponse{}
-	mi := &file_circus_v1_machine_proto_msgTypes[22]
+	mi := &file_circus_v1_machine_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1527,7 +1632,7 @@ func (x *GetGitRemoteResponse) String() string {
 func (*GetGitRemoteResponse) ProtoMessage() {}
 
 func (x *GetGitRemoteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_machine_proto_msgTypes[22]
+	mi := &file_circus_v1_machine_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1540,7 +1645,7 @@ func (x *GetGitRemoteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGitRemoteResponse.ProtoReflect.Descriptor instead.
 func (*GetGitRemoteResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_machine_proto_rawDescGZIP(), []int{22}
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *GetGitRemoteResponse) GetResult() *GitRemoteResult {
@@ -1618,6 +1723,13 @@ const file_circus_v1_machine_proto_rawDesc = "" +
 	"\x05agent\x18\x02 \x01(\x0e2\x14.circus.v1.AgentKindR\x05agent\x12\x18\n" +
 	"\ainstall\x18\x03 \x01(\bR\ainstall\"C\n" +
 	"\x16SetWorkerAgentResponse\x12)\n" +
+	"\x06worker\x18\x01 \x01(\v2\x11.circus.v1.WorkerR\x06worker\"\x89\x01\n" +
+	"\x1dSetWorkerAgentProviderRequest\x12\x1b\n" +
+	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12*\n" +
+	"\x05agent\x18\x02 \x01(\x0e2\x14.circus.v1.AgentKindR\x05agent\x12\x1f\n" +
+	"\vprovider_id\x18\x03 \x01(\tR\n" +
+	"providerId\"K\n" +
+	"\x1eSetWorkerAgentProviderResponse\x12)\n" +
 	"\x06worker\x18\x01 \x01(\v2\x11.circus.v1.WorkerR\x06worker\"B\n" +
 	"\x13ListWorkersResponse\x12+\n" +
 	"\aworkers\x18\x01 \x03(\v2\x11.circus.v1.WorkerR\aworkers\"2\n" +
@@ -1660,13 +1772,14 @@ const file_circus_v1_machine_proto_rawDesc = "" +
 	"\x17ENROLL_ROLE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12ENROLL_ROLE_DAEMON\x10\x01\x12\x16\n" +
 	"\x12ENROLL_ROLE_WORKER\x10\x02\x12\x14\n" +
-	"\x10ENROLL_ROLE_BOTH\x10\x032\xd2\x06\n" +
+	"\x10ENROLL_ROLE_BOTH\x10\x032\xc1\a\n" +
 	"\x0eMachineService\x12L\n" +
 	"\vListDevices\x12\x1d.circus.v1.ListDevicesRequest\x1a\x1e.circus.v1.ListDevicesResponse\x12L\n" +
 	"\vListWorkers\x12\x1d.circus.v1.ListWorkersRequest\x1a\x1e.circus.v1.ListWorkersResponse\x12[\n" +
 	"\x10CreateEnrollLink\x12\".circus.v1.CreateEnrollLinkRequest\x1a#.circus.v1.CreateEnrollLinkResponse\x12U\n" +
 	"\x0eSetWorkerGrant\x12 .circus.v1.SetWorkerGrantRequest\x1a!.circus.v1.SetWorkerGrantResponse\x12U\n" +
-	"\x0eSetWorkerAgent\x12 .circus.v1.SetWorkerAgentRequest\x1a!.circus.v1.SetWorkerAgentResponse\x12R\n" +
+	"\x0eSetWorkerAgent\x12 .circus.v1.SetWorkerAgentRequest\x1a!.circus.v1.SetWorkerAgentResponse\x12m\n" +
+	"\x16SetWorkerAgentProvider\x12(.circus.v1.SetWorkerAgentProviderRequest\x1a).circus.v1.SetWorkerAgentProviderResponse\x12R\n" +
 	"\rListDirectory\x12\x1f.circus.v1.ListDirectoryRequest\x1a .circus.v1.ListDirectoryResponse\x12O\n" +
 	"\fGetGitRemote\x12\x1e.circus.v1.GetGitRemoteRequest\x1a\x1f.circus.v1.GetGitRemoteResponse\x12O\n" +
 	"\fDeleteDevice\x12\x1e.circus.v1.DeleteDeviceRequest\x1a\x1f.circus.v1.DeleteDeviceResponse\x12O\n" +
@@ -1686,38 +1799,40 @@ func file_circus_v1_machine_proto_rawDescGZIP() []byte {
 }
 
 var file_circus_v1_machine_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_circus_v1_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_circus_v1_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_circus_v1_machine_proto_goTypes = []any{
-	(MachineUpdateState)(0),          // 0: circus.v1.MachineUpdateState
-	(MachineUpdateFailure)(0),        // 1: circus.v1.MachineUpdateFailure
-	(EnrollRole)(0),                  // 2: circus.v1.EnrollRole
-	(*MachineUpdate)(nil),            // 3: circus.v1.MachineUpdate
-	(*UpdateMachineRequest)(nil),     // 4: circus.v1.UpdateMachineRequest
-	(*UpdateMachineResponse)(nil),    // 5: circus.v1.UpdateMachineResponse
-	(*Device)(nil),                   // 6: circus.v1.Device
-	(*ListDevicesRequest)(nil),       // 7: circus.v1.ListDevicesRequest
-	(*ListDevicesResponse)(nil),      // 8: circus.v1.ListDevicesResponse
-	(*Worker)(nil),                   // 9: circus.v1.Worker
-	(*ListWorkersRequest)(nil),       // 10: circus.v1.ListWorkersRequest
-	(*SetWorkerGrantRequest)(nil),    // 11: circus.v1.SetWorkerGrantRequest
-	(*SetWorkerGrantResponse)(nil),   // 12: circus.v1.SetWorkerGrantResponse
-	(*SetWorkerAgentRequest)(nil),    // 13: circus.v1.SetWorkerAgentRequest
-	(*SetWorkerAgentResponse)(nil),   // 14: circus.v1.SetWorkerAgentResponse
-	(*ListWorkersResponse)(nil),      // 15: circus.v1.ListWorkersResponse
-	(*DeleteDeviceRequest)(nil),      // 16: circus.v1.DeleteDeviceRequest
-	(*DeleteDeviceResponse)(nil),     // 17: circus.v1.DeleteDeviceResponse
-	(*DeleteWorkerRequest)(nil),      // 18: circus.v1.DeleteWorkerRequest
-	(*DeleteWorkerResponse)(nil),     // 19: circus.v1.DeleteWorkerResponse
-	(*CreateEnrollLinkRequest)(nil),  // 20: circus.v1.CreateEnrollLinkRequest
-	(*CreateEnrollLinkResponse)(nil), // 21: circus.v1.CreateEnrollLinkResponse
-	(*ListDirectoryRequest)(nil),     // 22: circus.v1.ListDirectoryRequest
-	(*ListDirectoryResponse)(nil),    // 23: circus.v1.ListDirectoryResponse
-	(*GetGitRemoteRequest)(nil),      // 24: circus.v1.GetGitRemoteRequest
-	(*GetGitRemoteResponse)(nil),     // 25: circus.v1.GetGitRemoteResponse
-	(*WorkerAgent)(nil),              // 26: circus.v1.WorkerAgent
-	(AgentKind)(0),                   // 27: circus.v1.AgentKind
-	(*ListDirectoryResult)(nil),      // 28: circus.v1.ListDirectoryResult
-	(*GitRemoteResult)(nil),          // 29: circus.v1.GitRemoteResult
+	(MachineUpdateState)(0),                // 0: circus.v1.MachineUpdateState
+	(MachineUpdateFailure)(0),              // 1: circus.v1.MachineUpdateFailure
+	(EnrollRole)(0),                        // 2: circus.v1.EnrollRole
+	(*MachineUpdate)(nil),                  // 3: circus.v1.MachineUpdate
+	(*UpdateMachineRequest)(nil),           // 4: circus.v1.UpdateMachineRequest
+	(*UpdateMachineResponse)(nil),          // 5: circus.v1.UpdateMachineResponse
+	(*Device)(nil),                         // 6: circus.v1.Device
+	(*ListDevicesRequest)(nil),             // 7: circus.v1.ListDevicesRequest
+	(*ListDevicesResponse)(nil),            // 8: circus.v1.ListDevicesResponse
+	(*Worker)(nil),                         // 9: circus.v1.Worker
+	(*ListWorkersRequest)(nil),             // 10: circus.v1.ListWorkersRequest
+	(*SetWorkerGrantRequest)(nil),          // 11: circus.v1.SetWorkerGrantRequest
+	(*SetWorkerGrantResponse)(nil),         // 12: circus.v1.SetWorkerGrantResponse
+	(*SetWorkerAgentRequest)(nil),          // 13: circus.v1.SetWorkerAgentRequest
+	(*SetWorkerAgentResponse)(nil),         // 14: circus.v1.SetWorkerAgentResponse
+	(*SetWorkerAgentProviderRequest)(nil),  // 15: circus.v1.SetWorkerAgentProviderRequest
+	(*SetWorkerAgentProviderResponse)(nil), // 16: circus.v1.SetWorkerAgentProviderResponse
+	(*ListWorkersResponse)(nil),            // 17: circus.v1.ListWorkersResponse
+	(*DeleteDeviceRequest)(nil),            // 18: circus.v1.DeleteDeviceRequest
+	(*DeleteDeviceResponse)(nil),           // 19: circus.v1.DeleteDeviceResponse
+	(*DeleteWorkerRequest)(nil),            // 20: circus.v1.DeleteWorkerRequest
+	(*DeleteWorkerResponse)(nil),           // 21: circus.v1.DeleteWorkerResponse
+	(*CreateEnrollLinkRequest)(nil),        // 22: circus.v1.CreateEnrollLinkRequest
+	(*CreateEnrollLinkResponse)(nil),       // 23: circus.v1.CreateEnrollLinkResponse
+	(*ListDirectoryRequest)(nil),           // 24: circus.v1.ListDirectoryRequest
+	(*ListDirectoryResponse)(nil),          // 25: circus.v1.ListDirectoryResponse
+	(*GetGitRemoteRequest)(nil),            // 26: circus.v1.GetGitRemoteRequest
+	(*GetGitRemoteResponse)(nil),           // 27: circus.v1.GetGitRemoteResponse
+	(*WorkerAgent)(nil),                    // 28: circus.v1.WorkerAgent
+	(AgentKind)(0),                         // 29: circus.v1.AgentKind
+	(*ListDirectoryResult)(nil),            // 30: circus.v1.ListDirectoryResult
+	(*GitRemoteResult)(nil),                // 31: circus.v1.GitRemoteResult
 }
 var file_circus_v1_machine_proto_depIdxs = []int32{
 	0,  // 0: circus.v1.MachineUpdate.state:type_name -> circus.v1.MachineUpdateState
@@ -1725,40 +1840,44 @@ var file_circus_v1_machine_proto_depIdxs = []int32{
 	3,  // 2: circus.v1.UpdateMachineResponse.update:type_name -> circus.v1.MachineUpdate
 	3,  // 3: circus.v1.Device.update:type_name -> circus.v1.MachineUpdate
 	6,  // 4: circus.v1.ListDevicesResponse.devices:type_name -> circus.v1.Device
-	26, // 5: circus.v1.Worker.agents:type_name -> circus.v1.WorkerAgent
+	28, // 5: circus.v1.Worker.agents:type_name -> circus.v1.WorkerAgent
 	3,  // 6: circus.v1.Worker.update:type_name -> circus.v1.MachineUpdate
 	9,  // 7: circus.v1.SetWorkerGrantResponse.worker:type_name -> circus.v1.Worker
-	27, // 8: circus.v1.SetWorkerAgentRequest.agent:type_name -> circus.v1.AgentKind
+	29, // 8: circus.v1.SetWorkerAgentRequest.agent:type_name -> circus.v1.AgentKind
 	9,  // 9: circus.v1.SetWorkerAgentResponse.worker:type_name -> circus.v1.Worker
-	9,  // 10: circus.v1.ListWorkersResponse.workers:type_name -> circus.v1.Worker
-	2,  // 11: circus.v1.CreateEnrollLinkRequest.role:type_name -> circus.v1.EnrollRole
-	28, // 12: circus.v1.ListDirectoryResponse.result:type_name -> circus.v1.ListDirectoryResult
-	29, // 13: circus.v1.GetGitRemoteResponse.result:type_name -> circus.v1.GitRemoteResult
-	7,  // 14: circus.v1.MachineService.ListDevices:input_type -> circus.v1.ListDevicesRequest
-	10, // 15: circus.v1.MachineService.ListWorkers:input_type -> circus.v1.ListWorkersRequest
-	20, // 16: circus.v1.MachineService.CreateEnrollLink:input_type -> circus.v1.CreateEnrollLinkRequest
-	11, // 17: circus.v1.MachineService.SetWorkerGrant:input_type -> circus.v1.SetWorkerGrantRequest
-	13, // 18: circus.v1.MachineService.SetWorkerAgent:input_type -> circus.v1.SetWorkerAgentRequest
-	22, // 19: circus.v1.MachineService.ListDirectory:input_type -> circus.v1.ListDirectoryRequest
-	24, // 20: circus.v1.MachineService.GetGitRemote:input_type -> circus.v1.GetGitRemoteRequest
-	16, // 21: circus.v1.MachineService.DeleteDevice:input_type -> circus.v1.DeleteDeviceRequest
-	18, // 22: circus.v1.MachineService.DeleteWorker:input_type -> circus.v1.DeleteWorkerRequest
-	4,  // 23: circus.v1.MachineService.UpdateMachine:input_type -> circus.v1.UpdateMachineRequest
-	8,  // 24: circus.v1.MachineService.ListDevices:output_type -> circus.v1.ListDevicesResponse
-	15, // 25: circus.v1.MachineService.ListWorkers:output_type -> circus.v1.ListWorkersResponse
-	21, // 26: circus.v1.MachineService.CreateEnrollLink:output_type -> circus.v1.CreateEnrollLinkResponse
-	12, // 27: circus.v1.MachineService.SetWorkerGrant:output_type -> circus.v1.SetWorkerGrantResponse
-	14, // 28: circus.v1.MachineService.SetWorkerAgent:output_type -> circus.v1.SetWorkerAgentResponse
-	23, // 29: circus.v1.MachineService.ListDirectory:output_type -> circus.v1.ListDirectoryResponse
-	25, // 30: circus.v1.MachineService.GetGitRemote:output_type -> circus.v1.GetGitRemoteResponse
-	17, // 31: circus.v1.MachineService.DeleteDevice:output_type -> circus.v1.DeleteDeviceResponse
-	19, // 32: circus.v1.MachineService.DeleteWorker:output_type -> circus.v1.DeleteWorkerResponse
-	5,  // 33: circus.v1.MachineService.UpdateMachine:output_type -> circus.v1.UpdateMachineResponse
-	24, // [24:34] is the sub-list for method output_type
-	14, // [14:24] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	29, // 10: circus.v1.SetWorkerAgentProviderRequest.agent:type_name -> circus.v1.AgentKind
+	9,  // 11: circus.v1.SetWorkerAgentProviderResponse.worker:type_name -> circus.v1.Worker
+	9,  // 12: circus.v1.ListWorkersResponse.workers:type_name -> circus.v1.Worker
+	2,  // 13: circus.v1.CreateEnrollLinkRequest.role:type_name -> circus.v1.EnrollRole
+	30, // 14: circus.v1.ListDirectoryResponse.result:type_name -> circus.v1.ListDirectoryResult
+	31, // 15: circus.v1.GetGitRemoteResponse.result:type_name -> circus.v1.GitRemoteResult
+	7,  // 16: circus.v1.MachineService.ListDevices:input_type -> circus.v1.ListDevicesRequest
+	10, // 17: circus.v1.MachineService.ListWorkers:input_type -> circus.v1.ListWorkersRequest
+	22, // 18: circus.v1.MachineService.CreateEnrollLink:input_type -> circus.v1.CreateEnrollLinkRequest
+	11, // 19: circus.v1.MachineService.SetWorkerGrant:input_type -> circus.v1.SetWorkerGrantRequest
+	13, // 20: circus.v1.MachineService.SetWorkerAgent:input_type -> circus.v1.SetWorkerAgentRequest
+	15, // 21: circus.v1.MachineService.SetWorkerAgentProvider:input_type -> circus.v1.SetWorkerAgentProviderRequest
+	24, // 22: circus.v1.MachineService.ListDirectory:input_type -> circus.v1.ListDirectoryRequest
+	26, // 23: circus.v1.MachineService.GetGitRemote:input_type -> circus.v1.GetGitRemoteRequest
+	18, // 24: circus.v1.MachineService.DeleteDevice:input_type -> circus.v1.DeleteDeviceRequest
+	20, // 25: circus.v1.MachineService.DeleteWorker:input_type -> circus.v1.DeleteWorkerRequest
+	4,  // 26: circus.v1.MachineService.UpdateMachine:input_type -> circus.v1.UpdateMachineRequest
+	8,  // 27: circus.v1.MachineService.ListDevices:output_type -> circus.v1.ListDevicesResponse
+	17, // 28: circus.v1.MachineService.ListWorkers:output_type -> circus.v1.ListWorkersResponse
+	23, // 29: circus.v1.MachineService.CreateEnrollLink:output_type -> circus.v1.CreateEnrollLinkResponse
+	12, // 30: circus.v1.MachineService.SetWorkerGrant:output_type -> circus.v1.SetWorkerGrantResponse
+	14, // 31: circus.v1.MachineService.SetWorkerAgent:output_type -> circus.v1.SetWorkerAgentResponse
+	16, // 32: circus.v1.MachineService.SetWorkerAgentProvider:output_type -> circus.v1.SetWorkerAgentProviderResponse
+	25, // 33: circus.v1.MachineService.ListDirectory:output_type -> circus.v1.ListDirectoryResponse
+	27, // 34: circus.v1.MachineService.GetGitRemote:output_type -> circus.v1.GetGitRemoteResponse
+	19, // 35: circus.v1.MachineService.DeleteDevice:output_type -> circus.v1.DeleteDeviceResponse
+	21, // 36: circus.v1.MachineService.DeleteWorker:output_type -> circus.v1.DeleteWorkerResponse
+	5,  // 37: circus.v1.MachineService.UpdateMachine:output_type -> circus.v1.UpdateMachineResponse
+	27, // [27:38] is the sub-list for method output_type
+	16, // [16:27] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_machine_proto_init() }
@@ -1778,7 +1897,7 @@ func file_circus_v1_machine_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_machine_proto_rawDesc), len(file_circus_v1_machine_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   23,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -1,0 +1,44 @@
+import { useState } from "react"
+
+import { useModelProviders, useWorkers } from "@/api/hooks"
+import type { AgentKind } from "@/api/types"
+import { availableModels, loadSelection, saveSelection, type ModelSelection } from "@/lib/models"
+
+/** What the models a location's sessions can choose are made of, as far as it has loaded. */
+export interface AvailableModels {
+  /** See `availableModels`; undefined until the workers and providers have loaded. */
+  models: string[] | undefined
+  /** A first read of the workers or the providers failed: the models can't be known. */
+  failed: boolean
+  /** Reads again what failed. */
+  retry: () => void
+}
+
+/** The models a session in a location on `device` can choose. */
+export function useAvailableModels(device: string, agent?: AgentKind): AvailableModels {
+  const workers = useWorkers()
+  const providers = useModelProviders()
+  const workersFailed = workers.isError && !workers.data
+  const providersFailed = providers.isError && !providers.data
+  return {
+    models: workers.data && providers.data ? availableModels(workers.data, providers.data, device, agent) : undefined,
+    failed: workersFailed || providersFailed,
+    retry: () => {
+      if (workersFailed) void workers.refetch()
+      if (providersFailed) void providers.refetch()
+    },
+  }
+}
+
+/**
+ * The selection new sessions start with, read from this browser once, and
+ * a setter that replaces it and stores it.
+ */
+export function useModelSelection(): [ModelSelection, (next: ModelSelection) => void] {
+  const [selection, setSelection] = useState(loadSelection)
+  const set = (next: ModelSelection) => {
+    saveSelection(next)
+    setSelection(next)
+  }
+  return [selection, set]
+}

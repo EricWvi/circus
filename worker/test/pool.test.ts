@@ -4,7 +4,7 @@ import {
   WorkerEvent_Nudge_Reason as Reason, type SessionReply_Lease,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import type { MessageInitShape } from "@bufbuild/protobuf";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import { SessionPool, type PoolOptions, type Runner } from "../src/pool.js";
 import type { RunnerEnd } from "../src/runner/runner.js";
@@ -151,6 +151,65 @@ describe("SessionPool", () => {
     expect(pool.held).toBe(0);
     const warned = log.lines.filter((l) => l.message === "AcquireLease rejected").map((l) => l.fields?.session_id);
     expect(warned).toEqual(["gone"]);
+  });
+
+  test("an unavailable provider makes the session's Offers wait briefly; a full one does not", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
+    try {
+      const { link, offer, acquires, runners } = setup();
+      let broken = true;
+      link.interceptors.push((call) => call.op.case === "acquireLease" && (call.sessionId === "full" || broken)
+        ? rejected(call.sessionId === "full" ? Code.PROVIDER_FULL : Code.PROVIDER_UNAVAILABLE, "provider") : undefined);
+      offer("full");
+      offer("s");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(acquires().map((c) => c.sessionId)).toEqual(["full", "s"]);
+      // The user fixes the provider at once; the control plane offers again.
+      broken = false;
+      await vi.advanceTimersByTimeAsync(100);
+      offer("full");
+      offer("s");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(acquires().map((c) => c.sessionId)).toEqual(["full", "s", "full"]);
+      // The Offer waited, not dropped: it is taken when the wait ends, with
+      // no Offer resent.
+      await vi.advanceTimersByTimeAsync(1_800);
+      expect(acquires()).toHaveLength(3);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(acquires().map((c) => c.sessionId)).toEqual(["full", "s", "full", "s"]);
+      expect(runners.map((r) => r.sessionId)).toEqual(["s"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a refusal's wait is fixed and apart from the CLI failure backoff", async () => {
+    vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
+    try {
+      const { link, offer, acquires, runners } = setup();
+      let broken = false;
+      link.interceptors.push((call) => call.op.case === "acquireLease" && broken ? rejected(Code.PROVIDER_UNAVAILABLE, "provider") : undefined);
+      broken = true;
+      for (let i = 1; i <= 3; i++) {
+        // Refused, then offered again when the last wait has ended: every
+        // wait is as short as the first.
+        offer("s");
+        await vi.advanceTimersByTimeAsync(2_100);
+        expect(acquires()).toHaveLength(i);
+      }
+      broken = false;
+      offer("s");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(runners).toHaveLength(1);
+      // A CLI failure afterwards backs off as before, unaffected.
+      runners[0].end("failed");
+      await vi.advanceTimersByTimeAsync(10);
+      offer("s");
+      await vi.advanceTimersByTimeAsync(2_100);
+      expect(acquires()).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("LeaseRevoked drops the runner holding that epoch only", async () => {

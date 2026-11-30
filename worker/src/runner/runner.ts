@@ -34,7 +34,7 @@ import {
 import {
   BrokenError, FencedError, RejectedError, SessionOps, StoppedError, type LinkPort, type ReadyWaiter, type Semaphore,
 } from "./ops.js";
-import { PROVIDER_DEFAULT_MODEL, launchPlan } from "./launch.js";
+import { isEffortLevel, launchPlan } from "./launch.js";
 import { ledgerNoteKinds, ledgerPrompt } from "./ledger.js";
 import { PushQueue } from "./push.js";
 import { RetainedBudget, TranscriptLostError, TranscriptStore } from "./store.js";
@@ -408,7 +408,8 @@ export class SessionRunner {
 
   /**
    * ReleaseIdle: the control plane asks for the lease back because a
-   * session of the same provider waits for its cap. An idle session is
+   * session that this lease's provider would run waits for that
+   * provider's cap (PROVIDER_FULL). An idle session is
    * released exactly as by the idle timer (IDLE, the CLI closed first); a
    * busy one is kept and the request is a no-op. Busy here is more than
    * the idle timer's notion: a background task still running or ended and
@@ -695,9 +696,17 @@ export class SessionRunner {
         session_id: this.sessionId, provider_id: plan.providerId.slice(0, 128), names: plan.skipped.slice(0, 16).join(","),
       });
     }
-    this.#log.info("starting Claude Code", plan.env
-      ? { session_id: this.sessionId, provider_id: plan.providerId.slice(0, 128), variables: reply.env.length - plan.skipped.length }
-      : { session_id: this.sessionId, local_login: true });
+    const model = this.#config?.model ?? "";
+    const effort = this.#config?.effort ?? "";
+    if (effort && !isEffortLevel(effort)) {
+      this.#log.warn("unknown effort level; starting Claude Code with its default effort", {
+        session_id: this.sessionId, effort: effort.slice(0, 32),
+      });
+    }
+    this.#log.info("starting Claude Code", {
+      session_id: this.sessionId, provider_id: plan.providerId.slice(0, 128), variables: reply.env.length - plan.skipped.length,
+      model: model.slice(0, 128), effort: effort.slice(0, 32),
+    });
     const prompt = new PushQueue();
     const mode = (this.#config?.permissionMode || "auto") as PermissionMode;
     const hook: HookCallback = (input, _toolUseId, { signal }) => this.#preToolUse(input, signal);
@@ -710,10 +719,11 @@ export class SessionRunner {
       systemPrompt: { type: "preset", preset: "claude_code", ...(this.#ledgerPath ? { append: ledgerPrompt(this.#ledgerPath) } : {}) },
       permissionMode: mode,
       ...(mode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
-      // An empty model: local login leaves it to the CLI; a provider session
-      // names the CLI's own default alias, so that no settings file picks it
-      // and the provider's alias variables map it.
-      ...(this.#config?.model ? { model: this.#config.model } : plan.env ? { model: PROVIDER_DEFAULT_MODEL } : {}),
+      // The session's model, one its provider offers (a model id or an alias
+      // the provider's variables map); always set, so no settings file picks it.
+      model,
+      // An empty effort leaves it to the CLI (an unknown one too, see isEffortLevel).
+      ...(isEffortLevel(effort) ? { effort } : {}),
       includePartialMessages: true,
       ...(this.#hasTranscript ? { resume: this.#claudeSessionId } : { sessionId: this.#claudeSessionId }),
       sessionStore: this.#store,
@@ -726,8 +736,7 @@ export class SessionRunner {
       // The installed Claude Code: the SDK never looks for its own.
       pathToClaudeCodeExecutable: executable,
       spawnClaudeCodeProcess: this.deps.processes.spawner(this.sessionId),
-      // Local login: the worker's own environment, unchanged.
-      ...(plan.env ? { env: plan.env } : {}),
+      env: plan.env,
     };
     const query = this.deps.query({ prompt, options });
     const poller = new TaskOutputPoller(

@@ -259,8 +259,13 @@ type WorkerAgent struct {
 	WantedVersion string `protobuf:"bytes,3,opt,name=wanted_version,json=wantedVersion,proto3" json:"wanted_version,omitempty"`
 	// When status was last reported.
 	ReportedAtUnixMs int64 `protobuf:"varint,4,opt,name=reported_at_unix_ms,json=reportedAtUnixMs,proto3" json:"reported_at_unix_ms,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The provider the user chose for this agent on this worker
+	// (MachineService.SetWorkerAgentProvider); empty when none was ever
+	// chosen. Only AGENT_KIND_CLAUDE_CODE has providers. The worker runs no
+	// session of this agent without one (QUEUE_REASON_NO_PROVIDER).
+	ProviderId    string `protobuf:"bytes,5,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WorkerAgent) Reset() {
@@ -321,6 +326,13 @@ func (x *WorkerAgent) GetReportedAtUnixMs() int64 {
 	return 0
 }
 
+func (x *WorkerAgent) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
 var File_circus_v1_agent_proto protoreflect.FileDescriptor
 
 const file_circus_v1_agent_proto_rawDesc = "" +
@@ -342,12 +354,14 @@ const file_circus_v1_agent_proto_rawDesc = "" +
 	"\x0fSTATE_INSTALLED\x10\x03\x12\x12\n" +
 	"\x0eSTATE_OUTDATED\x10\x04\x12\x10\n" +
 	"\fSTATE_FAILED\x10\x05\x12\x16\n" +
-	"\x12STATE_UNINSTALLING\x10\x06\"\xab\x01\n" +
+	"\x12STATE_UNINSTALLING\x10\x06\"\xcc\x01\n" +
 	"\vWorkerAgent\x12.\n" +
 	"\x06status\x18\x01 \x01(\v2\x16.circus.v1.AgentStatusR\x06status\x12\x16\n" +
 	"\x06wanted\x18\x02 \x01(\bR\x06wanted\x12%\n" +
 	"\x0ewanted_version\x18\x03 \x01(\tR\rwantedVersion\x12-\n" +
-	"\x13reported_at_unix_ms\x18\x04 \x01(\x03R\x10reportedAtUnixMs*C\n" +
+	"\x13reported_at_unix_ms\x18\x04 \x01(\x03R\x10reportedAtUnixMs\x12\x1f\n" +
+	"\vprovider_id\x18\x05 \x01(\tR\n" +
+	"providerId*C\n" +
 	"\tAgentKind\x12\x1a\n" +
 	"\x16AGENT_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16AGENT_KIND_CLAUDE_CODE\x10\x01B5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"

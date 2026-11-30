@@ -1,16 +1,14 @@
 import { InfoIcon, PlusIcon, XIcon } from "lucide-react"
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react"
-import { Trans, useTranslation } from "react-i18next"
+import { useId, useRef, useState, type FormEvent } from "react"
+import { useTranslation } from "react-i18next"
 
 import { isApiError } from "@/api/errors"
-import { useCreateModelProvider, useUpdateModelProvider, useWorkers } from "@/api/hooks"
+import { useCreateModelProvider, useUpdateModelProvider } from "@/api/hooks"
 import { MAX_ENV_VARS } from "@/api/provider-rules"
-import type { ModelProvider, Worker } from "@/api/types"
+import type { ModelProvider } from "@/api/types"
 import { InfoTip } from "@/components/info-tip"
 import { busyClass } from "@/components/projects/busy"
-import { DeviceStatusDot } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import { DialogClose, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -48,7 +46,6 @@ export function ProviderForm({
   providers,
   onDone,
   reload,
-  onAddWorker,
 }: {
   editing?: ModelProvider
   /** The user's providers, for the name check. */
@@ -56,11 +53,8 @@ export function ProviderForm({
   onDone: () => void
   /** Fetches the provider again; resolves to undefined if it is gone. */
   reload: (providerId: string) => Promise<ModelProvider | undefined>
-  /** With no workers to offer: closes the form to add one. */
-  onAddWorker: () => void
 }) {
   const { t } = useTranslation()
-  const workers = useWorkers()
   const create = useCreateModelProvider()
   const update = useUpdateModelProvider()
   const quietAutoFocus = useQuietAutoFocus()
@@ -97,19 +91,11 @@ export function ProviderForm({
     setAgent(next)
   }
 
-  // Assigned workers the list no longer has (deleted since): the server
-  // refuses their ids, so they are dropped from what is sent, and the form
-  // says so. Unknown while the list hasn't loaded.
-  const goneWorkers = workers.data
-    ? values.workerIds.filter((id) => !workers.data.some((w) => w.workerId === id))
-    : []
-
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (busy || stale || unavailable) return
-    const submitted = form.submit()
-    if (!submitted) return
-    const req = { ...submitted, workerIds: submitted.workerIds.filter((id) => !goneWorkers.includes(id)) }
+    const req = form.submit()
+    if (!req) return
     const onError = (error: unknown) => {
       if (isApiError(error, "aborted")) setStale(true)
       else form.serverError(error)
@@ -118,7 +104,7 @@ export function ProviderForm({
       create.mutate(req, { onSuccess: onDone, onError })
       return
     }
-    if (!providerFormChanged(base, { ...values, workerIds: req.workerIds })) {
+    if (!providerFormChanged(base, values)) {
       onDone()
       return
     }
@@ -291,17 +277,6 @@ export function ProviderForm({
 
         <VariablesField form={form} editing={base} busy={busy} />
 
-        <WorkersField
-          workers={workers.data}
-          failed={workers.isError && !workers.data}
-          value={values.workerIds}
-          busy={busy}
-          error={errors.fields.workerIds}
-          gone={goneWorkers.length}
-          onChange={(ids) => form.set("workerIds", ids)}
-          onAddWorker={onAddWorker}
-        />
-
         <Field>
           <div className="flex items-center gap-1">
             <FieldLabel htmlFor="provider-max-sessions">{t("providers.form.maxSessions")}</FieldLabel>
@@ -320,22 +295,6 @@ export function ProviderForm({
           />
           {errors.fields.maxSessions && <FieldError>{errors.fields.maxSessions}</FieldError>}
         </Field>
-
-        <label className="flex cursor-default items-start gap-2.5">
-          <Checkbox
-            className="mt-0.5"
-            checked={values.isDefault}
-            disabled={busy}
-            onCheckedChange={(checked) => form.set("isDefault", checked === true)}
-            aria-describedby="provider-default-hint"
-          />
-          <span className="flex flex-col gap-0.5">
-            <span className="text-sm">{t("providers.form.useAsDefault")}</span>
-            <span id="provider-default-hint" className="text-xs text-muted-foreground">
-              {t("providers.form.useAsDefaultHint")}
-            </span>
-          </span>
-        </label>
 
         {stale && (
           <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
@@ -556,97 +515,6 @@ function VariablesField({
           {t("providers.form.addVariable")}
         </Button>
       </div>
-    </FieldSet>
-  )
-}
-
-function WorkersField({
-  workers,
-  failed,
-  value,
-  busy,
-  error,
-  gone,
-  onChange,
-  onAddWorker,
-}: {
-  workers: Worker[] | undefined
-  failed: boolean
-  value: readonly string[]
-  busy: boolean
-  error: string | undefined
-  /** Assigned workers the list no longer has, which saving takes off. */
-  gone: number
-  onChange: (ids: string[]) => void
-  onAddWorker: () => void
-}) {
-  const { t } = useTranslation()
-  let body: ReactNode
-  if (failed) body = <p className="text-sm text-muted-foreground">{t("providers.form.workersLoadFailed")}</p>
-  else if (!workers) body = <Spinner aria-label={t("common.loading")} />
-  else if (workers.length === 0) {
-    body = (
-      <p className="text-sm text-muted-foreground">
-        <Trans
-          i18nKey="providers.form.noWorkers"
-          components={{
-            add: (
-              <button
-                type="button"
-                className="rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
-                onClick={onAddWorker}
-              />
-            ),
-          }}
-        />
-      </p>
-    )
-  } else {
-    body = (
-      <ul className="flex flex-col divide-y border">
-        {workers.map((w) => (
-          <li key={w.workerId}>
-            <label className="flex cursor-default items-start gap-2.5 px-3 py-2">
-              <Checkbox
-                className="mt-0.5"
-                checked={value.includes(w.workerId)}
-                disabled={busy}
-                onCheckedChange={(checked) =>
-                  onChange(checked === true ? [...value, w.workerId] : value.filter((id) => id !== w.workerId))
-                }
-              />
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="flex min-w-0 items-center gap-2 text-sm">
-                  <DeviceStatusDot online={w.online} />
-                  <span className="truncate">{w.name}</span>
-                  <span aria-hidden className="shrink-0 text-xs text-muted-foreground">
-                    {w.online ? t("devices.online") : t("devices.offline")}
-                  </span>
-                </span>
-                {w.localDevices.length > 0 && (
-                  <span className="text-xs text-muted-foreground">
-                    {t("providers.form.workerSameMachine", { devices: w.localDevices.join(t("common.listSeparator")) })}
-                  </span>
-                )}
-              </span>
-            </label>
-          </li>
-        ))}
-      </ul>
-    )
-  }
-  return (
-    <FieldSet className="gap-3">
-      <FieldLegend variant="label" className="mb-2">
-        {t("providers.form.workers")}
-      </FieldLegend>
-      {body}
-      {gone > 0 && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {t("providers.form.workersGone", { count: gone })}
-        </p>
-      )}
-      {error && <FieldError>{error}</FieldError>}
     </FieldSet>
   )
 }

@@ -7,6 +7,7 @@ import {
   MachineUpdateState,
   type GetGitRemoteRequest,
   type ListDirectoryRequest,
+  type SetWorkerAgentProviderRequest,
   type SetWorkerAgentRequest,
   type SetWorkerGrantRequest,
   type UpdateMachineRequest,
@@ -201,6 +202,7 @@ describe("listWorkers", () => {
                 wanted: true,
                 wantedVersion: "2.1.3",
                 reportedAtUnixMs: 1_699_999_990_000n,
+                providerId: "prov-1",
               },
             ],
           },
@@ -233,6 +235,7 @@ describe("listWorkers", () => {
             wanted: true,
             wantedVersion: "2.1.3",
             reportedAtUnixMs: 1_699_999_990_000,
+            providerId: "prov-1",
           },
         ],
       },
@@ -314,6 +317,37 @@ describe("setWorkerAgent", () => {
   it("fails when the answer has no worker", async () => {
     const error = await rejection(
       machines({ setWorkerAgent: () => ({}) }).setWorkerAgent({ workerId: "w1", agent: "claude_code", install: true }),
+    )
+    expect(error).toBeInstanceOf(ApiError)
+  })
+})
+
+describe("setWorkerAgentProvider", () => {
+  it("sends the worker, agent and provider and maps the returned worker", async () => {
+    let received: SetWorkerAgentProviderRequest | undefined
+    const worker = await machines({
+      setWorkerAgentProvider: (req) => {
+        received = req
+        return {
+          worker: {
+            workerId: req.workerId,
+            name: "devbox",
+            agents: [{ status: { agent: req.agent, state: AgentStatus_State.INSTALLED }, providerId: req.providerId }],
+          },
+        }
+      },
+    }).setWorkerAgentProvider({ workerId: "w1", agent: "claude_code", providerId: "prov-2" })
+    expect([received?.workerId, received?.agent, received?.providerId]).toEqual(["w1", AgentKind.CLAUDE_CODE, "prov-2"])
+    expect(worker).toMatchObject({ workerId: "w1", agents: [{ agent: "claude_code", providerId: "prov-2" }] })
+  })
+
+  it("fails when the answer has no worker", async () => {
+    const error = await rejection(
+      machines({ setWorkerAgentProvider: () => ({}) }).setWorkerAgentProvider({
+        workerId: "w1",
+        agent: "claude_code",
+        providerId: "prov-2",
+      }),
     )
     expect(error).toBeInstanceOf(ApiError)
   })

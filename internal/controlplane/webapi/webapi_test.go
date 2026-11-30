@@ -183,7 +183,7 @@ func (h *harness) onlineWorkers(_ context.Context, userID string) (map[string]bo
 }
 
 // recordingScheduler answers queue reasons and disconnect times from
-// tables and records ProviderChanged calls as "user:provider".
+// tables and records ProvidersChanged calls by user id.
 type recordingScheduler struct {
 	mu      sync.Mutex
 	reasons map[string]circusv1.QueueReason
@@ -220,10 +220,10 @@ func (r *recordingScheduler) WorkerDisconnectedAt(id string) int64 {
 	return r.gone[id]
 }
 
-func (r *recordingScheduler) ProviderChanged(userID, providerID string) {
+func (r *recordingScheduler) ProvidersChanged(userID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.changed = append(r.changed, userID+":"+providerID)
+	r.changed = append(r.changed, userID)
 }
 
 func (r *recordingScheduler) take() []string {

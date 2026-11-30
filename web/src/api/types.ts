@@ -174,11 +174,6 @@ export interface Project {
   lastUsedLocation: number
   createdAtUnixMs: number
   updatedAtUnixMs: ProjectVersion
-  /**
-   * The model provider new sessions in this project use unless they name
-   * one; empty for none. May name a deleted provider, which counts as none.
-   */
-  defaultProviderId: string
 }
 
 export interface ProjectService {
@@ -186,8 +181,6 @@ export interface ProjectService {
     name: string
     repoUrl: string
     locations: Location[]
-    /** Empty or missing: none. */
-    defaultProviderId?: string
   }): Promise<Project>
   /** Ordered by name. */
   listProjects(): Promise<Project[]>
@@ -205,8 +198,6 @@ export interface ProjectService {
     locations?: Location[]
     /** "" clears it. */
     repoUrl?: string
-    /** "" clears it; otherwise one of the caller's model providers. Versioned like the name. */
-    defaultProviderId?: string
     lastUsedLocation?: number
     expectedUpdatedAt?: ProjectVersion
   }): Promise<Project>
@@ -314,6 +305,12 @@ export interface WorkerAgent {
   wantedVersion: string
   /** When the worker last reported it; 0 when it never did. */
   reportedAtUnixMs: number
+  /**
+   * The provider the user chose for this agent on this worker; empty when
+   * none was ever chosen. Only Claude Code has providers; the worker runs
+   * no session of the agent without one.
+   */
+  providerId: string
 }
 
 /** A worker: runs the coding agents (Claude Code) of sessions. */
@@ -470,6 +467,14 @@ export interface MachineService {
    */
   setWorkerAgent(req: { workerId: string; agent: AgentKind; install: boolean }): Promise<Worker>
   /**
+   * Chooses the provider one of the caller's workers uses for an agent and
+   * returns the worker. It applies from the next session the worker takes.
+   * Fails with `not_found` for an unknown worker or provider, and
+   * `invalid_argument` for an agent without providers or a provider of
+   * another kind.
+   */
+  setWorkerAgentProvider(req: { workerId: string; agent: AgentKind; providerId: string }): Promise<Worker>
+  /**
    * Issues a one-time link that enrolls machines for the caller. Fails with
    * `resource_exhausted` while the caller has too many unused links, and
    * with `failed_precondition` when the server has no public URL. With
@@ -520,11 +525,6 @@ export interface SessionSummary {
    * folder on the device. Until it is ready no turn runs; messages wait.
    */
   workspace?: WorkspaceStatus
-  /**
-   * The model provider the CLI starts with; empty for local login (the
-   * worker machine's own Claude Code login). May name a deleted provider.
-   */
-  providerId: string
   /** Why a queued session is not running yet; `unspecified` otherwise. */
   queueReason: QueueReason
   /**
@@ -546,17 +546,18 @@ export interface SessionSummary {
  */
 export type QueueReason =
   | "unspecified"
-  /** The provider's session limit is reached. */
+  /** Every worker that could run it uses a provider whose session limit is reached. */
   | "provider_full"
-  /** None of the provider's workers that may run the session is online. */
-  | "no_assigned_worker"
-  | "provider_deleted"
-  /** The provider's key and variable values have to be entered again. */
+  /** Every worker that could run it uses a provider whose key and variable values have to be entered again. */
   | "provider_secrets_unreadable"
   /** The session's worker (or every worker) is offline. */
   | "worker_offline"
   /** A worker that may run it is online, but none has the session's agent installed. */
   | "agent_not_installed"
+  /** Workers with the agent are online, but none has chosen a provider for it. */
+  | "no_provider"
+  /** Workers with the agent and a provider are online, but no provider offers the session's model. */
+  | "model_unavailable"
 
 /** A session with where it runs, as GetSession returns it. */
 export interface SessionDetails extends SessionSummary {
@@ -570,6 +571,12 @@ export interface SessionDetails extends SessionSummary {
    * client doesn't know is kept as the server names it.
    */
   permissionMode: string
+  /** The agent that runs the session; it never changes. */
+  agent: AgentKind
+  /** The model the CLI starts with: one of a provider's `models`. */
+  model: string
+  /** The reasoning effort the CLI starts with; empty for the CLI's default. */
+  effort: Effort
   /**
    * Client only: when the request that read this session was sent (this
    * browser's clock). A live value the stream announced at or after it is
@@ -667,11 +674,10 @@ export interface CreateSessionRequest {
   locationIndex: number
   /** A UUID, 1 to 128 bytes; see `SessionService.createSession`. */
   clientRequestId: string
-  /**
-   * Missing: the project's default provider, else the user's, else local
-   * login. "" chooses local login; otherwise one of the user's providers.
-   */
-  providerId?: string
+  /** Required: one of the models a provider offers (`ModelProvider.models`). */
+  model: string
+  /** Missing or empty: the CLI's default. */
+  effort?: Effort
   /** The Claude Code permission mode, at most 128 bytes; missing or empty selects `auto`. */
   permissionMode?: string
 }
@@ -733,11 +739,11 @@ export interface SessionService {
    */
   deleteSession(req: { sessionId: string; discardLedgerChanges?: boolean }): Promise<void>
   /**
-   * Changes the fields that are set (at least one). `providerId` ("" for
-   * local login) is refused with `failed_precondition` while a turn runs
-   * and once the session is stopped; it applies from the next CLI start.
+   * Changes the fields that are set (at least one). `model` and `effort`
+   * are refused with `failed_precondition` while a turn runs and once the
+   * session is stopped; they apply from the next CLI start.
    */
-  updateSession(req: { sessionId: string; title?: string; providerId?: string }): Promise<SessionDetails>
+  updateSession(req: { sessionId: string; title?: string; model?: string; effort?: Effort }): Promise<SessionDetails>
   /**
    * Starts a failed workspace of the session over (it becomes pending);
    * any other state comes back unchanged. `failed_precondition` for a
@@ -755,6 +761,12 @@ export interface CircusClient {
   ledger: LedgerService
   modelProviders: ModelProviderService
 }
+
+/**
+ * A session's reasoning effort: empty for the CLI's default, else a level
+ * Claude Code knows (the CLI lowers one its model doesn't support).
+ */
+export type Effort = "" | "low" | "medium" | "high" | "xhigh" | "max"
 
 /** How a provider's key is sent: as x-api-key, or as Authorization: Bearer. */
 export type ProviderScheme = "x_api_key" | "bearer"
@@ -790,12 +802,16 @@ export interface ModelProvider {
   sonnetModel: string
   haikuModel: string
   env: ProviderEnvVar[]
-  /** Workers that may run sessions with this provider. */
+  /** The workers whose agent uses this provider, ordered by worker id. */
   workerIds: string[]
   /** 0: unlimited. */
   maxSessions: number
-  /** The user's default provider. */
-  isDefault: boolean
+  /**
+   * The models it offers, which a session's model may be: for each of the
+   * fable, opus, sonnet and haiku aliases, the configured model id, else
+   * the alias itself (Claude Code's default model for it). Distinct.
+   */
+  models: string[]
   /** Sessions with this provider holding a lease now. */
   leasedSessions: number
   /** The stored secrets can't be decrypted; the key and every value must be entered again. */
@@ -820,9 +836,7 @@ export interface ModelProviderInput {
    * under the same name (update only).
    */
   env: { name: string; value?: string }[]
-  workerIds: string[]
   maxSessions: number
-  isDefault: boolean
 }
 
 /**
@@ -843,7 +857,7 @@ export interface ModelProviderService {
   updateProvider(
     req: ModelProviderInput & { providerId: string; expectedUpdatedAt?: ProviderVersion },
   ): Promise<ModelProvider>
-  /** `failed_precondition` while a session using it holds a lease. */
+  /** `failed_precondition` while a worker's agent uses it or a session using it holds a lease. */
   deleteProvider(req: { providerId: string }): Promise<void>
 }
 

@@ -24,7 +24,7 @@ function useModeName() {
 }
 
 /**
- * The permission mode of a new session, beside its location and provider:
+ * The permission mode of a new session, beside its model:
  * each mode with what it means.
  */
 export function NewSessionPermissionPicker({
@@ -81,7 +81,8 @@ export function NewSessionPermissionPicker({
 }
 
 /**
- * A session's permission mode where its configuration shows. It is the
+ * A session's permission mode in its composer, where a new session's
+ * picker sits, but only shown: it can't change during a session. It is the
  * mode the session was created with, which the worker starts Claude Code
  * in; Claude can leave it during a session (ExitPlanMode, say), and no
  * event tells the view, so it is labelled as the start mode. What the mode
@@ -98,12 +99,14 @@ export function SessionPermissionMode({ mode, className }: { mode: string; class
   ]
   return (
     <span
-      className={cn("flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground", className)}
+      className={cn("flex h-8 min-w-0 cursor-default items-center gap-2 px-2 text-xs text-muted-foreground", className)}
       title={details.join("\n")}
       data-session-permission-mode={mode}
     >
-      <ModeIcon mode={mode} className="size-3" />
-      <span aria-hidden>{t("permissionMode.startMode", { mode: name(mode) })}</span>
+      <ModeIcon mode={mode} />
+      <span aria-hidden className="truncate">
+        {name(mode)}
+      </span>
       <span className="sr-only">{details.join(" ")}</span>
     </span>
   )

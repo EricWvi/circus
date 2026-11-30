@@ -1,6 +1,7 @@
 // The mock's model providers and the part of scheduling that depends on
-// them: which worker may take a session, and why a queued one waits. In
-// this tab's memory only, like the sessions.
+// them: which worker may take a session (its agent's provider must offer
+// the session's model), and why a queued one waits. In this tab's memory
+// only, like the sessions.
 
 import { nanoid } from "nanoid"
 
@@ -11,16 +12,16 @@ import {
   keyProblem,
   MAX_ENV_BYTES,
   MAX_ENV_VARS,
-  MAX_PROVIDER_WORKERS,
   MAX_PROVIDERS,
   maxSessionsProblem,
   modelProblem,
   providerNameProblem,
   utf8Length,
 } from "@/api/provider-rules"
-import type { ModelProvider, ModelProviderInput, ProviderVersion, QueueReason, Worker } from "@/api/types"
+import type { AgentKind, ModelProvider, ModelProviderInput, ProviderVersion, QueueReason, Worker } from "@/api/types"
 import { sameProjectName } from "@/api/validation"
-import { DEFAULT_AGENT, runsAgent } from "@/lib/agents"
+import { agentOf, DEFAULT_AGENT, runsAgent } from "@/lib/agents"
+import { MODEL_ALIASES } from "@/lib/models"
 
 import type { MockSession } from "./sessions"
 import { machineWorker, type MockProvider, type MockState, type MockWorker } from "./state"
@@ -40,23 +41,47 @@ export interface MockModelProvidersHost {
   now(): number
   /** The owner of a session (its project's owner). */
   ownerOf(s: MockSession): string | undefined
+  /** The provider a leased session's lease counts toward. */
+  leaseProviderOf(s: MockSession): string | undefined
   /** Something scheduling depends on changed: queued sessions are looked at again. */
   reschedule(): void
 }
+
+/** The models a provider offers: per alias, the configured model id, else the alias; distinct. */
+export function providerModels(p: Pick<MockProvider, "fableModel" | "opusModel" | "sonnetModel" | "haikuModel">): string[] {
+  const ids = MODEL_ALIASES.map((alias) => p[`${alias}Model`] || alias)
+  return ids.filter((id, i) => ids.indexOf(id) === i)
+}
+
+/** The provider the worker chose for the agent; empty when none. */
+export const workerProvider = (w: Pick<Worker, "agents">, agent: AgentKind = DEFAULT_AGENT) =>
+  agentOf(w, agent)?.providerId ?? ""
 
 export function createMockModelProviders(host: MockModelProvidersHost) {
   const { state } = host
 
   const leased = (providerId: string) =>
-    state.sessions.filter((s) => s.leased && s.state !== "stopped" && (s.providerId ?? "") === providerId).length
+    state.sessions.filter((s) => s.leased && s.state !== "stopped" && host.leaseProviderOf(s) === providerId).length
 
-  const publicProvider = ({ owner: _, key, env, updatedAtUnixMs, ...p }: MockProvider): ModelProvider => ({
-    ...p,
-    keyLast4: last4(key),
-    env: env.map((v) => ({ name: v.name, valueLast4: last4(v.value) })),
-    leasedSessions: leased(p.providerId),
-    updatedAtUnixMs: String(updatedAtUnixMs),
-  })
+  /** The owner's workers whose agent uses the provider, by worker id. */
+  const usedBy = (p: MockProvider) =>
+    state.workers
+      .filter((w) => w.owner === p.owner && workerProvider(w) === p.providerId)
+      .map((w) => w.workerId)
+      .sort()
+
+  const publicProvider = (p: MockProvider): ModelProvider => {
+    const { owner: _, key, env, updatedAtUnixMs, ...rest } = p
+    return {
+      ...rest,
+      keyLast4: last4(key),
+      env: env.map((v) => ({ name: v.name, valueLast4: last4(v.value) })),
+      workerIds: usedBy(p),
+      models: providerModels(p),
+      leasedSessions: leased(p.providerId),
+      updatedAtUnixMs: String(updatedAtUnixMs),
+    }
+  }
 
   function owned(owner: string, providerId: string): MockProvider {
     const provider = state.providers.find((p) => p.owner === owner && p.providerId === providerId)
@@ -96,11 +121,6 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
     if (env.reduce((n, v) => n + utf8Length(v.name) + utf8Length(v.value), 0) > MAX_ENV_BYTES) {
       throw invalid("Variables are at most 64 KiB.", "env")
     }
-    if (input.workerIds.length > MAX_PROVIDER_WORKERS) throw invalid("Too many workers.", "worker_ids")
-    for (const [i, id] of input.workerIds.entries()) {
-      const known = state.workers.some((w) => w.owner === owner && w.workerId === id)
-      if (!known || input.workerIds.indexOf(id) !== i) throw invalid("Unknown worker.", `worker_ids[${i}]`)
-    }
     const maxProblem = maxSessionsProblem(input.maxSessions)
     if (maxProblem) throw invalid(maxProblem, "max_sessions")
     return {
@@ -113,16 +133,9 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
       sonnetModel: input.sonnetModel,
       haikuModel: input.haikuModel,
       env,
-      workerIds: [...input.workerIds],
       maxSessions: input.maxSessions,
-      isDefault: input.isDefault === true,
       secretsUnreadable: false,
     }
-  }
-
-  /** Makes `provider` the owner's only default. */
-  function soleDefault(provider: MockProvider) {
-    for (const p of state.providers) if (p.owner === provider.owner && p !== provider) p.isDefault = false
   }
 
   const sorted = (owner: string) =>
@@ -140,7 +153,6 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
       const at = host.now()
       const provider: MockProvider = { owner, providerId: nanoid(12), ...fields, createdAtUnixMs: at, updatedAtUnixMs: at }
       state.providers.push(provider)
-      if (provider.isDefault) soleDefault(provider)
       host.reschedule()
       return publicProvider(provider)
     },
@@ -166,12 +178,14 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
         provider.updatedAtUnixMs = Math.max(host.now(), updatedAtUnixMs + 1)
       }
       Object.assign(provider, fields)
-      if (provider.isDefault) soleDefault(provider)
       host.reschedule()
       return publicProvider(provider)
     },
     deleteProvider({ providerId }: { providerId: string }): void {
       const provider = owned(host.currentUser(), providerId)
+      if (usedBy(provider).length > 0) {
+        throw new ApiError("failed_precondition", "Workers use this provider; choose another one for them first.")
+      }
       if (leased(provider.providerId) > 0) {
         throw new ApiError("failed_precondition", "Sessions using this provider are running.")
       }
@@ -181,57 +195,47 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
   }
 
   /** A provider of the owner's that exists, or undefined. */
-  const find = (owner: string, providerId: string | undefined) =>
+  const find = (owner: string, providerId: string) =>
     providerId ? state.providers.find((p) => p.owner === owner && p.providerId === providerId) : undefined
+
+  /** Whether one of the owner's providers offers the model. */
+  const offered = (owner: string, model: string) =>
+    state.providers.some((p) => p.owner === owner && providerModels(p).includes(model))
 
   return {
     service,
-    /**
-     * The provider a new session gets: the one asked for ("" is local
-     * login), else the project's default, else the user's, else local
-     * login. A default naming a deleted provider counts as unset.
-     */
-    resolve(owner: string, requested: string | undefined, projectDefault: string | undefined): string {
-      if (requested !== undefined) {
-        if (requested !== "" && !find(owner, requested)) throw invalid("Unknown provider.", "provider_id")
-        return requested
-      }
-      return (
-        find(owner, projectDefault)?.providerId ??
-        state.providers.find((p) => p.owner === owner && p.isDefault)?.providerId ??
-        ""
-      )
-    },
-    /** Checks a project's default provider: "" or one of the owner's. */
-    checkProjectDefault(owner: string, providerId: string): string {
-      if (providerId !== "" && !find(owner, providerId)) throw invalid("Unknown provider.", "default_provider_id")
-      return providerId
-    },
-    /** Checks a provider a session is switched to. */
-    checkSessionProvider(owner: string, providerId: string) {
-      if (providerId !== "" && !find(owner, providerId)) throw invalid("Unknown provider.", "provider_id")
+    /** Checks a session's model: one a provider of the owner's offers. */
+    checkModel(owner: string, model: string, field: string) {
+      if (model.trim() === "" || /\s/.test(model)) throw invalid("Choose a model.", field)
+      if (!offered(owner, model)) throw invalid("No provider offers this model.", field)
     },
     /**
-     * Why the session can't be leased now; `unspecified` when it can. A
-     * session in a device's location runs on the worker of that device's
-     * machine, if there is one; otherwise on any of the owner's workers.
+     * Why the session can't be leased now (`unspecified` when it can), and
+     * the worker that may take it then. A session in a device's location
+     * runs on the worker of that device's machine, if there is one;
+     * otherwise on any of the owner's workers whose agent's provider
+     * offers its model.
      */
-    queueReasonOf(s: MockSession): QueueReason {
-      const owner = host.ownerOf(s)
-      const workers = state.workers.filter((w) => w.owner === owner)
+    schedule(s: MockSession): { reason: QueueReason; worker?: MockWorker } {
+      const owner = host.ownerOf(s) ?? ""
       const pinned = machineWorker(state, owner, s.device)
-      const candidates: MockWorker[] = pinned ? [pinned] : workers
-      const provider = s.providerId ? find(owner ?? "", s.providerId) : undefined
-      if (s.providerId && !provider) return "provider_deleted"
-      if (provider?.secretsUnreadable) return "provider_secrets_unreadable"
-      const assigned = (w: MockWorker) => !provider || provider.workerIds.includes(w.workerId)
-      if (pinned && !assigned(pinned)) return "no_assigned_worker"
-      if (!candidates.some((w) => w.online)) return "worker_offline"
-      if (!candidates.some((w) => w.online && assigned(w))) return "no_assigned_worker"
-      if (!candidates.some((w) => w.online && assigned(w) && runsSessions(w))) return "agent_not_installed"
-      if (!provider) return "unspecified"
-      if (provider.maxSessions > 0 && leased(provider.providerId) >= provider.maxSessions) return "provider_full"
-      return "unspecified"
+      let candidates: MockWorker[] = pinned ? [pinned] : state.workers.filter((w) => w.owner === owner)
+      const narrow = (keep: (w: MockWorker) => boolean, reason: QueueReason) => {
+        candidates = candidates.filter(keep)
+        return candidates.length === 0 ? reason : null
+      }
+      const providerOf = (w: MockWorker) => find(owner, workerProvider(w))
+      const reason =
+        narrow((w) => w.online, "worker_offline") ??
+        narrow(runsSessions, "agent_not_installed") ??
+        narrow((w) => providerOf(w) !== undefined, "no_provider") ??
+        narrow((w) => providerModels(providerOf(w)!).includes(s.model ?? ""), "model_unavailable") ??
+        narrow((w) => !providerOf(w)!.secretsUnreadable, "provider_secrets_unreadable") ??
+        narrow((w) => {
+          const p = providerOf(w)!
+          return p.maxSessions === 0 || leased(p.providerId) < p.maxSessions
+        }, "provider_full")
+      return reason ? { reason } : { reason: "unspecified", worker: candidates[0] }
     },
   }
 }

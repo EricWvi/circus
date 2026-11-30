@@ -21,11 +21,14 @@ import type {
   SessionService,
   SessionSummary,
 } from "@/api/types"
+import { DEFAULT_AGENT } from "@/lib/agents"
+import { sessionEffort } from "@/lib/models"
 import { sessionPermissionMode } from "@/lib/permission-mode"
 import { viewState, type ServerSessionState, type TurnOutcome } from "@/lib/session-state"
 
 import { call, malformed, stream } from "./call"
 import { toSessionLedgerStatus } from "./ledger"
+import { agentKindOf } from "./machines"
 import { toWorkspace } from "./workspaces"
 
 const states: Record<Session_State, ServerSessionState> = {
@@ -48,11 +51,11 @@ const outcomes: Record<ProtoTurnOutcome, TurnOutcome> = {
 const queueReasons: Record<ProtoQueueReason, QueueReason> = {
   [ProtoQueueReason.UNSPECIFIED]: "unspecified",
   [ProtoQueueReason.PROVIDER_FULL]: "provider_full",
-  [ProtoQueueReason.NO_ASSIGNED_WORKER]: "no_assigned_worker",
-  [ProtoQueueReason.PROVIDER_DELETED]: "provider_deleted",
   [ProtoQueueReason.PROVIDER_SECRETS_UNREADABLE]: "provider_secrets_unreadable",
   [ProtoQueueReason.WORKER_OFFLINE]: "worker_offline",
   [ProtoQueueReason.AGENT_NOT_INSTALLED]: "agent_not_installed",
+  [ProtoQueueReason.NO_PROVIDER]: "no_provider",
+  [ProtoQueueReason.MODEL_UNAVAILABLE]: "model_unavailable",
 }
 
 /** The proto kind names, lower case without `KIND_`; a newer kind reads as unspecified. */
@@ -80,7 +83,6 @@ export function toSummary(session: ProtoSession): SessionSummary {
     pendingApprovalCount: session.pendingApprovalCount,
     createdAtUnixMs: Number(session.createdAtUnixMs),
     ...(session.workspace ? { workspace: toWorkspace(session.workspace) } : {}),
-    providerId: session.providerId,
     // A reason this client doesn't know yet reads as none.
     queueReason: queueReasons[session.queueReason] ?? "unspecified",
     workerDisconnectedAtUnixMs: Number(session.workerDisconnectedAtUnixMs),
@@ -97,6 +99,10 @@ export function toDetails(session: ProtoSession | undefined, rpc: string): Sessi
     device,
     cwd: session.config.cwds.find((c) => c.device === device)?.cwd ?? "",
     permissionMode: sessionPermissionMode(session.config.permissionMode),
+    // Unspecified is the only agent so far.
+    agent: agentKindOf(session.config.agent) ?? DEFAULT_AGENT,
+    model: session.config.model,
+    effort: sessionEffort(session.config.effort),
   }
 }
 
@@ -155,8 +161,7 @@ export function createConnectSessions(transport: Transport): SessionService {
           projectId: req.projectId,
           locationIndex: req.locationIndex,
           clientRequestId: req.clientRequestId,
-          providerId: req.providerId,
-          ...(req.permissionMode ? { config: { permissionMode: req.permissionMode } } : {}),
+          config: { model: req.model, effort: req.effort ?? "", permissionMode: req.permissionMode ?? "" },
         })
         return toDetails(res.session, "CreateSession")
       }),
@@ -199,7 +204,12 @@ export function createConnectSessions(transport: Transport): SessionService {
     updateSession: (req) =>
       call(async () =>
         toDetails(
-          await client.updateSession({ sessionId: req.sessionId, title: req.title, providerId: req.providerId }),
+          await client.updateSession({
+            sessionId: req.sessionId,
+            title: req.title,
+            model: req.model,
+            effort: req.effort,
+          }),
           "UpdateSession",
         ),
       ),

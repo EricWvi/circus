@@ -230,12 +230,13 @@ type SessionOps interface {
 	// otherwise). A session with the same (ProjectID, ClientRequestID)
 	// returns its current row with Created false when the resolved
 	// LocationIndex, the requested worker (RequestedWorkerID), Model,
-	// PermissionMode and ProviderID match. Local requires PinnedWorkerID, and PinDerived
+	// Effort and PermissionMode match. Local requires PinnedWorkerID, and PinDerived
 	// requires Local (ErrInvalid).
 	// ErrExists reports different creation settings or a unique-key conflict.
 	// Only a fresh session checks the cap (ErrLimit) and ownership of the
-	// default device and any pinned worker (ErrNotFound) and that a
-	// nonempty ProviderID names a provider of the user (ErrUnknownProvider).
+	// default device and any pinned worker (ErrNotFound). Effort must be
+	// valid (ValidEffort) and a nonempty Model a model id (ValidModel),
+	// else ErrInvalid; requiring a Model is the service's job.
 	// Title starts empty
 	// and LastActivityAt starts at CreatedAt. len(cwds) ≤ MaxSessionCwds.
 	//
@@ -265,17 +266,17 @@ type SessionOps interface {
 	// fence: the user-facing API shows them. ErrNotFound if the session is
 	// absent.
 	ListSessionCwds(ctx context.Context, sessionID string) ([]SessionCwd, error)
-	// SetSessionProvider changes the session's provider to providerID (""
-	// for local login; otherwise a provider of the session's user, else
-	// ErrUnknownProvider) at time at. Naming the current provider again is
-	// no change in any state (see below). Otherwise it refuses with ErrTurnRunning while
-	// the session is running and ErrStopped when it is stopped, writing
-	// nothing. A change while the lease has a holder (live or expired)
-	// releases that lease with the lease-loss rule in the same transaction
-	// and reports it as Loss, so the caller revokes it and the session is
-	// scheduled again under the new provider. The same provider again is
-	// no change: Changed false, nothing written. ErrNotFound if absent.
-	SetSessionProvider(ctx context.Context, sessionID, providerID string, at int64) (SessionProviderSet, error)
+	// SetSessionModel changes the session's model and effort at time at;
+	// a nil one keeps its value (model ValidModel, effort ValidEffort,
+	// else ErrInvalid). Values equal to the current ones are no change in any
+	// state: Changed false, nothing written. Otherwise it refuses with
+	// ErrTurnRunning while the session is running and ErrStopped when it is
+	// stopped, writing nothing. A change while the lease has a holder (live
+	// or expired) releases that lease with the lease-loss rule in the same
+	// transaction and reports it as Loss, so the caller revokes it and the
+	// session is scheduled again; the next CLI starts with the new values.
+	// ErrNotFound if absent.
+	SetSessionModel(ctx context.Context, sessionID string, model, effort *string, at int64) (SessionModelSet, error)
 	// SetSessionTitle unconditionally sets a nonempty title of at most
 	// MaxSessionTitleBytes. Character validation is the service's job.
 	// ErrNotFound if absent. It does not move LastActivityAt.
@@ -393,14 +394,14 @@ type SessionOps interface {
 	// ErrNotFound (no such session, or the worker is not the session
 	// user's).
 	//
-	// A new holder (anything but the re-attachment above) of a session
-	// with a provider is gated in the same transaction, after the stopped
-	// and broken rules: a provider that is deleted or not assigned to r's
-	// worker is ErrProviderUnavailable, and one whose MaxSessions other
-	// sessions already hold live leases under it is ErrProviderFull; both
-	// write nothing. The lease records the session's provider
-	// (Lease.ProviderID) until it loses its holder; a re-attachment keeps
-	// the provider recorded.
+	// A new holder (anything but the re-attachment above) is gated in the
+	// same transaction, after the stopped and broken rules, by the provider
+	// r's worker chose for the session's agent: none chosen, or one that
+	// does not offer the session's model (Provider.Offers), is
+	// ErrProviderUnavailable (ErrNoProvider or ErrModelNotOffered), and one whose MaxSessions other sessions
+	// already hold live leases under it is ErrProviderFull; both write
+	// nothing. The lease records that provider (Lease.ProviderID) until it
+	// loses its holder; a re-attachment keeps the provider recorded.
 	AcquireLease(ctx context.Context, r LeaseRequest) (LeaseAcquired, error)
 	// HasLiveLease reports whether workerID holds, under bootID, any lease
 	// that has not expired at now. The worker link uses it to tell whether

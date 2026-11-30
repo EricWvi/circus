@@ -12,6 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	"github.com/google/uuid"
 )
 
@@ -20,7 +21,7 @@ func (env *stack) open(t *testing.T) *liveSession {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	t.Cleanup(cancel)
-	created, err := env.api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ProjectId: env.project, ClientRequestId: uuid.NewString()}))
+	created, err := env.api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ProjectId: env.project, ClientRequestId: uuid.NewString(), Config: providertest.Config()}))
 	if err != nil {
 		t.Fatal(err)
 	}

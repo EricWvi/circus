@@ -35,6 +35,15 @@ service MachineService {
   // install=false while the worker holds a lease of a session that runs
   // this agent.
   rpc SetWorkerAgent(SetWorkerAgentRequest) returns (SetWorkerAgentResponse);
+  // Chooses the provider one of the caller's workers uses for an agent and
+  // returns the worker. A worker's agent uses one provider at a time; there
+  // is no way back to none. The choice is stored whether or not the agent
+  // is installed, and applies from the next lease the worker acquires:
+  // leases it holds keep their provider. Errors: NOT_FOUND for another
+  // user's or an unknown worker, and for an unknown provider (field
+  // "provider_id"); INVALID_ARGUMENT for an agent other than
+  // AGENT_KIND_CLAUDE_CODE, or a provider of another kind.
+  rpc SetWorkerAgentProvider(SetWorkerAgentProviderRequest) returns (SetWorkerAgentProviderResponse);
   // Lists the subdirectories of a directory on one of the caller's devices,
   // asking its daemon live. Errors: NOT_FOUND for an unknown device;
   // FAILED_PRECONDITION when the device is offline; UNAVAILABLE when its link
@@ -59,8 +68,8 @@ service MachineService {
   // unknown or an already deleted device.
   rpc DeleteDevice(DeleteDeviceRequest) returns (DeleteDeviceResponse);
   // Deletes one of the caller's workers as `circus server worker revoke`
-  // does: as DeleteDevice, and the worker also leaves every provider it was
-  // assigned to and loses its integrator grant. NOT_FOUND as DeleteDevice.
+  // does: as DeleteDevice, and the worker's agents' provider choices and
+  // its integrator grant go with it. NOT_FOUND as DeleteDevice.
   rpc DeleteWorker(DeleteWorkerRequest) returns (DeleteWorkerResponse);
   // Updates the machine of one of the caller's devices or workers (its
   // device and worker share the machine) to the latest circus release, as
@@ -209,6 +218,16 @@ message SetWorkerAgentRequest {
   bool install = 3;
 }
 message SetWorkerAgentResponse {
+  Worker worker = 1;
+}
+
+message SetWorkerAgentProviderRequest {
+  string worker_id = 1;
+  AgentKind agent = 2;
+  // Required: one of the caller's providers.
+  string provider_id = 3;
+}
+message SetWorkerAgentProviderResponse {
   Worker worker = 1;
 }
 message ListWorkersResponse {

@@ -192,20 +192,23 @@ type QueueReason int32
 
 const (
 	QueueReason_QUEUE_REASON_UNSPECIFIED QueueReason = 0
-	// The provider's max_sessions sessions hold leases already.
+	// Every worker that could run it uses a provider whose max_sessions
+	// sessions hold leases already.
 	QueueReason_QUEUE_REASON_PROVIDER_FULL QueueReason = 1
-	// No online worker may run it: none of the provider's workers is online,
-	// or the session is pinned to a worker the provider is not assigned to.
-	QueueReason_QUEUE_REASON_NO_ASSIGNED_WORKER QueueReason = 2
-	// The provider was deleted; pick another with UpdateSession.
-	QueueReason_QUEUE_REASON_PROVIDER_DELETED QueueReason = 3
-	// The provider's secrets cannot be decrypted; enter them again.
+	// Every worker that could run it uses a provider whose secrets cannot be
+	// decrypted; enter them again.
 	QueueReason_QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE QueueReason = 4
 	// The pinned worker (or, unpinned, every worker of the user) is offline.
 	QueueReason_QUEUE_REASON_WORKER_OFFLINE QueueReason = 5
 	// A worker that may run it is online, but none has the session's agent
 	// installed (at its target version).
 	QueueReason_QUEUE_REASON_AGENT_NOT_INSTALLED QueueReason = 6
+	// A worker that may run it is online with the agent installed, but none
+	// has chosen a provider for that agent (SetWorkerAgentProvider).
+	QueueReason_QUEUE_REASON_NO_PROVIDER QueueReason = 7
+	// Workers with the agent and a provider are online, but none's provider
+	// offers the session's model; pick another with UpdateSession.
+	QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE QueueReason = 8
 )
 
 // Enum value maps for QueueReason.
@@ -213,20 +216,20 @@ var (
 	QueueReason_name = map[int32]string{
 		0: "QUEUE_REASON_UNSPECIFIED",
 		1: "QUEUE_REASON_PROVIDER_FULL",
-		2: "QUEUE_REASON_NO_ASSIGNED_WORKER",
-		3: "QUEUE_REASON_PROVIDER_DELETED",
 		4: "QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE",
 		5: "QUEUE_REASON_WORKER_OFFLINE",
 		6: "QUEUE_REASON_AGENT_NOT_INSTALLED",
+		7: "QUEUE_REASON_NO_PROVIDER",
+		8: "QUEUE_REASON_MODEL_UNAVAILABLE",
 	}
 	QueueReason_value = map[string]int32{
 		"QUEUE_REASON_UNSPECIFIED":                 0,
 		"QUEUE_REASON_PROVIDER_FULL":               1,
-		"QUEUE_REASON_NO_ASSIGNED_WORKER":          2,
-		"QUEUE_REASON_PROVIDER_DELETED":            3,
 		"QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE": 4,
 		"QUEUE_REASON_WORKER_OFFLINE":              5,
 		"QUEUE_REASON_AGENT_NOT_INSTALLED":         6,
+		"QUEUE_REASON_NO_PROVIDER":                 7,
+		"QUEUE_REASON_MODEL_UNAVAILABLE":           8,
 	}
 )
 
@@ -569,9 +572,12 @@ type SessionConfig struct {
 	DefaultDevice string `protobuf:"bytes,1,opt,name=default_device,json=defaultDevice,proto3" json:"default_device,omitempty"`
 	// Initial main-thread working directories, at most 256, one per device.
 	Cwds []*SessionConfig_Cwd `protobuf:"bytes,2,rep,name=cwds,proto3" json:"cwds,omitempty"`
-	// At most 128 bytes. Empty starts the CLI without a model, so it uses its
-	// default alias, which the provider's ANTHROPIC_DEFAULT_*_MODEL variables
-	// may map to a model id.
+	// Required at CreateSession, 1 to 256 bytes without whitespace or
+	// control characters (as Provider.ApiEndpoint's model ids): one of the
+	// models a provider offers
+	// (Provider.models). The session runs only on a worker whose agent's
+	// provider offers it (QUEUE_REASON_MODEL_UNAVAILABLE otherwise); the CLI
+	// starts with it as its model. Changed with UpdateSession.
 	Model string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
 	// SDK permission mode, at most 128 bytes; empty selects auto. "plan" is
 	// refused (INVALID_ARGUMENT at CreateSession): plan mode needs a plan
@@ -588,7 +594,12 @@ type SessionConfig struct {
 	// AGENT_KIND_CLAUDE_CODE (the only agent so far). Never changes. Only a
 	// worker with this agent INSTALLED (at its own target version) is
 	// offered the session.
-	Agent         AgentKind `protobuf:"varint,6,opt,name=agent,proto3,enum=circus.v1.AgentKind" json:"agent,omitempty"`
+	Agent AgentKind `protobuf:"varint,6,opt,name=agent,proto3,enum=circus.v1.AgentKind" json:"agent,omitempty"`
+	// The reasoning effort the CLI starts with: "" (the CLI's default),
+	// "low", "medium", "high", "xhigh" or "max" (INVALID_ARGUMENT with field
+	// "config.effort" otherwise). The CLI lowers a level its model does not
+	// support. Changed with UpdateSession.
+	Effort        string `protobuf:"bytes,7,opt,name=effort,proto3" json:"effort,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -665,6 +676,13 @@ func (x *SessionConfig) GetAgent() AgentKind {
 	return AgentKind_AGENT_KIND_UNSPECIFIED
 }
 
+func (x *SessionConfig) GetEffort() string {
+	if x != nil {
+		return x.Effort
+	}
+	return ""
+}
+
 // Session state and lease ownership are independent: an idle session can have
 // a live CLI and a lease, including while an asynchronous subagent runs.
 type Session struct {
@@ -698,11 +716,6 @@ type Session struct {
 	// placeholder "~/circus/projects/<project_id>"; when it becomes READY
 	// the cwd becomes the absolute path.
 	Workspace *WorkspaceStatus `protobuf:"bytes,14,opt,name=workspace,proto3" json:"workspace,omitempty"`
-	// The provider whose credentials and environment the CLI starts with;
-	// empty means local login: the worker's own Claude Code login and
-	// environment (a resumed session may find that login expired). May name
-	// a deleted provider (see queue_reason).
-	ProviderId string `protobuf:"bytes,15,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
 	// Why a QUEUED session is not running yet; UNSPECIFIED otherwise, and
 	// also while it simply waits for a worker to take it. Kept by the
 	// control plane in memory, not stored: after a control-plane start it is
@@ -860,13 +873,6 @@ func (x *Session) GetWorkspace() *WorkspaceStatus {
 	return nil
 }
 
-func (x *Session) GetProviderId() string {
-	if x != nil {
-		return x.ProviderId
-	}
-	return ""
-}
-
 func (x *Session) GetQueueReason() QueueReason {
 	if x != nil {
 		return x.QueueReason
@@ -979,8 +985,8 @@ func (x *SessionEvent) GetTruncated() bool {
 type CreateSessionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// config.default_device and config.cwds must be empty: the control
-	// plane fills them from the project location. model and
-	// permission_mode may be set.
+	// plane fills them from the project location. model is required;
+	// effort and permission_mode may be set.
 	Config         *SessionConfig `protobuf:"bytes,1,opt,name=config,proto3" json:"config,omitempty"`
 	PinnedWorkerId *string        `protobuf:"bytes,2,opt,name=pinned_worker_id,json=pinnedWorkerId,proto3,oneof" json:"pinned_worker_id,omitempty"`
 	// Required: a project of the caller.
@@ -995,17 +1001,8 @@ type CreateSessionRequest struct {
 	// location_index, pinned_worker_id and config (ALREADY_EXISTS otherwise).
 	// The key is forgotten when its session is deleted.
 	ClientRequestId string `protobuf:"bytes,5,opt,name=client_request_id,json=clientRequestId,proto3" json:"client_request_id,omitempty"`
-	// Absent: the project's default_provider_id, else the user's default
-	// provider, else local login (a default naming a deleted provider counts
-	// as unset). "" chooses local login. Otherwise one of the caller's
-	// providers that is not deleted (INVALID_ARGUMENT with field
-	// "provider_id" otherwise). A local session's pinned worker need not be
-	// assigned to it: the session then queues with
-	// QUEUE_REASON_NO_ASSIGNED_WORKER. Part of the idempotent repeat as
-	// config is.
-	ProviderId    *string `protobuf:"bytes,6,opt,name=provider_id,json=providerId,proto3,oneof" json:"provider_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *CreateSessionRequest) Reset() {
@@ -1069,13 +1066,6 @@ func (x *CreateSessionRequest) GetLocationIndex() uint32 {
 func (x *CreateSessionRequest) GetClientRequestId() string {
 	if x != nil {
 		return x.ClientRequestId
-	}
-	return ""
-}
-
-func (x *CreateSessionRequest) GetProviderId() string {
-	if x != nil && x.ProviderId != nil {
-		return *x.ProviderId
 	}
 	return ""
 }
@@ -1470,14 +1460,15 @@ type UpdateSessionRequest struct {
 	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	// Trimmed; 1 to 200 characters after trimming, at most 1024 bytes.
 	Title *string `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
-	// "" chooses local login; otherwise one of the caller's providers that
-	// is not deleted. Refused with FAILED_PRECONDITION while a turn runs
-	// (state RUNNING) and for a stopped session. When the session holds a
-	// lease and no turn runs, a change of provider revokes that lease, as
-	// lease loss does, and the session is scheduled again under the new
-	// provider's workers and max_sessions; inputs and events are kept. The
-	// next CLI the session starts uses the new provider.
-	ProviderId    *string `protobuf:"bytes,3,opt,name=provider_id,json=providerId,proto3,oneof" json:"provider_id,omitempty"`
+	// The session's model and effort, with SessionConfig's rules. Refused
+	// with FAILED_PRECONDITION while a turn runs (state RUNNING) and for a
+	// stopped session. When the session holds a lease and no turn runs, a
+	// change revokes that lease, as lease loss does, and the session is
+	// scheduled again (another worker may run it); inputs and events are
+	// kept. The next CLI the session starts uses the new values. (Restarting
+	// the CLI for this is a first, simplest design, to be revisited.)
+	Model         *string `protobuf:"bytes,4,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Effort        *string `protobuf:"bytes,5,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1526,9 +1517,16 @@ func (x *UpdateSessionRequest) GetTitle() string {
 	return ""
 }
 
-func (x *UpdateSessionRequest) GetProviderId() string {
-	if x != nil && x.ProviderId != nil {
-		return *x.ProviderId
+func (x *UpdateSessionRequest) GetModel() string {
+	if x != nil && x.Model != nil {
+		return *x.Model
+	}
+	return ""
+}
+
+func (x *UpdateSessionRequest) GetEffort() string {
+	if x != nil && x.Effort != nil {
+		return *x.Effort
 	}
 	return ""
 }
@@ -2569,17 +2567,18 @@ var File_circus_v1_session_proto protoreflect.FileDescriptor
 
 const file_circus_v1_session_proto_rawDesc = "" +
 	"\n" +
-	"\x17circus/v1/session.proto\x12\tcircus.v1\x1a\x15circus/v1/agent.proto\x1a\x16circus/v1/ledger.proto\x1a\x19circus/v1/workspace.proto\"\x9a\x02\n" +
+	"\x17circus/v1/session.proto\x12\tcircus.v1\x1a\x15circus/v1/agent.proto\x1a\x16circus/v1/ledger.proto\x1a\x19circus/v1/workspace.proto\"\xb2\x02\n" +
 	"\rSessionConfig\x12%\n" +
 	"\x0edefault_device\x18\x01 \x01(\tR\rdefaultDevice\x120\n" +
 	"\x04cwds\x18\x02 \x03(\v2\x1c.circus.v1.SessionConfig.CwdR\x04cwds\x12\x14\n" +
 	"\x05model\x18\x03 \x01(\tR\x05model\x12'\n" +
 	"\x0fpermission_mode\x18\x04 \x01(\tR\x0epermissionMode\x12\x14\n" +
 	"\x05local\x18\x05 \x01(\bR\x05local\x12*\n" +
-	"\x05agent\x18\x06 \x01(\x0e2\x14.circus.v1.AgentKindR\x05agent\x1a/\n" +
+	"\x05agent\x18\x06 \x01(\x0e2\x14.circus.v1.AgentKindR\x05agent\x12\x16\n" +
+	"\x06effort\x18\a \x01(\tR\x06effort\x1a/\n" +
 	"\x03Cwd\x12\x16\n" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12\x10\n" +
-	"\x03cwd\x18\x02 \x01(\tR\x03cwd\"\xc7\a\n" +
+	"\x03cwd\x18\x02 \x01(\tR\x03cwd\"\xb9\a\n" +
 	"\aSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12.\n" +
@@ -2598,9 +2597,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x05title\x18\v \x01(\tR\x05title\x126\n" +
 	"\x18last_activity_at_unix_ms\x18\f \x01(\x03R\x14lastActivityAtUnixMs\x124\n" +
 	"\x16pending_approval_count\x18\r \x01(\rR\x14pendingApprovalCount\x128\n" +
-	"\tworkspace\x18\x0e \x01(\v2\x1a.circus.v1.WorkspaceStatusR\tworkspace\x12\x1f\n" +
-	"\vprovider_id\x18\x0f \x01(\tR\n" +
-	"providerId\x129\n" +
+	"\tworkspace\x18\x0e \x01(\v2\x1a.circus.v1.WorkspaceStatusR\tworkspace\x129\n" +
 	"\fqueue_reason\x18\x10 \x01(\x0e2\x16.circus.v1.QueueReasonR\vqueueReason\x12B\n" +
 	"\x1eworker_disconnected_at_unix_ms\x18\x11 \x01(\x03R\x1aworkerDisconnectedAtUnixMs\x126\n" +
 	"\x06ledger\x18\x12 \x01(\v2\x1e.circus.v1.SessionLedgerStatusR\x06ledger\"x\n" +
@@ -2611,7 +2608,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\fSTATE_QUEUED\x10\x02\x12\x11\n" +
 	"\rSTATE_RUNNING\x10\x03\x12\x11\n" +
 	"\rSTATE_STOPPED\x10\x04\x12\x10\n" +
-	"\fSTATE_BROKEN\x10\x05\"\x8a\x06\n" +
+	"\fSTATE_BROKEN\x10\x05J\x04\b\x0f\x10\x10R\vprovider_id\"\x8a\x06\n" +
 	"\fSessionEvent\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x1c\n" +
 	"\n" +
@@ -2647,19 +2644,16 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"KIND_QUEUE\x10\x14\x12\x0f\n" +
 	"\vKIND_WORKER\x10\x15\x12\x0f\n" +
 	"\vKIND_LEDGER\x10\x16\x12\x16\n" +
-	"\x12KIND_BGTASK_OUTPUT\x10\x17\"\xcc\x02\n" +
+	"\x12KIND_BGTASK_OUTPUT\x10\x17\"\xa9\x02\n" +
 	"\x14CreateSessionRequest\x120\n" +
 	"\x06config\x18\x01 \x01(\v2\x18.circus.v1.SessionConfigR\x06config\x12-\n" +
 	"\x10pinned_worker_id\x18\x02 \x01(\tH\x00R\x0epinnedWorkerId\x88\x01\x01\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x03 \x01(\tR\tprojectId\x12*\n" +
 	"\x0elocation_index\x18\x04 \x01(\rH\x01R\rlocationIndex\x88\x01\x01\x12*\n" +
-	"\x11client_request_id\x18\x05 \x01(\tR\x0fclientRequestId\x12$\n" +
-	"\vprovider_id\x18\x06 \x01(\tH\x02R\n" +
-	"providerId\x88\x01\x01B\x13\n" +
+	"\x11client_request_id\x18\x05 \x01(\tR\x0fclientRequestIdB\x13\n" +
 	"\x11_pinned_worker_idB\x11\n" +
-	"\x0f_location_indexB\x0e\n" +
-	"\f_provider_id\"E\n" +
+	"\x0f_location_indexJ\x04\b\x06\x10\aR\vprovider_id\"E\n" +
 	"\x15CreateSessionResponse\x12,\n" +
 	"\asession\x18\x01 \x01(\v2\x12.circus.v1.SessionR\asession\"\xa1\x01\n" +
 	"\x12SendMessageRequest\x12\x1d\n" +
@@ -2686,15 +2680,16 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"2\n" +
 	"\x11GetSessionRequest\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"\x90\x01\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\xba\x01\n" +
 	"\x14UpdateSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x19\n" +
-	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12$\n" +
-	"\vprovider_id\x18\x03 \x01(\tH\x01R\n" +
-	"providerId\x88\x01\x01B\b\n" +
-	"\x06_titleB\x0e\n" +
-	"\f_provider_id\"\xad\x03\n" +
+	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12\x19\n" +
+	"\x05model\x18\x04 \x01(\tH\x01R\x05model\x88\x01\x01\x12\x1b\n" +
+	"\x06effort\x18\x05 \x01(\tH\x02R\x06effort\x88\x01\x01B\b\n" +
+	"\x06_titleB\b\n" +
+	"\x06_modelB\t\n" +
+	"\a_effortJ\x04\b\x03\x10\x04R\vprovider_id\"\xad\x03\n" +
 	"\x0fSessionApproval\x12\x1f\n" +
 	"\vapproval_id\x18\x01 \x01(\tR\n" +
 	"approvalId\x12\x1d\n" +
@@ -2771,15 +2766,15 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x16TURN_OUTCOME_COMPLETED\x10\x01\x12\x1c\n" +
 	"\x18TURN_OUTCOME_INTERRUPTED\x10\x02\x12\x16\n" +
 	"\x12TURN_OUTCOME_ERROR\x10\x03\x12\x18\n" +
-	"\x14TURN_OUTCOME_STOPPED\x10\x04*\x88\x02\n" +
+	"\x14TURN_OUTCOME_STOPPED\x10\x04*\xce\x02\n" +
 	"\vQueueReason\x12\x1c\n" +
 	"\x18QUEUE_REASON_UNSPECIFIED\x10\x00\x12\x1e\n" +
-	"\x1aQUEUE_REASON_PROVIDER_FULL\x10\x01\x12#\n" +
-	"\x1fQUEUE_REASON_NO_ASSIGNED_WORKER\x10\x02\x12!\n" +
-	"\x1dQUEUE_REASON_PROVIDER_DELETED\x10\x03\x12,\n" +
+	"\x1aQUEUE_REASON_PROVIDER_FULL\x10\x01\x12,\n" +
 	"(QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE\x10\x04\x12\x1f\n" +
 	"\x1bQUEUE_REASON_WORKER_OFFLINE\x10\x05\x12$\n" +
-	" QUEUE_REASON_AGENT_NOT_INSTALLED\x10\x06*y\n" +
+	" QUEUE_REASON_AGENT_NOT_INSTALLED\x10\x06\x12\x1c\n" +
+	"\x18QUEUE_REASON_NO_PROVIDER\x10\a\x12\"\n" +
+	"\x1eQUEUE_REASON_MODEL_UNAVAILABLE\x10\b\"\x04\b\x02\x10\x02\"\x04\b\x03\x10\x03*\x1fQUEUE_REASON_NO_ASSIGNED_WORKER*\x1dQUEUE_REASON_PROVIDER_DELETED*y\n" +
 	"\fApprovalKind\x12\x1d\n" +
 	"\x19APPROVAL_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12APPROVAL_KIND_TOOL\x10\x01\x12\x1a\n" +

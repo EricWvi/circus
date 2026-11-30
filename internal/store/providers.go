@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -13,13 +16,12 @@ import (
 const (
 	// MaxProvidersPerUser bounds the providers of one user (ErrLimit).
 	MaxProvidersPerUser = 32
-	// MaxProviderWorkers bounds the workers a provider is assigned to.
-	MaxProviderWorkers = 256
 	// MaxProviderNameRunes bounds a provider name in Unicode code points.
 	MaxProviderNameRunes = 64
 	// MaxProviderBaseURLBytes bounds a provider's API base URL.
 	MaxProviderBaseURLBytes = 2048
-	// MaxProviderModelBytes bounds each alias model id.
+	// MaxProviderModelBytes bounds each alias model id and a session's
+	// model.
 	MaxProviderModelBytes = 256
 	// MaxProviderKeyBytes bounds the API key.
 	MaxProviderKeyBytes = 4096
@@ -56,50 +58,48 @@ const (
 	ProviderSchemeBearer ProviderScheme = "bearer"
 )
 
-// ErrProviderInUse reports a DeleteProvider while a session using the
-// provider holds a live lease. Nothing was written.
-var ErrProviderInUse = errors.New("store: provider in use by a leased session")
+// ErrProviderInUse reports a DeleteProvider while a live worker's agent
+// uses the provider or a lease acquired under it is live. Nothing was
+// written.
+var ErrProviderInUse = errors.New("store: provider in use by a worker or a leased session")
 
 // ErrProviderStale reports an UpdateProvider whose ExpectedUpdatedAt differs
 // from the provider's UpdatedAt. Nothing was written.
 var ErrProviderStale = errors.New("store: provider changed since it was read")
 
-// ErrProviderUnavailable refuses an AcquireLease for a new holder of a
-// session whose provider was deleted or is not assigned to the worker.
-// Nothing was written.
-var ErrProviderUnavailable = errors.New("store: session provider unavailable to this worker")
+// ErrProviderUnavailable refuses an AcquireLease for a new holder when the
+// worker chose no provider for the session's agent, or its provider does
+// not offer the session's model. Nothing was written.
+var ErrProviderUnavailable = errors.New("store: no provider of this worker runs the session")
 
-// ErrProviderFull refuses an AcquireLease for a new holder of a session
-// whose provider's MaxSessions sessions already hold live leases. Nothing
-// was written.
-var ErrProviderFull = errors.New("store: session provider at its session limit")
+// ErrNoProvider and ErrModelNotOffered tell why AcquireLease refused with
+// ErrProviderUnavailable (both match it): the worker chose no provider for
+// the session's agent, or its provider does not offer the session's model.
+var (
+	ErrNoProvider      = fmt.Errorf("%w: no provider chosen", ErrProviderUnavailable)
+	ErrModelNotOffered = fmt.Errorf("%w: model not offered", ErrProviderUnavailable)
+)
+
+// ErrProviderFull refuses an AcquireLease for a new holder when the
+// worker's provider's MaxSessions sessions already hold live leases.
+// Nothing was written.
+var ErrProviderFull = errors.New("store: provider at its session limit")
 
 // ErrUnknownProvider reports a provider id that does not name a provider
 // of the user (deleted, another user's, or never created) where a write
-// needs one: a project default, a new session, a session's provider
-// change. It matches ErrNotFound. Nothing was written.
+// needs one: a worker agent's provider choice. It matches ErrNotFound.
+// Nothing was written.
 var ErrUnknownProvider = fmt.Errorf("%w: unknown provider", ErrNotFound)
 
-// ErrTurnRunning refuses SetSessionProvider while a turn runs, and a
-// merge or a discard of a session's changeset while a turn runs or is
-// about to start. Nothing was written.
+// ErrTurnRunning refuses SetSessionModel while a turn runs, and a merge or
+// a discard of a session's changeset while a turn runs or is about to
+// start. Nothing was written.
 var ErrTurnRunning = errors.New("store: a turn is running")
 
-// ProviderWorkerError reports a provider's worker that is not a live worker
-// of the provider's user. Index is the worker's position in the written
-// list. It matches ErrNotFound.
-type ProviderWorkerError struct{ Index int }
-
-func (e *ProviderWorkerError) Error() string {
-	return fmt.Sprintf("store: worker %d is not a live worker of the provider's user", e.Index)
-}
-
-// Is makes errors.Is(err, ErrNotFound) match a *ProviderWorkerError.
-func (e *ProviderWorkerError) Is(target error) bool { return target == ErrNotFound }
-
 // Provider is a Web user's model provider: an API endpoint, alias models,
-// custom environment variables, the workers it may run on and how many of
-// its sessions may hold leases at once.
+// custom environment variables and how many of its sessions may hold
+// leases at once. It is plain configuration: a worker's agent uses one
+// provider at a time (AgentOps.SetWorkerAgentProvider).
 //
 // The store keeps the key and the variable values only as Secrets, an
 // opaque sealed blob it never opens; it keeps the variable names, their
@@ -123,15 +123,12 @@ type Provider struct {
 	// Secrets is the sealed key and variable values, at most
 	// MaxProviderSecretsBytes.
 	Secrets []byte
-	// WorkerIDs are the workers the provider is assigned to, in the order
-	// written; reads leave out workers deleted since.
+	// WorkerIDs, filled by reads and ignored by writes, are the live
+	// workers whose agent of the provider's kind uses it, ordered by id.
 	WorkerIDs []string
-	// MaxSessions bounds the sessions with this provider that hold live
-	// leases at once; 0 means unlimited.
+	// MaxSessions bounds the sessions that hold live leases acquired under
+	// this provider at once; 0 means unlimited.
 	MaxSessions int
-	// IsDefault: the user's default provider. On writes, true makes it the
-	// default and false clears the default if it was this provider.
-	IsDefault bool
 	// LeasedSessions, filled by reads, counts the sessions holding a live
 	// lease under this provider at the read's time.
 	LeasedSessions int
@@ -141,16 +138,44 @@ type Provider struct {
 	UpdatedAt int64
 }
 
-// ProviderOps stores providers, their worker assignments and the user's
-// default. A provider is deleted outright: sessions, projects and the user
-// default that name it keep the dangling id, which reads as deleted.
+// ValidModel reports whether m is a model id: 1 to MaxProviderModelBytes
+// bytes without whitespace or control characters, as a provider's alias
+// models and a session's model must be.
+func ValidModel(m string) bool {
+	return m != "" && len(m) <= MaxProviderModelBytes &&
+		!strings.ContainsFunc(m, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
+}
+
+// Models returns the models the provider offers: for each of the fable,
+// opus, sonnet and haiku aliases in that order, the configured model id,
+// else the alias itself, which Claude Code resolves to its default model.
+// Distinct, first occurrence kept.
+func (p Provider) Models() []string {
+	out := make([]string, 0, 4)
+	for _, m := range [...]struct{ id, alias string }{
+		{p.FableModel, "fable"}, {p.OpusModel, "opus"}, {p.SonnetModel, "sonnet"}, {p.HaikuModel, "haiku"},
+	} {
+		v := m.id
+		if v == "" {
+			v = m.alias
+		}
+		if !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// Offers reports whether model is one of the provider's Models.
+func (p Provider) Offers(model string) bool { return model != "" && slices.Contains(p.Models(), model) }
+
+// ProviderOps stores providers. A provider is deleted outright, and only
+// while no worker's agent uses it and no live lease was acquired under it.
 type ProviderOps interface {
 	// CreateProvider inserts p and returns it as stored (CheckProvider).
-	// Each worker must be a live worker of p.UserID, else
-	// *ProviderWorkerError. ErrExists if the id is taken or another
-	// provider of the user has a name with the same ProjectNameKey;
-	// ErrLimit past MaxProvidersPerUser; ErrNotFound if the user does not
-	// exist. p.IsDefault makes it the user's default.
+	// ErrExists if the id is taken or another provider of the user has a
+	// name with the same ProjectNameKey; ErrLimit past
+	// MaxProvidersPerUser; ErrNotFound if the user does not exist.
 	CreateProvider(ctx context.Context, p Provider) (Provider, error)
 	// GetProvider returns the user's provider, with LeasedSessions counted
 	// at now, or ErrNotFound.
@@ -160,8 +185,8 @@ type ProviderOps interface {
 	ListProviders(ctx context.Context, userID string, now int64) ([]Provider, error)
 	// UpdateProvider replaces every stored field of the user's provider
 	// p.ID with p's (the name, base URL, scheme, models, secrets and their
-	// last four characters, variable names, workers, MaxSessions and
-	// IsDefault) in one transaction, and returns the result. CreatedAt is
+	// last four characters, variable names and MaxSessions) in one
+	// transaction, and returns the result. CreatedAt is
 	// kept. With expectedUpdatedAt set and different from the stored
 	// UpdatedAt it returns ErrProviderStale and writes nothing. UpdatedAt
 	// becomes max(p.UpdatedAt, previous + 1) when something changed and
@@ -169,10 +194,9 @@ type ProviderOps interface {
 	// CreateProvider, and ErrNotFound for an unknown provider. Leases are
 	// never touched.
 	UpdateProvider(ctx context.Context, userID string, p Provider, expectedUpdatedAt *int64) (Provider, error)
-	// DeleteProvider deletes the user's provider and its worker
-	// assignments. ErrProviderInUse, writing nothing, while a session that
-	// names the provider, or a lease acquired under it, has a live lease at
-	// now. ErrNotFound if absent.
+	// DeleteProvider deletes the user's provider. ErrProviderInUse,
+	// writing nothing, while a live worker's agent uses it or a lease
+	// acquired under it is live at now. ErrNotFound if absent.
 	DeleteProvider(ctx context.Context, userID, providerID string, now int64) error
 	// CountProviderLeases counts the live leases at now acquired under the
 	// provider.
@@ -183,8 +207,9 @@ type ProviderOps interface {
 // writing it: ids, a name of 1 to MaxProviderNameRunes code points, a known
 // kind and scheme, the size of every string, a nonempty sealed secret of
 // at most MaxProviderSecretsBytes, 0 to MaxProviderEnv distinct variable
-// names with as many last-four strings, 0 to MaxProviderWorkers distinct
-// worker ids, MaxSessions in 0..MaxProviderMaxSessions, and times.
+// names with as many last-four strings, MaxSessions in
+// 0..MaxProviderMaxSessions, and times. WorkerIDs is not checked: writes
+// ignore it.
 func CheckProvider(p Provider) error {
 	if err := CheckID("provider id", p.ID); err != nil {
 		return err
@@ -205,8 +230,8 @@ func CheckProvider(p Provider) error {
 		return err
 	}
 	for _, m := range []string{p.FableModel, p.OpusModel, p.SonnetModel, p.HaikuModel} {
-		if err := CheckText("model", m, MaxProviderModelBytes, true); err != nil {
-			return err
+		if m != "" && !ValidModel(m) {
+			return invalid("a model id must be at most %d bytes without whitespace or control characters", MaxProviderModelBytes)
 		}
 	}
 	if err := CheckText("key last four", p.KeyLast4, MaxLast4Bytes, true); err != nil {
@@ -230,19 +255,6 @@ func CheckProvider(p Provider) error {
 			return invalid("variable %q listed twice", n)
 		}
 		names[n] = true
-	}
-	if len(p.WorkerIDs) > MaxProviderWorkers {
-		return invalid("at most %d workers", MaxProviderWorkers)
-	}
-	if err := CheckIDs("worker id", p.WorkerIDs); err != nil {
-		return err
-	}
-	workers := make(map[string]bool, len(p.WorkerIDs))
-	for _, w := range p.WorkerIDs {
-		if workers[w] {
-			return invalid("worker %q listed twice", w)
-		}
-		workers[w] = true
 	}
 	if p.MaxSessions < 0 || p.MaxSessions > MaxProviderMaxSessions {
 		return invalid("max sessions must be 0..%d", MaxProviderMaxSessions)

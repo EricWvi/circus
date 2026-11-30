@@ -158,7 +158,8 @@ func (s *session) run() error {
 
 // launch stands in for starting the CLI: it asks for the launch
 // environment, hands the reply to Options.LaunchEnv and drops it. A
-// provider that is gone is errProvider.
+// provider the control plane refuses (its secrets unreadable, the
+// session's model no longer offered) is errProvider.
 func (s *session) launch() error {
 	r, err := s.request(wc.LaunchEnv(s.id, s.epoch))
 	if r != nil && s.w.opts.LaunchEnv != nil {
@@ -205,10 +206,9 @@ func (s *session) shutdownLease() {
 
 func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	s.sdkID = lease.GetClaudeSessionId()
+	// The session's model, which the control plane always sets; the
+	// usage of every scripted turn names it.
 	s.model = lease.GetConfig().GetModel()
-	if s.model == "" {
-		s.model = "claude-sonnet-4-6"
-	}
 	s.device = lease.GetConfig().GetDefaultDevice()
 	s.ledgerPath = lease.GetLedgerPath()
 	for _, dir := range lease.GetConfig().GetCwds() {

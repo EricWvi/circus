@@ -33,49 +33,61 @@ func newBox(t *testing.T, key []byte) *providers.Box {
 	return b
 }
 
-// provider stores a provider of the fixture's user assigned to the given
-// worker indexes, sealed with box.
-func (f *fixture) provider(box *providers.Box, id string, maxSessions int, workers ...int) store.Provider {
+// storeProvider stores a provider of the fixture's user, sealed with box,
+// that offers the fixture sessions' model "m" (as its sonnet model).
+func (f *fixture) storeProvider(box *providers.Box, id string, maxSessions int) store.Provider {
 	f.t.Helper()
 	sealed, err := box.Seal(id, providers.Secrets{Key: "sk-fake-" + id, Env: []providers.EnvValue{{Name: "FAKE_VAR", Value: "fake-value-" + id}}})
 	must(f.t, err)
 	p := store.Provider{ID: id, UserID: f.user.ID, Name: id, Kind: store.ProviderKindClaudeCode, Scheme: store.ProviderSchemeBearer,
-		BaseURL: "https://gw.example", SonnetModel: "sonnet-fake", Secrets: sealed, KeyLast4: "last", EnvNames: []string{"FAKE_VAR"},
+		BaseURL: "https://gw.example", SonnetModel: "m", Secrets: sealed, KeyLast4: "last", EnvNames: []string{"FAKE_VAR"},
 		EnvLast4: []string{"last"}, MaxSessions: maxSessions, CreatedAt: ms(f), UpdatedAt: ms(f)}
-	for _, w := range workers {
-		p.WorkerIDs = append(p.WorkerIDs, f.workers[w].Identity.ID)
-	}
 	got, err := f.st.CreateProvider(f.t.Context(), p)
 	must(f.t, err)
 	return got
 }
 
-// assign replaces the provider's workers and cap, then tells the
-// scheduler, as UpdateProvider does.
-func (f *fixture) assign(p store.Provider, maxSessions int, workers ...int) store.Provider {
+// provider stores a provider as storeProvider does and chooses it for the
+// given worker indexes (use).
+func (f *fixture) provider(box *providers.Box, id string, maxSessions int, workers ...int) store.Provider {
 	f.t.Helper()
-	p.WorkerIDs, p.MaxSessions = nil, maxSessions
+	p := f.storeProvider(box, id, maxSessions)
+	f.use(p.ID, workers...)
+	return p
+}
+
+// use chooses provider id for the Claude Code of the given worker indexes
+// and tells the scheduler, as SetWorkerAgentProvider does.
+func (f *fixture) use(id string, workers ...int) {
+	f.t.Helper()
 	for _, w := range workers {
-		p.WorkerIDs = append(p.WorkerIDs, f.workers[w].Identity.ID)
+		worker := f.workers[w].Identity.ID
+		_, err := f.st.SetWorkerAgentProvider(f.t.Context(), f.user.ID, worker, store.AgentClaudeCode, id)
+		must(f.t, err)
+		must(f.t, f.svc.RefreshWorkerAgents(f.t.Context(), worker))
 	}
+	f.svc.ProvidersChanged(f.user.ID)
+}
+
+// update stores p (its cap, models or secrets changed) and tells the
+// scheduler, as UpdateProvider does.
+func (f *fixture) update(p store.Provider) store.Provider {
+	f.t.Helper()
 	p.UpdatedAt = ms(f)
 	got, err := f.st.UpdateProvider(f.t.Context(), f.user.ID, p, nil)
 	must(f.t, err)
-	f.svc.ProviderChanged(f.user.ID, p.ID)
+	f.svc.ProvidersChanged(f.user.ID)
 	return got
 }
 
-// providerSession creates a session naming provider; pinned names a
-// worker index or -1.
-func (f *fixture) providerSession(id, provider string, pinned int) {
+// setModel changes session id's model and wakes it, as UpdateSession
+// does, and returns the change.
+func (f *fixture) setModel(id, model string) store.SessionModelSet {
 	f.t.Helper()
-	s := store.Session{ID: id, ClientRequestID: id, UserID: f.user.ID, ProjectID: "p1", ClaudeSessionID: "claude-" + id, DefaultDeviceID: f.device.ID,
-		Model: "m", PermissionMode: "auto", CreatedAt: ms(f), ProviderID: provider}
-	if pinned >= 0 {
-		s.PinnedWorkerID, s.Local = f.workers[pinned].Identity.ID, true
-	}
-	_, err := f.st.CreateSession(f.t.Context(), s, []store.SessionCwd{{DeviceID: f.device.ID, Cwd: "/work"}}, store.DefaultMaxSessionsPerUser)
+	set, err := f.st.SetSessionModel(f.t.Context(), id, &model, nil, ms(f))
 	must(f.t, err)
+	f.svc.Wake(id)
+	return set
 }
 
 // queueEvents returns the queue reasons the bus announced for session id,
@@ -120,16 +132,47 @@ func wantEvents(t *testing.T, got []string, want ...string) {
 	}
 }
 
-// TestProviderOffersOnlyToAssignedWorkers: a session with a provider goes
-// only to the provider's workers; a local session pinned to a worker the
-// provider is not assigned to waits with NO_ASSIGNED_WORKER.
-func TestProviderOffersOnlyToAssignedWorkers(t *testing.T) {
+// otherModels makes p offer only "f", "o", "s" and "h", not the
+// sessions' model "m".
+func otherModels(p store.Provider) store.Provider {
+	p.FableModel, p.OpusModel, p.SonnetModel, p.HaikuModel = "f", "o", "s", "h"
+	return p
+}
+
+// TestNoProviderUntilChosen: a session waits with NO_PROVIDER while the
+// online workers chose no provider for its agent, is offered to none of
+// them (nor taken without an Offer), and runs once one is chosen.
+func TestNoProviderUntilChosen(t *testing.T) {
+	box := newBox(t, testKey)
+	f := newBareFixture(t, withSecrets(box))
+	c0 := f.dial(0, "b0")
+	ev0 := f.attach(c0, 8)
+	f.session("s", -1)
+	f.input("s", "1", store.InputNormal)
+	f.waitReason("s", circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER)
+	noOffer(t, ev0)
+	wantEvents(t, f.queueEvents("s"), "no_provider")
+	wantRejected(t, call(t, c0, wc.Acquire("s", true)), circusv1.SessionReply_Rejected_CODE_NOT_OFFERED)
+	f.provider(box, "prov", 0, 0)
+	offerTo(t, ev0, "s")
+	f.waitReason("s", 0)
+	wantEvents(t, f.queueEvents("s"), "no_provider", "unspecified")
+	acquire(t, c0, "s")
+}
+
+// TestOffersOnlyWhereTheModelIsOffered: a session goes only to workers
+// whose provider offers its model; one pinned to a worker whose provider
+// does not waits with MODEL_UNAVAILABLE until its model changes to one
+// that provider offers.
+func TestOffersOnlyWhereTheModelIsOffered(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
-	p := f.provider(box, "prov", 0, 1)
+	other := f.storeProvider(box, "other", 0)
+	f.update(otherModels(other))
+	f.use(other.ID, 0)
 	c0, c1 := f.dial(0, "b0"), f.dial(1, "b1")
 	ev0, ev1 := f.attach(c0, 8), f.attach(c1, 8)
-	f.providerSession("s", p.ID, -1)
+	f.session("s", -1)
 	f.input("s", "1", store.InputNormal)
 	offerTo(t, ev1, "s")
 	noOffer(t, ev0)
@@ -140,16 +183,22 @@ func TestProviderOffersOnlyToAssignedWorkers(t *testing.T) {
 	wantRejected(t, call(t, c0, wc.Acquire("s", true)), circusv1.SessionReply_Rejected_CODE_NOT_OFFERED)
 	acquire(t, c1, "s")
 
-	f.providerSession("pinned", p.ID, 0)
+	f.session("pinned", 0)
 	f.input("pinned", "1", store.InputNormal)
-	f.waitReason("pinned", circusv1.QueueReason_QUEUE_REASON_NO_ASSIGNED_WORKER)
+	f.waitReason("pinned", circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE)
 	noOffer(t, ev0)
-	wantEvents(t, f.queueEvents("pinned"), "no_assigned_worker")
-	// Assigning worker 0 lets it run.
-	f.assign(p, 0, 0, 1)
+	wantEvents(t, f.queueEvents("pinned"), "model_unavailable")
+	// A model worker 0's provider offers lets it run.
+	if set := f.setModel("pinned", "o"); !set.Changed || set.Loss != nil {
+		t.Fatalf("model change %+v", set)
+	}
 	offerTo(t, ev0, "pinned")
 	f.waitReason("pinned", 0)
-	wantEvents(t, f.queueEvents("pinned"), "no_assigned_worker", "unspecified")
+	wantEvents(t, f.queueEvents("pinned"), "model_unavailable", "unspecified")
+	acquire(t, c0, "pinned")
+	if l := f.lease("pinned"); l.ProviderID != other.ID {
+		t.Fatalf("lease %+v, want provider %s", l, other.ID)
+	}
 }
 
 // TestProviderFullQueuesAndWakes: with max_sessions 1 the second session
@@ -158,14 +207,14 @@ func TestProviderOffersOnlyToAssignedWorkers(t *testing.T) {
 func TestProviderFullQueuesAndWakes(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
-	p := f.provider(box, "prov", 1, 0)
+	f.provider(box, "prov", 1, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	f.providerSession("a", p.ID, -1)
+	f.session("a", -1)
 	f.input("a", "1", store.InputNormal)
 	offerTo(t, ev0, "a")
 	epoch := acquire(t, c0, "a")
-	f.providerSession("b", p.ID, -1)
+	f.session("b", -1)
 	f.input("b", "1", store.InputNormal)
 	f.waitReason("b", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
 	noOffer(t, ev0)
@@ -193,12 +242,12 @@ func TestProviderFullRaceAtAcquire(t *testing.T) {
 	p := f.provider(box, "prov", 0, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	f.providerSession("a", p.ID, -1)
-	f.providerSession("b", p.ID, -1)
+	f.session("a", -1)
+	f.session("b", -1)
 	f.input("a", "1", store.InputNormal)
 	f.input("b", "1", store.InputNormal)
 	offers(t, ev0, "a", "b")
-	// Lower the cap behind the offers' back (no ProviderChanged).
+	// Lower the cap behind the offers' back (no ProvidersChanged).
 	p.MaxSessions, p.UpdatedAt = 1, ms(f)
 	_, err := f.st.UpdateProvider(t.Context(), f.user.ID, p, nil)
 	must(t, err)
@@ -214,70 +263,102 @@ func TestProviderFullRaceAtAcquire(t *testing.T) {
 	acquire(t, c0, "b")
 }
 
-// TestGetLaunchEnv: fenced like every session op; local login without a
-// provider; the decrypted variables with one; PROVIDER_UNAVAILABLE when
-// unassigned; STOPPED after a stop.
+// TestAcquireRefusesWithoutProvider: an Offer made while the worker had a
+// provider for the model is refused PROVIDER_UNAVAILABLE at AcquireLease
+// once the provider no longer offers it, writing nothing; the session
+// then waits with MODEL_UNAVAILABLE.
+func TestAcquireRefusesWithoutProvider(t *testing.T) {
+	box := newBox(t, testKey)
+	f := newFixture(t, withSecrets(box))
+	p := f.provider(box, "prov", 0, 0)
+	c0 := f.dial(0, "b0")
+	ev0 := f.attach(c0, 8)
+	f.session("s", -1)
+	f.input("s", "1", store.InputNormal)
+	offerTo(t, ev0, "s")
+	// Behind the Offer's back (no ProvidersChanged).
+	p = otherModels(p)
+	p.UpdatedAt = ms(f)
+	_, err := f.st.UpdateProvider(t.Context(), f.user.ID, p, nil)
+	must(t, err)
+	wantRejected(t, call(t, c0, wc.Acquire("s", true)), circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+	if l := f.lease("s"); l.Epoch != 0 || f.get("s").State != store.SessionQueued {
+		t.Fatalf("refused acquisition wrote %+v", l)
+	}
+	f.waitReason("s", circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE)
+}
+
+// TestGetLaunchEnv: fenced like every session op; the decrypted variables
+// of the lease's provider, also after the worker chose another one;
+// PROVIDER_UNAVAILABLE once that provider no longer offers the session's
+// model; STOPPED after a stop.
 func TestGetLaunchEnv(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
 	p := f.provider(box, "prov", 0, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	f.session("local", -1)
-	f.input("local", "1", store.InputNormal)
-	offerTo(t, ev0, "local")
-	le := acquire(t, c0, "local")
-	if r := call(t, c0, wc.LaunchEnv("local", le)); !r.GetLaunchEnv().GetLocalLogin() || len(r.GetLaunchEnv().GetEnv()) != 0 || r.GetLaunchEnv().GetProviderId() != "" {
-		t.Fatalf("local login = %v", r)
-	}
-	wantFenced(t, call(t, c0, wc.LaunchEnv("local", le+1)), le)
-
-	f.providerSession("s", p.ID, -1)
+	f.session("s", -1)
 	f.input("s", "1", store.InputNormal)
 	offerTo(t, ev0, "s")
 	epoch := acquire(t, c0, "s")
-	r := call(t, c0, wc.LaunchEnv("s", epoch))
-	var got []string
-	for _, v := range r.GetLaunchEnv().GetEnv() {
-		got = append(got, v.GetName()+"="+v.GetValue())
+	wantFenced(t, call(t, c0, wc.LaunchEnv("s", epoch+1)), epoch)
+	env := func() []string {
+		t.Helper()
+		r := call(t, c0, wc.LaunchEnv("s", epoch))
+		if r.GetLaunchEnv().GetProviderId() != p.ID {
+			t.Fatalf("launch env %v", r)
+		}
+		var got []string
+		for _, v := range r.GetLaunchEnv().GetEnv() {
+			got = append(got, v.GetName()+"="+v.GetValue())
+		}
+		return got
 	}
-	wantEvents(t, got, "ANTHROPIC_BASE_URL=https://gw.example", "ANTHROPIC_AUTH_TOKEN=sk-fake-prov",
-		"ANTHROPIC_DEFAULT_SONNET_MODEL=sonnet-fake", "FAKE_VAR=fake-value-prov")
-	if r.GetLaunchEnv().GetLocalLogin() || r.GetLaunchEnv().GetProviderId() != p.ID {
-		t.Fatalf("launch env %v", r)
-	}
-	// Unassigning revokes nothing, but the next start is refused.
-	f.assign(p, 0)
+	want := []string{"ANTHROPIC_BASE_URL=https://gw.example", "ANTHROPIC_AUTH_TOKEN=sk-fake-prov",
+		"ANTHROPIC_DEFAULT_SONNET_MODEL=m", "FAKE_VAR=fake-value-prov"}
+	wantEvents(t, env(), want...)
+	// Another provider for the worker leaves the lease's alone.
+	f.use(baseProvider, 0)
+	f.settle()
+	wantEvents(t, env(), want...)
+	// The provider dropping the model revokes nothing, but the next start
+	// is refused.
+	f.update(otherModels(p))
 	f.settle()
 	noEvent(t, ev0)
 	if l := f.lease("s"); uint64(l.Epoch) != epoch || l.WorkerID == "" {
-		t.Fatalf("unassigning touched the lease: %+v", l)
+		t.Fatalf("the change touched the lease: %+v", l)
 	}
 	wantRejected(t, call(t, c0, wc.LaunchEnv("s", epoch)), circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
-	// The worker releases for its provider: the session queues again.
+	// The worker releases for its provider: the session queues again and
+	// runs with the worker's provider now.
 	wantOk(t, call(t, c0, wc.Release("s", epoch, circusv1.ReleaseLease_REASON_PROVIDER)), false)
 	if st := f.get("s").State; st != store.SessionQueued {
 		t.Fatalf("after REASON_PROVIDER the session is %s", st)
 	}
-	f.waitReason("s", circusv1.QueueReason_QUEUE_REASON_NO_ASSIGNED_WORKER)
+	offerTo(t, ev0, "s")
+	epoch = acquire(t, c0, "s")
+	if l := f.lease("s"); l.ProviderID != baseProvider {
+		t.Fatalf("lease %+v, want provider %s", l, baseProvider)
+	}
 
 	// STOPPED after a stop.
-	_, _, _, err := f.st.StopSession(t.Context(), "local", ms(f), "user")
+	_, _, _, err := f.st.StopSession(t.Context(), "s", ms(f), "user")
 	must(t, err)
-	wantRejected(t, call(t, c0, wc.LaunchEnv("local", le)), circusv1.SessionReply_Rejected_CODE_STOPPED)
+	wantRejected(t, call(t, c0, wc.LaunchEnv("s", epoch)), circusv1.SessionReply_Rejected_CODE_STOPPED)
 }
 
-// TestProviderUnreadableAndDeleted: unreadable secrets refuse the
-// acquisition and GetLaunchEnv and queue the session with
-// SECRETS_UNREADABLE; a deleted provider queues it with PROVIDER_DELETED.
-func TestProviderUnreadableAndDeleted(t *testing.T) {
+// TestProviderUnreadable: unreadable secrets keep the session from the
+// worker with SECRETS_UNREADABLE; re-entering them lets it run.
+func TestProviderUnreadable(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
 	other := newBox(t, bytes.Repeat([]byte{4}, providers.KeyBytes))
 	p := f.provider(other, "unreadable", 0, 0) // sealed with another key
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	f.providerSession("s", p.ID, -1)
+	f.session("s", -1)
 	f.input("s", "1", store.InputNormal)
 	f.waitReason("s", circusv1.QueueReason_QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE)
 	noOffer(t, ev0)
@@ -286,47 +367,33 @@ func TestProviderUnreadableAndDeleted(t *testing.T) {
 	// Re-entering the secrets lets it run.
 	sealed, err := box.Seal(p.ID, providers.Secrets{Key: "k", Env: []providers.EnvValue{{Name: "FAKE_VAR", Value: "v"}}})
 	must(t, err)
-	p.Secrets, p.UpdatedAt = sealed, ms(f)
-	_, err = f.st.UpdateProvider(t.Context(), f.user.ID, p, nil)
-	must(t, err)
-	f.svc.ProviderChanged(f.user.ID, p.ID)
+	p.Secrets = sealed
+	f.update(p)
 	offerTo(t, ev0, "s")
-
-	// Deleted: PROVIDER_DELETED, also for sessions the scheduler never saw.
-	d := f.provider(box, "doomed", 0, 0)
-	f.providerSession("d", d.ID, -1)
-	_, err = f.st.SubmitInput(t.Context(), store.Input{InputID: "d-1", SessionID: "d", ClientMsgID: "1", Kind: store.InputUser, Text: "x", Priority: store.InputNormal, CreatedAt: ms(f)})
-	must(t, err) // queued, no Wake
-	must(t, f.st.DeleteProvider(t.Context(), f.user.ID, d.ID, ms(f)))
-	f.svc.ProviderChanged(f.user.ID, d.ID)
-	f.waitReason("d", circusv1.QueueReason_QUEUE_REASON_PROVIDER_DELETED)
-	wantRejected(t, call(t, c0, wc.Acquire("d", true)), circusv1.SessionReply_Rejected_CODE_NOT_OFFERED)
 }
 
-// TestProviderChangeRevokesIdleLease: changing a session's provider while
-// it holds an idle lease releases the lease in the store; the scheduler
-// revokes it on the holder's connection and offers the session under the
-// new provider.
-func TestProviderChangeRevokesIdleLease(t *testing.T) {
+// TestModelChangeRevokesIdleLease: changing a session's model while it
+// holds an idle lease releases the lease in the store; the scheduler
+// revokes it on the holder's connection and offers the session to a
+// worker whose provider offers the new model.
+func TestModelChangeRevokesIdleLease(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
-	a := f.provider(box, "a", 0, 0)
-	b := f.provider(box, "b", 0, 1)
+	b := f.storeProvider(box, "b", 0)
+	f.update(otherModels(b))
+	f.use(b.ID, 1)
 	c0, c1 := f.dial(0, "b0"), f.dial(1, "b1")
 	ev0, ev1 := f.attach(c0, 8), f.attach(c1, 8)
-	f.providerSession("s", a.ID, -1)
+	f.session("s", -1)
 	f.input("s", "1", store.InputNormal)
 	offerTo(t, ev0, "s")
 	epoch := acquire(t, c0, "s")
 	turn(t, c0, "s", epoch, 1)
 	_, err := f.st.SubmitInput(t.Context(), store.Input{InputID: "s-2", SessionID: "s", ClientMsgID: "2", Kind: store.InputUser, Text: "x", Priority: store.InputNormal, CreatedAt: ms(f)})
 	must(t, err)
-	set, err := f.st.SetSessionProvider(t.Context(), "s", b.ID, ms(f))
-	must(t, err)
-	if set.Loss == nil {
-		t.Fatal("no lease released")
+	if set := f.setModel("s", "o"); set.Loss == nil || set.Loss.Released.ProviderID != baseProvider {
+		t.Fatalf("no lease released: %+v", set)
 	}
-	f.svc.Wake("s")
 	for {
 		e := next(t, ev0)
 		if r := e.GetLeaseRevoked(); r != nil && r.GetSessionId() == "s" && r.GetEpoch() == epoch {
@@ -335,6 +402,9 @@ func TestProviderChangeRevokesIdleLease(t *testing.T) {
 	}
 	offerTo(t, ev1, "s")
 	acquire(t, c1, "s")
+	if l := f.lease("s"); l.ProviderID != b.ID {
+		t.Fatalf("lease %+v, want provider %s", l, b.ID)
+	}
 }
 
 // TestWorkerOfflineReason: a session whose only possible worker is
@@ -361,14 +431,12 @@ func TestWorkerOfflineReason(t *testing.T) {
 // TestQueueReasonsGiveWayToLeases: entries that hold only a queue reason
 // never keep a lease out of the full table.
 func TestQueueReasonsGiveWayToLeases(t *testing.T) {
-	box := newBox(t, testKey)
-	f := newFixture(t, withSecrets(box))
+	f := newFixture(t)
 	sessions.DisableFallback(f.svc)
-	p := f.provider(box, "prov", 0) // no worker
 	for _, id := range []string{"q1", "q2"} {
-		f.providerSession(id, p.ID, -1)
+		f.session(id, 1) // worker 1 never connects
 		f.input(id, "1", store.InputNormal)
-		f.waitReason(id, circusv1.QueueReason_QUEUE_REASON_NO_ASSIGNED_WORKER)
+		f.waitReason(id, circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE)
 	}
 	sessions.SetMaxTracked(f.svc, sessions.Tracked(f.svc))
 	c0 := f.dial(0, "b0")
@@ -382,7 +450,7 @@ func TestQueueReasonsGiveWayToLeases(t *testing.T) {
 	}
 	// The evicted reason did not clear, so no event says it did.
 	for _, id := range []string{"q1", "q2"} {
-		wantEvents(t, f.queueEvents(id), "no_assigned_worker")
+		wantEvents(t, f.queueEvents(id), "worker_offline")
 	}
 }
 
@@ -397,7 +465,7 @@ func TestAcquireRefusesUnreadableSecrets(t *testing.T) {
 			p := f.provider(box, "prov", 0, 0)
 			c0 := f.dial(0, "b0")
 			ev0 := f.attach(c0, 8)
-			f.providerSession("s", p.ID, -1)
+			f.session("s", -1)
 			f.input("s", "1", store.InputNormal)
 			offerTo(t, ev0, "s")
 			// Resealed with another key behind the Offer's back.
@@ -438,8 +506,8 @@ func (o hiddenOps) GetProvider(ctx context.Context, userID, id string, now int64
 	return o.Ops.GetProvider(ctx, userID, id, now)
 }
 
-// TestLaunchEnvDeletedProvider: a provider gone under a live lease is
-// PROVIDER_UNAVAILABLE, never local login.
+// TestLaunchEnvDeletedProvider: a lease's provider gone under a live
+// lease is PROVIDER_UNAVAILABLE.
 func TestLaunchEnvDeletedProvider(t *testing.T) {
 	box := newBox(t, testKey)
 	hide := &hideProvider{}
@@ -450,7 +518,7 @@ func TestLaunchEnvDeletedProvider(t *testing.T) {
 	p := f.provider(box, "prov", 0, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	f.providerSession("s", p.ID, -1)
+	f.session("s", -1)
 	f.input("s", "1", store.InputNormal)
 	offerTo(t, ev0, "s")
 	epoch := acquire(t, c0, "s")
@@ -467,14 +535,14 @@ func TestProviderReadRacingRelease(t *testing.T) {
 	ps := newPauseStore()
 	f := newFixture(t, withSecrets(box), withPause(ps))
 	sessions.DisableFallback(f.svc)
-	p := f.provider(box, "prov", 1, 0)
+	f.provider(box, "prov", 1, 0)
 	c0 := f.dial(0, "b0")
 	ev0 := f.attach(c0, 8)
-	f.providerSession("a", p.ID, -1)
+	f.session("a", -1)
 	f.input("a", "1", store.InputNormal)
 	offerTo(t, ev0, "a")
 	epoch := acquire(t, c0, "a")
-	f.providerSession("b", p.ID, -1)
+	f.session("b", -1)
 	f.settle()
 	ps.pauseProvider()
 	f.input("b", "1", store.InputNormal)
@@ -485,34 +553,32 @@ func TestProviderReadRacingRelease(t *testing.T) {
 	offerTo(t, ev0, "b")
 }
 
-// TestProviderScanFindsUntracked: ProviderChanged evaluates queued
-// sessions naming the provider that the scheduler never saw, with no
-// worker attached (so no rescan reaches them): after a deletion they wait
-// with PROVIDER_DELETED, after their secrets became unreadable with
-// SECRETS_UNREADABLE.
-func TestProviderScanFindsUntracked(t *testing.T) {
+// TestProvidersChangedScansUntracked: ProvidersChanged evaluates every
+// queued session of the user, also those the scheduler never saw and no
+// rescan reaches (the only worker is full): after their provider's secrets
+// became unreadable they wait with SECRETS_UNREADABLE.
+func TestProvidersChangedScansUntracked(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
 	sessions.DisableFallback(f.svc)
-	queueSilently := func(id, provider string) {
-		f.providerSession(id, provider, -1)
-		_, err := f.st.SubmitInput(t.Context(), store.Input{InputID: id + "-1", SessionID: id, ClientMsgID: "1", Kind: store.InputUser, Text: "x", Priority: store.InputNormal, CreatedAt: ms(f)})
-		must(t, err)
+	p := f.provider(box, "prov", 0, 0)
+	c0 := f.dial(0, "b0")
+	ev0 := f.attach(c0, 1)
+	f.session("busy", -1)
+	f.input("busy", "1", store.InputNormal)
+	offerTo(t, ev0, "busy")
+	acquire(t, c0, "busy")
+	f.session("u", -1)
+	_, err := f.st.SubmitInput(t.Context(), store.Input{InputID: "u-1", SessionID: "u", ClientMsgID: "1", Kind: store.InputUser, Text: "x", Priority: store.InputNormal, CreatedAt: ms(f)})
+	must(t, err) // queued, no Wake
+	f.settle()
+	if r := f.reason("u"); r != 0 {
+		t.Fatalf("untracked session has reason %v", r)
 	}
-	doomed := f.provider(box, "doomed", 0, 0)
-	queueSilently("d", doomed.ID)
-	must(t, f.st.DeleteProvider(t.Context(), f.user.ID, doomed.ID, ms(f)))
-	f.svc.ProviderChanged(f.user.ID, doomed.ID)
-	f.waitReason("d", circusv1.QueueReason_QUEUE_REASON_PROVIDER_DELETED)
-
-	p := f.provider(box, "resealed", 0, 0)
-	queueSilently("u", p.ID)
 	sealed, err := newBox(t, bytes.Repeat([]byte{6}, providers.KeyBytes)).Seal(p.ID, providers.Secrets{Key: "k", Env: []providers.EnvValue{{Name: "FAKE_VAR"}}})
 	must(t, err)
-	p.Secrets, p.UpdatedAt = sealed, ms(f)
-	_, err = f.st.UpdateProvider(t.Context(), f.user.ID, p, nil)
-	must(t, err)
-	f.svc.ProviderChanged(f.user.ID, p.ID)
+	p.Secrets = sealed
+	f.update(p)
 	f.waitReason("u", circusv1.QueueReason_QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE)
 }
 
@@ -520,19 +586,17 @@ func TestProviderScanFindsUntracked(t *testing.T) {
 // ReasonRecheck is evaluated again by the fallback, so one whose session
 // left the queue unseen clears; a fresher one is left alone.
 func TestFallbackRederivesStaleReasons(t *testing.T) {
-	box := newBox(t, testKey)
-	f := newFixture(t, withSecrets(box))
-	p := f.provider(box, "prov", 0) // no worker
-	f.providerSession("s", p.ID, -1)
+	f := newFixture(t)
+	f.session("s", 1) // worker 1 never connects
 	f.input("s", "1", store.InputNormal)
-	f.waitReason("s", circusv1.QueueReason_QUEUE_REASON_NO_ASSIGNED_WORKER)
+	f.waitReason("s", circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE)
 	// The session leaves the queue without a Wake.
 	_, _, _, err := f.st.StopSession(t.Context(), "s", ms(f), "user")
 	must(t, err)
 	f.clk.Advance(sessions.ReasonRecheck - time.Second)
 	sessions.Fallback(f.svc, t.Context())
 	f.settle()
-	if r := f.reason("s"); r != circusv1.QueueReason_QUEUE_REASON_NO_ASSIGNED_WORKER {
+	if r := f.reason("s"); r != circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE {
 		t.Fatalf("a fresh reason was evaluated again: %v", r)
 	}
 	f.clk.Advance(time.Second)
@@ -540,26 +604,23 @@ func TestFallbackRederivesStaleReasons(t *testing.T) {
 	f.waitReason("s", 0)
 }
 
-// TestProviderChangeMovesOffer: an Offer to a worker the session's new
-// provider is not assigned to is withdrawn and the session offered to the
-// new provider's worker.
-func TestProviderChangeMovesOffer(t *testing.T) {
+// TestWorkerProviderChangeMovesOffer: an Offer to a worker that then
+// chooses a provider without the session's model is withdrawn, and the
+// session is offered to a worker whose new provider offers it.
+func TestWorkerProviderChangeMovesOffer(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
 	sessions.DisableFallback(f.svc)
-	a := f.provider(box, "a", 0, 0)
-	b := f.provider(box, "b", 0, 1)
+	other := f.storeProvider(box, "other", 0)
+	f.update(otherModels(other))
+	f.use(other.ID, 1)
 	c0, c1 := f.dial(0, "b0"), f.dial(1, "b1")
 	ev0, ev1 := f.attach(c0, 8), f.attach(c1, 8)
-	f.providerSession("s", a.ID, -1)
+	f.session("s", -1)
 	f.input("s", "1", store.InputNormal)
 	offerTo(t, ev0, "s")
-	set, err := f.st.SetSessionProvider(t.Context(), "s", b.ID, ms(f))
-	must(t, err)
-	if !set.Changed || set.Loss != nil {
-		t.Fatalf("change %+v", set)
-	}
-	f.svc.Wake("s")
+	f.use(other.ID, 0)
+	f.use(baseProvider, 1)
 	offerTo(t, ev1, "s")
 	wantRejected(t, call(t, c0, wc.Acquire("s", true)), circusv1.SessionReply_Rejected_CODE_NOT_OFFERED)
 	acquire(t, c1, "s")

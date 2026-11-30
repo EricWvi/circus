@@ -8,8 +8,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net/http"
-	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,7 +50,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 		t.Cleanup(cancel)
-		res, err := api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: project}))
+		res, err := api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: project, Config: sessionConfig()}))
 		must(t, err)
 		s := &sessionBrowser{t: t, ctx: ctx, api: api, id: res.Msg.GetSession().GetSessionId()}
 		t.Cleanup(func() {
@@ -670,30 +668,14 @@ func (c interruptClock) After(d time.Duration) <-chan time.Time {
 
 func browserClients(t *testing.T, h *harness) (circusv1connect.ProjectServiceClient, circusv1connect.SessionServiceClient) {
 	t.Helper()
-	jar, err := cookiejar.New(nil)
-	must(t, err)
-	httpClient := &http.Client{Jar: jar, Transport: http.DefaultTransport.(*http.Transport).Clone()}
-	t.Cleanup(httpClient.CloseIdleConnections)
-	ctx := testwait.Ctx(t)
-	_, err = circusv1connect.NewAuthServiceClient(httpClient, h.base).Login(ctx, connect.NewRequest(&pb.LoginRequest{
-		Email: enrollmentEmail, Password: enrollmentPassword,
-	}))
-	must(t, err)
-	return circusv1connect.NewProjectServiceClient(httpClient, h.base), circusv1connect.NewSessionServiceClient(httpClient, h.base)
+	c := h.browser()
+	return circusv1connect.NewProjectServiceClient(c, h.base), circusv1connect.NewSessionServiceClient(c, h.base)
 }
 
 // browserMachines is the Web user's MachineService.
 func browserMachines(t *testing.T, h *harness) circusv1connect.MachineServiceClient {
 	t.Helper()
-	jar, err := cookiejar.New(nil)
-	must(t, err)
-	httpClient := &http.Client{Jar: jar, Transport: http.DefaultTransport.(*http.Transport).Clone()}
-	t.Cleanup(httpClient.CloseIdleConnections)
-	_, err = circusv1connect.NewAuthServiceClient(httpClient, h.base).Login(testwait.Ctx(t), connect.NewRequest(&pb.LoginRequest{
-		Email: enrollmentEmail, Password: enrollmentPassword,
-	}))
-	must(t, err)
-	return circusv1connect.NewMachineServiceClient(httpClient, h.base)
+	return circusv1connect.NewMachineServiceClient(h.browser(), h.base)
 }
 
 func browserSessionAPI(t *testing.T, h *harness) (circusv1connect.SessionServiceClient, string) {

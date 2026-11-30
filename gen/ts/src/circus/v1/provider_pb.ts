@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/provider.proto.
  */
 export const file_circus_v1_provider: GenFile = /*@__PURE__*/
-  fileDesc("ChhjaXJjdXMvdjEvcHJvdmlkZXIucHJvdG8SCWNpcmN1cy52MSLvBQoIUHJvdmlkZXISEwoLcHJvdmlkZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRImCgRraW5kGAMgASgOMhguY2lyY3VzLnYxLlByb3ZpZGVyLktpbmQSLAoDYXBpGAQgASgLMh8uY2lyY3VzLnYxLlByb3ZpZGVyLkFwaUVuZHBvaW50EicKA2VudhgFIAMoCzIaLmNpcmN1cy52MS5Qcm92aWRlci5FbnZWYXISEgoKd29ya2VyX2lkcxgGIAMoCRIUCgxtYXhfc2Vzc2lvbnMYByABKA0SEgoKaXNfZGVmYXVsdBgIIAEoCBIXCg9sZWFzZWRfc2Vzc2lvbnMYCSABKA0SGgoSc2VjcmV0c191bnJlYWRhYmxlGAogASgIEhoKEmNyZWF0ZWRfYXRfdW5peF9tcxgLIAEoAxIaChJ1cGRhdGVkX2F0X3VuaXhfbXMYDCABKAMalgIKC0FwaUVuZHBvaW50EhAKCGJhc2VfdXJsGAEgASgJEjYKBnNjaGVtZRgCIAEoDjImLmNpcmN1cy52MS5Qcm92aWRlci5BcGlFbmRwb2ludC5TY2hlbWUSCwoDa2V5GAMgASgJEhEKCWtleV9sYXN0NBgEIAEoCRISCgpvcHVzX21vZGVsGAUgASgJEhQKDHNvbm5ldF9tb2RlbBgGIAEoCRITCgtoYWlrdV9tb2RlbBgHIAEoCRITCgtmYWJsZV9tb2RlbBgIIAEoCSJJCgZTY2hlbWUSFgoSU0NIRU1FX1VOU1BFQ0lGSUVEEAASFAoQU0NIRU1FX1hfQVBJX0tFWRABEhEKDVNDSEVNRV9CRUFSRVIQAhpJCgZFbnZWYXISDAoEbmFtZRgBIAEoCRISCgV2YWx1ZRgCIAEoCUgAiAEBEhMKC3ZhbHVlX2xhc3Q0GAMgASgJQggKBl92YWx1ZSIyCgRLaW5kEhQKEEtJTkRfVU5TUEVDSUZJRUQQABIUChBLSU5EX0NMQVVERV9DT0RFEAEiPgoVQ3JlYXRlUHJvdmlkZXJSZXF1ZXN0EiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyIj8KFkNyZWF0ZVByb3ZpZGVyUmVzcG9uc2USJQoIcHJvdmlkZXIYASABKAsyEy5jaXJjdXMudjEuUHJvdmlkZXIiFgoUTGlzdFByb3ZpZGVyc1JlcXVlc3QiPwoVTGlzdFByb3ZpZGVyc1Jlc3BvbnNlEiYKCXByb3ZpZGVycxgBIAMoCzITLmNpcmN1cy52MS5Qcm92aWRlciIpChJHZXRQcm92aWRlclJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiPAoTR2V0UHJvdmlkZXJSZXNwb25zZRIlCghwcm92aWRlchgBIAEoCzITLmNpcmN1cy52MS5Qcm92aWRlciKIAQoVVXBkYXRlUHJvdmlkZXJSZXF1ZXN0EiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyEigKG2V4cGVjdGVkX3VwZGF0ZWRfYXRfdW5peF9tcxgCIAEoA0gAiAEBQh4KHF9leHBlY3RlZF91cGRhdGVkX2F0X3VuaXhfbXMiPwoWVXBkYXRlUHJvdmlkZXJSZXNwb25zZRIlCghwcm92aWRlchgBIAEoCzITLmNpcmN1cy52MS5Qcm92aWRlciIsChVEZWxldGVQcm92aWRlclJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiGAoWRGVsZXRlUHJvdmlkZXJSZXNwb25zZTK4AwoPUHJvdmlkZXJTZXJ2aWNlElUKDkNyZWF0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLkNyZWF0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5DcmVhdGVQcm92aWRlclJlc3BvbnNlElIKDUxpc3RQcm92aWRlcnMSHy5jaXJjdXMudjEuTGlzdFByb3ZpZGVyc1JlcXVlc3QaIC5jaXJjdXMudjEuTGlzdFByb3ZpZGVyc1Jlc3BvbnNlEkwKC0dldFByb3ZpZGVyEh0uY2lyY3VzLnYxLkdldFByb3ZpZGVyUmVxdWVzdBoeLmNpcmN1cy52MS5HZXRQcm92aWRlclJlc3BvbnNlElUKDlVwZGF0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLlVwZGF0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5VcGRhdGVQcm92aWRlclJlc3BvbnNlElUKDkRlbGV0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLkRlbGV0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5EZWxldGVQcm92aWRlclJlc3BvbnNlQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z");
+  fileDesc("ChhjaXJjdXMvdjEvcHJvdmlkZXIucHJvdG8SCWNpcmN1cy52MSL9BQoIUHJvdmlkZXISEwoLcHJvdmlkZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRImCgRraW5kGAMgASgOMhguY2lyY3VzLnYxLlByb3ZpZGVyLktpbmQSLAoDYXBpGAQgASgLMh8uY2lyY3VzLnYxLlByb3ZpZGVyLkFwaUVuZHBvaW50EicKA2VudhgFIAMoCzIaLmNpcmN1cy52MS5Qcm92aWRlci5FbnZWYXISEgoKd29ya2VyX2lkcxgGIAMoCRIUCgxtYXhfc2Vzc2lvbnMYByABKA0SFwoPbGVhc2VkX3Nlc3Npb25zGAkgASgNEhoKEnNlY3JldHNfdW5yZWFkYWJsZRgKIAEoCBIaChJjcmVhdGVkX2F0X3VuaXhfbXMYCyABKAMSGgoSdXBkYXRlZF9hdF91bml4X21zGAwgASgDEg4KBm1vZGVscxgNIAMoCRqWAgoLQXBpRW5kcG9pbnQSEAoIYmFzZV91cmwYASABKAkSNgoGc2NoZW1lGAIgASgOMiYuY2lyY3VzLnYxLlByb3ZpZGVyLkFwaUVuZHBvaW50LlNjaGVtZRILCgNrZXkYAyABKAkSEQoJa2V5X2xhc3Q0GAQgASgJEhIKCm9wdXNfbW9kZWwYBSABKAkSFAoMc29ubmV0X21vZGVsGAYgASgJEhMKC2hhaWt1X21vZGVsGAcgASgJEhMKC2ZhYmxlX21vZGVsGAggASgJIkkKBlNjaGVtZRIWChJTQ0hFTUVfVU5TUEVDSUZJRUQQABIUChBTQ0hFTUVfWF9BUElfS0VZEAESEQoNU0NIRU1FX0JFQVJFUhACGkkKBkVudlZhchIMCgRuYW1lGAEgASgJEhIKBXZhbHVlGAIgASgJSACIAQESEwoLdmFsdWVfbGFzdDQYAyABKAlCCAoGX3ZhbHVlIjIKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEhQKEEtJTkRfQ0xBVURFX0NPREUQAUoECAgQCVIKaXNfZGVmYXVsdCI+ChVDcmVhdGVQcm92aWRlclJlcXVlc3QSJQoIcHJvdmlkZXIYASABKAsyEy5jaXJjdXMudjEuUHJvdmlkZXIiPwoWQ3JlYXRlUHJvdmlkZXJSZXNwb25zZRIlCghwcm92aWRlchgBIAEoCzITLmNpcmN1cy52MS5Qcm92aWRlciIWChRMaXN0UHJvdmlkZXJzUmVxdWVzdCI/ChVMaXN0UHJvdmlkZXJzUmVzcG9uc2USJgoJcHJvdmlkZXJzGAEgAygLMhMuY2lyY3VzLnYxLlByb3ZpZGVyIikKEkdldFByb3ZpZGVyUmVxdWVzdBITCgtwcm92aWRlcl9pZBgBIAEoCSI8ChNHZXRQcm92aWRlclJlc3BvbnNlEiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyIogBChVVcGRhdGVQcm92aWRlclJlcXVlc3QSJQoIcHJvdmlkZXIYASABKAsyEy5jaXJjdXMudjEuUHJvdmlkZXISKAobZXhwZWN0ZWRfdXBkYXRlZF9hdF91bml4X21zGAIgASgDSACIAQFCHgocX2V4cGVjdGVkX3VwZGF0ZWRfYXRfdW5peF9tcyI/ChZVcGRhdGVQcm92aWRlclJlc3BvbnNlEiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyIiwKFURlbGV0ZVByb3ZpZGVyUmVxdWVzdBITCgtwcm92aWRlcl9pZBgBIAEoCSIYChZEZWxldGVQcm92aWRlclJlc3BvbnNlMrgDCg9Qcm92aWRlclNlcnZpY2USVQoOQ3JlYXRlUHJvdmlkZXISIC5jaXJjdXMudjEuQ3JlYXRlUHJvdmlkZXJSZXF1ZXN0GiEuY2lyY3VzLnYxLkNyZWF0ZVByb3ZpZGVyUmVzcG9uc2USUgoNTGlzdFByb3ZpZGVycxIfLmNpcmN1cy52MS5MaXN0UHJvdmlkZXJzUmVxdWVzdBogLmNpcmN1cy52MS5MaXN0UHJvdmlkZXJzUmVzcG9uc2USTAoLR2V0UHJvdmlkZXISHS5jaXJjdXMudjEuR2V0UHJvdmlkZXJSZXF1ZXN0Gh4uY2lyY3VzLnYxLkdldFByb3ZpZGVyUmVzcG9uc2USVQoOVXBkYXRlUHJvdmlkZXISIC5jaXJjdXMudjEuVXBkYXRlUHJvdmlkZXJSZXF1ZXN0GiEuY2lyY3VzLnYxLlVwZGF0ZVByb3ZpZGVyUmVzcG9uc2USVQoORGVsZXRlUHJvdmlkZXISIC5jaXJjdXMudjEuRGVsZXRlUHJvdmlkZXJSZXF1ZXN0GiEuY2lyY3VzLnYxLkRlbGV0ZVByb3ZpZGVyUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
 
 /**
  * @generated from message circus.v1.Provider
@@ -47,9 +47,9 @@ export type Provider = Message<"circus.v1.Provider"> & {
   env: Provider_EnvVar[];
 
   /**
-   * Workers of the user that may run sessions with this provider, at most
-   * 256, distinct. A session with this provider is offered only to these
-   * workers. Deleted workers are dropped from the list.
+   * Output only: the workers whose agent of this provider's kind uses it
+   * (MachineService.SetWorkerAgentProvider), ordered by worker id. Ignored
+   * in requests.
    *
    * @generated from field: repeated string worker_ids = 6;
    */
@@ -62,14 +62,6 @@ export type Provider = Message<"circus.v1.Provider"> & {
    * @generated from field: uint32 max_sessions = 7;
    */
   maxSessions: number;
-
-  /**
-   * The user's default provider, used by a new session when neither the
-   * request nor its project names one. At most one provider of a user.
-   *
-   * @generated from field: bool is_default = 8;
-   */
-  isDefault: boolean;
 
   /**
    * Output only: sessions with this provider holding a lease now.
@@ -93,13 +85,25 @@ export type Provider = Message<"circus.v1.Provider"> & {
   createdAtUnixMs: bigint;
 
   /**
-   * The version of every field except leased_sessions and
-   * secrets_unreadable; moves forward on each change that changes
-   * something.
+   * The version of every field except worker_ids, leased_sessions,
+   * secrets_unreadable and models; moves forward on each change that
+   * changes something.
    *
    * @generated from field: int64 updated_at_unix_ms = 12;
    */
   updatedAtUnixMs: bigint;
+
+  /**
+   * Output only: the models this provider offers, the values a session's
+   * SessionConfig.model may take to run with it. For each of the fable,
+   * opus, sonnet and haiku aliases in that order: the configured model id
+   * (api.fable_model ...), else the alias itself ("fable", "opus",
+   * "sonnet", "haiku"), which Claude Code resolves to its default model.
+   * Distinct, first occurrence kept.
+   *
+   * @generated from field: repeated string models = 13;
+   */
+  models: string[];
 };
 
 /**
@@ -380,11 +384,10 @@ export const GetProviderResponseSchema: GenMessage<GetProviderResponse> = /*@__P
  * UpdateProviderRequest replaces the provider's fields with provider's. An
  * empty api.key keeps the stored key. env replaces the list; a variable
  * without a value keeps the value stored under the same name
- * (INVALID_ARGUMENT when there is none). Setting is_default makes this the
- * user's default and clears it elsewhere; clearing it leaves the user
- * without a default. Changes reach a session's CLI the next time a worker
- * starts one; running CLIs keep the environment they started with.
- * Lowering max_sessions or removing a worker revokes no lease.
+ * (INVALID_ARGUMENT when there is none). worker_ids is ignored. Changes
+ * reach a session's CLI the next time a worker starts one; running CLIs
+ * keep the environment they started with. Lowering max_sessions or
+ * changing the models revokes no lease.
  *
  * @generated from message circus.v1.UpdateProviderRequest
  */
@@ -462,7 +465,10 @@ export const DeleteProviderResponseSchema: GenMessage<DeleteProviderResponse> = 
 /**
  * ProviderService manages the signed-in browser user's model providers: the
  * credentials and environment a worker gives Claude Code when it starts the
- * CLI for a session (see worker_link GetLaunchEnv).
+ * CLI for a session (see worker_link GetLaunchEnv). A provider is plain
+ * configuration: a worker's agent uses one provider at a time, chosen with
+ * MachineService.SetWorkerAgentProvider; a session chooses a model, not a
+ * provider.
  *
  * Every call needs a browser session cookie (UNAUTHENTICATED without one)
  * and is refused with PERMISSION_DENIED when its Origin header differs from
@@ -471,8 +477,7 @@ export const DeleteProviderResponseSchema: GenMessage<DeleteProviderResponse> = 
  * field violation naming the field: "name", "kind", "api", "api.base_url",
  * "api.scheme", "api.key", "api.fable_model", "api.opus_model",
  * "api.sonnet_model", "api.haiku_model", "env", "env[i].name",
- * "env[i].value", "worker_ids", "worker_ids[i]", "max_sessions" or
- * "provider_id". A name another of the
+ * "env[i].value", "max_sessions" or "provider_id". A name another of the
  * user's providers already has is ALREADY_EXISTS with field "name". A user
  * has at most 32 providers; a create past that is RESOURCE_EXHAUSTED.
  *
@@ -518,12 +523,9 @@ export const ProviderService: GenService<{
     output: typeof UpdateProviderResponseSchema;
   },
   /**
-   * Refused with FAILED_PRECONDITION while a session using the provider
-   * holds a lease. Otherwise the provider is deleted, and sessions,
-   * projects and the user default that named it keep naming it: such a
-   * session stays queued (QUEUE_REASON_PROVIDER_DELETED) until the user
-   * picks another provider with UpdateSession. A project default or user
-   * default naming a deleted provider resolves as unset.
+   * Refused with FAILED_PRECONDITION while a worker's agent uses the
+   * provider (worker_ids is not empty) or a session holds a lease with it:
+   * the user first chooses another provider for those workers.
    *
    * @generated from rpc circus.v1.ProviderService.DeleteProvider
    */

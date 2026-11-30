@@ -165,7 +165,7 @@ func TestWorkspaceSchedulingGate(t *testing.T) {
 	must(t, err)
 	_, err = f.st.CreateSession(ctx, store.Session{
 		ID: "blocked", ClientRequestID: "blocked", ClaudeSessionID: "workspace-claude",
-		UserID: f.user.ID, ProjectID: w.ProjectID, DefaultDeviceID: f.device.ID, CreatedAt: ms(f), Workspace: true,
+		UserID: f.user.ID, ProjectID: w.ProjectID, DefaultDeviceID: f.device.ID, Model: "m", CreatedAt: ms(f), Workspace: true,
 	}, []store.SessionCwd{{DeviceID: f.device.ID, Cwd: store.DefaultWorkspacePath(w.ProjectID)}}, 10)
 	must(t, err)
 	f.input("blocked", "message", store.InputNormal)

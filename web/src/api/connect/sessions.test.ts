@@ -65,7 +65,9 @@ describe("the Connect session client", () => {
       device: "box",
       cwd: "/src",
       permissionMode: "auto",
-      providerId: "",
+      agent: "claude_code",
+      model: "",
+      effort: "",
       queueReason: "unspecified",
       workerDisconnectedAtUnixMs: 0,
     })
@@ -188,8 +190,8 @@ describe("the Connect session client", () => {
     expect(kinds).toEqual(["worker"])
   })
 
-  it("maps the provider and why a queued session waits; a newer reason reads as none", async () => {
-    const queued = { ...protoSession, state: Session_State.QUEUED, providerId: "prov-1" }
+  it("maps why a queued session waits; a newer reason reads as none", async () => {
+    const queued = { ...protoSession, state: Session_State.QUEUED }
     const client = sessions({
       listSessions: () => ({
         sessions: [
@@ -197,39 +199,54 @@ describe("the Connect session client", () => {
           { ...queued, sessionId: "s2", queueReason: QueueReason.PROVIDER_SECRETS_UNREADABLE },
           { ...queued, sessionId: "s3", queueReason: 99 as QueueReason },
           { ...queued, sessionId: "s4", queueReason: QueueReason.AGENT_NOT_INSTALLED },
+          { ...queued, sessionId: "s5", queueReason: QueueReason.NO_PROVIDER },
+          { ...queued, sessionId: "s6", queueReason: QueueReason.MODEL_UNAVAILABLE },
         ],
         nextPageToken: "",
       }),
     })
     const list = await client.listSessions({})
-    expect(list.map((s) => [s.providerId, s.queueReason])).toEqual([
-      ["prov-1", "provider_full"],
-      ["prov-1", "provider_secrets_unreadable"],
-      ["prov-1", "unspecified"],
-      ["prov-1", "agent_not_installed"],
+    expect(list.map((s) => s.queueReason)).toEqual([
+      "provider_full",
+      "provider_secrets_unreadable",
+      "unspecified",
+      "agent_not_installed",
+      "no_provider",
+      "model_unavailable",
     ])
   })
 
-  it("sends a provider for a new session only when one is chosen, and changes it with UpdateSession", async () => {
-    const created: (string | undefined)[] = []
-    const updates: { title?: string; providerId?: string }[] = []
+  it("sends a new session's model and effort in its config, and changes them with UpdateSession", async () => {
+    const created: unknown[] = []
+    const updates: unknown[] = []
     const client = sessions({
       createSession: (req) => {
-        created.push(req.providerId)
-        return { session: { ...protoSession, config: { defaultDevice: "box", cwds: [] } } }
+        created.push([req.config?.model, req.config?.effort])
+        const config = { defaultDevice: "box", cwds: [], model: req.config?.model ?? "", effort: req.config?.effort ?? "" }
+        return { session: { ...protoSession, config } }
       },
       updateSession: (req) => {
-        updates.push({ title: req.title, providerId: req.providerId })
-        return { ...protoSession, providerId: req.providerId ?? "", config: { defaultDevice: "box", cwds: [] } }
+        updates.push({ title: req.title, model: req.model, effort: req.effort })
+        return { ...protoSession, config: { defaultDevice: "box", cwds: [], model: req.model ?? "opus", effort: req.effort ?? "" } }
       },
     })
-    await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k1" })
-    await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", providerId: "" })
-    await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k3", providerId: "prov-1" })
-    expect(created).toEqual([undefined, "", "prov-1"])
-    const session = await client.updateSession({ sessionId: "s1", providerId: "" })
-    expect(updates).toEqual([{ title: undefined, providerId: "" }])
-    expect(session.providerId).toBe("")
+    const first = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k1", model: "opus" })
+    expect([first.agent, first.model, first.effort]).toEqual(["claude_code", "opus", ""])
+    await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", model: "glm-5", effort: "xhigh" })
+    expect(created).toEqual([
+      ["opus", ""],
+      ["glm-5", "xhigh"],
+    ])
+    const session = await client.updateSession({ sessionId: "s1", effort: "max" })
+    expect(updates).toEqual([{ title: undefined, model: undefined, effort: "max" }])
+    expect([session.model, session.effort]).toEqual(["opus", "max"])
+  })
+
+  it("reads an effort this client doesn't know as the default", async () => {
+    const client = sessions({
+      getSession: () => ({ ...protoSession, config: { defaultDevice: "box", cwds: [], model: "opus", effort: "ultra" } }),
+    })
+    expect((await client.getSession({ sessionId: "s1" })).effort).toBe("")
   })
 
   it("sends the permission mode in the config, and reads a session's mode (auto when none)", async () => {
@@ -242,10 +259,10 @@ describe("the Connect session client", () => {
         }
       },
     })
-    expect((await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k1" })).permissionMode).toBe("auto")
-    const edits = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", permissionMode: "acceptEdits" })
+    expect((await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k1", model: "opus" })).permissionMode).toBe("auto")
+    const edits = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k2", model: "opus", permissionMode: "acceptEdits" })
     expect(edits.permissionMode).toBe("acceptEdits")
-    expect(modes).toEqual([undefined, "acceptEdits"])
+    expect(modes).toEqual(["", "acceptEdits"])
   })
 
   it("follows list pages to the end", async () => {
@@ -275,9 +292,9 @@ describe("the Connect session client", () => {
         return { session: { ...protoSession, config: { defaultDevice: "box", cwds: [{ device: "box", cwd: "/src" }] } } }
       },
     })
-    const created = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "key-1" })
+    const created = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "key-1", model: "opus" })
     expect(created).toMatchObject({ sessionId: "s1", device: "box", cwd: "/src" })
-    await expect(client.createSession({ projectId: "p1", locationIndex: 1, clientRequestId: "key-1" })).rejects.toMatchObject({
+    await expect(client.createSession({ projectId: "p1", locationIndex: 1, clientRequestId: "key-1", model: "opus" })).rejects.toMatchObject({
       code: "already_exists",
     })
     expect(seen).toEqual([

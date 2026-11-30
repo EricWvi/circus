@@ -171,6 +171,20 @@ export function formatBytes(bytes: number, language: string = currentLanguage())
   }).format(value)
 }
 
+/** Agents that run with a provider the user chooses per worker: only Claude Code so far. */
+export const hasProviders = (agent: AgentKind) => agent === "claude_code"
+
+/**
+ * The worker's agent is one whose provider matters: it has providers, and
+ * the user wants it installed (an installed one that isn't wanted is being
+ * uninstalled).
+ */
+export const usesProvider = (a: Pick<WorkerAgent, "agent" | "wanted">) => hasProviders(a.agent) && a.wanted
+
+/** The worker's agent can't run sessions for want of a provider: it uses one, and none was ever chosen. */
+export const needsProvider = (a: Pick<WorkerAgent, "agent" | "wanted" | "providerId">) =>
+  usesProvider(a) && a.providerId === ""
+
 /** The worker has the agent installed at its target version, so sessions can run on it. */
 export const runsAgent = (worker: Pick<Worker, "agents">, agent: AgentKind = DEFAULT_AGENT) =>
   agentOf(worker, agent)?.state === "installed"

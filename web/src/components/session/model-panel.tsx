@@ -1,0 +1,255 @@
+import { TriangleAlertIcon } from "lucide-react"
+import { RadioGroup as RadioGroupPrimitive } from "radix-ui"
+import { useId, type ReactNode } from "react"
+import { Trans, useTranslation } from "react-i18next"
+import { Link } from "react-router"
+
+import type { AgentKind, Effort } from "@/api/types"
+import { DisabledReason } from "@/components/disabled-reason"
+import { AgentMark } from "@/components/model-providers/provider-agent"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { useOverlayFocus } from "@/hooks/use-overlay-focus"
+import { AGENT_KINDS } from "@/lib/agents"
+import { EFFORTS, isModelAlias, modelDisplayName } from "@/lib/models"
+import { cn } from "@/lib/utils"
+
+/** An effort's label; the CLI's default is "default". */
+function useEffortName() {
+  const { t } = useTranslation()
+  return (effort: Effort) => t(`models.efforts.${effort === "" ? "default" : effort}`)
+}
+
+const ITEM_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+
+/**
+ * The agent, model and effort of a session, in the composer's bottom left:
+ * a quiet trigger with the agent's mark, the model and the effort (left
+ * out while it is the default), opening one popover with the agents (only
+ * when there is more than one), the models and the efforts. `models` is
+ * what the session can choose from; `model` is kept and shown, marked as
+ * not offered, when the list lacks it. With no models the trigger says so,
+ * and the popover says how to get some.
+ */
+export function ModelPanel({
+  agent,
+  model,
+  effort,
+  models,
+  disabledReason = null,
+  note,
+  open,
+  onOpenChange,
+  onModelChange,
+  onEffortChange,
+  onAgentChange,
+}: {
+  agent: AgentKind
+  /** Empty while there is none. */
+  model: string
+  effort: Effort
+  models: readonly string[]
+  /** Why nothing can be chosen now; null when it can. */
+  disabledReason?: string | null
+  /** A line under the choices, such as when a change applies. */
+  note?: string
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  onModelChange: (model: string) => void
+  onEffortChange: (effort: Effort) => void
+  onAgentChange?: (agent: AgentKind) => void
+}) {
+  const { t } = useTranslation()
+  const effortName = useEffortName()
+  const { triggerRef, onOpenChange: overlayOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
+  const id = useId()
+  const none = model === "" && models.length === 0
+  const listed = model !== "" && !models.includes(model) ? [model, ...models] : models
+  const label = none ? t("models.noModels") : modelDisplayName(model)
+  const summary = effort === "" ? label : `${label} · ${effortName(effort)}`
+  // How to get models: on Devices, where workers get Claude Code and a provider.
+  const noModels = (
+    <p className="px-1.5 pb-1 text-xs text-muted-foreground" data-no-models>
+      <Trans
+        i18nKey="models.noModelsHint"
+        components={{
+          devices: (
+            <Link
+              to="/devices"
+              className="rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+            />
+          ),
+        }}
+      />
+    </p>
+  )
+
+  return (
+    <Popover
+      // Never open while a change isn't allowed, even for a moment.
+      open={open === undefined ? undefined : open && disabledReason === null}
+      onOpenChange={(next) => {
+        overlayOpenChange(next)
+        onOpenChange?.(next)
+      }}
+    >
+      <DisabledReason reason={disabledReason} className="min-w-0">
+        <PopoverTrigger asChild>
+          <button
+            ref={triggerRef}
+            type="button"
+            disabled={disabledReason !== null}
+            aria-label={t("models.triggerLabel", { model: label, effort: effortName(effort) })}
+            data-model-panel-trigger
+            className={cn(
+              "flex h-8 max-w-full min-w-0 items-center gap-2 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 dark:hover:bg-muted/50",
+              ITEM_FOCUS,
+            )}
+          >
+            <AgentMark agent={agent} className="size-3.5" />
+            {none && <TriangleAlertIcon className="size-3.5 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden />}
+            <span className="truncate">{summary}</span>
+          </button>
+        </PopoverTrigger>
+      </DisabledReason>
+      <PopoverContent
+        align="start"
+        side="top"
+        className="w-[22rem] max-w-[calc(100vw-2rem)] gap-3 p-2"
+        onCloseAutoFocus={onCloseAutoFocus}
+        aria-label={t("models.label")}
+      >
+        {AGENT_KINDS.length > 1 && (
+          <Section title={t("models.agent")} id={`${id}-agent`}>
+            <RadioGroupPrimitive.Root
+              aria-labelledby={`${id}-agent`}
+              value={agent}
+              onValueChange={(v) => {
+                const next = AGENT_KINDS.find((a) => a === v)
+                if (next) onAgentChange?.(next)
+              }}
+              className="flex flex-wrap gap-1"
+            >
+              {AGENT_KINDS.map((a) => (
+                <RadioGroupPrimitive.Item
+                  key={a}
+                  value={a}
+                  className={cn(
+                    "flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs data-[state=checked]:border-foreground/40 data-[state=checked]:bg-muted",
+                    ITEM_FOCUS,
+                  )}
+                >
+                  <AgentMark agent={a} className="size-3.5" />
+                  {t(`devices.agents.names.${a}`)}
+                </RadioGroupPrimitive.Item>
+              ))}
+            </RadioGroupPrimitive.Root>
+          </Section>
+        )}
+
+        <Section title={t("models.model")} id={`${id}-model`}>
+          {listed.length === 0 ? (
+            noModels
+          ) : (
+            <RadioGroupPrimitive.Root
+              aria-labelledby={`${id}-model`}
+              value={model}
+              onValueChange={onModelChange}
+              className="flex max-h-60 flex-col overflow-y-auto"
+            >
+              {listed.map((m) => {
+                const offered = models.includes(m)
+                return (
+                  <RadioGroupPrimitive.Item
+                    key={m}
+                    value={m}
+                    disabled={!offered}
+                    data-model={m}
+                    className={cn(
+                      "group flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs hover:bg-muted disabled:pointer-events-none data-[state=checked]:bg-muted",
+                      ITEM_FOCUS,
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className="size-1.5 shrink-0 rounded-full bg-transparent group-data-[state=checked]:bg-foreground"
+                    />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className={cn("truncate", isModelAlias(m) ? "font-medium" : "font-mono")}>{modelDisplayName(m)}</span>
+                      {!offered ? (
+                        <span className="text-destructive">{t("models.unavailable")}</span>
+                      ) : (
+                        isModelAlias(m) && <span className="text-muted-foreground">{t("models.aliasHint")}</span>
+                      )}
+                    </span>
+                  </RadioGroupPrimitive.Item>
+                )
+              })}
+            </RadioGroupPrimitive.Root>
+          )}
+          {listed.length > 0 && models.length === 0 && noModels}
+        </Section>
+
+        <Section title={t("models.effort")} id={`${id}-effort`}>
+          <RadioGroupPrimitive.Root
+            aria-labelledby={`${id}-effort`}
+            orientation="horizontal"
+            value={effort === "" ? "default" : effort}
+            onValueChange={(v) => {
+              const next = EFFORTS.find((e) => (e === "" ? "default" : e) === v)
+              if (next !== undefined) onEffortChange(next)
+            }}
+            className="flex gap-px overflow-hidden rounded-md border bg-border"
+          >
+            {EFFORTS.map((e) => (
+              <RadioGroupPrimitive.Item
+                key={e === "" ? "default" : e}
+                value={e === "" ? "default" : e}
+                data-effort={e === "" ? "default" : e}
+                className={cn(
+                  "h-7 min-w-0 flex-auto truncate bg-popover px-1 text-xs text-muted-foreground hover:text-foreground data-[state=checked]:bg-muted data-[state=checked]:font-medium data-[state=checked]:text-foreground focus-visible:ring-inset",
+                  ITEM_FOCUS,
+                )}
+              >
+                {effortName(e)}
+              </RadioGroupPrimitive.Item>
+            ))}
+          </RadioGroupPrimitive.Root>
+        </Section>
+
+        {note && <p className="px-1.5 text-xs text-muted-foreground">{note}</p>}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/**
+ * In the panel's place when the workers or the providers couldn't be read:
+ * the models can't be known. Its button reads them again.
+ */
+export function ModelsLoadFailed({ onRetry }: { onRetry: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <span role="status" className="flex h-8 min-w-0 items-center gap-2 px-2 text-xs text-muted-foreground" data-models-failed>
+      <TriangleAlertIcon className="size-3.5 shrink-0 text-destructive" aria-hidden />
+      <span className="truncate">{t("models.loadFailed")}</span>
+      <button
+        type="button"
+        className="shrink-0 rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+        onClick={onRetry}
+      >
+        {t("common.tryAgain")}
+      </button>
+    </span>
+  )
+}
+
+function Section({ title, id, children }: { title: string; id: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <p id={id} className="px-1.5 pt-0.5 text-xs font-medium text-muted-foreground">
+        {title}
+      </p>
+      {children}
+    </div>
+  )
+}

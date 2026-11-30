@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
@@ -16,9 +15,10 @@ import (
 )
 
 // ProviderService request and response limits. The largest request is a
-// provider with a 4 KiB key, 64 KiB of variables and 256 worker ids, each
-// byte up to six in JSON; the largest response is ListProviders: 32
-// providers, each with variable names, workers and URLs but no secrets.
+// provider with a 4 KiB key and 64 KiB of variables, each byte up to six
+// in JSON (worker ids are ignored); the largest response is
+// ListProviders: 32 providers, each with variable names, workers, models
+// and URLs but no secrets.
 const (
 	maxProviderRequestBytes  = 1 << 20
 	maxProviderResponseBytes = 8 << 20
@@ -39,13 +39,14 @@ type Scheduler interface {
 	// lost its last connection (Unix ms), 0 while it is connected, without
 	// a lease, or unknown.
 	WorkerDisconnectedAt(sessionID string) int64
-	// ProviderChanged re-evaluates the queued sessions of a provider that
-	// changed or was deleted.
-	ProviderChanged(userID, providerID string)
-	// RefreshWorkerAgents applies a change of the user's wishes for a
-	// worker's agents: the worker gets them at once (AgentsWanted) and its
-	// sessions are offered or withdrawn as its agents now allow; a failed
-	// read is retried in the background.
+	// ProvidersChanged re-evaluates the user's queued sessions after one
+	// of the user's providers was created, changed or deleted.
+	ProvidersChanged(userID string)
+	// RefreshWorkerAgents applies a change of the user's wishes or
+	// provider choices for a worker's agents: the worker gets the wishes
+	// at once (AgentsWanted) and its sessions are offered or withdrawn as
+	// its agents and their providers now allow; a failed read is retried
+	// in the background.
 	RefreshWorkerAgents(ctx context.Context, workerID string) error
 }
 
@@ -53,7 +54,7 @@ type noScheduler struct{}
 
 func (noScheduler) QueueReason(string) circusv1.QueueReason           { return 0 }
 func (noScheduler) WorkerDisconnectedAt(string) int64                 { return 0 }
-func (noScheduler) ProviderChanged(string, string)                    {}
+func (noScheduler) ProvidersChanged(string)                           {}
 func (noScheduler) RefreshWorkerAgents(context.Context, string) error { return nil }
 
 // providerIDArg checks a request's provider id. An empty one is NOT_FOUND
@@ -84,7 +85,7 @@ func (s *Service) protoProvider(p store.Provider) *circusv1.Provider {
 			BaseUrl: p.BaseURL, Scheme: protoScheme(p.Scheme), KeyLast4: p.KeyLast4,
 			FableModel: p.FableModel, OpusModel: p.OpusModel, SonnetModel: p.SonnetModel, HaikuModel: p.HaikuModel,
 		},
-		WorkerIds: append([]string{}, p.WorkerIDs...), MaxSessions: uint32(max(p.MaxSessions, 0)), IsDefault: p.IsDefault,
+		WorkerIds: append([]string{}, p.WorkerIDs...), MaxSessions: uint32(max(p.MaxSessions, 0)), Models: p.Models(),
 		LeasedSessions: uint32(max(p.LeasedSessions, 0)), SecretsUnreadable: !s.secrets.Readable(p),
 		CreatedAtUnixMs: p.CreatedAt, UpdatedAtUnixMs: p.UpdatedAt,
 	}
@@ -291,12 +292,12 @@ func isHex(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' ||
 // checkModel returns why m may not be an alias model id, or "".
 func checkModel(m string) string {
 	switch {
+	case m == "" || store.ValidModel(m):
+		return ""
 	case len(m) > store.MaxProviderModelBytes:
 		return "model id is longer than 256 bytes"
-	case strings.ContainsFunc(m, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }):
-		return "model id has whitespace or control characters"
 	}
-	return ""
+	return "model id has whitespace or control characters"
 }
 
 // checkKey returns why a nonempty key is refused, or "": longer than
@@ -398,31 +399,6 @@ func (s *Service) checkProvider(ctx context.Context, u store.User, m *circusv1.P
 			return in, invalidField("env", problem)
 		}
 	}
-	if len(m.GetWorkerIds()) > store.MaxProviderWorkers {
-		return in, invalidField("worker_ids", fmt.Sprintf("at most %d workers", store.MaxProviderWorkers))
-	}
-	var workers map[string]bool
-	if len(m.GetWorkerIds()) > 0 {
-		list, err := s.st.ListIdentities(ctx, store.KindWorker, u.ID)
-		if err != nil {
-			return in, s.internal(ctx, "list workers", err)
-		}
-		workers = make(map[string]bool, len(list))
-		for _, w := range list {
-			workers[w.ID] = true
-		}
-	}
-	listed := make(map[string]bool, len(m.GetWorkerIds()))
-	for i, w := range m.GetWorkerIds() {
-		field := fmt.Sprintf("worker_ids[%d]", i)
-		if !workers[w] {
-			return in, invalidField(field, "unknown worker")
-		}
-		if listed[w] {
-			return in, invalidField(field, "worker is listed twice")
-		}
-		listed[w] = true
-	}
 	if m.GetMaxSessions() > store.MaxProviderMaxSessions {
 		return in, invalidField("max_sessions", fmt.Sprintf("max sessions is at most %d", store.MaxProviderMaxSessions))
 	}
@@ -430,8 +406,8 @@ func (s *Service) checkProvider(ctx context.Context, u store.User, m *circusv1.P
 	in.p = store.Provider{
 		UserID: u.ID, Name: name, Kind: store.ProviderKindClaudeCode, BaseURL: api.GetBaseUrl(), Scheme: scheme,
 		FableModel: api.GetFableModel(), OpusModel: api.GetOpusModel(), SonnetModel: api.GetSonnetModel(),
-		HaikuModel: api.GetHaikuModel(),
-		WorkerIDs:  append([]string{}, m.GetWorkerIds()...), MaxSessions: int(m.GetMaxSessions()), IsDefault: m.GetIsDefault(),
+		HaikuModel:  api.GetHaikuModel(),
+		MaxSessions: int(m.GetMaxSessions()),
 	}
 	return in, nil
 }
@@ -505,15 +481,11 @@ func (s *Service) seal(id string, in providerInput, old providers.Secrets, oldSe
 // providerError maps the error of a provider write.
 func (s *Service) providerError(ctx context.Context, op string, err error) error {
 	var ce *connect.Error
-	var we *store.ProviderWorkerError
 	switch {
 	case errors.As(err, &ce):
 		return ce
 	case ctx.Err() != nil:
 		return s.internal(ctx, op, err)
-	case errors.As(err, &we):
-		// The worker was deleted after the request was checked.
-		return invalidField(fmt.Sprintf("worker_ids[%d]", we.Index), "unknown worker")
 	case errors.Is(err, store.ErrExists):
 		return fieldError(connect.CodeAlreadyExists, "name", "a provider with this name already exists")
 	case errors.Is(err, store.ErrProviderStale):
@@ -521,7 +493,8 @@ func (s *Service) providerError(ctx context.Context, op string, err error) error
 	case errors.Is(err, store.ErrLimit):
 		return connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("at most %d providers", store.MaxProvidersPerUser))
 	case errors.Is(err, store.ErrProviderInUse):
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New("a session using this provider holds a lease; stop it or wait until it is released"))
+		return connect.NewError(connect.CodeFailedPrecondition,
+			errors.New("a worker uses this provider, or a session holds a lease with it; choose another provider for those workers first"))
 	case errors.Is(err, store.ErrNotFound):
 		return connect.NewError(connect.CodeNotFound, errProviderNotFound)
 	}
@@ -551,6 +524,9 @@ func (s *Service) CreateProvider(ctx context.Context, req *connect.Request[circu
 	if err != nil {
 		return nil, s.providerError(ctx, "create provider", err)
 	}
+	// No worker uses it yet; the user's queued sessions are evaluated
+	// again all the same (a simple rescan).
+	s.scheduler.ProvidersChanged(u.ID)
 	return connect.NewResponse(&circusv1.CreateProviderResponse{Provider: s.protoProvider(got)}), nil
 }
 
@@ -630,9 +606,9 @@ func (s *Service) UpdateProvider(ctx context.Context, req *connect.Request[circu
 		return nil, s.providerError(ctx, "update provider", err)
 	}
 	if changed {
-		// Assignments, the cap or the secrets may let queued sessions run
+		// The models, the cap or the secrets may let queued sessions run
 		// or keep them waiting; leases are never revoked for it.
-		s.scheduler.ProviderChanged(u.ID, id)
+		s.scheduler.ProvidersChanged(u.ID)
 	}
 	return connect.NewResponse(&circusv1.UpdateProviderResponse{Provider: s.protoProvider(got)}), nil
 }
@@ -649,52 +625,8 @@ func (s *Service) DeleteProvider(ctx context.Context, req *connect.Request[circu
 	if err := s.st.DeleteProvider(ctx, u.ID, id, s.now().UnixMilli()); err != nil {
 		return nil, s.providerError(ctx, "delete provider", err)
 	}
-	// Queued sessions naming it now wait with PROVIDER_DELETED.
-	s.scheduler.ProviderChanged(u.ID, id)
+	// No worker used it; the user's queued sessions are evaluated again
+	// all the same (a simple rescan).
+	s.scheduler.ProvidersChanged(u.ID)
 	return connect.NewResponse(&circusv1.DeleteProviderResponse{}), nil
-}
-
-// resolveProvider returns the provider a new session of project p uses:
-// requested when set ("" for local login; otherwise one of u's providers,
-// else INVALID_ARGUMENT "provider_id"), else the project's default, else
-// the user's, else local login. A default naming a deleted provider counts
-// as unset.
-func resolveProvider(ctx context.Context, tx store.Ops, u store.User, p store.Project, requested *string, now int64) (string, error) {
-	exists := func(id string) (bool, error) {
-		_, err := tx.GetProvider(ctx, u.ID, id, now)
-		if errors.Is(err, store.ErrNotFound) {
-			return false, nil
-		}
-		return err == nil, err
-	}
-	if requested != nil {
-		if *requested == "" {
-			return "", nil
-		}
-		ok, err := exists(*requested)
-		if err != nil {
-			return "", err
-		}
-		if !ok {
-			return "", invalidField("provider_id", "unknown provider")
-		}
-		return *requested, nil
-	}
-	if p.DefaultProviderID != "" {
-		ok, err := exists(p.DefaultProviderID)
-		if err != nil || ok {
-			return p.DefaultProviderID, err
-		}
-	}
-	stored, err := tx.GetUser(ctx, u.ID)
-	if err != nil {
-		return "", err
-	}
-	if stored.DefaultProviderID != "" {
-		ok, err := exists(stored.DefaultProviderID)
-		if err != nil || ok {
-			return stored.DefaultProviderID, err
-		}
-	}
-	return "", nil
 }

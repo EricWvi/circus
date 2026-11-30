@@ -44,7 +44,7 @@ export function toModelProvider(provider: ProtoProvider | undefined, rpc: string
     env: provider.env.map((v) => ({ name: v.name, valueLast4: v.valueLast4 })),
     workerIds: [...provider.workerIds],
     maxSessions: provider.maxSessions,
-    isDefault: provider.isDefault,
+    models: [...provider.models],
     leasedSessions: provider.leasedSessions,
     secretsUnreadable: provider.secretsUnreadable,
     createdAtUnixMs: Number(provider.createdAtUnixMs),
@@ -67,9 +67,7 @@ export const toProtoProvider = (input: ModelProviderInput, providerId = "") => (
     haikuModel: input.haikuModel,
   },
   env: input.env.map((v) => (v.value === undefined ? { name: v.name } : { name: v.name, value: v.value })),
-  workerIds: input.workerIds,
   maxSessions: input.maxSessions,
-  isDefault: input.isDefault,
 })
 
 /** The model provider service of a real control plane, over Connect. */

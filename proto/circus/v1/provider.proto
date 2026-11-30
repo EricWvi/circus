@@ -6,7 +6,10 @@ option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 
 // ProviderService manages the signed-in browser user's model providers: the
 // credentials and environment a worker gives Claude Code when it starts the
-// CLI for a session (see worker_link GetLaunchEnv).
+// CLI for a session (see worker_link GetLaunchEnv). A provider is plain
+// configuration: a worker's agent uses one provider at a time, chosen with
+// MachineService.SetWorkerAgentProvider; a session chooses a model, not a
+// provider.
 //
 // Every call needs a browser session cookie (UNAUTHENTICATED without one)
 // and is refused with PERMISSION_DENIED when its Origin header differs from
@@ -15,8 +18,7 @@ option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 // field violation naming the field: "name", "kind", "api", "api.base_url",
 // "api.scheme", "api.key", "api.fable_model", "api.opus_model",
 // "api.sonnet_model", "api.haiku_model", "env", "env[i].name",
-// "env[i].value", "worker_ids", "worker_ids[i]", "max_sessions" or
-// "provider_id". A name another of the
+// "env[i].value", "max_sessions" or "provider_id". A name another of the
 // user's providers already has is ALREADY_EXISTS with field "name". A user
 // has at most 32 providers; a create past that is RESOURCE_EXHAUSTED.
 //
@@ -29,12 +31,9 @@ service ProviderService {
   rpc ListProviders(ListProvidersRequest) returns (ListProvidersResponse);
   rpc GetProvider(GetProviderRequest) returns (GetProviderResponse);
   rpc UpdateProvider(UpdateProviderRequest) returns (UpdateProviderResponse);
-  // Refused with FAILED_PRECONDITION while a session using the provider
-  // holds a lease. Otherwise the provider is deleted, and sessions,
-  // projects and the user default that named it keep naming it: such a
-  // session stays queued (QUEUE_REASON_PROVIDER_DELETED) until the user
-  // picks another provider with UpdateSession. A project default or user
-  // default naming a deleted provider resolves as unset.
+  // Refused with FAILED_PRECONDITION while a worker's agent uses the
+  // provider (worker_ids is not empty) or a session holds a lease with it:
+  // the user first chooses another provider for those workers.
   rpc DeleteProvider(DeleteProviderRequest) returns (DeleteProviderResponse);
 }
 
@@ -101,16 +100,15 @@ message Provider {
   // Required. (An OAuth token credential may come later.)
   ApiEndpoint api = 4;
   repeated EnvVar env = 5;
-  // Workers of the user that may run sessions with this provider, at most
-  // 256, distinct. A session with this provider is offered only to these
-  // workers. Deleted workers are dropped from the list.
+  // Output only: the workers whose agent of this provider's kind uses it
+  // (MachineService.SetWorkerAgentProvider), ordered by worker id. Ignored
+  // in requests.
   repeated string worker_ids = 6;
   // The most sessions with this provider that may hold a lease at once,
   // across the control plane; 0 means unlimited. At most 1024.
   uint32 max_sessions = 7;
-  // The user's default provider, used by a new session when neither the
-  // request nor its project names one. At most one provider of a user.
-  bool is_default = 8;
+  reserved 8;
+  reserved "is_default";
   // Output only: sessions with this provider holding a lease now.
   uint32 leased_sessions = 9;
   // Output only: the stored secrets cannot be decrypted (the key file was
@@ -118,10 +116,17 @@ message Provider {
   // user enters the key and every variable value again.
   bool secrets_unreadable = 10;
   int64 created_at_unix_ms = 11;
-  // The version of every field except leased_sessions and
-  // secrets_unreadable; moves forward on each change that changes
-  // something.
+  // The version of every field except worker_ids, leased_sessions,
+  // secrets_unreadable and models; moves forward on each change that
+  // changes something.
   int64 updated_at_unix_ms = 12;
+  // Output only: the models this provider offers, the values a session's
+  // SessionConfig.model may take to run with it. For each of the fable,
+  // opus, sonnet and haiku aliases in that order: the configured model id
+  // (api.fable_model ...), else the alias itself ("fable", "opus",
+  // "sonnet", "haiku"), which Claude Code resolves to its default model.
+  // Distinct, first occurrence kept.
+  repeated string models = 13;
 }
 
 message CreateProviderRequest {
@@ -145,11 +150,10 @@ message GetProviderResponse {
 // UpdateProviderRequest replaces the provider's fields with provider's. An
 // empty api.key keeps the stored key. env replaces the list; a variable
 // without a value keeps the value stored under the same name
-// (INVALID_ARGUMENT when there is none). Setting is_default makes this the
-// user's default and clears it elsewhere; clearing it leaves the user
-// without a default. Changes reach a session's CLI the next time a worker
-// starts one; running CLIs keep the environment they started with.
-// Lowering max_sessions or removing a worker revokes no lease.
+// (INVALID_ARGUMENT when there is none). worker_ids is ignored. Changes
+// reach a session's CLI the next time a worker starts one; running CLIs
+// keep the environment they started with. Lowering max_sessions or
+// changing the models revokes no lease.
 message UpdateProviderRequest {
   // provider.provider_id names the provider.
   Provider provider = 1;

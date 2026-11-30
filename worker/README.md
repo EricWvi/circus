@@ -112,7 +112,7 @@ bearer token and optional CA bundle.
 | --- | --- | --- |
 | `CIRCUS_WORKER_MAX_SESSIONS` | `4` | Integer from 1 to 64 |
 | `CIRCUS_WORKER_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
-| `CIRCUS_WORKER_IDLE_SECONDS` | `300` | Integer from 1 to 86400: how long an idle session keeps its lease. An idle session releases at once when the control plane asks (`ReleaseIdle`) because a session of the same provider waits for its `max_sessions` |
+| `CIRCUS_WORKER_IDLE_SECONDS` | `300` | Integer from 1 to 86400: how long an idle session keeps its lease. An idle session releases at once when the control plane asks (`ReleaseIdle`) because a session that this lease's provider would run waits for that provider's `max_sessions` (`PROVIDER_FULL`) |
 | `CIRCUS_BIN` | `circus` on `PATH` | The `circus` binary providing `internal exec-guard` |
 | `CIRCUS_HOME` | unset | Moves the credential (`config/`), installed agents (`agents/`) and the packages `circus worker install` manages (`worker/`) under one directory |
 | `XDG_DATA_HOME` | `~/.local/share` | Installed agents go to `$XDG_DATA_HOME/circus/agents`, and worker packages to `$XDG_DATA_HOME/circus/worker`, when `CIRCUS_HOME` is unset |
@@ -122,9 +122,9 @@ bearer token and optional CA bundle.
 | `CIRCUS_WORKER_STOP_FILE` | `<data>/worker-state/stop.json` | Absolute path of the file the worker and its launcher leave the reason of a terminal stop in; `circus worker install` records it |
 
 Claude Code runs with the environment of the worker (`CLAUDE_CONFIG_DIR` is
-left alone): with the user's own login on this machine for a session
-without a provider, with the provider's credentials otherwise (see
-"Providers and the launch environment").
+left alone) with its credential and endpoint variables replaced by the
+lease's provider's: every CLI starts with a provider, never with a login of
+this machine (see "Providers and the launch environment").
 
 ## Agents
 
@@ -240,11 +240,11 @@ describing the session's ledger snapshot appended when the lease has a
 permission mode (`auto` when empty); partial messages; `sessionId`, or
 `resume` once the session has a transcript; the control-plane SessionStore
 with eager flushing; a PreToolUse hook; the installed Claude Code
-executable and the CLI launcher below; and, for a
-session with a provider, the launch environment below. No tool list, MCP
-server, alias or agent is set. The model is `SessionConfig.model`; when it
-is empty, none is passed for local login, and a session with a provider
-gets `opus[1m]` (see "Providers and the launch environment").
+executable and the CLI launcher below; and the launch environment below.
+No tool list, MCP server, alias or agent is set. The model is always
+`SessionConfig.model`; the effort is `SessionConfig.effort` when it is set,
+and none is passed when it is empty (see "Providers and the launch
+environment").
 `persistSession` is left at its default (see below).
 
 SDK behaviour the worker relies on, measured with this version against a
@@ -320,6 +320,10 @@ it dies before that flush is acknowledged).
 
 ## Providers and the launch environment
 
+Every CLI starts with the lease's provider: the provider the worker chose
+for its Claude Code agent when it acquired the lease (choosing another one
+applies from the next acquisition). There is no local login.
+
 Before every CLI start (a new session, a resume, the replacement of a query
 whose login failed or whose transcript was repaired) the runner calls
 GetLaunchEnv, with the retries of any session read (a lost link is retried
@@ -328,8 +332,7 @@ also waits until the previous CLI of the session has exited, and so does
 every ReleaseLease. Once the CLI has ended on its own, no other CLI starts:
 the session ends with ERROR.
 
-- `local_login`: the CLI gets the worker's environment unchanged.
-- A provider: the worker's environment without every variable that selects
+- The environment: the worker's environment without every variable that selects
   a credential, an endpoint or a model, plus the returned variables (which
   win over inherited ones of the same name), plus
   `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1`. Removed: every `ANTHROPIC_*`
@@ -354,12 +357,14 @@ the session ends with ERROR.
   `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` or
   `CIRCUS_*`, malformed names and values with NUL are not applied (logged
   by name only).
-- The model: with an empty `SessionConfig.model` a provider session passes
-  `opus[1m]`, the alias Claude Code 2.1.330 uses by default with an API key
-  or auth token on the Anthropic API (the opus alias target, with the 1M
-  context where it applies), so the provider's
-  `ANTHROPIC_DEFAULT_OPUS_MODEL` maps it and no `model` in a settings file
-  chooses it. A non-empty model is passed as it is.
+- The model: `SessionConfig.model`, always set (a model id the provider
+  offers, or an alias such as `opus` that the provider's
+  `ANTHROPIC_DEFAULT_*_MODEL` variables may map), is passed as it is, so no
+  `model` in a settings file chooses it.
+- The effort: `SessionConfig.effort` (`low`, `medium`, `high`, `xhigh` or
+  `max`) is passed as the SDK's `effort`; an empty one passes none and the
+  CLI uses its default. A level the SDK does not know (only a newer control
+  plane could send one) is logged and not passed either.
 - `PROVIDER_UNAVAILABLE`: no CLI starts; the query is closed and the lease
   released with `PROVIDER`. Fenced, STOPPED and other rejections end the
   session as for any session operation.
@@ -400,16 +405,11 @@ Measured with Claude Code 2.1.330 against the fake Messages API
   settings): with no model passed, the request carried the user settings'
   `user-settings-model`, or the project's `.claude/settings.local.json`
   `project-settings-model`, to the provider's endpoint.
-- The default model: without any `model`, the request carried
-  `ANTHROPIC_DEFAULT_OPUS_MODEL` (`provider-opus`) with the 1M context beta
-  (`context-1m` in `anthropic-beta`), or `claude-opus-5-5` without that
-  beta when the provider sets no opus alias, for an API key and for a
-  bearer token alike. Passing `opus[1m]` gave exactly the same requests in
-  all three cases (`opus` alone dropped the 1M context), and with
-  `opus[1m]` passed, the settings' `model` (user or project) no longer
-  applied: `provider-opus` with `context-1m` was sent. This matches the
-  CLI's source, whose default is the opus alias target with `[1m]` where
-  the 1M context applies.
+- A passed model wins over a settings file's: with `opus[1m]` passed, the
+  settings' `model` (user or project) no longer applied, and the provider's
+  `ANTHROPIC_DEFAULT_OPUS_MODEL` (`provider-opus`) was sent with the 1M
+  context beta (`context-1m` in `anthropic-beta`); `opus` alone drops that
+  beta.
 - A provider's `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` wins over a
   stored login (`.credentials.json`) and over an inherited
   `CLAUDE_CODE_OAUTH_TOKEN`: neither was sent. Without a key, the stored

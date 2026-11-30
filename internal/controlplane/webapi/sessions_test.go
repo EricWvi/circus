@@ -9,7 +9,9 @@ import (
 
 	"connectrpc.com/connect"
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/controlplane/providers"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
@@ -78,8 +80,20 @@ func sessionSetup(t *testing.T, h *harness, super *client) (*circusv1.Project, *
 	return p, super.mustSession(t, p.ProjectId)
 }
 
+// testModel is the model createSession chooses when the request names
+// none: the one the provider of h.lease offers.
+const testModel = providertest.Model
+
+// createSession creates a session, choosing testModel when req names no
+// model (it sets it on req).
 func (c *client) createSession(t *testing.T, req *circusv1.CreateSessionRequest) (*circusv1.Session, error) {
 	t.Helper()
+	if req.Config == nil {
+		req.Config = &circusv1.SessionConfig{}
+	}
+	if req.Config.Model == "" {
+		req.Config.Model = testModel
+	}
 	resp, err := c.sessions.CreateSession(t.Context(), connect.NewRequest(req))
 	if err != nil {
 		return nil, err
@@ -125,11 +139,40 @@ func (h *harness) lease(t *testing.T, sessionID string) store.Fence {
 			t.Fatal(err)
 		}
 	}
+	h.leaseProvider(t, "w1")
 	r, err := h.st.AcquireLease(ctx, store.LeaseRequest{SessionID: sessionID, WorkerID: "w1", BootID: "boot", ConnID: "conn", Now: now, ExpiresAt: now + 3_600_000, Fresh: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return store.Fence{SessionID: sessionID, Epoch: r.Lease.Epoch, WorkerID: "w1", BootID: "boot", ConnID: "conn", Now: now}
+}
+
+// leaseProvider gives worker a Claude Code provider that offers testModel
+// unless it chose one already.
+func (h *harness) leaseProvider(t *testing.T, worker string) {
+	t.Helper()
+	ctx := t.Context()
+	agents, err := h.st.ListWorkerAgents(ctx, worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := agents.Get(store.AgentClaudeCode); a.ProviderID != "" {
+		return
+	}
+	const id = "lease-provider"
+	if _, err := h.st.GetProvider(ctx, h.owner.ID, id, h.clock.Load()); errors.Is(err, store.ErrNotFound) {
+		sealed, err := h.box.Seal(id, providers.Secrets{Key: "sk-lease"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.st.CreateProvider(ctx, store.Provider{ID: id, UserID: h.owner.ID, Name: "Lease provider", Kind: store.ProviderKindClaudeCode,
+			Scheme: store.ProviderSchemeXAPIKey, SonnetModel: testModel, Secrets: sealed, CreatedAt: h.clock.Load(), UpdatedAt: h.clock.Load()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.st.SetWorkerAgentProvider(ctx, h.owner.ID, worker, store.AgentClaudeCode, id); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // startTurn makes the session running with a worker's STARTED report.
@@ -346,7 +389,7 @@ func TestCreateSessionLocations(t *testing.T) {
 	wantField(t, err, connect.CodeInvalidArgument, "config.default_device")
 	_, err = super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "cwds", ProjectId: p.ProjectId, Config: &circusv1.SessionConfig{Cwds: []*circusv1.SessionConfig_Cwd{{Device: "box", Cwd: "/"}}}})
 	wantField(t, err, connect.CodeInvalidArgument, "config.cwds")
-	_, err = super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "model", ProjectId: p.ProjectId, Config: &circusv1.SessionConfig{Model: strings.Repeat("m", 129)}})
+	_, err = super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "model", ProjectId: p.ProjectId, Config: &circusv1.SessionConfig{Model: strings.Repeat("m", 257)}})
 	wantField(t, err, connect.CodeInvalidArgument, "config.model")
 	_, err = super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "permission-mode", ProjectId: p.ProjectId, Config: &circusv1.SessionConfig{PermissionMode: strings.Repeat("m", 129)}})
 	wantField(t, err, connect.CodeInvalidArgument, "config.permission_mode")

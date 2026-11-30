@@ -34,12 +34,18 @@ func createSession(t testing.TB, ops store.Ops, f fixture, id string) {
 	must(t, errOf(ops.CreateSession(context.Background(), newSession(id, f), nil, store.DefaultMaxSessionsPerUser)))
 }
 
-// addWorker adds a worker identity of the user.
+// addWorker adds a worker identity of the user, whose Claude Code uses
+// baseProvider when the user has it (seed).
 func addWorker(t testing.TB, ops store.Ops, id, userID string) {
 	t.Helper()
-	must(t, ops.CreateIdentity(context.Background(), store.Identity{
+	ctx := context.Background()
+	must(t, ops.CreateIdentity(ctx, store.Identity{
 		Kind: store.KindWorker, ID: id, UserID: userID, Name: "worker-" + id, MachineID: "m-" + id, CreatedAt: t0,
 	}))
+	_, err := ops.SetWorkerAgentProvider(ctx, userID, id, store.AgentClaudeCode, baseProvider)
+	if !errors.Is(err, store.ErrUnknownProvider) {
+		must(t, err)
+	}
 }
 
 // acquire takes the session's lease at now for ttl, on connection

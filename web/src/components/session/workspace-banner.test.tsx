@@ -33,7 +33,7 @@ async function openNewSession(
     { initialEntries: ["/"] },
   )
   const result = await renderWithBackend(<RouterProvider router={router} />, { state, wrapClient })
-  const created = result.backend.client.sessions.createSession({
+  const created = result.backend.client.sessions.createSession({ model: "opus",
     projectId: "fresh",
     locationIndex,
     clientRequestId: crypto.randomUUID(),
@@ -270,7 +270,7 @@ describe("the workspace banner", () => {
     const { backend, router, session: first } = await openNewSession(withDefaultProject("https://example.com/fresh.git"))
     await advance(4_000)
     // A second session in the same place.
-    const created = backend.client.sessions.createSession({ projectId: "fresh", locationIndex: 0, clientRequestId: "k2" })
+    const created = backend.client.sessions.createSession({ model: "opus", projectId: "fresh", locationIndex: 0, clientRequestId: "k2" })
     await advance(10)
     const second = await created
     expect(second.workspace?.state).toBe("ready")

@@ -377,7 +377,7 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	sessions := circusv1connect.NewSessionServiceClient(browser, h.base)
 	ledgerAPI := circusv1connect.NewLedgerServiceClient(browser, h.base)
 	create := func() *sessionLedgerHarness {
-		res, err := sessions.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: projectID}))
+		res, err := sessions.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: projectID, Config: sessionConfig()}))
 		must(t, err)
 		if res.Msg.GetSession().GetLedger() == nil {
 			t.Fatalf("a new session has no ledger status: %v", res.Msg.GetSession())

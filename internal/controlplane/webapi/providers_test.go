@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,14 +24,43 @@ const (
 	fakeKey2  = "sk-fake-other-key-9876"
 )
 
-func fakeProvider(name string, workers ...string) *circusv1.Provider {
+func fakeProvider(name string) *circusv1.Provider {
 	return &circusv1.Provider{
 		Name: name, Kind: circusv1.Provider_KIND_CLAUDE_CODE,
 		Api: &circusv1.Provider_ApiEndpoint{BaseUrl: "https://gateway.example/v1", Scheme: circusv1.Provider_ApiEndpoint_SCHEME_BEARER,
 			Key: fakeKey, FableModel: "fable-fake", OpusModel: "opus-fake", SonnetModel: "sonnet-fake"},
-		Env:       []*circusv1.Provider_EnvVar{{Name: "FAKE_TOKEN", Value: proto.String(fakeValue)}, {Name: "EMPTY", Value: proto.String("")}},
-		WorkerIds: workers, MaxSessions: 2,
+		Env:         []*circusv1.Provider_EnvVar{{Name: "FAKE_TOKEN", Value: proto.String(fakeValue)}, {Name: "EMPTY", Value: proto.String("")}},
+		MaxSessions: 2,
 	}
+}
+
+// fakeModels are the models fakeProvider offers.
+var fakeModels = []string{"fable-fake", "opus-fake", "sonnet-fake", "haiku"}
+
+// choose chooses provider id for the Claude Code of worker.
+func (c *client) choose(t *testing.T, worker, id string) (*circusv1.Worker, error) {
+	t.Helper()
+	resp, err := c.machines.SetWorkerAgentProvider(t.Context(), connect.NewRequest(&circusv1.SetWorkerAgentProviderRequest{
+		WorkerId: worker, Agent: circusv1.AgentKind_AGENT_KIND_CLAUDE_CODE, ProviderId: id}))
+	if err != nil {
+		return nil, err
+	}
+	return resp.Msg.GetWorker(), nil
+}
+
+func (c *client) mustChoose(t *testing.T, worker, id string) *circusv1.Worker {
+	t.Helper()
+	w, err := c.choose(t, worker, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func (c *client) deleteProvider(t *testing.T, id string) error {
+	t.Helper()
+	_, err := c.provs.DeleteProvider(t.Context(), connect.NewRequest(&circusv1.DeleteProviderRequest{ProviderId: id}))
+	return err
 }
 
 func (c *client) createProvider(t *testing.T, p *circusv1.Provider) (*circusv1.Provider, error) {
@@ -95,18 +125,22 @@ func TestProviderCRUD(t *testing.T) {
 	h.addWorker(t, localWorker{id: "w1", machine: "m1"})
 	h.addWorker(t, localWorker{id: "w2", machine: "m2"})
 
-	created := super.mustProvider(t, fakeProvider("  Gateway  ", "w2", "w1"))
+	// worker_ids is output only: a request's are ignored.
+	in := fakeProvider("  Gateway  ")
+	in.WorkerIds = []string{"nope"}
+	created := super.mustProvider(t, in)
 	want := &circusv1.Provider{
 		ProviderId: created.GetProviderId(), Name: "Gateway", Kind: circusv1.Provider_KIND_CLAUDE_CODE,
 		Api: &circusv1.Provider_ApiEndpoint{BaseUrl: "https://gateway.example/v1", Scheme: circusv1.Provider_ApiEndpoint_SCHEME_BEARER,
 			KeyLast4: "6789", FableModel: "fable-fake", OpusModel: "opus-fake", SonnetModel: "sonnet-fake"},
-		Env:       []*circusv1.Provider_EnvVar{{Name: "FAKE_TOKEN", ValueLast4: "XYZW"}, {Name: "EMPTY"}},
-		WorkerIds: []string{"w2", "w1"}, MaxSessions: 2,
+		Env:         []*circusv1.Provider_EnvVar{{Name: "FAKE_TOKEN", ValueLast4: "XYZW"}, {Name: "EMPTY"}},
+		MaxSessions: 2, Models: fakeModels,
 		CreatedAtUnixMs: h.clock.Load(), UpdatedAtUnixMs: h.clock.Load(),
 	}
 	if !proto.Equal(created, want) {
 		t.Fatalf("created %v\nwant %v", created, want)
 	}
+	wantCalls(t, "create", h.sched.take(), h.owner.ID)
 	got, err := super.getProvider(t, created.GetProviderId())
 	if err != nil || !proto.Equal(got, want) {
 		t.Fatalf("get %v, %v", got, err)
@@ -131,21 +165,34 @@ func TestProviderCRUD(t *testing.T) {
 		t.Fatalf("list %v", ps)
 	}
 
+	// The workers whose Claude Code uses it, ordered by id; choosing does
+	// not move the provider's version.
+	super.mustChoose(t, "w2", created.GetProviderId())
+	super.mustChoose(t, "w1", created.GetProviderId())
+	h.sched.take()
+	if got, _ := super.getProvider(t, created.GetProviderId()); !slices.Equal(got.GetWorkerIds(), []string{"w1", "w2"}) ||
+		got.GetUpdatedAtUnixMs() != created.GetUpdatedAtUnixMs() {
+		t.Fatalf("workers %v", got)
+	}
+
 	// Update: an empty key keeps the stored key, a variable without a value
-	// keeps its value, and a new value replaces it.
+	// keeps its value, and a new value replaces it; models follow the
+	// alias models.
 	h.clock.Add(10)
-	up := fakeProvider("Gateway", "w1")
-	up.ProviderId, up.Api.Key, up.IsDefault = created.GetProviderId(), "", true
+	up := fakeProvider("Gateway")
+	up.ProviderId, up.Api.Key, up.Api.HaikuModel = created.GetProviderId(), "", "haiku-fake"
 	up.Env = []*circusv1.Provider_EnvVar{{Name: "EMPTY", Value: proto.String("now-set")}, {Name: "FAKE_TOKEN"}}
 	updated, err := super.updateProvider(t, up, proto.Int64(created.GetUpdatedAtUnixMs()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.GetApi().GetKeyLast4() != "6789" || updated.GetUpdatedAtUnixMs() != h.clock.Load() || !updated.GetIsDefault() ||
-		len(updated.GetEnv()) != 2 || updated.GetEnv()[0].GetValueLast4() != "-set" || updated.GetEnv()[1].GetValueLast4() != "XYZW" {
+	if updated.GetApi().GetKeyLast4() != "6789" || updated.GetUpdatedAtUnixMs() != h.clock.Load() ||
+		len(updated.GetEnv()) != 2 || updated.GetEnv()[0].GetValueLast4() != "-set" || updated.GetEnv()[1].GetValueLast4() != "XYZW" ||
+		!slices.Equal(updated.GetModels(), []string{"fable-fake", "opus-fake", "sonnet-fake", "haiku-fake"}) ||
+		!slices.Equal(updated.GetWorkerIds(), []string{"w1", "w2"}) {
 		t.Fatalf("updated %v", updated)
 	}
-	wantCalls(t, "provider changes", h.sched.take(), h.owner.ID+":"+created.GetProviderId())
+	wantCalls(t, "provider changes", h.sched.take(), h.owner.ID)
 	stored, err = h.st.GetProvider(t.Context(), h.owner.ID, created.GetProviderId(), h.clock.Load())
 	if err != nil {
 		t.Fatal(err)
@@ -156,9 +203,6 @@ func TestProviderCRUD(t *testing.T) {
 	}
 	if v, _ := secrets.Value("FAKE_TOKEN"); secrets.Key != fakeKey || v != fakeValue {
 		t.Fatal("kept secrets changed")
-	}
-	if u, err := h.st.GetUser(t.Context(), h.owner.ID); err != nil || u.DefaultProviderID != created.GetProviderId() {
-		t.Fatalf("user default %q, %v", u.DefaultProviderID, err)
 	}
 
 	// The same request again changes nothing, not even the version, and
@@ -177,32 +221,30 @@ func TestProviderCRUD(t *testing.T) {
 	_, err = super.updateProvider(t, up, nil)
 	wantField(t, err, connect.CodeInvalidArgument, "env[2].value")
 
-	// Delete; the scheduler re-evaluates its sessions.
-	if _, err := super.provs.DeleteProvider(t.Context(), connect.NewRequest(&circusv1.DeleteProviderRequest{ProviderId: second.GetProviderId()})); err != nil {
+	// Deletion is refused while a worker uses it, until the user chose
+	// another provider for those workers; the scheduler re-evaluates.
+	wantCode(t, super.deleteProvider(t, created.GetProviderId()), connect.CodeFailedPrecondition)
+	super.mustChoose(t, "w1", second.GetProviderId())
+	wantCode(t, super.deleteProvider(t, created.GetProviderId()), connect.CodeFailedPrecondition)
+	super.mustChoose(t, "w2", second.GetProviderId())
+	h.sched.take()
+	if err := super.deleteProvider(t, created.GetProviderId()); err != nil {
 		t.Fatal(err)
 	}
-	wantCalls(t, "delete", h.sched.take(), h.owner.ID+":"+second.GetProviderId())
-	_, err = super.getProvider(t, second.GetProviderId())
+	wantCalls(t, "delete", h.sched.take(), h.owner.ID)
+	_, err = super.getProvider(t, created.GetProviderId())
 	wantCode(t, err, connect.CodeNotFound)
-	_, err = super.provs.DeleteProvider(t.Context(), connect.NewRequest(&circusv1.DeleteProviderRequest{ProviderId: second.GetProviderId()}))
-	wantCode(t, err, connect.CodeNotFound)
+	wantCode(t, super.deleteProvider(t, created.GetProviderId()), connect.CodeNotFound)
 }
 
 func TestProviderValidation(t *testing.T) {
-	h, super := newHarness(t)
-	h.addWorker(t, localWorker{id: "w1", machine: "m1"})
-	h.addWorker(t, localWorker{id: "wx", machine: "mx", other: true})
-	h.addWorker(t, localWorker{id: "wd", machine: "md", deleted: true})
+	_, super := newHarness(t)
 	manyEnv := make([]*circusv1.Provider_EnvVar, store.MaxProviderEnv+1)
 	for i := range manyEnv {
 		manyEnv[i] = &circusv1.Provider_EnvVar{Name: fmt.Sprintf("V%d", i), Value: proto.String("")}
 	}
 	bigEnv := []*circusv1.Provider_EnvVar{
 		{Name: "A", Value: proto.String(strings.Repeat("a", 40<<10))}, {Name: "B", Value: proto.String(strings.Repeat("b", 24<<10))},
-	}
-	manyWorkers := make([]string, store.MaxProviderWorkers+1)
-	for i := range manyWorkers {
-		manyWorkers[i] = fmt.Sprintf("w%d", i)
 	}
 	for _, tc := range []struct {
 		field  string
@@ -238,20 +280,15 @@ func TestProviderValidation(t *testing.T) {
 		{"env[1].name", func(p *circusv1.Provider) { p.Env[1].Name = p.Env[0].Name }},
 		{"env[0].value", func(p *circusv1.Provider) { p.Env[0].Value = nil }},
 		{"env[0].value", func(p *circusv1.Provider) { p.Env[0].Value = proto.String("nul\x00") }},
-		{"worker_ids", func(p *circusv1.Provider) { p.WorkerIds = manyWorkers }},
-		{"worker_ids[0]", func(p *circusv1.Provider) { p.WorkerIds = []string{"nope"} }},
-		{"worker_ids[1]", func(p *circusv1.Provider) { p.WorkerIds = []string{"w1", "wx"} }},
-		{"worker_ids[0]", func(p *circusv1.Provider) { p.WorkerIds = []string{"wd"} }},
-		{"worker_ids[1]", func(p *circusv1.Provider) { p.WorkerIds = []string{"w1", "w1"} }},
 		{"max_sessions", func(p *circusv1.Provider) { p.MaxSessions = 1025 }},
 	} {
-		p := fakeProvider("Valid", "w1")
+		p := fakeProvider("Valid")
 		tc.mutate(p)
 		_, err := super.createProvider(t, p)
 		wantField(t, err, connect.CodeInvalidArgument, tc.field)
 	}
 	// The largest valid provider passes.
-	big := fakeProvider("Big", "w1")
+	big := fakeProvider("Big")
 	big.Api.Key, big.MaxSessions = strings.Repeat("k", 4096), 1024
 	big.Env = []*circusv1.Provider_EnvVar{{Name: "A", Value: proto.String(strings.Repeat("a", 64<<10-2))}, {Name: "B", Value: proto.String("")}}
 	super.mustProvider(t, big)
@@ -265,8 +302,7 @@ func TestProviderValidation(t *testing.T) {
 	up.ProviderId = strings.Repeat("p", 129)
 	_, err = super.updateProvider(t, up, nil)
 	wantField(t, err, connect.CodeInvalidArgument, "provider_id")
-	_, err = super.provs.DeleteProvider(t.Context(), connect.NewRequest(&circusv1.DeleteProviderRequest{ProviderId: strings.Repeat("p", 129)}))
-	wantField(t, err, connect.CodeInvalidArgument, "provider_id")
+	wantField(t, super.deleteProvider(t, strings.Repeat("p", 129)), connect.CodeInvalidArgument, "provider_id")
 
 	// Names are unique ignoring case; at most 32 providers.
 	super.mustProvider(t, fakeProvider("Dup"))
@@ -283,7 +319,7 @@ func TestProviderOwnership(t *testing.T) {
 	h, super := newHarness(t)
 	h.addWorker(t, localWorker{id: "w1", machine: "m1"})
 	bob := h.signIn(t, "bob", "bob@example.com")
-	mine := super.mustProvider(t, fakeProvider("Mine", "w1"))
+	mine := super.mustProvider(t, fakeProvider("Mine"))
 
 	// Another user's provider does not exist for bob.
 	_, err := bob.getProvider(t, mine.GetProviderId())
@@ -292,20 +328,80 @@ func TestProviderOwnership(t *testing.T) {
 	up.ProviderId = mine.GetProviderId()
 	_, err = bob.updateProvider(t, up, nil)
 	wantCode(t, err, connect.CodeNotFound)
-	_, err = bob.provs.DeleteProvider(t.Context(), connect.NewRequest(&circusv1.DeleteProviderRequest{ProviderId: mine.GetProviderId()}))
-	wantCode(t, err, connect.CodeNotFound)
-	// Nor can bob assign the owner's worker.
-	_, err = bob.createProvider(t, fakeProvider("Bob", "w1"))
-	wantField(t, err, connect.CodeInvalidArgument, "worker_ids[0]")
+	wantCode(t, bob.deleteProvider(t, mine.GetProviderId()), connect.CodeNotFound)
 	resp, err := bob.provs.ListProviders(t.Context(), connect.NewRequest(&circusv1.ListProvidersRequest{}))
 	if err != nil || len(resp.Msg.GetProviders()) != 0 {
 		t.Fatalf("bob lists %v, %v", resp, err)
 	}
+	// Nor may bob choose a provider for the owner's worker, or the owner's
+	// provider for a worker.
+	bobs := bob.mustProvider(t, fakeProvider("Bob's"))
+	_, err = bob.choose(t, "w1", bobs.GetProviderId())
+	wantCode(t, err, connect.CodeNotFound)
+	_, err = super.choose(t, "w1", bobs.GetProviderId())
+	wantField(t, err, connect.CodeNotFound, "provider_id")
+}
 
-	// Nor use it for a project default or a session.
-	bobsProject, err := bob.projects.CreateProject(t.Context(), connect.NewRequest(&circusv1.CreateProjectRequest{Name: "B", DefaultProviderId: mine.GetProviderId()}))
-	wantField(t, err, connect.CodeInvalidArgument, "default_provider_id")
-	_ = bobsProject
+// TestSetWorkerAgentProvider: a worker's Claude Code chooses one of the
+// user's providers, stored whether or not the agent is installed and
+// returned with the worker; a change tells the scheduler (the worker's
+// agents and the user's queued sessions), the same choice again does
+// not; deleting the worker drops its choice.
+func TestSetWorkerAgentProvider(t *testing.T) {
+	h, super := newHarness(t)
+	h.addWorker(t, localWorker{id: "w1", machine: "m1"})
+	h.addWorker(t, localWorker{id: "wx", machine: "mx", other: true})
+	h.addWorker(t, localWorker{id: "wd", machine: "md", deleted: true})
+	p := super.mustProvider(t, fakeProvider("Gateway"))
+	q := super.mustProvider(t, fakeProvider("Other"))
+	h.sched.take()
+	set := func(worker string, agent circusv1.AgentKind, provider string) error {
+		_, err := super.machines.SetWorkerAgentProvider(t.Context(), connect.NewRequest(&circusv1.SetWorkerAgentProviderRequest{
+			WorkerId: worker, Agent: agent, ProviderId: provider}))
+		return err
+	}
+	const cc = circusv1.AgentKind_AGENT_KIND_CLAUDE_CODE
+	for _, w := range []string{"nope", "wx", "wd"} {
+		wantCode(t, set(w, cc, p.GetProviderId()), connect.CodeNotFound)
+	}
+	wantField(t, set(strings.Repeat("w", 129), cc, p.GetProviderId()), connect.CodeInvalidArgument, "worker_id")
+	wantField(t, set("w1", circusv1.AgentKind_AGENT_KIND_UNSPECIFIED, p.GetProviderId()), connect.CodeInvalidArgument, "agent")
+	wantField(t, set("w1", circusv1.AgentKind(99), p.GetProviderId()), connect.CodeInvalidArgument, "agent")
+	for _, id := range []string{"", "nope", strings.Repeat("p", 129)} {
+		wantField(t, set("w1", cc, id), connect.CodeNotFound, "provider_id")
+	}
+	wantCalls(t, "refusals refresh nothing", h.sched.takeRefreshed())
+	wantCalls(t, "refusals change nothing", h.sched.take())
+
+	// Chosen before the worker ever reported its agents.
+	w := super.mustChoose(t, "w1", p.GetProviderId())
+	if len(w.GetAgents()) != 1 || w.GetAgents()[0].GetProviderId() != p.GetProviderId() {
+		t.Fatalf("worker %v", w)
+	}
+	wantCalls(t, "refreshed", h.sched.takeRefreshed(), "w1")
+	wantCalls(t, "changed", h.sched.take(), h.owner.ID)
+	super.mustChoose(t, "w1", p.GetProviderId())
+	wantCalls(t, "same again", h.sched.takeRefreshed())
+	wantCalls(t, "same again changes nothing", h.sched.take())
+	super.mustChoose(t, "w1", q.GetProviderId())
+	resp, err := super.machines.ListWorkers(t.Context(), connect.NewRequest(&circusv1.ListWorkersRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ws := resp.Msg.GetWorkers(); len(ws) != 1 || len(ws[0].GetAgents()) != 1 || ws[0].GetAgents()[0].GetProviderId() != q.GetProviderId() {
+		t.Fatalf("listed %v", ws)
+	}
+
+	// Deleting the worker drops its choice.
+	if _, err := super.machines.DeleteWorker(t.Context(), connect.NewRequest(&circusv1.DeleteWorkerRequest{WorkerId: "w1"})); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := super.getProvider(t, q.GetProviderId()); len(got.GetWorkerIds()) != 0 {
+		t.Fatalf("deleted worker still listed: %v", got)
+	}
+	if err := super.deleteProvider(t, q.GetProviderId()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestProviderUnreadableSecrets(t *testing.T) {
@@ -349,13 +445,18 @@ func TestProviderUnreadableSecrets(t *testing.T) {
 	}
 }
 
+// TestProviderDeleteWhileLeased: a provider a lease was acquired under
+// cannot be deleted until the lease ends, even once no worker uses it.
 func TestProviderDeleteWhileLeased(t *testing.T) {
 	h, super := newHarness(t)
 	h.device(t, "d1", "box", "linux")
 	h.addWorker(t, localWorker{id: "w1", machine: "m1"})
-	p := super.mustProvider(t, fakeProvider("Gateway", "w1"))
+	p := super.mustProvider(t, fakeProvider("Gateway"))
+	q := super.mustProvider(t, fakeProvider("Other"))
+	super.mustChoose(t, "w1", p.GetProviderId())
 	project := super.mustCreate(t, "Project", loc("box", "/work"))
-	sess, err := super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "c1", ProjectId: project.ProjectId, ProviderId: proto.String(p.GetProviderId())})
+	sess, err := super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "c1", ProjectId: project.ProjectId,
+		Config: &circusv1.SessionConfig{Model: "sonnet-fake"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,85 +468,59 @@ func TestProviderDeleteWhileLeased(t *testing.T) {
 	if got, _ := super.getProvider(t, p.GetProviderId()); got.GetLeasedSessions() != 1 {
 		t.Fatalf("leased sessions %d", got.GetLeasedSessions())
 	}
-	_, err = super.provs.DeleteProvider(t.Context(), connect.NewRequest(&circusv1.DeleteProviderRequest{ProviderId: p.GetProviderId()}))
-	wantCode(t, err, connect.CodeFailedPrecondition)
+	super.mustChoose(t, "w1", q.GetProviderId())
+	wantCode(t, super.deleteProvider(t, p.GetProviderId()), connect.CodeFailedPrecondition)
 	if _, err := h.st.ReleaseLease(t.Context(), store.Fence{SessionID: sess.GetSessionId(), Epoch: r.Lease.Epoch, WorkerID: "w1", BootID: "b", ConnID: "c", Now: now}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := super.provs.DeleteProvider(t.Context(), connect.NewRequest(&circusv1.DeleteProviderRequest{ProviderId: p.GetProviderId()})); err != nil {
+	if err := super.deleteProvider(t, p.GetProviderId()); err != nil {
 		t.Fatal(err)
-	}
-	// The session keeps naming the deleted provider.
-	if got := super.getSession(t, sess.GetSessionId()); got.GetProviderId() != p.GetProviderId() {
-		t.Fatalf("session provider %q", got.GetProviderId())
 	}
 }
 
-// TestCreateSessionProviderResolution: an absent provider_id resolves to
-// the project's default, else the user's, else local login; a default
-// naming a deleted provider counts as unset; "" is local login; the
-// requested provider is part of the idempotent repeat.
-func TestCreateSessionProviderResolution(t *testing.T) {
+// TestCreateSessionModelAndEffort: a session requires a model and takes
+// an optional effort, both returned in its config and part of the
+// idempotent repeat.
+func TestCreateSessionModelAndEffort(t *testing.T) {
 	h, super := newHarness(t)
 	h.device(t, "d1", "box", "linux")
-	bob := h.signIn(t, "bob", "bob@example.com")
-	bobs := bob.mustProvider(t, fakeProvider("Bob's"))
-	userDefault := fakeProvider("User default")
-	userDefault.IsDefault = true
-	ud := super.mustProvider(t, userDefault)
-	pd := super.mustProvider(t, fakeProvider("Project default"))
-	explicit := super.mustProvider(t, fakeProvider("Explicit"))
-	project, err := super.projects.CreateProject(t.Context(), connect.NewRequest(&circusv1.CreateProjectRequest{
-		Name: "With default", Locations: []*circusv1.Project_Location{loc("box", "/a")}, DefaultProviderId: pd.GetProviderId()}))
-	if err != nil {
-		t.Fatal(err)
+	project := super.mustCreate(t, "Project", loc("box", "/a")).ProjectId
+	create := func(cfg *circusv1.SessionConfig) (*circusv1.Session, error) {
+		resp, err := super.sessions.CreateSession(t.Context(), connect.NewRequest(&circusv1.CreateSessionRequest{
+			ClientRequestId: uuid.NewString(), ProjectId: project, Config: cfg}))
+		if err != nil {
+			return nil, err
+		}
+		return resp.Msg.GetSession(), nil
 	}
-	withDefault := project.Msg.GetProject().GetProjectId()
-	if project.Msg.GetProject().GetDefaultProviderId() != pd.GetProviderId() {
-		t.Fatalf("project default %v", project.Msg.GetProject())
+	for _, cfg := range []*circusv1.SessionConfig{nil, {}, {Model: "has space"}, {Model: "ctl\x01"}, {Model: strings.Repeat("m", 257)}} {
+		_, err := create(cfg)
+		wantField(t, err, connect.CodeInvalidArgument, "config.model")
 	}
-	plain := super.mustCreate(t, "Plain", loc("box", "/b")).ProjectId
-
-	create := func(project string, provider *string) (*circusv1.Session, error) {
-		return super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: project, ProviderId: provider})
-	}
-	for _, tc := range []struct {
-		name     string
-		project  string
-		provider *string
-		want     string
-	}{
-		{"explicit", withDefault, proto.String(explicit.GetProviderId()), explicit.GetProviderId()},
-		{"local login", withDefault, proto.String(""), ""},
-		{"project default", withDefault, nil, pd.GetProviderId()},
-		{"user default", plain, nil, ud.GetProviderId()},
-	} {
-		s, err := create(tc.project, tc.provider)
-		if err != nil || s.GetProviderId() != tc.want {
-			t.Fatalf("%s: provider %q, %v; want %q", tc.name, s.GetProviderId(), err, tc.want)
+	// Every model a provider can offer is a model a session may choose:
+	// both are at most 256 bytes without whitespace or control
+	// characters.
+	long := fakeProvider("Long ids")
+	long.Api.OpusModel = strings.Repeat("o", 256)
+	offered := super.mustProvider(t, long).GetModels()
+	for _, m := range offered {
+		if s, err := create(&circusv1.SessionConfig{Model: m}); err != nil || s.GetConfig().GetModel() != m {
+			t.Fatalf("model %q offered but refused: %v", m, err)
 		}
 	}
-	for _, id := range []string{"nope", bobs.GetProviderId()} {
-		_, err := create(plain, proto.String(id))
-		wantField(t, err, connect.CodeInvalidArgument, "provider_id")
+	for _, effort := range []string{"extreme", "LOW", " low"} {
+		_, err := create(&circusv1.SessionConfig{Model: "opus", Effort: effort})
+		wantField(t, err, connect.CodeInvalidArgument, "config.effort")
 	}
-	_, err = create(plain, proto.String(strings.Repeat("p", 129)))
-	wantField(t, err, connect.CodeInvalidArgument, "provider_id")
-
-	// Deleted defaults count as unset.
-	for _, id := range []string{pd.GetProviderId(), ud.GetProviderId()} {
-		if _, err := super.provs.DeleteProvider(t.Context(), connect.NewRequest(&circusv1.DeleteProviderRequest{ProviderId: id})); err != nil {
-			t.Fatal(err)
+	for _, effort := range append([]string{""}, store.Efforts...) {
+		s, err := create(&circusv1.SessionConfig{Model: "claude-opus-x", Effort: effort})
+		if err != nil || s.GetConfig().GetModel() != "claude-opus-x" || s.GetConfig().GetEffort() != effort {
+			t.Fatalf("effort %q: %v, %v", effort, s, err)
 		}
 	}
-	s, err := create(withDefault, nil)
-	if err != nil || s.GetProviderId() != "" {
-		t.Fatalf("deleted defaults: %q, %v", s.GetProviderId(), err)
-	}
 
-	// The idempotent repeat: an absent provider accepts the resolved one,
-	// a different one conflicts.
-	req := &circusv1.CreateSessionRequest{ClientRequestId: "repeat", ProjectId: plain, ProviderId: proto.String(explicit.GetProviderId())}
+	// The idempotent repeat compares the model and the effort.
+	req := &circusv1.CreateSessionRequest{ClientRequestId: "repeat", ProjectId: project, Config: &circusv1.SessionConfig{Model: "opus", Effort: "high"}}
 	first, err := super.createSession(t, req)
 	if err != nil {
 		t.Fatal(err)
@@ -454,23 +529,23 @@ func TestCreateSessionProviderResolution(t *testing.T) {
 	if err != nil || again.GetSessionId() != first.GetSessionId() {
 		t.Fatalf("repeat %v, %v", again, err)
 	}
-	req.ProviderId = nil
-	if again, err = super.createSession(t, req); err != nil || again.GetSessionId() != first.GetSessionId() {
-		t.Fatalf("repeat without provider %v, %v", again, err)
-	}
-	req.ProviderId = proto.String("")
+	req.Config.Effort = "low"
+	_, err = super.createSession(t, req)
+	wantField(t, err, connect.CodeAlreadyExists, "client_request_id")
+	req.Config.Effort, req.Config.Model = "high", "sonnet"
 	_, err = super.createSession(t, req)
 	wantField(t, err, connect.CodeAlreadyExists, "client_request_id")
 }
 
-func TestUpdateSessionProvider(t *testing.T) {
+// TestUpdateSessionModel: UpdateSession changes the model and the effort,
+// refused while a turn runs or after a stop; a change with an idle lease
+// releases it and wakes the scheduler, the current values again change
+// nothing in any state.
+func TestUpdateSessionModel(t *testing.T) {
 	h, super := newHarness(t)
 	_, sess := sessionSetup(t, h, super)
 	id := sess.GetSessionId()
-	h.addWorker(t, localWorker{id: "w1", machine: "m1"})
-	p := super.mustProvider(t, fakeProvider("Gateway", "w1"))
 	bob := h.signIn(t, "bob", "bob@example.com")
-	bobs := bob.mustProvider(t, fakeProvider("Bob's"))
 	update := func(req *circusv1.UpdateSessionRequest) (*circusv1.Session, error) {
 		req.SessionId = id
 		resp, err := super.sessions.UpdateSession(t.Context(), connect.NewRequest(req))
@@ -482,17 +557,19 @@ func TestUpdateSessionProvider(t *testing.T) {
 
 	_, err := update(&circusv1.UpdateSessionRequest{})
 	wantCode(t, err, connect.CodeInvalidArgument)
-	for _, bad := range []string{"nope", bobs.GetProviderId()} {
-		_, err = update(&circusv1.UpdateSessionRequest{ProviderId: proto.String(bad)})
-		wantField(t, err, connect.CodeInvalidArgument, "provider_id")
+	for _, bad := range []string{"", "has space", "tab\tsep", strings.Repeat("m", 257)} {
+		_, err = update(&circusv1.UpdateSessionRequest{Model: proto.String(bad)})
+		wantField(t, err, connect.CodeInvalidArgument, "model")
 	}
-	// Only the provider, with an idle lease: the lease is released and the
+	_, err = update(&circusv1.UpdateSessionRequest{Effort: proto.String("extreme")})
+	wantField(t, err, connect.CodeInvalidArgument, "effort")
+	// The model, with an idle lease: the lease is released and the
 	// scheduler woken.
 	f := h.lease(t, id)
 	h.waker.take()
-	got, err := update(&circusv1.UpdateSessionRequest{ProviderId: proto.String(p.GetProviderId())})
-	if err != nil || got.GetProviderId() != p.GetProviderId() || got.GetTitle() != "" {
-		t.Fatalf("update provider %v, %v", got, err)
+	got, err := update(&circusv1.UpdateSessionRequest{Model: proto.String("opus")})
+	if err != nil || got.GetConfig().GetModel() != "opus" || got.GetConfig().GetEffort() != "" || got.GetTitle() != "" {
+		t.Fatalf("update model %v, %v", got, err)
 	}
 	if l, err := h.st.GetLease(t.Context(), id); err != nil || l.WorkerID != "" {
 		t.Fatalf("lease kept: %+v, %v", l, err)
@@ -501,49 +578,63 @@ func TestUpdateSessionProvider(t *testing.T) {
 	if _, err := h.st.TakeInputs(t.Context(), f); err == nil {
 		t.Fatal("the revoked lease still passes its fence")
 	}
-	// The same provider again changes nothing and wakes nobody; a title
-	// alone still works.
-	if _, err := update(&circusv1.UpdateSessionRequest{ProviderId: proto.String(p.GetProviderId()), Title: proto.String("Named")}); err != nil {
+	// The effort alone, without a lease: stored, the scheduler woken.
+	if got, err := update(&circusv1.UpdateSessionRequest{Effort: proto.String("max")}); err != nil || got.GetConfig().GetEffort() != "max" ||
+		got.GetConfig().GetModel() != "opus" {
+		t.Fatalf("update effort %v, %v", got, err)
+	}
+	wantCalls(t, "effort wakes", h.waker.take(), id+":")
+	// The same values again change nothing and wake nobody; a title alone
+	// still works.
+	if _, err := update(&circusv1.UpdateSessionRequest{Model: proto.String("opus"), Effort: proto.String("max"), Title: proto.String("Named")}); err != nil {
 		t.Fatal(err)
 	}
 	wantCalls(t, "no wakes", h.waker.take())
 	// A running turn refuses.
+	h.setModel(t, id, testModel) // the lease provider's model
+	h.waker.take()
 	f = h.lease(t, id)
 	h.startTurn(t, f, 1)
-	_, err = update(&circusv1.UpdateSessionRequest{ProviderId: proto.String("")})
+	_, err = update(&circusv1.UpdateSessionRequest{Effort: proto.String("low")})
 	wantCode(t, err, connect.CodeFailedPrecondition)
-	if got := super.getSession(t, id); got.GetProviderId() != p.GetProviderId() || got.GetTitle() != "Named" {
+	if got := super.getSession(t, id); got.GetConfig().GetEffort() != "max" || got.GetTitle() != "Named" {
 		t.Fatalf("refused update changed %v", got)
 	}
-	// The current provider again is no change: allowed while running, the
+	// The current values again are no change: allowed while running, the
 	// title applies, the lease stays.
-	h.waker.take()
-	if got, err := update(&circusv1.UpdateSessionRequest{ProviderId: proto.String(p.GetProviderId()), Title: proto.String("Running")}); err != nil || got.GetTitle() != "Running" {
-		t.Fatalf("same provider while running: %v, %v", got, err)
+	if got, err := update(&circusv1.UpdateSessionRequest{Model: proto.String(testModel), Title: proto.String("Running")}); err != nil || got.GetTitle() != "Running" {
+		t.Fatalf("same model while running: %v, %v", got, err)
 	}
 	if l, err := h.st.GetLease(t.Context(), id); err != nil || l.Epoch != f.Epoch || l.WorkerID == "" {
-		t.Fatalf("same provider touched the lease: %+v, %v", l, err)
+		t.Fatalf("same model touched the lease: %+v, %v", l, err)
 	}
 	wantCalls(t, "no wake for no change", h.waker.take())
 	// A stopped session refuses.
 	if _, err := super.sessions.StopSession(t.Context(), connect.NewRequest(&circusv1.StopSessionRequest{SessionId: id})); err != nil {
 		t.Fatal(err)
 	}
-	_, err = update(&circusv1.UpdateSessionRequest{ProviderId: proto.String("")})
+	_, err = update(&circusv1.UpdateSessionRequest{Model: proto.String("haiku")})
 	wantCode(t, err, connect.CodeFailedPrecondition)
-	if got, err := update(&circusv1.UpdateSessionRequest{ProviderId: proto.String(p.GetProviderId()), Title: proto.String("Stopped")}); err != nil || got.GetTitle() != "Stopped" {
-		t.Fatalf("same provider while stopped: %v, %v", got, err)
+	if got, err := update(&circusv1.UpdateSessionRequest{Effort: proto.String("max"), Title: proto.String("Stopped")}); err != nil || got.GetTitle() != "Stopped" {
+		t.Fatalf("same effort while stopped: %v, %v", got, err)
 	}
 	// Another user's session does not exist.
-	_, err = bob.sessions.UpdateSession(t.Context(), connect.NewRequest(&circusv1.UpdateSessionRequest{SessionId: id, ProviderId: proto.String("")}))
+	_, err = bob.sessions.UpdateSession(t.Context(), connect.NewRequest(&circusv1.UpdateSessionRequest{SessionId: id, Model: proto.String("opus")}))
 	wantCode(t, err, connect.CodeNotFound)
 }
 
-func TestSessionProviderAndQueueReason(t *testing.T) {
+// setModel stores session id's model directly.
+func (h *harness) setModel(t *testing.T, id, model string) {
+	t.Helper()
+	if _, err := h.st.SetSessionModel(t.Context(), id, &model, nil, h.clock.Load()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionQueueReason(t *testing.T) {
 	h, super := newHarness(t)
 	p, sess := sessionSetup(t, h, super)
-	prov := super.mustProvider(t, fakeProvider("Gateway"))
-	queued, err := super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "q", ProjectId: p.ProjectId, ProviderId: proto.String(prov.GetProviderId())})
+	queued, err := super.createSession(t, &circusv1.CreateSessionRequest{ClientRequestId: "q", ProjectId: p.ProjectId})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -551,14 +642,14 @@ func TestSessionProviderAndQueueReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.sched.mu.Lock()
-	h.sched.reasons[queued.GetSessionId()] = circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL
+	h.sched.reasons[queued.GetSessionId()] = circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE
 	h.sched.reasons[sess.GetSessionId()] = circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL // not queued: not shown
 	h.sched.mu.Unlock()
 	got := super.getSession(t, queued.GetSessionId())
-	if got.GetState() != circusv1.Session_STATE_QUEUED || got.GetQueueReason() != circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL || got.GetProviderId() != prov.GetProviderId() {
+	if got.GetState() != circusv1.Session_STATE_QUEUED || got.GetQueueReason() != circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE {
 		t.Fatalf("queued session %v", got)
 	}
-	if got := super.getSession(t, sess.GetSessionId()); got.GetQueueReason() != 0 || got.GetProviderId() != "" {
+	if got := super.getSession(t, sess.GetSessionId()); got.GetQueueReason() != 0 {
 		t.Fatalf("idle session %v", got)
 	}
 	resp, err := super.sessions.ListSessions(t.Context(), connect.NewRequest(&circusv1.ListSessionsRequest{}))
@@ -566,52 +657,10 @@ func TestSessionProviderAndQueueReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range resp.Msg.GetSessions() {
-		if s.GetSessionId() == queued.GetSessionId() && (s.GetQueueReason() != circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL || s.GetProviderId() != prov.GetProviderId()) {
+		if s.GetSessionId() == queued.GetSessionId() && s.GetQueueReason() != circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE {
 			t.Fatalf("listed %v", s)
 		}
 	}
-}
-
-func TestProjectDefaultProvider(t *testing.T) {
-	h, super := newHarness(t)
-	h.device(t, "d1", "box", "linux")
-	prov := super.mustProvider(t, fakeProvider("Gateway"))
-	project := super.mustCreate(t, "Project", loc("box", "/w"))
-	_, err := super.update(t, &circusv1.UpdateProjectRequest{ProjectId: project.ProjectId, DefaultProviderId: proto.String("nope")})
-	wantField(t, err, connect.CodeInvalidArgument, "default_provider_id")
-	_, err = super.update(t, &circusv1.UpdateProjectRequest{ProjectId: project.ProjectId, DefaultProviderId: proto.String(strings.Repeat("p", 129))})
-	wantField(t, err, connect.CodeInvalidArgument, "default_provider_id")
-	h.clock.Add(5)
-	got, err := super.update(t, &circusv1.UpdateProjectRequest{ProjectId: project.ProjectId, DefaultProviderId: proto.String(prov.GetProviderId()),
-		ExpectedUpdatedAtUnixMs: proto.Int64(project.UpdatedAtUnixMs)})
-	if err != nil || got.GetDefaultProviderId() != prov.GetProviderId() || got.GetUpdatedAtUnixMs() != h.clock.Load() {
-		t.Fatalf("set default %v, %v", got, err)
-	}
-	// Stale, then no change.
-	_, err = super.update(t, &circusv1.UpdateProjectRequest{ProjectId: project.ProjectId, DefaultProviderId: proto.String(""),
-		ExpectedUpdatedAtUnixMs: proto.Int64(project.UpdatedAtUnixMs)})
-	wantCode(t, err, connect.CodeAborted)
-	h.clock.Add(5)
-	same, err := super.update(t, &circusv1.UpdateProjectRequest{ProjectId: project.ProjectId, DefaultProviderId: proto.String(prov.GetProviderId())})
-	if err != nil || same.GetUpdatedAtUnixMs() != got.GetUpdatedAtUnixMs() {
-		t.Fatalf("same default moved the version: %v, %v", same, err)
-	}
-	if ps := super.list(t); len(ps) != 1 || ps[0].GetDefaultProviderId() != prov.GetProviderId() {
-		t.Fatalf("list %v", ps)
-	}
-	resp, err := super.projects.GetProject(t.Context(), connect.NewRequest(&circusv1.GetProjectRequest{ProjectId: project.ProjectId}))
-	if err != nil || resp.Msg.GetProject().GetDefaultProviderId() != prov.GetProviderId() {
-		t.Fatalf("get %v, %v", resp, err)
-	}
-	// A deleted default stays named.
-	if _, err := super.provs.DeleteProvider(t.Context(), connect.NewRequest(&circusv1.DeleteProviderRequest{ProviderId: prov.GetProviderId()})); err != nil {
-		t.Fatal(err)
-	}
-	if ps := super.list(t); ps[0].GetDefaultProviderId() != prov.GetProviderId() {
-		t.Fatalf("dangling default %v", ps[0])
-	}
-	_, err = super.projects.CreateProject(t.Context(), connect.NewRequest(&circusv1.CreateProjectRequest{Name: "Other", DefaultProviderId: prov.GetProviderId()}))
-	wantField(t, err, connect.CodeInvalidArgument, "default_provider_id")
 }
 
 func TestListWorkers(t *testing.T) {
@@ -659,15 +708,14 @@ func TestProviderServiceAuth(t *testing.T) {
 	}
 }
 
-// TestUpdateSessionProviderAnnouncesInterruptedTurn: a broken session can
+// TestUpdateSessionModelAnnouncesInterruptedTurn: a broken session can
 // have a turn open (the holder started one to repair it); changing its
-// provider releases the lease, which closes that turn with a
+// model releases the lease, which closes that turn with a
 // TURN_INTERRUPTED boundary, and live watchers see it at once.
-func TestUpdateSessionProviderAnnouncesInterruptedTurn(t *testing.T) {
+func TestUpdateSessionModelAnnouncesInterruptedTurn(t *testing.T) {
 	h, super := newHarness(t)
 	_, sess := sessionSetup(t, h, super)
 	id := sess.GetSessionId()
-	p := super.mustProvider(t, fakeProvider("Gateway"))
 	f := h.lease(t, id)
 	ctx := t.Context()
 	report := func(r store.TurnReport) {
@@ -688,7 +736,7 @@ func TestUpdateSessionProviderAnnouncesInterruptedTurn(t *testing.T) {
 		t.Fatalf("session %+v, %v", before, err)
 	}
 	stream, _ := super.watch(t, id, uint64(before.LastEventSeq))
-	if _, err := super.sessions.UpdateSession(ctx, connect.NewRequest(&circusv1.UpdateSessionRequest{SessionId: id, ProviderId: proto.String(p.GetProviderId())})); err != nil {
+	if _, err := super.sessions.UpdateSession(ctx, connect.NewRequest(&circusv1.UpdateSessionRequest{SessionId: id, Model: proto.String("opus")})); err != nil {
 		t.Fatal(err)
 	}
 	after, err := h.st.GetSession(ctx, id, h.clock.Load())

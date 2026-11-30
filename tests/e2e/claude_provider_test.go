@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -20,22 +19,21 @@ import (
 
 	"connectrpc.com/connect"
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
-	"github.com/EricWvi/circus/gen/go/circus/v1/circusv1connect"
 	"github.com/EricWvi/circus/internal/testutil/fakemodel"
 	testwait "github.com/EricWvi/circus/internal/testutil/wait"
-	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
 // The real worker and Claude Code with providers: every endpoint the CLI
 // could be pointed at (a provider, the worker's inherited environment, the
 // user's or the project's settings) is a path prefix of one recording front
-// before the fake model, so a request shows which endpoint and credential
-// it used. Fake keys only.
+// before the fake model, so a request shows which endpoint, credential,
+// model and effort it used. Fake keys only.
 
 const (
 	providerKey     = "sk-ant-api03-circus-e2e-provider-key"
 	providerBearer  = "circus-e2e-provider-bearer-token"
+	rotatedBearer   = "circus-e2e-provider-rotated-token"
 	inheritedKey    = "sk-ant-api03-circus-e2e-inherited-key"
 	inheritedOAuth  = "sk-ant-oat01-circus-e2e-inherited-oauth"
 	customOneValue  = "circus-e2e-custom-one"
@@ -49,12 +47,12 @@ const (
 
 // frontRecord is one request as the front saw it.
 type frontRecord struct {
-	Endpoint, Path, APIKey, Authorization, Model string
+	Endpoint, Path, APIKey, Authorization, Model, Effort string
 }
 
 // recordingFront records the endpoint (first path segment), the
-// credential headers and the model of every request, then hands it to the
-// fake model without that segment.
+// credential headers, the model and the effort (output_config.effort) of
+// every request, then hands it to the fake model without that segment.
 type recordingFront struct {
 	srv *httptest.Server
 	mu  sync.Mutex
@@ -72,11 +70,14 @@ func newRecordingFront(t *testing.T, fake *fakemodel.Server) *recordingFront {
 			return
 		}
 		var m struct {
-			Model string `json:"model"`
+			Model        string `json:"model"`
+			OutputConfig struct {
+				Effort string `json:"effort"`
+			} `json:"output_config"`
 		}
 		_ = json.Unmarshal(body, &m)
 		f.mu.Lock()
-		f.all = append(f.all, frontRecord{endpoint, "/" + rest, r.Header.Get("x-api-key"), r.Header.Get("authorization"), m.Model})
+		f.all = append(f.all, frontRecord{endpoint, "/" + rest, r.Header.Get("x-api-key"), r.Header.Get("authorization"), m.Model, m.OutputConfig.Effort})
 		f.mu.Unlock()
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		r.URL.Path, r.URL.RawPath = "/"+rest, ""
@@ -94,27 +95,16 @@ func (f *recordingFront) records() []frontRecord {
 	return append([]frontRecord(nil), f.all...)
 }
 
-// providerStack is a claudeStack with a recording front and the
-// browser's provider client.
+// providerStack is a claudeStack with a recording front.
 type providerStack struct {
 	*claudeStack
 	front *recordingFront
-	provs circusv1connect.ProviderServiceClient
 }
 
 func newProviderStack(t *testing.T, main fakemodel.Handler, workerEnv ...string) *providerStack {
 	t.Helper()
 	s := &providerStack{claudeStack: newClaudeStack(t, fakemodel.Options{Main: main}, workerEnv...)}
 	s.front = newRecordingFront(t, s.fake)
-	jar, err := cookiejar.New(nil)
-	must(t, err)
-	client := &http.Client{Jar: jar, Transport: http.DefaultTransport.(*http.Transport).Clone()}
-	t.Cleanup(client.CloseIdleConnections)
-	_, err = circusv1connect.NewAuthServiceClient(client, s.h.base).Login(testwait.Ctx(t), connect.NewRequest(&pb.LoginRequest{
-		Email: enrollmentEmail, Password: enrollmentPassword,
-	}))
-	must(t, err)
-	s.provs = circusv1connect.NewProviderServiceClient(client, s.h.base)
 	return s
 }
 
@@ -125,11 +115,11 @@ func (s *providerStack) startProviderWorker(extra ...string) *child {
 	return s.startWorker(append([]string{"ANTHROPIC_BASE_URL=" + s.front.url("inherited"), "ANTHROPIC_API_KEY=" + inheritedKey}, extra...)...)
 }
 
-// provider creates a provider on endpoint with the four alias models and
-// two custom variables, assigned to the stack's worker.
-func (s *providerStack) provider(name, endpoint string, scheme pb.Provider_ApiEndpoint_Scheme, key string) *pb.Provider {
-	s.t.Helper()
-	res, err := s.provs.CreateProvider(s.ctx, connect.NewRequest(&pb.CreateProviderRequest{Provider: &pb.Provider{
+// providerSpec is a provider on the front's endpoint with the four alias
+// models (so it offers those model ids, not the aliases) and two custom
+// variables.
+func (s *providerStack) providerSpec(name, endpoint string, scheme pb.Provider_ApiEndpoint_Scheme, key string) *pb.Provider {
+	return &pb.Provider{
 		Name: name, Kind: pb.Provider_KIND_CLAUDE_CODE,
 		Api: &pb.Provider_ApiEndpoint{
 			BaseUrl: s.front.url(endpoint), Scheme: scheme, Key: key,
@@ -139,39 +129,39 @@ func (s *providerStack) provider(name, endpoint string, scheme pb.Provider_ApiEn
 			{Name: "E2E_PROVIDER_CUSTOM_ONE", Value: proto.String(customOneValue)},
 			{Name: "E2E_PROVIDER_CUSTOM_TWO", Value: proto.String(customTwoValue)},
 		},
-		WorkerIds: []string{s.h.worker.PrincipalID},
-	}}))
-	must(s.t, err)
-	return res.Msg.GetProvider()
+	}
 }
 
-func (s *providerStack) assign(p *pb.Provider, workers ...string) *pb.Provider {
+// create creates a provider.
+func (s *providerStack) create(spec *pb.Provider) *pb.Provider {
 	s.t.Helper()
-	p.WorkerIds = workers
-	// Secrets are write-only: an update without them keeps them.
-	p.Api.Key = ""
-	for _, v := range p.Env {
-		v.Value = nil
-	}
-	res, err := s.provs.UpdateProvider(s.ctx, connect.NewRequest(&pb.UpdateProviderRequest{Provider: p}))
+	res, err := s.provs.CreateProvider(s.ctx, connect.NewRequest(&pb.CreateProviderRequest{Provider: spec}))
 	must(s.t, err)
-	return res.Msg.GetProvider()
+	p := res.Msg.GetProvider()
+	if got := strings.Join(p.GetModels(), " "); got != strings.Join([]string{providerFable, providerOpus, providerSonnet, providerHaiku}, " ") {
+		s.t.Fatalf("provider's models %q", got)
+	}
+	return p
 }
 
-// openWith creates a local session of the worker with a provider ("" for
-// local login) and an empty model.
-func (s *providerStack) openWith(providerID string) *sessionBrowser {
+// use creates a provider and chooses it for the worker's Claude Code.
+func (s *providerStack) use(spec *pb.Provider) *pb.Provider {
 	s.t.Helper()
-	res, err := s.api.CreateSession(s.ctx, connect.NewRequest(&pb.CreateSessionRequest{
-		ClientRequestId: uuid.NewString(), ProjectId: s.project, ProviderId: proto.String(providerID),
-	}))
-	must(s.t, err)
-	session := res.Msg.GetSession()
-	if !session.GetConfig().GetLocal() || session.GetPinnedWorkerId() != s.h.worker.PrincipalID ||
-		session.GetProviderId() != providerID || session.GetConfig().GetModel() != "" {
-		s.t.Fatalf("session: %v", session)
+	p := s.create(spec)
+	if w := s.choose(p.GetProviderId()); !providerChosen(w, p.GetProviderId()) {
+		s.t.Fatalf("worker after choosing %s: %v", p.GetProviderId(), w)
 	}
-	return &sessionBrowser{t: s.t, ctx: s.ctx, api: s.api, id: session.GetSessionId()}
+	return p
+}
+
+// providerChosen reports whether w's Claude Code uses provider id.
+func providerChosen(w *pb.Worker, id string) bool {
+	for _, a := range w.GetAgents() {
+		if a.GetStatus().GetAgent() == pb.AgentKind_AGENT_KIND_CLAUDE_CODE {
+			return a.GetProviderId() == id
+		}
+	}
+	return false
 }
 
 // turn sends text and waits for the turn's result and the idle state.
@@ -183,29 +173,35 @@ func (s *providerStack) turn(sess *sessionBrowser, w *sessionWatch, text string)
 	return events
 }
 
-// checkEndpoint requires every request the front saw to have used endpoint
-// with exactly the given headers, the Messages requests with model, and
-// every request of the fake to have come through the front.
-func (s *providerStack) checkEndpoint(endpoint, apiKey, authorization, model string) {
-	s.t.Helper()
-	records := s.front.records()
+// checkRequests requires every record to have used want's endpoint with
+// exactly its credential headers, and every Messages request among them,
+// at least one, to have asked for want's model and, unless want.Effort is
+// empty (Claude Code's default), its effort.
+func checkRequests(t *testing.T, records []frontRecord, want frontRecord) {
+	t.Helper()
 	messages := 0
 	for _, r := range records {
-		if r.Endpoint != endpoint || r.APIKey != apiKey || r.Authorization != authorization {
-			s.t.Errorf("request %+v, want endpoint %q, x-api-key %q, authorization %q", r, endpoint, apiKey, authorization)
+		if r.Endpoint != want.Endpoint || r.APIKey != want.APIKey || r.Authorization != want.Authorization {
+			t.Errorf("request %+v, want endpoint %q, x-api-key %q, authorization %q", r, want.Endpoint, want.APIKey, want.Authorization)
 		}
 		if r.Path == "/v1/messages" {
 			messages++
-			if r.Model != model {
-				s.t.Errorf("request %+v, want model %q", r, model)
+			if r.Model != want.Model || (want.Effort != "" && r.Effort != want.Effort) {
+				t.Errorf("request %+v, want model %q and effort %q", r, want.Model, want.Effort)
 			}
 		}
 	}
 	if messages == 0 {
-		s.t.Errorf("no Messages request through the front: %+v", records)
+		t.Errorf("no Messages request through the front: %+v", records)
 	}
-	if n := len(s.fake.Requests()); n != len(records) {
-		s.t.Errorf("the fake saw %d requests, the front %d: some bypassed the front", n, len(records))
+}
+
+// checkFront requires every request of the fake to have come through the
+// front.
+func (s *providerStack) checkFront() {
+	s.t.Helper()
+	if n, m := len(s.fake.Requests()), len(s.front.records()); n != m {
+		s.t.Errorf("the fake saw %d requests, the front %d: some bypassed the front", n, m)
 	}
 }
 
@@ -257,73 +253,53 @@ func (s *providerStack) checkToolEnv(marker string, secrets ...string) {
 }
 
 // TestClaudeProviderSchemes: a provider with an x-api-key and one with a
-// bearer token, each in its own session with an empty model, and local
-// login: only that session's endpoint, credential header and model reach
-// the fake, and a Bash command sees the provider's custom variables but no
+// bearer token, each chosen for the worker in turn and used by a session
+// of its own with one of its models (the first also with an effort): only
+// that provider's endpoint and credential header, the session's model and
+// its effort reach the fake, never the worker's inherited endpoint and
+// key, and a Bash command sees the provider's custom variables but no
 // credential.
 func TestClaudeProviderSchemes(t *testing.T) {
 	var log scriptLog
 	s := newProviderStack(t, envScript(&log))
 	s.startProviderWorker()
-	xKey := s.provider("x-api-key", "xkey", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, providerKey)
-	bearer := s.provider("bearer", "bearer", pb.Provider_ApiEndpoint_SCHEME_BEARER, providerBearer)
+	xKey := s.create(s.providerSpec("x-api-key", "xkey", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, providerKey))
+	bearer := s.create(s.providerSpec("bearer", "bearer", pb.Provider_ApiEndpoint_SCHEME_BEARER, providerBearer))
 
 	for _, c := range []struct {
-		name, provider, endpoint, apiKey, authorization string
+		name     string
+		provider *pb.Provider
+		want     frontRecord
 	}{
-		{"x-api-key", xKey.GetProviderId(), "xkey", providerKey, ""},
-		{"bearer", bearer.GetProviderId(), "bearer", "", "Bearer " + providerBearer},
+		{"x-api-key", xKey, frontRecord{Endpoint: "xkey", APIKey: providerKey, Model: providerSonnet, Effort: "low"}},
+		{"bearer", bearer, frontRecord{Endpoint: "bearer", Authorization: "Bearer " + providerBearer, Model: providerOpus}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			sess := s.openWith(c.provider)
+			s.choose(c.provider.GetProviderId())
+			sess := s.openConfig(&pb.SessionConfig{Model: c.want.Model, Effort: c.want.Effort})
 			w := sess.watch(0)
 			logOnFailure(t, w)
 			w.expect(pb.SessionEvent_KIND_UNSPECIFIED)
 			before := len(s.front.records())
 			s.turn(sess, w, "show the environment of "+c.name)
 			records := s.front.records()[before:]
+			checkRequests(t, records, c.want)
 			messages := 0
 			for _, r := range records {
-				if r.Endpoint != c.endpoint || r.APIKey != c.apiKey || r.Authorization != c.authorization {
-					t.Errorf("request %+v, want endpoint %q, x-api-key %q, authorization %q", r, c.endpoint, c.apiKey, c.authorization)
-				}
 				if r.Path == "/v1/messages" {
 					messages++
-					if r.Model != providerOpus {
-						t.Errorf("request %+v, want the provider's opus model", r)
-					}
 				}
 			}
 			if messages != 2 {
 				t.Errorf("want 2 Messages requests (tool use, answer), got %+v", records)
 			}
+			if l, err := s.h.st.GetLease(s.ctx, sess.id); err != nil || l.ProviderID != c.provider.GetProviderId() {
+				t.Fatalf("lease %+v, %v", l, err)
+			}
 			s.checkToolEnv("show the environment of "+c.name, providerKey, providerBearer, inheritedKey)
 		})
 	}
-
-	t.Run("local login", func(t *testing.T) {
-		sess := s.openWith("")
-		w := sess.watch(0)
-		logOnFailure(t, w)
-		w.expect(pb.SessionEvent_KIND_UNSPECIFIED)
-		before := len(s.front.records())
-		s.turn(sess, w, "say hello with the worker's own login")
-		records := s.front.records()[before:]
-		if len(records) == 0 {
-			t.Fatal("no request through the front")
-		}
-		for _, r := range records {
-			if r.Endpoint != "inherited" || r.APIKey != inheritedKey || r.Authorization != "" {
-				t.Errorf("local login request %+v, want the inherited endpoint and key", r)
-			}
-			if r.Path == "/v1/messages" && strings.HasPrefix(r.Model, "provider-") {
-				t.Errorf("local login request %+v used a provider model", r)
-			}
-		}
-	})
-	if n := len(s.fake.Requests()); n != len(s.front.records()) {
-		t.Errorf("the fake saw %d requests, the front %d: some bypassed the front", n, len(s.front.records()))
-	}
+	s.checkFront()
 	log.check(t)
 }
 
@@ -331,7 +307,8 @@ func TestClaudeProviderSchemes(t *testing.T) {
 // against the provider: its inherited environment carries another key,
 // endpoint and an OAuth token; the user's settings.json sets env, an
 // apiKeyHelper and a model; the project's settings.local.json sets its own
-// env and model. Only the provider's endpoint, key and opus model are used.
+// env and model. Only the provider's endpoint and key and the session's
+// model are used.
 func TestClaudeProviderConflictingConfig(t *testing.T) {
 	var log scriptLog
 	s := newProviderStack(t, envScript(&log))
@@ -359,126 +336,118 @@ func TestClaudeProviderConflictingConfig(t *testing.T) {
 	must(t, err)
 	must(t, os.WriteFile(filepath.Join(s.dir, ".claude", "settings.local.json"), data, 0o600))
 	s.startProviderWorker("CLAUDE_CODE_OAUTH_TOKEN="+inheritedOAuth, "CLAUDE_CODE_SUBAGENT_MODEL=inherited-subagent-model")
-	p := s.provider("x-api-key", "provider", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, providerKey)
+	s.use(s.providerSpec("x-api-key", "provider", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, providerKey))
 
-	sess := s.openWith(p.GetProviderId())
+	sess := s.openConfig(&pb.SessionConfig{Model: providerOpus})
 	w := sess.watch(0)
 	logOnFailure(t, w)
 	w.expect(pb.SessionEvent_KIND_UNSPECIFIED)
 	s.turn(sess, w, "show the environment despite the settings")
-	s.checkEndpoint("provider", providerKey, "", providerOpus)
+	checkRequests(t, s.front.records(), frontRecord{Endpoint: "provider", APIKey: providerKey, Model: providerOpus})
+	s.checkFront()
 	s.checkToolEnv("show the environment despite the settings", providerKey, inheritedKey, inheritedOAuth, userSettingsKey)
 	log.check(t)
 }
 
-// workerLogged waits for a JSON log line of the worker with message and
-// the given fields.
-func workerLogged(t *testing.T, worker *child, message string, fields map[string]string) {
-	t.Helper()
-	wait(t, 20*time.Second, func() bool {
-		for _, line := range strings.Split(worker.stderr.String(), "\n") {
-			var l map[string]any
-			if json.Unmarshal([]byte(line), &l) != nil || l["message"] != message {
-				continue
-			}
-			match := true
-			for k, v := range fields {
-				if s, _ := l[k].(string); s != v {
-					match = false
-				}
-			}
-			if match {
-				return true
-			}
-		}
-		return false
-	})
-}
-
-// TestClaudeProviderUnassigned: the provider is unassigned from the worker
-// while it holds the session's lease with no CLI running (the previous
-// one ended after a failed login). The next input's CLI start gets
-// PROVIDER_UNAVAILABLE: no CLI starts, the lease is released with
-// PROVIDER and the session queues with NO_ASSIGNED_WORKER. Assigning the
-// provider again lets the queued input run.
-func TestClaudeProviderUnassigned(t *testing.T) {
+// TestClaudeProviderModelChange: a session whose model the worker's
+// provider does not offer waits (MODEL_UNAVAILABLE) with no CLI and no
+// request until UpdateSession gives it one the provider offers, with an
+// effort; its CLI then asks for that model and effort. Another provider
+// chosen for the worker leaves the held lease and its provider alone; a
+// model and effort change while the session is idle revokes the lease, its
+// CLI exits, and the next input runs in a new epoch under the worker's new
+// provider with the new model and effort, resuming the conversation.
+func TestClaudeProviderModelChange(t *testing.T) {
 	var log scriptLog
 	main := func(r *fakemodel.Request) *fakemodel.Response {
 		switch {
-		case r.Contains("after the reassignment"):
-			return fakemodel.Text("Answer after the reassignment.")
-		case r.Contains("fail the login"):
-			return &fakemodel.Response{Status: 401, ErrorType: "authentication_error", Error: "fake: invalid x-api-key"}
+		case r.Contains("second model input"):
+			if r.Count("first model input") != 1 || r.Count("First answer.") != 1 {
+				return log.fail("request after the change lacks the history: %.3000s", r.Text())
+			}
+			return fakemodel.Text("Second answer.")
+		case r.Contains("first model input"):
+			return fakemodel.Text("First answer.")
 		}
 		return log.fail("unexpected request: %.300s", r.Last().Text())
 	}
 	s := newProviderStack(t, main)
-	worker := s.startProviderWorker()
-	p := s.provider("x-api-key", "provider", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, providerKey)
-	sess := s.openWith(p.GetProviderId())
+	s.startProviderWorker()
+	one := s.use(s.providerSpec("one", "one", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, providerKey))
+	// The provider maps the opus alias to a model id: it does not offer
+	// "opus" itself.
+	sess := s.openConfig(&pb.SessionConfig{Model: "opus"})
 	w := sess.watch(0)
 	logOnFailure(t, w)
 	w.expect(pb.SessionEvent_KIND_UNSPECIFIED)
-
-	sess.send("fail the login", pb.InputPriority_INPUT_PRIORITY_NORMAL)
-	durableUntil(t, w, func(e *pb.SessionEvent) bool { return e.GetKind() == pb.SessionEvent_KIND_RESULT })
-	sess.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_ERROR)
-	// The worker replaces the failed login's query: its CLI exits, the lease stays.
-	workerLogged(t, worker, "Claude Code failed authentication; the next input starts a new query", map[string]string{"session_id": sess.id})
-	wait(t, 20*time.Second, func() bool {
-		for _, r := range s.cliRecords() {
-			if r.SessionID == sess.id && processAlive(r.PID, r.Start) {
-				return false
-			}
-		}
-		return true
-	})
-	held, err := s.h.st.GetLease(s.ctx, sess.id)
-	must(t, err)
-	if held.WorkerID != s.h.worker.PrincipalID {
-		t.Fatalf("lease after the failed login: %+v", held)
-	}
-	requests := len(s.fake.Requests())
-
-	p = s.assign(p)
-	sess.send("after the reassignment", pb.InputPriority_INPUT_PRIORITY_NORMAL)
-	workerLogged(t, worker, "session lease released", map[string]string{"session_id": sess.id, "reason": "PROVIDER"})
-	queued := sess.state(pb.Session_STATE_QUEUED, pb.TurnOutcome_TURN_OUTCOME_ERROR)
-	if queued.GetProviderId() != p.GetProviderId() {
-		t.Fatalf("queued %v", queued)
-	}
+	sess.send("first model input", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	testwait.For(t, func() bool {
 		got, err := s.api.GetSession(s.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: sess.id}))
 		must(t, err)
-		return got.Msg.GetQueueReason() == pb.QueueReason_QUEUE_REASON_NO_ASSIGNED_WORKER
+		return got.Msg.GetState() == pb.Session_STATE_QUEUED && got.Msg.GetQueueReason() == pb.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE
 	})
-	if released, err := s.h.st.GetLease(s.ctx, sess.id); err != nil || released.WorkerID != "" {
-		t.Fatalf("lease after PROVIDER_UNAVAILABLE: %+v, %v", released, err)
+	if l, err := s.h.st.GetLease(s.ctx, sess.id); err != nil || l.Epoch != 0 {
+		t.Fatalf("lease of a session no provider offers: %+v, %v", l, err)
 	}
-	// No CLI started for the queued input.
+	if n := len(s.fake.Requests()); n != 0 {
+		t.Fatalf("the fake got %d requests for an unoffered model", n)
+	}
 	for _, r := range s.cliRecords() {
-		if r.SessionID == sess.id && processAlive(r.PID, r.Start) {
-			t.Fatalf("a CLI runs for the unassigned provider: %+v", r)
+		if r.SessionID == sess.id {
+			t.Fatalf("a CLI started for an unoffered model: %+v", r)
 		}
 	}
-	if n := len(s.fake.Requests()); n != requests {
-		t.Fatalf("the fake got %d requests after the unassignment", n-requests)
+
+	update := func(model, effort string) {
+		t.Helper()
+		res, err := s.api.UpdateSession(s.ctx, connect.NewRequest(&pb.UpdateSessionRequest{SessionId: sess.id, Model: proto.String(model), Effort: proto.String(effort)}))
+		must(t, err)
+		if res.Msg.GetConfig().GetModel() != model || res.Msg.GetConfig().GetEffort() != effort {
+			t.Fatalf("updated %v", res.Msg)
+		}
+	}
+	update(providerSonnet, "low")
+	durableUntil(t, w, func(e *pb.SessionEvent) bool { return e.GetKind() == pb.SessionEvent_KIND_RESULT })
+	sess.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	checkRequests(t, s.front.records(), frontRecord{Endpoint: "one", APIKey: providerKey, Model: providerSonnet, Effort: "low"})
+	first := s.liveCLI(sess.id)
+	held, err := s.h.st.GetLease(s.ctx, sess.id)
+	must(t, err)
+	if held.WorkerID != s.h.worker.PrincipalID || held.ProviderID != one.GetProviderId() {
+		t.Fatalf("lease %+v", held)
 	}
 
-	s.assign(p, s.h.worker.PrincipalID)
-	events := durableUntil(t, w, func(e *pb.SessionEvent) bool { return e.GetKind() == pb.SessionEvent_KIND_RESULT })
-	if got := eventString(t, events[len(events)-1], "result"); got != "Answer after the reassignment." {
-		t.Fatalf("after the reassignment: %v", events)
+	// The worker's next leases use provider two; the held one keeps one.
+	two := s.use(s.providerSpec("two", "two", pb.Provider_ApiEndpoint_SCHEME_BEARER, providerBearer))
+	if l, err := s.h.st.GetLease(s.ctx, sess.id); err != nil || l.Epoch != held.Epoch || l.WorkerID != held.WorkerID || l.ProviderID != one.GetProviderId() {
+		t.Fatalf("lease after another provider was chosen %+v, %v", l, err)
 	}
-	sess.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
-	s.checkEndpoint("provider", providerKey, "", providerOpus)
+	before := len(s.front.records())
+	update(providerOpus, "medium")
+	wait(t, 20*time.Second, func() bool {
+		l, err := s.h.st.GetLease(s.ctx, sess.id)
+		must(t, err)
+		return l.WorkerID == "" && !processAlive(first.PID, first.Start)
+	})
+	if n := len(s.front.records()); n != before {
+		t.Fatalf("the fake got %d requests from the change alone", n-before)
+	}
+	s.turn(sess, w, "second model input")
+	again, err := s.h.st.GetLease(s.ctx, sess.id)
+	must(t, err)
+	if again.Epoch <= held.Epoch || again.ProviderID != two.GetProviderId() {
+		t.Fatalf("lease before the change %+v, after %+v", held, again)
+	}
+	checkRequests(t, s.front.records()[before:], frontRecord{Endpoint: "two", Authorization: "Bearer " + providerBearer, Model: providerOpus, Effort: "medium"})
+	s.checkFront()
+	s.checkTranscript(sess.id)
 	log.check(t)
 }
 
-// TestClaudeProviderResume: after an idle release, the next input resumes
-// the session from the control plane's store; the SDK runs that CLI with a
-// temporary config directory, and the provider's credentials are still the
-// ones used.
+// TestClaudeProviderResume: after an idle release, the provider's key is
+// rotated and the next input resumes the session from the control plane's
+// store; the SDK runs that CLI with a temporary config directory, and it
+// uses the provider's new key.
 func TestClaudeProviderResume(t *testing.T) {
 	var log scriptLog
 	answering := fakemodel.NewGate()
@@ -496,8 +465,8 @@ func TestClaudeProviderResume(t *testing.T) {
 	}
 	s := newProviderStack(t, main, "CIRCUS_WORKER_IDLE_SECONDS=1")
 	s.startProviderWorker()
-	p := s.provider("bearer", "provider", pb.Provider_ApiEndpoint_SCHEME_BEARER, providerBearer)
-	sess := s.openWith(p.GetProviderId())
+	p := s.use(s.providerSpec("bearer", "provider", pb.Provider_ApiEndpoint_SCHEME_BEARER, providerBearer))
+	sess := s.openConfig(&pb.SessionConfig{Model: providerOpus})
 	w := sess.watch(0)
 	logOnFailure(t, w)
 	w.expect(pb.SessionEvent_KIND_UNSPECIFIED)
@@ -510,6 +479,16 @@ func TestClaudeProviderResume(t *testing.T) {
 		must(t, err)
 		return l.WorkerID == "" && !processAlive(first.PID, first.Start)
 	})
+	checkRequests(t, s.front.records(), frontRecord{Endpoint: "provider", Authorization: "Bearer " + providerBearer, Model: providerOpus})
+	before := len(s.front.records())
+
+	// A new key; the variables keep their stored values.
+	p.Api.Key = rotatedBearer
+	for _, v := range p.Env {
+		v.Value = nil
+	}
+	_, err = s.provs.UpdateProvider(s.ctx, connect.NewRequest(&pb.UpdateProviderRequest{Provider: p}))
+	must(t, err)
 
 	sess.send("second provider input", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	streamed(t, w, answering)
@@ -528,7 +507,8 @@ func TestClaudeProviderResume(t *testing.T) {
 	if again.Epoch <= held.Epoch {
 		t.Fatalf("lease before the release %+v, after %+v", held, again)
 	}
-	s.checkEndpoint("provider", "", "Bearer "+providerBearer, providerOpus)
+	checkRequests(t, s.front.records()[before:], frontRecord{Endpoint: "provider", Authorization: "Bearer " + rotatedBearer, Model: providerOpus})
+	s.checkFront()
 	s.checkTranscript(sess.id)
 	log.check(t)
 }
@@ -552,8 +532,8 @@ func resumeDirOf(t *testing.T, s *claudeStack, r cliRecord) string {
 }
 
 // TestClaudeProviderFullAfterRestart: with max_sessions 1, the real
-// worker gives an idle lease back as soon as another session of the
-// provider waits, also for a lease it resumed after a control-plane
+// worker gives an idle lease back as soon as another session its provider
+// would run waits, also for a lease it resumed after a control-plane
 // restart (whose resumption raises Nudge reasons the worker must
 // acknowledge, JOB included), long before its idle timer (300 s). The
 // released session's transcript keeps what the CLI wrote after its last
@@ -571,13 +551,12 @@ func TestClaudeProviderFullAfterRestart(t *testing.T) {
 	}
 	s := newProviderStack(t, main)
 	s.startProviderWorker()
-	p := s.provider("capped", "provider", pb.Provider_ApiEndpoint_SCHEME_BEARER, providerBearer)
-	p.MaxSessions = 1
-	p = s.assign(p, s.h.worker.PrincipalID)
-	if p.GetMaxSessions() != 1 {
+	spec := s.providerSpec("capped", "provider", pb.Provider_ApiEndpoint_SCHEME_BEARER, providerBearer)
+	spec.MaxSessions = 1
+	if p := s.use(spec); p.GetMaxSessions() != 1 {
 		t.Fatalf("provider %v", p)
 	}
-	a := s.openWith(p.GetProviderId())
+	a := s.openConfig(&pb.SessionConfig{Model: providerOpus})
 	wa := a.watch(0)
 	logOnFailure(t, wa)
 	wa.expect(pb.SessionEvent_KIND_UNSPECIFIED)
@@ -596,7 +575,7 @@ func TestClaudeProviderFullAfterRestart(t *testing.T) {
 		return l.ConnID != "" && l.ConnID != before.ConnID
 	})
 
-	b := s.openWith(p.GetProviderId())
+	b := s.openConfig(&pb.SessionConfig{Model: providerOpus})
 	wb := b.watch(0)
 	logOnFailure(t, wb)
 	wb.expect(pb.SessionEvent_KIND_UNSPECIFIED)
@@ -618,6 +597,8 @@ func TestClaudeProviderFullAfterRestart(t *testing.T) {
 	if !costState {
 		t.Fatal("a's transcript lacks the CLI's cost-state")
 	}
+	checkRequests(t, s.front.records(), frontRecord{Endpoint: "provider", Authorization: "Bearer " + providerBearer, Model: providerOpus})
+	s.checkFront()
 	s.checkTranscript(a.id)
 	s.checkTranscript(b.id)
 	log.check(t)

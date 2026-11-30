@@ -1,6 +1,8 @@
+import type { EffortLevel } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionReply_LaunchEnv } from "@circus/proto/circus/v1/worker_link_pb";
 
-// The environment of a Claude Code CLI started with a provider.
+// The environment of a Claude Code CLI, which always starts with the lease's
+// provider.
 //
 // GetLaunchEnv returns the provider's variables (secrets). The worker removes
 // every inherited variable that selects a credential or an API endpoint and
@@ -12,17 +14,22 @@ import type { SessionReply_LaunchEnv } from "@circus/proto/circus/v1/worker_link
 // Nothing here is ever logged: values are secrets, and callers log only the
 // provider id and counts.
 
-/** Set for a provider: settings files cannot override the provider's variables. */
+/** Always set: settings files cannot override the provider's variables. */
 export const MANAGED_BY_HOST = "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST";
 
+/** The SDK's effort levels; "" (the CLI's default) is not one. */
+const EFFORTS: ReadonlySet<string> = new Set<EffortLevel>(["low", "medium", "high", "xhigh", "max"]);
+
 /**
- * The model of a provider session whose SessionConfig.model is empty: the
- * alias Claude Code 2.1.330 uses by default with an API key or auth token
- * on the Anthropic API (its default is the opus alias target, with the 1M
- * context where that applies). Passed explicitly because a `model` in user,
- * project or local settings would otherwise choose it (worker/README.md).
+ * Whether SessionConfig.effort is a level the SDK takes. "" (the CLI's
+ * default) is not, and neither is a level this worker's SDK does not know:
+ * the control plane accepts only the SDK's levels, so an unknown one comes
+ * from a newer control plane, and the CLI then starts with its default
+ * rather than with an option the SDK may refuse.
  */
-export const PROVIDER_DEFAULT_MODEL = "opus[1m]";
+export function isEffortLevel(effort: string): effort is EffortLevel {
+  return EFFORTS.has(effort);
+}
 
 /**
  * Inherited variables that select a credential, an endpoint or a model,
@@ -52,7 +59,7 @@ const CLEARED = new Set([
   "CLAUDE_CODE_AUTO_MODE_MODEL", "CLAUDE_CODE_BG_CLASSIFIER_MODEL", "CLAUDE_CODE_MODEL_CATALOG", "CLAUDE_CODE_MODEL_CATALOG_URL",
 ]);
 
-/** Whether an inherited variable is removed before a provider's are set. */
+/** Whether an inherited variable is removed before the provider's are set. */
 export function isCleared(name: string): boolean {
   const upper = name.toUpperCase();
   return upper.startsWith("ANTHROPIC_") || upper.startsWith("CLAUDE_CODE_3P_") || CLEARED.has(upper);
@@ -63,9 +70,9 @@ const NAME = /^[A-Z_][A-Z0-9_]*$/;
 const RESERVED = new Set(["HOME", "PATH", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", MANAGED_BY_HOST]);
 
 export interface LaunchPlan {
-  /** The CLI's environment; undefined for local login (the worker's own, unchanged). */
-  env?: Record<string, string>;
-  /** For logs: the provider id, empty for local login. */
+  /** The CLI's environment. */
+  env: Record<string, string>;
+  /** For logs: the provider id. */
   providerId: string;
   /** Returned variables not applied: reserved names, or "(invalid)" for a malformed one; never values. */
   skipped: string[];
@@ -73,7 +80,6 @@ export interface LaunchPlan {
 
 /** Builds the CLI environment from the worker's environment and a GetLaunchEnv reply. */
 export function launchPlan(reply: SessionReply_LaunchEnv, base: NodeJS.ProcessEnv): LaunchPlan {
-  if (reply.localLogin) return { providerId: "", skipped: [] };
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(base)) {
     if (value !== undefined && !isCleared(name)) env[name] = value;

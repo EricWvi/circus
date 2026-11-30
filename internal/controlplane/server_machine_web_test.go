@@ -19,6 +19,7 @@ import (
 	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/controlplane"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
 	"github.com/google/uuid"
@@ -295,7 +296,7 @@ func TestWebMachineOwnership(t *testing.T) {
 			t.Fatal(err)
 		}
 		api := circusv1connect.NewSessionServiceClient(browser, h.base)
-		res, err := api.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{ClientRequestId: "create-session", ProjectId: p.Msg.GetProject().GetProjectId()}))
+		res, err := api.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{ClientRequestId: "create-session", ProjectId: p.Msg.GetProject().GetProjectId(), Config: providertest.Config()}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -308,6 +309,8 @@ func TestWebMachineOwnership(t *testing.T) {
 	adminSession, adminAPI := createSession(admin, adminID)
 	bobSession, bobAPI := createSession(bob, bobID)
 	worker := enroll(bob, workerRole, circusv1.Role_ROLE_WORKER, "worker", "linux")
+	providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(bob, h.base), circusv1connect.NewMachineServiceClient(bob, h.base),
+		"Bob's", worker.GetPrincipalId())
 	w, err := wc.Dial(ctx, wc.Options{URL: h.base, Token: worker.GetLongTermToken(), PrincipalID: worker.GetPrincipalId(), BootID: uuid.Must(uuid.NewV7()).String()})
 	if err != nil {
 		t.Fatal(err)
@@ -378,6 +381,8 @@ func TestWebMachineOwnership(t *testing.T) {
 	// disappear when its owner deletes it.
 	adminSessionID := adminSession.GetSessionId()
 	adminWorker := enroll(admin, workerRole, circusv1.Role_ROLE_WORKER, "admin-worker", "linux")
+	providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(admin, h.base), circusv1connect.NewMachineServiceClient(admin, h.base),
+		"Admin's", adminWorker.GetPrincipalId())
 	now := time.Now().UnixMilli()
 	lease, err := h.st.AcquireLease(ctx, store.LeaseRequest{SessionID: adminSessionID,
 		WorkerID: adminWorker.GetPrincipalId(), BootID: "boot", ConnID: "conn", Now: now, ExpiresAt: now + time.Minute.Milliseconds()})

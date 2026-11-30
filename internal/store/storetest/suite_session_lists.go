@@ -309,6 +309,8 @@ func testSessionWebReads(t *testing.T, b Backend) {
 	sess := newSession("cw", f.fixture)
 	sess.UserID, sess.ProjectID, sess.DefaultDeviceID = f.alice.ID, "alice-1", "alice-laptop"
 	must(t, s.CreateIdentity(ctx, store.Identity{Kind: store.KindWorker, ID: "alice-worker", UserID: f.alice.ID, Name: "worker", MachineID: "m1", CreatedAt: t0}))
+	createProvider(t, s, newProvider("alice-provider", f.alice.ID, "Alice's"))
+	must(t, errOf(s.SetWorkerAgentProvider(ctx, f.alice.ID, "alice-worker", store.AgentClaudeCode, "alice-provider")))
 	must(t, errOf(s.CreateSession(ctx, sess, []store.SessionCwd{{DeviceID: "d2", Cwd: `C:\work`, UpdatedAt: t0}, {DeviceID: "alice-laptop", Cwd: "/work", UpdatedAt: t0}}, 100)))
 	fence := acquire(t, s, "cw", "alice-worker", "b1", t0)
 	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Cwds: []store.SessionCwd{{AgentID: "agent", DeviceID: "alice-laptop", Cwd: "/agent", UpdatedAt: t0 + 1}, {DeviceID: "alice-laptop", Cwd: "/moved", UpdatedAt: t0 + 1}}}))

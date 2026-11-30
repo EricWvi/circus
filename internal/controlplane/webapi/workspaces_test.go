@@ -185,7 +185,7 @@ func TestWorkspaceConcurrentCreate(t *testing.T) {
 		wg.Go(func() {
 			<-start
 			responses[i], errs[i] = browser.sessions.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{
-				ProjectId: p.ProjectId, ClientRequestId: fmt.Sprintf("client-%d", i),
+				ProjectId: p.ProjectId, ClientRequestId: fmt.Sprintf("client-%d", i), Config: &pb.SessionConfig{Model: testModel},
 			}))
 		})
 	}

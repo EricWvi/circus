@@ -29,7 +29,7 @@ const stored: ModelProvider = {
   ],
   workerIds: ["w1"],
   maxSessions: 2,
-  isDefault: false,
+  models: ["huge", "big", "sonnet", "haiku"],
   leasedSessions: 0,
   secretsUnreadable: false,
   createdAtUnixMs: 0,
@@ -346,9 +346,6 @@ describe("mapping server errors to the form", () => {
     })
     expect(mapProviderServerError(invalid("max_sessions"), values, context).fields).toEqual({
       maxSessions: "Enter a whole number from 0 to 1024.",
-    })
-    expect(mapProviderServerError(invalid("worker_ids[0]"), values, context).fields).toEqual({
-      workerIds: "A chosen worker no longer exists. Choose the workers again.",
     })
     expect(
       mapProviderServerError(new ApiError("already_exists", "x", "name"), { ...values, name: " Proxy " }, context).fields,

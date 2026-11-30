@@ -112,10 +112,6 @@ type User struct {
 	// sessions, kept by AppendTranscript and DeleteSession for the per-user
 	// cap. CreateUser ignores it.
 	TranscriptBytes int64
-	// DefaultProviderID is the user's default provider, set by
-	// CreateProvider and UpdateProvider (Provider.IsDefault); it may name a
-	// deleted provider. CreateUser ignores it.
-	DefaultProviderID string
 }
 
 // Identity is one machine × role: a device or a worker.
@@ -964,8 +960,13 @@ type Session struct {
 	ClaudeSessionID string
 	State           SessionState
 	DefaultDeviceID string // a device of UserID
-	Model           string // at most MaxIDBytes
-	PermissionMode  string // at most MaxIDBytes
+	// Model is the model the session's CLI starts with (ValidModel); it
+	// runs only on a worker whose provider offers it.
+	Model string
+	// Effort is the reasoning effort the CLI starts with: "" (the CLI's
+	// default) or one of Efforts.
+	Effort         string
+	PermissionMode string // at most MaxIDBytes
 	// PinnedWorkerID, when set, is the only worker that may hold the lease.
 	PinnedWorkerID string
 	// PinDerived: the control plane chose PinnedWorkerID (a local session
@@ -977,9 +978,6 @@ type Session struct {
 	// Local, PinnedWorkerID and PinDerived are set at creation and never
 	// change.
 	Local bool
-	// ProviderID is the provider the session's CLI starts with; empty means
-	// local login. It may name a deleted provider.
-	ProviderID string
 	// Agent is the agent that runs the session, set at creation and never
 	// changed; CreateSession stores AgentClaudeCode for an empty one.
 	Agent           AgentKind
@@ -1026,15 +1024,20 @@ func (s Session) RequestedWorkerID() string {
 }
 
 // MatchesCreate reports whether the creation settings match. A nil index
-// accepts the location resolved for the original request, and a nil
-// providerID the provider resolved for it. pinnedWorkerID is the worker the
-// request named (RequestedWorkerID), not a derived pin. An empty permission
-// mode selects auto.
-func (s Session) MatchesCreate(index *uint32, pinnedWorkerID, model, permissionMode string, providerID *string) bool {
+// accepts the location resolved for the original request. pinnedWorkerID
+// is the worker the request named (RequestedWorkerID), not a derived pin.
+// An empty permission mode selects auto.
+func (s Session) MatchesCreate(index *uint32, pinnedWorkerID, model, effort, permissionMode string) bool {
 	return (index == nil || *index == s.LocationIndex) && pinnedWorkerID == s.RequestedWorkerID() &&
-		model == s.Model && cmp.Or(permissionMode, "auto") == cmp.Or(s.PermissionMode, "auto") &&
-		(providerID == nil || *providerID == s.ProviderID)
+		model == s.Model && effort == s.Effort && cmp.Or(permissionMode, "auto") == cmp.Or(s.PermissionMode, "auto")
 }
+
+// Efforts are the reasoning efforts a session may choose besides "", the
+// CLI's default.
+var Efforts = []string{"low", "medium", "high", "xhigh", "max"}
+
+// ValidEffort reports whether e is "" or one of Efforts.
+func ValidEffort(e string) bool { return e == "" || slices.Contains(Efforts, e) }
 
 // SessionCreated is the current session and whether the call created it.
 type SessionCreated struct {
@@ -1058,8 +1061,6 @@ type SessionFilter struct {
 	// WebUserID selects the sessions of the projects this Web user owns
 	// (projects.user_id).
 	WebUserID string
-	// ProviderID selects the sessions naming this provider.
-	ProviderID string
 	// Now is the read time in Unix milliseconds, required for approval expiry.
 	Now    int64
 	States []SessionState
@@ -1067,9 +1068,9 @@ type SessionFilter struct {
 	After  *SessionCursor
 }
 
-// SessionProviderSet is SetSessionProvider's result. Loss is the lease the
+// SessionModelSet is SetSessionModel's result. Loss is the lease the
 // change released, if any.
-type SessionProviderSet struct {
+type SessionModelSet struct {
 	Session Session
 	Changed bool
 	Loss    *LeaseLoss
@@ -1093,8 +1094,9 @@ type Lease struct {
 	ConnID     string // the connection the lease is bound to
 	AcquiredAt int64
 	ExpiresAt  int64
-	// ProviderID is the provider the lease was acquired under, empty for
-	// local login or when the lease has no holder.
+	// ProviderID is the provider the lease was acquired under (the
+	// worker's provider for the session's agent then), empty when the
+	// lease has no holder.
 	ProviderID string
 }
 

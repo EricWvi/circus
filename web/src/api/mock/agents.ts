@@ -76,6 +76,7 @@ export function createMockAgents({
         wanted: false,
         wantedVersion: "",
         reportedAtUnixMs: 0,
+        providerId: "",
       }
       w.agents.push(a)
     }
@@ -153,6 +154,20 @@ export function createMockAgents({
       a.wanted = install
       a.wantedVersion = install ? a.targetVersion : ""
       reconcile(w, a)
+      return w
+    },
+    /**
+     * SetWorkerAgentProvider on one of the owner's workers, with the
+     * server's refusals; stored whether or not the agent is installed.
+     */
+    setProvider(owner: string, { workerId, agent, providerId }: { workerId: string; agent: AgentKind; providerId: string }) {
+      const w = state.workers.find((x) => x.owner === owner && x.workerId === workerId)
+      if (!w) throw new ApiError("not_found", "Worker not found.")
+      if ((agent as string) !== "claude_code") throw new ApiError("invalid_argument", "This agent has no providers.", "agent")
+      if (!state.providers.some((p) => p.owner === owner && p.providerId === providerId)) {
+        throw new ApiError("not_found", "Provider not found.", "provider_id")
+      }
+      entry(w, agent).providerId = providerId
       return w
     },
   }

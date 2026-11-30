@@ -1,12 +1,11 @@
 // @vitest-environment happy-dom
 // The model providers, a section of the devices page.
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
+import { cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
-import { seedMachine, seedState, type MockState } from "@/api/mock/state"
-import { queryKeys } from "@/api/query-client"
+import { seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient, ModelProviderService, ProjectService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
@@ -104,7 +103,7 @@ describe("the providers section", () => {
     failing = false
     fireEvent.click(section().getByRole("button", { name: "Try again" }))
     await advance(50)
-    expect(row("Anthropic").getByText("default")).toBeTruthy()
+    expect(row("Anthropic").getByText("Default endpoint")).toBeTruthy()
   })
 
   it("is scrolled to and focused from /devices#providers once the lists have loaded", async () => {
@@ -167,7 +166,7 @@ describe("the providers section", () => {
     onTestFinished(() => scrolled.mockRestore())
     await renderProviders(seedState(NOW), undefined, "/devices#%E0")
     expect(screen.getByRole("heading", { level: 1, name: "Devices" })).toBeTruthy()
-    expect(row("Anthropic").getByText("default")).toBeTruthy()
+    expect(row("Anthropic").getByText("Default endpoint")).toBeTruthy()
     expect(scrolled).not.toHaveBeenCalled()
   })
 
@@ -188,46 +187,24 @@ describe("the providers section", () => {
     await advance(300)
     expect(document.activeElement).toBe(remove)
 
-    fireEvent.click(row("Team proxy").getByRole("button", { name: "Delete Team proxy" }))
+    // No worker uses the legacy provider: it can go.
+    fireEvent.click(row("Legacy key").getByRole("button", { name: "Delete Legacy key" }))
     await advance(0)
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }))
     await advance(300)
     expect(screen.queryByRole("dialog")).toBeNull()
-    expect(section().queryByText("Team proxy")).toBeNull()
+    expect(section().queryByText("Legacy key")).toBeNull()
     // The deleted row's button is gone, and the list isn't empty: the header's menu.
     expect(document.activeElement).toBe(addMenuTrigger())
   })
 
-  it("adds a worker from the form when there are none, with the worker role chosen", async () => {
-    const state = seedState(NOW)
-    state.workers = []
-    await renderProviders(state)
-    const add = addMenuTrigger()
+  it("has no workers or default to choose in its form", async () => {
+    await renderProviders()
     await chooseAdd("Add model provider")
-    expect(dialog().getByText(/No workers yet/).textContent).toBe("No workers yet. Add a worker first.")
-    fireEvent.click(dialog().getByRole("button", { name: "Add a worker" }))
-    await advance(300)
-    // The form closed for the add dialog.
-    expect(screen.getAllByRole("dialog")).toHaveLength(1)
-    const addWorker = within(screen.getByRole("dialog", { name: "Add worker" }))
-    expect(addWorker.getByRole("radio", { name: /^Worker/ })).toHaveProperty("checked", true)
-    expect(document.activeElement).not.toBe(add)
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
-    await advance(300)
-    expect(screen.queryByRole("dialog")).toBeNull()
-    expect(document.activeElement).toBe(add)
-  })
-
-  it("says so in Chinese", async () => {
-    await i18n.changeLanguage("zh-CN")
-    const state = seedState(NOW)
-    state.workers = []
-    await renderProviders(state)
-    await chooseAdd("添加模型提供方", "添加")
-    expect(dialog().getByText(/还没有工作节点/).textContent).toBe("还没有工作节点。请先添加工作节点。")
-    fireEvent.click(dialog().getByRole("button", { name: "添加工作节点" }))
-    await advance(300)
-    expect(screen.getByRole("dialog", { name: "添加工作节点" })).toBeTruthy()
+    await advance(50)
+    expect(dialog().queryAllByRole("checkbox")).toEqual([])
+    expect(dialog().queryByText("Workers")).toBeNull()
+    expect(dialog().queryByText(/default/i, { selector: "span" })).toBeNull()
   })
 
   it("is not scrolled to without the hash", async () => {
@@ -258,33 +235,33 @@ describe("the provider list", () => {
 
   it("returns focus to the empty state's Add provider once the last one is deleted", async () => {
     const state = seedState(NOW)
-    state.providers = state.providers.filter((p) => p.name === "Team proxy")
+    state.providers = state.providers.filter((p) => p.name === "Legacy key")
     await renderProviders(state)
-    fireEvent.click(row("Team proxy").getByRole("button", { name: "Delete Team proxy" }))
+    fireEvent.click(row("Legacy key").getByRole("button", { name: "Delete Legacy key" }))
     await advance(0)
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }))
     await advance(300)
     expect(document.activeElement).toBe(section().getByRole("button", { name: "Add provider" }))
   })
 
-  it("shows each provider's endpoint, masked key, workers, sessions and default", async () => {
+  it("shows each provider's endpoint, masked key, the workers that use it and its sessions", async () => {
+    // e2e-speedup holds a lease on devbox, whose worker uses the team proxy.
     const state = seedState(NOW)
-    state.sessions[0].providerId = "provider-proxy"
-    state.sessions[0].leased = true
     await renderProviders(state)
     const names = section().getAllByText(/./, { selector: "li > div > span.font-medium" }).map((e) => e.textContent)
     expect(names).toEqual(["Anthropic", "Legacy key", "Team proxy"])
 
     const anthropic = row("Anthropic")
-    expect(anthropic.getByText("default")).toBeTruthy()
+    expect(anthropic.queryByText("default")).toBeNull()
     expect(anthropic.getByText("Default endpoint")).toBeTruthy()
     expect(anthropic.getByText("x-api-key")).toBeTruthy()
     expect(anthropic.getByText("Key ••••7Qa2")).toBeTruthy()
     expect(anthropic.getByText("Sessions 0 / unlimited")).toBeTruthy()
-    expect(anthropic.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["cloud-runner", "devbox", "eric-mbp"])
+    expect(anthropic.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["cloud-runner", "eric-mbp"])
+    expect(row("Legacy key").getByText("No worker uses it")).toBeTruthy()
 
     const proxy = row("Team proxy")
-    expect(proxy.queryByText("default")).toBeNull()
+    expect(proxy.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["devbox"])
     expect(proxy.getByText("https://llm-proxy.example.com/anthropic")).toBeTruthy()
     expect(proxy.getByText("Bearer")).toBeTruthy()
     expect(proxy.getByText("Key ••••k9Qz")).toBeTruthy()
@@ -330,15 +307,7 @@ describe("the provider list", () => {
     expect(row("Anthropic").getByText("会话 0 / 不限")).toBeTruthy()
     expect(row("Team proxy").getByText("2 个变量")).toBeTruthy()
     expect(row("Anthropic").getByText("密钥 ••••7Qa2")).toBeTruthy()
-    // Lists join the Chinese way.
-    const state = seedState(NOW)
-    cleanup()
-    // eric-mbp's device on devbox's machine too.
-    state.devices.find((d) => d.name === "eric-mbp")!.machineKey = seedMachine("devbox")
-    await renderProviders(state)
-    await chooseAdd("添加模型提供方", "添加")
-    await advance(50)
-    expect(dialog().getByText("与 devbox、eric-mbp 在同一台机器上")).toBeTruthy()
+    expect(row("Legacy key").getByText("没有工作节点使用它")).toBeTruthy()
   })
 })
 
@@ -368,8 +337,6 @@ describe("adding a provider", () => {
     type("Sonnet", "staging-sonnet")
     type("Name of variable 1", "STAGE")
     type("Session limit", "3")
-    fireEvent.click(dialog().getByRole("checkbox", { name: /devbox/ }))
-    fireEvent.click(dialog().getByRole("checkbox", { name: /Use as my default/ }))
     await save("Create")
     expect(screen.queryByRole("dialog")).toBeNull()
 
@@ -379,45 +346,13 @@ describe("adding a provider", () => {
       key: "sk-staging-0000-abcd",
       sonnetModel: "staging-sonnet",
       env: [{ name: "STAGE", value: "1" }],
-      workerIds: ["worker-devbox"],
       maxSessions: 3,
-      isDefault: true,
     })
-    // The default moves.
-    expect(stored(state, "Anthropic").isDefault).toBe(false)
-    expect(row("Staging").getByText("default")).toBeTruthy()
-    expect(row("Anthropic").queryByText("default")).toBeNull()
+    // No worker uses a new provider until one is chosen for it.
+    expect(row("Staging").getByText("No worker uses it")).toBeTruthy()
     expect(row("Staging").getByText("Key ••••abcd")).toBeTruthy()
   })
 
-  it("moves the default mark in the list at once, before the list is read again", async () => {
-    let reads = 0
-    await renderProviders(seedState(NOW), (real) => ({
-      // Only the first read answers: what shows next comes from the cache.
-      listProviders: () => (++reads > 1 ? new Promise(() => {}) : real.listProviders()),
-    }))
-    await chooseAdd("Add model provider")
-    type("Name", "Staging")
-    type("Key", "sk-staging-0000")
-    fireEvent.click(dialog().getByRole("checkbox", { name: /Use as my default/ }))
-    await save("Create")
-    expect(screen.queryByRole("dialog")).toBeNull()
-    expect(section().getAllByText("default").map((e) => e.closest("li")?.querySelector("span.font-medium")?.textContent)).toEqual([
-      "Staging",
-    ])
-  })
-
-  it("shows each worker's state and the devices on its machine", async () => {
-    await renderProviders()
-    await chooseAdd("Add model provider")
-    await advance(50)
-    const win = dialog().getByRole("checkbox", { name: /eric-win/ }).closest("label")!
-    expect(within(win).getByText("Offline")).toBeTruthy()
-    expect(within(win).getByText("same machine as eric-win")).toBeTruthy()
-    const cloud = dialog().getByRole("checkbox", { name: /cloud-runner/ }).closest("label")!
-    expect(within(cloud).getByText("Online")).toBeTruthy()
-    expect(within(cloud).queryByText(/same machine/)).toBeNull()
-  })
 })
 
 describe("the agent of a provider", () => {
@@ -678,20 +613,6 @@ describe("editing a provider", () => {
     )
   })
 
-  it("takes off assigned workers that no longer exist, saying so", async () => {
-    const { state, queryClient } = await renderProviders()
-    fireEvent.click(row("Team proxy").getByRole("button", { name: "Edit Team proxy" }))
-    // devbox's worker is deleted while the form is open; the list is read again.
-    state.workers = state.workers.filter((w) => w.workerId !== "worker-devbox")
-    fireEvent.click(dialog().getByRole("checkbox", { name: /eric-mbp/ }))
-    act(() => void queryClient.invalidateQueries({ queryKey: queryKeys.workers }))
-    await advance(50)
-    expect(dialog().getByText("1 assigned worker no longer exists. It is taken off when you save.")).toBeTruthy()
-    await save()
-    expect(screen.queryByRole("dialog")).toBeNull()
-    expect(stored(state, "Team proxy").workerIds).toEqual(["worker-eric-mbp"])
-  })
-
   it("asks for a scheme it doesn't know instead of changing it", async () => {
     const { state } = await renderProviders(seedState(NOW), (real) => ({
       listProviders: async () =>
@@ -751,23 +672,58 @@ describe("editing a provider", () => {
     type("Session limit", "5")
     await save()
     expect(screen.queryByRole("dialog")).toBeNull()
-    expect(row("Shared proxy").getByText("Sessions 0 / 5")).toBeTruthy()
+    expect(row("Shared proxy").getByText("Sessions 1 / 5")).toBeTruthy()
   })
 })
 
 describe("deleting a provider", () => {
-  it("asks first, and says why it can't while sessions use it", async () => {
+  it("asks first, and names the workers that use it, which need another provider first", async () => {
     const state = seedState(NOW)
+    await renderProviders(state)
+    fireEvent.click(row("Anthropic").getByRole("button", { name: "Delete Anthropic" }))
+    const confirm = within(screen.getByRole("dialog", { name: "Delete Anthropic?" }))
+    expect(confirm.getByText("Its key and variable values are deleted. A provider that workers use can't be deleted.")).toBeTruthy()
+    fireEvent.click(confirm.getByRole("button", { name: "Delete" }))
+    await advance(50)
+    expect(confirm.getByRole("alert").textContent).toBe(
+      "cloud-runner, eric-mbp use this provider. Choose another provider for them on their Claude Code chips first.",
+    )
+    expect(state.providers.some((p) => p.providerId === "provider-anthropic")).toBe(true)
+  })
+
+  it("names the workers that use it as the lists say after the refusal, not when the dialog opened", async () => {
+    const state = seedState(NOW)
+    // The list takes a while to answer.
+    await renderProviders(state, (real) => ({
+      listProviders: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        return real.listProviders()
+      },
+    }))
+    fireEvent.click(row("Legacy key").getByRole("button", { name: "Delete Legacy key" }))
+    const confirm = within(screen.getByRole("dialog", { name: "Delete Legacy key?" }))
+    // Meanwhile, elsewhere: eric-win's worker takes the provider no worker used.
+    state.workers.find((w) => w.name === "eric-win")!.agents[0].providerId = "provider-legacy"
+    fireEvent.click(confirm.getByRole("button", { name: "Delete" }))
+    // From the first moment it shows.
+    for (let ms = 0; ms < 100 && !confirm.queryByRole("alert"); ms++) await advance(1)
+    expect(confirm.getByRole("alert").textContent).toBe(
+      "eric-win uses this provider. Choose another provider for it on its Claude Code chip first.",
+    )
+  })
+
+  it("says why it can't while sessions still run with it, and deletes it after", async () => {
+    const state = seedState(NOW)
+    state.workers.find((w) => w.workerId === "worker-devbox")!.agents[0].providerId = "provider-anthropic"
     const session = state.sessions.find((s) => s.state !== "stopped")!
-    session.providerId = "provider-proxy"
-    session.leased = true
+    Object.assign(session, { leased: true, leaseProviderId: "provider-proxy" })
     await renderProviders(state)
     fireEvent.click(row("Team proxy").getByRole("button", { name: "Delete Team proxy" }))
     const confirm = within(screen.getByRole("dialog", { name: "Delete Team proxy?" }))
     fireEvent.click(confirm.getByRole("button", { name: "Delete" }))
     await advance(50)
     expect(confirm.getByRole("alert").textContent).toBe(
-      "Sessions using this provider are running. Stop them or switch them to another provider, then try again.",
+      "Sessions are still running with this provider. Try again once they have stopped.",
     )
     expect(state.providers.some((p) => p.providerId === "provider-proxy")).toBe(true)
 
@@ -776,5 +732,17 @@ describe("deleting a provider", () => {
     await advance(50)
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(section().queryByText("Team proxy")).toBeNull()
+  })
+
+  it("names the one worker in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await renderProviders()
+    fireEvent.click(row("Team proxy").getByRole("button", { name: "删除 Team proxy" }))
+    const confirm = within(screen.getByRole("dialog"))
+    fireEvent.click(confirm.getByRole("button", { name: "删除" }))
+    await advance(50)
+    expect(confirm.getByRole("alert").textContent).toBe(
+      "devbox 正在使用此提供方。请先在其 Claude Code 小卡片上另选提供方。",
+    )
   })
 })

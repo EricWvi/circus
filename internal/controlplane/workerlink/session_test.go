@@ -21,6 +21,7 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/store/sqlite"
 	"github.com/EricWvi/circus/internal/store/sqlite/sqlitetest"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
 	"github.com/EricWvi/circus/internal/wire"
@@ -69,14 +70,18 @@ func newSessionLink(t *testing.T, clk clock.Clock, hook func(*circusv1.WorkerDow
 	at := clk.Now().UnixMilli()
 	_, err = st.CreateProject(ctx, store.Project{ID: "p", UserID: u.ID, Name: "p", CreatedAt: at, UpdatedAt: at})
 	must(t, err)
-	if _, err := st.CreateSession(ctx, store.Session{ID: "s1", ClientRequestID: "s1", UserID: u.ID, ProjectID: "p", ClaudeSessionID: "c", DefaultDeviceID: device.Identity.ID, CreatedAt: at}, nil, 10); err != nil {
+	if _, err := st.CreateSession(ctx, store.Session{ID: "s1", ClientRequestID: "s1", UserID: u.ID, ProjectID: "p", ClaudeSessionID: "c", DefaultDeviceID: device.Identity.ID, Model: providertest.Model, CreatedAt: at}, nil, 10); err != nil {
 		t.Fatal(err)
 	}
 	_, err = st.SubmitInput(ctx, store.Input{InputID: "i1", SessionID: "s1", ClientMsgID: "m", Kind: store.InputUser, Text: "hi", Priority: store.InputNormal, CreatedAt: at})
 	must(t, err)
 
+	box := providertest.NewBox(t)
+	providertest.Stored(ctx, t, st, box, u.ID, worker.Identity.ID)
+
 	quiet := slog.New(slog.DiscardHandler)
-	svc, err := sessions.New(sessions.Config{Store: st, Bus: nopBus{}, InstanceID: "test", Logger: quiet, MaxMessageBytes: 1 << 20, Clock: clk})
+	svc, err := sessions.New(sessions.Config{Store: st, Bus: nopBus{}, InstanceID: "test", Logger: quiet, MaxMessageBytes: 1 << 20, Clock: clk,
+		Secrets: box})
 	must(t, err)
 	must(t, svc.Start(ctx))
 	h, err := workerlink.New(workerlink.Config{Auth: auth.NewAuthenticator(st, auth.Options{}), Router: &service{started: make(chan string, 1)},

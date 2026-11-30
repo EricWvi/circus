@@ -1,17 +1,17 @@
 // Why a queued session waits (Session.queue_reason), from GetSession and
 // from the ephemeral KIND_QUEUE events of its stream.
 
-import type { ModelProvider, QueueReason } from "@/api/types"
+import type { QueueReason } from "@/api/types"
 import { i18n } from "@/i18n/i18n"
 
 const REASONS: ReadonlySet<QueueReason> = new Set<QueueReason>([
   "unspecified",
   "provider_full",
-  "no_assigned_worker",
-  "provider_deleted",
   "provider_secrets_unreadable",
   "worker_offline",
   "agent_not_installed",
+  "no_provider",
+  "model_unavailable",
 ])
 
 /** The reason a KIND_QUEUE payload carries; one this client doesn't know reads as none. */
@@ -40,33 +40,29 @@ export function currentQueueReason(
   return live && live.receivedAtMs >= (readSentAtMs ?? 0) ? live.reason : fetched
 }
 
-/** Reasons the providers on the Devices page can do something about. */
-export const fixedOnProvidersSection = (reason: QueueReason) =>
-  reason === "provider_full" || reason === "no_assigned_worker" || reason === "provider_secrets_unreadable"
+/** Where the user can do something about a reason: the providers or the workers on the Devices page. */
+export function queueReasonFix(reason: QueueReason): "providers" | "devices" | null {
+  if (reason === "provider_full" || reason === "provider_secrets_unreadable") return "providers"
+  if (reason === "agent_not_installed" || reason === "no_provider") return "devices"
+  return null
+}
 
 /**
- * What the session waits for, as one sentence. `provider` is the session's
- * provider, undefined while the provider list loads (or the provider is
- * gone): a reason about it then reads as plain waiting until its name is
- * known.
+ * What the session waits for, as one sentence. `model` is the session's
+ * model; undefined where it isn't known (a session list).
  */
-export function queueReasonText(reason: QueueReason, provider: Pick<ModelProvider, "name"> | undefined): string {
-  const named = reason === "provider_full" || reason === "no_assigned_worker" || reason === "provider_secrets_unreadable"
-  if (named && !provider) return i18n.t("session.queued")
-  const name = provider?.name ?? ""
+export function queueReasonText(reason: QueueReason, model?: string): string {
   switch (reason) {
     case "provider_full":
-      return i18n.t("session.queue.provider_full", { provider: name })
-    case "no_assigned_worker":
-      return i18n.t("session.queue.no_assigned_worker", { provider: name })
-    case "provider_deleted":
-      return i18n.t("session.queue.provider_deleted")
     case "provider_secrets_unreadable":
-      return i18n.t("session.queue.provider_secrets_unreadable", { provider: name })
     case "worker_offline":
-      return i18n.t("session.queue.worker_offline")
     case "agent_not_installed":
-      return i18n.t("session.queue.agent_not_installed")
+    case "no_provider":
+      return i18n.t(`session.queue.${reason}`)
+    case "model_unavailable":
+      return model === undefined
+        ? i18n.t("session.queue.model_unavailableUnnamed")
+        : i18n.t("session.queue.model_unavailable", { model })
     default:
       return i18n.t("session.queued")
   }

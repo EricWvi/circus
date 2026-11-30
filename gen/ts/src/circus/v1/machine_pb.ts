@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/machine.proto.
  */
 export const file_circus_v1_machine: GenFile = /*@__PURE__*/
-  fileDesc("ChdjaXJjdXMvdjEvbWFjaGluZS5wcm90bxIJY2lyY3VzLnYxIskBCg1NYWNoaW5lVXBkYXRlEhYKDnRhcmdldF92ZXJzaW9uGAEgASgJEiwKBXN0YXRlGAIgASgOMh0uY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGVTdGF0ZRINCgVlcnJvchgDIAEoCRIXCg9zdGFydGVkX3VuaXhfbXMYBCABKAMSGAoQZGVhZGxpbmVfdW5peF9tcxgFIAEoAxIwCgdmYWlsdXJlGAYgASgOMh8uY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGVGYWlsdXJlIkwKFFVwZGF0ZU1hY2hpbmVSZXF1ZXN0EhMKCWRldmljZV9pZBgBIAEoCUgAEhMKCXdvcmtlcl9pZBgCIAEoCUgAQgoKCGlkZW50aXR5IkEKFVVwZGF0ZU1hY2hpbmVSZXNwb25zZRIoCgZ1cGRhdGUYASABKAsyGC5jaXJjdXMudjEuTWFjaGluZVVwZGF0ZSLoAQoGRGV2aWNlEgwKBG5hbWUYASABKAkSDgoGb25saW5lGAIgASgIEhkKEWxhc3Rfc2Vlbl91bml4X21zGAMgASgDEgoKAm9zGAQgASgJEgwKBGFyY2gYBSABKAkSDwoHdmVyc2lvbhgGIAEoCRIRCglkZXZpY2VfaWQYByABKAkSFgoOdXBkYXRlX3ZlcnNpb24YCCABKAkSKAoGdXBkYXRlGAkgASgLMhguY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGUSEwoLbWFjaGluZV9rZXkYCiABKAkSEAoIaG9zdG5hbWUYCyABKAkiFAoSTGlzdERldmljZXNSZXF1ZXN0IjkKE0xpc3REZXZpY2VzUmVzcG9uc2USIgoHZGV2aWNlcxgBIAMoCzIRLmNpcmN1cy52MS5EZXZpY2UiuwIKBldvcmtlchIRCgl3b3JrZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZvbmxpbmUYAyABKAgSGQoRbGFzdF9zZWVuX3VuaXhfbXMYBCABKAMSCgoCb3MYBSABKAkSDAoEYXJjaBgGIAEoCRIQCghob3N0bmFtZRgHIAEoCRIPCgd2ZXJzaW9uGAggASgJEhUKDWxvY2FsX2RldmljZXMYCSADKAkSEgoKaW50ZWdyYXRvchgKIAEoCBImCgZhZ2VudHMYCyADKAsyFi5jaXJjdXMudjEuV29ya2VyQWdlbnQSFgoOdXBkYXRlX3ZlcnNpb24YDCABKAkSKAoGdXBkYXRlGA0gASgLMhguY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGUSEwoLbWFjaGluZV9rZXkYDiABKAkiFAoSTGlzdFdvcmtlcnNSZXF1ZXN0Ij4KFVNldFdvcmtlckdyYW50UmVxdWVzdBIRCgl3b3JrZXJfaWQYASABKAkSEgoKaW50ZWdyYXRvchgCIAEoCCI7ChZTZXRXb3JrZXJHcmFudFJlc3BvbnNlEiEKBndvcmtlchgBIAEoCzIRLmNpcmN1cy52MS5Xb3JrZXIiYAoVU2V0V29ya2VyQWdlbnRSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCRIjCgVhZ2VudBgCIAEoDjIULmNpcmN1cy52MS5BZ2VudEtpbmQSDwoHaW5zdGFsbBgDIAEoCCI7ChZTZXRXb3JrZXJBZ2VudFJlc3BvbnNlEiEKBndvcmtlchgBIAEoCzIRLmNpcmN1cy52MS5Xb3JrZXIiOQoTTGlzdFdvcmtlcnNSZXNwb25zZRIiCgd3b3JrZXJzGAEgAygLMhEuY2lyY3VzLnYxLldvcmtlciIoChNEZWxldGVEZXZpY2VSZXF1ZXN0EhEKCWRldmljZV9pZBgBIAEoCSIWChREZWxldGVEZXZpY2VSZXNwb25zZSIoChNEZWxldGVXb3JrZXJSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCSIWChREZWxldGVXb3JrZXJSZXNwb25zZSJSChdDcmVhdGVFbnJvbGxMaW5rUmVxdWVzdBIjCgRyb2xlGAEgASgOMhUuY2lyY3VzLnYxLkVucm9sbFJvbGUSEgoKcmVwbGFjZV9pZBgCIAEoCSJZChhDcmVhdGVFbnJvbGxMaW5rUmVzcG9uc2USDAoEbGluaxgBIAEoCRIXCg9leHBpcmVzX3VuaXhfbXMYAiABKAMSFgoOc2VydmVyX3ZlcnNpb24YAyABKAkiTAoUTGlzdERpcmVjdG9yeVJlcXVlc3QSDgoGZGV2aWNlGAEgASgJEgwKBHBhdGgYAiABKAkSFgoOaW5jbHVkZV9oaWRkZW4YAyABKAgiRwoVTGlzdERpcmVjdG9yeVJlc3BvbnNlEi4KBnJlc3VsdBgBIAEoCzIeLmNpcmN1cy52MS5MaXN0RGlyZWN0b3J5UmVzdWx0IjMKE0dldEdpdFJlbW90ZVJlcXVlc3QSDgoGZGV2aWNlGAEgASgJEgwKBHBhdGgYAiABKAkiQgoUR2V0R2l0UmVtb3RlUmVzcG9uc2USKgoGcmVzdWx0GAEgASgLMhouY2lyY3VzLnYxLkdpdFJlbW90ZVJlc3VsdCp9ChJNYWNoaW5lVXBkYXRlU3RhdGUSJAogTUFDSElORV9VUERBVEVfU1RBVEVfVU5TUEVDSUZJRUQQABIgChxNQUNISU5FX1VQREFURV9TVEFURV9SVU5OSU5HEAESHwobTUFDSElORV9VUERBVEVfU1RBVEVfRkFJTEVEEAIqsAEKFE1hY2hpbmVVcGRhdGVGYWlsdXJlEiYKIk1BQ0hJTkVfVVBEQVRFX0ZBSUxVUkVfVU5TUEVDSUZJRUQQABIiCh5NQUNISU5FX1VQREFURV9GQUlMVVJFX0NPTU1BTkQQARIkCiBNQUNISU5FX1VQREFURV9GQUlMVVJFX1RJTUVEX09VVBACEiYKIk1BQ0hJTkVfVVBEQVRFX0ZBSUxVUkVfVU5SRUFDSEFCTEUQAypvCgpFbnJvbGxSb2xlEhsKF0VOUk9MTF9ST0xFX1VOU1BFQ0lGSUVEEAASFgoSRU5ST0xMX1JPTEVfREFFTU9OEAESFgoSRU5ST0xMX1JPTEVfV09SS0VSEAISFAoQRU5ST0xMX1JPTEVfQk9USBADMtIGCg5NYWNoaW5lU2VydmljZRJMCgtMaXN0RGV2aWNlcxIdLmNpcmN1cy52MS5MaXN0RGV2aWNlc1JlcXVlc3QaHi5jaXJjdXMudjEuTGlzdERldmljZXNSZXNwb25zZRJMCgtMaXN0V29ya2VycxIdLmNpcmN1cy52MS5MaXN0V29ya2Vyc1JlcXVlc3QaHi5jaXJjdXMudjEuTGlzdFdvcmtlcnNSZXNwb25zZRJbChBDcmVhdGVFbnJvbGxMaW5rEiIuY2lyY3VzLnYxLkNyZWF0ZUVucm9sbExpbmtSZXF1ZXN0GiMuY2lyY3VzLnYxLkNyZWF0ZUVucm9sbExpbmtSZXNwb25zZRJVCg5TZXRXb3JrZXJHcmFudBIgLmNpcmN1cy52MS5TZXRXb3JrZXJHcmFudFJlcXVlc3QaIS5jaXJjdXMudjEuU2V0V29ya2VyR3JhbnRSZXNwb25zZRJVCg5TZXRXb3JrZXJBZ2VudBIgLmNpcmN1cy52MS5TZXRXb3JrZXJBZ2VudFJlcXVlc3QaIS5jaXJjdXMudjEuU2V0V29ya2VyQWdlbnRSZXNwb25zZRJSCg1MaXN0RGlyZWN0b3J5Eh8uY2lyY3VzLnYxLkxpc3REaXJlY3RvcnlSZXF1ZXN0GiAuY2lyY3VzLnYxLkxpc3REaXJlY3RvcnlSZXNwb25zZRJPCgxHZXRHaXRSZW1vdGUSHi5jaXJjdXMudjEuR2V0R2l0UmVtb3RlUmVxdWVzdBofLmNpcmN1cy52MS5HZXRHaXRSZW1vdGVSZXNwb25zZRJPCgxEZWxldGVEZXZpY2USHi5jaXJjdXMudjEuRGVsZXRlRGV2aWNlUmVxdWVzdBofLmNpcmN1cy52MS5EZWxldGVEZXZpY2VSZXNwb25zZRJPCgxEZWxldGVXb3JrZXISHi5jaXJjdXMudjEuRGVsZXRlV29ya2VyUmVxdWVzdBofLmNpcmN1cy52MS5EZWxldGVXb3JrZXJSZXNwb25zZRJSCg1VcGRhdGVNYWNoaW5lEh8uY2lyY3VzLnYxLlVwZGF0ZU1hY2hpbmVSZXF1ZXN0GiAuY2lyY3VzLnYxLlVwZGF0ZU1hY2hpbmVSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw", [file_circus_v1_agent, file_circus_v1_daemon_link]);
+  fileDesc("ChdjaXJjdXMvdjEvbWFjaGluZS5wcm90bxIJY2lyY3VzLnYxIskBCg1NYWNoaW5lVXBkYXRlEhYKDnRhcmdldF92ZXJzaW9uGAEgASgJEiwKBXN0YXRlGAIgASgOMh0uY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGVTdGF0ZRINCgVlcnJvchgDIAEoCRIXCg9zdGFydGVkX3VuaXhfbXMYBCABKAMSGAoQZGVhZGxpbmVfdW5peF9tcxgFIAEoAxIwCgdmYWlsdXJlGAYgASgOMh8uY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGVGYWlsdXJlIkwKFFVwZGF0ZU1hY2hpbmVSZXF1ZXN0EhMKCWRldmljZV9pZBgBIAEoCUgAEhMKCXdvcmtlcl9pZBgCIAEoCUgAQgoKCGlkZW50aXR5IkEKFVVwZGF0ZU1hY2hpbmVSZXNwb25zZRIoCgZ1cGRhdGUYASABKAsyGC5jaXJjdXMudjEuTWFjaGluZVVwZGF0ZSLoAQoGRGV2aWNlEgwKBG5hbWUYASABKAkSDgoGb25saW5lGAIgASgIEhkKEWxhc3Rfc2Vlbl91bml4X21zGAMgASgDEgoKAm9zGAQgASgJEgwKBGFyY2gYBSABKAkSDwoHdmVyc2lvbhgGIAEoCRIRCglkZXZpY2VfaWQYByABKAkSFgoOdXBkYXRlX3ZlcnNpb24YCCABKAkSKAoGdXBkYXRlGAkgASgLMhguY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGUSEwoLbWFjaGluZV9rZXkYCiABKAkSEAoIaG9zdG5hbWUYCyABKAkiFAoSTGlzdERldmljZXNSZXF1ZXN0IjkKE0xpc3REZXZpY2VzUmVzcG9uc2USIgoHZGV2aWNlcxgBIAMoCzIRLmNpcmN1cy52MS5EZXZpY2UiuwIKBldvcmtlchIRCgl3b3JrZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZvbmxpbmUYAyABKAgSGQoRbGFzdF9zZWVuX3VuaXhfbXMYBCABKAMSCgoCb3MYBSABKAkSDAoEYXJjaBgGIAEoCRIQCghob3N0bmFtZRgHIAEoCRIPCgd2ZXJzaW9uGAggASgJEhUKDWxvY2FsX2RldmljZXMYCSADKAkSEgoKaW50ZWdyYXRvchgKIAEoCBImCgZhZ2VudHMYCyADKAsyFi5jaXJjdXMudjEuV29ya2VyQWdlbnQSFgoOdXBkYXRlX3ZlcnNpb24YDCABKAkSKAoGdXBkYXRlGA0gASgLMhguY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGUSEwoLbWFjaGluZV9rZXkYDiABKAkiFAoSTGlzdFdvcmtlcnNSZXF1ZXN0Ij4KFVNldFdvcmtlckdyYW50UmVxdWVzdBIRCgl3b3JrZXJfaWQYASABKAkSEgoKaW50ZWdyYXRvchgCIAEoCCI7ChZTZXRXb3JrZXJHcmFudFJlc3BvbnNlEiEKBndvcmtlchgBIAEoCzIRLmNpcmN1cy52MS5Xb3JrZXIiYAoVU2V0V29ya2VyQWdlbnRSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCRIjCgVhZ2VudBgCIAEoDjIULmNpcmN1cy52MS5BZ2VudEtpbmQSDwoHaW5zdGFsbBgDIAEoCCI7ChZTZXRXb3JrZXJBZ2VudFJlc3BvbnNlEiEKBndvcmtlchgBIAEoCzIRLmNpcmN1cy52MS5Xb3JrZXIibAodU2V0V29ya2VyQWdlbnRQcm92aWRlclJlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJEiMKBWFnZW50GAIgASgOMhQuY2lyY3VzLnYxLkFnZW50S2luZBITCgtwcm92aWRlcl9pZBgDIAEoCSJDCh5TZXRXb3JrZXJBZ2VudFByb3ZpZGVyUmVzcG9uc2USIQoGd29ya2VyGAEgASgLMhEuY2lyY3VzLnYxLldvcmtlciI5ChNMaXN0V29ya2Vyc1Jlc3BvbnNlEiIKB3dvcmtlcnMYASADKAsyES5jaXJjdXMudjEuV29ya2VyIigKE0RlbGV0ZURldmljZVJlcXVlc3QSEQoJZGV2aWNlX2lkGAEgASgJIhYKFERlbGV0ZURldmljZVJlc3BvbnNlIigKE0RlbGV0ZVdvcmtlclJlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJIhYKFERlbGV0ZVdvcmtlclJlc3BvbnNlIlIKF0NyZWF0ZUVucm9sbExpbmtSZXF1ZXN0EiMKBHJvbGUYASABKA4yFS5jaXJjdXMudjEuRW5yb2xsUm9sZRISCgpyZXBsYWNlX2lkGAIgASgJIlkKGENyZWF0ZUVucm9sbExpbmtSZXNwb25zZRIMCgRsaW5rGAEgASgJEhcKD2V4cGlyZXNfdW5peF9tcxgCIAEoAxIWCg5zZXJ2ZXJfdmVyc2lvbhgDIAEoCSJMChRMaXN0RGlyZWN0b3J5UmVxdWVzdBIOCgZkZXZpY2UYASABKAkSDAoEcGF0aBgCIAEoCRIWCg5pbmNsdWRlX2hpZGRlbhgDIAEoCCJHChVMaXN0RGlyZWN0b3J5UmVzcG9uc2USLgoGcmVzdWx0GAEgASgLMh4uY2lyY3VzLnYxLkxpc3REaXJlY3RvcnlSZXN1bHQiMwoTR2V0R2l0UmVtb3RlUmVxdWVzdBIOCgZkZXZpY2UYASABKAkSDAoEcGF0aBgCIAEoCSJCChRHZXRHaXRSZW1vdGVSZXNwb25zZRIqCgZyZXN1bHQYASABKAsyGi5jaXJjdXMudjEuR2l0UmVtb3RlUmVzdWx0Kn0KEk1hY2hpbmVVcGRhdGVTdGF0ZRIkCiBNQUNISU5FX1VQREFURV9TVEFURV9VTlNQRUNJRklFRBAAEiAKHE1BQ0hJTkVfVVBEQVRFX1NUQVRFX1JVTk5JTkcQARIfChtNQUNISU5FX1VQREFURV9TVEFURV9GQUlMRUQQAiqwAQoUTWFjaGluZVVwZGF0ZUZhaWx1cmUSJgoiTUFDSElORV9VUERBVEVfRkFJTFVSRV9VTlNQRUNJRklFRBAAEiIKHk1BQ0hJTkVfVVBEQVRFX0ZBSUxVUkVfQ09NTUFORBABEiQKIE1BQ0hJTkVfVVBEQVRFX0ZBSUxVUkVfVElNRURfT1VUEAISJgoiTUFDSElORV9VUERBVEVfRkFJTFVSRV9VTlJFQUNIQUJMRRADKm8KCkVucm9sbFJvbGUSGwoXRU5ST0xMX1JPTEVfVU5TUEVDSUZJRUQQABIWChJFTlJPTExfUk9MRV9EQUVNT04QARIWChJFTlJPTExfUk9MRV9XT1JLRVIQAhIUChBFTlJPTExfUk9MRV9CT1RIEAMywQcKDk1hY2hpbmVTZXJ2aWNlEkwKC0xpc3REZXZpY2VzEh0uY2lyY3VzLnYxLkxpc3REZXZpY2VzUmVxdWVzdBoeLmNpcmN1cy52MS5MaXN0RGV2aWNlc1Jlc3BvbnNlEkwKC0xpc3RXb3JrZXJzEh0uY2lyY3VzLnYxLkxpc3RXb3JrZXJzUmVxdWVzdBoeLmNpcmN1cy52MS5MaXN0V29ya2Vyc1Jlc3BvbnNlElsKEENyZWF0ZUVucm9sbExpbmsSIi5jaXJjdXMudjEuQ3JlYXRlRW5yb2xsTGlua1JlcXVlc3QaIy5jaXJjdXMudjEuQ3JlYXRlRW5yb2xsTGlua1Jlc3BvbnNlElUKDlNldFdvcmtlckdyYW50EiAuY2lyY3VzLnYxLlNldFdvcmtlckdyYW50UmVxdWVzdBohLmNpcmN1cy52MS5TZXRXb3JrZXJHcmFudFJlc3BvbnNlElUKDlNldFdvcmtlckFnZW50EiAuY2lyY3VzLnYxLlNldFdvcmtlckFnZW50UmVxdWVzdBohLmNpcmN1cy52MS5TZXRXb3JrZXJBZ2VudFJlc3BvbnNlEm0KFlNldFdvcmtlckFnZW50UHJvdmlkZXISKC5jaXJjdXMudjEuU2V0V29ya2VyQWdlbnRQcm92aWRlclJlcXVlc3QaKS5jaXJjdXMudjEuU2V0V29ya2VyQWdlbnRQcm92aWRlclJlc3BvbnNlElIKDUxpc3REaXJlY3RvcnkSHy5jaXJjdXMudjEuTGlzdERpcmVjdG9yeVJlcXVlc3QaIC5jaXJjdXMudjEuTGlzdERpcmVjdG9yeVJlc3BvbnNlEk8KDEdldEdpdFJlbW90ZRIeLmNpcmN1cy52MS5HZXRHaXRSZW1vdGVSZXF1ZXN0Gh8uY2lyY3VzLnYxLkdldEdpdFJlbW90ZVJlc3BvbnNlEk8KDERlbGV0ZURldmljZRIeLmNpcmN1cy52MS5EZWxldGVEZXZpY2VSZXF1ZXN0Gh8uY2lyY3VzLnYxLkRlbGV0ZURldmljZVJlc3BvbnNlEk8KDERlbGV0ZVdvcmtlchIeLmNpcmN1cy52MS5EZWxldGVXb3JrZXJSZXF1ZXN0Gh8uY2lyY3VzLnYxLkRlbGV0ZVdvcmtlclJlc3BvbnNlElIKDVVwZGF0ZU1hY2hpbmUSHy5jaXJjdXMudjEuVXBkYXRlTWFjaGluZVJlcXVlc3QaIC5jaXJjdXMudjEuVXBkYXRlTWFjaGluZVJlc3BvbnNlQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z", [file_circus_v1_agent, file_circus_v1_daemon_link]);
 
 /**
  * MachineUpdate is the update of a machine to a circus release.
@@ -443,6 +443,52 @@ export const SetWorkerAgentResponseSchema: GenMessage<SetWorkerAgentResponse> = 
   messageDesc(file_circus_v1_machine, 11);
 
 /**
+ * @generated from message circus.v1.SetWorkerAgentProviderRequest
+ */
+export type SetWorkerAgentProviderRequest = Message<"circus.v1.SetWorkerAgentProviderRequest"> & {
+  /**
+   * @generated from field: string worker_id = 1;
+   */
+  workerId: string;
+
+  /**
+   * @generated from field: circus.v1.AgentKind agent = 2;
+   */
+  agent: AgentKind;
+
+  /**
+   * Required: one of the caller's providers.
+   *
+   * @generated from field: string provider_id = 3;
+   */
+  providerId: string;
+};
+
+/**
+ * Describes the message circus.v1.SetWorkerAgentProviderRequest.
+ * Use `create(SetWorkerAgentProviderRequestSchema)` to create a new message.
+ */
+export const SetWorkerAgentProviderRequestSchema: GenMessage<SetWorkerAgentProviderRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_machine, 12);
+
+/**
+ * @generated from message circus.v1.SetWorkerAgentProviderResponse
+ */
+export type SetWorkerAgentProviderResponse = Message<"circus.v1.SetWorkerAgentProviderResponse"> & {
+  /**
+   * @generated from field: circus.v1.Worker worker = 1;
+   */
+  worker?: Worker | undefined;
+};
+
+/**
+ * Describes the message circus.v1.SetWorkerAgentProviderResponse.
+ * Use `create(SetWorkerAgentProviderResponseSchema)` to create a new message.
+ */
+export const SetWorkerAgentProviderResponseSchema: GenMessage<SetWorkerAgentProviderResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_machine, 13);
+
+/**
  * @generated from message circus.v1.ListWorkersResponse
  */
 export type ListWorkersResponse = Message<"circus.v1.ListWorkersResponse"> & {
@@ -457,7 +503,7 @@ export type ListWorkersResponse = Message<"circus.v1.ListWorkersResponse"> & {
  * Use `create(ListWorkersResponseSchema)` to create a new message.
  */
 export const ListWorkersResponseSchema: GenMessage<ListWorkersResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_machine, 12);
+  messageDesc(file_circus_v1_machine, 14);
 
 /**
  * @generated from message circus.v1.DeleteDeviceRequest
@@ -474,7 +520,7 @@ export type DeleteDeviceRequest = Message<"circus.v1.DeleteDeviceRequest"> & {
  * Use `create(DeleteDeviceRequestSchema)` to create a new message.
  */
 export const DeleteDeviceRequestSchema: GenMessage<DeleteDeviceRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_machine, 13);
+  messageDesc(file_circus_v1_machine, 15);
 
 /**
  * @generated from message circus.v1.DeleteDeviceResponse
@@ -487,7 +533,7 @@ export type DeleteDeviceResponse = Message<"circus.v1.DeleteDeviceResponse"> & {
  * Use `create(DeleteDeviceResponseSchema)` to create a new message.
  */
 export const DeleteDeviceResponseSchema: GenMessage<DeleteDeviceResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_machine, 14);
+  messageDesc(file_circus_v1_machine, 16);
 
 /**
  * @generated from message circus.v1.DeleteWorkerRequest
@@ -504,7 +550,7 @@ export type DeleteWorkerRequest = Message<"circus.v1.DeleteWorkerRequest"> & {
  * Use `create(DeleteWorkerRequestSchema)` to create a new message.
  */
 export const DeleteWorkerRequestSchema: GenMessage<DeleteWorkerRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_machine, 15);
+  messageDesc(file_circus_v1_machine, 17);
 
 /**
  * @generated from message circus.v1.DeleteWorkerResponse
@@ -517,7 +563,7 @@ export type DeleteWorkerResponse = Message<"circus.v1.DeleteWorkerResponse"> & {
  * Use `create(DeleteWorkerResponseSchema)` to create a new message.
  */
 export const DeleteWorkerResponseSchema: GenMessage<DeleteWorkerResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_machine, 16);
+  messageDesc(file_circus_v1_machine, 18);
 
 /**
  * @generated from message circus.v1.CreateEnrollLinkRequest
@@ -547,7 +593,7 @@ export type CreateEnrollLinkRequest = Message<"circus.v1.CreateEnrollLinkRequest
  * Use `create(CreateEnrollLinkRequestSchema)` to create a new message.
  */
 export const CreateEnrollLinkRequestSchema: GenMessage<CreateEnrollLinkRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_machine, 17);
+  messageDesc(file_circus_v1_machine, 19);
 
 /**
  * @generated from message circus.v1.CreateEnrollLinkResponse
@@ -580,7 +626,7 @@ export type CreateEnrollLinkResponse = Message<"circus.v1.CreateEnrollLinkRespon
  * Use `create(CreateEnrollLinkResponseSchema)` to create a new message.
  */
 export const CreateEnrollLinkResponseSchema: GenMessage<CreateEnrollLinkResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_machine, 18);
+  messageDesc(file_circus_v1_machine, 20);
 
 /**
  * @generated from message circus.v1.ListDirectoryRequest
@@ -612,7 +658,7 @@ export type ListDirectoryRequest = Message<"circus.v1.ListDirectoryRequest"> & {
  * Use `create(ListDirectoryRequestSchema)` to create a new message.
  */
 export const ListDirectoryRequestSchema: GenMessage<ListDirectoryRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_machine, 19);
+  messageDesc(file_circus_v1_machine, 21);
 
 /**
  * @generated from message circus.v1.ListDirectoryResponse
@@ -631,7 +677,7 @@ export type ListDirectoryResponse = Message<"circus.v1.ListDirectoryResponse"> &
  * Use `create(ListDirectoryResponseSchema)` to create a new message.
  */
 export const ListDirectoryResponseSchema: GenMessage<ListDirectoryResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_machine, 20);
+  messageDesc(file_circus_v1_machine, 22);
 
 /**
  * @generated from message circus.v1.GetGitRemoteRequest
@@ -657,7 +703,7 @@ export type GetGitRemoteRequest = Message<"circus.v1.GetGitRemoteRequest"> & {
  * Use `create(GetGitRemoteRequestSchema)` to create a new message.
  */
 export const GetGitRemoteRequestSchema: GenMessage<GetGitRemoteRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_machine, 21);
+  messageDesc(file_circus_v1_machine, 23);
 
 /**
  * @generated from message circus.v1.GetGitRemoteResponse
@@ -676,7 +722,7 @@ export type GetGitRemoteResponse = Message<"circus.v1.GetGitRemoteResponse"> & {
  * Use `create(GetGitRemoteResponseSchema)` to create a new message.
  */
 export const GetGitRemoteResponseSchema: GenMessage<GetGitRemoteResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_machine, 22);
+  messageDesc(file_circus_v1_machine, 24);
 
 /**
  * @generated from enum circus.v1.MachineUpdateState
@@ -846,6 +892,23 @@ export const MachineService: GenService<{
     output: typeof SetWorkerAgentResponseSchema;
   },
   /**
+   * Chooses the provider one of the caller's workers uses for an agent and
+   * returns the worker. A worker's agent uses one provider at a time; there
+   * is no way back to none. The choice is stored whether or not the agent
+   * is installed, and applies from the next lease the worker acquires:
+   * leases it holds keep their provider. Errors: NOT_FOUND for another
+   * user's or an unknown worker, and for an unknown provider (field
+   * "provider_id"); INVALID_ARGUMENT for an agent other than
+   * AGENT_KIND_CLAUDE_CODE, or a provider of another kind.
+   *
+   * @generated from rpc circus.v1.MachineService.SetWorkerAgentProvider
+   */
+  setWorkerAgentProvider: {
+    methodKind: "unary";
+    input: typeof SetWorkerAgentProviderRequestSchema;
+    output: typeof SetWorkerAgentProviderResponseSchema;
+  },
+  /**
    * Lists the subdirectories of a directory on one of the caller's devices,
    * asking its daemon live. Errors: NOT_FOUND for an unknown device;
    * FAILED_PRECONDITION when the device is offline; UNAVAILABLE when its link
@@ -894,8 +957,8 @@ export const MachineService: GenService<{
   },
   /**
    * Deletes one of the caller's workers as `circus server worker revoke`
-   * does: as DeleteDevice, and the worker also leaves every provider it was
-   * assigned to and loses its integrator grant. NOT_FOUND as DeleteDevice.
+   * does: as DeleteDevice, and the worker's agents' provider choices and
+   * its integrator grant go with it. NOT_FOUND as DeleteDevice.
    *
    * @generated from rpc circus.v1.MachineService.DeleteWorker
    */

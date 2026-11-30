@@ -1,5 +1,5 @@
 import { FileWarningIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import { useStickToBottomContext } from "use-stick-to-bottom"
@@ -7,10 +7,8 @@ import { useStickToBottomContext } from "use-stick-to-bottom"
 import { errorMessage, isApiError } from "@/api/errors"
 import { i18n } from "@/i18n/i18n"
 import {
-  useChangeSessionProvider,
   useDevices,
   useInterrupt,
-  useModelProviders,
   useRecoverSession,
   useResolveApproval,
   useRetryWorkspace,
@@ -18,7 +16,7 @@ import {
   useStopBackgroundTask,
   useStopSession,
 } from "@/api/hooks"
-import type { ModelProvider, Project, QueueReason, SessionDetails, WorkspaceStatus } from "@/api/types"
+import type { Project, QueueReason, SessionDetails, WorkspaceStatus } from "@/api/types"
 import type { ApprovalRequest, QuestionAnswer, QuestionEvent, SessionEvent, SessionState } from "@/lib/types"
 import {
   Conversation,
@@ -29,12 +27,13 @@ import {
 import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
 import { CodeScrollContext } from "@/components/ai-elements/code-preview-context"
 import { Shimmer } from "@/components/ai-elements/shimmer"
-import { SessionProviderPicker } from "@/components/model-providers/provider-picker"
 import { PageHeader } from "@/components/page-header"
+import { useAvailableModels } from "@/hooks/use-models"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { StatusBadge, WorkspaceBadge } from "@/components/status-dot"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
-import { currentQueueReason, fixedOnProvidersSection, queueReasonText } from "@/lib/queue-reason"
+import { modelDisplayName } from "@/lib/models"
+import { currentQueueReason, queueReasonFix, queueReasonText } from "@/lib/queue-reason"
 import { listedTasks } from "@/lib/session-events/bgtasks"
 import { withOutbox } from "@/lib/session-events/outbox"
 import { groupOpen, itemOpen, previewOpened, setGroupOpen, setItemOpen } from "@/lib/session-events/tool-cards"
@@ -49,6 +48,7 @@ import { currentWorkspace, workspaceBlocks, workspaceEventText } from "@/lib/wor
 import { cn } from "@/lib/utils"
 import { stopBgTask, useBgTaskStops } from "@/state/bgtask-stops"
 import { codeScrollMemory, useToolCards } from "@/state/tool-cards"
+import { ModelChangeNotApplied } from "@/state/model-changes"
 import { useSessionWatch } from "@/state/use-session-watch"
 
 import { liveTaskPreview } from "./bgtask-preview"
@@ -60,6 +60,8 @@ import { KeepPlaceOnRegroup } from "./keep-place"
 import { SessionMenu } from "./session-menu"
 import { BrokenCard, GoneNotice, StoppedNotice, WorkerDisconnectedNotice } from "./session-notices"
 import { SessionPrompt } from "./session-prompt"
+import { useModelChanges } from "./use-model-changes"
+import { ModelPanel, ModelsLoadFailed } from "./model-panel"
 import { SessionPermissionMode } from "./permission-mode"
 import { ToolGroup } from "./tool-group"
 import { LedgerButton, SessionLedgerSheet } from "./session-ledger"
@@ -89,9 +91,9 @@ export function SessionView({ project, session }: { project: Project; session: S
   const recover = useRecoverSession()
   const resolveApproval = useResolveApproval()
   const retryWorkspace = useRetryWorkspace()
-  const providers = useModelProviders()
-  const changeProvider = useChangeSessionProvider()
-  const [providerOpen, setProviderOpen] = useState(false)
+  const available = useAvailableModels(session.device, session.agent)
+  const models = available.models
+  const [modelOpen, setModelOpen] = useState(false)
   const [ledgerOpen, setLedgerOpen] = useState(false)
   // The drawer opens from the header's button, not a SheetTrigger: focus goes back to it.
   const {
@@ -170,7 +172,6 @@ export function SessionView({ project, session }: { project: Project; session: S
   const waitsForFolder = workspaceBlocks(workspace) && session.state !== "stopped" && !watch.gone
   const waiting = !busy && session.state === "queued" && !waitsForFolder
   const queueReason = currentQueueReason(session.queueReason, session.readSentAtMs, transcript.queue)
-  const provider = providers.data?.find((p) => p.providerId === session.providerId)
   const announcement = useWorkspaceAnnouncement(workspace, waitsForFolder)
 
   const device = devices.data?.find((d) => d.name === session.device)
@@ -189,11 +190,14 @@ export function SessionView({ project, session }: { project: Project; session: S
     connection.kind !== "connected" && watch.lossNoticed ? t("session.connection.disconnected") : null
   const interruptId = session.state === "interrupted" ? latestInterruptId(events) : undefined
   const stopped = session.state === "stopped"
-  // The provider changes only between turns; it takes effect when the next CLI starts.
-  const providerBlocked =
-    busy || session.serverState === "running" ? t("session.provider.blockedRunning") : disconnected
-  // A change that became disallowed while the menu was open closes it.
-  if (providerOpen && (providerBlocked !== null || stopped || watch.gone)) setProviderOpen(false)
+  // The model and effort change only between turns; they take effect when
+  // the next CLI starts. (A stopped or deleted session has no composer, and
+  // so no panel.)
+  const modelBlocked = busy || session.serverState === "running" ? t("models.blockedRunning") : disconnected
+  // A change that became disallowed while the panel was open closes it.
+  if (modelOpen && modelBlocked !== null) setModelOpen(false)
+  const onModelChangeError = useCallback((error: unknown) => setActionError(new ModelChangeError(error)), [])
+  const modelChanges = useModelChanges(session, onModelChangeError)
 
   const approvalBlocked = (approval: ApprovalRequest) => {
     if (stopped) return t("session.approval.sessionStopped")
@@ -283,23 +287,6 @@ export function SessionView({ project, session }: { project: Project; session: S
                 {/* The session's repository state will sit beside its Ledger. */}
                 <LedgerButton ref={ledgerButton} status={session.ledger} onOpen={() => openLedger(true)} />
                 <DeviceMark device={session.device} offline={deviceOffline} className="hidden @4xl:inline-flex" />
-                <SessionPermissionMode mode={session.permissionMode} className="hidden px-1 @4xl:flex" />
-                <SessionProviderPicker
-                  className="max-w-44"
-                  providerId={session.providerId}
-                  providers={providers.data}
-                  stopped={stopped || watch.gone}
-                  disabledReason={providerBlocked}
-                  open={providerOpen}
-                  onOpenChange={setProviderOpen}
-                  onChange={(providerId) => {
-                    setActionError(null)
-                    changeProvider.mutate(
-                      { sessionId, providerId },
-                      { onError: (error) => setActionError(new ProviderChangeError(error)) },
-                    )
-                  }}
-                />
                 {/* In a narrow header, the folder's badge and banner already say it. */}
                 {deviceOffline && !waitsForFolder && (
                   <span className="flex shrink-0 @4xl:hidden">
@@ -440,8 +427,8 @@ export function SessionView({ project, session }: { project: Project; session: S
                 {waiting && (
                   <QueueNotice
                     reason={queueReason}
-                    provider={provider}
-                    onChangeProvider={providerBlocked === null ? () => setProviderOpen(true) : undefined}
+                    model={session.model}
+                    onChooseModel={modelBlocked === null ? () => setModelOpen(true) : undefined}
                   />
                 )}
                 {session.viewTruncated && (
@@ -470,10 +457,38 @@ export function SessionView({ project, session }: { project: Project; session: S
             ) : (
               <SessionPrompt
                 busy={busy}
-                sendDisabledReason={disconnected}
+                // A message waits for a model change, so that its turn runs with the new model.
+                sendDisabledReason={disconnected ?? (modelChanges.changing ? t("models.changing") : null)}
                 disabledReason={session.state === "broken" ? t("session.broken.composerDisabled") : null}
                 onSend={send}
                 onStop={() => act(interrupt, { sessionId })}
+                tools={
+                  available.failed ? (
+                    <ModelsLoadFailed onRetry={available.retry} />
+                  ) : (
+                    models !== undefined && (
+                      <ModelPanel
+                        agent={session.agent}
+                        model={modelChanges.model}
+                        effort={modelChanges.effort}
+                        models={models}
+                        disabledReason={modelBlocked}
+                        note={t("models.changeNote")}
+                        open={modelOpen}
+                        onOpenChange={setModelOpen}
+                        onModelChange={(model) => {
+                          setActionError(null)
+                          modelChanges.choose({ model })
+                        }}
+                        onEffortChange={(effort) => {
+                          setActionError(null)
+                          modelChanges.choose({ effort })
+                        }}
+                      />
+                    )
+                  )
+                }
+                actions={<SessionPermissionMode mode={session.permissionMode} />}
               />
             )}
             {waitsForFolder && <WorkspaceComposerNote />}
@@ -532,10 +547,10 @@ function useNow(intervalMs: number | null): number {
   return now
 }
 
-/** A failed change of the session's provider, told apart from other actions. */
-class ProviderChangeError extends Error {
+/** A failed change of the session's model or effort, told apart from other actions. */
+class ModelChangeError extends Error {
   constructor(readonly error: unknown) {
-    super("provider change failed")
+    super("model change failed")
   }
 }
 
@@ -553,12 +568,14 @@ function actionErrorMessage(error: unknown, stopped: boolean): string {
     if (isApiError(error.error, "failed_precondition")) return i18n.t("session.question.noLongerPending")
     return actionErrorMessage(error.error, stopped)
   }
-  if (error instanceof ProviderChangeError) {
+  if (error instanceof ModelChangeError) {
     const cause = error.error
     if (isApiError(cause, "failed_precondition")) {
-      return i18n.t(stopped ? "session.provider.changeFailedStopped" : "session.provider.changeFailedRunning")
+      return i18n.t(stopped ? "models.changeFailedStopped" : "models.changeFailedRunning")
     }
-    if (isApiError(cause) && cause.field === "provider_id") return i18n.t("validation.providerGone")
+    if (isApiError(cause) && (cause.field === "model" || cause.field === "config.model")) return i18n.t("models.modelGone")
+    if (cause instanceof ModelChangeNotApplied) return i18n.t("models.notApplied")
+    if (isApiError(cause, "deadline_exceeded")) return i18n.t("models.changeTimedOut")
     return actionErrorMessage(cause, stopped)
   }
   // Stopped, no longer broken, an approval that expired: the view is behind.
@@ -593,40 +610,44 @@ function KeepBottomOnShrink() {
 
 /**
  * Why the session waits for a worker, and what to do about it: the
- * providers on the Devices page for a provider's limit, workers or
- * secrets, another provider for a deleted one, the Devices page for a
- * missing agent.
+ * providers on the Devices page for a provider's limit or secrets, the
+ * workers there for a missing agent or provider, another model for one no
+ * provider offers.
  */
 function QueueNotice({
   reason,
-  provider,
-  onChangeProvider,
+  model,
+  onChooseModel,
 }: {
   reason: QueueReason
-  provider: ModelProvider | undefined
-  onChangeProvider?: () => void
+  model: string
+  onChooseModel?: () => void
 }) {
   const { t } = useTranslation()
   if (reason === "unspecified") return <p className="text-sm text-muted-foreground">{t("session.queued")}</p>
   const action = "rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+  const fix = queueReasonFix(reason)
+  const text = queueReasonText(reason, modelDisplayName(model))
   return (
     <p role="status" data-queue-reason={reason} className="flex items-start gap-2 text-sm text-muted-foreground">
       <HourglassIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       <span className="min-w-0">
-        {queueReasonText(reason, provider)}{" "}
-        {fixedOnProvidersSection(reason) && (
+        {text}
+        {/* No space after Chinese punctuation. */}
+        {/[。！？]$/.test(text) ? "" : " "}
+        {fix === "providers" && (
           <Link to="/devices#providers" className={action}>
             {t("session.queue.openProviders")}
           </Link>
         )}
-        {reason === "agent_not_installed" && (
+        {fix === "devices" && (
           <Link to="/devices" className={action}>
             {t("session.queue.openDevices")}
           </Link>
         )}
-        {reason === "provider_deleted" && onChangeProvider && (
-          <button type="button" className={action} onClick={onChangeProvider}>
-            {t("session.provider.change")}
+        {reason === "model_unavailable" && onChooseModel && (
+          <button type="button" className={action} onClick={onChooseModel}>
+            {t("session.queue.chooseModel")}
           </button>
         )}
       </span>

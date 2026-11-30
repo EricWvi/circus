@@ -205,15 +205,12 @@ func TestGoneClearedByStop(t *testing.T) {
 }
 
 // TestGoneClearedByRevocation: a lease released in the store while its
-// holder is gone (a provider change) clears at the evaluation that
-// revokes it.
+// holder is gone (a model change) clears at the evaluation that revokes
+// it.
 func TestGoneClearedByRevocation(t *testing.T) {
-	box := newBox(t, testKey)
-	f := newFixture(t, withSecrets(box))
+	f := newFixture(t)
 	sessions.DisableFallback(f.svc)
-	a := f.provider(box, "a", 0, 0)
-	b := f.provider(box, "b", 0, 0)
-	f.providerSession("s", a.ID, -1)
+	f.session("s", -1)
 	c := f.dial(0, "boot-a")
 	ev := f.attach(c, 1)
 	f.input("s", "1", store.InputNormal)
@@ -223,12 +220,9 @@ func TestGoneClearedByRevocation(t *testing.T) {
 	wait.For(t, func() bool { return connections(f) == 1 })
 	at := f.drop(c, 0)
 	f.wantGone("s", at)
-	set, err := f.st.SetSessionProvider(t.Context(), "s", b.ID, ms(f))
-	must(t, err)
-	if set.Loss == nil {
+	if set := f.setModel("s", "opus"); set.Loss == nil {
 		t.Fatal("no lease released")
 	}
-	f.svc.Wake("s")
 	f.settle()
 	f.wantGone("s", at, 0)
 }

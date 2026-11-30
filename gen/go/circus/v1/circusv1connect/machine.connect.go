@@ -48,6 +48,9 @@ const (
 	// MachineServiceSetWorkerAgentProcedure is the fully-qualified name of the MachineService's
 	// SetWorkerAgent RPC.
 	MachineServiceSetWorkerAgentProcedure = "/circus.v1.MachineService/SetWorkerAgent"
+	// MachineServiceSetWorkerAgentProviderProcedure is the fully-qualified name of the MachineService's
+	// SetWorkerAgentProvider RPC.
+	MachineServiceSetWorkerAgentProviderProcedure = "/circus.v1.MachineService/SetWorkerAgentProvider"
 	// MachineServiceListDirectoryProcedure is the fully-qualified name of the MachineService's
 	// ListDirectory RPC.
 	MachineServiceListDirectoryProcedure = "/circus.v1.MachineService/ListDirectory"
@@ -91,6 +94,15 @@ type MachineServiceClient interface {
 	// install=false while the worker holds a lease of a session that runs
 	// this agent.
 	SetWorkerAgent(context.Context, *connect.Request[v1.SetWorkerAgentRequest]) (*connect.Response[v1.SetWorkerAgentResponse], error)
+	// Chooses the provider one of the caller's workers uses for an agent and
+	// returns the worker. A worker's agent uses one provider at a time; there
+	// is no way back to none. The choice is stored whether or not the agent
+	// is installed, and applies from the next lease the worker acquires:
+	// leases it holds keep their provider. Errors: NOT_FOUND for another
+	// user's or an unknown worker, and for an unknown provider (field
+	// "provider_id"); INVALID_ARGUMENT for an agent other than
+	// AGENT_KIND_CLAUDE_CODE, or a provider of another kind.
+	SetWorkerAgentProvider(context.Context, *connect.Request[v1.SetWorkerAgentProviderRequest]) (*connect.Response[v1.SetWorkerAgentProviderResponse], error)
 	// Lists the subdirectories of a directory on one of the caller's devices,
 	// asking its daemon live. Errors: NOT_FOUND for an unknown device;
 	// FAILED_PRECONDITION when the device is offline; UNAVAILABLE when its link
@@ -115,8 +127,8 @@ type MachineServiceClient interface {
 	// unknown or an already deleted device.
 	DeleteDevice(context.Context, *connect.Request[v1.DeleteDeviceRequest]) (*connect.Response[v1.DeleteDeviceResponse], error)
 	// Deletes one of the caller's workers as `circus server worker revoke`
-	// does: as DeleteDevice, and the worker also leaves every provider it was
-	// assigned to and loses its integrator grant. NOT_FOUND as DeleteDevice.
+	// does: as DeleteDevice, and the worker's agents' provider choices and
+	// its integrator grant go with it. NOT_FOUND as DeleteDevice.
 	DeleteWorker(context.Context, *connect.Request[v1.DeleteWorkerRequest]) (*connect.Response[v1.DeleteWorkerResponse], error)
 	// Updates the machine of one of the caller's devices or workers (its
 	// device and worker share the machine) to the latest circus release, as
@@ -183,6 +195,12 @@ func NewMachineServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(machineServiceMethods.ByName("SetWorkerAgent")),
 			connect.WithClientOptions(opts...),
 		),
+		setWorkerAgentProvider: connect.NewClient[v1.SetWorkerAgentProviderRequest, v1.SetWorkerAgentProviderResponse](
+			httpClient,
+			baseURL+MachineServiceSetWorkerAgentProviderProcedure,
+			connect.WithSchema(machineServiceMethods.ByName("SetWorkerAgentProvider")),
+			connect.WithClientOptions(opts...),
+		),
 		listDirectory: connect.NewClient[v1.ListDirectoryRequest, v1.ListDirectoryResponse](
 			httpClient,
 			baseURL+MachineServiceListDirectoryProcedure,
@@ -218,16 +236,17 @@ func NewMachineServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 
 // machineServiceClient implements MachineServiceClient.
 type machineServiceClient struct {
-	listDevices      *connect.Client[v1.ListDevicesRequest, v1.ListDevicesResponse]
-	listWorkers      *connect.Client[v1.ListWorkersRequest, v1.ListWorkersResponse]
-	createEnrollLink *connect.Client[v1.CreateEnrollLinkRequest, v1.CreateEnrollLinkResponse]
-	setWorkerGrant   *connect.Client[v1.SetWorkerGrantRequest, v1.SetWorkerGrantResponse]
-	setWorkerAgent   *connect.Client[v1.SetWorkerAgentRequest, v1.SetWorkerAgentResponse]
-	listDirectory    *connect.Client[v1.ListDirectoryRequest, v1.ListDirectoryResponse]
-	getGitRemote     *connect.Client[v1.GetGitRemoteRequest, v1.GetGitRemoteResponse]
-	deleteDevice     *connect.Client[v1.DeleteDeviceRequest, v1.DeleteDeviceResponse]
-	deleteWorker     *connect.Client[v1.DeleteWorkerRequest, v1.DeleteWorkerResponse]
-	updateMachine    *connect.Client[v1.UpdateMachineRequest, v1.UpdateMachineResponse]
+	listDevices            *connect.Client[v1.ListDevicesRequest, v1.ListDevicesResponse]
+	listWorkers            *connect.Client[v1.ListWorkersRequest, v1.ListWorkersResponse]
+	createEnrollLink       *connect.Client[v1.CreateEnrollLinkRequest, v1.CreateEnrollLinkResponse]
+	setWorkerGrant         *connect.Client[v1.SetWorkerGrantRequest, v1.SetWorkerGrantResponse]
+	setWorkerAgent         *connect.Client[v1.SetWorkerAgentRequest, v1.SetWorkerAgentResponse]
+	setWorkerAgentProvider *connect.Client[v1.SetWorkerAgentProviderRequest, v1.SetWorkerAgentProviderResponse]
+	listDirectory          *connect.Client[v1.ListDirectoryRequest, v1.ListDirectoryResponse]
+	getGitRemote           *connect.Client[v1.GetGitRemoteRequest, v1.GetGitRemoteResponse]
+	deleteDevice           *connect.Client[v1.DeleteDeviceRequest, v1.DeleteDeviceResponse]
+	deleteWorker           *connect.Client[v1.DeleteWorkerRequest, v1.DeleteWorkerResponse]
+	updateMachine          *connect.Client[v1.UpdateMachineRequest, v1.UpdateMachineResponse]
 }
 
 // ListDevices calls circus.v1.MachineService.ListDevices.
@@ -253,6 +272,11 @@ func (c *machineServiceClient) SetWorkerGrant(ctx context.Context, req *connect.
 // SetWorkerAgent calls circus.v1.MachineService.SetWorkerAgent.
 func (c *machineServiceClient) SetWorkerAgent(ctx context.Context, req *connect.Request[v1.SetWorkerAgentRequest]) (*connect.Response[v1.SetWorkerAgentResponse], error) {
 	return c.setWorkerAgent.CallUnary(ctx, req)
+}
+
+// SetWorkerAgentProvider calls circus.v1.MachineService.SetWorkerAgentProvider.
+func (c *machineServiceClient) SetWorkerAgentProvider(ctx context.Context, req *connect.Request[v1.SetWorkerAgentProviderRequest]) (*connect.Response[v1.SetWorkerAgentProviderResponse], error) {
+	return c.setWorkerAgentProvider.CallUnary(ctx, req)
 }
 
 // ListDirectory calls circus.v1.MachineService.ListDirectory.
@@ -306,6 +330,15 @@ type MachineServiceHandler interface {
 	// install=false while the worker holds a lease of a session that runs
 	// this agent.
 	SetWorkerAgent(context.Context, *connect.Request[v1.SetWorkerAgentRequest]) (*connect.Response[v1.SetWorkerAgentResponse], error)
+	// Chooses the provider one of the caller's workers uses for an agent and
+	// returns the worker. A worker's agent uses one provider at a time; there
+	// is no way back to none. The choice is stored whether or not the agent
+	// is installed, and applies from the next lease the worker acquires:
+	// leases it holds keep their provider. Errors: NOT_FOUND for another
+	// user's or an unknown worker, and for an unknown provider (field
+	// "provider_id"); INVALID_ARGUMENT for an agent other than
+	// AGENT_KIND_CLAUDE_CODE, or a provider of another kind.
+	SetWorkerAgentProvider(context.Context, *connect.Request[v1.SetWorkerAgentProviderRequest]) (*connect.Response[v1.SetWorkerAgentProviderResponse], error)
 	// Lists the subdirectories of a directory on one of the caller's devices,
 	// asking its daemon live. Errors: NOT_FOUND for an unknown device;
 	// FAILED_PRECONDITION when the device is offline; UNAVAILABLE when its link
@@ -330,8 +363,8 @@ type MachineServiceHandler interface {
 	// unknown or an already deleted device.
 	DeleteDevice(context.Context, *connect.Request[v1.DeleteDeviceRequest]) (*connect.Response[v1.DeleteDeviceResponse], error)
 	// Deletes one of the caller's workers as `circus server worker revoke`
-	// does: as DeleteDevice, and the worker also leaves every provider it was
-	// assigned to and loses its integrator grant. NOT_FOUND as DeleteDevice.
+	// does: as DeleteDevice, and the worker's agents' provider choices and
+	// its integrator grant go with it. NOT_FOUND as DeleteDevice.
 	DeleteWorker(context.Context, *connect.Request[v1.DeleteWorkerRequest]) (*connect.Response[v1.DeleteWorkerResponse], error)
 	// Updates the machine of one of the caller's devices or workers (its
 	// device and worker share the machine) to the latest circus release, as
@@ -394,6 +427,12 @@ func NewMachineServiceHandler(svc MachineServiceHandler, opts ...connect.Handler
 		connect.WithSchema(machineServiceMethods.ByName("SetWorkerAgent")),
 		connect.WithHandlerOptions(opts...),
 	)
+	machineServiceSetWorkerAgentProviderHandler := connect.NewUnaryHandler(
+		MachineServiceSetWorkerAgentProviderProcedure,
+		svc.SetWorkerAgentProvider,
+		connect.WithSchema(machineServiceMethods.ByName("SetWorkerAgentProvider")),
+		connect.WithHandlerOptions(opts...),
+	)
 	machineServiceListDirectoryHandler := connect.NewUnaryHandler(
 		MachineServiceListDirectoryProcedure,
 		svc.ListDirectory,
@@ -436,6 +475,8 @@ func NewMachineServiceHandler(svc MachineServiceHandler, opts ...connect.Handler
 			machineServiceSetWorkerGrantHandler.ServeHTTP(w, r)
 		case MachineServiceSetWorkerAgentProcedure:
 			machineServiceSetWorkerAgentHandler.ServeHTTP(w, r)
+		case MachineServiceSetWorkerAgentProviderProcedure:
+			machineServiceSetWorkerAgentProviderHandler.ServeHTTP(w, r)
 		case MachineServiceListDirectoryProcedure:
 			machineServiceListDirectoryHandler.ServeHTTP(w, r)
 		case MachineServiceGetGitRemoteProcedure:
@@ -473,6 +514,10 @@ func (UnimplementedMachineServiceHandler) SetWorkerGrant(context.Context, *conne
 
 func (UnimplementedMachineServiceHandler) SetWorkerAgent(context.Context, *connect.Request[v1.SetWorkerAgentRequest]) (*connect.Response[v1.SetWorkerAgentResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.MachineService.SetWorkerAgent is not implemented"))
+}
+
+func (UnimplementedMachineServiceHandler) SetWorkerAgentProvider(context.Context, *connect.Request[v1.SetWorkerAgentProviderRequest]) (*connect.Response[v1.SetWorkerAgentProviderResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.MachineService.SetWorkerAgentProvider is not implemented"))
 }
 
 func (UnimplementedMachineServiceHandler) ListDirectory(context.Context, *connect.Request[v1.ListDirectoryRequest]) (*connect.Response[v1.ListDirectoryResponse], error) {

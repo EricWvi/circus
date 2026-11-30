@@ -8,6 +8,7 @@ import (
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	testwait "github.com/EricWvi/circus/internal/testutil/wait"
 	sessionclient "github.com/EricWvi/circus/internal/testutil/workerclient"
 	"github.com/EricWvi/circus/internal/wire"
@@ -28,7 +29,7 @@ func TestSessionTurn(t *testing.T) {
 	_, err = h.st.CreateProject(ctx, store.Project{ID: "e2e-project", UserID: user, Name: "e2e", CreatedAt: now, UpdatedAt: now})
 	must(t, err)
 	if _, err := h.st.CreateSession(ctx, store.Session{ID: "e2e-session", ClientRequestID: "e2e-session", UserID: user, ProjectID: "e2e-project", ClaudeSessionID: "e2e-claude",
-		DefaultDeviceID: devices[0].ID, CreatedAt: now}, nil, store.DefaultMaxSessionsPerUser); err != nil {
+		DefaultDeviceID: devices[0].ID, Model: providertest.Model, CreatedAt: now}, nil, store.DefaultMaxSessionsPerUser); err != nil {
 		t.Fatal(err)
 	}
 	in, err := h.st.SubmitInput(ctx, store.Input{InputID: "e2e-input", SessionID: "e2e-session", ClientMsgID: "m1", Kind: store.InputUser,

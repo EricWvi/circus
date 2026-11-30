@@ -206,13 +206,16 @@ func crashScript(f fixture) []crashStep {
 			return err
 		}},
 		{"provider", 1, func(ctx context.Context, s store.Store) error {
-			p := newProvider("p1", "u1", "Prod", "w1")
-			p.IsDefault, p.MaxSessions = true, 2
+			p := newProvider("p1", "u1", "Prod")
+			p.MaxSessions = 2
 			return errOf(s.CreateProvider(ctx, p))
+		}},
+		{"choose provider", 1, func(ctx context.Context, s store.Store) error {
+			return errOf(s.SetWorkerAgentProvider(ctx, "u1", "w1", store.AgentClaudeCode, "p1"))
 		}},
 		{"session", 1, func(ctx context.Context, s store.Store) error {
 			sess := newSession("s1", f)
-			sess.ProviderID = "p1"
+			sess.Effort = "high"
 			return errOf(s.CreateSession(ctx, sess, []store.SessionCwd{{DeviceID: "d1", Cwd: "/w"}}, 10))
 		}},
 		{"lease", 1, func(ctx context.Context, s store.Store) error {
@@ -258,16 +261,22 @@ func crashScript(f fixture) []crashStep {
 			return err
 		}},
 		{"provider update", 1, func(ctx context.Context, s store.Store) error {
-			p := newProvider("p1", "u1", "Prod", "w1")
+			p := newProvider("p1", "u1", "Prod")
 			p.Secrets, p.UpdatedAt, p.MaxSessions = []byte("resealed"), t0+14, 1
 			return errOf(s.UpdateProvider(ctx, "u1", p, ptr(t0)))
 		}},
-		{"switch provider", 1, func(ctx context.Context, s store.Store) error {
-			res, err := s.SetSessionProvider(ctx, "s1", "", t0+15)
+		{"switch model", 1, func(ctx context.Context, s store.Store) error {
+			res, err := s.SetSessionModel(ctx, "s1", ptr("opus"), ptr(""), t0+15)
 			if err == nil && (res.Loss == nil || res.Loss.Released.ProviderID != "p1") {
-				err = errors.New("the provider change released no lease")
+				err = errors.New("the model change released no lease")
 			}
 			return err
+		}},
+		{"another provider", 1, func(ctx context.Context, s store.Store) error {
+			return errOf(s.CreateProvider(ctx, newProvider("p2", "u1", "Spare")))
+		}},
+		{"choose another provider", 1, func(ctx context.Context, s store.Store) error {
+			return errOf(s.SetWorkerAgentProvider(ctx, "u1", "w1", store.AgentClaudeCode, "p2"))
 		}},
 		{"delete provider", 1, func(ctx context.Context, s store.Store) error { return s.DeleteProvider(ctx, "u1", "p1", t0+16) }},
 	}

@@ -5,12 +5,12 @@ import { Trans, useTranslation } from "react-i18next"
 import { Link, Navigate, useNavigate, useParams } from "react-router"
 
 import { isApiError } from "@/api/errors"
-import { useCreateSession, useDevices, useModelProviders, useProjects, useSessionList, useWorkers } from "@/api/hooks"
+import { useCreateSession, useDevices, useProjects, useSessionList, useWorkers } from "@/api/hooks"
 import { queryKeys } from "@/api/query-client"
 import type { Device, Location, Project, ProjectLocation, SessionSummary } from "@/api/types"
 import { InfoTip } from "@/components/info-tip"
-import { NewSessionProviderPicker } from "@/components/model-providers/provider-picker"
 import { PageHeader } from "@/components/page-header"
+import { ModelPanel, ModelsLoadFailed } from "@/components/session/model-panel"
 import { NewSessionPermissionPicker } from "@/components/session/permission-mode"
 import { SessionPrompt } from "@/components/session/session-prompt"
 import { StatusDot, WorkspaceMark } from "@/components/status-dot"
@@ -23,12 +23,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { useAvailableModels, useModelSelection } from "@/hooks/use-models"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { i18n } from "@/i18n/i18n"
 import { locationDirectory, pickLocation, projectErrorMessage } from "@/lib/location-form"
 import { DEFAULT_PERMISSION_MODE, type PermissionMode } from "@/lib/permission-mode"
 import { localWorker, runsAgent } from "@/lib/agents"
-import { choiceIsLocalLogin, DEFAULT_CHOICE, LOCAL_LOGIN, requestedProvider } from "@/lib/provider-choice"
+import { effectiveModel } from "@/lib/models"
 import { queueReasonText } from "@/lib/queue-reason"
 import { formatRelative } from "@/lib/time"
 import { sessionTitle } from "@/lib/title"
@@ -58,20 +59,8 @@ function ProjectHome({ project }: { project: Project }) {
   const devices = useDevices()
   const sessions = useSessionList(project.projectId)
   const createSession = useCreateSession()
-  const providers = useModelProviders()
   const outbox = useOutbox()
-  // The provider picked for new sessions; null until the user picks one
-  // (the request then names none, and the server applies the defaults). A
-  // picked provider that is gone since counts as not picked.
-  const [pickedProvider, setPickedProvider] = useState<string | null>(null)
   const [permissionMode, setPermissionMode] = useState<PermissionMode>(DEFAULT_PERMISSION_MODE)
-  const providerChoice =
-    pickedProvider === null ||
-    pickedProvider === DEFAULT_CHOICE ||
-    pickedProvider === LOCAL_LOGIN ||
-    providers.data?.some((p) => p.providerId === pickedProvider) !== false
-      ? pickedProvider
-      : null
   // The chosen location, remembered by value: the project can change under
   // us (another tab removes or reorders locations), so the index is derived.
   // -1 when no location can be used.
@@ -85,6 +74,20 @@ function ProjectHome({ project }: { project: Project }) {
         : "projects.allRevokedNotice"
   // Kept as the error itself; its message is chosen at render time.
   const [error, setError] = useState<unknown>(null)
+  // The agent, model and effort: the latest choice, in this browser. A
+  // model the location's workers no longer offer gives way to the first
+  // one they do.
+  const [selection, setSelection] = useModelSelection()
+  const available = useAvailableModels(project.locations.at(locationIndex)?.device ?? "", selection.agent)
+  const models = available.models
+  const model = effectiveModel(selection.model, models ?? [])
+  const modelBlocked = available.failed
+    ? t("models.loadFailed")
+    : models === undefined
+      ? t("common.loading")
+      : model === ""
+        ? t("models.noModelsReason")
+        : null
 
   // Set synchronously when a submit starts, so a second Enter can't start
   // another session. Released on failure.
@@ -102,17 +105,17 @@ function ProjectHome({ project }: { project: Project }) {
     if (inFlight.current) throw new Error("already starting a session")
     const location = project.locations.at(locationIndex)
     if (locationIndex < 0 || !location) throw new Error("no location to start a session in")
+    if (model === "") throw new Error("no model to start a session with")
     inFlight.current = true
     setStarting(true)
     setError(null)
-    const providerId = requestedProvider(providerChoice)
+    const config = { model, effort: selection.effort, permissionMode }
     try {
       const session = await createSession.mutateAsync({
         projectId: project.projectId,
         locationIndex,
-        clientRequestId: startKey(project.projectId, locationIndex, location, providerId, permissionMode),
-        ...(providerId === undefined ? {} : { providerId }),
-        permissionMode,
+        clientRequestId: startKey(project.projectId, locationIndex, location, config),
+        ...config,
       })
       forgetStartKey(project.projectId)
       // Once the session exists, the message belongs to it: its page shows
@@ -133,9 +136,10 @@ function ProjectHome({ project }: { project: Project }) {
       if (locationGone(e)) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.projects })
       }
-      // The provider is gone: refresh the list, which drops the choice.
-      if (isApiError(e) && e.field === "provider_id") {
+      // The model is no longer offered: refresh what the list is made of.
+      if (modelGone(e)) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.modelProviders })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.workers })
       }
       throw e
     }
@@ -203,9 +207,6 @@ function ProjectHome({ project }: { project: Project }) {
                 />
               </div>
             )}
-            {providers.data && choiceIsLocalLogin(providerChoice, project, providers.data) && (
-              <p className="px-2 text-xs text-muted-foreground">{t("providers.select.localLoginHint")}</p>
-            )}
             {project.locations.length === 1 && (
               <OfflineLocationNotice device={project.locations[0]!.device} devices={devices.data} />
             )}
@@ -222,21 +223,27 @@ function ProjectHome({ project }: { project: Project }) {
           pending={starting}
           pendingLabel={t("projects.creatingSession")}
           disabledReason={noLocation && t("projects.noUsableLocation")}
+          sendDisabledReason={modelBlocked}
           onSend={start}
           tools={
-            !noLocation && (
-              <>
-                {providers.data && (
-                  <NewSessionProviderPicker
-                    project={project}
-                    providers={providers.data}
-                    value={providerChoice}
-                    disabled={starting}
-                    onChange={setPickedProvider}
-                  />
-                )}
-              </>
-            )
+            !noLocation &&
+            (available.failed ? (
+              <ModelsLoadFailed onRetry={available.retry} />
+            ) : (
+              models !== undefined && (
+                <ModelPanel
+                  agent={selection.agent}
+                  model={model}
+                  effort={selection.effort}
+                  models={models}
+                  disabledReason={starting ? t("projects.creatingSession") : null}
+                  onModelChange={(next) => setSelection({ ...selection, model: next })}
+                  // A model the list fell back to is the one stored with the effort.
+                  onEffortChange={(next) => setSelection({ ...selection, model, effort: next })}
+                  onAgentChange={(next) => setSelection({ ...selection, agent: next })}
+                />
+              )
+            ))
           }
           actions={
             !noLocation && (
@@ -310,10 +317,13 @@ function NoAgentNotice({ device }: { device: string }) {
 const locationGone = (error: unknown) =>
   isApiError(error) && (error.field === "location_index" || error.field === "last_used_location")
 
+/** The model asked for is no longer one a provider offers. */
+const modelGone = (error: unknown) => isApiError(error) && error.field === "config.model"
+
 /** Why starting a session failed, as one line. */
 function startErrorMessage(error: unknown): string {
   if (locationGone(error)) return i18n.t("projects.locationGone")
-  if (isApiError(error) && error.field === "provider_id") return i18n.t("validation.providerGone")
+  if (modelGone(error)) return i18n.t("models.modelGone")
   // The key was used for another request; the page never does that.
   if (isApiError(error, "already_exists")) return i18n.t("projects.startConflict")
   return projectErrorMessage(error)
@@ -408,13 +418,11 @@ function LocationPicker({
 
 function SessionList({ sessions, failed }: { sessions: SessionSummary[] | undefined; failed: boolean }) {
   const { t } = useTranslation()
-  const providers = useModelProviders()
   /** The state, and why a queued session waits. */
   const stateTitle = (s: SessionSummary) => {
     const state = t(`status.${s.state}`)
     if (s.state !== "queued" || s.queueReason === "unspecified") return state
-    const provider = providers.data?.find((p) => p.providerId === s.providerId)
-    return t("session.queue.stateWithReason", { state, reason: queueReasonText(s.queueReason, provider) })
+    return t("session.queue.stateWithReason", { state, reason: queueReasonText(s.queueReason) })
   }
   const note = (text: string) => <p className="px-2 text-sm text-muted-foreground">{text}</p>
   if (failed) return note(t("projects.sessionsLoadFailed"))

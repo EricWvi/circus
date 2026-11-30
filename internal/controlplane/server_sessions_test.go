@@ -17,6 +17,7 @@ import (
 	"github.com/EricWvi/circus/gen/go/circus/v1/circusv1connect"
 	"github.com/EricWvi/circus/internal/controlplane"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 )
 
@@ -55,7 +56,7 @@ func TestSessionServiceMounted(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessions := circusv1connect.NewSessionServiceClient(client, h.base)
-	created, err := sessions.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{ClientRequestId: "create-session", ProjectId: project.Msg.Project.ProjectId}))
+	created, err := sessions.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{ClientRequestId: "create-session", ProjectId: project.Msg.Project.ProjectId, Config: providertest.Config()}))
 	if err != nil {
 		t.Fatal(err)
 	}

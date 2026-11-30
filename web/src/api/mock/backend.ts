@@ -5,6 +5,7 @@ import type {
   AgentKind,
   AuthState,
   CircusClient,
+  Effort,
   EnrollRole,
   CreateSessionRequest,
   Location,
@@ -29,6 +30,7 @@ import {
   validatePassword,
 } from "@/api/validation"
 
+import { isEffort } from "@/lib/models"
 import { sessionPermissionMode } from "@/lib/permission-mode"
 import { seedLedgers } from "@/mock/ledger"
 
@@ -36,7 +38,7 @@ import { listMockDirectory, readMockGitRemote } from "./directories"
 import { decisionOf, historyOf, ledgerOf, type MockLedgers } from "./ledger"
 import { createMockAgents, defaultAgentTiming, type MockAgentTiming } from "./agents"
 import { createMockMachineUpdates, defaultUpdateTiming, type MockUpdateTiming } from "./machine-updates"
-import { createMockModelProviders, runsSessions } from "./model-providers"
+import { createMockModelProviders, runsSessions, workerProvider } from "./model-providers"
 import {
   collectSessionLedger,
   deleteSessionLedger,
@@ -359,7 +361,17 @@ export function createMockBackend({
   const reschedule = () => {
     for (const s of state.sessions) if (s.queue.length > 0 && !s.leased) runtime.wake(s)
   }
-  const providers = createMockModelProviders({ state, currentUser, now, ownerOf, reschedule })
+  // A lease seeded without a provider counts toward its worker's.
+  const leaseProviderOf = (s: MockSession) => {
+    const worker = s.leaseProviderId === undefined ? hostOf(s) : undefined
+    return s.leaseProviderId ?? (worker && workerProvider(worker))
+  }
+  const providers = createMockModelProviders({ state, currentUser, now, ownerOf, leaseProviderOf, reschedule })
+
+  /** Refuses an effort the server doesn't know. */
+  const checkEffort = (effort: string, field: string) => {
+    if (!isEffort(effort)) throw invalid("Unknown effort.", field)
+  }
 
   /** Records why the session waits, announcing a change live as the server does. */
   function setQueueReason(s: MockSession, reason: QueueReason) {
@@ -450,17 +462,20 @@ export function createMockBackend({
       // The lease's holder is away: nothing runs until it is back or the lease ends.
       if (s.workerDisconnectedAtUnixMs) return false
       if (s.leased) return true
-      const reason = providers.queueReasonOf(s)
+      const { reason, worker } = providers.schedule(s)
       setQueueReason(s, reason)
-      if (reason !== "unspecified") return false
+      if (!worker) return false
       s.leased = true
+      s.leaseProviderId = workerProvider(worker)
       return true
     },
-    setProvider(s, providerId) {
-      providers.checkSessionProvider(ownerOf(s) ?? "", providerId)
-      if ((s.providerId ?? "") === providerId) return
-      s.providerId = providerId
-      // A new provider means a new lease, under its workers and limit.
+    setModel(s, { model, effort }) {
+      if (model !== undefined) providers.checkModel(ownerOf(s) ?? "", model, "model")
+      if (effort !== undefined) checkEffort(effort, "effort")
+      const next = { model: model ?? s.model, effort: effort ?? s.effort ?? "" }
+      if (next.model === s.model && next.effort === (s.effort ?? "")) return
+      Object.assign(s, next)
+      // The next CLI starts with them: a new lease, perhaps on another worker.
       if (s.leased) {
         clearWorkerDisconnect(s)
         s.leased = false
@@ -517,9 +532,8 @@ export function createMockBackend({
     },
   })
 
-  const publicProject = ({ owner, updatedAtUnixMs, defaultProviderId, ...project }: MockProject): Project => ({
+  const publicProject = ({ owner, updatedAtUnixMs, ...project }: MockProject): Project => ({
     ...project,
-    defaultProviderId: defaultProviderId ?? "",
     locations: project.locations.map(({ deviceId, ...l }) => {
       const workspace = l.path === "" ? workspaces.get(`${project.projectId}/${deviceId}`) : undefined
       return {
@@ -594,12 +608,11 @@ export function createMockBackend({
     },
 
     projects: {
-      createProject: call((req: { name: string; repoUrl: string; locations: Location[]; defaultProviderId?: string }) => {
+      createProject: call((req: { name: string; repoUrl: string; locations: Location[] }) => {
         const owner = currentUser()
         const name = checkName(owner, req.name)
         const repoUrl = checkRepo(req.repoUrl)
         const locations = checkLocations(owner, req.locations)
-        const defaultProviderId = providers.checkProjectDefault(owner, req.defaultProviderId ?? "")
         const at = now()
         const project: MockProject = {
           owner,
@@ -610,7 +623,6 @@ export function createMockBackend({
           lastUsedLocation: 0,
           createdAtUnixMs: at,
           updatedAtUnixMs: at,
-          defaultProviderId,
         }
         state.projects.push(project)
         changed()
@@ -635,7 +647,6 @@ export function createMockBackend({
           name?: string
           locations?: Location[]
           repoUrl?: string
-          defaultProviderId?: string
           lastUsedLocation?: number
           expectedUpdatedAt?: string
         }) => {
@@ -645,15 +656,7 @@ export function createMockBackend({
           const repoUrl = req.repoUrl === undefined ? project.repoUrl : checkRepo(req.repoUrl)
           const locations =
             req.locations === undefined ? project.locations : checkLocations(owner, req.locations)
-          const defaultProviderId =
-            req.defaultProviderId === undefined
-              ? (project.defaultProviderId ?? "")
-              : providers.checkProjectDefault(owner, req.defaultProviderId)
-          const versioned =
-            req.name !== undefined ||
-            req.repoUrl !== undefined ||
-            req.locations !== undefined ||
-            req.defaultProviderId !== undefined
+          const versioned = req.name !== undefined || req.repoUrl !== undefined || req.locations !== undefined
           if (
             versioned &&
             req.expectedUpdatedAt !== undefined &&
@@ -679,10 +682,9 @@ export function createMockBackend({
           const moved =
             name !== project.name ||
             repoUrl !== project.repoUrl ||
-            defaultProviderId !== (project.defaultProviderId ?? "") ||
             JSON.stringify(locations) !== JSON.stringify(project.locations)
           if (moved) project.updatedAtUnixMs = nextVersion(project.updatedAtUnixMs)
-          Object.assign(project, { name, repoUrl, locations, lastUsedLocation: lastUsed, defaultProviderId })
+          Object.assign(project, { name, repoUrl, locations, lastUsedLocation: lastUsed })
           changed()
           return publicProject(project)
         },
@@ -750,6 +752,15 @@ export function createMockBackend({
         if (!install) reschedule()
         return publicWorker(owner, worker)
       }),
+      setWorkerAgentProvider: call(
+        ({ workerId, agent, providerId }: { workerId: string; agent: AgentKind; providerId: string }) => {
+          const owner = currentUser()
+          // Workers live in this tab's memory: nothing to save.
+          const worker = agents.setProvider(owner, { workerId, agent, providerId })
+          reschedule()
+          return publicWorker(owner, worker)
+        },
+      ),
       deleteDevice: call(({ deviceId }: { deviceId: string }) => {
         const owner = currentUser()
         const device = state.devices.find((d) => d.owner === owner && d.deviceId === deviceId)
@@ -764,7 +775,6 @@ export function createMockBackend({
         if (!worker) throw new ApiError("not_found", "Worker not found.")
         // Workers and providers live in this tab's memory: nothing to save.
         state.workers = state.workers.filter((w) => w !== worker)
-        for (const p of state.providers) p.workerIds = p.workerIds.filter((id) => id !== workerId)
         updates.forget(owner)
       }),
       updateMachine: call((req: { deviceId: string } | { workerId: string }) => updates.start(currentUser(), req)),
@@ -827,16 +837,20 @@ export function createMockBackend({
         if (new TextEncoder().encode(permissionMode).length > 128) {
           throw invalid("permission mode is longer than 128 bytes", "config.permission_mode")
         }
+        const model = req.model ?? ""
+        const effort = req.effort ?? ""
+        checkEffort(effort, "config.effort")
         // A retry returns the session the first request created, without
         // checking the location again; the same key for another request is
         // refused.
-        const owned = ownedProject(owner, req.projectId)
+        ownedProject(owner, req.projectId)
         const retried = () => {
           const earlier = state.sessions.find((s) => s.projectId === req.projectId && s.created?.clientRequestId === key)
           if (
             earlier &&
             (earlier.created!.locationIndex !== req.locationIndex ||
-              earlier.created!.providerId !== req.providerId ||
+              earlier.created!.model !== model ||
+              earlier.created!.effort !== effort ||
               sessionPermissionMode(earlier.created!.permissionMode) !== sessionPermissionMode(permissionMode))
           ) {
             throw new ApiError("already_exists", "client_request_id was used for another request.", "client_request_id")
@@ -848,7 +862,7 @@ export function createMockBackend({
           await sleep(latency())
           return first
         }
-        const providerId = providers.resolve(owner, req.providerId, owned.defaultProviderId)
+        providers.checkModel(owner, model, "config.model")
         const usable = (p: Project) => {
           const location = Number.isInteger(req.locationIndex) ? p.locations[req.locationIndex] : undefined
           return location && !location.deviceRevoked ? location : undefined
@@ -887,9 +901,10 @@ export function createMockBackend({
           approvals: [],
           queue: [],
           turns: 0,
-          created: { clientRequestId: key, locationIndex: req.locationIndex, providerId: req.providerId, permissionMode },
+          created: { clientRequestId: key, locationIndex: req.locationIndex, model, effort, permissionMode },
           ...(workspace ? { workspace } : {}),
-          providerId,
+          model,
+          effort: effort as Effort,
           permissionMode,
           ledger: readyLedger(sessionId, at),
         }

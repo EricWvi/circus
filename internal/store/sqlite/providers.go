@@ -11,19 +11,17 @@ import (
 
 // Providers.
 
-// providerQuery reads providers with the user's default and their live
-// lease count at ?1.
+// providerQuery reads providers with their live lease count at ?1.
 const providerQuery = `SELECT p.id, p.user_id, p.name, p.kind, p.base_url, p.scheme, p.fable_model, p.opus_model,
 	p.sonnet_model, p.haiku_model, p.max_sessions, p.secrets, p.key_last4, p.env_names, p.env_last4, p.created_at, p.updated_at,
-	COALESCE(u.default_provider_id = p.id, 0),
 	(SELECT COUNT(*) FROM session_leases l WHERE l.provider_id = p.id AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1)
-	FROM providers p JOIN users u ON u.id = p.user_id WHERE p.user_id = ?2`
+	FROM providers p WHERE p.user_id = ?2`
 
 func scanProvider(s scanner) (store.Provider, error) {
 	var p store.Provider
 	var kind, scheme, names, last4 string
 	err := s.Scan(&p.ID, &p.UserID, &p.Name, &kind, &p.BaseURL, &scheme, &p.FableModel, &p.OpusModel, &p.SonnetModel,
-		&p.HaikuModel, &p.MaxSessions, &p.Secrets, &p.KeyLast4, &names, &last4, &p.CreatedAt, &p.UpdatedAt, &p.IsDefault, &p.LeasedSessions)
+		&p.HaikuModel, &p.MaxSessions, &p.Secrets, &p.KeyLast4, &names, &last4, &p.CreatedAt, &p.UpdatedAt, &p.LeasedSessions)
 	if err != nil {
 		return p, mapErr(err)
 	}
@@ -41,7 +39,8 @@ func scanProvider(s scanner) (store.Provider, error) {
 }
 
 // queryProviders reads the user's providers matching where (appended to
-// providerQuery) with their live workers, in one transaction.
+// providerQuery) with the live workers whose agent of the provider's kind
+// uses them, in one transaction.
 func (o *ops) queryProviders(ctx context.Context, now int64, userID, where string, args ...any) ([]store.Provider, error) {
 	var out []store.Provider
 	err := o.atomic(ctx, func(tx *ops) error {
@@ -60,9 +59,10 @@ func (o *ops) queryProviders(ctx context.Context, now int64, userID, where strin
 		for i, p := range out {
 			ids[i], index[p.ID] = p.ID, i
 		}
-		rows, err = tx.q.QueryContext(ctx, `SELECT pw.provider_id, pw.worker_id FROM provider_workers pw
-			JOIN workers w ON w.id = pw.worker_id AND w.deleted_at IS NULL
-			WHERE pw.provider_id IN (`+placeholders(len(ids))+`) ORDER BY pw.provider_id, pw.position`, anys(ids)...)
+		rows, err = tx.q.QueryContext(ctx, `SELECT a.provider_id, a.worker_id FROM worker_agents a
+			JOIN workers w ON w.id = a.worker_id AND w.deleted_at IS NULL
+			JOIN providers p ON p.id = a.provider_id AND p.kind = a.agent
+			WHERE a.provider_id IN (`+placeholders(len(ids))+`) ORDER BY a.provider_id, a.worker_id`, anys(ids)...)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -136,37 +136,6 @@ func (o *ops) providerNameTaken(ctx context.Context, userID, key, exceptID strin
 	return nil
 }
 
-// insertProviderWorkers writes workers at positions 0.. after checking that
-// each is a live worker of userID.
-func (o *ops) insertProviderWorkers(ctx context.Context, providerID, userID string, workers []string) error {
-	for i, w := range workers {
-		n, err := o.count(ctx, `SELECT COUNT(*) FROM workers WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, w, userID)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return &store.ProviderWorkerError{Index: i}
-		}
-		if _, err := o.exec(ctx, `INSERT INTO provider_workers (provider_id, position, worker_id) VALUES (?,?,?)`,
-			providerID, i, w); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// setDefaultProvider makes providerID the user's default, or, with on
-// false, clears the default when it is providerID.
-func (o *ops) setDefaultProvider(ctx context.Context, userID, providerID string, on bool) error {
-	var err error
-	if on {
-		_, err = o.exec(ctx, `UPDATE users SET default_provider_id = ? WHERE id = ?`, providerID, userID)
-	} else {
-		_, err = o.exec(ctx, `UPDATE users SET default_provider_id = NULL WHERE id = ? AND default_provider_id = ?`, userID, providerID)
-	}
-	return err
-}
-
 func jsonList(v []string) string {
 	if len(v) == 0 {
 		return "[]"
@@ -203,14 +172,6 @@ func (o *ops) CreateProvider(ctx context.Context, p store.Provider) (store.Provi
 			p.SonnetModel, p.HaikuModel, p.MaxSessions, p.Secrets, p.KeyLast4, jsonList(p.EnvNames), jsonList(p.EnvLast4), p.CreatedAt, p.UpdatedAt); err != nil {
 			return err
 		}
-		if err := tx.insertProviderWorkers(ctx, p.ID, p.UserID, p.WorkerIDs); err != nil {
-			return err
-		}
-		if p.IsDefault {
-			if err := tx.setDefaultProvider(ctx, p.UserID, p.ID, true); err != nil {
-				return err
-			}
-		}
 		out, err = tx.GetProvider(ctx, p.UserID, p.ID, p.CreatedAt)
 		return err
 	})
@@ -221,13 +182,12 @@ func (o *ops) CreateProvider(ctx context.Context, p store.Provider) (store.Provi
 }
 
 // sameProvider reports whether a and b store the same fields (UpdatedAt,
-// CreatedAt and the read-only counts aside).
+// CreatedAt and the read-only workers and counts aside).
 func sameProvider(a, b store.Provider) bool {
 	return a.Name == b.Name && a.BaseURL == b.BaseURL && a.Scheme == b.Scheme && a.Kind == b.Kind &&
 		a.FableModel == b.FableModel && a.OpusModel == b.OpusModel && a.SonnetModel == b.SonnetModel && a.HaikuModel == b.HaikuModel &&
 		a.MaxSessions == b.MaxSessions && bytes.Equal(a.Secrets, b.Secrets) && a.KeyLast4 == b.KeyLast4 &&
-		slices.Equal(a.EnvNames, b.EnvNames) && slices.Equal(a.EnvLast4, b.EnvLast4) &&
-		slices.Equal(a.WorkerIDs, b.WorkerIDs) && a.IsDefault == b.IsDefault
+		slices.Equal(a.EnvNames, b.EnvNames) && slices.Equal(a.EnvLast4, b.EnvLast4)
 }
 
 func (o *ops) UpdateProvider(ctx context.Context, userID string, p store.Provider, expectedUpdatedAt *int64) (store.Provider, error) {
@@ -271,15 +231,6 @@ func (o *ops) UpdateProvider(ctx context.Context, userID string, p store.Provide
 			p.KeyLast4, jsonList(p.EnvNames), jsonList(p.EnvLast4), updatedAt, p.ID); err != nil {
 			return err
 		}
-		if _, err := tx.exec(ctx, `DELETE FROM provider_workers WHERE provider_id = ?`, p.ID); err != nil {
-			return err
-		}
-		if err := tx.insertProviderWorkers(ctx, p.ID, userID, p.WorkerIDs); err != nil {
-			return err
-		}
-		if err := tx.setDefaultProvider(ctx, userID, p.ID, p.IsDefault); err != nil {
-			return err
-		}
 		out, err = tx.GetProvider(ctx, userID, p.ID, p.UpdatedAt)
 		return err
 	})
@@ -308,10 +259,10 @@ func (o *ops) DeleteProvider(ctx context.Context, userID, providerID string, now
 			return store.ErrNotFound
 		}
 		var inUse bool
-		if err := tx.q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM session_leases l
-			WHERE l.holder_worker_id IS NOT NULL AND l.expires_at > ?2
-			AND (l.provider_id = ?1 OR l.session_id IN (SELECT session_id FROM sessions WHERE provider_id = ?1)))`,
-			providerID, now).Scan(&inUse); err != nil {
+		if err := tx.q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM session_leases
+			WHERE provider_id = ?1 AND holder_worker_id IS NOT NULL AND expires_at > ?2)
+			OR EXISTS (SELECT 1 FROM worker_agents a JOIN workers w ON w.id = a.worker_id AND w.deleted_at IS NULL
+			WHERE a.provider_id = ?1)`, providerID, now).Scan(&inUse); err != nil {
 			return mapErr(err)
 		}
 		if inUse {

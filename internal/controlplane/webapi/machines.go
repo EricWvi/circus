@@ -463,3 +463,74 @@ func (s *Service) SetWorkerAgent(ctx context.Context, req *connect.Request[circu
 	}
 	return connect.NewResponse(&circusv1.SetWorkerAgentResponse{Worker: out}), nil
 }
+
+// SetWorkerAgentProvider chooses the provider one of the caller's workers
+// uses for an agent and returns the worker. The choice is stored whether
+// or not the agent is installed, and applies from the next lease the
+// worker acquires: leases it holds keep the provider they were acquired
+// under. A changed choice re-evaluates the user's queued sessions.
+func (s *Service) SetWorkerAgentProvider(ctx context.Context, req *connect.Request[circusv1.SetWorkerAgentProviderRequest]) (*connect.Response[circusv1.SetWorkerAgentProviderResponse], error) {
+	u, err := user(ctx)
+	if err != nil {
+		return nil, err
+	}
+	id := req.Msg.GetWorkerId()
+	if store.CheckID("worker id", id) != nil {
+		return nil, invalidField("worker_id", "invalid worker id")
+	}
+	if req.Msg.GetAgent() != circusv1.AgentKind_AGENT_KIND_CLAUDE_CODE {
+		return nil, invalidField("agent", "only Claude Code has providers")
+	}
+	kind := store.AgentClaudeCode
+	providerID := req.Msg.GetProviderId()
+	unknownProvider := fieldError(connect.CodeNotFound, "provider_id", "unknown provider")
+	if store.CheckID("provider id", providerID) != nil {
+		return nil, unknownProvider
+	}
+	var w store.Identity
+	var changed bool
+	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+		var err error
+		w, err = tx.GetIdentity(ctx, store.KindWorker, id)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && (w.UserID != u.ID || w.DeletedAt != 0)) {
+			return connect.NewError(connect.CodeNotFound, errors.New("worker not found"))
+		}
+		if err != nil {
+			return err
+		}
+		p, err := tx.GetProvider(ctx, u.ID, providerID, s.now().UnixMilli())
+		if errors.Is(err, store.ErrNotFound) {
+			return unknownProvider
+		}
+		if err != nil {
+			return err
+		}
+		if string(p.Kind) != string(kind) {
+			return invalidField("provider_id", "the provider is not one of this agent")
+		}
+		changed, err = tx.SetWorkerAgentProvider(ctx, u.ID, id, kind, providerID)
+		return err
+	})
+	if err != nil {
+		var ce *connect.Error
+		if errors.As(err, &ce) {
+			return nil, ce
+		}
+		return nil, s.internal(ctx, "set worker agent provider", err)
+	}
+	if changed {
+		s.logger.InfoContext(ctx, "worker agent provider set", "user_id", u.ID, "worker_id", id, "agent", string(kind),
+			"provider_id", providerID)
+		if err := s.scheduler.RefreshWorkerAgents(ctx, id); err != nil {
+			// Stored; the scheduler keeps reading it in the background
+			// with backoff.
+			s.logger.WarnContext(ctx, "reading worker agents failed; retrying", "worker_id", id, "error", err)
+		}
+		s.scheduler.ProvidersChanged(u.ID)
+	}
+	out, err := s.oneWorker(ctx, u.ID, w)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&circusv1.SetWorkerAgentProviderResponse{Worker: out}), nil
+}

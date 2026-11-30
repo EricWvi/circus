@@ -75,7 +75,7 @@ func TestWorstCaseSessionReplies(t *testing.T) {
 	for range 64 {
 		recovery.LostBgtasks = append(recovery.LostBgtasks, &circusv1.PatchSessionState_BackgroundTask{TaskId: capped(idCap), ToolUseId: capped(idCap), Kind: capped(idCap), Description: capped(textCap)})
 	}
-	config := &circusv1.SessionConfig{DefaultDevice: capped(idCap), Model: capped(idCap), PermissionMode: capped(idCap)}
+	config := &circusv1.SessionConfig{DefaultDevice: capped(idCap), Model: capped(256), PermissionMode: capped(idCap), Effort: "medium"}
 	for range 256 {
 		config.Cwds = append(config.Cwds, &circusv1.SessionConfig_Cwd{Device: capped(idCap), Cwd: capped(pathCap)})
 	}

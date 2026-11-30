@@ -130,7 +130,7 @@ func workspaceProject(t *testing.T, ctx context.Context, projects circusv1connec
 func workspaceSession(t *testing.T, ctx context.Context, api circusv1connect.SessionServiceClient, project string) *pb.Session {
 	t.Helper()
 	out, err := api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{
-		ProjectId: project, ClientRequestId: uuid.NewString(),
+		ProjectId: project, ClientRequestId: uuid.NewString(), Config: sessionConfig(),
 	}))
 	must(t, err)
 	return out.Msg.GetSession()

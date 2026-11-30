@@ -42,11 +42,11 @@ const protoProvider = {
   env: [{ name: "TEAM", valueLast4: "-web" }],
   workerIds: ["w1"],
   maxSessions: 2,
-  isDefault: true,
   leasedSessions: 1,
   secretsUnreadable: false,
   createdAtUnixMs: 1_000n,
   updatedAtUnixMs: BIG,
+  models: ["huge", "big", "sonnet", "small"],
 }
 
 const input: ModelProviderInput = {
@@ -59,9 +59,7 @@ const input: ModelProviderInput = {
   sonnetModel: "",
   haikuModel: "",
   env: [{ name: "KEEP" }, { name: "NEW", value: "" }],
-  workerIds: ["w1"],
   maxSessions: 0,
-  isDefault: false,
 }
 
 /** A google.rpc.BadRequest detail naming one field. */
@@ -89,7 +87,7 @@ describe("model providers over Connect", () => {
       env: [{ name: "TEAM", valueLast4: "-web" }],
       workerIds: ["w1"],
       maxSessions: 2,
-      isDefault: true,
+      models: ["huge", "big", "sonnet", "small"],
       leasedSessions: 1,
       secretsUnreadable: false,
       createdAtUnixMs: 1_000,

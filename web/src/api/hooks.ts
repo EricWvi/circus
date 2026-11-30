@@ -803,17 +803,11 @@ export function useModelProviders({ live = false }: { live?: boolean } = {}) {
 const sortProviders = (list: ModelProvider[]) =>
   list.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.providerId.localeCompare(b.providerId))
 
-/**
- * Puts a provider the server returned into the cached list. Making it the
- * default clears the mark elsewhere, as the server does.
- */
+/** Puts a provider the server returned into the cached list. */
 function cacheProvider(queryClient: QueryClient, provider: ModelProvider) {
   queryClient.setQueryData<ModelProvider[]>(queryKeys.modelProviders, (list) => {
     if (!list) return list
-    const others = list
-      .filter((p) => p.providerId !== provider.providerId)
-      .map((p) => (provider.isDefault && p.isDefault ? { ...p, isDefault: false } : p))
-    return sortProviders([...others, provider])
+    return sortProviders([...list.filter((p) => p.providerId !== provider.providerId), provider])
   })
   void queryClient.invalidateQueries({ queryKey: queryKeys.modelProviders })
 }
@@ -822,9 +816,6 @@ function cacheProvider(queryClient: QueryClient, provider: ModelProvider) {
 function refreshAfterProviderError(queryClient: QueryClient, error: unknown) {
   if (isApiError(error, "not_found") || isApiError(error, "aborted")) {
     void queryClient.invalidateQueries({ queryKey: queryKeys.modelProviders })
-  }
-  if (isApiError(error) && /^worker_ids/.test(error.field ?? "")) {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.workers })
   }
 }
 
@@ -868,27 +859,44 @@ export function useDeleteModelProvider() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.modelProviders })
       void queryClient.invalidateQueries({ queryKey: queryKeys.allSessions })
     },
-    onError: (error) => {
-      // Sessions using it hold leases now: the counts are behind.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.modelProviders })
+    // Workers use it, or sessions using it hold leases now: the lists are
+    // behind. The failure shows once they are read again, so what it says
+    // (the workers that use it) is current.
+    onError: async (error) => {
       refreshAfterProviderError(queryClient, error)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.modelProviders }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.workers }),
+      ])
     },
   })
 }
 
-/** Switches a session to another provider ("" for local login). */
-export function useChangeSessionProvider() {
+/** The mutations that choose the provider of one worker's agent. */
+export const workerAgentProviderKey = (workerId: string, agent: AgentKind) =>
+  ["workerAgentProvider", workerId, agent] as const
+
+/**
+ * Chooses the provider of a worker's agent. The returned worker goes into
+ * the cached list, and both lists are read again: the providers' lists of
+ * workers change with it. Failures are the caller's to show; a worker or
+ * provider that is gone refreshes both lists.
+ */
+export function useSetWorkerAgentProvider(workerId: string, agent: AgentKind) {
   const client = useClient()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (req: { sessionId: string; providerId: string }) => {
-      const readSentAtMs = Date.now()
-      const session = await client.sessions.updateSession(req)
-      return { ...session, readSentAtMs }
+    mutationKey: workerAgentProviderKey(workerId, agent),
+    mutationFn: ({ providerId }: { providerId: string }) =>
+      client.machines.setWorkerAgentProvider({ workerId, agent, providerId }),
+    onSuccess: async (worker) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.workers })
+      queryClient.setQueryData<Worker[]>(queryKeys.workers, (list) =>
+        list?.map((w) => (w.workerId === worker.workerId ? worker : w)),
+      )
     },
-    onSuccess: (session) => queryClient.setQueryData(queryKeys.session(session.sessionId), session),
-    onSettled: (_data, _error, { sessionId }) => {
-      invalidateSession(queryClient, sessionId)
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.workers })
       void queryClient.invalidateQueries({ queryKey: queryKeys.modelProviders })
     },
   })

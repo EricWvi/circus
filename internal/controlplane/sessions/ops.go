@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -140,6 +139,9 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 	}
 	e.reserved++
 	offered, localOnly := e.offered == c, c.localOnly
+	// The provider epoch the acquisition starts from, for a refusal: a
+	// provider event after it makes the refusal stale (refuse).
+	epoch0 := s.provEpoch
 	s.unlock()
 	// out is written when the acquisition is done, its reservation ended
 	// included (deferred before it, so it runs after it).
@@ -156,11 +158,15 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 	// agents is what the transaction read of the worker's agents, applied
 	// when it refused for them: the view that offered may be behind.
 	var agents store.WorkerAgents
+	// model is the session's model as the transaction read it, for a
+	// refusal (refuse).
+	var model string
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		sess, err := tx.GetSession(ctx, id, now)
 		if err != nil {
 			return err
 		}
+		model = sess.Model
 		// The store enforces the pin; a local-only connection also takes
 		// only local sessions, whatever the path (an Offer, or a lease its
 		// boot already holds).
@@ -187,12 +193,13 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 			noAgent = true
 			return nil
 		}
-		// The store gates a new holder by the provider's assignment and
-		// cap; whether its secrets open is only known here, in the same
-		// transaction. Stopped and broken sessions go to the store, which
-		// releases a fresh holder's lease.
-		if sess.ProviderID != "" && (fresh || !own) && sess.State.Refusal() == nil {
-			p, err := tx.GetProvider(ctx, sess.UserID, sess.ProviderID, now)
+		// The store gates a new holder by the worker's provider for the
+		// agent (chosen, offering the model, under its cap); whether its
+		// secrets open is only known here, in the same transaction.
+		// Stopped and broken sessions go to the store, which releases a
+		// fresh holder's lease.
+		if a, _ := agents.Get(sess.Agent); a.ProviderID != "" && (fresh || !own) && sess.State.Refusal() == nil {
+			p, err := tx.GetProvider(ctx, sess.UserID, a.ProviderID, now)
 			if err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err
 			}
@@ -224,12 +231,13 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 		}
 		out = append(out, s.lost(*res.Loss, c, false, reason)...)
 	}
-	if err == nil && noAgent {
-		// Committed state, ordered by its revision: the stale view stops
-		// offering the session here, and the session gets its reason.
+	providerRefused := unreadable || errors.Is(err, store.ErrProviderUnavailable) || errors.Is(err, store.ErrProviderFull)
+	if (err == nil && noAgent) || providerRefused {
+		// Committed state, ordered by its revision: a stale view (of the
+		// agent or of its provider choice) stops offering the session
+		// here, and the session gets its reason.
 		s.applyAgents(c.workerID, agents)
 	}
-	providerRefused := unreadable || errors.Is(err, store.ErrProviderUnavailable) || errors.Is(err, store.ErrProviderFull)
 	if err != nil || notOffered || notLocal || unreadable || noAgent || res.Released {
 		// Re-derive the session: an Offer to a session that is no longer
 		// queued is withdrawn, one that still is stays. One the provider
@@ -240,6 +248,12 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 			if (providerRefused || noAgent) && e.offered == c {
 				s.setOffer(id, e, nil, "provider_refused")
 			}
+			if r := unavailableReason(unreadable, err); r != 0 {
+				// Not offered to this worker again until something that
+				// could change the outcome moves, whatever this process
+				// derives meanwhile.
+				s.refuse(e, c.workerID, model, epoch0, agents.Rev, r)
+			}
 			s.forget(id, e)
 		}
 		s.queueWake(id, 0)
@@ -247,11 +261,11 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 	}
 	switch {
 	case unreadable:
-		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "the session's provider secrets cannot be decrypted"), nil
+		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "this worker's provider secrets cannot be decrypted"), nil
 	case errors.Is(err, store.ErrProviderUnavailable):
-		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "the session's provider is deleted or not assigned to this worker"), nil
+		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "this worker has no provider for the session's agent, or it does not offer the session's model"), nil
 	case errors.Is(err, store.ErrProviderFull):
-		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_FULL, "the session's provider is at its session limit"), nil
+		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_FULL, "this worker's provider is at its session limit"), nil
 	case notOffered:
 		return rejected(circusv1.SessionReply_Rejected_CODE_NOT_OFFERED, "no current offer to this connection"), nil
 	case notLocal:
@@ -424,8 +438,8 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 		if err != nil {
 			return err
 		}
-		lease.Config = &circusv1.SessionConfig{DefaultDevice: def, Model: sess.Model, PermissionMode: sess.PermissionMode, Local: sess.Local,
-			Agent: AgentKindProto(sess.Agent)}
+		lease.Config = &circusv1.SessionConfig{DefaultDevice: def, Model: sess.Model, Effort: sess.Effort, PermissionMode: sess.PermissionMode,
+			Local: sess.Local, Agent: AgentKindProto(sess.Agent)}
 		for _, cw := range lease.State.Cwds {
 			if cw.AgentId == "" {
 				lease.Config.Cwds = append(lease.Config.Cwds, &circusv1.SessionConfig_Cwd{Device: cw.Device, Cwd: cw.Cwd})
@@ -451,54 +465,71 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 	return &circusv1.SessionReply{Result: &circusv1.SessionReply_Lease_{Lease: lease}}, nil
 }
 
-// launchEnv is GetLaunchEnv: fenced, refused after a stop; local login
-// without a provider; otherwise the provider's variables, decrypted, when
-// the provider exists, is assigned to this worker and its secrets open.
-// The reply holds secrets: nothing of it is logged.
+// unavailableReason is the queue reason of an acquisition refused as
+// PROVIDER_UNAVAILABLE (unreadable secrets, or the store's
+// ErrProviderUnavailable), else UNSPECIFIED.
+func unavailableReason(unreadable bool, err error) circusv1.QueueReason {
+	switch {
+	case unreadable:
+		return circusv1.QueueReason_QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE
+	case errors.Is(err, store.ErrModelNotOffered):
+		return circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE
+	case errors.Is(err, store.ErrProviderUnavailable):
+		return circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER
+	}
+	return 0
+}
+
+// launchEnv is GetLaunchEnv: fenced, refused after a stop; otherwise the
+// variables of the lease's provider, decrypted, when it still offers the
+// session's model and its secrets open. The reply holds secrets: nothing
+// of it is logged.
 func (c *Conn) launchEnv(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 	var p store.Provider
-	local, unavailable := false, ""
+	unavailable := ""
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		if _, err := tx.CheckFence(ctx, f); err != nil {
+		l, err := tx.CheckFence(ctx, f)
+		if err != nil {
 			return err
 		}
 		sess, err := tx.GetSession(ctx, f.SessionID, f.Now)
 		if err != nil {
 			return err
 		}
-		switch {
-		case sess.State == store.SessionStopped:
+		if sess.State == store.SessionStopped {
 			return store.ErrStopped
-		case sess.ProviderID == "":
-			local = true
+		}
+		if l.ProviderID == "" {
+			// Not reachable: every lease records its provider.
+			unavailable = "the lease has no provider"
 			return nil
 		}
-		p, err = tx.GetProvider(ctx, sess.UserID, sess.ProviderID, f.Now)
+		p, err = tx.GetProvider(ctx, sess.UserID, l.ProviderID, f.Now)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
-			unavailable = "the session's provider was deleted"
+			// Not reachable either: a provider with a live lease is not
+			// deleted.
+			unavailable = "the lease's provider was deleted"
 			return nil
 		case err != nil:
 			return err
-		case !slices.Contains(p.WorkerIDs, c.workerID):
-			unavailable = "the session's provider is not assigned to this worker"
+		case !p.Offers(sess.Model):
+			unavailable = "the lease's provider does not offer the session's model"
 		}
 		return nil
 	})
 	switch {
 	case err != nil:
 		return c.failed(ctx, f, "launch env", err)
-	case local:
-		return &circusv1.SessionReply{Result: &circusv1.SessionReply_LaunchEnv_{LaunchEnv: &circusv1.SessionReply_LaunchEnv{LocalLogin: true}}}
 	case unavailable != "":
 		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, unavailable)
 	}
 	if c.s.cfg.Secrets == nil {
-		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "the session's provider secrets cannot be decrypted")
+		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "the lease's provider secrets cannot be decrypted")
 	}
 	secrets, err := c.s.cfg.Secrets.OpenProvider(p)
 	if err != nil {
-		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "the session's provider secrets cannot be decrypted")
+		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "the lease's provider secrets cannot be decrypted")
 	}
 	env := &circusv1.SessionReply_LaunchEnv{ProviderId: p.ID}
 	for _, v := range providers.LaunchEnv(p, secrets) {

@@ -15,6 +15,7 @@ import (
 	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/controlplane"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
 	"github.com/google/uuid"
@@ -58,6 +59,7 @@ func TestWorkerAgentThroughServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	machines := circusv1connect.NewMachineServiceClient(client, h.base)
+	providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(client, h.base), machines, "Gateway", worker.Identity.ID)
 	project, err := circusv1connect.NewProjectServiceClient(client, h.base).CreateProject(ctx, connect.NewRequest(&circusv1.CreateProjectRequest{
 		Name: "Project", Locations: []*circusv1.Project_Location{{Device: "box", Path: "/work"}},
 	}))
@@ -65,7 +67,7 @@ func TestWorkerAgentThroughServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	api := circusv1connect.NewSessionServiceClient(client, h.base)
-	created, err := api.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{ClientRequestId: "s", ProjectId: project.Msg.Project.ProjectId}))
+	created, err := api.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{ClientRequestId: "s", ProjectId: project.Msg.Project.ProjectId, Config: providertest.Config()}))
 	if err != nil {
 		t.Fatal(err)
 	}

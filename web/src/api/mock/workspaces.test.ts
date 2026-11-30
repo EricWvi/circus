@@ -33,7 +33,7 @@ function mock(repoUrl: string, devices: string[] = ["devbox"], edit: (state: Moc
 }
 
 const start = (client: CircusClient, locationIndex = 0) =>
-  client.sessions.createSession({ projectId: "fresh", locationIndex, clientRequestId: crypto.randomUUID() })
+  client.sessions.createSession({ model: "opus", projectId: "fresh", locationIndex, clientRequestId: crypto.randomUUID() })
 
 /** Watches a session until `done` holds for the events received, or a second passes. */
 async function watchUntil(client: CircusClient, sessionId: string, done: (events: RawSessionEvent[]) => boolean) {

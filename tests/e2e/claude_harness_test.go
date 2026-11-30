@@ -251,6 +251,10 @@ type claudeStack struct {
 	// machines is the Web user's MachineService.
 	registry *npmstub.Server
 	machines circusv1connect.MachineServiceClient
+	// provs is the Web user's ProviderService, and providerID the provider
+	// the worker's Claude Code uses: the fake model's endpoint and key.
+	provs      circusv1connect.ProviderServiceClient
+	providerID string
 
 	mu sync.Mutex
 	// unrouted are requests the fake did not route to the main conversation.
@@ -258,6 +262,11 @@ type claudeStack struct {
 }
 
 const fakeAPIKey = "sk-ant-api03-circus-e2e-fake-key-no-network"
+
+// claudeModel is the model of the stack's sessions: the opus alias, which
+// the stack's provider offers without mapping it, so Claude Code starts
+// with its own default opus model.
+const claudeModel = "opus"
 
 // newClaudeStack starts the harness and a fake model answering the main
 // conversation with main, for workers built from this repository.
@@ -347,8 +356,19 @@ func newStack(t *testing.T, launcher string, opts fakemodel.Options, workerEnv .
 	s.runtime, err = os.MkdirTemp("", "xdg-runtime-")
 	must(t, err)
 	must(t, os.Chmod(s.runtime, 0o700))
-	projects, sessions := browserClients(t, s.h)
-	s.machines = browserMachines(t, s.h)
+	browser := s.h.browser()
+	projects, sessions := circusv1connect.NewProjectServiceClient(browser, s.h.base), circusv1connect.NewSessionServiceClient(browser, s.h.base)
+	s.machines = circusv1connect.NewMachineServiceClient(browser, s.h.base)
+	s.provs = circusv1connect.NewProviderServiceClient(browser, s.h.base)
+	// Every CLI starts with its lease's provider: this one points Claude
+	// Code at the fake model with a fake key.
+	p, err := s.provs.CreateProvider(testwait.Ctx(t), connect.NewRequest(&pb.CreateProviderRequest{Provider: &pb.Provider{
+		Name: "Fake model", Kind: pb.Provider_KIND_CLAUDE_CODE,
+		Api: &pb.Provider_ApiEndpoint{BaseUrl: s.fake.URL(), Scheme: pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, Key: fakeAPIKey},
+	}}))
+	must(t, err)
+	s.providerID = p.Msg.GetProvider().GetProviderId()
+	s.choose(s.providerID)
 	res, err := projects.CreateProject(testwait.Ctx(t), connect.NewRequest(&pb.CreateProjectRequest{
 		Name: "Claude", Locations: []*pb.Project_Location{{Device: "desk", Path: s.dir}},
 	}))
@@ -422,6 +442,17 @@ func childrenOf(parent int) []int {
 		}
 	}
 	return out
+}
+
+// choose chooses provider id for the worker's Claude Code; it applies from
+// the next lease the worker acquires.
+func (s *claudeStack) choose(id string) *pb.Worker {
+	s.t.Helper()
+	res, err := s.machines.SetWorkerAgentProvider(s.ctx, connect.NewRequest(&pb.SetWorkerAgentProviderRequest{
+		WorkerId: s.h.worker.PrincipalID, Agent: pb.AgentKind_AGENT_KIND_CLAUDE_CODE, ProviderId: id,
+	}))
+	must(s.t, err)
+	return res.Msg.GetWorker()
 }
 
 // startWorker starts a real worker process (node worker/dist/main.js, or
@@ -512,8 +543,6 @@ func (s *claudeStack) startWorkerOnly(extra ...string) *child {
 		"CIRCUS_WORKER_LOG_LEVEL=debug",
 		// Idle sessions keep their leases: room for every session of a test.
 		"CIRCUS_WORKER_MAX_SESSIONS=8",
-		"ANTHROPIC_BASE_URL="+s.fake.URL(),
-		"ANTHROPIC_API_KEY="+fakeAPIKey,
 		"CLAUDE_CONFIG_DIR="+s.config,
 		"XDG_RUNTIME_DIR="+s.runtime,
 		"DISABLE_TELEMETRY=1",
@@ -532,18 +561,22 @@ func (s *claudeStack) startWorkerOnly(extra ...string) *child {
 	return s.h.startCommandEnv(cmd, env)
 }
 
-// open creates a session in the project with a permission mode ("" is auto).
+// open creates a session in the project with claudeModel and a permission
+// mode ("" is auto).
 func (s *claudeStack) open(mode string) *sessionBrowser {
 	s.t.Helper()
-	req := &pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: s.project}
-	if mode != "" {
-		req.Config = &pb.SessionConfig{PermissionMode: mode}
-	}
-	res, err := s.api.CreateSession(s.ctx, connect.NewRequest(req))
+	return s.openConfig(&pb.SessionConfig{Model: claudeModel, PermissionMode: mode})
+}
+
+// openConfig creates a session in the project with config.
+func (s *claudeStack) openConfig(config *pb.SessionConfig) *sessionBrowser {
+	s.t.Helper()
+	res, err := s.api.CreateSession(s.ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: s.project, Config: config}))
 	must(s.t, err)
 	session := res.Msg.GetSession()
-	if !session.GetConfig().GetLocal() || session.GetPinnedWorkerId() != s.h.worker.PrincipalID {
-		s.t.Fatalf("session is not local to the worker: %v", session)
+	if !session.GetConfig().GetLocal() || session.GetPinnedWorkerId() != s.h.worker.PrincipalID ||
+		session.GetConfig().GetModel() != config.GetModel() || session.GetConfig().GetEffort() != config.GetEffort() {
+		s.t.Fatalf("session is not local to the worker or lacks its model: %v", session)
 	}
 	return &sessionBrowser{t: s.t, ctx: s.ctx, api: s.api, id: session.GetSessionId()}
 }

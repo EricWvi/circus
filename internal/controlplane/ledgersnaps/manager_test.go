@@ -26,6 +26,7 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/store/sqlite"
 	"github.com/EricWvi/circus/internal/store/sqlite/sqlitetest"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 )
 
@@ -387,6 +388,7 @@ func (f *fixture) pendingInputs(id string) []store.Input {
 func (f *fixture) worker() {
 	f.t.Helper()
 	check(f.t, f.st.CreateIdentity(f.t.Context(), store.Identity{Kind: store.KindWorker, ID: "w1", UserID: "u1", Name: "w1", MachineID: "m2", CreatedAt: time.Now().UnixMilli()}))
+	providertest.Stored(f.t.Context(), f.t, f.st, nil, "u1", "w1")
 }
 
 // create creates a session with a snapshot row and hints the manager.
@@ -397,7 +399,7 @@ func (f *fixture) createIn(id, project string) {
 	f.t.Helper()
 	ctx := f.t.Context()
 	now := time.Now().UnixMilli()
-	res, err := f.st.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u1", ProjectID: project, ClaudeSessionID: "c-" + id,
+	res, err := f.st.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u1", ProjectID: project, ClaudeSessionID: "c-" + id, Model: providertest.Model,
 		DefaultDeviceID: "d1", CreatedAt: now}, nil, 100)
 	check(f.t, err)
 	head, err := f.st.GetLedgerHead(ctx, project)
@@ -2183,7 +2185,7 @@ func TestSweepMovesOn(t *testing.T) {
 	var ids []string
 	for i := range sweepPage + 1 {
 		id := fmt.Sprintf("s%02d", i)
-		_, err := f.st.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u1", ProjectID: "p1", ClaudeSessionID: "c-" + id,
+		_, err := f.st.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u1", ProjectID: "p1", ClaudeSessionID: "c-" + id, Model: providertest.Model,
 			DefaultDeviceID: "d1", CreatedAt: now}, nil, 100)
 		check(t, err)
 		cs := fmt.Sprintf("01a20000-0000-7000-8000-0000000000%02d", i)

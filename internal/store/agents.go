@@ -119,6 +119,9 @@ type WorkerAgent struct {
 	// WantedAttempt counts the user's install requests for the agent
 	// (SetWorkerAgentWish with wanted); 0 for an adopted wish.
 	WantedAttempt int64
+	// ProviderID is the provider the user chose for the agent on this
+	// worker (SetWorkerAgentProvider); empty when none was ever chosen.
+	ProviderID string
 }
 
 // Runs reports whether the worker may be offered a session of the agent:
@@ -190,7 +193,7 @@ type AgentOps interface {
 	// later by the same control-plane start (an older connection's Attach
 	// processed late); otherwise ErrStaleReport and nothing is written. An agent the
 	// report leaves out loses its reported state, and its entry goes when
-	// it is not wanted either. An agent reported installed or outdated
+	// it is neither wanted nor has a provider chosen. An agent reported installed or outdated
 	// without a recorded wish gets one: wanted at its installed version, so
 	// its files are kept and the user decides (an agent installed before
 	// the control plane knew of it).
@@ -208,6 +211,13 @@ type AgentOps interface {
 	// WantedAttempt grows by one, so it always changes. It reports whether
 	// the stored wish changed. ErrNotFound for an unknown worker.
 	SetWorkerAgentWish(ctx context.Context, workerID string, agent AgentKind, wanted bool, version string) (changed bool, err error)
+	// SetWorkerAgentProvider records providerID as the provider the user's
+	// worker uses for agent, whether or not the agent is installed, and
+	// reports whether it changed. A change raises the worker's Rev. The
+	// worker must be a live worker of userID (ErrNotFound) and the
+	// provider one of userID's providers of the agent's kind
+	// (ErrUnknownProvider; a provider of another kind is ErrInvalid).
+	SetWorkerAgentProvider(ctx context.Context, userID, workerID string, agent AgentKind, providerID string) (changed bool, err error)
 	// HasAgentLease reports whether the worker holds a live lease (expiring
 	// after now) of a session that runs agent.
 	HasAgentLease(ctx context.Context, workerID string, agent AgentKind, now int64) (bool, error)

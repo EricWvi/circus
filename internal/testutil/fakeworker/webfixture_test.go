@@ -35,6 +35,7 @@ import (
 	"github.com/EricWvi/circus/internal/store/sqlite"
 	"github.com/EricWvi/circus/internal/store/sqlite/sqlitetest"
 	"github.com/EricWvi/circus/internal/testutil/fakeworker"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	"github.com/google/uuid"
 )
 
@@ -361,6 +362,8 @@ func startStack(t *testing.T) *stack {
 		}
 	})
 	worker := enroll(store.KindWorker, "worker")
+	providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(client, base), circusv1connect.NewMachineServiceClient(client, base),
+		"fixture", worker.PrincipalID)
 	wg.Go(func() {
 		err := fakeworker.Run(runCtx, fakeworker.Options{Credential: worker, MaxSessions: 32, StreamDelay: 20 * time.Millisecond, Logger: quiet})
 		if err != nil && !errors.Is(err, context.Canceled) {
@@ -405,7 +408,7 @@ func startStack(t *testing.T) *stack {
 // attaches.
 func (env *stack) probe(ctx context.Context, t *testing.T) {
 	t.Helper()
-	probe, err := env.api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ProjectId: env.project, ClientRequestId: uuid.NewString()}))
+	probe, err := env.api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ProjectId: env.project, ClientRequestId: uuid.NewString(), Config: providertest.Config()}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,7 +481,7 @@ type liveSession struct {
 func (env *stack) record(t *testing.T, sc scenario) recording {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	created, err := env.api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ProjectId: env.project, ClientRequestId: uuid.NewString()}))
+	created, err := env.api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ProjectId: env.project, ClientRequestId: uuid.NewString(), Config: providertest.Config()}))
 	if err != nil {
 		t.Fatal(err)
 	}

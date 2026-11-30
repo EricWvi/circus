@@ -912,11 +912,11 @@ describe("deleting", () => {
     await renderDevices(seedState(NOW))
     const providers = () => within(document.getElementById("providers")!)
     const anthropic = () => within(providers().getByText("Anthropic", { selector: "span.font-medium" }).closest("li")!)
-    expect(anthropic().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["cloud-runner", "devbox", "eric-mbp"])
-    await openDelete("worker", "devbox")
+    expect(anthropic().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["cloud-runner", "eric-mbp"])
+    await openDelete("worker", "eric-mbp")
     fireEvent.click(screen.getByRole("button", { name: "Delete" }))
     await advance(50)
-    expect(anthropic().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["cloud-runner", "eric-mbp"])
+    expect(anthropic().getAllByRole("listitem").map((li) => li.textContent)).toEqual(["cloud-runner"])
   })
 
   it("confirms with what deleting a device does, then deletes it", async () => {
@@ -948,7 +948,7 @@ describe("deleting", () => {
     await openDelete("worker", "devbox")
     const dialog = within(screen.getByRole("dialog", { name: "Delete worker devbox?" }))
     expect(dialog.getByText("devbox is online: it is disconnected at once, and sessions running on it fail.")).toBeTruthy()
-    expect(dialog.getByText("It leaves every model provider it is assigned to, and loses its Integrator grant.")).toBeTruthy()
+    expect(dialog.getByText("Its agents' provider choices go with it, and it loses its Integrator grant.")).toBeTruthy()
     expect(dialog.getByText("A device on the same machine is not affected.")).toBeTruthy()
     // Cancel keeps it.
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }))

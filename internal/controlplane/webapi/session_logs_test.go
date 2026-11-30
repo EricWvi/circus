@@ -116,7 +116,7 @@ func TestSessionLogs(t *testing.T) {
 	p, sess := sessionSetup(t, h, super)
 	id := sess.SessionId
 	logs.want(t, 1, "session created", "session_id", id, "user_id", h.owner.ID, "project_id", p.ProjectId, "device_id", "d1",
-		"pinned_worker_id", "", "local", "false", "provider_id", "")
+		"pinned_worker_id", "", "local", "false", "effort", "")
 
 	// Free-form settings never reach the log.
 	const model, mode = "https://user:MARK-MODEL-SECRET@example.invalid", "MARK-PERMISSION-MODE"
@@ -203,9 +203,8 @@ func TestSessionLogsWebLeaseEnds(t *testing.T) {
 	logs.want(t, 1, "lease ended", "session_id", id, "worker_id", f.WorkerID, "boot_id", f.BootID, "epoch", fmt.Sprint(f.Epoch),
 		"reason", "recovered", "interrupted", "false")
 
-	// A provider change releases the lease and interrupts the open turn
-	// (a broken session's turn may still run).
-	p := super.mustProvider(t, fakeProvider("Gateway"))
+	// A model change releases the lease and interrupts the open turn (a
+	// broken session's turn may still run).
 	f = h.lease(t, id)
 	h.startTurn(t, f, 1)
 	if _, err := h.st.ReportTurn(ctx, f, store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, Outcome: store.TurnCompleted,
@@ -214,10 +213,10 @@ func TestSessionLogsWebLeaseEnds(t *testing.T) {
 	}
 	h.startTurn(t, f, 2)
 	if _, err := super.sessions.UpdateSession(ctx, connect.NewRequest(&circusv1.UpdateSessionRequest{SessionId: id,
-		ProviderId: proto.String(p.GetProviderId())})); err != nil {
+		Model: proto.String("opus"), Effort: proto.String("high")})); err != nil {
 		t.Fatal(err)
 	}
-	logs.want(t, 1, "session provider changed", "session_id", id, "old_provider_id", "", "provider_id", p.GetProviderId())
-	logs.want(t, 1, "lease ended", "session_id", id, "epoch", fmt.Sprint(f.Epoch), "reason", "provider_changed", "interrupted", "true")
+	logs.want(t, 1, "session model changed", "session_id", id, "model_changed", "true", "old_effort", "", "effort", "high")
+	logs.want(t, 1, "lease ended", "session_id", id, "epoch", fmt.Sprint(f.Epoch), "reason", "model_changed", "interrupted", "true")
 	logs.want(t, 2, "lease ended", "session_id", id)
 }

@@ -158,9 +158,9 @@ type Service struct {
 	rescan  map[string]struct{} // users whose queued sessions to offer
 	gen     uint64              // Wake generation, see entry.gen
 	kick    chan struct{}
-	// provScans are providers (→ their user) whose queued sessions to
-	// evaluate (ProviderChanged), at most MaxWakeQueue.
-	provScans map[string]string
+	// userScans are users whose queued sessions to evaluate
+	// (ProvidersChanged), at most MaxWakeQueue.
+	userScans map[string]struct{}
 	// reclaims are providers whose sessions wait as PROVIDER_FULL and whose
 	// idle leases may be asked back (ReleaseIdle), at most MaxWakeQueue.
 	reclaims map[string]struct{}
@@ -170,6 +170,12 @@ type Service struct {
 	// provEpoch counts provider leases that ended and provider changes, so
 	// an evaluation can tell that its provider read may be stale.
 	provEpoch uint64
+	// provCache is each provider's readability and models by version
+	// (providerFacts), under provMu; readableHook replaces the decryption
+	// (tests).
+	provMu       sync.Mutex
+	provCache    map[string]provRead
+	readableHook func(store.Provider) bool
 
 	// boots is the current boot of each worker that has connected since
 	// start (one entry per worker identity, kept after its connections
@@ -257,7 +263,7 @@ func New(cfg Config) (*Service, error) {
 		entries:      make(map[string]*entry),
 		wakes:        make(map[string]reasonSet),
 		rescan:       make(map[string]struct{}),
-		provScans:    make(map[string]string),
+		userScans:    make(map[string]struct{}),
 		reclaims:     make(map[string]struct{}),
 		idlePage:     store.MaxPageSize,
 		staleReads:   make(map[string]int),
@@ -265,6 +271,7 @@ func New(cfg Config) (*Service, error) {
 		boots:        make(map[string]bootRec),
 		agents:       make(map[string]agentView),
 		agentRetries: make(map[string]bool),
+		provCache:    make(map[string]provRead),
 		maxTracked:   MaxTracked,
 		kick:         make(chan struct{}, 1),
 	}, nil

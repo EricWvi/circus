@@ -11,21 +11,20 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
-// newProvider is a valid provider of user with the given workers.
-func newProvider(id, user, name string, workers ...string) store.Provider {
+// newProvider is a valid provider of user; it offers newSession's model
+// (as its opus model).
+func newProvider(id, user, name string) store.Provider {
 	return store.Provider{
 		ID: id, UserID: user, Name: name, Kind: store.ProviderKindClaudeCode, Scheme: store.ProviderSchemeXAPIKey,
-		BaseURL: "https://api.example.com", FableModel: "fable-x", OpusModel: "opus-x", KeyLast4: "abcd", Secrets: []byte("sealed-" + id),
-		EnvNames: []string{"FOO", "BAR"}, EnvLast4: []string{"1234", ""}, WorkerIDs: workers, CreatedAt: t0, UpdatedAt: t0,
+		BaseURL: "https://api.example.com", FableModel: "fable-x", OpusModel: "model", KeyLast4: "abcd", Secrets: []byte("sealed-" + id),
+		EnvNames: []string{"FOO", "BAR"}, EnvLast4: []string{"1234", ""}, CreatedAt: t0, UpdatedAt: t0,
 	}
 }
 
-// read fills what reads add to a written provider.
-func read(p store.Provider, leased int, isDefault bool) store.Provider {
-	p.LeasedSessions, p.IsDefault = leased, isDefault
-	if len(p.WorkerIDs) == 0 {
-		p.WorkerIDs = nil
-	}
+// read fills what reads add to a written provider: its lease count and
+// the workers that use it.
+func read(p store.Provider, leased int, workers ...string) store.Provider {
+	p.LeasedSessions, p.WorkerIDs = leased, workers
 	return p
 }
 
@@ -43,32 +42,33 @@ func getProvider(t testing.TB, ops store.Ops, user, id string, now int64) store.
 	return p
 }
 
-// sessionWithProvider creates session id naming provider.
-func sessionWithProvider(t testing.TB, ops store.Ops, f fixture, id, provider string) {
+// useProvider chooses provider for u1's worker's Claude Code.
+func useProvider(t testing.TB, ops store.Ops, worker, provider string) {
 	t.Helper()
-	s := newSession(id, f)
-	s.ProviderID = provider
-	must(t, errOf(ops.CreateSession(context.Background(), s, nil, store.DefaultMaxSessionsPerUser)))
+	must(t, errOf(ops.SetWorkerAgentProvider(context.Background(), "u1", worker, store.AgentClaudeCode, provider)))
+}
+
+// acquireWith is acquire by worker once it uses provider.
+func acquireWith(t testing.TB, ops store.Ops, sessionID, worker, boot, provider string, now int64) store.Fence {
+	t.Helper()
+	useProvider(t, ops, worker, provider)
+	return acquire(t, ops, sessionID, worker, boot, now)
 }
 
 func testProviders(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
-	f := seed(t, s)
+	seedBare(t, s)
 	addWorker(t, s, "w2", "u1")
 	must(t, s.CreateUser(ctx, store.User{ID: "u2", Name: "other", CreatedAt: t0}))
 	addWorker(t, s, "wx", "u2")
 
-	p := newProvider("p1", "u1", "Prod", "w2", "w1")
-	p.IsDefault = true
-	mustEqual(t, "created", createProvider(t, s, p), read(p, 0, true))
-	mustEqual(t, "get", getProvider(t, s, "u1", "p1", t0), read(p, 0, true))
-	u, err := s.GetUser(ctx, "u1")
-	must(t, err)
-	mustEqual(t, "user default", u.DefaultProviderID, "p1")
+	p := newProvider("p1", "u1", "Prod")
+	mustEqual(t, "created", createProvider(t, s, p), read(p, 0))
+	mustEqual(t, "get", getProvider(t, s, "u1", "p1", t0), read(p, 0))
 
 	// Another user's provider does not exist for u1.
-	_, err = s.GetProvider(ctx, "u2", "p1", t0)
+	_, err := s.GetProvider(ctx, "u2", "p1", t0)
 	mustIs(t, err, store.ErrNotFound)
 
 	// Names are unique per user ignoring case; another user may reuse one.
@@ -76,32 +76,23 @@ func testProviders(t *testing.T, b Backend) {
 	createProvider(t, s, newProvider("px", "u2", "Prod"))
 	// The id is unique across users.
 	mustIs(t, errOf(s.CreateProvider(ctx, newProvider("p1", "u2", "Other"))), store.ErrExists)
-	// Workers must be live workers of the provider's user.
-	_, err = s.CreateProvider(ctx, newProvider("p2", "u1", "Bad", "w1", "wx"))
-	var we *store.ProviderWorkerError
-	if !errors.As(err, &we) || we.Index != 1 {
-		t.Fatalf("foreign worker: %v", err)
-	}
-	mustIs(t, err, store.ErrNotFound)
-	mustIs(t, errOf(s.CreateProvider(ctx, newProvider("p2", "u1", "Bad", "nope"))), store.ErrNotFound)
 	mustIs(t, errOf(s.CreateProvider(ctx, newProvider("p2", "nobody", "Bad"))), store.ErrNotFound)
 
-	// A second default replaces the first.
 	p2 := newProvider("p2", "u1", "alpha")
-	p2.IsDefault = true
 	createProvider(t, s, p2)
 	list, err := s.ListProviders(ctx, "u1", t0)
 	must(t, err)
-	mustEqual(t, "list by name key", list, []store.Provider{read(p2, 0, true), read(p, 0, false)})
+	mustEqual(t, "list by name key", list, []store.Provider{read(p2, 0), read(p, 0)})
 
 	// Update replaces every field; the version moves once per change.
-	q := newProvider("p1", "u1", "Prod 2", "w1")
+	// Workers in a write are ignored.
+	q := newProvider("p1", "u1", "Prod 2")
 	q.UpdatedAt, q.MaxSessions, q.Scheme, q.BaseURL = t0+5, 3, store.ProviderSchemeBearer, ""
 	q.EnvNames, q.EnvLast4, q.Secrets = nil, nil, []byte("sealed-again")
-	q.FableModel, q.HaikuModel = "fable-y", "haiku-y"
+	q.FableModel, q.HaikuModel, q.WorkerIDs = "fable-y", "haiku-y", []string{"wx"}
 	got, err := s.UpdateProvider(ctx, "u1", q, ptr(t0))
 	must(t, err)
-	want := read(q, 0, false)
+	want := read(q, 0)
 	want.CreatedAt = t0
 	mustEqual(t, "updated", got, want)
 	// Stale.
@@ -112,19 +103,12 @@ func testProviders(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "unchanged version", got.UpdatedAt, t0+5)
 	// A change within the same millisecond still moves forward.
-	q.UpdatedAt, q.IsDefault = t0+5, true
+	q.UpdatedAt, q.MaxSessions = t0+5, 4
 	got, err = s.UpdateProvider(ctx, "u1", q, nil)
 	must(t, err)
-	mustEqual(t, "default change", []any{got.UpdatedAt, got.IsDefault}, []any{t0 + 6, true})
-	mustEqual(t, "other default cleared", getProvider(t, s, "u1", "p2", t0).IsDefault, false)
-	// Clearing is_default leaves the user without one.
-	q.UpdatedAt, q.IsDefault = t0+7, false
-	must(t, errOf(s.UpdateProvider(ctx, "u1", q, nil)))
-	u, err = s.GetUser(ctx, "u1")
-	must(t, err)
-	mustEqual(t, "no default", u.DefaultProviderID, "")
-	// Renaming onto another provider's name, unknown providers, and
-	// workers of another user are refused without a change.
+	mustEqual(t, "change", []any{got.UpdatedAt, got.MaxSessions}, []any{t0 + 6, 4})
+	// Renaming onto another provider's name and unknown providers are
+	// refused without a change.
 	r := q
 	r.Name = "ALPHA"
 	mustIs(t, errOf(s.UpdateProvider(ctx, "u1", r, nil)), store.ErrExists)
@@ -132,30 +116,93 @@ func testProviders(t *testing.T, b Backend) {
 	r.ID = "nope"
 	mustIs(t, errOf(s.UpdateProvider(ctx, "u1", r, nil)), store.ErrNotFound)
 	mustIs(t, errOf(s.UpdateProvider(ctx, "u2", q, nil)), store.ErrInvalid)
-	r = q
-	r.WorkerIDs = []string{"wx"}
-	mustIs(t, errOf(s.UpdateProvider(ctx, "u1", r, nil)), store.ErrNotFound)
-	mustEqual(t, "after refusals", getProvider(t, s, "u1", "p1", t0).WorkerIDs, []string{"w1"})
 
-	// A deleted worker leaves the provider, which moves its version.
-	before := getProvider(t, s, "u1", "p1", t0)
-	_, err = s.DeleteIdentity(ctx, store.KindWorker, "w1", t0+100)
-	must(t, err)
+	// The workers whose Claude Code uses a provider, ordered by id; the
+	// choice does not move the provider's version.
+	useProvider(t, s, "w2", "p1")
+	useProvider(t, s, "w1", "p1")
 	after := getProvider(t, s, "u1", "p1", t0)
-	mustEqual(t, "worker dropped", []any{after.WorkerIDs, after.UpdatedAt}, []any{[]string(nil), max(t0+100, before.UpdatedAt+1)})
+	mustEqual(t, "workers", []any{after.WorkerIDs, after.UpdatedAt}, []any{[]string{"w1", "w2"}, t0 + 6})
+	mustEqual(t, "unused", getProvider(t, s, "u1", "p2", t0).WorkerIDs, []string(nil))
 
-	// Deletion.
-	must(t, s.DeleteProvider(ctx, "u1", "p2", t0))
-	mustIs(t, errOf(s.GetProvider(ctx, "u1", "p2", t0)), store.ErrNotFound)
-	mustIs(t, s.DeleteProvider(ctx, "u1", "p2", t0), store.ErrNotFound)
-	mustIs(t, s.DeleteProvider(ctx, "u2", "p1", t0), store.ErrNotFound)
-	_ = f
+	// Deletion is refused while a worker uses the provider.
+	mustIs(t, s.DeleteProvider(ctx, "u1", "p1", t0), store.ErrProviderInUse)
+	useProvider(t, s, "w1", "p2")
+	// A deleted worker's choice goes with it.
+	_, err = s.DeleteIdentity(ctx, store.KindWorker, "w2", t0+100)
+	must(t, err)
+	mustEqual(t, "worker dropped", getProvider(t, s, "u1", "p1", t0).WorkerIDs, []string(nil))
+	must(t, s.DeleteProvider(ctx, "u1", "p1", t0))
+	mustIs(t, errOf(s.GetProvider(ctx, "u1", "p1", t0)), store.ErrNotFound)
+	mustIs(t, s.DeleteProvider(ctx, "u1", "p1", t0), store.ErrNotFound)
+	mustIs(t, s.DeleteProvider(ctx, "u2", "p2", t0), store.ErrNotFound)
+	mustIs(t, s.DeleteProvider(ctx, "u1", "p2", t0), store.ErrProviderInUse)
+}
+
+// testWorkerAgentProvider: a worker's agent chooses one of its user's
+// providers, stored whether or not the agent is installed, kept across
+// reports that leave the agent out, and raising the worker's revision
+// only when it changes.
+func testWorkerAgentProvider(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	seedBare(t, s)
+	addWorker(t, s, "w2", "u1")
+	must(t, s.CreateUser(ctx, store.User{ID: "u2", Name: "other", CreatedAt: t0}))
+	addWorker(t, s, "wx", "u2")
+	createProvider(t, s, newProvider("p1", "u1", "One"))
+	createProvider(t, s, newProvider("p2", "u1", "Two"))
+	createProvider(t, s, newProvider("px", "u2", "Foreign"))
+	connectWorker(t, s, "w1")
+
+	set := func(user, worker, provider string) (bool, error) {
+		return s.SetWorkerAgentProvider(ctx, user, worker, store.AgentClaudeCode, provider)
+	}
+	mustIs(t, errOf(set("u1", "nope", "p1")), store.ErrNotFound)
+	mustIs(t, errOf(set("u1", "wx", "p1")), store.ErrNotFound)
+	mustIs(t, errOf(set("u1", "w1", "px")), store.ErrUnknownProvider)
+	mustIs(t, errOf(set("u1", "w1", "nope")), store.ErrUnknownProvider)
+	mustIs(t, errOf(s.SetWorkerAgentProvider(ctx, "u1", "w1", "other", "p1")), store.ErrInvalid)
+	got, err := s.ListWorkerAgents(ctx, "w1")
+	must(t, err)
+	mustEqual(t, "refusals wrote nothing", got, store.WorkerAgents{WorkerID: "w1"})
+
+	// Chosen before the agent is installed or even reported.
+	changed, err := set("u1", "w1", "p1")
+	must(t, err)
+	mustEqual(t, "changed", changed, true)
+	got, err = s.ListWorkerAgents(ctx, "w1")
+	must(t, err)
+	mustEqual(t, "chosen", got, store.WorkerAgents{WorkerID: "w1", Rev: 1, Agents: []store.WorkerAgent{{
+		WorkerID: "w1", Agent: store.AgentClaudeCode, Status: store.AgentStatus{Agent: store.AgentClaudeCode}, ProviderID: "p1"}}})
+	changed, err = set("u1", "w1", "p1")
+	must(t, err)
+	mustEqual(t, "same again", changed, false)
+	// A report without the agent keeps the choice.
+	got, err = s.ReportWorkerAgents(ctx, "w1", reporter("w1"), nil, t0+1)
+	must(t, err)
+	mustEqual(t, "kept by a report", got.Agents, []store.WorkerAgent{{WorkerID: "w1", Agent: store.AgentClaudeCode,
+		Status: store.AgentStatus{Agent: store.AgentClaudeCode}, ProviderID: "p1"}})
+	got, err = s.ReportWorkerAgents(ctx, "w1", reporter("w1"), []store.AgentStatus{claudeStatus(store.AgentInstalled, "2.0", "2.0")}, t0+2)
+	must(t, err)
+	mustEqual(t, "installed", []any{got.Agents[0].ProviderID, got.Agents[0].Wanted}, []any{"p1", true})
+	rev := got.Rev
+	changed, err = set("u1", "w1", "p2")
+	must(t, err)
+	mustEqual(t, "changed again", changed, true)
+	got, err = s.ListWorkerAgents(ctx, "w1")
+	must(t, err)
+	mustEqual(t, "new choice", []any{got.Rev, got.Agents[0].ProviderID}, []any{rev + 1, "p2"})
+	users, err := s.ListUserWorkerAgents(ctx, "u1")
+	must(t, err)
+	mustEqual(t, "listed", len(users), 1)
+	mustEqual(t, "listed provider", users[0].ProviderID, "p2")
 }
 
 func testProviderBounds(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
-	seed(t, s)
+	seedBare(t, s)
 	for i := range store.MaxProvidersPerUser {
 		createProvider(t, s, newProvider(fmt.Sprintf("p%d", i), "u1", fmt.Sprintf("P %d", i)))
 	}
@@ -170,6 +217,8 @@ func testProviderBounds(t *testing.T, b Backend) {
 		"base url":         func(p *store.Provider) { p.BaseURL = strings.Repeat("u", store.MaxProviderBaseURLBytes+1) },
 		"model":            func(p *store.Provider) { p.HaikuModel = strings.Repeat("m", store.MaxProviderModelBytes+1) },
 		"fable model":      func(p *store.Provider) { p.FableModel = strings.Repeat("m", store.MaxProviderModelBytes+1) },
+		"model with space": func(p *store.Provider) { p.OpusModel = "has space" },
+		"control in model": func(p *store.Provider) { p.SonnetModel = "ctl\x01" },
 		"no secrets":       func(p *store.Provider) { p.Secrets = nil },
 		"large secrets":    func(p *store.Provider) { p.Secrets = make([]byte, store.MaxProviderSecretsBytes+1) },
 		"last4 mismatch":   func(p *store.Provider) { p.EnvLast4 = p.EnvLast4[:1] },
@@ -177,8 +226,6 @@ func testProviderBounds(t *testing.T, b Backend) {
 		"empty var name":   func(p *store.Provider) { p.EnvNames = []string{"", "B"} },
 		"long var name":    func(p *store.Provider) { p.EnvNames[0] = strings.Repeat("A", store.MaxProviderEnvNameBytes+1) },
 		"too many vars":    func(p *store.Provider) { p.EnvNames, p.EnvLast4 = make([]string, 65), make([]string, 65) },
-		"too many workers": func(p *store.Provider) { p.WorkerIDs = make([]string, store.MaxProviderWorkers+1) },
-		"duplicate worker": func(p *store.Provider) { p.WorkerIDs = []string{"w1", "w1"} },
 		"max sessions":     func(p *store.Provider) { p.MaxSessions = store.MaxProviderMaxSessions + 1 },
 		"negative max":     func(p *store.Provider) { p.MaxSessions = -1 },
 		"no time":          func(p *store.Provider) { p.CreatedAt = 0 },
@@ -209,34 +256,35 @@ func testProviderBounds(t *testing.T, b Backend) {
 
 func isInvalid(err error) bool { return errors.Is(err, store.ErrInvalid) }
 
-// testProviderLeases: AcquireLease gates new holders by the provider's
-// assignment and cap in its transaction, records the provider on the lease
-// and forgets it when the lease loses its holder; DeleteProvider refuses
+// testProviderLeases: AcquireLease gates new holders by the provider their
+// worker chose for the session's agent (chosen, offering the session's
+// model, under its cap) in its transaction, records it on the lease and
+// forgets it when the lease loses its holder; DeleteProvider refuses
 // while a lease is live.
 func testProviderLeases(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
-	f := seed(t, s)
+	f := seedBare(t, s)
 	addWorker(t, s, "w2", "u1")
-	p := newProvider("p1", "u1", "Prod", "w1")
+	p := newProvider("p1", "u1", "Prod")
 	p.MaxSessions = 1
 	createProvider(t, s, p)
-	sessionWithProvider(t, s, f, "s1", "p1")
-	sessionWithProvider(t, s, f, "s2", "p1")
-	createSession(t, s, f, "local")
+	other := newProvider("p2", "u1", "Other models")
+	other.FableModel, other.OpusModel, other.SonnetModel, other.HaikuModel = "f", "o", "s", "h"
+	createProvider(t, s, other)
+	createSession(t, s, f, "s1")
+	createSession(t, s, f, "s2")
 
-	// Not assigned to w2: refused, nothing written.
+	// No provider chosen: refused, nothing written.
 	mustIs(t, errOf(s.AcquireLease(ctx, leaseReq("s1", "w2", "b2", "c2", t0))), store.ErrProviderUnavailable)
 	l, err := s.GetLease(ctx, "s1")
 	must(t, err)
 	mustEqual(t, "untouched", l, store.Lease{SessionID: "s1"})
-	// Local login is not gated.
-	acquire(t, s, "local", "w2", "b2", t0)
-	l, err = s.GetLease(ctx, "local")
-	must(t, err)
-	mustEqual(t, "local lease provider", l.ProviderID, "")
+	// A provider that does not offer the session's model: refused too.
+	useProvider(t, s, "w2", "p2")
+	mustIs(t, errOf(s.AcquireLease(ctx, leaseReq("s1", "w2", "b2", "c2", t0))), store.ErrProviderUnavailable)
 
-	f1 := acquire(t, s, "s1", "w1", "b1", t0)
+	f1 := acquireWith(t, s, "s1", "w1", "b1", "p1", t0)
 	l, err = s.GetLease(ctx, "s1")
 	must(t, err)
 	mustEqual(t, "recorded", l.ProviderID, "p1")
@@ -251,25 +299,26 @@ func testProviderLeases(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "full untouched", l.Epoch, int64(0))
 
-	// The holder re-attaching is not gated, even unassigned and full.
-	p.WorkerIDs, p.MaxSessions, p.UpdatedAt = []string{"w2"}, 1, t0+2
-	must(t, errOf(s.UpdateProvider(ctx, "u1", p, nil)))
+	// The holder re-attaching is not gated, and keeps its provider, after
+	// its worker chose another.
+	useProvider(t, s, "w1", "p2")
 	r, err := s.AcquireLease(ctx, leaseReq("s1", "w1", "b1", "b1-c2", t0+2))
 	must(t, err)
 	mustEqual(t, "reattached", []any{r.Reattached, r.Lease.ProviderID, r.Lease.Epoch}, []any{true, "p1", f1.Epoch})
-	// A fresh acquisition is a new holder: gated.
+	// A fresh acquisition is a new holder: gated by the new choice.
 	req := leaseReq("s1", "w1", "b1", "b1-c3", t0+3)
 	req.Fresh = true
 	mustIs(t, errOf(s.AcquireLease(ctx, req)), store.ErrProviderUnavailable)
 
-	// Deleting is refused while the lease is live.
+	// Deleting is refused while the lease is live, though no worker uses
+	// the provider any more.
 	mustIs(t, s.DeleteProvider(ctx, "u1", "p1", t0+3), store.ErrProviderInUse)
 	// An expired lease neither counts nor blocks.
 	n, err = s.CountProviderLeases(ctx, "p1", t0+ttl+2)
 	must(t, err)
 	mustEqual(t, "expired not counted", n, 0)
 	// w2 takes s2 now that s1's lease expired: the cap counts live leases.
-	acquire(t, s, "s2", "w2", "b2", t0+ttl+3)
+	acquireWith(t, s, "s2", "w2", "b2", "p1", t0+ttl+3)
 
 	// s1's expired lease is not taken over past the cap, and stays.
 	mustIs(t, errOf(s.AcquireLease(ctx, leaseReq("s1", "w2", "b2", "c2", t0+ttl+4))), store.ErrProviderFull)
@@ -288,8 +337,8 @@ func testIdleLeases(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
 	f := seed(t, s)
-	createProvider(t, s, newProvider("p1", "u1", "Prod", "w1"))
-	createProvider(t, s, newProvider("p2", "u1", "Other", "w1"))
+	createProvider(t, s, newProvider("p1", "u1", "Prod"))
+	createProvider(t, s, newProvider("p2", "u1", "Other"))
 	list := func(now int64, after *store.SessionCursor, limit int) []store.IdleLease {
 		t.Helper()
 		ls, err := s.ListIdleLeases(ctx, "p1", now, after, limit)
@@ -316,12 +365,13 @@ func testIdleLeases(t *testing.T, b Backend) {
 		}
 		// Created in reverse order: least recent activity is not id order.
 		sess := newSession(id, f)
-		sess.ProviderID, sess.CreatedAt = prov, t0-int64(i)
+		sess.CreatedAt = t0 - int64(i)
 		must(t, errOf(s.CreateSession(ctx, sess, nil, store.DefaultMaxSessionsPerUser)))
-		fences[id] = acquire(t, s, id, "w1", "b1", t0+int64(i))
+		fences[id] = acquireWith(t, s, id, "w1", "b1", prov, t0+int64(i))
 	}
+	useProvider(t, s, "w1", "p1")
 	// A session without a lease is never listed.
-	sessionWithProvider(t, s, f, "unleased", "p1")
+	createSession(t, s, f, "unleased")
 	all := []string{"question", "jobrunning", "jobhanded", "jobowed", "problems", "ledger", "bgtask", "approval", "running", "taken", "input", "idle"}
 	idle(t0+20, all...)
 	// Pages: each strictly after the last lease of the one before.
@@ -427,9 +477,9 @@ func testIdleLeasesTakenHeldNote(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
 	f := seed(t, s)
-	createProvider(t, s, newProvider("p1", "u1", "Prod", "w1"))
-	sessionWithProvider(t, s, f, "s1", "p1")
-	fence := acquire(t, s, "s1", "w1", "b1", t0)
+	createProvider(t, s, newProvider("p1", "u1", "Prod"))
+	createSession(t, s, f, "s1")
+	fence := acquireWith(t, s, "s1", "w1", "b1", "p1", t0)
 	listed := func(now int64) int {
 		t.Helper()
 		ls, err := s.ListIdleLeases(ctx, "p1", now, nil, store.MaxPageSize)
@@ -460,9 +510,10 @@ func testProviderLeaseRelease(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
 	f := seed(t, s)
-	createProvider(t, s, newProvider("p1", "u1", "Prod", "w1"))
-	sessionWithProvider(t, s, f, "s1", "p1")
-	fence := acquire(t, s, "s1", "w1", "b1", t0)
+	createProvider(t, s, newProvider("p1", "u1", "Prod"))
+	createSession(t, s, f, "s1")
+	fence := acquireWith(t, s, "s1", "w1", "b1", "p1", t0)
+	useProvider(t, s, "w1", baseProvider)
 	mustIs(t, s.DeleteProvider(ctx, "u1", "p1", t0+1), store.ErrProviderInUse)
 	loss, err := s.ReleaseLease(ctx, at(fence, t0+1))
 	must(t, err)
@@ -471,113 +522,97 @@ func testProviderLeaseRelease(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "cleared", l.ProviderID, "")
 	must(t, s.DeleteProvider(ctx, "u1", "p1", t0+2))
-	// The session keeps naming the deleted provider; a new holder is
-	// refused as unavailable.
-	mustEqual(t, "dangling", getSession(t, s, "s1").ProviderID, "p1")
-	mustIs(t, errOf(s.AcquireLease(ctx, leaseReq("s1", "w1", "b1", "c1", t0+3))), store.ErrProviderUnavailable)
+	// The next holder takes its worker's provider.
+	r, err := s.AcquireLease(ctx, leaseReq("s1", "w1", "b1", "c1", t0+3))
+	must(t, err)
+	mustEqual(t, "next provider", r.Lease.ProviderID, baseProvider)
 }
 
-// testSessionProvider: sessions name a provider of their user; changing it
-// is refused while a turn runs or after a stop, and a change releases the
-// lease with the lease-loss rule.
-func testSessionProvider(t *testing.T, b Backend) {
+// testSessionModel: a session's model and effort are set at creation,
+// take part in the idempotent repeat, and change with SetSessionModel,
+// which is refused while a turn runs or after a stop, releases the lease
+// with the lease-loss rule, and treats the current values as no change in
+// any state.
+func testSessionModel(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
 	f := seed(t, s)
-	must(t, s.CreateUser(ctx, store.User{ID: "u2", Name: "other", CreatedAt: t0}))
-	createProvider(t, s, newProvider("p1", "u1", "One", "w1"))
-	createProvider(t, s, newProvider("p2", "u1", "Two", "w1"))
-	createProvider(t, s, newProvider("px", "u2", "Foreign"))
 
-	// Creation checks the provider and takes part in the idempotent repeat.
 	bad := newSession("s0", f)
-	bad.ProviderID = "px"
-	mustIs(t, errOf(s.CreateSession(ctx, bad, nil, 10)), store.ErrUnknownProvider)
-	sessionWithProvider(t, s, f, "s1", "p1")
-	mustEqual(t, "created with provider", getSession(t, s, "s1").ProviderID, "p1")
+	bad.Effort = "extreme"
+	mustIs(t, errOf(s.CreateSession(ctx, bad, nil, 10)), store.ErrInvalid)
+	bad = newSession("s0", f)
+	bad.Model = "has space"
+	mustIs(t, errOf(s.CreateSession(ctx, bad, nil, 10)), store.ErrInvalid)
+	long := newSession("long", f)
+	long.Model = strings.Repeat("m", store.MaxProviderModelBytes)
+	must(t, errOf(s.CreateSession(ctx, long, nil, 10)))
+	sess := newSession("s1", f)
+	sess.Effort = "high"
+	must(t, errOf(s.CreateSession(ctx, sess, nil, 10)))
+	mustEqual(t, "created", []string{getSession(t, s, "s1").Model, getSession(t, s, "s1").Effort}, []string{"model", "high"})
 	repeat := newSession("s1-again", f)
-	repeat.ClientRequestID, repeat.ProviderID = "s1", "p2"
+	repeat.ClientRequestID, repeat.Effort = "s1", "low"
 	mustIs(t, errOf(s.CreateSession(ctx, repeat, nil, 10)), store.ErrExists)
-	repeat.ProviderID = "p1"
+	repeat.Effort, repeat.Model = "high", "other"
+	mustIs(t, errOf(s.CreateSession(ctx, repeat, nil, 10)), store.ErrExists)
+	repeat.Model = "model"
 	res, err := s.CreateSession(ctx, repeat, nil, 10)
 	must(t, err)
 	mustEqual(t, "repeat", []any{res.Created, res.Session.ID}, []any{false, "s1"})
-	sess := getSession(t, s, "s1")
+	got := getSession(t, s, "s1")
 	mustEqual(t, "matches", []bool{
-		sess.MatchesCreate(nil, "", sess.Model, sess.PermissionMode, nil),
-		sess.MatchesCreate(nil, "", sess.Model, sess.PermissionMode, ptr("p1")),
-		sess.MatchesCreate(nil, "", sess.Model, sess.PermissionMode, ptr("")),
-	}, []bool{true, true, false})
+		got.MatchesCreate(nil, "", "model", "high", got.PermissionMode),
+		got.MatchesCreate(nil, "", "model", "", got.PermissionMode),
+		got.MatchesCreate(nil, "", "opus", "high", got.PermissionMode),
+	}, []bool{true, false, false})
 
-	// Unknown, foreign and unchanged providers.
-	mustIs(t, errOf(s.SetSessionProvider(ctx, "s1", "px", t0+1)), store.ErrUnknownProvider)
-	mustIs(t, errOf(s.SetSessionProvider(ctx, "nope", "p1", t0+1)), store.ErrNotFound)
-	same, err := s.SetSessionProvider(ctx, "s1", "p1", t0+1)
+	// Bad values, unknown sessions and unchanged values.
+	mustIs(t, errOf(s.SetSessionModel(ctx, "s1", ptr(""), nil, t0+1)), store.ErrInvalid)
+	mustIs(t, errOf(s.SetSessionModel(ctx, "s1", nil, ptr("extreme"), t0+1)), store.ErrInvalid)
+	mustIs(t, errOf(s.SetSessionModel(ctx, "s1", ptr("has space"), nil, t0+1)), store.ErrInvalid)
+	mustIs(t, errOf(s.SetSessionModel(ctx, "s1", ptr(strings.Repeat("m", store.MaxProviderModelBytes+1)), nil, t0+1)), store.ErrInvalid)
+	mustIs(t, errOf(s.SetSessionModel(ctx, "nope", ptr("model"), nil, t0+1)), store.ErrNotFound)
+	same, err := s.SetSessionModel(ctx, "s1", ptr("model"), ptr("high"), t0+1)
 	must(t, err)
 	mustEqual(t, "same", []any{same.Changed, same.Loss == nil}, []any{false, true})
 
 	// An idle holder loses its lease; pending work queues the session.
 	fence := acquire(t, s, "s1", "w1", "b1", t0+2)
 	submit(t, s, newInput("s1", 1))
-	set, err := s.SetSessionProvider(ctx, "s1", "", t0+3)
+	set, err := s.SetSessionModel(ctx, "s1", nil, ptr(""), t0+3)
 	must(t, err)
-	if !set.Changed || set.Loss == nil || set.Loss.Released.Epoch != fence.Epoch || set.Loss.Released.ProviderID != "p1" {
+	if !set.Changed || set.Loss == nil || set.Loss.Released.Epoch != fence.Epoch || set.Loss.Released.ProviderID != baseProvider {
 		t.Fatalf("change with a lease: %+v", set)
 	}
-	mustEqual(t, "after change", []any{set.Session.ProviderID, set.Session.State}, []any{"", store.SessionQueued})
+	mustEqual(t, "after change", []any{set.Session.Model, set.Session.Effort, set.Session.State}, []any{"model", "", store.SessionQueued})
 	l, err := s.GetLease(ctx, "s1")
 	must(t, err)
 	mustEqual(t, "no holder", []any{l.WorkerID, l.ProviderID}, []any{"", ""})
 	mustIs(t, errOf(s.TakeInputs(ctx, at(fence, t0+4))), store.ErrFenced)
 
-	// A running turn refuses, writing nothing.
+	// A running turn refuses, writing nothing; the same values are no
+	// change.
 	fence = acquire(t, s, "s1", "w1", "b1", t0+5)
 	must(t, errOf(s.TakeInputs(ctx, fence)))
 	report(t, s, fence, store.TurnReport{LocalSeq: 1, Phase: store.TurnStarted})
-	mustIs(t, errOf(s.SetSessionProvider(ctx, "s1", "p2", t0+6)), store.ErrTurnRunning)
-	mustEqual(t, "running unchanged", getSession(t, s, "s1").ProviderID, "")
-	// A stopped session refuses.
-	_, _, _, err = s.StopSession(ctx, "s1", t0+7, "user")
-	must(t, err)
-	mustIs(t, errOf(s.SetSessionProvider(ctx, "s1", "p2", t0+8)), store.ErrStopped)
-
-	// Listing by provider.
-	sessionWithProvider(t, s, f, "s2", "p2")
-	got, err := s.ListSessions(ctx, store.SessionFilter{UserID: "u1", ProviderID: "p2", Now: t0, Limit: 10})
-	must(t, err)
-	mustEqual(t, "by provider", len(got), 1)
-	mustEqual(t, "by provider id", got[0].ID, "s2")
-}
-
-// testProjectDefaultProvider: a project's default provider must be the
-// user's, moves the version like the name, and may dangle after deletion.
-func testProjectDefaultProvider(t *testing.T, b Backend) {
-	s, _ := open(t, b)
-	ctx := t.Context()
-	f := seedProjects(t, s)
-	createProvider(t, s, newProvider("p1", f.alice.ID, "One"))
-	createProvider(t, s, newProvider("pb", f.bob.ID, "Bob's"))
-	p := newProject("pr", f.alice.ID, "Proj")
-	p.DefaultProviderID = "pb"
-	mustIs(t, errOf(s.CreateProject(ctx, p)), store.ErrUnknownProvider)
-	p.DefaultProviderID = "p1"
-	got, err := s.CreateProject(ctx, p)
-	must(t, err)
-	mustEqual(t, "created", got.DefaultProviderID, "p1")
-	mustIs(t, errOf(s.UpdateProject(ctx, f.alice.ID, "pr", store.ProjectPatch{DefaultProviderID: ptr("pb"), UpdatedAt: t0 + 1})), store.ErrUnknownProvider)
-	got, err = s.UpdateProject(ctx, f.alice.ID, "pr", store.ProjectPatch{DefaultProviderID: ptr("p1"), UpdatedAt: t0 + 1})
-	must(t, err)
-	mustEqual(t, "same is no change", got.UpdatedAt, t0)
-	mustIs(t, errOf(s.UpdateProject(ctx, f.alice.ID, "pr", store.ProjectPatch{DefaultProviderID: ptr(""), ExpectedUpdatedAt: ptr(t0 - 1), UpdatedAt: t0 + 1})), store.ErrProjectStale)
-	got, err = s.UpdateProject(ctx, f.alice.ID, "pr", store.ProjectPatch{DefaultProviderID: ptr(""), ExpectedUpdatedAt: ptr(t0), UpdatedAt: t0})
-	must(t, err)
-	mustEqual(t, "cleared", []any{got.DefaultProviderID, got.UpdatedAt}, []any{"", t0 + 1})
-	got, err = s.UpdateProject(ctx, f.alice.ID, "pr", store.ProjectPatch{DefaultProviderID: ptr("p1"), UpdatedAt: t0 + 5})
-	must(t, err)
-	must(t, s.DeleteProvider(ctx, f.alice.ID, "p1", t0))
-	got, err = s.GetProject(ctx, f.alice.ID, "pr")
-	must(t, err)
-	mustEqual(t, "dangling", []any{got.DefaultProviderID, got.UpdatedAt}, []any{"p1", t0 + 5})
+	mustIs(t, errOf(s.SetSessionModel(ctx, "s1", ptr("opus"), nil, t0+6)), store.ErrTurnRunning)
+	mustEqual(t, "running unchanged", getSession(t, s, "s1").Model, "model")
+	for _, stop := range []bool{false, true} {
+		if stop {
+			_, _, _, err := s.StopSession(ctx, "s1", t0+7, "user")
+			must(t, err)
+			mustIs(t, errOf(s.SetSessionModel(ctx, "s1", nil, ptr("max"), t0+8)), store.ErrStopped)
+		}
+		res, err := s.SetSessionModel(ctx, "s1", ptr("model"), ptr(""), t0+8)
+		must(t, err)
+		if res.Changed || res.Loss != nil {
+			t.Fatalf("same values (stopped %v): %+v", stop, res)
+		}
+		l, err := s.GetLease(ctx, "s1")
+		must(t, err)
+		mustEqual(t, "lease kept", []any{l.Epoch, l.WorkerID}, []any{fence.Epoch, "w1"})
+	}
 }
 
 // testProviderConcurrentAcquire: two workers race AcquireLease for two
@@ -587,14 +622,16 @@ func testProviderConcurrentAcquire(t *testing.T, b Backend) {
 	s, dir := open(t, b)
 	f := seed(t, s)
 	addWorker(t, s, "w2", "u1")
-	p := newProvider("p1", "u1", "Prod", "w1", "w2")
+	p := newProvider("p1", "u1", "Prod")
 	p.MaxSessions = 1
 	createProvider(t, s, p)
+	useProvider(t, s, "w1", "p1")
+	useProvider(t, s, "w2", "p1")
 	other := reopen(t, b, dir)
 	for round := range 5 {
 		ids := []string{fmt.Sprintf("a%d", round), fmt.Sprintf("b%d", round)}
 		for _, id := range ids {
-			sessionWithProvider(t, s, f, id, "p1")
+			createSession(t, s, f, id)
 		}
 		now := t0 + int64(round)*(ttl+10)
 		handles := []store.Store{s, other}
@@ -636,27 +673,26 @@ func testProviderRestartCap(t *testing.T, b Backend) {
 	ctx := t.Context()
 	f := seed(t, s)
 	addWorker(t, s, "w2", "u1")
-	capped := newProvider("p1", "u1", "Capped", "w1", "w2")
+	capped := newProvider("p1", "u1", "Capped")
 	capped.MaxSessions = 1
 	createProvider(t, s, capped)
-	roomy := newProvider("p2", "u1", "Roomy", "w1")
+	roomy := newProvider("p2", "u1", "Roomy")
 	roomy.MaxSessions = 2
 	createProvider(t, s, roomy)
-	gone := newProvider("p3", "u1", "Gone", "w1")
-	createProvider(t, s, gone)
-	for id, p := range map[string]string{"s1": "p1", "s2": "p1", "r1": "p2", "g1": "p3", "local": ""} {
-		sessionWithProvider(t, s, f, id, p)
+	createProvider(t, s, newProvider("p3", "u1", "Gone"))
+	for _, id := range []string{"s1", "s2", "r1", "g1", "local"} {
+		createSession(t, s, f, id)
 	}
-	acquire(t, s, "s1", "w1", "b1", t0) // expires t0+ttl, unswept
-	acquire(t, s, "r1", "w1", "b1", t0)
-	acquire(t, s, "g1", "w1", "b1", t0)
-	acquire(t, s, "local", "w1", "b1", t0)
+	acquireWith(t, s, "s1", "w1", "b1", "p1", t0) // expires t0+ttl, unswept
+	acquireWith(t, s, "g1", "w1", "b1", "p3", t0)
+	acquireWith(t, s, "r1", "w1", "b1", "p2", t0)
+	acquireWith(t, s, "local", "w1", "b1", "p2", t0)
 	// s1's lease ran out: s2 takes the provider's one place.
-	acquire(t, s, "s2", "w2", "b2", t0+ttl+1)
+	acquireWith(t, s, "s2", "w2", "b2", "p1", t0+ttl+1)
 	must(t, s.DeleteProvider(ctx, "u1", "p3", t0+ttl+1)) // only an expired lease names it
 	restart := t0 + ttl + 2
 	n := extendAfterRestart(t, s, restart, restart+ttl, store.MaxPageSize)
-	mustEqual(t, "extended", n, 3) // s2 (live), r1 (room), local (no provider)
+	mustEqual(t, "extended", n, 3) // s2 (live), r1 and local (room)
 	for id, want := range map[string]int64{"s1": t0 + ttl, "g1": t0 + ttl, "s2": restart + ttl, "r1": restart + ttl, "local": restart + ttl} {
 		l, err := s.GetLease(ctx, id)
 		must(t, err)
@@ -696,7 +732,7 @@ func extendAfterRestart(t *testing.T, s store.Store, now, expiresAt int64, limit
 
 // testExtendLeasesAfterRestartPaged: run in pages of any size, the
 // extension after a restart extends exactly the leases one pass would:
-// unexpired ones, expired ones without a provider, and per provider the
+// unexpired ones, and per provider the
 // oldest expired ones (by acquisition, then session id) that fit under its
 // cap next to its live leases. A page extends at most limit leases, and a
 // second run extends nothing.
@@ -706,31 +742,30 @@ func testExtendLeasesAfterRestartPaged(t *testing.T, b Backend) {
 			s, _ := open(t, b)
 			ctx := t.Context()
 			f := seed(t, s)
-			capped := newProvider("p1", "u1", "Capped", "w1")
+			capped := newProvider("p1", "u1", "Capped")
 			capped.MaxSessions = 3
 			createProvider(t, s, capped)
-			createProvider(t, s, newProvider("p2", "u1", "Open", "w1"))
-			gone := newProvider("p3", "u1", "Gone", "w1")
-			createProvider(t, s, gone)
-			for id, p := range map[string]string{"e1": "p1", "e2": "p1", "e3": "p1", "live": "p1", "open1": "p2", "open2": "p2",
-				"g1": "p3", "x1": "", "x2": "", "released": ""} {
-				sessionWithProvider(t, s, f, id, p)
+			createProvider(t, s, newProvider("p2", "u1", "Open"))
+			createProvider(t, s, newProvider("p3", "u1", "Gone"))
+			for _, id := range []string{"e1", "e2", "e3", "live", "open1", "open2", "g1", "x1", "x2", "released"} {
+				createSession(t, s, f, id)
 			}
 			// e1, then e2 and e3 at the same time, run out; live is
 			// acquired after, so p1 has one live lease and room for two of
-			// the three: e1 and, by session id, e2.
-			acquire(t, s, "e3", "w1", "b1", t0+1)
-			acquire(t, s, "e1", "w1", "b1", t0)
-			acquire(t, s, "e2", "w1", "b1", t0+1)
-			acquire(t, s, "open2", "w1", "b1", t0)
-			acquire(t, s, "open1", "w1", "b1", t0)
-			acquire(t, s, "g1", "w1", "b1", t0)
-			acquire(t, s, "x1", "w1", "b1", t0)
-			released := acquire(t, s, "released", "w1", "b1", t0)
+			// the three: e1 and, by session id, e2. x1, x2 and released
+			// are under the uncapped p2 too.
+			acquireWith(t, s, "e3", "w1", "b1", "p1", t0+1)
+			acquireWith(t, s, "e1", "w1", "b1", "p1", t0)
+			acquireWith(t, s, "e2", "w1", "b1", "p1", t0+1)
+			acquireWith(t, s, "g1", "w1", "b1", "p3", t0)
+			acquireWith(t, s, "open2", "w1", "b1", "p2", t0)
+			acquireWith(t, s, "open1", "w1", "b1", "p2", t0)
+			acquireWith(t, s, "x1", "w1", "b1", "p2", t0)
+			released := acquireWith(t, s, "released", "w1", "b1", "p2", t0)
 			_, err := s.ReleaseLease(ctx, released)
 			must(t, err)
-			acquire(t, s, "live", "w1", "b1", t0+ttl+5)
-			acquire(t, s, "x2", "w1", "b1", t0+ttl+5)
+			acquireWith(t, s, "live", "w1", "b1", "p1", t0+ttl+5)
+			acquireWith(t, s, "x2", "w1", "b1", "p2", t0+ttl+5)
 			must(t, s.DeleteProvider(ctx, "u1", "p3", t0+ttl+6))
 			restart := t0 + ttl + 10
 			mustEqual(t, "extended", extendAfterRestart(t, s, restart, restart+ttl, limit), 7) // e1, e2, live, open1, open2, x1, x2
@@ -760,11 +795,11 @@ func testProviderOwnLeaseAndExpired(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
 	f := seed(t, s)
-	p := newProvider("p1", "u1", "Capped", "w1")
+	p := newProvider("p1", "u1", "Capped")
 	p.MaxSessions = 1
 	createProvider(t, s, p)
-	sessionWithProvider(t, s, f, "s1", "p1")
-	first := acquire(t, s, "s1", "w1", "b1", t0)
+	createSession(t, s, f, "s1")
+	first := acquireWith(t, s, "s1", "w1", "b1", "p1", t0)
 	req := leaseReq("s1", "w1", "b1", "b1-c2", t0+1)
 	req.Fresh = true
 	r, err := s.AcquireLease(ctx, req)
@@ -772,45 +807,7 @@ func testProviderOwnLeaseAndExpired(t *testing.T, b Backend) {
 	if r.Lease.Epoch != first.Epoch+1 || r.Lease.ProviderID != "p1" {
 		t.Fatalf("fresh re-acquisition at the cap: %+v", r.Lease)
 	}
+	useProvider(t, s, "w1", baseProvider)
 	mustIs(t, s.DeleteProvider(ctx, "u1", "p1", t0+2), store.ErrProviderInUse)
 	must(t, s.DeleteProvider(ctx, "u1", "p1", t0+1+ttl))
-}
-
-// testSessionProviderSameIsNoChange: naming the current provider again is
-// no change in any state: not refused while running or stopped, nothing
-// written, no lease released.
-func testSessionProviderSameIsNoChange(t *testing.T, b Backend) {
-	s, _ := open(t, b)
-	ctx := t.Context()
-	f := seed(t, s)
-	createProvider(t, s, newProvider("p1", "u1", "One", "w1"))
-	sessionWithProvider(t, s, f, "s1", "p1")
-	fence := acquire(t, s, "s1", "w1", "b1", t0)
-	report(t, s, fence, store.TurnReport{LocalSeq: 1, Phase: store.TurnStarted})
-	for _, stop := range []bool{false, true} {
-		if stop {
-			_, _, _, err := s.StopSession(ctx, "s1", t0+2, "user")
-			must(t, err)
-		}
-		res, err := s.SetSessionProvider(ctx, "s1", "p1", t0+3)
-		must(t, err)
-		if res.Changed || res.Loss != nil || res.Session.ProviderID != "p1" {
-			t.Fatalf("same provider (stopped %v): %+v", stop, res)
-		}
-		l, err := s.GetLease(ctx, "s1")
-		must(t, err)
-		mustEqual(t, "lease kept", l.Epoch, fence.Epoch)
-		mustEqual(t, "lease holder kept", l.WorkerID, "w1")
-	}
-	// A provider deleted since, named again, is no change either.
-	_, _, _, err := s.StopSession(ctx, "s1", t0+4, "user")
-	must(t, err)
-	l, err := s.GetLease(ctx, "s1")
-	must(t, err)
-	_, err = s.ReleaseLease(ctx, store.Fence{SessionID: "s1", Epoch: l.Epoch, WorkerID: "w1", BootID: "b1", ConnID: l.ConnID, Now: t0 + 5})
-	must(t, err)
-	must(t, s.DeleteProvider(ctx, "u1", "p1", t0+6))
-	res, err := s.SetSessionProvider(ctx, "s1", "p1", t0+7)
-	must(t, err)
-	mustEqual(t, "deleted, same", res.Changed, false)
 }

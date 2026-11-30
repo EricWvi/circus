@@ -51,10 +51,8 @@ export interface MockProject {
   locations: MockLocation[]
   lastUsedLocation: number
   createdAtUnixMs: number
-  /** Moves forward whenever the name, the locations, the repository URL or the default provider change. */
+  /** Moves forward whenever the name, the locations or the repository URL change. */
   updatedAtUnixMs: number
-  /** Empty or missing: none. May name a deleted provider. */
-  defaultProviderId?: string
 }
 
 export type MockLocation = Location & { deviceId: string }
@@ -85,9 +83,7 @@ export interface MockProvider {
   sonnetModel: string
   haikuModel: string
   env: { name: string; value: string }[]
-  workerIds: string[]
   maxSessions: number
-  isDefault: boolean
   /** Stands in for a lost encryption key: the secrets above count as unreadable. */
   secretsUnreadable: boolean
   createdAtUnixMs: number
@@ -207,6 +203,7 @@ export function mockAgent(reportedAtUnixMs: number, fields: Partial<WorkerAgent>
     wanted: true,
     wantedVersion: MOCK_AGENT_VERSION,
     reportedAtUnixMs,
+    providerId: "",
     ...fields,
   }
 }
@@ -247,14 +244,17 @@ const seedWorker = (w: SeedWorker): MockWorker => ({
  * machine of its own, the only integrator. All have Claude Code installed
  * (the offline one as it last reported). The one on devbox runs in the
  * foreground, so only devbox's device card offers its machine's update.
+ * Claude Code runs with Anthropic, on devbox with the team proxy; the
+ * offline one has no provider yet, so sessions in its locations have no
+ * model to choose.
  */
 export function seedWorkers(now: number = Date.now()): MockWorker[] {
   return [
-    { name: "cloud-runner", online: true, lastSeenUnixMs: now, os: "linux", arch: "amd64", integrator: true },
-    { name: "devbox", online: true, lastSeenUnixMs: now, os: "linux", arch: "amd64", foreground: true },
-    { name: "eric-mbp", online: true, lastSeenUnixMs: now, os: "darwin", arch: "arm64" },
-    { name: "eric-win", online: false, lastSeenUnixMs: now - 2 * DAY, os: "windows", arch: "amd64" },
-  ].map((w) => seedWorker({ ...w, agents: [mockAgent(w.lastSeenUnixMs)] }))
+    { name: "cloud-runner", online: true, lastSeenUnixMs: now, os: "linux", arch: "amd64", integrator: true, provider: "provider-anthropic" },
+    { name: "devbox", online: true, lastSeenUnixMs: now, os: "linux", arch: "amd64", foreground: true, provider: "provider-proxy" },
+    { name: "eric-mbp", online: true, lastSeenUnixMs: now, os: "darwin", arch: "arm64", provider: "provider-anthropic" },
+    { name: "eric-win", online: false, lastSeenUnixMs: now - 2 * DAY, os: "windows", arch: "amd64", provider: "" },
+  ].map(({ provider, ...w }) => seedWorker({ ...w, agents: [mockAgent(w.lastSeenUnixMs, { providerId: provider })] }))
 }
 
 /**
@@ -333,9 +333,10 @@ export function addAgentsDemo(state: MockState, now: number = Date.now()) {
 }
 
 /**
- * The demo owner's model providers, with fake keys: the default one on
- * every online worker, a proxy limited to two sessions on devbox, and one
- * whose secrets can't be read any more.
+ * The demo owner's model providers, with fake keys: Anthropic with Claude
+ * Code's default models, a proxy limited to two sessions that maps three
+ * of the aliases to its own model ids, and one whose secrets can't be
+ * read any more (which no worker uses until the queue demo).
  */
 export function seedProviders(now: number = Date.now()): MockProvider[] {
   const base = {
@@ -348,7 +349,6 @@ export function seedProviders(now: number = Date.now()): MockProvider[] {
     haikuModel: "",
     env: [],
     maxSessions: 0,
-    isDefault: false,
     secretsUnreadable: false,
     createdAtUnixMs: now - 20 * DAY,
     updatedAtUnixMs: now - 20 * DAY,
@@ -359,8 +359,6 @@ export function seedProviders(now: number = Date.now()): MockProvider[] {
       providerId: "provider-anthropic",
       name: "Anthropic",
       key: "sk-ant-mock-not-a-real-key-7Qa2",
-      workerIds: ["worker-cloud-runner", "worker-devbox", "worker-eric-mbp"],
-      isDefault: true,
     },
     {
       ...base,
@@ -370,14 +368,12 @@ export function seedProviders(now: number = Date.now()): MockProvider[] {
       scheme: "bearer",
       key: "mock-proxy-token-k9Qz",
       fableModel: "proxy-fable-max",
-      opusModel: "proxy-opus-large",
       sonnetModel: "proxy-sonnet-medium",
       haikuModel: "proxy-haiku-small",
       env: [
         { name: "DISABLE_TELEMETRY", value: "1" },
         { name: "PROXY_TEAM", value: "platform-web" },
       ],
-      workerIds: ["worker-devbox"],
       maxSessions: 2,
     },
     {
@@ -385,8 +381,8 @@ export function seedProviders(now: number = Date.now()): MockProvider[] {
       providerId: "provider-legacy",
       name: "Legacy key",
       key: "sk-ant-mock-lost-key-0000-u1Rw",
+      opusModel: "legacy-opus",
       env: [{ name: "LEGACY_REGION", value: "eu-west" }],
-      workerIds: ["worker-devbox"],
       secretsUnreadable: true,
     },
   ]
@@ -411,32 +407,25 @@ export function seedSessions(
 
 /**
  * Adds the queue demo: sessions of the demo projects that wait, one for
- * each reason a session can't be leased (`?mock=queue`).
+ * most reasons a session can't be leased (`?mock=queue`; `?mock=noagents`
+ * shows a missing agent). Workers and providers change in this tab only:
+ * a worker joins palace-builder's machine with no provider, eric-mbp's
+ * worker uses the provider whose secrets can't be read, and the team proxy
+ * is limited to one session, which `proxy-holder` holds.
  */
 export function addQueueDemo(state: MockState, now: number = Date.now()) {
-  // A worker online without Claude Code, the only one of a provider: that
-  // provider's session waits for the agent.
   state.workers.push(
     seedWorker({
-      name: "gpu-box",
+      name: "palace-builder",
       online: true,
       lastSeenUnixMs: now,
       os: "linux",
-      arch: "amd64",
-      agents: [mockAgent(now, { state: "not_installed", installedVersion: "", wanted: false, wantedVersion: "" })],
+      arch: "arm64",
+      agents: [mockAgent(now)],
     }),
   )
-  const anthropic = state.providers.find((p) => p.providerId === "provider-anthropic")
-  if (anthropic) {
-    state.providers.push({
-      ...anthropic,
-      providerId: "provider-gpu",
-      name: "GPU pool",
-      key: "sk-ant-mock-gpu-pool-key-Hc4t",
-      workerIds: ["worker-gpu-box"],
-      isDefault: false,
-    })
-  }
+  const mbp = state.workers.find((w) => w.workerId === "worker-eric-mbp")?.agents[0]
+  if (mbp) mbp.providerId = "provider-legacy"
   state.sessions.push(...seedSessions(state, now, queueDemoSessions))
   const proxy = state.providers.find((p) => p.providerId === "provider-proxy")
   if (proxy) proxy.maxSessions = 1

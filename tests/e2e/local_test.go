@@ -16,6 +16,7 @@ import (
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/testutil/fakeworker"
+	"github.com/EricWvi/circus/internal/testutil/providertest"
 	testwait "github.com/EricWvi/circus/internal/testutil/wait"
 	"github.com/google/uuid"
 )
@@ -35,10 +36,11 @@ func TestLocalMode(t *testing.T) {
 	e, err := auth.Enroll(ctx, h.st, auth.EnrollRequest{Token: token, Kind: store.KindWorker, Name: "far", MachineID: "another-machine", OS: "linux", Arch: "amd64"}, time.Now())
 	must(t, err)
 	far := credfile.File{ControlPlaneURL: h.base, Role: credfile.RoleWorker, PrincipalID: e.Identity.ID, Token: e.Token}
+	providertest.Choose(ctx, t, browserMachines(t, h), far.PrincipalID, h.providerID)
 
 	create := func(pin string) *sessionBrowser {
 		t.Helper()
-		req := &pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: project}
+		req := &pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: project, Config: sessionConfig()}
 		if pin != "" {
 			req.PinnedWorkerId = &pin
 		}

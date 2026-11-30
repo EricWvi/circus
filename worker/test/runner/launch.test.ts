@@ -70,11 +70,6 @@ function launches(h: Harness, replies: LaunchInit[]): number[] {
 }
 
 describe("launch plan", () => {
-  test("local login keeps the worker's environment unchanged", () => {
-    const plan = launchPlan(create(SessionReply_LaunchEnvSchema, { localLogin: true }), inherited);
-    expect(plan.env).toBeUndefined();
-  });
-
   test("a provider's variables replace every inherited credential and endpoint variable", () => {
     const plan = launchPlan(create(SessionReply_LaunchEnvSchema, provider("provider-key", [{ name: "MY_FLAG", value: "on" }])), inherited);
     expect(plan.env).toEqual({
@@ -134,22 +129,9 @@ describe("launch plan", () => {
 });
 
 describe("launch environment", () => {
-  test("local login: GetLaunchEnv precedes the CLI start, which keeps the worker's environment", async () => {
+  test("GetLaunchEnv precedes the CLI start: inherited credentials and model choices are removed, the provider's set", async () => {
     const h = new Harness([text()], { deps: { env: inherited } });
-    const queriesAt = launches(h, [{ localLogin: true }]);
-    h.link.addInput({ inputId: ID1, text: "hello" });
-    await h.start();
-    await waitFor(() => ended(h).length === 1, "ENDED");
-    expect(queriesAt).toEqual([0]);
-    expect(h.query.options.env).toBeUndefined();
-    expect(h.query.options.model).toBeUndefined();
-    h.runner.shutdown();
-    await h.done;
-  });
-
-  test("a provider: inherited credentials and model choices are removed, the provider's set, and the default alias is named", async () => {
-    const h = new Harness([text()], { deps: { env: inherited } });
-    launches(h, [provider("provider-key")]);
+    const queriesAt = launches(h, [provider("provider-key")]);
     h.link.addInput({ inputId: ID1, text: "hello" });
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
@@ -162,19 +144,36 @@ describe("launch environment", () => {
     }
     expect(env[MANAGED_BY_HOST]).toBe("1");
     expect(env.PATH).toBe("/usr/bin:/bin");
-    // A model in a settings file must not choose it: the CLI's default alias, mapped by the provider.
-    expect(h.query.options.model).toBe("opus[1m]");
+    expect(queriesAt).toEqual([0]);
     h.runner.shutdown();
     await h.done;
   });
 
-  test("a provider session with a configured model passes that model", async () => {
-    const h = new Harness([text()], { deps: { env: inherited }, lease: (lease) => { lease.config!.model = "claude-test"; } });
+  test("the CLI gets the session's model and effort", async () => {
+    const h = new Harness([text()], {
+      deps: { env: inherited }, lease: (lease) => { lease.config!.model = "claude-test"; lease.config!.effort = "xhigh"; },
+    });
     launches(h, [provider("k")]);
     h.link.addInput({ inputId: ID1, text: "hello" });
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
     expect(h.query.options.model).toBe("claude-test");
+    expect(h.query.options.effort).toBe("xhigh");
+    h.runner.shutdown();
+    await h.done;
+  });
+
+  test.each(["", "extreme"])("an effort of %j passes none: the CLI's default", async (effort) => {
+    const h = new Harness([text()], {
+      deps: { env: inherited }, lease: (lease) => { lease.config!.model = "sonnet"; lease.config!.effort = effort; },
+    });
+    launches(h, [provider("k")]);
+    h.link.addInput({ inputId: ID1, text: "hello" });
+    await h.start();
+    await waitFor(() => ended(h).length === 1, "ENDED");
+    expect(h.query.options.model).toBe("sonnet");
+    expect(h.query.options).not.toHaveProperty("effort");
+    expect(h.log.lines.some((l) => l.message.startsWith("unknown effort level"))).toBe(effort !== "");
     h.runner.shutdown();
     await h.done;
   });

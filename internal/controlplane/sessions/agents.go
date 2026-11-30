@@ -126,7 +126,7 @@ func AgentStatusProto(s store.AgentStatus) *circusv1.AgentStatus {
 // WorkerAgentProto is the wire form of one agent of a worker.
 func WorkerAgentProto(a store.WorkerAgent) *circusv1.WorkerAgent {
 	return &circusv1.WorkerAgent{Status: AgentStatusProto(a.Status), Wanted: a.Wanted, WantedVersion: a.WantedVersion,
-		ReportedAtUnixMs: a.ReportedAt}
+		ReportedAtUnixMs: a.ReportedAt, ProviderId: a.ProviderID}
 }
 
 // runsAgent reports whether worker may be offered a session of agent;
@@ -226,10 +226,11 @@ func (s *Service) reportAgents(ctx context.Context, c *Conn, report []store.Agen
 
 // applyAgents replaces the worker's view with wa unless the view already
 // has wa's revision or a higher one. A change of the wishes is pushed to
-// the worker's attached connections; a
-// change of what the worker may run
-// withdraws its Offers that no longer fit, offers the user's queued sessions
-// again and re-derives their queue reasons.
+// the worker's attached connections; a change of what the worker may run
+// (an agent, or the provider chosen for one) withdraws its Offers that may
+// no longer fit, offers the user's queued sessions again and re-derives
+// their queue reasons (a provider change: every queued session of the
+// user, see ProvidersChanged).
 func (s *Service) applyAgents(workerID string, wa store.WorkerAgents) {
 	s.mu.Lock()
 	defer s.unlock()
@@ -239,27 +240,31 @@ func (s *Service) applyAgents(workerID string, wa store.WorkerAgents) {
 	}
 	s.agents[workerID] = agentView{agents: wa}
 	wishes := !slices.Equal(wantedList(old.agents), wantedList(wa))
-	gained, lost := false, false
+	gained, lost, providers := false, false, false
 	for _, k := range store.AgentKinds {
 		a, _ := old.agents.Get(k)
 		b, _ := wa.Get(k)
 		if a.Runs() != b.Runs() {
 			gained, lost = gained || b.Runs(), lost || a.Runs()
 		}
+		providers = providers || a.ProviderID != b.ProviderID
 	}
 	if wishes {
 		s.pushWanted(workerID)
 	}
-	if !gained && !lost {
+	if !gained && !lost && !providers {
 		return
 	}
+	// An Offer made for the old provider may not fit the new one.
+	lost = lost || providers
 	users := make(map[string]struct{})
 	for _, c := range s.conns {
 		if c.workerID == workerID && !c.closed {
 			users[c.userID] = struct{}{}
 		}
 	}
-	s.later(slog.LevelInfo, "worker agents changed", slog.String("worker_id", workerID), slog.String("runs", runsList(wa)))
+	s.later(slog.LevelInfo, "worker agents changed", slog.String("worker_id", workerID), slog.String("runs", runsList(wa)),
+		slog.String("providers", providerList(wa)))
 	for id, e := range s.entries {
 		if lost && e.offered != nil && e.offered.workerID == workerID {
 			s.setOffer(id, e, nil, "agent_unavailable")
@@ -271,8 +276,24 @@ func (s *Service) applyAgents(workerID string, wa store.WorkerAgents) {
 	}
 	for u := range users {
 		s.rescan[u] = struct{}{}
+		if providers {
+			s.provEpoch++
+			s.scanUsers(u)
+		}
 	}
 	s.signal()
+}
+
+// providerList names the providers the worker chose, for logs:
+// agent=provider, ...
+func providerList(wa store.WorkerAgents) string {
+	var out []string
+	for _, a := range wa.Agents {
+		if a.ProviderID != "" {
+			out = append(out, string(a.Agent)+"="+a.ProviderID)
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 // pushWanted queues the worker's AgentsWanted on its attached connections

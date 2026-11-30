@@ -31,7 +31,7 @@ func claudeStatus(state store.AgentState, installed, target string) store.AgentS
 func testWorkerAgents(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
-	f := seed(t, s)
+	f := seedBare(t, s)
 	addWorker(t, s, "w2", "u1")
 	connectWorker(t, s, "w1")
 	connectWorker(t, s, "w2")
@@ -117,7 +117,7 @@ func testWorkerAgents(t *testing.T, b Backend) {
 func testWorkerAgentValidation(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
-	seed(t, s)
+	seedBare(t, s)
 	connectWorker(t, s, "w1")
 	ok := claudeStatus(store.AgentInstalled, "1", "1")
 	for name, report := range map[string][]store.AgentStatus{
@@ -197,7 +197,7 @@ func testAgentLeases(t *testing.T, b Backend) {
 func testAgentReportFence(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
-	seed(t, s)
+	seedBare(t, s)
 	connectWorker(t, s, "w1")
 	installed := []store.AgentStatus{claudeStatus(store.AgentInstalled, "1", "1")}
 	report := func(from store.AgentReporter, at int64, r []store.AgentStatus) (store.WorkerAgents, error) {

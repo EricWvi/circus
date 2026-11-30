@@ -89,7 +89,6 @@ export function DevicesPage() {
     setAddRole(role)
     setAdding(true)
   }, [dialogFocus])
-  const onAddWorker = useCallback((trigger: HTMLElement | null) => onAdd("worker", trigger), [onAdd])
   const onAction = useCallback((action: RowAction) => {
     dialogFocus.opened(action.trigger)
     focusRow.current = action.target
@@ -140,7 +139,7 @@ export function DevicesPage() {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[760px] flex-col gap-10 px-4 py-8">
           <MachinesSection onAdd={onAdd} onAction={onAction} />
-          <ProvidersSection ref={providersRef} onAddWorker={onAddWorker} fallbackFocus={addTrigger} />
+          <ProvidersSection ref={providersRef} fallbackFocus={addTrigger} />
         </div>
       </div>
       <ScrollToHash />

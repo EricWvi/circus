@@ -121,19 +121,27 @@
 //
 // # Providers and queue reasons
 //
-// A session with a provider (Session.ProviderID) is offered only to the
-// provider's workers, and only while fewer than its max_sessions sessions
-// hold live leases; every evaluation reads the provider in its own store
-// read (gate), and AcquireLease checks deletion, assignment, the cap and
-// whether the secrets open again in its transaction (PROVIDER_UNAVAILABLE,
-// PROVIDER_FULL; an Offer the provider refused is withdrawn). Local login
-// is not gated.
+// A worker's agent uses the provider the user chose for it
+// (store.WorkerAgent.ProviderID, kept in the worker's agent view); a
+// session chooses a model, not a provider. A session is offered only to a
+// worker whose agent is installed and whose provider for it offers the
+// session's model, can be decrypted and holds fewer than its
+// max_sessions live leases; every evaluation reads the user's providers
+// in its own store read (gate), and AcquireLease checks the choice, the
+// model, the cap and whether the secrets open again in its transaction
+// (PROVIDER_UNAVAILABLE, PROVIDER_FULL; an Offer the provider refused is
+// withdrawn). The lease records the provider: it counts toward its cap
+// and GetLaunchEnv uses it until the lease ends. This scheduling is the
+// simplest that works, meant to be redesigned.
 //
 // An evaluation that finds a queued session it cannot offer records why
-// on the session's entry (QueueReason): a deleted provider, unreadable
-// secrets, a pinned worker the provider is not assigned to, a full
-// provider, or no worker that may run it online (UNSPECIFIED when one is
-// online but busy). An Offer, a lease or leaving the queue clears it, and
+// on the session's entry (QueueReason), by a fixed precedence (see
+// queueReason): no live worker that may run it (WORKER_OFFLINE), else
+// what the online worker that got furthest lacks, in this order: the
+// agent (AGENT_NOT_INSTALLED), a provider (NO_PROVIDER), the model
+// (MODEL_UNAVAILABLE), readable secrets (PROVIDER_SECRETS_UNREADABLE),
+// room under the cap (PROVIDER_FULL); UNSPECIFIED when one could run it
+// but is busy. An Offer, a lease or leaving the queue clears it, and
 // every change is announced with an ephemeral KIND_QUEUE event. An entry
 // holding only a reason stays until the reason clears; the fallback
 // re-evaluates a reason no event re-derived for ReasonRecheck (at most
@@ -141,8 +149,24 @@
 // clears too; when the table is full such entries give way to leases,
 // silently (the reason did not clear).
 //
+// A PROVIDER_UNAVAILABLE refusal of AcquireLease is remembered on the
+// session's entry for the refusing worker (refuse), with the provider
+// epoch taken when the acquisition began, the worker's agents revision
+// as its transaction read them and the session's model: while none of
+// them moves, the session is not offered to that worker again and the
+// refusal's reason (NO_PROVIDER, MODEL_UNAVAILABLE or
+// PROVIDER_SECRETS_UNREADABLE) is that worker's, so a disagreement between
+// this process and the store costs a refusal or two, not an Offer loop,
+// while a fix committed during the acquisition is newer than the refusal
+// and lets the session be offered again. The refusal also applies the
+// worker's agents as the transaction read them, so a provider choice this
+// process missed is learned from it. Refusals go with the session's
+// queue: a lease or leaving the queue clears them, and a full table drops
+// an entry kept only by them. The worker makes a session's Offers wait
+// briefly after such a refusal too.
+//
 // An evaluation reads the store without s.mu (SettleSession, then the
-// provider). Before acting it checks, under s.mu, that nothing changed the
+// providers). Before acting it checks, under s.mu, that nothing changed the
 // lease in memory meanwhile (the entry's epoch is above the one read; the
 // entry was bound to a live connection or unbound after the read began,
 // since a resumption and a release keep the epoch; the entry was
@@ -159,18 +183,24 @@
 //
 // Wake-ups: a lease acquired under a provider that ends (release, revoke,
 // expiry, takeover) evaluates the sessions waiting as PROVIDER_FULL for
-// that provider; ProviderChanged (assignment, cap, secrets, deletion)
-// evaluates every queued session naming it, read from the store, and
-// rescans the user. A provider counter (provEpoch) moves with both, so an
-// evaluation whose provider read raced one is repeated. A provider change
-// never revokes a lease; changing a session's provider releases its lease
-// in the store, and the Wake that follows revokes it on the holder.
+// that provider; ProvidersChanged (a provider created, updated or
+// deleted) and a worker's new provider choice (applyAgents) evaluate
+// every queued session of the user, read from the store, and rescan the
+// user. A provider counter (provEpoch) moves with each, so an evaluation
+// whose provider read raced one is repeated. Neither revokes a lease;
+// changing a session's model or effort releases its lease in the store,
+// and the Wake that follows revokes it on the holder.
 //
 // While sessions wait as PROVIDER_FULL, the provider's idle leases are
 // asked back (reclaim): one ReleaseIdle per waiting session that a live,
 // attached connection of a worker it may run on could take (its pin and
-// local mode honoured, the worker assigned to the provider; a waiter
-// pinned to an offline worker asks for nothing), beyond the requests
+// local mode honoured, the agent installed and the worker's provider for
+// it this one; a waiter
+// pinned to an offline worker asks for nothing; a waiter on several full
+// providers counts toward each until a release is asked for it under one,
+// then only toward that one while the request is outstanding, claim, so
+// it gets at most one lease asked back, from whichever provider has an
+// idle lease first), beyond the requests
 // still outstanding (ReleaseIdleTimeout; a request queued on a connection
 // that closes or detaches, or for a lease resumed elsewhere, no longer
 // counts), sent to the holders of the leases ListIdleLeases finds idle
@@ -236,7 +266,7 @@
 // holder's own fresh acquisition took a new epoch), stopped and broken (a
 // fresh acquisition by the holder of a stopped or broken session released
 // it), boot_changed (a newer boot of the worker released it),
-// provider_changed (UpdateSession) and recovered (RecoverSession). A
+// model_changed (UpdateSession) and recovered (RecoverSession). A
 // binding the scheduler only infers is gone (an evaluation that finds no
 // live lease or another holder, a deleted session, an acquisition or
 // resumption replacing a different tracked holder) is a debug "lease
@@ -337,17 +367,23 @@
 //     about twice that decoded: C·(M + 32 MiB) = 768 MiB;
 //   - the session table: at most MaxTracked (8192) entries, queue reasons
 //     and disconnect marks included (a mark is a field of its lease's
-//     entry, never an entry of its own). An entry is a 296-byte struct
-//     (allocated in the 320-byte size class), about
-//     32 bytes of map slot, and up to eight ids of at most 128 bytes each
-//     (the session id key, user, pin, the holder's worker, boot,
-//     connection and provider, the reason's provider): 320 + 32 + 8·128 =
-//     1,376 bytes, so 8192 · 1,376 B = 10.75 MiB at every id's cap (about
-//     5.75 MiB with 36-byte UUIDs: 320 + 32 + 8·48 = 736 B). The Wake queue
-//     holds at most MaxWakeQueue (4096) ids (1 MiB); the provider scans at
-//     most MaxWakeQueue provider and user ids, each pair about 2·16 bytes
-//     of string headers, 8 of slot and 2·128 of ids: 4096 · 296 B =
-//     1.2 MiB; the stale-read counts, the sessions parked for the
+//     entry, never an entry of its own). An entry is a 368-byte struct
+//     (allocated in the 384-byte size class), about 32 bytes of map slot,
+//     up to 39 ids of at most 128 bytes each (the session id key, user,
+//     pin, the holder's worker, boot, connection and provider, and the
+//     reason's full providers, at most the user's MaxProvidersPerUser
+//     (32), with their 16-byte string headers; the claim is one of
+//     them), and its refusals: one per
+//     worker of the user with a live connection, so at most MaxLiveWorkers
+//     (4), each 48 bytes plus its worker id (the model is kept as a hash):
+//     384 + 32 + 32·16 + 39·128 + 4·(48 + 128) = 6,624 bytes, so
+//     8192 · 6,624 B = 51.75 MiB at every id's cap (24.875 MiB with 36-byte
+//     UUIDs, each in a 48-byte allocation:
+//     384 + 32 + 32·16 + 39·48 + 4·(48 + 48) = 3,184 B); an entry rarely
+//     waits for more than a few providers or holds a refusal. The Wake queue
+//     holds at most MaxWakeQueue (4096) ids (1 MiB); the user scans at
+//     most MaxWakeQueue user ids, each about 16 bytes of string header,
+//     8 of slot and 128 of id: 4096 · 152 B = 0.6 MiB; the stale-read counts, the sessions parked for the
 //     fallback and the providers to reclaim at most MaxWakeQueue ids each
 //     (about 0.6 MiB each at 128-byte ids); a
 //     connection's hint queue at most one hint per session of its user (the
@@ -394,7 +430,7 @@
 //     per connection, all but ReadConcurrency waiting for a permit or a
 //     send).
 //
-// At the defaults that is about 1,094 MiB. Live-only events handed to the
+// At the defaults that is about 1,135 MiB. Live-only events handed to the
 // Bus (at most 128 per batch, each payload at most 256 KiB; KIND_QUEUE and
 // KIND_WORKER announcements under 64 bytes each) are charged to
 // each watcher's queue (bus.go) and counted with the watch streams; a

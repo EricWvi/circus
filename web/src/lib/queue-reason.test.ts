@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import type { RawSessionEvent } from "@/api/types"
 
-import { currentQueueReason, queueReasonFromPayload, queueReasonText } from "./queue-reason"
+import { currentQueueReason, queueReasonFix, queueReasonFromPayload, queueReasonText } from "./queue-reason"
 import { applyEvents, emptyTranscript } from "./session-events/transcript"
 
 const queueEvent = (receivedAtMs: number, reason: string): RawSessionEvent => ({
@@ -19,6 +19,9 @@ describe("queue reasons", () => {
   it("are read from KIND_QUEUE payloads; an unknown one reads as none", () => {
     expect(queueReasonFromPayload({ queue_reason: "provider_full" })).toBe("provider_full")
     expect(queueReasonFromPayload({ queue_reason: "agent_not_installed" })).toBe("agent_not_installed")
+    expect(queueReasonFromPayload({ queue_reason: "no_provider" })).toBe("no_provider")
+    expect(queueReasonFromPayload({ queue_reason: "model_unavailable" })).toBe("model_unavailable")
+    expect(queueReasonFromPayload({ queue_reason: "provider_deleted" })).toBe("unspecified")
     expect(queueReasonFromPayload({ queue_reason: "unspecified" })).toBe("unspecified")
     expect(queueReasonFromPayload({ queue_reason: "brand_new" })).toBe("unspecified")
     expect(queueReasonFromPayload({})).toBe("unspecified")
@@ -42,28 +45,33 @@ describe("queue reasons", () => {
     )
   })
 
-  it("read as one sentence each, naming the provider", () => {
-    const proxy = { name: "Proxy" }
-    expect(queueReasonText("provider_full", proxy)).toBe(
-      "Proxy already runs as many sessions as it allows. This one starts when one of them ends.",
+  it("read as one sentence each, naming the model it can't find", () => {
+    expect(queueReasonText("provider_full", "opus")).toBe(
+      "The providers of the workers that can run this session run as many sessions as they allow. This one starts when one of them ends.",
     )
-    expect(queueReasonText("no_assigned_worker", proxy)).toBe("No online worker assigned to Proxy can run this session.")
-    expect(queueReasonText("agent_not_installed", undefined)).toBe(
+    expect(queueReasonText("agent_not_installed", "opus")).toBe(
       "No online worker that can run this session has Claude Code installed.",
     )
-    expect(queueReasonText("provider_deleted", undefined)).toBe(
-      "This session's provider was deleted. Pick another provider to go on.",
+    expect(queueReasonText("no_provider", "opus")).toBe(
+      "No online worker that can run this session has a provider chosen for Claude Code.",
     )
-    expect(queueReasonText("provider_secrets_unreadable", proxy)).toBe(
-      "The key and variable values of Proxy can't be read. Enter them again.",
+    expect(queueReasonText("model_unavailable", "glm-5")).toBe(
+      "No provider of the workers that can run this session offers glm-5.",
     )
-    expect(queueReasonText("worker_offline", undefined)).toBe("The worker that runs this session is offline.")
-    expect(queueReasonText("unspecified", undefined)).toBe("Waiting for a worker to pick this up…")
+    expect(queueReasonText("model_unavailable")).toBe(
+      "No provider of the workers that can run this session offers its model.",
+    )
+    expect(queueReasonText("provider_secrets_unreadable", "opus")).toBe(
+      "The key and variable values of the provider that would run this session can't be read. Enter them again.",
+    )
+    expect(queueReasonText("worker_offline", "opus")).toBe("The worker that runs this session is offline.")
+    expect(queueReasonText("unspecified", "opus")).toBe("Waiting for a worker to pick this up…")
   })
 
-  it("read as plain waiting until the provider's name is known", () => {
-    for (const reason of ["provider_full", "no_assigned_worker", "provider_secrets_unreadable"] as const) {
-      expect(queueReasonText(reason, undefined)).toBe("Waiting for a worker to pick this up…")
-    }
+  it("send the user where the reason can be fixed", () => {
+    expect(queueReasonFix("no_provider")).toBe("devices")
+    expect(queueReasonFix("agent_not_installed")).toBe("devices")
+    expect(queueReasonFix("provider_full")).toBe("providers")
+    expect(queueReasonFix("model_unavailable")).toBeNull()
   })
 })

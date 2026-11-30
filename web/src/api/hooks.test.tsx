@@ -7,7 +7,6 @@ import type { MutationState } from "@tanstack/react-query"
 import {
   AGENT_ANSWER_WAIT_MS,
   answeredReport,
-  useChangeSessionProvider,
   useCreateSession,
   useSetWorkerAgent,
   useSetWorkerGrant,
@@ -48,23 +47,6 @@ function slowAnswers(sent: number[]) {
 }
 
 describe("session reads carry when their request was sent", () => {
-  it("the answer of a provider change", async () => {
-    const sent: number[] = []
-    let change: ReturnType<typeof useChangeSessionProvider> | undefined
-    function Probe() {
-      change = useChangeSessionProvider()
-      return null
-    }
-    const r = await renderWithBackend(<Probe />, { wrapClient: slowAnswers(sent) })
-    let done = false
-    void change!.mutateAsync({ sessionId: sid, providerId: "" }).then(() => (done = true))
-    await advance(1_000)
-    expect(done).toBe(true)
-    const cached = r.queryClient.getQueryData<SessionDetails>(queryKeys.session(sid))
-    expect(sent).toHaveLength(1)
-    expect(cached?.readSentAtMs).toBe(sent[0])
-  })
-
   it("the answer of a new session", async () => {
     const sent: number[] = []
     let create: ReturnType<typeof useCreateSession> | undefined

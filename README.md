@@ -200,9 +200,9 @@ own devices and workers with **Delete…** in the row's menu on the Web UI's
 devices page (`MachineService.DeleteDevice` and `DeleteWorker`). Deleting,
 like revoking, revokes the credential (a live link closes at its next
 credential check, within seconds, and sessions running on it fail), frees
-the name, makes project locations on a device read as removed, and takes a
-worker out of every provider it was assigned to, with its integrator grant;
-the other role on the same machine is untouched.
+the name, makes project locations on a device read as removed, and drops a
+worker's provider choices and its integrator grant; the other role on the
+same machine is untouched.
 
 When the control plane proves it revoked a credential that way (a 403
 marked `Circus-Auth: revoked` that names the revoked identity in
@@ -603,13 +603,13 @@ The daemon-link pools are not the whole process budget. At the default
 | Daemon links, wire | about 1,286 MiB | pools 256 + 524 MiB (2·Smin, 2·Rmin) plus 100 sockets × (5 MiB + 64 KiB) = 506 MiB; one borrowed inbound message per socket comes on top |
 | Worker links (own fixed pools; scales with `worker_connections`, default 8) | about 2,557 MiB | pools 256 + 524 MiB; 8 sockets × (5 MiB + 64 KiB + one borrowed inbound message of 2·M + 6 MiB + 4 KiB) = 1,112 MiB; 4 push permits shared by all worker sockets, each one large outbound message (2·M + 6 MiB + 4 KiB) = 536 MiB; small outbound updates (≤ 256 KiB charged) sent without a permit, at most one per operation: 8 × 64 × 256 KiB = 128 MiB |
 | Call router | 512 MiB | pending requests 256 MiB plus distinct buffered updates 256 MiB (one global charge per shared immutable clone) |
-| Session service (worker-link side) | about 1,094 MiB | 2 read replies built at once, each ≤ 2·M = 128 MiB, so ≤ 256 MiB together; per worker socket one inline operation's converted request (≤ M) plus its queue of inline replies (≤ 16 MiB encoded, about 32 MiB decoded): 8 × 96 MiB = 768 MiB; session table, Wake queue, provider scan and reclaim, stale-read and fallback ids, hint queues and extension keys ≤ about 20 MiB; log record batches held at once: (8 + 1) × 5.4 MiB = 49 MiB; see `internal/controlplane/sessions/doc.go` |
+| Session service (worker-link side) | about 1,135 MiB | 2 read replies built at once, each ≤ 2·M = 128 MiB, so ≤ 256 MiB together; per worker socket one inline operation's converted request (≤ M) plus its queue of inline replies (≤ 16 MiB encoded, about 32 MiB decoded): 8 × 96 MiB = 768 MiB; session table, Wake queue, user scans and provider reclaim, stale-read and fallback ids, hint queues and extension keys ≤ about 61 MiB; log record batches held at once: (8 + 1) × 5.4 MiB = 49 MiB; see `internal/controlplane/sessions/doc.go` |
 | Session watch streams | about 888 MiB | 256 streams × about 3.47 MiB each: the bus queue and the batch being delivered (2 × 272 KiB), one replay page (about 294 KiB), the stored event being converted (256 KiB, plus 512 KiB when its UTF-8 must be repaired) and its JSON encoding (up to 1.5 MiB, in a pooled buffer of up to about 1.9 MiB; SessionService does not compress responses); see `internal/controlplane/sessions/bus.go` |
 | Ledger | about 1,291 MiB | `LedgerService`: 4 requests, of which at most 2 read a session's ledger (about 95 MiB each) and the others about 45 MiB = 280 MiB; the 3 ledger write slots (checks, merges and conflict reads, sessions' collections and rebases included) of up to about 199 MiB each plus 4 lighter changeset requests of up to about 36 MiB = 741 MiB; session snapshot operations, 4 at once, each holding up to about 67 MiB of device results and requests = 268 MiB; snapshot queues under 2 MiB; see the Ledger section below |
 
-That is about 7.4 GiB (4,355 MiB for the links and the router, 1,094 MiB
+That is about 7.5 GiB (4,355 MiB for the links and the router, 1,135 MiB
 for the session service, 888 MiB for watch streams, 1,291 MiB for the
-ledger: 7,628 MiB) before SQLite, TLS/kernel buffers, bounded operation scratch, the
+ledger: 7,669 MiB) before SQLite, TLS/kernel buffers, bounded operation scratch, the
 runtime and GC headroom; set `GOMEMLIMIT` above it, for example
 `GOMEMLIMIT=8GiB` with at least 9 GiB of memory for the process. The daemon connection limit (100 sockets)
 is fixed; worker sockets default to 8 (`worker_connections`, at most 4 per

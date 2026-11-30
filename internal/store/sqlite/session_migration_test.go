@@ -175,7 +175,7 @@ func TestSessionProjectMigration(t *testing.T) {
 			indexes = append(indexes, entry.Name)
 		}
 	}
-	if want := []string{"sessions_keyset", "sessions_project_client_request_id", "sessions_project_keyset", "sessions_provider", "sessions_queued", "sessions_user_keyset"}; !reflect.DeepEqual(indexes, want) {
+	if want := []string{"sessions_keyset", "sessions_project_client_request_id", "sessions_project_keyset", "sessions_queued", "sessions_user_keyset"}; !reflect.DeepEqual(indexes, want) {
 		t.Fatalf("session indexes = %v, want %v", indexes, want)
 	}
 	for _, table := range dependents {
@@ -213,9 +213,10 @@ func TestSessionProjectMigration(t *testing.T) {
 	// outcomes remain valid, and stopped works in both checks.
 	_, err = d.CreateProject(ctx, store.Project{ID: "new-project", UserID: "owner", Name: "New", CreatedAt: 10, UpdatedAt: 10})
 	must(err)
+	must(useTestProvider(ctx, d, "owner", "worker", 10))
 	for i, outcome := range []store.TurnOutcome{store.TurnCompleted, store.TurnInterrupted, store.TurnError, store.TurnStopped} {
 		id := fmt.Sprintf("new%d", i)
-		if _, err := d.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "owner", ProjectID: "new-project", ClaudeSessionID: id, DefaultDeviceID: "device", CreatedAt: 10}, nil, 100); err != nil {
+		if _, err := d.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "owner", ProjectID: "new-project", ClaudeSessionID: id, DefaultDeviceID: "device", Model: "opus", CreatedAt: 10}, nil, 100); err != nil {
 			t.Fatal(err)
 		}
 		lease, err := d.AcquireLease(ctx, store.LeaseRequest{SessionID: id, WorkerID: "worker", BootID: "boot", ConnID: "conn", Now: 10, ExpiresAt: 100})

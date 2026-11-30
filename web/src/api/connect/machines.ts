@@ -70,6 +70,9 @@ const agentKinds: Partial<Record<ProtoAgentKind, AgentKind>> = {
   [ProtoAgentKind.CLAUDE_CODE]: "claude_code",
 }
 
+/** An agent by its proto kind; none for one this client doesn't know. */
+export const agentKindOf = (kind: ProtoAgentKind): AgentKind | undefined => agentKinds[kind]
+
 const protoAgentKinds: Record<AgentKind, ProtoAgentKind> = {
   claude_code: ProtoAgentKind.CLAUDE_CODE,
 }
@@ -101,6 +104,7 @@ function agentOf(a: ProtoWorkerAgent): WorkerAgent[] {
       wanted: a.wanted,
       wantedVersion: a.wantedVersion,
       reportedAtUnixMs: Number(a.reportedAtUnixMs),
+      providerId: a.providerId,
     },
   ]
 }
@@ -182,6 +186,12 @@ export function createConnectMachines(transport: Transport): MachineService {
     setWorkerAgent: ({ workerId, agent, install }) =>
       call(async () => {
         const { worker } = await client.setWorkerAgent({ workerId, agent: protoAgentKinds[agent], install })
+        if (!worker) throw malformed("worker")
+        return workerOf(worker)
+      }),
+    setWorkerAgentProvider: ({ workerId, agent, providerId }) =>
+      call(async () => {
+        const { worker } = await client.setWorkerAgentProvider({ workerId, agent: protoAgentKinds[agent], providerId })
         if (!worker) throw malformed("worker")
         return workerOf(worker)
       }),

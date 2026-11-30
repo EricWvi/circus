@@ -62,7 +62,7 @@ func TestSessionLogs(t *testing.T) {
 		t.Fatalf("account email logged at info:\n%s", logs.raw())
 	}
 	logs.want(t, "lease acquired", "session_id", "s1", "worker_id", w, "boot_id", boot, "epoch", kv(epoch),
-		"fresh", "true", "reattached", "false", "provider_id", "")
+		"fresh", "true", "reattached", "false", "provider_id", "base")
 	call(t, c, wc.TakeInputs("s1", epoch))
 	call(t, c, wc.Started("s1", epoch, 1, circusv1.TurnOrigin_TURN_ORIGIN_INPUT))
 	logs.want(t, "turn started", "session_id", "s1", "epoch", kv(epoch), "turn_no", "1", "origin", "input")
@@ -109,7 +109,7 @@ func TestSessionLogs(t *testing.T) {
 	logs.want(t, "lease ended", "session_id", "s1", "worker_id", w, "boot_id", boot, "epoch", kv(epoch3), "reason", "expired",
 		"interrupted", "true")
 	f.settle()
-	logs.want(t, "queue reason changed", "session_id", "s1", "reason", "worker_offline", "provider_id", "")
+	logs.want(t, "queue reason changed", "session_id", "s1", "reason", "worker_offline", "provider_ids", "")
 	wantEnds(t, logs, "s1", epoch, epoch2, epoch3)
 	for _, r := range logs.matching("lease ended") {
 		if r.level != slog.LevelInfo {
@@ -253,15 +253,16 @@ const (
 	markUsage    = "MARK_USAGE"
 )
 
-// markedProvider stores a provider of the fixture's user for worker 0 with
-// key, base URL and a custom variable carrying markers.
+// markedProvider stores a provider of the fixture's user, offering the
+// sessions' model, with key, base URL and a custom variable carrying
+// markers.
 func (f *fixture) markedProvider(box *providers.Box, id string, scheme store.ProviderScheme, key string) {
 	f.t.Helper()
 	sealed, err := box.Seal(id, providers.Secrets{Key: key, Env: []providers.EnvValue{{Name: markEnvName, Value: markEnv}}})
 	must(f.t, err)
 	_, err = f.st.CreateProvider(f.t.Context(), store.Provider{ID: id, UserID: f.user.ID, Name: id, Kind: store.ProviderKindClaudeCode,
-		Scheme: scheme, BaseURL: "https://" + markBaseURL + ".example", Secrets: sealed, KeyLast4: "last",
-		EnvNames: []string{markEnvName}, EnvLast4: []string{"last"}, WorkerIDs: []string{f.workers[0].Identity.ID},
+		Scheme: scheme, BaseURL: "https://" + markBaseURL + ".example", SonnetModel: "m", Secrets: sealed, KeyLast4: "last",
+		EnvNames: []string{markEnvName}, EnvLast4: []string{"last"},
 		CreatedAt: ms(f), UpdatedAt: ms(f)})
 	must(f.t, err)
 }
@@ -275,13 +276,15 @@ func TestSessionLogsKeepSecrets(t *testing.T) {
 	f := newFixture(t, withLogger(logs), withSecrets(box))
 	f.markedProvider(box, "prov", store.ProviderSchemeBearer, "sk-"+markKey)
 	f.markedProvider(box, "prov2", store.ProviderSchemeXAPIKey, "sk-"+markAPIKey)
-	f.providerSession("s1", "prov", -1)
-	f.providerSession("s2", "prov2", -1)
+	f.session("s1", -1)
+	f.session("s2", -1)
 	c := f.dial(0, "boot-a")
 	ev := f.attach(c, 4)
+	f.use("prov", 0)
 	f.input("s1", markMessage, store.InputNormal)
 	offerTo(t, ev, "s1")
 	epoch := acquire(t, c, "s1")
+	f.use("prov2", 0)
 	f.input("s2", markMessage, store.InputNormal)
 	offerTo(t, ev, "s2")
 	epoch2 := acquire(t, c, "s2")

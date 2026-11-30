@@ -129,16 +129,13 @@ type Provider struct {
 	// Required. (An OAuth token credential may come later.)
 	Api *Provider_ApiEndpoint `protobuf:"bytes,4,opt,name=api,proto3" json:"api,omitempty"`
 	Env []*Provider_EnvVar    `protobuf:"bytes,5,rep,name=env,proto3" json:"env,omitempty"`
-	// Workers of the user that may run sessions with this provider, at most
-	// 256, distinct. A session with this provider is offered only to these
-	// workers. Deleted workers are dropped from the list.
+	// Output only: the workers whose agent of this provider's kind uses it
+	// (MachineService.SetWorkerAgentProvider), ordered by worker id. Ignored
+	// in requests.
 	WorkerIds []string `protobuf:"bytes,6,rep,name=worker_ids,json=workerIds,proto3" json:"worker_ids,omitempty"`
 	// The most sessions with this provider that may hold a lease at once,
 	// across the control plane; 0 means unlimited. At most 1024.
 	MaxSessions uint32 `protobuf:"varint,7,opt,name=max_sessions,json=maxSessions,proto3" json:"max_sessions,omitempty"`
-	// The user's default provider, used by a new session when neither the
-	// request nor its project names one. At most one provider of a user.
-	IsDefault bool `protobuf:"varint,8,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
 	// Output only: sessions with this provider holding a lease now.
 	LeasedSessions uint32 `protobuf:"varint,9,opt,name=leased_sessions,json=leasedSessions,proto3" json:"leased_sessions,omitempty"`
 	// Output only: the stored secrets cannot be decrypted (the key file was
@@ -146,12 +143,19 @@ type Provider struct {
 	// user enters the key and every variable value again.
 	SecretsUnreadable bool  `protobuf:"varint,10,opt,name=secrets_unreadable,json=secretsUnreadable,proto3" json:"secrets_unreadable,omitempty"`
 	CreatedAtUnixMs   int64 `protobuf:"varint,11,opt,name=created_at_unix_ms,json=createdAtUnixMs,proto3" json:"created_at_unix_ms,omitempty"`
-	// The version of every field except leased_sessions and
-	// secrets_unreadable; moves forward on each change that changes
-	// something.
+	// The version of every field except worker_ids, leased_sessions,
+	// secrets_unreadable and models; moves forward on each change that
+	// changes something.
 	UpdatedAtUnixMs int64 `protobuf:"varint,12,opt,name=updated_at_unix_ms,json=updatedAtUnixMs,proto3" json:"updated_at_unix_ms,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Output only: the models this provider offers, the values a session's
+	// SessionConfig.model may take to run with it. For each of the fable,
+	// opus, sonnet and haiku aliases in that order: the configured model id
+	// (api.fable_model ...), else the alias itself ("fable", "opus",
+	// "sonnet", "haiku"), which Claude Code resolves to its default model.
+	// Distinct, first occurrence kept.
+	Models        []string `protobuf:"bytes,13,rep,name=models,proto3" json:"models,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Provider) Reset() {
@@ -233,13 +237,6 @@ func (x *Provider) GetMaxSessions() uint32 {
 	return 0
 }
 
-func (x *Provider) GetIsDefault() bool {
-	if x != nil {
-		return x.IsDefault
-	}
-	return false
-}
-
 func (x *Provider) GetLeasedSessions() uint32 {
 	if x != nil {
 		return x.LeasedSessions
@@ -266,6 +263,13 @@ func (x *Provider) GetUpdatedAtUnixMs() int64 {
 		return x.UpdatedAtUnixMs
 	}
 	return 0
+}
+
+func (x *Provider) GetModels() []string {
+	if x != nil {
+		return x.Models
+	}
+	return nil
 }
 
 type CreateProviderRequest struct {
@@ -529,11 +533,10 @@ func (x *GetProviderResponse) GetProvider() *Provider {
 // UpdateProviderRequest replaces the provider's fields with provider's. An
 // empty api.key keeps the stored key. env replaces the list; a variable
 // without a value keeps the value stored under the same name
-// (INVALID_ARGUMENT when there is none). Setting is_default makes this the
-// user's default and clears it elsewhere; clearing it leaves the user
-// without a default. Changes reach a session's CLI the next time a worker
-// starts one; running CLIs keep the environment they started with.
-// Lowering max_sessions or removing a worker revokes no lease.
+// (INVALID_ARGUMENT when there is none). worker_ids is ignored. Changes
+// reach a session's CLI the next time a worker starts one; running CLIs
+// keep the environment they started with. Lowering max_sessions or
+// changing the models revokes no lease.
 type UpdateProviderRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// provider.provider_id names the provider.
@@ -903,7 +906,7 @@ var File_circus_v1_provider_proto protoreflect.FileDescriptor
 
 const file_circus_v1_provider_proto_rawDesc = "" +
 	"\n" +
-	"\x18circus/v1/provider.proto\x12\tcircus.v1\"\xe2\a\n" +
+	"\x18circus/v1/provider.proto\x12\tcircus.v1\"\xed\a\n" +
 	"\bProvider\x12\x1f\n" +
 	"\vprovider_id\x18\x01 \x01(\tR\n" +
 	"providerId\x12\x12\n" +
@@ -913,14 +916,13 @@ const file_circus_v1_provider_proto_rawDesc = "" +
 	"\x03env\x18\x05 \x03(\v2\x1a.circus.v1.Provider.EnvVarR\x03env\x12\x1d\n" +
 	"\n" +
 	"worker_ids\x18\x06 \x03(\tR\tworkerIds\x12!\n" +
-	"\fmax_sessions\x18\a \x01(\rR\vmaxSessions\x12\x1d\n" +
-	"\n" +
-	"is_default\x18\b \x01(\bR\tisDefault\x12'\n" +
+	"\fmax_sessions\x18\a \x01(\rR\vmaxSessions\x12'\n" +
 	"\x0fleased_sessions\x18\t \x01(\rR\x0eleasedSessions\x12-\n" +
 	"\x12secrets_unreadable\x18\n" +
 	" \x01(\bR\x11secretsUnreadable\x12+\n" +
 	"\x12created_at_unix_ms\x18\v \x01(\x03R\x0fcreatedAtUnixMs\x12+\n" +
-	"\x12updated_at_unix_ms\x18\f \x01(\x03R\x0fupdatedAtUnixMs\x1a\xe6\x02\n" +
+	"\x12updated_at_unix_ms\x18\f \x01(\x03R\x0fupdatedAtUnixMs\x12\x16\n" +
+	"\x06models\x18\r \x03(\tR\x06models\x1a\xe6\x02\n" +
 	"\vApiEndpoint\x12\x19\n" +
 	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12>\n" +
 	"\x06scheme\x18\x02 \x01(\x0e2&.circus.v1.Provider.ApiEndpoint.SchemeR\x06scheme\x12\x10\n" +
@@ -945,7 +947,8 @@ const file_circus_v1_provider_proto_rawDesc = "" +
 	"\x06_value\"2\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
-	"\x10KIND_CLAUDE_CODE\x10\x01\"H\n" +
+	"\x10KIND_CLAUDE_CODE\x10\x01J\x04\b\b\x10\tR\n" +
+	"is_default\"H\n" +
 	"\x15CreateProviderRequest\x12/\n" +
 	"\bprovider\x18\x01 \x01(\v2\x13.circus.v1.ProviderR\bprovider\"I\n" +
 	"\x16CreateProviderResponse\x12/\n" +

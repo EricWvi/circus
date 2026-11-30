@@ -157,7 +157,7 @@ func (f *fakeLink) session(req *pb.SessionRequest) *pb.SessionReply {
 			Config: &pb.SessionConfig{DefaultDevice: linkDevice, Cwds: []*pb.SessionConfig_Cwd{{Device: linkDevice, Cwd: linkCwd}}},
 		}}}
 	case *pb.SessionRequest_GetLaunchEnv:
-		return &pb.SessionReply{Result: &pb.SessionReply_LaunchEnv_{LaunchEnv: &pb.SessionReply_LaunchEnv{LocalLogin: true}}}
+		return &pb.SessionReply{Result: &pb.SessionReply_LaunchEnv_{LaunchEnv: &pb.SessionReply_LaunchEnv{ProviderId: "p1"}}}
 	case *pb.SessionRequest_TakeInputs:
 		inputs := f.inputs
 		f.inputs = nil

@@ -363,6 +363,8 @@ describe("a project deleted elsewhere", () => {
   it("leaves the page when starting a session finds it gone", async () => {
     const state = seedState()
     for (const session of state.sessions) if (session.projectId === "toolbox") session.state = "stopped"
+    // On devbox, where there are models to start with.
+    state.projects.find((p) => p.projectId === "toolbox")!.lastUsedLocation = 1
     const { backend, router } = await renderProject("toolbox", state)
     const gone = backend.client.projects.deleteProject({ projectId: "toolbox" })
     await advance(0)
@@ -429,94 +431,116 @@ describe("the permission mode of a new session", () => {
   })
 })
 
-describe("the provider of a new session", () => {
+describe("the model of a new session", () => {
   type CreateReq = Parameters<CircusClient["sessions"]["createSession"]>[0]
-  const picker = () => screen.getByRole("combobox", { name: "Provider" })
-  const openPicker = async () => {
-    fireEvent.click(picker())
+  const trigger = () => screen.getByRole("button", { name: /^Model: / })
+  const open = async () => {
+    // The panel stays open after a choice: the model and the effort are chosen together.
+    if (document.querySelector("[data-effort]")) return
+    fireEvent.click(trigger())
     await advance(0)
-    return screen.getAllByRole("option").map((o) => o.textContent)
+  }
+  const models = () => [...document.querySelectorAll<HTMLElement>("[data-model]")].map((m) => m.dataset.model)
+  const pick = async (selector: string) => {
+    await open()
+    fireEvent.click(document.querySelector(selector)!)
+    await advance(0)
   }
   const start = async (text = "Hello") => {
     fireEvent.change(composer(), { target: { value: text } })
     fireEvent.click(screen.getByRole("button", { name: "Submit" }))
     await advance(50)
   }
-  const newSession = (state: MockState, before: Set<string>) => state.sessions.find((s) => !before.has(s.sessionId))!
+  const recording = (creates: CreateReq[]) => (client: CircusClient) => ({
+    ...client,
+    sessions: { ...client.sessions, createSession: (req: CreateReq) => (creates.push(req), client.sessions.createSession(req)) },
+  })
+  /** circus, starting on eric-mbp: its own worker uses Anthropic, which offers Claude Code's default models. */
+  const onMbp = () => withCircus((p) => (p.lastUsedLocation = 0))
+  const stored = () => JSON.parse(window.localStorage.getItem("circus.modelSelection") ?? "null")
 
-  it("starts with the user's default, sending none so the server applies it", async () => {
+  beforeEach(() => window.localStorage.clear())
+
+  it("offers the models of the location's own worker, starting with the first, and sends the one chosen with its effort", async () => {
+    const creates: CreateReq[] = []
+    const state = onMbp()
+    const before = new Set(state.sessions.map((s) => s.sessionId))
+    await renderProject("circus", state, recording(creates))
+    expect(trigger().textContent).toBe("Fable")
+    await open()
+    expect(models()).toEqual(["fable", "opus", "sonnet", "haiku"])
+    // Aliases read as names, as Claude Code's default models.
+    expect(document.querySelector('[data-model="opus"]')!.textContent).toBe("OpusClaude Code's default")
+    expect([...document.querySelectorAll<HTMLElement>("[data-effort]")].map((e) => e.textContent)).toEqual([
+      "Default",
+      "Low",
+      "Medium",
+      "High",
+      "Extra high",
+      "Max",
+    ])
+    fireEvent.click(document.querySelector('[data-model="sonnet"]')!)
+    await advance(0)
+    await pick('[data-effort="high"]')
+    expect(trigger().textContent).toBe("Sonnet · High")
+    expect(stored()).toEqual({ agent: "claude_code", model: "sonnet", effort: "high" })
+
+    await start()
+    expect(creates.map((c) => [c.model, c.effort])).toEqual([["sonnet", "high"]])
+    expect(state.sessions.find((s) => !before.has(s.sessionId))).toMatchObject({ model: "sonnet", effort: "high" })
+  })
+
+  it("starts from the stored choice, or the first model when the stored one isn't offered here", async () => {
+    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "claude_code", model: "opus", effort: "max" }))
+    await renderProject("circus", onMbp())
+    expect(trigger().textContent).toBe("Opus · Max")
+    cleanup()
+    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ model: "proxy-sonnet-medium", effort: "low" }))
+    await renderProject("circus", onMbp())
+    expect(trigger().textContent).toBe("Fable · Low")
+    cleanup()
+    // Unreadable: nothing chosen yet.
+    window.localStorage.setItem("circus.modelSelection", "{")
+    await renderProject("circus", onMbp())
+    expect(trigger().textContent).toBe("Fable")
+  })
+
+  it("offers the models of every worker with Claude Code and a provider where no worker shares the location's machine", async () => {
+    const state = seedState()
+    state.projects.find((p) => p.projectId === "palace")!.lastUsedLocation = 0
+    await renderProject("palace", state)
+    await open()
+    // Anthropic's (cloud-runner, eric-mbp), then the team proxy's (devbox), each once.
+    expect(models()).toEqual(["fable", "opus", "sonnet", "haiku", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
+  })
+
+  it("says there is no model where no worker can run a session with a provider, and can't start one", async () => {
+    // toolbox starts on eric-win, whose worker has no provider.
     const creates: CreateReq[] = []
     const state = seedState()
-    const before = new Set(state.sessions.map((s) => s.sessionId))
-    await renderProject("circus", state, (client) => ({
-      ...client,
-      sessions: { ...client.sessions, createSession: (req) => (creates.push(req), client.sessions.createSession(req)) },
-    }))
-    expect(picker().textContent).toBe("My default (Anthropic)")
-    expect(screen.queryByText(/Local login uses the worker machine's own Claude login/)).toBeNull()
-    expect(await openPicker()).toEqual(["My default (Anthropic)", "Anthropic", "Legacy key", "Team proxy", "Local login"])
+    state.projects.find((p) => p.projectId === "toolbox")!.lastUsedLocation = 0
+    await renderProject("toolbox", state, recording(creates))
+    expect(trigger().textContent).toBe("No model")
+    await open()
+    const hint = document.querySelector("[data-no-models]")!
+    expect(hint.textContent).toBe(
+      "No worker that can run sessions here has Claude Code installed with a provider chosen. Set one up on Devices.",
+    )
+    expect(within(hint as HTMLElement).getByRole("link", { name: "Devices" }).getAttribute("href")).toBe("/devices")
     fireEvent.keyDown(document.activeElement!, { key: "Escape" })
     await advance(0)
+    const submit = screen.getByRole("button", { name: "Submit" })
+    expect(submit.hasAttribute("disabled")).toBe(true)
+    expect(submit.closest("[aria-label]:not(button)")?.getAttribute("aria-label")).toBe(
+      "No model to run it with. On Devices, install Claude Code on a worker and choose its provider first.",
+    )
     await start()
-    expect(creates[0].providerId).toBeUndefined()
-    expect(newSession(state, before).providerId).toBe("provider-anthropic")
+    expect(creates).toEqual([])
   })
 
-  it("names the project's default first, and sends local login as an empty provider", async () => {
+  it("uses a request key per model and effort, so a retry with another choice is a new start", async () => {
     const creates: CreateReq[] = []
-    const state = withCircus((p) => (p.defaultProviderId = "provider-proxy"))
-    const before = new Set(state.sessions.map((s) => s.sessionId))
-    await renderProject("circus", state, (client) => ({
-      ...client,
-      sessions: { ...client.sessions, createSession: (req) => (creates.push(req), client.sessions.createSession(req)) },
-    }))
-    expect(picker().textContent).toBe("Project default (Team proxy)")
-    await openPicker()
-    fireEvent.click(screen.getByRole("option", { name: "Local login" }))
-    await advance(0)
-    expect(picker().textContent).toBe("Local login")
-    expect(screen.getByText(/A resumed session may find that login expired/)).toBeTruthy()
-    await start()
-    expect(creates[0].providerId).toBe("")
-    expect(newSession(state, before).providerId).toBe("")
-  })
-
-  it("offers local login alone as the default without any default provider, sending it once chosen", async () => {
-    const creates: CreateReq[] = []
-    const state = seedState()
-    for (const p of state.providers) p.isDefault = false
-    await renderProject("circus", state, (client) => ({
-      ...client,
-      sessions: { ...client.sessions, createSession: (req) => (creates.push(req), client.sessions.createSession(req)) },
-    }))
-    expect(picker().textContent).toBe("Local login")
-    expect(screen.getByText(/Local login uses the worker machine's own Claude login/)).toBeTruthy()
-    expect(await openPicker()).toEqual(["Anthropic", "Legacy key", "Team proxy", "Local login"])
-    // Shown, but not chosen: the request names none.
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
-    await advance(0)
-    await start("First")
-    expect(creates[0].providerId).toBeUndefined()
-  })
-
-  it("sends local login once chosen, even when it is what the default means", async () => {
-    const creates: CreateReq[] = []
-    const state = seedState()
-    for (const p of state.providers) p.isDefault = false
-    await renderProject("circus", state, (client) => ({
-      ...client,
-      sessions: { ...client.sessions, createSession: (req) => (creates.push(req), client.sessions.createSession(req)) },
-    }))
-    await openPicker()
-    fireEvent.click(screen.getByRole("option", { name: "Local login" }))
-    await advance(0)
-    await start()
-    expect(creates[0].providerId).toBe("")
-  })
-
-  it("uses a request key per provider, so a retry with another provider is a new start", async () => {
-    const creates: CreateReq[] = []
-    await renderProject("circus", seedState(), (client) => ({
+    await renderProject("circus", onMbp(), (client) => ({
       ...client,
       sessions: {
         ...client.sessions,
@@ -528,35 +552,86 @@ describe("the provider of a new session", () => {
     }))
     await start("Hello")
     await start("Hello")
-    await openPicker()
-    fireEvent.click(screen.getByRole("option", { name: "Team proxy" }))
-    await advance(0)
+    await pick('[data-model="haiku"]')
     await start("Hello")
-    expect(creates.map((c) => c.providerId)).toEqual([undefined, undefined, "provider-proxy"])
+    await pick('[data-effort="low"]')
+    await start("Hello")
+    expect(creates.map((c) => [c.model, c.effort])).toEqual([
+      ["fable", ""],
+      ["fable", ""],
+      ["haiku", ""],
+      ["haiku", "low"],
+    ])
     expect(creates[1].clientRequestId).toBe(creates[0].clientRequestId)
-    expect(creates[2].clientRequestId).not.toBe(creates[0].clientRequestId)
+    expect(new Set(creates.slice(1).map((c) => c.clientRequestId)).size).toBe(3)
   })
 
-  it("drops a picked provider deleted since, and refreshes the list when the server says so", async () => {
+  it("says when the server no longer offers the model, and reads the lists again", async () => {
     const creates: CreateReq[] = []
-    const state = seedState()
-    const { queryClient } = await renderProject("circus", state, (client) => ({
-      ...client,
-      sessions: { ...client.sessions, createSession: (req) => (creates.push(req), client.sessions.createSession(req)) },
-    }))
-    await openPicker()
-    fireEvent.click(screen.getByRole("option", { name: "Team proxy" }))
-    await advance(0)
-    // Deleted in another tab; the server refuses it and the list is read again.
-    state.providers = state.providers.filter((p) => p.providerId !== "provider-proxy")
+    const state = onMbp()
+    await renderProject("circus", state, recording(creates))
+    await pick('[data-model="sonnet"]')
+    // Anthropic maps sonnet to a model of its own meanwhile, in another tab,
+    // and so does the only other provider that offered it.
+    state.providers.find((p) => p.providerId === "provider-anthropic")!.sonnetModel = "claude-sonnet-x"
+    state.providers.find((p) => p.providerId === "provider-legacy")!.sonnetModel = "legacy-sonnet"
     await start("Hello")
-    expect(screen.getByRole("alert").textContent).toBe("That provider no longer exists. Choose another.")
-    expect(picker().textContent).toBe("My default (Anthropic)")
-    expect(queryClient.getQueryData<{ providerId: string }[]>(queryKeys.modelProviders)?.map((p) => p.providerId)).not.toContain(
-      "provider-proxy",
-    )
-    await start("Hello again")
-    expect(creates.map((c) => c.providerId)).toEqual(["provider-proxy", undefined])
+    expect(screen.getByRole("alert").textContent).toBe("That model is no longer offered. Choose another.")
+    await advance(1_000)
+    await open()
+    expect(models()).toEqual(["fable", "opus", "claude-sonnet-x", "haiku"])
+    expect(trigger().textContent).toBe("Fable")
+  })
+
+  it("stores the model it fell back to when only the effort is chosen", async () => {
+    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ model: "proxy-sonnet-medium", effort: "" }))
+    await renderProject("circus", onMbp())
+    expect(trigger().textContent).toBe("Fable")
+    await pick('[data-effort="max"]')
+    expect(stored()).toEqual({ agent: "claude_code", model: "fable", effort: "max" })
+  })
+
+  it("reads the workers and the providers again when the server says the model is gone", async () => {
+    const reads = { workers: 0, providers: 0 }
+    await renderProject("circus", onMbp(), (client) => ({
+      ...client,
+      machines: { ...client.machines, listWorkers: () => (reads.workers++, client.machines.listWorkers()) },
+      modelProviders: {
+        ...client.modelProviders,
+        listProviders: () => (reads.providers++, client.modelProviders.listProviders()),
+      },
+      sessions: {
+        ...client.sessions,
+        createSession: () => Promise.reject(new ApiError("invalid_argument", "not offered", "config.model")),
+      },
+    }))
+    const before = { ...reads }
+    await start("Hello")
+    expect(screen.getByRole("alert").textContent).toBe("That model is no longer offered. Choose another.")
+    expect(reads.workers).toBeGreaterThan(before.workers)
+    expect(reads.providers).toBeGreaterThan(before.providers)
+  })
+
+  it("says so when the models can't be loaded, instead of loading for ever, and reads them again", async () => {
+    let failing = true
+    await renderProject("circus", onMbp(), (client) => ({
+      ...client,
+      modelProviders: {
+        ...client.modelProviders,
+        listProviders: () =>
+          failing ? Promise.reject(new ApiError("unavailable", "down")) : client.modelProviders.listProviders(),
+      },
+    }))
+    await advance(10_000)
+    const failed = document.querySelector<HTMLElement>("[data-models-failed]")!
+    expect(failed.textContent).toBe("Couldn't load the models.Try again")
+    const submit = screen.getByRole("button", { name: "Submit" })
+    expect(submit.closest("[aria-label]:not(button)")?.getAttribute("aria-label")).toBe("Couldn't load the models.")
+    failing = false
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }))
+    await advance(50)
+    expect(trigger().textContent).toBe("Fable")
+    expect(submit.hasAttribute("disabled")).toBe(false)
   })
 
   it("shows why a session in the list waits", async () => {
@@ -565,7 +640,7 @@ describe("the provider of a new session", () => {
     await renderProject("circus", state)
     const dot = screen.getByText("Add a dark mode screenshot test").closest("a")!.querySelector("[title]")!
     expect(dot.getAttribute("title")).toBe(
-      "Queued: Team proxy already runs as many sessions as it allows. This one starts when one of them ends.",
+      "Queued: The providers of the workers that can run this session run as many sessions as they allow. This one starts when one of them ends.",
     )
   })
 
@@ -575,7 +650,7 @@ describe("the provider of a new session", () => {
     state.sessions.find((s) => s.sessionId === "queue-full")!.lastTurnOutcome = "error"
     await renderProject("circus", state)
     const dot = screen.getByText("Add a dark mode screenshot test").closest("a")!.querySelector("[title]")!
-    expect(dot.getAttribute("title")).toMatch(/^Queued: Team proxy already runs as many sessions/)
+    expect(dot.getAttribute("title")).toMatch(/^Queued: The providers of the workers/)
   })
 })
 

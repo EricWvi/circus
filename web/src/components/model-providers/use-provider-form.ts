@@ -30,7 +30,6 @@ function changedIds(before: ProviderFormValues, after: ProviderFormValues): stri
   for (const field of ["name", "baseUrl", "scheme", "key", "fableModel", "opusModel", "sonnetModel", "haikuModel", "maxSessions"] as const) {
     if (before[field] !== after[field]) ids.push(field)
   }
-  if (before.workerIds !== after.workerIds) ids.push("workerIds")
   if (before.env !== after.env) {
     ids.push("env")
     for (const row of after.env) {
