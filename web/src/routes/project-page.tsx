@@ -35,6 +35,7 @@ import { formatRelative } from "@/lib/time"
 import { sessionTitle } from "@/lib/title"
 import { ledgerPath, projectSettingsPath, sessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
+import { projectDraftKey } from "@/state/composer-drafts"
 import { useOutbox } from "@/state/outbox-context"
 import { forgetStartKey, startKey } from "@/state/start-keys"
 
@@ -225,6 +226,7 @@ function ProjectHome({ project }: { project: Project }) {
           disabledReason={noLocation && t("projects.noUsableLocation")}
           sendDisabledReason={modelBlocked}
           onSend={start}
+          draftKey={projectDraftKey(project.projectId)}
           tools={
             !noLocation &&
             (available.failed ? (

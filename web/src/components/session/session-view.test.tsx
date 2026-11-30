@@ -244,6 +244,28 @@ describe("sending", () => {
   })
 })
 
+describe("the unsent text", () => {
+  it("comes back when the session's page is opened again, in that session only, and is gone after a send", async () => {
+    await renderSession("/p/circus/s/web-vite")
+    fireEvent.change(composer(), { target: { value: "Half a thought" } })
+    cleanup()
+
+    await renderSession("/p/circus/s/fix-auth-refresh")
+    expect(composer().value).toBe("")
+    cleanup()
+
+    await renderSession("/p/circus/s/web-vite")
+    expect(composer().value).toBe("Half a thought")
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }))
+    await advance(10)
+    expect(composer().value).toBe("")
+    cleanup()
+
+    await renderSession("/p/circus/s/web-vite")
+    expect(composer().value).toBe("")
+  })
+})
+
 describe("a reply", () => {
   it("streams, runs a tool, and ends idle", async () => {
     await renderSession("/p/circus/s/web-vite")

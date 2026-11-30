@@ -9,6 +9,7 @@ import {
   type PromptInputMessage,
 } from "@/components/ai-elements/prompt-input"
 import { DisabledReason } from "@/components/disabled-reason"
+import { useComposerDraft } from "@/state/composer-drafts"
 import type { ReactNode } from "react"
 
 /** Pasting keeps only text: messages are text only for now. */
@@ -25,6 +26,7 @@ export function SessionPrompt({
   onStop,
   tools,
   actions,
+  draftKey = null,
 }: {
   /** A turn is running; the submit button stops it. */
   busy?: boolean
@@ -47,20 +49,30 @@ export function SessionPrompt({
   tools?: ReactNode
   /** Controls right of `tools`, just left of the submit button. */
   actions?: ReactNode
+  /**
+   * Where the unsent text is kept in this browser (see `composer-drafts`),
+   * so it comes back after a reload; null keeps nothing.
+   */
+  draftKey?: string | null
 }) {
   const status = pending ? "submitted" : busy ? "streaming" : "ready"
   const blocked = disabledReason ?? sendDisabledReason
+  const draft = useComposerDraft(draftKey)
   // Dropped files never show (there is no attachment list) and are ignored.
-  const handleSubmit = ({ text }: PromptInputMessage) => {
+  const handleSubmit = async ({ text }: PromptInputMessage) => {
     const trimmed = text.trim()
-    if (pending || blocked || !trimmed) return Promise.reject(new Error("nothing to send"))
-    return onSend(trimmed)
+    if (pending || blocked || !trimmed) throw new Error("nothing to send")
+    await onSend(trimmed)
+    // Dropped here, not when the provider empties the input: a send that
+    // leaves the page unmounts the composer first.
+    draft.clear()
   }
 
   // The provider keeps the text when sending fails. The tree stays the same
-  // whatever is disabled, so a draft survives a reconnect.
+  // whatever is disabled, so a draft survives a reconnect; it starts afresh
+  // with another draft.
   return (
-    <PromptInputProvider>
+    <PromptInputProvider key={draftKey} initialInput={draft.initial}>
       <PromptInput onSubmit={handleSubmit}>
         <PromptInputBody>
           <PromptInputTextarea
@@ -68,6 +80,7 @@ export function SessionPrompt({
             title={disabledReason ?? undefined}
             disabled={disabledReason !== null}
             onPaste={textOnlyPaste}
+            onChange={(e) => draft.change(e.currentTarget.value)}
             // One line when empty, growing with the text. The footer's row
             // already spaces the last line from the button; the sides line
             // the text up with the footer controls' icons.

@@ -1,6 +1,7 @@
 import { afterEach } from "vitest"
 
 import { initI18n } from "@/i18n/i18n"
+import { DRAFTS_STORAGE_KEY } from "@/state/composer-drafts"
 import { sessionWatches } from "@/state/session-watch-cache"
 
 import { installFakeLocks } from "./locks"
@@ -15,6 +16,11 @@ initI18n("en")
 // The tab's kept session watches (working ones stream on after their page
 // leaves) don't outlive a test. Runs after the test's own cleanup.
 afterEach(() => sessionWatches.clear())
+
+// Composer drafts kept in a test don't come back in the next one.
+afterEach(() => {
+  if (typeof localStorage !== "undefined") localStorage.removeItem(DRAFTS_STORAGE_KEY)
+})
 
 // happy-dom's fetch Response lacks bytes(), which Shiki uses to load its
 // inlined WebAssembly when a test renders highlighted code.

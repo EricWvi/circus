@@ -196,6 +196,49 @@ describe("the first message", () => {
   })
 })
 
+describe("the unsent first message", () => {
+  it("comes back when the project's page is opened again, in that project only, and is gone once the session starts", async () => {
+    const state = seedState()
+    await renderProject("circus", state)
+    fireEvent.change(composer(), { target: { value: "Plan the release" } })
+    cleanup()
+
+    await renderProject("palace", state)
+    expect(composer().value).toBe("")
+    cleanup()
+
+    const { router } = await renderProject("circus", state)
+    expect(composer().value).toBe("Plan the release")
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }))
+    await advance(100)
+    expect(router.state.location.pathname).toMatch(/^\/p\/circus\/s\//)
+    cleanup()
+
+    await renderProject("circus", state)
+    expect(composer().value).toBe("")
+  })
+
+  it("is kept when starting the session fails", async () => {
+    const state = seedState()
+    await renderProject("circus", state, (client) => ({
+      ...client,
+      sessions: {
+        ...client.sessions,
+        createSession: () => Promise.reject(new ApiError("unavailable", "down")),
+      },
+    }))
+    fireEvent.change(composer(), { target: { value: "Try again later" } })
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }))
+    await advance(1000)
+    expect(screen.getByRole("alert").textContent).toBe("Can't reach the server. Try again.")
+    expect(composer().value).toBe("Try again later")
+    cleanup()
+
+    await renderProject("circus", state)
+    expect(composer().value).toBe("Try again later")
+  })
+})
+
 describe("the button while a session is created", () => {
   it("says the session is being created, not that it stops anything", async () => {
     const state = seedState()

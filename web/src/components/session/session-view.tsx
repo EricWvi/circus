@@ -42,6 +42,7 @@ import { approvalLapsed, showsTurnFailure, turnRunning } from "@/lib/session-sta
 import { sessionTitle } from "@/lib/title"
 import { projectPath } from "@/lib/tree"
 import { interruptedTurnInput, latestInterruptId } from "@/lib/turns"
+import { sessionDraftKey } from "@/state/composer-drafts"
 import { useOutbox, useOutboxMessages } from "@/state/outbox-context"
 import { currentWorkerDisconnectedAt } from "@/lib/worker-link"
 import { currentWorkspace, workspaceBlocks, workspaceEventText } from "@/lib/workspace"
@@ -461,6 +462,7 @@ export function SessionView({ project, session }: { project: Project; session: S
                 sendDisabledReason={disconnected ?? (modelChanges.changing ? t("models.changing") : null)}
                 disabledReason={session.state === "broken" ? t("session.broken.composerDisabled") : null}
                 onSend={send}
+                draftKey={sessionDraftKey(sessionId)}
                 onStop={() => act(interrupt, { sessionId })}
                 tools={
                   available.failed ? (
