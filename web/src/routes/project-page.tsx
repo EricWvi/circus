@@ -164,69 +164,81 @@ function ProjectHome({ project }: { project: Project }) {
       </PageHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-8 px-4 py-8">
-          <section className="flex flex-col gap-2" aria-label={t("projects.newSession")}>
-            <SessionPrompt
-              placeholder={t("projects.startPlaceholder")}
-              pending={starting}
-              pendingLabel={t("projects.creatingSession")}
-              disabledReason={noLocation && t("projects.noUsableLocation")}
-              onSend={start}
-            />
-            {noLocation ? (
-              <p className="px-2 text-sm text-muted-foreground">
-                <Trans
-                  i18nKey={noLocation}
-                  components={{
-                    settings: (
-                      <Link
-                        to={projectSettingsPath(project.projectId)}
-                        className="rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
-                      />
-                    ),
-                  }}
-                />
-              </p>
-            ) : (
-              <>
-                <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
-                  <LocationPicker
-                    project={project}
-                    devices={devices.data}
-                    value={locationIndex}
-                    disabled={starting}
-                    onChange={(i) => setChosen(project.locations[i])}
-                  />
-                  {providers.data && (
-                    <NewSessionProviderPicker
-                      project={project}
-                      providers={providers.data}
-                      value={providerChoice}
-                      disabled={starting}
-                      onChange={setPickedProvider}
-                    />
-                  )}
-                  <NewSessionPermissionPicker value={permissionMode} disabled={starting} onChange={setPermissionMode} />
-                </div>
-                {providers.data && choiceIsLocalLogin(providerChoice, project, providers.data) && (
-                  <p className="px-2 text-xs text-muted-foreground">{t("providers.select.localLoginHint")}</p>
-                )}
-                <NoAgentNotice device={project.locations[locationIndex]!.device} />
-              </>
-            )}
-            {error !== null && (
-              <p role="alert" className="text-sm text-destructive">
-                {startErrorMessage(error)}
-              </p>
-            )}
-          </section>
-
-          <section className="flex flex-col gap-2">
-            <h2 className="px-2 text-xs font-medium text-muted-foreground">{t("projects.sessions")}</h2>
-            <SessionList sessions={sessions.data} failed={sessions.isError && !sessions.data} />
-          </section>
-        </div>
+        <section className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pt-6 pb-8">
+          <h2 className="px-2 text-xs font-medium text-muted-foreground">{t("projects.sessions")}</h2>
+          <SessionList sessions={sessions.data} failed={sessions.isError && !sessions.data} />
+        </section>
       </div>
+
+      {/* Where a session's composer sits, with the new session's options above it. */}
+      <section
+        className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-4 pb-4"
+        aria-label={t("projects.newSession")}
+      >
+        {noLocation ? (
+          <p className="px-2 text-sm text-muted-foreground">
+            <Trans
+              i18nKey={noLocation}
+              components={{
+                settings: (
+                  <Link
+                    to={projectSettingsPath(project.projectId)}
+                    className="rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+                  />
+                ),
+              }}
+            />
+          </p>
+        ) : (
+          <>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
+              <LocationPicker
+                project={project}
+                devices={devices.data}
+                value={locationIndex}
+                disabled={starting}
+                onChange={(i) => setChosen(project.locations[i])}
+              />
+            </div>
+            {providers.data && choiceIsLocalLogin(providerChoice, project, providers.data) && (
+              <p className="px-2 text-xs text-muted-foreground">{t("providers.select.localLoginHint")}</p>
+            )}
+            <NoAgentNotice device={project.locations[locationIndex]!.device} />
+          </>
+        )}
+        {error !== null && (
+          <p role="alert" className="text-sm text-destructive">
+            {startErrorMessage(error)}
+          </p>
+        )}
+        <SessionPrompt
+          placeholder={t("projects.startPlaceholder")}
+          pending={starting}
+          pendingLabel={t("projects.creatingSession")}
+          disabledReason={noLocation && t("projects.noUsableLocation")}
+          onSend={start}
+          tools={
+            !noLocation && (
+              <>
+                {providers.data && (
+                  <NewSessionProviderPicker
+                    project={project}
+                    providers={providers.data}
+                    value={providerChoice}
+                    disabled={starting}
+                    onChange={setPickedProvider}
+                  />
+                )}
+              </>
+            )
+          }
+          actions={
+            !noLocation && (
+              <NewSessionPermissionPicker value={permissionMode} disabled={starting} onChange={setPermissionMode} />
+            )
+          }
+        />
+      </section>
     </div>
   )
 }

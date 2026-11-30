@@ -54,7 +54,8 @@ export function NewSessionPermissionPicker({
         aria-label={t("permissionMode.choose")}
         title={t("permissionMode.label")}
         data-permission-mode={value}
-        className="max-w-full border-transparent bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-muted hover:text-foreground dark:bg-transparent dark:hover:bg-muted/50"
+        // It sits inside the composer: no chevron (the trigger's only direct svg child).
+        className="max-w-full border-transparent bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-muted hover:text-foreground dark:bg-transparent dark:hover:bg-muted/50 [&>svg]:hidden"
       >
         <SelectValue>
           <span className="flex min-w-0 items-center gap-2">

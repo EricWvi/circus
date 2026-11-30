@@ -1,9 +1,9 @@
-import { KeyRoundIcon, LaptopIcon } from "lucide-react"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
 import type { ModelProvider, Project } from "@/api/types"
 import { DisabledReason } from "@/components/disabled-reason"
+import { AgentMark } from "@/components/model-providers/provider-agent"
 import {
   Select,
   SelectContent,
@@ -27,21 +27,19 @@ const quietTrigger =
   "max-w-full border-transparent bg-transparent px-2 text-xs text-muted-foreground shadow-none hover:bg-muted hover:text-foreground dark:bg-transparent dark:hover:bg-muted/50"
 
 function Choice({
-  icon,
   children,
   className,
   compact = false,
 }: {
-  icon: "provider" | "local"
   children: ReactNode
   className?: string
   /** Show only the icon in a narrow header (the name stays for screen readers). */
   compact?: boolean
 }) {
-  const Icon = icon === "local" ? LaptopIcon : KeyRoundIcon
   return (
     <span className={cn("flex min-w-0 items-center gap-2", className)}>
-      <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      {/* Providers and local login alike run Claude Code. */}
+      <AgentMark agent="claude_code" className="size-3.5" />
       <span className={compact ? "sr-only @xl:not-sr-only @xl:truncate" : "truncate"}>{children}</span>
     </span>
   )
@@ -70,16 +68,22 @@ export function NewSessionProviderPicker({
   const current = value ?? initialChoice
   const defaultLabel = defaultChoiceLabel(project, providers)
   const label = (choice: string): ReactNode => {
-    if (choice === DEFAULT_CHOICE && defaultLabel) return <Choice icon="provider">{defaultLabel}</Choice>
+    if (choice === DEFAULT_CHOICE && defaultLabel) return <Choice>{defaultLabel}</Choice>
     if (choice === LOCAL_LOGIN || choice === DEFAULT_CHOICE) {
-      return <Choice icon="local">{t("providers.select.localLogin")}</Choice>
+      return <Choice>{t("providers.select.localLogin")}</Choice>
     }
     const provider = providers.find((p) => p.providerId === choice)
-    return <Choice icon="provider">{provider?.name ?? t("session.provider.deleted")}</Choice>
+    return <Choice>{provider?.name ?? t("session.provider.deleted")}</Choice>
   }
   return (
     <Select value={current} onValueChange={onChange} onOpenChange={onOpenChange} disabled={disabled}>
-      <SelectTrigger ref={triggerRef} size="sm" aria-label={t("providers.select.label")} className={quietTrigger}>
+      {/* It sits inside the composer: no chevron (the trigger's only direct svg child). */}
+      <SelectTrigger
+        ref={triggerRef}
+        size="sm"
+        aria-label={t("providers.select.label")}
+        className={cn(quietTrigger, "[&>svg]:hidden")}
+      >
         <SelectValue>{label(current)}</SelectValue>
       </SelectTrigger>
       <SelectContent position="popper" align="start" className="max-w-sm" onCloseAutoFocus={onCloseAutoFocus}>
@@ -106,7 +110,7 @@ function LocalLoginItem() {
     <>
       <SelectSeparator />
       <SelectItem value={LOCAL_LOGIN} className="text-xs">
-        <Choice icon="local">{t("providers.select.localLogin")}</Choice>
+        <Choice>{t("providers.select.localLogin")}</Choice>
       </SelectItem>
       <p className="px-2 pt-0.5 pb-1.5 text-xs text-muted-foreground">{t("providers.select.localLoginHint")}</p>
     </>
@@ -141,7 +145,7 @@ export function SessionProviderPicker({
   const { triggerRef, onOpenChange: overlayOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
   const { label, deleted } = sessionProviderName(providerId, providers)
   const choice = (compact: boolean) => (
-    <Choice icon={providerId === "" ? "local" : "provider"} className={cn(deleted && "text-destructive")} compact={compact}>
+    <Choice className={cn(deleted && "text-destructive")} compact={compact}>
       {label}
     </Choice>
   )
@@ -187,7 +191,7 @@ export function SessionProviderPicker({
           )}
           {(providers ?? []).map((p) => (
             <SelectItem key={p.providerId} value={p.providerId} className="text-xs">
-              <Choice icon="provider">{p.name}</Choice>
+              <Choice>{p.name}</Choice>
             </SelectItem>
           ))}
           <LocalLoginItem />
