@@ -130,6 +130,35 @@ describe("locations", () => {
     expect(created).toMatchObject([{ projectId: "circus", device: "devbox", cwd: "~/circus/projects/circus" }])
     expect(state.projects.find((p) => p.projectId === "circus")!.lastUsedLocation).toBe(1)
   })
+
+  it("shows no location when there is only one, and starts the session there", async () => {
+    const state = withCircus((p) => {
+      p.locations = [at("devbox", "/srv/only")]
+      p.lastUsedLocation = 0
+    })
+    await renderProject("circus", state)
+    expect(screen.queryByRole("combobox", { name: "Location" })).toBeNull()
+    expect(screen.queryByText(/\/srv\/only/)).toBeNull()
+
+    const before = new Set(state.sessions.map((s) => s.sessionId))
+    fireEvent.change(composer(), { target: { value: "Hello" } })
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }))
+    await advance(50)
+    const created = state.sessions.filter((s) => !before.has(s.sessionId))
+    expect(created).toMatchObject([{ projectId: "circus", device: "devbox", cwd: "/srv/only" }])
+    expect(screen.queryByText(/is offline/)).toBeNull()
+  })
+
+  it("says when the only location's device is offline, and still starts the session", async () => {
+    const state = withCircus((p) => {
+      p.locations = [at("eric-win", "C:/src/only")]
+      p.lastUsedLocation = 0
+    })
+    await renderProject("circus", state)
+    await advance(50)
+    expect(screen.getByText("eric-win is offline. A new session here waits until it is back online.")).toBeTruthy()
+    expect(composer().disabled).toBe(false)
+  })
 })
 
 describe("the first message", () => {

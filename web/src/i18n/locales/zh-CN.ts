@@ -469,6 +469,7 @@ export const zhCN = {
     limitReached: "已达到项目上限：最多 1000 个项目，名称、仓库地址和路径合计最多 4MiB。",
     noUsableLocation: "先在项目设置里添加位置，才能开始会话",
     noLocationsNotice: "这个项目还没有位置，暂时不能开始会话。<settings>去设置里添加</settings>",
+    locationOfflineNotice: "{{device}} 已离线，这里的新会话会等它上线后再开始。",
     noAgentNotice: "你的工作节点都没有安装 Claude Code，新会话会一直等到有工作节点安装为止。<devices>去设备页安装</devices>",
     noAgentLocalNotice:
       "{{device}} 所在机器上的工作节点没有安装 Claude Code，这里的新会话会一直等到它安装为止。<devices>去设备页安装</devices>",

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { BookOpenIcon, BotOffIcon, FolderIcon, SettingsIcon } from "lucide-react"
+import { BookOpenIcon, BotOffIcon, FolderIcon, SettingsIcon, WifiOffIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Trans, useTranslation } from "react-i18next"
 import { Link, Navigate, useNavigate, useParams } from "react-router"
@@ -191,17 +191,23 @@ function ProjectHome({ project }: { project: Project }) {
           </p>
         ) : (
           <>
-            <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">
-              <LocationPicker
-                project={project}
-                devices={devices.data}
-                value={locationIndex}
-                disabled={starting}
-                onChange={(i) => setChosen(project.locations[i])}
-              />
-            </div>
+            {/* A single location has nothing to choose: sessions just run there. */}
+            {project.locations.length > 1 && (
+              <div className="flex min-w-0">
+                <LocationPicker
+                  project={project}
+                  devices={devices.data}
+                  value={locationIndex}
+                  disabled={starting}
+                  onChange={(i) => setChosen(project.locations[i])}
+                />
+              </div>
+            )}
             {providers.data && choiceIsLocalLogin(providerChoice, project, providers.data) && (
               <p className="px-2 text-xs text-muted-foreground">{t("providers.select.localLoginHint")}</p>
+            )}
+            {project.locations.length === 1 && (
+              <OfflineLocationNotice device={project.locations[0]!.device} devices={devices.data} />
             )}
             <NoAgentNotice device={project.locations[locationIndex]!.device} />
           </>
@@ -240,6 +246,22 @@ function ProjectHome({ project }: { project: Project }) {
         />
       </section>
     </div>
+  )
+}
+
+/**
+ * Says that the device of a project's only location is offline: no
+ * location shows above the composer then, so nothing else would. A new
+ * session there waits for it.
+ */
+function OfflineLocationNotice({ device, devices }: { device: string; devices: Device[] | undefined }) {
+  const { t } = useTranslation()
+  if (devices?.find((d) => d.name === device)?.online !== false) return null
+  return (
+    <p role="status" className="flex items-start gap-2 px-2 text-xs text-muted-foreground">
+      <WifiOffIcon className="mt-px size-3.5 shrink-0" aria-hidden />
+      <span className="min-w-0">{t("projects.locationOfflineNotice", { device })}</span>
+    </p>
   )
 }
 
@@ -358,10 +380,6 @@ function LocationPicker({
     </span>
   )
 
-  // A single location has nothing to choose; just say where sessions run.
-  if (project.locations.length === 1) {
-    return <div className="flex min-w-0 px-2 text-xs text-muted-foreground">{content(current)}</div>
-  }
   return (
     <Select
       value={String(value)}

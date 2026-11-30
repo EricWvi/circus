@@ -472,6 +472,7 @@ export const en = {
       "You've reached the limit on projects: at most 1,000 projects, with 4 MiB of names, repository URLs and paths in all.",
     noUsableLocation: "Add a location in the project settings to start a session",
     noLocationsNotice: "This project has no locations yet, so sessions can't start. <settings>Add one in settings</settings>",
+    locationOfflineNotice: "{{device}} is offline. A new session here waits until it is back online.",
     noAgentNotice:
       "None of your workers has Claude Code installed, so new sessions wait until one does. <devices>Install it on Devices</devices>",
     noAgentLocalNotice:
