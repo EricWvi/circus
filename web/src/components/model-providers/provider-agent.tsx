@@ -135,7 +135,7 @@ export function AgentChoice({
                 // moves), which forced colours keep. No fill: the marks'
                 // contrast is against the dialog itself.
                 selected
-                  ? "border-2 border-foreground px-[11px] py-[9px] text-foreground forced-colors:border-[Highlight]"
+                  ? "border border-foreground/60 bg-muted/60 px-3 py-2.5 text-foreground forced-colors:border-[Highlight]"
                   : "border px-3 py-2.5 text-muted-foreground enabled:hover:border-muted-foreground enabled:hover:text-foreground focus-visible:text-foreground",
               )}
             >

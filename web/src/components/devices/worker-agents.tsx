@@ -34,6 +34,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
+import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useReturnFocus } from "@/hooks/use-return-focus"
 import { i18n } from "@/i18n/i18n"
 import {
@@ -607,11 +608,15 @@ function ProviderMenu({
   const providers = useModelProviders()
   const set = useSetWorkerAgentProvider(worker.workerId, agent)
   const failure = set.error && providerErrorMessage(set.error)
+  // Closed with the pointer, focus goes back to the button without the
+  // keyboard ring, so the chip folds its buttons away again.
+  const { triggerRef, onOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={onOpenChange}>
         <DropdownMenuTrigger asChild>
           <Button
+            ref={triggerRef}
             variant="ghost"
             size="xs"
             aria-label={t("devices.agents.provider.buttonLabel", { agent: name, worker: worker.name })}
@@ -626,7 +631,7 @@ function ProviderMenu({
             {t("devices.agents.provider.button")}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-64 max-w-[calc(100vw-2rem)]">
+        <DropdownMenuContent align="start" className="w-64 max-w-[calc(100vw-2rem)]" onCloseAutoFocus={onCloseAutoFocus}>
           <DropdownMenuLabel className="text-xs text-muted-foreground">
             {t("devices.agents.provider.menuTitle", { agent: name })}
           </DropdownMenuLabel>
@@ -694,7 +699,11 @@ function Reveal({ shown = false, children }: { shown?: boolean; children: ReactN
           : [
               "grid-cols-[minmax(0,0fr)] opacity-0",
               "group-hover/chip:grid-cols-[minmax(0,1fr)] group-hover/chip:opacity-100",
-              "group-focus-within/chip:grid-cols-[minmax(0,1fr)] group-focus-within/chip:opacity-100",
+              // Keyboard focus only: a menu closed with the pointer gives focus
+              // back to its trigger, which mustn't unfold the chip again.
+              "group-has-[:focus-visible]/chip:grid-cols-[minmax(0,1fr)] group-has-[:focus-visible]/chip:opacity-100",
+              // An open menu or dialog of the chip keeps its buttons in place.
+              "group-has-[[aria-expanded=true]]/chip:grid-cols-[minmax(0,1fr)] group-has-[[aria-expanded=true]]/chip:opacity-100",
               "[@media(hover:none)]:grid-cols-[minmax(0,1fr)] [@media(hover:none)]:opacity-100",
             ],
       )}
