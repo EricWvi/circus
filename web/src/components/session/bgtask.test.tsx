@@ -319,7 +319,7 @@ describe("the line where a background task ended", () => {
     }
     await i18n.changeLanguage("zh-CN")
     withTasks(view(tasksOf()), <BgTaskEndRow event={row({ status: "failed", exitCode: 1 })} />)
-    expect(screen.getByText("后台任务“Run the end-to-end suite”失败（退出码 1）")).toBeTruthy()
+    expect(screen.getByText('后台任务 "Run the end-to-end suite" 失败（退出码 1）')).toBeTruthy()
   })
 
   it("is plain text when the call isn't in the view", () => {
