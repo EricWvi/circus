@@ -82,7 +82,7 @@ export type Disposition = "ignored" | {
 
 /** Every result: also a result subtype the table does not know (UNKNOWN_RESULT). */
 const RESULT = {
-  view: { kind: Kind.RESULT }, runner: "starts a turn if none runs; ends the turn, or records silent notes",
+  view: { kind: Kind.RESULT }, runner: "starts a turn if none runs; reads context usage and ends the turn, or records silent notes",
 } as const satisfies Disposition;
 
 /**
@@ -92,7 +92,7 @@ const RESULT = {
 export const SDK_MESSAGES = {
   "assistant": {
     view: { kind: Kind.ASSISTANT },
-    runner: "starts a turn if none runs; remembers its tool uses; authentication_failed starts the next input in a new query",
+    runner: "starts a turn if none runs; publishes main-thread context usage and remembers tool uses; authentication_failed starts the next input in a new query",
   },
   "stream_event": { view: { kind: Kind.ASSISTANT, ephemeral: true }, runner: "starts a turn if none runs" },
   // sdkEvent marks the CLI's annotation of a user's interrupt as a user_interrupt note.
@@ -118,19 +118,19 @@ export const SDK_MESSAGES = {
     runner: "ends the task; published and recorded for a background one",
   },
   "system/mirror_error": { runner: "the SessionStore transcript is broken: publishes an ERROR event and repairs it" },
-  "system/informational": { runner: "the auto_mode_no_server_check tag is published as an ERROR event; other lines are ignored" },
-  "rate_limit_event": { runner: "reports its unified windows as the provider's usage (a one-way ProviderReport)" },
+  "system/informational": { view: { kind: Kind.SDK_NOTICE, byRunner: true }, runner: "publishes informational notices, except auto_mode_no_server_check as ERROR" },
+  "rate_limit_event": { view: { kind: Kind.SDK_NOTICE, byRunner: true }, runner: "reports unified windows and publishes changed warnings or rejections" },
 
   "auth_status": "ignored",
   "conversation_reset": "ignored",
   "prompt_suggestion": "ignored",
   "tool_progress": "ignored",
   "tool_use_summary": "ignored",
-  "system/api_retry": "ignored",
+  "system/api_retry": { view: { kind: Kind.SDK_NOTICE, ephemeral: true } },
   // A level signal of the live background tasks; the runner follows their task_* edges.
   "system/background_tasks_changed": "ignored",
   "system/commands_changed": "ignored",
-  "system/compact_boundary": "ignored",
+  "system/compact_boundary": { view: { kind: Kind.SDK_NOTICE }, runner: "reads context usage" },
   "system/control_request_progress": "ignored",
   "system/elicitation_complete": "ignored",
   "system/files_persisted": "ignored",
@@ -139,14 +139,14 @@ export const SDK_MESSAGES = {
   "system/hook_started": "ignored",
   "system/local_command_output": "ignored",
   "system/memory_recall": "ignored",
-  "system/model_refusal_fallback": "ignored",
-  "system/model_refusal_no_fallback": "ignored",
+  "system/model_refusal_fallback": { view: { kind: Kind.SDK_NOTICE } },
+  "system/model_refusal_no_fallback": { view: { kind: Kind.SDK_NOTICE } },
   "system/notification": "ignored",
   "system/plugin_install": "ignored",
   // Turns end with their result.
   "system/session_state_changed": "ignored",
   "system/session_writes_lost": "ignored",
-  "system/status": "ignored",
+  "system/status": { view: { kind: Kind.SDK_NOTICE, ephemeral: true } },
   "system/task_progress": "ignored",
   "system/thinking_tokens": "ignored",
   // Sent by the bridge of a remote session.

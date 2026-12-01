@@ -50,6 +50,9 @@ func StoreUsage(u *circusv1.ProviderUsage) (store.ProviderUsage, error) {
 // StoreResolved returns reported resolved models as the store takes them;
 // an error (store.ErrInvalid) when they pass the limits of ResolvedModel.
 func StoreResolved(ms []*circusv1.ResolvedModel) ([]store.ResolvedModel, error) {
+	if len(ms) > store.MaxResolvedModels {
+		return nil, fmt.Errorf("%w: at most %d resolved models", store.ErrInvalid, store.MaxResolvedModels)
+	}
 	out := make([]store.ResolvedModel, 0, len(ms))
 	for _, m := range ms {
 		out = append(out, store.ResolvedModel{Value: m.GetValue(), ModelID: m.GetModelId(), DisplayName: m.GetDisplayName()})

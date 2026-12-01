@@ -70,6 +70,48 @@ export function modelName(
 }
 
 /**
+ * The name of a model id the CLI reported it runs (not a value a provider
+ * offers): the display name a provider's CLI resolved for that value or
+ * that id (the newest report's), else the id as it is.
+ */
+export function modelIdName(
+  modelId: string,
+  providers: readonly Pick<ModelProvider, "resolvedModels" | "resolvedAtUnixMs">[],
+): ModelName {
+  const byValue = resolvedModel(modelId, providers)
+  if (byValue) return { name: byValue.displayName || byValue.modelId, modelId: byValue.modelId }
+  let found: ResolvedModel | undefined
+  let foundAt = -Infinity
+  for (const p of providers) {
+    const entry = p.resolvedModels.find((m) => m.modelId === modelId && m.displayName !== "")
+    if (entry && p.resolvedAtUnixMs > foundAt) {
+      found = entry
+      foundAt = p.resolvedAtUnixMs
+    }
+  }
+  return found ? { name: found.displayName, modelId } : { name: modelId }
+}
+
+/**
+ * Whether the CLI runs another model than the session's selection: the id
+ * it reported (`report.model`) against the id the selection resolves to,
+ * as the model panel resolves it. Only while the report was made under
+ * that selection (`report.selectedModel`): after the user picks another
+ * model, the next CLI runs it and its own report tells. False when
+ * anything is unknown: a report naming no selection, a selection no
+ * provider resolved.
+ */
+export function runsOtherModel(
+  report: { model: string; selectedModel: string },
+  selected: string,
+  providers: readonly Pick<ModelProvider, "resolvedModels" | "resolvedAtUnixMs">[],
+): boolean {
+  if (report.selectedModel === "" || report.selectedModel !== selected) return false
+  const selectedId = resolvedModel(selected, providers)?.modelId
+  return report.model !== "" && !!selectedId && report.model !== selectedId
+}
+
+/**
  * The workers that could run a session in a location on `device`: the
  * worker on the device's machine alone when there is one (the session is
  * pinned to it, in local mode); otherwise every worker with the agent

@@ -131,3 +131,26 @@ func TestBgTaskOutputEphemeralOnly(t *testing.T) {
 		t.Fatal("a durable BGTASK_OUTPUT was published")
 	}
 }
+
+func TestContextAndSDKNoticeEvents(t *testing.T) {
+	f := newFixture(t)
+	c, _, epoch := held(t, f)
+	seq := f.get("s1").LastEventSeq
+	for i, k := range []circusv1.SessionEvent_Kind{circusv1.SessionEvent_KIND_CONTEXT, circusv1.SessionEvent_KIND_SDK_NOTICE} {
+		wantOk(t, call(t, c, wc.Publish("s1", epoch, uint64(i+1),
+			&circusv1.PublishEvents_Event{Kind: k, Json: `{"live":true}`, Ephemeral: true},
+			&circusv1.PublishEvents_Event{Kind: k, Json: `{"stored":true}`},
+			&circusv1.PublishEvents_Event{Kind: k, Json: strings.Repeat(" ", store.MaxEventPayloadBytes) + "{}"})), false)
+		live := f.bus.live()
+		if len(live) != i+1 || live[i].GetKind() != k || live[i].GetSeq() != 0 || live[i].GetPayloadJson() != `{"live":true}` {
+			t.Fatalf("live events: %v", live)
+		}
+		page, err := f.st.ReadEvents(t.Context(), store.EventFilter{SessionID: "s1", AfterSeq: seq, Limit: 3, MaxBytes: 1 << 20})
+		must(t, err)
+		kind := strings.TrimPrefix(k.String(), "KIND_")
+		if len(page.Events) != 2 || page.Events[0].Kind != kind || string(page.Events[0].Payload) != `{"stored":true}` || page.Events[1].Kind != kind || !page.Events[1].Truncated || len(page.Events[1].Payload) != 0 {
+			t.Fatalf("replay: %+v", page)
+		}
+		seq = page.Events[1].Seq
+	}
+}

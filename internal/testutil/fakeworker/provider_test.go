@@ -27,8 +27,8 @@ func TestProviderReports(t *testing.T) {
 	var models []string
 	var usages []*pb.ProviderUsage
 	for _, r := range f.states {
-		if r.GetSessionId() != linkSessionID || r.GetEpoch() != 1 || r.GetObservedAtUnixMs() <= 0 {
-			t.Fatalf("report for %q at epoch %d, observed %d", r.GetSessionId(), r.GetEpoch(), r.GetObservedAtUnixMs())
+		if r.GetSessionId() != linkSessionID || r.GetEpoch() != 1 {
+			t.Fatalf("report for %q at epoch %d", r.GetSessionId(), r.GetEpoch())
 		}
 		if r.GetUsage() != nil {
 			usages = append(usages, r.GetUsage())
@@ -46,7 +46,7 @@ func TestProviderReports(t *testing.T) {
 		t.Fatalf("%d usage reports, want one for the reply", len(usages))
 	}
 	if u := usages[0]; len(u.GetWindows()) != 2 || u.GetWindows()[0].GetName() != "five_hour" || u.GetWindows()[1].GetName() != "seven_day" ||
-		u.GetObservedAtUnixMs() == 0 || u.GetWindows()[0].GetResetsAtUnixMs() <= u.GetObservedAtUnixMs() {
+		u.GetObservedAtUnixMs() != 0 || u.GetWindows()[0].GetResetsAtUnixMs() <= u.GetObservedAtUnixMs() {
 		t.Fatalf("usage %v", u)
 	}
 }

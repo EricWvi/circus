@@ -80,10 +80,11 @@ describe("event payloads equal the Go fake worker's", () => {
   });
 
   test("messages the view does not show are not forwarded", () => {
-    for (const message of [{ type: "system", subtype: "init" }, { type: "system", subtype: "status" }, { type: "command_lifecycle" },
+    for (const message of [{ type: "system", subtype: "init" }, { type: "command_lifecycle" },
       { type: "system", subtype: "task_updated" }, { type: "tool_progress" }, { type: "system", subtype: "mirror_error" }]) {
       expect(sdkEvent(message)).toBeUndefined();
     }
+    expect(sdkEvent({ type: "system", subtype: "status" })).toMatchObject({kind: Kind.SDK_NOTICE, ephemeral: true});
     expect(sdkEvent({ type: "system", subtype: "task_started" })?.kind).toBe(Kind.BGTASK_STARTED);
     expect(sdkEvent({ type: "system", subtype: "task_notification" })?.kind).toBe(Kind.BGTASK_ENDED);
     expect(sdkEvent({ type: "system", subtype: "permission_denied" })?.kind).toBe(Kind.PERMISSION_DENIED);

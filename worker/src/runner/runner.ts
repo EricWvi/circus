@@ -48,8 +48,6 @@ export interface RunnerDeps {
   ready: ReadyWaiter;
   /** Shared by every session: bounds open link operations. */
   slots: Semaphore;
-  /** The time a provider report was observed at (Unix ms); Date.now by default. */
-  now?: () => number;
   /** Shared by every session: bounds concurrent transcript loads (memory). */
   loadSlots: Semaphore;
   log: Logger;
@@ -187,12 +185,21 @@ interface Generation {
   query: Query;
   prompt: PushQueue;
   closing: boolean;
+  cli: number;
   /** The tool uses its message loop has published, for its approvals to wait on. */
   published: PublishedToolUses;
   /** Polls its running background shell tasks' output. */
   poller: TaskOutputPoller;
   /** The model values its provider offers (from its launch environment). */
   offered: string[];
+  context?: { max_tokens: number; compact_at_tokens?: number };
+  rateLimit?: string;
+  contextMessages: Set<string>;
+  readonly selectedModel: string;
+  contextIssued: number;
+  contextPublished: number;
+  contextWindowTicket: number;
+  contextReads: number;
   done?: Promise<void>;
 }
 
@@ -261,6 +268,7 @@ export class SessionRunner {
 
   #cwd = "";
   #gen?: Generation;
+  #cli = 0;
   /** The closed query's CLI is confirming its exit: no new CLI starts before. */
   #exited?: Promise<void>;
   #hasTranscript: boolean;
@@ -750,7 +758,9 @@ export class SessionRunner {
       (taskId, toolUseId, output) => this.#publisher.add(Kind.BGTASK_OUTPUT, bgtaskOutputPayload(taskId, toolUseId, output), true),
       this.#log, this.sessionId, this.deps.taskOutputIntervalMs);
     const gen: Generation = {
-      query, prompt, closing: false, published, poller, offered: offeredModels(reply.env),
+      query, prompt, closing: false, cli: ++this.#cli, selectedModel: model, published, poller,
+      contextMessages: new Set(), contextIssued: 0, contextPublished: 0, contextWindowTicket: 0, contextReads: 0,
+      offered: offeredModels(reply.env),
     };
     this.#gen = gen;
     // Later queries of this epoch resume what this one writes.
@@ -800,15 +810,13 @@ export class SessionRunner {
   }
 
   /**
-   * Sends a one-way ProviderReport for this lease, observed now: only while
+   * Sends a one-way ProviderReport for this lease: only while
    * the link is connected, never queued, retried or waited for (a report
    * the link cannot take now is dropped, logged at debug).
    */
   #report(parts: { usage?: { windows: UsageWindow[] }; models?: Resolved[] }): void {
-    const now = (this.deps.now ?? Date.now)();
-    if (!Number.isSafeInteger(now) || now <= 0) return;
     const report = create(ProviderReportSchema, {
-      sessionId: this.sessionId, epoch: this.ops.epoch, observedAtUnixMs: BigInt(now), usage: parts.usage, models: parts.models ?? [],
+      sessionId: this.sessionId, epoch: this.ops.epoch, usage: parts.usage, models: parts.models ?? [],
     });
     if (!this.deps.link.report(report)) {
       this.#log.debug("provider report dropped", { session_id: this.sessionId });
@@ -891,7 +899,7 @@ export class SessionRunner {
       for await (const message of gen.query) {
         if (gen.closing) break;
         try {
-          await this.#onMessage(message as SDKMessage & Record<string, unknown>);
+          await this.#onMessage(gen, message as SDKMessage & Record<string, unknown>);
           // Its tool uses' approvals may be requested now.
           gen.published.published(message as Record<string, unknown>);
           // The broken turn has ended: repair while the query is still open
@@ -923,7 +931,7 @@ export class SessionRunner {
     }
   }
 
-  async #onMessage(message: SDKMessage & Record<string, unknown>): Promise<void> {
+  async #onMessage(gen: Generation, message: SDKMessage & Record<string, unknown>): Promise<void> {
     // What to do with each kind of message is listed in SDK_MESSAGES.
     const triaged = triage(message, this.#log);
     if (!triaged || triaged.disposition === "ignored") return;
@@ -956,16 +964,34 @@ export class SessionRunner {
     if (!this.#turn && (key === "assistant" || key === "stream_event" || key === "user" || isResult(key))) await this.#startTurn();
     // Task events are published by #task, for background tasks only.
     const event = disposition.view?.byRunner ? undefined : sdkEvent(message, { interruptNote: !this.#turn?.workerAbort });
+    const windowKnownAtMessage = gen.context !== undefined;
     if (event) {
-      this.#publisher.add(event.kind, event.json, event.ephemeral);
-      await this.#publisher.drained();
+      await this.#publishView(event.kind, event.json, event.ephemeral);
     }
     if (isResult(key)) {
+      gen.contextMessages.clear();
+      void this.#refreshContext(gen);
       await this.#endTurn(message);
       return;
     }
     switch (key) {
+      case "system/compact_boundary":
+        void this.#refreshContext(gen);
+        break;
       case "assistant":
+        if (message.type === "assistant" && message.parent_tool_use_id === null && windowKnownAtMessage && gen.context) {
+          const { id, model, usage } = message.message;
+          if (id && model && model !== "<synthetic>" && usage && !gen.contextMessages.has(id)) {
+            const counts = [usage.input_tokens, usage.cache_creation_input_tokens ?? 0, usage.cache_read_input_tokens ?? 0];
+            const used = counts.reduce((sum, n) => sum + n, 0);
+            if (counts.every(n => Number.isFinite(n) && n >= 0) && Number.isFinite(used)) {
+              if (this.#publisher.add(Kind.CONTEXT, { model, selected_model: gen.selectedModel, used_tokens: used, ...gen.context }, true)) {
+                gen.contextPublished = ++gen.contextIssued;
+                gen.contextMessages.add(id);
+              }
+            }
+          }
+        }
         // The query's login no longer works (an expired copied token): the
         // next input starts a new query, which copies the current login.
         if (message.error === "authentication_failed" && this.#turn) this.#turn.authFailed = true;
@@ -989,12 +1015,65 @@ export class SessionRunner {
         break;
       case "rate_limit_event":
         this.#reportUsage(message);
+        if (message.type === "rate_limit_event") {
+          const { status, rateLimitType } = message.rate_limit_info ?? {};
+          const pair = JSON.stringify([status, rateLimitType]);
+          if (gen.rateLimit !== pair && (status === "allowed_warning" || status === "rejected")) {
+            await this.#publishView(Kind.SDK_NOTICE, message);
+          }
+          gen.rateLimit = pair;
+        }
         break;
       case "system/informational":
         if (message.tag === "auto_mode_no_server_check") {
           this.#publisher.add(Kind.ERROR, errorPayload(clipUtf8(String(message.content ?? ""), 4096)));
+        } else {
+          await this.#publishView(Kind.SDK_NOTICE, message);
         }
         break;
+    }
+  }
+
+  async #publishView(kind: Kind, payload: object | string, ephemeral = false): Promise<void> {
+    this.#publisher.add(kind, payload, ephemeral);
+    await this.#publisher.drained();
+  }
+
+  async #refreshContext(gen: Generation): Promise<void> {
+    if (gen.contextReads >= 2) {
+      this.#log.debug("skipping context usage read with two requests outstanding", { session_id: this.sessionId });
+      return;
+    }
+    const ticket = ++gen.contextIssued;
+    const context = await this.#readContext(gen);
+    if (!context || this.#abort.signal.aborted || this.#releasing || gen.cli !== this.#cli) return;
+    if (ticket > gen.contextWindowTicket) {
+      gen.contextWindowTicket = ticket;
+      gen.context = context.window;
+    }
+    if (ticket <= gen.contextPublished) return;
+    gen.contextPublished = ticket;
+    await this.#publishView(Kind.CONTEXT, { model: context.model, selected_model: gen.selectedModel, used_tokens: context.used, ...context.window });
+  }
+
+  async #readContext(gen: Generation) {
+    try {
+      // Only settlement of the SDK request releases a slot, including after our deadline.
+      const request = gen.query.getContextUsage({ detail: "summary" });
+      gen.contextReads++;
+      const { model, totalTokens, maxTokens, categories } = await withTimeout(request.finally(() => { gen.contextReads--; }), 10_000);
+      const buffer = categories.find(row => row.id === "autocompact_buffer");
+      if (!model || typeof model !== "string" || !Number.isFinite(totalTokens) || totalTokens < 0 ||
+        !Number.isFinite(maxTokens) || maxTokens <= 0 ||
+        (buffer && (!Number.isFinite(buffer.tokens) || buffer.tokens < 0 || buffer.tokens > maxTokens))) {
+        throw new Error("invalid context usage");
+      }
+      return { model, used: totalTokens, window: {
+        max_tokens: maxTokens, ...(buffer && { compact_at_tokens: maxTokens - buffer.tokens }),
+      } };
+    } catch {
+      this.#log.debug("could not read context usage", { session_id: this.sessionId });
+      return undefined;
     }
   }
 

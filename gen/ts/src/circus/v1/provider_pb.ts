@@ -140,8 +140,8 @@ export type Provider = Message<"circus.v1.Provider"> & {
   resolvedModels: ResolvedModel[];
 
   /**
-   * Output only: when the CLI that reported resolved_models learned them
-   * (ProviderReport.observed_at_unix_ms); zero until then.
+   * Output only: when the control plane received the report that carried
+   * resolved_models (its own clock); zero until then.
    *
    * @generated from field: int64 resolved_at_unix_ms = 17;
    */
@@ -364,9 +364,9 @@ export const Provider_KindSchema: GenEnum<Provider_Kind> = /*@__PURE__*/
  */
 export type ProviderUsage = Message<"circus.v1.ProviderUsage"> & {
   /**
-   * When the worker received the event (set from
-   * ProviderReport.observed_at_unix_ms). A report older than the stored one
-   * is ignored.
+   * When the control plane received the report (its own clock, never the
+   * worker's). A report received before the stored one is ignored. Ignored
+   * in a ProviderReport.
    *
    * @generated from field: int64 observed_at_unix_ms = 1;
    */

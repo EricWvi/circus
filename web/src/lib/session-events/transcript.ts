@@ -34,6 +34,14 @@ import {
   tasksLost,
   type BgTasks,
 } from "./bgtasks"
+import {
+  contextFromPayload,
+  localCommandOutput,
+  readNotice,
+  retractedUuids,
+  type LiveActivity,
+  type LiveContext,
+} from "./sdk-notices"
 
 export interface Transcript {
   /** The highest durable seq applied; the next stream starts after it. */
@@ -72,6 +80,19 @@ export interface Transcript {
    * by `ToolCallEvent.backgroundTaskId`.
    */
   readonly bgtasks: BgTasks
+  /**
+   * The main thread's context as the worker last reported it (KIND_CONTEXT,
+   * recorded or live, whichever came last); null before any.
+   */
+  readonly context: LiveContext | null
+  /**
+   * What the session does that only a live SDK notice tells: compacting
+   * (also before its turn starts, for a typed /compact) or retrying the API.
+   * Null once the notice that ends it, anything new (a message, a recorded
+   * notice) or the turn's end arrives, and after the stream closes; a turn
+   * that starts ends a retry, not a compaction.
+   */
+  readonly activity: LiveActivity | null
   /** Bookkeeping; opaque to callers. */
   readonly internal: Internal
 }
@@ -132,6 +153,26 @@ interface Internal {
    * large to keep): a failed RESULT that says the same adds no line.
    */
   turnErrors: string[]
+  /**
+   * SDK message uuid → the view events made of it (its blocks), or
+   * `RESULT_OF` and the tool calls whose results it carried, for a notice
+   * that takes it back (`retracted_message_uuids`).
+   */
+  uuids: Map<string, string[]>
+  /**
+   * The compaction row that the messages following its boundary fold into:
+   * the summary (the first synthetic user message) and the CLI's answer to
+   * a typed /compact. Until the next assistant message or the turn's end.
+   */
+  compaction: string | null
+  /**
+   * A notice that ends the turn with the CLI's own error message (a
+   * rejected rate limit, a refusal without fallback) came last: a
+   * synthetic assistant message right after it is not shown.
+   */
+  hideSynthetic: boolean
+  /** The texts of the synthetic errors the current turn hid: a failed RESULT repeating one adds no line. */
+  hiddenErrors: string[]
   /** The workspace's latest recorded failure, shown once a later change supersedes it. */
   failure: {
     seq: number
@@ -154,6 +195,8 @@ export const emptyTranscript: Transcript = {
   queue: null,
   worker: null,
   bgtasks: emptyBgTasks,
+  context: null,
+  activity: null,
   internal: {
     order: [],
     byId: new Map(),
@@ -171,6 +214,10 @@ export const emptyTranscript: Transcript = {
     streaming: null,
     failedTurn: null,
     turnErrors: [],
+    uuids: new Map(),
+    compaction: null,
+    hideSynthetic: false,
+    hiddenErrors: [],
     failure: null,
   },
 }
@@ -179,6 +226,21 @@ export const emptyTranscript: Transcript = {
 export const messageEventId = (clientMsgId: string) => `msg:${clientMsgId}`
 
 const toolEventId = (toolUseId: string) => `tool:${toolUseId}`
+
+/** Marks, in `Internal.uuids`, the tool call whose result a message carried. */
+const RESULT_OF = "result-of:"
+
+/** The model name of an assistant message the CLI wrote itself (an API error, a limit). */
+const SYNTHETIC_MODEL = "<synthetic>"
+
+/** SDK notices skipped as unknown, logged once each in development. */
+const skippedNotices = new Set<string>()
+
+function skippedNotice(key: string) {
+  if (!import.meta.env.DEV || skippedNotices.has(key)) return
+  skippedNotices.add(key)
+  console.debug("SDK notice skipped", key)
+}
 
 /** Kinds whose content lives in the payload; truncated, they show a placeholder. */
 const contentKinds = new Set<RawSessionEvent["kind"]>(["assistant", "user", "input_accepted", "error"])
@@ -357,7 +419,11 @@ export function withoutStreaming(transcript: Transcript, { streamClosed = true }
   const t = new Builder(transcript)
   t.dropStreaming()
   t.internal.streaming = null
-  if (streamClosed) t.bgtasks = outputsStale(t.bgtasks)
+  if (streamClosed) {
+    t.bgtasks = outputsStale(t.bgtasks)
+    // Live only: the stream tells it again if it still goes on.
+    t.activity = null
+  }
   return t.build()
 }
 
@@ -370,6 +436,8 @@ class Builder {
   queue: LiveQueueReason | null
   worker: LiveWorkerLink | null
   bgtasks: BgTasks
+  context: LiveContext | null
+  activity: LiveActivity | null
   private changed = false
 
   constructor(private readonly base: Transcript) {
@@ -391,6 +459,10 @@ class Builder {
       streaming: i.streaming,
       failedTurn: i.failedTurn,
       turnErrors: i.turnErrors,
+      uuids: new Map(i.uuids),
+      compaction: i.compaction,
+      hideSynthetic: i.hideSynthetic,
+      hiddenErrors: i.hiddenErrors,
       failure: i.failure,
     }
     this.lastSeq = base.lastSeq
@@ -400,6 +472,8 @@ class Builder {
     this.queue = base.queue
     this.worker = base.worker
     this.bgtasks = base.bgtasks
+    this.context = base.context
+    this.activity = base.activity
   }
 
   build(): Transcript {
@@ -415,6 +489,8 @@ class Builder {
       queue: this.queue,
       worker: this.worker,
       bgtasks: this.bgtasks,
+      context: this.context,
+      activity: this.activity,
       events: this.changed ? order.map((id) => byId.get(id)!) : this.base.events,
       internal: this.internal,
     }
@@ -558,13 +634,21 @@ class Builder {
         this.internal.turnEvents = new Set()
         this.internal.failedTurn = null
         this.internal.turnErrors = []
+        this.internal.hiddenErrors = []
+        // A compaction the user typed (/compact) runs before its turn starts;
+        // it goes on into it.
+        const compacting = this.activity?.kind === "compacting" ? this.activity : null
+        this.turnEnded()
+        this.activity = compacting
         const no = Number(str(p.turn_no))
         if (Number.isSafeInteger(no) && no > this.turnNo) this.turnNo = no
         return
       }
       case "user":
+        this.activity = null
         return this.user(p, raw.seq, at, notesBefore)
       case "assistant":
+        this.activity = null
         if (raw.ephemeral) return this.partial(p, at, raw.tsUnixMs)
         return this.assistant(p, at, raw.tsUnixMs)
       case "permission_denied":
@@ -579,15 +663,18 @@ class Builder {
         this.turnOpen = false
         this.settle(false, "no_result")
         if (raw.seq > 0 && resultFailed(p)) this.turnFailed(p, raw.seq, at)
+        this.turnEnded()
         return
       case "turn_stopped":
         this.turnOpen = false
+        this.turnEnded()
         this.retractFailure(p)
         this.settle(false)
         this.add({ kind: "turn_stopped", id: `stopped:${raw.seq}`, at })
         return
       case "turn_interrupted":
         this.turnOpen = false
+        this.turnEnded()
         this.retractFailure(p)
         this.settle(true)
         this.add({ kind: "turn_interrupted", id: `interrupted:${raw.seq}`, at })
@@ -595,6 +682,7 @@ class Builder {
       case "session_state":
         if (p.state === "stopped") {
           this.turnOpen = false
+          this.turnEnded()
           this.settle(false)
           // Its CLI closed: the background tasks still running ended with it.
           if (raw.seq > 0) this.bgtasks = tasksClosed(this.bgtasks)
@@ -629,6 +717,14 @@ class Builder {
         return this.linkTask(str(p.task_id))
       case "bgtask_ended":
         return this.taskEnded(p, at)
+      case "context": {
+        // Recorded or live, the latest one received counts.
+        const context = contextFromPayload(p)
+        if (context) this.context = context
+        return
+      }
+      case "sdk_notice":
+        return this.sdkNotice(p, raw.seq, at)
       default:
         // Progress, notices and kinds this view doesn't know.
         return
@@ -645,6 +741,11 @@ class Builder {
    */
   private turnFailed(p: Json, seq: number, at: string) {
     const result = str(p.result).trim()
+    // The CLI's own message, hidden as a notice's row says it already.
+    if (result !== "" && this.internal.hiddenErrors.includes(result)) {
+      this.internal.failedTurn = { turnNo: this.turnNo, lineId: null, textId: null }
+      return
+    }
     let textId: string | null = null
     const { order } = this.internal
     for (let i = order.length - 1; i >= 0; i--) {
@@ -667,6 +768,117 @@ class Builder {
       this.add({ kind: "turn_error", id: lineId, at, message })
     }
     this.internal.failedTurn = { turnNo: this.turnNo, lineId, textId }
+  }
+
+  /** What lasts only while a turn runs ends with it (or as the next one starts). */
+  private turnEnded() {
+    this.activity = null
+    this.internal.compaction = null
+    this.internal.hideSynthetic = false
+  }
+
+  /**
+   * An SDK message the worker forwarded (KIND_SDK_NOTICE). Live ones tell
+   * what the running turn does; recorded ones are rows of the conversation.
+   * Any of them may take messages back first (`retracted_message_uuids`).
+   * One this client doesn't know is skipped.
+   */
+  private sdkNotice(p: Json, seq: number, at: string) {
+    this.retract(retractedUuids(p))
+    const notice = readNotice(p)
+    switch (notice.type) {
+      case "status":
+        if (notice.compacting) this.activity = { kind: "compacting" }
+        else if (this.activity?.kind === "compacting") this.activity = null
+        return
+      case "api_retry": {
+        const { type: _, ...retry } = notice
+        this.activity = { kind: "retry", ...retry }
+        return
+      }
+      case "unknown":
+        return skippedNotice(notice.key)
+      case "none":
+        return
+    }
+    // The rest are rows, and only of what was recorded.
+    if (seq <= 0) return
+    this.activity = null
+    const uuid = str(p.uuid)
+    const id = `notice:${uuid || seq}`
+    switch (notice.type) {
+      case "compact_boundary":
+        this.add({
+          kind: "compaction",
+          id,
+          at,
+          manual: notice.manual,
+          preTokens: notice.preTokens,
+          postTokens: notice.postTokens,
+          summary: "",
+          commandOutput: "",
+        })
+        this.internal.compaction = id
+        return
+      case "informational":
+        if (notice.text.trim() !== "") this.add({ kind: "cli_notice", id, at, text: notice.text })
+        return
+      case "model_switch": {
+        const { type: _, ...change } = notice
+        this.add({ kind: "model_switch", id, at, ...change })
+        return
+      }
+      // Only the main thread's notice says the main thread's next
+      // synthetic message: a subagent's ends the subagent's response.
+      case "model_refusal":
+        this.add({ kind: "model_refusal", id, at, originalModel: notice.originalModel, category: notice.category })
+        if (!isSubagent(p)) this.internal.hideSynthetic = true
+        return
+      case "rate_limit": {
+        const { type: _, ...limit } = notice
+        this.add({ kind: "rate_limit", id, at, ...limit })
+        if (notice.status === "rejected" && !isSubagent(p)) this.internal.hideSynthetic = true
+        return
+      }
+    }
+  }
+
+  /**
+   * Takes messages back out of the view by their SDK uuids: their blocks
+   * and notes go; a tool call whose result alone was taken back stays, as
+   * a call without a result (settled when its turn is over). Uuids the view
+   * doesn't know, or took back already, change nothing.
+   */
+  private retract(uuids: readonly string[]) {
+    const ids = new Set<string>()
+    const results: string[] = []
+    for (const uuid of uuids) {
+      for (const id of [...(this.internal.uuids.get(uuid) ?? []), `note:${uuid}`]) {
+        if (id.startsWith(RESULT_OF)) results.push(id.slice(RESULT_OF.length))
+        else if (this.internal.byId.has(id)) ids.add(id)
+      }
+      this.internal.uuids.delete(uuid)
+    }
+    this.remove(ids)
+    for (const id of results) {
+      const call = this.get(id)
+      if (call?.kind !== "tool_call") continue
+      const pending: ToolCallEvent = {
+        ...call,
+        status: "running",
+        output: undefined,
+        error: undefined,
+        interruption: undefined,
+        agentText: undefined,
+      }
+      this.put(this.turnOpen ? pending : settleEvents([pending], "no_result")[0])
+    }
+  }
+
+  /** Notes that `ids` are view events made of the SDK message `uuid`. */
+  private madeOf(uuid: string, ids: readonly string[]) {
+    if (uuid === "" || ids.length === 0) return
+    this.internal.uuids.set(uuid, [...(this.internal.uuids.get(uuid) ?? []), ...ids])
   }
 
   /**
@@ -869,11 +1081,18 @@ class Builder {
     const useResult = isObject(p.tool_use_result) ? p.tool_use_result : {}
     const taskId = results.length === 1 ? str(useResult.backgroundTaskId) : ""
     for (const block of results) this.toolResult(block, stopped, taskId)
-    if (results.length > 0) return
+    if (results.length > 0) {
+      this.madeOf(
+        str(p.uuid),
+        results.map((block) => RESULT_OF + toolEventId(str(block.tool_use_id))),
+      )
+      return
+    }
+    const note = str(p.circus_note)
+    if (!note && this.foldIntoCompaction(p, content)) return
     // What the worker tells the agent (recovery, notices, gaps) is a note.
     // An unmarked message is neither: the user's own messages enter the
     // view as INPUT_ACCEPTED.
-    const note = str(p.circus_note)
     if (!note && p.isSynthetic !== true) return
     // Not shown, but still one of the notes delivered with the next input.
     if (hiddenNotes.has(note)) {
@@ -913,6 +1132,28 @@ class Builder {
       text: ledgerNotes.has(note) ? withoutLedgerMarker(text) : text,
     })
     this.internal.notesBefore = [...notesBefore, id]
+  }
+
+  /**
+   * After a compaction's boundary, the summary the CLI goes on from (the
+   * first synthetic user message) and its answer to a typed /compact (a
+   * message that is all `<local-command-stdout>`) are part of the
+   * compaction's row, not rows of their own. True when `content` went there.
+   */
+  private foldIntoCompaction(p: Json, content: unknown): boolean {
+    const row = this.internal.compaction ? this.get(this.internal.compaction) : undefined
+    if (row?.kind !== "compaction") return false
+    const text = noteText(content)
+    const output = localCommandOutput(text)
+    if (output !== null) {
+      this.put({ ...row, commandOutput: row.commandOutput ? `${row.commandOutput}\n${output}` : output })
+      return true
+    }
+    if (p.isSynthetic === true && row.summary === "") {
+      this.put({ ...row, summary: text })
+      return true
+    }
+    return false
   }
 
   /**
@@ -1033,6 +1274,17 @@ class Builder {
   private assistant(p: Json, at: string, ts: number) {
     if (isSubagent(p)) return
     const message = isObject(p.message) ? p.message : {}
+    if (this.internal.hideSynthetic) {
+      this.internal.hideSynthetic = false
+      // The CLI's own text of what the notice's row says.
+      if (message.model === SYNTHETIC_MODEL) {
+        this.internal.hiddenErrors = [...this.internal.hiddenErrors, contentText(message.content).trim()]
+        return
+      }
+    }
+    // Claude goes on: what follows is no longer part of a compaction.
+    this.internal.compaction = null
+    const uuid = str(p.uuid)
     const messageId = str(message.id)
     const blocks = Array.isArray(message.content) ? message.content : []
     const aborted = p.aborted === true
@@ -1049,6 +1301,7 @@ class Builder {
           const event: AssistantTextEvent = { kind: "assistant_text", id: blockId, at, text: str(block.text) }
           if (aborted) event.unsaved = true
           this.add(event)
+          this.madeOf(uuid, [blockId])
           break
         }
         case "thinking": {
@@ -1059,11 +1312,13 @@ class Builder {
           if (ms !== undefined) event.durationSeconds = seconds(ms)
           else if (startedAt !== undefined) event.durationSeconds = seconds(ts - startedAt)
           this.add(event)
+          this.madeOf(uuid, [blockId])
           break
         }
         case "tool_use": {
           if (streamed) this.remove(new Set([blockId]))
           const id = toolEventId(str(block.id))
+          this.madeOf(uuid, [id])
           const questions = block.name === ASK_USER_QUESTION ? parseQuestions(block.input) : null
           const existing = this.get(id)
           if (existing) {

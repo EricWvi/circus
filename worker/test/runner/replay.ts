@@ -297,6 +297,12 @@ export class ReplayQuery {
     }
   }
 
+  context?: (opts: { detail: string }) => unknown;
+
+  async getContextUsage(opts: { detail: string }): Promise<unknown> {
+    return this.context?.(opts);
+  }
+
   async supportedModels(): Promise<ModelInfo[]> {
     this.modelCalls++;
     this.#notify();

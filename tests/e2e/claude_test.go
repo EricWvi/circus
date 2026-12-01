@@ -71,7 +71,19 @@ func durableUntil(t *testing.T, w *sessionWatch, match func(*pb.SessionEvent) bo
 	w.within(eventWait, func() {
 		w.until(func(e *pb.SessionEvent) bool { return !e.GetEphemeral() && match(e) })
 	})
-	return w.durable[start:]
+	return conversationEvents(w.durable[start:])
+}
+
+// Context snapshots complete asynchronously and may arrive across an input or
+// approval boundary. Turn assertions address conversation events by position.
+func conversationEvents(events []*pb.SessionEvent) []*pb.SessionEvent {
+	var out []*pb.SessionEvent
+	for _, e := range events {
+		if e.GetKind() != pb.SessionEvent_KIND_CONTEXT {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func kinds(events []*pb.SessionEvent) []string {
@@ -296,7 +308,7 @@ func TestClaudeMergeAndNow(t *testing.T) {
 	})
 	must(t, os.WriteFile(filepath.Join(s.dir, "go.txt"), nil, 0o600))
 	durableUntil(t, w, func(e *pb.SessionEvent) bool { return e.GetKind() == pb.SessionEvent_KIND_RESULT })
-	events := w.durable
+	events := conversationEvents(w.durable)
 	if got := strings.Join(kinds(events), " "); got != "INPUT_ACCEPTED TURN_STARTED USER ASSISTANT INPUT_ACCEPTED USER USER ASSISTANT RESULT" {
 		t.Fatalf("merged turn events: %s", got)
 	}
@@ -328,9 +340,10 @@ func TestClaudeMergeAndNow(t *testing.T) {
 		return results == 2
 	})
 	compareBeforeNext(t, "now", w)
-	checkAbortedResult(t, w.durable[5], "success", "aborted_streaming", false)
-	if eventString(t, w.durable[8], "uuid") != now.GetInputId() || eventString(t, w.durable[10], "result") != "Handled right now." {
-		t.Fatalf("NOW turn: %v / %v", w.durable[8], w.durable[10])
+	events = conversationEvents(w.durable)
+	checkAbortedResult(t, events[5], "success", "aborted_streaming", false)
+	if eventString(t, events[8], "uuid") != now.GetInputId() || eventString(t, events[10], "result") != "Handled right now." {
+		t.Fatalf("NOW turn: %v / %v", events[8], events[10])
 	}
 	if state := sess.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); state.GetTurnCount() != 2 {
 		t.Fatalf("after NOW: %v", state)
@@ -413,7 +426,7 @@ func TestClaudeInterruptAndStop(t *testing.T) {
 	streamed(t, w, streaming)
 	interrupt(sess)
 	until(w, pb.SessionEvent_KIND_TURN_STOPPED)
-	events := w.durable
+	events := conversationEvents(w.durable)
 	compareBeforeNext(t, "interrupt", w)
 	checkAbortedResult(t, events[5], "error_during_execution", "aborted_streaming", true)
 	if !strings.Contains(events[4].GetPayloadJson(), "[Request interrupted by user]") {
@@ -440,7 +453,7 @@ func TestClaudeInterruptAndStop(t *testing.T) {
 	}
 	interrupt(sess)
 	until(w, pb.SessionEvent_KIND_TURN_STOPPED)
-	events = w.durable
+	events = conversationEvents(w.durable)
 	compareBeforeNext(t, "interrupt_tool", w)
 	checkToolPair(t, events[3], events[4], "Bash", true)
 	checkResult(t, events[6], "error_during_execution", "aborted_tools", true)

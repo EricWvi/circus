@@ -26,16 +26,12 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestFakeWorkerSessions(t *testing.T) {
-	h := newHarness(t)
-	api, project := browserSessionAPI(t, h)
+func startScriptedWorker(t *testing.T, h *harness, clk clock.Clock) context.CancelFunc {
 	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
 	done := make(chan error, 1)
-	gate := interruptClock{entered: make(chan struct{}, 1), release: make(chan struct{})}
 	go func() {
 		done <- fakeworker.Run(ctx, fakeworker.Options{
-			Credential: h.worker, MaxSessions: 1, StreamDelay: 40 * time.Millisecond, Clock: gate,
+			Credential: h.worker, MaxSessions: 1, StreamDelay: 40 * time.Millisecond, Clock: clk,
 			Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		})
 	}()
@@ -46,23 +42,62 @@ func TestFakeWorkerSessions(t *testing.T) {
 		}
 	})
 
-	open := func(t *testing.T) *sessionBrowser {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
-		t.Cleanup(cancel)
-		res, err := api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: project, Config: sessionConfig()}))
-		must(t, err)
-		s := &sessionBrowser{t: t, ctx: ctx, api: api, id: res.Msg.GetSession().GetSessionId()}
-		t.Cleanup(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), testwait.Timeout)
-			defer cancel()
-			_, err := api.StopSession(ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: s.id}))
-			if connect.CodeOf(err) != connect.CodeNotFound {
-				must(t, err)
-			}
-		})
-		return s
+	return cancel
+}
+
+func openFakeSession(t *testing.T, api circusv1connect.SessionServiceClient, project string) *sessionBrowser {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	t.Cleanup(cancel)
+	res, err := api.CreateSession(ctx, connect.NewRequest(&pb.CreateSessionRequest{ClientRequestId: uuid.NewString(), ProjectId: project, Config: sessionConfig()}))
+	must(t, err)
+	s := &sessionBrowser{t: t, ctx: ctx, api: api, id: res.Msg.GetSession().GetSessionId()}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), testwait.Timeout)
+		defer cancel()
+		_, err := api.StopSession(ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: s.id}))
+		if connect.CodeOf(err) != connect.CodeNotFound {
+			must(t, err)
+		}
+	})
+	return s
+}
+
+func TestFakeWorkerContextReplay(t *testing.T) {
+	h := newHarness(t)
+	api, project := browserSessionAPI(t, h)
+	startScriptedWorker(t, h, fakeworker.RecordingClock{Fake: clock.New()})
+	s := openFakeSession(t, api, project)
+	w := s.watch(0)
+	w.expect(pb.SessionEvent_KIND_UNSPECIFIED)
+	s.send("hello", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	result := w.until(durableContains(pb.SessionEvent_KIND_RESULT, "You said"))
+	context := w.expect(pb.SessionEvent_KIND_CONTEXT)
+	s.send("/fake compact", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	boundary := w.until(func(e *pb.SessionEvent) bool {
+		return !e.GetEphemeral() && (e.GetKind() == pb.SessionEvent_KIND_SDK_NOTICE || e.GetKind() == pb.SessionEvent_KIND_RESULT)
+	})
+	if !durableContains(pb.SessionEvent_KIND_SDK_NOTICE, "compact_boundary")(boundary) {
+		t.Fatalf("expected compaction boundary, got %v", boundary.GetKind())
 	}
+	if result.GetSeq() >= context.GetSeq() || context.GetSeq() >= boundary.GetSeq() {
+		t.Fatal("context or boundary out of order")
+	}
+	replay := s.watch(result.GetSeq())
+	if got := replay.expect(pb.SessionEvent_KIND_CONTEXT); !proto.Equal(got, context) {
+		t.Fatal("context changed on replay")
+	}
+	if got := replay.until(durableContains(pb.SessionEvent_KIND_SDK_NOTICE, "compact_boundary")); !proto.Equal(got, boundary) {
+		t.Fatal("boundary changed on replay")
+	}
+}
+
+func TestFakeWorkerSessions(t *testing.T) {
+	h := newHarness(t)
+	api, project := browserSessionAPI(t, h)
+	gate := interruptClock{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	cancel := startScriptedWorker(t, h, gate)
+	open := func(t *testing.T) *sessionBrowser { return openFakeSession(t, api, project) }
 
 	t.Run("stream and replay", func(t *testing.T) {
 		s := open(t)
@@ -103,6 +138,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 			t.Fatalf("streamed %d deltas: %q", n, chunks.String())
 		}
 		watch.expect(pb.SessionEvent_KIND_RESULT)
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 		must(t, watch.stream.Close())
 
@@ -128,6 +164,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		checkToolPair(t, toolUse, result, "Bash", false, "fake-bash", h.dir)
 		watch.expect(pb.SessionEvent_KIND_ASSISTANT)
 		watch.expect(pb.SessionEvent_KIND_RESULT)
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 
 		must(t, os.WriteFile(filepath.Join(h.dir, "read.txt"), []byte("from a real file\n"), 0o600))
@@ -137,6 +174,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		checkToolPair(t, toolUse, result, "Read", false, "from a real file")
 		watch.expect(pb.SessionEvent_KIND_ASSISTANT)
 		watch.expect(pb.SessionEvent_KIND_RESULT)
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	})
 
@@ -157,6 +195,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		}
 		watch.expect(pb.SessionEvent_KIND_ASSISTANT)
 		watch.until(contains(pb.SessionEvent_KIND_RESULT, "I need approval"))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 		list, err := api.ListApprovals(s.ctx, connect.NewRequest(&pb.ListApprovalsRequest{SessionId: s.id}))
 		must(t, err)
@@ -190,6 +229,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		checkToolPair(t, retry, result, "Bash", false, "approved-bash")
 		watch.expect(pb.SessionEvent_KIND_ASSISTANT)
 		watch.expect(pb.SessionEvent_KIND_RESULT)
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	})
 
@@ -201,6 +241,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		original := watch.until(durableContains(pb.SessionEvent_KIND_ASSISTANT, `"type":"tool_use"`))
 		pending := watch.until(contains(pb.SessionEvent_KIND_APPROVAL_PENDING, "merged-approval"))
 		watch.until(contains(pb.SessionEvent_KIND_RESULT, "I need approval"))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 
 		s.send("/fake slow 2", pb.InputPriority_INPUT_PRIORITY_NORMAL)
@@ -227,6 +268,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		checkToolPair(t, retry, watch.expect(pb.SessionEvent_KIND_USER), "Bash", false, "merged-approval")
 		watch.expect(pb.SessionEvent_KIND_ASSISTANT)
 		watch.expect(pb.SessionEvent_KIND_RESULT)
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		if state := s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); state.GetTurnCount() != 2 {
 			t.Fatalf("approval created a separate turn: %v", state)
 		}
@@ -239,6 +281,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		s.send("/fake approve touch denied.txt", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 		pending := watch.until(contains(pb.SessionEvent_KIND_APPROVAL_PENDING, "denied.txt"))
 		watch.until(contains(pb.SessionEvent_KIND_RESULT, "I need approval"))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 		_, err := api.ResolveApproval(s.ctx, connect.NewRequest(&pb.ResolveApprovalRequest{
 			ApprovalId: eventString(t, pending, "approval_id"), Approve: false,
@@ -263,6 +306,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 			t.Fatalf("unexpected user input: %v", e)
 		}
 		watch.until(contains(pb.SessionEvent_KIND_RESULT, "still ready"))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 	})
 
 	t.Run("interrupt and now", func(t *testing.T) {
@@ -279,6 +323,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 			t.Fatalf("interrupt annotation: %v", annotation)
 		}
 		checkAbortedResult(t, watch.expect(pb.SessionEvent_KIND_RESULT), "error_during_execution", "aborted_streaming", true)
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		boundary := watch.expect(pb.SessionEvent_KIND_TURN_STOPPED)
 		if eventString(t, boundary, "turn_no") != "1" {
 			t.Fatalf("interrupt boundary: %v", boundary)
@@ -291,6 +336,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		watch.expect(pb.SessionEvent_KIND_INPUT_ACCEPTED)
 		text := checkAbortedText(t, delta, watch.expect(pb.SessionEvent_KIND_ASSISTANT))
 		result := watch.expect(pb.SessionEvent_KIND_RESULT)
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		checkAbortedResult(t, result, "success", "aborted_streaming", false)
 		if eventString(t, result, "result") != text {
 			t.Fatalf("NOW result did not preserve %q: %v", text, result)
@@ -305,6 +351,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 			t.Fatalf("replacement input: %v", delivered)
 		}
 		watch.until(contains(pb.SessionEvent_KIND_RESULT, "right now"))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	})
 
@@ -331,6 +378,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		checkToolPair(t, use, watch.expect(pb.SessionEvent_KIND_USER), "Bash", true, "this call was stopped while running")
 		watch.until(contains(pb.SessionEvent_KIND_USER, "[Request interrupted by user for tool use]"))
 		checkAbortedResult(t, watch.expect(pb.SessionEvent_KIND_RESULT), "error_during_execution", "aborted_tools", true)
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		watch.expect(pb.SessionEvent_KIND_TURN_STOPPED)
 		row, err := h.st.GetCall(s.ctx, id)
 		must(t, err)
@@ -345,6 +393,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		watch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
 		s.send(strings.Repeat("usage before the crash ", 64), pb.InputPriority_INPUT_PRIORITY_NORMAL)
 		costBefore := resultCost(t, watch.until(contains(pb.SessionEvent_KIND_RESULT, "usage before the crash")))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 		s.send("/fake crash", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 		watch.until(contains(pb.SessionEvent_KIND_USER, "/fake crash"))
@@ -360,6 +409,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 			t.Fatalf("input after the crash: %v", e)
 		}
 		costAfter := resultCost(t, watch.until(contains(pb.SessionEvent_KIND_RESULT, "after the crash")))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		if costAfter <= costBefore {
 			t.Fatalf("cumulative cost failed to advance across worker boots: before %g, after %g", costBefore, costAfter)
 		}
@@ -378,6 +428,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		must(t, err)
 		watch.expect(pb.SessionEvent_KIND_ASSISTANT)
 		watch.expect(pb.SessionEvent_KIND_RESULT)
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		after, err := h.st.GetLease(s.ctx, s.id)
 		must(t, err)
 		if before.ConnID == "" || after.ConnID == "" || before.ConnID == after.ConnID ||
@@ -414,6 +465,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		watch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
 		s.send("/fake break", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 		watch.until(contains(pb.SessionEvent_KIND_RESULT, "transcript mirror failure"))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_BROKEN, pb.TurnOutcome_TURN_OUTCOME_ERROR)
 		next := s.send("/fake error", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 		_, err := api.RecoverSession(s.ctx, connect.NewRequest(&pb.RecoverSessionRequest{SessionId: s.id, AcceptTranscriptGap: true}))
@@ -426,6 +478,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 			t.Fatalf("input after recovery: %v", e)
 		}
 		watch.until(contains(pb.SessionEvent_KIND_RESULT, "scripted worker error"))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_ERROR)
 		row, err := h.st.GetSession(s.ctx, s.id, time.Now().UnixMilli())
 		must(t, err)
@@ -439,6 +492,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 			t.Fatalf("repeated gap reminder: %v", e)
 		}
 		watch.until(contains(pb.SessionEvent_KIND_RESULT, "after accepting the gap"))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	})
 
@@ -455,6 +509,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		watch.expect(pb.SessionEvent_KIND_USER)                   // Bash returned the background job.
 		watch.expect(pb.SessionEvent_KIND_ASSISTANT)
 		watch.expect(pb.SessionEvent_KIND_RESULT)
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		// The task's end comes before the turn that delivers its notice.
 		if ended := watch.expect(pb.SessionEvent_KIND_BGTASK_ENDED); eventString(t, ended, "task_id") != eventString(t, task, "task_id") ||
 			eventString(t, ended, "status") != "completed" {
@@ -476,6 +531,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 			t.Fatalf("expected a successful job: %v", notice)
 		}
 		watch.expect(pb.SessionEvent_KIND_RESULT)
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		if state := s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); state.GetTurnCount() != 2 {
 			t.Fatalf("missing job notification turn: %v", state)
 		}
@@ -526,6 +582,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		watch.expect(pb.SessionEvent_KIND_USER)
 		watch.until(contains(pb.SessionEvent_KIND_NOTIFICATION_DELIVERED, `"state":"killed"`))
 		watch.expect(pb.SessionEvent_KIND_RESULT)
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		// The request ended with the task.
 		_, err = api.StopBackgroundTask(s.ctx, connect.NewRequest(&pb.StopBackgroundTaskRequest{SessionId: s.id, TaskId: id}))
 		if connect.CodeOf(err) != connect.CodeNotFound {
@@ -540,6 +597,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		s.send("/fake job for i in $(seq 1 3000); do echo tick-$i; sleep 0.1; done", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 		started := watch.until(durableContains(pb.SessionEvent_KIND_BGTASK_STARTED, `"task_type":"local_bash"`))
 		watch.until(contains(pb.SessionEvent_KIND_RESULT, "started a background job"))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		_, err := api.StopSession(s.ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: s.id}))
 		must(t, err)
 		ended := watch.until(durableContains(pb.SessionEvent_KIND_BGTASK_ENDED, `"task_id":"`+eventString(t, started, "task_id")+`"`))
@@ -556,6 +614,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		s.send("/fake job while [ ! -e release-never ]; do sleep 0.05; done", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 		started := watch.until(durableContains(pb.SessionEvent_KIND_BGTASK_STARTED, `"task_type":"local_bash"`))
 		watch.until(contains(pb.SessionEvent_KIND_RESULT, "started a background job"))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		// A failed turn releases the lease with ERROR.
 		s.send("/fake error", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 		ended := watch.until(durableContains(pb.SessionEvent_KIND_BGTASK_ENDED, `"task_id":"`+eventString(t, started, "task_id")+`"`))
@@ -581,6 +640,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		watch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
 		s.send("/fake job while [ ! -e job-go ]; do sleep 0.02; done", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 		watch.until(contains(pb.SessionEvent_KIND_RESULT, "started a background job"))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 		s.send("/fake slow 16", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 		watch.until(contains(pb.SessionEvent_KIND_ASSISTANT, `"type":"text_delta"`))
@@ -599,6 +659,7 @@ func TestFakeWorkerSessions(t *testing.T) {
 		watch.until(contains(pb.SessionEvent_KIND_TURN_STOPPED, `"turn_no":"2"`))
 		watch.until(contains(pb.SessionEvent_KIND_NOTIFICATION_DELIVERED, `"state":"exited"`))
 		watch.expect(pb.SessionEvent_KIND_RESULT)
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		if state := s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); state.GetTurnCount() != 3 {
 			t.Fatalf("missing notification turn after interrupt: %v", state)
 		}
@@ -622,9 +683,11 @@ func TestFakeWorkerSessions(t *testing.T) {
 		// The text block is durable before its stream ends.
 		watch.until(contains(pb.SessionEvent_KIND_ASSISTANT, `"type":"message_delta"`))
 		watch.until(contains(pb.SessionEvent_KIND_RESULT, "/fake think"))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 		s.send("/fake error", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 		watch.until(contains(pb.SessionEvent_KIND_RESULT, `"subtype":"error_during_execution"`))
+		watch.expect(pb.SessionEvent_KIND_CONTEXT)
 		s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_ERROR)
 	})
 	t.Run("shutdown flushes and releases with capacity one", func(t *testing.T) {
@@ -773,6 +836,9 @@ func (w *sessionWatch) next() *pb.SessionEvent {
 	}
 	w.seq = e.GetSeq()
 	w.durable = append(w.durable, e)
+	if e.GetKind() == pb.SessionEvent_KIND_CONTEXT {
+		return e
+	}
 	pending := w.atNextDurable
 	w.atNextDurable = nil
 	for _, f := range pending {

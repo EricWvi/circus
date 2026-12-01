@@ -178,6 +178,10 @@ what the Web reducer is tested against; `compareEvents` in
 - The same durable event kinds and streamed SDK events in the same order
   (a run of deltas of one type counts as one; `KIND_QUEUE` events, which
   the control plane publishes on its own timing, are left out).
+- Context snapshots are checked separately because the SDK answers asynchronously.
+  Both workers begin streaming estimates after the first snapshot and
+  deduplicate responses by message ID. The comparison permits a missing
+  snapshot when the SDK read fails or times out.
 - Each event with the same key paths and JSON types as the fake's.
   Enumeration-like values (types, subtypes, stop and terminal reasons,
   notes, tool names, permission decisions, ...) must be equal; ids,

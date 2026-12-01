@@ -6,7 +6,10 @@
 // ("approve" anywhere in it), AskUserQuestion questions when it asks
 // for those ("question" anywhere in it), several calls with thinking
 // between them when it asks to "look around", and background Bash tasks
-// with live output when it mentions "background".
+// with live output when it mentions "background". After each reply it
+// reports the context's usage, and a few words play what only the SDK's
+// notices tell: compaction, API retries, rate limits and refusals (see
+// web/README.md, "Mock sessions").
 
 import { nanoid } from "nanoid"
 
@@ -96,6 +99,10 @@ export interface MockSession {
   ledger?: MockSessionLedger
   /** Its background Bash tasks; missing before the first. */
   bgtasks?: MockBgTask[]
+  /** The tokens of the context the CLI last reported; missing before the first report. */
+  contextTokens?: number
+  /** The model the CLI switched to after a refusal; missing while it runs the session's own. */
+  fallbackModel?: string
 }
 
 /** What a mock background task runs; see `BG_SCRIPTS`. */
@@ -121,6 +128,8 @@ export interface MockSessionTiming {
   chunkMs: number
   /** Between the writes of a background task; `BG_TICK_MS` when unset. */
   bgTickMs?: number
+  /** Between the API retries a message asks for; a second when unset. */
+  retryMs?: number
 }
 
 export const defaultSessionTiming: MockSessionTiming = { stepMs: 400, chunkMs: 120 }
@@ -380,6 +389,43 @@ const failedResult = (text: string, userMessageId: string | undefined) => ({
   api_error_status: 401,
   terminal_reason: "api_error",
 })
+/** A system message of the SDK, as the worker forwards it (KIND_SDK_NOTICE). */
+const sdkSystem = (subtype: string, fields: object) => ({ type: "system", subtype, ...fields, uuid: nanoid(), session_id: "mock" })
+/** A rate_limit_event of the SDK; times in Unix seconds, as the CLI gives them. */
+const rateLimitEvent = (info: object) => ({ type: "rate_limit_event", rate_limit_info: info, uuid: nanoid(), session_id: "mock" })
+/** A user message the CLI wrote itself. */
+const syntheticUser = (content: unknown, extra: object = {}) => ({
+  ...envelope("user", nanoid()),
+  message: { role: "user", content },
+  isSynthetic: true,
+  ...extra,
+})
+/** Claude Code's synthetic assistant message for an API error of the kind `error`. */
+const syntheticError = (text: string, error: string, stopReason: string, userMessageId?: string) => {
+  const message = assistantMessage(`msg_${nanoid()}`, textBlock(text), false, userMessageId)
+  return { ...message, message: { ...message.message, model: "<synthetic>", stop_reason: stopReason }, error }
+}
+/** The result of a turn a synthetic error ended: an error, though its subtype says success. */
+const syntheticResult = (text: string, userMessageId: string | undefined, stopReason: string) => ({
+  ...result(text, userMessageId),
+  is_error: true,
+  stop_reason: stopReason,
+})
+const COMPACT_SUMMARY =
+  "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n" +
+  "Summary:\n1. Primary Request and Intent:\n   The user is trying out the mock session: short scripted replies, one Bash call each.\n\n" +
+  "2. Current Work:\n   Nothing is under way; the last reply ran `git status --short`.\n\n3. Next Step:\n   Wait for the user's next message."
+const REFUSAL_NOTE =
+  "Your response above was stopped by a safety classifier — this is not a tool or API error. The rest of it was withheld, and tool calls in it that had not finished did not run. Do not produce that content again, even reworded."
+/** The model the mock's CLI switches to after a refusal, as the CLI of the time did. */
+const FALLBACK_MODEL = "claude-opus-4-8"
+/** The mock CLI's context window, and where its auto compaction starts. */
+const CONTEXT_WINDOW = 1_000_000
+const COMPACT_AT = 967_000
+/** How much the context grows with each response, and with each turn's end. */
+const RESPONSE_TOKENS = 700
+const TURN_TOKENS = 1_300
+
 const abortFailure = (reason: "aborted_streaming" | "aborted_tools") =>
   `[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=${reason === "aborted_tools" ? "tool_use" : "null"}`
 
@@ -951,6 +997,8 @@ export interface MockSessionHost {
   stopped?(s: MockSession): void
   /** The provider a leased session's lease counts toward (`Session.lease_provider_id`). */
   leaseProviderOf?: LeaseProviderOf
+  /** The model id the session's CLI runs for its model, as its provider resolves it. */
+  resolveModel?(s: MockSession): string
 }
 
 type Live = (event: RawSessionEvent) => void
@@ -988,6 +1036,28 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     new Recorder(s, host.now, (event) => {
       for (const live of watchers.get(s.sessionId) ?? []) live(event)
     })
+
+  /** The model the session's CLI runs: the one it switched to, else its own as its provider resolves it. */
+  const runningModel = (s: MockSession) => s.fallbackModel ?? host.resolveModel?.(s) ?? s.model ?? "opus"
+
+  /**
+   * Reports the context as the worker does (KIND_CONTEXT), `grow` tokens
+   * larger: recorded at a turn's end and after a compaction, live after a
+   * response.
+   */
+  function reportContext(s: MockSession, durable: boolean, grow: number) {
+    s.contextTokens = Math.min(CONTEXT_WINDOW, (s.contextTokens ?? 14_000) + grow)
+    const payload = {
+      model: runningModel(s),
+      selected_model: s.model ?? "opus",
+      used_tokens: s.contextTokens,
+      max_tokens: CONTEXT_WINDOW,
+      compact_at_tokens: COMPACT_AT,
+    }
+    const r = recorder(s)
+    if (durable) r.durable("context", payload)
+    else r.ephemeral("context", payload)
+  }
 
   /** Runs the steps one after another, `stepMs` apart (a step may ask for longer). */
   function schedule(s: MockSession, steps: (() => number | void)[], startedBy?: string) {
@@ -1075,6 +1145,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         r.durable("result", result(reply, undefined))
         s.state = "idle"
         s.lastTurnOutcome = "completed"
+        reportContext(s, true, TURN_TOKENS)
       },
     ])
   }
@@ -1135,6 +1206,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       }),
       () => {
         r.text(text, messageId, false, startedBy)
+        reportContext(s, false, RESPONSE_TOKENS)
         r.ephemeral("assistant", streamEvent(messageId, { type: "content_block_stop", index: 0 }))
         r.ephemeral("assistant", messageDelta(messageId, "end_turn"))
         r.ephemeral("assistant", streamEvent(messageId, { type: "message_stop" }))
@@ -1224,8 +1296,33 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       r.durable("result", result(text, input.inputId))
       s.state = "idle"
       s.lastTurnOutcome = "completed"
+      reportContext(s, true, TURN_TOKENS)
       host.turnEnded?.(s, input.text)
     }
+    /** The turn ends with the CLI's synthetic error `text`, after a notice that said why. */
+    const failWith = (text: string, error: string, stopReason: string) => {
+      r.durable("assistant", syntheticError(text, error, stopReason, input.inputId))
+      r.durable("result", syntheticResult(text, input.inputId, stopReason))
+      s.state = "idle"
+      s.lastTurnOutcome = "error"
+      reportContext(s, true, 0)
+      host.turnEnded?.(s, input.text)
+    }
+    /** The refused start of a response: recorded, then stopped by the safeguards. */
+    const refusedStart = () => {
+      const message = assistantMessage(`msg_${nanoid()}`, textBlock("I can"), false)
+      r.durable("assistant", message)
+      return message.uuid
+    }
+    /** The CLI's line that the safeguards stopped a response, and its note to the model. */
+    const refusalRetry = () => {
+      r.durable("sdk_notice", sdkSystem("informational", {
+        content: `${runningModel(s)}'s safeguards stopped the response above · continuing once with that noted`,
+        level: "notice",
+      }))
+      r.durable("user", syntheticUser([textBlock(REFUSAL_NOTE)], { refused_message_id: "msg_mock_refusal" }))
+    }
+    const contextAsked = /\bcontext (\d+)\b/i.exec(input.text)
     const start = () => {
       r.turnStarted()
       const note = input.approval ? "approval_retry" : input.answer ? "question_answer" : undefined
@@ -1331,6 +1428,152 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         },
         ...streamSteps(s, current, "I need your approval to push this branch."),
         finish("I need your approval to push this branch."),
+      ]
+    } else if (contextAsked) {
+      const percent = Math.min(100, Number(contextAsked[1]))
+      steps = [
+        start,
+        ...streamSteps(s, current, `The context is now at ${percent} % of the window.`),
+        () => {
+          // The turn's end adds its share.
+          s.contextTokens = Math.max(0, Math.round((CONTEXT_WINDOW * percent) / 100) - TURN_TOKENS)
+        },
+        finish("Done."),
+      ]
+    } else if (/\bcompact\b/i.test(input.text)) {
+      // As the CLI does for a typed /compact: it compacts before the turn starts.
+      steps = [
+        () => {
+          r.ephemeral("sdk_notice", sdkSystem("status", { status: "compacting" }))
+          return host.timing.stepMs * 5
+        },
+        () => {
+          r.ephemeral("sdk_notice", sdkSystem("status", { status: null, compact_result: "success" }))
+        },
+        start,
+        () => {
+          const pre = s.contextTokens ?? 14_000
+          const post = Math.max(3_000, Math.round(pre * 0.19))
+          r.durable("sdk_notice", sdkSystem("compact_boundary", {
+            compact_metadata: { trigger: "manual", pre_tokens: pre, post_tokens: post, cumulative_dropped_tokens: pre - post, duration_ms: 4286 },
+          }))
+          r.durable("user", syntheticUser(COMPACT_SUMMARY, { isReplay: false }))
+          r.durable("user", {
+            ...envelope("user", nanoid()),
+            message: { role: "user", content: "<local-command-stdout>Compacted </local-command-stdout>" },
+            isReplay: true,
+          })
+          s.contextTokens = post
+          reportContext(s, true, 0)
+        },
+        finish(""),
+      ]
+    } else if (/\bretry\b/i.test(input.text)) {
+      steps = [
+        start,
+        ...[1, 2, 3].map((attempt) => () => {
+          r.ephemeral("sdk_notice", sdkSystem("api_retry", {
+            attempt,
+            max_retries: 10,
+            retry_delay_ms: 1000,
+            error_status: 529,
+            error: "overloaded",
+          }))
+          return host.timing.retryMs ?? 1000
+        }),
+        ...streamSteps(s, current, "The API answered on the fourth try."),
+        finish("The API answered on the fourth try."),
+      ]
+    } else if (/\bratelimit\b/i.test(input.text)) {
+      steps = [
+        start,
+        () => {
+          const resetsAt = Math.ceil((host.now() + 2 * 60 * MINUTE + 14 * MINUTE) / 1000)
+          r.durable("sdk_notice", rateLimitEvent({
+            status: "rejected",
+            resetsAt,
+            rateLimitType: "five_hour",
+            isUsingOverage: false,
+            unifiedWindows: { five_hour: { utilization: 1, resetsAt, status: "rejected" } },
+          }))
+          // The CLI's text names the worker's time zone; the view shows the event's time instead.
+          failWith("You've hit your 5-hour limit · resets 11:29am (Asia/Shanghai)", "rate_limit", "stop_sequence")
+        },
+      ]
+    } else if (/\bratewarn\b/i.test(input.text)) {
+      steps = [
+        start,
+        () => {
+          const resetsAt = Math.ceil((host.now() + 2 * 60 * MINUTE + 14 * MINUTE) / 1000)
+          r.durable("sdk_notice", rateLimitEvent({
+            status: "allowed_warning",
+            resetsAt,
+            rateLimitType: "five_hour",
+            utilization: 0.9,
+            surpassedThreshold: 0.9,
+            isUsingOverage: false,
+          }))
+        },
+        ...streamSteps(s, current, "Done, though the five-hour window is nearly used up."),
+        finish("Done."),
+      ]
+    } else if (/\bfallback\b/i.test(input.text)) {
+      let refused = ""
+      steps = [
+        start,
+        () => void refusedStart(),
+        refusalRetry,
+        () => {
+          refused = refusedStart()
+        },
+        () => {
+          const original = runningModel(s)
+          s.fallbackModel = FALLBACK_MODEL
+          r.durable("sdk_notice", sdkSystem("model_refusal_fallback", {
+            trigger: "refusal",
+            direction: "retry",
+            scope: "session",
+            original_model: original,
+            fallback_model: FALLBACK_MODEL,
+            request_id: "req_mock_refusal",
+            api_refusal_category: "cyber",
+            api_refusal_explanation: "mock refusal",
+            retracted_message_uuids: [refused],
+            refused_user_message_uuid: input.inputId,
+            content: `${original}'s safeguards flagged this message. Switched to ${FALLBACK_MODEL}.`,
+          }))
+        },
+        ...streamSteps(s, current, "Here is how to go about it."),
+        finish("Here is how to go about it."),
+      ]
+    } else if (/\bdeclined\b/i.test(input.text)) {
+      steps = [
+        start,
+        () => void refusedStart(),
+        () => {
+          const model = runningModel(s)
+          r.durable("sdk_notice", sdkSystem("model_refusal_no_fallback", {
+            original_model: model,
+            request_id: "req_mock_refusal",
+            api_refusal_category: "cyber",
+            api_refusal_explanation: "mock refusal",
+            refused_user_message_uuid: input.inputId,
+            content: "",
+          }))
+          failWith(
+            `API Error: ${model}'s safeguards flagged this message. Our intentionally broad safeguards can sometimes flag legitimate work.`,
+            "invalid_request",
+            "refusal",
+          )
+        },
+      ]
+    } else if (/\brefusal\b/i.test(input.text)) {
+      steps = [
+        start,
+        () => void refusedStart(),
+        refusalRetry,
+        ...streamSteps(s, current, "Here is a safer way to go about it."),
+        finish("Here is a safer way to go about it."),
       ]
     } else {
       steps = [

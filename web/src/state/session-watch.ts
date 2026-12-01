@@ -194,7 +194,9 @@ export function createSessionWatch({
       transcript.workspace === state.transcript.workspace &&
       transcript.queue === state.transcript.queue &&
       transcript.worker === state.transcript.worker &&
-      transcript.bgtasks === state.transcript.bgtasks
+      transcript.bgtasks === state.transcript.bgtasks &&
+      transcript.context === state.transcript.context &&
+      transcript.activity === state.transcript.activity
     const same = sameView && connection === state.connection && gone === state.gone && clockKnown === state.clockKnown
     if (same && stopped === state.stopped) return
     state = { transcript, connection, gone, clockKnown, stopped }

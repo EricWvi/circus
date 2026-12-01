@@ -38,6 +38,7 @@ export const groups = {
     "TestClaudeTextAndTools",
     "TestClaudeWorkerKilled",
     "TestClaudeWorkerKilledDuringBash",
+    "TestFakeWorkerContextReplay",
     "TestFakeWorkerSessions",
     "TestSessionLedgerSnapshots",
   ],

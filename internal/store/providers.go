@@ -170,7 +170,7 @@ type Provider struct {
 	Usage *ProviderUsage
 	// ResolvedModels are the resolved models last reported, those the
 	// provider offered then, in the order of its Models then (see
-	// Resolved); ResolvedAt is when the reporting CLI learned them, 0
+	// Resolved); ResolvedAt is when the control plane received them, 0
 	// until then.
 	ResolvedModels []ResolvedModel
 	ResolvedAt     int64
@@ -179,7 +179,7 @@ type Provider struct {
 // ProviderUsage is a subscription's rate-limit windows as a CLI reported
 // them.
 type ProviderUsage struct {
-	// ObservedAt is when the worker received them (Unix ms), positive.
+	// ObservedAt is when the control plane received them (Unix ms), positive.
 	ObservedAt int64 `json:"observed_at"`
 	// Windows have distinct names, at most MaxUsageWindows.
 	Windows []UsageWindow `json:"windows"`
@@ -352,13 +352,13 @@ type ProviderOps interface {
 	// provider.
 	CountProviderLeases(ctx context.Context, providerID string, now int64) (int, error)
 	// SetProviderUsage stores u (CheckProviderUsage) as the provider's
-	// usage unless the stored one was observed later, and reports whether
+	// usage unless the stored one was received later, and reports whether
 	// it did. UpdatedAt does not move. ErrNotFound for an unknown
 	// provider.
 	SetProviderUsage(ctx context.Context, providerID string, u ProviderUsage) (bool, error)
 	// SetProviderResolvedModels stores those of ms (CheckResolvedModels)
-	// the provider offers (OfferedModels) as its resolved models, learned
-	// at at, replacing the stored ones unless those were learned later, and
+	// the provider offers (OfferedModels) as its resolved models, received
+	// at at, replacing the stored ones unless those were received later, and
 	// reports whether it did. UpdatedAt does not move. ErrNotFound for an
 	// unknown provider.
 	SetProviderResolvedModels(ctx context.Context, providerID string, ms []ResolvedModel, at int64) (bool, error)

@@ -31,7 +31,9 @@ const ITEM_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring/50
  * not offered, when the list lacks it. With no models the trigger says so,
  * and the popover says how to get some. A model a provider's CLI resolved
  * shows by its resolved name ("Opus 5.5"), its model id under it in the
- * list and on hover over the trigger.
+ * list and on hover over the trigger. `runningOther` says the CLI runs
+ * another model than the selection: the trigger keeps the selection, with
+ * a small mark, and says it on hover.
  */
 export function ModelPanel({
   agent,
@@ -40,6 +42,7 @@ export function ModelPanel({
   models,
   disabledReason = null,
   note,
+  runningOther,
   open,
   onOpenChange,
   onModelChange,
@@ -55,6 +58,8 @@ export function ModelPanel({
   disabledReason?: string | null
   /** A line under the choices, such as when a change applies. */
   note?: string
+  /** Set while the CLI runs another model than the selected one: what it runs, in a sentence. */
+  runningOther?: string
   open?: boolean
   onOpenChange?: (open: boolean) => void
   onModelChange: (model: string) => void
@@ -104,8 +109,9 @@ export function ModelPanel({
             type="button"
             disabled={disabledReason !== null}
             aria-label={t("models.triggerLabel", { model: label, effort: effortName(effort) })}
+            aria-describedby={runningOther ? `${id}-running` : undefined}
             data-model-panel-trigger
-            title={current?.modelId}
+            title={runningOther ?? current?.modelId}
             className={cn(
               "flex h-8 max-w-full min-w-0 items-center gap-2 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50 dark:hover:bg-muted/50",
               ITEM_FOCUS,
@@ -114,6 +120,18 @@ export function ModelPanel({
             <AgentMark agent={agent} className="size-3.5" />
             {none && <TriangleAlertIcon className="size-3.5 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden />}
             <span className="truncate">{summary}</span>
+            {runningOther && (
+              <>
+                <span
+                  aria-hidden
+                  className="size-1.5 shrink-0 rounded-full bg-amber-500 dark:bg-amber-400"
+                  data-running-other-model
+                />
+                <span id={`${id}-running`} className="sr-only">
+                  {runningOther}
+                </span>
+              </>
+            )}
           </button>
         </PopoverTrigger>
       </DisabledReason>

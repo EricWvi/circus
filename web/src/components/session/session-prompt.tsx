@@ -25,6 +25,7 @@ export function SessionPrompt({
   onSend,
   onStop,
   tools,
+  context,
   actions,
   draftKey = null,
 }: {
@@ -47,6 +48,8 @@ export function SessionPrompt({
   onStop?: () => void
   /** Controls in the composer's bottom left corner. */
   tools?: ReactNode
+  /** Right of `tools`, kept with the last of them when they wrap (the context ring). */
+  context?: ReactNode
   /** Controls right of `tools`, just left of the submit button. */
   actions?: ReactNode
   /**
@@ -89,7 +92,10 @@ export function SessionPrompt({
           />
         </PromptInputBody>
         <PromptInputFooter>
-          <PromptInputTools className="min-w-0 flex-wrap">{tools}</PromptInputTools>
+          <PromptInputTools className="min-w-0 flex-wrap">
+            {tools}
+            {context}
+          </PromptInputTools>
           <div className="flex shrink-0 items-center gap-1">
             {actions}
             <DisabledReason reason={blocked}>

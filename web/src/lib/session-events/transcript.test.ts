@@ -38,7 +38,8 @@ describe("a streamed text reply", () => {
     expect(done.turnOpen).toBe(false)
     expect(kinds(done)).toEqual(["user_message", "assistant_text"])
     expect(done.events[1]).toEqual({ kind: "assistant_text", id: text.id, at: expect.any(String), text: "You said:\n\n> hello" })
-    expect(done.lastSeq).toBe(5)
+    // The durable context snapshot after the result is the last event.
+    expect(done.lastSeq).toBe(6)
   })
 
   it("shows the user's message as accepted until the worker hands it to the agent", () => {

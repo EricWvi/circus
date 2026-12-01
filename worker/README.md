@@ -312,7 +312,7 @@ replay):
   refreshed it).
 
 View events go to the control plane in PublishEvents batches about every
-100 ms, one batch in flight. A turn's events are acknowledged before its
+100 ms, one batch in flight. Events queued by the end of a turn are acknowledged before its
 ReportTurn ENDED and before the next STARTED; right after STARTED, the
 turn's TURN_STARTED and the USER events of its inputs are flushed at once,
 so a worker that dies early in a turn still leaves them in the view (unless
@@ -371,8 +371,9 @@ the session ends with ERROR.
   plane could send one) is logged and not passed either.
 - What the CLI learns about the provider goes to the control plane as a
   one-way ProviderReport uplink (request_id 0, no reply, no operation
-  slot) carrying the session id, the lease's epoch and when it was learned
-  (`WorkerLink.report`): sent only while the link is connected, never
+  slot) carrying the session id and lease epoch. The control plane stamps
+  usage and model resolution with its own clock upon receipt. Reports are
+  sent over `WorkerLink.report` only while connected, never
   queued, retried or waited for; a report the link cannot take now (not
   connected, its send queue full) is dropped and logged at debug. After
   every CLI start, `supportedModels()` once (it answers without a prompt,
@@ -385,6 +386,18 @@ the session ends with ERROR.
   SDK's types) has windows, each window by its name with its utilization,
   `resetsAt` (Unix seconds) in milliseconds and its status. Entries past
   the protocol's limits are left out (`src/runner/provider-state.ts`).
+- Each result and compaction boundary triggers a local context summary.
+  The read runs independently of turn completion and can finish after ENDED.
+  Each CLI numbers snapshots at request time and live estimates at publication.
+  An answer within ten seconds publishes durable `KIND_CONTEXT` if its ticket
+  is newer than the last published ticket and the CLI and lease can still publish.
+  The newest valid answer by ticket also supplies the window for future estimates,
+  even when its usage event was superseded. Two outstanding SDK reads occupy
+  both slots until they settle. Additional reads are skipped. Both
+  payloads carry the CLI’s actual `model` and the exact `selected_model`
+  passed at launch, including after an SDK fallback.
+  The SDK triage table in `src/runner/triage.ts` also selects the durable
+  and ephemeral `KIND_SDK_NOTICE` messages forwarded to the session view.
 - `PROVIDER_UNAVAILABLE`: no CLI starts; the query is closed and the lease
   released with `PROVIDER`. Fenced, STOPPED and other rejections end the
   session as for any session operation.

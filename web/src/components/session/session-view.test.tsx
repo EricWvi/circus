@@ -2436,3 +2436,148 @@ describe("background tasks", () => {
     expect(screen.getByRole("button", { name: /Ran 2 tool calls/ }).textContent).not.toContain("Running in background")
   })
 })
+
+describe("what the CLI's notices tell", () => {
+  const ring = () => document.querySelector<HTMLElement>("[data-context-ring]")
+  const trigger = () => document.querySelector<HTMLElement>("[data-model-panel-trigger]")!
+
+  it("shows the context's ring once the worker reported it, coloured by how full it is", async () => {
+    await renderSession("/p/circus/s/web-vite")
+    expect(ring()).toBeNull()
+    await type("hello")
+    await advance(5_000)
+    expect(ring()?.getAttribute("aria-label")).toMatch(/^Context \d+%$/)
+    expect(ring()?.dataset.tone).toBe("neutral")
+    await type("context 85")
+    await advance(5_000)
+    expect(ring()?.getAttribute("aria-label")).toBe("Context 85%")
+    expect(ring()?.dataset.tone).toBe("warning")
+    await type("context 96")
+    await advance(5_000)
+    expect(ring()?.dataset.tone).toBe("danger")
+    fireEvent.click(ring()!)
+    await advance(50)
+    expect(document.querySelector("[data-context-tokens]")?.textContent).toBe("960.0k / 1.0M tokens (96%)")
+  })
+
+  it("says the API is retrying while it does, until the reply comes", async () => {
+    await renderSession("/p/circus/s/web-vite")
+    await type("retry please")
+    await advance(250)
+    const line = () => document.querySelector<HTMLElement>('[data-activity="retry"]')
+    expect(line()?.textContent).toBe("API overloaded, retrying (1/10)…")
+    expect(line()?.title).toBe("HTTP 529 · overloaded")
+    expect(screen.queryByText("Working…")).toBeNull()
+    await advance(1_000)
+    expect(line()?.textContent).toBe("API overloaded, retrying (2/10)…")
+    await advance(2_150)
+    expect(line()).toBeNull()
+    await advance(5_000)
+    expect(screen.getByText("The API answered on the fourth try.")).toBeTruthy()
+  })
+
+  it("marks the model button while the CLI runs another model after a fallback", async () => {
+    await renderSession("/p/circus/s/web-vite")
+    await type("hello")
+    await advance(5_000)
+    expect(trigger().querySelector("[data-running-other-model]")).toBeNull()
+    await type("fallback")
+    await advance(5_000)
+    expect(trigger().querySelector("[data-running-other-model]")).not.toBeNull()
+    expect(trigger().title).toBe("Running claude-opus-4-8; the session selected Opus 5.5")
+    // The model button keeps the selection.
+    expect(trigger().textContent).toContain("Opus 5.5")
+    expect(document.querySelector('[data-model-switch="session"]')?.textContent).toBe(
+      "Opus 5.5 declined (cyber); switched to claude-opus-4-8",
+    )
+    // The retracted response is gone; the first refused one stays, as the CLI's line says.
+    expect(screen.getAllByText("I can")).toHaveLength(1)
+  })
+
+  /** web-vite's worker on the subscription, whose models its CLI resolved. */
+  function subscriptionState() {
+    const state = seedState()
+    state.workers.find((w) => w.name === "devbox")!.agents[0].providerId = "provider-claude-max"
+    return state
+  }
+  async function chooseModel(model: string) {
+    fireEvent.click(trigger())
+    await advance(0)
+    fireEvent.click(document.querySelector(`[data-model="${model}"]`)!)
+    await advance(50)
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(50)
+  }
+  const marked = () => trigger().querySelector("[data-running-other-model]") !== null
+
+  it("doesn't mark a model the user just picked while the CLI last reported the one before", async () => {
+    await renderSession("/p/circus/s/web-vite", { state: subscriptionState() })
+    await type("hello")
+    await advance(5_000)
+    expect(marked()).toBe(false)
+    await chooseModel("sonnet")
+    expect(trigger().textContent).toContain("Sonnet 5.5")
+    expect(marked()).toBe(false)
+    // The next CLI runs the pick, and its report says so.
+    await type("hello again")
+    await advance(5_000)
+    expect(marked()).toBe(false)
+  })
+
+  it("shows no mark for a pick made after the last report once the view mounts again", async () => {
+    const { router } = await renderSession("/p/circus/s/web-vite", { state: subscriptionState() })
+    await type("fallback")
+    await advance(5_000)
+    expect(marked()).toBe(true)
+    await chooseModel("sonnet")
+    expect(marked()).toBe(false)
+    await act(() => router.navigate("/p/circus"))
+    await advance(50)
+    expect(screen.getByTestId("elsewhere")).toBeTruthy()
+    await act(() => router.navigate("/p/circus/s/web-vite"))
+    await advance(500)
+    expect(trigger().textContent).toContain("Sonnet 5.5")
+    expect(marked()).toBe(false)
+  })
+
+  it("drops the mark when the user picks a model after a fallback, and marks a fallback under the new pick", async () => {
+    await renderSession("/p/circus/s/web-vite", { state: subscriptionState() })
+    await type("fallback")
+    await advance(5_000)
+    expect(marked()).toBe(true)
+    await chooseModel("sonnet")
+    expect(marked()).toBe(false)
+    await type("fallback")
+    await advance(5_000)
+    expect(marked()).toBe(true)
+    expect(trigger().title).toBe("Running claude-opus-4-8; the session selected Sonnet 5.5")
+  })
+
+  it("shows a compaction as one row, with its summary in it", async () => {
+    await renderSession("/p/circus/s/web-vite")
+    await type("/compact")
+    await advance(300)
+    expect(document.querySelector('[data-activity="compacting"]')?.textContent).toBe("Compacting context…")
+    expect(document.querySelector("[data-queue-reason]")).toBeNull()
+    expect(screen.queryByText("Waiting for a worker to pick this up…")).toBeNull()
+    await advance(5_000)
+    expect(document.querySelector('[data-activity="compacting"]')).toBeNull()
+    const row = document.querySelector("[data-compaction] button")!
+    expect(row.textContent).toMatch(/^Context compacted \(manual\) · .+k → .+k tokens$/)
+    expect(screen.queryByText(/This session is being continued/)).toBeNull()
+    fireEvent.click(row)
+    expect(screen.getByText(/This session is being continued/)).toBeTruthy()
+    expect(screen.getByText("Compacted")).toBeTruthy()
+  })
+
+  it("shows a reached limit as a card, without the CLI's own text", async () => {
+    await renderSession("/p/circus/s/web-vite")
+    await type("ratelimit")
+    await advance(5_000)
+    expect(document.querySelector('[data-rate-limit="rejected"]')?.textContent).toMatch(
+      /^5-hour limit reached · resets at \d\d:\d\d$/,
+    )
+    expect(screen.queryByText(/You've hit your/)).toBeNull()
+    expect(document.querySelector("[data-turn-error]")).toBeNull()
+  })
+})

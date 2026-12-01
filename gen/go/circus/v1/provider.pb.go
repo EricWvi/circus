@@ -223,8 +223,8 @@ type Provider struct {
 	// are dropped. Different workers' CLIs may resolve differently; the last
 	// report wins.
 	ResolvedModels []*ResolvedModel `protobuf:"bytes,16,rep,name=resolved_models,json=resolvedModels,proto3" json:"resolved_models,omitempty"`
-	// Output only: when the CLI that reported resolved_models learned them
-	// (ProviderReport.observed_at_unix_ms); zero until then.
+	// Output only: when the control plane received the report that carried
+	// resolved_models (its own clock); zero until then.
 	ResolvedAtUnixMs int64 `protobuf:"varint,17,opt,name=resolved_at_unix_ms,json=resolvedAtUnixMs,proto3" json:"resolved_at_unix_ms,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
@@ -403,9 +403,9 @@ func (*Provider_Oauth) isProvider_Credential() {}
 // rate_limit_event (its unified windows).
 type ProviderUsage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// When the worker received the event (set from
-	// ProviderReport.observed_at_unix_ms). A report older than the stored one
-	// is ignored.
+	// When the control plane received the report (its own clock, never the
+	// worker's). A report received before the stored one is ignored. Ignored
+	// in a ProviderReport.
 	ObservedAtUnixMs int64 `protobuf:"varint,1,opt,name=observed_at_unix_ms,json=observedAtUnixMs,proto3" json:"observed_at_unix_ms,omitempty"`
 	// At most 16, distinct names, in the order the CLI gave them.
 	Windows       []*ProviderUsage_Window `protobuf:"bytes,2,rep,name=windows,proto3" json:"windows,omitempty"`

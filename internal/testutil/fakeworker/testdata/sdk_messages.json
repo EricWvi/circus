@@ -995,10 +995,10 @@
           "canonicalModel": "claude-sonnet-4-6",
           "contextWindow": 200000,
           "costBasis": "list",
-          "costUSD": 0,
-          "inputTokens": 0,
+          "costUSD": 0.00012,
+          "inputTokens": 25,
           "maxOutputTokens": 64000,
-          "outputTokens": 0,
+          "outputTokens": 3,
           "provider": "firstParty",
           "thinkingTokens": 0,
           "webSearchRequests": 0

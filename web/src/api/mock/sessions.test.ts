@@ -199,7 +199,8 @@ describe("mock sessions", () => {
     const { client } = mock()
     const sent = await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "please approve this" })
     const all = await watchUntil(client, "web-vite", has("result"), sent.eventSeq - 1)
-    const events = all.filter((e) => e.kind !== "unspecified")
+    // The context reports have tests of their own.
+    const events = all.filter((e) => e.kind !== "unspecified" && e.kind !== "context")
     const label = (e: RawSessionEvent) => {
       const p = JSON.parse(e.payloadJson || "null")
       return e.ephemeral ? `${e.kind}:${p.event.type}` : e.kind
@@ -460,7 +461,8 @@ describe("mock background tasks", () => {
     await client.sessions.stopBackgroundTask({ sessionId: s.sessionId, taskId })
     const events = await watchUntil(client, s.sessionId, has("result", 2))
     const after = events.slice(events.findIndex((e) => e.kind === "result") + 1)
-    expect(after.filter((e) => !e.ephemeral).map((e) => e.kind)).toEqual(["bgtask_ended", "turn_started", "user", "assistant", "result"])
+    const recorded = after.filter((e) => !e.ephemeral && e.kind !== "context")
+    expect(recorded.map((e) => e.kind)).toEqual(["bgtask_ended", "turn_started", "user", "assistant", "result"])
     const end = payload(after.find((e) => e.kind === "bgtask_ended")!)
     expect(end).toMatchObject({ task_id: taskId, status: "stopped", summary: "Run the end-to-end suite" })
     expect((end.circus_output as { output: string }).output).toMatch(/\n\[killed\]\n$/)
@@ -513,5 +515,71 @@ describe("mock background tasks", () => {
     const t = view(events)
     expect([...t.bgtasks.byId.values()].at(-1)).toMatchObject({ status: "stopped" })
     expect(events.at(-1)?.kind).toBe("session_state")
+  })
+})
+
+describe("mock SDK notices", () => {
+  const ask = async (text: string, sessionId = "web-vite") => {
+    const { client } = mock()
+    await client.sessions.sendMessage({ sessionId, clientMsgId: "c", text })
+    return view(await watchUntil(client, sessionId, has("result", 2)))
+  }
+  const kindsAfterInput = (t: ReturnType<typeof view>) =>
+    t.events.slice(t.events.findLastIndex((e) => e.kind === "user_message") + 1).map((e) => e.kind)
+
+  it("reports the context after each reply, from about 15k of a 1M window", async () => {
+    const t = await ask("hello")
+    expect(t.context).toEqual({
+      model: "claude-opus-5-5",
+      selectedModel: "opus",
+      usedTokens: expect.any(Number),
+      maxTokens: 1_000_000,
+      compactAtTokens: 967_000,
+    })
+    expect(t.context!.usedTokens).toBeGreaterThan(14_000)
+    expect(t.context!.usedTokens).toBeLessThan(30_000)
+  })
+
+  it("warns near the five-hour limit", async () => {
+    const t = await ask("ratewarn")
+    expect(t.events).toContainEqual(expect.objectContaining({ kind: "rate_limit", status: "allowed_warning", window: "five_hour", percent: 90 }))
+  })
+
+  it("plays a refusal the model gets past: the CLI's line, its note, then the reply", async () => {
+    const t = await ask("refusal")
+    expect(kindsAfterInput(t)).toEqual(["assistant_text", "cli_notice", "note", "assistant_text"])
+  })
+
+  it("plays a refusal without fallback: an error row, the CLI's synthetic error hidden", async () => {
+    const t = await ask("declined")
+    expect(kindsAfterInput(t)).toEqual(["assistant_text", "model_refusal"])
+    expect(t.turnFailureShown).toBe(true)
+  })
+
+  it("plays a fallback: the refused response taken back, the switch, and the context on the other model", async () => {
+    const t = await ask("fallback")
+    expect(kindsAfterInput(t)).toEqual(["assistant_text", "cli_notice", "note", "model_switch", "assistant_text"])
+    expect(t.context?.model).toBe("claude-opus-4-8")
+  })
+})
+
+describe("the mock's typed /compact", () => {
+  it("compacts before its turn starts, as the CLI does", async () => {
+    const { client } = mock()
+    // Watching first: the compaction's status is live only.
+    const before = (await client.sessions.getSession({ sessionId: "web-vite" })).turnCount
+    const watching = watchUntil(client, "web-vite", has("turn_started", 2))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "/compact" })
+    const all = await watching
+    expect(before).toBeGreaterThan(0)
+    // This turn's events, from the message on.
+    const events = all.slice(all.findIndex((e) => e.kind === "input_accepted" && e.payloadJson.includes("/compact")))
+    const label = (e: RawSessionEvent) => {
+      const p = JSON.parse(e.payloadJson || "{}") as { subtype?: string; status?: unknown }
+      return e.kind === "sdk_notice" ? `${p.subtype}:${String(p.status)}` : e.kind
+    }
+    const order = events.map(label).filter((l) => l.startsWith("status:") || l === "turn_started" || l.startsWith("compact_boundary"))
+    expect(order.slice(0, 3)).toEqual(["status:compacting", "status:null", "turn_started"])
   })
 })

@@ -86,7 +86,7 @@ export function isInterruptAnnotation(message: Record<string, unknown>): boolean
 
 /**
  * The view event an SDK message is forwarded as (its view in SDK_MESSAGES),
- * or undefined for messages the view does not show (system/init, status,
+ * or undefined for messages the view does not show (system/init, system/thinking_tokens,
  * lifecycle, ...). The payload is the SDK message JSON unchanged, except
  * that the CLI's annotation of a user's interrupt is marked as the
  * user_interrupt note the fake worker publishes (not when the worker
@@ -144,13 +144,13 @@ export class EventPublisher {
     return this.#bytes;
   }
 
-  add(kind: Kind, payload: object | string, ephemeral = false): void {
-    if (this.#closed || this.#failed !== undefined) return;
-    if (ephemeral && this.#bytes >= HIGH_WATER_BYTES / 2) return;
+  add(kind: Kind, payload: object | string, ephemeral = false): boolean {
+    if (this.#closed || this.#failed !== undefined) return false;
+    if (ephemeral && this.#bytes >= HIGH_WATER_BYTES / 2) return false;
     let json = typeof payload === "string" ? payload : JSON.stringify(payload);
     let bytes = Buffer.byteLength(json);
     if (bytes > MAX_EVENT_BYTES) {
-      if (ephemeral) return;
+      if (ephemeral) return false;
       this.log.warn("session event too large; replaced by an error event", { session_id: this.ops.sessionId, bytes });
       json = JSON.stringify(errorPayload(`A ${Kind[kind]} event of ${bytes} bytes was too large to publish.`));
       kind = Kind.ERROR;
@@ -163,6 +163,7 @@ export class EventPublisher {
       this.#timer = undefined;
       this.#pump();
     }, FLUSH_INTERVAL_MS);
+    return true;
   }
 
   /** Resolves when every event added so far is acknowledged (or consumed as INVALID). */

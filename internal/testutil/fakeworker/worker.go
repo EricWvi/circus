@@ -13,6 +13,11 @@
 //	                        and end the turn; the answers start the next turn,
 //	                        which quotes them.
 //	/fake slow <seconds>    Stretch a streamed reply for testing interruption.
+//	/fake context <percent> Set the context window usage (0 to 100).
+//	/fake compact [auto]    Compact in a separate turn, or during a reply with auto.
+//	/fake retry [n]         Retry an overloaded request 1 to 10 times (default 3).
+//	/fake ratelimit [warning] Reject a request or continue with a usage warning.
+//	/fake refusal [fallback|none] Retry a refusal, switch models, or end in error.
 //	/fake think             Emit a thinking block before replying.
 //	/fake crash             Drop the process mid-turn and return with a new boot.
 //	/fake blip              Drop the link, resume the current boot and finish the turn.
@@ -81,6 +86,7 @@ type Options struct {
 	IdleRelease time.Duration // Defaults to five minutes.
 	StreamDelay time.Duration // Defaults to 100 ms between chunks.
 	Clock       clock.Clock
+	NoticeClock clock.Clock // Compaction, retry and rate-limit simulation. Defaults to Clock.
 	Logger      *slog.Logger
 	// LaunchEnv, when set, receives the reply of the GetLaunchEnv the
 	// worker sends after each acquisition, standing in for a CLI start:
@@ -133,6 +139,9 @@ func Run(ctx context.Context, o Options) error {
 	}
 	if o.Clock == nil {
 		o.Clock = clock.Real{}
+	}
+	if o.NoticeClock == nil {
+		o.NoticeClock = o.Clock
 	}
 	if o.Logger == nil {
 		o.Logger = slog.Default()

@@ -30,7 +30,7 @@ import {
   validatePassword,
 } from "@/api/validation"
 
-import { isEffort } from "@/lib/models"
+import { isEffort, resolvedModel } from "@/lib/models"
 import { sessionPermissionMode } from "@/lib/permission-mode"
 import { seedLedgers } from "@/mock/ledger"
 
@@ -459,6 +459,16 @@ export function createMockBackend({
     now,
     timing: sessionTiming,
     leaseProviderOf,
+    resolveModel(s) {
+      // As its provider's CLI resolves the model; one that never reported
+      // resolves as the owner's other providers' CLIs did (Claude Code's
+      // own aliases are the same everywhere).
+      const model = s.model ?? "opus"
+      const owner = ownerOf(s)
+      const own = state.providers.filter((p) => p.owner === owner)
+      const lease = own.filter((p) => p.providerId === leaseProviderOf(s))
+      return (resolvedModel(model, lease) ?? resolvedModel(model, own))?.modelId ?? model
+    },
     admit(s) {
       // The lease's holder is away: nothing runs until it is back or the lease ends.
       if (s.workerDisconnectedAtUnixMs) return false
@@ -476,7 +486,9 @@ export function createMockBackend({
       const next = { model: model ?? s.model, effort: effort ?? s.effort ?? "" }
       if (next.model === s.model && next.effort === (s.effort ?? "")) return
       Object.assign(s, next)
-      // The next CLI starts with them: a new lease, perhaps on another worker.
+      // The next CLI starts with them, and with its own model again: a new
+      // lease, perhaps on another worker.
+      delete s.fallbackModel
       if (s.leased) {
         clearWorkerDisconnect(s)
         s.leased = false

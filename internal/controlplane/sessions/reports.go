@@ -9,7 +9,6 @@ import (
 	"math"
 	"slices"
 	"sync"
-	"time"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/providers"
@@ -37,13 +36,7 @@ import (
 // provider in this pass, so a pass never spends a store timeout per
 // candidate. The store never moves
 // usage or resolved models back in time, so a part applied late can only
-// be ignored, never overwrite a newer one. A report observed later than
-// MaxReportSkew past the control plane's clock is dropped on receipt: a
-// worker clock running fast must not freeze what the providers show.
-
-// MaxReportSkew is how far past the control plane's clock a report's
-// observation time may be.
-const MaxReportSkew = time.Minute
+// be ignored, never overwrite a newer one. Times are stamped on receipt.
 
 // reportLease names the lease a report part came under, on the connection
 // that sent it.
@@ -54,11 +47,13 @@ type reportLease struct {
 }
 
 type usagePart struct {
+	order uint64
 	lease reportLease
 	usage store.ProviderUsage // ObservedAt is the report's
 }
 
 type modelsPart struct {
+	order  uint64
 	lease  reportLease
 	models []store.ResolvedModel
 	at     int64
@@ -74,36 +69,31 @@ type pendingReport struct {
 // reportWriter holds the pending reports by provider; wake has room for
 // one signal, sent without blocking.
 type reportWriter struct {
-	mu      sync.Mutex
-	pending map[string]*pendingReport
-	wake    chan struct{}
+	// Break ties between reports received within the same millisecond.
+	order     uint64
+	lastStamp int64
+	mu        sync.Mutex
+	pending   map[string]*pendingReport
+	wake      chan struct{}
 }
 
 func newReportWriter() reportWriter {
 	return reportWriter{pending: map[string]*pendingReport{}, wake: make(chan struct{}, 1)}
 }
 
-// add merges u and m (either may be nil) into provider's pending report,
-// each kept unless its session's pending one was observed later, and wakes
-// the writer. It never blocks.
+// add merges the validated parts while Report still holds the receipt lock.
 func (w *reportWriter) add(provider string, u *usagePart, m *modelsPart) {
-	w.mu.Lock()
 	p := w.pending[provider]
 	if p == nil {
 		p = &pendingReport{usage: map[string]*usagePart{}, models: map[string]*modelsPart{}}
 		w.pending[provider] = p
 	}
 	if u != nil {
-		if old := p.usage[u.lease.session]; old == nil || u.usage.ObservedAt >= old.usage.ObservedAt {
-			p.usage[u.lease.session] = u
-		}
+		p.usage[u.lease.session] = u
 	}
 	if m != nil {
-		if old := p.models[m.lease.session]; old == nil || m.at >= old.at {
-			p.models[m.lease.session] = m
-		}
+		p.models[m.lease.session] = m
 	}
-	w.mu.Unlock()
 	select {
 	case w.wake <- struct{}{}:
 	default:
@@ -125,45 +115,45 @@ func (w *reportWriter) take() map[string]*pendingReport {
 // and logged at debug; the others go to the background writer. It never
 // blocks on the store.
 func (c *Conn) Report(r *circusv1.ProviderReport) {
+	if reason := c.receiveReport(r); reason != "" {
+		c.s.log.LogAttrs(context.Background(), slog.LevelDebug, "provider report dropped",
+			slog.String("session_id", r.GetSessionId()), slog.String("reason", reason))
+	}
+}
+
+func (c *Conn) receiveReport(r *circusv1.ProviderReport) string {
 	s := c.s
 	id := r.GetSessionId()
-	drop := func(reason string) {
-		s.log.LogAttrs(context.Background(), slog.LevelDebug, "provider report dropped",
-			slog.String("session_id", id), slog.String("reason", reason))
-	}
-	at := r.GetObservedAtUnixMs()
+	// Stamp and enqueue in one receive order across all connections. The
+	// writer never does I/O while holding this mutex.
+	w := &s.reports
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	at := max(s.nowMs(), w.lastStamp)
+	w.lastStamp = at
+	w.order++
 	switch {
 	case c.bootID == "" || !identifier.Valid(id, false) || r.GetEpoch() == 0 || r.GetEpoch() > math.MaxInt64:
-		drop("invalid session id or epoch")
-		return
-	case at <= 0:
-		drop("no observation time")
-		return
-	case at > s.nowMs()+MaxReportSkew.Milliseconds():
-		drop("observed later than the control plane's clock allows")
-		return
+		return "invalid session id or epoch"
 	case r.GetUsage() == nil && len(r.GetModels()) == 0:
-		drop("neither usage nor models")
-		return
+		return "neither usage nor models"
 	}
 	lease := reportLease{session: id, epoch: int64(r.GetEpoch()), worker: c.workerID, boot: c.bootID, conn: c.id}
 	var u *usagePart
 	if r.GetUsage() != nil {
 		usage, err := providers.StoreUsage(&circusv1.ProviderUsage{ObservedAtUnixMs: at, Windows: r.GetUsage().GetWindows()})
 		if err != nil {
-			drop(err.Error())
-			return
+			return err.Error()
 		}
-		u = &usagePart{lease: lease, usage: usage}
+		u = &usagePart{lease: lease, usage: usage, order: w.order}
 	}
 	var m *modelsPart
 	if len(r.GetModels()) > 0 {
 		models, err := providers.StoreResolved(r.GetModels())
 		if err != nil {
-			drop(err.Error())
-			return
+			return err.Error()
 		}
-		m = &modelsPart{lease: lease, models: models, at: at}
+		m = &modelsPart{lease: lease, models: models, at: at, order: w.order}
 	}
 	s.mu.Lock()
 	e := s.entries[id]
@@ -174,10 +164,10 @@ func (c *Conn) Report(r *circusv1.ProviderReport) {
 	}
 	s.unlock()
 	if !current {
-		drop("not this connection's current lease")
-		return
+		return "not this connection's current lease"
 	}
-	s.reports.add(provider, u, m)
+	w.add(provider, u, m)
+	return ""
 }
 
 // writeReports is the background writer: it applies the pending reports
@@ -191,7 +181,9 @@ func (s *Service) writeReports(ctx context.Context) {
 		case <-s.reports.wake:
 		}
 		for _, p := range s.reports.take() {
-			usage := slices.SortedFunc(maps.Values(p.usage), func(a, b *usagePart) int { return cmp.Compare(b.usage.ObservedAt, a.usage.ObservedAt) })
+			usage := slices.SortedFunc(maps.Values(p.usage), func(a, b *usagePart) int {
+				return cmp.Or(cmp.Compare(b.usage.ObservedAt, a.usage.ObservedAt), cmp.Compare(b.order, a.order))
+			})
 			for _, u := range usage {
 				if !s.applyReport(ctx, u.lease, func(ctx context.Context, tx store.Ops, provider string) error {
 					_, err := tx.SetProviderUsage(ctx, provider, u.usage)
@@ -200,7 +192,7 @@ func (s *Service) writeReports(ctx context.Context) {
 					break
 				}
 			}
-			models := slices.SortedFunc(maps.Values(p.models), func(a, b *modelsPart) int { return cmp.Compare(b.at, a.at) })
+			models := slices.SortedFunc(maps.Values(p.models), func(a, b *modelsPart) int { return cmp.Or(cmp.Compare(b.at, a.at), cmp.Compare(b.order, a.order)) })
 			for _, m := range models {
 				if !s.applyReport(ctx, m.lease, func(ctx context.Context, tx store.Ops, provider string) error {
 					_, err := tx.SetProviderResolvedModels(ctx, provider, m.models, m.at)

@@ -9,6 +9,7 @@ import { i18n } from "@/i18n/i18n"
 import {
   useDevices,
   useInterrupt,
+  useModelProviders,
   useRecoverSession,
   useResolveApproval,
   useRetryWorkspace,
@@ -32,6 +33,8 @@ import { useAvailableModels, useModelNames } from "@/hooks/use-models"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { StatusBadge, WorkspaceBadge } from "@/components/status-dot"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
+import { modelIdName, modelName, runsOtherModel } from "@/lib/models"
+import { retryReason, type LiveActivity } from "@/lib/session-events/sdk-notices"
 import { currentQueueReason, queueReasonFix, queueReasonText } from "@/lib/queue-reason"
 import { listedTasks } from "@/lib/session-events/bgtasks"
 import { withOutbox } from "@/lib/session-events/outbox"
@@ -55,6 +58,7 @@ import { liveTaskPreview } from "./bgtask-preview"
 import { BgTaskContext, type BgTaskView } from "./bgtask-context"
 import { BgTaskIndicator } from "./bgtask-indicator"
 import { ConnectionBanner } from "./connection-banner"
+import { ContextRing } from "./context-ring"
 import { EventItem, TurnErrorRow } from "./event-list"
 import { KeepPlaceOnRegroup } from "./keep-place"
 import { SessionMenu } from "./session-menu"
@@ -170,7 +174,8 @@ export function SessionView({ project, session }: { project: Project; session: S
   // GetSession and the stream says how far it is.
   const workspace = currentWorkspace(session.workspace, transcript.workspace)
   const waitsForFolder = workspaceBlocks(workspace) && session.state !== "stopped" && !watch.gone
-  const waiting = !busy && session.state === "queued" && !waitsForFolder
+  // A CLI that compacts before its turn starts has the session already.
+  const waiting = !busy && session.state === "queued" && !waitsForFolder && !transcript.activity
   const queueReason = currentQueueReason(session.queueReason, session.readSentAtMs, transcript.queue)
   const announcement = useWorkspaceAnnouncement(workspace, waitsForFolder)
 
@@ -198,6 +203,17 @@ export function SessionView({ project, session }: { project: Project; session: S
   if (modelOpen && modelBlocked !== null) setModelOpen(false)
   const onModelChangeError = useCallback((error: unknown) => setActionError(new ModelChangeError(error)), [])
   const modelChanges = useModelChanges(session, onModelChangeError)
+  // The CLI may run another model than the selection (a fallback, say): the
+  // model button keeps the selection and marks it (see `runsOtherModel`).
+  const providerList = useModelProviders().data ?? []
+  const context = transcript.context
+  const runningOther =
+    context && runsOtherModel(context, modelChanges.model, providerList)
+      ? t("session.context.runningOther", {
+          actual: modelIdName(context.model, providerList).name,
+          selected: modelName(modelChanges.model, providerList).name,
+        })
+      : undefined
 
   const approvalBlocked = (approval: ApprovalRequest) => {
     if (stopped) return t("session.approval.sessionStopped")
@@ -419,10 +435,15 @@ export function SessionView({ project, session }: { project: Project; session: S
                 )}
                 <KeepPlaceOnRegroup turn={openTurn === null ? null : transcript.turnNo} />
                 {showsTurnFailure(transcript, session, busy) && <TurnErrorRow message="" />}
-                {showWorking && (
-                  <div className="text-sm">
-                    <Shimmer>{t("session.working")}</Shimmer>
-                  </div>
+                {/* A typed /compact compacts before its turn starts. */}
+                {transcript.activity ? (
+                  <ActivityLine activity={transcript.activity} />
+                ) : (
+                  showWorking && (
+                    <div className="text-sm">
+                      <Shimmer>{t("session.working")}</Shimmer>
+                    </div>
+                  )
                 )}
                 {waiting && (
                   <QueueNotice
@@ -485,8 +506,19 @@ export function SessionView({ project, session }: { project: Project; session: S
                           setActionError(null)
                           modelChanges.choose({ effort })
                         }}
+                        runningOther={runningOther}
                       />
                     )
+                  )
+                }
+                context={
+                  context && (
+                    <ContextRing
+                      sessionId={sessionId}
+                      context={context}
+                      runningOther={runningOther}
+                      leaseProviderId={session.leaseProviderId}
+                    />
                   )
                 }
                 actions={<SessionPermissionMode mode={session.permissionMode} />}
@@ -497,6 +529,39 @@ export function SessionView({ project, session }: { project: Project; session: S
         </div>
       </CodePreviewProvider>
     </BgTaskContext.Provider>
+  )
+}
+
+/**
+ * What the session does that only the CLI's live notices tell, in the
+ * place of "Working…", with or without a turn running: compacting the
+ * context, or retrying the API (why, and which attempt; the HTTP status on
+ * hover).
+ */
+function ActivityLine({ activity }: { activity: LiveActivity }) {
+  const { t } = useTranslation()
+  if (activity.kind === "compacting") {
+    return (
+      <div className="text-sm" data-activity="compacting">
+        <Shimmer>{t("session.activity.compacting")}</Shimmer>
+      </div>
+    )
+  }
+  const hover = [
+    activity.errorStatus !== null && t("session.activity.httpStatus", { status: activity.errorStatus }),
+    activity.error,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+  return (
+    <div className="text-sm" title={hover || undefined} data-activity="retry">
+      <Shimmer>
+        {t(`session.activity.retry.${retryReason(activity.error)}`, {
+          attempt: activity.attempt,
+          max: activity.maxRetries,
+        })}
+      </Shimmer>
+    </div>
   )
 }
 

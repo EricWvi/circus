@@ -40,11 +40,11 @@ describe("SDK_MESSAGES", () => {
     expect(at({ type: "system", subtype: "task_started" })).toMatchObject({ view: { kind: Kind.BGTASK_STARTED, byRunner: true } });
     expect(at({ type: "system", subtype: "task_notification" })).toMatchObject({ view: { kind: Kind.BGTASK_ENDED, byRunner: true } });
     for (const handled of [{ type: "system", subtype: "init" }, { type: "command_lifecycle" }, { type: "system", subtype: "task_updated" },
-      { type: "system", subtype: "mirror_error" }, { type: "system", subtype: "informational" }, { type: "rate_limit_event" }]) {
+      { type: "system", subtype: "mirror_error" }]) {
       const disposition = at(handled);
       expect(disposition !== "ignored" && disposition?.runner && !disposition.view, JSON.stringify(handled)).toBe(true);
     }
-    for (const ignored of [{ type: "system", subtype: "status" }, { type: "system", subtype: "background_tasks_changed" },
+    for (const ignored of [{ type: "system", subtype: "background_tasks_changed" },
       { type: "system", subtype: "task_progress" }, { type: "tool_progress" }, { type: "active_goal" }]) {
       expect(at(ignored), JSON.stringify(ignored)).toBe("ignored");
     }
@@ -79,7 +79,7 @@ describe("unknown messages", () => {
       ({ level: "warn", message, fields: { ...fields, claude_code_version: CLAUDE_CODE_VERSION } });
     expect(log.lines).toEqual([warn({ type: "system", subtype: "triage_test_new" }), warn({ type: "triage_test_type" })]);
     // Known ones are not logged.
-    expect(triage({ type: "system", subtype: "status" }, log)).toEqual({ key: "system/status", disposition: "ignored" });
+    expect(triage({ type: "system", subtype: "status" }, log)).toEqual({ key: "system/status", disposition: { view: { kind: Kind.SDK_NOTICE, ephemeral: true } } });
     expect(log.lines).toHaveLength(2);
     expect(sdkEvent(message)).toBeUndefined();
   });

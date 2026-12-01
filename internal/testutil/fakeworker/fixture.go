@@ -1,5 +1,23 @@
 package fakeworker
 
+import (
+	"time"
+
+	"github.com/EricWvi/circus/internal/clock"
+)
+
+// RecordingClock advances script delays synchronously from a fixed time.
+// Long-lived timers remain armed until the simulated clock reaches them.
+type RecordingClock struct{ *clock.Fake }
+
+func (c RecordingClock) After(d time.Duration) <-chan time.Time {
+	if d <= 2*time.Second {
+		c.Advance(d)
+		return c.Fake.After(0)
+	}
+	return c.Fake.After(d)
+}
+
 // UnstableFields are the session event payload fields whose values change
 // from run to run (or are bulky metrics) in the Web UI's recording of the
 // fake worker (web/src/lib/session-events/fake-worker.fixture.json). The

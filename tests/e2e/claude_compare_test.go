@@ -140,7 +140,7 @@ func (w *sessionWatch) index(e *pb.SessionEvent) int {
 // -1 when there is none.
 func nextDurable(all []*pb.SessionEvent, last int) int {
 	for i := last + 1; i < len(all); i++ {
-		if !all[i].GetEphemeral() {
+		if !all[i].GetEphemeral() && all[i].GetKind() != pb.SessionEvent_KIND_CONTEXT {
 			return i
 		}
 	}
@@ -161,7 +161,7 @@ func (w *sessionWatch) fence(last int) int {
 	must(w.t, err)
 	var state *pb.SessionEvent
 	w.within(eventWait, func() {
-		state = w.until(func(e *pb.SessionEvent) bool { return !e.GetEphemeral() })
+		state = w.until(func(e *pb.SessionEvent) bool { return !e.GetEphemeral() && e.GetKind() != pb.SessionEvent_KIND_CONTEXT })
 	})
 	if state.GetKind() != pb.SessionEvent_KIND_SESSION_STATE {
 		w.t.Fatalf("expected the stop's SESSION_STATE, got %v", state)
@@ -289,8 +289,48 @@ func compareEvents(real, fake []fixtureEvent) []string {
 		e.Payload = fakeworker.MaskUnstable(clone(e.Payload))
 		kept = append(kept, e)
 	}
-	rg, fg := groupEvents(kept), groupEvents(fake)
+	// Snapshots are asynchronous and may be skipped. Check live estimates
+	// against distinct eligible responses once the window is known.
 	var diffs []string
+	split := func(events []fixtureEvent) []fixtureEvent {
+		known := false
+		var conversation []fixtureEvent
+		var live, expected int
+		seen := map[string]bool{}
+		for _, e := range events {
+			p, _ := e.Payload.(map[string]any)
+			switch e.Kind {
+			case "KIND_CONTEXT":
+				maxTokens, _ := p["max_tokens"].(float64)
+				used, ok := p["used_tokens"].(float64)
+				model, _ := p["model"].(string)
+				if !ok || used < 0 || maxTokens <= 0 || model == "" {
+					diffs = append(diffs, "invalid context payload")
+				}
+				if e.Ephemeral {
+					live++
+				} else {
+					known = true
+				}
+				continue
+			case "KIND_ASSISTANT":
+				if !e.Ephemeral && known && p["parent_tool_use_id"] == nil {
+					m, _ := p["message"].(map[string]any)
+					id, _ := m["id"].(string)
+					if id != "" && !seen[id] && m["model"] != "<synthetic>" && m["usage"] != nil {
+						expected++
+						seen[id] = true
+					}
+				}
+			}
+			conversation = append(conversation, e)
+		}
+		if live != expected {
+			diffs = append(diffs, fmt.Sprintf("live updates %d for %d responses", live, expected))
+		}
+		return conversation
+	}
+	rg, fg := groupEvents(split(kept)), groupEvents(split(fake))
 	for _, d := range checkLinks(kept) {
 		diffs = append(diffs, "real: "+d)
 	}

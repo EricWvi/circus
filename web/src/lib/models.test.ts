@@ -9,8 +9,10 @@ import {
   eligibleWorkers,
   isModelAlias,
   loadSelection,
+  modelIdName,
   modelName,
   resolvedModel,
+  runsOtherModel,
   saveSelection,
   sessionEffort,
 } from "./models"
@@ -174,5 +176,39 @@ describe("a model's resolved name", () => {
     expect(modelName("opus", [newest, newer, old]).name).toBe("Opus 5.5")
     // On a tie the first in the list counts.
     expect(modelName("opus", [resolved(200, ["opus", "a", "A"]), resolved(200, ["opus", "b", "B"])]).name).toBe("A")
+  })
+})
+
+describe("the model the CLI runs", () => {
+  const resolved = (at: number, ...entries: [value: string, modelId: string, displayName: string][]) => ({
+    resolvedAtUnixMs: at,
+    resolvedModels: entries.map(([value, modelId, displayName]) => ({ value, modelId, displayName })),
+  })
+  const list = [resolved(5, ["opus", "claude-opus-5-5", "Opus 5.5"], ["fable", "claude-fable-5-2", "Fable 5.2"])]
+
+  it("is named as a provider's CLI resolved that id, else as it is", () => {
+    expect(modelIdName("claude-opus-5-5", list)).toEqual({ name: "Opus 5.5", modelId: "claude-opus-5-5" })
+    expect(modelIdName("claude-opus-4-8", list)).toEqual({ name: "claude-opus-4-8" })
+    expect(modelIdName("claude-opus-4-8", [])).toEqual({ name: "claude-opus-4-8" })
+  })
+
+  const report = (model: string, selectedModel: string) => ({ model, selectedModel })
+
+  it("differs from the selection when the selection resolves to another id", () => {
+    expect(runsOtherModel(report("claude-opus-4-8", "fable"), "fable", list)).toBe(true)
+    expect(runsOtherModel(report("claude-fable-5-2", "fable"), "fable", list)).toBe(false)
+  })
+
+  it("is compared with nothing when the selection resolves to no id, or the CLI named none", () => {
+    expect(runsOtherModel(report("claude-opus-4-8", "sonnet"), "sonnet", list)).toBe(false)
+    expect(runsOtherModel(report("claude-opus-4-8", "proxy-model"), "proxy-model", list)).toBe(false)
+    expect(runsOtherModel(report("", "fable"), "fable", list)).toBe(false)
+  })
+
+  it("is compared only while the report was made under the current selection", () => {
+    // The user picked Opus after the CLI reported under Fable: the next CLI runs the pick.
+    expect(runsOtherModel(report("claude-fable-5-2", "fable"), "opus", list)).toBe(false)
+    // A report that names no selection.
+    expect(runsOtherModel(report("claude-opus-4-8", ""), "fable", list)).toBe(false)
   })
 })

@@ -292,7 +292,9 @@ func applyAbortResult(result sdkMessage, reason, text string) {
 }
 
 // modelUsage is one model's entry of a result's modelUsage.
-func modelUsage(model string, input, output, thinking int, cost float64) object {
+func modelUsage(model string, n tokenCounts) object {
+	input, output, thinking := n.Input, n.Output, n.Thinking
+	cost := float64(3*input+15*output) / 1e6
 	return object{
 		"inputTokens": input, "outputTokens": output, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0,
 		"cacheCreationEphemeral1hInputTokens": 0, "cacheCreationEphemeral5mInputTokens": 0, "canonicalModel": model,
@@ -314,22 +316,33 @@ func (s *session) describeResult(result sdkMessage, t *turn) {
 	}
 }
 
-func resultUsage(result sdkMessage, model string, t *turn, total *usageTotals, duration int64) object {
-	input := max(t.usedInput, t.inputTokens)
-	output := t.outputTokens
+func resultUsage(result sdkMessage, t *turn, total *usageTotals, duration int64) object {
+	total.Models = maps.Clone(total.Models)
+	if total.Models == nil {
+		total.Models = map[string]tokenCounts{}
+	}
+	var turnUsage, cumulative tokenCounts
+	models, since := object{}, object{}
+	for id, delta := range t.byModel {
+		total.Models[id] = total.Models[id].plus(delta)
+		turnUsage = turnUsage.plus(delta)
+		since[id] = modelUsage(id, delta)
+	}
+	for id, n := range total.Models {
+		models[id] = modelUsage(id, n)
+		cumulative = cumulative.plus(n)
+	}
+	input, output := turnUsage.Input, turnUsage.Output
 	cost := float64(3*input+15*output) / 1e6
-	total.Input += input
-	total.Output += output
-	total.Thinking += t.thinkingTokens
-	totalCost := float64(3*total.Input+15*total.Output) / 1e6
+	totalCost := float64(3*cumulative.Input+15*cumulative.Output) / 1e6
 	usage := sdkUsage(input, output)
-	usage["output_tokens_details"] = object{"thinking_tokens": t.thinkingTokens}
+	usage["output_tokens_details"] = object{"thinking_tokens": turnUsage.Thinking}
 	result.payload["usage"] = usage
 	result.payload["duration_api_ms"] = min(duration, int64(30+t.requests*120))
 	result.payload["num_turns"] = max(1, t.requests)
 	result.payload["total_cost_usd"] = totalCost
-	result.payload["modelUsage"] = object{model: modelUsage(model, total.Input, total.Output, total.Thinking, totalCost)}
-	result.payload["model_usage_since_last_result"] = object{model: modelUsage(model, 0, 0, 0, 0)}
+	result.payload["modelUsage"] = models
+	result.payload["model_usage_since_last_result"] = since
 	if len(t.denials) != 0 {
 		result.payload["permission_denials"] = t.denials
 	}

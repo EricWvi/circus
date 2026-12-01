@@ -86,22 +86,23 @@ message WorkerUplink {
 // fits the transport limits; a report it cannot use (invalid content past
 // the limits of ProviderUsage and ResolvedModel, an unknown session, a lease
 // that is not this connection's current one at session_id/epoch when the
-// report is applied, an observed time more than a minute past the control
-// plane's clock) is dropped and logged at debug. Reports are applied off
-// the receive loop by a background writer that keeps, per provider and per
-// part (usage, models), the newest part of each session, and applies the
-// newest whose lease is still current; it holds no session operation slot
-// or read permit. Stored usage or models observed earlier than what is
-// stored are ignored, so neither ever moves back in time.
+// report is applied) is dropped and logged at debug. A report is stamped
+// with the control plane's clock when it is received (D116: the worker's
+// wall clock is never used, so a worker with a skewed clock is neither
+// dropped nor ordered wrongly); that time is the usage's
+// observed_at_unix_ms and the models' resolved_at_unix_ms. Reports are
+// applied off the receive loop by a background writer that keeps, per
+// provider and per part (usage, models), the newest part of each session,
+// and applies the newest whose lease is still current; it holds no session
+// operation slot or read permit. Stored usage or models received earlier
+// than what is stored are ignored, so neither ever moves back in time.
 message ProviderReport {
   // Required, as in SessionRequest.
   string session_id = 1;
   // The lease epoch the CLI runs under; nonzero.
   uint64 epoch = 2;
-  // When the worker learned it (the rate_limit_event's arrival or the
-  // supportedModels() answer). Usage's own observed_at_unix_ms is ignored
-  // and replaced by this value; resolved_at_unix_ms becomes this value.
-  int64 observed_at_unix_ms = 3;
+  reserved 3;
+  reserved "observed_at_unix_ms";
   ProviderUsage usage = 4;
   // At most 16. Each value is a model value the CLI listed, filtered by the
   // worker to the provider's models; the control plane keeps only those in

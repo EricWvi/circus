@@ -950,24 +950,23 @@ func (*WorkerUplink_ProviderReport) isWorkerUplink_Payload() {}
 // fits the transport limits; a report it cannot use (invalid content past
 // the limits of ProviderUsage and ResolvedModel, an unknown session, a lease
 // that is not this connection's current one at session_id/epoch when the
-// report is applied, an observed time more than a minute past the control
-// plane's clock) is dropped and logged at debug. Reports are applied off
-// the receive loop by a background writer that keeps, per provider and per
-// part (usage, models), the newest part of each session, and applies the
-// newest whose lease is still current; it holds no session operation slot
-// or read permit. Stored usage or models observed earlier than what is
-// stored are ignored, so neither ever moves back in time.
+// report is applied) is dropped and logged at debug. A report is stamped
+// with the control plane's clock when it is received (D116: the worker's
+// wall clock is never used, so a worker with a skewed clock is neither
+// dropped nor ordered wrongly); that time is the usage's
+// observed_at_unix_ms and the models' resolved_at_unix_ms. Reports are
+// applied off the receive loop by a background writer that keeps, per
+// provider and per part (usage, models), the newest part of each session,
+// and applies the newest whose lease is still current; it holds no session
+// operation slot or read permit. Stored usage or models received earlier
+// than what is stored are ignored, so neither ever moves back in time.
 type ProviderReport struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required, as in SessionRequest.
 	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	// The lease epoch the CLI runs under; nonzero.
-	Epoch uint64 `protobuf:"varint,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	// When the worker learned it (the rate_limit_event's arrival or the
-	// supportedModels() answer). Usage's own observed_at_unix_ms is ignored
-	// and replaced by this value; resolved_at_unix_ms becomes this value.
-	ObservedAtUnixMs int64          `protobuf:"varint,3,opt,name=observed_at_unix_ms,json=observedAtUnixMs,proto3" json:"observed_at_unix_ms,omitempty"`
-	Usage            *ProviderUsage `protobuf:"bytes,4,opt,name=usage,proto3" json:"usage,omitempty"`
+	Epoch uint64         `protobuf:"varint,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	Usage *ProviderUsage `protobuf:"bytes,4,opt,name=usage,proto3" json:"usage,omitempty"`
 	// At most 16. Each value is a model value the CLI listed, filtered by the
 	// worker to the provider's models; the control plane keeps only those in
 	// the provider's models.
@@ -1016,13 +1015,6 @@ func (x *ProviderReport) GetSessionId() string {
 func (x *ProviderReport) GetEpoch() uint64 {
 	if x != nil {
 		return x.Epoch
-	}
-	return 0
-}
-
-func (x *ProviderReport) GetObservedAtUnixMs() int64 {
-	if x != nil {
-		return x.ObservedAtUnixMs
 	}
 	return 0
 }
@@ -6287,14 +6279,13 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x0fprovider_report\x18\x15 \x01(\v2\x19.circus.v1.ProviderReportH\x00R\x0eproviderReport\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x14 \x01(\x04R\trequestIdB\t\n" +
-	"\apayload\"\xd6\x01\n" +
+	"\apayload\"\xc2\x01\n" +
 	"\x0eProviderReport\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
-	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\x12-\n" +
-	"\x13observed_at_unix_ms\x18\x03 \x01(\x03R\x10observedAtUnixMs\x12.\n" +
+	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\x12.\n" +
 	"\x05usage\x18\x04 \x01(\v2\x18.circus.v1.ProviderUsageR\x05usage\x120\n" +
-	"\x06models\x18\x05 \x03(\v2\x18.circus.v1.ResolvedModelR\x06models\"\xc8\x03\n" +
+	"\x06models\x18\x05 \x03(\v2\x18.circus.v1.ResolvedModelR\x06modelsJ\x04\b\x03\x10\x04R\x13observed_at_unix_ms\"\xc8\x03\n" +
 	"\x0eWorkerDownlink\x12.\n" +
 	"\awelcome\x18\x01 \x01(\v2\x12.circus.v1.WelcomeH\x00R\awelcome\x12+\n" +
 	"\x06reject\x18\x02 \x01(\v2\x11.circus.v1.RejectH\x00R\x06reject\x124\n" +

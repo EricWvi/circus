@@ -99,7 +99,7 @@ func (s *session) announce(t *turn, uses ...toolCall) error {
 		}
 		s.partial(r, blockStop(i), false)
 	}
-	t.outputTokens += output
+	t.account(s.model, tokenCounts{Output: output})
 	s.partial(r, messageDelta("tool_use", r.input, output, 0), false)
 	s.partial(r, object{"type": "message_stop"}, false)
 	return s.flush()

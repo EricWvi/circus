@@ -614,6 +614,8 @@ export type SessionEventKind =
   | "worker"
   | "ledger"
   | "bgtask_output"
+  | "context"
+  | "sdk_notice"
 
 /**
  * A session event as the control plane streams it. Durable events have

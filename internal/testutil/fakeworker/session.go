@@ -47,6 +47,9 @@ type session struct {
 	released                        bool
 	sdkID, model, device, cwd, root string
 	parent                          string
+	usedTokens                      int
+	contextKnown                    bool
+	reportedModels                  []*pb.ResolvedModel
 	localSeq, appendSeq, batchSeq   uint64
 	interrupt, gap                  uint64
 	broken                          bool
@@ -91,15 +94,19 @@ type session struct {
 }
 
 type turn struct {
-	no      uint64
-	started time.Time
-	marks   pb.ReportTurn_Persisted
-	text    string
-	tasks   []string
+	manualCompact bool
+	errorStop     string
+	usage         *pb.ProviderUsage
+	no            uint64
+	started       time.Time
+	marks         pb.ReportTurn_Persisted
+	text          string
+	tasks         []string
 
-	abortText, abortReason                                         string
-	inputTokens, usedInput, outputTokens, thinkingTokens, requests int
-	denials                                                        []object
+	abortText, abortReason string
+	inputTokens, requests  int
+	byModel                map[string]tokenCounts
+	denials                []object
 
 	// userMessageID is the input that started the turn, messageIDs the
 	// API messages it began and firstInput its first request's input tokens.
@@ -211,7 +218,15 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	s.sdkID = lease.GetClaudeSessionId()
 	// The session's model, which the control plane always sets; the
 	// usage of every scripted turn names it.
-	s.model = lease.GetConfig().GetModel()
+	selection := lease.GetConfig().GetModel()
+	s.model = selection
+	for _, a := range s.reportedModels {
+		if a.Value == selection {
+			s.model = a.ModelId
+			break
+		}
+	}
+	s.usedTokens = 15000
 	s.device = lease.GetConfig().GetDefaultDevice()
 	s.ledgerPath = lease.GetLedgerPath()
 	for _, dir := range lease.GetConfig().GetCwds() {
@@ -236,6 +251,11 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 		}
 	}
 
+	if s.totalUsage.Selection == selection && s.totalUsage.Model != "" {
+		s.model = s.totalUsage.Model
+		s.usedTokens = s.totalUsage.Context
+	}
+	s.totalUsage.Selection = selection
 	idleUntil := s.w.opts.Clock.Now().Add(s.w.opts.IdleRelease)
 	for {
 		if err := s.serviceHints(nil); err != nil {
@@ -395,6 +415,23 @@ func (s *session) setJobs(jobs []*pb.SessionState_Job) {
 	}
 }
 
+// Follow the notes that the CLI records silently before running their input.
+func (s *session) manualCompactInput(in *input) bool {
+	for in != nil {
+		next, silent := s.silent[in.GetInputId()]
+		if !silent {
+			command, arg := fakeCommand(in.GetText())
+			return in.GetKind() == pb.SessionReply_Inputs_Input_KIND_USER && command == "compact" && arg != "auto"
+		}
+		i := slices.IndexFunc(s.inputs, func(candidate *input) bool { return candidate.GetInputId() == next })
+		if i < 0 {
+			break
+		}
+		in = s.inputs[i]
+	}
+	return false
+}
+
 func (s *session) runTurn() error {
 	origin := pb.TurnOrigin_TURN_ORIGIN_NOTIFICATION
 	originText := "notification"
@@ -408,12 +445,18 @@ func (s *session) runTurn() error {
 		originText = "input"
 		in = s.popInput(max(s.nowInput(), 0))
 	}
+	manual := s.manualCompactInput(in)
+	if manual {
+		if err := s.compactStatus(nil); err != nil {
+			return err
+		}
+	}
 	s.localSeq++
 	r, err := s.request(wc.Started(s.id, s.epoch, s.localSeq, origin))
 	if err != nil {
 		return err
 	}
-	t := &turn{no: r.GetTurn().GetTurnNo(), started: s.w.opts.Clock.Now()}
+	t := &turn{manualCompact: manual, no: r.GetTurn().GetTurnNo(), started: s.w.opts.Clock.Now()}
 	if t.no == 0 {
 		return fmt.Errorf("STARTED: %v", r)
 	}
@@ -445,7 +488,7 @@ func (s *session) workTurn(t *turn, in *input) error {
 			if err := s.serviceHints(nil); err != nil {
 				return err
 			}
-			if len(s.inputs) == 0 || s.nowInput() >= 0 {
+			if len(s.inputs) == 0 || s.nowInput() >= 0 || s.manualCompactInput(s.inputs[0]) {
 				break
 			}
 			in = s.popInput(0)
@@ -462,6 +505,11 @@ func (s *session) workTurn(t *turn, in *input) error {
 				in = s.popInput(i)
 				continue
 			}
+		}
+		// A successful pre-turn compaction owns its turn. Record the boundary
+		// before processing a NOW input received during its preparation.
+		if t.manualCompact {
+			return s.script(t, in)
 		}
 		if err := s.serviceHints(t); err != nil {
 			return err
@@ -559,17 +607,30 @@ func (s *session) finishTurn(t *turn, workErr error) error {
 	}
 	duration := s.w.opts.Clock.Now().Sub(t.started).Milliseconds()
 	result := sdkResult(s.sdkID, uuid.NewString(), t.text, failure, duration)
+	if t.manualCompact {
+		result.payload["stop_reason"] = nil
+	}
+	if t.errorStop != "" {
+		outcome = pb.TurnOutcome_TURN_OUTCOME_ERROR
+		result.payload["stop_reason"], result.payload["is_error"] = t.errorStop, true
+	}
 	if isAbort(workErr) {
 		applyAbortResult(result, t.abortReason, t.abortText)
 	}
 	s.describeResult(result, t)
 	total := s.totalUsage
-	usage := resultUsage(result, s.model, t, &total, duration)
+	total.Context, total.Model = s.usedTokens, s.model
+	usage := resultUsage(result, t, &total, duration)
 	if err := s.saveUsage(total); err != nil {
 		return err
 	}
 	s.events = append(s.events, result.event())
-	s.reportUsage()
+	s.publishContext(false)
+	if t.usage == nil {
+		s.reportUsage()
+	} else {
+		s.reportProvider(&pb.ProviderReport{Usage: t.usage})
+	}
 	if err := s.flush(); err != nil {
 		return err
 	}

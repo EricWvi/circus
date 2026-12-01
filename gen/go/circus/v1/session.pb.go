@@ -477,6 +477,34 @@ const (
 	// "output","total_bytes","truncated"}; output is the last at most
 	// 8 KiB the task wrote, as UTF-8 text, and replaces the previous one.
 	SessionEvent_KIND_BGTASK_OUTPUT SessionEvent_Kind = 23
+	// Published by a worker (D116): the main thread's context usage.
+	// Durable at the end of each turn and after each compaction, read with
+	// getContextUsage({detail: "summary"}); ephemeral (seq 0) after each
+	// main-thread assistant message during a turn, computed from its usage
+	// (input + cache creation + cache read tokens) and the last known
+	// max_tokens. payload_json: {"model","selected_model","used_tokens",
+	// "max_tokens","compact_at_tokens"}: model is the model the CLI actually
+	// runs (it can differ from the session's selection, after a fallback for
+	// instance); selected_model is the session's model value
+	// (SessionConfig.model) the CLI was running under when it reported, so
+	// clients compare model with the selection only while selected_model
+	// equals the current SessionConfig.model; max_tokens is getContextUsage's maxTokens (the effective
+	// window, not modelUsage.contextWindow); compact_at_tokens, present
+	// only while auto compaction is on, is where it starts: maxTokens less
+	// the tokens of getContextUsage's category with id "autocompact_buffer"
+	// (the last known value on ephemeral events). Clients show the latest
+	// one.
+	SessionEvent_KIND_CONTEXT SessionEvent_Kind = 24
+	// Published by a worker (D116): an SDK message forwarded as is, for
+	// the session view to show. Which messages, and whether each is durable
+	// or ephemeral, is the worker's triage table: durable for
+	// system/compact_boundary, system/model_refusal_fallback,
+	// system/model_refusal_no_fallback, system/informational, and a
+	// rate_limit_event whose status is rejected or allowed_warning;
+	// ephemeral for system/status and system/api_retry. Clients read the
+	// SDK shape, skip what they do not know, and never rely on one CLI
+	// version's details (which models fall back to which, wording).
+	SessionEvent_KIND_SDK_NOTICE SessionEvent_Kind = 25
 )
 
 // Enum value maps for SessionEvent_Kind.
@@ -506,6 +534,8 @@ var (
 		21: "KIND_WORKER",
 		22: "KIND_LEDGER",
 		23: "KIND_BGTASK_OUTPUT",
+		24: "KIND_CONTEXT",
+		25: "KIND_SDK_NOTICE",
 	}
 	SessionEvent_Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED":             0,
@@ -532,6 +562,8 @@ var (
 		"KIND_WORKER":                  21,
 		"KIND_LEDGER":                  22,
 		"KIND_BGTASK_OUTPUT":           23,
+		"KIND_CONTEXT":                 24,
+		"KIND_SDK_NOTICE":              25,
 	}
 )
 
@@ -2621,7 +2653,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\fSTATE_QUEUED\x10\x02\x12\x11\n" +
 	"\rSTATE_RUNNING\x10\x03\x12\x11\n" +
 	"\rSTATE_STOPPED\x10\x04\x12\x10\n" +
-	"\fSTATE_BROKEN\x10\x05J\x04\b\x0f\x10\x10R\vprovider_id\"\x8a\x06\n" +
+	"\fSTATE_BROKEN\x10\x05J\x04\b\x0f\x10\x10R\vprovider_id\"\xb1\x06\n" +
 	"\fSessionEvent\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x1c\n" +
 	"\n" +
@@ -2629,7 +2661,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x04kind\x18\x03 \x01(\x0e2\x1c.circus.v1.SessionEvent.KindR\x04kind\x12!\n" +
 	"\fpayload_json\x18\x04 \x01(\tR\vpayloadJson\x12\x1c\n" +
 	"\tephemeral\x18\x05 \x01(\bR\tephemeral\x12\x1c\n" +
-	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\xb8\x04\n" +
+	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\xdf\x04\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11KIND_TURN_STARTED\x10\x01\x12\x12\n" +
@@ -2657,7 +2689,9 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"KIND_QUEUE\x10\x14\x12\x0f\n" +
 	"\vKIND_WORKER\x10\x15\x12\x0f\n" +
 	"\vKIND_LEDGER\x10\x16\x12\x16\n" +
-	"\x12KIND_BGTASK_OUTPUT\x10\x17\"\xa9\x02\n" +
+	"\x12KIND_BGTASK_OUTPUT\x10\x17\x12\x10\n" +
+	"\fKIND_CONTEXT\x10\x18\x12\x13\n" +
+	"\x0fKIND_SDK_NOTICE\x10\x19\"\xa9\x02\n" +
 	"\x14CreateSessionRequest\x120\n" +
 	"\x06config\x18\x01 \x01(\v2\x18.circus.v1.SessionConfigR\x06config\x12-\n" +
 	"\x10pinned_worker_id\x18\x02 \x01(\tH\x00R\x0epinnedWorkerId\x88\x01\x01\x12\x1d\n" +

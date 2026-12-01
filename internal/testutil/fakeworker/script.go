@@ -13,6 +13,15 @@ import (
 	"github.com/google/uuid"
 )
 
+func fakeCommand(text string) (string, string) {
+	raw, ok := strings.CutPrefix(text, "/fake ")
+	if !ok {
+		return "", ""
+	}
+	command, arg, _ := strings.Cut(raw, " ")
+	return command, arg
+}
+
 func (s *session) script(t *turn, in *input) error {
 	text := in.GetText()
 	switch in.GetKind() {
@@ -23,9 +32,25 @@ func (s *session) script(t *turn, in *input) error {
 		// text, never run as a script.
 		return s.stream(t, quote(text), s.w.opts.StreamDelay, plainText)
 	}
-	command, arg, _ := strings.Cut(strings.TrimPrefix(text, "/fake "), " ")
-	if strings.HasPrefix(text, "/fake ") {
+	if command, arg := fakeCommand(text); command != "" {
 		switch command {
+		case "context":
+			percent, err := strconv.Atoi(arg)
+			if err != nil || percent < 0 || percent > 100 {
+				return errors.New("/fake context takes a percentage from 0 to 100")
+			}
+			s.usedTokens = percent * contextWindow / 100
+			return nil
+		case "compact":
+			return s.compact(t, arg == "auto")
+		case "retry":
+			if err := s.retries(t, arg); err != nil {
+				return err
+			}
+		case "ratelimit":
+			return s.limit(t, arg == "warning")
+		case "refusal":
+			return s.refusal(t, arg)
 		case "bash", "read", "approve", "job":
 			if strings.TrimSpace(arg) == "" {
 				return fmt.Errorf("/fake %s requires an argument", command)
@@ -110,12 +135,17 @@ type apiRequest struct {
 // first response, and its first block, name the user message that started
 // the turn.
 func (s *session) begin(t *turn) *apiRequest {
-	r := &apiRequest{id: "msg_" + uuid.NewString(), first: t.requests == 0, input: 24 + t.inputTokens}
+	status := object{"status": "requesting"}
+	if t.userMessageID != "" {
+		status["user_message_uuids"] = []string{t.userMessageID}
+	}
+	s.notice("status", status, true)
+	r := &apiRequest{id: "msg_" + uuid.NewString(), first: t.requests == 0, input: min(contextWindow, s.usedTokens+24+t.inputTokens)}
 	if r.first {
 		t.firstInput = r.input
 	}
 	t.requests++
-	t.usedInput += r.input
+	t.account(s.model, tokenCounts{Input: r.input})
 	t.messageIDs = append(t.messageIDs, r.id)
 	m := sdkMessageStart(s.sdkID, uuid.NewString(), r.id, s.model, r.input)
 	if r.first {
@@ -154,7 +184,16 @@ func (s *session) recordAssistant(t *turn, r *apiRequest, message sdkMessage, ou
 	if aborted {
 		message.payload["aborted"] = true
 	}
-	return s.record(message)
+	if err := s.record(message); err != nil {
+		return err
+	}
+	if r.blocks == 1 {
+		s.usedTokens = r.input
+		if s.contextKnown {
+			s.publishContext(true)
+		}
+	}
+	return nil
 }
 
 func blockStop(index int) object { return object{"type": "content_block_stop", "index": index} }
@@ -227,8 +266,7 @@ func (s *session) finishStream(t *turn, r *apiRequest, index, thinkingTokens int
 			return err
 		}
 	}
-	t.outputTokens += outputTokens
-	t.thinkingTokens += thinkingTokens
+	t.account(s.model, tokenCounts{Output: outputTokens, Thinking: thinkingTokens})
 	t.text = text
 	var stopReason any = "end_turn"
 	if aborted {
@@ -255,7 +293,10 @@ func (s *session) finishStream(t *turn, r *apiRequest, index, thinkingTokens int
 func tokens(text string) int { return (len(text) + 3) / 4 }
 
 func (s *session) wait(t *turn, delay time.Duration) error {
-	timer := s.w.opts.Clock.After(delay)
+	return s.waitTimer(t, s.w.opts.Clock.After(delay))
+}
+
+func (s *session) waitTimer(t *turn, timer <-chan time.Time) error {
 	for {
 		if err := s.serviceHints(t); err != nil {
 			return err

@@ -177,7 +177,7 @@ func (f *fakeLink) session(req *pb.SessionRequest) *pb.SessionReply {
 	case *pb.SessionRequest_AcquireLease:
 		return &pb.SessionReply{Result: &pb.SessionReply_Lease_{Lease: &pb.SessionReply_Lease{
 			Epoch: 1, ClaudeSessionId: "claude-1", LedgerPath: f.ledgerPath,
-			Config: &pb.SessionConfig{DefaultDevice: linkDevice, Cwds: []*pb.SessionConfig_Cwd{{Device: linkDevice, Cwd: linkCwd}}},
+			Config: &pb.SessionConfig{Model: "sonnet", DefaultDevice: linkDevice, Cwds: []*pb.SessionConfig_Cwd{{Device: linkDevice, Cwd: linkCwd}}},
 		}}}
 	case *pb.SessionRequest_GetLaunchEnv:
 		return &pb.SessionReply{Result: &pb.SessionReply_LaunchEnv_{LaunchEnv: &pb.SessionReply_LaunchEnv{ProviderId: "p1", Env: f.env}}}

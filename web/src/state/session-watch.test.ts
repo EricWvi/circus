@@ -147,6 +147,19 @@ describe("the session watch", () => {
     expect(watch.get()).toBe(before)
   })
 
+  it("publishes a live context report and a live notice of what the turn does", async () => {
+    const s = server()
+    const { watch } = start(s)
+    s.streams[0].send(keepalive, event(1, "turn_started", { turn_no: "1" }))
+    await tick()
+    s.streams[0].send(event(0, "context", { model: "m", used_tokens: 10, max_tokens: 100 }))
+    await tick()
+    expect(watch.get().transcript.context).toMatchObject({ usedTokens: 10 })
+    s.streams[0].send(event(0, "sdk_notice", { type: "system", subtype: "status", status: "compacting" }))
+    await tick()
+    expect(watch.get().transcript.activity).toEqual({ kind: "compacting" })
+  })
+
   it("keeps retrying while the server has too many streams open, and when a stream ends", async () => {
     const s = server()
     const { watch } = start(s)

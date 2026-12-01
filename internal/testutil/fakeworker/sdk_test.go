@@ -72,9 +72,9 @@ func TestSDKMessages(t *testing.T) {
 	applyAbortResult(interruptTool, abortedTools, "")
 	applyAbortResult(now, "", "You said:")
 	s := &session{}
-	tr := &turn{usedInput: 25, outputTokens: 3, requests: 1, userMessageID: inputID, messageIDs: []string{"msg_aborted"}, firstInput: 25}
+	tr := &turn{byModel: map[string]tokenCounts{model: {Input: 25, Output: 3}}, requests: 1, userMessageID: inputID, messageIDs: []string{"msg_aborted"}, firstInput: 25}
 	s.describeResult(now, tr)
-	resultUsage(now, model, tr, &usageTotals{}, 20)
+	resultUsage(now, tr, &usageTotals{}, 20)
 	messages = append(messages, aborted, abandoned,
 		sdkUser(sessionID, eventID, []object{{"type": "text", "text": "[Request interrupted by user]"}}, noteUserInterrupt),
 		sdkUser(sessionID, eventID, []object{{"type": "text", "text": "[Request interrupted by user for tool use]"}}, noteUserInterrupt),

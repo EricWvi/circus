@@ -7,7 +7,6 @@ import { Harness, waitFor } from "./harness.js";
 import { fixture, type Step } from "./replay.js";
 
 const ID1 = "00000000-0000-4000-8000-000000000001";
-const NOW = 1_700_000_000_123;
 const ALIASES = ["fable", "opus", "sonnet", "haiku"];
 const ended = (h: Harness) => h.link.reports.filter((r) => r.phase === ReportTurn_Phase.ENDED);
 const windowsOf = (ws: ReturnType<typeof usageOf>) => ws?.map((w) => [w.name, w.utilization, w.resetsAtUnixMs, w.status]);
@@ -107,14 +106,14 @@ describe("report builders", () => {
 describe("provider reports", () => {
   test("each CLI start reports its resolved models once and each rate_limit_event its usage, one-way, for its lease", async () => {
     const h = new Harness([textWith(rateLimit(0.09))], {
-      replay: { onQuery: (q) => { q.models = () => MODELS; } }, deps: { now: () => NOW },
+      replay: { onQuery: (q) => { q.models = () => MODELS; } },
     });
     h.link.addInput({ inputId: ID1, text: "hello" });
     await h.start();
     await waitFor(() => ended(h).length === 1 && h.link.providerStates.length === 2, "the turn and both reports");
     expect(h.query.modelCalls).toBe(1);
     for (const r of h.link.providerStates) {
-      expect([r.sessionId, r.epoch, r.observedAtUnixMs]).toEqual([h.link.sessionId, h.link.epoch, BigInt(NOW)]);
+      expect([r.sessionId, r.epoch]).toEqual([h.link.sessionId, h.link.epoch]);
     }
     // Only the provider's models ("default" is not one).
     const models = h.link.providerStates.find((r) => r.models.length);

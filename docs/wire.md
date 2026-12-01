@@ -1174,7 +1174,7 @@ the ID lives only on the worker envelope.
 | `ListDevices{}` | List the user's devices. | One SessionReply.devices, at most 256 devices with name, online, os, arch, hostname, last_seen_unix_ms. | At that reply (or Unwatch). |
 | `ReportAgents{agents}` | Replace the worker's reported agent states (same rules as `Attach.agents`); sent on every change, at most once a second for install progress. A session is offered to a worker only while it reports the session's agent INSTALLED at its target version and the user still wants it. | One SessionReply: ok, or `rejected INVALID` for a field rule, a replaced boot, or a connection older than the worker's latest attached one (a late report there is older than that Attach's). An Attach of a replaced boot closes the link. | At that reply (or Unwatch). |
 | `UpdateFailed{update_id, error}` | Report that `circus update` run for the UpdateMachine `update_id` failed (see "Machine updates"). | One SessionReply: ok once recorded, or ignored as not the machine's running attempt; `rejected INVALID` for an `update_id` that is not 1-128 bytes of `[A-Za-z0-9_-]`; `rejected STORE_UNAVAILABLE` when it could not be recorded. | At that reply (or Unwatch). |
-| `ProviderReport{session_id, epoch, observed_at_unix_ms, usage, models}` | One-way telemetry about the lease's provider ("What the CLI reports" under "Providers and the launch environment"): `request_id` 0, opens no operation and does not count toward the cap. A report the control plane cannot use is dropped (logged at debug); one that fits the transport limits never closes the link. | **None.** | Not an operation. |
+| `ProviderReport{session_id, epoch, usage, models}` | One-way telemetry about the lease's provider ("What the CLI reports" under "Providers and the launch environment"): `request_id` 0, opens no operation and does not count toward the cap. A report the control plane cannot use is dropped (logged at debug); one that fits the transport limits never closes the link. | **None.** | Not an operation. |
 | `Unwatch{}` | Stop delivery for the open operation named by `request_id` (normally a Submit; on a Query or Cancel it abandons the reply). Never cancels the call. Unknown or finished ids: no-op. | **None.** Updates already in flight may still arrive and are dropped. | Immediately. |
 
 `CallUpdate` variants:
@@ -1365,7 +1365,7 @@ always offers the four aliases.
   model and, when set, `SessionConfig.effort` as its effort.
 - **What the CLI reports.** The holder tells the control plane what its
   CLI learns about the lease's provider in one-way `ProviderReport`
-  uplinks (session_id, epoch, `observed_at_unix_ms`: when it learned it).
+  uplinks for its session_id and epoch.
   After every CLI start it calls the SDK's `supportedModels()` once and
   reports `models`: each row whose value is one of the provider's models
   (from the launch environment: each alias's `ANTHROPIC_DEFAULT_*_MODEL`,
@@ -1379,7 +1379,7 @@ always offers the four aliases.
   link is connected, never queued, retried or waited for: one the link
   cannot take now is dropped (logged at debug).
 
-  The control plane checks a report on the receive loop and hands it to
+  The control plane timestamps a report with its own clock and checks it on the receive loop and hands it to
   one background writer per control plane; nothing on the receive loop
   waits for the store, and no operation slot or read permit is taken. A
   report it cannot use is dropped and logged at debug: content past the
@@ -1388,24 +1388,22 @@ always offers the four aliases.
   time not negative, a known status) or `ResolvedModel` (value and model
   id of 1 to 256 bytes without whitespace or control characters, display
   name of 1 to 128 bytes without control or invisible characters),
-  neither usage nor models, no observation time, an unknown session, or a
+  neither usage nor models, an unknown session, or a
   lease that is not this connection's current one at session_id/epoch,
   checked on receipt and again, in the transaction that writes, when the
-  writer applies it; so is one observed more than a minute past the
-  control plane's clock (a worker clock running fast must not freeze what
-  the provider shows). A utilization above 1 is stored as 1. The writer
+  writer applies it. A utilization above 1 is stored as 1. The writer
   keeps, per provider, its usage and its models separately, of each the
-  newest observation of every session reporting under a lease of that
+  most recently received report part of every session reporting under a lease of that
   provider, so what waits is bounded by the sessions the control plane
   tracks; it applies a provider's parts of a kind newest first and stops
   at the first whose lease is still current, so a newer report whose lease
   ended before it was applied does not cost an older one that still
-  applies. What is pending when the control plane stops is dropped. It stores them on the lease's provider, not on
-  the session: the usage observed at `observed_at_unix_ms`, unless the
-  stored one was observed later, and the resolved models whose value the
-  provider offers (in the order of `Provider.models`), with
-  `resolved_at_unix_ms` the report's `observed_at_unix_ms`, unless the
-  stored ones were learned later: neither ever moves back in time.
+  applies. What is pending when the control plane stops is dropped. The lease's provider stores usage with
+  `observed_at_unix_ms` and its offered models (in provider order) with
+  `resolved_at_unix_ms`. Both timestamps come from receipt on the control
+  plane. Within one writer lifetime the timestamp never decreases, and a receive
+  sequence breaks ties within a millisecond across all connections. An older
+  timestamp cannot supersede a newer stored part, including after restart.
   `Provider.usage`, `resolved_models` and `resolved_at_unix_ms` show them,
   kept across restarts and outside `updated_at_unix_ms`; an entry whose
   value the provider no longer offers is not shown. Different workers'
@@ -1821,7 +1819,8 @@ to the preceding turn and wait for each batch to be acknowledged (or consumed
 as INVALID under the event retry rules). This includes its final SDK RESULT
 and assistant events. The control plane assigns boundary event sequences
 when the turn closes, so flushing first ensures TURN_STOPPED or
-TURN_INTERRUPTED follows that turn's worker events in durable seq order.
+TURN_INTERRUPTED follows the events queued before the flush in durable seq order.
+A context summary may arrive after the turn closes.
 
 STOPPED requires the worker to observe an abort attributable to a user
 Interrupt or NOW input applied to that turn. Track attribution by epoch
@@ -2113,6 +2112,39 @@ in. The model is told nothing then: the tasks' records stay (no
 `worker_restart` BGTASK_ENDED, which clients ignore for a task already
 ended) as for a worker that died. A lost lease or a worker crash publishes
 nothing; the view learns of the task at that recovery.
+
+**CONTEXT**
+
+Both durable and ephemeral payloads carry the actual CLI `model` and the
+configured `selected_model` (the exact `SessionConfig.model` alias or full ID
+under which the CLI ran). A fallback changes the actual model while preserving
+the selection. Clients compare the two only while the reported selection
+matches the current session configuration. The payload also includes
+`used_tokens` and the effective window `max_tokens`. When auto compaction is enabled, `compact_at_tokens`
+gives the window less the CLI's auto compaction buffer. After a result and
+after a compaction boundary, the worker publishes a durable snapshot from
+`getContextUsage({detail: "summary"})`. Each read has a ten-second deadline.
+Each CLI assigns tickets to snapshots when requested and estimates when
+published. A snapshot publishes if its ticket exceeds the last published ticket
+and its CLI and lease can still publish. The newest valid answer by ticket
+updates the remembered window even when its usage event is superseded. At
+most two SDK reads may be outstanding per CLI. A timeout drops the answer.
+The read occupies its slot until the underlying SDK request settles.
+The result and turn end do not wait for the answer. During a turn, once the window is
+known, each distinct main-thread assistant response contributes an ephemeral
+estimate from its input, cache creation and cache read tokens.
+
+**SDK_NOTICE**
+
+The payload preserves the entire SDK message. Status and API retry messages
+are ephemeral. Notices can precede the turn or arrive while idle. They do not
+start a turn. Compaction boundaries, model refusal fallback and no-fallback
+messages, and informational messages are durable. The informational tag
+`auto_mode_no_server_check` keeps its ERROR event. A rejected or allowed_warning
+rate limit event is durable when its status or window type differs from the
+previous rate limit event. An allowed event resets this comparison. Usage
+reports continue independently. Model IDs and retracted message UUIDs come
+directly from the CLI.
 
 **BGTASK_OUTPUT**
 

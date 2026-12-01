@@ -300,6 +300,70 @@ export interface BgTaskEndedEvent extends EventBase {
   notification: string
 }
 
+/**
+ * The CLI compacted the session's context (its compact_boundary): one row
+ * that opens to the summary Claude goes on from, and to what the CLI
+ * answered a typed /compact.
+ */
+export interface CompactionEvent extends EventBase {
+  kind: "compaction"
+  /** The user asked for it (/compact); otherwise the CLI compacted on its own. */
+  manual: boolean
+  /** The context's tokens before; null when the CLI gave none. */
+  preTokens: number | null
+  /** The context's tokens after; null when the CLI gave none. */
+  postTokens: number | null
+  /** The summary (the synthetic message that followed); empty until it arrives. */
+  summary: string
+  /** The CLI's answer to a typed /compact, without its tags; empty for none. */
+  commandOutput: string
+}
+
+/**
+ * A rate_limit_event the worker recorded: the account's limit was reached
+ * (`rejected`) or is near (`allowed_warning`).
+ */
+export interface RateLimitEvent extends EventBase {
+  kind: "rate_limit"
+  status: "rejected" | "allowed_warning"
+  /** The CLI's name of the window (`five_hour`, …); empty when it gave none. */
+  window: string
+  /** When the window resets; 0 when the CLI gave no time. */
+  resetsAtUnixMs: number
+  /** Whole percent used; null when the CLI gave none. */
+  percent: number | null
+}
+
+/**
+ * The model declined and the CLI switched to another one
+ * (model_refusal_fallback). Which models, and why, are the event's.
+ */
+export interface ModelSwitchEvent extends EventBase {
+  kind: "model_switch"
+  /** Model ids as the CLI gave them; empty when missing. */
+  originalModel: string
+  fallbackModel: string
+  /** The refusal's category; empty when none. */
+  category: string
+  /** It applied to one response only (a scope other than the session's). */
+  oneResponse: boolean
+}
+
+/** The model declined and the CLI had no other to switch to (model_refusal_no_fallback). */
+export interface ModelRefusalEvent extends EventBase {
+  kind: "model_refusal"
+  /** The model id as the CLI gave it; empty when missing. */
+  originalModel: string
+  /** The refusal's category; empty when none. */
+  category: string
+}
+
+/** A line the CLI wrote for the user (system/informational); its own words, not translated. */
+export interface CliNoticeEvent extends EventBase {
+  kind: "cli_notice"
+  text: string
+}
+
 export type SessionEvent =
   | UserMessageEvent
   | AssistantTextEvent
@@ -316,3 +380,8 @@ export type SessionEvent =
   | WorkspaceEvent
   | LedgerEvent
   | BgTaskEndedEvent
+  | CompactionEvent
+  | RateLimitEvent
+  | ModelSwitchEvent
+  | ModelRefusalEvent
+  | CliNoticeEvent

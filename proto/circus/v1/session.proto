@@ -312,6 +312,34 @@ message SessionEvent {
     // "output","total_bytes","truncated"}; output is the last at most
     // 8 KiB the task wrote, as UTF-8 text, and replaces the previous one.
     KIND_BGTASK_OUTPUT = 23;
+    // Published by a worker (D116): the main thread's context usage.
+    // Durable at the end of each turn and after each compaction, read with
+    // getContextUsage({detail: "summary"}); ephemeral (seq 0) after each
+    // main-thread assistant message during a turn, computed from its usage
+    // (input + cache creation + cache read tokens) and the last known
+    // max_tokens. payload_json: {"model","selected_model","used_tokens",
+    // "max_tokens","compact_at_tokens"}: model is the model the CLI actually
+    // runs (it can differ from the session's selection, after a fallback for
+    // instance); selected_model is the session's model value
+    // (SessionConfig.model) the CLI was running under when it reported, so
+    // clients compare model with the selection only while selected_model
+    // equals the current SessionConfig.model; max_tokens is getContextUsage's maxTokens (the effective
+    // window, not modelUsage.contextWindow); compact_at_tokens, present
+    // only while auto compaction is on, is where it starts: maxTokens less
+    // the tokens of getContextUsage's category with id "autocompact_buffer"
+    // (the last known value on ephemeral events). Clients show the latest
+    // one.
+    KIND_CONTEXT = 24;
+    // Published by a worker (D116): an SDK message forwarded as is, for
+    // the session view to show. Which messages, and whether each is durable
+    // or ephemeral, is the worker's triage table: durable for
+    // system/compact_boundary, system/model_refusal_fallback,
+    // system/model_refusal_no_fallback, system/informational, and a
+    // rate_limit_event whose status is rejected or allowed_warning;
+    // ephemeral for system/status and system/api_retry. Clients read the
+    // SDK shape, skip what they do not know, and never rely on one CLI
+    // version's details (which models fall back to which, wording).
+    KIND_SDK_NOTICE = 25;
   }
   Kind kind = 3;
   // Opaque SDK message JSON; durable view payloads over 256 KiB are truncated.

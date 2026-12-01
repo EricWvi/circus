@@ -157,17 +157,17 @@ message Provider {
   // are dropped. Different workers' CLIs may resolve differently; the last
   // report wins.
   repeated ResolvedModel resolved_models = 16;
-  // Output only: when the CLI that reported resolved_models learned them
-  // (ProviderReport.observed_at_unix_ms); zero until then.
+  // Output only: when the control plane received the report that carried
+  // resolved_models (its own clock); zero until then.
   int64 resolved_at_unix_ms = 17;
 }
 
 // ProviderUsage is a subscription's rate-limit windows, from the CLI's
 // rate_limit_event (its unified windows).
 message ProviderUsage {
-  // When the worker received the event (set from
-  // ProviderReport.observed_at_unix_ms). A report older than the stored one
-  // is ignored.
+  // When the control plane received the report (its own clock, never the
+  // worker's). A report received before the stored one is ignored. Ignored
+  // in a ProviderReport.
   int64 observed_at_unix_ms = 1;
   // At most 16, distinct names, in the order the CLI gave them.
   repeated Window windows = 2;

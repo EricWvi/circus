@@ -44,6 +44,7 @@ func (s *session) reportModels(env *pb.SessionReply_LaunchEnv) {
 			r.Models = append(r.Models, &pb.ResolvedModel{Value: a.alias, ModelId: a.model, DisplayName: a.name})
 		}
 	}
+	s.reportedModels = r.Models
 	if len(r.Models) > 0 {
 		s.reportProvider(r)
 	}
@@ -69,7 +70,6 @@ func usageAfter(n int64, now time.Time) *pb.ProviderUsage {
 		return &pb.ProviderUsage_Window{Name: name, Utilization: u, ResetsAtUnixMs: resets.UnixMilli(), Status: status}
 	}
 	return &pb.ProviderUsage{
-		ObservedAtUnixMs: now.UnixMilli(),
 		Windows: []*pb.ProviderUsage_Window{
 			window("five_hour", 0.05, 0.03, 5*time.Hour),
 			window("seven_day", 0.2, 0.01, 7*24*time.Hour),
@@ -93,7 +93,7 @@ func (s *session) reportProvider(r *pb.ProviderReport) {
 		return
 	default:
 	}
-	r.SessionId, r.Epoch, r.ObservedAtUnixMs = s.id, s.epoch, s.w.opts.Clock.Now().UnixMilli()
+	r.SessionId, r.Epoch = s.id, s.epoch
 	if err := l.c.SendRaw(s.ctx, wc.ProviderReport(r)); err != nil && s.ctx.Err() == nil {
 		s.w.log.Debug("provider report dropped", "session_id", s.id, "error", err)
 	}

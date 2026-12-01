@@ -38,6 +38,7 @@ import { ApprovalCard } from "./approval-card"
 import { BgTaskEndRow } from "./bgtask"
 import { NoteDisclosure } from "./note-disclosure"
 import { QuestionAnswerMessage, QuestionCard } from "./question-card"
+import { CliNoticeRow, CompactionRow, ModelRefusalRow, ModelSwitchRow, RateLimitRow } from "./sdk-rows"
 import { ThinkingBlock } from "./thinking-block"
 import { ToolCall } from "./tool-call"
 
@@ -379,5 +380,15 @@ export function EventItem({
       return <QuestionAnswerMessage event={event} />
     case "bgtask_ended":
       return <BgTaskEndRow event={event} />
+    case "compaction":
+      return <CompactionRow event={event} />
+    case "rate_limit":
+      return <RateLimitRow event={event} />
+    case "model_switch":
+      return <ModelSwitchRow event={event} />
+    case "model_refusal":
+      return <ModelRefusalRow event={event} />
+    case "cli_notice":
+      return <CliNoticeRow event={event} />
   }
 }

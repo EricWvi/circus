@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/EricWvi/circus/internal/clock"
+
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/store"
 )
@@ -16,6 +18,11 @@ type lockProbe struct {
 }
 
 func (h *lockProbe) check() {
+	if h.s.reports.mu.TryLock() {
+		h.s.reports.mu.Unlock()
+	} else {
+		h.under++
+	}
 	if h.s.mu.TryLock() {
 		h.s.mu.Unlock()
 	} else {
@@ -65,4 +72,14 @@ func TestLostReleasesMutexOnPanic(t *testing.T) {
 		t.Fatal("s.mu still held after a panic in lost")
 	}
 	s.mu.Unlock()
+}
+
+func TestDroppedReportLogsOutsideWriterLock(t *testing.T) {
+	s := &Service{clk: clock.New(), reports: newReportWriter()}
+	h := &lockProbe{s: s}
+	s.log = slog.New(h)
+	(&Conn{s: s}).Report(nil)
+	if h.handled != 1 || h.under != 0 {
+		t.Fatalf("handled %d, calls under a lock %d", h.handled, h.under)
+	}
 }

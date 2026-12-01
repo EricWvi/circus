@@ -836,6 +836,71 @@ export const en = {
       ledgerDiscarded: "Told Claude: its ledger changes were discarded",
       other: "Sent Claude a note",
     },
+    // The composer's context ring and the card it opens.
+    context: {
+      ring: "Context {{percent}}%",
+      cardLabel: "Context and usage",
+      title: "Context",
+      tokens: "{{used}} / {{max}} tokens ({{percent}}%)",
+      autoCompactAt: "Auto-compacts at about {{percent}}%",
+      // The model the CLI runs differs from the session's choice.
+      runningOther: "Running {{actual}}; the session selected {{selected}}",
+      usage: "Account usage",
+    },
+    // The running turn's activity line, from the CLI's live notices.
+    activity: {
+      compacting: "Compacting context…",
+      retry: {
+        overloaded: "API overloaded, retrying ({{attempt}}/{{max}})…",
+        rate_limit: "API rate limited, retrying ({{attempt}}/{{max}})…",
+        server_error: "API server error, retrying ({{attempt}}/{{max}})…",
+        other: "API error, retrying ({{attempt}}/{{max}})…",
+      },
+      httpStatus: "HTTP {{status}}",
+    },
+    // A compaction of the context: one row that opens to the summary.
+    compaction: {
+      done: "Context compacted",
+      doneManual: "Context compacted (manual)",
+      doneTokens: "Context compacted · {{pre}} → {{post}} tokens",
+      doneManualTokens: "Context compacted (manual) · {{pre}} → {{post}} tokens",
+      doneBefore: "Context compacted · {{pre}} tokens before",
+      doneManualBefore: "Context compacted (manual) · {{pre}} tokens before",
+    },
+    // A rate_limit_event: the account's limit was reached, or is near.
+    rateLimit: {
+      // A window's name opening a sentence, and within one.
+      window: {
+        five_hour: "5-hour",
+        seven_day: "Weekly",
+        seven_day_opus: "Weekly Opus",
+        seven_day_sonnet: "Weekly Sonnet",
+      },
+      windowInSentence: {
+        five_hour: "5-hour",
+        seven_day: "weekly",
+        seven_day_opus: "weekly Opus",
+        seven_day_sonnet: "weekly Sonnet",
+      },
+      rejected: "{{window}} limit reached · resets at {{time}}",
+      rejectedNoTime: "{{window}} limit reached",
+      rejectedUnnamed: "Usage limit reached · resets at {{time}}",
+      rejectedUnnamedNoTime: "Usage limit reached",
+      warning: "{{window}} usage at {{percent}}%",
+      warningNoPercent: "Near the {{window}} limit",
+      warningUnnamed: "Usage at {{percent}}%",
+      warningUnnamedNoPercent: "Near the usage limit",
+    },
+    // The model declined to answer; the names come from the CLI's notice.
+    refusal: {
+      switched: "{{original}} declined ({{category}}); switched to {{fallback}}",
+      switchedNoCategory: "{{original}} declined; switched to {{fallback}}",
+      switchedUnnamed: "The model declined; switched to another model",
+      oneResponse: "for that one response only",
+      declined: "{{original}} declined ({{category}})",
+      declinedNoCategory: "{{original}} declined",
+      declinedUnnamed: "The model declined",
+    },
     connection: {
       reconnectingNow: "Reconnecting…",
       retryNow: "Retry now",

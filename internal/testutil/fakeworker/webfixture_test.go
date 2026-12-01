@@ -25,6 +25,7 @@ import (
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/gen/go/circus/v1/circusv1connect"
 	"github.com/EricWvi/circus/internal/auth"
+	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/controlplane"
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/daemon"
@@ -141,6 +142,21 @@ const (
 // `sleep 20` runs (the longest sleep Bash allows): what was recorded doesn't depend on how fast the machine
 // is.
 var webScenarios = []scenario{
+	{"context80", func(s *liveSession) { s.send("/fake context 80"); s.await(count(kindResult, 1)) }},
+	{"context95", func(s *liveSession) { s.send("/fake context 95"); s.await(count(kindResult, 1)) }},
+	{"compact", func(s *liveSession) { s.send("/fake compact"); s.await(count(kindResult, 1)) }},
+	{"autocompact", func(s *liveSession) { s.send("/fake compact auto"); s.await(count(kindResult, 1)) }},
+	{"retry", func(s *liveSession) { s.send("/fake retry"); s.await(count(kindResult, 1)) }},
+	{"ratelimit", func(s *liveSession) { s.send("/fake ratelimit"); s.await(count(kindResult, 1)) }},
+	{"ratelimit_warning", func(s *liveSession) { s.send("/fake ratelimit warning"); s.await(count(kindResult, 1)) }},
+	{"refusal", func(s *liveSession) { s.send("/fake refusal"); s.await(count(kindResult, 1)) }},
+	{"refusal_fallback", func(s *liveSession) {
+		s.send("/fake refusal fallback")
+		s.await(count(kindResult, 1))
+		s.send("next turn")
+		s.await(count(kindResult, 2))
+	}},
+	{"refusal_none", func(s *liveSession) { s.send("/fake refusal none"); s.await(count(kindResult, 1)) }},
 	{"text", func(s *liveSession) { s.send("hello"); s.await(count(kindResult, 1)) }},
 	{"think", func(s *liveSession) { s.send("/fake think"); s.await(count(kindResult, 1)) }},
 	{"tool", func(s *liveSession) { s.send("/fake bash echo hi"); s.await(count(kindResult, 1)) }},
@@ -365,7 +381,7 @@ func startStack(t *testing.T) *stack {
 	providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(client, base), circusv1connect.NewMachineServiceClient(client, base),
 		"fixture", worker.PrincipalID)
 	wg.Go(func() {
-		err := fakeworker.Run(runCtx, fakeworker.Options{Credential: worker, MaxSessions: 32, StreamDelay: 20 * time.Millisecond, Logger: quiet})
+		err := fakeworker.Run(runCtx, fakeworker.Options{Credential: worker, MaxSessions: 32, StreamDelay: 20 * time.Millisecond, NoticeClock: fakeworker.RecordingClock{Fake: clock.New()}, Logger: quiet})
 		if err != nil && !errors.Is(err, context.Canceled) {
 			t.Errorf("fake worker: %v", err)
 		}

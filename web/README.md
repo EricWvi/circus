@@ -139,6 +139,34 @@ continuing a broken session work as on the server. For anything more
 (reconnects, a lost worker, broken transcripts on demand), run against the
 control plane with the scripted worker below.
 
+After every reply the mock reports the context as the worker does
+(`KIND_CONTEXT`): live after each response and recorded at the turn's end,
+growing from about 15k tokens of a 1,000,000-token window, with auto
+compaction at 967,000. The composer's ring shows it; its card shows the
+usage of the session's provider when that is the Claude subscription
+(`Claude Max`, an OAuth token), as for sessions on `palace-builder`, which
+the subscription's `cloud-runner` worker takes. These words in a message
+play what only the SDK's notices tell (`KIND_SDK_NOTICE`):
+
+- `context 85` or `context 96` (any number): the context is at that
+  percent after the reply (the ring turns amber from 80, red from 95);
+- `compact`: a manual compaction as the CLI does it for a typed `/compact`
+  (a few seconds of "Compacting context…" before the turn starts, then the
+  boundary, the summary and the CLI's answer, all in one row);
+- `retry`: three API retries a second apart (529, overloaded), then the
+  reply;
+- `ratelimit`: the five-hour limit is reached: the rate limit card, the
+  CLI's synthetic error (hidden) and a failed result;
+- `ratewarn`: a warning that the five-hour window is at 90 %, then the
+  reply;
+- `refusal`: the safeguards stop the response; the CLI's line, its note to
+  the model, then the reply;
+- `fallback`: as `refusal`, then the retry is refused too: the CLI takes
+  that response back and switches to `claude-opus-4-8` for the rest of the
+  session (the model button gets its mark);
+- `declined`: refused without a model to switch to: an error row and the
+  CLI's synthetic error (hidden).
+
 A session started in a project's default location (an empty path) waits
 for that folder on its device (`src/api/mock/workspaces.ts`, in this tab's
 memory like the sessions): it is pending, preparing a second later, and
@@ -246,6 +274,15 @@ behaviors.
 | `/fake large <bytes>` | Answer a Bash use with that much output without running it (over 256 KiB, the view stores the result truncated). |
 | `/fake parallel <command>` | Run Bash twice, as two tool uses of one model response. |
 | `/fake error` | End the turn with an error. |
+| `/fake context <percent>` | Set context usage to an integer percentage from 0 to 100. Use `80` and `95` to exercise the warning thresholds. |
+| `/fake compact` | Show manual compaction, its summary and command output, then an empty result and reduced context usage. |
+| `/fake compact auto` | Compact during a reply and continue answering with the reduced context. |
+| `/fake retry [n]` | Emit 1–10 overload retries about one second apart, then reply normally. Defaults to 3. |
+| `/fake ratelimit` | Reject the request on the five-hour limit and end the turn with an error. |
+| `/fake ratelimit warning` | Show a seven-day usage warning at 90% and continue the reply. |
+| `/fake refusal` | Show a partial response, an informational notice and a synthetic user note, then continue on the same model. |
+| `/fake refusal fallback` | Retract the flagged partial and continue on another model for the rest of the session. |
+| `/fake refusal none` | Show a refusal with no fallback model and end the turn with an error. |
 
 Bash and Read use the real daemon and its filesystem. Stop the worker,
 daemon, Vite and server with Ctrl-C in their terminals when finished.
