@@ -65,7 +65,7 @@ describe("queue reasons", () => {
       "The key or token and the variable values of the provider that would run this session can't be read. Enter them again.",
     )
     expect(queueReasonText("worker_offline", "opus")).toBe("The worker that runs this session is offline.")
-    expect(queueReasonText("unspecified", "opus")).toBe("Waiting for a worker to pick this up…")
+    expect(queueReasonText("unspecified", "opus")).toBe("Waiting for a worker to pick this up")
   })
 
   it("send the user where the reason can be fixed", () => {

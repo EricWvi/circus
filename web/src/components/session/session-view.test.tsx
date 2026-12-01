@@ -129,7 +129,7 @@ describe("sending", () => {
     })
     await type("Check the lockfile")
     expect(screen.getByText("Check the lockfile")).toBeTruthy()
-    expect(screen.getByText("Sending…")).toBeTruthy()
+    expect(screen.getByText("Sending")).toBeTruthy()
     expect(composer().value).toBe("")
 
     act(() => release())
@@ -140,7 +140,7 @@ describe("sending", () => {
     // The worker hands it to the agent at the turn's first step.
     await advance(150)
     expect(screen.queryByText("Sent")).toBeNull()
-    expect(screen.queryByText("Sending…")).toBeNull()
+    expect(screen.queryByText("Sending")).toBeNull()
     expect(screen.getAllByText("Check the lockfile")).toHaveLength(1)
   })
 
@@ -183,7 +183,7 @@ describe("sending", () => {
     await advance(500)
     expect(screen.getAllByText("Faster than the answer")).toHaveLength(1)
     // Delivered already: no stage shows, though the call hasn't answered.
-    expect(screen.queryByText("Sending…")).toBeNull()
+    expect(screen.queryByText("Sending")).toBeNull()
     expect(screen.queryByText("Sent")).toBeNull()
     await advance(2_000)
     expect(screen.getAllByText("Faster than the answer")).toHaveLength(1)
@@ -423,10 +423,10 @@ describe("recorded questions", () => {
   const pendingAt = ask.findIndex((e) => e.kind === "approval_pending")
   const waiting = { serverState: "running", state: "awaiting_approval", pendingApprovalCount: 1, turnCount: 1 } as const
 
-  it("shows a pending question in the header, not Working… under the card", async () => {
+  it("shows a pending question in the header, not Working under the card", async () => {
     await renderRecorded("ask", { upTo: pendingAt + 1, startMs: Date.now(), session: waiting })
     expect(screen.getByText("Needs an answer")).toBeTruthy()
-    expect(screen.queryByText("Working…")).toBeNull()
+    expect(screen.queryByText("Working")).toBeNull()
     expect(screen.getByRole("radio", { name: /^Red/ })).toBeTruthy()
   })
 
@@ -625,7 +625,7 @@ describe("the stream", () => {
     })
     await advance(2_500)
     expect(screen.getByRole("button", { name: "Retry now" })).toBeTruthy()
-    expect(screen.getByRole("status").textContent).toBe("Reconnecting…")
+    expect(screen.getByRole("status").textContent).toBe("Reconnecting")
   })
 
   it("stops watching a session that is gone", async () => {
@@ -687,16 +687,16 @@ describe("recorded fake worker sessions", () => {
     // The server's state still from before the turn: the stream decides.
     await renderRecorded("broken", { upTo: open, session: { serverState: "queued", state: "queued", turnCount: 1 } })
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy()
-    expect(screen.getByText("Working…")).toBeTruthy()
+    expect(screen.getByText("Working")).toBeTruthy()
     cleanup()
     // The server says the turn is over (it ended without RESULT).
     await renderRecorded("broken", { upTo: open, session: { serverState: "idle", state: "idle", turnCount: 2 } })
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
-    expect(screen.queryByText("Working…")).toBeNull()
+    expect(screen.queryByText("Working")).toBeNull()
     cleanup()
     // Broken: nothing runs.
     await renderRecorded("broken", { upTo: open, session: { serverState: "broken", state: "broken", turnCount: 2 } })
-    expect(screen.queryByText("Working…")).toBeNull()
+    expect(screen.queryByText("Working")).toBeNull()
     expect(screen.getByText("Part of this session's history couldn't be saved")).toBeTruthy()
   })
 
@@ -740,7 +740,7 @@ describe("recorded fake worker sessions", () => {
     expect(screen.getByRole("button", { name: "Deny" })).toHaveProperty("disabled", true)
   })
 
-  it("shows a pending approval in the header, not Working… under the card", async () => {
+  it("shows a pending approval in the header, not Working under the card", async () => {
     const events = fakeWorkerEvents("approve")
     const pendingAt = events.findIndex((e) => e.kind === "approval_pending")
     await renderRecorded("approve", {
@@ -749,7 +749,7 @@ describe("recorded fake worker sessions", () => {
       session: { serverState: "running", state: "awaiting_approval", pendingApprovalCount: 1, turnCount: 1 },
     })
     expect(screen.getByText("Needs approval")).toBeTruthy()
-    expect(screen.queryByText("Working…")).toBeNull()
+    expect(screen.queryByText("Working")).toBeNull()
   })
 })
 
@@ -2174,7 +2174,7 @@ describe("background tasks", () => {
     expect(screen.queryByRole("dialog", { name: "Background tasks" })).toBeNull()
     const dialog = preview("Start the Web UI dev server")!
     // Its output once the worker reads it again; until then it waits for it.
-    expect(within(dialog).getByText("Waiting for output…")).toBeTruthy()
+    expect(within(dialog).getByText("Waiting for output")).toBeTruthy()
     await advance(2_100)
     expect(dialog.textContent).toContain("VITE v7.1.4")
     await advance(2_000)
@@ -2226,7 +2226,7 @@ describe("background tasks", () => {
     expect(within(card(dev.taskId)!).getByRole("button", { name: "Stop background task Start the Web UI dev server" })).toBeTruthy()
   })
 
-  it("stops a task: Stopping… until its end comes, then its row with the stop's note in it, and Claude's reply", async () => {
+  it("stops a task: Stopping until its end comes, then its row with the stop's note in it, and Claude's reply", async () => {
     let release: () => void = () => {}
     const { state } = await renderSession("/p/circus/s/e2e-speedup", {
       wrapClient: withSessions((mock) => ({
@@ -2241,7 +2241,7 @@ describe("background tasks", () => {
     await advance(10)
     fireEvent.click(screen.getByRole("button", { name: "Stop background task Start the Web UI dev server" }))
     await advance(10)
-    expect(screen.getByRole("button", { name: "Stopping…" }).getAttribute("aria-disabled")).toBe("true")
+    expect(screen.getByRole("button", { name: "Stopping" }).getAttribute("aria-disabled")).toBe("true")
     act(() => release())
     await advance(2_000)
     expect(indicator(1)).toBeNull()
@@ -2264,7 +2264,7 @@ describe("background tasks", () => {
     const dialog = preview("Start the Web UI dev server")!
     fireEvent.click(within(dialog).getByRole("button", { name: "Stop background task Start the Web UI dev server" }))
     await advance(2_000)
-    expect(within(dialog).queryByRole("button", { name: /^Stop background task|Stopping…/ })).toBeNull()
+    expect(within(dialog).queryByRole("button", { name: /^Stop background task|Stopping/ })).toBeNull()
     expect(dialog.textContent).toContain("VITE v7.1.4")
     expect(dialog.textContent).not.toContain("[killed]")
     expect(state.sessions.find((s) => s.sessionId === "e2e-speedup")!.bgtasks!.find((t) => t.taskId === dev.taskId)!.running).toBe(false)
@@ -2287,7 +2287,7 @@ describe("background tasks", () => {
     await advance(10)
     expect(screen.queryByRole("alert")).toBeNull()
     expect(screen.queryByRole("button", { name: /Stop background task/ })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Stopping…" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Stopping" })).toBeNull()
   })
 
   it("says why a stop failed for anything else, and offers Stop again", async () => {
@@ -2375,10 +2375,10 @@ describe("background tasks", () => {
     await advance(50)
     fireEvent.click(indicator(1)!)
     await advance(10)
-    expect(screen.getByRole("button", { name: "Stopping…" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Stopping" })).toBeTruthy()
     act(() => release())
     await advance(STOP_WAIT_MS - 1_000)
-    expect(screen.getByRole("button", { name: "Stopping…" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Stopping" })).toBeTruthy()
     await advance(1_100)
     expect(screen.getByRole("button", { name: "Stop background task Start the Web UI dev server" })).toBeTruthy()
   })
@@ -2412,7 +2412,7 @@ describe("background tasks", () => {
     const e2e = () => document.querySelector<HTMLElement>("[data-bgtask]")!
     expect(e2e().getAttribute("data-state")).toBe("open")
     expect(within(e2e()).getByText("Running in background")).toBeTruthy()
-    expect(within(e2e()).queryByText("Waiting for output…")).toBeNull()
+    expect(within(e2e()).queryByText("Waiting for output")).toBeNull()
     await advance(1_300)
     expect(indicator(2)).toBeTruthy()
     // The turn ended: its calls are in a closed group that says they still run.
@@ -2465,11 +2465,11 @@ describe("what the CLI's notices tell", () => {
     await type("retry please")
     await advance(250)
     const line = () => document.querySelector<HTMLElement>('[data-activity="retry"]')
-    expect(line()?.textContent).toBe("API overloaded, retrying (1/10)…")
+    expect(line()?.textContent).toBe("API overloaded, retrying (1/10)")
     expect(line()?.title).toBe("HTTP 529 · overloaded")
-    expect(screen.queryByText("Working…")).toBeNull()
+    expect(screen.queryByText("Working")).toBeNull()
     await advance(1_000)
-    expect(line()?.textContent).toBe("API overloaded, retrying (2/10)…")
+    expect(line()?.textContent).toBe("API overloaded, retrying (2/10)")
     await advance(2_150)
     expect(line()).toBeNull()
     await advance(5_000)
@@ -2557,9 +2557,9 @@ describe("what the CLI's notices tell", () => {
     await renderSession("/p/circus/s/web-vite")
     await type("/compact")
     await advance(300)
-    expect(document.querySelector('[data-activity="compacting"]')?.textContent).toBe("Compacting context…")
+    expect(document.querySelector('[data-activity="compacting"]')?.textContent).toBe("Compacting context")
     expect(document.querySelector("[data-queue-reason]")).toBeNull()
-    expect(screen.queryByText("Waiting for a worker to pick this up…")).toBeNull()
+    expect(screen.queryByText("Waiting for a worker to pick this up")).toBeNull()
     await advance(5_000)
     expect(document.querySelector('[data-activity="compacting"]')).toBeNull()
     const row = document.querySelector("[data-compaction] button")!

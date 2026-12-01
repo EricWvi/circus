@@ -157,7 +157,7 @@ describe("the header entry", () => {
     expect(entryButton()?.dataset.ledgerEntry).toBe("preparing")
     expect(entryButton()?.getAttribute("aria-label")).toBe("Ledger: The Ledger snapshot is being prepared.")
     await openDrawer()
-    expect(within(drawer()).getByText("Preparing the snapshot…")).toBeTruthy()
+    expect(within(drawer()).getByText("Preparing the snapshot")).toBeTruthy()
   })
 
   it("isn't there for a session without a snapshot", async () => {
@@ -861,7 +861,7 @@ describe("merge messages and blocks", () => {
     await openDrawer()
     fireEvent.click(within(drawer()).getByRole("button", { name: "Merge Ledger changes" }))
     await advance(10)
-    const pending = within(drawer()).getByRole("button", { name: "Merging…" })
+    const pending = within(drawer()).getByRole("button", { name: "Merging" })
     expect(pending).toHaveProperty("disabled", true)
     fireEvent.click(pending)
     act(() => release())

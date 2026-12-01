@@ -623,7 +623,7 @@ describe("editing a provider", () => {
     }))
     expect(row("Team proxy").getByText("Unknown scheme")).toBeTruthy()
     fireEvent.click(row("Team proxy").getByRole("button", { name: "Edit Team proxy" }))
-    expect(dialog().getByRole("combobox", { name: "Authentication" }).textContent).toBe("Choose…")
+    expect(dialog().getByRole("combobox", { name: "Authentication" }).textContent).toBe("Choose")
     type("Name", "Proxy")
     await save()
     expect(dialog().getByText("Choose how the key is sent.")).toBeTruthy()

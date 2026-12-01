@@ -150,9 +150,9 @@ describe("the workspace banner", () => {
 
     // Preparing: the elapsed time ticks; the conversation says nothing yet.
     await advance(1_000)
-    expect(banner()?.textContent).toBe(`Cloning https://example.com/fresh.git into ${FOLDER}… (0s)`)
+    expect(banner()?.textContent).toBe(`Cloning https://example.com/fresh.git into ${FOLDER} (0s)`)
     await advance(2_000)
-    expect(banner()?.textContent).toBe(`Cloning https://example.com/fresh.git into ${FOLDER}… (2s)`)
+    expect(banner()?.textContent).toBe(`Cloning https://example.com/fresh.git into ${FOLDER} (2s)`)
     expect(log().queryByText(/Cloning/)).toBeNull()
     expect(screen.getByText("No messages yet")).toBeTruthy()
 
@@ -167,7 +167,7 @@ describe("the workspace banner", () => {
   it("says what it creates without a repository", async () => {
     await openNewSession(withDefaultProject(""))
     await advance(1_000)
-    expect(banner()?.textContent).toBe(`Creating ${FOLDER}… (0s)`)
+    expect(banner()?.textContent).toBe(`Creating ${FOLDER} (0s)`)
     await advance(2_500)
     expect(log().getByText(`Created ${READY}`)).toBeTruthy()
   })
@@ -180,7 +180,7 @@ describe("the workspace banner", () => {
     expect(log().getByText("Set up the repo")).toBeTruthy()
     expect(screen.getByText("Sent")).toBeTruthy()
     // Not "waiting for a worker": the folder is what it waits for.
-    expect(screen.queryByText("Waiting for a worker to pick this up…")).toBeNull()
+    expect(screen.queryByText("Waiting for a worker to pick this up")).toBeNull()
     expect(badge()?.textContent).toBe("Preparing folder")
     await advance(5_000)
     expect(screen.queryByText("Sent")).toBeNull()
@@ -313,7 +313,7 @@ describe("the workspace banner", () => {
     stream.push({ seq: 0, tsUnixMs: serverNow, kind: "unspecified", payloadJson: "", ephemeral: true, truncated: false })
     stream.push(wsEvent(1, serverNow, { state: "preparing" }))
     await advance(2_000)
-    expect(banner()?.textContent).toBe(`Creating ${FOLDER}… (2s)`)
+    expect(banner()?.textContent).toBe(`Creating ${FOLDER} (2s)`)
   })
 
   it("learns the server's clock from a recorded change sent as it happens", async () => {
@@ -325,9 +325,9 @@ describe("the workspace banner", () => {
     await advance(1_000)
     stream.push(wsEvent(1, Date.now() - skew, { state: "preparing" }))
     await advance(10)
-    expect(banner()?.textContent).toBe(`Creating ${FOLDER}… (0s)`)
+    expect(banner()?.textContent).toBe(`Creating ${FOLDER} (0s)`)
     await advance(3_000)
-    expect(banner()?.textContent).toBe(`Creating ${FOLDER}… (3s)`)
+    expect(banner()?.textContent).toBe(`Creating ${FOLDER} (3s)`)
   })
 })
 
@@ -410,7 +410,7 @@ describe("what the server streams", () => {
     await openNewSession(withDefaultProject("https://example.com/fresh.git"))
     expect(badge()?.textContent).toBe("准备工作目录")
     await advance(2_000)
-    expect(banner()?.textContent).toBe(`正在把 https://example.com/fresh.git 克隆到 ${FOLDER}…（1 秒）`)
+    expect(banner()?.textContent).toBe(`正在把 https://example.com/fresh.git 克隆到 ${FOLDER}（1 秒）`)
     expect(screen.getByText("工作目录就绪后 Claude 才会开始，在此之前发送的消息会保留。")).toBeTruthy()
   })
 })

@@ -101,7 +101,7 @@ describe("the card of a call that started a background task", () => {
   it("shows no output while the result hasn't come, nor that it waits for one, but keeps Stop", () => {
     withTasks(view(tasksOf(bgTask({ output: null }))), <ToolCall event={call({ status: "running", output: undefined })} />)
     expect(document.querySelector('[data-code-block="tool:toolu_1:output"]')).toBeNull()
-    expect(screen.queryByText("Waiting for output…")).toBeNull()
+    expect(screen.queryByText("Waiting for output")).toBeNull()
     expect(screen.queryByText("No output")).toBeNull()
     expect(screen.getByRole("button", { name: "Stop background task Run the end-to-end suite" })).toBeTruthy()
   })
@@ -144,7 +144,7 @@ describe("the card of a call that started a background task", () => {
     // Pending, it stays focusable (keyboard focus isn't dropped) and does nothing.
     const pendingStop = vi.fn()
     withTasks(view(tasksOf(bgTask()), { stopping: new Set(["b1"]), onStop: pendingStop }), <ToolCall event={call()} />)
-    const stopping = screen.getByRole("button", { name: "Stopping…" }) as HTMLButtonElement
+    const stopping = screen.getByRole("button", { name: "Stopping" }) as HTMLButtonElement
     expect(stopping.disabled).toBe(false)
     expect(stopping.getAttribute("aria-disabled")).toBe("true")
     stopping.focus()
@@ -400,7 +400,7 @@ describe("the header's background task indicator", () => {
     await settle()
     expect(screen.queryByRole("dialog", { name: "Background tasks" })).toBeNull()
     const dialog = screen.getByRole("dialog", { name: "Run the end-to-end suite" })
-    expect(within(dialog).getByText("Waiting for output…")).toBeTruthy()
+    expect(within(dialog).getByText("Waiting for output")).toBeTruthy()
     // Focus starts on the output, not on Stop, which a key press would use.
     expect(document.activeElement).toBe(dialog.querySelector("[data-code-preview-body]"))
     // Its status says nothing while it runs, and takes no room: no box, so no gap under the code.
@@ -483,7 +483,7 @@ describe("the header's background task indicator", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Stop background task Run the end-to-end suite" }))
     expect(onStop).toHaveBeenCalledWith("b1")
     rerender(indicator({ stopping: new Set(["b1"]) }))
-    const stopping = within(dialog).getByRole("button", { name: "Stopping…" })
+    const stopping = within(dialog).getByRole("button", { name: "Stopping" })
     expect(stopping.getAttribute("aria-disabled")).toBe("true")
     fireEvent.click(stopping)
     expect(onStop).toHaveBeenCalledTimes(1)

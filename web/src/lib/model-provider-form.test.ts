@@ -98,7 +98,7 @@ describe("validating the provider form", () => {
     }
     // An international domain name goes in its punycode form.
     expect(problem("https://hé/")).toBe(
-      "Type an international domain name in its punycode form (xn--…); the host must be ASCII.",
+      "Type an international domain name in its punycode form (starting with xn--); the host must be ASCII.",
     )
     expect(problem("https://xn--h-9fa/")).toBeUndefined()
     expect(problem("HTTPS://api.example.com:8443/v1/")).toBeUndefined()

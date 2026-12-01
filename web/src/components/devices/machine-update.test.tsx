@@ -122,9 +122,9 @@ describe("machine updates", () => {
     await advance(10)
     // Asked through the role that offers it.
     expect(seen).toEqual(["device device-devbox"])
-    expect(shown(card("devbox"))).toEqual(["Updating to v0.2.0…"])
+    expect(shown(card("devbox"))).toEqual(["Updating to v0.2.0"])
     // Focus moved from the button to the status that replaced it.
-    expect(document.activeElement?.textContent).toBe("Updating to v0.2.0…")
+    expect(document.activeElement?.textContent).toBe("Updating to v0.2.0")
     expect(card("devbox").contains(document.activeElement)).toBe(true)
     // The focused status says it runs: the live region does not repeat it.
     expect(announced(card("devbox"))).toBe("")
@@ -154,14 +154,14 @@ describe("machine updates", () => {
     fireEvent.click(updateButton(card("cloud-runner")))
     await advance(10)
     expect(seen).toEqual(["worker worker-devbox", "worker worker-cloud-runner"])
-    expect(shown(card("devbox"))).toEqual(["Updating to v0.2.0…"])
-    expect(shown(card("cloud-runner"))).toEqual(["Updating to v0.2.0…"])
+    expect(shown(card("devbox"))).toEqual(["Updating to v0.2.0"])
+    expect(shown(card("cloud-runner"))).toEqual(["Updating to v0.2.0"])
   })
 
   it("show a running update from the server, as after a reload, without announcing it", async () => {
     await renderDevices()
-    expect(shown(card("palace-builder"))).toEqual(["Updating to v0.2.0…"])
-    expect(within(card("palace-builder")).getByText("Updating to v0.2.0…").querySelector("[data-slot=spinner]")).toBeTruthy()
+    expect(shown(card("palace-builder"))).toEqual(["Updating to v0.2.0"])
+    expect(within(card("palace-builder")).getByText("Updating to v0.2.0").querySelector("[data-slot=spinner]")).toBeTruthy()
     expect(announced(card("palace-builder"))).toBe("")
   })
 
@@ -190,7 +190,7 @@ describe("machine updates", () => {
     retry.focus()
     fireEvent.click(retry)
     await advance(10)
-    expect(shown(mbp())).toEqual(["Updating to v0.2.0…"])
+    expect(shown(mbp())).toEqual(["Updating to v0.2.0"])
     expect(mbp().contains(document.activeElement)).toBe(true)
     expect(announced(mbp())).toBe("")
   })
@@ -206,7 +206,7 @@ describe("machine updates", () => {
       button.focus()
       fireEvent.click(button)
       await advance(10)
-      expect(document.activeElement?.textContent).toBe("Updating to v0.2.0…")
+      expect(document.activeElement?.textContent).toBe("Updating to v0.2.0")
       elsewhere()
       await advance(10)
       const before = document.activeElement
@@ -245,7 +245,7 @@ describe("machine updates", () => {
     // Pressed without focus (a mouse in some browsers): the region says it runs.
     fireEvent.click(updateButton(mbp()))
     await advance(10)
-    expect(announced(mbp())).toBe("Updating erics-mbp.local to v0.2.0…")
+    expect(announced(mbp())).toBe("Updating erics-mbp.local to v0.2.0")
     await advance(20_000 + MACHINE_UPDATE_INTERVAL_MS)
     expect(announced(mbp())).toBe("Updating erics-mbp.local failed")
     // Another machine's card says nothing of it.
@@ -253,7 +253,7 @@ describe("machine updates", () => {
     // A retry is a new attempt: it speaks again.
     fireEvent.click(within(mbp()).getByRole("button", { name: "Retry updating erics-mbp.local to v0.2.0" }))
     await advance(10)
-    expect(announced(mbp())).toBe("Updating erics-mbp.local to v0.2.0…")
+    expect(announced(mbp())).toBe("Updating erics-mbp.local to v0.2.0")
   })
 
   it("say a timed-out update and an unreachable machine in the user's language", async () => {
@@ -315,7 +315,7 @@ describe("machine updates", () => {
     const mbp = () => card("erics-mbp.local")
     fireEvent.click(updateButton(mbp()))
     await advance(10)
-    expect(shown(mbp())).toEqual(["Updating to v0.2.0…"])
+    expect(shown(mbp())).toEqual(["Updating to v0.2.0"])
 
     await advance(20_000 + MACHINE_UPDATE_INTERVAL_MS)
     expect(shown(mbp())).toEqual(["Update timed out", "Retry"])
@@ -344,7 +344,7 @@ describe("machine updates", () => {
     hold = true
     fireEvent.click(updateButton(card(name)))
     await advance(10)
-    expect(shown(card(name))).toEqual(["Updating to v0.2.0…"])
+    expect(shown(card(name))).toEqual(["Updating to v0.2.0"])
     // Every role of the machine has it, and no other.
     const roles = [
       ...(queryClient.getQueryData<Device[]>(queryKeys.devices) ?? []),
@@ -382,7 +382,7 @@ describe("machine updates", () => {
     fireEvent.click(updateButton(card("erics-mbp.local")))
     await advance(10)
     expect(seen).toEqual([viaWorker ? "worker worker-eric-mbp" : "device device-eric-mbp"])
-    expect(shown(card("erics-mbp.local"))).toEqual(["Updating to v0.2.0…"])
+    expect(shown(card("erics-mbp.local"))).toEqual(["Updating to v0.2.0"])
     const devices = queryClient.getQueryData<Device[]>(queryKeys.devices)!
     const workers = queryClient.getQueryData<Worker[]>(queryKeys.workers)!
     const running = (r: Device | Worker) => r.update?.state === "running" && r.updateVersion === ""
@@ -415,7 +415,7 @@ describe("machine updates", () => {
     expect(button.getAttribute("aria-busy")).toBe("true")
     answer!({ targetVersion: "v0.2.0", state: "running", error: "", startedUnixMs: NOW, deadlineUnixMs: NOW + 300_000 })
     await advance(10)
-    expect(shown(card("erics-mbp.local"))).toEqual(["Updating to v0.2.0…"])
+    expect(shown(card("erics-mbp.local"))).toEqual(["Updating to v0.2.0"])
     expect(calls).toBe(1)
   })
 
@@ -485,7 +485,7 @@ describe("machine updates", () => {
     await i18n.changeLanguage("zh-CN")
     await renderDevices()
     expect(within(card("devbox")).getByRole("button", { name: "将 devbox 更新到 v0.2.0" }).textContent).toBe("更新到 v0.2.0")
-    expect(shown(card("palace-builder"))).toEqual(["正在更新到 v0.2.0…"])
+    expect(shown(card("palace-builder"))).toEqual(["正在更新到 v0.2.0"])
     expect(shown(card("erics-mbp.local"))).toEqual(["更新失败：i/o timeout", "重试"])
     expect(shown(card("ERIC-WIN"))).toEqual(["更新失败：无法连接这台机器"])
     expect(within(card("erics-mbp.local")).getByRole("button", { name: "重新将 erics-mbp.local 更新到 v0.2.0" })).toBeTruthy()

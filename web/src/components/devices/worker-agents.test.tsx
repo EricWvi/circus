@@ -327,8 +327,8 @@ describe("a worker's agents", () => {
     ]
     const counter = { lists: 0 }
     await renderDevices(demo, countingLists(counter))
-    expect(announced("devbox")).toBe("Waiting for the worker to start the install…")
-    expect(details("devbox")).toBe("Waiting for the worker to start the install…")
+    expect(announced("devbox")).toBe("Waiting for the worker to start the install")
+    expect(details("devbox")).toBe("Waiting for the worker to start the install")
     expect(spinners("devbox")).toBe(1)
     let before = counter.lists
     await advance(AGENTS_BUSY_FAST_MS)
@@ -361,7 +361,7 @@ describe("a worker's agents", () => {
     expect(footer()).toEqual(["Don't install", "Close", "Retry"])
     fireEvent.click(failed.getByRole("button", { name: "Retry" }))
     await advance(10)
-    expect(announced("devbox")).toBe("Waiting for the worker to start the install…")
+    expect(announced("devbox")).toBe("Waiting for the worker to start the install")
     expect(spinners("devbox")).toBe(1)
     const before = counter.lists
     await advance(2_000)
@@ -369,7 +369,7 @@ describe("a worker's agents", () => {
     expect(state("devbox")).toBe("failed")
     // Its dialog says so too, and offers no second retry meanwhile.
     await openChip("devbox")
-    expect(dialog().getByText("Waiting for the worker to start the install…")).toBeTruthy()
+    expect(dialog().getByText("Waiting for the worker to start the install")).toBeTruthy()
     expect(footer()).toEqual(["Don't install", "Close"])
     fireEvent.click(dialog().getByRole("button", { name: "Close" }))
     await advance(1_500)
@@ -430,7 +430,7 @@ describe("a worker's agents", () => {
     }))
     fireEvent.click((await openChip("devbox")).getByRole("button", { name: "Retry" }))
     await advance(10)
-    expect(announced("devbox")).toBe("Waiting for the worker to start the install…")
+    expect(announced("devbox")).toBe("Waiting for the worker to start the install")
     await advance(AGENT_ANSWER_WAIT_MS)
     expect(announced("devbox")).toBe("")
     const failed = await openChip("devbox")

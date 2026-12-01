@@ -562,7 +562,7 @@ describe("default folders", () => {
     await advance(1_000)
     act(() => void queryClient.invalidateQueries({ queryKey: queryKeys.projects }))
     await advance(10)
-    expect(statusOf("devbox")?.textContent).toBe("Cloning the repository…")
+    expect(statusOf("devbox")?.textContent).toBe("Cloning the repository")
   })
 
   it("leaves a location without a folder as it was", async () => {
@@ -711,7 +711,7 @@ describe("deleting a project with default folders", () => {
     hold = true
     act(() => queryClient.removeQueries({ queryKey: queryKeys.devices }))
     const dialog = within(await openDialog())
-    expect(dialog.getByRole("status").textContent).toBe("Checking which devices are online…")
+    expect(dialog.getByRole("status").textContent).toBe("Checking which devices are online")
     expect(dialog.queryAllByRole("checkbox")).toEqual([])
     act(() => release())
     await advance(50)

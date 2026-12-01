@@ -251,7 +251,7 @@ describe("the button while a session is created", () => {
     fireEvent.change(composer(), { target: { value: "Hello" } })
     fireEvent.click(screen.getByRole("button", { name: "Submit" }))
     await advance(0)
-    const button = screen.getByRole("button", { name: "Creating session…" }) as HTMLButtonElement
+    const button = screen.getByRole("button", { name: "Creating session" }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull()
     release()

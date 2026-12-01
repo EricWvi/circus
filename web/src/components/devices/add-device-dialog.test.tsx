@@ -120,7 +120,7 @@ const device = (name: string, online = true): MockDevice => ({
   machineKey: `machine-${name}`,
 })
 
-const waiting = () => dialog().queryByText("Waiting for the device to join…")
+const waiting = () => dialog().queryByText("Waiting for the device to join")
 
 const nameInput = () => dialog().getByRole<HTMLInputElement>("textbox", { name: "Name (optional)" })
 const typeName = (name: string) => fireEvent.change(nameInput(), { target: { value: name } })
@@ -551,7 +551,7 @@ describe("the add device dialog", () => {
       await generate()
       failing = true
       await advance(DEVICES_LIVE_INTERVAL_MS)
-      expect(dialog().getByText("Can't check your devices right now. Still trying…")).toBeTruthy()
+      expect(dialog().getByText("Can't check your devices right now. Still trying")).toBeTruthy()
       expect(waiting()).toBeNull()
       failing = false
       await advance(DEVICES_LIVE_INTERVAL_MS)
@@ -581,11 +581,11 @@ describe("the add device dialog", () => {
       await openDialog()
       fireEvent.click(dialog().getByRole("radio", { name: /^Worker/ }))
       await generate()
-      expect(dialog().getByText("Waiting for the worker to join…")).toBeTruthy()
+      expect(dialog().getByText("Waiting for the worker to join")).toBeTruthy()
       // A device joining doesn't count for a worker link.
       state.devices.push(device("new-box"))
       await advance(DEVICES_LIVE_INTERVAL_MS)
-      expect(dialog().getByText("Waiting for the worker to join…")).toBeTruthy()
+      expect(dialog().getByText("Waiting for the worker to join")).toBeTruthy()
       state.workers.push({ ...state.workers[0], workerId: "worker-new", name: "new-box", online: false, lastSeenUnixMs: 0 })
       await advance(DEVICES_LIVE_INTERVAL_MS)
       expect(screen.getByRole("dialog", { name: "new-box joined" })).toBeTruthy()
@@ -600,7 +600,7 @@ describe("the add device dialog", () => {
       state.devices.push(device("new-box"))
       await advance(DEVICES_LIVE_INTERVAL_MS)
       expect(screen.getByRole("dialog", { name: "new-box is connected" })).toBeTruthy()
-      expect(dialog().getByText("Waiting for the worker…")).toBeTruthy()
+      expect(dialog().getByText("Waiting for the worker")).toBeTruthy()
       expect(dialog().getByText(/run this on the machine to enroll the worker alone with the same link/)).toBeTruthy()
       // A command to copy: the same link, the worker role, then its service.
       expect(command()!.split("\n").slice(-2)).toEqual([
@@ -610,7 +610,7 @@ describe("the add device dialog", () => {
       state.workers.push({ ...state.workers[0], workerId: "worker-new", name: "new-box" })
       await advance(DEVICES_LIVE_INTERVAL_MS)
       expect(dialog().getByText("Worker new-box joined too.")).toBeTruthy()
-      expect(dialog().queryByText("Waiting for the worker…")).toBeNull()
+      expect(dialog().queryByText("Waiting for the worker")).toBeNull()
     })
 
     it("stops offering the worker command once the link expires", async () => {
@@ -628,7 +628,7 @@ describe("the add device dialog", () => {
       await advanceTo(HOUR + SECOND)
       expect(command()).toBeNull()
       expect(dialog().getByText(/then generate a link for Worker and run its command on the machine/)).toBeTruthy()
-      expect(dialog().getByText("Waiting for the worker…")).toBeTruthy()
+      expect(dialog().getByText("Waiting for the worker")).toBeTruthy()
     })
 
     it("takes only the name an add link was issued for", async () => {
@@ -657,7 +657,7 @@ describe("the add device dialog", () => {
     const openRejoin = async (name: string, kind: "device" | "worker" = "device") => {
       fireEvent.pointerDown(screen.getByRole("button", { name: `Actions for ${kind} ${name}` }), { button: 0, ctrlKey: false })
       await advance(0)
-      fireEvent.click(screen.getByRole("menuitem", { name: "Rejoin…" }))
+      fireEvent.click(screen.getByRole("menuitem", { name: "Rejoin" }))
       await advance(0)
     }
 
@@ -736,8 +736,8 @@ describe("the add device dialog", () => {
       await renderPage({ issue: release() })
       fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for device devbox" }), { button: 0, ctrlKey: false })
       await advance(0)
-      expect(screen.queryByRole("menuitem", { name: "Rejoin…" })).toBeNull()
-      expect(screen.getByRole("menuitem", { name: "Delete…" })).toBeTruthy()
+      expect(screen.queryByRole("menuitem", { name: "Rejoin" })).toBeNull()
+      expect(screen.getByRole("menuitem", { name: "Delete" })).toBeTruthy()
     })
   })
 
@@ -815,6 +815,6 @@ describe("the add device dialog", () => {
     await advance(10)
     expect(zh.getByText("在要添加的机器上运行：")).toBeTruthy()
     expect(zh.getByText("链接仅可使用一次，1 小时后过期。请勿分享。")).toBeTruthy()
-    expect(zh.getByText("正在等待设备加入…")).toBeTruthy()
+    expect(zh.getByText("正在等待设备加入")).toBeTruthy()
   })
 })

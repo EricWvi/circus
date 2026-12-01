@@ -904,7 +904,7 @@ describe("deleting", () => {
   const openDelete = async (kind: "device" | "worker", name: string) => {
     fireEvent.pointerDown(screen.getByRole("button", { name: `Actions for ${kind} ${name}` }), { button: 0, ctrlKey: false })
     await advance(0)
-    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
     await advance(0)
   }
 
@@ -996,7 +996,7 @@ describe("deleting", () => {
       await advance(0)
     }
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
     await advance(0)
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     await advance(300)
@@ -1004,7 +1004,7 @@ describe("deleting", () => {
     expect(document.activeElement).toBe(trigger())
 
     await openMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }))
     await advance(0)
     fireEvent.click(screen.getByRole("button", { name: "Delete" }))
     await advance(300)
@@ -1038,7 +1038,7 @@ describe("deleting", () => {
     await renderDevices(seedState(NOW))
     fireEvent.pointerDown(screen.getByRole("button", { name: "设备 devbox 的操作" }), { button: 0, ctrlKey: false })
     await advance(0)
-    fireEvent.click(screen.getByRole("menuitem", { name: "删除…" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除" }))
     await advance(0)
     const dialog = within(screen.getByRole("dialog", { name: "删除设备 devbox？" }))
     expect(dialog.getByText("devbox 当前在线：它会立即断开连接，在它上面运行的会话会失败。")).toBeTruthy()
