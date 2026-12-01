@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -215,15 +216,10 @@ func (w *providerWorld) session(t *testing.T, model, pin string) *sessionBrowser
 	return &sessionBrowser{t: t, ctx: ctx, api: w.sessions, id: res.Msg.GetSession().GetSessionId()}
 }
 
-// setModel changes a session's model with UpdateSession.
-func (w *providerWorld) setModel(t *testing.T, s *sessionBrowser, model string) *pb.Session {
+func sendModel(t *testing.T, s *sessionBrowser, text, model string, effort *string) error {
 	t.Helper()
-	res, err := w.sessions.UpdateSession(s.ctx, connect.NewRequest(&pb.UpdateSessionRequest{SessionId: s.id, Model: proto.String(model)}))
-	must(t, err)
-	if res.Msg.GetConfig().GetModel() != model {
-		t.Fatalf("updated %v", res.Msg)
-	}
-	return res.Msg
+	_, err := s.api.SendMessage(s.ctx, connect.NewRequest(&pb.SendMessageRequest{SessionId: s.id, ClientMsgId: uuid.NewString(), Text: text, Model: &model, Effort: effort}))
+	return err
 }
 
 // queuedWith waits until s is queued with reason.
@@ -343,15 +339,13 @@ func TestProviderScheduling(t *testing.T) {
 // TestProviderChoiceAndModel: a worker without a provider runs nothing
 // (NO_PROVIDER) until one is chosen for it; a session whose model the
 // worker's provider does not offer waits (MODEL_UNAVAILABLE) until
-// UpdateSession changes its model; a model change while the session holds
-// an idle lease revokes the lease and the session runs where its new model
-// is offered, with that worker's provider.
+// another message selects an offered model. A held lease keeps its provider.
 func TestProviderChoiceAndModel(t *testing.T) {
 	w := newProviderWorld(t)
 	onAlpha := w.provider(t, apiProvider("on alpha", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-alpha"), "alpha")
 	betaSpec := apiProvider("on beta", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-beta")
 	betaSpec.GetApi().SonnetModel = "beta-sonnet"
-	onBeta := w.provider(t, betaSpec, "beta")
+	w.provider(t, betaSpec, "beta")
 	w.run(t, "alpha", time.Hour)
 	w.run(t, "beta", time.Hour)
 	w.run(t, "gamma", time.Hour)
@@ -369,7 +363,7 @@ func TestProviderChoiceAndModel(t *testing.T) {
 	unoffered := w.session(t, "beta-sonnet", "gamma")
 	unoffered.send("which model", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	w.queuedWith(t, unoffered, pb.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE)
-	w.setModel(t, unoffered, "opus")
+	must(t, sendModel(t, unoffered, "try opus", "opus", nil))
 	if got := unoffered.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); got.GetConfig().GetModel() != "opus" {
 		t.Fatalf("after the model change %v", got)
 	}
@@ -385,36 +379,51 @@ func TestProviderChoiceAndModel(t *testing.T) {
 	if held.WorkerID != w.worker(before) || held.ProviderID != onAlpha.GetProviderId() {
 		t.Fatalf("lease %+v", held)
 	}
-	w.mu.Lock()
-	offersBefore := len(w.offers[s.id])
-	w.mu.Unlock()
-	// Only beta's provider offers beta-sonnet: the idle lease is revoked
-	// and beta runs the next input with its own provider.
-	w.setModel(t, s, "beta-sonnet")
-	s.send("hello beta", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	if err := sendModel(t, s, "try beta", "beta-sonnet", nil); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("unoffered model: %v", err)
+	}
+	if after, err := w.h.st.GetLease(s.ctx, s.id); err != nil || after.Epoch != held.Epoch || after.ProviderID != held.ProviderID || after.WorkerID != held.WorkerID {
+		t.Fatalf("lease after refusal %+v, %v", after, err)
+	}
+}
+
+func TestRunningMessageChangesModel(t *testing.T) {
+	w := newProviderWorld(t)
+	w.provider(t, apiProvider("local", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "fake"), "alpha")
+	hold := holdClock{entered: make(chan struct{}, 1), release: make(chan time.Time)}
+	w.runWith(t, "alpha", time.Hour, hold)
+	t.Cleanup(hold.open)
+	s := w.session(t, "sonnet", "alpha")
+	watch := s.watch(0)
+	watch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
+	s.send("/fake slow 44", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	watch.expect(pb.SessionEvent_KIND_INPUT_ACCEPTED)
+	watch.expect(pb.SessionEvent_KIND_TURN_STARTED)
+	testwait.Recv(t, hold.entered)
+	held, err := w.h.st.GetLease(s.ctx, s.id)
+	must(t, err)
+	must(t, sendModel(t, s, "use opus", "opus", proto.String("high")))
+	// Observe the take without competing with the scheduler and worker for
+	// SQLite's writer lock while the first turn is held.
+	db, err := sql.Open("sqlite", "file:"+w.h.db+"?mode=ro&_pragma=busy_timeout(5000)")
+	must(t, err)
+	defer db.Close()
 	testwait.For(t, func() bool {
-		got, err := w.sessions.GetSession(s.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: s.id}))
-		must(t, err)
-		return got.Msg.GetTurnCount() == 2 && got.Msg.GetState() == pb.Session_STATE_IDLE
+		var taken bool
+		must(t, db.QueryRowContext(s.ctx, `SELECT EXISTS (SELECT 1 FROM session_inputs
+			WHERE session_id = ? AND text = ? AND taken_epoch = ? AND state = 'taken')`,
+			s.id, "use opus", held.Epoch).Scan(&taken))
+		return taken
 	})
-	if l, err := w.h.st.GetLease(s.ctx, s.id); err != nil || l.WorkerID != w.worker("beta") || l.Epoch <= held.Epoch || l.ProviderID != onBeta.GetProviderId() {
-		t.Fatalf("lease after the change %+v, %v", l, err)
-	}
-	// One acquisition and one start each: the first worker's with alpha's
-	// key before the change, beta's with beta's after it, offered only to
-	// beta.
-	w.mu.Lock()
-	acq, ls, after := w.acquired[s.id], w.envs[s.id], w.offers[s.id][offersBefore:]
-	w.mu.Unlock()
-	if strings.Join(acq, " ") != before+" beta" || len(ls) != 2 || ls[1].worker != "beta" ||
-		strings.Join(envOf(ls[1].reply), " ") != "ANTHROPIC_API_KEY=sk-fake-beta ANTHROPIC_DEFAULT_SONNET_MODEL=beta-sonnet" ||
-		ls[1].reply.GetLaunchEnv().GetProviderId() != onBeta.GetProviderId() {
-		t.Fatalf("after the change: acquisitions %v, launches %v", acq, ls)
-	}
-	for _, o := range after {
-		if o != "beta" {
-			t.Fatalf("offers after the change %v", after)
-		}
+	hold.open()
+	durableUntil(t, watch, func(e *pb.SessionEvent) bool {
+		return e.GetKind() == pb.SessionEvent_KIND_CONTEXT && eventString(t, e, "selected_model") == "opus"
+	})
+	got := s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	after, err := w.h.st.GetLease(s.ctx, s.id)
+	must(t, err)
+	if got.GetTurnCount() != 1 || after.Epoch != held.Epoch || after.WorkerID != held.WorkerID || after.ProviderID != held.ProviderID {
+		t.Fatalf("turns %d, lease before %+v after %+v", got.GetTurnCount(), held, after)
 	}
 }
 
@@ -517,7 +526,7 @@ func TestProviderChangesAndLeases(t *testing.T) {
 
 	// With a model the provider offers, the session is offered again and
 	// its next CLI starts with the provider's new environment.
-	w.setModel(t, scripted, "gamma-sonnet-2")
+	must(t, sendModel(t, scripted, "use the available model", "gamma-sonnet-2", nil))
 	for {
 		e, err := hints.Next(ctx)
 		must(t, err)

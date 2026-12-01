@@ -44,15 +44,15 @@ type session struct {
 	// releases the lease if the session is idle on that pass.
 	releaseAsked bool
 
-	released                        bool
-	sdkID, model, device, cwd, root string
-	parent                          string
-	usedTokens                      int
-	contextKnown                    bool
-	reportedModels                  []*pb.ResolvedModel
-	localSeq, appendSeq, batchSeq   uint64
-	interrupt, gap                  uint64
-	broken                          bool
+	released                                bool
+	sdkID, model, effort, device, cwd, root string
+	parent                                  string
+	usedTokens                              int
+	contextKnown                            bool
+	reportedModels                          []*pb.ResolvedModel
+	localSeq, appendSeq, batchSeq           uint64
+	interrupt, gap                          uint64
+	broken                                  bool
 
 	// ledgerPath is the lease's ledger snapshot on the default device,
 	// empty when the session has none.
@@ -219,13 +219,8 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	// The session's model, which the control plane always sets; the
 	// usage of every scripted turn names it.
 	selection := lease.GetConfig().GetModel()
-	s.model = selection
-	for _, a := range s.reportedModels {
-		if a.Value == selection {
-			s.model = a.ModelId
-			break
-		}
-	}
+	s.selectModel(selection)
+	s.effort = lease.GetConfig().GetEffort()
 	s.usedTokens = 15000
 	s.device = lease.GetConfig().GetDefaultDevice()
 	s.ledgerPath = lease.GetLedgerPath()
@@ -544,7 +539,30 @@ func inputNote(in *input) (string, bool) {
 	return "", false
 }
 
+func (s *session) selectModel(selection string) {
+	s.model = selection
+	for _, a := range s.reportedModels {
+		if a.Value == selection {
+			s.model = a.ModelId
+			break
+		}
+	}
+}
+
+func (s *session) selectInput(in *input) {
+	if in.GetKind() == pb.SessionReply_Inputs_Input_KIND_USER {
+		if in.Model != nil && *in.Model != s.totalUsage.Selection {
+			s.selectModel(*in.Model)
+			s.totalUsage.Selection = *in.Model
+		}
+		if in.Effort != nil {
+			s.effort = *in.Effort
+		}
+	}
+}
+
 func (s *session) deliverInput(t *turn, in *input) error {
+	s.selectInput(in)
 	note, synthetic := inputNote(in)
 	message := sdkUserMessage(s.sdkID, in.GetInputId(), in.GetText(), note, synthetic)
 	var only object

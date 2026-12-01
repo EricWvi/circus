@@ -9279,6 +9279,918 @@
    }
   ]
  },
+ "modelChange": {
+  "final": {
+   "state": "STATE_IDLE",
+   "lastTurnOutcome": "TURN_OUTCOME_COMPLETED",
+   "pendingApprovalCount": 0
+  },
+  "events": [
+   {
+    "seq": 1,
+    "kind": "KIND_INPUT_ACCEPTED",
+    "ephemeral": false,
+    "truncated": false,
+    "payload": {
+     "client_msg_id": "00000000-0000-4000-8000-000000000002",
+     "input_id": "00000000-0000-4000-8000-000000000001",
+     "priority": "normal",
+     "text": "first reply"
+    }
+   },
+   {
+    "seq": 2,
+    "kind": "KIND_TURN_STARTED",
+    "ephemeral": false,
+    "truncated": false,
+    "payload": {
+     "origin": "input",
+     "turn_no": "1"
+    }
+   },
+   {
+    "seq": 3,
+    "kind": "KIND_USER",
+    "ephemeral": false,
+    "truncated": false,
+    "payload": {
+     "message": {
+      "content": "first reply",
+      "role": "user"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "timestamp": "<string>",
+     "type": "user",
+     "uuid": "00000000-0000-4000-8000-000000000001"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_SDK_NOTICE",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "status": "requesting",
+     "subtype": "status",
+     "type": "system",
+     "user_message_uuids": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000004"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000005",
+     "event": {
+      "message": {
+       "content": [],
+       "id": "msg_00000000-0000-4000-8000-000000000005",
+       "model": "claude-sonnet-4-6",
+       "role": "assistant",
+       "stop_reason": null,
+       "stop_sequence": null,
+       "type": "message",
+       "usage": {
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "input_tokens": 0,
+        "output_tokens": 0
+       }
+      },
+      "type": "message_start"
+     },
+     "owed_rows": [],
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "thinking_display": "updates",
+     "ttft_ms": 0,
+     "type": "stream_event",
+     "user_message_uuid": "00000000-0000-4000-8000-000000000001",
+     "user_message_uuids": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000006"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000005",
+     "event": {
+      "content_block": {
+       "text": "",
+       "type": "text"
+      },
+      "index": 0,
+      "type": "content_block_start"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000007"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000005",
+     "event": {
+      "delta": {
+       "text": "You sa",
+       "type": "text_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000008"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000005",
+     "event": {
+      "delta": {
+       "text": "id:\n\n>",
+       "type": "text_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000009"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000005",
+     "event": {
+      "delta": {
+       "text": " first",
+       "type": "text_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000010"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000005",
+     "event": {
+      "delta": {
+       "text": " reply",
+       "type": "text_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000011"
+    }
+   },
+   {
+    "seq": 4,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": false,
+    "truncated": false,
+    "payload": {
+     "message": {
+      "content": [
+       {
+        "text": "You said:\n\n> first reply",
+        "type": "text"
+       }
+      ],
+      "context_management": null,
+      "id": "msg_00000000-0000-4000-8000-000000000005",
+      "model": "claude-sonnet-4-6",
+      "role": "assistant",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "type": "message",
+      "usage": {
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0,
+       "input_tokens": 0,
+       "output_tokens": 0
+      }
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "timestamp": "<string>",
+     "type": "assistant",
+     "user_message_uuid": "00000000-0000-4000-8000-000000000001",
+     "user_message_uuids": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000012"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000005",
+     "event": {
+      "index": 0,
+      "type": "content_block_stop"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000013"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000005",
+     "event": {
+      "delta": {
+       "safeguard_results": [
+        {
+         "status": {
+          "tool_uses": {},
+          "type": "available"
+         },
+         "type": "dangerous_tool_use"
+        }
+       ],
+       "stop_reason": "end_turn",
+       "stop_sequence": null
+      },
+      "type": "message_delta",
+      "usage": {
+       "output_tokens": 0
+      }
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000014"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000005",
+     "event": {
+      "type": "message_stop"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000015"
+    }
+   },
+   {
+    "seq": 5,
+    "kind": "KIND_RESULT",
+    "ephemeral": false,
+    "truncated": false,
+    "payload": {
+     "api_error_status": null,
+     "begun_message_ids": [
+      "msg_00000000-0000-4000-8000-000000000005"
+     ],
+     "duration_api_ms": 0,
+     "duration_ms": 0,
+     "fast_mode_disabled_reason": "sdk_opt_in_required",
+     "fast_mode_state": "off",
+     "first_content_frame_ms": 0,
+     "first_request_cache_read_input_tokens": 0,
+     "first_request_input_tokens": 15027,
+     "is_error": false,
+     "modelUsage": {
+      "claude-sonnet-4-6": {
+       "cacheCreationEphemeral1hInputTokens": 0,
+       "cacheCreationEphemeral5mInputTokens": 0,
+       "cacheCreationInputTokens": 0,
+       "cacheReadInputTokens": 0,
+       "canonicalModel": "<string>",
+       "contextWindow": 0,
+       "costBasis": "<string>",
+       "costUSD": 0,
+       "inputTokens": 0,
+       "maxOutputTokens": 0,
+       "outputTokens": 0,
+       "provider": "<string>",
+       "thinkingTokens": 0,
+       "webSearchRequests": 0
+      }
+     },
+     "model_usage_since_last_result": {
+      "claude-sonnet-4-6": {
+       "cacheCreationEphemeral1hInputTokens": 0,
+       "cacheCreationEphemeral5mInputTokens": 0,
+       "cacheCreationInputTokens": 0,
+       "cacheReadInputTokens": 0,
+       "canonicalModel": "claude-sonnet-4-6",
+       "contextWindow": 200000,
+       "costBasis": "list",
+       "costUSD": 0.045171,
+       "inputTokens": 15027,
+       "maxOutputTokens": 64000,
+       "outputTokens": 6,
+       "provider": "firstParty",
+       "thinkingTokens": 0,
+       "webSearchRequests": 0
+      }
+     },
+     "num_turns": 1,
+     "permission_denials": [],
+     "queued_turn_count": 0,
+     "request_sent_wall_ms": 0,
+     "result": "You said:\n\n> first reply",
+     "result_index": 0,
+     "safety_stops": 0,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "stop_reason": "end_turn",
+     "subagent_stats": {
+      "by_type": {},
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+       "parent": 0,
+       "system": 0,
+       "user": 0
+      },
+      "max_depth": 0,
+      "refused": {
+       "budget": 0,
+       "concurrency_limit": 0,
+       "depth_limit": 0
+      },
+      "requested": {
+       "background": 0,
+       "foreground": 0,
+       "unset": 0
+      },
+      "spawned": 0,
+      "spawned_by_subagents": 0,
+      "started_in_background": 0
+     },
+     "subtype": "success",
+     "terminal_reason": "completed",
+     "time_to_request_ms": 0,
+     "total_cost_usd": 0,
+     "ttft_ms": 0,
+     "ttft_stream_ms": 0,
+     "type": "result",
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 0,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "fallback_credit": null,
+      "inference_geo": "<string>",
+      "input_tokens": 0,
+      "iterations": [],
+      "output_tokens": 0,
+      "output_tokens_details": {
+       "thinking_tokens": 0
+      },
+      "server_tool_use": {
+       "web_fetch_requests": 0,
+       "web_search_requests": 0
+      },
+      "service_tier": "<string>",
+      "speed": "<string>"
+     },
+     "user_message_uuid": "00000000-0000-4000-8000-000000000001",
+     "user_message_uuids": [
+      "00000000-0000-4000-8000-000000000001"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000016"
+    }
+   },
+   {
+    "seq": 6,
+    "kind": "KIND_CONTEXT",
+    "ephemeral": false,
+    "truncated": false,
+    "payload": {
+     "compact_at_tokens": 967000,
+     "max_tokens": 1000000,
+     "model": "claude-sonnet-4-6",
+     "selected_model": "claude-sonnet-4-6",
+     "used_tokens": 15027
+    }
+   },
+   {
+    "seq": 7,
+    "kind": "KIND_INPUT_ACCEPTED",
+    "ephemeral": false,
+    "truncated": false,
+    "payload": {
+     "client_msg_id": "00000000-0000-4000-8000-000000000018",
+     "input_id": "00000000-0000-4000-8000-000000000017",
+     "priority": "normal",
+     "text": "second reply"
+    }
+   },
+   {
+    "seq": 8,
+    "kind": "KIND_TURN_STARTED",
+    "ephemeral": false,
+    "truncated": false,
+    "payload": {
+     "origin": "input",
+     "turn_no": "2"
+    }
+   },
+   {
+    "seq": 9,
+    "kind": "KIND_USER",
+    "ephemeral": false,
+    "truncated": false,
+    "payload": {
+     "message": {
+      "content": "second reply",
+      "role": "user"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "timestamp": "<string>",
+     "type": "user",
+     "uuid": "00000000-0000-4000-8000-000000000017"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_SDK_NOTICE",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "status": "requesting",
+     "subtype": "status",
+     "type": "system",
+     "user_message_uuids": [
+      "00000000-0000-4000-8000-000000000017"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000019"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000020",
+     "event": {
+      "message": {
+       "content": [],
+       "id": "msg_00000000-0000-4000-8000-000000000020",
+       "model": "claude-opus-5-5",
+       "role": "assistant",
+       "stop_reason": null,
+       "stop_sequence": null,
+       "type": "message",
+       "usage": {
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "input_tokens": 0,
+        "output_tokens": 0
+       }
+      },
+      "type": "message_start"
+     },
+     "owed_rows": [],
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "thinking_display": "updates",
+     "ttft_ms": 0,
+     "type": "stream_event",
+     "user_message_uuid": "00000000-0000-4000-8000-000000000017",
+     "user_message_uuids": [
+      "00000000-0000-4000-8000-000000000017"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000021"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000020",
+     "event": {
+      "content_block": {
+       "text": "",
+       "type": "text"
+      },
+      "index": 0,
+      "type": "content_block_start"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000022"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000020",
+     "event": {
+      "delta": {
+       "text": "You sa",
+       "type": "text_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000023"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000020",
+     "event": {
+      "delta": {
+       "text": "id:\n\n>",
+       "type": "text_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000024"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000020",
+     "event": {
+      "delta": {
+       "text": " secon",
+       "type": "text_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000025"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000020",
+     "event": {
+      "delta": {
+       "text": "d reply",
+       "type": "text_delta"
+      },
+      "index": 0,
+      "type": "content_block_delta"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000026"
+    }
+   },
+   {
+    "seq": 10,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": false,
+    "truncated": false,
+    "payload": {
+     "message": {
+      "content": [
+       {
+        "text": "You said:\n\n> second reply",
+        "type": "text"
+       }
+      ],
+      "context_management": null,
+      "id": "msg_00000000-0000-4000-8000-000000000020",
+      "model": "claude-opus-5-5",
+      "role": "assistant",
+      "stop_reason": null,
+      "stop_sequence": null,
+      "type": "message",
+      "usage": {
+       "cache_creation_input_tokens": 0,
+       "cache_read_input_tokens": 0,
+       "input_tokens": 0,
+       "output_tokens": 0
+      }
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "timestamp": "<string>",
+     "type": "assistant",
+     "user_message_uuid": "00000000-0000-4000-8000-000000000017",
+     "user_message_uuids": [
+      "00000000-0000-4000-8000-000000000017"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000027"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_CONTEXT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "compact_at_tokens": 967000,
+     "max_tokens": 1000000,
+     "model": "claude-opus-5-5",
+     "selected_model": "opus",
+     "used_tokens": 15054
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000020",
+     "event": {
+      "index": 0,
+      "type": "content_block_stop"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000028"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000020",
+     "event": {
+      "delta": {
+       "safeguard_results": [
+        {
+         "status": {
+          "tool_uses": {},
+          "type": "available"
+         },
+         "type": "dangerous_tool_use"
+        }
+       ],
+       "stop_reason": "end_turn",
+       "stop_sequence": null
+      },
+      "type": "message_delta",
+      "usage": {
+       "output_tokens": 0
+      }
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000029"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_ASSISTANT",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "api_message_id": "msg_00000000-0000-4000-8000-000000000020",
+     "event": {
+      "type": "message_stop"
+     },
+     "parent_tool_use_id": null,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "type": "stream_event",
+     "uuid": "00000000-0000-4000-8000-000000000030"
+    }
+   },
+   {
+    "seq": 11,
+    "kind": "KIND_RESULT",
+    "ephemeral": false,
+    "truncated": false,
+    "payload": {
+     "api_error_status": null,
+     "begun_message_ids": [
+      "msg_00000000-0000-4000-8000-000000000020"
+     ],
+     "duration_api_ms": 0,
+     "duration_ms": 0,
+     "fast_mode_disabled_reason": "sdk_opt_in_required",
+     "fast_mode_state": "off",
+     "first_content_frame_ms": 0,
+     "first_request_cache_read_input_tokens": 0,
+     "first_request_input_tokens": 15054,
+     "is_error": false,
+     "modelUsage": {
+      "claude-opus-5-5": {
+       "cacheCreationEphemeral1hInputTokens": 0,
+       "cacheCreationEphemeral5mInputTokens": 0,
+       "cacheCreationInputTokens": 0,
+       "cacheReadInputTokens": 0,
+       "canonicalModel": "<string>",
+       "contextWindow": 0,
+       "costBasis": "<string>",
+       "costUSD": 0,
+       "inputTokens": 0,
+       "maxOutputTokens": 0,
+       "outputTokens": 0,
+       "provider": "<string>",
+       "thinkingTokens": 0,
+       "webSearchRequests": 0
+      },
+      "claude-sonnet-4-6": {
+       "cacheCreationEphemeral1hInputTokens": 0,
+       "cacheCreationEphemeral5mInputTokens": 0,
+       "cacheCreationInputTokens": 0,
+       "cacheReadInputTokens": 0,
+       "canonicalModel": "<string>",
+       "contextWindow": 0,
+       "costBasis": "<string>",
+       "costUSD": 0,
+       "inputTokens": 0,
+       "maxOutputTokens": 0,
+       "outputTokens": 0,
+       "provider": "<string>",
+       "thinkingTokens": 0,
+       "webSearchRequests": 0
+      }
+     },
+     "model_usage_since_last_result": {
+      "claude-opus-5-5": {
+       "cacheCreationEphemeral1hInputTokens": 0,
+       "cacheCreationEphemeral5mInputTokens": 0,
+       "cacheCreationInputTokens": 0,
+       "cacheReadInputTokens": 0,
+       "canonicalModel": "claude-opus-5-5",
+       "contextWindow": 200000,
+       "costBasis": "list",
+       "costUSD": 0.045267,
+       "inputTokens": 15054,
+       "maxOutputTokens": 64000,
+       "outputTokens": 7,
+       "provider": "firstParty",
+       "thinkingTokens": 0,
+       "webSearchRequests": 0
+      }
+     },
+     "num_turns": 1,
+     "permission_denials": [],
+     "queued_turn_count": 0,
+     "request_sent_wall_ms": 0,
+     "result": "You said:\n\n> second reply",
+     "result_index": 1,
+     "safety_stops": 0,
+     "session_id": "00000000-0000-4000-8000-000000000003",
+     "stop_reason": "end_turn",
+     "subagent_stats": {
+      "by_type": {},
+      "completed": 0,
+      "failed": 0,
+      "killed": {
+       "parent": 0,
+       "system": 0,
+       "user": 0
+      },
+      "max_depth": 0,
+      "refused": {
+       "budget": 0,
+       "concurrency_limit": 0,
+       "depth_limit": 0
+      },
+      "requested": {
+       "background": 0,
+       "foreground": 0,
+       "unset": 0
+      },
+      "spawned": 0,
+      "spawned_by_subagents": 0,
+      "started_in_background": 0
+     },
+     "subtype": "success",
+     "terminal_reason": "completed",
+     "time_to_request_ms": 0,
+     "total_cost_usd": 0,
+     "ttft_ms": 0,
+     "ttft_stream_ms": 0,
+     "type": "result",
+     "usage": {
+      "cache_creation": {
+       "ephemeral_1h_input_tokens": 0,
+       "ephemeral_5m_input_tokens": 0
+      },
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "fallback_credit": null,
+      "inference_geo": "<string>",
+      "input_tokens": 0,
+      "iterations": [],
+      "output_tokens": 0,
+      "output_tokens_details": {
+       "thinking_tokens": 0
+      },
+      "server_tool_use": {
+       "web_fetch_requests": 0,
+       "web_search_requests": 0
+      },
+      "service_tier": "<string>",
+      "speed": "<string>"
+     },
+     "user_message_uuid": "00000000-0000-4000-8000-000000000017",
+     "user_message_uuids": [
+      "00000000-0000-4000-8000-000000000017"
+     ],
+     "uuid": "00000000-0000-4000-8000-000000000031"
+    }
+   },
+   {
+    "seq": 12,
+    "kind": "KIND_CONTEXT",
+    "ephemeral": false,
+    "truncated": false,
+    "payload": {
+     "compact_at_tokens": 967000,
+     "max_tokens": 1000000,
+     "model": "claude-opus-5-5",
+     "selected_model": "opus",
+     "used_tokens": 15054
+    }
+   }
+  ]
+ },
  "now": {
   "final": {
    "state": "STATE_IDLE",

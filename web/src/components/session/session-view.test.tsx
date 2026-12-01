@@ -13,7 +13,7 @@ import { i18n } from "@/i18n/i18n"
 import { SessionPage } from "@/routes/session-page"
 import { HEALTHY_STREAM_MS } from "@/state/session-watch"
 import { resetBgTaskStops, STOP_WAIT_MS, NOT_RUNNING_MS } from "@/state/bgtask-stops"
-import { MODEL_CHANGE_TIMEOUT_MS, resetModelChanges } from "@/state/model-changes"
+import { resetModelSelections } from "@/state/model-selections"
 import { resetToolCards } from "@/state/tool-cards"
 import { fakeWorkerEvents, type Scenario } from "@/test/fake-worker-events"
 import { advance, renderWithBackend } from "@/test/render"
@@ -110,7 +110,7 @@ afterEach(async () => {
   cleanup()
   resetToolCards()
   resetBgTaskStops()
-  resetModelChanges()
+  resetModelSelections()
   vi.restoreAllMocks()
   vi.useRealTimers()
   await i18n.changeLanguage("en")
@@ -1072,14 +1072,19 @@ describe("the session's model and effort", () => {
 
   beforeEach(() => window.localStorage.clear())
 
-  it("shows them in the composer and changes them between turns, for new sessions too", async () => {
-    const updates: Parameters<SessionService["updateSession"]>[0][] = []
+  const session = (state: MockState, id = "web-vite") => state.sessions.find((s) => s.sessionId === id)!
+  const close = async () => {
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(50)
+  }
+
+  it("shows them in the composer and changes them here only, sending them with each message, for new sessions too", async () => {
+    const updates: unknown[] = []
+    const sends: SendReq[] = []
     const { state } = await renderSession("/p/circus/s/web-vite", {
       wrapClient: withSessions((mock) => ({
-        updateSession: (req) => {
-          updates.push(req)
-          return mock.updateSession(req)
-        },
+        updateSession: (req) => (updates.push(req), mock.updateSession(req)),
+        sendMessage: (req) => (sends.push(req), mock.sendMessage(req)),
       })),
     })
     expect(trigger().closest("form")).toBeTruthy()
@@ -1087,53 +1092,56 @@ describe("the session's model and effort", () => {
     await open()
     // web-vite runs on devbox, whose worker uses the team proxy: its models only.
     expect(models()).toEqual(["proxy-fable-max", "opus", "proxy-sonnet-medium", "proxy-haiku-small"])
-    fireEvent.click(document.querySelector('[data-model="proxy-sonnet-medium"]')!)
-    await advance(50)
-    expect(updates).toEqual([{ sessionId: "web-vite", model: "proxy-sonnet-medium" }])
-    expect(state.sessions.find((s) => s.sessionId === "web-vite")!.model).toBe("proxy-sonnet-medium")
-    expect(trigger().textContent).toBe("proxy-sonnet-medium")
-
+    // No line about when a choice applies.
+    expect(screen.queryByText(/takes effect|next turn/i)).toBeNull()
+    await chooseModel("proxy-sonnet-medium")
     await chooseEffort("high")
-    expect(updates.at(-1)).toEqual({ sessionId: "web-vite", effort: "high" })
     expect(trigger().textContent).toBe("proxy-sonnet-medium · High")
+    // Nothing reaches the server, nor the choice for new sessions, until a message goes.
+    await advance(1_000)
+    expect(updates).toEqual([])
+    expect([session(state).model, session(state).effort]).toEqual(["opus", ""])
+    expect(window.localStorage.getItem("circus.modelSelection")).toBeNull()
+
+    await close()
+    await type("Look around")
+    expect(sends.map(({ text, model, effort }) => ({ text, model, effort }))).toEqual([
+      { text: "Look around", model: "proxy-sonnet-medium", effort: "high" },
+    ])
+    expect([session(state).model, session(state).effort]).toEqual(["proxy-sonnet-medium", "high"])
     expect(JSON.parse(window.localStorage.getItem("circus.modelSelection")!)).toEqual({
       agent: "claude_code",
       model: "proxy-sonnet-medium",
       effort: "high",
     })
-  })
-
-  it("sends nothing when the same choice is made again", async () => {
-    const updates: unknown[] = []
-    await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions((mock) => ({ updateSession: (req) => (updates.push(req), mock.updateSession(req)) })),
-    })
-    await chooseEffort("default")
     expect(updates).toEqual([])
   })
 
-  it("can't be changed while a turn runs", async () => {
-    await renderSession("/p/circus/s/web-vite")
+  it("opens and changes during a running turn, the turn going on", async () => {
+    const sends: SendReq[] = []
+    await renderSession("/p/circus/s/web-vite", {
+      wrapClient: withSessions((mock) => ({ sendMessage: (req) => (sends.push(req), mock.sendMessage(req)) })),
+    })
     await type("Look around")
     await advance(300)
-    expect(trigger().hasAttribute("disabled")).toBe(true)
-    expect(blockedReason()).toBe("Can't change it while a turn runs.")
-    // The turn ends: it can change again.
-    await advance(10_000)
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy()
     expect(trigger().hasAttribute("disabled")).toBe(false)
+    expect(blockedReason()).toBeUndefined()
+    await chooseModel("proxy-fable-max")
+    // The panel stays open, the choice made, while the turn runs on.
+    await advance(1_000)
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy()
+    expect(models().length).toBe(4)
+    expect(trigger().textContent).toBe("proxy-fable-max")
+    // A message sent during the turn carries it.
+    await close()
+    fireEvent.change(composer(), { target: { value: "and the tests" } })
+    fireEvent.keyDown(composer(), { key: "Enter" })
+    await advance(0)
+    expect(sends.map((r) => r.model)).toEqual(["opus", "proxy-fable-max"])
   })
 
-  it("can't be changed while the server runs a turn the stream hasn't shown", async () => {
-    // Another tab's turn: the session reads as running, nothing streamed here.
-    await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions((mock) => ({
-        getSession: async (req) => ({ ...(await mock.getSession(req)), serverState: "running" as const, state: "running" as const }),
-      })),
-    })
-    expect(trigger().hasAttribute("disabled")).toBe(true)
-  })
-
-  it("closes its panel once a change isn't allowed", async () => {
+  it("stays open while the server runs a turn the stream hasn't shown", async () => {
     let running = false
     await renderSession("/p/circus/s/web-vite", {
       wrapClient: withSessions((mock) => ({
@@ -1144,240 +1152,128 @@ describe("the session's model and effort", () => {
       })),
     })
     await open()
-    expect(models().length).toBeGreaterThan(0)
     // Another tab starts a turn; the next read says so.
     running = true
     await advance(5_000)
-    expect(models()).toEqual([])
-    // Once the turn is over, the panel stays closed until opened again.
-    running = false
-    await advance(5_000)
     expect(trigger().hasAttribute("disabled")).toBe(false)
-    expect(models()).toEqual([])
+    expect(models().length).toBe(4)
   })
 
-  it("says the session was stopped when that refused the change", async () => {
-    await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions((mock) => ({
-        // Stopped elsewhere just before the change arrives.
-        updateSession: async (req) => {
-          await mock.stopSession({ sessionId: req.sessionId })
-          return mock.updateSession(req)
-        },
-      })),
-    })
-    await chooseModel("proxy-fable-max")
-    await advance(50)
-    expect(screen.getByRole("alert").textContent).toBe("The session was stopped, so its model can't change.")
-  })
-
-  it("says why a change was refused", async () => {
-    await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions(() => ({
-        updateSession: () => Promise.reject(new ApiError("failed_precondition", "a turn runs")),
-      })),
-    })
-    await chooseModel("proxy-fable-max")
-    expect(screen.getByRole("alert").textContent).toBe("A turn started meanwhile. Change it once the turn ends.")
-  })
-
-  it("is gone with the composer once the session is stopped", async () => {
-    await renderSession("/p/circus/s/quic-spike")
-    expect(screen.queryByRole("button", { name: /^Model: / })).toBeNull()
-  })
-
-  it("sends a quick change back after the change before it, one request at a time, showing the latest choice", async () => {
-    const log: string[] = []
-    // Each change is answered when the test says so.
+  it("sends each message with the selection it was sent with, also when sent again", async () => {
+    const sends: SendReq[] = []
+    // The server answers each send when the test says so; the first fails.
     const answers: (() => void)[] = []
-    const answer = async () => {
-      act(() => answers.shift()!())
-      await advance(50)
-    }
-    const { state } = await renderSession("/p/circus/s/web-vite", {
+    await renderSession("/p/circus/s/web-vite", {
       wrapClient: withSessions((mock) => ({
-        updateSession: async (req) => {
-          log.push(`start ${req.model}`)
+        sendMessage: async (req) => {
+          const first = sends.push(req) === 1
           await new Promise<void>((resolve) => answers.push(resolve))
-          const s = await mock.updateSession(req)
-          log.push(`end ${req.model}`)
-          return s
+          if (first) throw new ApiError("unavailable", "The server is unreachable.")
+          return mock.sendMessage(req)
         },
       })),
     })
-    const checked = () => document.querySelector<HTMLElement>("[data-model][aria-checked=true]")?.dataset.model
     await chooseModel("proxy-fable-max")
-    // Not answered yet, and the panel already shows the choice.
-    expect(checked()).toBe("proxy-fable-max")
-    expect(trigger().textContent).toBe("proxy-fable-max")
-    // Back to Opus before the answer: it waits for it.
-    fireEvent.click(document.querySelector('[data-model="opus"]')!)
+    await close()
+    await type("first")
+    await chooseModel("proxy-haiku-small")
+    await chooseEffort("max")
+    await close()
+    await type("second")
+    expect(sends.map(({ text, model, effort }) => [text, model, effort])).toEqual([
+      ["first", "proxy-fable-max", ""],
+      ["second", "proxy-haiku-small", "max"],
+    ])
+    for (const answer of answers.splice(0)) act(answer)
     await advance(50)
-    expect(checked()).toBe("opus")
-    expect(log).toEqual(["start proxy-fable-max"])
-    await answer()
-    expect(log).toEqual(["start proxy-fable-max", "end proxy-fable-max", "start opus"])
-    expect(checked()).toBe("opus")
-    await answer()
-    expect(log.at(-1)).toBe("end opus")
-    await advance(1_000)
-    expect(state.sessions.find((s) => s.sessionId === "web-vite")!.model).toBe("opus")
-    expect(trigger().textContent).toBe("Opus 5.5")
-    expect(JSON.parse(window.localStorage.getItem("circus.modelSelection")!)).toMatchObject({ model: "opus" })
+    expect(screen.getByText("Not sent: can't reach the server.")).toBeTruthy()
+    // Sent again after another choice: as it was sent.
+    await chooseModel("opus")
+    await close()
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    await advance(50)
+    expect(sends.at(-1)).toMatchObject({ text: "first", model: "proxy-fable-max", effort: "" })
+    for (const answer of answers.splice(0)) act(answer)
+    await advance(50)
   })
 
-  it("keeps showing a change until the session's read has it", async () => {
-    await renderSession("/p/circus/s/web-vite")
+  it("starts from the session's model and effort after a reload, dropping a choice not sent", async () => {
+    const state = seedState()
+    Object.assign(session(state), { model: "proxy-sonnet-medium", effort: "high" })
+    await renderSession("/p/circus/s/web-vite", { state })
+    expect(trigger().textContent).toBe("proxy-sonnet-medium · High")
     await chooseModel("proxy-fable-max")
-    // The first change is answered, and the session is being read again;
-    // the second change's answer must not give way to that read.
-    fireEvent.click(document.querySelector('[data-model="opus"]')!)
-    await advance(0)
-    expect(trigger().textContent).toBe("Opus 5.5")
+    expect(trigger().textContent).toBe("proxy-fable-max · High")
+    // A reload: what this tab held is gone, the server's values show.
+    cleanup()
+    resetModelSelections()
+    await renderSession("/p/circus/s/web-vite", { state })
+    expect(trigger().textContent).toBe("proxy-sonnet-medium · High")
   })
 
-  it("stops at once when the server answers without the change, saying so and showing its values", async () => {
-    const updates: unknown[] = []
-    await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions((mock) => ({
-        // A server that ignores the effort.
-        updateSession: (req) => (updates.push(req), mock.getSession({ sessionId: req.sessionId })),
-      })),
-    })
-    await chooseEffort("high")
-    await advance(1_000)
-    expect(updates).toEqual([{ sessionId: "web-vite", effort: "high" }])
-    expect(screen.getByRole("alert").textContent).toBe(
-      "The server didn't apply the change. This shows the model and effort it has.",
-    )
-    expect(trigger().textContent).toBe("Opus 5.5")
-    expect(window.localStorage.getItem("circus.modelSelection")).toBeNull()
-  })
-
-  it("asks once more when the server answers with other values, then stops", async () => {
-    const updates: unknown[] = []
-    await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions((mock) => ({
-        // A server that runs another model than asked for, another one each time.
-        updateSession: (req) => {
-          updates.push(req.model)
-          return mock.updateSession({ ...req, model: ["proxy-haiku-small", "proxy-sonnet-medium", "opus"][updates.length - 1] })
-        },
-      })),
-    })
+  it("keeps a choice not sent while the page goes elsewhere and back", async () => {
+    const { router } = await renderSession("/p/circus/s/web-vite")
     await chooseModel("proxy-fable-max")
-    await advance(1_000)
-    expect(updates).toEqual(["proxy-fable-max", "proxy-fable-max"])
-    expect(screen.getByRole("alert").textContent).toBe(
-      "The server didn't apply the change. This shows the model and effort it has.",
-    )
-    expect(trigger().textContent).toBe("proxy-sonnet-medium")
-  })
-
-  it("sends the choice that waits, and stores it, after the page left the session", async () => {
-    const answers: (() => void)[] = []
-    const { state, router } = await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions((mock) => ({
-        updateSession: async (req) => {
-          await new Promise<void>((resolve) => answers.push(resolve))
-          return mock.updateSession(req)
-        },
-      })),
-    })
-    await chooseModel("proxy-fable-max")
-    fireEvent.click(document.querySelector('[data-model="proxy-sonnet-medium"]')!)
-    await advance(0)
+    await close()
     await act(() => router.navigate("/p/circus"))
-    await advance(0)
+    await advance(50)
     expect(screen.getByTestId("elsewhere")).toBeTruthy()
-    act(() => answers.shift()!())
-    await advance(50)
-    act(() => answers.shift()!())
-    await advance(50)
-    expect(state.sessions.find((s) => s.sessionId === "web-vite")!.model).toBe("proxy-sonnet-medium")
-    expect(JSON.parse(window.localStorage.getItem("circus.modelSelection")!)).toMatchObject({
-      model: "proxy-sonnet-medium",
-    })
+    await act(() => router.navigate("/p/circus/s/web-vite"))
+    await advance(500)
+    expect(trigger().textContent).toBe("proxy-fable-max")
   })
 
-  it("gives up on a change that takes too long, and then sends a message that waited for it", async () => {
-    const sends: string[] = []
-    await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions((mock) => ({
-        updateSession: () => new Promise(() => {}),
-        sendMessage: (req) => (sends.push(req.text), mock.sendMessage(req)),
-      })),
-    })
-    await chooseModel("proxy-fable-max")
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
-    await advance(0)
-    expect(screen.getByRole("button", { name: "Submit" }).hasAttribute("disabled")).toBe(false)
-    await type("Look around")
-    await advance(MODEL_CHANGE_TIMEOUT_MS - 100)
-    expect(sends).toEqual([])
-    await advance(200)
-    expect(sends).toEqual(["Look around"])
-    expect(screen.getByRole("alert").textContent).toBe(
-      "The change took too long. This shows the model and effort the server has.",
+  it("lists only the lease's provider's models while the session holds one, read again when it opens", async () => {
+    const state = seedState()
+    // On palace-builder, whose machine has no worker: any worker may take it.
+    const s = session(state, "libvips")
+    Object.assign(s, { state: "idle", model: "opus" })
+    await renderSession("/p/palace/s/libvips", { state })
+    await open()
+    expect(models()).toEqual(["fable", "opus", "sonnet", "haiku", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
+    await close()
+    // Leased with the team proxy; nothing tells the view live.
+    Object.assign(s, { leased: true, leaseProviderId: "provider-proxy" })
+    await open()
+    await advance(50)
+    expect(models()).toEqual(["proxy-fable-max", "opus", "proxy-sonnet-medium", "proxy-haiku-small"])
+  })
+
+  it("reads the providers again when it opens, and says so when the lease's provider was deleted", async () => {
+    const state = seedState()
+    Object.assign(session(state), { leased: true, leaseProviderId: "provider-proxy" })
+    await renderSession("/p/circus/s/web-vite", { state })
+    await open()
+    expect(models()).toEqual(["proxy-fable-max", "opus", "proxy-sonnet-medium", "proxy-haiku-small"])
+    await close()
+    // Deleted meanwhile (the mock refuses it for a lease, so straight from its state).
+    state.providers = state.providers.filter((p) => p.providerId !== "provider-proxy")
+    await open()
+    await advance(50)
+    // The session's own model stays, marked as not offered.
+    expect(models()).toEqual(["opus"])
+    expect(document.querySelector("[data-no-models]")?.textContent).toBe("The provider this session runs with was deleted.")
+  })
+
+  it("says a model the lease's provider doesn't offer wasn't sent, and sends it again with another choice", async () => {
+    const state = seedState()
+    // Leased with the team proxy, the session's model one it doesn't offer.
+    Object.assign(session(state), { leased: true, leaseProviderId: "provider-proxy", model: "sonnet" })
+    await renderSession("/p/circus/s/web-vite", { state })
+    await type("hello")
+    await advance(50)
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Not sent: the session's provider doesn't offer this model. Choose another and retry.",
     )
-    expect(trigger().textContent).toBe("Opus 5.5")
-  })
-
-  it("keeps new sessions' choice when the server refuses the change", async () => {
-    await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions(() => ({
-        updateSession: () => Promise.reject(new ApiError("failed_precondition", "a turn runs")),
-      })),
-    })
-    await chooseModel("proxy-fable-max")
-    expect(window.localStorage.getItem("circus.modelSelection")).toBeNull()
-    // The panel shows the session's model again.
-    expect(trigger().textContent).toBe("Opus 5.5")
-  })
-
-  // A message sent meanwhile; the change is answered when the test says so.
-  async function sendDuringChange(answer: (mock: SessionService, req: UpdateReq) => Promise<SessionDetails>) {
-    let release = () => {}
-    const log: string[] = []
-    const rendered = await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions((mock) => ({
-        updateSession: async (req) => {
-          await new Promise<void>((resolve) => (release = resolve))
-          log.push("change answered")
-          return answer(mock, req)
-        },
-        sendMessage: (req) => (log.push(`send ${req.text}`), mock.sendMessage(req)),
-      })),
-    })
-    await chooseModel("proxy-fable-max")
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
-    await advance(0)
-    const submit = screen.getByRole("button", { name: "Submit" })
-    // Sending works as ever while the change is under way.
-    expect(submit.hasAttribute("disabled")).toBe(false)
-    expect(submit.closest("[aria-label]:not(button)")).toBeNull()
-    await type("Look around")
-    expect(composer().value).toBe("")
-    expect(screen.getByText("Look around")).toBeTruthy()
-    await advance(1_000)
-    expect(log).toEqual([])
-    act(() => release())
+    expect(session(state).model).toBe("sonnet")
+    await chooseModel("proxy-sonnet-medium")
+    await close()
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
     await advance(50)
-    return { ...rendered, log }
-  }
-  type UpdateReq = Parameters<SessionService["updateSession"]>[0]
-
-  it("sends a message sent during a change once the change is answered, so its turn runs with the new model", async () => {
-    const { log, state } = await sendDuringChange((mock, req) => mock.updateSession(req))
-    expect(log).toEqual(["change answered", "send Look around"])
-    expect(state.sessions.find((s) => s.sessionId === "web-vite")!.model).toBe("proxy-fable-max")
-  })
-
-  it("still sends a message sent during a change that fails", async () => {
-    const { log } = await sendDuringChange(() => Promise.reject(new ApiError("failed_precondition", "a turn runs")))
-    expect(log).toEqual(["change answered", "send Look around"])
-    expect(screen.getByRole("alert").textContent).toBe("A turn started meanwhile. Change it once the turn ends.")
-    expect(trigger().textContent).toBe("Opus 5.5")
+    expect(screen.queryByText(/Not sent/)).toBeNull()
+    expect(session(state).model).toBe("proxy-sonnet-medium")
+    await advance(10_000)
+    expect(screen.getByText(/this is the mock backend/)).toBeTruthy()
   })
 
   it("can't be changed while disconnected from the server", async () => {
@@ -1390,34 +1286,6 @@ describe("the session's model and effort", () => {
     await advance(2_500)
     expect(trigger().hasAttribute("disabled")).toBe(true)
     expect(blockedReason()).toBe("Disconnected from the server. Wait until it reconnects.")
-  })
-
-  it("can't be changed while the stream shows a turn the server hasn't reported", async () => {
-    let turnCount: number | undefined
-    await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions((mock) => ({
-        // Reads lag behind: idle, at the turn count of the first read.
-        getSession: async (req) => {
-          const s = await mock.getSession(req)
-          turnCount ??= s.turnCount
-          return { ...s, serverState: "idle" as const, state: "idle" as const, turnCount }
-        },
-      })),
-    })
-    expect(trigger().hasAttribute("disabled")).toBe(false)
-    await type("Look around")
-    await advance(300)
-    expect(trigger().hasAttribute("disabled")).toBe(true)
-  })
-
-  it.each(["model", "config.model"])("says the model is no longer offered when the server refuses it (%s)", async (field) => {
-    await renderSession("/p/circus/s/web-vite", {
-      wrapClient: withSessions(() => ({
-        updateSession: () => Promise.reject(new ApiError("invalid_argument", "not offered", field)),
-      })),
-    })
-    await chooseModel("proxy-fable-max")
-    expect(screen.getByRole("alert").textContent).toBe("That model is no longer offered. Choose another.")
   })
 
   it("says so when the workers can't be read, and reads them again", async () => {
@@ -1488,7 +1356,7 @@ describe("a queued session", () => {
       "queue-model",
       "model_unavailable",
       // The model by the name the panel gives it.
-      "No provider of the workers that can run this session offers Sonnet 5.5. Choose another model",
+      "No worker's provider offers Sonnet 5.5. Choose another and send a message",
     ],
   ])("%s says why it waits (%s)", async (id, reason, text) => {
     const state = seedState()
@@ -1504,7 +1372,7 @@ describe("a queued session", () => {
     const state = seedState()
     addQueueDemo(state)
     await renderSession("/p/toolbox/s/queue-model", { state })
-    expect(notice()?.textContent).toBe("能运行此会话的工作节点的提供方都不提供 Sonnet 5.5。另选模型")
+    expect(notice()?.textContent).toBe("工作节点的提供方都不提供 Sonnet 5.5。另选一个并发送一条消息")
     await act(() => i18n.changeLanguage("en"))
   })
 
@@ -1518,7 +1386,7 @@ describe("a queued session", () => {
     addQueueDemo(unresolved)
     for (const p of unresolved.providers) p.resolvedModels = []
     await renderSession("/p/toolbox/s/queue-model", { state: unresolved })
-    expect(notice()?.textContent).toBe("No provider of the workers that can run this session offers Sonnet. Choose another model")
+    expect(notice()?.textContent).toBe("No worker's provider offers Sonnet. Choose another and send a message")
     expect(notice()!.querySelector("[title]")).toBeNull()
   })
 
@@ -1551,24 +1419,28 @@ describe("a queued session", () => {
       await renderSession("/p/toolbox/s/queue-model", { state })
       expect(screen.getByText("Queued")).toBeTruthy()
       expect(notice()?.getAttribute("data-queue-reason")).toBe("model_unavailable")
-      expect(screen.getByRole("button", { name: "Choose another model" })).toBeTruthy()
+      expect(screen.getByRole("button", { name: "Choose another and send a message" })).toBeTruthy()
     },
   )
 
-  it("offers another model when no provider offers its own, and goes on with it", async () => {
+  it("offers another model when no provider offers its own, and goes on with it once a message carries it", async () => {
     const state = seedState()
     addQueueDemo(state)
     // The team proxy has room again.
     state.providers.find((p) => p.providerId === "provider-proxy")!.maxSessions = 0
     await renderSession("/p/toolbox/s/queue-model", { state })
-    fireEvent.click(screen.getByRole("button", { name: "Choose another model" }))
+    fireEvent.click(screen.getByRole("button", { name: "Choose another and send a message" }))
     await advance(0)
     fireEvent.click(document.querySelector('[data-model="proxy-sonnet-medium"]')!)
     await advance(50)
+    expect(state.sessions.find((s) => s.sessionId === "queue-model")!.model).toBe("sonnet")
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(50)
+    await type("go on")
     expect(state.sessions.find((s) => s.sessionId === "queue-model")!.model).toBe("proxy-sonnet-medium")
     await advance(10_000)
     expect(notice()).toBeNull()
-    expect(screen.getByText(/this is the mock backend/)).toBeTruthy()
+    expect(screen.getAllByText(/this is the mock backend/).length).toBeGreaterThan(0)
   })
 
   const queueEvent = (reason: string): RawSessionEvent => ({
@@ -2483,7 +2355,7 @@ describe("what the CLI's notices tell", () => {
     await type("fallback")
     await advance(5_000)
     expect(trigger().querySelector("[data-running-other-model]")).not.toBeNull()
-    expect(trigger().title).toBe("Running claude-opus-4-8; the session selected Opus 5.5")
+    expect(trigger().title).toBe("Running claude-opus-4-8; Opus 5.5 was selected")
     // The model button keeps the selection.
     expect(trigger().textContent).toContain("Opus 5.5")
     expect(document.querySelector('[data-model-switch="session"]')?.textContent).toBe(
@@ -2509,47 +2381,47 @@ describe("what the CLI's notices tell", () => {
   }
   const marked = () => trigger().querySelector("[data-running-other-model]") !== null
 
-  it("doesn't mark a model the user just picked while the CLI last reported the one before", async () => {
-    await renderSession("/p/circus/s/web-vite", { state: subscriptionState() })
-    await type("hello")
-    await advance(5_000)
-    expect(marked()).toBe(false)
-    await chooseModel("sonnet")
-    expect(trigger().textContent).toContain("Sonnet 5.5")
-    expect(marked()).toBe(false)
-    // The next CLI runs the pick, and its report says so.
-    await type("hello again")
-    await advance(5_000)
-    expect(marked()).toBe(false)
-  })
-
-  it("shows no mark for a pick made after the last report once the view mounts again", async () => {
+  it("keeps the mark for a model chosen but not sent, also once the view mounts again", async () => {
     const { router } = await renderSession("/p/circus/s/web-vite", { state: subscriptionState() })
     await type("fallback")
     await advance(5_000)
     expect(marked()).toBe(true)
     await chooseModel("sonnet")
-    expect(marked()).toBe(false)
+    expect(trigger().textContent).toContain("Sonnet 5.5")
+    expect(marked()).toBe(true)
+    // It names what the CLI was switched to, not the choice.
+    expect(trigger().title).toBe("Running claude-opus-4-8; Opus 5.5 was selected")
     await act(() => router.navigate("/p/circus"))
     await advance(50)
     expect(screen.getByTestId("elsewhere")).toBeTruthy()
     await act(() => router.navigate("/p/circus/s/web-vite"))
     await advance(500)
     expect(trigger().textContent).toContain("Sonnet 5.5")
+    expect(marked()).toBe(true)
+  })
+
+  it("shows no mark for a model chosen but not sent while the CLI runs what it was switched to", async () => {
+    await renderSession("/p/circus/s/web-vite", { state: subscriptionState() })
+    await type("hello")
+    await advance(5_000)
+    expect(marked()).toBe(false)
+    await chooseModel("sonnet")
     expect(marked()).toBe(false)
   })
 
-  it("drops the mark when the user picks a model after a fallback, and marks a fallback under the new pick", async () => {
+  it("drops the mark once a message switches the CLI to another model, and marks a fallback under it", async () => {
     await renderSession("/p/circus/s/web-vite", { state: subscriptionState() })
     await type("fallback")
     await advance(5_000)
     expect(marked()).toBe(true)
     await chooseModel("sonnet")
+    await type("hello")
+    await advance(5_000)
     expect(marked()).toBe(false)
     await type("fallback")
     await advance(5_000)
     expect(marked()).toBe(true)
-    expect(trigger().title).toBe("Running claude-opus-4-8; the session selected Sonnet 5.5")
+    expect(trigger().title).toBe("Running claude-opus-4-8; Sonnet 5.5 was selected")
   })
 
   it("shows a compaction as one row, with its summary in it", async () => {

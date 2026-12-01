@@ -38,7 +38,7 @@ import { listMockDirectory, readMockGitRemote } from "./directories"
 import { decisionOf, historyOf, ledgerOf, type MockLedgers } from "./ledger"
 import { createMockAgents, defaultAgentTiming, type MockAgentTiming } from "./agents"
 import { createMockMachineUpdates, defaultUpdateTiming, type MockUpdateTiming } from "./machine-updates"
-import { createMockModelProviders, runsSessions, workerProvider } from "./model-providers"
+import { createMockModelProviders, providerModels, runsSessions, workerProvider } from "./model-providers"
 import {
   collectSessionLedger,
   deleteSessionLedger,
@@ -481,19 +481,18 @@ export function createMockBackend({
       return true
     },
     setModel(s, { model, effort }) {
-      if (model !== undefined) providers.checkModel(ownerOf(s) ?? "", model, "model")
-      if (effort !== undefined) checkEffort(effort, "effort")
-      const next = { model: model ?? s.model, effort: effort ?? s.effort ?? "" }
-      if (next.model === s.model && next.effort === (s.effort ?? "")) return
-      Object.assign(s, next)
-      // The next CLI starts with them, and with its own model again: a new
-      // lease, perhaps on another worker.
-      delete s.fallbackModel
-      if (s.leased) {
-        clearWorkerDisconnect(s)
-        s.leased = false
-        reschedule()
+      if (model !== undefined) {
+        providers.checkModel(ownerOf(s) ?? "", model, "model")
+        // The running CLI switches in place, so only to a model its lease's provider offers.
+        const lease = s.leased ? state.providers.find((p) => p.providerId === leaseProviderOf(s)) : undefined
+        if (lease && !providerModels(lease).includes(model)) {
+          throw new ApiError("failed_precondition", "The session's provider doesn't offer this model.", "model")
+        }
       }
+      if (effort !== undefined) checkEffort(effort, "effort")
+      // The CLI switches to the model from its next response on, its own again.
+      if (model !== undefined && model !== s.model) delete s.fallbackModel
+      Object.assign(s, { model: model ?? s.model, effort: effort ?? s.effort ?? "" })
     },
     turnEnded(s, input) {
       providers.reportUsage(leaseProviderOf(s))

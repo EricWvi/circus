@@ -26,11 +26,8 @@ const (
 	endStopped     = "stopped"      // a fresh acquisition by the holder of a stopped session released it
 	endBroken      = "broken"       // a fresh acquisition by the holder of a broken session released it
 	endBootChanged = "boot_changed" // a newer boot of the worker released it
-	// LeaseEndModelChanged and LeaseEndRecovered are the reasons of the
-	// web API's own lease-ending transactions (UpdateSession's model or
-	// effort change, RecoverSession).
-	LeaseEndModelChanged = "model_changed"
-	LeaseEndRecovered    = "recovered"
+	// LeaseEndRecovered records the loss committed by RecoverSession.
+	LeaseEndRecovered = "recovered"
 )
 
 // LogLeaseEnded writes the "lease ended" record of a committed lease loss l

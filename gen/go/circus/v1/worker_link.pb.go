@@ -2101,8 +2101,8 @@ func (*SessionRequest_GetLaunchEnv) isSessionRequest_Op() {}
 // toward the provider's max_sessions, and GetLaunchEnv uses it, until the
 // lease is released, revoked or expires. Choosing another provider for the
 // worker's agent leaves held leases alone; it applies from the next
-// acquisition. A model or effort change through UpdateSession revokes an
-// idle lease (see SessionService).
+// acquisition. A model or effort change (SendMessage) never revokes a
+// lease: the worker switches the running CLI in place.
 type AcquireLease struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Set whenever the worker holds no local state for the session (no epoch,
@@ -5976,7 +5976,19 @@ type SessionReply_Inputs_Input struct {
 	// KIND_NOTE only: the note's category, published as the view
 	// event's circus_note (for example "ledger_problems",
 	// "ledger_merged", "ledger_discarded"); at most 64 bytes.
-	Note          string `protobuf:"bytes,5,opt,name=note,proto3" json:"note,omitempty"`
+	Note string `protobuf:"bytes,5,opt,name=note,proto3" json:"note,omitempty"`
+	// KIND_USER only: the model and effort the message was sent with
+	// (SendMessageRequest.model/effort, already validated); each is set
+	// exactly when the SendMessage set it, and unset keeps the CLI's
+	// current one. An effort set to "" selects the CLI's default. Before
+	// pushing the input, the worker calls setModel when model differs
+	// from the value the CLI runs under, and applyFlagSettings with
+	// effortLevel = effort (null for "") when effort differs, then reports
+	// the new model value as KIND_CONTEXT's selected_model. The CLI's own
+	// echo of a setModel (a user message with local command output) is
+	// not published. Never restarts the CLI.
+	Model         *string `protobuf:"bytes,6,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Effort        *string `protobuf:"bytes,7,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6042,6 +6054,20 @@ func (x *SessionReply_Inputs_Input) GetPriority() InputPriority {
 func (x *SessionReply_Inputs_Input) GetNote() string {
 	if x != nil {
 		return x.Note
+	}
+	return ""
+}
+
+func (x *SessionReply_Inputs_Input) GetModel() string {
+	if x != nil && x.Model != nil {
+		return *x.Model
+	}
+	return ""
+}
+
+func (x *SessionReply_Inputs_Input) GetEffort() string {
+	if x != nil && x.Effort != nil {
+		return *x.Effort
 	}
 	return ""
 }
@@ -6584,7 +6610,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\"\r\n" +
 	"\vListDevices\">\n" +
 	"\fReportAgents\x12.\n" +
-	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xe1\x17\n" +
+	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xae\x18\n" +
 	"\fSessionReply\x12,\n" +
 	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.SessionReply.OkH\x00R\x02ok\x128\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
@@ -6641,21 +6667,25 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\bnext_seq\x18\x02 \x01(\x04R\anextSeq\x12\x12\n" +
 	"\x04done\x18\x03 \x01(\bR\x04done\x1a,\n" +
 	"\x0eTranscriptKeys\x12\x1a\n" +
-	"\bsubpaths\x18\x01 \x03(\tR\bsubpaths\x1a\xe8\x02\n" +
+	"\bsubpaths\x18\x01 \x03(\tR\bsubpaths\x1a\xb5\x03\n" +
 	"\x06Inputs\x12<\n" +
-	"\x06inputs\x18\x01 \x03(\v2$.circus.v1.SessionReply.Inputs.InputR\x06inputs\x1a\x9f\x02\n" +
+	"\x06inputs\x18\x01 \x03(\v2$.circus.v1.SessionReply.Inputs.InputR\x06inputs\x1a\xec\x02\n" +
 	"\x05Input\x12\x19\n" +
 	"\binput_id\x18\x01 \x01(\tR\ainputId\x12=\n" +
 	"\x04kind\x18\x02 \x01(\x0e2).circus.v1.SessionReply.Inputs.Input.KindR\x04kind\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x124\n" +
 	"\bpriority\x18\x04 \x01(\x0e2\x18.circus.v1.InputPriorityR\bpriority\x12\x12\n" +
-	"\x04note\x18\x05 \x01(\tR\x04note\"^\n" +
+	"\x04note\x18\x05 \x01(\tR\x04note\x12\x19\n" +
+	"\x05model\x18\x06 \x01(\tH\x00R\x05model\x88\x01\x01\x12\x1b\n" +
+	"\x06effort\x18\a \x01(\tH\x01R\x06effort\x88\x01\x01\"^\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tKIND_USER\x10\x01\x12\x11\n" +
 	"\rKIND_APPROVAL\x10\x02\x12\r\n" +
 	"\tKIND_NOTE\x10\x03\x12\x0f\n" +
-	"\vKIND_ANSWER\x10\x04\x1a\x1f\n" +
+	"\vKIND_ANSWER\x10\x04B\b\n" +
+	"\x06_modelB\t\n" +
+	"\a_effort\x1a\x1f\n" +
 	"\x04Turn\x12\x17\n" +
 	"\aturn_no\x18\x01 \x01(\x04R\x06turnNo\x1aB\n" +
 	"\x11SessionStateReply\x12-\n" +
@@ -7029,6 +7059,7 @@ func file_circus_v1_worker_link_proto_init() {
 		(*SessionReply_LaunchEnv_)(nil),
 	}
 	file_circus_v1_worker_link_proto_msgTypes[50].OneofWrappers = []any{}
+	file_circus_v1_worker_link_proto_msgTypes[68].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -523,6 +523,14 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 	if strings.HasPrefix(m.GetClientMsgId(), approvalMsgPrefix) {
 		return nil, invalidField("client_msg_id", "client message ids starting with approval: are reserved")
 	}
+	if m.Model != nil {
+		if problem := checkSessionModel(m.GetModel()); problem != "" {
+			return nil, invalidField("model", problem)
+		}
+	}
+	if m.Effort != nil && !store.ValidEffort(m.GetEffort()) {
+		return nil, invalidField("effort", effortProblem)
+	}
 	priority, ok := storePriority(m.GetPriority())
 	if !ok {
 		return nil, invalidField("priority", "unknown priority")
@@ -542,17 +550,18 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 	if len(body) > store.MaxEventPayloadBytes {
 		return nil, invalidField("text", "message is too long for the conversation view")
 	}
-	now := s.now().UnixMilli()
 	var res store.InputSubmitted
 	var seq int64
 	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+		// Judge the lease after acquiring the write lock.
+		now := s.scheduler.Now().UnixMilli()
 		if _, err := ownSession(ctx, tx, u, m.GetSessionId(), now); err != nil {
 			return err
 		}
 		var err error
 		res, err = tx.SubmitInput(ctx, store.Input{
 			InputID: inputID, SessionID: m.GetSessionId(), ClientMsgID: m.GetClientMsgId(), Kind: store.InputUser,
-			Text: m.GetText(), Priority: priority, CreatedAt: now,
+			Text: m.GetText(), Priority: priority, CreatedAt: now, Model: m.Model, Effort: m.Effort,
 		})
 		if err != nil {
 			return err
@@ -572,8 +581,12 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 	if err != nil {
 		if ctx.Err() == nil {
 			switch {
+			case errors.Is(err, store.ErrModelNotOffered):
+				return nil, fieldError(connect.CodeFailedPrecondition, "model", "the lease's provider does not offer this model")
 			case errors.Is(err, store.ErrExists):
 				return nil, fieldError(connect.CodeAlreadyExists, "client_msg_id", "this client message id was sent with other content")
+			case errors.Is(err, store.ErrModelQueueFull):
+				return nil, fieldError(connect.CodeResourceExhausted, "model", "select an offered model for the last input slot")
 			case errors.Is(err, store.ErrLimit):
 				return nil, connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("at most %d messages may wait for delivery", store.MaxOpenInputs))
 			}
@@ -733,48 +746,20 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 	if err := sessionIDArg(m.GetSessionId()); err != nil {
 		return nil, err
 	}
-	if m.Title == nil && m.Model == nil && m.Effort == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("set the title, the model or the effort"))
+	if m.Title == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("set the title"))
 	}
-	var title string
-	if m.Title != nil {
-		var problem string
-		if title, problem = checkTitle(m.GetTitle()); problem != "" {
-			return nil, invalidField("title", problem)
-		}
-	}
-	if m.Model != nil {
-		if problem := checkSessionModel(m.GetModel()); problem != "" {
-			return nil, invalidField("model", problem)
-		}
-	}
-	if m.Effort != nil && !store.ValidEffort(m.GetEffort()) {
-		return nil, invalidField("effort", effortProblem)
+	title, problem := checkTitle(m.GetTitle())
+	if problem != "" {
+		return nil, invalidField("title", problem)
 	}
 	var out *circusv1.Session
-	var set store.SessionModelSet
-	var old store.Session
 	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		now := s.now().UnixMilli()
-		set = store.SessionModelSet{}
-		var err error
-		if old, err = ownSession(ctx, tx, u, m.GetSessionId(), now); err != nil {
+		if _, err := ownSession(ctx, tx, u, m.GetSessionId(), s.now().UnixMilli()); err != nil {
 			return err
 		}
-		if m.Title != nil {
-			if err := tx.SetSessionTitle(ctx, m.GetSessionId(), title); err != nil {
-				return err
-			}
-		}
-		// The current values again are no change, in any state.
-		if m.Model != nil || m.Effort != nil {
-			set, err = tx.SetSessionModel(ctx, m.GetSessionId(), m.Model, m.Effort, now)
-			switch {
-			case errors.Is(err, store.ErrTurnRunning):
-				return connect.NewError(connect.CodeFailedPrecondition, errors.New("a turn is running; interrupt it or wait until it ends"))
-			case err != nil:
-				return err
-			}
+		if err := tx.SetSessionTitle(ctx, m.GetSessionId(), title); err != nil {
+			return err
 		}
 		// Read back with the lease (lease_provider_id) judged on the
 		// scheduler's clock, as GetSession does.
@@ -787,23 +772,6 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 	})
 	if err != nil {
 		return nil, s.sessionError(ctx, "update session", err)
-	}
-	if set.Changed {
-		if l := set.Loss; l != nil && l.Interrupted && l.Session.LastEventSeq > 0 {
-			s.bus.Durable(m.GetSessionId(), uint64(l.Session.LastEventSeq))
-		}
-		// The scheduler finds the lease released: it revokes it on the
-		// holder's connection and schedules the session again, on a
-		// worker whose provider offers its model.
-		s.waker.Wake(m.GetSessionId())
-		// The model is free-form text and never logged; the effort is one
-		// of a few words.
-		s.logger.LogAttrs(ctx, slog.LevelInfo, "session model changed", slog.String("session_id", m.GetSessionId()),
-			slog.Bool("model_changed", old.Model != set.Session.Model),
-			slog.String("old_effort", old.Effort), slog.String("effort", set.Session.Effort))
-		if l := set.Loss; l != nil {
-			sessions.LogLeaseEnded(ctx, s.logger, *l, sessions.LeaseEndModelChanged)
-		}
 	}
 	return connect.NewResponse(out), nil
 }

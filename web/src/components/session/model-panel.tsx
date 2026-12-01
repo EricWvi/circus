@@ -32,8 +32,8 @@ const ITEM_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring/50
  * and the popover says how to get some. A model a provider's CLI resolved
  * shows by its resolved name ("Opus 5.5"), its model id under it in the
  * list and on hover over the trigger. `runningOther` says the CLI runs
- * another model than the selection: the trigger keeps the selection, with
- * a small mark, and says it on hover.
+ * another model than it was last switched to: the trigger keeps the
+ * selection, with a small mark, and says it on hover.
  */
 export function ModelPanel({
   agent,
@@ -41,6 +41,7 @@ export function ModelPanel({
   effort,
   models,
   disabledReason = null,
+  providerGone = false,
   runningOther,
   open,
   onOpenChange,
@@ -55,7 +56,9 @@ export function ModelPanel({
   models: readonly string[]
   /** Why nothing can be chosen now; null when it can. */
   disabledReason?: string | null
-  /** Set while the CLI runs another model than the selected one: what it runs, in a sentence. */
+  /** The provider the session's lease is with was deleted: no models, said so. */
+  providerGone?: boolean
+  /** Set while the CLI runs another model than it was last switched to: what it runs, in a sentence. */
   runningOther?: string
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -74,7 +77,11 @@ export function ModelPanel({
   const label = current?.name ?? t("models.noModels")
   const summary = effort === "" ? label : `${label} · ${effortName(effort)}`
   // How to get models: on Devices, where workers get Claude Code and a provider.
-  const noModels = (
+  const noModels = providerGone ? (
+    <p className="px-1.5 pb-1 text-xs text-muted-foreground" data-no-models>
+      {t("models.leaseProviderGone")}
+    </p>
+  ) : (
     <p className="px-1.5 pb-1 text-xs text-muted-foreground" data-no-models>
       <Trans
         i18nKey="models.noModelsHint"

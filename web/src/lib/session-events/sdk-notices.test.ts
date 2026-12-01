@@ -108,16 +108,16 @@ describe("the context the worker reports", () => {
     const under = { selected_model: "fable" }
     const s = new Stream().durable("context", context("claude-fable-5-2", 10, under))
     let t = run(s)
-    expect(runsOtherModel(t.context!, "fable", providers)).toBe(false)
+    expect(runsOtherModel(t.context!, providers)).toBe(false)
     s.durable("context", context("claude-opus-4-8", 12, under))
     t = run(s)
-    expect(runsOtherModel(t.context!, "fable", providers)).toBe(true)
+    expect(runsOtherModel(t.context!, providers)).toBe(true)
     s.durable("context", context("claude-fable-5-2", 14, under))
     t = run(s)
-    expect(runsOtherModel(t.context!, "fable", providers)).toBe(false)
+    expect(runsOtherModel(t.context!, providers)).toBe(false)
   })
 
-  it("is compared only with the selection it was made under, also when replayed", () => {
+  it("is compared with the selection the report names, also when replayed", () => {
     const providers = [
       {
         resolvedModels: [
@@ -127,21 +127,21 @@ describe("the context the worker reports", () => {
         resolvedAtUnixMs: 1,
       },
     ]
-    // A fallback under Fable, then the user picked Opus while idle: no new report.
+    // A fallback under Fable.
     const s = new Stream().turn().durable("context", context("claude-opus-4-8", 12, { selected_model: "fable" }))
     const live = run(s)
-    expect(runsOtherModel(live.context!, "opus", providers)).toBe(false)
+    expect(runsOtherModel(live.context!, providers)).toBe(true)
     // A reload (or the view mounted again) replays the same report: the same answer.
     const replayed = run(s, emptyTranscript)
     expect(replayed.context).toEqual(live.context)
-    expect(runsOtherModel(replayed.context!, "opus", providers)).toBe(false)
-    // The next CLI reports under the pick.
+    expect(runsOtherModel(replayed.context!, providers)).toBe(true)
+    // The CLI was switched to Opus and reports under it.
     s.durable("context", context("claude-opus-5-5", 14, { selected_model: "opus" }))
-    expect(runsOtherModel(run(s).context!, "opus", providers)).toBe(false)
+    expect(runsOtherModel(run(s).context!, providers)).toBe(false)
     // A report naming no selection is compared with nothing.
     s.durable("context", context("claude-opus-4-8", 16))
     expect(run(s).context!.selectedModel).toBe("")
-    expect(runsOtherModel(run(s).context!, "opus", providers)).toBe(false)
+    expect(runsOtherModel(run(s).context!, providers)).toBe(false)
   })
 })
 

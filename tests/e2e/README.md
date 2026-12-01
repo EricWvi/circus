@@ -262,9 +262,8 @@ CIRCUS_E2E_RECORD_REAL=.tmp/real-events.json go test -tags e2e ./tests/e2e/ -run
   credential, model and effort (`output_config.effort`). x-api-key and
   bearer providers; a provider overriding conflicting worker, user and
   project configuration; a model the provider does not offer
-  (MODEL_UNAVAILABLE) until UpdateSession changes it, and a model and
-  effort change revoking the idle lease so the next CLI starts under the
-  worker's newly chosen provider; a rotated key reaching a resumed CLI;
+  (MODEL_UNAVAILABLE) until a message selects an offered model; switching the
+  running CLI while keeping its original lease and provider; a rotated key reaching a resumed CLI;
   max_sessions with ReleaseIdle after a control-plane restart.
 
 The normal suite completes in about a minute including the builds; the

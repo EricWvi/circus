@@ -56,7 +56,7 @@ describe("queue reasons", () => {
       "No online worker that can run this session has a provider chosen for Claude Code.",
     )
     expect(queueReasonText("model_unavailable", "glm-5")).toBe(
-      "No provider of the workers that can run this session offers glm-5.",
+      "No worker's provider offers glm-5.",
     )
     expect(queueReasonText("model_unavailable")).toBe(
       "No provider of the workers that can run this session offers its model.",

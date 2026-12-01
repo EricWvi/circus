@@ -351,12 +351,8 @@ func TestClaudeProviderConflictingConfig(t *testing.T) {
 
 // TestClaudeProviderModelChange: a session whose model the worker's
 // provider does not offer waits (MODEL_UNAVAILABLE) with no CLI and no
-// request until UpdateSession gives it one the provider offers, with an
-// effort; its CLI then asks for that model and effort. Another provider
-// chosen for the worker leaves the held lease and its provider alone; a
-// model and effort change while the session is idle revokes the lease, its
-// CLI exits, and the next input runs in a new epoch under the worker's new
-// provider with the new model and effort, resuming the conversation.
+// request until a message names an offered model. Later messages can
+// switch its running CLI while the held lease keeps its original provider.
 func TestClaudeProviderModelChange(t *testing.T) {
 	var log scriptLog
 	main := func(r *fakemodel.Request) *fakemodel.Response {
@@ -368,6 +364,8 @@ func TestClaudeProviderModelChange(t *testing.T) {
 			return fakemodel.Text("Second answer.")
 		case r.Contains("first model input"):
 			return fakemodel.Text("First answer.")
+		case r.Contains("waiting for a model"):
+			return fakemodel.Text("Ready.")
 		}
 		return log.fail("unexpected request: %.300s", r.Last().Text())
 	}
@@ -380,7 +378,7 @@ func TestClaudeProviderModelChange(t *testing.T) {
 	w := sess.watch(0)
 	logOnFailure(t, w)
 	w.expect(pb.SessionEvent_KIND_UNSPECIFIED)
-	sess.send("first model input", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	sess.send("waiting for a model", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	testwait.For(t, func() bool {
 		got, err := s.api.GetSession(s.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: sess.id}))
 		must(t, err)
@@ -398,16 +396,10 @@ func TestClaudeProviderModelChange(t *testing.T) {
 		}
 	}
 
-	update := func(model, effort string) {
-		t.Helper()
-		res, err := s.api.UpdateSession(s.ctx, connect.NewRequest(&pb.UpdateSessionRequest{SessionId: sess.id, Model: proto.String(model), Effort: proto.String(effort)}))
-		must(t, err)
-		if res.Msg.GetConfig().GetModel() != model || res.Msg.GetConfig().GetEffort() != effort {
-			t.Fatalf("updated %v", res.Msg)
-		}
-	}
-	update(providerSonnet, "low")
-	durableUntil(t, w, func(e *pb.SessionEvent) bool { return e.GetKind() == pb.SessionEvent_KIND_RESULT })
+	must(t, sendModel(t, sess, "first model input", providerSonnet, proto.String("low")))
+	durableUntil(t, w, func(e *pb.SessionEvent) bool {
+		return e.GetKind() == pb.SessionEvent_KIND_RESULT && eventString(t, e, "result") == "First answer."
+	})
 	sess.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	checkRequests(t, s.front.records(), frontRecord{Endpoint: "one", APIKey: providerKey, Model: providerSonnet, Effort: "low"})
 	first := s.liveCLI(sess.id)
@@ -418,27 +410,22 @@ func TestClaudeProviderModelChange(t *testing.T) {
 	}
 
 	// The worker's next leases use provider two; the held one keeps one.
-	two := s.use(s.providerSpec("two", "two", pb.Provider_ApiEndpoint_SCHEME_BEARER, providerBearer))
+	s.use(s.providerSpec("two", "two", pb.Provider_ApiEndpoint_SCHEME_BEARER, providerBearer))
 	if l, err := s.h.st.GetLease(s.ctx, sess.id); err != nil || l.Epoch != held.Epoch || l.WorkerID != held.WorkerID || l.ProviderID != one.GetProviderId() {
 		t.Fatalf("lease after another provider was chosen %+v, %v", l, err)
 	}
 	before := len(s.front.records())
-	update(providerOpus, "medium")
-	wait(t, 20*time.Second, func() bool {
-		l, err := s.h.st.GetLease(s.ctx, sess.id)
-		must(t, err)
-		return l.WorkerID == "" && !processAlive(first.PID, first.Start)
+	must(t, sendModel(t, sess, "second model input", providerOpus, proto.String("medium")))
+	durableUntil(t, w, func(e *pb.SessionEvent) bool {
+		return e.GetKind() == pb.SessionEvent_KIND_RESULT && eventString(t, e, "result") == "Second answer."
 	})
-	if n := len(s.front.records()); n != before {
-		t.Fatalf("the fake got %d requests from the change alone", n-before)
-	}
-	s.turn(sess, w, "second model input")
+	sess.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	again, err := s.h.st.GetLease(s.ctx, sess.id)
 	must(t, err)
-	if again.Epoch <= held.Epoch || again.ProviderID != two.GetProviderId() {
-		t.Fatalf("lease before the change %+v, after %+v", held, again)
+	if again.Epoch != held.Epoch || again.ProviderID != one.GetProviderId() || !processAlive(first.PID, first.Start) {
+		t.Fatalf("CLI or lease changed: %+v, %+v", held, again)
 	}
-	checkRequests(t, s.front.records()[before:], frontRecord{Endpoint: "two", Authorization: "Bearer " + providerBearer, Model: providerOpus, Effort: "medium"})
+	checkRequests(t, s.front.records()[before:], frontRecord{Endpoint: "one", APIKey: providerKey, Model: providerOpus, Effort: "medium"})
 	s.checkFront()
 	s.checkTranscript(sess.id)
 	log.check(t)

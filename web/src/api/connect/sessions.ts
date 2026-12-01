@@ -174,6 +174,8 @@ export function createConnectSessions(transport: Transport): SessionService {
           clientMsgId: req.clientMsgId,
           text: req.text,
           priority: req.priority === "now" ? ProtoInputPriority.NOW : ProtoInputPriority.NORMAL,
+          model: req.model,
+          effort: req.effort,
         })
         return { inputId: res.inputId, eventSeq: Number(res.eventSeq) }
       }),
@@ -208,8 +210,6 @@ export function createConnectSessions(transport: Transport): SessionService {
           await client.updateSession({
             sessionId: req.sessionId,
             title: req.title,
-            model: req.model,
-            effort: req.effort,
           }),
           "UpdateSession",
         ),

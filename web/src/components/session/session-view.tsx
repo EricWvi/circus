@@ -1,12 +1,15 @@
 import { FileWarningIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 import { useStickToBottomContext } from "use-stick-to-bottom"
 
 import { errorMessage, isApiError } from "@/api/errors"
+import { queryKeys } from "@/api/query-client"
 import { i18n } from "@/i18n/i18n"
 import {
+  invalidateSessionRead,
   useDevices,
   useInterrupt,
   useModelProviders,
@@ -33,7 +36,7 @@ import { useAvailableModels, useModelNames } from "@/hooks/use-models"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { StatusBadge, WorkspaceBadge } from "@/components/status-dot"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
-import { modelIdName, modelName, runsOtherModel } from "@/lib/models"
+import { modelIdName, modelName, runsOtherModel, saveSelection } from "@/lib/models"
 import { retryReason, type LiveActivity } from "@/lib/session-events/sdk-notices"
 import { currentQueueReason, queueReasonFix, queueReasonText } from "@/lib/queue-reason"
 import { listedTasks } from "@/lib/session-events/bgtasks"
@@ -51,7 +54,7 @@ import { currentWorkspace, workspaceBlocks, workspaceEventText } from "@/lib/wor
 import { cn } from "@/lib/utils"
 import { stopBgTask, useBgTaskStops } from "@/state/bgtask-stops"
 import { codeScrollMemory, useToolCards } from "@/state/tool-cards"
-import { ModelChangeNotApplied } from "@/state/model-changes"
+import { useModelSelectionOf } from "@/state/model-selections"
 import { useSessionWatch } from "@/state/use-session-watch"
 
 import { liveTaskPreview } from "./bgtask-preview"
@@ -64,7 +67,6 @@ import { KeepPlaceOnRegroup } from "./keep-place"
 import { SessionMenu } from "./session-menu"
 import { BrokenCard, GoneNotice, StoppedNotice, WorkerDisconnectedNotice } from "./session-notices"
 import { SessionPrompt } from "./session-prompt"
-import { useModelChanges } from "./use-model-changes"
 import { ModelPanel, ModelsLoadFailed } from "./model-panel"
 import { SessionPermissionMode } from "./permission-mode"
 import { ToolGroup } from "./tool-group"
@@ -95,9 +97,22 @@ export function SessionView({ project, session }: { project: Project; session: S
   const recover = useRecoverSession()
   const resolveApproval = useResolveApproval()
   const retryWorkspace = useRetryWorkspace()
-  const available = useAvailableModels(session.device, session.agent)
+  // While the session holds a lease, only what its provider offers: its CLI switches in place.
+  const available = useAvailableModels(session.device, session.agent, session.leaseProviderId)
   const models = available.models
   const [modelOpen, setModelOpen] = useState(false)
+  const queryClient = useQueryClient()
+  // The lease isn't announced live: read the session and the providers
+  // again for its provider's models.
+  const openModels = (open: boolean) => {
+    if (open) {
+      invalidateSessionRead(queryClient, sessionId)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.modelProviders })
+    }
+    setModelOpen(open)
+  }
+  // The composer's model and effort, here only, sent with each message.
+  const [selection, select] = useModelSelectionOf(session)
   const [ledgerOpen, setLedgerOpen] = useState(false)
   // The drawer opens from the header's button, not a SheetTrigger: focus goes back to it.
   const {
@@ -135,8 +150,10 @@ export function SessionView({ project, session }: { project: Project; session: S
 
   const send = (text: string) => {
     setActionError(null)
+    // New sessions start with what was last sent.
+    if (selection.model !== "") saveSelection({ agent: session.agent, ...selection })
     // The message shows in the conversation, failed or not; nothing to do here.
-    outbox.send(sessionId, text).catch(() => {})
+    outbox.send(sessionId, text, selection).catch(() => {})
   }
 
   // Approvals that can't be decided any more: the session stopped, or the
@@ -195,23 +212,22 @@ export function SessionView({ project, session }: { project: Project; session: S
     connection.kind !== "connected" && watch.lossNoticed ? t("session.connection.disconnected") : null
   const interruptId = session.state === "interrupted" ? latestInterruptId(events) : undefined
   const stopped = session.state === "stopped"
-  // The model and effort change only between turns; they take effect when
-  // the next CLI starts. (A stopped or deleted session has no composer, and
-  // so no panel.)
-  const modelBlocked = busy || session.serverState === "running" ? t("models.blockedRunning") : disconnected
-  // A change that became disallowed while the panel was open closes it.
-  if (modelOpen && modelBlocked !== null) setModelOpen(false)
-  const onModelChangeError = useCallback((error: unknown) => setActionError(new ModelChangeError(error)), [])
-  const modelChanges = useModelChanges(session, onModelChangeError)
-  // The CLI may run another model than the selection (a fallback, say): the
-  // model button keeps the selection and marks it (see `runsOtherModel`).
-  const providerList = useModelProviders().data ?? []
+  // The CLI may run another model than it was last switched to (a
+  // fallback, say): the model button keeps the selection and marks it (see
+  // `runsOtherModel`).
+  const providerData = useModelProviders().data
+  const providerList = providerData ?? []
+  // A lease with a provider deleted since: none of its models are known.
+  const leaseProviderGone =
+    session.leaseProviderId !== "" &&
+    providerData !== undefined &&
+    !providerData.some((p) => p.providerId === session.leaseProviderId)
   const context = transcript.context
   const runningOther =
-    context && runsOtherModel(context, modelChanges.model, providerList)
+    context && runsOtherModel(context, providerList)
       ? t("session.context.runningOther", {
           actual: modelIdName(context.model, providerList).name,
-          selected: modelName(modelChanges.model, providerList).name,
+          selected: modelName(context.selectedModel, providerList).name,
         })
       : undefined
 
@@ -425,7 +441,8 @@ export function SessionView({ project, session }: { project: Project; session: S
                             : undefined
                         }
                         onRetrySend={(clientMsgId) => {
-                          outbox.retry(clientMsgId).catch(() => {})
+                          // A model the session's provider refused goes as the one chosen since.
+                          outbox.retry(clientMsgId, selection).catch(() => {})
                         }}
                         onDecide={(approvalId, approve) => act(resolveApproval, { sessionId, approvalId, approve })}
                         onResolveQuestion={resolveQuestion}
@@ -449,7 +466,7 @@ export function SessionView({ project, session }: { project: Project; session: S
                   <QueueNotice
                     reason={queueReason}
                     model={session.model}
-                    onChooseModel={modelBlocked === null ? () => setModelOpen(true) : undefined}
+                    onChooseModel={disconnected === null ? () => openModels(true) : undefined}
                   />
                 )}
                 {session.viewTruncated && (
@@ -467,7 +484,7 @@ export function SessionView({ project, session }: { project: Project; session: S
           <div ref={composer} className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-4 pb-4">
             {actionError !== null && (
               <p role="alert" className="px-1 text-sm text-destructive">
-                {actionErrorMessage(actionError, stopped)}
+                {actionErrorMessage(actionError)}
               </p>
             )}
             {notice}
@@ -478,7 +495,6 @@ export function SessionView({ project, session }: { project: Project; session: S
             ) : (
               <SessionPrompt
                 busy={busy}
-                // A message sent during a model change waits for it in the outbox.
                 sendDisabledReason={disconnected}
                 disabledReason={session.state === "broken" ? t("session.broken.composerDisabled") : null}
                 onSend={send}
@@ -491,20 +507,16 @@ export function SessionView({ project, session }: { project: Project; session: S
                     models !== undefined && (
                       <ModelPanel
                         agent={session.agent}
-                        model={modelChanges.model}
-                        effort={modelChanges.effort}
+                        model={selection.model}
+                        effort={selection.effort}
                         models={models}
-                        disabledReason={modelBlocked}
+                        // As sending: open during a turn too.
+                        disabledReason={disconnected}
+                        providerGone={leaseProviderGone}
                         open={modelOpen}
-                        onOpenChange={setModelOpen}
-                        onModelChange={(model) => {
-                          setActionError(null)
-                          modelChanges.choose({ model })
-                        }}
-                        onEffortChange={(effort) => {
-                          setActionError(null)
-                          modelChanges.choose({ effort })
-                        }}
+                        onOpenChange={openModels}
+                        onModelChange={(model) => select({ model })}
+                        onEffortChange={(effort) => select({ effort })}
                         runningOther={runningOther}
                       />
                     )
@@ -612,13 +624,6 @@ function useNow(intervalMs: number | null): number {
   return now
 }
 
-/** A failed change of the session's model or effort, told apart from other actions. */
-class ModelChangeError extends Error {
-  constructor(readonly error: unknown) {
-    super("model change failed")
-  }
-}
-
 /** A failed answer or dismissal of a question, told apart from other actions. */
 class QuestionResolveError extends Error {
   constructor(readonly error: unknown) {
@@ -626,22 +631,12 @@ class QuestionResolveError extends Error {
   }
 }
 
-/** Why a session action failed, by the server's answer and whether the session is stopped now. */
-function actionErrorMessage(error: unknown, stopped: boolean): string {
+/** Why a session action failed, by the server's answer. */
+function actionErrorMessage(error: unknown): string {
   if (error instanceof QuestionResolveError) {
     // Dismissed elsewhere, superseded, or ended by a stop: the stream will say which.
     if (isApiError(error.error, "failed_precondition")) return i18n.t("session.question.noLongerPending")
-    return actionErrorMessage(error.error, stopped)
-  }
-  if (error instanceof ModelChangeError) {
-    const cause = error.error
-    if (isApiError(cause, "failed_precondition")) {
-      return i18n.t(stopped ? "models.changeFailedStopped" : "models.changeFailedRunning")
-    }
-    if (isApiError(cause) && (cause.field === "model" || cause.field === "config.model")) return i18n.t("models.modelGone")
-    if (cause instanceof ModelChangeNotApplied) return i18n.t("models.notApplied")
-    if (isApiError(cause, "deadline_exceeded")) return i18n.t("models.changeTimedOut")
-    return actionErrorMessage(cause, stopped)
+    return actionErrorMessage(error.error)
   }
   // Stopped, no longer broken, an approval that expired: the view is behind.
   if (isApiError(error, "failed_precondition")) return i18n.t("session.actionError.stale")

@@ -72,6 +72,8 @@ export type SendFailure =
   | "stopped"
   /** The server can't be reached. */
   | "unreachable"
+  /** The session's provider doesn't offer the message's model. */
+  | "model_unavailable"
   | "other"
 
 export interface UserMessageEvent extends EventBase {

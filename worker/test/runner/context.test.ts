@@ -1,5 +1,5 @@
 import { SessionEvent_Kind as Kind } from "@circus/proto/circus/v1/session_pb";
-import { WorkerEvent_Nudge_Reason as Reason } from "@circus/proto/circus/v1/worker_link_pb";
+import { SessionReply_Inputs_Input_Kind as InputKind, WorkerEvent_Nudge_Reason as Reason } from "@circus/proto/circus/v1/worker_link_pb";
 import { expect, test, vi } from "vitest";
 import { EventPublisher } from "../../src/runner/events.js";
 import { setImmediate as nextTick } from "node:timers/promises";
@@ -256,9 +256,10 @@ test("a replaced CLI cannot publish its outstanding snapshot in the same epoch",
   h.link.addInput({ inputId: "00000000-0000-4000-8000-000000000001", text: "one" });
   await h.start();
   await waitFor(() => h.query?.closed, "failed CLI closed");
-  h.link.addInput({ inputId: "00000000-0000-4000-8000-000000000002", text: "two" });
+  h.link.addInput({ inputId: "00000000-0000-4000-8000-000000000002", kind: InputKind.USER, model: "sonnet", effort: "high", text: "two" });
   h.runner.nudge([Reason.INPUT], 0n);
   await waitFor(() => h.link.events.some(e => e.kind === Kind.CONTEXT), "replacement CLI snapshot");
+  expect(h.replay.instances[1]?.options).toMatchObject({ model: "sonnet", effort: "high" });
   old.resolve({ ...snapshot, model: "old" });
   await nextTick();
   h.runner.stop();
@@ -290,4 +291,37 @@ test("an assistant received before the first window stays ineligible while its p
     await h.done;
   }
   expect(h.link.events.filter(e => e.kind === Kind.CONTEXT).map(e => e.ephemeral)).toEqual([false]);
+});
+
+test("snapshots retain their requested selection and only a new window and response can supply estimates after a switch", async () => {
+  const h = await run([], () => snapshot, "sonnet");
+  const late = Promise.withResolvers<typeof snapshot>();
+  const requested = Promise.withResolvers<void>();
+  const contexts = () => h.link.events.filter(e => e.kind === Kind.CONTEXT);
+  const start = (id: string) => h.query.emit({ type: "stream_event", parent_tool_use_id: null,
+    event: { type: "message_start", message: { id } } });
+  try {
+    await waitFor(() => contexts().length === 1, "initial window");
+    Object.assign(h.query, { setModel: async () => {} });
+    h.query.context = () => { requested.resolve(); return late.promise; };
+    start("old");
+    h.query.emit(system("compact_boundary"));
+    await requested.promise;
+    h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "switch", model: "opus" });
+    h.runner.nudge([Reason.INPUT], 0n);
+    await waitFor(() => h.query.pushed.length === 2, "switch delivery");
+    late.resolve({ ...snapshot, maxTokens: 1500 });
+    await waitFor(() => contexts().length === 2, "delayed snapshot");
+    expect(contexts()[1]?.payload.selected_model).toBe("sonnet");
+    start("early");
+    h.query.emit(assistant("early"));
+    h.query.context = () => ({ ...snapshot, maxTokens: 2000 });
+    h.query.emit(system("compact_boundary"));
+    await waitFor(() => contexts().some(e => e.payload.max_tokens === 2000), "new window");
+    h.query.emit(assistant("old"));
+    start("new");
+    h.query.emit(assistant("new"));
+    await waitFor(() => contexts().some(e => e.ephemeral && e.payload.max_tokens === 2000), "new estimate");
+    expect(contexts().filter(e => e.ephemeral).map(e => [e.payload.selected_model, e.payload.max_tokens])).toEqual([["opus", 2000]]);
+  } finally { h.runner.stop(); await h.done; }
 });

@@ -33,7 +33,7 @@ func TestProviderOAuthUsage(t *testing.T) {
 	}
 	// The turn's stream (/fake slow 44: 11 s between chunks) waits for the
 	// test, so the session is RUNNING while it is read.
-	hold := holdClock{entered: make(chan struct{}, 1), release: make(chan struct{})}
+	hold := holdClock{entered: make(chan struct{}, 1), release: make(chan time.Time)}
 	w.runWith(t, "alpha", time.Hour, hold)
 	// Before the worker stops (cleanups run last first), should the test end early.
 	t.Cleanup(func() { hold.open() })
@@ -106,7 +106,8 @@ func TestProviderOAuthUsage(t *testing.T) {
 // stream's chunks) until release is closed, then lets them pass at once.
 type holdClock struct {
 	clock.Real
-	entered, release chan struct{}
+	entered chan struct{}
+	release chan time.Time
 }
 
 // open lets the held waits pass; it may be called again.
@@ -126,6 +127,5 @@ func (c holdClock) After(d time.Duration) <-chan time.Time {
 	case c.entered <- struct{}{}:
 	default:
 	}
-	<-c.release
-	return c.Real.After(0)
+	return c.release
 }

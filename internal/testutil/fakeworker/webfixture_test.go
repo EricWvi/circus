@@ -142,6 +142,16 @@ const (
 // `sleep 20` runs (the longest sleep Bash allows): what was recorded doesn't depend on how fast the machine
 // is.
 var webScenarios = []scenario{
+	{"modelChange", func(s *liveSession) {
+		s.send("first reply")
+		s.await(count(kindResult, 1))
+		s.call(func(ctx context.Context) error {
+			model, effort := "opus", "high"
+			_, err := s.api.SendMessage(ctx, connect.NewRequest(&pb.SendMessageRequest{SessionId: s.id, ClientMsgId: uuid.NewString(), Text: "second reply", Model: &model, Effort: &effort}))
+			return err
+		})
+		s.await(count(kindResult, 2))
+	}},
 	{"context80", func(s *liveSession) { s.send("/fake context 80"); s.await(count(kindResult, 1)) }},
 	{"context95", func(s *liveSession) { s.send("/fake context 95"); s.await(count(kindResult, 1)) }},
 	{"compact", func(s *liveSession) { s.send("/fake compact"); s.await(count(kindResult, 1)) }},

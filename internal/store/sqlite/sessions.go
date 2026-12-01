@@ -63,7 +63,7 @@ const sessionCols = `session_id, user_id, claude_session_id, state, default_devi
 	(SELECT COUNT(*) FROM session_approvals a WHERE a.session_id = sessions.session_id
 		AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?1)),
 	COALESCE((SELECT l.provider_id FROM session_leases l WHERE l.session_id = sessions.session_id
-		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), '')`
+		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''), initial_model, initial_effort`
 
 func scanSession(s scanner) (store.Session, error) {
 	var x store.Session
@@ -76,7 +76,7 @@ func scanSession(s scanner) (store.Session, error) {
 		&x.TranscriptBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches, nullStr{&x.Reason},
 		&x.CreatedAt, &x.UpdatedAt, nullInt{&x.StoppedAt},
 		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.PinDerived, &x.Effort, &x.Agent, &x.WorkspaceBlocked, &x.PendingApprovalCount,
-		&x.LeaseProviderID)
+		&x.LeaseProviderID, &x.InitialModel, &x.InitialEffort)
 	x.State = store.SessionState(state)
 	x.LastTurnOutcome = store.TurnOutcome(outcome)
 	x.ViewTruncated = truncated != 0
@@ -185,10 +185,10 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 		}
 		if _, err := tx.exec(ctx, `INSERT INTO sessions (session_id, user_id, claude_session_id, state, default_device_id,
 			model, permission_mode, pinned_worker_id, created_at, updated_at, project_id, last_activity_at,
-			client_request_id, location_index, workspace, local, pin_derived, effort, agent) VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			client_request_id, location_index, workspace, local, pin_derived, effort, agent, initial_model, initial_effort) VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			s.ID, s.UserID, s.ClaudeSessionID, s.DefaultDeviceID, nstr(s.Model), nstr(s.PermissionMode),
 			nstr(s.PinnedWorkerID), s.CreatedAt, s.CreatedAt, s.ProjectID, s.CreatedAt, s.ClientRequestID, s.LocationIndex, b2i(s.Workspace),
-			b2i(s.Local), b2i(s.PinDerived), s.Effort, string(s.Agent)); err != nil {
+			b2i(s.Local), b2i(s.PinDerived), s.Effort, string(s.Agent), s.Model, s.Effort); err != nil {
 			return err
 		}
 		if _, err := tx.exec(ctx, `INSERT INTO session_leases (session_id) VALUES (?)`, s.ID); err != nil {
@@ -727,7 +727,8 @@ func (o *ops) loseLease(ctx context.Context, l store.Lease, now int64) (store.Le
 			AND p.taken_epoch = session_inputs.taken_epoch AND p.taken_at = session_inputs.taken_at)`, l.SessionID); err != nil {
 		return loss, err
 	}
-	if _, err := o.exec(ctx, `UPDATE session_inputs SET state = 'pending', taken_epoch = NULL, taken_at = NULL
+	// Keep taken_at so a later selection cannot change an input on redelivery.
+	if _, err := o.exec(ctx, `UPDATE session_inputs SET state = 'pending', taken_epoch = NULL
 		WHERE session_id = ? AND state = 'taken'`, l.SessionID); err != nil {
 		return loss, err
 	}
@@ -893,68 +894,6 @@ func (o *ops) gateProvider(ctx context.Context, s store.Session, r store.LeaseRe
 	return id, nil
 }
 
-func (o *ops) SetSessionModel(ctx context.Context, sessionID string, model, effort *string, at int64) (store.SessionModelSet, error) {
-	if err := store.CheckID("session id", sessionID); err != nil {
-		return store.SessionModelSet{}, err
-	}
-	if model != nil && !store.ValidModel(*model) {
-		return store.SessionModelSet{}, invalid("invalid model")
-	}
-	if effort != nil && !store.ValidEffort(*effort) {
-		return store.SessionModelSet{}, invalid("unknown effort %q", *effort)
-	}
-	if at == 0 {
-		return store.SessionModelSet{}, invalid("SetSessionModel needs a time")
-	}
-	var out store.SessionModelSet
-	err := o.unit(ctx, func(tx *ops) error {
-		s, err := tx.getSession(ctx, sessionID, at)
-		if err != nil {
-			return err
-		}
-		newModel, newEffort := s.Model, s.Effort
-		if model != nil {
-			newModel = *model
-		}
-		if effort != nil {
-			newEffort = *effort
-		}
-		if newModel == s.Model && newEffort == s.Effort {
-			// No change, in any state.
-			out.Session = s
-			return nil
-		}
-		switch s.State {
-		case store.SessionRunning:
-			return store.ErrTurnRunning
-		case store.SessionStopped:
-			return fmt.Errorf("%w: session %q", store.ErrStopped, sessionID)
-		}
-		if _, err := tx.exec(ctx, `UPDATE sessions SET model = ?, effort = ?, updated_at = ? WHERE session_id = ?`,
-			newModel, newEffort, at, sessionID); err != nil {
-			return err
-		}
-		l, err := tx.getLease(ctx, sessionID)
-		if err != nil {
-			return err
-		}
-		if l.WorkerID != "" {
-			loss, err := tx.loseLease(ctx, l, at)
-			if err != nil {
-				return err
-			}
-			out.Loss = &loss
-		}
-		out.Changed = true
-		out.Session, err = tx.getSession(ctx, sessionID, at)
-		return err
-	})
-	if err != nil {
-		return store.SessionModelSet{}, err
-	}
-	return out, nil
-}
-
 func (o *ops) HasLiveLease(ctx context.Context, workerID, bootID string, now int64) (bool, error) {
 	if err := store.CheckID("worker id", workerID); err != nil {
 		return false, err
@@ -980,7 +919,7 @@ func (o *ops) GetRecovery(ctx context.Context, f store.Fence) (store.Recovery, e
 			return err
 		}
 		out.LastTurnInterrupted = s.PreviousTurnInterrupted
-		rows, err := tx.q.QueryContext(ctx, `SELECT `+inputCols+` FROM session_inputs
+		rows, err := tx.q.QueryContext(ctx, `SELECT `+deliveryCols+` FROM session_inputs
 			WHERE session_id = ? AND state = 'taken' ORDER BY created_at, input_id`, f.SessionID)
 		if err != nil {
 			return mapErr(err)

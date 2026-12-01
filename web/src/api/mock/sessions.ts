@@ -92,7 +92,7 @@ export interface MockSession {
   workerDisconnectedAtUnixMs?: number
   /**
    * Taken by a worker: the mock keeps the lease from the first turn until
-   * the session stops or changes model or effort, as a worker keeping its CLI.
+   * the session stops, as a worker keeping its CLI.
    */
   leased?: boolean
   /** The session's ledger snapshot; missing for a session without one. */
@@ -157,6 +157,20 @@ const userMessage = (uuid: string, content: unknown, note?: "approval_retry" | "
   message: { role: "user", content },
   ...(note === "question_answer" ? { circus_note: note } : note ? { isSynthetic: true, circus_note: note } : {}),
 })
+/**
+ * The model of an assistant message as built here: the recorder puts the
+ * model the session's CLI runs at that moment in its place.
+ */
+const MODEL_PLACEHOLDER = "claude-mock"
+/** The response with the running model in the placeholder's place (an assistant message or its message_start). */
+function withModel(payload: object, model: string): object {
+  const p = payload as { type?: string; message?: { model?: string }; event?: { type?: string; message?: { model?: string } } }
+  if (p.type === "assistant" && p.message?.model === MODEL_PLACEHOLDER) return { ...p, message: { ...p.message, model } }
+  if (p.type === "stream_event" && p.event?.type === "message_start" && p.event.message?.model === MODEL_PLACEHOLDER) {
+    return { ...p, event: { ...p.event, message: { ...p.event.message, model } } }
+  }
+  return payload
+}
 const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
 /** The user message that started a turn, named by its first response and first block. */
 const namingInput = (userMessageId?: string) =>
@@ -167,7 +181,7 @@ const assistantMessage = (messageId: string, block: object, aborted = false, use
     id: messageId,
     type: "message",
     role: "assistant",
-    model: "claude-mock",
+    model: MODEL_PLACEHOLDER,
     content: [block],
     stop_reason: null,
     stop_sequence: null,
@@ -188,7 +202,7 @@ const messageStart = (messageId: string, userMessageId?: string) =>
     messageId,
     {
       type: "message_start",
-      message: { id: messageId, type: "message", role: "assistant", model: "claude-mock", content: [], stop_reason: null, stop_sequence: null, usage },
+      message: { id: messageId, type: "message", role: "assistant", model: MODEL_PLACEHOLDER, content: [], stop_reason: null, stop_sequence: null, usage },
     },
     { thinking_display: "updates", ttft_ms: 0, ...(userMessageId ? { owed_rows: [], ...namingInput(userMessageId) } : {}) },
   )
@@ -435,11 +449,14 @@ export class Recorder {
     private readonly session: MockSession,
     private readonly now: () => number,
     private readonly emit: (event: RawSessionEvent) => void = () => {},
+    /** The model the session's CLI runs now, which its responses name. */
+    private readonly model: () => string = () => MODEL_PLACEHOLDER,
   ) {}
 
   /** `tsUnixMs`: the event's time when the change has one of its own (a workspace's `updatedAt`). */
   durable(kind: SessionEventKind, payload: object | null, tsUnixMs = this.now()) {
     const s = this.session
+    if (kind === "assistant" && payload !== null) payload = withModel(payload, this.model())
     // Claude Code stamps the user and assistant messages it records.
     const type = (payload as { type?: unknown } | null)?.type
     if (type === "user" || type === "assistant") payload = { ...payload, timestamp: new Date(tsUnixMs).toISOString() }
@@ -457,6 +474,7 @@ export class Recorder {
   }
 
   ephemeral(kind: SessionEventKind, payload: object, tsUnixMs = this.now()) {
+    if (kind === "assistant") payload = withModel(payload, this.model())
     this.emit({ seq: 0, tsUnixMs, kind, payloadJson: JSON.stringify(payload), ephemeral: true, truncated: false })
   }
 
@@ -989,8 +1007,9 @@ export interface MockSessionHost {
   /** A turn completed; `input` is the message it answered. */
   turnEnded?(s: MockSession, input: string): void
   /**
-   * Changes the session's model or effort once the session runs no turn
-   * and isn't stopped; throws as the server refuses.
+   * Changes the session's model or effort for a message sent with them;
+   * throws as the server refuses. Never ends the lease: the CLI switches
+   * in place.
    */
   setModel?(s: MockSession, change: { model?: string; effort?: Effort }): void
   /** The session stopped: its lease, if any, is released. */
@@ -1033,9 +1052,14 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
   }
 
   const recorder = (s: MockSession) =>
-    new Recorder(s, host.now, (event) => {
-      for (const live of watchers.get(s.sessionId) ?? []) live(event)
-    })
+    new Recorder(
+      s,
+      host.now,
+      (event) => {
+        for (const live of watchers.get(s.sessionId) ?? []) live(event)
+      },
+      () => runningModel(s),
+    )
 
   /** The model the session's CLI runs: the one it switched to, else its own as its provider resolves it. */
   const runningModel = (s: MockSession) => s.fallbackModel ?? host.resolveModel?.(s) ?? s.model ?? "opus"
@@ -1662,7 +1686,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       await host.delay()
       return detailsOf(host.own(sessionId), host.leaseProviderOf)
     },
-    sendMessage: async ({ sessionId, clientMsgId, text }) => {
+    sendMessage: async ({ sessionId, clientMsgId, text, model, effort }) => {
       await host.delay()
       const s = host.own(sessionId)
       if (text.trim() === "") throw new ApiError("invalid_argument", "The message is empty.", "text")
@@ -1678,6 +1702,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       }
       if (s.state === "stopped") throw new ApiError("failed_precondition", "The session is stopped.")
       if (s.queue.length >= 32) throw new ApiError("resource_exhausted", "Too many messages wait for delivery.")
+      if (model !== undefined || effort !== undefined) host.setModel?.(s, { model, effort })
       const inputId = recorder(s).input(text, clientMsgId)
       s.queue.push({ inputId, text, approval: false })
       if (s.state === "idle") s.state = "queued"
@@ -1817,25 +1842,13 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       recorder(s).durable("transcript_gap_accepted", null)
       startNext(s)
     },
-    updateSession: async ({ sessionId, title, model, effort }) => {
+    updateSession: async ({ sessionId, title }) => {
       await host.delay()
       const s = host.own(sessionId)
-      if (title === undefined && model === undefined && effort === undefined) {
-        throw new ApiError("invalid_argument", "Nothing to change.", "session_id")
-      }
       const trimmed = title?.trim()
-      if (trimmed !== undefined && (trimmed === "" || [...trimmed].length > 200)) {
-        throw new ApiError("invalid_argument", "Invalid title.", "title")
-      }
-      if (model !== undefined || effort !== undefined) {
-        if (s.state === "running" || turns.has(s.sessionId)) {
-          throw new ApiError("failed_precondition", "A turn is running.")
-        }
-        if (s.state === "stopped") throw new ApiError("failed_precondition", "The session is stopped.")
-        host.setModel?.(s, { model, effort })
-      }
-      if (trimmed !== undefined) s.title = trimmed
-      startNext(s)
+      if (trimmed === undefined) throw new ApiError("invalid_argument", "Nothing to change.", "session_id")
+      if (trimmed === "" || [...trimmed].length > 200) throw new ApiError("invalid_argument", "Invalid title.", "title")
+      s.title = trimmed
       return detailsOf(s, host.leaseProviderOf)
     },
   }

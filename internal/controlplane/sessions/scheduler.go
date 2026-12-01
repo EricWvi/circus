@@ -842,8 +842,7 @@ func (s *Service) lost(l store.LeaseLoss, initiator *Conn, mayOffer bool, reason
 	// two are published in that order, which keeps the order a watcher
 	// sees stable against its next writes (best effort: a catch-up in
 	// between may still deliver the stored boundary first). Paths that end
-	// a lease in a write of their own (UpdateSession's provider change,
-	// RecoverSession) announce the boundary before the Wake that clears
+	// a lease in a write of their own (RecoverSession) announce the boundary before the Wake that clears
 	// the mark; clients must not rely on either order.
 	if l.Interrupted && l.Session.LastEventSeq > 0 {
 		s.cfg.Bus.Durable(id, uint64(l.Session.LastEventSeq))

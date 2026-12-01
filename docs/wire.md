@@ -1420,9 +1420,23 @@ always offers the four aliases.
 - **Changes.** Provider edits reach the next CLI start; running CLIs keep
   their environment, and lowering `max_sessions` revokes no lease.
   Choosing another provider for a worker's agent leaves held leases alone:
-  it applies from the next acquisition. Changing a session's model or
-  effort (UpdateSession) is refused while a turn runs; with an idle lease
-  it revokes the lease and the session is scheduled again.
+  it applies from the next acquisition. Each user message can select a model and effort.
+  SendMessage checks the live lease's provider and returns FAILED_PRECONDITION
+  on field `model` if it does not offer the selection. Without a lease the
+  scheduler evaluates the latest model. In the same transaction, each field
+  present on a new user message updates the session config and the delivery
+  selections of earlier user inputs awaiting their first take. An omitted
+  field leaves that field on earlier inputs untouched. Taken inputs keep
+  their selections through redelivery. Retries compare the original request
+  and do not reapply selections. TakeInputs returns the delivery selections. An omitted field
+  keeps the running CLI's value and an explicit empty effort selects its default.
+  Selection changes preserve the lease and epoch. Creation retries compare the
+  original model and effort. When an unleased queue has 31 open inputs, the
+  next user message must select or retain a model offered by a provider
+  assigned to a worker permitted by the session pin. For an unavailable model,
+  approval and answer inputs also leave the last ordinary slot available.
+  Non-deferred notes can use their eight overflow slots while a user message
+  selecting an offered model can still fill the reserved slot.
 
 #### Fencing and leases
 
@@ -2116,10 +2130,12 @@ nothing; the view learns of the task at that recovery.
 **CONTEXT**
 
 Both durable and ephemeral payloads carry the actual CLI `model` and the
-configured `selected_model` (the exact `SessionConfig.model` alias or full ID
-under which the CLI ran). A fallback changes the actual model while preserving
-the selection. Clients compare the two only while the reported selection
-matches the current session configuration. The payload also includes
+worker's `selected_model` (the alias or full ID the CLI is running under).
+A fallback can change the actual model while preserving that selection.
+A snapshot captures the selection when requested. After a model switch the
+worker waits for a new window before estimating usage for responses started
+under that selection. A user slash command makes the selection unknown
+(reported as an empty string) until the worker explicitly sets it again. The payload also includes
 `used_tokens` and the effective window `max_tokens`. When auto compaction is enabled, `compact_at_tokens`
 gives the window less the CLI's auto compaction buffer. After a result and
 after a compaction boundary, the worker publishes a durable snapshot from

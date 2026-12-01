@@ -179,6 +179,7 @@ const failureKeys = {
   too_many: "session.delivery.tooMany",
   stopped: "session.delivery.stopped",
   unreachable: "session.delivery.unreachable",
+  model_unavailable: "session.delivery.modelUnavailable",
   other: "session.delivery.other",
 } as const satisfies Record<SendFailure, string>
 

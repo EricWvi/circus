@@ -7,6 +7,12 @@ import type { AgentKind, Effort, ModelProvider, ResolvedModel, Worker } from "@/
 import { i18n } from "@/i18n/i18n"
 import { agentOf, DEFAULT_AGENT, localWorker } from "@/lib/agents"
 
+/** A model and effort, as a session's composer selects them. */
+export interface ModelChoice {
+  model: string
+  effort: Effort
+}
+
 /** The efforts a session can choose, the CLI's default first. */
 export const EFFORTS: readonly Effort[] = ["", "low", "medium", "high", "xhigh", "max"]
 
@@ -93,21 +99,18 @@ export function modelIdName(
 }
 
 /**
- * Whether the CLI runs another model than the session's selection: the id
- * it reported (`report.model`) against the id the selection resolves to,
- * as the model panel resolves it. Only while the report was made under
- * that selection (`report.selectedModel`): after the user picks another
- * model, the next CLI runs it and its own report tells. False when
- * anything is unknown: a report naming no selection, a selection no
- * provider resolved.
+ * Whether the CLI runs another model than the one it was last switched to:
+ * the id it reported (`report.model`) against the id its selection
+ * (`report.selectedModel`, the model of the latest message sent with one)
+ * resolves to, as the model panel resolves it. False when anything is
+ * unknown: a report naming no selection, a selection no provider resolved.
  */
 export function runsOtherModel(
   report: { model: string; selectedModel: string },
-  selected: string,
   providers: readonly Pick<ModelProvider, "resolvedModels" | "resolvedAtUnixMs">[],
 ): boolean {
-  if (report.selectedModel === "" || report.selectedModel !== selected) return false
-  const selectedId = resolvedModel(selected, providers)?.modelId
+  if (report.selectedModel === "") return false
+  const selectedId = resolvedModel(report.selectedModel, providers)?.modelId
   return report.model !== "" && !!selectedId && report.model !== selectedId
 }
 
@@ -133,15 +136,22 @@ export function eligibleWorkers<W extends Pick<Worker, "localDevices" | "agents"
 /**
  * The models a session in a location on `device` can choose: those of the
  * providers the eligible workers' agent uses, distinct, in the order of
- * the user's provider list (each provider's in its own order).
+ * the user's provider list (each provider's in its own order). A session
+ * holding a lease (`leaseProviderId`) chooses only among its lease's
+ * provider's: its CLI switches in place.
  */
 export function availableModels(
   workers: readonly Pick<Worker, "localDevices" | "agents">[],
   providers: readonly Pick<ModelProvider, "providerId" | "models">[],
   device: string,
   agent: AgentKind = DEFAULT_AGENT,
+  leaseProviderId = "",
 ): string[] {
-  const used = new Set(eligibleWorkers(workers, device, agent).map((w) => agentOf(w, agent)?.providerId ?? ""))
+  const used = new Set(
+    leaseProviderId !== ""
+      ? [leaseProviderId]
+      : eligibleWorkers(workers, device, agent).map((w) => agentOf(w, agent)?.providerId ?? ""),
+  )
   const models: string[] = []
   for (const p of providers) {
     if (!used.has(p.providerId)) continue

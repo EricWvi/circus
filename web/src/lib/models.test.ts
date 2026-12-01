@@ -83,6 +83,23 @@ describe("the models a session can choose", () => {
     ])
   })
 
+  it("are only those of the lease's provider while the session holds a lease", () => {
+    const workers = [worker("a", "anthropic"), worker("b", "proxy")]
+    expect(availableModels(workers, providers, "builder", "claude_code", "proxy")).toEqual([
+      "proxy-fable",
+      "opus",
+      "proxy-sonnet",
+      "proxy-haiku",
+    ])
+    // Also a provider no eligible worker uses now (chosen anew since the lease was taken).
+    expect(availableModels(workers, providers, "builder", "claude_code", "legacy")).toEqual([
+      "fable",
+      "legacy-opus",
+      "sonnet",
+      "haiku",
+    ])
+  })
+
   it("leave out providers the list doesn't have (deleted since)", () => {
     expect(availableModels([worker("a", "gone")], providers, "builder")).toEqual([])
   })
@@ -194,21 +211,16 @@ describe("the model the CLI runs", () => {
 
   const report = (model: string, selectedModel: string) => ({ model, selectedModel })
 
-  it("differs from the selection when the selection resolves to another id", () => {
-    expect(runsOtherModel(report("claude-opus-4-8", "fable"), "fable", list)).toBe(true)
-    expect(runsOtherModel(report("claude-fable-5-2", "fable"), "fable", list)).toBe(false)
+  it("differs from what the CLI was switched to when that resolves to another id", () => {
+    expect(runsOtherModel(report("claude-opus-4-8", "fable"), list)).toBe(true)
+    expect(runsOtherModel(report("claude-fable-5-2", "fable"), list)).toBe(false)
   })
 
   it("is compared with nothing when the selection resolves to no id, or the CLI named none", () => {
-    expect(runsOtherModel(report("claude-opus-4-8", "sonnet"), "sonnet", list)).toBe(false)
-    expect(runsOtherModel(report("claude-opus-4-8", "proxy-model"), "proxy-model", list)).toBe(false)
-    expect(runsOtherModel(report("", "fable"), "fable", list)).toBe(false)
-  })
-
-  it("is compared only while the report was made under the current selection", () => {
-    // The user picked Opus after the CLI reported under Fable: the next CLI runs the pick.
-    expect(runsOtherModel(report("claude-fable-5-2", "fable"), "opus", list)).toBe(false)
+    expect(runsOtherModel(report("claude-opus-4-8", "sonnet"), list)).toBe(false)
+    expect(runsOtherModel(report("claude-opus-4-8", "proxy-model"), list)).toBe(false)
+    expect(runsOtherModel(report("", "fable"), list)).toBe(false)
     // A report that names no selection.
-    expect(runsOtherModel(report("claude-opus-4-8", ""), "fable", list)).toBe(false)
+    expect(runsOtherModel(report("claude-opus-4-8", ""), list)).toBe(false)
   })
 })

@@ -715,7 +715,7 @@ func (c *Conn) take(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 		if in.Priority == store.InputNow {
 			prio = circusv1.InputPriority_INPUT_PRIORITY_NOW
 		}
-		out.Inputs = append(out.Inputs, &circusv1.SessionReply_Inputs_Input{InputId: in.InputID, Kind: kind, Text: in.Text, Priority: prio, Note: in.Note})
+		out.Inputs = append(out.Inputs, &circusv1.SessionReply_Inputs_Input{InputId: in.InputID, Kind: kind, Text: in.Text, Priority: prio, Note: in.Note, Model: in.Model, Effort: in.Effort})
 	}
 	return &circusv1.SessionReply{Result: &circusv1.SessionReply_Inputs_{Inputs: out}}
 }

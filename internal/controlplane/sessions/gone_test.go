@@ -204,29 +204,6 @@ func TestGoneClearedByStop(t *testing.T) {
 	f.wantGone("s1", at, 0)
 }
 
-// TestGoneClearedByRevocation: a lease released in the store while its
-// holder is gone (a model change) clears at the evaluation that revokes
-// it.
-func TestGoneClearedByRevocation(t *testing.T) {
-	f := newFixture(t)
-	sessions.DisableFallback(f.svc)
-	f.session("s", -1)
-	c := f.dial(0, "boot-a")
-	ev := f.attach(c, 1)
-	f.input("s", "1", store.InputNormal)
-	offerTo(t, ev, "s")
-	epoch := acquire(t, c, "s")
-	turn(t, c, "s", epoch, 1)
-	wait.For(t, func() bool { return connections(f) == 1 })
-	at := f.drop(c, 0)
-	f.wantGone("s", at)
-	if set := f.setModel("s", "opus"); set.Loss == nil {
-		t.Fatal("no lease released")
-	}
-	f.settle()
-	f.wantGone("s", at, 0)
-}
-
 // TestGoneClearedByBootChange: a new boot of the worker releases the old
 // boot's leases at its connect, which clears their marks.
 func TestGoneClearedByBootChange(t *testing.T) {

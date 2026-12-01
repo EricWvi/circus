@@ -14,14 +14,17 @@ export interface AvailableModels {
   retry: () => void
 }
 
-/** The models a session in a location on `device` can choose. */
-export function useAvailableModels(device: string, agent?: AgentKind): AvailableModels {
+/**
+ * The models a session in a location on `device` can choose; only those
+ * of its lease's provider while it holds one (`leaseProviderId`).
+ */
+export function useAvailableModels(device: string, agent?: AgentKind, leaseProviderId?: string): AvailableModels {
   const workers = useWorkers()
   const providers = useModelProviders()
   const workersFailed = workers.isError && !workers.data
   const providersFailed = providers.isError && !providers.data
   return {
-    models: workers.data && providers.data ? availableModels(workers.data, providers.data, device, agent) : undefined,
+    models: workers.data && providers.data ? availableModels(workers.data, providers.data, device, agent, leaseProviderId) : undefined,
     failed: workersFailed || providersFailed,
     retry: () => {
       if (workersFailed) void workers.refetch()

@@ -80,14 +80,12 @@ func (f *fixture) update(p store.Provider) store.Provider {
 	return got
 }
 
-// setModel changes session id's model and wakes it, as UpdateSession
-// does, and returns the change.
-func (f *fixture) setModel(id, model string) store.SessionModelSet {
+// setModel submits an input with a model selection.
+func (f *fixture) setModel(id, model string) {
 	f.t.Helper()
-	set, err := f.st.SetSessionModel(f.t.Context(), id, &model, nil, ms(f))
+	_, err := f.st.SubmitInput(f.t.Context(), store.Input{SessionID: id, InputID: id + "-model", ClientMsgID: "select", Kind: store.InputUser, Priority: store.InputNormal, Text: "select", Model: &model, CreatedAt: ms(f)})
 	must(f.t, err)
-	f.svc.Wake(id)
-	return set
+	f.svc.Wake(id, circusv1.WorkerEvent_Nudge_REASON_INPUT)
 }
 
 // queueEvents returns the queue reasons the bus announced for session id,
@@ -189,9 +187,7 @@ func TestOffersOnlyWhereTheModelIsOffered(t *testing.T) {
 	noOffer(t, ev0)
 	wantEvents(t, f.queueEvents("pinned"), "model_unavailable")
 	// A model worker 0's provider offers lets it run.
-	if set := f.setModel("pinned", "o"); !set.Changed || set.Loss != nil {
-		t.Fatalf("model change %+v", set)
-	}
+	f.setModel("pinned", "o")
 	offerTo(t, ev0, "pinned")
 	f.waitReason("pinned", 0)
 	wantEvents(t, f.queueEvents("pinned"), "model_unavailable", "unspecified")
@@ -370,41 +366,6 @@ func TestProviderUnreadable(t *testing.T) {
 	p.Secrets = sealed
 	f.update(p)
 	offerTo(t, ev0, "s")
-}
-
-// TestModelChangeRevokesIdleLease: changing a session's model while it
-// holds an idle lease releases the lease in the store; the scheduler
-// revokes it on the holder's connection and offers the session to a
-// worker whose provider offers the new model.
-func TestModelChangeRevokesIdleLease(t *testing.T) {
-	box := newBox(t, testKey)
-	f := newFixture(t, withSecrets(box))
-	b := f.storeProvider(box, "b", 0)
-	f.update(otherModels(b))
-	f.use(b.ID, 1)
-	c0, c1 := f.dial(0, "b0"), f.dial(1, "b1")
-	ev0, ev1 := f.attach(c0, 8), f.attach(c1, 8)
-	f.session("s", -1)
-	f.input("s", "1", store.InputNormal)
-	offerTo(t, ev0, "s")
-	epoch := acquire(t, c0, "s")
-	turn(t, c0, "s", epoch, 1)
-	_, err := f.st.SubmitInput(t.Context(), store.Input{InputID: "s-2", SessionID: "s", ClientMsgID: "2", Kind: store.InputUser, Text: "x", Priority: store.InputNormal, CreatedAt: ms(f)})
-	must(t, err)
-	if set := f.setModel("s", "o"); set.Loss == nil || set.Loss.Released.ProviderID != baseProvider {
-		t.Fatalf("no lease released: %+v", set)
-	}
-	for {
-		e := next(t, ev0)
-		if r := e.GetLeaseRevoked(); r != nil && r.GetSessionId() == "s" && r.GetEpoch() == epoch {
-			break
-		}
-	}
-	offerTo(t, ev1, "s")
-	acquire(t, c1, "s")
-	if l := f.lease("s"); l.ProviderID != b.ID {
-		t.Fatalf("lease %+v, want provider %s", l, b.ID)
-	}
 }
 
 // TestWorkerOfflineReason: a session whose only possible worker is

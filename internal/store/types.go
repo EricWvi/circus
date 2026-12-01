@@ -49,6 +49,8 @@ var (
 	// inputs, working directories, jobs, background tasks, subpaths, calls
 	// owing a notice). Nothing was written.
 	ErrLimit = errors.New("store: limit reached")
+	// ErrModelQueueFull reserves the last input slot for a runnable selection.
+	ErrModelQueueFull = fmt.Errorf("%w: select an offered model for the last input slot", ErrLimit)
 	// ErrStopped reports work a stopped session no longer accepts: new
 	// input, a new lease, taking inputs, approvals, grants, device calls.
 	ErrStopped = errors.New("store: session stopped")
@@ -941,9 +943,10 @@ const (
 
 // Session is one remote Claude Code session.
 type Session struct {
-	Workspace        bool   // the session uses a project default directory
-	WorkspaceBlocked bool   // computed from the workspace and ledger snapshot rows on reads
-	ID               string // UUIDv7, chosen by the control plane; never reused
+	InitialModel, InitialEffort string // Immutable creation arguments for idempotent retries.
+	Workspace                   bool   // the session uses a project default directory
+	WorkspaceBlocked            bool   // computed from the workspace and ledger snapshot rows on reads
+	ID                          string // UUIDv7, chosen by the control plane; never reused
 	// UserID owns the project, session, and the devices and workers that serve it.
 	UserID          string
 	ProjectID       string
@@ -1032,7 +1035,7 @@ func (s Session) RequestedWorkerID() string {
 // An empty permission mode selects auto.
 func (s Session) MatchesCreate(index *uint32, pinnedWorkerID, model, effort, permissionMode string) bool {
 	return (index == nil || *index == s.LocationIndex) && pinnedWorkerID == s.RequestedWorkerID() &&
-		model == s.Model && effort == s.Effort && cmp.Or(permissionMode, "auto") == cmp.Or(s.PermissionMode, "auto")
+		model == s.InitialModel && effort == s.InitialEffort && cmp.Or(permissionMode, "auto") == cmp.Or(s.PermissionMode, "auto")
 }
 
 // Efforts are the reasoning efforts a session may choose besides "", the
@@ -1069,14 +1072,6 @@ type SessionFilter struct {
 	States []SessionState
 	Limit  int
 	After  *SessionCursor
-}
-
-// SessionModelSet is SetSessionModel's result. Loss is the lease the
-// change released, if any.
-type SessionModelSet struct {
-	Session Session
-	Changed bool
-	Loss    *LeaseLoss
 }
 
 // SessionSettled is the result of SettleSession. Loss is set when the
@@ -1375,6 +1370,7 @@ const (
 
 // Input is one message for the session's CLI.
 type Input struct {
+	Model, Effort *string // User selections; nil keeps the current value.
 	// InputID (UUID, chosen by the control plane) is also the uuid of the
 	// user message the worker pushes, so the transcript proves delivery.
 	InputID     string
@@ -1386,7 +1382,7 @@ type Input struct {
 	State       InputState
 	TakenEpoch  int64 // set while taken, kept once persisted
 	CreatedAt   int64
-	TakenAt     int64
+	TakenAt     int64 // most recent take, including when pending again after lease loss
 	PersistedAt int64
 	// EventSeq is the seq of the view event the control plane recorded for
 	// the input (SetInputEventSeq); 0 when none was recorded or stored.

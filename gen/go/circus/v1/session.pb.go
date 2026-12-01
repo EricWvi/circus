@@ -207,7 +207,7 @@ const (
 	// has chosen a provider for that agent (SetWorkerAgentProvider).
 	QueueReason_QUEUE_REASON_NO_PROVIDER QueueReason = 7
 	// Workers with the agent and a provider are online, but none's provider
-	// offers the session's model; pick another with UpdateSession.
+	// offers the session's model; a SendMessage naming another model changes it.
 	QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE QueueReason = 8
 )
 
@@ -609,7 +609,9 @@ type SessionConfig struct {
 	// models a provider offers
 	// (Provider.models). The session runs only on a worker whose agent's
 	// provider offers it (QUEUE_REASON_MODEL_UNAVAILABLE otherwise); the CLI
-	// starts with it as its model. Changed with UpdateSession.
+	// starts with it as its model. After CreateSession it is the model of the
+	// last SendMessage that named one (the selection the next CLI starts
+	// with, and the one clients show after a reload).
 	Model string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
 	// SDK permission mode, at most 128 bytes; empty selects auto. "plan" is
 	// refused (INVALID_ARGUMENT at CreateSession): plan mode needs a plan
@@ -630,7 +632,8 @@ type SessionConfig struct {
 	// The reasoning effort the CLI starts with: "" (the CLI's default),
 	// "low", "medium", "high", "xhigh" or "max" (INVALID_ARGUMENT with field
 	// "config.effort" otherwise). The CLI lowers a level its model does not
-	// support. Changed with UpdateSession.
+	// support. After CreateSession it is the effort of the last SendMessage
+	// that named one, as model.
 	Effort        string `protobuf:"bytes,7,opt,name=effort,proto3" json:"effort,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1164,11 +1167,26 @@ func (x *CreateSessionResponse) GetSession() *Session {
 // A stopped session refuses new messages. A broken session accepts them, but
 // they are not delivered until its transcript is repaired.
 type SendMessageRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	ClientMsgId   string                 `protobuf:"bytes,2,opt,name=client_msg_id,json=clientMsgId,proto3" json:"client_msg_id,omitempty"`
-	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
-	Priority      InputPriority          `protobuf:"varint,4,opt,name=priority,proto3,enum=circus.v1.InputPriority" json:"priority,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	SessionId   string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	ClientMsgId string                 `protobuf:"bytes,2,opt,name=client_msg_id,json=clientMsgId,proto3" json:"client_msg_id,omitempty"`
+	Text        string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	Priority    InputPriority          `protobuf:"varint,4,opt,name=priority,proto3,enum=circus.v1.InputPriority" json:"priority,omitempty"`
+	// The model and effort this message is sent with (the composer's
+	// selection), with SessionConfig's rules; unset keeps the session's
+	// current values. They never interrupt or restart anything: the control
+	// plane stores them as SessionConfig.model/effort and on the input (and
+	// on the session's pending inputs no worker has taken yet, so a message
+	// queued under an older selection follows the newer one), and
+	// the worker switches the running CLI in place (setModel,
+	// applyFlagSettings) just before it hands this input over, so a message
+	// sent while a turn runs makes the responses after it use the new model
+	// (an effort change takes effect from the next turn, as the CLI reads it
+	// when a turn starts). The session is never scheduled again for a
+	// change: while it holds a lease, a model the lease's provider does not
+	// offer is refused with FAILED_PRECONDITION (field "model").
+	Model         *string `protobuf:"bytes,5,opt,name=model,proto3,oneof" json:"model,omitempty"`
+	Effort        *string `protobuf:"bytes,6,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1229,6 +1247,20 @@ func (x *SendMessageRequest) GetPriority() InputPriority {
 		return x.Priority
 	}
 	return InputPriority_INPUT_PRIORITY_UNSPECIFIED
+}
+
+func (x *SendMessageRequest) GetModel() string {
+	if x != nil && x.Model != nil {
+		return *x.Model
+	}
+	return ""
+}
+
+func (x *SendMessageRequest) GetEffort() string {
+	if x != nil && x.Effort != nil {
+		return *x.Effort
+	}
+	return ""
 }
 
 type SendMessageResponse struct {
@@ -1503,16 +1535,7 @@ type UpdateSessionRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	// Trimmed; 1 to 200 characters after trimming, at most 1024 bytes.
-	Title *string `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
-	// The session's model and effort, with SessionConfig's rules. Refused
-	// with FAILED_PRECONDITION while a turn runs (state RUNNING) and for a
-	// stopped session. When the session holds a lease and no turn runs, a
-	// change revokes that lease, as lease loss does, and the session is
-	// scheduled again (another worker may run it); inputs and events are
-	// kept. The next CLI the session starts uses the new values. (Restarting
-	// the CLI for this is a first, simplest design, to be revisited.)
-	Model         *string `protobuf:"bytes,4,opt,name=model,proto3,oneof" json:"model,omitempty"`
-	Effort        *string `protobuf:"bytes,5,opt,name=effort,proto3,oneof" json:"effort,omitempty"`
+	Title         *string `protobuf:"bytes,2,opt,name=title,proto3,oneof" json:"title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1557,20 +1580,6 @@ func (x *UpdateSessionRequest) GetSessionId() string {
 func (x *UpdateSessionRequest) GetTitle() string {
 	if x != nil && x.Title != nil {
 		return *x.Title
-	}
-	return ""
-}
-
-func (x *UpdateSessionRequest) GetModel() string {
-	if x != nil && x.Model != nil {
-		return *x.Model
-	}
-	return ""
-}
-
-func (x *UpdateSessionRequest) GetEffort() string {
-	if x != nil && x.Effort != nil {
-		return *x.Effort
 	}
 	return ""
 }
@@ -2702,13 +2711,17 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x11_pinned_worker_idB\x11\n" +
 	"\x0f_location_indexJ\x04\b\x06\x10\aR\vprovider_id\"E\n" +
 	"\x15CreateSessionResponse\x12,\n" +
-	"\asession\x18\x01 \x01(\v2\x12.circus.v1.SessionR\asession\"\xa1\x01\n" +
+	"\asession\x18\x01 \x01(\v2\x12.circus.v1.SessionR\asession\"\xee\x01\n" +
 	"\x12SendMessageRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\"\n" +
 	"\rclient_msg_id\x18\x02 \x01(\tR\vclientMsgId\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x124\n" +
-	"\bpriority\x18\x04 \x01(\x0e2\x18.circus.v1.InputPriorityR\bpriority\"M\n" +
+	"\bpriority\x18\x04 \x01(\x0e2\x18.circus.v1.InputPriorityR\bpriority\x12\x19\n" +
+	"\x05model\x18\x05 \x01(\tH\x00R\x05model\x88\x01\x01\x12\x1b\n" +
+	"\x06effort\x18\x06 \x01(\tH\x01R\x06effort\x88\x01\x01B\b\n" +
+	"\x06_modelB\t\n" +
+	"\a_effort\"M\n" +
 	"\x13SendMessageResponse\x12\x19\n" +
 	"\binput_id\x18\x01 \x01(\tR\ainputId\x12\x1b\n" +
 	"\tevent_seq\x18\x02 \x01(\x04R\beventSeq\"Q\n" +
@@ -2727,16 +2740,12 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"2\n" +
 	"\x11GetSessionRequest\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"\xba\x01\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\"\x88\x01\n" +
 	"\x14UpdateSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x19\n" +
-	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01\x12\x19\n" +
-	"\x05model\x18\x04 \x01(\tH\x01R\x05model\x88\x01\x01\x12\x1b\n" +
-	"\x06effort\x18\x05 \x01(\tH\x02R\x06effort\x88\x01\x01B\b\n" +
-	"\x06_titleB\b\n" +
-	"\x06_modelB\t\n" +
-	"\a_effortJ\x04\b\x03\x10\x04R\vprovider_id\"\xad\x03\n" +
+	"\x05title\x18\x02 \x01(\tH\x00R\x05title\x88\x01\x01B\b\n" +
+	"\x06_titleJ\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\vprovider_idR\x05modelR\x06effort\"\xad\x03\n" +
 	"\x0fSessionApproval\x12\x1f\n" +
 	"\vapproval_id\x18\x01 \x01(\tR\n" +
 	"approvalId\x12\x1d\n" +
@@ -2963,6 +2972,7 @@ func file_circus_v1_session_proto_init() {
 	file_circus_v1_ledger_proto_init()
 	file_circus_v1_workspace_proto_init()
 	file_circus_v1_session_proto_msgTypes[3].OneofWrappers = []any{}
+	file_circus_v1_session_proto_msgTypes[5].OneofWrappers = []any{}
 	file_circus_v1_session_proto_msgTypes[11].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

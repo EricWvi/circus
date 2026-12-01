@@ -295,3 +295,21 @@ func TestUsageCheckpointRejectsNegativeNewModel(t *testing.T) {
 		t.Fatal("accepted negative usage for new model")
 	}
 }
+
+func TestInputSelection(t *testing.T) {
+	s := session{model: "sonnet", effort: "high", reportedModels: []*pb.ResolvedModel{{Value: "opus", ModelId: "actual-opus"}}}
+	s.totalUsage.Selection = "sonnet"
+	in := userInput("in-1", "hello")
+	model, clear := "opus", ""
+	in.Model = &model
+	s.selectInput(in)
+	if s.totalUsage.Selection != "opus" || s.model != "actual-opus" || s.effort != "high" {
+		t.Fatalf("selected %s, actual %s, effort %s", s.totalUsage.Selection, s.model, s.effort)
+	}
+	in.Model = nil
+	in.Effort = &clear
+	s.selectInput(in)
+	if s.effort != "" || s.model != "actual-opus" {
+		t.Fatalf("after clear: %q, %q", s.model, s.effort)
+	}
+}

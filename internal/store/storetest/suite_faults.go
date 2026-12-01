@@ -265,18 +265,19 @@ func crashScript(f fixture) []crashStep {
 			p.Secrets, p.UpdatedAt, p.MaxSessions = []byte("resealed"), t0+14, 1
 			return errOf(s.UpdateProvider(ctx, "u1", p, ptr(t0)))
 		}},
-		{"switch model", 1, func(ctx context.Context, s store.Store) error {
-			res, err := s.SetSessionModel(ctx, "s1", ptr("opus"), ptr(""), t0+15)
-			if err == nil && (res.Loss == nil || res.Loss.Released.ProviderID != "p1") {
-				err = errors.New("the model change released no lease")
-			}
-			return err
+		{"send selection", 1, func(ctx context.Context, s store.Store) error {
+			in := newInput("s1", 2)
+			in.Effort = ptr("high")
+			return errOf(s.SubmitInput(ctx, in))
 		}},
 		{"another provider", 1, func(ctx context.Context, s store.Store) error {
 			return errOf(s.CreateProvider(ctx, newProvider("p2", "u1", "Spare")))
 		}},
 		{"choose another provider", 1, func(ctx context.Context, s store.Store) error {
 			return errOf(s.SetWorkerAgentProvider(ctx, "u1", "w1", store.AgentClaudeCode, "p2"))
+		}},
+		{"release provider lease", 1, func(ctx context.Context, s store.Store) error {
+			return errOf(s.ReleaseLease(ctx, at(crashFence, t0+16)))
 		}},
 		{"delete provider", 1, func(ctx context.Context, s store.Store) error { return s.DeleteProvider(ctx, "u1", "p1", t0+16) }},
 	}

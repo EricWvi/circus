@@ -266,17 +266,7 @@ type SessionOps interface {
 	// fence: the user-facing API shows them. ErrNotFound if the session is
 	// absent.
 	ListSessionCwds(ctx context.Context, sessionID string) ([]SessionCwd, error)
-	// SetSessionModel changes the session's model and effort at time at;
-	// a nil one keeps its value (model ValidModel, effort ValidEffort,
-	// else ErrInvalid). Values equal to the current ones are no change in any
-	// state: Changed false, nothing written. Otherwise it refuses with
-	// ErrTurnRunning while the session is running and ErrStopped when it is
-	// stopped, writing nothing. A change while the lease has a holder (live
-	// or expired) releases that lease with the lease-loss rule in the same
-	// transaction and reports it as Loss, so the caller revokes it and the
-	// session is scheduled again; the next CLI starts with the new values.
-	// ErrNotFound if absent.
-	SetSessionModel(ctx context.Context, sessionID string, model, effort *string, at int64) (SessionModelSet, error)
+
 	// SetSessionTitle unconditionally sets a nonempty title of at most
 	// MaxSessionTitleBytes. Character validation is the service's job.
 	// ErrNotFound if absent. It does not move LastActivityAt.
@@ -557,12 +547,16 @@ type SessionOps interface {
 	// Inputs.
 
 	// SubmitInput inserts in as pending at in.CreatedAt. Idempotent by
-	// (session, ClientMsgID): a repeat with the same kind, priority and text
+	// (session, ClientMsgID): a repeat with the same kind, priority, selections and text
 	// returns the stored input with Created false; one that differs is
 	// ErrExists. Checked in the same transaction: the session is not
 	// stopped (ErrStopped), and it has fewer than MaxOpenInputs inputs not
 	// yet persisted (ErrLimit). A broken session accepts inputs; they wait
 	// for the repair. An idle session without a live lease becomes queued.
+	// Each selection on a new user input also applies to the session and to
+	// its earlier user inputs awaiting their first take. Retries compare the
+	// originally submitted fields and leave delivery selections alone.
+	// With a live lease, a model its provider does not offer is ErrModelNotOffered.
 	// The result carries the session and its lease, so the caller nudges
 	// the holder or offers the session. A new user-kind input also sets an
 	// empty title to DeriveSessionTitle(in.Text), when nonempty, in this

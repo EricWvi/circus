@@ -13,7 +13,6 @@ import (
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/webapi"
 	"github.com/EricWvi/circus/internal/store"
-	"google.golang.org/protobuf/proto"
 )
 
 // logRecord is one captured record: its level, message and attributes
@@ -203,20 +202,4 @@ func TestSessionLogsWebLeaseEnds(t *testing.T) {
 	logs.want(t, 1, "lease ended", "session_id", id, "worker_id", f.WorkerID, "boot_id", f.BootID, "epoch", fmt.Sprint(f.Epoch),
 		"reason", "recovered", "interrupted", "false")
 
-	// A model change releases the lease and interrupts the open turn (a
-	// broken session's turn may still run).
-	f = h.lease(t, id)
-	h.startTurn(t, f, 1)
-	if _, err := h.st.ReportTurn(ctx, f, store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, Outcome: store.TurnCompleted,
-		At: h.clock.Load(), TranscriptIncomplete: true}); err != nil {
-		t.Fatal(err)
-	}
-	h.startTurn(t, f, 2)
-	if _, err := super.sessions.UpdateSession(ctx, connect.NewRequest(&circusv1.UpdateSessionRequest{SessionId: id,
-		Model: proto.String("opus"), Effort: proto.String("high")})); err != nil {
-		t.Fatal(err)
-	}
-	logs.want(t, 1, "session model changed", "session_id", id, "model_changed", "true", "old_effort", "", "effort", "high")
-	logs.want(t, 1, "lease ended", "session_id", id, "epoch", fmt.Sprint(f.Epoch), "reason", "model_changed", "interrupted", "true")
-	logs.want(t, 2, "lease ended", "session_id", id)
 }

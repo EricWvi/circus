@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/providers"
+	"github.com/EricWvi/circus/internal/controlplane/webapi"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -711,97 +713,59 @@ func TestCreateSessionModelAndEffort(t *testing.T) {
 	wantField(t, err, connect.CodeAlreadyExists, "client_request_id")
 }
 
-// TestUpdateSessionModel: UpdateSession changes the model and the effort,
-// refused while a turn runs or after a stop; a change with an idle lease
-// releases it and wakes the scheduler, the current values again change
-// nothing in any state.
-func TestUpdateSessionModel(t *testing.T) {
+func TestSendMessageSelection(t *testing.T) {
 	h, super := newHarness(t)
 	_, sess := sessionSetup(t, h, super)
 	id := sess.GetSessionId()
-	bob := h.signIn(t, "bob", "bob@example.com")
-	update := func(req *circusv1.UpdateSessionRequest) (*circusv1.Session, error) {
-		req.SessionId = id
-		resp, err := super.sessions.UpdateSession(t.Context(), connect.NewRequest(req))
-		if err != nil {
-			return nil, err
-		}
-		return resp.Msg, nil
+	send := func(key string, model, effort *string) error {
+		_, err := super.sessions.SendMessage(t.Context(), connect.NewRequest(&circusv1.SendMessageRequest{
+			SessionId: id, ClientMsgId: key, Text: key, Model: model, Effort: effort,
+		}))
+		return err
 	}
-
-	_, err := update(&circusv1.UpdateSessionRequest{})
-	wantCode(t, err, connect.CodeInvalidArgument)
 	for _, bad := range []string{"", "has space", "tab\tsep", strings.Repeat("m", 257)} {
-		_, err = update(&circusv1.UpdateSessionRequest{Model: proto.String(bad)})
-		wantField(t, err, connect.CodeInvalidArgument, "model")
+		wantField(t, send("bad", &bad, nil), connect.CodeInvalidArgument, "model")
 	}
-	_, err = update(&circusv1.UpdateSessionRequest{Effort: proto.String("extreme")})
-	wantField(t, err, connect.CodeInvalidArgument, "effort")
-	// The model, with an idle lease: the lease is released and the
-	// scheduler woken.
+	wantField(t, send("bad", nil, proto.String("extreme")), connect.CodeInvalidArgument, "effort")
 	f := h.lease(t, id)
-	h.waker.take()
-	got, err := update(&circusv1.UpdateSessionRequest{Model: proto.String("opus")})
-	if err != nil || got.GetConfig().GetModel() != "opus" || got.GetConfig().GetEffort() != "" || got.GetTitle() != "" {
-		t.Fatalf("update model %v, %v", got, err)
-	}
-	if l, err := h.st.GetLease(t.Context(), id); err != nil || l.WorkerID != "" {
-		t.Fatalf("lease kept: %+v, %v", l, err)
-	}
-	wantCalls(t, "wakes", h.waker.take(), id+":")
-	if _, err := h.st.TakeInputs(t.Context(), f); err == nil {
-		t.Fatal("the revoked lease still passes its fence")
-	}
-	// The effort alone, without a lease: stored, the scheduler woken.
-	if got, err := update(&circusv1.UpdateSessionRequest{Effort: proto.String("max")}); err != nil || got.GetConfig().GetEffort() != "max" ||
-		got.GetConfig().GetModel() != "opus" {
-		t.Fatalf("update effort %v, %v", got, err)
-	}
-	wantCalls(t, "effort wakes", h.waker.take(), id+":")
-	// The same values again change nothing and wake nobody; a title alone
-	// still works.
-	if _, err := update(&circusv1.UpdateSessionRequest{Model: proto.String("opus"), Effort: proto.String("max"), Title: proto.String("Named")}); err != nil {
-		t.Fatal(err)
-	}
-	wantCalls(t, "no wakes", h.waker.take())
-	// A running turn refuses.
-	h.setModel(t, id, testModel) // the lease provider's model
-	h.waker.take()
-	f = h.lease(t, id)
 	h.startTurn(t, f, 1)
-	_, err = update(&circusv1.UpdateSessionRequest{Effort: proto.String("low")})
-	wantCode(t, err, connect.CodeFailedPrecondition)
-	if got := super.getSession(t, id); got.GetConfig().GetEffort() != "max" || got.GetTitle() != "Named" {
-		t.Fatalf("refused update changed %v", got)
-	}
-	// The current values again are no change: allowed while running, the
-	// title applies, the lease stays.
-	if got, err := update(&circusv1.UpdateSessionRequest{Model: proto.String(testModel), Title: proto.String("Running")}); err != nil || got.GetTitle() != "Running" {
-		t.Fatalf("same model while running: %v, %v", got, err)
-	}
-	if l, err := h.st.GetLease(t.Context(), id); err != nil || l.Epoch != f.Epoch || l.WorkerID == "" {
-		t.Fatalf("same model touched the lease: %+v, %v", l, err)
-	}
-	wantCalls(t, "no wake for no change", h.waker.take())
-	// A stopped session refuses.
-	if _, err := super.sessions.StopSession(t.Context(), connect.NewRequest(&circusv1.StopSessionRequest{SessionId: id})); err != nil {
-		t.Fatal(err)
-	}
-	_, err = update(&circusv1.UpdateSessionRequest{Model: proto.String("haiku")})
-	wantCode(t, err, connect.CodeFailedPrecondition)
-	if got, err := update(&circusv1.UpdateSessionRequest{Effort: proto.String("max"), Title: proto.String("Stopped")}); err != nil || got.GetTitle() != "Stopped" {
-		t.Fatalf("same effort while stopped: %v, %v", got, err)
-	}
-	// Another user's session does not exist.
-	_, err = bob.sessions.UpdateSession(t.Context(), connect.NewRequest(&circusv1.UpdateSessionRequest{SessionId: id, Model: proto.String("opus")}))
-	wantCode(t, err, connect.CodeNotFound)
-}
-
-// setModel stores session id's model directly.
-func (h *harness) setModel(t *testing.T, id, model string) {
-	t.Helper()
-	if _, err := h.st.SetSessionModel(t.Context(), id, &model, nil, h.clock.Load()); err != nil {
-		t.Fatal(err)
+	wantField(t, send("bad", proto.String("unavailable"), nil), connect.CodeFailedPrecondition, "model")
+	for _, tc := range []struct {
+		key           string
+		model, effort *string
+		wantEffort    string
+	}{
+		{"select", proto.String("opus"), proto.String("high"), "high"},
+		{"keep", nil, nil, "high"},
+		{"clear", nil, proto.String(""), ""},
+	} {
+		if err := send(tc.key, tc.model, tc.effort); err != nil {
+			t.Fatal(err)
+		}
+		got := super.getSession(t, id)
+		if got.GetConfig().GetModel() != "opus" || got.GetConfig().GetEffort() != tc.wantEffort {
+			t.Fatalf("%s config %v", tc.key, got.GetConfig())
+		}
+		inputs, err := h.st.TakeInputs(t.Context(), f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, in := range inputs {
+			if in.ClientMsgID == "bad" {
+				t.Fatal("refused message stored")
+			}
+			if in.ClientMsgID != tc.key {
+				continue
+			}
+			found = true
+			if !reflect.DeepEqual(in.Model, tc.model) || !reflect.DeepEqual(in.Effort, tc.effort) {
+				t.Fatalf("%s selection %+v", tc.key, in)
+			}
+		}
+		if !found {
+			t.Fatal("missing input", tc.key)
+		}
 	}
 }
 
@@ -909,44 +873,6 @@ func TestProviderServiceAuth(t *testing.T) {
 	}
 }
 
-// TestUpdateSessionModelAnnouncesInterruptedTurn: a broken session can
-// have a turn open (the holder started one to repair it); changing its
-// model releases the lease, which closes that turn with a
-// TURN_INTERRUPTED boundary, and live watchers see it at once.
-func TestUpdateSessionModelAnnouncesInterruptedTurn(t *testing.T) {
-	h, super := newHarness(t)
-	_, sess := sessionSetup(t, h, super)
-	id := sess.GetSessionId()
-	f := h.lease(t, id)
-	ctx := t.Context()
-	report := func(r store.TurnReport) {
-		t.Helper()
-		r.At = h.clock.Load()
-		if r.Origin == "" {
-			r.Origin = store.TurnFromInput
-		}
-		if _, err := h.st.ReportTurn(ctx, f, r); err != nil {
-			t.Fatal(err)
-		}
-	}
-	report(store.TurnReport{LocalSeq: 1, Phase: store.TurnStarted})
-	report(store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, Outcome: store.TurnCompleted, TranscriptIncomplete: true})
-	report(store.TurnReport{LocalSeq: 2, Phase: store.TurnStarted})
-	before, err := h.st.GetSession(ctx, id, h.clock.Load())
-	if err != nil || before.State != store.SessionBroken {
-		t.Fatalf("session %+v, %v", before, err)
-	}
-	stream, _ := super.watch(t, id, uint64(before.LastEventSeq))
-	if _, err := super.sessions.UpdateSession(ctx, connect.NewRequest(&circusv1.UpdateSessionRequest{SessionId: id, Model: proto.String("opus")})); err != nil {
-		t.Fatal(err)
-	}
-	after, err := h.st.GetSession(ctx, id, h.clock.Load())
-	if err != nil || after.LastEventSeq <= before.LastEventSeq {
-		t.Fatalf("no boundary recorded: %+v, %v", after, err)
-	}
-	collect(t, stream, after.LastEventSeq)
-}
-
 // TestSessionWorkerDisconnected: GetSession and ListSessions carry the
 // scheduler's disconnect time of the session's lease holder, whatever the
 // session's state, and zero for a session it does not mark.
@@ -978,5 +904,40 @@ func TestSessionWorkerDisconnected(t *testing.T) {
 	h.sched.mu.Unlock()
 	if got := super.getSession(t, sess.GetSessionId()); got.GetWorkerDisconnectedAtUnixMs() != 0 {
 		t.Fatalf("cleared session %v", got)
+	}
+}
+
+// txEntryStore runs a queued clock change after the next write lock is acquired.
+type txEntryStore struct {
+	store.Store
+	onEntry chan func()
+}
+
+func (s txEntryStore) Tx(ctx context.Context, fn func(context.Context, store.Ops) error) error {
+	return s.Store.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+		select {
+		case advance := <-s.onEntry:
+			advance()
+		default:
+		}
+		return fn(ctx, tx)
+	})
+}
+
+func TestSendMessageLeaseExpiresBeforeWrite(t *testing.T) {
+	advance := make(chan func(), 1)
+	h, super := newHarness(t, func(c *webapi.Config) { c.Store = txEntryStore{c.Store, advance} })
+	_, sess := sessionSetup(t, h, super)
+	h.lease(t, sess.SessionId)
+	lease, err := h.st.GetLease(t.Context(), sess.SessionId)
+	if err != nil {
+		t.Fatal(err)
+	}
+	advance <- func() { h.clock.Store(lease.ExpiresAt) }
+	_, err = super.sessions.SendMessage(t.Context(), connect.NewRequest(&circusv1.SendMessageRequest{
+		SessionId: sess.SessionId, ClientMsgId: "after-expiry", Text: "switch", Model: proto.String("unoffered"),
+	}))
+	if err != nil {
+		t.Fatalf("model selection after expiry: %v", err)
 	}
 }

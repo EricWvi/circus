@@ -49,7 +49,9 @@ message SessionConfig {
   // models a provider offers
   // (Provider.models). The session runs only on a worker whose agent's
   // provider offers it (QUEUE_REASON_MODEL_UNAVAILABLE otherwise); the CLI
-  // starts with it as its model. Changed with UpdateSession.
+  // starts with it as its model. After CreateSession it is the model of the
+  // last SendMessage that named one (the selection the next CLI starts
+  // with, and the one clients show after a reload).
   string model = 3;
   // SDK permission mode, at most 128 bytes; empty selects auto. "plan" is
   // refused (INVALID_ARGUMENT at CreateSession): plan mode needs a plan
@@ -70,7 +72,8 @@ message SessionConfig {
   // The reasoning effort the CLI starts with: "" (the CLI's default),
   // "low", "medium", "high", "xhigh" or "max" (INVALID_ARGUMENT with field
   // "config.effort" otherwise). The CLI lowers a level its model does not
-  // support. Changed with UpdateSession.
+  // support. After CreateSession it is the effort of the last SendMessage
+  // that named one, as model.
   string effort = 7;
   message Cwd {
     // At most 128 bytes.
@@ -213,7 +216,7 @@ enum QueueReason {
   // has chosen a provider for that agent (SetWorkerAgentProvider).
   QUEUE_REASON_NO_PROVIDER = 7;
   // Workers with the agent and a provider are online, but none's provider
-  // offers the session's model; pick another with UpdateSession.
+  // offers the session's model; a SendMessage naming another model changes it.
   QUEUE_REASON_MODEL_UNAVAILABLE = 8;
 }
 
@@ -383,6 +386,21 @@ message SendMessageRequest {
   string client_msg_id = 2;
   string text = 3;
   InputPriority priority = 4;
+  // The model and effort this message is sent with (the composer's
+  // selection), with SessionConfig's rules; unset keeps the session's
+  // current values. They never interrupt or restart anything: the control
+  // plane stores them as SessionConfig.model/effort and on the input (and
+  // on the session's pending inputs no worker has taken yet, so a message
+  // queued under an older selection follows the newer one), and
+  // the worker switches the running CLI in place (setModel,
+  // applyFlagSettings) just before it hands this input over, so a message
+  // sent while a turn runs makes the responses after it use the new model
+  // (an effort change takes effect from the next turn, as the CLI reads it
+  // when a turn starts). The session is never scheduled again for a
+  // change: while it holds a lease, a model the lease's provider does not
+  // offer is refused with FAILED_PRECONDITION (field "model").
+  optional string model = 5;
+  optional string effort = 6;
 }
 message SendMessageResponse {
   string input_id = 1;
@@ -416,17 +434,9 @@ message UpdateSessionRequest {
   string session_id = 1;
   // Trimmed; 1 to 200 characters after trimming, at most 1024 bytes.
   optional string title = 2;
-  reserved 3;
-  reserved "provider_id";
-  // The session's model and effort, with SessionConfig's rules. Refused
-  // with FAILED_PRECONDITION while a turn runs (state RUNNING) and for a
-  // stopped session. When the session holds a lease and no turn runs, a
-  // change revokes that lease, as lease loss does, and the session is
-  // scheduled again (another worker may run it); inputs and events are
-  // kept. The next CLI the session starts uses the new values. (Restarting
-  // the CLI for this is a first, simplest design, to be revisited.)
-  optional string model = 4;
-  optional string effort = 5;
+  reserved 3, 4, 5;
+  reserved "provider_id", "model", "effort";
+  // The model and effort change with SendMessage.
 }
 
 // What a pending approval asks the user for.

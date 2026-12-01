@@ -533,6 +533,34 @@ describe("stopping background tasks", () => {
     await h.done;
   });
 
+  test("stopTask waits for the SDK to consume its stop note", async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const { first } = cliParts();
+    const h = harness([first], q => {
+      const prompt = q.params.prompt;
+      q.params.prompt = { async *[Symbol.asyncIterator]() {
+        for await (const input of prompt) {
+          if (String(input.message.content).includes(bgtaskStoppedText(TASK, "Background"))) {
+            entered.resolve();
+            await release.promise;
+          }
+          yield input;
+        }
+      } };
+    });
+    await h.start();
+    try {
+      await waitFor(() => ended(h).length === 1 && h.link.bgtasks.has(TASK), "first turn");
+      h.link.requestStop(TASK);
+      h.runner.nudge([Reason.BGTASK_STOP], 0n);
+      await entered.promise;
+      expect(h.query.stopped).toEqual([]);
+      release.resolve();
+      await waitFor(() => h.query.stopped.includes(TASK), "stop after SDK consumption");
+    } finally { release.resolve(); h.runner.stop(); await h.done; }
+  });
+
   test("a task already asked to stop is not stopped again; a failed stopTask is logged, its note stands, and a retry pushes none", async () => {
     const { first } = cliParts();
     const h = harness([[...first, ...stoppedTurn(1)]]);

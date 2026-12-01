@@ -128,8 +128,12 @@ task ends as stopped with the reason `session_stopped`, without a note
 or a reply. A message
 containing "401" fails its turn the way Claude Code does when the provider
 rejects the key: its own "Failed to authenticate" text and an error result. A new session needs a model
-some provider of the user offers, and takes an effort; both change between
-turns, and a change ends an idle lease, as on the server. A new session
+some provider of the user offers, and takes an effort. Each message
+carries the composer's model and effort and they become the session's;
+the session's CLI switches in place, its replies and context reports
+naming the new model from the next reply on. While the session holds a
+lease, a model its provider doesn't offer is refused with
+`failed_precondition`, as on the server. A new session
 keeps the permission mode it was created with (`auto` when none); the mock
 accepts any mode, as the control plane does. The session's composer shows
 it, without a way to change it, as the start mode: Claude can leave it

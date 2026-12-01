@@ -114,6 +114,10 @@ func TestLeaseProviderSharesTheClock(t *testing.T) {
 	if ss := list.Msg.GetSessions(); len(ss) != 1 || ss[0].GetLeaseProviderId() != pid {
 		t.Fatalf("listed lease provider %v, want %q", ss, pid)
 	}
+	// A send checks this live lease even while the Web API clock is ahead.
+	if _, err := api.SendMessage(ctx, connect.NewRequest(&circusv1.SendMessageRequest{SessionId: id, ClientMsgId: "unoffered", Text: "hello", Model: proto.String("unoffered")})); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("unoffered model on a live lease: %v", err)
+	}
 	// So do the writes that return the session.
 	updated, err := api.UpdateSession(ctx, connect.NewRequest(&circusv1.UpdateSessionRequest{SessionId: id, Title: proto.String("renamed")}))
 	if err != nil {

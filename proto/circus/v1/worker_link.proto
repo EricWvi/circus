@@ -449,8 +449,8 @@ message SessionRequest {
 // toward the provider's max_sessions, and GetLaunchEnv uses it, until the
 // lease is released, revoked or expires. Choosing another provider for the
 // worker's agent leaves held leases alone; it applies from the next
-// acquisition. A model or effort change through UpdateSession revokes an
-// idle lease (see SessionService).
+// acquisition. A model or effort change (SendMessage) never revokes a
+// lease: the worker switches the running CLI in place.
 message AcquireLease {
   // Set whenever the worker holds no local state for the session (no epoch,
   // local_seq or batch_seq counters, no pushed-input set). A holder's fresh
@@ -983,6 +983,18 @@ message SessionReply {
       // event's circus_note (for example "ledger_problems",
       // "ledger_merged", "ledger_discarded"); at most 64 bytes.
       string note = 5;
+      // KIND_USER only: the model and effort the message was sent with
+      // (SendMessageRequest.model/effort, already validated); each is set
+      // exactly when the SendMessage set it, and unset keeps the CLI's
+      // current one. An effort set to "" selects the CLI's default. Before
+      // pushing the input, the worker calls setModel when model differs
+      // from the value the CLI runs under, and applyFlagSettings with
+      // effortLevel = effort (null for "") when effort differs, then reports
+      // the new model value as KIND_CONTEXT's selected_model. The CLI's own
+      // echo of a setModel (a user message with local command output) is
+      // not published. Never restarts the CLI.
+      optional string model = 6;
+      optional string effort = 7;
       enum Kind {
         KIND_UNSPECIFIED = 0;
         KIND_USER = 1;

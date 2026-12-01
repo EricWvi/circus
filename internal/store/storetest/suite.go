@@ -94,6 +94,7 @@ func Run(t *testing.T, b Backend) {
 		{"IdleLeases", testIdleLeases},
 		{"IdleLeasesTakenHeldNote", testIdleLeasesTakenHeldNote},
 		{"SessionModel", testSessionModel},
+		{"ModelQueueCapacity", testModelQueueCapacity},
 		{"WorkerAgentProvider", testWorkerAgentProvider},
 		{"ProviderConcurrentAcquire", testProviderConcurrentAcquire},
 		{"ProviderRestartCap", testProviderRestartCap},

@@ -113,7 +113,7 @@ var ErrProviderFull = errors.New("store: provider at its session limit")
 // Nothing was written.
 var ErrUnknownProvider = fmt.Errorf("%w: unknown provider", ErrNotFound)
 
-// ErrTurnRunning refuses SetSessionModel while a turn runs, and a merge or
+// ErrTurnRunning refuses a merge or
 // a discard of a session's changeset while a turn runs or is about to
 // start. Nothing was written.
 var ErrTurnRunning = errors.New("store: a turn is running")

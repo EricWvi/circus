@@ -218,18 +218,13 @@ describe("the Connect session client", () => {
     ])
   })
 
-  it("sends a new session's model and effort in its config, and changes them with UpdateSession", async () => {
+  it("sends a new session's model and effort in its config", async () => {
     const created: unknown[] = []
-    const updates: unknown[] = []
     const client = sessions({
       createSession: (req) => {
         created.push([req.config?.model, req.config?.effort])
         const config = { defaultDevice: "box", cwds: [], model: req.config?.model ?? "", effort: req.config?.effort ?? "" }
         return { session: { ...protoSession, config } }
-      },
-      updateSession: (req) => {
-        updates.push({ title: req.title, model: req.model, effort: req.effort })
-        return { ...protoSession, config: { defaultDevice: "box", cwds: [], model: req.model ?? "opus", effort: req.effort ?? "" } }
       },
     })
     const first = await client.createSession({ projectId: "p1", locationIndex: 0, clientRequestId: "k1", model: "opus" })
@@ -239,9 +234,6 @@ describe("the Connect session client", () => {
       ["opus", ""],
       ["glm-5", "xhigh"],
     ])
-    const session = await client.updateSession({ sessionId: "s1", effort: "max" })
-    expect(updates).toEqual([{ title: undefined, model: undefined, effort: "max" }])
-    expect([session.model, session.effort]).toEqual(["opus", "max"])
   })
 
   it("reads an effort this client doesn't know as the default", async () => {
@@ -305,11 +297,11 @@ describe("the Connect session client", () => {
     ])
   })
 
-  it("sends a message with its id, text and priority", async () => {
+  it("sends a message with its id, text, priority, model and effort", async () => {
     const seen: unknown[] = []
     const client = sessions({
       sendMessage: (req) => {
-        seen.push({ clientMsgId: req.clientMsgId, text: req.text, priority: req.priority })
+        seen.push({ clientMsgId: req.clientMsgId, text: req.text, priority: req.priority, model: req.model, effort: req.effort })
         return { inputId: "in-1", eventSeq: 7n }
       },
     })
@@ -317,10 +309,10 @@ describe("the Connect session client", () => {
       inputId: "in-1",
       eventSeq: 7,
     })
-    await client.sendMessage({ sessionId: "s1", clientMsgId: "c2", text: "now", priority: "now" })
+    await client.sendMessage({ sessionId: "s1", clientMsgId: "c2", text: "now", priority: "now", model: "sonnet", effort: "" })
     expect(seen).toEqual([
-      { clientMsgId: "c1", text: "hi", priority: InputPriority.NORMAL },
-      { clientMsgId: "c2", text: "now", priority: InputPriority.NOW },
+      { clientMsgId: "c1", text: "hi", priority: InputPriority.NORMAL, model: undefined, effort: undefined },
+      { clientMsgId: "c2", text: "now", priority: InputPriority.NOW, model: "sonnet", effort: "" },
     ])
   })
 

@@ -241,10 +241,23 @@ permission mode (`auto` when empty); partial messages; `sessionId`, or
 `resume` once the session has a transcript; the control-plane SessionStore
 with eager flushing; a PreToolUse hook; the installed Claude Code
 executable and the CLI launcher below; and the launch environment below.
-No tool list, MCP server, alias or agent is set. The model is always
-`SessionConfig.model`; the effort is `SessionConfig.effort` when it is set,
-and none is passed when it is empty (see "Providers and the launch
-environment").
+No tool list, MCP server, alias or agent is set. The CLI starts with `SessionConfig.model` and
+`SessionConfig.effort` (empty selects its default). Before pushing each user
+input the worker awaits `setModel` and then `applyFlagSettings` for changed
+selections. Until the first TakeInputs, a pending user message follows any
+model or effort set by a later send. Its delivery selections are fixed at
+that first take, including across lease loss. An omitted field keeps its value. An explicit empty effort clears
+the setting with `effortLevel: null`. The new model applies from the next API
+request and effort from the next turn. The worker consumes the CLI's model
+command echo. After pushing a slash command the worker treats both settings
+as unknown and reapplies the next explicit choice for each field. Before
+switching it waits for the SDK to consume earlier queued inputs. The control plane checks the lease provider's models at send time.
+Each CLI allows one outstanding model or effort setter. Its deadline includes
+waiting for earlier inputs to reach the SDK. On failure, timeout, or a busy
+setter, the worker emits an ERROR and pushes the input. A timeout keeps the
+setter slot occupied until the SDK responds. A skipped explicit selection
+becomes unknown so a later input can reapply it. A replacement CLI after an authentication failure starts
+with the latest selections received for that session.
 `persistSession` is left at its default (see below).
 
 SDK behaviour the worker relies on, measured with this version against a
@@ -395,7 +408,9 @@ the session ends with ERROR.
   even when its usage event was superseded. Two outstanding SDK reads occupy
   both slots until they settle. Additional reads are skipped. Both
   payloads carry the CLI’s actual `model` and the exact `selected_model`
-  passed at launch, including after an SDK fallback.
+  captured when the snapshot was requested or the response received. A model
+  change invalidates the remembered window. Estimates resume for new responses
+  once a snapshot requested under the new selection supplies a window.
   The SDK triage table in `src/runner/triage.ts` also selects the durable
   and ephemeral `KIND_SDK_NOTICE` messages forwarded to the session view.
 - `PROVIDER_UNAVAILABLE`: no CLI starts; the query is closed and the lease

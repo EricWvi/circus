@@ -38,7 +38,7 @@ export function ContextRing({
 }: {
   sessionId: string
   context: LiveContext
-  /** Set while the CLI runs another model than the selection: that, in a sentence. */
+  /** Set while the CLI runs another model than it was last switched to: that, in a sentence. */
   runningOther?: string
   /** The provider of the session's lease; empty while it has none. */
   leaseProviderId: string
@@ -112,7 +112,7 @@ function Ring({ percent }: { percent: number }) {
 /**
  * What the ring's card says: the model the CLI runs (by its name, its id
  * under it; an id no provider knows as it is), and `runningOther` when
- * that isn't the model the session selected; the context in tokens with a bar and
+ * that isn't the model it was last switched to; the context in tokens with a bar and
  * where auto compaction starts; the account's usage windows of the
  * session's provider, when it has a lease and that provider reported any.
  */

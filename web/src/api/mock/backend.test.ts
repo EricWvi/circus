@@ -721,20 +721,37 @@ describe("model providers", () => {
     expect(await fieldOf(create("opus", "huge" as Effort))).toBe("config.effort")
   })
 
-  it("change a session's model and effort between turns, and say why one waits", async () => {
+  it("change a session's model and effort with a message, in place, refusing a model its lease's provider lacks", async () => {
     const state = asOwner(seedState())
-    const { client } = backend(state)
+    const { client } = createMockBackend({ state, latency: () => 0, sessionTiming: { stepMs: 1, chunkMs: 1 } })
     const session = state.sessions.find((s) => s.sessionId === "web-vite")!
     Object.assign(session, { leased: true })
     // On devbox, whose worker uses the team proxy: "sonnet" is not among its models.
     expect(session.device).toBe("devbox")
-    const updated = await client.sessions.updateSession({ sessionId: "web-vite", model: "sonnet", effort: "max" })
-    expect([updated.model, updated.effort, session.leased]).toEqual(["sonnet", "max", false])
-    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "m1", text: "go on" })
+    const refused = client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "m0", text: "hi", model: "sonnet" })
+    await expect(refused).rejects.toMatchObject({ code: "failed_precondition", field: "model" })
+    expect(await fieldOf(client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "m0", text: "hi", model: "gpt-5" }))).toBe("model")
+    expect(session.events.some((e) => e.kind === "input_accepted" && e.payloadJson.includes('"m0"'))).toBe(false)
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "m1", text: "go on", model: "proxy-sonnet-medium", effort: "max" })
+    const updated = await client.sessions.getSession({ sessionId: "web-vite" })
+    expect([updated.model, updated.effort, session.leased]).toEqual(["proxy-sonnet-medium", "max", true])
+    // The CLI's responses and context reports name the new model.
+    await vi.waitFor(() => {
+      const context = session.events.findLast((e) => e.kind === "context")
+      expect(context && JSON.parse(context.payloadJson)).toMatchObject({ selected_model: "proxy-sonnet-medium" })
+      const reply = session.events.findLast((e) => e.kind === "assistant")
+      expect(reply && JSON.parse(reply.payloadJson).message.model).toBe("proxy-sonnet-medium")
+    })
+  })
+
+  it("schedule a session again only with a model one of its workers offers", async () => {
+    const state = asOwner(seedState())
+    const { client } = backend(state)
+    // Not leased: a model no provider of devbox's worker offers makes it wait.
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "m1", text: "go on", model: "sonnet" })
     await vi.waitFor(async () =>
       expect((await client.sessions.getSession({ sessionId: "web-vite" })).queueReason).toBe("model_unavailable"),
     )
-    expect(await fieldOf(client.sessions.updateSession({ sessionId: "web-vite", model: "gpt-5" }))).toBe("model")
   })
 
   it.each([

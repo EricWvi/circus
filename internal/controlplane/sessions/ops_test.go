@@ -402,3 +402,92 @@ func TestRecoveryLaterPagesFilterByUser(t *testing.T) {
 		}
 	}
 }
+
+func TestTakeInputsSelection(t *testing.T) {
+	f := newFixture(t)
+	c, _, epoch := running(t, f)
+	model, effort := "opus", ""
+	_, err := f.st.SubmitInput(t.Context(), store.Input{InputID: "select", ClientMsgID: "select", SessionID: "s1", Kind: store.InputUser,
+		Text: "select", Priority: store.InputNormal, CreatedAt: ms(f), Model: &model, Effort: &effort})
+	must(t, err)
+	inputs := call(t, c, wc.TakeInputs("s1", epoch)).GetInputs().GetInputs()
+	if len(inputs) != 2 {
+		t.Fatalf("inputs %v", inputs)
+	}
+	for _, in := range inputs {
+		if in.GetInputId() == "select" {
+			if in.GetModel() != model || in.Effort == nil || *in.Effort != "" {
+				t.Fatalf("missing selection: %v", in)
+			}
+		} else if in.Model != nil || in.Effort != nil {
+			t.Fatalf("unexpected selection: %v", in)
+		}
+	}
+}
+
+// A queued session starts under the newly offered model. Its oldest input
+// must carry that model too, or pushing it would switch the CLI back.
+func TestQueuedInputSelections(t *testing.T) {
+	f := newFixture(t)
+	c := f.dial(0, "boot")
+	events := f.attach(c, 8)
+	f.session("s", 0)
+	send := func(id string, model, effort *string) store.InputSubmitted {
+		t.Helper()
+		r, err := f.st.SubmitInput(t.Context(), store.Input{InputID: id, ClientMsgID: id, SessionID: "s",
+			Kind: store.InputUser, Text: id, Priority: store.InputNormal, CreatedAt: ms(f), Model: model, Effort: effort})
+		must(t, err)
+		if r.Created {
+			f.svc.Wake("s", circusv1.WorkerEvent_Nudge_REASON_INPUT)
+		}
+		return r
+	}
+	unavailable, offered, high, clear := "unavailable", "opus", "high", ""
+	send("first", &unavailable, &high)
+	f.waitReason("s", circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE)
+	_, err := f.st.SubmitInput(t.Context(), store.Input{InputID: "note", ClientMsgID: "note", SessionID: "s",
+		Kind: store.InputNote, Note: "test", Text: "note", Priority: store.InputNormal, CreatedAt: ms(f)})
+	must(t, err)
+	send("second", nil, nil)
+	send("third", &offered, nil)
+	offerTo(t, events, "s")
+	epoch := acquire(t, c, "s")
+	take := func() map[string]*circusv1.SessionReply_Inputs_Input {
+		t.Helper()
+		inputs := call(t, c, wc.TakeInputs("s", epoch)).GetInputs().GetInputs()
+		got := make(map[string]*circusv1.SessionReply_Inputs_Input)
+		for _, in := range inputs {
+			got[in.GetInputId()] = in
+		}
+		return got
+	}
+	got := take()
+	if len(got) != 4 || got["note"].Model != nil || got["note"].Effort != nil || got["first"].GetModel() != offered || got["first"].GetEffort() != high ||
+		got["second"].GetModel() != offered || got["second"].Effort != nil || got["third"].Effort != nil {
+		t.Fatalf("first delivery: %v", got)
+	}
+	if r := send("first", &unavailable, &high); r.Created || r.Session.Model != offered {
+		t.Fatalf("retry reapplied selection: %+v", r)
+	}
+
+	// A model-only update followed by an effort-only clear affects both
+	// fields of the fourth input while the first batch keeps its values.
+	send("fourth", nil, &high)
+	send("model-only", &offered, nil)
+	send("fifth", nil, &clear)
+	got = take()
+	if len(got) != 7 || got["first"].GetEffort() != high || got["second"].Effort != nil ||
+		got["fourth"].GetModel() != offered || got["fourth"].Effort == nil || *got["fourth"].Effort != "" ||
+		got["fifth"].Model != nil || got["fifth"].Effort == nil || *got["fifth"].Effort != "" {
+		t.Fatalf("second delivery: %v", got)
+	}
+
+	// Lease loss returns unpersisted inputs to pending for redelivery.
+	wantOk(t, call(t, c, wc.Release("s", epoch, circusv1.ReleaseLease_REASON_IDLE)), false)
+	send("sixth", nil, &clear)
+	offerTo(t, events, "s")
+	epoch = acquire(t, c, "s")
+	if got = take(); len(got) != 8 || got["first"].GetEffort() != high || got["second"].Effort != nil {
+		t.Fatalf("redelivery: %v", got)
+	}
+}

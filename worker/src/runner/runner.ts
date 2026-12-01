@@ -195,7 +195,15 @@ interface Generation {
   context?: { max_tokens: number; compact_at_tokens?: number };
   rateLimit?: string;
   contextMessages: Set<string>;
-  readonly selectedModel: string;
+  selectedModel: string;
+  effort?: string;
+  // After a switch only a main response started under this selection can supply an estimate.
+  responseSinceSwitch?: string;
+  inputTail: Promise<void>;
+  setterPending?: boolean;
+  selectionRevision: { model: number; effort: number };
+  /** Input ids whose setModel echo may still precede their command lifecycle. */
+  modelEchoes: Map<string, string>;
   contextIssued: number;
   contextPublished: number;
   contextWindowTicket: number;
@@ -679,7 +687,7 @@ export class SessionRunner {
    * Undefined when the session is ending (PROVIDER_UNAVAILABLE included:
    * then no CLI starts and the lease is released with PROVIDER).
    */
-  async #ensureQuery(): Promise<Generation | undefined> {
+  async #ensureQuery(inputs: SessionReply_Inputs_Input[]): Promise<Generation | undefined> {
     if (this.#gen) return this.#gen;
     if (!this.#mayStart()) return undefined;
     // The exec guard's parent-death signal follows the spawning thread.
@@ -709,6 +717,14 @@ export class SessionRunner {
       this.#log.warn("launch environment variables not applied", {
         session_id: this.sessionId, provider_id: plan.providerId.slice(0, 128), names: plan.skipped.slice(0, 16).join(","),
       });
+    }
+    const offered = offeredModels(reply.env);
+    if (this.#cli && this.#config) {
+      for (const input of inputs) {
+        if (input.kind !== InputKind.USER) continue;
+        if (input.model !== undefined) this.#config.model = input.model;
+        if (input.effort !== undefined) this.#config.effort = input.effort;
+      }
     }
     const model = this.#config?.model ?? "";
     const effort = this.#config?.effort ?? "";
@@ -758,9 +774,9 @@ export class SessionRunner {
       (taskId, toolUseId, output) => this.#publisher.add(Kind.BGTASK_OUTPUT, bgtaskOutputPayload(taskId, toolUseId, output), true),
       this.#log, this.sessionId, this.deps.taskOutputIntervalMs);
     const gen: Generation = {
-      query, prompt, closing: false, cli: ++this.#cli, selectedModel: model, published, poller,
+      query, prompt, closing: false, cli: ++this.#cli, selectedModel: model, effort: isEffortLevel(effort) ? effort : "", modelEchoes: new Map(), inputTail: Promise.resolve(), selectionRevision: { model: 0, effort: 0 }, published, poller,
       contextMessages: new Set(), contextIssued: 0, contextPublished: 0, contextWindowTicket: 0, contextReads: 0,
-      offered: offeredModels(reply.env),
+      offered,
     };
     this.#gen = gen;
     // Later queries of this epoch resume what this one writes.
@@ -932,6 +948,20 @@ export class SessionRunner {
   }
 
   async #onMessage(gen: Generation, message: SDKMessage & Record<string, unknown>): Promise<void> {
+    if (gen.modelEchoes.size && message.type === "user" && message.parent_tool_use_id === null
+      && message.isReplay === true && typeof message.message.content === "string") {
+      const display = /^<local-command-stdout>Set model to (`+)(.*?)\1<\/local-command-stdout>$/.exec(message.message.content)?.[2]?.trim();
+      for (const [id, target] of gen.modelEchoes) {
+        if (display === target || display?.startsWith(target + " (")) {
+          gen.modelEchoes.delete(id);
+          return;
+        }
+      }
+    }
+    const selectedAtMessage = gen.selectedModel;
+    const windowTicketAtMessage = gen.contextWindowTicket;
+    if (gen.responseSinceSwitch !== undefined && message.type === "stream_event" && message.parent_tool_use_id === null
+      && message.event.type === "message_start") gen.responseSinceSwitch = message.event.message.id;
     // What to do with each kind of message is listed in SDK_MESSAGES.
     const triaged = triage(message, this.#log);
     if (!triaged || triaged.disposition === "ignored") return;
@@ -942,6 +972,7 @@ export class SessionRunner {
     }
     if (key === "command_lifecycle") {
       const uuid = (message.command_uuid ?? message.uuid) as string | undefined;
+      if (uuid) gen.modelEchoes.delete(uuid);
       if (uuid && this.#pushed.has(uuid) && (message.state === "queued" || message.state === "started")) this.#announced.add(uuid);
       // A cancelled input runs no turn: it no longer holds off the bound,
       // which starts again for recorded notes still waiting.
@@ -979,13 +1010,14 @@ export class SessionRunner {
         void this.#refreshContext(gen);
         break;
       case "assistant":
-        if (message.type === "assistant" && message.parent_tool_use_id === null && windowKnownAtMessage && gen.context) {
+        if (message.type === "assistant" && message.parent_tool_use_id === null && windowKnownAtMessage && gen.context && windowTicketAtMessage === gen.contextWindowTicket
+          && (gen.responseSinceSwitch === undefined || gen.responseSinceSwitch === message.message.id)) {
           const { id, model, usage } = message.message;
           if (id && model && model !== "<synthetic>" && usage && !gen.contextMessages.has(id)) {
             const counts = [usage.input_tokens, usage.cache_creation_input_tokens ?? 0, usage.cache_read_input_tokens ?? 0];
             const used = counts.reduce((sum, n) => sum + n, 0);
             if (counts.every(n => Number.isFinite(n) && n >= 0) && Number.isFinite(used)) {
-              if (this.#publisher.add(Kind.CONTEXT, { model, selected_model: gen.selectedModel, used_tokens: used, ...gen.context }, true)) {
+              if (this.#publisher.add(Kind.CONTEXT, { model, selected_model: selectedAtMessage, used_tokens: used, ...gen.context }, true)) {
                 gen.contextPublished = ++gen.contextIssued;
                 gen.contextMessages.add(id);
               }
@@ -1044,6 +1076,7 @@ export class SessionRunner {
       this.#log.debug("skipping context usage read with two requests outstanding", { session_id: this.sessionId });
       return;
     }
+    const selectedModel = gen.selectedModel;
     const ticket = ++gen.contextIssued;
     const context = await this.#readContext(gen);
     if (!context || this.#abort.signal.aborted || this.#releasing || gen.cli !== this.#cli) return;
@@ -1053,7 +1086,7 @@ export class SessionRunner {
     }
     if (ticket <= gen.contextPublished) return;
     gen.contextPublished = ticket;
-    await this.#publishView(Kind.CONTEXT, { model: context.model, selected_model: gen.selectedModel, used_tokens: context.used, ...context.window });
+    await this.#publishView(Kind.CONTEXT, { model: context.model, selected_model: selectedModel, used_tokens: context.used, ...context.window });
   }
 
   async #readContext(gen: Generation) {
@@ -1605,7 +1638,7 @@ export class SessionRunner {
     // The next input replaces a query whose login failed (its background tasks are told lost).
     await this.#replaceAfterAuth(false);
     if (this.#ending) return;
-    const gen = await this.#ensureQuery();
+    const gen = await this.#ensureQuery(inputs);
     if (!gen || this.#ending) return;
     // A note followed by another input of the batch goes to the CLI with
     // shouldQuery false: it is recorded in the conversation, under its own
@@ -1614,10 +1647,101 @@ export class SessionRunner {
     // and that input run one turn. The control plane returns notes first.
     // A note keeps its place before a NOW input by taking its priority.
     const now = inputs.map((input) => input.priority === InputPriority.NOW);
-    inputs.forEach((input, i) => {
-      const silent = input.kind === InputKind.NOTE && i < inputs.length - 1;
-      this.#push(gen, input, silent, silent && now.slice(i + 1).some(Boolean));
+    await this.#inInputOrder(gen, async () => {
+      for (const [i, input] of inputs.entries()) {
+        if (input.kind === InputKind.USER) {
+          await this.#select(gen, input);
+          if (this.#ending || gen.closing) return;
+        }
+        const silent = input.kind === InputKind.NOTE && i < inputs.length - 1;
+        this.#push(gen, input, silent, silent && now.slice(i + 1).some(Boolean));
+        if (input.kind === InputKind.USER && input.text.startsWith("/")) {
+          gen.selectionRevision.model++;
+          gen.selectionRevision.effort++;
+          this.#modelChanged(gen, "");
+          gen.effort = undefined;
+        }
+      }
     });
+  }
+
+  async #select(gen: Generation, { inputId, model, effort }: SessionReply_Inputs_Input): Promise<void> {
+    if (model !== undefined) {
+      if (this.#config) this.#config.model = model;
+      if (gen.setterPending || model !== gen.selectedModel) {
+        await this.#switchSetting(gen, "model", model, () => {
+          gen.modelEchoes.set(inputId, model);
+          return gen.query.setModel(model);
+        }, () => gen.modelEchoes.delete(inputId));
+      }
+    }
+    if (effort !== undefined) {
+      if (this.#config) this.#config.effort = effort;
+      if (gen.setterPending || effort !== gen.effort) {
+        await this.#switchSetting(gen, "effort", effort, () => {
+          if (effort !== "" && !isEffortLevel(effort)) throw new Error("unknown effort");
+          return gen.query.applyFlagSettings({ effortLevel: effort || null });
+        });
+      }
+    }
+  }
+
+  #inInputOrder(gen: Generation, action: () => Promise<void>): Promise<void> {
+    const next = gen.inputTail.then(() => {
+      if (!gen.closing && !this.#ending) return action();
+    });
+    gen.inputTail = next.catch(() => {});
+    return next;
+  }
+
+  #modelChanged(gen: Generation, model: string): void {
+    gen.selectedModel = model;
+    gen.context = undefined;
+    gen.contextWindowTicket = gen.contextIssued;
+    gen.responseSinceSwitch = "";
+  }
+
+  async #switchSetting(gen: Generation, field: "model" | "effort", value: string,
+    apply: () => Promise<void>, rejected?: () => void): Promise<void> {
+    const revision = ++gen.selectionRevision[field];
+    const previous = field === "model" ? gen.selectedModel : gen.effort;
+    const track = (next?: string) => {
+      if (field === "model") this.#modelChanged(gen, next ?? "");
+      else gen.effort = next;
+    };
+    if (gen.setterPending) {
+      track();
+      this.#selectionFailed(field);
+      return;
+    }
+    const deadline = performance.now() + this.#abortGraceMs;
+    let timedOut = false;
+    try {
+      await gen.prompt.delivered(this.#abortGraceMs);
+      if (gen.closing || this.#ending) return;
+      gen.setterPending = true;
+      const request = Promise.resolve().then(apply).then(() => {
+        if (gen.selectionRevision[field] === revision) track(value);
+      }, error => {
+        rejected?.();
+        // A late rejection confirms the previous setting if no input superseded it.
+        if (timedOut && gen.selectionRevision[field] === revision) track(previous);
+        throw error;
+      }).finally(() => { gen.setterPending = false; });
+      await withTimeout(request, deadline - performance.now());
+    } catch {
+      if (gen.setterPending) {
+        timedOut = true;
+        track();
+      }
+      this.#selectionFailed(field);
+    }
+  }
+
+  #selectionFailed(field: "model" | "effort"): void {
+    const message = `Switching the CLI's ${field} failed.`;
+    this.#log.warn(message, { session_id: this.sessionId });
+    this.#publisher.add(Kind.ERROR, errorPayload(message));
   }
 
   #push(gen: Generation, input: SessionReply_Inputs_Input, silent = false, nowAfter = false): void {
@@ -2107,12 +2231,16 @@ export class SessionRunner {
     // The note goes first, so it is queued in the CLI before the stopped
     // notice starts the CLI's turn; it says what the user asked, which
     // stays true if the stop fails.
-    if (!task.noted) {
-      task.noted = true;
-      this.#pushWorkerNote(gen, { kind: "bgtask_stopped", text: bgtaskStoppedText(taskId, task.description), workerOnly: true });
-    }
     try {
-      await withTimeout(gen.query.stopTask(taskId), this.#abortGraceMs);
+      await this.#inInputOrder(gen, async () => {
+        if (!task.noted) {
+          task.noted = true;
+          this.#pushWorkerNote(gen, { kind: "bgtask_stopped", text: bgtaskStoppedText(taskId, task.description), workerOnly: true });
+        }
+        const deadline = performance.now() + this.#abortGraceMs;
+        await gen.prompt.delivered(this.#abortGraceMs);
+        if (!gen.closing && !this.#ending) await withTimeout(gen.query.stopTask(taskId), deadline - performance.now());
+      });
     } catch (error) {
       task.stopRequested = false;
       this.#log.warn("stopping a background task failed", {

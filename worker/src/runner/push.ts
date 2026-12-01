@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 
 /**
@@ -7,6 +8,7 @@ import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
  */
 export class PushQueue implements AsyncIterable<SDKUserMessage> {
   #items: SDKUserMessage[] = [];
+  #delivery?: EventTarget;
   #wake?: () => void;
   #ended = false;
   #iterating = false;
@@ -17,11 +19,19 @@ export class PushQueue implements AsyncIterable<SDKUserMessage> {
 
   push(message: SDKUserMessage): void {
     if (this.#ended) throw new Error("push queue has ended");
+    this.#delivery ??= new EventTarget();
     this.#items.push(message);
     this.#wake?.();
   }
 
+  /** Resolves after the SDK has handled queued yields and asks for the next one. */
+  async delivered(timeoutMs: number): Promise<void> {
+    if (this.#delivery) await once(this.#delivery, "delivered", { signal: AbortSignal.timeout(timeoutMs) });
+  }
+
   end(): void {
+    this.#delivery?.dispatchEvent(new Event("delivered"));
+    this.#delivery = undefined;
     this.#ended = true;
     this.#wake?.();
   }
@@ -31,6 +41,8 @@ export class PushQueue implements AsyncIterable<SDKUserMessage> {
     this.#iterating = true;
     for (;;) {
       while (this.#items.length) yield this.#items.shift()!;
+      this.#delivery?.dispatchEvent(new Event("delivered"));
+      this.#delivery = undefined;
       if (this.#ended) return;
       const { promise, resolve } = Promise.withResolvers<void>();
       this.#wake = resolve;

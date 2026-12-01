@@ -690,11 +690,7 @@ func testProviderLeaseRelease(t *testing.T, b Backend) {
 	mustEqual(t, "next provider", r.Lease.ProviderID, baseProvider)
 }
 
-// testSessionModel: a session's model and effort are set at creation,
-// take part in the idempotent repeat, and change with SetSessionModel,
-// which is refused while a turn runs or after a stop, releases the lease
-// with the lease-loss rule, and treats the current values as no change in
-// any state.
+// testSessionModel checks creation, retries and per-input selections.
 func testSessionModel(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
@@ -729,51 +725,57 @@ func testSessionModel(t *testing.T, b Backend) {
 		got.MatchesCreate(nil, "", "opus", "high", got.PermissionMode),
 	}, []bool{true, false, false})
 
-	// Bad values, unknown sessions and unchanged values.
-	mustIs(t, errOf(s.SetSessionModel(ctx, "s1", ptr(""), nil, t0+1)), store.ErrInvalid)
-	mustIs(t, errOf(s.SetSessionModel(ctx, "s1", nil, ptr("extreme"), t0+1)), store.ErrInvalid)
-	mustIs(t, errOf(s.SetSessionModel(ctx, "s1", ptr("has space"), nil, t0+1)), store.ErrInvalid)
-	mustIs(t, errOf(s.SetSessionModel(ctx, "s1", ptr(strings.Repeat("m", store.MaxProviderModelBytes+1)), nil, t0+1)), store.ErrInvalid)
-	mustIs(t, errOf(s.SetSessionModel(ctx, "nope", ptr("model"), nil, t0+1)), store.ErrNotFound)
-	same, err := s.SetSessionModel(ctx, "s1", ptr("model"), ptr("high"), t0+1)
+	in := newInput("s1", 1)
+	in.Model, in.Effort = ptr("opus"), ptr("")
+	a, err := s.SubmitInput(ctx, in)
 	must(t, err)
-	mustEqual(t, "same", []any{same.Changed, same.Loss == nil}, []any{false, true})
+	mustEqual(t, "selection", []string{a.Session.Model, a.Session.Effort}, []string{"opus", ""})
+	res, err = s.CreateSession(ctx, repeat, nil, 10)
+	must(t, err)
+	mustEqual(t, "original request after selection", res.Created, false)
+	repeat.Model, repeat.Effort = "opus", ""
+	mustIs(t, errOf(s.CreateSession(ctx, repeat, nil, 10)), store.ErrExists)
+	in.Effort = nil
+	mustIs(t, errOf(s.SubmitInput(ctx, in)), store.ErrExists)
 
-	// An idle holder loses its lease; pending work queues the session.
-	fence := acquire(t, s, "s1", "w1", "b1", t0+2)
-	submit(t, s, newInput("s1", 1))
-	set, err := s.SetSessionModel(ctx, "s1", nil, ptr(""), t0+3)
-	must(t, err)
-	if !set.Changed || set.Loss == nil || set.Loss.Released.Epoch != fence.Epoch || set.Loss.Released.ProviderID != baseProvider {
-		t.Fatalf("change with a lease: %+v", set)
+}
+
+func testModelQueueCapacity(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	sess := newSession("queued", seed(t, s))
+	sess.Model = "unavailable"
+	must(t, errOf(s.CreateSession(ctx, sess, nil, 10)))
+	for i := range store.MaxOpenInputs - 1 {
+		must(t, errOf(s.SubmitInput(ctx, newInput(sess.ID, i+1))))
 	}
-	mustEqual(t, "after change", []any{set.Session.Model, set.Session.Effort, set.Session.State}, []any{"model", "", store.SessionQueued})
-	l, err := s.GetLease(ctx, "s1")
-	must(t, err)
-	mustEqual(t, "no holder", []any{l.WorkerID, l.ProviderID}, []any{"", ""})
-	mustIs(t, errOf(s.TakeInputs(ctx, at(fence, t0+4))), store.ErrFenced)
-
-	// A running turn refuses, writing nothing; the same values are no
-	// change.
-	fence = acquire(t, s, "s1", "w1", "b1", t0+5)
-	must(t, errOf(s.TakeInputs(ctx, fence)))
-	report(t, s, fence, store.TurnReport{LocalSeq: 1, Phase: store.TurnStarted})
-	mustIs(t, errOf(s.SetSessionModel(ctx, "s1", ptr("opus"), nil, t0+6)), store.ErrTurnRunning)
-	mustEqual(t, "running unchanged", getSession(t, s, "s1").Model, "model")
-	for _, stop := range []bool{false, true} {
-		if stop {
-			_, _, _, err := s.StopSession(ctx, "s1", t0+7, "user")
+	last := newInput(sess.ID, store.MaxOpenInputs)
+	mustIs(t, errOf(s.SubmitInput(ctx, last)), store.ErrLimit)
+	for _, kind := range []store.InputKind{store.InputAnswer, store.InputApproval} {
+		reply := newInput(sess.ID, 50)
+		reply.Kind = kind
+		mustIs(t, errOf(s.SubmitInput(ctx, reply)), store.ErrLimit)
+	}
+	for i := range store.MaxNoteOverflow + 1 {
+		note := newInput(sess.ID, 100+i)
+		note.Kind, note.Note = store.InputNote, "ledger_problems"
+		_, err := s.SubmitInput(ctx, note)
+		if i == store.MaxNoteOverflow {
+			mustIs(t, err, store.ErrLimit)
+		} else {
 			must(t, err)
-			mustIs(t, errOf(s.SetSessionModel(ctx, "s1", nil, ptr("max"), t0+8)), store.ErrStopped)
 		}
-		res, err := s.SetSessionModel(ctx, "s1", ptr("model"), ptr(""), t0+8)
-		must(t, err)
-		if res.Changed || res.Loss != nil {
-			t.Fatalf("same values (stopped %v): %+v", stop, res)
+	}
+	last.Model = ptr("model")
+	must(t, errOf(s.SubmitInput(ctx, last)))
+	mustIs(t, errOf(s.SubmitInput(ctx, newInput(sess.ID, store.MaxOpenInputs+1))), store.ErrLimit)
+	inputs, err := s.TakeInputs(ctx, acquire(t, s, sess.ID, "w1", "boot", last.CreatedAt+1))
+	must(t, err)
+	mustEqual(t, "recovered queue size", len(inputs), store.MaxOpenInputs+store.MaxNoteOverflow)
+	for _, input := range inputs {
+		if input.Kind == store.InputUser {
+			mustEqual(t, "recovered selection", input.Model, last.Model)
 		}
-		l, err := s.GetLease(ctx, "s1")
-		must(t, err)
-		mustEqual(t, "lease kept", []any{l.Epoch, l.WorkerID}, []any{fence.Epoch, "w1"})
 	}
 }
 

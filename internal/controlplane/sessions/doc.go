@@ -266,7 +266,7 @@
 // holder's own fresh acquisition took a new epoch), stopped and broken (a
 // fresh acquisition by the holder of a stopped or broken session released
 // it), boot_changed (a newer boot of the worker released it),
-// model_changed (UpdateSession) and recovered (RecoverSession). A
+// recovered (RecoverSession). A
 // binding the scheduler only infers is gone (an evaluation that finds no
 // live lease or another holder, a deleted session, an acquisition or
 // resumption replacing a different tracked holder) is a debug "lease

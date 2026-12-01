@@ -704,12 +704,19 @@ export interface SessionService {
    * first answer without sending again; with other text it fails with
    * `already_exists`. `resource_exhausted` while too many messages wait for
    * delivery, `failed_precondition` once the session is stopped.
+   * `model` and `effort` (the composer's selection; unset keeps the
+   * session's) become the session's model and effort, the running CLI
+   * switching to them in place when it takes the message; while the
+   * session holds a lease, a model the lease's provider doesn't offer is
+   * refused with `failed_precondition` and field "model".
    */
   sendMessage(req: {
     sessionId: string
     clientMsgId: string
     text: string
     priority?: InputPriority
+    model?: string
+    effort?: Effort
   }): Promise<{ inputId: string; eventSeq: number }>
   /**
    * The session's durable events after `afterSeq`, then live events. Ends
@@ -742,12 +749,8 @@ export interface SessionService {
    * `LEDGER_CHANGES` unless `discardLedgerChanges` is set.
    */
   deleteSession(req: { sessionId: string; discardLedgerChanges?: boolean }): Promise<void>
-  /**
-   * Changes the fields that are set (at least one). `model` and `effort`
-   * are refused with `failed_precondition` while a turn runs and once the
-   * session is stopped; they apply from the next CLI start.
-   */
-  updateSession(req: { sessionId: string; title?: string; model?: string; effort?: Effort }): Promise<SessionDetails>
+  /** Changes the session's title. */
+  updateSession(req: { sessionId: string; title?: string }): Promise<SessionDetails>
   /**
    * Starts a failed workspace of the session over (it becomes pending);
    * any other state comes back unchanged. `failed_precondition` for a

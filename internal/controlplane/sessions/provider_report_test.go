@@ -28,8 +28,7 @@ func (f *fixture) leaseUnder(p store.Provider, id, model string) (uint64, *wc.Cl
 	ev0 := f.attach(c0, 8)
 	f.session(id, -1)
 	if model != "m" {
-		_, err := f.st.SetSessionModel(f.t.Context(), id, &model, nil, ms(f))
-		must(f.t, err)
+		f.setModel(id, model)
 	}
 	f.input(id, "1", store.InputNormal)
 	offerTo(f.t, ev0, id)

@@ -3,20 +3,24 @@ package sqlite
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/EricWvi/circus/internal/store"
 )
 
 // Inputs.
 
-const inputCols = `input_id, session_id, client_msg_id, kind, text, priority, state, taken_epoch,
+const inputFields = `input_id, session_id, client_msg_id, kind, text, priority, state, taken_epoch,
 	created_at, taken_at, persisted_at, event_seq, note, deferred`
+
+const inputCols = inputFields + `, model, effort`
+const deliveryCols = inputFields + `, coalesce(pending_model, model), coalesce(pending_effort, effort)`
 
 func scanInput(s scanner) (store.Input, error) {
 	var in store.Input
 	var kind, priority, state string
 	err := s.Scan(&in.InputID, &in.SessionID, &in.ClientMsgID, &kind, nullStr{&in.Text}, &priority, &state,
-		nullInt{&in.TakenEpoch}, &in.CreatedAt, nullInt{&in.TakenAt}, nullInt{&in.PersistedAt}, &in.EventSeq, &in.Note, &in.Deferred)
+		nullInt{&in.TakenEpoch}, &in.CreatedAt, nullInt{&in.TakenAt}, nullInt{&in.PersistedAt}, &in.EventSeq, &in.Note, &in.Deferred, &in.Model, &in.Effort)
 	in.Kind, in.Priority, in.State = store.InputKind(kind), store.InputPriority(priority), store.InputState(state)
 	return in, mapErr(err)
 }
@@ -37,6 +41,10 @@ func validNote(note string) bool {
 // approvalMsgPrefix prefixes the client message id of an approval's retry
 // input.
 const approvalMsgPrefix = "approval:"
+
+func sameSelection(a, b *string) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
 
 func checkInput(in store.Input) error {
 	if err := store.CheckID("input id", in.InputID); err != nil {
@@ -60,6 +68,15 @@ func checkInput(in store.Input) error {
 	}
 	if (in.Kind == store.InputNote) != (in.Note != "") || !validNote(in.Note) {
 		return invalid("a note input, and only a note input, names its category: 1..%d bytes of [a-z0-9_]", store.MaxInputNoteBytes)
+	}
+	if (in.Model != nil || in.Effort != nil) && in.Kind != store.InputUser {
+		return invalid("only user inputs may select a model or effort")
+	}
+	if in.Model != nil && !store.ValidModel(*in.Model) {
+		return invalid("invalid input model")
+	}
+	if in.Effort != nil && !store.ValidEffort(*in.Effort) {
+		return invalid("invalid input effort")
 	}
 	if in.Deferred && in.Kind != store.InputNote {
 		return invalid("only a note input may be deferred")
@@ -86,6 +103,52 @@ func (o *ops) SubmitInput(ctx context.Context, in store.Input) (store.InputSubmi
 	return out, err
 }
 
+// checkInputCapacity keeps the last ordinary slot available to recover a
+// model-blocked queue. While blocked, notes can still use their overflow.
+func (o *ops) checkInputCapacity(ctx context.Context, s store.Session, in store.Input) error {
+	var open, ordinary int
+	if err := o.q.QueryRow(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE kind <> 'note') FROM session_inputs
+		WHERE session_id = ? AND state <> 'persisted' AND deferred = 0`, s.ID).Scan(&open, &ordinary); err != nil {
+		return mapErr(err)
+	}
+	if open < store.MaxOpenInputs-1 {
+		return nil
+	}
+	limit := store.MaxOpenInputs
+	if in.Kind == store.InputNote {
+		limit += store.MaxNoteOverflow
+	}
+	if s.LeaseProviderID == "" {
+		providers, err := o.ListProviders(ctx, s.UserID, in.CreatedAt)
+		if err != nil {
+			return err
+		}
+		offers := func(model string) bool {
+			return slices.ContainsFunc(providers, func(p store.Provider) bool {
+				return p.Offers(model) && len(p.WorkerIDs) > 0 && (s.PinnedWorkerID == "" || slices.Contains(p.WorkerIDs, s.PinnedWorkerID))
+			})
+		}
+		if in.Kind == store.InputUser {
+			model := s.Model
+			if in.Model != nil {
+				model = *in.Model
+			}
+			if !offers(model) {
+				return store.ErrModelQueueFull
+			}
+			if model != s.Model && !offers(s.Model) && ordinary < store.MaxOpenInputs {
+				limit += store.MaxNoteOverflow
+			}
+		} else if !offers(s.Model) {
+			limit--
+		}
+	}
+	if open >= limit {
+		return fmt.Errorf("%w: %d inputs not yet persisted", store.ErrLimit, open)
+	}
+	return nil
+}
+
 // submitInput is SubmitInput inside a unit; in is already checked.
 func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmitted, error) {
 	var out store.InputSubmitted
@@ -98,7 +161,8 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 	switch {
 	case err == nil:
 		// A persisted input no longer has its text to compare.
-		if old.Kind != in.Kind || old.Note != in.Note || old.Deferred != in.Deferred || old.Priority != in.Priority ||
+		if !sameSelection(old.Model, in.Model) || !sameSelection(old.Effort, in.Effort) ||
+			old.Kind != in.Kind || old.Note != in.Note || old.Deferred != in.Deferred || old.Priority != in.Priority ||
 			(old.State != store.InputPersisted && old.Text != in.Text) {
 			return out, fmt.Errorf("%w: client message %q was submitted with other content", store.ErrExists, in.ClientMsgID)
 		}
@@ -112,27 +176,37 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 		// Deferred notes have their own bound (FoldDeferredNotes) and do
 		// not count here, so they never keep the user's input out.
 		if !in.Deferred {
-			var open int
-			if err := o.q.QueryRow(ctx, `SELECT COUNT(*) FROM session_inputs WHERE session_id = ? AND state <> 'persisted' AND deferred = 0`,
-				in.SessionID).Scan(&open); err != nil {
-				return out, mapErr(err)
+			if err := o.checkInputCapacity(ctx, s, in); err != nil {
+				return out, err
 			}
-			// A note may exceed the bound a little: one that told of
-			// problems must not wait behind inputs no turn takes while it
-			// waits.
-			if limit := store.MaxOpenInputs; open >= limit && (in.Kind != store.InputNote || open >= limit+store.MaxNoteOverflow) {
-				return out, fmt.Errorf("%w: %d inputs not yet persisted", store.ErrLimit, open)
+		}
+		if in.Model != nil && s.LeaseProviderID != "" {
+			p, err := o.GetProvider(ctx, s.UserID, s.LeaseProviderID, in.CreatedAt)
+			if err != nil {
+				return out, err
+			}
+			if !p.Offers(*in.Model) {
+				return out, store.ErrModelNotOffered
+			}
+		}
+		if in.Model != nil || in.Effort != nil {
+			if _, err := o.exec(ctx, `UPDATE session_inputs SET pending_model = coalesce(?, pending_model),
+				pending_effort = coalesce(?, pending_effort)
+				WHERE session_id = ? AND kind = 'user' AND state = 'pending' AND taken_at IS NULL`,
+				in.Model, in.Effort, in.SessionID); err != nil {
+				return out, err
 			}
 		}
 		if _, err := o.exec(ctx, `INSERT INTO session_inputs (input_id, session_id, client_msg_id, kind, text, priority,
-			state, created_at, note, deferred) VALUES (?,?,?,?,?,?,'pending',?,?,?)`, in.InputID, in.SessionID, in.ClientMsgID,
-			string(in.Kind), in.Text, string(in.Priority), in.CreatedAt, in.Note, in.Deferred); err != nil {
+			state, created_at, note, deferred, model, effort) VALUES (?,?,?,?,?,?,'pending',?,?,?,?,?)`, in.InputID, in.SessionID, in.ClientMsgID,
+			string(in.Kind), in.Text, string(in.Priority), in.CreatedAt, in.Note, in.Deferred, in.Model, in.Effort); err != nil {
 			return out, err
 		}
 		out.Created = true
 		// The user's answers are the user's activity too.
 		if in.Kind == store.InputUser || in.Kind == store.InputAnswer {
-			if _, err := o.exec(ctx, `UPDATE sessions SET last_activity_at = max(last_activity_at, ?) WHERE session_id = ?`, in.CreatedAt, in.SessionID); err != nil {
+			if _, err := o.exec(ctx, `UPDATE sessions SET last_activity_at = max(last_activity_at, ?),
+				model = coalesce(?, model), effort = coalesce(?, effort) WHERE session_id = ?`, in.CreatedAt, in.Model, in.Effort, in.SessionID); err != nil {
 				return out, err
 			}
 		}
@@ -238,7 +312,7 @@ func (o *ops) TakeInputs(ctx context.Context, f store.Fence) ([]store.Input, err
 				WHERE session_id = ?3 AND state = 'pending' AND deferred = 0))`, f.Epoch, f.Now, f.SessionID); err != nil {
 			return err
 		}
-		rows, err := tx.q.QueryContext(ctx, `SELECT `+inputCols+` FROM session_inputs
+		rows, err := tx.q.QueryContext(ctx, `SELECT `+deliveryCols+` FROM session_inputs
 			WHERE session_id = ? AND state = 'taken' AND taken_epoch = ? ORDER BY kind = 'note' DESC, created_at, input_id`, f.SessionID, f.Epoch)
 		if err != nil {
 			return mapErr(err)
