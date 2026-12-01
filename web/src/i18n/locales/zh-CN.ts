@@ -330,7 +330,6 @@ export const zhCN = {
         buttonLabel: "选择 {{worker}} 上 {{agent}} 的提供方",
         menuTitle: "{{agent}} 的提供方",
         none: "未选提供方",
-        noneHint: "请选择提供方：没有提供方时，这个工作节点不运行 {{agent}} 会话。",
         noProviders: "还没有 {{agent}} 的提供方，请先在下方的提供方中添加。",
         note: "从之后开始的会话起生效，进行中的会话不受影响。",
         chipLabel: "{{label}}，提供方 {{provider}}",

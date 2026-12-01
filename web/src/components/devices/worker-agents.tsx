@@ -442,10 +442,10 @@ function AgentItem({ worker, agent: a, alerts }: { worker: Worker; agent: Worker
         {(choosesProvider || side.some((action) => !shownAtOnce(action))) && (
           // Both folds at the chip's end together, also on a line of their own.
           <span className="ml-auto flex items-center">
-            {/* A fold of its own, out at once while no provider is chosen: the
-                button stays the same element when the first one is, so it
-                keeps focus and its request's state. */}
-            {choosesProvider && <Reveal shown={missingProvider}>{providerButton}</Reveal>}
+            {/* A fold of its own: the button stays the same element when the
+                first provider is chosen, so it keeps focus and its request's
+                state. */}
+            {choosesProvider && <Reveal>{providerButton}</Reveal>}
             {side.some((action) => !shownAtOnce(action)) && (
               <Reveal>{side.filter((action) => !shownAtOnce(action)).map(sideButton)}</Reveal>
             )}
@@ -659,9 +659,9 @@ function ProviderMenu({
               <Spinner className="size-3" aria-label={t("common.loading")} />
             </span>
           )}
-          <p className="max-w-60 px-2 pt-1 pb-1.5 text-xs text-muted-foreground">
-            {urgent ? t("devices.agents.provider.noneHint", { agent: name }) : t("devices.agents.provider.note")}
-          </p>
+          {!urgent && (
+            <p className="max-w-60 px-2 pt-1 pb-1.5 text-xs text-muted-foreground">{t("devices.agents.provider.note")}</p>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       {failure &&

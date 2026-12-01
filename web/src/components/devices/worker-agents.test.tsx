@@ -908,23 +908,24 @@ describe("a worker's provider", () => {
     expect(item("devbox").querySelector("[data-provider-name]")!.textContent).toBe("Anthropic")
   })
 
-  it("makes a wanted agent that never had a provider stand out, with Provider out at once", async () => {
+  it("makes a wanted agent that never had a provider stand out, with Provider folded like the other actions", async () => {
     // eric-win's Claude Code is installed (as it last reported), without a provider.
     await renderDevices(seedState(NOW))
     expect(fullLabel("eric-win")).toBe("Claude Code, installed, 2.1.3, no provider")
     expect(item("eric-win").querySelector("[data-no-provider]")!.textContent).toBe("No provider")
     expect(item("eric-win").querySelector("[data-agent-mark]")!.closest("div")!.className).toContain("border-amber")
     expect(item("devbox").querySelector("[data-agent-mark]")!.closest("div")!.className).not.toContain("border-amber")
-    expect(fold(providerButton("eric-win")!)).toBeNull()
+    expect(providerButton("eric-win")!.closest("[data-reveal]")!.getAttribute("data-reveal")).toBe("folded")
 
     const menu = await openMenu("eric-win")
     expect(menu.getAllByRole("menuitemradio").every((o) => o.getAttribute("aria-checked") === "false")).toBe(true)
-    expect(menu.getByText("Choose a provider: without one, this worker runs no Claude Code sessions.")).toBeTruthy()
+    // No note under the list while none is chosen.
+    expect(menu.queryByText("Applies to sessions started from now on; running ones keep theirs.")).toBeNull()
     fireEvent.click(menu.getByRole("menuitemradio", { name: "Anthropic" }))
     await advance(50)
     expect(item("eric-win").querySelector("[data-no-provider]")).toBeNull()
     expect(fullLabel("eric-win")).toBe("Claude Code, installed, 2.1.3, provider Anthropic")
-    expect(fold(providerButton("eric-win")!)).not.toBeNull()
+    expect(providerButton("eric-win")!.closest("[data-reveal]")!.getAttribute("data-reveal")).toBe("folded")
   })
 
   it("keeps focus on the Provider button once a first provider is chosen, and lists the worker under it at once", async () => {

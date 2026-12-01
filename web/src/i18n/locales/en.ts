@@ -328,7 +328,6 @@ export const en = {
         buttonLabel: "Choose the provider of {{agent}} on {{worker}}",
         menuTitle: "Provider of {{agent}}",
         none: "No provider",
-        noneHint: "Choose a provider: without one, this worker runs no {{agent}} sessions.",
         noProviders: "No {{agent}} providers yet. Add one under Providers below.",
         note: "Applies to sessions started from now on; running ones keep theirs.",
         chipLabel: "{{label}}, provider {{provider}}",
