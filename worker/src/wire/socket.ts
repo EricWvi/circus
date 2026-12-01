@@ -85,27 +85,31 @@ type SocketInternals = {
   };
 };
 
+export const linkSocketLimits = {
+  perMessageDeflate: false,
+  allowSynchronousEvents: false,
+  maxBufferedChunks: 65_536,
+  maxFragments: 64,
+  maxPendingAutoPongs: 16,
+};
+
+export function dialWorkerSocket(url: URL, token: string, ca: Buffer | undefined, maxPayload: number, signal: AbortSignal): LinkSocket {
+  const opts: SocketOptions = {
+    ...linkSocketLimits,
+    headers: { Authorization: "Bearer " + token },
+    followRedirects: false,
+    maxPayload,
+    // The ws types describe a synchronous net factory. Node also supports
+    // the async HTTP callback used above when no agent is configured.
+    ...(url.protocol === "ws:"
+      ? { createConnection: connectLoopback(signal) }
+      : { agent: false, minVersion: "TLSv1.2", rejectUnauthorized: true, ca }),
+  };
+  return new LinkSocket(url, opts as ClientOptions);
+}
+
 export class LinkSocket extends WebSocket {
   rejectClose?: (code: number | undefined) => boolean;
-
-  constructor(url: URL, token: string, ca: Buffer | undefined, maxPayload: number, signal: AbortSignal) {
-    const opts: SocketOptions = {
-      headers: { Authorization: "Bearer " + token },
-      perMessageDeflate: false,
-      followRedirects: false,
-      allowSynchronousEvents: false,
-      maxBufferedChunks: 65_536,
-      maxFragments: 64,
-      maxPendingAutoPongs: 16,
-      maxPayload,
-      // The ws types describe a synchronous net factory. Node also supports
-      // the async HTTP callback used above when no agent is configured.
-      ...(url.protocol === "ws:"
-        ? { createConnection: connectLoopback(signal) }
-        : { agent: false, minVersion: "TLSv1.2", rejectUnauthorized: true, ca }),
-    };
-    super(url, opts as ClientOptions);
-  }
 
   get cleanEOF(): boolean {
     // ws reports both a TCP FIN and a reset as 1006. A FIN is graceful only

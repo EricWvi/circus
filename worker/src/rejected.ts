@@ -26,8 +26,8 @@ export interface RemovalOutcome {
 
 /**
  * When the control plane proved it revoked this worker's own identity (a
- * 403 with Circus-Auth: revoked naming `credential`'s principal; never an
- * unknown credential's refusal, a network failure or a refused Hello), asks
+ * 403 with Circus-Auth: revoked or an authenticated Revoke RPC naming
+ * `credential`'s principal), asks
  * circus to clean up: `circus internal worker-rejected`, from CIRCUS_BIN or
  * circus on PATH. Run as the installed service (SERVICE_FLAG), circus
  * removes the worker service and the credential file; run in the

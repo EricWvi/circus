@@ -12,6 +12,7 @@ import (
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
 	"github.com/EricWvi/circus/internal/controlplane/ledgerslots"
 	"github.com/EricWvi/circus/internal/controlplane/ledgersnaps"
+	"github.com/EricWvi/circus/internal/controlplane/machinedial"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/controlplane/updates"
 	"github.com/EricWvi/circus/internal/controlplane/workerlink"
@@ -113,6 +114,7 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 		_ = r.Close(ctx)
 		return err
 	}
+	s.dialer = machinedial.New(s.st, s.authn, s.secrets, g.ServeConn, w.ServeConn, s.logger)
 	s.workspaces = workspaces.New(workspaces.Config{
 		Store: s.st, Clock: clk, Submit: workspaces.SubmitThrough(r), Supports: g.Supports,
 		Cancel: r.Cancel, StopJobs: r.StopSessionJobs, Bus: bus, Waker: svc, Logger: s.logger,
@@ -159,7 +161,8 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 				workspaceErr = errors.Join(workspaceErr, ctx.Err())
 			}
 		}
-		return errors.Join(workspaceErr, closeCallPlane(ctx, workerSide{w, svc}, g, r, s.stopBg, s.timersDone))
+		callErr := closeCallPlane(ctx, workerSide{w, svc}, g, r, s.stopBg, s.timersDone)
+		return errors.Join(workspaceErr, callErr, s.dialer.Close(ctx))
 	}
 	s.hooks = append(s.hooks, shutdownHook{"call plane", s.closeCalls})
 	return nil

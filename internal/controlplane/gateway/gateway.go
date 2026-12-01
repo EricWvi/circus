@@ -126,6 +126,9 @@ type Hooks interface {
 // Handler serves /v1/link/daemon and owns local sockets.
 type Handler interface {
 	http.Handler
+	// ServeConn takes ownership of a dialed, upgraded daemon socket.
+	// report receives the setup result once; ServeConn returns after disconnect.
+	ServeConn(context.Context, auth.Principal, wire.Conn, func(error))
 	// Deliver sends m to the exact connection generation t. It returns
 	// ErrNoRoute when t is not the device's current, live generation, and
 	// preserves wire.Link.Send errors such as wire.ErrBusy. Success means

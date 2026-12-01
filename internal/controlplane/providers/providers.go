@@ -109,11 +109,15 @@ func (b *Box) Seal(providerID string, s Secrets) ([]byte, error) {
 		return nil, errors.New("providers: encode secrets")
 	}
 	defer clear(plain)
+	return b.seal(providerID, plain)
+}
+
+func (b *Box) seal(scope string, plain []byte) ([]byte, error) {
 	out := make([]byte, nonceBytes, nonceBytes+len(plain)+b.aead.Overhead())
 	if _, err := rand.Read(out); err != nil {
 		return nil, err
 	}
-	out = b.aead.Seal(out, out[:nonceBytes], plain, []byte(providerID))
+	out = b.aead.Seal(out, out[:nonceBytes], plain, []byte(scope))
 	if len(out) > store.MaxProviderSecretsBytes {
 		return nil, errors.New("providers: secrets too large")
 	}
@@ -123,12 +127,9 @@ func (b *Box) Seal(providerID string, s Secrets) ([]byte, error) {
 // Open decrypts the secrets sealed for providerID; ErrUnreadable when they
 // do not open with this key or under this id.
 func (b *Box) Open(providerID string, sealed []byte) (Secrets, error) {
-	if b == nil || len(sealed) < nonceBytes+b.aead.Overhead() {
-		return Secrets{}, ErrUnreadable
-	}
-	plain, err := b.aead.Open(nil, sealed[:nonceBytes], sealed[nonceBytes:], []byte(providerID))
+	plain, err := b.open(providerID, sealed)
 	if err != nil {
-		return Secrets{}, ErrUnreadable
+		return Secrets{}, err
 	}
 	defer clear(plain)
 	var s Secrets
@@ -136,6 +137,34 @@ func (b *Box) Open(providerID string, sealed []byte) (Secrets, error) {
 		return Secrets{}, ErrUnreadable
 	}
 	return s, nil
+}
+
+func (b *Box) open(scope string, sealed []byte) ([]byte, error) {
+	if b == nil || len(sealed) < nonceBytes+b.aead.Overhead() {
+		return nil, ErrUnreadable
+	}
+	plain, err := b.aead.Open(nil, sealed[:nonceBytes], sealed[nonceBytes:], []byte(scope))
+	if err != nil {
+		return nil, ErrUnreadable
+	}
+	return plain, nil
+}
+
+// SealDialToken encrypts a listener bearer, scoped to its principal.
+func (b *Box) SealDialToken(principalID, token string) ([]byte, error) {
+	plain := []byte(token)
+	defer clear(plain)
+	return b.seal("dial:"+principalID, plain)
+}
+
+// OpenDialToken decrypts a listener bearer scoped to its principal.
+func (b *Box) OpenDialToken(principalID string, sealed []byte) (string, error) {
+	plain, err := b.open("dial:"+principalID, sealed)
+	if err != nil {
+		return "", err
+	}
+	defer clear(plain)
+	return string(plain), nil
 }
 
 // OpenProvider opens p's secrets and checks that they hold a value for

@@ -415,6 +415,42 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if principal.Listen {
+		auth.RejectLink(w, "invalid principal for incoming link", http.StatusUnauthorized)
+		return
+	}
+	release, reason := h.reserve(cancel, principal)
+	if release == nil {
+		http.Error(w, reason, http.StatusServiceUnavailable)
+		return
+	}
+	defer release()
+	conn, err := wire.AcceptWebSocket(w, r, nil)
+	if err != nil {
+		return
+	}
+	h.serve(ctx, cancel, principal, conn, func(error) {})
+}
+
+// ServeConn takes ownership of a dialed, upgraded worker socket. It reports
+// the setup result once and returns after disconnect.
+func (h *Handler) ServeConn(ctx context.Context, principal auth.Principal, conn wire.Conn, report func(error)) {
+	defer conn.Close()
+	once := sync.Once{}
+	ready := func(err error) { once.Do(func() { report(err) }) }
+	defer ready(errors.New("worker link closed during setup"))
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	release, reason := h.reserve(cancel, principal)
+	if release == nil {
+		ready(errors.New(reason))
+		return
+	}
+	defer release()
+	h.serve(ctx, cancel, principal, conn, ready)
+}
+
+func (h *Handler) reserve(cancel context.CancelFunc, principal auth.Principal) (func(), string) {
 	// Authentication is deliberately outside the bounded peer set: invalid
 	// credentials cannot occupy every connection slot. Authenticated handshakes
 	// count until they finish, so they cannot accumulate without bound.
@@ -438,23 +474,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case sameUser >= maxPerUser:
 			reason = "too many worker links for this user; retry after one closes"
 		}
-		http.Error(w, reason, http.StatusServiceUnavailable)
-		return
+		return nil, reason
 	}
 	h.peers[p] = struct{}{}
 	h.mu.Unlock()
-	defer func() {
+	return func() {
 		cancel()
 		h.mu.Lock()
 		delete(h.peers, p)
 		close(h.changed)
 		h.changed = make(chan struct{})
 		h.mu.Unlock()
-	}()
-	conn, err := wire.AcceptWebSocket(w, r, nil)
-	if err != nil {
-		return
-	}
+	}, ""
+}
+
+func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principal auth.Principal, conn wire.Conn, ready func(error)) {
 	defer conn.Close()
 	abortDone := make(chan struct{})
 	go func() { defer close(abortDone); <-ctx.Done(); _ = conn.Close() }()
@@ -480,10 +514,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 	finish()
 	if err != nil {
+		ready(err)
 		return
 	}
 	link, err := wire.New(conn, wire.WorkerControlSide, opts)
 	if err != nil {
+		ready(err)
 		return
 	}
 	defer link.Close()
@@ -504,11 +540,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}})
 		if err != nil {
 			h.cfg.Logger.WarnContext(ctx, "worker connection refused", "error", err)
+			ready(err)
 			return
 		}
 		defer sc.Close()
 	}
 	auth.RefreshHelloMetadata(ctx, &h.metadataUpdates, h.cfg.MetadataStore, h.cfg.Logger, principal, hello)
+	ready(nil)
 	ops := newOperations(maxOperations)
 	// protocolError closes the link for a client that broke the request-ID
 	// or operation-cap rules; the client cannot be answered in band.

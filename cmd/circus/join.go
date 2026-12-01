@@ -26,6 +26,7 @@ import (
 )
 
 const joinUsage = `usage: circus join [-|<link>] [--role daemon|worker|both] [--name NAME] [--ca-file FILE] [--force]
+       circus join --listen [--role daemon|worker|both] [--daemon-listen ADDR] [--worker-listen ADDR] [--force]
 
 Use a link issued through the Web API or by "circus server enroll-token create":
 https://host:port/join#<token> enrolls one role (daemon unless --role worker),
@@ -110,10 +111,24 @@ func joinCommand(args []string, in io.Reader, out, errOut io.Writer) error {
 	roleFlag := fs.String("role", "", "role to enroll: daemon, worker or both (default: what the link holds; daemon for a one-token link)")
 	name := fs.String("name", "", "identity name (default: this host's name)")
 	caFile := fs.String("ca-file", "", "PEM CA bundle that verifies the control plane instead of the system roots")
+	listen := fs.Bool("listen", false, "prepare listen-mode credentials for pairing in the Web UI")
+	daemonListen := fs.String("daemon-listen", ":28286", "daemon listen address")
+	workerListen := fs.String("worker-listen", ":28287", "worker listen address")
 	force := fs.Bool("force", false, "replace existing credential files")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
+	}
+	provided := make(map[string]bool)
+	fs.Visit(func(f *flag.Flag) { provided[f.Name] = true })
+	if *listen {
+		if len(pos) != 0 || provided["name"] || provided["ca-file"] {
+			return errors.New("--listen takes no enrollment link, --name or --ca-file")
+		}
+		return joinListen(*roleFlag, *daemonListen, *workerListen, *force, out, errOut)
+	}
+	if provided["daemon-listen"] || provided["worker-listen"] {
+		return errors.New("--daemon-listen and --worker-listen require --listen")
 	}
 	var raw string
 	switch {

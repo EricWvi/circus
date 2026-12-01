@@ -194,40 +194,13 @@ type Enrollment struct {
 // administrator's revocation cuts it: new connections are refused at once
 // and live ones end at their next credential check.
 func Enroll(ctx context.Context, st store.Store, req EnrollRequest, now time.Time) (Enrollment, error) {
-	if !req.Kind.Valid() {
-		return Enrollment{}, fmt.Errorf("%w: unknown role %q", ErrInvalidRequest, req.Kind)
-	}
-	if req.Name != "" {
-		if err := ValidateName(req.Name); err != nil {
-			return Enrollment{}, err
-		}
-	}
-	if req.MachineID == "" {
-		return Enrollment{}, fmt.Errorf("%w: machine id is required", ErrInvalidRequest)
-	}
-	if len(req.MachineID) > store.MaxMachineIDBytes {
-		return Enrollment{}, fmt.Errorf("%w: machine id longer than %d bytes", ErrInvalidRequest, store.MaxMachineIDBytes)
-	}
-	for field, v := range map[string]string{
-		"hostname": req.Hostname, "os": req.OS,
-		"arch": req.Arch, "client version": req.ClientVersion,
-	} {
-		if len(v) > maxFieldLen {
-			return Enrollment{}, fmt.Errorf("%w: %s longer than %d bytes", ErrInvalidRequest, field, maxFieldLen)
-		}
+	if err := validateEnrollment(req); err != nil {
+		return Enrollment{}, err
 	}
 	if !WellFormed(req.Token) {
 		return Enrollment{}, ErrEnrollRejected
 	}
-	identityID, err := newID()
-	if err != nil {
-		return Enrollment{}, err
-	}
-	credID, err := newID()
-	if err != nil {
-		return Enrollment{}, err
-	}
-	longTerm, err := NewToken()
+	credentials, err := NewEnrollmentCredentials()
 	if err != nil {
 		return Enrollment{}, err
 	}
@@ -245,50 +218,8 @@ func Enroll(ctx context.Context, st store.Store, req EnrollRequest, now time.Tim
 		if !sameHash(tok.TokenHash, hash) || !slices.Contains(tok.Kinds, req.Kind) {
 			return ErrEnrollRejected
 		}
-		name := req.Name
-		var replaced store.Identity
-		var n int
-		if tok.ReplaceID != "" {
-			if replaced, n, err = replace(ctx, tx, req, tok, now); err != nil {
-				return err
-			}
-			name = replaced.Name
-		} else if name == "" {
-			name = DefaultName(req.Hostname)
-			if err := ValidateName(name); err != nil {
-				return err
-			}
-		}
-		if err := CheckIdentityLimit(ctx, tx, tok.UserID, req.Kind); err != nil {
-			return err
-		}
-		id := store.Identity{
-			Kind: req.Kind, ID: identityID, UserID: tok.UserID, Name: name,
-			MachineID: req.MachineID, OS: req.OS, Arch: req.Arch, Hostname: req.Hostname,
-			ClientVersion: req.ClientVersion, CreatedAt: at,
-		}
-		if err := tx.CreateIdentity(ctx, id); err != nil {
-			if errors.Is(err, store.ErrExists) {
-				held := name
-				if h, err := tx.GetIdentityByName(ctx, req.Kind, tok.UserID, name); err == nil {
-					held = h.Name
-				}
-				return fmt.Errorf("%w: a %s named %q already exists", ErrNameTaken, RoleName(req.Kind), held)
-			}
-			return err
-		}
-		cred := store.Credential{ID: credID, Kind: req.Kind, PrincipalID: identityID, TokenHash: HashToken(longTerm), CreatedAt: at}
-		if err := tx.CreateCredential(ctx, cred); err != nil {
-			return err
-		}
-		// A rejoin from another machine leaves the replaced one's.
-		if replaced.ID != "" {
-			if err := ForgetMachine(ctx, tx, replaced.UserID, replaced.MachineID); err != nil {
-				return err
-			}
-		}
-		out = Enrollment{Identity: id, CredentialID: credID, Token: longTerm, Replaced: replaced, ReplacedCredentials: n}
-		return nil
+		out, err = createEnrollment(ctx, tx, req, tok.UserID, tok.ReplaceID, credentials, "", nil, now)
+		return err
 	})
 	if err != nil {
 		return Enrollment{}, err
@@ -296,36 +227,145 @@ func Enroll(ctx context.Context, st store.Store, req EnrollRequest, now time.Tim
 	return out, nil
 }
 
-// replace revokes the identity a rejoin token tok replaces, after checking
-// that it is still live and tok's user's, that req names no other name and
-// that it is offline; it returns the identity as it was and how many
-// credentials the revocation revoked.
-func replace(ctx context.Context, tx store.Ops, req EnrollRequest, tok store.EnrollToken, now time.Time) (store.Identity, int, error) {
-	target, err := liveIdentity(ctx, tx, req.Kind, tok.UserID, tok.ReplaceID)
+// EnrollmentCredentials are generated before a machine is paired and saved
+// only when its reported facts can be enrolled.
+type EnrollmentCredentials struct {
+	PrincipalID string
+	Token       string
+}
+
+func NewEnrollmentCredentials() (EnrollmentCredentials, error) {
+	id, err := newID()
+	if err != nil {
+		return EnrollmentCredentials{}, err
+	}
+	token, err := NewToken()
+	return EnrollmentCredentials{PrincipalID: id, Token: token}, err
+}
+
+// EnrollListening creates an identity paired through the machine's listener.
+func EnrollListening(ctx context.Context, st store.Store, req EnrollRequest, userID, replaceID string, credentials EnrollmentCredentials, address string, sealed []byte, now time.Time) (Enrollment, error) {
+	if err := validateEnrollment(req); err != nil {
+		return Enrollment{}, err
+	}
+	var out Enrollment
+	err := st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+		var err error
+		out, err = createEnrollment(ctx, tx, req, userID, replaceID, credentials, address, sealed, now)
+		return err
+	})
+	if err != nil {
+		return Enrollment{}, err
+	}
+	return out, nil
+}
+
+func validateEnrollment(req EnrollRequest) error {
+	if !req.Kind.Valid() {
+		return fmt.Errorf("%w: unknown role %q", ErrInvalidRequest, req.Kind)
+	}
+	if req.Name != "" {
+		if err := ValidateName(req.Name); err != nil {
+			return err
+		}
+	}
+	if req.MachineID == "" {
+		return fmt.Errorf("%w: machine id is required", ErrInvalidRequest)
+	}
+	if len(req.MachineID) > store.MaxMachineIDBytes {
+		return fmt.Errorf("%w: machine id longer than %d bytes", ErrInvalidRequest, store.MaxMachineIDBytes)
+	}
+	for field, v := range map[string]string{
+		"hostname": req.Hostname, "os": req.OS,
+		"arch": req.Arch, "client version": req.ClientVersion,
+	} {
+		if len(v) > maxFieldLen {
+			return fmt.Errorf("%w: %s longer than %d bytes", ErrInvalidRequest, field, maxFieldLen)
+		}
+	}
+	return nil
+}
+
+func createEnrollment(ctx context.Context, tx store.Ops, req EnrollRequest, userID, replaceID string, credentials EnrollmentCredentials, address string, sealed []byte, now time.Time) (Enrollment, error) {
+	credID, err := newID()
+	if err != nil {
+		return Enrollment{}, err
+	}
+	at := now.UnixMilli()
+	name := req.Name
+	var replaced store.Identity
+	var n int
+	if replaceID != "" {
+		replaced, err = CheckReplacement(ctx, tx, req.Kind, userID, replaceID, req.Name, req.Online)
+		if err != nil {
+			return Enrollment{}, err
+		}
+		n, err = revokeIn(ctx, tx, req.Kind, replaced.ID, now)
+		if err != nil {
+			return Enrollment{}, err
+		}
+		name = replaced.Name
+	} else if name == "" {
+		name = DefaultName(req.Hostname)
+		if err := ValidateName(name); err != nil {
+			return Enrollment{}, err
+		}
+	}
+	if err := CheckIdentityLimit(ctx, tx, userID, req.Kind); err != nil {
+		return Enrollment{}, err
+	}
+	id := store.Identity{
+		Kind: req.Kind, ID: credentials.PrincipalID, UserID: userID, Name: name,
+		MachineID: req.MachineID, OS: req.OS, Arch: req.Arch, Hostname: req.Hostname,
+		ClientVersion: req.ClientVersion, CreatedAt: at, DialAddress: address, DialToken: sealed,
+	}
+	if err := tx.CreateIdentity(ctx, id); err != nil {
+		if errors.Is(err, store.ErrExists) {
+			held := name
+			if h, err := tx.GetIdentityByName(ctx, req.Kind, userID, name); err == nil {
+				held = h.Name
+			}
+			return Enrollment{}, fmt.Errorf("%w: a %s named %q already exists", ErrNameTaken, RoleName(req.Kind), held)
+		}
+		return Enrollment{}, err
+	}
+	cred := store.Credential{ID: credID, Kind: req.Kind, PrincipalID: credentials.PrincipalID, TokenHash: HashToken(credentials.Token), CreatedAt: at}
+	if err := tx.CreateCredential(ctx, cred); err != nil {
+		return Enrollment{}, err
+	}
+	// A rejoin from another machine leaves the replaced one's.
+	if replaced.ID != "" {
+		if err := ForgetMachine(ctx, tx, replaced.UserID, replaced.MachineID); err != nil {
+			return Enrollment{}, err
+		}
+	}
+	return Enrollment{Identity: id, CredentialID: credID, Token: credentials.Token, Replaced: replaced, ReplacedCredentials: n}, nil
+}
+
+// CheckReplacement checks that a replacement target is live, owned by the
+// caller, and offline. Recheck in the transaction that actually replaces it.
+func CheckReplacement(ctx context.Context, ops store.Ops, kind store.PrincipalKind, userID, id, name string, check OnlineFunc) (store.Identity, error) {
+	target, err := liveIdentity(ctx, ops, kind, userID, id)
 	if errors.Is(err, ErrNoSuchIdentity) {
-		return store.Identity{}, 0, fmt.Errorf("%w: it was deleted since the link was issued; ask for a new link", ErrReplaceGone)
+		return store.Identity{}, fmt.Errorf("%w: it was deleted since the link was issued; ask for a new link", ErrReplaceGone)
 	}
 	if err != nil {
-		return store.Identity{}, 0, err
+		return store.Identity{}, err
 	}
-	if req.Name != "" && store.IdentityNameKey(req.Name) != store.IdentityNameKey(target.Name) {
-		return store.Identity{}, 0, fmt.Errorf("%w: this link rejoins as %s %q, which keeps its name; join without --name, or with --name %s",
-			ErrInvalidRequest, RoleName(req.Kind), target.Name, target.Name)
+	if name != "" && store.IdentityNameKey(name) != store.IdentityNameKey(target.Name) {
+		return store.Identity{}, fmt.Errorf("%w: this link rejoins as %s %q, which keeps its name; join without --name, or with --name %s",
+			ErrInvalidRequest, RoleName(kind), target.Name, target.Name)
 	}
 	online := true
-	if req.Online != nil {
-		if online, err = req.Online(ctx, req.Kind, tok.UserID, target.ID); err != nil {
-			return store.Identity{}, 0, fmt.Errorf("auth: check whether %s %s is online: %w", RoleName(req.Kind), target.ID, err)
+	if check != nil {
+		if online, err = check(ctx, kind, userID, target.ID); err != nil {
+			return store.Identity{}, fmt.Errorf("auth: check whether %s %s is online: %w", RoleName(kind), target.ID, err)
 		}
 	}
 	if online {
-		return store.Identity{}, 0, fmt.Errorf("%w: %s %q (%s) is connected now", ErrReplaceOnline, RoleName(req.Kind), target.Name, target.ID)
+		return store.Identity{}, fmt.Errorf("%w: %s %q (%s) is connected now", ErrReplaceOnline, RoleName(kind), target.Name, target.ID)
 	}
-	n, err := revokeIn(ctx, tx, req.Kind, target.ID, now)
-	if err != nil {
-		return store.Identity{}, 0, err
-	}
-	return target, n, nil
+	return target, nil
 }
 
 // RoleName returns the user-facing role of a kind: "daemon" for a device

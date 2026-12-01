@@ -43,11 +43,13 @@ func (s *Service) ListDevices(ctx context.Context, _ *connect.Request[circusv1.L
 			lastSeen = now
 		}
 		mach := machines[d.MachineID]
+		problem, detail := dialStatus(d, online[d.ID])
 		out.Devices = append(out.Devices, &circusv1.Device{
 			Name: d.Name, Online: online[d.ID], LastSeenUnixMs: lastSeen,
 			Os: d.OS, Arch: d.Arch, Version: d.ClientVersion, DeviceId: d.ID,
 			UpdateVersion: s.offer(d, mach), Update: machineUpdateProto(mach.Update),
 			MachineKey: d.MachineID, Hostname: d.Hostname,
+			DialAddress: d.DialAddress, DialProblem: problem, DialDetail: detail,
 		})
 	}
 	return connect.NewResponse(out), nil
@@ -194,11 +196,12 @@ func (s *Service) workerMessage(w store.Identity, online bool, byMachine map[str
 	if w.MachineID != "" {
 		local = byMachine[w.MachineID]
 	}
+	problem, detail := dialStatus(w, online)
 	out := &circusv1.Worker{
 		WorkerId: w.ID, Name: w.Name, Online: online, LastSeenUnixMs: lastSeen,
 		Os: w.OS, Arch: w.Arch, Hostname: w.Hostname, Version: w.ClientVersion, LocalDevices: local,
 		Integrator: w.Integrator, UpdateVersion: s.offer(w, mach), Update: machineUpdateProto(mach.Update),
-		MachineKey: w.MachineID,
+		MachineKey: w.MachineID, DialAddress: w.DialAddress, DialProblem: problem, DialDetail: detail,
 	}
 	for _, a := range agents {
 		out.Agents = append(out.Agents, sessions.WorkerAgentProto(a))
@@ -339,6 +342,10 @@ func (s *Service) deleteIdentity(ctx context.Context, kind store.PrincipalKind, 
 	}
 	if err != nil {
 		return s.internal(ctx, "delete "+auth.AdminNoun(kind), err)
+	}
+	if s.dialer != nil && ident.DialAddress != "" {
+		s.dialer.Stop(kind, id)
+		s.dialer.Revoke(ident)
 	}
 	s.logger.InfoContext(ctx, "identity deleted", "kind", kind, "principal_id", ident.ID, "name", ident.Name,
 		"user_id", u.ID, "revoked_credentials", n)

@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+package circus.v1;
+
+import "circus/v1/enroll.proto";
+
+option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
+
+// Listen mode (D120): the control plane dials a daemon or worker instead of
+// the daemon or worker dialing the control plane. The choice is made per
+// identity when it joins; everything after the WebSocket is up is unchanged.
+//
+// The machine side. `circus join --listen <port>` (daemon default 28286,
+// worker default 28287) never contacts the control plane: it writes a
+// pending credential holding the listen address and a pairing token it
+// generates, and prints the token for the user to type into the Web. For
+// role both one pairing token serves both roles. The installed service (or
+// `circus daemon` in the foreground) then listens on plain HTTP; https is a
+// reverse proxy the deployer puts in front. The listener serves exactly:
+//
+//   - ListenerService below (Connect RPC, unary POST).
+//   - GET /v1/link/daemon or /v1/link/worker (the listener's own role only):
+//     the link's WebSocket upgrade, `Authorization: Bearer <long-term
+//     token>`. A token that does not match the credential, or a credential
+//     that is still pending, gets 401 with `Circus-Auth: rejected`. While a
+//     link is open every new upgrade gets 409 with `Circus-Link: busy`
+//     (never superseding the open one). After the upgrade the machine sends
+//     Hello and the control plane answers Welcome exactly as when the
+//     machine dials (link.proto); the machine checks Welcome.principal_id
+//     against its credential as today.
+//
+// Tokens are compared in constant time. The long-term token is shared: the
+// machine keeps it in its credential file as today, and the control plane
+// keeps it encrypted (AES-GCM, as provider secrets) to present on every
+// dial, instead of keeping only its hash.
+//
+// The control plane side. For each listen-mode identity it keeps one dial
+// loop: dial, run the link, back off (500 ms doubling to 30 s, jittered,
+// reset after a link that lasted 60 s), dial again. Dials go through the
+// proxy environment variables (HTTPS_PROXY, HTTP_PROXY, NO_PROXY) like the
+// control plane's other outbound requests. The last failure is kept for the
+// Web as a DialProblem (machine.proto). No backward compatibility: every
+// component is assumed to be the current build.
+service ListenerService {
+  // Pair enrolls the listening identity into the caller's account. Called
+  // by the control plane for MachineService.ConnectMachine with
+  // `Authorization: Bearer <pairing token>`.
+  //
+  // The machine checks the token and that role is the listener's own role
+  // (UNAUTHENTICATED for a wrong token, INVALID_ARGUMENT for another role),
+  // saves principal_id and long_term_token into its credential file
+  // atomically and answers with its facts. It keeps accepting Pair with the
+  // same pairing token, each call replacing the saved identity, until the
+  // first link upgrade authenticated with the saved long-term token: then
+  // the pairing token is dropped and later Pair calls get
+  // FAILED_PRECONDITION ("already paired"). So a control plane that fails
+  // after Pair (a name already taken, a crash before its transaction
+  // commits) can be retried with the same pairing token.
+  rpc Pair(PairRequest) returns (PairResponse);
+  // Revoke tells the machine that its identity was deleted on the control
+  // plane, as `Circus-Auth: revoked` does for a dialing machine. Called
+  // best-effort (one attempt, short timeout) after DeleteDevice or
+  // DeleteWorker commits, with `Authorization: Bearer <long-term token>`.
+  // UNAUTHENTICATED when the token does not match the credential (for
+  // example the machine was paired again since). On success the machine
+  // answers first, then closes any open link and removes its credential
+  // (and, as an installed service, the service) exactly as the dialing
+  // daemon and worker do for a revoked credential.
+  rpc Revoke(RevokeRequest) returns (RevokeResponse);
+}
+
+message PairRequest {
+  // ROLE_DAEMON or ROLE_WORKER: the role the control plane means to pair.
+  Role role = 1;
+  // The identity the control plane is about to create, and its credential.
+  string principal_id = 2;
+  string long_term_token = 3;
+}
+
+// PairResponse carries what EnrollRequest carries for a dialing machine.
+message PairResponse {
+  string hostname = 1;
+  // Hash of the platform machine identifier, shared by roles on one machine.
+  string machine_id = 2;
+  string os = 3;
+  string arch = 4;
+  string client_version = 5;
+}
+
+message RevokeRequest {
+  // The revoked identity: the machine checks it against its credential
+  // (FAILED_PRECONDITION when it differs) before cleaning up.
+  string principal_id = 1;
+}
+message RevokeResponse {}

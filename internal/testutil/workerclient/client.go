@@ -108,6 +108,17 @@ func Dial(ctx context.Context, o Options) (*Client, error) {
 		}
 		return nil, err
 	}
+	return handshake(hctx, conn, o)
+}
+
+// Accept runs the worker handshake over an already upgraded WebSocket.
+func Accept(ctx context.Context, conn wire.Conn, o Options) (*Client, error) {
+	hctx, cancel := context.WithTimeout(ctx, wire.HelloTimeout)
+	defer cancel()
+	return handshake(hctx, conn, o)
+}
+
+func handshake(hctx context.Context, conn wire.Conn, o Options) (*Client, error) {
 	version := o.ClientVersion
 	if version == "" {
 		version = "test"

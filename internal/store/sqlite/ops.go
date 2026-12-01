@@ -209,7 +209,7 @@ func identityTable(kind store.PrincipalKind) (string, error) {
 }
 
 const identityCols = `id, user_id, name, machine_id, os, arch, hostname, client_version,
-	current_boot_id, last_connected_at, last_disconnected_at, created_at, deleted_at`
+	current_boot_id, last_connected_at, last_disconnected_at, created_at, deleted_at, dial_address, dial_token, dial_problem, dial_detail`
 
 // selectIdentityCols reads identityCols and the integrator grant, which
 // only workers have.
@@ -225,7 +225,7 @@ func scanIdentity(s scanner, kind store.PrincipalKind) (store.Identity, error) {
 	err := s.Scan(&id.ID, &id.UserID, &id.Name, &id.MachineID,
 		nullStr{&id.OS}, nullStr{&id.Arch}, nullStr{&id.Hostname}, nullStr{&id.ClientVersion},
 		nullStr{&id.CurrentBootID}, nullInt{&id.LastConnectedAt}, nullInt{&id.LastDisconnectedAt},
-		&id.CreatedAt, nullInt{&id.DeletedAt}, &id.Integrator)
+		&id.CreatedAt, nullInt{&id.DeletedAt}, &id.DialAddress, &id.DialToken, &id.DialProblem, &id.DialDetail, &id.Integrator)
 	return id, mapErr(err)
 }
 
@@ -237,11 +237,11 @@ func (o *ops) CreateIdentity(ctx context.Context, id store.Identity) error {
 	if id.ID == "" || id.UserID == "" || id.Name == "" || id.MachineID == "" {
 		return invalid("identity needs id, user id, name and machine id")
 	}
-	_, err = o.exec(ctx, `INSERT INTO `+table+` (`+identityCols+`, name_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err = o.exec(ctx, `INSERT INTO `+table+` (`+identityCols+`, name_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		id.ID, id.UserID, id.Name, id.MachineID,
 		nstr(id.OS), nstr(id.Arch), nstr(id.Hostname), nstr(id.ClientVersion),
 		nstr(id.CurrentBootID), nint(id.LastConnectedAt), nint(id.LastDisconnectedAt),
-		id.CreatedAt, nint(id.DeletedAt), store.IdentityNameKey(id.Name))
+		id.CreatedAt, nint(id.DeletedAt), id.DialAddress, id.DialToken, id.DialProblem, id.DialDetail, store.IdentityNameKey(id.Name))
 	return err
 }
 
@@ -388,7 +388,7 @@ func (o *ops) DeleteIdentity(ctx context.Context, kind store.PrincipalKind, id s
 		if was != 0 {
 			return nil
 		}
-		if _, err := tx.exec(ctx, `UPDATE `+table+` SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL`, at, id); err != nil {
+		if _, err := tx.exec(ctx, `UPDATE `+table+` SET deleted_at = ?, dial_token = NULL WHERE id = ? AND deleted_at IS NULL`, at, id); err != nil {
 			return err
 		}
 		if kind == store.KindWorker {

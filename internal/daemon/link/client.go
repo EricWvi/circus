@@ -198,12 +198,17 @@ type Client struct {
 
 // New validates credentials/TLS policy and creates a fresh UUIDv7 boot.
 func New(o Options) (*Client, error) {
-	if o.Credentials.Role != credfile.RoleDaemon || o.Credentials.Token == "" || o.Credentials.PrincipalID == "" {
+	if o.Credentials.Role != credfile.RoleDaemon || o.Credentials.Listen == "" && (o.Credentials.Token == "" || o.Credentials.PrincipalID == "") {
 		return nil, &terminalError{message: "daemon link: daemon credentials required"}
 	}
-	endpoint, httpClient, err := loopback.Link(o.Credentials.ControlPlaneURL, o.Credentials.CAFile, "/v1/link/daemon")
-	if err != nil {
-		return nil, fmt.Errorf("daemon link: %w", err)
+	var endpoint string
+	var httpClient *http.Client
+	if o.Credentials.Listen == "" {
+		var err error
+		endpoint, httpClient, err = loopback.Link(o.Credentials.ControlPlaneURL, o.Credentials.CAFile, "/v1/link/daemon")
+		if err != nil {
+			return nil, fmt.Errorf("daemon link: %w", err)
+		}
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -420,6 +425,9 @@ func rejectError(r *circusv1.Reject) error {
 // Run maintains the link until ctx cancellation or a terminal rejection.
 // Cancellation completes graceful shutdown and returns its error, if any.
 func (c *Client) Run(ctx context.Context) (err error) {
+	if c.opts.Credentials.Listen != "" {
+		return errors.New("daemon link: listen credentials require RunListener")
+	}
 	if !c.running.CompareAndSwap(false, true) {
 		return errors.New("daemon link: Run already called")
 	}
@@ -495,6 +503,10 @@ func (c *Client) connect(ctx context.Context) (*connection, error) {
 		}
 		return nil, err
 	}
+	return c.accept(handshake, raw, c.opts.Credentials.PrincipalID)
+}
+
+func (c *Client) accept(handshake context.Context, raw wire.Conn, principalID string) (*connection, error) {
 	accepted := false
 	defer func() {
 		if !accepted {
@@ -503,7 +515,7 @@ func (c *Client) connect(ctx context.Context) (*connection, error) {
 	}()
 	hello := &circusv1.Hello{ProtocolVersion: wire.ProtocolVersion, BootId: c.bootID, ClientVersion: c.opts.ClientVersion, Os: runtime.GOOS, Arch: runtime.GOARCH, Hostname: c.hostname, MachineId: c.machineID,
 		Features: c.features}
-	welcome, options, err := wire.DialHello(handshake, raw, wire.DaemonUplink, hello, c.opts.Credentials.PrincipalID, c.opts.Wire)
+	welcome, options, err := wire.DialHello(handshake, raw, wire.DaemonUplink, hello, principalID, c.opts.Wire)
 	var rejected *wire.RejectError
 	switch {
 	case errors.As(err, &rejected):

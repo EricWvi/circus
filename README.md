@@ -233,6 +233,46 @@ circus daemon call <<'EOF'
 EOF
 ```
 
+### Listen mode
+
+Use listen mode when the control plane can reach the machine. Prepare
+the credentials on the machine, then start the roles you want to pair.
+
+```sh
+circus join --listen --role both
+circus daemon install
+circus worker install
+```
+
+`circus join --listen` defaults to the daemon role. The daemon listens on
+port 28286 and the worker on 28287. Use `--daemon-listen` and
+`--worker-listen` to choose the addresses. A bare port binds on all
+interfaces. Use `circus daemon` to run a daemon listener in the foreground.
+
+Enter the printed pairing token and the machine's URL for each requested
+role in the Web UI. A both-role join uses one pairing token for both
+roles. Set the name in the Web dialog. HTTP carries credentials in clear
+text. Use a trusted network or put an HTTPS reverse proxy with WebSocket
+support in front of the listener. The control plane honors its HTTP proxy
+environment variables when pairing and dialing.
+
+To change a machine's bind address, run `circus daemon install --listen ADDR`
+or `circus worker install --listen ADDR`. For a pending credential, install
+prints the pairing token again. Update the corresponding URL in the Web UI
+to make the control plane disconnect and dial the new address.
+
+`circus doctor` reports each listening role's bind address, pairing
+state, and whether its port is bound. `circus call` and `circus ledger`
+require a worker credential that dials the control plane. To rejoin a
+listening role, use `circus join --listen --role ROLE --force` and pair
+through **Rejoin…** on its offline identity.
+
+For Web development, use `task web:dev:daemon LISTEN=1` and
+`task web:dev:worker LISTEN=1` in separate terminals. Both use
+`.tmp/dev-listen` and print the pairing token while it remains available.
+On a fresh setup, either task prepares both credentials with one shared
+pairing token for the Web dialog.
+
 ## Device daemon service
 
 After `circus join`, use an installed `circus` executable to run the device

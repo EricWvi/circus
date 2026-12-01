@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { loadConfig } from "../src/config.js";
+import { listenAddress, loadConfig } from "../src/config.js";
 
 const temp = join(import.meta.dirname, "../../.tmp");
 let dir: string;
@@ -63,4 +63,23 @@ it("suggests enrollment when missing and rejects another role or a relative CA",
   expect(() => loadConfig(env)).toThrow("invalid worker credential fields");
   write(parent, { ca_file: "relative.pem" });
   expect(() => loadConfig(env)).toThrow("invalid worker credential fields");
+});
+
+it("loads listen addresses and rejects mixed or incomplete credentials", () => {
+  const env = { CIRCUS_HOME: dir };
+  const parent = join(dir, "config");
+  const pending = { listen: ":28287", control_plane_url: "", principal_id: "", token: "", pairing_token: "pairing" };
+  write(parent, pending);
+  expect(loadConfig(env).credential).toMatchObject({ listen: ":28287", principalId: "", token: "", pairingToken: "pairing" });
+  expect(listenAddress(":28287")).toEqual({ host: undefined, port: 28287 });
+  expect(listenAddress("[::1]:28287")).toEqual({ host: "::1", port: 28287 });
+  for (const extra of [
+    { control_plane_url: credential.control_plane_url }, { principal_id: credential.principal_id },
+    { token: credential.token }, { pairing_token: "" }, { listen: "[invalid]:28287" },
+  ]) {
+    write(parent, { ...pending, ...extra });
+    expect(() => loadConfig(env)).toThrow("invalid worker listen");
+  }
+  write(parent, { listen: "" });
+  expect(() => loadConfig(env)).toThrow("invalid worker listen address");
 });

@@ -4,7 +4,8 @@ import { query } from "@anthropic-ai/claude-agent-sdk";
 import { agentsDirectory, registryBase } from "./agents/install.js";
 import { AgentManager, claudeCode } from "./agents/manager.js";
 import { loadConfig } from "./config.js";
-import { WorkerLink } from "./link/index.js";
+import { TerminalLinkError, WorkerLink } from "./link/index.js";
+import { listenWorker } from "./listener.js";
 import { exitStatus } from "./exit.js";
 import { CREDENTIAL_GONE, removeRevoked, SERVICE_FLAG, type RunningCredential } from "./rejected.js";
 import { clearStop, recordStop, stopReason } from "./stop.js";
@@ -31,7 +32,7 @@ function bootID(): string {
 async function main(running: { credential?: RunningCredential }, argv: readonly string[]): Promise<void> {
   clearStop();
   const config = loadConfig();
-  running.credential = { principalId: config.principalId, token: config.token };
+  running.credential = config.credential ?? { principalId: config.principalId, token: config.token };
   const log = createLogger(config.logLevel);
   const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
@@ -62,12 +63,13 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
   const features = helloFeatures(argv);
   const service = features.length > 0;
   const updater = new Updater({ log, report: (id, error, signal) => late.link!.updateFailed(id, error, signal) });
-  const link = new WorkerLink({
-    ...config, bootId: bootID(), clientVersion: version, log,
+  const linkOptions = {
+    bootId: bootID(), clientVersion: version, log,
     features,
     // The account and auto-mode fields are not reported.
     attach: { maxSessions: config.maxSessions, sdkVersion: sdkVersion(), localOnly: true, agents: () => agents.forAttach() },
-  });
+  };
+  const link = new WorkerLink(config.credential ? linkOptions : { ...config, ...linkOptions });
   const pool = new SessionPool({
     link, maxSessions: config.maxSessions, log, processes,
     runner: { query, idleMs: config.idleMs, agentExecutable: (kind) => agents.executable(kind) },
@@ -86,26 +88,44 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
   });
 
   let stopping: Promise<void> | undefined;
+  let listener: Awaited<ReturnType<typeof listenWorker>> | undefined;
+  let revoked: RunningCredential | undefined;
   const stop = (signal: string) => {
     stopping ??= (async () => {
       log.info("worker shutting down", { signal });
+      const listenerClosed = listener?.close();
       await agents.close();
       await pool.shutdown(SHUTDOWN_MS);
       await link.close();
+      await listenerClosed;
     })();
   };
   const onTerm = () => stop("SIGTERM");
   const onInt = () => stop("SIGINT");
-  process.once("SIGTERM", onTerm);
-  process.once("SIGINT", onInt);
-  link.start();
   try {
+    if (config.credential) {
+      listener = await listenWorker(config.path, config.credential, {
+        clientVersion: version, log,
+        accept: (socket, principalId) => link.accept(socket, principalId),
+        revoke: (credential) => {
+          revoked = running.credential = credential;
+          void link.close();
+        },
+      });
+      log.info("worker listening", { address: config.credential.listen });
+    } else {
+      link.start();
+    }
+    process.once("SIGTERM", onTerm);
+    process.once("SIGINT", onInt);
     await pool.run();
     await stopping;
     await link.closed;
+    if (revoked) throw new TerminalLinkError("the control plane revoked the worker credential", "refused", revoked.principalId);
   } finally {
     process.removeListener("SIGTERM", onTerm);
     process.removeListener("SIGINT", onInt);
+    await listener?.close();
     if (!stopping) {
       await agents.close();
       await pool.shutdown(SHUTDOWN_MS);
@@ -124,7 +144,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
  * service (rejected.ts).
  */
 export async function run(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
-  // The credential the worker runs with, as it read it at start.
+  // The credential the worker runs with, or the identity authenticated by Revoke.
   const running: { credential?: RunningCredential } = {};
   try {
     await main(running, argv);

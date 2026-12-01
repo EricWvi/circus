@@ -54,7 +54,7 @@ func TestDaemonArgs(t *testing.T) {
 		{name: "extra foreground argument", args: []string{"--credentials=foo", "start"}, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			command, credentials, service, err := parseDaemonArgs(tc.args, io.Discard)
+			command, credentials, service, err := parseDaemonArgs(tc.args, io.Discard, new(string))
 			if (err != nil) != tc.wantErr || command != tc.command || credentials != tc.credentials || service != tc.service {
 				t.Errorf("parseDaemonArgs(%q) = %q, %q, %t, %v", tc.args, command, credentials, service, err)
 			}

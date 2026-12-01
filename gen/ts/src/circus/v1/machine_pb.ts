@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/machine.proto.
  */
 export const file_circus_v1_machine: GenFile = /*@__PURE__*/
-  fileDesc("ChdjaXJjdXMvdjEvbWFjaGluZS5wcm90bxIJY2lyY3VzLnYxIskBCg1NYWNoaW5lVXBkYXRlEhYKDnRhcmdldF92ZXJzaW9uGAEgASgJEiwKBXN0YXRlGAIgASgOMh0uY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGVTdGF0ZRINCgVlcnJvchgDIAEoCRIXCg9zdGFydGVkX3VuaXhfbXMYBCABKAMSGAoQZGVhZGxpbmVfdW5peF9tcxgFIAEoAxIwCgdmYWlsdXJlGAYgASgOMh8uY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGVGYWlsdXJlIkwKFFVwZGF0ZU1hY2hpbmVSZXF1ZXN0EhMKCWRldmljZV9pZBgBIAEoCUgAEhMKCXdvcmtlcl9pZBgCIAEoCUgAQgoKCGlkZW50aXR5IkEKFVVwZGF0ZU1hY2hpbmVSZXNwb25zZRIoCgZ1cGRhdGUYASABKAsyGC5jaXJjdXMudjEuTWFjaGluZVVwZGF0ZSLoAQoGRGV2aWNlEgwKBG5hbWUYASABKAkSDgoGb25saW5lGAIgASgIEhkKEWxhc3Rfc2Vlbl91bml4X21zGAMgASgDEgoKAm9zGAQgASgJEgwKBGFyY2gYBSABKAkSDwoHdmVyc2lvbhgGIAEoCRIRCglkZXZpY2VfaWQYByABKAkSFgoOdXBkYXRlX3ZlcnNpb24YCCABKAkSKAoGdXBkYXRlGAkgASgLMhguY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGUSEwoLbWFjaGluZV9rZXkYCiABKAkSEAoIaG9zdG5hbWUYCyABKAkiFAoSTGlzdERldmljZXNSZXF1ZXN0IjkKE0xpc3REZXZpY2VzUmVzcG9uc2USIgoHZGV2aWNlcxgBIAMoCzIRLmNpcmN1cy52MS5EZXZpY2UiuwIKBldvcmtlchIRCgl3b3JrZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZvbmxpbmUYAyABKAgSGQoRbGFzdF9zZWVuX3VuaXhfbXMYBCABKAMSCgoCb3MYBSABKAkSDAoEYXJjaBgGIAEoCRIQCghob3N0bmFtZRgHIAEoCRIPCgd2ZXJzaW9uGAggASgJEhUKDWxvY2FsX2RldmljZXMYCSADKAkSEgoKaW50ZWdyYXRvchgKIAEoCBImCgZhZ2VudHMYCyADKAsyFi5jaXJjdXMudjEuV29ya2VyQWdlbnQSFgoOdXBkYXRlX3ZlcnNpb24YDCABKAkSKAoGdXBkYXRlGA0gASgLMhguY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGUSEwoLbWFjaGluZV9rZXkYDiABKAkiFAoSTGlzdFdvcmtlcnNSZXF1ZXN0Ij4KFVNldFdvcmtlckdyYW50UmVxdWVzdBIRCgl3b3JrZXJfaWQYASABKAkSEgoKaW50ZWdyYXRvchgCIAEoCCI7ChZTZXRXb3JrZXJHcmFudFJlc3BvbnNlEiEKBndvcmtlchgBIAEoCzIRLmNpcmN1cy52MS5Xb3JrZXIiYAoVU2V0V29ya2VyQWdlbnRSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCRIjCgVhZ2VudBgCIAEoDjIULmNpcmN1cy52MS5BZ2VudEtpbmQSDwoHaW5zdGFsbBgDIAEoCCI7ChZTZXRXb3JrZXJBZ2VudFJlc3BvbnNlEiEKBndvcmtlchgBIAEoCzIRLmNpcmN1cy52MS5Xb3JrZXIibAodU2V0V29ya2VyQWdlbnRQcm92aWRlclJlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJEiMKBWFnZW50GAIgASgOMhQuY2lyY3VzLnYxLkFnZW50S2luZBITCgtwcm92aWRlcl9pZBgDIAEoCSJDCh5TZXRXb3JrZXJBZ2VudFByb3ZpZGVyUmVzcG9uc2USIQoGd29ya2VyGAEgASgLMhEuY2lyY3VzLnYxLldvcmtlciI5ChNMaXN0V29ya2Vyc1Jlc3BvbnNlEiIKB3dvcmtlcnMYASADKAsyES5jaXJjdXMudjEuV29ya2VyIigKE0RlbGV0ZURldmljZVJlcXVlc3QSEQoJZGV2aWNlX2lkGAEgASgJIhYKFERlbGV0ZURldmljZVJlc3BvbnNlIigKE0RlbGV0ZVdvcmtlclJlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJIhYKFERlbGV0ZVdvcmtlclJlc3BvbnNlIlIKF0NyZWF0ZUVucm9sbExpbmtSZXF1ZXN0EiMKBHJvbGUYASABKA4yFS5jaXJjdXMudjEuRW5yb2xsUm9sZRISCgpyZXBsYWNlX2lkGAIgASgJIlkKGENyZWF0ZUVucm9sbExpbmtSZXNwb25zZRIMCgRsaW5rGAEgASgJEhcKD2V4cGlyZXNfdW5peF9tcxgCIAEoAxIWCg5zZXJ2ZXJfdmVyc2lvbhgDIAEoCSJMChRMaXN0RGlyZWN0b3J5UmVxdWVzdBIOCgZkZXZpY2UYASABKAkSDAoEcGF0aBgCIAEoCRIWCg5pbmNsdWRlX2hpZGRlbhgDIAEoCCJHChVMaXN0RGlyZWN0b3J5UmVzcG9uc2USLgoGcmVzdWx0GAEgASgLMh4uY2lyY3VzLnYxLkxpc3REaXJlY3RvcnlSZXN1bHQiMwoTR2V0R2l0UmVtb3RlUmVxdWVzdBIOCgZkZXZpY2UYASABKAkSDAoEcGF0aBgCIAEoCSJCChRHZXRHaXRSZW1vdGVSZXNwb25zZRIqCgZyZXN1bHQYASABKAsyGi5jaXJjdXMudjEuR2l0UmVtb3RlUmVzdWx0Kn0KEk1hY2hpbmVVcGRhdGVTdGF0ZRIkCiBNQUNISU5FX1VQREFURV9TVEFURV9VTlNQRUNJRklFRBAAEiAKHE1BQ0hJTkVfVVBEQVRFX1NUQVRFX1JVTk5JTkcQARIfChtNQUNISU5FX1VQREFURV9TVEFURV9GQUlMRUQQAiqwAQoUTWFjaGluZVVwZGF0ZUZhaWx1cmUSJgoiTUFDSElORV9VUERBVEVfRkFJTFVSRV9VTlNQRUNJRklFRBAAEiIKHk1BQ0hJTkVfVVBEQVRFX0ZBSUxVUkVfQ09NTUFORBABEiQKIE1BQ0hJTkVfVVBEQVRFX0ZBSUxVUkVfVElNRURfT1VUEAISJgoiTUFDSElORV9VUERBVEVfRkFJTFVSRV9VTlJFQUNIQUJMRRADKm8KCkVucm9sbFJvbGUSGwoXRU5ST0xMX1JPTEVfVU5TUEVDSUZJRUQQABIWChJFTlJPTExfUk9MRV9EQUVNT04QARIWChJFTlJPTExfUk9MRV9XT1JLRVIQAhIUChBFTlJPTExfUk9MRV9CT1RIEAMywQcKDk1hY2hpbmVTZXJ2aWNlEkwKC0xpc3REZXZpY2VzEh0uY2lyY3VzLnYxLkxpc3REZXZpY2VzUmVxdWVzdBoeLmNpcmN1cy52MS5MaXN0RGV2aWNlc1Jlc3BvbnNlEkwKC0xpc3RXb3JrZXJzEh0uY2lyY3VzLnYxLkxpc3RXb3JrZXJzUmVxdWVzdBoeLmNpcmN1cy52MS5MaXN0V29ya2Vyc1Jlc3BvbnNlElsKEENyZWF0ZUVucm9sbExpbmsSIi5jaXJjdXMudjEuQ3JlYXRlRW5yb2xsTGlua1JlcXVlc3QaIy5jaXJjdXMudjEuQ3JlYXRlRW5yb2xsTGlua1Jlc3BvbnNlElUKDlNldFdvcmtlckdyYW50EiAuY2lyY3VzLnYxLlNldFdvcmtlckdyYW50UmVxdWVzdBohLmNpcmN1cy52MS5TZXRXb3JrZXJHcmFudFJlc3BvbnNlElUKDlNldFdvcmtlckFnZW50EiAuY2lyY3VzLnYxLlNldFdvcmtlckFnZW50UmVxdWVzdBohLmNpcmN1cy52MS5TZXRXb3JrZXJBZ2VudFJlc3BvbnNlEm0KFlNldFdvcmtlckFnZW50UHJvdmlkZXISKC5jaXJjdXMudjEuU2V0V29ya2VyQWdlbnRQcm92aWRlclJlcXVlc3QaKS5jaXJjdXMudjEuU2V0V29ya2VyQWdlbnRQcm92aWRlclJlc3BvbnNlElIKDUxpc3REaXJlY3RvcnkSHy5jaXJjdXMudjEuTGlzdERpcmVjdG9yeVJlcXVlc3QaIC5jaXJjdXMudjEuTGlzdERpcmVjdG9yeVJlc3BvbnNlEk8KDEdldEdpdFJlbW90ZRIeLmNpcmN1cy52MS5HZXRHaXRSZW1vdGVSZXF1ZXN0Gh8uY2lyY3VzLnYxLkdldEdpdFJlbW90ZVJlc3BvbnNlEk8KDERlbGV0ZURldmljZRIeLmNpcmN1cy52MS5EZWxldGVEZXZpY2VSZXF1ZXN0Gh8uY2lyY3VzLnYxLkRlbGV0ZURldmljZVJlc3BvbnNlEk8KDERlbGV0ZVdvcmtlchIeLmNpcmN1cy52MS5EZWxldGVXb3JrZXJSZXF1ZXN0Gh8uY2lyY3VzLnYxLkRlbGV0ZVdvcmtlclJlc3BvbnNlElIKDVVwZGF0ZU1hY2hpbmUSHy5jaXJjdXMudjEuVXBkYXRlTWFjaGluZVJlcXVlc3QaIC5jaXJjdXMudjEuVXBkYXRlTWFjaGluZVJlc3BvbnNlQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z", [file_circus_v1_agent, file_circus_v1_daemon_link]);
+  fileDesc("ChdjaXJjdXMvdjEvbWFjaGluZS5wcm90bxIJY2lyY3VzLnYxIskBCg1NYWNoaW5lVXBkYXRlEhYKDnRhcmdldF92ZXJzaW9uGAEgASgJEiwKBXN0YXRlGAIgASgOMh0uY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGVTdGF0ZRINCgVlcnJvchgDIAEoCRIXCg9zdGFydGVkX3VuaXhfbXMYBCABKAMSGAoQZGVhZGxpbmVfdW5peF9tcxgFIAEoAxIwCgdmYWlsdXJlGAYgASgOMh8uY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGVGYWlsdXJlIkwKFFVwZGF0ZU1hY2hpbmVSZXF1ZXN0EhMKCWRldmljZV9pZBgBIAEoCUgAEhMKCXdvcmtlcl9pZBgCIAEoCUgAQgoKCGlkZW50aXR5IkEKFVVwZGF0ZU1hY2hpbmVSZXNwb25zZRIoCgZ1cGRhdGUYASABKAsyGC5jaXJjdXMudjEuTWFjaGluZVVwZGF0ZSLBAgoGRGV2aWNlEgwKBG5hbWUYASABKAkSDgoGb25saW5lGAIgASgIEhkKEWxhc3Rfc2Vlbl91bml4X21zGAMgASgDEgoKAm9zGAQgASgJEgwKBGFyY2gYBSABKAkSDwoHdmVyc2lvbhgGIAEoCRIRCglkZXZpY2VfaWQYByABKAkSFgoOdXBkYXRlX3ZlcnNpb24YCCABKAkSKAoGdXBkYXRlGAkgASgLMhguY2lyY3VzLnYxLk1hY2hpbmVVcGRhdGUSEwoLbWFjaGluZV9rZXkYCiABKAkSEAoIaG9zdG5hbWUYCyABKAkSFAoMZGlhbF9hZGRyZXNzGAwgASgJEiwKDGRpYWxfcHJvYmxlbRgNIAEoDjIWLmNpcmN1cy52MS5EaWFsUHJvYmxlbRITCgtkaWFsX2RldGFpbBgOIAEoCSIUChJMaXN0RGV2aWNlc1JlcXVlc3QiOQoTTGlzdERldmljZXNSZXNwb25zZRIiCgdkZXZpY2VzGAEgAygLMhEuY2lyY3VzLnYxLkRldmljZSKUAwoGV29ya2VyEhEKCXdvcmtlcl9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEg4KBm9ubGluZRgDIAEoCBIZChFsYXN0X3NlZW5fdW5peF9tcxgEIAEoAxIKCgJvcxgFIAEoCRIMCgRhcmNoGAYgASgJEhAKCGhvc3RuYW1lGAcgASgJEg8KB3ZlcnNpb24YCCABKAkSFQoNbG9jYWxfZGV2aWNlcxgJIAMoCRISCgppbnRlZ3JhdG9yGAogASgIEiYKBmFnZW50cxgLIAMoCzIWLmNpcmN1cy52MS5Xb3JrZXJBZ2VudBIWCg51cGRhdGVfdmVyc2lvbhgMIAEoCRIoCgZ1cGRhdGUYDSABKAsyGC5jaXJjdXMudjEuTWFjaGluZVVwZGF0ZRITCgttYWNoaW5lX2tleRgOIAEoCRIUCgxkaWFsX2FkZHJlc3MYDyABKAkSLAoMZGlhbF9wcm9ibGVtGBAgASgOMhYuY2lyY3VzLnYxLkRpYWxQcm9ibGVtEhMKC2RpYWxfZGV0YWlsGBEgASgJIhQKEkxpc3RXb3JrZXJzUmVxdWVzdCI+ChVTZXRXb3JrZXJHcmFudFJlcXVlc3QSEQoJd29ya2VyX2lkGAEgASgJEhIKCmludGVncmF0b3IYAiABKAgiOwoWU2V0V29ya2VyR3JhbnRSZXNwb25zZRIhCgZ3b3JrZXIYASABKAsyES5jaXJjdXMudjEuV29ya2VyImAKFVNldFdvcmtlckFnZW50UmVxdWVzdBIRCgl3b3JrZXJfaWQYASABKAkSIwoFYWdlbnQYAiABKA4yFC5jaXJjdXMudjEuQWdlbnRLaW5kEg8KB2luc3RhbGwYAyABKAgiOwoWU2V0V29ya2VyQWdlbnRSZXNwb25zZRIhCgZ3b3JrZXIYASABKAsyES5jaXJjdXMudjEuV29ya2VyImwKHVNldFdvcmtlckFnZW50UHJvdmlkZXJSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCRIjCgVhZ2VudBgCIAEoDjIULmNpcmN1cy52MS5BZ2VudEtpbmQSEwoLcHJvdmlkZXJfaWQYAyABKAkiQwoeU2V0V29ya2VyQWdlbnRQcm92aWRlclJlc3BvbnNlEiEKBndvcmtlchgBIAEoCzIRLmNpcmN1cy52MS5Xb3JrZXIiOQoTTGlzdFdvcmtlcnNSZXNwb25zZRIiCgd3b3JrZXJzGAEgAygLMhEuY2lyY3VzLnYxLldvcmtlciIoChNEZWxldGVEZXZpY2VSZXF1ZXN0EhEKCWRldmljZV9pZBgBIAEoCSIWChREZWxldGVEZXZpY2VSZXNwb25zZSIoChNEZWxldGVXb3JrZXJSZXF1ZXN0EhEKCXdvcmtlcl9pZBgBIAEoCSIWChREZWxldGVXb3JrZXJSZXNwb25zZSJSChdDcmVhdGVFbnJvbGxMaW5rUmVxdWVzdBIjCgRyb2xlGAEgASgOMhUuY2lyY3VzLnYxLkVucm9sbFJvbGUSEgoKcmVwbGFjZV9pZBgCIAEoCSJZChhDcmVhdGVFbnJvbGxMaW5rUmVzcG9uc2USDAoEbGluaxgBIAEoCRIXCg9leHBpcmVzX3VuaXhfbXMYAiABKAMSFgoOc2VydmVyX3ZlcnNpb24YAyABKAkiTAoUTGlzdERpcmVjdG9yeVJlcXVlc3QSDgoGZGV2aWNlGAEgASgJEgwKBHBhdGgYAiABKAkSFgoOaW5jbHVkZV9oaWRkZW4YAyABKAgiRwoVTGlzdERpcmVjdG9yeVJlc3BvbnNlEi4KBnJlc3VsdBgBIAEoCzIeLmNpcmN1cy52MS5MaXN0RGlyZWN0b3J5UmVzdWx0IjMKE0dldEdpdFJlbW90ZVJlcXVlc3QSDgoGZGV2aWNlGAEgASgJEgwKBHBhdGgYAiABKAkiQgoUR2V0R2l0UmVtb3RlUmVzcG9uc2USKgoGcmVzdWx0GAEgASgLMhouY2lyY3VzLnYxLkdpdFJlbW90ZVJlc3VsdCKlAQoVQ29ubmVjdE1hY2hpbmVSZXF1ZXN0EiMKBHJvbGUYASABKA4yFS5jaXJjdXMudjEuRW5yb2xsUm9sZRIMCgRuYW1lGAIgASgJEhYKDmRhZW1vbl9hZGRyZXNzGAMgASgJEhYKDndvcmtlcl9hZGRyZXNzGAQgASgJEhUKDXBhaXJpbmdfdG9rZW4YBSABKAkSEgoKcmVwbGFjZV9pZBgGIAEoCSJsChZDb25uZWN0TWFjaGluZVJlc3BvbnNlEigKBmRhZW1vbhgBIAEoCzIYLmNpcmN1cy52MS5Db25uZWN0UmVzdWx0EigKBndvcmtlchgCIAEoCzIYLmNpcmN1cy52MS5Db25uZWN0UmVzdWx0ImIKDUNvbm5lY3RSZXN1bHQSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRInCgdwcm9ibGVtGAMgASgOMhYuY2lyY3VzLnYxLkRpYWxQcm9ibGVtEg4KBmRldGFpbBgEIAEoCSJOChVTZXREaWFsQWRkcmVzc1JlcXVlc3QSEQoJZGV2aWNlX2lkGAEgASgJEhEKCXdvcmtlcl9pZBgCIAEoCRIPCgdhZGRyZXNzGAMgASgJIhgKFlNldERpYWxBZGRyZXNzUmVzcG9uc2UiGQoXR2V0U2VydmVyVmVyc2lvblJlcXVlc3QiMgoYR2V0U2VydmVyVmVyc2lvblJlc3BvbnNlEhYKDnNlcnZlcl92ZXJzaW9uGAEgASgJKn0KEk1hY2hpbmVVcGRhdGVTdGF0ZRIkCiBNQUNISU5FX1VQREFURV9TVEFURV9VTlNQRUNJRklFRBAAEiAKHE1BQ0hJTkVfVVBEQVRFX1NUQVRFX1JVTk5JTkcQARIfChtNQUNISU5FX1VQREFURV9TVEFURV9GQUlMRUQQAiqwAQoUTWFjaGluZVVwZGF0ZUZhaWx1cmUSJgoiTUFDSElORV9VUERBVEVfRkFJTFVSRV9VTlNQRUNJRklFRBAAEiIKHk1BQ0hJTkVfVVBEQVRFX0ZBSUxVUkVfQ09NTUFORBABEiQKIE1BQ0hJTkVfVVBEQVRFX0ZBSUxVUkVfVElNRURfT1VUEAISJgoiTUFDSElORV9VUERBVEVfRkFJTFVSRV9VTlJFQUNIQUJMRRADKm8KCkVucm9sbFJvbGUSGwoXRU5ST0xMX1JPTEVfVU5TUEVDSUZJRUQQABIWChJFTlJPTExfUk9MRV9EQUVNT04QARIWChJFTlJPTExfUk9MRV9XT1JLRVIQAhIUChBFTlJPTExfUk9MRV9CT1RIEAMqogIKC0RpYWxQcm9ibGVtEhwKGERJQUxfUFJPQkxFTV9VTlNQRUNJRklFRBAAEhwKGERJQUxfUFJPQkxFTV9VTlJFQUNIQUJMRRABEhgKFERJQUxfUFJPQkxFTV9USU1FT1VUEAISFAoQRElBTF9QUk9CTEVNX1RMUxADEhkKFURJQUxfUFJPQkxFTV9SRUpFQ1RFRBAEEhUKEURJQUxfUFJPQkxFTV9CVVNZEAUSGwoXRElBTF9QUk9CTEVNX05PVF9DSVJDVVMQBhIfChtESUFMX1BST0JMRU1fQUxSRUFEWV9QQUlSRUQQBxIbChdESUFMX1BST0JMRU1fTkFNRV9UQUtFThAIEhoKFkRJQUxfUFJPQkxFTV9IQU5EU0hBS0UQCTLMCQoOTWFjaGluZVNlcnZpY2USTAoLTGlzdERldmljZXMSHS5jaXJjdXMudjEuTGlzdERldmljZXNSZXF1ZXN0Gh4uY2lyY3VzLnYxLkxpc3REZXZpY2VzUmVzcG9uc2USTAoLTGlzdFdvcmtlcnMSHS5jaXJjdXMudjEuTGlzdFdvcmtlcnNSZXF1ZXN0Gh4uY2lyY3VzLnYxLkxpc3RXb3JrZXJzUmVzcG9uc2USWwoQQ3JlYXRlRW5yb2xsTGluaxIiLmNpcmN1cy52MS5DcmVhdGVFbnJvbGxMaW5rUmVxdWVzdBojLmNpcmN1cy52MS5DcmVhdGVFbnJvbGxMaW5rUmVzcG9uc2USVQoOU2V0V29ya2VyR3JhbnQSIC5jaXJjdXMudjEuU2V0V29ya2VyR3JhbnRSZXF1ZXN0GiEuY2lyY3VzLnYxLlNldFdvcmtlckdyYW50UmVzcG9uc2USVQoOU2V0V29ya2VyQWdlbnQSIC5jaXJjdXMudjEuU2V0V29ya2VyQWdlbnRSZXF1ZXN0GiEuY2lyY3VzLnYxLlNldFdvcmtlckFnZW50UmVzcG9uc2USbQoWU2V0V29ya2VyQWdlbnRQcm92aWRlchIoLmNpcmN1cy52MS5TZXRXb3JrZXJBZ2VudFByb3ZpZGVyUmVxdWVzdBopLmNpcmN1cy52MS5TZXRXb3JrZXJBZ2VudFByb3ZpZGVyUmVzcG9uc2USUgoNTGlzdERpcmVjdG9yeRIfLmNpcmN1cy52MS5MaXN0RGlyZWN0b3J5UmVxdWVzdBogLmNpcmN1cy52MS5MaXN0RGlyZWN0b3J5UmVzcG9uc2USTwoMR2V0R2l0UmVtb3RlEh4uY2lyY3VzLnYxLkdldEdpdFJlbW90ZVJlcXVlc3QaHy5jaXJjdXMudjEuR2V0R2l0UmVtb3RlUmVzcG9uc2USTwoMRGVsZXRlRGV2aWNlEh4uY2lyY3VzLnYxLkRlbGV0ZURldmljZVJlcXVlc3QaHy5jaXJjdXMudjEuRGVsZXRlRGV2aWNlUmVzcG9uc2USTwoMRGVsZXRlV29ya2VyEh4uY2lyY3VzLnYxLkRlbGV0ZVdvcmtlclJlcXVlc3QaHy5jaXJjdXMudjEuRGVsZXRlV29ya2VyUmVzcG9uc2USUgoNVXBkYXRlTWFjaGluZRIfLmNpcmN1cy52MS5VcGRhdGVNYWNoaW5lUmVxdWVzdBogLmNpcmN1cy52MS5VcGRhdGVNYWNoaW5lUmVzcG9uc2USVQoOQ29ubmVjdE1hY2hpbmUSIC5jaXJjdXMudjEuQ29ubmVjdE1hY2hpbmVSZXF1ZXN0GiEuY2lyY3VzLnYxLkNvbm5lY3RNYWNoaW5lUmVzcG9uc2USVQoOU2V0RGlhbEFkZHJlc3MSIC5jaXJjdXMudjEuU2V0RGlhbEFkZHJlc3NSZXF1ZXN0GiEuY2lyY3VzLnYxLlNldERpYWxBZGRyZXNzUmVzcG9uc2USWwoQR2V0U2VydmVyVmVyc2lvbhIiLmNpcmN1cy52MS5HZXRTZXJ2ZXJWZXJzaW9uUmVxdWVzdBojLmNpcmN1cy52MS5HZXRTZXJ2ZXJWZXJzaW9uUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM", [file_circus_v1_agent, file_circus_v1_daemon_link]);
 
 /**
  * MachineUpdate is the update of a machine to a circus release.
@@ -201,6 +201,28 @@ export type Device = Message<"circus.v1.Device"> & {
    * @generated from field: string hostname = 11;
    */
   hostname: string;
+
+  /**
+   * Listen mode (D120): the address the control plane dials; empty when
+   * the daemon dials the control plane itself.
+   *
+   * @generated from field: string dial_address = 12;
+   */
+  dialAddress: string;
+
+  /**
+   * Listen mode: why the last dial failed, while the device is offline;
+   * DIAL_PROBLEM_UNSPECIFIED when online, never dialed yet, or not in
+   * listen mode. dial_detail is the error text for the user (may be empty).
+   *
+   * @generated from field: circus.v1.DialProblem dial_problem = 13;
+   */
+  dialProblem: DialProblem;
+
+  /**
+   * @generated from field: string dial_detail = 14;
+   */
+  dialDetail: string;
 };
 
 /**
@@ -337,6 +359,23 @@ export type Worker = Message<"circus.v1.Worker"> & {
    * @generated from field: string machine_key = 14;
    */
   machineKey: string;
+
+  /**
+   * As Device.dial_address, dial_problem and dial_detail.
+   *
+   * @generated from field: string dial_address = 15;
+   */
+  dialAddress: string;
+
+  /**
+   * @generated from field: circus.v1.DialProblem dial_problem = 16;
+   */
+  dialProblem: DialProblem;
+
+  /**
+   * @generated from field: string dial_detail = 17;
+   */
+  dialDetail: string;
 };
 
 /**
@@ -725,6 +764,200 @@ export const GetGitRemoteResponseSchema: GenMessage<GetGitRemoteResponse> = /*@_
   messageDesc(file_circus_v1_machine, 24);
 
 /**
+ * @generated from message circus.v1.ConnectMachineRequest
+ */
+export type ConnectMachineRequest = Message<"circus.v1.ConnectMachineRequest"> & {
+  /**
+   * Which identities to pair. Unspecified is INVALID_ARGUMENT.
+   *
+   * @generated from field: circus.v1.EnrollRole role = 1;
+   */
+  role: EnrollRole;
+
+  /**
+   * The identity name; empty for the hostname's first label. Must be empty
+   * with replace_id. For BOTH, both identities get this name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The machine's daemon and worker addresses (DialAddress rules); each is
+   * required when its role is requested and must be empty otherwise.
+   *
+   * @generated from field: string daemon_address = 3;
+   */
+  daemonAddress: string;
+
+  /**
+   * @generated from field: string worker_address = 4;
+   */
+  workerAddress: string;
+
+  /**
+   * The token `circus join --listen` printed on the machine; the same one
+   * pairs both roles of a BOTH join.
+   *
+   * @generated from field: string pairing_token = 5;
+   */
+  pairingToken: string;
+
+  /**
+   * Rejoin, as CreateEnrollLinkRequest.replace_id.
+   *
+   * @generated from field: string replace_id = 6;
+   */
+  replaceId: string;
+};
+
+/**
+ * Describes the message circus.v1.ConnectMachineRequest.
+ * Use `create(ConnectMachineRequestSchema)` to create a new message.
+ */
+export const ConnectMachineRequestSchema: GenMessage<ConnectMachineRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_machine, 25);
+
+/**
+ * @generated from message circus.v1.ConnectMachineResponse
+ */
+export type ConnectMachineResponse = Message<"circus.v1.ConnectMachineResponse"> & {
+  /**
+   * Set for each requested role.
+   *
+   * @generated from field: circus.v1.ConnectResult daemon = 1;
+   */
+  daemon?: ConnectResult | undefined;
+
+  /**
+   * @generated from field: circus.v1.ConnectResult worker = 2;
+   */
+  worker?: ConnectResult | undefined;
+};
+
+/**
+ * Describes the message circus.v1.ConnectMachineResponse.
+ * Use `create(ConnectMachineResponseSchema)` to create a new message.
+ */
+export const ConnectMachineResponseSchema: GenMessage<ConnectMachineResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_machine, 26);
+
+/**
+ * ConnectResult is one role's outcome: problem unspecified means paired
+ * and its first link is up (id and name set); otherwise the identity was
+ * not created (or was created and its first link failed: then id and name
+ * are set and the dial loop keeps trying, as on the devices page).
+ *
+ * @generated from message circus.v1.ConnectResult
+ */
+export type ConnectResult = Message<"circus.v1.ConnectResult"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: circus.v1.DialProblem problem = 3;
+   */
+  problem: DialProblem;
+
+  /**
+   * Error text for the user; may be empty.
+   *
+   * @generated from field: string detail = 4;
+   */
+  detail: string;
+};
+
+/**
+ * Describes the message circus.v1.ConnectResult.
+ * Use `create(ConnectResultSchema)` to create a new message.
+ */
+export const ConnectResultSchema: GenMessage<ConnectResult> = /*@__PURE__*/
+  messageDesc(file_circus_v1_machine, 27);
+
+/**
+ * @generated from message circus.v1.SetDialAddressRequest
+ */
+export type SetDialAddressRequest = Message<"circus.v1.SetDialAddressRequest"> & {
+  /**
+   * Exactly one of device_id and worker_id.
+   *
+   * @generated from field: string device_id = 1;
+   */
+  deviceId: string;
+
+  /**
+   * @generated from field: string worker_id = 2;
+   */
+  workerId: string;
+
+  /**
+   * DialAddress rules.
+   *
+   * @generated from field: string address = 3;
+   */
+  address: string;
+};
+
+/**
+ * Describes the message circus.v1.SetDialAddressRequest.
+ * Use `create(SetDialAddressRequestSchema)` to create a new message.
+ */
+export const SetDialAddressRequestSchema: GenMessage<SetDialAddressRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_machine, 28);
+
+/**
+ * @generated from message circus.v1.SetDialAddressResponse
+ */
+export type SetDialAddressResponse = Message<"circus.v1.SetDialAddressResponse"> & {
+};
+
+/**
+ * Describes the message circus.v1.SetDialAddressResponse.
+ * Use `create(SetDialAddressResponseSchema)` to create a new message.
+ */
+export const SetDialAddressResponseSchema: GenMessage<SetDialAddressResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_machine, 29);
+
+/**
+ * @generated from message circus.v1.GetServerVersionRequest
+ */
+export type GetServerVersionRequest = Message<"circus.v1.GetServerVersionRequest"> & {
+};
+
+/**
+ * Describes the message circus.v1.GetServerVersionRequest.
+ * Use `create(GetServerVersionRequestSchema)` to create a new message.
+ */
+export const GetServerVersionRequestSchema: GenMessage<GetServerVersionRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_machine, 30);
+
+/**
+ * @generated from message circus.v1.GetServerVersionResponse
+ */
+export type GetServerVersionResponse = Message<"circus.v1.GetServerVersionResponse"> & {
+  /**
+   * As CreateEnrollLinkResponse.server_version.
+   *
+   * @generated from field: string server_version = 1;
+   */
+  serverVersion: string;
+};
+
+/**
+ * Describes the message circus.v1.GetServerVersionResponse.
+ * Use `create(GetServerVersionResponseSchema)` to create a new message.
+ */
+export const GetServerVersionResponseSchema: GenMessage<GetServerVersionResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_machine, 31);
+
+/**
  * @generated from enum circus.v1.MachineUpdateState
  */
 export enum MachineUpdateState {
@@ -818,6 +1051,93 @@ export enum EnrollRole {
  */
 export const EnrollRoleSchema: GenEnum<EnrollRole> = /*@__PURE__*/
   enumDesc(file_circus_v1_machine, 2);
+
+/**
+ * DialProblem is why dialing or pairing a listen-mode machine failed.
+ *
+ * @generated from enum circus.v1.DialProblem
+ */
+export enum DialProblem {
+  /**
+   * No problem.
+   *
+   * @generated from enum value: DIAL_PROBLEM_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Could not connect: DNS, connection refused, no route, a proxy error.
+   *
+   * @generated from enum value: DIAL_PROBLEM_UNREACHABLE = 1;
+   */
+  UNREACHABLE = 1,
+
+  /**
+   * Connected or connecting, but no answer in time.
+   *
+   * @generated from enum value: DIAL_PROBLEM_TIMEOUT = 2;
+   */
+  TIMEOUT = 2,
+
+  /**
+   * The TLS handshake or certificate check failed (https).
+   *
+   * @generated from enum value: DIAL_PROBLEM_TLS = 3;
+   */
+  TLS = 3,
+
+  /**
+   * The machine refused the token (401): a wrong pairing token, or a
+   * long-term token the machine no longer holds (it joined again).
+   *
+   * @generated from enum value: DIAL_PROBLEM_REJECTED = 4;
+   */
+  REJECTED = 4,
+
+  /**
+   * Another control plane holds the machine's link (409 busy).
+   *
+   * @generated from enum value: DIAL_PROBLEM_BUSY = 5;
+   */
+  BUSY = 5,
+
+  /**
+   * The address answered, but not as a circus listener of that role (for
+   * example 404, or a page from something else).
+   *
+   * @generated from enum value: DIAL_PROBLEM_NOT_CIRCUS = 6;
+   */
+  NOT_CIRCUS = 6,
+
+  /**
+   * Pair: the machine is already paired; run `circus join --listen` there
+   * again (with --force) for a new pairing token.
+   *
+   * @generated from enum value: DIAL_PROBLEM_ALREADY_PAIRED = 7;
+   */
+  ALREADY_PAIRED = 7,
+
+  /**
+   * Pair: the name (given, or from the hostname) is taken by another of
+   * the user's identities of that role.
+   *
+   * @generated from enum value: DIAL_PROBLEM_NAME_TAKEN = 8;
+   */
+  NAME_TAKEN = 8,
+
+  /**
+   * The link handshake failed (Hello rejected, incompatible versions).
+   *
+   * @generated from enum value: DIAL_PROBLEM_HANDSHAKE = 9;
+   */
+  HANDSHAKE = 9,
+}
+
+/**
+ * Describes the enum circus.v1.DialProblem.
+ */
+export const DialProblemSchema: GenEnum<DialProblem> = /*@__PURE__*/
+  enumDesc(file_circus_v1_machine, 3);
 
 /**
  * MachineService lists and enrolls machines for the signed-in browser user.
@@ -996,6 +1316,58 @@ export const MachineService: GenService<{
     methodKind: "unary";
     input: typeof UpdateMachineRequestSchema;
     output: typeof UpdateMachineResponseSchema;
+  },
+  /**
+   * Joins a machine in listen mode (D120, listen.proto): the control plane
+   * dials the address the user typed, calls ListenerService.Pair with the
+   * pairing token `circus join --listen` printed, creates the identity
+   * from the machine's facts (named as with an enrollment link: name, else
+   * the hostname's first label; with replace_id, the replaced identity's
+   * name, which it revokes in the same transaction) and starts dialing its
+   * link. It returns once each requested role is paired or has failed;
+   * each role's result says which (a role of BOTH may succeed while the
+   * other fails: the client then retries only the failed role). Pairing
+   * and the first link are bounded (about 15 seconds per role).
+   * INVALID_ARGUMENT for a bad URL (see DialAddress), an empty pairing
+   * token, a URL missing for a requested role, replace_id with role BOTH
+   * or a name that checkIdentityName refuses; NOT_FOUND for an unknown or
+   * another user's replace_id; FAILED_PRECONDITION while the replaced
+   * identity is online. Problems reaching or pairing the machine are not
+   * errors: they come back in the role's result.
+   *
+   * @generated from rpc circus.v1.MachineService.ConnectMachine
+   */
+  connectMachine: {
+    methodKind: "unary";
+    input: typeof ConnectMachineRequestSchema;
+    output: typeof ConnectMachineResponseSchema;
+  },
+  /**
+   * Changes the address the control plane dials for one of the caller's
+   * listen-mode devices or workers: an open link closes, the backoff
+   * resets and the next dial goes to the new address at once.
+   * INVALID_ARGUMENT for a bad URL or not exactly one id; NOT_FOUND for an
+   * unknown or another user's identity; FAILED_PRECONDITION for an
+   * identity that dials the control plane itself.
+   *
+   * @generated from rpc circus.v1.MachineService.SetDialAddress
+   */
+  setDialAddress: {
+    methodKind: "unary";
+    input: typeof SetDialAddressRequestSchema;
+    output: typeof SetDialAddressResponseSchema;
+  },
+  /**
+   * The control plane's build version, as CreateEnrollLinkResponse
+   * reports it: for building the listen-mode join command, which needs no
+   * link.
+   *
+   * @generated from rpc circus.v1.MachineService.GetServerVersion
+   */
+  getServerVersion: {
+    methodKind: "unary";
+    input: typeof GetServerVersionRequestSchema;
+    output: typeof GetServerVersionResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_circus_v1_machine, 0);

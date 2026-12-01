@@ -329,13 +329,13 @@ describe("the header's Add menu", () => {
 
     await chooseAdd("Add device")
     let dialog = within(screen.getByRole("dialog", { name: "Add device" }))
-    expect(dialog.getByRole("radio", { name: /^Device/ })).toHaveProperty("checked", true)
+    expect(within(dialog.getByRole("group", { name: "Role" })).getByRole("radio", { name: /^Device/ })).toHaveProperty("checked", true)
     await closeDialog()
     expect(document.activeElement).toBe(trigger)
 
     await chooseAdd("Add worker")
     dialog = within(screen.getByRole("dialog", { name: "Add worker" }))
-    expect(dialog.getByRole("radio", { name: /^Worker/ })).toHaveProperty("checked", true)
+    expect(within(dialog.getByRole("group", { name: "Role" })).getByRole("radio", { name: /^Worker/ })).toHaveProperty("checked", true)
     await closeDialog()
     expect(document.activeElement).toBe(trigger)
 
@@ -374,7 +374,7 @@ describe("the header's Add menu", () => {
     expect(document.activeElement?.textContent).toBe("Add worker")
     fireEvent.keyDown(document.activeElement!, { key: "Enter" })
     await advance(50)
-    expect(within(screen.getByRole("dialog", { name: "Add worker" })).getByRole("radio", { name: /^Worker/ })).toHaveProperty(
+    expect(within(within(screen.getByRole("dialog", { name: "Add worker" })).getByRole("group", { name: "Role" })).getByRole("radio", { name: /^Worker/ })).toHaveProperty(
       "checked",
       true,
     )
@@ -394,11 +394,11 @@ describe("the header's Add menu", () => {
     await advance(0)
 
     await chooseAdd("添加设备", "添加")
-    expect(within(screen.getByRole("dialog", { name: "添加设备" })).getByRole("radio", { name: /^设备/ })).toHaveProperty("checked", true)
+    expect(within(within(screen.getByRole("dialog", { name: "添加设备" })).getByRole("group", { name: "角色" })).getByRole("radio", { name: /^设备/ })).toHaveProperty("checked", true)
     await closeDialog()
     await chooseAdd("添加工作节点", "添加")
     expect(
-      within(screen.getByRole("dialog", { name: "添加工作节点" })).getByRole("radio", { name: /^工作节点/ }),
+      within(within(screen.getByRole("dialog", { name: "添加工作节点" })).getByRole("group", { name: "角色" })).getByRole("radio", { name: /^工作节点/ }),
     ).toHaveProperty("checked", true)
     await closeDialog()
     await chooseAdd("添加模型提供方", "添加")
@@ -429,7 +429,7 @@ describe("without machines", () => {
     fireEvent.click(addDevice)
     await advance(0)
     let dialog = within(screen.getByRole("dialog", { name: "Add device" }))
-    expect(dialog.getByRole("radio", { name: /^Device/ })).toHaveProperty("checked", true)
+    expect(within(dialog.getByRole("group", { name: "Role" })).getByRole("radio", { name: /^Device/ })).toHaveProperty("checked", true)
     await closeDialog()
     expect(document.activeElement).toBe(addDevice)
 
@@ -437,11 +437,11 @@ describe("without machines", () => {
     fireEvent.click(addWorker)
     await advance(0)
     dialog = within(screen.getByRole("dialog", { name: "Add worker" }))
-    expect(dialog.getByRole("radio", { name: /^Worker/ })).toHaveProperty("checked", true)
+    expect(within(dialog.getByRole("group", { name: "Role" })).getByRole("radio", { name: /^Worker/ })).toHaveProperty("checked", true)
     // Only chosen: the user can still pick another role. The title stays
     // the one of the button pressed.
-    fireEvent.click(dialog.getByRole("radio", { name: /^Device/ }))
-    expect(dialog.getByRole("radio", { name: /^Device/ })).toHaveProperty("checked", true)
+    fireEvent.click(within(dialog.getByRole("group", { name: "Role" })).getByRole("radio", { name: /^Device/ }))
+    expect(within(dialog.getByRole("group", { name: "Role" })).getByRole("radio", { name: /^Device/ })).toHaveProperty("checked", true)
     expect(screen.getByRole("dialog", { name: "Add worker" })).toBeTruthy()
     await closeDialog()
     expect(document.activeElement).toBe(addWorker)
@@ -470,11 +470,11 @@ describe("without machines", () => {
     expect(screen.getByText("还没有机器")).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "添加设备" }))
     await advance(0)
-    expect(within(screen.getByRole("dialog")).getByRole("radio", { name: /^设备/ })).toHaveProperty("checked", true)
+    expect(within(within(screen.getByRole("dialog")).getByRole("group", { name: "角色" })).getByRole("radio", { name: /^设备/ })).toHaveProperty("checked", true)
     await closeDialog()
     fireEvent.click(screen.getByRole("button", { name: "添加工作节点" }))
     await advance(0)
-    expect(within(screen.getByRole("dialog", { name: "添加工作节点" })).getByRole("radio", { name: /^工作节点/ })).toHaveProperty(
+    expect(within(within(screen.getByRole("dialog", { name: "添加工作节点" })).getByRole("group", { name: "角色" })).getByRole("radio", { name: /^工作节点/ })).toHaveProperty(
       "checked",
       true,
     )

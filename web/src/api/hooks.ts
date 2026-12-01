@@ -25,6 +25,7 @@ import { announceAuthChange, queryKeys, resetAuth, type CachedAuth } from "./que
 import type {
   AgentKind,
   ApprovalAnswer,
+  ConnectMachineRequest,
   CreateSessionRequest,
   Device,
   DirectoryListing,
@@ -973,6 +974,79 @@ export function useCreateEnrollLink() {
     },
     gcTime: 0,
   })
+}
+
+/**
+ * The control plane's build version, for the listen-mode setup command.
+ * It changes only with a new server, so it is read once.
+ */
+export function useServerVersion() {
+  const client = useClient()
+  return useQuery({
+    queryKey: queryKeys.serverVersion,
+    queryFn: () => client.machines.getServerVersion(),
+    staleTime: Infinity,
+    retry: false,
+  })
+}
+
+/**
+ * Joins a machine in listen mode (`connectMachine`). The lists refetch
+ * afterwards, whatever came of it: a role may have joined while another
+ * failed.
+ */
+export function useConnectMachine() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (req: ConnectMachineRequest) => client.machines.connectMachine(req),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.devices }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.workers }),
+      ]),
+    gcTime: 0,
+  })
+}
+
+/** A listen-mode device or worker whose dial address to change. */
+export type DialTarget = { kind: "device"; id: string } | { kind: "worker"; id: string }
+
+/**
+ * Changes the address the control plane dials for a listen-mode device or
+ * worker. `save` sends it; once it is saved, and only while `applies()`
+ * still says so (the editor that asked is still open), the list shows the
+ * new address at once, without the old address's problem, and `onSaved`
+ * runs. A save given up on meanwhile changes nothing here: the list
+ * refetches either way and shows what the server holds.
+ */
+export function useSetDialAddress({ kind, id }: DialTarget) {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  const queryKey = kind === "device" ? queryKeys.devices : queryKeys.workers
+  const mutation = useMutation({
+    mutationFn: ({ address }: { address: string; applies: () => boolean }) =>
+      client.machines.setDialAddress(kind === "device" ? { deviceId: id, address } : { workerId: id, address }),
+    // Here, not in `save`'s own callbacks: those don't run once the editor is gone.
+    onSuccess: (_, { address, applies }) => {
+      if (!applies()) return
+      const set = <T extends Device | Worker>(m: T): T => (m.listen ? { ...m, listen: { address, detail: "" } } : m)
+      if (kind === "device") {
+        queryClient.setQueryData<Device[]>(queryKey, (list) => list?.map((d) => (d.deviceId === id ? set(d) : d)))
+      } else {
+        queryClient.setQueryData<Worker[]>(queryKey, (list) => list?.map((w) => (w.workerId === id ? set(w) : w)))
+      }
+    },
+    // Not awaited: the save is done before the list is fetched again. The
+    // refetch also cancels a list fetch still under way, so a list fetched
+    // before the change can't put the old address back.
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey })
+    },
+  })
+  const save = (address: string, { applies, onSaved }: { applies: () => boolean; onSaved: () => void }) =>
+    mutation.mutate({ address, applies }, { onSuccess: onSaved })
+  return { save, isPending: mutation.isPending, isError: mutation.isError, error: mutation.error }
 }
 
 /** A device or a worker to delete. */

@@ -89,6 +89,12 @@ type Ops interface {
 	GetIdentityByName(ctx context.Context, kind PrincipalKind, userID, name string) (Identity, error)
 	// ListIdentities returns the user's live identities of this kind, by name.
 	ListIdentities(ctx context.Context, kind PrincipalKind, userID string) ([]Identity, error)
+	// ListListening returns live listen-mode identities across users.
+	ListListening(ctx context.Context, kind PrincipalKind) ([]Identity, error)
+	// SetDialAddress changes a live listen-mode identity's address and clears its last failure.
+	SetDialAddress(ctx context.Context, kind PrincipalKind, id, address string) error
+	// SetDialProblem records a dial outcome only while the identity still uses address.
+	SetDialProblem(ctx context.Context, kind PrincipalKind, id, address string, problem int32, detail string) error
 	// MachineWorker returns the user's live worker on machine machineID
 	// that holds an unrevoked credential, the most recently connected one
 	// when there are several (a worker never connected counts as oldest;

@@ -237,6 +237,77 @@ export interface Device {
   updateVersion: string
   /** The machine's update, running or failed; none when there is none. */
   update?: MachineUpdate
+  /** Set for an identity in listen mode, which the control plane dials; none when it dials the control plane itself. */
+  listen?: ListenState
+}
+
+/**
+ * Why dialing or pairing a listen-mode machine failed, by the proto names
+ * without `DIAL_PROBLEM_`; `unknown` for one this client doesn't know yet.
+ */
+export type DialProblem =
+  /** Could not connect: DNS, connection refused, no route, a proxy error. */
+  | "unreachable"
+  /** No answer in time. */
+  | "timeout"
+  /** The TLS handshake or certificate check failed. */
+  | "tls"
+  /** The machine refused the token: a wrong pairing token, or the machine joined again. */
+  | "rejected"
+  /** Another control plane holds the machine's link. */
+  | "busy"
+  /** The address answered, but not as a circus listener of that role. */
+  | "not_circus"
+  /** Pairing: the machine is already paired. */
+  | "already_paired"
+  /** Pairing: the name is taken by another identity of that role. */
+  | "name_taken"
+  /** The link handshake failed. */
+  | "handshake"
+  | "unknown"
+
+/** A listen-mode identity: where the control plane dials it, and why the last dial failed. */
+export interface ListenState {
+  /** The address the control plane dials (an http or https URL). */
+  address: string
+  /** Why the last dial failed, while the identity is offline; none when online or never dialed. */
+  problem?: DialProblem
+  /** The error text for the user; may be empty. */
+  detail: string
+}
+
+/**
+ * One role's outcome of `connectMachine`. Without `problem` the identity
+ * is paired and its first link is up. With one, `id` says whether the
+ * identity was created anyway (its first link failed, and the control
+ * plane keeps dialing it) or not (empty: retry the role).
+ */
+export interface ConnectResult {
+  id: string
+  name: string
+  problem?: DialProblem
+  /** The error text for the user; may be empty. */
+  detail: string
+}
+
+/** What `connectMachine` asks for. */
+export interface ConnectMachineRequest {
+  role: EnrollRole
+  /** Empty for the machine's host name; must be empty with `replaceId`. */
+  name: string
+  /** The address of each requested role (DialAddress rules); absent for a role not requested. */
+  daemonAddress?: string
+  workerAddress?: string
+  /** The token `circus join --listen` printed on the machine. */
+  pairingToken: string
+  /** Rejoin as this device (role daemon) or worker (role worker). */
+  replaceId?: string
+}
+
+/** The outcome of each requested role. */
+export interface ConnectMachineResponse {
+  daemon?: ConnectResult
+  worker?: ConnectResult
 }
 
 /** Where a machine's update is: under way, or failed (`failure` says why). */
@@ -346,6 +417,8 @@ export interface Worker {
   updateVersion: string
   /** As `Device.update`, for the worker's machine. */
   update?: MachineUpdate
+  /** As `Device.listen`. */
+  listen?: ListenState
 }
 
 /** Which identities an enrollment link enrolls: a device (daemon), a worker, or both. */
@@ -483,6 +556,31 @@ export interface MachineService {
    * name; `not_found` when it is not one of the caller's.
    */
   createEnrollLink(req: { role: EnrollRole; replaceId?: string }): Promise<EnrollLink>
+  /**
+   * The control plane's build version, such as "v0.1.0" or "dev", for the
+   * command that sets up a machine in listen mode.
+   */
+  getServerVersion(): Promise<string>
+  /**
+   * Joins a machine in listen mode: the control plane dials the given
+   * addresses, pairs each requested role with the pairing token and
+   * creates its identity (a rejoin, with `replaceId`, takes the replaced
+   * identity's name and revokes it). Problems reaching or pairing the
+   * machine come back in each role's result; a role of `both` may succeed
+   * while the other fails. Fails with `invalid_argument` for a bad
+   * address, an empty token or a refused name, `not_found` for an unknown
+   * `replaceId` and `failed_precondition` while the replaced identity is
+   * online.
+   */
+  connectMachine(req: ConnectMachineRequest): Promise<ConnectMachineResponse>
+  /**
+   * Changes the address the control plane dials for one of the caller's
+   * listen-mode devices or workers; the next dial goes there at once.
+   * Fails with `invalid_argument` for a bad address, `not_found` for an
+   * unknown identity and `failed_precondition` for one that dials the
+   * control plane itself.
+   */
+  setDialAddress(req: ({ deviceId: string } | { workerId: string }) & { address: string }): Promise<void>
   /**
    * Deletes one of the caller's devices, as `circus server device revoke`
    * does. Fails with `not_found` for an unknown, deleted or another

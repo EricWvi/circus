@@ -7,8 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"syscall"
 	"time"
 
 	"github.com/EricWvi/circus/internal/credfile"
@@ -68,6 +70,26 @@ func doctorCommand(args []string, out, errOut io.Writer) error {
 }
 
 func checkRole(out io.Writer, f credfile.File) bool {
+	if f.Listen != "" {
+		state := "pending"
+		if f.PrincipalID != "" {
+			state = "paired"
+		}
+		fmt.Fprintf(out, "[%s] listen %s, %s\n", f.Role, f.Listen, state)
+		probe, err := net.Listen("tcp", f.Listen)
+		switch {
+		case err == nil:
+			_ = probe.Close()
+			fmt.Fprintln(out, "     FAIL port is not bound")
+			return false
+		case errors.Is(err, syscall.EADDRINUSE):
+			fmt.Fprintln(out, "     ok   port is bound")
+			return true
+		default:
+			fmt.Fprintf(out, "     FAIL check listen port: %v\n", err)
+			return false
+		}
+	}
 	fmt.Fprintf(out, "[%s] control plane %s, principal %s\n", f.Role, f.ControlPlaneURL, f.PrincipalID)
 	// The file is user-editable: validate its URL like a join link before
 	// any request carries the token, and use the normalized form.

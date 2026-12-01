@@ -28,14 +28,15 @@ import (
 
 const daemonUsage = `usage: circus daemon [--credentials path] [--service]
        circus daemon call [-wait=true]
-       circus daemon install [--credentials path]
+       circus daemon install [--credentials path] [--listen addr]
        circus daemon <uninstall|start|stop|restart|status>`
 
 func daemonCommand(args []string, in io.Reader, out, errOut io.Writer) error {
 	if len(args) > 0 && args[0] == "call" {
 		return daemonCallCommand(args[1:], in, out, errOut)
 	}
-	command, credentials, service, err := parseDaemonArgs(args, errOut)
+	var listen string
+	command, credentials, service, err := parseDaemonArgs(args, errOut, &listen)
 	if errors.Is(err, flag.ErrHelp) {
 		return nil
 	}
@@ -44,6 +45,10 @@ func daemonCommand(args []string, in io.Reader, out, errOut io.Writer) error {
 	}
 	switch command {
 	case "install":
+		path, err := installListen(credentials, credfile.RoleDaemon, listen)
+		if err != nil {
+			return err
+		}
 		if err := userservice.InstallDaemon(credentials, out); err != nil {
 			return err
 		}
@@ -62,6 +67,7 @@ func daemonCommand(args []string, in io.Reader, out, errOut io.Writer) error {
 			fmt.Fprintln(errOut, "WARNING:", warning)
 		}
 		printDaemonLocation(out, st)
+		printPendingPairingToken(out, path)
 		return nil
 	case "uninstall":
 		return daemonAction(out, userservice.Daemon.Uninstall, "Removed")
@@ -78,7 +84,7 @@ func daemonCommand(args []string, in io.Reader, out, errOut io.Writer) error {
 	}
 }
 
-func parseDaemonArgs(args []string, errOut io.Writer) (command, credentials string, service bool, err error) {
+func parseDaemonArgs(args []string, errOut io.Writer, listen *string) (command, credentials string, service bool, err error) {
 	name := "daemon"
 	usage := daemonUsage
 	if len(args) > 0 {
@@ -88,7 +94,7 @@ func parseDaemonArgs(args []string, errOut io.Writer) (command, credentials stri
 			name += " " + command
 			usage = "usage: circus " + name
 			if command == "install" {
-				usage += " [--credentials path]"
+				usage += " [--credentials path] [--listen addr]"
 			}
 		}
 	}
@@ -97,12 +103,15 @@ func parseDaemonArgs(args []string, errOut io.Writer) (command, credentials stri
 	flags.Usage = func() {
 		fmt.Fprintln(errOut, usage)
 		if command == "" {
-			fmt.Fprintln(errOut, "\nRun the outbound daemon client until SIGINT or SIGTERM.")
+			fmt.Fprintln(errOut, "\nRun the daemon until SIGINT or SIGTERM.")
 		}
 		flags.PrintDefaults()
 	}
 	if command == "" || command == "install" {
 		flags.StringVar(&credentials, "credentials", "", "daemon credential file (default: circus/daemon.json in the config directory)")
+	}
+	if command == "install" {
+		flags.StringVar(listen, "listen", "", "replace the listen address of a listen-mode credential")
 	}
 	if command == "" {
 		flags.BoolVar(&service, "service", false, "used by the installed service")
@@ -113,8 +122,16 @@ func parseDaemonArgs(args []string, errOut io.Writer) (command, credentials stri
 	if flags.NArg() != 0 {
 		return "", "", false, errors.New(usage)
 	}
-	if command == "install" && flags.NFlag() > 0 && credentials == "" {
-		return "", "", false, errors.New("--credentials requires a path")
+	if command == "install" {
+		var invalid error
+		flags.Visit(func(f *flag.Flag) {
+			if f.Value.String() == "" {
+				invalid = fmt.Errorf("--%s requires a value", f.Name)
+			}
+		})
+		if invalid != nil {
+			return "", "", false, invalid
+		}
 	}
 	return command, credentials, service, nil
 }
@@ -380,8 +397,18 @@ func daemonRun(path string, service bool, errOut io.Writer) error {
 		}
 		return err
 	}
-	err = client.Run(ctx)
-	if revoked, ok := daemonlink.RevokedPrincipal(err); ok {
+	var revoked string
+	if file.Listen != "" {
+		var rejected credfile.File
+		rejected, err = client.RunListener(ctx, path)
+		if rejected.PrincipalID != "" {
+			file, revoked = rejected, rejected.PrincipalID
+		}
+	} else {
+		err = client.Run(ctx)
+		revoked, _ = daemonlink.RevokedPrincipal(err)
+	}
+	if revoked != "" {
 		if service {
 			removeRevokedService(userservice.Daemon, path, file, revoked, errOut)
 		} else {

@@ -34,6 +34,7 @@ type Principal struct {
 	UserID       string
 	MachineID    string
 	CredentialID string
+	Listen       bool // the control plane initiates this principal's link
 }
 
 // Options configures an Authenticator.
@@ -98,7 +99,11 @@ func BearerToken(r *http.Request) string {
 // for a revoked credential or a deleted identity (then the Principal holds
 // only that identity's Kind and ID), and a wrapped store error otherwise.
 func (a *Authenticator) Authenticate(ctx context.Context, r *http.Request) (Principal, error) {
-	token := BearerToken(r)
+	return a.AuthenticateToken(ctx, BearerToken(r))
+}
+
+// AuthenticateToken is also used to revalidate the stored bearer before dialing.
+func (a *Authenticator) AuthenticateToken(ctx context.Context, token string) (Principal, error) {
 	if !WellFormed(token) {
 		return Principal{}, ErrUnauthenticated
 	}
@@ -128,7 +133,7 @@ func (a *Authenticator) Authenticate(ctx context.Context, r *http.Request) (Prin
 		return revoked, ErrRevoked
 	}
 	a.touchCredential(ctx, cred.ID, hash)
-	return Principal{Kind: cred.Kind, ID: id.ID, Name: id.Name, UserID: id.UserID, MachineID: id.MachineID, CredentialID: cred.ID}, nil
+	return Principal{Kind: cred.Kind, ID: id.ID, Name: id.Name, UserID: id.UserID, MachineID: id.MachineID, CredentialID: cred.ID, Listen: id.DialAddress != ""}, nil
 }
 
 // touchCredential records LastUsedAt when this process has not done so for

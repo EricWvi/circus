@@ -268,6 +268,19 @@ func (o *faultyOps) ListIdentities(ctx context.Context, kind store.PrincipalKind
 	return v, err
 }
 
+func (o *faultyOps) ListListening(ctx context.Context, kind store.PrincipalKind) (v []store.Identity, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.ListListening(ctx, kind); return err })
+	return v, err
+}
+
+func (o *faultyOps) SetDialAddress(ctx context.Context, kind store.PrincipalKind, id, address string) error {
+	return o.write(ctx, func(s store.Ops) error { return s.SetDialAddress(ctx, kind, id, address) })
+}
+
+func (o *faultyOps) SetDialProblem(ctx context.Context, kind store.PrincipalKind, id, address string, problem int32, detail string) error {
+	return o.write(ctx, func(s store.Ops) error { return s.SetDialProblem(ctx, kind, id, address, problem, detail) })
+}
+
 func (o *faultyOps) MachineWorker(ctx context.Context, userID, machineID string) (v store.Identity, err error) {
 	err = o.read(ctx, func(s store.Ops) error { v, err = s.MachineWorker(ctx, userID, machineID); return err })
 	return v, err

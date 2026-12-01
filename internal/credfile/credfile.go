@@ -14,8 +14,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 
 	"github.com/EricWvi/circus/internal/circushome"
 )
@@ -42,6 +46,9 @@ type File struct {
 	// CAFile is an optional absolute path to a PEM bundle that verifies the
 	// control plane instead of the system roots (join's --ca-file).
 	CAFile string `json:"ca_file,omitempty"`
+	// Listen selects listen mode. PairingToken stays until the first authenticated upgrade.
+	Listen       string `json:"listen,omitempty"`
+	PairingToken string `json:"pairing_token,omitempty"`
 }
 
 // ErrNotFound reports that no credential file exists at the path.
@@ -106,6 +113,39 @@ func Load(path string) (File, error) {
 // mode 0700. The write is atomic: a temp file in the same directory is synced
 // and renamed over path.
 func Save(path string, f File) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("credfile: %w", err)
+	}
+	return withWriteLock(path, func() error { return save(path, f) })
+}
+
+// Update serializes a read-modify-write with other Go credential writers.
+func Update(path string, edit func(*File) error) error {
+	return withWriteLock(path, func() error {
+		f, err := Load(path)
+		if err != nil {
+			return err
+		}
+		if err := edit(&f); err != nil {
+			return err
+		}
+		return save(path, f)
+	})
+}
+
+func withWriteLock(path string, fn func() error) error {
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return fmt.Errorf("credfile: %w", err)
+	}
+	defer dir.Close()
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
+		return fmt.Errorf("credfile: lock: %w", err)
+	}
+	return fn()
+}
+
+func save(path string, f File) error {
 	if err := f.validate(); err != nil {
 		return err
 	}
@@ -114,9 +154,6 @@ func Save(path string, f File) error {
 		return fmt.Errorf("credfile: %w", err)
 	}
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("credfile: %w", err)
-	}
 	tmp, err := os.CreateTemp(dir, ".credfile-*")
 	if err != nil {
 		return fmt.Errorf("credfile: %w", err)
@@ -155,6 +192,22 @@ func (f File) validate() error {
 	if err := f.Role.validate(); err != nil {
 		return err
 	}
+	if f.Listen != "" {
+		address, err := ListenAddress(f.Listen)
+		if err != nil {
+			return err
+		}
+		if address != f.Listen || f.ControlPlaneURL != "" || f.CAFile != "" {
+			return errors.New("credfile: listen mode requires host:port and no control plane URL or CA file")
+		}
+		if f.PrincipalID == "" && f.Token == "" && f.PairingToken != "" || f.PrincipalID != "" && f.Token != "" {
+			return nil
+		}
+		return errors.New("credfile: listen mode requires a pending or paired credential")
+	}
+	if f.PairingToken != "" {
+		return errors.New("credfile: pairing token requires listen mode")
+	}
 	switch {
 	case f.ControlPlaneURL == "":
 		return errors.New("credfile: control_plane_url is empty")
@@ -166,4 +219,17 @@ func (f File) validate() error {
 		return fmt.Errorf("credfile: ca_file %q must be an absolute path", f.CAFile)
 	}
 	return nil
+}
+
+// ListenAddress normalizes a bare port to an all-interface TCP address.
+func ListenAddress(address string) (string, error) {
+	if !strings.Contains(address, ":") {
+		address = ":" + address
+	}
+	host, port, err := net.SplitHostPort(address)
+	number, portErr := strconv.ParseUint(port, 10, 16)
+	if err != nil || portErr != nil || number == 0 || strings.ContainsAny(host, " /?#@\t\r\n") {
+		return "", errors.New("listen address must be a port or host:port with a port from 1 to 65535")
+	}
+	return address, nil
 }

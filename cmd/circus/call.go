@@ -28,7 +28,7 @@ const callUsage = `usage:
   circus call query <call-id>
   circus call cancel <call-id>
 
-Uses worker credentials from circus join. All forms accept --credentials PATH
+Uses worker credentials that dial the control plane. All forms accept --credentials PATH
 and --ca-file FILE. Updates are JSON lines on stderr; tool text goes to stdout.
 Cwd is empty unless --cwd is given: relative file paths then use the daemon's
 start folder; bash requires --cwd. --wait follows a submission past Unknown until terminal or interrupt.
@@ -154,6 +154,9 @@ func callCommand(args []string, in io.Reader, out, errOut io.Writer) error {
 	f, err := credfile.Load(path)
 	if err != nil {
 		return err
+	}
+	if f.Listen != "" {
+		return errListenIdentity
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

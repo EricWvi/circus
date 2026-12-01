@@ -178,6 +178,91 @@ func (EnrollRole) EnumDescriptor() ([]byte, []int) {
 	return file_circus_v1_machine_proto_rawDescGZIP(), []int{2}
 }
 
+// DialProblem is why dialing or pairing a listen-mode machine failed.
+type DialProblem int32
+
+const (
+	// No problem.
+	DialProblem_DIAL_PROBLEM_UNSPECIFIED DialProblem = 0
+	// Could not connect: DNS, connection refused, no route, a proxy error.
+	DialProblem_DIAL_PROBLEM_UNREACHABLE DialProblem = 1
+	// Connected or connecting, but no answer in time.
+	DialProblem_DIAL_PROBLEM_TIMEOUT DialProblem = 2
+	// The TLS handshake or certificate check failed (https).
+	DialProblem_DIAL_PROBLEM_TLS DialProblem = 3
+	// The machine refused the token (401): a wrong pairing token, or a
+	// long-term token the machine no longer holds (it joined again).
+	DialProblem_DIAL_PROBLEM_REJECTED DialProblem = 4
+	// Another control plane holds the machine's link (409 busy).
+	DialProblem_DIAL_PROBLEM_BUSY DialProblem = 5
+	// The address answered, but not as a circus listener of that role (for
+	// example 404, or a page from something else).
+	DialProblem_DIAL_PROBLEM_NOT_CIRCUS DialProblem = 6
+	// Pair: the machine is already paired; run `circus join --listen` there
+	// again (with --force) for a new pairing token.
+	DialProblem_DIAL_PROBLEM_ALREADY_PAIRED DialProblem = 7
+	// Pair: the name (given, or from the hostname) is taken by another of
+	// the user's identities of that role.
+	DialProblem_DIAL_PROBLEM_NAME_TAKEN DialProblem = 8
+	// The link handshake failed (Hello rejected, incompatible versions).
+	DialProblem_DIAL_PROBLEM_HANDSHAKE DialProblem = 9
+)
+
+// Enum value maps for DialProblem.
+var (
+	DialProblem_name = map[int32]string{
+		0: "DIAL_PROBLEM_UNSPECIFIED",
+		1: "DIAL_PROBLEM_UNREACHABLE",
+		2: "DIAL_PROBLEM_TIMEOUT",
+		3: "DIAL_PROBLEM_TLS",
+		4: "DIAL_PROBLEM_REJECTED",
+		5: "DIAL_PROBLEM_BUSY",
+		6: "DIAL_PROBLEM_NOT_CIRCUS",
+		7: "DIAL_PROBLEM_ALREADY_PAIRED",
+		8: "DIAL_PROBLEM_NAME_TAKEN",
+		9: "DIAL_PROBLEM_HANDSHAKE",
+	}
+	DialProblem_value = map[string]int32{
+		"DIAL_PROBLEM_UNSPECIFIED":    0,
+		"DIAL_PROBLEM_UNREACHABLE":    1,
+		"DIAL_PROBLEM_TIMEOUT":        2,
+		"DIAL_PROBLEM_TLS":            3,
+		"DIAL_PROBLEM_REJECTED":       4,
+		"DIAL_PROBLEM_BUSY":           5,
+		"DIAL_PROBLEM_NOT_CIRCUS":     6,
+		"DIAL_PROBLEM_ALREADY_PAIRED": 7,
+		"DIAL_PROBLEM_NAME_TAKEN":     8,
+		"DIAL_PROBLEM_HANDSHAKE":      9,
+	}
+)
+
+func (x DialProblem) Enum() *DialProblem {
+	p := new(DialProblem)
+	*p = x
+	return p
+}
+
+func (x DialProblem) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DialProblem) Descriptor() protoreflect.EnumDescriptor {
+	return file_circus_v1_machine_proto_enumTypes[3].Descriptor()
+}
+
+func (DialProblem) Type() protoreflect.EnumType {
+	return &file_circus_v1_machine_proto_enumTypes[3]
+}
+
+func (x DialProblem) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DialProblem.Descriptor instead.
+func (DialProblem) EnumDescriptor() ([]byte, []int) {
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{3}
+}
+
 // MachineUpdate is the update of a machine to a circus release.
 type MachineUpdate struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -426,7 +511,15 @@ type Device struct {
 	// compare it. Never empty.
 	MachineKey string `protobuf:"bytes,10,opt,name=machine_key,json=machineKey,proto3" json:"machine_key,omitempty"`
 	// The machine's hostname, as the daemon last reported it; may be empty.
-	Hostname      string `protobuf:"bytes,11,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	Hostname string `protobuf:"bytes,11,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	// Listen mode (D120): the address the control plane dials; empty when
+	// the daemon dials the control plane itself.
+	DialAddress string `protobuf:"bytes,12,opt,name=dial_address,json=dialAddress,proto3" json:"dial_address,omitempty"`
+	// Listen mode: why the last dial failed, while the device is offline;
+	// DIAL_PROBLEM_UNSPECIFIED when online, never dialed yet, or not in
+	// listen mode. dial_detail is the error text for the user (may be empty).
+	DialProblem   DialProblem `protobuf:"varint,13,opt,name=dial_problem,json=dialProblem,proto3,enum=circus.v1.DialProblem" json:"dial_problem,omitempty"`
+	DialDetail    string      `protobuf:"bytes,14,opt,name=dial_detail,json=dialDetail,proto3" json:"dial_detail,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -534,6 +627,27 @@ func (x *Device) GetMachineKey() string {
 func (x *Device) GetHostname() string {
 	if x != nil {
 		return x.Hostname
+	}
+	return ""
+}
+
+func (x *Device) GetDialAddress() string {
+	if x != nil {
+		return x.DialAddress
+	}
+	return ""
+}
+
+func (x *Device) GetDialProblem() DialProblem {
+	if x != nil {
+		return x.DialProblem
+	}
+	return DialProblem_DIAL_PROBLEM_UNSPECIFIED
+}
+
+func (x *Device) GetDialDetail() string {
+	if x != nil {
+		return x.DialDetail
 	}
 	return ""
 }
@@ -648,7 +762,11 @@ type Worker struct {
 	UpdateVersion string         `protobuf:"bytes,12,opt,name=update_version,json=updateVersion,proto3" json:"update_version,omitempty"`
 	Update        *MachineUpdate `protobuf:"bytes,13,opt,name=update,proto3" json:"update,omitempty"`
 	// As Device.machine_key.
-	MachineKey    string `protobuf:"bytes,14,opt,name=machine_key,json=machineKey,proto3" json:"machine_key,omitempty"`
+	MachineKey string `protobuf:"bytes,14,opt,name=machine_key,json=machineKey,proto3" json:"machine_key,omitempty"`
+	// As Device.dial_address, dial_problem and dial_detail.
+	DialAddress   string      `protobuf:"bytes,15,opt,name=dial_address,json=dialAddress,proto3" json:"dial_address,omitempty"`
+	DialProblem   DialProblem `protobuf:"varint,16,opt,name=dial_problem,json=dialProblem,proto3,enum=circus.v1.DialProblem" json:"dial_problem,omitempty"`
+	DialDetail    string      `protobuf:"bytes,17,opt,name=dial_detail,json=dialDetail,proto3" json:"dial_detail,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -777,6 +895,27 @@ func (x *Worker) GetUpdate() *MachineUpdate {
 func (x *Worker) GetMachineKey() string {
 	if x != nil {
 		return x.MachineKey
+	}
+	return ""
+}
+
+func (x *Worker) GetDialAddress() string {
+	if x != nil {
+		return x.DialAddress
+	}
+	return ""
+}
+
+func (x *Worker) GetDialProblem() DialProblem {
+	if x != nil {
+		return x.DialProblem
+	}
+	return DialProblem_DIAL_PROBLEM_UNSPECIFIED
+}
+
+func (x *Worker) GetDialDetail() string {
+	if x != nil {
+		return x.DialDetail
 	}
 	return ""
 }
@@ -1655,6 +1794,403 @@ func (x *GetGitRemoteResponse) GetResult() *GitRemoteResult {
 	return nil
 }
 
+type ConnectMachineRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Which identities to pair. Unspecified is INVALID_ARGUMENT.
+	Role EnrollRole `protobuf:"varint,1,opt,name=role,proto3,enum=circus.v1.EnrollRole" json:"role,omitempty"`
+	// The identity name; empty for the hostname's first label. Must be empty
+	// with replace_id. For BOTH, both identities get this name.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The machine's daemon and worker addresses (DialAddress rules); each is
+	// required when its role is requested and must be empty otherwise.
+	DaemonAddress string `protobuf:"bytes,3,opt,name=daemon_address,json=daemonAddress,proto3" json:"daemon_address,omitempty"`
+	WorkerAddress string `protobuf:"bytes,4,opt,name=worker_address,json=workerAddress,proto3" json:"worker_address,omitempty"`
+	// The token `circus join --listen` printed on the machine; the same one
+	// pairs both roles of a BOTH join.
+	PairingToken string `protobuf:"bytes,5,opt,name=pairing_token,json=pairingToken,proto3" json:"pairing_token,omitempty"`
+	// Rejoin, as CreateEnrollLinkRequest.replace_id.
+	ReplaceId     string `protobuf:"bytes,6,opt,name=replace_id,json=replaceId,proto3" json:"replace_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConnectMachineRequest) Reset() {
+	*x = ConnectMachineRequest{}
+	mi := &file_circus_v1_machine_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectMachineRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectMachineRequest) ProtoMessage() {}
+
+func (x *ConnectMachineRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_machine_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectMachineRequest.ProtoReflect.Descriptor instead.
+func (*ConnectMachineRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ConnectMachineRequest) GetRole() EnrollRole {
+	if x != nil {
+		return x.Role
+	}
+	return EnrollRole_ENROLL_ROLE_UNSPECIFIED
+}
+
+func (x *ConnectMachineRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ConnectMachineRequest) GetDaemonAddress() string {
+	if x != nil {
+		return x.DaemonAddress
+	}
+	return ""
+}
+
+func (x *ConnectMachineRequest) GetWorkerAddress() string {
+	if x != nil {
+		return x.WorkerAddress
+	}
+	return ""
+}
+
+func (x *ConnectMachineRequest) GetPairingToken() string {
+	if x != nil {
+		return x.PairingToken
+	}
+	return ""
+}
+
+func (x *ConnectMachineRequest) GetReplaceId() string {
+	if x != nil {
+		return x.ReplaceId
+	}
+	return ""
+}
+
+type ConnectMachineResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Set for each requested role.
+	Daemon        *ConnectResult `protobuf:"bytes,1,opt,name=daemon,proto3" json:"daemon,omitempty"`
+	Worker        *ConnectResult `protobuf:"bytes,2,opt,name=worker,proto3" json:"worker,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConnectMachineResponse) Reset() {
+	*x = ConnectMachineResponse{}
+	mi := &file_circus_v1_machine_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectMachineResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectMachineResponse) ProtoMessage() {}
+
+func (x *ConnectMachineResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_machine_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectMachineResponse.ProtoReflect.Descriptor instead.
+func (*ConnectMachineResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ConnectMachineResponse) GetDaemon() *ConnectResult {
+	if x != nil {
+		return x.Daemon
+	}
+	return nil
+}
+
+func (x *ConnectMachineResponse) GetWorker() *ConnectResult {
+	if x != nil {
+		return x.Worker
+	}
+	return nil
+}
+
+// ConnectResult is one role's outcome: problem unspecified means paired
+// and its first link is up (id and name set); otherwise the identity was
+// not created (or was created and its first link failed: then id and name
+// are set and the dial loop keeps trying, as on the devices page).
+type ConnectResult struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Id      string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name    string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Problem DialProblem            `protobuf:"varint,3,opt,name=problem,proto3,enum=circus.v1.DialProblem" json:"problem,omitempty"`
+	// Error text for the user; may be empty.
+	Detail        string `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConnectResult) Reset() {
+	*x = ConnectResult{}
+	mi := &file_circus_v1_machine_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectResult) ProtoMessage() {}
+
+func (x *ConnectResult) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_machine_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectResult.ProtoReflect.Descriptor instead.
+func (*ConnectResult) Descriptor() ([]byte, []int) {
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ConnectResult) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ConnectResult) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ConnectResult) GetProblem() DialProblem {
+	if x != nil {
+		return x.Problem
+	}
+	return DialProblem_DIAL_PROBLEM_UNSPECIFIED
+}
+
+func (x *ConnectResult) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+type SetDialAddressRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Exactly one of device_id and worker_id.
+	DeviceId string `protobuf:"bytes,1,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
+	WorkerId string `protobuf:"bytes,2,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	// DialAddress rules.
+	Address       string `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetDialAddressRequest) Reset() {
+	*x = SetDialAddressRequest{}
+	mi := &file_circus_v1_machine_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetDialAddressRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetDialAddressRequest) ProtoMessage() {}
+
+func (x *SetDialAddressRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_machine_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetDialAddressRequest.ProtoReflect.Descriptor instead.
+func (*SetDialAddressRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *SetDialAddressRequest) GetDeviceId() string {
+	if x != nil {
+		return x.DeviceId
+	}
+	return ""
+}
+
+func (x *SetDialAddressRequest) GetWorkerId() string {
+	if x != nil {
+		return x.WorkerId
+	}
+	return ""
+}
+
+func (x *SetDialAddressRequest) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+type SetDialAddressResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetDialAddressResponse) Reset() {
+	*x = SetDialAddressResponse{}
+	mi := &file_circus_v1_machine_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetDialAddressResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetDialAddressResponse) ProtoMessage() {}
+
+func (x *SetDialAddressResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_machine_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetDialAddressResponse.ProtoReflect.Descriptor instead.
+func (*SetDialAddressResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{29}
+}
+
+type GetServerVersionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetServerVersionRequest) Reset() {
+	*x = GetServerVersionRequest{}
+	mi := &file_circus_v1_machine_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetServerVersionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetServerVersionRequest) ProtoMessage() {}
+
+func (x *GetServerVersionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_machine_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetServerVersionRequest.ProtoReflect.Descriptor instead.
+func (*GetServerVersionRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{30}
+}
+
+type GetServerVersionResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// As CreateEnrollLinkResponse.server_version.
+	ServerVersion string `protobuf:"bytes,1,opt,name=server_version,json=serverVersion,proto3" json:"server_version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetServerVersionResponse) Reset() {
+	*x = GetServerVersionResponse{}
+	mi := &file_circus_v1_machine_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetServerVersionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetServerVersionResponse) ProtoMessage() {}
+
+func (x *GetServerVersionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_machine_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetServerVersionResponse.ProtoReflect.Descriptor instead.
+func (*GetServerVersionResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_machine_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *GetServerVersionResponse) GetServerVersion() string {
+	if x != nil {
+		return x.ServerVersion
+	}
+	return ""
+}
+
 var File_circus_v1_machine_proto protoreflect.FileDescriptor
 
 const file_circus_v1_machine_proto_rawDesc = "" +
@@ -1673,7 +2209,7 @@ const file_circus_v1_machine_proto_rawDesc = "" +
 	"\n" +
 	"\bidentity\"I\n" +
 	"\x15UpdateMachineResponse\x120\n" +
-	"\x06update\x18\x01 \x01(\v2\x18.circus.v1.MachineUpdateR\x06update\"\xd0\x02\n" +
+	"\x06update\x18\x01 \x01(\v2\x18.circus.v1.MachineUpdateR\x06update\"\xcf\x03\n" +
 	"\x06Device\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06online\x18\x02 \x01(\bR\x06online\x12)\n" +
@@ -1687,10 +2223,14 @@ const file_circus_v1_machine_proto_rawDesc = "" +
 	"\vmachine_key\x18\n" +
 	" \x01(\tR\n" +
 	"machineKey\x12\x1a\n" +
-	"\bhostname\x18\v \x01(\tR\bhostname\"\x14\n" +
+	"\bhostname\x18\v \x01(\tR\bhostname\x12!\n" +
+	"\fdial_address\x18\f \x01(\tR\vdialAddress\x129\n" +
+	"\fdial_problem\x18\r \x01(\x0e2\x16.circus.v1.DialProblemR\vdialProblem\x12\x1f\n" +
+	"\vdial_detail\x18\x0e \x01(\tR\n" +
+	"dialDetail\"\x14\n" +
 	"\x12ListDevicesRequest\"B\n" +
 	"\x13ListDevicesResponse\x12+\n" +
-	"\adevices\x18\x01 \x03(\v2\x11.circus.v1.DeviceR\adevices\"\xc5\x03\n" +
+	"\adevices\x18\x01 \x03(\v2\x11.circus.v1.DeviceR\adevices\"\xc4\x04\n" +
 	"\x06Worker\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
@@ -1709,7 +2249,11 @@ const file_circus_v1_machine_proto_rawDesc = "" +
 	"\x0eupdate_version\x18\f \x01(\tR\rupdateVersion\x120\n" +
 	"\x06update\x18\r \x01(\v2\x18.circus.v1.MachineUpdateR\x06update\x12\x1f\n" +
 	"\vmachine_key\x18\x0e \x01(\tR\n" +
-	"machineKey\"\x14\n" +
+	"machineKey\x12!\n" +
+	"\fdial_address\x18\x0f \x01(\tR\vdialAddress\x129\n" +
+	"\fdial_problem\x18\x10 \x01(\x0e2\x16.circus.v1.DialProblemR\vdialProblem\x12\x1f\n" +
+	"\vdial_detail\x18\x11 \x01(\tR\n" +
+	"dialDetail\"\x14\n" +
 	"\x12ListWorkersRequest\"T\n" +
 	"\x15SetWorkerGrantRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1e\n" +
@@ -1757,7 +2301,31 @@ const file_circus_v1_machine_proto_rawDesc = "" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\"J\n" +
 	"\x14GetGitRemoteResponse\x122\n" +
-	"\x06result\x18\x01 \x01(\v2\x1a.circus.v1.GitRemoteResultR\x06result*}\n" +
+	"\x06result\x18\x01 \x01(\v2\x1a.circus.v1.GitRemoteResultR\x06result\"\xe8\x01\n" +
+	"\x15ConnectMachineRequest\x12)\n" +
+	"\x04role\x18\x01 \x01(\x0e2\x15.circus.v1.EnrollRoleR\x04role\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12%\n" +
+	"\x0edaemon_address\x18\x03 \x01(\tR\rdaemonAddress\x12%\n" +
+	"\x0eworker_address\x18\x04 \x01(\tR\rworkerAddress\x12#\n" +
+	"\rpairing_token\x18\x05 \x01(\tR\fpairingToken\x12\x1d\n" +
+	"\n" +
+	"replace_id\x18\x06 \x01(\tR\treplaceId\"|\n" +
+	"\x16ConnectMachineResponse\x120\n" +
+	"\x06daemon\x18\x01 \x01(\v2\x18.circus.v1.ConnectResultR\x06daemon\x120\n" +
+	"\x06worker\x18\x02 \x01(\v2\x18.circus.v1.ConnectResultR\x06worker\"}\n" +
+	"\rConnectResult\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x120\n" +
+	"\aproblem\x18\x03 \x01(\x0e2\x16.circus.v1.DialProblemR\aproblem\x12\x16\n" +
+	"\x06detail\x18\x04 \x01(\tR\x06detail\"k\n" +
+	"\x15SetDialAddressRequest\x12\x1b\n" +
+	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\x12\x1b\n" +
+	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12\x18\n" +
+	"\aaddress\x18\x03 \x01(\tR\aaddress\"\x18\n" +
+	"\x16SetDialAddressResponse\"\x19\n" +
+	"\x17GetServerVersionRequest\"A\n" +
+	"\x18GetServerVersionResponse\x12%\n" +
+	"\x0eserver_version\x18\x01 \x01(\tR\rserverVersion*}\n" +
 	"\x12MachineUpdateState\x12$\n" +
 	" MACHINE_UPDATE_STATE_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cMACHINE_UPDATE_STATE_RUNNING\x10\x01\x12\x1f\n" +
@@ -1772,7 +2340,18 @@ const file_circus_v1_machine_proto_rawDesc = "" +
 	"\x17ENROLL_ROLE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12ENROLL_ROLE_DAEMON\x10\x01\x12\x16\n" +
 	"\x12ENROLL_ROLE_WORKER\x10\x02\x12\x14\n" +
-	"\x10ENROLL_ROLE_BOTH\x10\x032\xc1\a\n" +
+	"\x10ENROLL_ROLE_BOTH\x10\x03*\xa2\x02\n" +
+	"\vDialProblem\x12\x1c\n" +
+	"\x18DIAL_PROBLEM_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18DIAL_PROBLEM_UNREACHABLE\x10\x01\x12\x18\n" +
+	"\x14DIAL_PROBLEM_TIMEOUT\x10\x02\x12\x14\n" +
+	"\x10DIAL_PROBLEM_TLS\x10\x03\x12\x19\n" +
+	"\x15DIAL_PROBLEM_REJECTED\x10\x04\x12\x15\n" +
+	"\x11DIAL_PROBLEM_BUSY\x10\x05\x12\x1b\n" +
+	"\x17DIAL_PROBLEM_NOT_CIRCUS\x10\x06\x12\x1f\n" +
+	"\x1bDIAL_PROBLEM_ALREADY_PAIRED\x10\a\x12\x1b\n" +
+	"\x17DIAL_PROBLEM_NAME_TAKEN\x10\b\x12\x1a\n" +
+	"\x16DIAL_PROBLEM_HANDSHAKE\x10\t2\xcc\t\n" +
 	"\x0eMachineService\x12L\n" +
 	"\vListDevices\x12\x1d.circus.v1.ListDevicesRequest\x1a\x1e.circus.v1.ListDevicesResponse\x12L\n" +
 	"\vListWorkers\x12\x1d.circus.v1.ListWorkersRequest\x1a\x1e.circus.v1.ListWorkersResponse\x12[\n" +
@@ -1784,7 +2363,10 @@ const file_circus_v1_machine_proto_rawDesc = "" +
 	"\fGetGitRemote\x12\x1e.circus.v1.GetGitRemoteRequest\x1a\x1f.circus.v1.GetGitRemoteResponse\x12O\n" +
 	"\fDeleteDevice\x12\x1e.circus.v1.DeleteDeviceRequest\x1a\x1f.circus.v1.DeleteDeviceResponse\x12O\n" +
 	"\fDeleteWorker\x12\x1e.circus.v1.DeleteWorkerRequest\x1a\x1f.circus.v1.DeleteWorkerResponse\x12R\n" +
-	"\rUpdateMachine\x12\x1f.circus.v1.UpdateMachineRequest\x1a .circus.v1.UpdateMachineResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
+	"\rUpdateMachine\x12\x1f.circus.v1.UpdateMachineRequest\x1a .circus.v1.UpdateMachineResponse\x12U\n" +
+	"\x0eConnectMachine\x12 .circus.v1.ConnectMachineRequest\x1a!.circus.v1.ConnectMachineResponse\x12U\n" +
+	"\x0eSetDialAddress\x12 .circus.v1.SetDialAddressRequest\x1a!.circus.v1.SetDialAddressResponse\x12[\n" +
+	"\x10GetServerVersion\x12\".circus.v1.GetServerVersionRequest\x1a#.circus.v1.GetServerVersionResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
 
 var (
 	file_circus_v1_machine_proto_rawDescOnce sync.Once
@@ -1798,86 +2380,106 @@ func file_circus_v1_machine_proto_rawDescGZIP() []byte {
 	return file_circus_v1_machine_proto_rawDescData
 }
 
-var file_circus_v1_machine_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_circus_v1_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_circus_v1_machine_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_circus_v1_machine_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_circus_v1_machine_proto_goTypes = []any{
 	(MachineUpdateState)(0),                // 0: circus.v1.MachineUpdateState
 	(MachineUpdateFailure)(0),              // 1: circus.v1.MachineUpdateFailure
 	(EnrollRole)(0),                        // 2: circus.v1.EnrollRole
-	(*MachineUpdate)(nil),                  // 3: circus.v1.MachineUpdate
-	(*UpdateMachineRequest)(nil),           // 4: circus.v1.UpdateMachineRequest
-	(*UpdateMachineResponse)(nil),          // 5: circus.v1.UpdateMachineResponse
-	(*Device)(nil),                         // 6: circus.v1.Device
-	(*ListDevicesRequest)(nil),             // 7: circus.v1.ListDevicesRequest
-	(*ListDevicesResponse)(nil),            // 8: circus.v1.ListDevicesResponse
-	(*Worker)(nil),                         // 9: circus.v1.Worker
-	(*ListWorkersRequest)(nil),             // 10: circus.v1.ListWorkersRequest
-	(*SetWorkerGrantRequest)(nil),          // 11: circus.v1.SetWorkerGrantRequest
-	(*SetWorkerGrantResponse)(nil),         // 12: circus.v1.SetWorkerGrantResponse
-	(*SetWorkerAgentRequest)(nil),          // 13: circus.v1.SetWorkerAgentRequest
-	(*SetWorkerAgentResponse)(nil),         // 14: circus.v1.SetWorkerAgentResponse
-	(*SetWorkerAgentProviderRequest)(nil),  // 15: circus.v1.SetWorkerAgentProviderRequest
-	(*SetWorkerAgentProviderResponse)(nil), // 16: circus.v1.SetWorkerAgentProviderResponse
-	(*ListWorkersResponse)(nil),            // 17: circus.v1.ListWorkersResponse
-	(*DeleteDeviceRequest)(nil),            // 18: circus.v1.DeleteDeviceRequest
-	(*DeleteDeviceResponse)(nil),           // 19: circus.v1.DeleteDeviceResponse
-	(*DeleteWorkerRequest)(nil),            // 20: circus.v1.DeleteWorkerRequest
-	(*DeleteWorkerResponse)(nil),           // 21: circus.v1.DeleteWorkerResponse
-	(*CreateEnrollLinkRequest)(nil),        // 22: circus.v1.CreateEnrollLinkRequest
-	(*CreateEnrollLinkResponse)(nil),       // 23: circus.v1.CreateEnrollLinkResponse
-	(*ListDirectoryRequest)(nil),           // 24: circus.v1.ListDirectoryRequest
-	(*ListDirectoryResponse)(nil),          // 25: circus.v1.ListDirectoryResponse
-	(*GetGitRemoteRequest)(nil),            // 26: circus.v1.GetGitRemoteRequest
-	(*GetGitRemoteResponse)(nil),           // 27: circus.v1.GetGitRemoteResponse
-	(*WorkerAgent)(nil),                    // 28: circus.v1.WorkerAgent
-	(AgentKind)(0),                         // 29: circus.v1.AgentKind
-	(*ListDirectoryResult)(nil),            // 30: circus.v1.ListDirectoryResult
-	(*GitRemoteResult)(nil),                // 31: circus.v1.GitRemoteResult
+	(DialProblem)(0),                       // 3: circus.v1.DialProblem
+	(*MachineUpdate)(nil),                  // 4: circus.v1.MachineUpdate
+	(*UpdateMachineRequest)(nil),           // 5: circus.v1.UpdateMachineRequest
+	(*UpdateMachineResponse)(nil),          // 6: circus.v1.UpdateMachineResponse
+	(*Device)(nil),                         // 7: circus.v1.Device
+	(*ListDevicesRequest)(nil),             // 8: circus.v1.ListDevicesRequest
+	(*ListDevicesResponse)(nil),            // 9: circus.v1.ListDevicesResponse
+	(*Worker)(nil),                         // 10: circus.v1.Worker
+	(*ListWorkersRequest)(nil),             // 11: circus.v1.ListWorkersRequest
+	(*SetWorkerGrantRequest)(nil),          // 12: circus.v1.SetWorkerGrantRequest
+	(*SetWorkerGrantResponse)(nil),         // 13: circus.v1.SetWorkerGrantResponse
+	(*SetWorkerAgentRequest)(nil),          // 14: circus.v1.SetWorkerAgentRequest
+	(*SetWorkerAgentResponse)(nil),         // 15: circus.v1.SetWorkerAgentResponse
+	(*SetWorkerAgentProviderRequest)(nil),  // 16: circus.v1.SetWorkerAgentProviderRequest
+	(*SetWorkerAgentProviderResponse)(nil), // 17: circus.v1.SetWorkerAgentProviderResponse
+	(*ListWorkersResponse)(nil),            // 18: circus.v1.ListWorkersResponse
+	(*DeleteDeviceRequest)(nil),            // 19: circus.v1.DeleteDeviceRequest
+	(*DeleteDeviceResponse)(nil),           // 20: circus.v1.DeleteDeviceResponse
+	(*DeleteWorkerRequest)(nil),            // 21: circus.v1.DeleteWorkerRequest
+	(*DeleteWorkerResponse)(nil),           // 22: circus.v1.DeleteWorkerResponse
+	(*CreateEnrollLinkRequest)(nil),        // 23: circus.v1.CreateEnrollLinkRequest
+	(*CreateEnrollLinkResponse)(nil),       // 24: circus.v1.CreateEnrollLinkResponse
+	(*ListDirectoryRequest)(nil),           // 25: circus.v1.ListDirectoryRequest
+	(*ListDirectoryResponse)(nil),          // 26: circus.v1.ListDirectoryResponse
+	(*GetGitRemoteRequest)(nil),            // 27: circus.v1.GetGitRemoteRequest
+	(*GetGitRemoteResponse)(nil),           // 28: circus.v1.GetGitRemoteResponse
+	(*ConnectMachineRequest)(nil),          // 29: circus.v1.ConnectMachineRequest
+	(*ConnectMachineResponse)(nil),         // 30: circus.v1.ConnectMachineResponse
+	(*ConnectResult)(nil),                  // 31: circus.v1.ConnectResult
+	(*SetDialAddressRequest)(nil),          // 32: circus.v1.SetDialAddressRequest
+	(*SetDialAddressResponse)(nil),         // 33: circus.v1.SetDialAddressResponse
+	(*GetServerVersionRequest)(nil),        // 34: circus.v1.GetServerVersionRequest
+	(*GetServerVersionResponse)(nil),       // 35: circus.v1.GetServerVersionResponse
+	(*WorkerAgent)(nil),                    // 36: circus.v1.WorkerAgent
+	(AgentKind)(0),                         // 37: circus.v1.AgentKind
+	(*ListDirectoryResult)(nil),            // 38: circus.v1.ListDirectoryResult
+	(*GitRemoteResult)(nil),                // 39: circus.v1.GitRemoteResult
 }
 var file_circus_v1_machine_proto_depIdxs = []int32{
 	0,  // 0: circus.v1.MachineUpdate.state:type_name -> circus.v1.MachineUpdateState
 	1,  // 1: circus.v1.MachineUpdate.failure:type_name -> circus.v1.MachineUpdateFailure
-	3,  // 2: circus.v1.UpdateMachineResponse.update:type_name -> circus.v1.MachineUpdate
-	3,  // 3: circus.v1.Device.update:type_name -> circus.v1.MachineUpdate
-	6,  // 4: circus.v1.ListDevicesResponse.devices:type_name -> circus.v1.Device
-	28, // 5: circus.v1.Worker.agents:type_name -> circus.v1.WorkerAgent
-	3,  // 6: circus.v1.Worker.update:type_name -> circus.v1.MachineUpdate
-	9,  // 7: circus.v1.SetWorkerGrantResponse.worker:type_name -> circus.v1.Worker
-	29, // 8: circus.v1.SetWorkerAgentRequest.agent:type_name -> circus.v1.AgentKind
-	9,  // 9: circus.v1.SetWorkerAgentResponse.worker:type_name -> circus.v1.Worker
-	29, // 10: circus.v1.SetWorkerAgentProviderRequest.agent:type_name -> circus.v1.AgentKind
-	9,  // 11: circus.v1.SetWorkerAgentProviderResponse.worker:type_name -> circus.v1.Worker
-	9,  // 12: circus.v1.ListWorkersResponse.workers:type_name -> circus.v1.Worker
-	2,  // 13: circus.v1.CreateEnrollLinkRequest.role:type_name -> circus.v1.EnrollRole
-	30, // 14: circus.v1.ListDirectoryResponse.result:type_name -> circus.v1.ListDirectoryResult
-	31, // 15: circus.v1.GetGitRemoteResponse.result:type_name -> circus.v1.GitRemoteResult
-	7,  // 16: circus.v1.MachineService.ListDevices:input_type -> circus.v1.ListDevicesRequest
-	10, // 17: circus.v1.MachineService.ListWorkers:input_type -> circus.v1.ListWorkersRequest
-	22, // 18: circus.v1.MachineService.CreateEnrollLink:input_type -> circus.v1.CreateEnrollLinkRequest
-	11, // 19: circus.v1.MachineService.SetWorkerGrant:input_type -> circus.v1.SetWorkerGrantRequest
-	13, // 20: circus.v1.MachineService.SetWorkerAgent:input_type -> circus.v1.SetWorkerAgentRequest
-	15, // 21: circus.v1.MachineService.SetWorkerAgentProvider:input_type -> circus.v1.SetWorkerAgentProviderRequest
-	24, // 22: circus.v1.MachineService.ListDirectory:input_type -> circus.v1.ListDirectoryRequest
-	26, // 23: circus.v1.MachineService.GetGitRemote:input_type -> circus.v1.GetGitRemoteRequest
-	18, // 24: circus.v1.MachineService.DeleteDevice:input_type -> circus.v1.DeleteDeviceRequest
-	20, // 25: circus.v1.MachineService.DeleteWorker:input_type -> circus.v1.DeleteWorkerRequest
-	4,  // 26: circus.v1.MachineService.UpdateMachine:input_type -> circus.v1.UpdateMachineRequest
-	8,  // 27: circus.v1.MachineService.ListDevices:output_type -> circus.v1.ListDevicesResponse
-	17, // 28: circus.v1.MachineService.ListWorkers:output_type -> circus.v1.ListWorkersResponse
-	23, // 29: circus.v1.MachineService.CreateEnrollLink:output_type -> circus.v1.CreateEnrollLinkResponse
-	12, // 30: circus.v1.MachineService.SetWorkerGrant:output_type -> circus.v1.SetWorkerGrantResponse
-	14, // 31: circus.v1.MachineService.SetWorkerAgent:output_type -> circus.v1.SetWorkerAgentResponse
-	16, // 32: circus.v1.MachineService.SetWorkerAgentProvider:output_type -> circus.v1.SetWorkerAgentProviderResponse
-	25, // 33: circus.v1.MachineService.ListDirectory:output_type -> circus.v1.ListDirectoryResponse
-	27, // 34: circus.v1.MachineService.GetGitRemote:output_type -> circus.v1.GetGitRemoteResponse
-	19, // 35: circus.v1.MachineService.DeleteDevice:output_type -> circus.v1.DeleteDeviceResponse
-	21, // 36: circus.v1.MachineService.DeleteWorker:output_type -> circus.v1.DeleteWorkerResponse
-	5,  // 37: circus.v1.MachineService.UpdateMachine:output_type -> circus.v1.UpdateMachineResponse
-	27, // [27:38] is the sub-list for method output_type
-	16, // [16:27] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	4,  // 2: circus.v1.UpdateMachineResponse.update:type_name -> circus.v1.MachineUpdate
+	4,  // 3: circus.v1.Device.update:type_name -> circus.v1.MachineUpdate
+	3,  // 4: circus.v1.Device.dial_problem:type_name -> circus.v1.DialProblem
+	7,  // 5: circus.v1.ListDevicesResponse.devices:type_name -> circus.v1.Device
+	36, // 6: circus.v1.Worker.agents:type_name -> circus.v1.WorkerAgent
+	4,  // 7: circus.v1.Worker.update:type_name -> circus.v1.MachineUpdate
+	3,  // 8: circus.v1.Worker.dial_problem:type_name -> circus.v1.DialProblem
+	10, // 9: circus.v1.SetWorkerGrantResponse.worker:type_name -> circus.v1.Worker
+	37, // 10: circus.v1.SetWorkerAgentRequest.agent:type_name -> circus.v1.AgentKind
+	10, // 11: circus.v1.SetWorkerAgentResponse.worker:type_name -> circus.v1.Worker
+	37, // 12: circus.v1.SetWorkerAgentProviderRequest.agent:type_name -> circus.v1.AgentKind
+	10, // 13: circus.v1.SetWorkerAgentProviderResponse.worker:type_name -> circus.v1.Worker
+	10, // 14: circus.v1.ListWorkersResponse.workers:type_name -> circus.v1.Worker
+	2,  // 15: circus.v1.CreateEnrollLinkRequest.role:type_name -> circus.v1.EnrollRole
+	38, // 16: circus.v1.ListDirectoryResponse.result:type_name -> circus.v1.ListDirectoryResult
+	39, // 17: circus.v1.GetGitRemoteResponse.result:type_name -> circus.v1.GitRemoteResult
+	2,  // 18: circus.v1.ConnectMachineRequest.role:type_name -> circus.v1.EnrollRole
+	31, // 19: circus.v1.ConnectMachineResponse.daemon:type_name -> circus.v1.ConnectResult
+	31, // 20: circus.v1.ConnectMachineResponse.worker:type_name -> circus.v1.ConnectResult
+	3,  // 21: circus.v1.ConnectResult.problem:type_name -> circus.v1.DialProblem
+	8,  // 22: circus.v1.MachineService.ListDevices:input_type -> circus.v1.ListDevicesRequest
+	11, // 23: circus.v1.MachineService.ListWorkers:input_type -> circus.v1.ListWorkersRequest
+	23, // 24: circus.v1.MachineService.CreateEnrollLink:input_type -> circus.v1.CreateEnrollLinkRequest
+	12, // 25: circus.v1.MachineService.SetWorkerGrant:input_type -> circus.v1.SetWorkerGrantRequest
+	14, // 26: circus.v1.MachineService.SetWorkerAgent:input_type -> circus.v1.SetWorkerAgentRequest
+	16, // 27: circus.v1.MachineService.SetWorkerAgentProvider:input_type -> circus.v1.SetWorkerAgentProviderRequest
+	25, // 28: circus.v1.MachineService.ListDirectory:input_type -> circus.v1.ListDirectoryRequest
+	27, // 29: circus.v1.MachineService.GetGitRemote:input_type -> circus.v1.GetGitRemoteRequest
+	19, // 30: circus.v1.MachineService.DeleteDevice:input_type -> circus.v1.DeleteDeviceRequest
+	21, // 31: circus.v1.MachineService.DeleteWorker:input_type -> circus.v1.DeleteWorkerRequest
+	5,  // 32: circus.v1.MachineService.UpdateMachine:input_type -> circus.v1.UpdateMachineRequest
+	29, // 33: circus.v1.MachineService.ConnectMachine:input_type -> circus.v1.ConnectMachineRequest
+	32, // 34: circus.v1.MachineService.SetDialAddress:input_type -> circus.v1.SetDialAddressRequest
+	34, // 35: circus.v1.MachineService.GetServerVersion:input_type -> circus.v1.GetServerVersionRequest
+	9,  // 36: circus.v1.MachineService.ListDevices:output_type -> circus.v1.ListDevicesResponse
+	18, // 37: circus.v1.MachineService.ListWorkers:output_type -> circus.v1.ListWorkersResponse
+	24, // 38: circus.v1.MachineService.CreateEnrollLink:output_type -> circus.v1.CreateEnrollLinkResponse
+	13, // 39: circus.v1.MachineService.SetWorkerGrant:output_type -> circus.v1.SetWorkerGrantResponse
+	15, // 40: circus.v1.MachineService.SetWorkerAgent:output_type -> circus.v1.SetWorkerAgentResponse
+	17, // 41: circus.v1.MachineService.SetWorkerAgentProvider:output_type -> circus.v1.SetWorkerAgentProviderResponse
+	26, // 42: circus.v1.MachineService.ListDirectory:output_type -> circus.v1.ListDirectoryResponse
+	28, // 43: circus.v1.MachineService.GetGitRemote:output_type -> circus.v1.GetGitRemoteResponse
+	20, // 44: circus.v1.MachineService.DeleteDevice:output_type -> circus.v1.DeleteDeviceResponse
+	22, // 45: circus.v1.MachineService.DeleteWorker:output_type -> circus.v1.DeleteWorkerResponse
+	6,  // 46: circus.v1.MachineService.UpdateMachine:output_type -> circus.v1.UpdateMachineResponse
+	30, // 47: circus.v1.MachineService.ConnectMachine:output_type -> circus.v1.ConnectMachineResponse
+	33, // 48: circus.v1.MachineService.SetDialAddress:output_type -> circus.v1.SetDialAddressResponse
+	35, // 49: circus.v1.MachineService.GetServerVersion:output_type -> circus.v1.GetServerVersionResponse
+	36, // [36:50] is the sub-list for method output_type
+	22, // [22:36] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_machine_proto_init() }
@@ -1896,8 +2498,8 @@ func file_circus_v1_machine_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_machine_proto_rawDesc), len(file_circus_v1_machine_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   25,
+			NumEnums:      4,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

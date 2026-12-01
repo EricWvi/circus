@@ -43,6 +43,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -80,6 +81,10 @@ func isAbort(err error) bool { return errors.Is(err, errAbort) || errors.Is(err,
 type Options struct {
 	Name       string
 	Credential credfile.File
+	// CredentialPath is required in listen mode. Listener can supply a
+	// prebound socket for a listen-mode fixture.
+	CredentialPath string
+	Listener       net.Listener
 	// URL overrides the server URL in Credential when nonempty.
 	URL         string
 	MaxSessions uint32
@@ -114,14 +119,21 @@ func Run(ctx context.Context, o Options) error {
 	if o.URL == "" {
 		o.URL = o.Credential.ControlPlaneURL
 	}
-	if o.Credential.Role != credfile.RoleWorker || o.Credential.PrincipalID == "" || o.Credential.Token == "" {
+	if o.Credential.Role != credfile.RoleWorker {
 		return errors.New("fakeworker: worker credential required")
 	}
-	_, httpClient, err := loopback.Link(o.URL, o.Credential.CAFile, "/v1/link/worker")
-	if err != nil {
-		return err
+	if o.Credential.Listen == "" {
+		if o.Credential.PrincipalID == "" || o.Credential.Token == "" {
+			return errors.New("fakeworker: paired worker credential required")
+		}
+		_, httpClient, err := loopback.Link(o.URL, o.Credential.CAFile, "/v1/link/worker")
+		if err != nil {
+			return err
+		}
+		httpClient.CloseIdleConnections()
+	} else if o.CredentialPath == "" || o.URL != "" {
+		return errors.New("fakeworker: listen mode requires a credential path and takes no URL override")
 	}
-	httpClient.CloseIdleConnections()
 	if o.Name == "" {
 		o.Name = "fakeworker"
 	}
@@ -146,6 +158,7 @@ func Run(ctx context.Context, o Options) error {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
+	ctx, cancel := context.WithCancel(ctx)
 	w := &worker{
 		ctx: ctx, opts: o, log: o.Logger.With("worker", o.Name),
 		changed: make(chan struct{}), sessions: make(map[string]*session), offers: make(map[string]bool),
@@ -153,6 +166,10 @@ func Run(ctx context.Context, o Options) error {
 	}
 	defer w.agents.Wait()
 	defer w.discardSessions(context.Canceled)
+	defer cancel()
+	if o.Credential.Listen != "" {
+		return w.listen()
+	}
 	return w.run()
 }
 
@@ -215,24 +232,7 @@ func (w *worker) run() error {
 			continue
 		}
 		connectedAt := w.opts.Clock.Now()
-		w.log.Info("worker attached", "boot_id", boot)
-		for {
-			event, err := events.NextEvent(w.ctx)
-			if err != nil {
-				break
-			}
-			w.hint(l, event)
-		}
-		if w.ctx.Err() != nil {
-			w.discardSessions(errShutdown)
-		}
-		w.mu.Lock()
-		if w.link == l {
-			w.setLink(nil)
-		}
-		mode := l.outage
-		w.mu.Unlock()
-		_ = l.c.Close()
+		mode := w.serve(w.ctx, l, events, boot.String())
 
 		if mode == crash {
 			w.discardSessions(errCrash)
@@ -263,15 +263,42 @@ func (w *worker) dial(boot string) (*connection, wc.Events, error) {
 	if err != nil {
 		return nil, wc.Events{}, err
 	}
+	return w.attach(w.ctx, c)
+}
+
+func (w *worker) serve(ctx context.Context, l *connection, events wc.Events, boot string) outage {
+	w.log.Info("worker attached", "boot_id", boot)
+	for {
+		event, err := events.NextEvent(ctx)
+		if err != nil {
+			break
+		}
+		w.hint(l, event)
+	}
+	if ctx.Err() != nil {
+		w.discardSessions(errShutdown)
+	}
+	w.mu.Lock()
+	if w.link == l {
+		w.setLink(nil)
+	}
+	mode := l.outage
+	w.mu.Unlock()
+	_ = l.c.Close()
+
+	return mode
+}
+
+func (w *worker) attach(ctx context.Context, c *wc.Client) (*connection, wc.Events, error) {
 	w.mu.Lock()
 	agents := w.attachAgents()
 	w.mu.Unlock()
-	events, err := c.Attach(w.ctx, &pb.Attach{MaxSessions: w.opts.MaxSessions, SdkVersion: "fake", Agents: agents})
+	events, err := c.Attach(ctx, &pb.Attach{MaxSessions: w.opts.MaxSessions, SdkVersion: "fake", Agents: agents})
 	if err != nil {
 		_ = c.Close()
 		return nil, wc.Events{}, err
 	}
-	if err := w.resume(w.ctx, c); err != nil {
+	if err := w.resume(ctx, c); err != nil {
 		_ = c.Close()
 		return nil, wc.Events{}, err
 	}

@@ -70,6 +70,7 @@ export const groups = {
     "TestHappyPath",
     "TestLedgerChangesets",
     "TestListDirectoryOnDaemon",
+    "TestListenDaemonCallAndRevoke",
     "TestLocalMode",
     "TestRevocationEndsDaemon",
     "TestRunDirectorySweepUsesFlock",

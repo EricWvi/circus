@@ -81,6 +81,8 @@ const advanceTo = (ms: number) => advance(issuedAt + ms - Date.now())
 
 // Named "Add device" until a device joins; then after it.
 const dialog = () => within(screen.getByRole("dialog"))
+/** The dialog's role choice (the direction above it has radio buttons too). */
+const roleChoice = () => within(dialog().getByRole("group", { name: "Role" }))
 
 /** Opens it from the page header's Add menu. */
 async function openDialog() {
@@ -142,7 +144,7 @@ describe("the add device dialog", () => {
     const { requested } = await renderPage({ issue: release() })
     await openDialog()
     expect(screen.getByRole("dialog", { name: "Add device" })).toBeTruthy()
-    expect(dialog().getByRole("radio", { name: /^Device/ })).toHaveProperty("checked", true)
+    expect(roleChoice().getByRole("radio", { name: /^Device/ })).toHaveProperty("checked", true)
     expect(dialog().getByRole("combobox", { name: "Platform" }).textContent).toBe("Linux x86_64")
     expect(requested).toEqual([])
     expect(command()).toBeNull()
@@ -163,7 +165,7 @@ describe("the add device dialog", () => {
     expect(dialog().getByText("The link works once and expires in 1 hour. Don't share it.")).toBeTruthy()
     expect(dialog().queryByText(/Node\.js/)).toBeNull()
     // The role belongs to the link now.
-    expect(dialog().getByRole("radio", { name: /^Worker/ }).closest("fieldset")?.disabled).toBe(true)
+    expect(roleChoice().getByRole("radio", { name: /^Worker/ }).closest("fieldset")?.disabled).toBe(true)
   })
 
   it("takes an optional name, checked as it is typed", async () => {
@@ -226,7 +228,7 @@ describe("the add device dialog", () => {
   it("follows the role and the platform", async () => {
     const { requested } = await renderPage({ issue: release() })
     await openDialog()
-    fireEvent.click(dialog().getByRole("radio", { name: /^Worker/ }))
+    fireEvent.click(roleChoice().getByRole("radio", { name: /^Worker/ }))
     await generate()
     expect(requested).toEqual(["worker"])
     expect(lines()).toHaveLength(7)
@@ -253,7 +255,7 @@ describe("the add device dialog", () => {
   it("joins both roles with one link", async () => {
     const { requested } = await renderPage({ issue: release("v1.2.0-rc.1") })
     await openDialog()
-    fireEvent.click(dialog().getByRole("radio", { name: /^Both/ }))
+    fireEvent.click(roleChoice().getByRole("radio", { name: /^Both/ }))
     await generate()
     expect(requested).toEqual(["both"])
     expect(lines().slice(5)).toEqual([
@@ -287,7 +289,7 @@ describe("the add device dialog", () => {
   it("leaves the worker to the checkout in a development build", async () => {
     await renderPage()
     await openDialog()
-    fireEvent.click(dialog().getByRole("radio", { name: /^Both/ }))
+    fireEvent.click(roleChoice().getByRole("radio", { name: /^Both/ }))
     await generate()
     expect(lines()[1]).toBe("  task cli -- daemon")
     expect(command()).not.toContain("worker install")
@@ -343,7 +345,7 @@ describe("the add device dialog", () => {
       expect(dialog().getByText("This link expired")).toBeTruthy()
       expect(dialog().queryByText(/expires in/)).toBeNull()
       // The role can change again for the next link.
-      fireEvent.click(dialog().getByRole("radio", { name: /^Both/ }))
+      fireEvent.click(roleChoice().getByRole("radio", { name: /^Both/ }))
       fireEvent.click(dialog().getByRole("button", { name: "Generate new link" }))
       await advance(10)
       expect(requested).toEqual(["daemon", "both"])
@@ -579,7 +581,7 @@ describe("the add device dialog", () => {
     it("follows the workers for a worker link", async () => {
       const { state } = await renderPage({ issue: release() })
       await openDialog()
-      fireEvent.click(dialog().getByRole("radio", { name: /^Worker/ }))
+      fireEvent.click(roleChoice().getByRole("radio", { name: /^Worker/ }))
       await generate()
       expect(dialog().getByText("Waiting for the worker to join")).toBeTruthy()
       // A device joining doesn't count for a worker link.
@@ -595,7 +597,7 @@ describe("the add device dialog", () => {
     it("says what to do when the worker of a both-role link doesn't join", async () => {
       const { state } = await renderPage({ issue: release() })
       await openDialog()
-      fireEvent.click(dialog().getByRole("radio", { name: /^Both/ }))
+      fireEvent.click(roleChoice().getByRole("radio", { name: /^Both/ }))
       await generate()
       state.devices.push(device("new-box"))
       await advance(DEVICES_LIVE_INTERVAL_MS)
@@ -616,7 +618,7 @@ describe("the add device dialog", () => {
     it("stops offering the worker command once the link expires", async () => {
       const { state } = await renderPage({ issue: release() })
       await openDialog()
-      fireEvent.click(dialog().getByRole("radio", { name: /^Both/ }))
+      fireEvent.click(roleChoice().getByRole("radio", { name: /^Both/ }))
       await generate()
       await advanceTo(50 * MINUTE)
       state.devices.push(device("new-box"))
@@ -647,7 +649,7 @@ describe("the add device dialog", () => {
     it("doesn't wait when the link enrolls only a worker", async () => {
       await renderPage({ issue: release() })
       await openDialog()
-      fireEvent.click(dialog().getByRole("radio", { name: /^Worker/ }))
+      fireEvent.click(roleChoice().getByRole("radio", { name: /^Worker/ }))
       await generate()
       expect(waiting()).toBeNull()
     })
@@ -667,7 +669,7 @@ describe("the add device dialog", () => {
       expect(screen.getByRole("dialog", { name: "Rejoin eric-win" })).toBeTruthy()
       expect(dialog().getByText("Join again as the same device, revoking the old credential.")).toBeTruthy()
       // The role and the name are the device's.
-      expect(dialog().getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["daemon"])
+      expect(roleChoice().getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["daemon"])
       // The name is shown as text: nothing to edit or select.
       expect(dialog().queryByRole("textbox")).toBeNull()
       expect(dialog().getByRole("term").textContent).toBe("Name")
@@ -726,7 +728,7 @@ describe("the add device dialog", () => {
     it("joins a worker again as a worker", async () => {
       const { replaced } = await renderPage({ issue: release() })
       await openRejoin("eric-win", "worker")
-      expect(dialog().getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["worker"])
+      expect(roleChoice().getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["worker"])
       await generate()
       expect(replaced).toEqual(["worker-eric-win"])
       expect(lines().at(-2)).toBe(`  printf '%s\\n' '${LINK}' | ~/.local/bin/circus join --role worker --force &&`)
@@ -802,7 +804,7 @@ describe("the add device dialog", () => {
     await chooseAdd("添加设备", "添加")
     const zh = within(screen.getByRole("dialog", { name: "添加设备" }))
     expect(zh.getByText("在要添加的机器上运行一条命令，安装 circus 并把它加入你的账户。")).toBeTruthy()
-    expect(zh.getByRole("radio", { name: /^设备/ })).toBeTruthy()
+    expect(within(zh.getByRole("group", { name: "角色" })).getByRole("radio", { name: /^设备/ })).toBeTruthy()
     expect(zh.getByText("在该机器上执行工具调用。")).toBeTruthy()
     expect(zh.getByRole("textbox", { name: "名称（可选）" })).toBeTruthy()
     expect(zh.getByText(/^留空则使用该机器的主机名。/)).toBeTruthy()

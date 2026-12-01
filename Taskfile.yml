@@ -144,28 +144,60 @@ tasks:
       - go run ./cmd/circus server --config web/dev.server.yaml
 
   web:dev:worker:
-    desc: Enroll and run the scripted worker for a Web UI account (USER_EMAIL=<email>)
-    requires:
-      vars: [USER_EMAIL]
+    desc: Run the scripted worker (USER_EMAIL=<email> the first time, to join that Web UI account; or LISTEN=1)
     env:
       CIRCUS_DEV_USER_EMAIL: "{{.USER_EMAIL}}"
+      CIRCUS_DEV_LISTEN: "{{.LISTEN}}"
+      CIRCUS_DEV_LISTEN_ROLE: worker
     cmds:
+      - &prepare-dev-listen-credentials |
+        if [ "$CIRCUS_DEV_LISTEN" != 1 ]; then exit 0; fi
+        sh -es <<'SH'
+        export CIRCUS_HOME="$PWD/.tmp/dev-listen"
+        mkdir -p "$CIRCUS_HOME"
+        # The two tasks can start in separate terminals.
+        join_lock="$CIRCUS_HOME/.join-lock"
+        attempts=0
+        until (set -C; : > "$join_lock") 2>/dev/null; do
+          attempts=$((attempts + 1))
+          if [ "$attempts" -ge 300 ]; then
+            echo "Timed out waiting for $join_lock" >&2
+            exit 1
+          fi
+          sleep 1
+        done
+        trap 'rm -f "$join_lock"' EXIT
+        trap 'exit 1' HUP INT TERM
+        credential="$CIRCUS_HOME/config/$CIRCUS_DEV_LISTEN_ROLE.json"
+        if [ ! -f "$CIRCUS_HOME/config/daemon.json" ] && [ ! -f "$CIRCUS_HOME/config/worker.json" ]; then
+          go run ./cmd/circus join --listen --role both
+        elif [ ! -f "$credential" ]; then
+          go run ./cmd/circus join --listen --role "$CIRCUS_DEV_LISTEN_ROLE"
+        else
+          token="$(sed -n 's/^[[:space:]]*"pairing_token": "\([^"]*\)".*/\1/p' "$credential")"
+          if [ -n "$token" ]; then printf '\nPairing token: %s\nEnter this token and the machine address in the Web UI.\n' "$token"; fi
+        fi
+        SH
       - |
         export CIRCUS_HOME="$PWD/.tmp/dev"
-        if [ ! -f "$CIRCUS_HOME/config/worker.json" ]; then
+        if [ "$CIRCUS_DEV_LISTEN" = 1 ]; then
+          export CIRCUS_HOME="$PWD/.tmp/dev-listen"
+        elif [ ! -f "$CIRCUS_HOME/config/worker.json" ]; then
+          if [ -z "$CIRCUS_DEV_USER_EMAIL" ]; then
+            echo "No credential yet: pass USER_EMAIL=<email> (the Web UI account to join) or LISTEN=1" >&2
+            exit 1
+          fi
           worker_join_link="$(go run ./cmd/circus server enroll-token create --config web/dev.server.yaml --user "$CIRCUS_DEV_USER_EMAIL" --role worker --url http://127.0.0.1:8443)"
           printf '%s\n' "$worker_join_link" | go run ./cmd/circus join --role worker --name web-dev-worker
         fi
-        go run -tags dev ./cmd/circus-fakeworker --name web-dev-worker
+        exec go run -tags dev ./cmd/circus-fakeworker --name web-dev-worker
 
   # The real Node worker keeps its credential, Claude Code installs and
   # config under .tmp/dev-real-worker: an installed worker service uses
   # ~/.local/share/circus, and two workers sharing one agents directory
   # remove each other's Claude Code versions.
   web:dev:real-worker:
-    desc: Build, enroll and run the real Node worker from source for a Web UI account (USER_EMAIL=<email>)
-    requires:
-      vars: [USER_EMAIL]
+    desc: Build, enroll and run the real Node worker from source (USER_EMAIL=<email> the first time, to join that Web UI account)
     env:
       CIRCUS_DEV_USER_EMAIL: "{{.USER_EMAIL}}"
     cmds:
@@ -175,6 +207,10 @@ tasks:
         mkdir -p "$CIRCUS_HOME/bin"
         go build -o "$CIRCUS_HOME/bin/circus" ./cmd/circus
         if [ ! -f "$CIRCUS_HOME/config/worker.json" ]; then
+          if [ -z "$CIRCUS_DEV_USER_EMAIL" ]; then
+            echo "No credential yet: pass USER_EMAIL=<email> (the Web UI account to join)" >&2
+            exit 1
+          fi
           worker_join_link="$("$CIRCUS_HOME/bin/circus" server enroll-token create --config web/dev.server.yaml --user "$CIRCUS_DEV_USER_EMAIL" --role worker --url http://127.0.0.1:8443)"
           printf '%s\n' "$worker_join_link" | "$CIRCUS_HOME/bin/circus" join --role worker --name web-dev-real-worker
         fi
@@ -186,17 +222,25 @@ tasks:
   # the credential this task reads. daemon.json does not clash with the
   # scripted worker's worker.json there.
   web:dev:daemon:
-    desc: Build, enroll and run the device daemon from source for a Web UI account (USER_EMAIL=<email>), with its files under .tmp/dev like `task cli`
-    requires:
-      vars: [USER_EMAIL]
+    desc: Run the device daemon from source (USER_EMAIL=<email> the first time, to join that Web UI account; or LISTEN=1)
     env:
       CIRCUS_DEV_USER_EMAIL: "{{.USER_EMAIL}}"
+      CIRCUS_DEV_LISTEN: "{{.LISTEN}}"
+      CIRCUS_DEV_LISTEN_ROLE: daemon
     cmds:
+      - *prepare-dev-listen-credentials
       - |
         export CIRCUS_HOME="$PWD/.tmp/dev"
+        if [ "$CIRCUS_DEV_LISTEN" = 1 ]; then
+          export CIRCUS_HOME="$PWD/.tmp/dev-listen"
+        fi
         mkdir -p "$CIRCUS_HOME/bin"
         go build -o "$CIRCUS_HOME/bin/circus" ./cmd/circus
-        if [ ! -f "$CIRCUS_HOME/config/daemon.json" ]; then
+        if [ "$CIRCUS_DEV_LISTEN" != 1 ] && [ ! -f "$CIRCUS_HOME/config/daemon.json" ]; then
+          if [ -z "$CIRCUS_DEV_USER_EMAIL" ]; then
+            echo "No credential yet: pass USER_EMAIL=<email> (the Web UI account to join) or LISTEN=1" >&2
+            exit 1
+          fi
           daemon_join_link="$("$CIRCUS_HOME/bin/circus" server enroll-token create --config web/dev.server.yaml --user "$CIRCUS_DEV_USER_EMAIL" --role daemon --url http://127.0.0.1:8443)"
           printf '%s\n' "$daemon_join_link" | "$CIRCUS_HOME/bin/circus" join --role daemon --name web-dev-daemon
         fi

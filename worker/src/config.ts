@@ -1,6 +1,8 @@
-import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { isIP } from "node:net";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { type LogLevel } from "./log.js";
 
 const MAX_CREDENTIAL_BYTES = 64 << 10;
@@ -27,15 +29,65 @@ export function readBoundedFile(path: string, limit: number, privateFile = false
   }
 }
 
-export interface WorkerConfig {
+export interface ListenCredential {
+  listen: string;
+  token: string;
+  principalId: string;
+  pairingToken?: string;
+  caFile?: string;
+}
+
+export type WorkerConfig = ({ url: ""; credential: ListenCredential; path: string } | {
+  credential?: undefined;
   url: string;
   token: string;
   principalId: string;
   caFile?: string;
+}) & {
   maxSessions: number;
   logLevel: LogLevel;
   /** Idle time before a session's lease is released. */
   idleMs: number;
+};
+
+export function listenAddress(address: string): { host?: string; port: number } {
+  const match = /^(\[[^\]]+\]|[^:[\]\s/\\]*):(\d+)$/.exec(address);
+  if (!match) throw new Error("invalid worker listen address");
+  const [, name, digits] = match;
+  const host = name.startsWith("[") ? name.slice(1, -1) : name;
+  const port = Number(digits);
+  if ((name.startsWith("[") && isIP(host) !== 6) || port > 65535) {
+    throw new Error("invalid worker listen address");
+  }
+  return { host: host || undefined, port };
+}
+
+/** Atomically replace an existing listen credential, as Go's credfile.Save does. */
+export function saveListenCredential(path: string, credential: ListenCredential): void {
+  const data = JSON.stringify({
+    control_plane_url: "", role: "worker", principal_id: credential.principalId, token: credential.token,
+    ca_file: credential.caFile, listen: credential.listen, pairing_token: credential.pairingToken,
+  }, null, 2) + "\n";
+  if (Buffer.byteLength(data) > MAX_CREDENTIAL_BYTES) throw new Error("oversized worker credential");
+  const temporary = join(dirname(path), `.credfile-${randomBytes(12).toString("hex")}`);
+  const fd = openSync(temporary, "wx", 0o600);
+  try {
+    try {
+      fchmodSync(fd, 0o600);
+      writeFileSync(fd, data);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temporary, path);
+  } catch (error) {
+    try {
+      unlinkSync(temporary);
+    } catch {
+      // Preserve the original write or rename failure.
+    }
+    throw error;
+  }
 }
 
 /**
@@ -87,11 +139,24 @@ function readConfig(env: NodeJS.ProcessEnv): WorkerConfig {
     throw new Error("invalid worker credential JSON");
   }
   if (!credentials || credentials.role !== "worker" ||
-      typeof credentials.control_plane_url !== "string" || !credentials.control_plane_url ||
-      typeof credentials.principal_id !== "string" || !credentials.principal_id ||
-      typeof credentials.token !== "string" || !credentials.token ||
+      typeof credentials.control_plane_url !== "string" ||
+      typeof credentials.principal_id !== "string" ||
+      typeof credentials.token !== "string" ||
+      (credentials.listen !== undefined && typeof credentials.listen !== "string") ||
+      (credentials.pairing_token !== undefined && typeof credentials.pairing_token !== "string") ||
       (credentials.ca_file !== undefined && credentials.ca_file !== "" &&
         (typeof credentials.ca_file !== "string" || !isAbsolute(credentials.ca_file)))) {
+    throw new Error("invalid worker credential fields");
+  }
+  const { control_plane_url: url, token, principal_id: principalId, listen } = credentials;
+  const pairingToken = credentials.pairing_token || undefined;
+  const caFile = credentials.ca_file || undefined;
+  if (listen !== undefined) {
+    listenAddress(listen);
+    if (url || Boolean(token) !== Boolean(principalId) || (!token && !pairingToken)) {
+      throw new Error("invalid worker listen credential fields");
+    }
+  } else if (!url || !token || !principalId || pairingToken) {
     throw new Error("invalid worker credential fields");
   }
   const rawMax = env.CIRCUS_WORKER_MAX_SESSIONS ?? "4";
@@ -108,13 +173,7 @@ function readConfig(env: NodeJS.ProcessEnv): WorkerConfig {
   if (logLevel !== "debug" && logLevel !== "info" && logLevel !== "warn" && logLevel !== "error") {
     throw new ConfigError("CIRCUS_WORKER_LOG_LEVEL must be debug, info, warn or error", "config");
   }
-  return {
-    url: credentials.control_plane_url,
-    token: credentials.token,
-    principalId: credentials.principal_id,
-    caFile: typeof credentials.ca_file === "string" ? credentials.ca_file || undefined : undefined,
-    maxSessions,
-    logLevel,
-    idleMs: idleSeconds * 1000,
-  };
+  const settings = { maxSessions, logLevel, idleMs: idleSeconds * 1000 } as const;
+  if (listen !== undefined) return { ...settings, url: "", credential: { listen, token, principalId, pairingToken, caFile }, path };
+  return { ...settings, url, token, principalId, caFile };
 }

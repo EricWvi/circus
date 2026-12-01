@@ -96,6 +96,9 @@ func TestWebCreateEnrollLink(t *testing.T) {
 	h.machineBrowser(t, true)
 	browser, ownerID := h.machineBrowser(t, false)
 	api := circusv1connect.NewMachineServiceClient(browser, h.base)
+	if v, err := api.GetServerVersion(t.Context(), connect.NewRequest(&circusv1.GetServerVersionRequest{})); err != nil || v.Msg.GetServerVersion() != "v0.1.0" {
+		t.Fatalf("GetServerVersion = %v, %v", v, err)
+	}
 	for _, tc := range []struct {
 		role  circusv1.EnrollRole
 		kinds []store.PrincipalKind
@@ -192,6 +195,9 @@ func TestWebEnrollmentTokenCap(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if v, err := api.GetServerVersion(ctx, connect.NewRequest(&circusv1.GetServerVersionRequest{})); err != nil || v.Msg.GetServerVersion() != "dev" {
+		t.Fatalf("GetServerVersion fallback = %v, %v", v, err)
+	}
 	var token string
 	for range 15 {
 		resp, err := issueLink(ctx, api, daemonRole)

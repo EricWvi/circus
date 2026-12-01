@@ -139,6 +139,11 @@ type Identity struct {
 	// Integrator is a worker's integrator grant (SetWorkerIntegrator);
 	// always false for a device. CreateIdentity ignores it.
 	Integrator bool
+	// DialAddress selects listen mode. DialToken is the encrypted bearer.
+	DialAddress string
+	DialToken   []byte
+	DialProblem int32
+	DialDetail  string
 }
 
 // IdentityNameKey is the form identity names are compared in: ASCII

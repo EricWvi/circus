@@ -88,6 +88,7 @@ func (e *enrollService) Enroll(ctx context.Context, req *connect.Request[circusv
 		Name:            en.Identity.Name,
 	}
 	if r := en.Replaced; r.ID != "" {
+		e.s.dialer.Stop(r.Kind, r.ID)
 		log.InfoContext(ctx, "enrollment replaced identity", "kind", r.Kind, "replaced_principal_id", r.ID,
 			"replaced_name", r.Name, "user_id", r.UserID, "revoked_credentials", en.ReplacedCredentials, "principal_id", en.Identity.ID)
 		resp.Replaced = &circusv1.EnrollResponse_ReplacedIdentity{PrincipalId: r.ID, Name: r.Name}

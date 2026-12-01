@@ -47,6 +47,7 @@ func run() error {
 			return err
 		}
 	}
+	o.CredentialPath = *credentialPath
 	o.Credential, err = credfile.Load(*credentialPath)
 	if err != nil {
 		return err

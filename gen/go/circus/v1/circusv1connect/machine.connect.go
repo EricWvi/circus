@@ -66,6 +66,15 @@ const (
 	// MachineServiceUpdateMachineProcedure is the fully-qualified name of the MachineService's
 	// UpdateMachine RPC.
 	MachineServiceUpdateMachineProcedure = "/circus.v1.MachineService/UpdateMachine"
+	// MachineServiceConnectMachineProcedure is the fully-qualified name of the MachineService's
+	// ConnectMachine RPC.
+	MachineServiceConnectMachineProcedure = "/circus.v1.MachineService/ConnectMachine"
+	// MachineServiceSetDialAddressProcedure is the fully-qualified name of the MachineService's
+	// SetDialAddress RPC.
+	MachineServiceSetDialAddressProcedure = "/circus.v1.MachineService/SetDialAddress"
+	// MachineServiceGetServerVersionProcedure is the fully-qualified name of the MachineService's
+	// GetServerVersion RPC.
+	MachineServiceGetServerVersionProcedure = "/circus.v1.MachineService/GetServerVersion"
 )
 
 // MachineServiceClient is a client for the circus.v1.MachineService service.
@@ -152,6 +161,34 @@ type MachineServiceClient interface {
 	// release, the latest release is not known yet, or the identity is not
 	// online as the installed service).
 	UpdateMachine(context.Context, *connect.Request[v1.UpdateMachineRequest]) (*connect.Response[v1.UpdateMachineResponse], error)
+	// Joins a machine in listen mode (D120, listen.proto): the control plane
+	// dials the address the user typed, calls ListenerService.Pair with the
+	// pairing token `circus join --listen` printed, creates the identity
+	// from the machine's facts (named as with an enrollment link: name, else
+	// the hostname's first label; with replace_id, the replaced identity's
+	// name, which it revokes in the same transaction) and starts dialing its
+	// link. It returns once each requested role is paired or has failed;
+	// each role's result says which (a role of BOTH may succeed while the
+	// other fails: the client then retries only the failed role). Pairing
+	// and the first link are bounded (about 15 seconds per role).
+	// INVALID_ARGUMENT for a bad URL (see DialAddress), an empty pairing
+	// token, a URL missing for a requested role, replace_id with role BOTH
+	// or a name that checkIdentityName refuses; NOT_FOUND for an unknown or
+	// another user's replace_id; FAILED_PRECONDITION while the replaced
+	// identity is online. Problems reaching or pairing the machine are not
+	// errors: they come back in the role's result.
+	ConnectMachine(context.Context, *connect.Request[v1.ConnectMachineRequest]) (*connect.Response[v1.ConnectMachineResponse], error)
+	// Changes the address the control plane dials for one of the caller's
+	// listen-mode devices or workers: an open link closes, the backoff
+	// resets and the next dial goes to the new address at once.
+	// INVALID_ARGUMENT for a bad URL or not exactly one id; NOT_FOUND for an
+	// unknown or another user's identity; FAILED_PRECONDITION for an
+	// identity that dials the control plane itself.
+	SetDialAddress(context.Context, *connect.Request[v1.SetDialAddressRequest]) (*connect.Response[v1.SetDialAddressResponse], error)
+	// The control plane's build version, as CreateEnrollLinkResponse
+	// reports it: for building the listen-mode join command, which needs no
+	// link.
+	GetServerVersion(context.Context, *connect.Request[v1.GetServerVersionRequest]) (*connect.Response[v1.GetServerVersionResponse], error)
 }
 
 // NewMachineServiceClient constructs a client for the circus.v1.MachineService service. By default,
@@ -231,6 +268,24 @@ func NewMachineServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(machineServiceMethods.ByName("UpdateMachine")),
 			connect.WithClientOptions(opts...),
 		),
+		connectMachine: connect.NewClient[v1.ConnectMachineRequest, v1.ConnectMachineResponse](
+			httpClient,
+			baseURL+MachineServiceConnectMachineProcedure,
+			connect.WithSchema(machineServiceMethods.ByName("ConnectMachine")),
+			connect.WithClientOptions(opts...),
+		),
+		setDialAddress: connect.NewClient[v1.SetDialAddressRequest, v1.SetDialAddressResponse](
+			httpClient,
+			baseURL+MachineServiceSetDialAddressProcedure,
+			connect.WithSchema(machineServiceMethods.ByName("SetDialAddress")),
+			connect.WithClientOptions(opts...),
+		),
+		getServerVersion: connect.NewClient[v1.GetServerVersionRequest, v1.GetServerVersionResponse](
+			httpClient,
+			baseURL+MachineServiceGetServerVersionProcedure,
+			connect.WithSchema(machineServiceMethods.ByName("GetServerVersion")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -247,6 +302,9 @@ type machineServiceClient struct {
 	deleteDevice           *connect.Client[v1.DeleteDeviceRequest, v1.DeleteDeviceResponse]
 	deleteWorker           *connect.Client[v1.DeleteWorkerRequest, v1.DeleteWorkerResponse]
 	updateMachine          *connect.Client[v1.UpdateMachineRequest, v1.UpdateMachineResponse]
+	connectMachine         *connect.Client[v1.ConnectMachineRequest, v1.ConnectMachineResponse]
+	setDialAddress         *connect.Client[v1.SetDialAddressRequest, v1.SetDialAddressResponse]
+	getServerVersion       *connect.Client[v1.GetServerVersionRequest, v1.GetServerVersionResponse]
 }
 
 // ListDevices calls circus.v1.MachineService.ListDevices.
@@ -302,6 +360,21 @@ func (c *machineServiceClient) DeleteWorker(ctx context.Context, req *connect.Re
 // UpdateMachine calls circus.v1.MachineService.UpdateMachine.
 func (c *machineServiceClient) UpdateMachine(ctx context.Context, req *connect.Request[v1.UpdateMachineRequest]) (*connect.Response[v1.UpdateMachineResponse], error) {
 	return c.updateMachine.CallUnary(ctx, req)
+}
+
+// ConnectMachine calls circus.v1.MachineService.ConnectMachine.
+func (c *machineServiceClient) ConnectMachine(ctx context.Context, req *connect.Request[v1.ConnectMachineRequest]) (*connect.Response[v1.ConnectMachineResponse], error) {
+	return c.connectMachine.CallUnary(ctx, req)
+}
+
+// SetDialAddress calls circus.v1.MachineService.SetDialAddress.
+func (c *machineServiceClient) SetDialAddress(ctx context.Context, req *connect.Request[v1.SetDialAddressRequest]) (*connect.Response[v1.SetDialAddressResponse], error) {
+	return c.setDialAddress.CallUnary(ctx, req)
+}
+
+// GetServerVersion calls circus.v1.MachineService.GetServerVersion.
+func (c *machineServiceClient) GetServerVersion(ctx context.Context, req *connect.Request[v1.GetServerVersionRequest]) (*connect.Response[v1.GetServerVersionResponse], error) {
+	return c.getServerVersion.CallUnary(ctx, req)
 }
 
 // MachineServiceHandler is an implementation of the circus.v1.MachineService service.
@@ -388,6 +461,34 @@ type MachineServiceHandler interface {
 	// release, the latest release is not known yet, or the identity is not
 	// online as the installed service).
 	UpdateMachine(context.Context, *connect.Request[v1.UpdateMachineRequest]) (*connect.Response[v1.UpdateMachineResponse], error)
+	// Joins a machine in listen mode (D120, listen.proto): the control plane
+	// dials the address the user typed, calls ListenerService.Pair with the
+	// pairing token `circus join --listen` printed, creates the identity
+	// from the machine's facts (named as with an enrollment link: name, else
+	// the hostname's first label; with replace_id, the replaced identity's
+	// name, which it revokes in the same transaction) and starts dialing its
+	// link. It returns once each requested role is paired or has failed;
+	// each role's result says which (a role of BOTH may succeed while the
+	// other fails: the client then retries only the failed role). Pairing
+	// and the first link are bounded (about 15 seconds per role).
+	// INVALID_ARGUMENT for a bad URL (see DialAddress), an empty pairing
+	// token, a URL missing for a requested role, replace_id with role BOTH
+	// or a name that checkIdentityName refuses; NOT_FOUND for an unknown or
+	// another user's replace_id; FAILED_PRECONDITION while the replaced
+	// identity is online. Problems reaching or pairing the machine are not
+	// errors: they come back in the role's result.
+	ConnectMachine(context.Context, *connect.Request[v1.ConnectMachineRequest]) (*connect.Response[v1.ConnectMachineResponse], error)
+	// Changes the address the control plane dials for one of the caller's
+	// listen-mode devices or workers: an open link closes, the backoff
+	// resets and the next dial goes to the new address at once.
+	// INVALID_ARGUMENT for a bad URL or not exactly one id; NOT_FOUND for an
+	// unknown or another user's identity; FAILED_PRECONDITION for an
+	// identity that dials the control plane itself.
+	SetDialAddress(context.Context, *connect.Request[v1.SetDialAddressRequest]) (*connect.Response[v1.SetDialAddressResponse], error)
+	// The control plane's build version, as CreateEnrollLinkResponse
+	// reports it: for building the listen-mode join command, which needs no
+	// link.
+	GetServerVersion(context.Context, *connect.Request[v1.GetServerVersionRequest]) (*connect.Response[v1.GetServerVersionResponse], error)
 }
 
 // NewMachineServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -463,6 +564,24 @@ func NewMachineServiceHandler(svc MachineServiceHandler, opts ...connect.Handler
 		connect.WithSchema(machineServiceMethods.ByName("UpdateMachine")),
 		connect.WithHandlerOptions(opts...),
 	)
+	machineServiceConnectMachineHandler := connect.NewUnaryHandler(
+		MachineServiceConnectMachineProcedure,
+		svc.ConnectMachine,
+		connect.WithSchema(machineServiceMethods.ByName("ConnectMachine")),
+		connect.WithHandlerOptions(opts...),
+	)
+	machineServiceSetDialAddressHandler := connect.NewUnaryHandler(
+		MachineServiceSetDialAddressProcedure,
+		svc.SetDialAddress,
+		connect.WithSchema(machineServiceMethods.ByName("SetDialAddress")),
+		connect.WithHandlerOptions(opts...),
+	)
+	machineServiceGetServerVersionHandler := connect.NewUnaryHandler(
+		MachineServiceGetServerVersionProcedure,
+		svc.GetServerVersion,
+		connect.WithSchema(machineServiceMethods.ByName("GetServerVersion")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/circus.v1.MachineService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MachineServiceListDevicesProcedure:
@@ -487,6 +606,12 @@ func NewMachineServiceHandler(svc MachineServiceHandler, opts ...connect.Handler
 			machineServiceDeleteWorkerHandler.ServeHTTP(w, r)
 		case MachineServiceUpdateMachineProcedure:
 			machineServiceUpdateMachineHandler.ServeHTTP(w, r)
+		case MachineServiceConnectMachineProcedure:
+			machineServiceConnectMachineHandler.ServeHTTP(w, r)
+		case MachineServiceSetDialAddressProcedure:
+			machineServiceSetDialAddressHandler.ServeHTTP(w, r)
+		case MachineServiceGetServerVersionProcedure:
+			machineServiceGetServerVersionHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -538,4 +663,16 @@ func (UnimplementedMachineServiceHandler) DeleteWorker(context.Context, *connect
 
 func (UnimplementedMachineServiceHandler) UpdateMachine(context.Context, *connect.Request[v1.UpdateMachineRequest]) (*connect.Response[v1.UpdateMachineResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.MachineService.UpdateMachine is not implemented"))
+}
+
+func (UnimplementedMachineServiceHandler) ConnectMachine(context.Context, *connect.Request[v1.ConnectMachineRequest]) (*connect.Response[v1.ConnectMachineResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.MachineService.ConnectMachine is not implemented"))
+}
+
+func (UnimplementedMachineServiceHandler) SetDialAddress(context.Context, *connect.Request[v1.SetDialAddressRequest]) (*connect.Response[v1.SetDialAddressResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.MachineService.SetDialAddress is not implemented"))
+}
+
+func (UnimplementedMachineServiceHandler) GetServerVersion(context.Context, *connect.Request[v1.GetServerVersionRequest]) (*connect.Response[v1.GetServerVersionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.MachineService.GetServerVersion is not implemented"))
 }

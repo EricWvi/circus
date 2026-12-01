@@ -43,7 +43,7 @@ const ledgerUsage = `usage:
   circus ledger export <project> --dir DIR
 
 Changes a project's ledger through a changeset, or exports it, with the
-worker credential from circus join. All forms accept --credentials PATH and
+worker credential that dials the control plane. All forms accept --credentials PATH and
 --ca-file FILE.
 
 open starts a changeset from the main line and writes its files to DIR,
@@ -204,6 +204,9 @@ func newLedgerCLI(credentials, ca string, out, errOut io.Writer) (*ledgerCLI, er
 	f, err := credfile.Load(path)
 	if err != nil {
 		return nil, err
+	}
+	if f.Listen != "" {
+		return nil, errListenIdentity
 	}
 	if f.Role != credfile.RoleWorker {
 		return nil, fmt.Errorf("%s holds a %s credential; circus ledger needs the worker credential", path, f.Role)

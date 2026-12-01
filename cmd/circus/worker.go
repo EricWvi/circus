@@ -11,12 +11,14 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/selfupdate"
 	"github.com/EricWvi/circus/internal/userservice"
 	"github.com/EricWvi/circus/internal/workerservice"
 )
 
-const workerUsage = `usage: circus worker <install|uninstall|start|stop|restart|status>
+const workerUsage = `usage: circus worker install [--listen addr]
+       circus worker <uninstall|start|stop|restart|status>
 
 Run the circus worker as a service of this user (a systemd user unit on
 Linux, a launchd agent on macOS). install downloads the worker release
@@ -32,6 +34,27 @@ var workerRelease = selfupdate.DefaultRelease
 var workerExecutable = userservice.Executable
 
 func workerCommand(args []string, out, errOut io.Writer) error {
+	if len(args) > 0 && args[0] == "install" {
+		flags := flag.NewFlagSet("worker install", flag.ContinueOnError)
+		flags.SetOutput(errOut)
+		flags.Usage = func() { fmt.Fprintln(errOut, "usage: circus worker install [--listen addr]"); flags.PrintDefaults() }
+		listen := flags.String("listen", "", "replace the listen address of a listen-mode credential")
+		if err := flags.Parse(args[1:]); err != nil {
+			return err
+		}
+		if flags.NArg() != 0 || flags.NFlag() != 0 && *listen == "" {
+			return errors.New("usage: circus worker install [--listen addr]")
+		}
+		path, err := installListen("", credfile.RoleWorker, *listen)
+		if err != nil {
+			return err
+		}
+		if err := workerInstall(out, errOut); err != nil {
+			return err
+		}
+		printPendingPairingToken(out, path)
+		return nil
+	}
 	flags := flag.NewFlagSet("worker", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	flags.Usage = func() { fmt.Fprintln(errOut, workerUsage) }
@@ -42,8 +65,6 @@ func workerCommand(args []string, out, errOut io.Writer) error {
 		return errors.New(workerUsage)
 	}
 	switch flags.Arg(0) {
-	case "install":
-		return workerInstall(out, errOut)
 	case "uninstall":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()

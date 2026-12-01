@@ -93,6 +93,34 @@ service MachineService {
   // release, the latest release is not known yet, or the identity is not
   // online as the installed service).
   rpc UpdateMachine(UpdateMachineRequest) returns (UpdateMachineResponse);
+  // Joins a machine in listen mode (D120, listen.proto): the control plane
+  // dials the address the user typed, calls ListenerService.Pair with the
+  // pairing token `circus join --listen` printed, creates the identity
+  // from the machine's facts (named as with an enrollment link: name, else
+  // the hostname's first label; with replace_id, the replaced identity's
+  // name, which it revokes in the same transaction) and starts dialing its
+  // link. It returns once each requested role is paired or has failed;
+  // each role's result says which (a role of BOTH may succeed while the
+  // other fails: the client then retries only the failed role). Pairing
+  // and the first link are bounded (about 15 seconds per role).
+  // INVALID_ARGUMENT for a bad URL (see DialAddress), an empty pairing
+  // token, a URL missing for a requested role, replace_id with role BOTH
+  // or a name that checkIdentityName refuses; NOT_FOUND for an unknown or
+  // another user's replace_id; FAILED_PRECONDITION while the replaced
+  // identity is online. Problems reaching or pairing the machine are not
+  // errors: they come back in the role's result.
+  rpc ConnectMachine(ConnectMachineRequest) returns (ConnectMachineResponse);
+  // Changes the address the control plane dials for one of the caller's
+  // listen-mode devices or workers: an open link closes, the backoff
+  // resets and the next dial goes to the new address at once.
+  // INVALID_ARGUMENT for a bad URL or not exactly one id; NOT_FOUND for an
+  // unknown or another user's identity; FAILED_PRECONDITION for an
+  // identity that dials the control plane itself.
+  rpc SetDialAddress(SetDialAddressRequest) returns (SetDialAddressResponse);
+  // The control plane's build version, as CreateEnrollLinkResponse
+  // reports it: for building the listen-mode join command, which needs no
+  // link.
+  rpc GetServerVersion(GetServerVersionRequest) returns (GetServerVersionResponse);
 }
 
 // MachineUpdate is the update of a machine to a circus release.
@@ -166,6 +194,14 @@ message Device {
   string machine_key = 10;
   // The machine's hostname, as the daemon last reported it; may be empty.
   string hostname = 11;
+  // Listen mode (D120): the address the control plane dials; empty when
+  // the daemon dials the control plane itself.
+  string dial_address = 12;
+  // Listen mode: why the last dial failed, while the device is offline;
+  // DIAL_PROBLEM_UNSPECIFIED when online, never dialed yet, or not in
+  // listen mode. dial_detail is the error text for the user (may be empty).
+  DialProblem dial_problem = 13;
+  string dial_detail = 14;
 }
 message ListDevicesRequest {}
 message ListDevicesResponse {
@@ -201,6 +237,10 @@ message Worker {
   MachineUpdate update = 13;
   // As Device.machine_key.
   string machine_key = 14;
+  // As Device.dial_address, dial_problem and dial_detail.
+  string dial_address = 15;
+  DialProblem dial_problem = 16;
+  string dial_detail = 17;
 }
 message ListWorkersRequest {}
 
@@ -291,4 +331,88 @@ message GetGitRemoteRequest {
 message GetGitRemoteResponse {
   // The daemon's GitRemoteResult, passed through.
   GitRemoteResult result = 1;
+}
+
+// DialAddress rules (ConnectMachine, SetDialAddress): an absolute URL with
+// scheme http or https, a host (name, IPv4, or bracketed IPv6) and an
+// optional port (default 80 or 443); no user info, query or fragment; the
+// path empty or "/"; at most 2048 bytes. The control plane appends
+// /v1/link/<role> (as ws or wss) and the ListenerService paths. http to a
+// host that is not loopback is allowed (the Web warns that the token then
+// travels in clear text).
+
+// DialProblem is why dialing or pairing a listen-mode machine failed.
+enum DialProblem {
+  // No problem.
+  DIAL_PROBLEM_UNSPECIFIED = 0;
+  // Could not connect: DNS, connection refused, no route, a proxy error.
+  DIAL_PROBLEM_UNREACHABLE = 1;
+  // Connected or connecting, but no answer in time.
+  DIAL_PROBLEM_TIMEOUT = 2;
+  // The TLS handshake or certificate check failed (https).
+  DIAL_PROBLEM_TLS = 3;
+  // The machine refused the token (401): a wrong pairing token, or a
+  // long-term token the machine no longer holds (it joined again).
+  DIAL_PROBLEM_REJECTED = 4;
+  // Another control plane holds the machine's link (409 busy).
+  DIAL_PROBLEM_BUSY = 5;
+  // The address answered, but not as a circus listener of that role (for
+  // example 404, or a page from something else).
+  DIAL_PROBLEM_NOT_CIRCUS = 6;
+  // Pair: the machine is already paired; run `circus join --listen` there
+  // again (with --force) for a new pairing token.
+  DIAL_PROBLEM_ALREADY_PAIRED = 7;
+  // Pair: the name (given, or from the hostname) is taken by another of
+  // the user's identities of that role.
+  DIAL_PROBLEM_NAME_TAKEN = 8;
+  // The link handshake failed (Hello rejected, incompatible versions).
+  DIAL_PROBLEM_HANDSHAKE = 9;
+}
+
+message ConnectMachineRequest {
+  // Which identities to pair. Unspecified is INVALID_ARGUMENT.
+  EnrollRole role = 1;
+  // The identity name; empty for the hostname's first label. Must be empty
+  // with replace_id. For BOTH, both identities get this name.
+  string name = 2;
+  // The machine's daemon and worker addresses (DialAddress rules); each is
+  // required when its role is requested and must be empty otherwise.
+  string daemon_address = 3;
+  string worker_address = 4;
+  // The token `circus join --listen` printed on the machine; the same one
+  // pairs both roles of a BOTH join.
+  string pairing_token = 5;
+  // Rejoin, as CreateEnrollLinkRequest.replace_id.
+  string replace_id = 6;
+}
+message ConnectMachineResponse {
+  // Set for each requested role.
+  ConnectResult daemon = 1;
+  ConnectResult worker = 2;
+}
+// ConnectResult is one role's outcome: problem unspecified means paired
+// and its first link is up (id and name set); otherwise the identity was
+// not created (or was created and its first link failed: then id and name
+// are set and the dial loop keeps trying, as on the devices page).
+message ConnectResult {
+  string id = 1;
+  string name = 2;
+  DialProblem problem = 3;
+  // Error text for the user; may be empty.
+  string detail = 4;
+}
+
+message SetDialAddressRequest {
+  // Exactly one of device_id and worker_id.
+  string device_id = 1;
+  string worker_id = 2;
+  // DialAddress rules.
+  string address = 3;
+}
+message SetDialAddressResponse {}
+
+message GetServerVersionRequest {}
+message GetServerVersionResponse {
+  // As CreateEnrollLinkResponse.server_version.
+  string server_version = 1;
 }

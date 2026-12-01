@@ -5,6 +5,7 @@ import type {
   AgentKind,
   AuthState,
   CircusClient,
+  ConnectMachineRequest,
   Effort,
   EnrollRole,
   CreateSessionRequest,
@@ -37,6 +38,7 @@ import { seedLedgers } from "@/mock/ledger"
 import { listMockDirectory, readMockGitRemote } from "./directories"
 import { decisionOf, historyOf, ledgerOf, type MockLedgers } from "./ledger"
 import { createMockAgents, defaultAgentTiming, type MockAgentTiming } from "./agents"
+import { createMockListen } from "./listen"
 import { createMockMachineUpdates, defaultUpdateTiming, type MockUpdateTiming } from "./machine-updates"
 import { createMockModelProviders, providerModels, runsSessions, workerProvider } from "./model-providers"
 import {
@@ -125,6 +127,8 @@ export interface MockBackendOptions {
   ledgers?: MockLedgers
   /** `web-vite`'s snapshot also adds a decision at the size limit (256 KiB), for large diffs. */
   largeSnapshotChange?: boolean
+  /** The version the mock server reports, with its links and on its own (default "dev"). */
+  serverVersion?: string
 }
 
 /** Failed sign-ins per email within the window before further tries are refused. */
@@ -153,6 +157,7 @@ export function createMockBackend({
   oidc = true,
   ledgers = seedLedgers(now()),
   largeSnapshotChange = false,
+  serverVersion = "dev",
 }: MockBackendOptions): MockBackend {
   const methods = (): LoginMethods =>
     oidc ? structuredClone(MOCK_LOGIN_METHODS) : { password: MOCK_LOGIN_METHODS.password }
@@ -235,6 +240,8 @@ export function createMockBackend({
     updates.seedFailed(SEED_OWNER_ID, seedMachine("eric-win"), "unreachable", "the device's link closed before the command was sent")
     updates.seedRunning(SEED_OWNER_ID, seedMachine("palace-builder"), 90_000)
   }
+
+  const listen = createMockListen({ state, now, serverVersion, changed: () => changed(), sleep })
 
   /** A worker as its owner sees it: only their own devices share its machine. */
   function publicWorker(owner: string, mock: MockWorker): Worker {
@@ -806,8 +813,20 @@ export function createMockBackend({
         }
         const origin = globalThis.location?.origin ?? "http://localhost:5173"
         const fragment = Array.from({ length: tokens }, () => nanoid(43)).join(".")
-        return { link: `${origin}/join#${fragment}`, expiresUnixMs: now() + 3_600_000, serverVersion: "dev" }
+        return { link: `${origin}/join#${fragment}`, expiresUnixMs: now() + 3_600_000, serverVersion }
       }),
+      getServerVersion: call(() => {
+        currentUser()
+        return serverVersion
+      }),
+      // Dials nothing: words in the address decide what a dial meets (see `listen.ts`).
+      connectMachine: callAsync(async (req: ConnectMachineRequest) => {
+        await sleep(latency())
+        return listen.connectMachine(currentUser(), req)
+      }),
+      setDialAddress: call((req: ({ deviceId: string } | { workerId: string }) & { address: string }) =>
+        listen.setDialAddress(currentUser(), req),
+      ),
       // A fake tree, the same on every device (see `directories.ts`).
       listDirectory: callAsync(async (req: { device: string; path: string; includeHidden: boolean }) => {
         await sleep(latency())

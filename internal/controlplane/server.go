@@ -24,6 +24,7 @@ import (
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
 	"github.com/EricWvi/circus/internal/controlplane/ledgerslots"
 	"github.com/EricWvi/circus/internal/controlplane/ledgersnaps"
+	"github.com/EricWvi/circus/internal/controlplane/machinedial"
 	"github.com/EricWvi/circus/internal/controlplane/providers"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/controlplane/timers"
@@ -211,6 +212,7 @@ type Server struct {
 	ledgerSlots *ledgerslots.Slots
 	// secrets seals and opens provider secrets.
 	secrets *providers.Box
+	dialer  *machinedial.Manager
 
 	mu             sync.Mutex
 	started        bool
@@ -340,7 +342,7 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 	web, err := webapi.New(webapi.Config{Store: st, Interceptor: s.webAuth.Interceptor(), Online: s.onlineDevices, Now: now, Logger: s.logger,
 		Bus: s.bus, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
 		Jobs: s.router, PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Workspaces: s.workspaces, Ledger: ledgerManager,
-		Workers: s.authn, Snapshots: s.snapshots, LedgerWrites: s.ledgerSlots, Updates: s.updates})
+		Workers: s.authn, Snapshots: s.snapshots, LedgerWrites: s.ledgerSlots, Updates: s.updates, Dialer: s.dialer})
 	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
@@ -389,6 +391,13 @@ func (s *Server) Start() error {
 		mode = "behind-proxy"
 	default:
 		mode = "dev-insecure"
+	}
+	startup, finishStartup := context.WithTimeout(context.Background(), 5*time.Second)
+	err = s.dialer.Start(startup)
+	finishStartup()
+	if err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("restore listening identities: %w", err)
 	}
 	s.ln = ln
 	s.httpSrv = &http.Server{

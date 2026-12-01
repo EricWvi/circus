@@ -2,6 +2,7 @@
 // enrollment link, the platforms the release ships, and what to say when a
 // link can't be issued.
 
+import { DEFAULT_LISTEN_PORTS } from "@/api/dial-address"
 import { errorMessage, isApiError } from "@/api/errors"
 import type { EnrollRole } from "@/api/types"
 import { sameIdentityName } from "@/api/validation"
@@ -94,30 +95,71 @@ const RELEASES = "https://github.com/EricWvi/circus/releases/download"
 const shellQuote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
 
 /**
- * The shell command that sets up a machine with `link`, as one chain for a
- * POSIX shell where each step runs only if the one before succeeded: for a
- * release, unless ~/.local/bin/circus already is the server's version,
- * download the matching CLI to a temporary file and unpack it there (so a
- * machine set up before skips the download, and one with another version
- * gets the server's); then join (as a worker only for the worker role,
- * under `name` when one is given, else the machine's host name, and with
- * `--force` for a rejoin link, `force`: the machine still holds the
- * credential of the identity it replaces);
- * then, when the link enrolls a device, install its daemon as a service of
- * the user's, and when it enrolls a worker, install the worker as one
- * (`circus worker install` downloads the worker package of the same
- * release and needs Node.js 24 or later). Both services start at boot or
- * login, again when they fail, and are updated by `circus update`. A
- * development build has no download, so the chain starts at the join and
- * runs the CLI from a circus checkout with `task cli --` (source build,
- * files under .tmp/dev); that build can't be a service, so it runs the
- * daemon in the foreground and leaves the worker to be started from the
- * checkout.
+ * The first step of a setup command for a release: unless
+ * ~/.local/bin/circus already is the server's version, download the
+ * matching CLI to a temporary file and unpack it there (so a machine set
+ * up before skips the download, and one with another version gets the
+ * server's).
+ */
+function downloadStep(serverVersion: string, platform: Platform): string {
+  const archive = `${RELEASES}/${serverVersion}/circus-${serverVersion}-${platform}.tar.gz`
+  return [
+    `[ "$(~/.local/bin/circus version 2>/dev/null)" = ${serverVersion} ] || {`,
+    `    mkdir -p ~/.local/bin && t="$(mktemp)" &&`,
+    `    curl -fsSL -o "$t" ${archive} &&`,
+    `    tar -xzf "$t" -C ~/.local/bin circus && rm -f "$t"`,
+    `  }`,
+  ].join("\n")
+}
+
+/**
+ * A setup command's steps as one chain for a POSIX shell, where each step
+ * runs only if the one before succeeded: for a release, the download
+ * (downloadStep), then `join` with `joinArgs` (after the CLI); then, when
+ * it sets up a device, the daemon installed as a service of the user's,
+ * and when it sets up a worker, the worker installed as one (`circus
+ * worker install` downloads the worker package of the same release and
+ * needs Node.js 24 or later). Both services start at boot or login, again
+ * when they fail, and are updated by `circus update`. A development build
+ * has no download, so the chain starts at the join and runs the CLI from a
+ * circus checkout with `task cli --` (source build, files under .tmp/dev);
+ * that build can't be a service, so it runs the daemon in the foreground
+ * and leaves the worker to be started from the checkout.
  *
  * The command starts with a space, so shells that leave such commands out
  * of their history (bash with `ignorespace`, zsh with HIST_IGNORE_SPACE)
- * don't keep the link; the other lines are indented too, for a shell that
+ * don't keep it; the other lines are indented too, for a shell that
  * records each line on its own.
+ */
+function setupChain({
+  role,
+  serverVersion,
+  platform,
+  join,
+}: {
+  role: EnrollRole
+  serverVersion: string
+  platform: Platform
+  /** The join step, given the command that runs the CLI. */
+  join: (circus: string) => string
+}): string {
+  const release = isReleaseVersion(serverVersion)
+  const circus = release ? "~/.local/bin/circus" : "task cli --"
+  const steps: string[] = []
+  if (release) steps.push(downloadStep(serverVersion, platform))
+  steps.push(join(circus))
+  if (role !== "worker") steps.push(release ? `${circus} daemon install` : `${circus} daemon`)
+  if (role !== "daemon" && release) steps.push(`${circus} worker install`)
+  return steps.map((step, i) => (i === 0 ? " " : "  ") + step).join(" &&\n")
+}
+
+/**
+ * The shell command that sets up a machine with `link` (setupChain): the
+ * join reads the link from stdin (as a worker only for the worker role,
+ * under `name` when one is given, else the machine's host name, and with
+ * `--force` for a rejoin link, `force`: the machine still holds the
+ * credential of the identity it replaces). The leading space keeps the
+ * link out of the shell's history.
  */
 export function enrollCommand({
   link,
@@ -136,27 +178,46 @@ export function enrollCommand({
   /** `join --force`, for a rejoin link. */
   force?: boolean
 }): string {
-  const release = isReleaseVersion(serverVersion)
-  const circus = release ? "~/.local/bin/circus" : "task cli --"
-  const steps: string[] = []
-  if (release) {
-    const archive = `${RELEASES}/${serverVersion}/circus-${serverVersion}-${platform}.tar.gz`
-    steps.push(
-      [
-        `[ "$(~/.local/bin/circus version 2>/dev/null)" = ${serverVersion} ] || {`,
-        `    mkdir -p ~/.local/bin && t="$(mktemp)" &&`,
-        `    curl -fsSL -o "$t" ${archive} &&`,
-        `    tar -xzf "$t" -C ~/.local/bin circus && rm -f "$t"`,
-        `  }`,
-      ].join("\n"),
-    )
-  }
   const flags =
     (role === "worker" ? " --role worker" : "") + (name ? ` --name ${shellQuote(name)}` : "") + (force ? " --force" : "")
-  steps.push(`printf '%s\\n' ${shellQuote(link)} | ${circus} join${flags}`)
-  if (role !== "worker") steps.push(release ? `${circus} daemon install` : `${circus} daemon`)
-  if (role !== "daemon" && release) steps.push(`${circus} worker install`)
-  return steps.map((step, i) => (i === 0 ? " " : "  ") + step).join(" &&\n")
+  return setupChain({
+    role,
+    serverVersion,
+    platform,
+    join: (circus) => `printf '%s\\n' ${shellQuote(link)} | ${circus} join${flags}`,
+  })
+}
+
+/**
+ * The shell command that sets up a machine in listen mode (setupChain):
+ * `join --listen` with the role, a listen port only where it differs from
+ * the role's default, and `--force` for a rejoin (the machine still holds
+ * the credential it replaces). The join needs no link and no network, and
+ * prints the pairing token for the Web; the name is given in the Web.
+ */
+export function listenCommand({
+  role,
+  serverVersion,
+  platform,
+  daemonPort = DEFAULT_LISTEN_PORTS.daemon,
+  workerPort = DEFAULT_LISTEN_PORTS.worker,
+  force = false,
+}: {
+  role: EnrollRole
+  serverVersion: string
+  platform: Platform
+  /** The daemon's listen port, for roles daemon and both. */
+  daemonPort?: number
+  /** The worker's listen port, for roles worker and both. */
+  workerPort?: number
+  /** `join --force`, for a rejoin. */
+  force?: boolean
+}): string {
+  const flags = [`--role ${role}`]
+  if (role !== "worker" && daemonPort !== DEFAULT_LISTEN_PORTS.daemon) flags.push(`--daemon-listen ${daemonPort}`)
+  if (role !== "daemon" && workerPort !== DEFAULT_LISTEN_PORTS.worker) flags.push(`--worker-listen ${workerPort}`)
+  if (force) flags.push("--force")
+  return setupChain({ role, serverVersion, platform, join: (circus) => `${circus} join --listen ${flags.join(" ")}` })
 }
 
 /**

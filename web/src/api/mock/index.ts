@@ -6,7 +6,7 @@ import { createMockBackend, type MockBackend } from "./backend"
 import { stressLedgers } from "@/mock/ledger"
 
 import { parsePersisted, serialize, STORAGE_KEY } from "./persist"
-import { addAgentsDemo, addQueueDemo, addWorkerDemo, freshState, removeAgents, seedState, type MockState } from "./state"
+import { addAgentsDemo, addListenDemo, addQueueDemo, addWorkerDemo, freshState, removeAgents, seedState, type MockState } from "./state"
 
 export type { MockBackend } from "./backend"
 
@@ -41,7 +41,11 @@ function save(state: MockState) {
  * back: their leases end a minute later), and `?mock=agents` workers with
  * Claude Code in every state an agent can be in (see `agents.ts` for the
  * simulated installs and uninstalls); `?mock=noagents` takes Claude Code
- * off every worker. The demo owner's machines show each state of a
+ * off every worker; `?mock=listen` adds an offline machine in listen mode
+ * whose dials fail (see `listen.ts` for the add dialog's words that make
+ * them fail); `?mock=release` makes the server a release (v0.2.0)
+ * instead of a development build, for the setup commands of the add
+ * device dialog. The demo owner's machines show each state of a
  * machine update (see `machine-updates.ts`): offered, running and failed.
  * Modes combine with commas (`?mock=reset,nooidc`); the query parameter is
  * removed afterwards. Sessions live in this tab's memory only. A message
@@ -70,6 +74,7 @@ export function startMockBackend(): MockBackend {
   if (modes.has("worker")) addWorkerDemo(state)
   if (modes.has("noagents")) removeAgents(state)
   if (modes.has("agents")) addAgentsDemo(state)
+  if (modes.has("listen")) addListenDemo(state)
 
   if (state.setupToken !== null && !state.users.some((u) => u.role === "super")) {
     const link = new URL(`/setup?token=${encodeURIComponent(state.setupToken)}`, url.origin)
@@ -82,6 +87,7 @@ export function startMockBackend(): MockBackend {
     note: (message) => console.info(message),
     oidc: !modes.has("nooidc"),
     updatesDemo: true,
+    ...(modes.has("release") ? { serverVersion: "v0.2.0" } : {}),
     ...(modes.has("stress") ? { ledgers: stressLedgers(), largeSnapshotChange: true } : {}),
   })
 

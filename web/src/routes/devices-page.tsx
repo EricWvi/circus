@@ -16,6 +16,7 @@ import { isApiError } from "@/api/errors"
 import type { Device, EnrollRole, Project, Worker } from "@/api/types"
 import { AddDeviceDialog, type RejoinTarget } from "@/components/devices/add-device-dialog"
 import { DeleteMachineDialog, type DeleteTarget } from "@/components/devices/delete-machine-dialog"
+import { DialAddress } from "@/components/devices/dial-address"
 import { MachineUpdateAction } from "@/components/devices/machine-update"
 import { WorkerAgents } from "@/components/devices/worker-agents"
 import { ProvidersSection, type ProvidersSectionHandle } from "@/components/model-providers/providers-section"
@@ -393,7 +394,7 @@ function RoleHeader({
   /** The card has rows of both kinds, whose labels line up. */
   aligned: boolean
   version: string
-  role: Pick<Device, "online" | "lastSeenUnixMs">
+  role: Pick<Device, "online" | "lastSeenUnixMs" | "listen">
   lastSeen: string | undefined
   onAction: (action: RowAction) => void
 }) {
@@ -437,7 +438,14 @@ function RoleHeader({
         <LinkState device={role} lastSeen={lastSeen} />
       </span>
       <span className={firstLine}>
-        <RowMenu kind={kind} id={id} name={name} online={role.online} onAction={onAction} />
+        <RowMenu
+          kind={kind}
+          id={id}
+          name={name}
+          online={role.online}
+          dialAddress={role.listen?.address}
+          onAction={onAction}
+        />
       </span>
     </>
   )
@@ -488,6 +496,9 @@ const DeviceRow = memo(function DeviceRow({
         lastSeen={lastSeen}
         onAction={onAction}
       />
+      {device.listen && (
+        <DialAddress kind="device" id={device.deviceId} name={device.name} listen={device.listen} online={device.online} />
+      )}
       {projects.length > 0 && (
         <ul
           aria-label={t("devices.projectsOn", { device: device.name })}
@@ -544,6 +555,9 @@ const WorkerRow = memo(function WorkerRow({
         lastSeen={lastSeen}
         onAction={onAction}
       />
+      {worker.listen && (
+        <DialAddress kind="worker" id={worker.workerId} name={worker.name} listen={worker.listen} online={worker.online} />
+      )}
       <WorkerAgents worker={worker} />
       <IntegratorGrant worker={worker} />
     </li>
@@ -682,12 +696,15 @@ function RowMenu({
   id,
   name,
   online,
+  dialAddress,
   onAction,
 }: {
   kind: "device" | "worker"
   id: string
   name: string
   online: boolean
+  /** Where the server dials it, for one in listen mode: its rejoin starts there. */
+  dialAddress: string | undefined
   onAction: (action: RowAction) => void
 }) {
   const { t } = useTranslation()
@@ -711,7 +728,13 @@ function RowMenu({
       <DropdownMenuContent align="end" className="w-auto min-w-36" {...menuFocus.content}>
         {!online && (
           <DropdownMenuItem
-            onSelect={() => onAction({ kind: "rejoin", target: { kind, id, name }, trigger: triggerRef.current })}
+            onSelect={() =>
+              onAction({
+                kind: "rejoin",
+                target: { kind, id, name, ...(dialAddress ? { dialAddress } : {}) },
+                trigger: triggerRef.current,
+              })
+            }
           >
             {t("devices.rejoinAction")}
           </DropdownMenuItem>

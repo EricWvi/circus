@@ -8,7 +8,7 @@ import {
   METADATA_BYTES, ProtocolError, measureUplink,
 } from "./codec.js";
 import { fragmentFrame, Receiver, type Limits } from "./framing.js";
-import { LinkSocket } from "./socket.js";
+import { dialWorkerSocket, LinkSocket } from "./socket.js";
 
 const HELLO_TIMEOUT_MS = 10_000;
 const CLOSE_TIMEOUT_MS = 5_000;
@@ -24,9 +24,9 @@ export const LINK_PRINCIPAL_HEADER = "circus-principal";
 /**
  * A link failure retrying cannot fix: the control plane refused the
  * credential (`refused`), or it does not accept this worker build
- * (`incompatible`). `revokedPrincipal` is set only when the control plane
- * proved it knows the credential and revoked it (403 with Circus-Auth:
- * revoked): the identity id it names. An unknown credential's refusal
+ * (`incompatible`). `revokedPrincipal` names the identity when the control
+ * plane proved revocation via 403 with Circus-Auth: revoked or an
+ * authenticated Revoke RPC. An unknown credential's refusal
  * (Circus-Auth: rejected) proves nothing: the control plane may be running
  * on another or an older database.
  */
@@ -41,16 +41,19 @@ export class TerminalLinkError extends Error {
   }
 }
 
-interface WireOptions {
+export interface WireDial {
   endpoint: URL;
   token: string;
   ca?: Buffer;
+}
+
+type WireOptions = (WireDial | { socket: LinkSocket }) & {
   principalId: string;
   bootId: string;
   clientVersion: string;
   /** Hello.features: capabilities beyond the protocol version. */
   features?: string[];
-}
+};
 
 export function welcomeLimits(welcome: Welcome, principalId: string): Limits {
   const message = welcome.maxMessageBytes || BigInt(MESSAGE_BYTES);
@@ -128,7 +131,8 @@ export class WireConnection {
       } },
     }), METADATA_BYTES);
 
-    this.#socket = new LinkSocket(opts.endpoint, opts.token, opts.ca, METADATA_BYTES, this.#dial.signal);
+    this.#socket = "socket" in opts ? opts.socket :
+      dialWorkerSocket(opts.endpoint, opts.token, opts.ca, METADATA_BYTES, this.#dial.signal);
     this.#cancelHello = deadline(HELLO_TIMEOUT_MS, () => this.fail(new Error("worker handshake timeout")));
     this.#socket.rejectClose = () => {
       if (!this.#receiver?.partial) return false;
@@ -154,10 +158,10 @@ export class WireConnection {
         this.fail(new Error(`worker upgrade HTTP ${status}`));
       }
     });
-    this.#socket.once("open", () => {
+    const sendHello = () => {
       if (this.#ended) return;
       this.#write(hello, () => this.#pump());
-    });
+    };
     this.#socket.on("message", (frame, binary) => {
       if (this.#ended) return;
       try {
@@ -186,6 +190,8 @@ export class WireConnection {
         this.fail(error);
       }
     });
+    if (this.#socket.readyState === LinkSocket.OPEN) sendHello();
+    else this.#socket.once("open", sendHello);
   }
 
   get active(): boolean {

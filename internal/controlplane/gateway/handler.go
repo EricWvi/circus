@@ -110,20 +110,69 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	ctx, cancel := context.WithCancel(r.Context())
+	ctx, p, release := h.reserve(r.Context())
+	if p == nil {
+		http.Error(w, "gateway overloaded", http.StatusServiceUnavailable)
+		return
+	}
+	defer release()
+	// Authenticate under the peer's context, so Shutdown can cancel it.
+	principal, ok := auth.Admit(w, r.WithContext(ctx), h.config.Auth, h.config.Logger, store.KindDevice)
+	if !ok {
+		return
+	}
+	if principal.Listen || !h.validPrincipal(p.id, principal) {
+		auth.RejectLink(w, "invalid principal for incoming link", http.StatusUnauthorized)
+		return
+	}
+	principal.UserID = strings.Clone(principal.UserID)
+	principal.ID = strings.Clone(principal.ID)
+	principal.Name = strings.Clone(principal.Name)
+	principal.CredentialID = strings.Clone(principal.CredentialID)
+	conn, err := wire.AcceptWebSocket(w, r, nil)
+	if err != nil {
+		return
+	}
+	h.serve(ctx, p, principal, conn, func(error) {})
+}
+
+// ServeConn handles an upgraded dialed connection through normal daemon admission.
+func (h *handler) ServeConn(ctx context.Context, principal auth.Principal, conn wire.Conn, report func(error)) {
+	defer conn.Close()
+	once := sync.Once{}
+	ready := func(err error) { once.Do(func() { report(err) }) }
+	defer ready(errors.New("daemon link closed during setup"))
+	ctx, p, release := h.reserve(ctx)
+	if p == nil {
+		ready(errors.New("gateway overloaded"))
+		return
+	}
+	defer release()
+	if !h.validPrincipal(p.id, principal) {
+		ready(errors.New("invalid daemon principal"))
+		return
+	}
+	h.serve(ctx, p, principal, conn, ready)
+}
+
+func (h *handler) validPrincipal(peerID string, principal auth.Principal) bool {
+	return validConnection(Connection{Target: Target{InstanceID: h.config.InstanceID, ConnectionID: peerID, DeviceID: principal.ID, BootID: "pending"}, UserID: principal.UserID, DeviceName: principal.Name}) && principal.CredentialID != "" && len(principal.CredentialID) <= 128
+}
+
+func (h *handler) reserve(parent context.Context) (context.Context, *peer, func()) {
+	ctx, cancel := context.WithCancel(parent)
 	id := uuid.NewString()
 	p := &peer{id: id, cancel: cancel, closing: make(chan struct{}), done: make(chan struct{})}
 	h.mu.Lock()
 	if h.closed || len(h.peers) >= h.config.MaxConnections {
 		h.mu.Unlock()
 		cancel()
-		http.Error(w, "gateway overloaded", http.StatusServiceUnavailable)
-		return
+		return nil, nil, nil
 	}
 	h.peers[id] = p
 	h.signal()
 	h.mu.Unlock()
-	defer func() {
+	release := func() {
 		cancel()
 		h.mu.Lock()
 		p.closeQueries()
@@ -142,34 +191,21 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			hookContext := h.shutdownContext
 			h.mu.Unlock()
 			if hookContext == nil {
-				hookContext = context.WithoutCancel(r.Context())
+				hookContext = context.WithoutCancel(parent)
 			}
 			_ = h.config.Hooks.OnDisconnected(hookContext, info)
-			_, _ = h.config.Registry.Unregister(context.WithoutCancel(r.Context()), info)
+			_, _ = h.config.Registry.Unregister(context.WithoutCancel(parent), info)
 		}
 		h.mu.Lock()
 		delete(h.peers, id)
 		h.signal()
 		h.mu.Unlock()
 		close(p.done)
-	}()
-	// Authenticate under the peer's context, so Shutdown can cancel it.
-	principal, ok := auth.Admit(w, r.WithContext(ctx), h.config.Auth, h.config.Logger, store.KindDevice)
-	if !ok {
-		return
 	}
-	if !validConnection(Connection{Target: Target{InstanceID: h.config.InstanceID, ConnectionID: id, DeviceID: principal.ID, BootID: "pending"}, UserID: principal.UserID, DeviceName: principal.Name}) || principal.CredentialID == "" || len(principal.CredentialID) > 128 {
-		auth.RejectLink(w, "invalid principal", http.StatusUnauthorized)
-		return
-	}
-	principal.UserID = strings.Clone(principal.UserID)
-	principal.ID = strings.Clone(principal.ID)
-	principal.Name = strings.Clone(principal.Name)
-	principal.CredentialID = strings.Clone(principal.CredentialID)
-	conn, err := wire.AcceptWebSocket(w, r, nil)
-	if err != nil {
-		return
-	}
+	return ctx, p, release
+}
+
+func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, conn wire.Conn, ready func(error)) {
 	h.mu.Lock()
 	p.conn = conn
 	closed := h.closed
@@ -186,13 +222,15 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 	finish()
 	if err != nil {
+		ready(err)
 		return
 	}
 	link, err := wire.New(conn, wire.DaemonControlSide, opts)
 	if err != nil {
+		ready(err)
 		return
 	}
-	info := Connection{Target: Target{InstanceID: h.config.InstanceID, ConnectionID: id, DeviceID: principal.ID, BootID: hello.BootId}, UserID: principal.UserID, DeviceName: principal.Name}
+	info := Connection{Target: Target{InstanceID: h.config.InstanceID, ConnectionID: p.id, DeviceID: principal.ID, BootID: hello.BootId}, UserID: principal.UserID, DeviceName: principal.Name}
 	// One locked section: shutdown check, then registration under h.mu, so
 	// registration order and the set of older local peers of this device are
 	// consistent with the registry.
@@ -208,6 +246,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	previous, err := h.config.Registry.Register(ctx, info)
 	if err != nil {
 		h.mu.Unlock()
+		ready(err)
 		return
 	}
 	h.registrations++
@@ -240,7 +279,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	checksDone := make(chan struct{})
 	go func() { defer close(checksDone); h.recheck(ctx, p, principal) }()
-	defer func() { cancel(); <-checksDone }()
+	defer func() { p.cancel(); <-checksDone }()
 	syncDone := make(chan struct{})
 	go func() {
 		defer close(syncDone)
@@ -256,10 +295,15 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err := h.config.Hooks.OnConnected(ctx, info); err != nil {
+			ready(err)
 			_ = link.Close()
+			return
+		}
+		if ctx.Err() == nil {
+			ready(nil)
 		}
 	}()
-	defer func() { cancel(); _ = link.Close(); <-syncDone }()
+	defer func() { p.cancel(); _ = link.Close(); <-syncDone }()
 	defer func() {
 		h.mu.Lock()
 		p.closeQueries()

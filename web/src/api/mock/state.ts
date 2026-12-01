@@ -1,5 +1,6 @@
 import type {
   Device,
+  ListenState,
   Location,
   LoginMethods,
   ProviderCredential,
@@ -169,7 +170,14 @@ export function seedState(now: number = Date.now()): MockState {
     { name: "eric-mbp", online: true, lastSeenUnixMs: now, os: "darwin", arch: "arm64", hostname: SEED_HOSTNAMES["eric-mbp"] },
     { name: "eric-win", online: false, lastSeenUnixMs: now - 2 * DAY, os: "windows", arch: "amd64", hostname: SEED_HOSTNAMES["eric-win"] },
     { name: "palace-builder", online: true, lastSeenUnixMs: now, os: "linux", arch: "arm64", hostname: "" },
-  ].map((d) => ({ ...d, owner, version: "v0.1.0", deviceId: `device-${d.name}`, machineKey: seedMachine(d.name) }))
+  ].map((d) => ({
+    ...d,
+    owner,
+    version: "v0.1.0",
+    deviceId: `device-${d.name}`,
+    machineKey: seedMachine(d.name),
+    ...seedListen(d.name, "daemon"),
+  }))
 
   const projects: MockState["projects"] = seedProjects.map((p, i) => {
     const latest = seedSessionList
@@ -242,6 +250,20 @@ export function machineWorker(state: MockState, owner: string | undefined, devic
 /** The machine key of a demo machine, named after its device (or its worker, when it has no device). */
 export const seedMachine = (name: string) => `machine-${name}`
 
+/**
+ * The demo identities in listen mode, which the control plane dials:
+ * palace-builder's device; the listen demo adds more (addListenDemo).
+ */
+const SEED_LISTEN: Record<string, Partial<Record<"daemon" | "worker", ListenState>>> = {
+  "palace-builder": { daemon: { address: "http://palace-builder.lan:28286", detail: "" } },
+}
+
+/** A demo identity's listen state, if it is in listen mode. */
+function seedListen(name: string, role: "daemon" | "worker"): { listen?: ListenState } {
+  const listen = SEED_LISTEN[name]?.[role]
+  return listen ? { listen: { ...listen } } : {}
+}
+
 /** The demo machines' hostnames where they differ from the name of their device or worker. */
 const SEED_HOSTNAMES: Record<string, string> = { "eric-mbp": "erics-mbp.local", "eric-win": "ERIC-WIN" }
 
@@ -258,6 +280,7 @@ const seedWorker = (w: SeedWorker): MockWorker => ({
   workerId: `worker-${w.name}`,
   hostname: SEED_HOSTNAMES[w.name] ?? w.name,
   version: "v0.1.0",
+  ...seedListen(w.name, "worker"),
 })
 
 /**
@@ -485,6 +508,37 @@ export function addQueueDemo(state: MockState, now: number = Date.now()) {
   state.sessions.push(...seedSessions(state, now, queueDemoSessions))
   const proxy = state.providers.find((p) => p.providerId === "provider-proxy")
   if (proxy) proxy.maxSessions = 1
+}
+
+/**
+ * Adds the listen demo (`?mock=listen`): lab-nas, a machine whose device
+ * and worker the control plane dials, both offline: the device can't be
+ * reached (with the dial's error text), and the worker refuses the token
+ * (it joined again since). The device is saved like any device (a later
+ * load keeps it, and this adds it only once); the worker lasts until the
+ * next load, like every worker.
+ */
+export function addListenDemo(state: MockState, now: number = Date.now()) {
+  const machine = { online: false, lastSeenUnixMs: now - 3 * HOUR, os: "linux", arch: "amd64", hostname: "lab-nas" }
+  const machineKey = seedMachine("lab-nas")
+  if (!state.devices.some((d) => d.deviceId === "device-lab-nas")) state.devices.push({
+    ...machine,
+    name: "lab-nas",
+    owner: SEED_OWNER_ID,
+    deviceId: "device-lab-nas",
+    version: "v0.1.0",
+    machineKey,
+    listen: {
+      address: "http://192.168.1.40:28286",
+      problem: "unreachable",
+      detail: "dial tcp 192.168.1.40:28286: connect: no route to host",
+    },
+  })
+  if (state.workers.some((w) => w.workerId === "worker-lab-nas")) return
+  state.workers.push({
+    ...seedWorker({ ...machine, name: "lab-nas", agents: [mockAgent(machine.lastSeenUnixMs)] }),
+    listen: { address: "http://192.168.1.40:28287", problem: "rejected", detail: "" },
+  })
 }
 
 /**

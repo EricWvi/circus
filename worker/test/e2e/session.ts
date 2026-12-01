@@ -15,6 +15,7 @@ import { createLogger } from "#worker/log";
 
 const [sessionId, inputId, bootId, proxyURL] = process.argv.slice(2);
 const config = loadConfig();
+assert.equal(config.credential, undefined, "the e2e proxy test requires a dialing credential");
 const link = new WorkerLink({
   ...config, url: proxyURL, bootId, clientVersion: "e2e", log: createLogger("warn"),
   // Claude Code installed at this script's own version: the control plane

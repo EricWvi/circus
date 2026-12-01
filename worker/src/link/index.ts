@@ -32,8 +32,8 @@ import { readBoundedFile } from "../config.js";
 import type { AgentStatus } from "@circus/proto/circus/v1/agent_pb";
 import type { Logger } from "../log.js";
 import { METADATA_BYTES, ProtocolError, TRANSCRIPT_BATCH_BYTES, encodeUplink } from "../wire/codec.js";
-import { MAX_UINT64, TerminalLinkError, WireConnection } from "../wire/connection.js";
-import { workerEndpoint } from "../wire/socket.js";
+import { MAX_UINT64, TerminalLinkError, WireConnection, type WireDial } from "../wire/connection.js";
+import { workerEndpoint, type LinkSocket } from "../wire/socket.js";
 import { SendAdmission, type SendPermit } from "./admission.js";
 import { HintQueue, validSessionId } from "./hints.js";
 
@@ -42,11 +42,16 @@ export type { SessionReply, WorkerEvent };
 export type SessionOp = Exclude<SessionRequest["op"], { case: undefined }>;
 export type ResumeOutcome = SessionReply_Resumed_Outcome;
 
-export interface LinkOptions {
+export interface LinkOptions extends WorkerOptions {
   url: string;
   token: string;
   principalId: string;
   caFile?: string;
+}
+
+type DialOptions = Pick<LinkOptions, "token" | "principalId" | "caFile"> & { endpoint: URL };
+
+interface WorkerOptions {
   bootId: string;
   clientVersion: string;
   /**
@@ -125,12 +130,10 @@ class Connection {
   #admission?: SendAdmission;
   readonly wire: WireConnection;
 
-  constructor(opts: LinkOptions, endpoint: URL, hint: (event: WorkerEvent) => void) {
+  constructor(opts: WorkerOptions, principalId: string, source: WireDial | { socket: LinkSocket }, hint: (event: WorkerEvent) => void) {
     this.wire = new WireConnection({
-      endpoint,
-      token: opts.token,
-      ca: opts.caFile ? readBoundedFile(opts.caFile, MAX_CA_BYTES) : undefined,
-      principalId: opts.principalId,
+      ...source,
+      principalId,
       bootId: opts.bootId,
       clientVersion: opts.clientVersion,
       features: opts.features,
@@ -286,8 +289,8 @@ class Connection {
 }
 
 export class WorkerLink {
-  #opts: LinkOptions;
-  #endpoint: URL;
+  #opts: WorkerOptions;
+  #dial?: DialOptions;
   #held = new Map<string, bigint>();
   #hints = new HintQueue();
   #listeners = new Set<(outcomes: ResumeOutcome[]) => void>();
@@ -296,15 +299,13 @@ export class WorkerLink {
   #stop = new AbortController();
   #closed = Promise.withResolvers<void>();
   #started = false;
+  #accepted?: Promise<void>;
 
   readonly closed = this.#closed.promise;
 
-  constructor(opts: LinkOptions) {
+  constructor(opts: LinkOptions | (WorkerOptions & { url?: never })) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(opts.bootId)) {
       throw new Error("worker bootId must be a canonical UUIDv7");
-    }
-    if (!/^[A-Za-z0-9_-]{43}$/.test(opts.token) || !opts.principalId) {
-      throw new Error("worker bearer token and principal ID are required");
     }
     if (opts.clientVersion.length > METADATA_BYTES || Buffer.byteLength(opts.clientVersion) > METADATA_BYTES - 128 ||
       !opts.clientVersion.isWellFormed()) {
@@ -315,7 +316,12 @@ export class WorkerLink {
       throw new RangeError("worker maxSessions must be an integer from 1 to 64");
     }
     this.#opts = { ...opts };
-    this.#endpoint = workerEndpoint(opts.url);
+    if (opts.url !== undefined) {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(opts.token) || !opts.principalId) {
+        throw new Error("worker bearer token and principal ID are required");
+      }
+      this.#dial = { ...opts, endpoint: workerEndpoint(opts.url) };
+    }
     encodeUplink(create(WorkerUplinkSchema, {
       requestId: 1n, payload: { case: "attach", value: this.#attachMessage() },
     }), METADATA_BYTES);
@@ -324,12 +330,30 @@ export class WorkerLink {
   }
 
   start(): void {
-    if (this.#started || this.#stop.signal.aborted) return;
+    if (!this.#dial || this.#started || this.#stop.signal.aborted) return;
     this.#started = true;
-    void this.#run().then(
+    void this.#run(this.#dial).then(
       () => this.#finish(),
       (error: unknown) => this.#finish(error),
     );
+  }
+
+  /** Run the shared link protocol on an already authenticated inbound socket. */
+  async accept(socket: LinkSocket, principalId: string): Promise<void> {
+    if (this.#dial || this.#accepted || this.#stop.signal.aborted) {
+      throw new Error("worker link cannot accept a socket");
+    }
+    const connection = new Connection(this.#opts, principalId, { socket }, (event) => this.#hints.push(event));
+    this.#accepted = this.#connected(connection).then(({ failure }) => {
+      if (failure !== undefined && !this.#stop.signal.aborted) {
+        this.#opts.log.warn("worker listener link disconnected", { error: String(failure).slice(0, 1024) });
+      }
+    });
+    try {
+      await this.#accepted;
+    } finally {
+      this.#accepted = undefined;
+    }
   }
 
   hints(): AsyncIterable<WorkerEvent> {
@@ -435,7 +459,10 @@ export class WorkerLink {
   async close(): Promise<void> {
     this.#stop.abort();
     this.#current?.wire.close();
-    if (!this.#started) this.#finish();
+    if (!this.#started) {
+      await this.#accepted;
+      this.#finish();
+    }
     await this.closed.catch(() => {});
   }
 
@@ -453,50 +480,56 @@ export class WorkerLink {
     else this.#closed.resolve();
   }
 
-  async #run(): Promise<void> {
+  async #connected(connection: Connection): Promise<{ failure?: unknown; readyAt?: number }> {
+    this.#current = connection;
+    let readyAt: number | undefined;
+    try {
+      await connection.wire.ready;
+      if (!this.#stop.signal.aborted && connection.wire.active) {
+        connection.attach(this.#attachMessage());
+        const resumed = await this.#resume(connection);
+        if (connection.wire.active && !this.#stop.signal.aborted) {
+          this.#active = connection;
+          readyAt = performance.now();
+          for (const outcome of resumed) {
+            if (!outcome.ok) this.#held.delete(outcome.sessionId);
+          }
+          for (const listener of [...this.#listeners]) {
+            if (this.#stop.signal.aborted) break;
+            try {
+              listener(resumed);
+            } catch (error) {
+              this.#opts.log.error("worker readiness listener failed", { error: String(error).slice(0, 1024) });
+            }
+          }
+          if (!this.#stop.signal.aborted) this.#hints.ready();
+        }
+      }
+      return { failure: await connection.wire.done, readyAt };
+    } catch (error) {
+      if (error instanceof LinkLostError) return { failure: await connection.wire.done, readyAt };
+      connection.wire.fail(error);
+      await connection.wire.done;
+      return { failure: error, readyAt };
+    } finally {
+      this.#active = undefined;
+      this.#current = undefined;
+      this.#hints.reset();
+    }
+  }
+
+  async #run({ endpoint, token, principalId, caFile }: DialOptions): Promise<void> {
     let delay = FIRST_BACKOFF_MS;
     while (!this.#stop.signal.aborted) {
-      let connection: Connection | undefined;
       let failure: unknown;
       let readyAt: number | undefined;
       try {
-        connection = new Connection(this.#opts, this.#endpoint, (event) => this.#hints.push(event));
-        this.#current = connection;
-        await connection.wire.ready;
-        if (!this.#stop.signal.aborted && connection.wire.active) {
-          connection.attach(this.#attachMessage());
-          const resumed = await this.#resume(connection);
-          if (connection.wire.active && !this.#stop.signal.aborted) {
-            this.#active = connection;
-            readyAt = performance.now();
-            for (const outcome of resumed) {
-              if (!outcome.ok) this.#held.delete(outcome.sessionId);
-            }
-            for (const listener of [...this.#listeners]) {
-              if (this.#stop.signal.aborted) break;
-              try {
-                listener(resumed);
-              } catch (error) {
-                this.#opts.log.error("worker readiness listener failed", { error: String(error).slice(0, 1024) });
-              }
-            }
-            if (!this.#stop.signal.aborted) this.#hints.ready();
-          }
-        }
-        failure = await connection.wire.done;
+        const ca = caFile ? readBoundedFile(caFile, MAX_CA_BYTES) : undefined;
+        ({ failure, readyAt } = await this.#connected(
+          new Connection(this.#opts, principalId, { endpoint, token, ca }, (event) => this.#hints.push(event)),
+        ));
       } catch (error) {
         failure = error;
-        if (connection) {
-          if (error instanceof LinkLostError) failure = await connection.wire.done;
-          else {
-            connection.wire.fail(error);
-            await connection.wire.done;
-          }
-        }
-      } finally {
-        this.#active = undefined;
-        this.#current = undefined;
-        this.#hints.reset();
       }
       if (failure instanceof TerminalLinkError) throw failure;
       if (this.#stop.signal.aborted) return;

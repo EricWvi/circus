@@ -56,6 +56,40 @@ Its git repositories have origin URLs for reading a project's repository
 URL from a location's folder: `~/src/palace` has no origin and
 `~/src/toolbox` answers after 1.5 seconds.
 
+### Mock listen mode
+
+palace-builder's device is in listen mode (the server dials it at
+`http://palace-builder.lan:28286`); `?mock=listen` adds `lab-nas`, an
+offline machine in listen mode whose device can't be reached and whose
+worker refuses the token. `?mock=release` makes the server a release
+(`v0.2.0`) instead of a development build, for the setup commands.
+The mock dials nothing (`src/api/mock/listen.ts`): in the add device
+dialog's "Server connects to the device" and in an address edited on
+`/devices`, a word in the host decides what the dial meets, the first one
+found counting:
+
+| Host contains | Problem |
+| --- | --- |
+| `refused`, `unreachable` | unreachable |
+| `timeout` | no answer, after three seconds |
+| `tls` | TLS failed |
+| `rejected` | token refused |
+| `busy` | held by another server |
+| `nginx` | not circus at this address |
+| `paired` | already paired |
+| `taken` | name taken |
+| `handshake` | handshake failed |
+| `nolink` | pairs and joins, but its first link fails, so it stays offline |
+
+A pairing token containing `wrong` is refused too, and a name one of your
+devices (or workers) already has is taken. Anything else pairs and joins
+under the name given, else the host's first label, connected; the roles
+joined with one pairing token share a machine. For both roles each
+address is dialed on its own, so a device at `box.lan` and a worker at
+`refused.lan` pair the device only, and a retry pairs the worker. Edited
+addresses are dialed at once: one without a problem word brings the
+identity online.
+
 ### Mock workers and agents
 
 Workers live in the tab's memory. The demo workers all have Claude Code
