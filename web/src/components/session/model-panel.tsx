@@ -41,7 +41,6 @@ export function ModelPanel({
   effort,
   models,
   disabledReason = null,
-  note,
   runningOther,
   open,
   onOpenChange,
@@ -56,8 +55,6 @@ export function ModelPanel({
   models: readonly string[]
   /** Why nothing can be chosen now; null when it can. */
   disabledReason?: string | null
-  /** A line under the choices, such as when a change applies. */
-  note?: string
   /** Set while the CLI runs another model than the selected one: what it runs, in a sentence. */
   runningOther?: string
   open?: boolean
@@ -244,8 +241,6 @@ export function ModelPanel({
             ))}
           </RadioGroupPrimitive.Root>
         </Section>
-
-        {note && <p className="px-1.5 text-xs text-muted-foreground">{note}</p>}
       </PopoverContent>
     </Popover>
   )

@@ -495,7 +495,6 @@ export function SessionView({ project, session }: { project: Project; session: S
                         effort={modelChanges.effort}
                         models={models}
                         disabledReason={modelBlocked}
-                        note={t("models.changeNote")}
                         open={modelOpen}
                         onOpenChange={setModelOpen}
                         onModelChange={(model) => {

@@ -171,7 +171,7 @@ export function ContextCard({
       {named && (
         <div className="flex flex-col gap-1.5" data-context-usage>
           <p className="font-medium text-muted-foreground">{t("session.context.usage")}</p>
-          <ProviderUsageBars usage={usage} />
+          <ProviderUsageBars usage={usage} stacked />
         </div>
       )}
     </div>

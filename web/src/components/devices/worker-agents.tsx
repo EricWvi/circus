@@ -659,9 +659,6 @@ function ProviderMenu({
               <Spinner className="size-3" aria-label={t("common.loading")} />
             </span>
           )}
-          {!urgent && (
-            <p className="max-w-60 px-2 pt-1 pb-1.5 text-xs text-muted-foreground">{t("devices.agents.provider.note")}</p>
-          )}
         </DropdownMenuContent>
       </DropdownMenu>
       {failure &&

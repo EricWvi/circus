@@ -900,7 +900,6 @@ describe("a worker's provider", () => {
       ["Legacy key", "false"],
       ["Team proxy", "true"],
     ])
-    expect(menu.getByText("Applies to sessions started from now on; running ones keep theirs.")).toBeTruthy()
     fireEvent.click(menu.getByRole("menuitemradio", { name: "Anthropic" }))
     await advance(50)
     expect(requests).toEqual([{ workerId: "worker-devbox", agent: "claude_code", providerId: "provider-anthropic" }])
@@ -919,8 +918,6 @@ describe("a worker's provider", () => {
 
     const menu = await openMenu("eric-win")
     expect(menu.getAllByRole("menuitemradio").every((o) => o.getAttribute("aria-checked") === "false")).toBe(true)
-    // No note under the list while none is chosen.
-    expect(menu.queryByText("Applies to sessions started from now on; running ones keep theirs.")).toBeNull()
     fireEvent.click(menu.getByRole("menuitemradio", { name: "Anthropic" }))
     await advance(50)
     expect(item("eric-win").querySelector("[data-no-provider]")).toBeNull()

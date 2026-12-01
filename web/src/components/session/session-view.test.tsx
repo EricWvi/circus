@@ -1085,7 +1085,6 @@ describe("the session's model and effort", () => {
     expect(trigger().closest("form")).toBeTruthy()
     expect(trigger().textContent).toBe("Opus 5.5")
     await open()
-    expect(screen.getByText("Takes effect the next time Claude Code starts for this session.")).toBeTruthy()
     // web-vite runs on devbox, whose worker uses the team proxy: its models only.
     expect(models()).toEqual(["proxy-fable-max", "opus", "proxy-sonnet-medium", "proxy-haiku-small"])
     fireEvent.click(document.querySelector('[data-model="proxy-sonnet-medium"]')!)

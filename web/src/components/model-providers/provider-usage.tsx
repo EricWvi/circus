@@ -28,7 +28,14 @@ const textTones: Record<UsageTone, string> = {
  * every half minute, so reset times count down and pass on their own. Each
  * window's hover text ends with when the usage was reported.
  */
-export function ProviderUsageBars({ usage }: { usage: ProviderUsage | undefined }) {
+export function ProviderUsageBars({
+  usage,
+  stacked = false,
+}: {
+  usage: ProviderUsage | undefined
+  /** One window per line, its label, bar, percentage and reset time in aligned columns. */
+  stacked?: boolean
+}) {
   const { t } = useTranslation()
   const now = useSeconds(usage !== undefined, Date.now, 30_000)
   const windows = usageWindows(usage, now)
@@ -37,17 +44,35 @@ export function ProviderUsageBars({ usage }: { usage: ProviderUsage | undefined 
   return (
     <ul
       aria-label={t("providers.usage.label")}
-      className="flex min-w-0 flex-wrap gap-x-5 gap-y-1.5 text-xs text-muted-foreground"
+      className={cn(
+        "min-w-0 text-xs text-muted-foreground",
+        stacked
+          ? "grid grid-cols-[max-content_3.5rem_max-content_minmax(0,1fr)] gap-x-1.5 gap-y-1.5"
+          : "flex flex-wrap gap-x-2.5 gap-y-1.5",
+      )}
       data-provider-usage
     >
-      {windows.map((w) => (
-        <UsageWindowItem key={w.name} item={w} now={now} reported={reported} />
+      {windows.map((w, i) => (
+        <UsageWindowItem key={w.name} item={w} now={now} reported={reported} stacked={stacked} first={i === 0} />
       ))}
     </ul>
   )
 }
 
-function UsageWindowItem({ item: w, now, reported }: { item: UsageWindowView; now: number; reported: string }) {
+function UsageWindowItem({
+  item: w,
+  now,
+  reported,
+  stacked,
+  first,
+}: {
+  item: UsageWindowView
+  now: number
+  reported: string
+  stacked: boolean
+  /** In a line, every window after the first starts with a dot. */
+  first: boolean
+}) {
   const { t } = useTranslation()
   const unknown = w.percent === null
   let reset: string | undefined
@@ -66,7 +91,16 @@ function UsageWindowItem({ item: w, now, reported }: { item: UsageWindowView; no
     : [status, w.resetsAtUnixMs !== 0 && t("providers.usage.resetsAt", { time: formatDateTime(w.resetsAtUnixMs) })]
   const title = [...lines, reported].filter(Boolean).join("\n")
   return (
-    <li className="flex min-w-0 items-center gap-1.5 whitespace-nowrap" title={title} data-usage-window={w.name} data-tone={w.tone}>
+    <li
+      className={cn(
+        "min-w-0 items-center whitespace-nowrap",
+        stacked ? "col-span-4 grid grid-cols-subgrid" : "flex gap-1.5",
+      )}
+      title={title}
+      data-usage-window={w.name}
+      data-tone={w.tone}
+    >
+      {!stacked && !first && <span aria-hidden className="mr-1 size-1 shrink-0 rounded-full bg-muted-foreground/60" data-usage-dot />}
       <span>{t(`providers.usage.windows.${w.name}`)}</span>
       <span aria-hidden className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted">
         {!unknown && <span className={cn("block h-full rounded-full", barTones[w.tone])} style={{ width: `${w.percent}%` }} />}
@@ -74,12 +108,12 @@ function UsageWindowItem({ item: w, now, reported }: { item: UsageWindowView; no
       {w.percent === null ? (
         <span>{t("providers.usage.unknown")}</span>
       ) : (
-        <span className={cn("font-medium tabular-nums", textTones[w.tone])}>
+        <span className={cn("font-medium tabular-nums", stacked && "text-right", textTones[w.tone])}>
           {t("providers.usage.percent", { percent: w.percent })}
           {status && <span className="sr-only"> {status}</span>}
         </span>
       )}
-      {reset && <span>{reset}</span>}
+      {reset ? <span className={cn("pl-2", stacked && "truncate")}>{reset}</span> : stacked && <span />}
     </li>
   )
 }
