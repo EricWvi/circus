@@ -1,21 +1,59 @@
-import { ChevronRightIcon, FolderIcon, SearchIcon } from "lucide-react"
+import { ChevronRightIcon, FolderIcon, FolderTreeIcon, ListIcon, SearchIcon, type LucideIcon } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { Link, useNavigate } from "react-router"
 
 import type { Ledger } from "@/api/types"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { ancestorDirs, buildLedgerTree, rowKey, visibleRows, type LedgerTreeRow } from "@/lib/ledger-tree"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import {
+  ancestorDirs,
+  buildLedgerTree,
+  newestFirstRows,
+  rowKey,
+  visibleRows,
+  type LedgerTreeRow,
+} from "@/lib/ledger-tree"
 import { decisionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 const INDENT_PX = 14
 const nearest: ScrollIntoViewOptions = { block: "nearest" }
 
+/** How the decisions are shown: in their directories, or in one list, newest first. */
+export type LedgerView = "tree" | "newest"
+
+/** The chosen view; per browser. */
+export const LEDGER_VIEW_KEY = "circus-ledger-view"
+
+function readView(): LedgerView {
+  try {
+    return localStorage.getItem(LEDGER_VIEW_KEY) === "newest" ? "newest" : "tree"
+  } catch {
+    return "tree"
+  }
+}
+
+function writeView(view: LedgerView) {
+  try {
+    localStorage.setItem(LEDGER_VIEW_KEY, view)
+  } catch {
+    // Not remembered; the choice lasts while the page is open.
+  }
+}
+
+const VIEWS: { view: LedgerView; icon: LucideIcon; label: "ledger.viewTree" | "ledger.viewNewest" }[] = [
+  { view: "tree", icon: FolderTreeIcon, label: "ledger.viewTree" },
+  { view: "newest", icon: ListIcon, label: "ledger.viewNewest" },
+]
+
 /**
- * The ledger's directories and decisions, with a filter. One tree (ARIA
- * tree pattern): Tab reaches it once, the arrow keys move within it, Right
- * and Left open and close directories, Enter or Space opens a decision.
+ * The ledger's decisions, with a filter, shown one of two ways. As a tree
+ * of directories (ARIA tree pattern): Tab reaches it once, the arrow keys
+ * move within it, Right and Left open and close directories, Enter or Space
+ * opens a decision. Or as one list, newest first (ARIA listbox): the same
+ * without directories.
  */
 export function LedgerTree({
   projectId,
@@ -36,8 +74,13 @@ export function LedgerTree({
   const navigate = useNavigate()
   const root = useMemo(() => buildLedgerTree(ledger.entries), [ledger.entries])
   const [filter, setFilter] = useState("")
+  const [view, setView] = useState(readView)
+  const flat = view === "newest"
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
-  const rows = useMemo(() => visibleRows(root, { collapsed, filter }), [root, collapsed, filter])
+  const rows: LedgerTreeRow[] = useMemo(
+    () => (flat ? newestFirstRows(ledger.entries, filter) : visibleRows(root, { collapsed, filter })),
+    [flat, ledger.entries, root, collapsed, filter],
+  )
   const filtering = filter.trim() !== ""
 
   // A newly selected decision's directories open, so it shows.
@@ -62,7 +105,16 @@ export function LedgerTree({
   }
 
   // The selected decision is scrolled into view when the page opens on it.
+  // The other view opens at its top, or on the selected decision.
   const scrolled = useRef(false)
+  const listRef = useRef<HTMLDivElement>(null)
+  const chooseView = (next: LedgerView) => {
+    if (next === view) return
+    if (listRef.current) listRef.current.scrollTop = 0
+    scrolled.current = false
+    setView(next)
+    writeView(next)
+  }
 
   // Back on the list from a decision: it is in view and has focus.
   useEffect(() => {
@@ -128,25 +180,54 @@ export function LedgerTree({
 
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
-      <div className="relative shrink-0 px-3 pt-3 pb-2">
-        <SearchIcon className="pointer-events-none absolute top-1/2 left-5.5 mt-0.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <Input
-          type="search"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown" && rows[0]) {
-              e.preventDefault()
-              focusRow(rowKey(rows[0]))
-            }
-          }}
-          placeholder={t("ledger.filterPlaceholder")}
-          aria-label={t("ledger.filterLabel")}
-          className="h-8 pl-7 text-sm"
-        />
+      <div className="flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-2">
+        <div className="relative min-w-0 flex-1">
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input
+            type="search"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" && rows[0]) {
+                e.preventDefault()
+                focusRow(rowKey(rows[0]))
+              }
+            }}
+            placeholder={t("ledger.filterPlaceholder")}
+            aria-label={t("ledger.filterLabel")}
+            className="h-8 pl-7 text-sm"
+          />
+        </div>
+        <div
+          role="group"
+          aria-label={t("ledger.viewLabel")}
+          className="flex h-8 shrink-0 items-center gap-px rounded-lg border border-input p-[3px] dark:bg-input/30"
+        >
+          {VIEWS.map(({ view: v, icon: Icon, label }) => (
+            <Tooltip key={v}>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t(label)}
+                  aria-pressed={view === v}
+                  className="rounded-md text-muted-foreground aria-pressed:bg-foreground/10 aria-pressed:text-foreground"
+                  onClick={() => chooseView(v)}
+                >
+                  <Icon className="size-3.5" aria-hidden />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t(label)}</TooltipContent>
+            </Tooltip>
+          ))}
+        </div>
       </div>
       {rows.length === 0 && <p className="px-4 py-1.5 text-sm text-muted-foreground">{t("ledger.noMatches")}</p>}
-      <div role="tree" aria-label={t("ledger.tree")} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2">
+      <div
+        ref={listRef}
+        role={flat ? "listbox" : "tree"}
+        aria-label={t("ledger.tree")} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2"
+      >
         {rows.map((row, index) => {
           const key = rowKey(row)
           const common = {
@@ -161,7 +242,8 @@ export function LedgerTree({
                 el.scrollIntoView?.(nearest)
               }
             },
-            "aria-level": row.level,
+            // A listbox's options have no levels.
+            "aria-level": flat ? undefined : row.level,
             "aria-setsize": row.setSize,
             "aria-posinset": row.posInSet,
             tabIndex: key === tabKey ? 0 : -1,
@@ -193,18 +275,31 @@ export function LedgerTree({
           return (
             <Link
               key={key}
-              role="treeitem"
+              role={flat ? "option" : "treeitem"}
               {...common}
               to={decisionPath(projectId, row.entry.number)}
               aria-selected={active}
+              // The whole directory, which the row shortens to its last name.
+              aria-label={
+                flat && row.entry.dir !== ""
+                  ? t("ledger.decisionInDir", { number: row.entry.number, title: row.entry.title, dir: row.entry.dir })
+                  : undefined
+              }
               // A decision remembered on the list is selected, not the page.
               aria-current={active && !focusSelected ? "page" : undefined}
               className={rowClass(active)}
             >
               {/* Lines up with the directory names above. */}
-              <span className="w-3.5 shrink-0" aria-hidden />
+              {!flat && <span className="w-3.5 shrink-0" aria-hidden />}
               <span className="min-w-9 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{`D${row.entry.number}`}</span>
               <span className="min-w-0 flex-1 truncate">{row.entry.title}</span>
+              {/* Where it lives, quietly: the last directory's name, all of it on hover
+                  and in the row's name. Capped so the title keeps most of the row. */}
+              {flat && row.entry.dir !== "" && (
+                <span className="max-w-24 shrink-0 truncate text-xs text-muted-foreground" title={row.entry.dir} aria-hidden>
+                  {row.entry.dir.slice(row.entry.dir.lastIndexOf("/") + 1)}
+                </span>
+              )}
             </Link>
           )
         })}

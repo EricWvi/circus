@@ -101,6 +101,25 @@ export function visibleRows(
   return rows
 }
 
+/**
+ * The rows of the flat view: every decision that matches the filter, in one
+ * list without directories, highest number (the newest) first.
+ */
+export function newestFirstRows(
+  entries: readonly LedgerEntry[],
+  filter: string,
+): Extract<LedgerTreeRow, { kind: "decision" }>[] {
+  const matching = entries.filter((e) => matchesFilter(e, filter)).sort((a, b) => b.number - a.number)
+  return matching.map((entry, i) => ({
+    kind: "decision",
+    entry,
+    level: 1,
+    parent: null,
+    setSize: matching.length,
+    posInSet: i + 1,
+  }))
+}
+
 /** The directory and every directory above it, without the root: "a/b" gives "a" and "a/b". */
 export function ancestorDirs(dir: string): string[] {
   if (dir === "") return []

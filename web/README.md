@@ -390,7 +390,9 @@ constant time against sets of decision numbers worked out once per ledger
 (`use-ref-resolver.ts`), and one layer around the body handles clicks and
 previews for all of them (`decision-ref.tsx`). The tree sorts by itself,
 whatever order the server lists: subdirectories by name, then decisions by
-number.
+number. A switch next to its filter shows instead one list of every decision,
+newest (highest number) first, with each one's directory after its title;
+the choice is kept in `localStorage` as `circus-ledger-view`.
 
 ## Validation rules
 

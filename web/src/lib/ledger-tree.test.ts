@@ -7,6 +7,7 @@ import {
   buildLedgerTree,
   dirOfPath,
   matchesFilter,
+  newestFirstRows,
   rowKey,
   shortCommit,
   visibleRows,
@@ -124,6 +125,25 @@ describe("visibleRows", () => {
     expect(rows.every((r) => r.kind === "decision" || r.expanded)).toBe(true)
     expect(keys(visibleRows(root, { collapsed: new Set(), filter: "D1" }))).toEqual(["dir:arch", "  D1", "  D10"])
     expect(visibleRows(root, { collapsed: new Set(), filter: "nothing like it" })).toEqual([])
+  })
+})
+
+describe("newestFirstRows", () => {
+  it("lists every decision without directories, highest number first, whatever order they came in", () => {
+    const rows = newestFirstRows(entries, "")
+    expect(rows.map(rowKey)).toEqual(["D10", "D6", "D4", "D3", "D1", "D0"])
+    expect(rows.every((r) => r.level === 1 && r.parent === null && r.setSize === 6)).toBe(true)
+    expect(rows.map((r) => r.posInSet)).toEqual([1, 2, 3, 4, 5, 6])
+    // The entries it was given keep their order.
+    expect(entries.map((e) => e.number)).toEqual([0, 1, 10, 3, 4, 6])
+  })
+
+  it("keeps only the decisions that match the filter", () => {
+    const rows = newestFirstRows(entries, "d1")
+    expect(rows.map(rowKey)).toEqual(["D10", "D1"])
+    expect(rows.map((r) => [r.setSize, r.posInSet])).toEqual([[2, 1], [2, 2]])
+    expect(newestFirstRows(entries, "仓库").map(rowKey)).toEqual(["D4"])
+    expect(newestFirstRows(entries, "no such thing")).toEqual([])
   })
 })
 

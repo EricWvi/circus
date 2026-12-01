@@ -10,6 +10,8 @@ import { fakeCommitId } from "@/mock/ledger"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { advance, renderWithBackend } from "@/test/render"
 
+import { LEDGER_VIEW_KEY } from "@/components/ledger/ledger-tree"
+
 import { LedgerPage } from "./ledger-page"
 
 async function renderLedger(path: string, wrapClient?: (client: CircusClient) => CircusClient) {
@@ -169,6 +171,140 @@ describe("the ledger page", () => {
     await act(() => router.navigate("/p/circus/ledger/D3"))
     await advance(50)
     expect(item(/^D3/).getAttribute("aria-current")).toBe("page")
+  })
+})
+
+describe("the newest-first view", () => {
+  const list = () => screen.getByRole("listbox", { name: "Decisions" })
+  const option = (name: string | RegExp) => within(list()).getByRole("option", { name })
+  const options = () => within(list()).getAllByRole("option").map((el) => el.textContent)
+  const viewButton = (name: string) => within(screen.getByRole("group", { name: "View" })).getByRole("button", { name })
+
+  afterEach(() => {
+    // Before the page's own cleanup, which would find the storage still blocked.
+    vi.restoreAllMocks()
+    localStorage.removeItem(LEDGER_VIEW_KEY)
+  })
+
+  it("switches between the folders and one list, newest first, and back", async () => {
+    await renderLedger("/p/circus/ledger")
+    expect(viewButton("Folders").getAttribute("aria-pressed")).toBe("true")
+    expect(viewButton("Newest first").getAttribute("aria-pressed")).toBe("false")
+
+    fireEvent.click(viewButton("Newest first"))
+    expect(screen.queryByRole("tree")).toBeNull()
+    expect(viewButton("Newest first").getAttribute("aria-pressed")).toBe("true")
+    expect(options().slice(0, 3)).toEqual([
+      "D15Hover previews for decision referencesweb",
+      "D14Ledger 页面只读web",
+      "D13Bound ledger sizesstorage",
+    ])
+    expect(options()).toHaveLength(16)
+    expect(options().at(-1)).toBe("D0Ledger conventions")
+    expect(option(/^D13/).getAttribute("href")).toBe("/p/circus/ledger/D13")
+    expect(option(/^D13/).getAttribute("aria-level")).toBeNull()
+    // The row shows the last directory's name; its name holds the whole directory.
+    expect(within(list()).getByRole("option", { name: "D3 SQLite as the only database, architecture/storage" })).toBeTruthy()
+    expect(within(list()).getByRole("option", { name: "D0 Ledger conventions" })).toBeTruthy()
+
+    fireEvent.click(viewButton("Folders"))
+    expect(screen.queryByRole("listbox")).toBeNull()
+    expect(visibleItems()[0]).toBe("architecture6")
+  })
+
+  it("is remembered in this browser", async () => {
+    await renderLedger("/p/circus/ledger")
+    fireEvent.click(viewButton("Newest first"))
+    expect(localStorage.getItem(LEDGER_VIEW_KEY)).toBe("newest")
+    cleanup()
+
+    await renderLedger("/p/circus/ledger")
+    expect(options()[0]).toMatch(/^D15/)
+    fireEvent.click(viewButton("Folders"))
+    cleanup()
+
+    await renderLedger("/p/circus/ledger")
+    expect(screen.getByRole("tree")).toBeTruthy()
+  })
+
+  it("works without storage, reporting nothing", async () => {
+    const reported: unknown[] = []
+    const report = (event: ErrorEvent) => reported.push(event.error)
+    window.addEventListener("error", report)
+    vi.spyOn(console, "error").mockImplementation((...args) => reported.push(args))
+    // Blocked site data: even reaching the storage throws.
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError")
+    })
+    await renderLedger("/p/circus/ledger")
+    expect(screen.getByRole("tree")).toBeTruthy()
+    fireEvent.click(viewButton("Newest first"))
+    expect(options()[0]).toMatch(/^D15/)
+    window.removeEventListener("error", report)
+    expect(reported).toEqual([])
+  })
+
+  it("opens the other view at its top when no decision is selected", async () => {
+    await renderLedger("/p/circus/ledger")
+    tree().scrollTop = 200
+    expect(tree().scrollTop).toBe(200)
+    fireEvent.click(viewButton("Newest first"))
+    expect(list().scrollTop).toBe(0)
+    list().scrollTop = 200
+    fireEvent.click(viewButton("Folders"))
+    expect(tree().scrollTop).toBe(0)
+  })
+
+  it("filters by number or title", async () => {
+    localStorage.setItem(LEDGER_VIEW_KEY, "newest")
+    await renderLedger("/p/circus/ledger")
+    const filter = screen.getByRole("searchbox", { name: "Filter decisions" })
+    fireEvent.change(filter, { target: { value: "d1" } })
+    expect(options().map((o) => o!.match(/^D\d+/)![0])).toEqual(["D15", "D14", "D13", "D12", "D11", "D10", "D1"])
+    fireEvent.change(filter, { target: { value: "仓库" } })
+    expect(options()).toEqual(["D4Ledger 以 Git 仓库存储storage"])
+    fireEvent.change(filter, { target: { value: "no such thing" } })
+    expect(screen.getByText("No decisions match")).toBeTruthy()
+    expect(within(list()).queryAllByRole("option")).toEqual([])
+  })
+
+  it("marks the open decision and scrolls it into view when chosen", async () => {
+    const scrolled: string[] = []
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+      scrolled.push(this.textContent ?? "")
+    })
+    const { router } = await renderLedger("/p/circus/ledger/D3")
+    expect(scrolled).toEqual([expect.stringMatching(/^D3/)])
+    fireEvent.click(viewButton("Newest first"))
+    expect(scrolled).toEqual([expect.stringMatching(/^D3/), expect.stringMatching(/^D3.*storage$/)])
+    expect(option(/^D3/).getAttribute("aria-selected")).toBe("true")
+    expect(option(/^D3/).getAttribute("aria-current")).toBe("page")
+    expect(option(/^D4/).getAttribute("aria-selected")).toBe("false")
+
+    fireEvent.click(option(/^D7/))
+    await advance(50)
+    expect(at(router)).toBe("/p/circus/ledger/D7")
+    expect(option(/^D7/).getAttribute("aria-current")).toBe("page")
+    expect(option(/^D3/).getAttribute("aria-selected")).toBe("false")
+  })
+
+  it("moves through the list with the keyboard", async () => {
+    localStorage.setItem(LEDGER_VIEW_KEY, "newest")
+    const { router } = await renderLedger("/p/circus/ledger")
+    expect(within(list()).getAllByRole("option").filter((el) => el.tabIndex === 0)).toHaveLength(1)
+    fireEvent.keyDown(screen.getByRole("searchbox", { name: "Filter decisions" }), { key: "ArrowDown" })
+    expect(document.activeElement).toBe(option(/^D15/))
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" })
+    expect(document.activeElement).toBe(option(/^D14/))
+    fireEvent.keyDown(document.activeElement!, { key: "End" })
+    expect(document.activeElement).toBe(option(/^D0/))
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" })
+    expect(document.activeElement).toBe(option(/^D1 /))
+    fireEvent.keyDown(document.activeElement!, { key: "Home" })
+    expect(document.activeElement).toBe(option(/^D15/))
+    fireEvent.keyDown(document.activeElement!, { key: "Enter" })
+    await advance(50)
+    expect(at(router)).toBe("/p/circus/ledger/D15")
   })
 })
 
