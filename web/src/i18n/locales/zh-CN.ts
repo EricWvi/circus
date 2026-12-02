@@ -875,6 +875,13 @@ export const zhCN = {
       stale: "这已不再适用，会话已有变化。",
       gone: "这个会话已不存在。",
     },
+    messageActions: {
+      label: "消息操作",
+      copy: "复制",
+      copied: "已复制",
+      copyFailed: "无法复制到剪贴板",
+      edit: "编辑",
+    },
     delivery: {
       sending: "发送中",
       accepted: "已发送",
@@ -886,12 +893,12 @@ export const zhCN = {
       other: "未发送。",
     },
     turnStopped: "你停止了这一轮",
-    unsaved: "未保存——Claude 不记得这部分内容",
+    unsaved: "未保存：Claude 不记得这部分内容",
     turnInterrupted: "这一轮已中断",
     retry: "重试",
     continue: "继续",
     continuePrompt: "继续",
-    historyGap: "历史缺口——Claude 不记得上方对话的一部分",
+    historyGap: "历史缺口：Claude 不记得上方对话的一部分",
     note: {
       previousTurnInterrupted: "已告知 Claude：上一轮被中断",
       recoveredCall: "已告知 Claude：被中断的工具调用的情况",

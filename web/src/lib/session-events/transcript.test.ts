@@ -8,6 +8,7 @@ import type { SessionEvent, ToolCallEvent } from "@/lib/types"
 import fixture from "@/lib/session-events/fake-worker.fixture.json"
 import { fakeWorkerEvents, type Scenario } from "@/test/fake-worker-events"
 
+import { NARRATION_SIGNATURES, THINKING_SIGNATURES } from "./signature-fixtures"
 import { applyEvents, emptyTranscript, withoutStreaming, type Transcript } from "./transcript"
 
 const raw = fakeWorkerEvents
@@ -52,6 +53,61 @@ describe("a streamed text reply", () => {
       }),
     ])
     expect(accepted.turnOpen).toBe(true)
+  })
+})
+
+describe("narration summaries", () => {
+  const record = (seq: number, payload: object): RawSessionEvent => ({
+    seq,
+    tsUnixMs: 1_000 + seq,
+    ephemeral: seq === 0,
+    truncated: false,
+    kind: "assistant",
+    payloadJson: JSON.stringify(payload),
+  })
+  const stream = (event: object) => record(0, { type: "stream_event", event })
+  const SUMMARY = "Placeholder summary: **two** files left."
+  const block = (signature: string, thinking = SUMMARY) => ({ type: "thinking", thinking, signature })
+  const durable = (content: object[]) => record(1, { type: "assistant", uuid: "u1", message: { id: "m", content } })
+  const streamed = (signature: string, thinking = SUMMARY) => [
+    stream({ type: "message_start", message: { id: "m" } }),
+    stream({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } }),
+    stream({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking } }),
+    stream({ type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature } }),
+  ]
+
+  it("shows a recorded narration block as Claude's text, from history too", () => {
+    const t = run([durable([block(NARRATION_SIGNATURES[0])])])
+    expect(t.events).toEqual([{ kind: "assistant_text", id: "m:0", at: expect.any(String), text: SUMMARY, narration: true }])
+  })
+
+  it("keeps ordinary thinking, a narration block without text and a broken signature as thinking", () => {
+    const t = run([
+      durable([
+        block(THINKING_SIGNATURES[0]),
+        block(NARRATION_SIGNATURES[0], ""),
+        block("fake-signature"),
+        { type: "thinking", thinking: SUMMARY },
+      ]),
+    ])
+    expect(kinds(t)).toEqual(["reasoning", "reasoning", "reasoning", "reasoning"])
+  })
+
+  it("turns streamed thinking into text once its signature says narration, then keeps it", () => {
+    const events = streamed(NARRATION_SIGNATURES[1])
+    expect(run(events.slice(0, 3)).events).toEqual([
+      expect.objectContaining({ kind: "reasoning", id: "m:0", text: SUMMARY, streaming: true }),
+    ])
+    expect(run(events).events).toEqual([
+      expect.objectContaining({ kind: "assistant_text", id: "m:0", text: SUMMARY, streaming: true, narration: true }),
+    ])
+    const done = run([...events, durable([block(NARRATION_SIGNATURES[1])])])
+    expect(done.events).toEqual([{ kind: "assistant_text", id: "m:0", at: expect.any(String), text: SUMMARY, narration: true }])
+  })
+
+  it("keeps streamed thinking whose signature isn't narration", () => {
+    expect(kinds(run(streamed(THINKING_SIGNATURES[1])))).toEqual(["reasoning"])
+    expect(kinds(run(streamed(NARRATION_SIGNATURES[0], "")))).toEqual(["reasoning"])
   })
 })
 

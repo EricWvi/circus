@@ -131,6 +131,9 @@ describe("sending", () => {
     expect(screen.getByText("Check the lockfile")).toBeTruthy()
     expect(screen.getByText("Sending")).toBeTruthy()
     expect(composer().value).toBe("")
+    // The column's width decides where a message's actions go.
+    const column = screen.getByText("Check the lockfile").closest('[class~="@container/conversation"]')
+    expect(column?.querySelector("[data-user-message]")).toBeTruthy()
 
     act(() => release())
     await advance(10)

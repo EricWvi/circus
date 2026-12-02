@@ -5,7 +5,7 @@
 // streamed text, one Bash call, an approval when the message asks for one
 // ("approve" anywhere in it), AskUserQuestion questions when it asks
 // for those ("question" anywhere in it), several calls with thinking
-// between them when it asks to "look around", and background Bash tasks
+// and a narration summary between them when it asks to "look around", and background Bash tasks
 // with live output when it mentions "background". After each reply it
 // reports the context's usage, and a few words play what only the SDK's
 // notices tell: compaction, API retries, rate limits and refusals (see
@@ -28,6 +28,7 @@ import type {
 import { sessionPermissionMode } from "@/lib/permission-mode"
 import { viewState, type ServerSessionState, type TurnOutcome } from "@/lib/session-state"
 import { answerLine, MAX_OTHER_BYTES, utf8Length } from "@/lib/questions"
+import { NARRATION_SIGNATURES } from "@/lib/session-events/signature-fixtures"
 import { titleFromMessage } from "@/lib/title"
 import type { SeedSession } from "@/mock/data"
 
@@ -1293,6 +1294,39 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     ]
   }
 
+  /**
+   * A narration summary: a thinking block that streams like thinking until
+   * its signature (a real one, which names it narration) arrives at its
+   * end; the API sends these in place of the prose between tool calls.
+   */
+  function narrationSteps(s: MockSession, turn: () => Turn | undefined, text: string): (() => number | void)[] {
+    const r = recorder(s)
+    const messageId = `msg_${nanoid()}`
+    const words = text.split(/(?<=\s)/)
+    const chunks: string[] = []
+    for (let i = 0; i < words.length; i += 3) chunks.push(words.slice(i, i + 3).join(""))
+    let startedBy: string | undefined
+    return [
+      () => {
+        startedBy = begin(r, turn()!, messageId)
+        r.ephemeral("assistant", streamEvent(messageId, { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } }))
+        return host.timing.chunkMs
+      },
+      ...chunks.map((chunk) => () => {
+        r.ephemeral("assistant", streamEvent(messageId, { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: chunk } }))
+        return host.timing.chunkMs
+      }),
+      () => {
+        const signature = NARRATION_SIGNATURES[0]
+        r.ephemeral("assistant", streamEvent(messageId, { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature } }))
+        r.durable("assistant", assistantMessage(messageId, { type: "thinking", thinking: text, signature }, false, startedBy))
+        r.ephemeral("assistant", streamEvent(messageId, { type: "content_block_stop", index: 0 }))
+        r.ephemeral("assistant", messageDelta(messageId, "tool_use"))
+        r.ephemeral("assistant", streamEvent(messageId, { type: "message_stop" }))
+      },
+    ]
+  }
+
   /** A recorded thinking block. */
   function thinkingStep(s: MockSession, thinking: string) {
     return () => {
@@ -1414,7 +1448,8 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         ...callSteps(s, current, "Bash", { command: "ls -la", description: "List the repository's top level" }, LISTING_OUTPUT),
         thinkingStep(s, "There is a README at the top. Reading it should be quicker than opening every folder."),
         ...callSteps(s, current, "Read", { file_path: `${s.cwd}/README.md` }, README_OUTPUT),
-        ...streamSteps(s, current, "The README explains the layout. One more look, at the recent history."),
+        // As the API may send the prose between tool calls: summarized.
+        ...narrationSteps(s, current, "The README explains the layout. One more look, at **the recent history**."),
         ...callSteps(
           s,
           current,

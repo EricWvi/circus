@@ -1,8 +1,9 @@
 import { CheckIcon, CopyIcon } from "lucide-react"
-import { useEffect, useRef, useState, type Ref } from "react"
+import type { Ref } from "react"
 import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/button"
+import { useCopy } from "@/hooks/use-copy"
 import { cn } from "@/lib/utils"
 
 /**
@@ -20,20 +21,8 @@ export function CommandBlock({
   copyRef?: Ref<HTMLButtonElement>
 }) {
   const { t } = useTranslation()
-  const [copied, setCopied] = useState(false)
-  const timer = useRef(0)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(command)
-    } catch {
-      return
-    }
-    setCopied(true)
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setCopied(false), 2000)
-  }
+  const { state, copy } = useCopy(2000)
+  const copied = state === "copied"
 
   return (
     <div className={cn("flex min-w-0 items-start border bg-muted/50", className)}>
@@ -48,7 +37,7 @@ export function CommandBlock({
         className="m-1"
         aria-label={copied ? t("devices.copied") : t("devices.copyCommand")}
         title={copied ? t("devices.copied") : t("devices.copyCommand")}
-        onClick={() => void copy()}
+        onClick={() => void copy(command)}
       >
         {copied ? <CheckIcon /> : <CopyIcon />}
       </Button>

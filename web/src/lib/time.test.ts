@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { formatRelative, formatTimeAgo, formatTimeUntil } from "./time"
+import { formatMessageTime, formatMessageTimeFull, formatRelative, formatTimeAgo, formatTimeUntil } from "./time"
 
 describe("formatRelative", () => {
   const now = Date.parse("2026-11-15T12:00:00Z")
@@ -58,5 +58,39 @@ describe("formatTimeUntil", () => {
   ])("%d ms ahead", (ahead, en, zh) => {
     expect(formatTimeUntil(now + ahead, now, "en")).toBe(en)
     expect(formatTimeUntil(now + ahead, now, "zh-CN")).toBe(zh)
+  })
+})
+
+describe("formatMessageTime", () => {
+  // Local times, so the expectations hold in every time zone.
+  const now = new Date(2026, 11, 2, 18, 0).getTime()
+  const at = (...parts: [number, number, number, number, number]) => new Date(...parts).getTime()
+
+  it.each([
+    ["today", at(2026, 11, 2, 14, 32), "14:32", "14:32"],
+    ["today, just after midnight", at(2026, 11, 2, 0, 5), "00:05", "00:05"],
+    ["yesterday", at(2026, 11, 1, 14, 32), "Dec 1, 14:32", "12月1日 14:32"],
+    ["earlier this year", at(2026, 0, 9, 9, 3), "Jan 9, 09:03", "1月9日 09:03"],
+    ["the same day of an earlier month", at(2026, 10, 2, 14, 32), "Nov 2, 14:32", "11月2日 14:32"],
+    ["the same day of another year", at(2025, 11, 2, 14, 32), "Dec 2, 2025, 14:32", "2025年12月2日 14:32"],
+    ["last year", at(2025, 11, 1, 14, 32), "Dec 1, 2025, 14:32", "2025年12月1日 14:32"],
+  ])("%s", (_, ms, en, zh) => {
+    expect(formatMessageTime(ms, now, "en")).toBe(en)
+    expect(formatMessageTime(ms, now, "zh-CN")).toBe(zh)
+  })
+
+  it("counts days from the given now, not the moment it was sent", () => {
+    const lateLastNight = at(2026, 11, 1, 23, 59)
+    expect(formatMessageTime(lateLastNight, at(2026, 11, 1, 23, 59), "en")).toBe("23:59")
+    expect(formatMessageTime(lateLastNight, at(2026, 11, 2, 0, 1), "en")).toBe("Dec 1, 23:59")
+    expect(formatMessageTime(lateLastNight, at(2027, 0, 1, 0, 1), "en")).toBe("Dec 1, 2026, 23:59")
+  })
+})
+
+describe("formatMessageTimeFull", () => {
+  it("has the date, the year and the seconds on a 24-hour clock", () => {
+    const ms = new Date(2026, 11, 2, 14, 32, 5).getTime()
+    expect(formatMessageTimeFull(ms, "en")).toBe("Dec 2, 2026, 14:32:05")
+    expect(formatMessageTimeFull(ms, "zh-CN")).toBe("2026年12月2日 14:32:05")
   })
 })

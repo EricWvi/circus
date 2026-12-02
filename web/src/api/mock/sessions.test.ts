@@ -304,6 +304,10 @@ describe("mock sessions", () => {
       "assistant_text",
     ])
     expect(turn.filter((e) => e.kind === "tool_call").map((e) => e.status)).toEqual(["completed", "completed", "completed"])
+    // The text between the Read and the last Bash call came as a narration summary.
+    expect(turn.map((e) => e.kind === "assistant_text" && e.narration === true)).toEqual([
+      false, false, false, false, false, true, false, false,
+    ])
   })
 
   it("fails a turn as Claude Code does when the provider rejects the key", async () => {

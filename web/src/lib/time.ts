@@ -96,3 +96,48 @@ export function formatClock(unixMs: number, now: number = Date.now(), language: 
   if (!sameDay) Object.assign(options, { month: "short", day: "numeric" })
   return spaceDigits(new Intl.DateTimeFormat(language, options).format(unixMs))
 }
+
+const dateTimeFormats = new Map<string, Intl.DateTimeFormat>()
+
+/** One date formatter per language and set of fields, made on first use (see `relativeFormat`). */
+function dateTimeFormat(language: string, fields: "time" | "date" | "year" | "full"): Intl.DateTimeFormat {
+  const key = `${language} ${fields}`
+  let format = dateTimeFormats.get(key)
+  if (!format) {
+    const options: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
+    if (fields !== "time") Object.assign(options, { month: "short", day: "numeric" })
+    if (fields === "year" || fields === "full") options.year = "numeric"
+    if (fields === "full") options.second = "2-digit"
+    format = new Intl.DateTimeFormat(language, options)
+    dateTimeFormats.set(key, format)
+  }
+  return format
+}
+
+/**
+ * When a message was sent, as short as it can be relative to `now`: "14:32"
+ * today, "Dec 1, 14:32" (12月1日 14:32) earlier this year, "Dec 1, 2025,
+ * 14:32" (2025年12月1日 14:32) before that. Days and years are the local
+ * ones; the clock is 24-hour in every language.
+ */
+export function formatMessageTime(
+  unixMs: number,
+  now: number = Date.now(),
+  language: string = currentLanguage(),
+): string {
+  const at = new Date(unixMs)
+  const today = new Date(now)
+  let fields: "time" | "date" | "year" = "year"
+  if (at.getFullYear() === today.getFullYear()) {
+    fields = at.getMonth() === today.getMonth() && at.getDate() === today.getDate() ? "time" : "date"
+  }
+  return dateTimeFormat(language, fields).format(unixMs)
+}
+
+/**
+ * The full moment a message was sent, to the second, for hover text: "Dec 2,
+ * 2026, 14:32:05" (2026年12月2日 14:32:05).
+ */
+export function formatMessageTimeFull(unixMs: number, language: string = currentLanguage()): string {
+  return dateTimeFormat(language, "full").format(unixMs)
+}

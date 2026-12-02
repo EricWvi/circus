@@ -11,6 +11,18 @@
 @source "../../node_modules/@streamdown/code/dist/*.js";
 
 @custom-variant dark (&:is(.dark *));
+/*
+ * A conversation column at least `sm` wide, on a device whose pointer
+ * hovers: where hover can reveal things. The column is the session view's
+ * `@container/conversation` (CONVERSATION_COLUMN); outside one, never.
+ */
+@custom-variant wide-hover {
+    @media (hover: hover) {
+        @container conversation (width >= 40rem) {
+            @slot;
+        }
+    }
+}
 
 @theme inline {
     --font-heading: var(--font-sans);

@@ -37,6 +37,11 @@ describe("conversationRows", () => {
     expect(rows.filter((r) => r.kind === "tool_group").map((r) => r.toolCalls)).toEqual([2, 1])
   })
 
+  it("ends a group at a narration summary, which is shown as text", () => {
+    const narration: SessionEvent = { kind: "assistant_text", id: "n", at, text: "Summary.", narration: true }
+    expect(ended([think("r1"), tool("a"), narration, tool("b")])).toEqual(["[r1 a]", "n", "[b]"])
+  })
+
   it("names a group by its first item, so it keeps its id as the turn is replayed", () => {
     const [group] = conversationRows([think("r1"), tool("a")], null)
     expect(group).toMatchObject({ kind: "tool_group", id: "tools:r1" })

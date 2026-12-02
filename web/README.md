@@ -146,7 +146,9 @@ runs it once approved. A message containing "run the tests" runs a Bash
 call whose output is long enough to scroll in its card. A message
 containing "look around" makes several calls (Bash and Read, some lines
 too wide for their card) with thinking between them, in two groups once
-the turn ends. A message containing "background" starts two background
+the turn ends; the text before its last call comes as a narration summary
+(a thinking block whose signature says so), which streams as thinking and
+then shows as text. A message containing "background" starts two background
 Bash tasks, as Claude Code does with `run_in_background`: the end-to-end
 suite, whose output grows every two seconds for about thirty seconds and
 which then completes (exit code 0), and `go vet`, which fails after about

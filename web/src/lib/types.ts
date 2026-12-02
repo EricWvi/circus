@@ -98,6 +98,12 @@ export interface AssistantTextEvent extends EventBase {
   unsaved?: boolean
   /** The turn failed and this text is its error (the CLI's own, such as a rejected API key). */
   failed?: boolean
+  /**
+   * A thinking block that is a narration summary: the API's summary of
+   * Claude's prose between tool calls, shown as that prose (without the
+   * message's actions or time). See `isNarration`.
+   */
+  narration?: boolean
 }
 
 export interface ReasoningEvent extends EventBase {

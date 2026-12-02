@@ -36,11 +36,13 @@ import { workspaceEventText } from "@/lib/workspace"
 
 import { ApprovalCard } from "./approval-card"
 import { BgTaskEndRow } from "./bgtask"
+import { CopyTextButton, MESSAGE_ROW, MessageActionsBar, MessageTime } from "./message-actions"
 import { NoteDisclosure } from "./note-disclosure"
 import { QuestionAnswerMessage, QuestionCard } from "./question-card"
 import { CliNoticeRow, CompactionRow, ModelRefusalRow, ModelSwitchRow, RateLimitRow } from "./sdk-rows"
 import { ThinkingBlock } from "./thinking-block"
 import { ToolCall } from "./tool-call"
+import { UserMessage } from "./user-message"
 
 /** The end of a turn that failed: with the worker's or CLI's message, when there is one. */
 export function TurnErrorRow({ message }: { message: string }) {
@@ -272,15 +274,24 @@ export function EventItem({
   switch (event.kind) {
     case "user_message":
       return (
-        <div className="flex flex-col gap-1.5">
-          <Message from="user">
-            <MessageContent className="whitespace-pre-wrap break-words">{event.text}</MessageContent>
-          </Message>
-          <Delivery event={event} onRetry={() => onRetrySend(event.clientMsgId)} />
-        </div>
+        <UserMessage
+          text={event.text}
+          at={event.at}
+          footer={<Delivery event={event} onRetry={() => onRetrySend(event.clientMsgId)} />}
+        />
       )
     case "assistant_text":
       if (!event.text) return null
+      if (event.narration) {
+        // Claude's prose, as the API summarized it: no actions, no time.
+        return (
+          <Message from="assistant" data-narration>
+            <MessageContent className={ASSISTANT_CONTENT}>
+              <MessageResponse isAnimating={event.streaming}>{event.text}</MessageResponse>
+            </MessageContent>
+          </Message>
+        )
+      }
       if (event.unsaved) {
         return (
           <div className="flex flex-col gap-2">
@@ -312,11 +323,24 @@ export function EventItem({
         )
       }
       return (
-        <Message from="assistant">
-          <MessageContent className={ASSISTANT_CONTENT}>
-            <MessageResponse isAnimating={event.streaming}>{event.text}</MessageResponse>
-          </MessageContent>
-        </Message>
+        <div className={cn(MESSAGE_ROW, "flex flex-col gap-1")} data-assistant-text>
+          <Message from="assistant">
+            <MessageContent className={ASSISTANT_CONTENT}>
+              <MessageResponse isAnimating={event.streaming}>{event.text}</MessageResponse>
+            </MessageContent>
+          </Message>
+          {event.streaming ? (
+            // No copy or time of a partial text; its place is kept, so
+            // nothing moves when the text is done.
+            <div className="h-6" aria-hidden />
+          ) : (
+            // The copy icon in line with the text's left edge.
+            <MessageActionsBar className="-ml-1.5 gap-1.5">
+              <CopyTextButton text={event.text} />
+              <MessageTime at={event.at} />
+            </MessageActionsBar>
+          )}
+        </div>
       )
     case "turn_stopped":
       return (

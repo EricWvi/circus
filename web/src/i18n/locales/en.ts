@@ -895,6 +895,13 @@ export const en = {
       stale: "That no longer applies; the session moved on.",
       gone: "This session no longer exists.",
     },
+    messageActions: {
+      label: "Message actions",
+      copy: "Copy",
+      copied: "Copied",
+      copyFailed: "Couldn't copy to the clipboard",
+      edit: "Edit",
+    },
     delivery: {
       sending: "Sending",
       accepted: "Sent",

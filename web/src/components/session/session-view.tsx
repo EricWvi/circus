@@ -64,6 +64,7 @@ import { ConnectionBanner } from "./connection-banner"
 import { ContextRing } from "./context-ring"
 import { EventItem, TurnErrorRow } from "./event-list"
 import { KeepPlaceOnRegroup } from "./keep-place"
+import { CONVERSATION_COLUMN } from "./message-actions"
 import { SessionMenu } from "./session-menu"
 import { BrokenCard, GoneNotice, StoppedNotice, WorkerDisconnectedNotice } from "./session-notices"
 import { SessionPrompt } from "./session-prompt"
@@ -383,7 +384,7 @@ export function SessionView({ project, session }: { project: Project; session: S
 
           <CodeScrollContext.Provider value={codeScroll}>
             <Conversation className="min-h-0">
-              <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-6 pb-16">
+              <ConversationContent className={cn(CONVERSATION_COLUMN, "mx-auto w-full max-w-3xl gap-6 px-4 pt-6 pb-16")}>
                 {events.length === 0 ? (
                   // A session with turns is loading its history: blank, not "no messages".
                   session.turnCount === 0 && (

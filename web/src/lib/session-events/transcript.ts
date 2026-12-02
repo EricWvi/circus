@@ -42,6 +42,7 @@ import {
   type LiveActivity,
   type LiveContext,
 } from "./sdk-notices"
+import { isNarration } from "./narration"
 
 export interface Transcript {
   /** The highest durable seq applied; the next stream starts after it. */
@@ -1262,6 +1263,11 @@ class Builder {
           this.put({ ...event, text: event.text + str(delta.text) })
         } else if (event?.kind === "reasoning" && event.streaming && delta.type === "thinking_delta") {
           this.put({ ...event, text: event.text + str(delta.thinking) })
+        } else if (event?.kind === "reasoning" && event.streaming && delta.type === "signature_delta") {
+          // The signature ends the block: a narration summary turns into prose.
+          if (isNarration(delta.signature, event.text)) {
+            this.put({ kind: "assistant_text", id: event.id, at: event.at, text: event.text, streaming: true, narration: true })
+          }
         }
         return
       }
@@ -1305,7 +1311,13 @@ class Builder {
           break
         }
         case "thinking": {
-          const event: ReasoningEvent = { kind: "reasoning", id: blockId, at, text: str(block.thinking) }
+          const text = str(block.thinking)
+          if (isNarration(block.signature, text)) {
+            this.add({ kind: "assistant_text", id: blockId, at, text, narration: true })
+            this.madeOf(uuid, [blockId])
+            break
+          }
+          const event: ReasoningEvent = { kind: "reasoning", id: blockId, at, text }
           // Claude Code's own timing first, kept in the event for replays;
           // then what this browser saw stream; else none (the card's fallback).
           const ms = blocks.length === 1 ? thinkingMs(p) : undefined
