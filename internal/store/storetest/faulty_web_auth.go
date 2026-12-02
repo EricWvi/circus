@@ -17,6 +17,14 @@ func (o *faultyOps) GetUserByEmail(ctx context.Context, email string) (v store.U
 	err = o.read(ctx, func(x store.Ops) error { v, err = x.GetUserByEmail(ctx, email); return err })
 	return
 }
+func (o *faultyOps) DeveloperMode(ctx context.Context, userID string) (v bool, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.DeveloperMode(ctx, userID); return err })
+	return
+}
+func (o *faultyOps) SetDeveloperMode(ctx context.Context, userID string, enabled bool) (v store.User, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, err = x.SetDeveloperMode(ctx, userID, enabled); return err })
+	return
+}
 func (o *faultyOps) CreateUserIdentity(ctx context.Context, id store.UserIdentity) error {
 	return o.write(ctx, func(x store.Ops) error { return x.CreateUserIdentity(ctx, id) })
 }

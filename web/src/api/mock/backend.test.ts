@@ -180,6 +180,21 @@ describe("auth", () => {
     expect(await client.auth.whoAmI()).toEqual({ kind: "signed_out", methods })
     await expectCode(client.projects.listProjects(), "unauthenticated")
   })
+
+  it("keeps each user's developer mode, off by default, across sign-ins", async () => {
+    const state = seedState()
+    const { client } = backend(state)
+    await expectCode(client.auth.setDeveloperMode(true), "unauthenticated")
+    expect(await client.auth.login(eric)).toMatchObject({ developerMode: false })
+    expect(await client.auth.setDeveloperMode(true)).toMatchObject({ email: eric.email, developerMode: true })
+    expect(await client.auth.whoAmI()).toMatchObject({ user: { developerMode: true } })
+    // Another user's is their own.
+    expect(await client.auth.login(dev)).toMatchObject({ developerMode: false })
+    await client.auth.logout()
+    expect(await client.auth.login(eric)).toMatchObject({ developerMode: true })
+    expect(await client.auth.setDeveloperMode(false)).toMatchObject({ developerMode: false })
+    expect(await client.auth.whoAmI()).toMatchObject({ user: { developerMode: false } })
+  })
 })
 
 describe("projects", () => {

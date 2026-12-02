@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/auth.proto.
  */
 export const file_circus_v1_auth: GenFile = /*@__PURE__*/
-  fileDesc("ChRjaXJjdXMvdjEvYXV0aC5wcm90bxIJY2lyY3VzLnYxIocBCgRVc2VyEg8KB3VzZXJfaWQYASABKAkSDQoFZW1haWwYAiABKAkSIgoEcm9sZRgDIAEoDjIULmNpcmN1cy52MS5Vc2VyLlJvbGUiOwoEUm9sZRIUChBST0xFX1VOU1BFQ0lGSUVEEAASDQoJUk9MRV9VU0VSEAESDgoKUk9MRV9TVVBFUhACInYKDExvZ2luTWV0aG9kcxIQCghwYXNzd29yZBgBIAEoCBIwCgRvaWRjGAIgASgLMiIuY2lyY3VzLnYxLkxvZ2luTWV0aG9kcy5PaWRjTWV0aG9kGiIKCk9pZGNNZXRob2QSFAoMZGlzcGxheV9uYW1lGAEgASgJIg8KDVdob0FtSVJlcXVlc3Qi9wEKDldob0FtSVJlc3BvbnNlEjsKC25lZWRzX3NldHVwGAEgASgLMiQuY2lyY3VzLnYxLldob0FtSVJlc3BvbnNlLk5lZWRzU2V0dXBIABI5CgpzaWduZWRfb3V0GAIgASgLMiMuY2lyY3VzLnYxLldob0FtSVJlc3BvbnNlLlNpZ25lZE91dEgAEh8KBHVzZXIYAyABKAsyDy5jaXJjdXMudjEuVXNlckgAEigKB21ldGhvZHMYBCABKAsyFy5jaXJjdXMudjEuTG9naW5NZXRob2RzGgwKCk5lZWRzU2V0dXAaCwoJU2lnbmVkT3V0QgcKBXN0YXRlIj4KDFNldHVwUmVxdWVzdBINCgV0b2tlbhgBIAEoCRINCgVlbWFpbBgCIAEoCRIQCghwYXNzd29yZBgDIAEoCSIuCg1TZXR1cFJlc3BvbnNlEh0KBHVzZXIYASABKAsyDy5jaXJjdXMudjEuVXNlciIvCgxMb2dpblJlcXVlc3QSDQoFZW1haWwYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLgoNTG9naW5SZXNwb25zZRIdCgR1c2VyGAEgASgLMg8uY2lyY3VzLnYxLlVzZXIiDwoNTG9nb3V0UmVxdWVzdCIQCg5Mb2dvdXRSZXNwb25zZTKDAgoLQXV0aFNlcnZpY2USPQoGV2hvQW1JEhguY2lyY3VzLnYxLldob0FtSVJlcXVlc3QaGS5jaXJjdXMudjEuV2hvQW1JUmVzcG9uc2USOgoFU2V0dXASFy5jaXJjdXMudjEuU2V0dXBSZXF1ZXN0GhguY2lyY3VzLnYxLlNldHVwUmVzcG9uc2USOgoFTG9naW4SFy5jaXJjdXMudjEuTG9naW5SZXF1ZXN0GhguY2lyY3VzLnYxLkxvZ2luUmVzcG9uc2USPQoGTG9nb3V0EhguY2lyY3VzLnYxLkxvZ291dFJlcXVlc3QaGS5jaXJjdXMudjEuTG9nb3V0UmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
+  fileDesc("ChRjaXJjdXMvdjEvYXV0aC5wcm90bxIJY2lyY3VzLnYxIp8BCgRVc2VyEg8KB3VzZXJfaWQYASABKAkSDQoFZW1haWwYAiABKAkSIgoEcm9sZRgDIAEoDjIULmNpcmN1cy52MS5Vc2VyLlJvbGUSFgoOZGV2ZWxvcGVyX21vZGUYBCABKAgiOwoEUm9sZRIUChBST0xFX1VOU1BFQ0lGSUVEEAASDQoJUk9MRV9VU0VSEAESDgoKUk9MRV9TVVBFUhACInYKDExvZ2luTWV0aG9kcxIQCghwYXNzd29yZBgBIAEoCBIwCgRvaWRjGAIgASgLMiIuY2lyY3VzLnYxLkxvZ2luTWV0aG9kcy5PaWRjTWV0aG9kGiIKCk9pZGNNZXRob2QSFAoMZGlzcGxheV9uYW1lGAEgASgJIg8KDVdob0FtSVJlcXVlc3Qi9wEKDldob0FtSVJlc3BvbnNlEjsKC25lZWRzX3NldHVwGAEgASgLMiQuY2lyY3VzLnYxLldob0FtSVJlc3BvbnNlLk5lZWRzU2V0dXBIABI5CgpzaWduZWRfb3V0GAIgASgLMiMuY2lyY3VzLnYxLldob0FtSVJlc3BvbnNlLlNpZ25lZE91dEgAEh8KBHVzZXIYAyABKAsyDy5jaXJjdXMudjEuVXNlckgAEigKB21ldGhvZHMYBCABKAsyFy5jaXJjdXMudjEuTG9naW5NZXRob2RzGgwKCk5lZWRzU2V0dXAaCwoJU2lnbmVkT3V0QgcKBXN0YXRlIj4KDFNldHVwUmVxdWVzdBINCgV0b2tlbhgBIAEoCRINCgVlbWFpbBgCIAEoCRIQCghwYXNzd29yZBgDIAEoCSIuCg1TZXR1cFJlc3BvbnNlEh0KBHVzZXIYASABKAsyDy5jaXJjdXMudjEuVXNlciIvCgxMb2dpblJlcXVlc3QSDQoFZW1haWwYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLgoNTG9naW5SZXNwb25zZRIdCgR1c2VyGAEgASgLMg8uY2lyY3VzLnYxLlVzZXIiDwoNTG9nb3V0UmVxdWVzdCIQCg5Mb2dvdXRSZXNwb25zZSIxChdTZXREZXZlbG9wZXJNb2RlUmVxdWVzdBIWCg5kZXZlbG9wZXJfbW9kZRgBIAEoCCI5ChhTZXREZXZlbG9wZXJNb2RlUmVzcG9uc2USHQoEdXNlchgBIAEoCzIPLmNpcmN1cy52MS5Vc2VyMuACCgtBdXRoU2VydmljZRI9CgZXaG9BbUkSGC5jaXJjdXMudjEuV2hvQW1JUmVxdWVzdBoZLmNpcmN1cy52MS5XaG9BbUlSZXNwb25zZRI6CgVTZXR1cBIXLmNpcmN1cy52MS5TZXR1cFJlcXVlc3QaGC5jaXJjdXMudjEuU2V0dXBSZXNwb25zZRI6CgVMb2dpbhIXLmNpcmN1cy52MS5Mb2dpblJlcXVlc3QaGC5jaXJjdXMudjEuTG9naW5SZXNwb25zZRI9CgZMb2dvdXQSGC5jaXJjdXMudjEuTG9nb3V0UmVxdWVzdBoZLmNpcmN1cy52MS5Mb2dvdXRSZXNwb25zZRJbChBTZXREZXZlbG9wZXJNb2RlEiIuY2lyY3VzLnYxLlNldERldmVsb3Blck1vZGVSZXF1ZXN0GiMuY2lyY3VzLnYxLlNldERldmVsb3Blck1vZGVSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw");
 
 /**
  * @generated from message circus.v1.User
@@ -30,6 +30,16 @@ export type User = Message<"circus.v1.User"> & {
    * @generated from field: circus.v1.User.Role role = 3;
    */
   role: User_Role;
+
+  /**
+   * Developer mode: the Web shows per-request cache figures and message
+   * times always, and the control plane may collect data only for users
+   * who turned it on (for example machine resource usage). Stored on the
+   * server, so it follows the user across browsers. Off by default.
+   *
+   * @generated from field: bool developer_mode = 4;
+   */
+  developerMode: boolean;
 };
 
 /**
@@ -293,6 +303,40 @@ export const LogoutResponseSchema: GenMessage<LogoutResponse> = /*@__PURE__*/
   messageDesc(file_circus_v1_auth, 9);
 
 /**
+ * @generated from message circus.v1.SetDeveloperModeRequest
+ */
+export type SetDeveloperModeRequest = Message<"circus.v1.SetDeveloperModeRequest"> & {
+  /**
+   * @generated from field: bool developer_mode = 1;
+   */
+  developerMode: boolean;
+};
+
+/**
+ * Describes the message circus.v1.SetDeveloperModeRequest.
+ * Use `create(SetDeveloperModeRequestSchema)` to create a new message.
+ */
+export const SetDeveloperModeRequestSchema: GenMessage<SetDeveloperModeRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_auth, 10);
+
+/**
+ * @generated from message circus.v1.SetDeveloperModeResponse
+ */
+export type SetDeveloperModeResponse = Message<"circus.v1.SetDeveloperModeResponse"> & {
+  /**
+   * @generated from field: circus.v1.User user = 1;
+   */
+  user?: User | undefined;
+};
+
+/**
+ * Describes the message circus.v1.SetDeveloperModeResponse.
+ * Use `create(SetDeveloperModeResponseSchema)` to create a new message.
+ */
+export const SetDeveloperModeResponseSchema: GenMessage<SetDeveloperModeResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_auth, 11);
+
+/**
  * AuthService authenticates people using browser sessions.
  *
  * @generated from service circus.v1.AuthService
@@ -335,6 +379,17 @@ export const AuthService: GenService<{
     methodKind: "unary";
     input: typeof LogoutRequestSchema;
     output: typeof LogoutResponseSchema;
+  },
+  /**
+   * Turns the signed-in user's developer mode on or off and returns the
+   * user. Needs a browser session cookie (UNAUTHENTICATED without one).
+   *
+   * @generated from rpc circus.v1.AuthService.SetDeveloperMode
+   */
+  setDeveloperMode: {
+    methodKind: "unary";
+    input: typeof SetDeveloperModeRequestSchema;
+    output: typeof SetDeveloperModeResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_circus_v1_auth, 0);

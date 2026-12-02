@@ -90,6 +90,23 @@ func (o *ops) GetSuperUser(ctx context.Context) (store.User, error) {
 func (o *ops) GetUserByEmail(ctx context.Context, email string) (store.User, error) {
 	return o.getUser(ctx, "email", store.NormalizeEmail(email))
 }
+
+func (o *ops) DeveloperMode(ctx context.Context, userID string) (bool, error) {
+	if err := store.CheckID("user id", userID); err != nil {
+		return false, err
+	}
+	var enabled bool
+	err := o.q.QueryRow(ctx, `SELECT developer_mode FROM users WHERE id = ?`, userID).Scan(&enabled)
+	return enabled, mapErr(err)
+}
+
+func (o *ops) SetDeveloperMode(ctx context.Context, userID string, enabled bool) (store.User, error) {
+	if err := store.CheckID("user id", userID); err != nil {
+		return store.User{}, err
+	}
+	return scanUser(o.q.QueryRow(ctx, `UPDATE users SET developer_mode = ? WHERE id = ? RETURNING `+userCols, b2i(enabled), userID))
+}
+
 func (o *ops) CreateUserIdentity(ctx context.Context, id store.UserIdentity) error {
 	if err := checkUserIdentity(id); err != nil {
 		return err

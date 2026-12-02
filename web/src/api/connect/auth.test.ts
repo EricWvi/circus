@@ -75,7 +75,7 @@ describe("whoAmI", () => {
 
     expect(await whoAmI(User_Role.SUPER)).toEqual({
       kind: "signed_in",
-      user: { userId: "u1", email: "a@example.com", role: "super" },
+      user: { userId: "u1", email: "a@example.com", role: "super", developerMode: false },
     })
     expect(await whoAmI(User_Role.USER)).toMatchObject({ user: { role: "user" } })
     // An unknown role gets the least privilege.
@@ -84,6 +84,31 @@ describe("whoAmI", () => {
 
   it("rejects a response without a state", async () => {
     const error = await rejection(client({ whoAmI: () => ({ methods: { password: true } }) }).whoAmI())
+    expect(error.code).toBe("internal")
+  })
+})
+
+describe("setDeveloperMode", () => {
+  it("sends the setting and returns the user as the server has it", async () => {
+    const seen: boolean[] = []
+    const auth = client({
+      setDeveloperMode: (req) => {
+        seen.push(req.developerMode)
+        return { user: { userId: "u1", email: "a@example.com", role: User_Role.USER, developerMode: req.developerMode } }
+      },
+    })
+    expect(await auth.setDeveloperMode(true)).toEqual({
+      userId: "u1",
+      email: "a@example.com",
+      role: "user",
+      developerMode: true,
+    })
+    expect(await auth.setDeveloperMode(false)).toMatchObject({ developerMode: false })
+    expect(seen).toEqual([true, false])
+  })
+
+  it("rejects a response without the user", async () => {
+    const error = await rejection(client({ setDeveloperMode: () => ({}) }).setDeveloperMode(true))
     expect(error.code).toBe("internal")
   })
 })
@@ -106,11 +131,13 @@ describe("setup and login", () => {
       userId: "u1",
       email: "admin@example.com",
       role: "super",
+      developerMode: false,
     })
     expect(await auth.login({ email: "dev@example.com", password: "secret12" })).toEqual({
       userId: "u2",
       email: "dev@example.com",
       role: "user",
+      developerMode: false,
     })
     expect(seen).toEqual([
       { token: "t", email: "admin@example.com", password: "password1" },

@@ -75,14 +75,14 @@ func newWebHarness(t *testing.T, oidc *auth.OIDCConfig, options ...func(*auth.We
 		if !ok {
 			return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("sign in first"))
 		}
-		return connect.NewResponse(&circusv1.User{Email: u.Email}), nil
+		return connect.NewResponse(&circusv1.User{Email: u.Email, DeveloperMode: u.DeveloperMode}), nil
 	}, connect.WithInterceptors(h.svc.Interceptor())))
 	mux.Handle("/future.v1.Service/Watch", connect.NewServerStreamHandler("/future.v1.Service/Watch", func(ctx context.Context, _ *connect.Request[circusv1.WhoAmIRequest], stream *connect.ServerStream[circusv1.User]) error {
 		u, ok := auth.WebUser(ctx)
 		if !ok {
 			return connect.NewError(connect.CodeUnauthenticated, errors.New("sign in first"))
 		}
-		return stream.Send(&circusv1.User{Email: u.Email})
+		return stream.Send(&circusv1.User{Email: u.Email, DeveloperMode: u.DeveloperMode})
 	}, connect.WithInterceptors(h.svc.Interceptor())))
 
 	for _, line := range strings.Split(h.logs.String(), "\n") {

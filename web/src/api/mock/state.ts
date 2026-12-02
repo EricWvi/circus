@@ -44,6 +44,8 @@ export interface MockUser {
   /** Null for accounts that only sign in through OIDC. */
   password: string | null
   role: Role
+  /** Off when missing (a state saved before the setting existed). */
+  developerMode?: boolean
 }
 
 /**

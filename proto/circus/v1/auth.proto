@@ -13,6 +13,9 @@ service AuthService {
   rpc Login(LoginRequest) returns (LoginResponse);
   // Deletes the current session and clears its cookie; idempotent.
   rpc Logout(LogoutRequest) returns (LogoutResponse);
+  // Turns the signed-in user's developer mode on or off and returns the
+  // user. Needs a browser session cookie (UNAUTHENTICATED without one).
+  rpc SetDeveloperMode(SetDeveloperModeRequest) returns (SetDeveloperModeResponse);
 }
 
 message User {
@@ -24,6 +27,11 @@ message User {
   string user_id = 1;
   string email = 2;
   Role role = 3;
+  // Developer mode: the Web shows per-request cache figures and message
+  // times always, and the control plane may collect data only for users
+  // who turned it on (for example machine resource usage). Stored on the
+  // server, so it follows the user across browsers. Off by default.
+  bool developer_mode = 4;
 }
 
 message LoginMethods {
@@ -62,3 +70,10 @@ message LoginResponse {
 }
 message LogoutRequest {}
 message LogoutResponse {}
+
+message SetDeveloperModeRequest {
+  bool developer_mode = 1;
+}
+message SetDeveloperModeResponse {
+  User user = 1;
+}

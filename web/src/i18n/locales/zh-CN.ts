@@ -501,6 +501,10 @@ export const zhCN = {
 
   settings: {
     title: "设置",
+    account: "账户",
+    developerMode: "开发者模式",
+    developerModeDescription: "在每次 API 请求的回复下显示所用模型和缓存情况，并一直显示消息时间。保存在你的账户里。",
+    developerModeFailed: "无法更改开发者模式，请重试。",
     appearance: "外观",
     theme: "主题",
     language: "语言",
@@ -874,6 +878,22 @@ export const zhCN = {
     actionError: {
       stale: "这已不再适用，会话已有变化。",
       gone: "这个会话已不存在。",
+    },
+    requestUsage: {
+      hit: "命中 {{ratio}}",
+      read: "读出 {{tokens}}",
+      writeSplit: "写入 5 分钟 {{m5}} / 1 小时 {{h1}}",
+      write: "写入 {{tokens}}",
+      uncached: "未缓存 {{tokens}}",
+      unknownModel: "未知模型",
+      model: "模型",
+      hitRatio: "缓存命中比例",
+      cacheRead: "缓存读出",
+      cacheWrite5m: "缓存写入（5 分钟）",
+      cacheWrite1h: "缓存写入（1 小时）",
+      cacheWrite: "缓存写入",
+      uncachedInput: "未缓存的输入",
+      totalInput: "全部输入",
     },
     messageActions: {
       label: "消息操作",

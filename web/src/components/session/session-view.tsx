@@ -10,6 +10,7 @@ import { queryKeys } from "@/api/query-client"
 import { i18n } from "@/i18n/i18n"
 import {
   invalidateSessionRead,
+  useCurrentUser,
   useDevices,
   useInterrupt,
   useModelProviders,
@@ -42,6 +43,7 @@ import { currentQueueReason, queueReasonFix, queueReasonText } from "@/lib/queue
 import { listedTasks } from "@/lib/session-events/bgtasks"
 import { withOutbox } from "@/lib/session-events/outbox"
 import { groupOpen, itemOpen, previewOpened, setGroupOpen, setItemOpen } from "@/lib/session-events/tool-cards"
+import { requestLines } from "@/lib/session-events/api-requests"
 import { conversationRows } from "@/lib/session-events/tool-groups"
 import { approvalLapsed, showsTurnFailure, turnRunning } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
@@ -64,7 +66,8 @@ import { ConnectionBanner } from "./connection-banner"
 import { ContextRing } from "./context-ring"
 import { EventItem, TurnErrorRow } from "./event-list"
 import { KeepPlaceOnRegroup } from "./keep-place"
-import { CONVERSATION_COLUMN } from "./message-actions"
+import { AlwaysShowMessageActions, CONVERSATION_COLUMN } from "./message-actions"
+import { RequestUsageLine } from "./request-usage"
 import { SessionMenu } from "./session-menu"
 import { BrokenCard, GoneNotice, StoppedNotice, WorkerDisconnectedNotice } from "./session-notices"
 import { SessionPrompt } from "./session-prompt"
@@ -179,6 +182,9 @@ export function SessionView({ project, session }: { project: Project; session: S
     return ids
   }, [unrecordedTurn, transcript.approvalsAfterTurn, transcript.events])
   const rows = useMemo(() => conversationRows(events, openTurn, standalone), [events, openTurn, standalone])
+  // Developer mode: message times always, and each API request's cache use.
+  const developerMode = useCurrentUser().user?.developerMode ?? false
+  const lines = useMemo(() => (developerMode ? requestLines(rows) : null), [developerMode, rows])
   // A pending approval or question is what the user has to act on, whatever runs.
   const state =
     busy && session.state !== "awaiting_approval" ? "running" : waitingFor(session.state, events, lapsed)
@@ -383,103 +389,112 @@ export function SessionView({ project, session }: { project: Project; session: S
           )}
 
           <CodeScrollContext.Provider value={codeScroll}>
-            <Conversation className="min-h-0">
-              <ConversationContent className={cn(CONVERSATION_COLUMN, "mx-auto w-full max-w-3xl gap-6 px-4 pt-6 pb-16")}>
-                {events.length === 0 ? (
-                  // A session with turns is loading its history: blank, not "no messages".
-                  session.turnCount === 0 && (
-                    <ConversationEmptyState
-                      className="min-h-[50vh]"
-                      icon={<MessageSquareDashedIcon className="size-8" />}
-                      title={t("session.noMessages")}
-                      description={t("session.noMessagesHint", { device: session.device })}
-                    />
-                  )
-                ) : (
-                  rows.map((row) => {
-                    if (row.kind === "tool_group") {
-                      return (
-                        <ToolGroup
-                          key={row.id}
-                          id={row.id}
-                          items={row.items}
-                          toolCalls={row.toolCalls}
-                          open={groupOpen(cards, row)}
-                          onOpenChange={(open) => updateCards((s) => setGroupOpen(s, row.id, open))}
-                          itemOpen={(item) => itemOpen(cards, item, false)}
-                          onItemOpenChange={(item, open) => updateCards((s) => setItemOpen(s, item.id, open, false))}
-                        />
-                      )
-                    }
-                    const { event, live } = row
-                    const card = event.kind === "tool_call" || event.kind === "reasoning"
-                    return (
-                      <EventItem
-                        key={event.id}
-                        event={event}
-                        open={card ? itemOpen(cards, event, live) : undefined}
-                        onOpenChange={card ? (open) => updateCards((s) => setItemOpen(s, event.id, open, live)) : undefined}
-                        onPreview={() => updateCards((s) => previewOpened(s, event.id, openTurn))}
-                        projectId={project.projectId}
-                        deviceName={session.device}
-                        actionsDisabledReason={disconnected}
-                        approvalDisabledReason={approvalBlocked}
-                        questionDisabledReason={questionBlocked}
-                        interruptedActions={
-                          event.id === interruptId
-                            ? {
-                                onRetry: () => {
-                                  const text = interruptedTurnInput(events)
-                                  if (text !== null) send(text)
-                                  focusComposer()
-                                },
-                                onContinue: () => {
-                                  send(t("session.continuePrompt"))
-                                  focusComposer()
-                                },
-                                disabledReason: disconnected,
-                              }
-                            : undefined
-                        }
-                        onRetrySend={(clientMsgId) => {
-                          // A model the session's provider refused goes as the one chosen since.
-                          outbox.retry(clientMsgId, selection).catch(() => {})
-                        }}
-                        onDecide={(approvalId, approve) => act(resolveApproval, { sessionId, approvalId, approve })}
-                        onResolveQuestion={resolveQuestion}
+            <AlwaysShowMessageActions value={developerMode}>
+              <Conversation className="min-h-0">
+                <ConversationContent className={cn(CONVERSATION_COLUMN, "mx-auto w-full max-w-3xl gap-6 px-4 pt-6 pb-16")}>
+                  {events.length === 0 ? (
+                    // A session with turns is loading its history: blank, not "no messages".
+                    session.turnCount === 0 && (
+                      <ConversationEmptyState
+                        className="min-h-[50vh]"
+                        icon={<MessageSquareDashedIcon className="size-8" />}
+                        title={t("session.noMessages")}
+                        description={t("session.noMessagesHint", { device: session.device })}
                       />
                     )
-                  })
-                )}
-                <KeepPlaceOnRegroup turn={openTurn === null ? null : transcript.turnNo} />
-                {showsTurnFailure(transcript, session, busy) && <TurnErrorRow message="" />}
-                {/* A typed /compact compacts before its turn starts. */}
-                {transcript.activity ? (
-                  <ActivityLine activity={transcript.activity} />
-                ) : (
-                  showWorking && (
-                    <div className="text-sm">
-                      <Shimmer>{t("session.working")}</Shimmer>
-                    </div>
-                  )
-                )}
-                {waiting && (
-                  <QueueNotice
-                    reason={queueReason}
-                    model={session.model}
-                    onChooseModel={disconnected === null ? () => openModels(true) : undefined}
-                  />
-                )}
-                {session.viewTruncated && (
-                  <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-                    <FileWarningIcon className="mt-px size-3 shrink-0" aria-hidden />
-                    {t("session.viewFull")}
-                  </p>
-                )}
-              </ConversationContent>
-              <ConversationScrollButton aria-label={t("session.scrollToLatest")} />
-              <KeepBottomOnShrink />
-            </Conversation>
+                  ) : (
+                    rows.flatMap((row, index) => {
+                      // Each request's line right under the row it ends in,
+                      // as rows of their own: the row's element stays as it is.
+                      const after = (lines?.get(index) ?? []).map((line) => (
+                        <RequestUsageLine key={`request:${line.id}`} line={line} className="-mt-4" />
+                      ))
+                      if (row.kind === "tool_group") {
+                        return [
+                          <ToolGroup
+                            key={row.id}
+                            id={row.id}
+                            items={row.items}
+                            toolCalls={row.toolCalls}
+                            open={groupOpen(cards, row)}
+                            onOpenChange={(open) => updateCards((s) => setGroupOpen(s, row.id, open))}
+                            itemOpen={(item) => itemOpen(cards, item, false)}
+                            onItemOpenChange={(item, open) => updateCards((s) => setItemOpen(s, item.id, open, false))}
+                          />,
+                          ...after,
+                        ]
+                      }
+                      const { event, live } = row
+                      const card = event.kind === "tool_call" || event.kind === "reasoning"
+                      return [
+                        <EventItem
+                          key={event.id}
+                          event={event}
+                          open={card ? itemOpen(cards, event, live) : undefined}
+                          onOpenChange={card ? (open) => updateCards((s) => setItemOpen(s, event.id, open, live)) : undefined}
+                          onPreview={() => updateCards((s) => previewOpened(s, event.id, openTurn))}
+                          projectId={project.projectId}
+                          deviceName={session.device}
+                          actionsDisabledReason={disconnected}
+                          approvalDisabledReason={approvalBlocked}
+                          questionDisabledReason={questionBlocked}
+                          interruptedActions={
+                            event.id === interruptId
+                              ? {
+                                  onRetry: () => {
+                                    const text = interruptedTurnInput(events)
+                                    if (text !== null) send(text)
+                                    focusComposer()
+                                  },
+                                  onContinue: () => {
+                                    send(t("session.continuePrompt"))
+                                    focusComposer()
+                                  },
+                                  disabledReason: disconnected,
+                                }
+                              : undefined
+                          }
+                          onRetrySend={(clientMsgId) => {
+                            // A model the session's provider refused goes as the one chosen since.
+                            outbox.retry(clientMsgId, selection).catch(() => {})
+                          }}
+                          onDecide={(approvalId, approve) => act(resolveApproval, { sessionId, approvalId, approve })}
+                          onResolveQuestion={resolveQuestion}
+                        />,
+                        ...after,
+                      ]
+                    })
+                  )}
+                  <KeepPlaceOnRegroup turn={openTurn === null ? null : transcript.turnNo} />
+                  {showsTurnFailure(transcript, session, busy) && <TurnErrorRow message="" />}
+                  {/* A typed /compact compacts before its turn starts. */}
+                  {transcript.activity ? (
+                    <ActivityLine activity={transcript.activity} />
+                  ) : (
+                    showWorking && (
+                      <div className="text-sm">
+                        <Shimmer>{t("session.working")}</Shimmer>
+                      </div>
+                    )
+                  )}
+                  {waiting && (
+                    <QueueNotice
+                      reason={queueReason}
+                      model={session.model}
+                      onChooseModel={disconnected === null ? () => openModels(true) : undefined}
+                    />
+                  )}
+                  {session.viewTruncated && (
+                    <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                      <FileWarningIcon className="mt-px size-3 shrink-0" aria-hidden />
+                      {t("session.viewFull")}
+                    </p>
+                  )}
+                </ConversationContent>
+                <ConversationScrollButton aria-label={t("session.scrollToLatest")} />
+                <KeepBottomOnShrink />
+              </Conversation>
+            </AlwaysShowMessageActions>
           </CodeScrollContext.Provider>
 
           <div ref={composer} className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-4 pb-4">

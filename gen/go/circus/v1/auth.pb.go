@@ -71,10 +71,15 @@ func (User_Role) EnumDescriptor() ([]byte, []int) {
 }
 
 type User struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
-	Email         string                 `protobuf:"bytes,2,opt,name=email,proto3" json:"email,omitempty"`
-	Role          User_Role              `protobuf:"varint,3,opt,name=role,proto3,enum=circus.v1.User_Role" json:"role,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	UserId string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	Email  string                 `protobuf:"bytes,2,opt,name=email,proto3" json:"email,omitempty"`
+	Role   User_Role              `protobuf:"varint,3,opt,name=role,proto3,enum=circus.v1.User_Role" json:"role,omitempty"`
+	// Developer mode: the Web shows per-request cache figures and message
+	// times always, and the control plane may collect data only for users
+	// who turned it on (for example machine resource usage). Stored on the
+	// server, so it follows the user across browsers. Off by default.
+	DeveloperMode bool `protobuf:"varint,4,opt,name=developer_mode,json=developerMode,proto3" json:"developer_mode,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -128,6 +133,13 @@ func (x *User) GetRole() User_Role {
 		return x.Role
 	}
 	return User_ROLE_UNSPECIFIED
+}
+
+func (x *User) GetDeveloperMode() bool {
+	if x != nil {
+		return x.DeveloperMode
+	}
+	return false
 }
 
 type LoginMethods struct {
@@ -596,6 +608,94 @@ func (*LogoutResponse) Descriptor() ([]byte, []int) {
 	return file_circus_v1_auth_proto_rawDescGZIP(), []int{9}
 }
 
+type SetDeveloperModeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DeveloperMode bool                   `protobuf:"varint,1,opt,name=developer_mode,json=developerMode,proto3" json:"developer_mode,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetDeveloperModeRequest) Reset() {
+	*x = SetDeveloperModeRequest{}
+	mi := &file_circus_v1_auth_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetDeveloperModeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetDeveloperModeRequest) ProtoMessage() {}
+
+func (x *SetDeveloperModeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_auth_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetDeveloperModeRequest.ProtoReflect.Descriptor instead.
+func (*SetDeveloperModeRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_auth_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *SetDeveloperModeRequest) GetDeveloperMode() bool {
+	if x != nil {
+		return x.DeveloperMode
+	}
+	return false
+}
+
+type SetDeveloperModeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	User          *User                  `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetDeveloperModeResponse) Reset() {
+	*x = SetDeveloperModeResponse{}
+	mi := &file_circus_v1_auth_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetDeveloperModeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetDeveloperModeResponse) ProtoMessage() {}
+
+func (x *SetDeveloperModeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_auth_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetDeveloperModeResponse.ProtoReflect.Descriptor instead.
+func (*SetDeveloperModeResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_auth_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *SetDeveloperModeResponse) GetUser() *User {
+	if x != nil {
+		return x.User
+	}
+	return nil
+}
+
 type LoginMethods_OidcMethod struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	DisplayName   string                 `protobuf:"bytes,1,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
@@ -605,7 +705,7 @@ type LoginMethods_OidcMethod struct {
 
 func (x *LoginMethods_OidcMethod) Reset() {
 	*x = LoginMethods_OidcMethod{}
-	mi := &file_circus_v1_auth_proto_msgTypes[10]
+	mi := &file_circus_v1_auth_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -617,7 +717,7 @@ func (x *LoginMethods_OidcMethod) String() string {
 func (*LoginMethods_OidcMethod) ProtoMessage() {}
 
 func (x *LoginMethods_OidcMethod) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_auth_proto_msgTypes[10]
+	mi := &file_circus_v1_auth_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -648,7 +748,7 @@ type WhoAmIResponse_NeedsSetup struct {
 
 func (x *WhoAmIResponse_NeedsSetup) Reset() {
 	*x = WhoAmIResponse_NeedsSetup{}
-	mi := &file_circus_v1_auth_proto_msgTypes[11]
+	mi := &file_circus_v1_auth_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -660,7 +760,7 @@ func (x *WhoAmIResponse_NeedsSetup) String() string {
 func (*WhoAmIResponse_NeedsSetup) ProtoMessage() {}
 
 func (x *WhoAmIResponse_NeedsSetup) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_auth_proto_msgTypes[11]
+	mi := &file_circus_v1_auth_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -684,7 +784,7 @@ type WhoAmIResponse_SignedOut struct {
 
 func (x *WhoAmIResponse_SignedOut) Reset() {
 	*x = WhoAmIResponse_SignedOut{}
-	mi := &file_circus_v1_auth_proto_msgTypes[12]
+	mi := &file_circus_v1_auth_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -696,7 +796,7 @@ func (x *WhoAmIResponse_SignedOut) String() string {
 func (*WhoAmIResponse_SignedOut) ProtoMessage() {}
 
 func (x *WhoAmIResponse_SignedOut) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_auth_proto_msgTypes[12]
+	mi := &file_circus_v1_auth_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -716,11 +816,12 @@ var File_circus_v1_auth_proto protoreflect.FileDescriptor
 
 const file_circus_v1_auth_proto_rawDesc = "" +
 	"\n" +
-	"\x14circus/v1/auth.proto\x12\tcircus.v1\"\x9c\x01\n" +
+	"\x14circus/v1/auth.proto\x12\tcircus.v1\"\xc3\x01\n" +
 	"\x04User\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12(\n" +
-	"\x04role\x18\x03 \x01(\x0e2\x14.circus.v1.User.RoleR\x04role\";\n" +
+	"\x04role\x18\x03 \x01(\x0e2\x14.circus.v1.User.RoleR\x04role\x12%\n" +
+	"\x0edeveloper_mode\x18\x04 \x01(\bR\rdeveloperMode\";\n" +
 	"\x04Role\x12\x14\n" +
 	"\x10ROLE_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tROLE_USER\x10\x01\x12\x0e\n" +
@@ -756,12 +857,17 @@ const file_circus_v1_auth_proto_rawDesc = "" +
 	"\rLoginResponse\x12#\n" +
 	"\x04user\x18\x01 \x01(\v2\x0f.circus.v1.UserR\x04user\"\x0f\n" +
 	"\rLogoutRequest\"\x10\n" +
-	"\x0eLogoutResponse2\x83\x02\n" +
+	"\x0eLogoutResponse\"@\n" +
+	"\x17SetDeveloperModeRequest\x12%\n" +
+	"\x0edeveloper_mode\x18\x01 \x01(\bR\rdeveloperMode\"?\n" +
+	"\x18SetDeveloperModeResponse\x12#\n" +
+	"\x04user\x18\x01 \x01(\v2\x0f.circus.v1.UserR\x04user2\xe0\x02\n" +
 	"\vAuthService\x12=\n" +
 	"\x06WhoAmI\x12\x18.circus.v1.WhoAmIRequest\x1a\x19.circus.v1.WhoAmIResponse\x12:\n" +
 	"\x05Setup\x12\x17.circus.v1.SetupRequest\x1a\x18.circus.v1.SetupResponse\x12:\n" +
 	"\x05Login\x12\x17.circus.v1.LoginRequest\x1a\x18.circus.v1.LoginResponse\x12=\n" +
-	"\x06Logout\x12\x18.circus.v1.LogoutRequest\x1a\x19.circus.v1.LogoutResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
+	"\x06Logout\x12\x18.circus.v1.LogoutRequest\x1a\x19.circus.v1.LogoutResponse\x12[\n" +
+	"\x10SetDeveloperMode\x12\".circus.v1.SetDeveloperModeRequest\x1a#.circus.v1.SetDeveloperModeResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
 
 var (
 	file_circus_v1_auth_proto_rawDescOnce sync.Once
@@ -776,7 +882,7 @@ func file_circus_v1_auth_proto_rawDescGZIP() []byte {
 }
 
 var file_circus_v1_auth_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_circus_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_circus_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_circus_v1_auth_proto_goTypes = []any{
 	(User_Role)(0),                    // 0: circus.v1.User.Role
 	(*User)(nil),                      // 1: circus.v1.User
@@ -789,32 +895,37 @@ var file_circus_v1_auth_proto_goTypes = []any{
 	(*LoginResponse)(nil),             // 8: circus.v1.LoginResponse
 	(*LogoutRequest)(nil),             // 9: circus.v1.LogoutRequest
 	(*LogoutResponse)(nil),            // 10: circus.v1.LogoutResponse
-	(*LoginMethods_OidcMethod)(nil),   // 11: circus.v1.LoginMethods.OidcMethod
-	(*WhoAmIResponse_NeedsSetup)(nil), // 12: circus.v1.WhoAmIResponse.NeedsSetup
-	(*WhoAmIResponse_SignedOut)(nil),  // 13: circus.v1.WhoAmIResponse.SignedOut
+	(*SetDeveloperModeRequest)(nil),   // 11: circus.v1.SetDeveloperModeRequest
+	(*SetDeveloperModeResponse)(nil),  // 12: circus.v1.SetDeveloperModeResponse
+	(*LoginMethods_OidcMethod)(nil),   // 13: circus.v1.LoginMethods.OidcMethod
+	(*WhoAmIResponse_NeedsSetup)(nil), // 14: circus.v1.WhoAmIResponse.NeedsSetup
+	(*WhoAmIResponse_SignedOut)(nil),  // 15: circus.v1.WhoAmIResponse.SignedOut
 }
 var file_circus_v1_auth_proto_depIdxs = []int32{
 	0,  // 0: circus.v1.User.role:type_name -> circus.v1.User.Role
-	11, // 1: circus.v1.LoginMethods.oidc:type_name -> circus.v1.LoginMethods.OidcMethod
-	12, // 2: circus.v1.WhoAmIResponse.needs_setup:type_name -> circus.v1.WhoAmIResponse.NeedsSetup
-	13, // 3: circus.v1.WhoAmIResponse.signed_out:type_name -> circus.v1.WhoAmIResponse.SignedOut
+	13, // 1: circus.v1.LoginMethods.oidc:type_name -> circus.v1.LoginMethods.OidcMethod
+	14, // 2: circus.v1.WhoAmIResponse.needs_setup:type_name -> circus.v1.WhoAmIResponse.NeedsSetup
+	15, // 3: circus.v1.WhoAmIResponse.signed_out:type_name -> circus.v1.WhoAmIResponse.SignedOut
 	1,  // 4: circus.v1.WhoAmIResponse.user:type_name -> circus.v1.User
 	2,  // 5: circus.v1.WhoAmIResponse.methods:type_name -> circus.v1.LoginMethods
 	1,  // 6: circus.v1.SetupResponse.user:type_name -> circus.v1.User
 	1,  // 7: circus.v1.LoginResponse.user:type_name -> circus.v1.User
-	3,  // 8: circus.v1.AuthService.WhoAmI:input_type -> circus.v1.WhoAmIRequest
-	5,  // 9: circus.v1.AuthService.Setup:input_type -> circus.v1.SetupRequest
-	7,  // 10: circus.v1.AuthService.Login:input_type -> circus.v1.LoginRequest
-	9,  // 11: circus.v1.AuthService.Logout:input_type -> circus.v1.LogoutRequest
-	4,  // 12: circus.v1.AuthService.WhoAmI:output_type -> circus.v1.WhoAmIResponse
-	6,  // 13: circus.v1.AuthService.Setup:output_type -> circus.v1.SetupResponse
-	8,  // 14: circus.v1.AuthService.Login:output_type -> circus.v1.LoginResponse
-	10, // 15: circus.v1.AuthService.Logout:output_type -> circus.v1.LogoutResponse
-	12, // [12:16] is the sub-list for method output_type
-	8,  // [8:12] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	1,  // 8: circus.v1.SetDeveloperModeResponse.user:type_name -> circus.v1.User
+	3,  // 9: circus.v1.AuthService.WhoAmI:input_type -> circus.v1.WhoAmIRequest
+	5,  // 10: circus.v1.AuthService.Setup:input_type -> circus.v1.SetupRequest
+	7,  // 11: circus.v1.AuthService.Login:input_type -> circus.v1.LoginRequest
+	9,  // 12: circus.v1.AuthService.Logout:input_type -> circus.v1.LogoutRequest
+	11, // 13: circus.v1.AuthService.SetDeveloperMode:input_type -> circus.v1.SetDeveloperModeRequest
+	4,  // 14: circus.v1.AuthService.WhoAmI:output_type -> circus.v1.WhoAmIResponse
+	6,  // 15: circus.v1.AuthService.Setup:output_type -> circus.v1.SetupResponse
+	8,  // 16: circus.v1.AuthService.Login:output_type -> circus.v1.LoginResponse
+	10, // 17: circus.v1.AuthService.Logout:output_type -> circus.v1.LogoutResponse
+	12, // 18: circus.v1.AuthService.SetDeveloperMode:output_type -> circus.v1.SetDeveloperModeResponse
+	14, // [14:19] is the sub-list for method output_type
+	9,  // [9:14] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_auth_proto_init() }
@@ -833,7 +944,7 @@ func file_circus_v1_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_auth_proto_rawDesc), len(file_circus_v1_auth_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   13,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

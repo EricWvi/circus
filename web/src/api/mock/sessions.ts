@@ -173,6 +173,55 @@ function withModel(payload: object, model: string): object {
   return payload
 }
 const usage = { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+
+/** The responses each session recorded: message id → its request id and usage, which all its messages repeat. */
+const responses = new WeakMap<MockSession, Map<string, { requestId: string; usage: object }>>()
+
+/** A small hash of a message id, to vary the numbers of its usage. */
+const hashOf = (text: string) => [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
+
+/**
+ * What the API reports about a response's input, roughly as Claude Code's
+ * requests go: the session's first request writes the whole prompt to the
+ * cache; later ones read what earlier ones wrote and write what is new,
+ * mostly for an hour (Claude Code's lifetime), now and then partly for 5
+ * minutes; a handful of tokens go uncached.
+ */
+function mockUsage(context: number, first: boolean, seed: number): object {
+  const uncached = 1 + (seed % 9)
+  const written = first ? context : 150 + (seed % 2_400)
+  const write5m = !first && seed % 4 === 0 ? Math.round(written * 0.4) : 0
+  const write1h = written - write5m
+  return {
+    input_tokens: uncached,
+    cache_creation_input_tokens: written,
+    cache_read_input_tokens: first ? 0 : Math.max(0, context - written - uncached),
+    cache_creation: { ephemeral_5m_input_tokens: write5m, ephemeral_1h_input_tokens: write1h },
+    output_tokens: 40 + (seed % 600),
+    service_tier: "standard",
+  }
+}
+
+/**
+ * An assistant message as the SDK delivers it, with its request's id
+ * beside it and its usage: the same for every message of one response.
+ * The CLI's own messages (no request made them) stay as they are.
+ */
+function withResponse(payload: object, s: MockSession): object {
+  const p = payload as { type?: string; request_id?: string; message?: { id?: string; model?: string; usage?: object } }
+  const message = p.message
+  if (p.type !== "assistant" || !message?.id || message.model === "<synthetic>" || message.usage !== usage) return payload
+  let known = responses.get(s)
+  if (!known) responses.set(s, (known = new Map()))
+  let response = known.get(message.id)
+  if (!response) {
+    // The prompt grows with each response, whether or not the CLI reported its context since.
+    const context = Math.max(s.contextTokens ?? 0, 14_000 + known.size * RESPONSE_TOKENS)
+    response = { requestId: `req_${nanoid(24)}`, usage: mockUsage(context, known.size === 0, hashOf(message.id)) }
+    known.set(message.id, response)
+  }
+  return { ...p, request_id: p.request_id ?? response.requestId, message: { ...message, usage: response.usage } }
+}
 /** The user message that started a turn, named by its first response and first block. */
 const namingInput = (userMessageId?: string) =>
   userMessageId ? { user_message_uuid: userMessageId, user_message_uuids: [userMessageId] } : {}
@@ -457,7 +506,7 @@ export class Recorder {
   /** `tsUnixMs`: the event's time when the change has one of its own (a workspace's `updatedAt`). */
   durable(kind: SessionEventKind, payload: object | null, tsUnixMs = this.now()) {
     const s = this.session
-    if (kind === "assistant" && payload !== null) payload = withModel(payload, this.model())
+    if (kind === "assistant" && payload !== null) payload = withResponse(withModel(payload, this.model()), s)
     // Claude Code stamps the user and assistant messages it records.
     const type = (payload as { type?: unknown } | null)?.type
     if (type === "user" || type === "assistant") payload = { ...payload, timestamp: new Date(tsUnixMs).toISOString() }
@@ -767,6 +816,14 @@ function advance(task: MockBgTask, ticks: number): number | null {
 
 const MINUTE = 60_000
 
+/** Claude Code's model aliases as the seeded providers' CLIs resolve them. */
+const SEED_MODEL_IDS: Record<string, string> = {
+  fable: "claude-fable-5-2",
+  opus: "claude-opus-5-5",
+  sonnet: "claude-sonnet-5-5",
+  haiku: "claude-haiku-5-5",
+}
+
 /** A seeded session with a short history that ends as `seed.ending` says. */
 export function seedSession(seed: SeedSession, cwd: string, loadedAt: number): MockSession {
   const at = loadedAt - seed.minutesAgo * MINUTE
@@ -792,7 +849,9 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number): M
       : {}),
   }
   let clock = at - 40 * MINUTE
-  const r = new Recorder(session, () => (clock += 1_000))
+  // Its history names the model as the seeded providers' CLIs resolve it.
+  const model = SEED_MODEL_IDS[session.model ?? "opus"] ?? MODEL_PLACEHOLDER
+  const r = new Recorder(session, () => (clock += 1_000), undefined, () => model)
   const exchange = (text: string, reply: string) => {
     const inputId = r.input(text)
     r.turnStarted()
@@ -1272,13 +1331,23 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     ]
   }
 
-  /** A recorded call of any tool, then its result. */
-  function callSteps(s: MockSession, turn: () => Turn | undefined, name: string, input: object, output: string) {
+  /**
+   * A recorded call of any tool, then its result. `messageId`: the response
+   * it ends, when thinking or a narration summary began it.
+   */
+  function callSteps(
+    s: MockSession,
+    turn: () => Turn | undefined,
+    name: string,
+    input: object,
+    output: string,
+    messageId = `msg_${nanoid()}`,
+  ) {
     const r = recorder(s)
     const toolId = `toolu_${nanoid()}`
     return [
       () => {
-        r.durable("assistant", assistantMessage(`msg_${nanoid()}`, { type: "tool_use", id: toolId, name, input }))
+        r.durable("assistant", assistantMessage(messageId, { type: "tool_use", id: toolId, name, input }))
         turn()!.tool = toolId
         return host.timing.stepMs * 2
       },
@@ -1299,9 +1368,13 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
    * its signature (a real one, which names it narration) arrives at its
    * end; the API sends these in place of the prose between tool calls.
    */
-  function narrationSteps(s: MockSession, turn: () => Turn | undefined, text: string): (() => number | void)[] {
+  function narrationSteps(
+    s: MockSession,
+    turn: () => Turn | undefined,
+    text: string,
+    messageId = `msg_${nanoid()}`,
+  ): (() => number | void)[] {
     const r = recorder(s)
-    const messageId = `msg_${nanoid()}`
     const words = text.split(/(?<=\s)/)
     const chunks: string[] = []
     for (let i = 0; i < words.length; i += 3) chunks.push(words.slice(i, i + 3).join(""))
@@ -1327,10 +1400,10 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     ]
   }
 
-  /** A recorded thinking block. */
-  function thinkingStep(s: MockSession, thinking: string) {
+  /** A recorded thinking block; `messageId`: the response it begins. */
+  function thinkingStep(s: MockSession, thinking: string, messageId = `msg_${nanoid()}`) {
     return () => {
-      recorder(s).durable("assistant", assistantMessage(`msg_${nanoid()}`, { type: "thinking", thinking, signature: "" }))
+      recorder(s).durable("assistant", assistantMessage(messageId, { type: "thinking", thinking, signature: "" }))
     }
   }
 
@@ -1441,21 +1514,25 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         finish("All tests pass."),
       ]
     } else if (/look around/i.test(input.text)) {
+      // Each response's thinking or narration and its tool call are one
+      // API request, as Claude Code's are.
+      const [listing, reading, history] = [`msg_${nanoid()}`, `msg_${nanoid()}`, `msg_${nanoid()}`]
       steps = [
         start,
         ...streamSteps(s, current, "Let me look around the repository first."),
-        thinkingStep(s, "An overview first: the top level, then the README, which should explain the layout."),
-        ...callSteps(s, current, "Bash", { command: "ls -la", description: "List the repository's top level" }, LISTING_OUTPUT),
-        thinkingStep(s, "There is a README at the top. Reading it should be quicker than opening every folder."),
-        ...callSteps(s, current, "Read", { file_path: `${s.cwd}/README.md` }, README_OUTPUT),
+        thinkingStep(s, "An overview first: the top level, then the README, which should explain the layout.", listing),
+        ...callSteps(s, current, "Bash", { command: "ls -la", description: "List the repository's top level" }, LISTING_OUTPUT, listing),
+        thinkingStep(s, "There is a README at the top. Reading it should be quicker than opening every folder.", reading),
+        ...callSteps(s, current, "Read", { file_path: `${s.cwd}/README.md` }, README_OUTPUT, reading),
         // As the API may send the prose between tool calls: summarized.
-        ...narrationSteps(s, current, "The README explains the layout. One more look, at **the recent history**."),
+        ...narrationSteps(s, current, "The README explains the layout. One more look, at **the recent history**.", history),
         ...callSteps(
           s,
           current,
           "Bash",
           { command: "git log -n 12 --format='%h %ad %an %s' --date=iso", description: "Show the recent commits" },
           GIT_LOG_OUTPUT,
+          history,
         ),
         ...streamSteps(s, current, "That's the lay of the land: a Go control plane, a worker and a Web UI."),
         finish("Done."),

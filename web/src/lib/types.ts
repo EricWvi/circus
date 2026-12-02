@@ -56,6 +56,33 @@ interface EventBase {
 }
 
 /**
+ * The API request a piece of Claude's reply came from and what it reported,
+ * as its assistant message tells (see `apiRequestOf`). Developer mode shows
+ * that under the last thing the request produced.
+ */
+export interface ApiRequest {
+  /** The response's message id, the same for every assistant message of one request. */
+  id: string
+  /** The model that answered, as the API names it (`claude-opus-5-5`). */
+  model: string
+  /** The request's input as the cache saw it. */
+  usage: CacheUsage
+}
+
+/** The input tokens of one API request, by what the prompt cache did with them. */
+export interface CacheUsage {
+  /** Read from the cache. */
+  read: number
+  /** Written to the cache, in all. */
+  write: number
+  /** Written for 5 minutes and for 1 hour; null when the API gave only the sum. */
+  write5m: number | null
+  write1h: number | null
+  /** Neither read from nor written to the cache. */
+  uncached: number
+}
+
+/**
  * How far a message the user sent has come: the request is under way
  * (`sending`) or failed (`failed`), the control plane took it
  * (`accepted`), or the agent received it (`delivered`). `not_kept`: the
@@ -104,6 +131,8 @@ export interface AssistantTextEvent extends EventBase {
    * message's actions or time). See `isNarration`.
    */
   narration?: boolean
+  /** The API request it came from; missing while it streams, and when its message has no usage. */
+  request?: ApiRequest
 }
 
 export interface ReasoningEvent extends EventBase {
@@ -116,6 +145,8 @@ export interface ReasoningEvent extends EventBase {
    * this browser measured while the block streamed; absent when neither is known.
    */
   durationSeconds?: number
+  /** The API request it came from; missing while it streams, and when its message has no usage. */
+  request?: ApiRequest
 }
 
 export interface ToolCallEvent extends EventBase {
@@ -137,6 +168,8 @@ export interface ToolCallEvent extends EventBase {
    * the call's result. Its state is in `Transcript.bgtasks`.
    */
   backgroundTaskId?: string
+  /** The API request that made the call; missing until its assistant message arrives, and without usage. */
+  request?: ApiRequest
 }
 
 /** One option of an AskUserQuestion question. */
@@ -192,6 +225,8 @@ export interface QuestionEvent extends EventBase {
   answers?: QuestionAnswer[]
   /** For `not_sent`: what the tool result told Claude, when there was one. */
   agentText?: string
+  /** The API request that asked; missing until its assistant message arrives, and without usage. */
+  request?: ApiRequest
 }
 
 /**

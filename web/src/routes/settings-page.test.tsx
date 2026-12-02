@@ -2,6 +2,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { QueryClientProvider } from "@tanstack/react-query"
+
+import { ClientContext } from "@/api/context"
+import { ApiError } from "@/api/errors"
+import { createQueryClient } from "@/api/query-client"
+import type { CircusClient, User } from "@/api/types"
 import { ThemeProvider } from "@/components/theme/theme-provider"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
@@ -47,6 +53,7 @@ const fontsResolve = () => Promise.resolve(Object.keys(INSTALLED).map((family) =
 
 let stop = () => {}
 beforeEach(() => {
+  auth = fakeAuth()
   localStorage.clear()
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function () {
     const context = {
@@ -67,14 +74,41 @@ afterEach(async () => {
   await i18n.changeLanguage("en")
 })
 
-const renderPage = () =>
-  render(
-    <ThemeProvider>
-      <SidebarProvider>
-        <SettingsPage />
-      </SidebarProvider>
-    </ThemeProvider>,
+/**
+ * The server's side of the signed-in user: WhoAmI, and SetDeveloperMode,
+ * which `setDeveloperMode` answers (by default: the user, changed).
+ */
+function fakeAuth(developerMode = false) {
+  let user: User = { userId: "u1", email: "eric@example.com", role: "super", developerMode }
+  const auth = {
+    whoAmI: vi.fn(async () => ({ kind: "signed_in" as const, user })),
+    setDeveloperMode: vi.fn(async (on: boolean): Promise<User> => {
+      user = { ...user, developerMode: on }
+      return user
+    }),
+  }
+  return auth
+}
+
+let auth = fakeAuth()
+
+const renderPage = () => {
+  const client = { auth } as unknown as CircusClient
+  return render(
+    <ClientContext.Provider value={client}>
+      <QueryClientProvider client={createQueryClient()}>
+        <ThemeProvider>
+          <SidebarProvider>
+            <SettingsPage />
+          </SidebarProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    </ClientContext.Provider>,
   )
+}
+
+const developerMode = () => screen.getByRole("switch", { name: "Developer mode" })
+const isOn = (el: HTMLElement) => el.getAttribute("aria-checked") === "true"
 
 const filter = () => screen.getByRole("combobox", { name: "Code font" })
 const stored = () => JSON.parse(localStorage.getItem(CODE_FONT_STORAGE_KEY) ?? "null")
@@ -257,8 +291,67 @@ describe("SettingsPage", () => {
   it("is translated", async () => {
     await i18n.changeLanguage("zh-CN")
     renderPage()
-    for (const label of ["外观", "代码字体", "代码字号", "默认（随平台）"]) {
+    await waitFor(() => expect(screen.getByRole("switch", { name: "开发者模式" })).toBeDefined())
+    for (const label of ["账户", "外观", "代码字体", "代码字号", "默认（随平台）"]) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0)
     }
+  })
+})
+
+describe("developer mode", () => {
+  it("shows the user's setting and turns it on, following the user the server returns", async () => {
+    let answer!: (user: User) => void
+    auth.setDeveloperMode.mockImplementationOnce(() => new Promise<User>((resolve) => (answer = resolve)))
+    renderPage()
+    await waitFor(() => expect(auth.whoAmI).toHaveResolved())
+    expect(isOn(developerMode())).toBe(false)
+    expect(developerMode().getAttribute("aria-describedby")).toBe("settings-developer-mode-description")
+    expect(screen.getByText(/Shows each API request's model and cache use/).id).toBe("settings-developer-mode-description")
+
+    fireEvent.click(developerMode())
+    await waitFor(() => expect(auth.setDeveloperMode).toHaveBeenCalledWith(true))
+    // While the server answers: the requested state, busy; further presses wait.
+    await waitFor(() => expect(developerMode().getAttribute("aria-busy")).toBe("true"))
+    expect(isOn(developerMode())).toBe(true)
+    fireEvent.click(developerMode())
+    await act(async () => {})
+    expect(auth.setDeveloperMode).toHaveBeenCalledTimes(1)
+    expect(isOn(developerMode())).toBe(true)
+
+    // The server's answer decides, whatever was asked.
+    await act(async () => answer({ userId: "u1", email: "eric@example.com", role: "super", developerMode: false }))
+    await waitFor(() => expect(developerMode().getAttribute("aria-busy")).toBeNull())
+    expect(isOn(developerMode())).toBe(false)
+
+    fireEvent.click(developerMode())
+    await waitFor(() => expect(isOn(developerMode())).toBe(true))
+    await waitFor(() => expect(developerMode().getAttribute("aria-busy")).toBeNull())
+    expect(auth.setDeveloperMode).toHaveBeenLastCalledWith(true)
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("turns it off for a user who has it on", async () => {
+    auth = fakeAuth(true)
+    renderPage()
+    await waitFor(() => expect(isOn(developerMode())).toBe(true))
+    fireEvent.click(developerMode())
+    await waitFor(() => expect(auth.setDeveloperMode).toHaveBeenCalledWith(false))
+    await waitFor(() => expect(developerMode().getAttribute("aria-busy")).toBeNull())
+    expect(isOn(developerMode())).toBe(false)
+  })
+
+  it("says so when the change fails, shows the setting as it was, and clears the error on the next try", async () => {
+    auth.setDeveloperMode.mockRejectedValueOnce(new ApiError("unavailable", "down"))
+    renderPage()
+    await waitFor(() => expect(auth.whoAmI).toHaveResolved())
+    fireEvent.click(developerMode())
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toBe("Couldn't change developer mode. Try again.")
+    expect(isOn(developerMode())).toBe(false)
+    expect(developerMode().getAttribute("aria-busy")).toBeNull()
+
+    fireEvent.click(developerMode())
+    await waitFor(() => expect(isOn(developerMode())).toBe(true))
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
   })
 })

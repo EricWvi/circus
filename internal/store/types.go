@@ -104,12 +104,13 @@ func (k PrincipalKind) Valid() bool { return k == KindDevice || k == KindWorker 
 // User owns every other resource; a user's calls may name only that user's
 // devices.
 type User struct {
-	Email        string
-	Role         UserRole
-	PasswordHash string
-	ID           string
-	Name         string // unique; defaults to ID when omitted
-	CreatedAt    int64
+	Email         string
+	Role          UserRole
+	PasswordHash  string
+	ID            string
+	Name          string // unique; defaults to ID when omitted
+	CreatedAt     int64
+	DeveloperMode bool // starts off and is changed through SetDeveloperMode
 	// TranscriptBytes is the sum of the transcript bytes of the user's
 	// sessions, kept by AppendTranscript and DeleteSession for the per-user
 	// cap. CreateUser ignores it.

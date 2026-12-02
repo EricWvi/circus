@@ -1184,6 +1184,26 @@ export function useLogout() {
 }
 
 /**
+ * Turns the signed-in user's developer mode on or off. The user the server
+ * returns replaces the cached one, so everything that reads the setting
+ * follows it; a WhoAmI in flight may predate the change, so it is dropped.
+ * Other tabs catch up when they next check who is signed in.
+ */
+export function useSetDeveloperMode() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (developerMode: boolean) => client.auth.setDeveloperMode(developerMode),
+    onSuccess: async (user) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.auth }, { revert: false, silent: true })
+      queryClient.setQueryData<CachedAuth>(queryKeys.auth, (auth) =>
+        auth?.kind === "signed_in" && auth.user.userId === user.userId ? { kind: "signed_in", user } : auth,
+      )
+    },
+  })
+}
+
+/**
  * Refreshes what a failed project call showed to be stale: the project list
  * when the project is gone (pages then leave it), the devices when a
  * location's device is unknown.

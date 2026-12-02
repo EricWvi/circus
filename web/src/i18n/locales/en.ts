@@ -504,6 +504,11 @@ export const en = {
 
   settings: {
     title: "Settings",
+    account: "Account",
+    developerMode: "Developer mode",
+    developerModeDescription:
+      "Shows each API request's model and cache use under its reply, and message times always. Saved to your account.",
+    developerModeFailed: "Couldn't change developer mode. Try again.",
     appearance: "Appearance",
     theme: "Theme",
     language: "Language",
@@ -894,6 +899,22 @@ export const en = {
     actionError: {
       stale: "That no longer applies; the session moved on.",
       gone: "This session no longer exists.",
+    },
+    requestUsage: {
+      hit: "{{ratio}} hit",
+      read: "read {{tokens}}",
+      writeSplit: "write 5m {{m5}} / 1h {{h1}}",
+      write: "write {{tokens}}",
+      uncached: "uncached {{tokens}}",
+      unknownModel: "unknown model",
+      model: "Model",
+      hitRatio: "Cache hit ratio",
+      cacheRead: "Cache read",
+      cacheWrite5m: "Cache write, 5 min",
+      cacheWrite1h: "Cache write, 1 hour",
+      cacheWrite: "Cache write",
+      uncachedInput: "Uncached input",
+      totalInput: "All input",
     },
     messageActions: {
       label: "Message actions",

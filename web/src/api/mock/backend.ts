@@ -254,7 +254,12 @@ export function createMockBackend({
   }
 
   const hasSuper = () => state.users.some((u) => u.role === "super")
-  const publicUser = ({ userId, email, role }: MockUser): User => ({ userId, email, role })
+  const publicUser = ({ userId, email, role, developerMode }: MockUser): User => ({
+    userId,
+    email,
+    role,
+    developerMode: developerMode ?? false,
+  })
 
   function signIn(user: MockUser): User {
     state.cookie = user.userId
@@ -604,6 +609,14 @@ export function createMockBackend({
       logout: call(() => {
         state.cookie = null
         changed()
+      }),
+
+      setDeveloperMode: call((developerMode: boolean): User => {
+        const userId = currentUser()
+        const user = state.users.find((u) => u.userId === userId)!
+        user.developerMode = developerMode
+        changed()
+        return publicUser(user)
       }),
     },
 

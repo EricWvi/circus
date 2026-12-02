@@ -41,6 +41,9 @@ const (
 	AuthServiceLoginProcedure = "/circus.v1.AuthService/Login"
 	// AuthServiceLogoutProcedure is the fully-qualified name of the AuthService's Logout RPC.
 	AuthServiceLogoutProcedure = "/circus.v1.AuthService/Logout"
+	// AuthServiceSetDeveloperModeProcedure is the fully-qualified name of the AuthService's
+	// SetDeveloperMode RPC.
+	AuthServiceSetDeveloperModeProcedure = "/circus.v1.AuthService/SetDeveloperMode"
 )
 
 // AuthServiceClient is a client for the circus.v1.AuthService service.
@@ -52,6 +55,9 @@ type AuthServiceClient interface {
 	Login(context.Context, *connect.Request[v1.LoginRequest]) (*connect.Response[v1.LoginResponse], error)
 	// Deletes the current session and clears its cookie; idempotent.
 	Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[v1.LogoutResponse], error)
+	// Turns the signed-in user's developer mode on or off and returns the
+	// user. Needs a browser session cookie (UNAUTHENTICATED without one).
+	SetDeveloperMode(context.Context, *connect.Request[v1.SetDeveloperModeRequest]) (*connect.Response[v1.SetDeveloperModeResponse], error)
 }
 
 // NewAuthServiceClient constructs a client for the circus.v1.AuthService service. By default, it
@@ -89,15 +95,22 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(authServiceMethods.ByName("Logout")),
 			connect.WithClientOptions(opts...),
 		),
+		setDeveloperMode: connect.NewClient[v1.SetDeveloperModeRequest, v1.SetDeveloperModeResponse](
+			httpClient,
+			baseURL+AuthServiceSetDeveloperModeProcedure,
+			connect.WithSchema(authServiceMethods.ByName("SetDeveloperMode")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // authServiceClient implements AuthServiceClient.
 type authServiceClient struct {
-	whoAmI *connect.Client[v1.WhoAmIRequest, v1.WhoAmIResponse]
-	setup  *connect.Client[v1.SetupRequest, v1.SetupResponse]
-	login  *connect.Client[v1.LoginRequest, v1.LoginResponse]
-	logout *connect.Client[v1.LogoutRequest, v1.LogoutResponse]
+	whoAmI           *connect.Client[v1.WhoAmIRequest, v1.WhoAmIResponse]
+	setup            *connect.Client[v1.SetupRequest, v1.SetupResponse]
+	login            *connect.Client[v1.LoginRequest, v1.LoginResponse]
+	logout           *connect.Client[v1.LogoutRequest, v1.LogoutResponse]
+	setDeveloperMode *connect.Client[v1.SetDeveloperModeRequest, v1.SetDeveloperModeResponse]
 }
 
 // WhoAmI calls circus.v1.AuthService.WhoAmI.
@@ -120,6 +133,11 @@ func (c *authServiceClient) Logout(ctx context.Context, req *connect.Request[v1.
 	return c.logout.CallUnary(ctx, req)
 }
 
+// SetDeveloperMode calls circus.v1.AuthService.SetDeveloperMode.
+func (c *authServiceClient) SetDeveloperMode(ctx context.Context, req *connect.Request[v1.SetDeveloperModeRequest]) (*connect.Response[v1.SetDeveloperModeResponse], error) {
+	return c.setDeveloperMode.CallUnary(ctx, req)
+}
+
 // AuthServiceHandler is an implementation of the circus.v1.AuthService service.
 type AuthServiceHandler interface {
 	// Missing or invalid cookies are reported as state, never authentication errors.
@@ -129,6 +147,9 @@ type AuthServiceHandler interface {
 	Login(context.Context, *connect.Request[v1.LoginRequest]) (*connect.Response[v1.LoginResponse], error)
 	// Deletes the current session and clears its cookie; idempotent.
 	Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[v1.LogoutResponse], error)
+	// Turns the signed-in user's developer mode on or off and returns the
+	// user. Needs a browser session cookie (UNAUTHENTICATED without one).
+	SetDeveloperMode(context.Context, *connect.Request[v1.SetDeveloperModeRequest]) (*connect.Response[v1.SetDeveloperModeResponse], error)
 }
 
 // NewAuthServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -162,6 +183,12 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(authServiceMethods.ByName("Logout")),
 		connect.WithHandlerOptions(opts...),
 	)
+	authServiceSetDeveloperModeHandler := connect.NewUnaryHandler(
+		AuthServiceSetDeveloperModeProcedure,
+		svc.SetDeveloperMode,
+		connect.WithSchema(authServiceMethods.ByName("SetDeveloperMode")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/circus.v1.AuthService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AuthServiceWhoAmIProcedure:
@@ -172,6 +199,8 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 			authServiceLoginHandler.ServeHTTP(w, r)
 		case AuthServiceLogoutProcedure:
 			authServiceLogoutHandler.ServeHTTP(w, r)
+		case AuthServiceSetDeveloperModeProcedure:
+			authServiceSetDeveloperModeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -195,4 +224,8 @@ func (UnimplementedAuthServiceHandler) Login(context.Context, *connect.Request[v
 
 func (UnimplementedAuthServiceHandler) Logout(context.Context, *connect.Request[v1.LogoutRequest]) (*connect.Response[v1.LogoutResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.AuthService.Logout is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) SetDeveloperMode(context.Context, *connect.Request[v1.SetDeveloperModeRequest]) (*connect.Response[v1.SetDeveloperModeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.AuthService.SetDeveloperMode is not implemented"))
 }

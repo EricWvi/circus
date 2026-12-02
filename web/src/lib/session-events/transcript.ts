@@ -42,6 +42,7 @@ import {
   type LiveActivity,
   type LiveContext,
 } from "./sdk-notices"
+import { apiRequestOf } from "./api-requests"
 import { isNarration } from "./narration"
 
 export interface Transcript {
@@ -1294,6 +1295,8 @@ class Builder {
     const messageId = str(message.id)
     const blocks = Array.isArray(message.content) ? message.content : []
     const aborted = p.aborted === true
+    const request = apiRequestOf(p, SYNTHETIC_MODEL)
+    const fromRequest = request ? { request } : {}
     for (const block of blocks) {
       const n = this.internal.blocks.get(messageId) ?? 0
       this.internal.blocks.set(messageId, n + 1)
@@ -1304,7 +1307,7 @@ class Builder {
       this.internal.started.delete(blockId)
       switch (block.type) {
         case "text": {
-          const event: AssistantTextEvent = { kind: "assistant_text", id: blockId, at, text: str(block.text) }
+          const event: AssistantTextEvent = { kind: "assistant_text", id: blockId, at, text: str(block.text), ...fromRequest }
           if (aborted) event.unsaved = true
           this.add(event)
           this.madeOf(uuid, [blockId])
@@ -1313,11 +1316,11 @@ class Builder {
         case "thinking": {
           const text = str(block.thinking)
           if (isNarration(block.signature, text)) {
-            this.add({ kind: "assistant_text", id: blockId, at, text, narration: true })
+            this.add({ kind: "assistant_text", id: blockId, at, text, narration: true, ...fromRequest })
             this.madeOf(uuid, [blockId])
             break
           }
-          const event: ReasoningEvent = { kind: "reasoning", id: blockId, at, text }
+          const event: ReasoningEvent = { kind: "reasoning", id: blockId, at, text, ...fromRequest }
           // Claude Code's own timing first, kept in the event for replays;
           // then what this browser saw stream; else none (the card's fallback).
           const ms = blocks.length === 1 ? thinkingMs(p) : undefined
@@ -1335,17 +1338,19 @@ class Builder {
           const existing = this.get(id)
           if (existing) {
             // A question whose request came first, without its questions.
-            if (existing.kind === "question" && existing.questions.length === 0 && questions) {
-              this.put({ ...existing, questions })
+            if (existing.kind === "question" && ((existing.questions.length === 0 && questions) || request)) {
+              const asked = existing.questions.length === 0 && questions ? { questions } : {}
+              this.put({ ...existing, ...asked, ...fromRequest })
             }
             // A tool call whose approval came first: the card had only the request's display.
-            if (existing.kind === "tool_call" && isObject(block.input)) {
-              this.put({ ...existing, tool: str(block.name) || existing.tool, input: block.input })
+            if (existing.kind === "tool_call" && (isObject(block.input) || request)) {
+              const input = isObject(block.input) ? { tool: str(block.name) || existing.tool, input: block.input } : {}
+              this.put({ ...existing, ...input, ...fromRequest })
             }
             break
           }
           if (questions) {
-            this.add({ kind: "question", id, at, questions, status: "asked" })
+            this.add({ kind: "question", id, at, questions, status: "asked", ...fromRequest })
             break
           }
           const call: ToolCallEvent = {
@@ -1355,6 +1360,7 @@ class Builder {
             tool: str(block.name),
             input: isObject(block.input) ? block.input : {},
             status: "running",
+            ...fromRequest,
           }
           // Its task started before the call reached the view.
           const taskId = taskIdOfToolUse(this.bgtasks, str(block.id))

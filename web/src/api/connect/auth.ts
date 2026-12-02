@@ -16,7 +16,7 @@ export const toRole = (role: User_Role): Role => (role === User_Role.SUPER ? "su
 
 function toUser(user: ProtoUser | undefined, rpc: string): User {
   if (!user) throw malformed(rpc)
-  return { userId: user.userId, email: user.email, role: toRole(user.role) }
+  return { userId: user.userId, email: user.email, role: toRole(user.role), developerMode: user.developerMode }
 }
 
 function toMethods(methods: ProtoLoginMethods | undefined): LoginMethods {
@@ -46,5 +46,7 @@ export function createConnectAuth(transport: Transport): AuthService {
     setup: (req) => call(async () => toUser((await client.setup(req)).user, "Setup")),
     login: (req) => call(async () => toUser((await client.login(req)).user, "Login")),
     logout: () => call(async () => void (await client.logout({}))),
+    setDeveloperMode: (developerMode) =>
+      call(async () => toUser((await client.setDeveloperMode({ developerMode })).user, "SetDeveloperMode")),
   }
 }

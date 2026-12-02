@@ -2,6 +2,7 @@ import { MinusIcon, PlusIcon } from "lucide-react"
 import { memo, useMemo, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
+import { useCurrentUser, useSetDeveloperMode } from "@/api/hooks"
 import { CodeBlock } from "@/components/ai-elements/code-block"
 import { PageHeader } from "@/components/page-header"
 import { isTheme, themeChoices } from "@/components/theme/theme-choices"
@@ -9,10 +10,11 @@ import { useTheme } from "@/components/theme/theme-context"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
-import { Field, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field"
+import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
+import { Switch } from "@/components/ui/switch"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { isPreference, languageNames, languagePreferences } from "@/i18n/language"
 import { setLanguagePreference, useLanguagePreference } from "@/i18n/preference"
@@ -49,7 +51,10 @@ func fetchToken(ctx context.Context) (Token, error) {
 	return Token{}, ErrExpired // 0O 1lI {} [] => !=
 }`
 
-/** Browser-level settings: how the app looks on this device. */
+/**
+ * The user's settings: developer mode, kept on the server for the account,
+ * then how the app looks, kept in this browser.
+ */
 export function SettingsPage() {
   const { t } = useTranslation()
   return (
@@ -59,6 +64,12 @@ export function SettingsPage() {
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[760px] flex-col gap-10 px-4 py-8">
+          <section aria-labelledby="settings-account" className="flex flex-col gap-6">
+            <h2 id="settings-account" className="text-sm font-medium">
+              {t("settings.account")}
+            </h2>
+            <DeveloperModeField />
+          </section>
           <section aria-labelledby="settings-appearance" className="flex flex-col gap-6">
             <h2 id="settings-appearance" className="text-sm font-medium">
               {t("settings.appearance")}
@@ -142,6 +153,50 @@ function LanguageField() {
         </SelectItem>
       ))}
     </SettingSelect>
+  )
+}
+
+/**
+ * The user's developer mode, as the server keeps it. While a change is in
+ * flight the switch shows the requested state and ignores further presses
+ * (it stays enabled, only marked busy, so focus stays on it); then it
+ * shows the user the server returned. A failure is shown until the next try.
+ */
+function DeveloperModeField() {
+  const { t } = useTranslation()
+  const { user } = useCurrentUser()
+  const change = useSetDeveloperMode()
+  const pending = change.isPending
+  const checked = pending ? change.variables === true : (user?.developerMode ?? false)
+  return (
+    <div className="flex flex-col gap-2">
+      <Field orientation="horizontal" className="max-w-xl">
+        <Switch
+          id="settings-developer-mode"
+          checked={checked}
+          aria-busy={pending || undefined}
+          aria-describedby="settings-developer-mode-description"
+          className="aria-busy:cursor-progress aria-busy:opacity-70"
+          onCheckedChange={(on) => {
+            if (!pending) change.mutate(on)
+          }}
+        />
+        <FieldContent>
+          <div className="flex items-center gap-2">
+            <FieldLabel htmlFor="settings-developer-mode">{t("settings.developerMode")}</FieldLabel>
+            {pending && <Spinner className="size-3 text-muted-foreground" aria-label={t("common.saving")} />}
+          </div>
+          <FieldDescription id="settings-developer-mode-description">
+            {t("settings.developerModeDescription")}
+          </FieldDescription>
+        </FieldContent>
+      </Field>
+      {change.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {t("settings.developerModeFailed")}
+        </p>
+      )}
+    </div>
   )
 }
 

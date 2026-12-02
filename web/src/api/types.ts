@@ -17,6 +17,12 @@ export interface User {
   /** Normalized: trimmed and lower case. The identity users sign in with. */
   email: string
   role: Role
+  /**
+   * Developer mode: each API request's cache use shows under its reply and
+   * message times show always. The user's setting on the server, the same
+   * in every browser.
+   */
+  developerMode: boolean
 }
 
 /** How users can sign in on this server. */
@@ -38,6 +44,8 @@ export interface AuthService {
   setup(req: { token: string; email: string; password: string }): Promise<User>
   login(req: { email: string; password: string }): Promise<User>
   logout(): Promise<void>
+  /** Turns the signed-in user's developer mode on or off; returns the user. */
+  setDeveloperMode(developerMode: boolean): Promise<User>
 }
 
 /**

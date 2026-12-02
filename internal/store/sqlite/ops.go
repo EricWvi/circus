@@ -179,12 +179,12 @@ func (o *ops) CreateUser(ctx context.Context, u store.User) error {
 	return o.insertUser(ctx, u)
 }
 
-const userCols = `id, name, created_at, transcript_bytes, email, role, password_hash`
+const userCols = `id, name, created_at, transcript_bytes, email, role, password_hash, developer_mode`
 
 func scanUser(s scanner) (store.User, error) {
 	var u store.User
 	var role string
-	err := s.Scan(&u.ID, &u.Name, &u.CreatedAt, &u.TranscriptBytes, nullStr{&u.Email}, nullStr{&role}, nullStr{&u.PasswordHash})
+	err := s.Scan(&u.ID, &u.Name, &u.CreatedAt, &u.TranscriptBytes, nullStr{&u.Email}, nullStr{&role}, nullStr{&u.PasswordHash}, &u.DeveloperMode)
 	u.Role = store.UserRole(role)
 	return u, mapErr(err)
 }

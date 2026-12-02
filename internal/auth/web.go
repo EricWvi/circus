@@ -248,7 +248,7 @@ func protoUser(u store.User) *circusv1.User {
 	if u.Role == store.RoleSuper {
 		role = circusv1.User_ROLE_SUPER
 	}
-	return &circusv1.User{UserId: u.ID, Email: u.Email, Role: role}
+	return &circusv1.User{UserId: u.ID, Email: u.Email, Role: role, DeveloperMode: u.DeveloperMode}
 }
 
 func (s *WebService) WhoAmI(ctx context.Context, _ *connect.Request[circusv1.WhoAmIRequest]) (*connect.Response[circusv1.WhoAmIResponse], error) {

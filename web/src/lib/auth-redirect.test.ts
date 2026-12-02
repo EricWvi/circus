@@ -9,7 +9,7 @@ const at = (path: string) => {
 const methods = { password: true }
 const signedIn = {
   kind: "signed_in",
-  user: { userId: "u1", email: "eric@example.com", role: "super" },
+  user: { userId: "u1", email: "eric@example.com", role: "super", developerMode: false },
 } as const
 
 describe("canonicalPath", () => {
