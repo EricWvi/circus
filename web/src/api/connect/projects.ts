@@ -28,6 +28,7 @@ export function toProject(project: ProtoProject | undefined, rpc: string): Proje
       ...(l.workspace ? { workspace: toWorkspace(l.workspace) } : {}),
     })),
     lastUsedLocation: project.lastUsedLocation,
+    ledgerEnabled: project.ledgerEnabled,
     createdAtUnixMs: Number(project.createdAtUnixMs),
     updatedAtUnixMs: project.updatedAtUnixMs.toString(),
   }
@@ -67,6 +68,7 @@ export function createConnectProjects(transport: Transport): ProjectService {
           name: req.name,
           repoUrl: req.repoUrl,
           lastUsedLocation: req.lastUsedLocation,
+          ledgerEnabled: req.ledgerEnabled,
           locations: req.locations && { locations: toProtoLocations(req.locations) },
           expectedUpdatedAtUnixMs:
             req.expectedUpdatedAt === undefined ? undefined : toVersion(req.expectedUpdatedAt),

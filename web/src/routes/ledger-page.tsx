@@ -9,9 +9,9 @@ import { LedgerProjectContext } from "@/components/ledger/ledger-context"
 import { LedgerTree } from "@/components/ledger/ledger-tree"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
-import { decisionPath, parseDecisionSegment, projectPath } from "@/lib/tree"
+import { decisionPath, parseDecisionSegment, projectPath, projectSettingsPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 import { BarePage, LoadError } from "./page-states"
@@ -20,7 +20,8 @@ import { BarePage, LoadError } from "./page-states"
  * A project's ledger: its directory tree on the left, the chosen decision
  * on the right (`/p/:projectId/ledger/D12`, `?at=<commit>` for an old
  * version, `?view=history` for its versions). On narrow screens they are
- * two steps: the tree, then the decision.
+ * two steps: the tree, then the decision. A project with the Ledger off
+ * reads nothing and says where to turn it on.
  */
 export function LedgerPage() {
   const { projectId } = useParams()
@@ -30,10 +31,54 @@ export function LedgerPage() {
   if (!projects.data) return <BarePage />
   const project = projects.data.find((p) => p.projectId === projectId)
   if (!project) return <Navigate to="/" replace />
+  if (!project.ledgerEnabled) return <LedgerOff project={project} />
   return (
     <LedgerProjectContext.Provider value={project.projectId}>
       <LedgerHome key={project.projectId} project={project} />
     </LedgerProjectContext.Provider>
+  )
+}
+
+/** The page's header: the project, then "Ledger". */
+function LedgerHeader({ project }: { project: Project }) {
+  const { t } = useTranslation()
+  return (
+    <PageHeader>
+      <Link
+        to={projectPath(project.projectId)}
+        className="min-w-0 truncate rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        {project.name}
+      </Link>
+      <span className="text-muted-foreground" aria-hidden>
+        /
+      </span>
+      <h1 className="shrink-0 font-medium">{t("ledger.title")}</h1>
+    </PageHeader>
+  )
+}
+
+/** In place of the Ledger while it is off: where to turn it on. */
+function LedgerOff({ project }: { project: Project }) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <LedgerHeader project={project} />
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <BookOpenIcon />
+          </EmptyMedia>
+          <EmptyTitle>{t("ledger.offTitle")}</EmptyTitle>
+          <EmptyDescription>{t("ledger.offDescription")}</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" asChild>
+            <Link to={projectSettingsPath(project.projectId)}>{t("projects.projectSettings")}</Link>
+          </Button>
+        </EmptyContent>
+      </Empty>
+    </div>
   )
 }
 
@@ -54,20 +99,7 @@ function LedgerHome({ project }: { project: Project }) {
   const back = (location.state as BackState | null)?.focusDecision
   const highlighted = number ?? (typeof back === "number" ? back : null)
 
-  const header = (
-    <PageHeader>
-      <Link
-        to={projectPath(project.projectId)}
-        className="min-w-0 truncate rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-      >
-        {project.name}
-      </Link>
-      <span className="text-muted-foreground" aria-hidden>
-        /
-      </span>
-      <h1 className="shrink-0 font-medium">{t("ledger.title")}</h1>
-    </PageHeader>
-  )
+  const header = <LedgerHeader project={project} />
 
   let content
   if (ledger.isError && !ledger.data) {

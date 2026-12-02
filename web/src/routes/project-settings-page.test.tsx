@@ -3,9 +3,10 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { ApiError } from "@/api/errors"
 import { seedState, type MockState } from "@/api/mock/state"
 import { queryKeys } from "@/api/query-client"
-import type { CircusClient } from "@/api/types"
+import type { CircusClient, ProjectService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
 import { PROJECTS_WAITING_INTERVAL_MS } from "@/api/hooks"
@@ -845,27 +846,179 @@ describe("deleting a project with default folders", () => {
   })
 })
 
-describe("deleting a project with a ledger", () => {
-  it("says that the ledger goes too, with its number of decisions, and forgets it", async () => {
-    const { queryClient } = await renderSettings("circus", withStoppedSessions(seedState(), "circus"))
+/** The demo data, every project's sessions stopped, with the Ledger off for `off`. */
+function deletable(off: string[] = []): MockState {
+  const state = seedState()
+  for (const p of state.projects) {
+    withStoppedSessions(state, p.projectId)
+    if (off.includes(p.projectId)) p.ledgerEnabled = false
+  }
+  return state
+}
+
+/** A client that records the project-level Ledger calls in `calls`. */
+function recordLedgerReads() {
+  const calls: string[] = []
+  const wrapClient = (client: CircusClient): CircusClient => ({
+    ...client,
+    ledger: {
+      ...client.ledger,
+      getLedger: (req) => (calls.push(`getLedger ${req.projectId}`), client.ledger.getLedger(req)),
+      getDecision: (req) => (calls.push(`getDecision ${req.projectId}`), client.ledger.getDecision(req)),
+      listDecisionHistory: (req) => (
+        calls.push(`listDecisionHistory ${req.projectId}`), client.ledger.listDecisionHistory(req)
+      ),
+    },
+  })
+  return { calls, wrapClient }
+}
+
+describe("deleting a project", () => {
+  it("says all of its data goes, the same with the Ledger on or off, without reading the Ledger", async () => {
+    for (const [projectId, off] of [["circus", []], ["toolbox", ["toolbox"]]] as const) {
+      const { calls, wrapClient } = recordLedgerReads()
+      await renderSettings(projectId, deletable([...off]), wrapClient)
+      fireEvent.click(screen.getByRole("button", { name: "Delete project" }))
+      await advance(10)
+      expect(within(screen.getByRole("dialog")).getByText("All of the project's data is deleted too.")).toBeTruthy()
+      expect(calls).toEqual([])
+      cleanup()
+    }
+  })
+
+  it("says so in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await renderSettings("circus", deletable())
+    fireEvent.click(screen.getByRole("button", { name: "删除项目" }))
+    await advance(10)
+    expect(within(screen.getByRole("dialog")).getByText("这个项目的全部数据也会被删除。")).toBeTruthy()
+  })
+
+  it("forgets what was held of its Ledger", async () => {
+    const { queryClient } = await renderSettings("circus", deletable())
     queryClient.setQueryData(queryKeys.decision("circus", 4, ""), { number: 4 })
     fireEvent.click(screen.getByRole("button", { name: "Delete project" }))
     await advance(10)
-    const dialog = within(screen.getByRole("dialog"))
-    expect(dialog.getByText("Its stopped sessions and its Ledger, 16 decisions with their history, are deleted too.")).toBeTruthy()
-    expect(queryClient.getQueryData(queryKeys.ledger("circus"))).toBeTruthy()
-    fireEvent.click(dialog.getByRole("button", { name: "Delete" }))
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }))
     await advance(50)
     expect(queryClient.getQueryCache().findAll({ queryKey: queryKeys.ledgerAll("circus") })).toEqual([])
   })
+})
 
-  it("names the ledger even when it is empty", async () => {
-    await renderSettings("toolbox", withStoppedSessions(seedState(), "toolbox"))
-    fireEvent.click(screen.getByRole("button", { name: "Delete project" }))
+type UpdateRequest = Parameters<ProjectService["updateProject"]>[0]
+
+/** How long the server takes to answer an updateProject that `recordUpdates` records. */
+const UPDATE_MS = 100
+
+/**
+ * Records each updateProject request, answered after UPDATE_MS; `fail`
+ * answers the first ones with its errors instead.
+ */
+function recordUpdates(fail: ApiError[] = []) {
+  const requests: UpdateRequest[] = []
+  const wrapClient = (client: CircusClient): CircusClient => ({
+    ...client,
+    projects: {
+      ...client.projects,
+      updateProject: (req) => {
+        requests.push(structuredClone(req))
+        const error = fail.shift()
+        return new Promise<void>((resolve) => setTimeout(resolve, UPDATE_MS)).then(() =>
+          error ? Promise.reject(error) : client.projects.updateProject(req),
+        )
+      },
+    },
+  })
+  return { requests, wrapClient }
+}
+
+const ledgerSwitch = () => screen.getByRole("switch", { name: "Ledger" })
+
+describe("the Ledger switch", () => {
+  it("shows whether the project keeps a Ledger, and turns it off and on at once, on its own", async () => {
+    const { requests, wrapClient } = recordUpdates()
+    const { state } = await renderSettings("circus", seedState(), wrapClient)
+    expect(ledgerSwitch().getAttribute("aria-checked")).toBe("true")
+    expect(ledgerSwitch().getAttribute("aria-describedby")).toBe("project-ledger-description")
+    expect(screen.getByText("A record of decisions that sessions read and add to. Only new sessions follow a change.")).toBeTruthy()
+    const version = state.projects.find((p) => p.projectId === "circus")!.updatedAtUnixMs
+    // An edit in progress is neither sent nor lost.
+    fireEvent.change(nameInput(), { target: { value: "circus-web" } })
+
+    fireEvent.click(ledgerSwitch())
+    // The requested state while it is saved, busy, with further presses ignored.
     await advance(10)
-    expect(within(screen.getByRole("dialog")).getByText(
-      "Its stopped sessions and its Ledger (decisions and their history) are deleted too.",
-    )).toBeTruthy()
+    expect(ledgerSwitch().getAttribute("aria-checked")).toBe("false")
+    expect(ledgerSwitch().getAttribute("aria-busy")).toBe("true")
+    expect(screen.getByLabelText("Saving")).toBeTruthy()
+    fireEvent.click(ledgerSwitch())
+    await advance(10)
+    expect(ledgerSwitch().getAttribute("aria-checked")).toBe("false")
+    await advance(UPDATE_MS)
+    expect(requests).toEqual([{ projectId: "circus", ledgerEnabled: false }])
+    expect(ledgerSwitch().getAttribute("aria-checked")).toBe("false")
+    expect(ledgerSwitch().getAttribute("aria-busy")).toBeNull()
+    const stored = state.projects.find((p) => p.projectId === "circus")!
+    expect(stored.ledgerEnabled).toBe(false)
+    expect(stored.updatedAtUnixMs).toBe(version)
+    expect(nameInput().value).toBe("circus-web")
+
+    fireEvent.click(ledgerSwitch())
+    await advance(UPDATE_MS + 50)
+    expect(requests.at(-1)).toEqual({ projectId: "circus", ledgerEnabled: true })
+    expect(ledgerSwitch().getAttribute("aria-checked")).toBe("true")
+    expect(stored.ledgerEnabled).toBe(true)
+  })
+
+  it("is never guarded by the version the form was loaded from", async () => {
+    const { requests, wrapClient } = recordUpdates()
+    const { backend } = await renderSettings("circus", seedState(), wrapClient)
+    // Another tab renames the project; this page still has the old version.
+    vi.setSystemTime(Date.parse("2026-11-17T12:01:00Z"))
+    await settle(backend.client.projects.updateProject({ projectId: "circus", name: "circus-ng" }))
+    fireEvent.click(ledgerSwitch())
+    await advance(UPDATE_MS + 50)
+    expect(requests.at(-1)).toEqual({ projectId: "circus", ledgerEnabled: false })
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(ledgerSwitch().getAttribute("aria-checked")).toBe("false")
+  })
+
+  it("sends no project-level Ledger read: not on the page, nor when the Ledger is turned off or on", async () => {
+    const { calls, wrapClient: reads } = recordLedgerReads()
+    const { wrapClient: updates } = recordUpdates()
+    await renderSettings("circus", seedState(), (client) => updates(reads(client)))
+    fireEvent.click(ledgerSwitch())
+    await advance(UPDATE_MS + 50)
+    expect(ledgerSwitch().getAttribute("aria-checked")).toBe("false")
+    fireEvent.click(ledgerSwitch())
+    await advance(UPDATE_MS + 50)
+    expect(ledgerSwitch().getAttribute("aria-checked")).toBe("true")
+    expect(calls).toEqual([])
+  })
+
+  it("says why a change failed, shows the project as it is, and lets the message go with the next try", async () => {
+    const { wrapClient } = recordUpdates([new ApiError("unavailable", "down")])
+    await renderSettings("circus", seedState(), wrapClient)
+    fireEvent.click(ledgerSwitch())
+    await advance(UPDATE_MS + 50)
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't turn the Ledger off: Can't reach the server. Try again.")
+    expect(ledgerSwitch().getAttribute("aria-checked")).toBe("true")
+    fireEvent.click(ledgerSwitch())
+    await advance(UPDATE_MS + 50)
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(ledgerSwitch().getAttribute("aria-checked")).toBe("false")
+  })
+
+  it("names what failed when turning it on, in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    const state = seedState()
+    state.projects.find((p) => p.projectId === "toolbox")!.ledgerEnabled = false
+    const { wrapClient } = recordUpdates([new ApiError("unavailable", "down")])
+    await renderSettings("toolbox", state, wrapClient)
+    expect(screen.getByText("记录决策，供会话读取和补充。更改只对新会话生效。")).toBeTruthy()
+    fireEvent.click(screen.getByRole("switch", { name: "Ledger" }))
+    await advance(UPDATE_MS + 50)
+    expect(screen.getByRole("alert").textContent).toBe("无法开启 Ledger：无法连接服务器，请重试。")
   })
 })
 

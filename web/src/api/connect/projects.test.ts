@@ -30,6 +30,7 @@ const protoProject = {
     { device: "old", path: "", effectivePath: "~/circus/projects/p1", deviceRevoked: true },
   ],
   lastUsedLocation: 1,
+  ledgerEnabled: true,
   createdAtUnixMs: 1_700_000_000_000n,
   updatedAtUnixMs: BIG,
 }
@@ -73,6 +74,7 @@ describe("projects over Connect", () => {
         { device: "old", path: "", effectivePath: "~/circus/projects/p1", deviceRevoked: true },
       ],
       lastUsedLocation: 1,
+      ledgerEnabled: true,
       createdAtUnixMs: 1_700_000_000_000,
       updatedAtUnixMs: "9007199254740993",
     })
@@ -116,6 +118,12 @@ describe("projects over Connect", () => {
     expect(received?.name).toBeUndefined()
     expect(received?.repoUrl).toBeUndefined()
     expect(received?.locations).toBeUndefined()
+    expect(received?.expectedUpdatedAtUnixMs).toBeUndefined()
+    expect(received?.ledgerEnabled).toBeUndefined()
+    // The Ledger switch goes alone, false included.
+    await client.updateProject({ projectId: "p1", ledgerEnabled: false })
+    expect(received?.ledgerEnabled).toBe(false)
+    expect(received?.name).toBeUndefined()
     expect(received?.expectedUpdatedAtUnixMs).toBeUndefined()
     // "" clears the repository URL, so it must be sent, not dropped.
     await client.updateProject({ projectId: "p1", repoUrl: "", locations: [] })

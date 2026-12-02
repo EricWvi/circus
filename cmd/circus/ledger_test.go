@@ -46,6 +46,9 @@ func newLedgerHarness(t *testing.T) *ledgerHarness {
 	if _, err := h.st.CreateProject(t.Context(), store.Project{ID: "p1", UserID: "owner", Name: "Notes", CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := h.st.UpdateProject(t.Context(), "owner", "p1", store.ProjectPatch{LedgerEnabled: new(true), UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
 	return h
 }
 

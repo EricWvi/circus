@@ -213,6 +213,13 @@ func (s *Service) registerLedger(mux *http.ServeMux) {
 	}
 }
 
+func checkLedgerEnabled(p store.Project) error {
+	if !p.LedgerEnabled {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("the Ledger is off for this project"))
+	}
+	return nil
+}
+
 func (s *Service) ledgerProject(ctx context.Context, id string) error {
 	u, err := user(ctx)
 	if err != nil {
@@ -221,12 +228,15 @@ func (s *Service) ledgerProject(ctx context.Context, id string) error {
 	if !ledger.ValidProjectID(id) {
 		return invalidField("project_id", "invalid project id")
 	}
-	_, err = s.st.GetProject(ctx, u.ID, id)
+	p, err := s.st.GetProject(ctx, u.ID, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return connect.NewError(connect.CodeNotFound, errProjectNotFound)
 	}
 	if err != nil {
 		return s.internal(ctx, "read ledger project", err)
+	}
+	if err := checkLedgerEnabled(p); err != nil {
+		return err
 	}
 	if s.ledger != nil {
 		if err := s.ledger.CheckProject(ctx, id); err != nil {

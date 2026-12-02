@@ -234,15 +234,15 @@ func (cs *changesetService) fail(ctx context.Context, op string, err error) erro
 	return cs.internal(ctx, op, err)
 }
 
-// project resolves a project id or one of the user's project names.
+// project resolves an enabled Ledger by project id or one of the user's project names.
 func (cs *changesetService) project(ctx context.Context, userID, ref string) (string, error) {
 	if ref == "" || len(ref) > maxProjectRefBytes {
 		return "", invalidField("project", "project must be a project id or name")
 	}
 	if ledger.ValidProjectID(ref) {
-		_, err := cs.st.GetProject(ctx, userID, ref)
+		p, err := cs.st.GetProject(ctx, userID, ref)
 		if err == nil {
-			return ref, nil
+			return p.ID, checkLedgerEnabled(p)
 		}
 		if !errors.Is(err, store.ErrNotFound) {
 			return "", cs.internal(ctx, "read ledger project", err)
@@ -255,24 +255,24 @@ func (cs *changesetService) project(ctx context.Context, userID, ref string) (st
 	key := store.ProjectNameKey(ref)
 	for _, p := range projects {
 		if store.ProjectNameKey(p.Name) == key {
-			return p.ID, nil
+			return p.ID, checkLedgerEnabled(p)
 		}
 	}
 	return "", connect.NewError(connect.CodeNotFound, errProjectNotFound)
 }
 
-// projectByID checks that id is one of the user's projects, reading its
-// row alone.
+// projectByID checks for an enabled Ledger on one of the user's projects.
 func (cs *changesetService) projectByID(ctx context.Context, userID, id string) (string, error) {
 	if !ledger.ValidProjectID(id) {
 		return "", invalidField("project", "with a page token, project must be the project_id of the first page")
 	}
-	if _, err := cs.st.GetProject(ctx, userID, id); errors.Is(err, store.ErrNotFound) {
+	p, err := cs.st.GetProject(ctx, userID, id)
+	if errors.Is(err, store.ErrNotFound) {
 		return "", connect.NewError(connect.CodeNotFound, errProjectNotFound)
 	} else if err != nil {
 		return "", cs.internal(ctx, "read ledger project", err)
 	}
-	return id, nil
+	return p.ID, checkLedgerEnabled(p)
 }
 
 // changeset reads one of the user's changesets.
@@ -281,14 +281,18 @@ func (cs *changesetService) changeset(ctx context.Context, userID, id string) (s
 		return store.LedgerChangeset{}, invalidField("changeset_id", "invalid changeset id")
 	}
 	c, err := cs.st.GetLedgerChangeset(ctx, id)
+	var p store.Project
 	if err == nil {
-		_, err = cs.st.GetProject(ctx, userID, c.ProjectID)
+		p, err = cs.st.GetProject(ctx, userID, c.ProjectID)
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		return store.LedgerChangeset{}, connect.NewError(connect.CodeNotFound, errors.New("changeset not found"))
 	}
 	if err != nil {
 		return store.LedgerChangeset{}, cs.internal(ctx, "read changeset", err)
+	}
+	if err := checkLedgerEnabled(p); err != nil {
+		return store.LedgerChangeset{}, err
 	}
 	return c, nil
 }

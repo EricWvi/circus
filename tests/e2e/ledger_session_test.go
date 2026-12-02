@@ -319,6 +319,40 @@ func edit(path, old, new string) map[string]string {
 	return map[string]string{"op": "edit", "path": path, "old": old, "new": new}
 }
 
+func TestSessionWithoutLedger(t *testing.T) {
+	// Leave the daemon offline so a session waiting for a snapshot cannot run.
+	h := newHarnessWithDaemon(t, false)
+	ctx := testwait.Ctx(t)
+	browser := h.browser()
+	projects := circusv1connect.NewProjectServiceClient(browser, h.base)
+	sessions := circusv1connect.NewSessionServiceClient(browser, h.base)
+	ledgerAPI := circusv1connect.NewLedgerServiceClient(browser, h.base)
+	project, err := projects.CreateProject(ctx, connect.NewRequest(&pb.CreateProjectRequest{
+		Name: "Plans", Locations: []*pb.Project_Location{{Device: "desk", Path: h.dir}},
+	}))
+	must(t, err)
+	id := project.Msg.GetProject().GetProjectId()
+
+	startScriptedWorker(t, h, nil)
+	s := openFakeSession(t, sessions, id)
+	watch := s.watch(0)
+	s.send("/fake ledger-path", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	watch.until(durableContains(pb.SessionEvent_KIND_ASSISTANT, "ledger path: none"))
+	state := s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	if state.GetTurnCount() != 1 || state.GetLedger() != nil {
+		t.Fatalf("session after its first turn = %v", state)
+	}
+
+	setLedgerEnabled(t, ctx, projects, id, true)
+	got, err := sessions.GetSession(ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: s.id}))
+	must(t, err)
+	view, err := ledgerAPI.GetSessionLedger(ctx, connect.NewRequest(&pb.GetSessionLedgerRequest{SessionId: s.id}))
+	must(t, err)
+	if got.Msg.GetLedger() != nil || view.Msg.GetStatus() != nil {
+		t.Fatalf("session acquired a ledger after enabling it: %v, %v", got.Msg.GetLedger(), view.Msg)
+	}
+}
+
 // TestSessionLedgerSnapshots drives a session's ledger snapshot end to end
 // with the real daemon and the fake worker: preparation, collections into
 // the session's changeset, notes, merges from the session page that rename
@@ -342,6 +376,7 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	}))
 	must(t, err)
 	projectID := project.Msg.GetProject().GetProjectId()
+	setLedgerEnabled(t, ctx, projects, projectID, true)
 
 	// An integrator, on its own credential.
 	integratorConfig := filepath.Join(h.dir, "integrator-config")

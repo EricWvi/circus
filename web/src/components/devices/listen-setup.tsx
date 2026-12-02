@@ -10,6 +10,7 @@ import { dialSchemes, isDialScheme, isLoopbackHost, type DialScheme } from "@/ap
 import type { ConnectResult, DialProblem } from "@/api/types"
 import { CommandBlock } from "@/components/command-block"
 import { InfoTip } from "@/components/info-tip"
+import { Checkbox } from "@/components/ui/checkbox"
 import { FieldError } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -89,18 +90,25 @@ function Hint({ id, hint }: { id: string; hint: string }) {
   )
 }
 
-/** The listen port of each role being set up, each checked as typed. */
+/**
+ * The listen port of each role being set up, each checked as typed, and
+ * whether the machine listens on 127.0.0.1 only.
+ */
 export const ListenPorts = memo(function ListenPorts({
   roles,
   values,
   problems,
   onChange,
+  localOnly,
+  onLocalOnlyChange,
   disabled,
 }: {
   roles: readonly ListenRole[]
   values: Record<ListenRole, string>
   problems: Partial<Record<ListenRole, string>>
   onChange: (role: ListenRole, port: string) => void
+  localOnly: boolean
+  onLocalOnlyChange: (localOnly: boolean) => void
   disabled: boolean
 }) {
   const { t } = useTranslation()
@@ -114,7 +122,10 @@ export const ListenPorts = memo(function ListenPorts({
               <label htmlFor={`${id}-${r}`} className="text-sm leading-snug font-medium">
                 {roles.length > 1 ? t(`devices.add.listenPorts.${r}`) : t("devices.add.listenPort")}
               </label>
-              <Hint id={`${id}-${r}-hint`} hint={t("devices.add.listenPortHint")} />
+              <Hint
+                id={`${id}-${r}-hint`}
+                hint={t(localOnly ? "devices.add.listenPortHintLocal" : "devices.add.listenPortHint")}
+              />
             </div>
             <Input
               id={`${id}-${r}`}
@@ -131,6 +142,14 @@ export const ListenPorts = memo(function ListenPorts({
           </div>
         ))}
       </div>
+      <label className="flex w-fit cursor-default items-center gap-2.5 text-sm" data-disabled={disabled || undefined}>
+        <Checkbox
+          checked={localOnly}
+          disabled={disabled}
+          onCheckedChange={(checked) => onLocalOnlyChange(checked === true)}
+        />
+        {t("devices.add.listenLocalOnly")}
+      </label>
     </div>
   )
 })

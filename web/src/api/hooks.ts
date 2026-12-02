@@ -95,6 +95,16 @@ export function useProjects() {
   })
 }
 
+/**
+ * Whether the project keeps a Ledger, as the project list says: undefined
+ * until the list is known (or for a project not in it). Project-level
+ * Ledger reads wait for true: they fail while the Ledger is off.
+ */
+export function useLedgerEnabled(projectId: string): boolean | undefined {
+  const projects = useProjects()
+  return projects.data?.find((p) => p.projectId === projectId)?.ledgerEnabled
+}
+
 /** How often session lists and the open session refetch while the tab is visible. */
 export const SESSIONS_LIVE_INTERVAL_MS = 5_000
 

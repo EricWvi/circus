@@ -8,7 +8,6 @@ import { isApiError } from "@/api/errors"
 import {
   useDeleteProject,
   useDevices,
-  useLedger,
   useProjects,
   useSessionList,
   useUpdateProject,
@@ -35,9 +34,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { Switch } from "@/components/ui/switch"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { i18n } from "@/i18n/i18n"
 import { lastInputWasKeyboard } from "@/lib/input-modality"
@@ -106,6 +106,7 @@ export function ProjectSettingsPage() {
             otherProjects={projects.data.filter((p) => p.projectId !== project.projectId)}
             reload={reload}
           />
+          <LedgerField project={project} />
           <DeleteSection project={project} />
         </div>
       </div>
@@ -387,6 +388,51 @@ export function ProjectForm({
   )
 }
 
+/**
+ * The project's Ledger switch, saved on its own as soon as it is flipped
+ * (not with the form, and not guarded by the form's version, which it
+ * doesn't move). While a change is in flight the switch shows the
+ * requested state and ignores further presses (it stays enabled, only
+ * marked busy, so focus stays on it); then it shows the project the server
+ * returned. A failure is shown until the next try.
+ */
+function LedgerField({ project }: { project: Project }) {
+  const { t } = useTranslation()
+  const change = useUpdateProject()
+  const pending = change.isPending
+  const checked = pending ? change.variables.ledgerEnabled === true : project.ledgerEnabled
+  return (
+    <section className="flex flex-col gap-2">
+      <Field orientation="horizontal">
+        <Switch
+          id="project-ledger"
+          checked={checked}
+          aria-busy={pending || undefined}
+          aria-describedby="project-ledger-description"
+          className="aria-busy:cursor-progress aria-busy:opacity-70"
+          onCheckedChange={(on) => {
+            if (!pending) change.mutate({ projectId: project.projectId, ledgerEnabled: on })
+          }}
+        />
+        <FieldContent>
+          <div className="flex items-center gap-2">
+            <FieldLabel htmlFor="project-ledger">{t("ledger.title")}</FieldLabel>
+            {pending && <Spinner className="size-3 text-muted-foreground" aria-label={t("common.saving")} />}
+          </div>
+          <FieldDescription id="project-ledger-description">{t("projects.ledgerDescription")}</FieldDescription>
+        </FieldContent>
+      </Field>
+      {change.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {t(change.variables.ledgerEnabled ? "projects.ledgerOnFailed" : "projects.ledgerOffFailed", {
+            error: projectErrorMessage(change.error),
+          })}
+        </p>
+      )}
+    </section>
+  )
+}
+
 const SAVED_VISIBLE_MS = 2000
 const SAVED_FADE_MS = 500
 
@@ -434,8 +480,6 @@ function DeleteSection({ project }: { project: Project }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const sessions = useSessionList(project.projectId)
-  const ledger = useLedger(project.projectId)
-  const decisions = ledger.data?.entries.length ?? 0
   const remove = useDeleteProject()
   const showNotice = useShowNotice()
   const [open, setOpen] = useState(false)
@@ -553,11 +597,7 @@ function DeleteSection({ project }: { project: Project }) {
         <DialogContent showCloseButton={false} onCloseAutoFocus={focus.onCloseAutoFocus}>
           <DialogHeader>
             <DialogTitle>{t("projects.deleteTitle", { name: project.name })}</DialogTitle>
-            <DialogDescription>
-              {decisions > 0
-                ? t("projects.deleteDescriptionLedger", { count: decisions })
-                : t("projects.deleteDescription")}
-            </DialogDescription>
+            <DialogDescription>{t("projects.deleteAllData")}</DialogDescription>
           </DialogHeader>
           {folders.length > 0 && devices.data === undefined && (
             // Which folders can go depends on which devices are online.

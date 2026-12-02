@@ -70,9 +70,11 @@ type Project struct {
 	LastUsedLocation int
 	// RepoURL is the project's git remote; empty means none. Validating its
 	// form is the caller's job; the store bounds it to MaxRepoURLBytes.
-	RepoURL   string
-	CreatedAt int64
-	UpdatedAt int64
+	RepoURL string
+	// LedgerEnabled controls Ledger access and whether new sessions get a ledger.
+	LedgerEnabled bool
+	CreatedAt     int64
+	UpdatedAt     int64
 }
 
 // ProjectLocation is one directory of a project. The store references the
@@ -110,23 +112,24 @@ type ProjectPatch struct {
 	LastUsedLocation *int
 	// RepoURL, when set, replaces the repository URL; "" clears it.
 	RepoURL *string
+	// LedgerEnabled, when set, changes the Ledger setting for the project.
+	LedgerEnabled *bool
 	// ExpectedUpdatedAt, when set, must equal the project's UpdatedAt, else
 	// ErrProjectStale: an edit applies only to the version the caller read.
-	// It is checked only when Name, RepoURL or Locations is set; a patch that sets only LastUsedLocation (or
-	// nothing) is never stale.
+	// It is checked only when Name, RepoURL or Locations is set.
 	ExpectedUpdatedAt *int64
 	// UpdatedAt is the time of the change (required). The stored UpdatedAt
 	// becomes max(UpdatedAt, previous UpdatedAt + 1), so it strictly
 	// increases, but only when the name, repository URL or locations
 	// actually change: a field set to its current value is
-	// no change, and LastUsedLocation alone never moves UpdatedAt.
+	// no change. LastUsedLocation and LedgerEnabled do not move UpdatedAt.
 	UpdatedAt int64
 }
 
 // ProjectOps stores projects and validates that locations use the project owner's devices.
 type ProjectOps interface {
-	// CreateProject inserts p and returns it as stored. p must have 0 to
-	// MaxProjectLocations distinct (device, path) locations and a
+	// CreateProject inserts p with the Ledger off and returns it as stored.
+	// p must have 0 to MaxProjectLocations distinct (device, path) locations and a
 	// LastUsedLocation indexing them, 0 if there are none (else
 	// ErrLocationIndex). Each device must be a live device of
 	// the project owner, else *LocationDeviceError.

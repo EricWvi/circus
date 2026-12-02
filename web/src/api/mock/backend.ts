@@ -137,6 +137,9 @@ export const LOGIN_FAILURE_WINDOW_MS = 60_000
 /** How long a lease outlives its worker's connection, as on the server. */
 export const MOCK_LEASE_MS = 60_000
 
+/** What the project-level Ledger reads answer while a project's Ledger is off. */
+export const LEDGER_OFF = "the Ledger is off for this project"
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 const invalid = (message: string, field?: string) =>
@@ -352,9 +355,13 @@ export function createMockBackend({
     return out
   }
 
-  /** The main line of one of the signed-in user's projects; empty for a ledger without decisions. */
+  /**
+   * The main line of one of the signed-in user's projects; empty for a
+   * ledger without decisions. Refused while the project's Ledger is off.
+   */
   function mainLine(projectId: string) {
     const project = ownedProject(currentUser(), projectId)
+    if (!project.ledgerEnabled) throw new ApiError("failed_precondition", LEDGER_OFF)
     return ledgers.get(project.projectId) ?? []
   }
 
@@ -654,6 +661,7 @@ export function createMockBackend({
           repoUrl,
           locations,
           lastUsedLocation: 0,
+          ledgerEnabled: false,
           createdAtUnixMs: at,
           updatedAtUnixMs: at,
         }
@@ -681,6 +689,7 @@ export function createMockBackend({
           locations?: Location[]
           repoUrl?: string
           lastUsedLocation?: number
+          ledgerEnabled?: boolean
           expectedUpdatedAt?: string
         }) => {
           const owner = currentUser()
@@ -717,7 +726,9 @@ export function createMockBackend({
             repoUrl !== project.repoUrl ||
             JSON.stringify(locations) !== JSON.stringify(project.locations)
           if (moved) project.updatedAtUnixMs = nextVersion(project.updatedAtUnixMs)
-          Object.assign(project, { name, repoUrl, locations, lastUsedLocation: lastUsed })
+          // Neither guarded nor versioned, like the last used location.
+          const ledgerEnabled = req.ledgerEnabled ?? project.ledgerEnabled
+          Object.assign(project, { name, repoUrl, locations, lastUsedLocation: lastUsed, ledgerEnabled })
           changed()
           return publicProject(project)
         },
@@ -951,7 +962,8 @@ export function createMockBackend({
           model,
           effort: effort as Effort,
           permissionMode,
-          ledger: readyLedger(sessionId, at),
+          // Only a project with the Ledger on gives a new session one.
+          ...(project.ledgerEnabled ? { ledger: readyLedger(sessionId, at) } : {}),
         }
         state.sessions.push(session)
         return detailsOf(session, leaseProviderOf)

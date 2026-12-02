@@ -122,6 +122,54 @@ func decisionFile(number, title, body string) string {
 	return "---\nnumber: " + number + "\ntitle: " + title + "\n---\n\n" + body
 }
 
+func TestChangesetServiceWhileOff(t *testing.T) {
+	h, owner := newHarness(t, withWorkers)
+	ctx := t.Context()
+	project := createLedgerProject(t, owner)
+	ledgerCommit(t, h, project, []ledger.Decision{{Title: "Keep settings"}}, "Seed", "")
+	w := h.worker(t, h.owner.ID, "agent", false)
+	opened, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: project}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := opened.Msg.GetChangeset().GetChangesetId()
+	setProjectLedger(t, owner, project, false)
+
+	t.Run("project_id", func(t *testing.T) {
+		_, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: project}))
+		wantLedgerOff(t, err)
+	})
+	t.Run("project_name", func(t *testing.T) {
+		_, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: "Ledger"}))
+		wantLedgerOff(t, err)
+	})
+	t.Run("main_line", func(t *testing.T) {
+		_, err := w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project}))
+		wantLedgerOff(t, err)
+	})
+	t.Run("base", func(t *testing.T) {
+		_, err := w.ReadChangesetBase(ctx, connect.NewRequest(&circusv1.ReadChangesetBaseRequest{ChangesetId: id}))
+		wantLedgerOff(t, err)
+	})
+	t.Run("conflicts", func(t *testing.T) {
+		_, err := w.ReadChangesetConflicts(ctx, connect.NewRequest(&circusv1.ReadChangesetConflictsRequest{ChangesetId: id}))
+		wantLedgerOff(t, err)
+	})
+	t.Run("isolation", func(t *testing.T) {
+		h.signIn(t, "other", "other@example.com")
+		stranger := h.worker(t, "other", "stranger", false)
+		_, err := stranger.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: project}))
+		wantCode(t, err, connect.CodeNotFound)
+		_, err = stranger.GetChangeset(ctx, connect.NewRequest(&circusv1.GetChangesetRequest{ChangesetId: id}))
+		wantCode(t, err, connect.CodeNotFound)
+	})
+	setProjectLedger(t, owner, project, true)
+	listed, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: project}))
+	if err != nil || len(listed.Msg.GetChangesets()) != 1 || listed.Msg.GetChangesets()[0].GetChangesetId() != id {
+		t.Fatalf("changesets after re-enabling Ledger = %v, %v", listed, err)
+	}
+}
+
 func TestChangesetServiceAuthentication(t *testing.T) {
 	h, owner := newHarness(t, withWorkers)
 	ctx := t.Context()
@@ -390,9 +438,8 @@ func TestChangesetWriteSlotsPerUser(t *testing.T) {
 	tokenA := h.credential(t, store.KindWorker, h.owner.ID, "w-a", "a")
 	a := h.changesets(t, tokenA)
 	stranger := h.signIn(t, "stranger", "stranger@example.com")
-	if _, err := stranger.projects.CreateProject(ctx, connect.NewRequest(&circusv1.CreateProjectRequest{Name: "Other"})); err != nil {
-		t.Fatal(err)
-	}
+	other := stranger.mustCreate(t, "Other")
+	setProjectLedger(t, stranger, other.ProjectId, true)
 	b := h.worker(t, "stranger", "w-b", false)
 
 	h.holdWriteSlot(t, a, tokenA)
@@ -1046,12 +1093,17 @@ func TestReadMainLineService(t *testing.T) {
 	wantField(t, err, connect.CodeInvalidArgument, "project")
 	_, err = stranger.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, PageToken: first.Msg.NextPageToken}))
 	wantCode(t, err, connect.CodeNotFound)
-	other, err := owner.projects.CreateProject(ctx, connect.NewRequest(&circusv1.CreateProjectRequest{Name: "Other"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: other.Msg.Project.ProjectId, PageToken: first.Msg.NextPageToken}))
+	other := owner.mustCreate(t, "Other")
+	setProjectLedger(t, owner, other.ProjectId, true)
+	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: other.ProjectId, PageToken: first.Msg.NextPageToken}))
 	wantField(t, err, connect.CodeInvalidArgument, "page_token")
+
+	t.Run("pagination_while_off", func(t *testing.T) {
+		setProjectLedger(t, owner, project, false)
+		_, err := w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, PageToken: first.Msg.NextPageToken}))
+		wantLedgerOff(t, err)
+	})
+	setProjectLedger(t, owner, project, true)
 
 	// Nothing was created: the only changeset is the one opened above.
 	listed, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: project}))

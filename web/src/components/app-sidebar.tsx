@@ -198,26 +198,28 @@ function ProjectGroup({
             )}
           </Link>
         </SidebarMenuButton>
-        {/* The ledger, quietly: shown while the row is hovered or focused (always on touch screens). */}
-        <SidebarMenuAction
-          asChild
-          className={cn(
-            `top-1.5 right-1.5 text-muted-foreground hover:text-sidebar-foreground ${rowStates}`,
-            !ledgerActive &&
-              "md:opacity-0 md:peer-hover/menu-button:opacity-100 md:peer-focus-visible/menu-button:opacity-100 md:hover:opacity-100 md:focus-visible:opacity-100",
-            ledgerActive && "bg-sidebar-foreground/10 text-sidebar-foreground",
-          )}
-        >
-          <Link
-            to={ledgerPath(project.projectId)}
-            aria-label={t("ledger.ledgerOf", { name: project.name })}
-            title={t("ledger.title")}
-            aria-current={ledgerActive ? "page" : undefined}
-            onClick={() => isMobile && setOpenMobile(false)}
+        {/* The ledger, quietly: shown while the row is hovered or focused (always on touch screens), when the project keeps one. */}
+        {project.ledgerEnabled && (
+          <SidebarMenuAction
+            asChild
+            className={cn(
+              `top-1.5 right-1.5 text-muted-foreground hover:text-sidebar-foreground ${rowStates}`,
+              !ledgerActive &&
+                "md:opacity-0 md:peer-hover/menu-button:opacity-100 md:peer-focus-visible/menu-button:opacity-100 md:hover:opacity-100 md:focus-visible:opacity-100",
+              ledgerActive && "bg-sidebar-foreground/10 text-sidebar-foreground",
+            )}
           >
-            <BookOpenIcon />
-          </Link>
-        </SidebarMenuAction>
+            <Link
+              to={ledgerPath(project.projectId)}
+              aria-label={t("ledger.ledgerOf", { name: project.name })}
+              title={t("ledger.title")}
+              aria-current={ledgerActive ? "page" : undefined}
+              onClick={() => isMobile && setOpenMobile(false)}
+            >
+              <BookOpenIcon />
+            </Link>
+          </SidebarMenuAction>
+        )}
         <CollapsibleTrigger asChild>
           <button
             type="button"

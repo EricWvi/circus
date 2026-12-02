@@ -151,11 +151,13 @@ function ProjectHome({ project }: { project: Project }) {
       <PageHeader
         actions={
           <div className="flex items-center gap-1">
-            <Button variant="ghost" size="icon-sm" asChild>
-              <Link to={ledgerPath(project.projectId)} aria-label={t("ledger.title")} title={t("ledger.title")}>
-                <BookOpenIcon />
-              </Link>
-            </Button>
+            {project.ledgerEnabled && (
+              <Button variant="ghost" size="icon-sm" asChild>
+                <Link to={ledgerPath(project.projectId)} aria-label={t("ledger.title")} title={t("ledger.title")}>
+                  <BookOpenIcon />
+                </Link>
+              </Button>
+            )}
             <Button variant="ghost" size="icon-sm" asChild>
               <Link to={projectSettingsPath(project.projectId)} aria-label={t("projects.projectSettings")}>
                 <SettingsIcon />

@@ -13,6 +13,7 @@ export function withDefaultProject(repoUrl: string, devices: string[] = ["devbox
     repoUrl,
     locations: devices.map((device) => ({ device, path: "", deviceId: `device-${device}` })),
     lastUsedLocation: 0,
+    ledgerEnabled: false,
     createdAtUnixMs: 0,
     updatedAtUnixMs: 0,
   })

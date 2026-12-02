@@ -14,7 +14,7 @@ import (
 func protoProject(p store.Project) *circusv1.Project {
 	out := &circusv1.Project{
 		ProjectId: p.ID, Name: p.Name, LastUsedLocation: uint32(p.LastUsedLocation),
-		CreatedAtUnixMs: p.CreatedAt, UpdatedAtUnixMs: p.UpdatedAt, RepoUrl: p.RepoURL,
+		CreatedAtUnixMs: p.CreatedAt, UpdatedAtUnixMs: p.UpdatedAt, RepoUrl: p.RepoURL, LedgerEnabled: p.LedgerEnabled,
 	}
 	for _, l := range p.Locations {
 		loc := &circusv1.Project_Location{Device: l.DeviceName, Path: l.Path, DeviceRevoked: l.DeviceRevoked}
@@ -187,7 +187,7 @@ func (s *Service) UpdateProject(ctx context.Context, req *connect.Request[circus
 	if err := projectID(m.GetProjectId()); err != nil {
 		return nil, err
 	}
-	patch := store.ProjectPatch{UpdatedAt: s.now().UnixMilli()}
+	patch := store.ProjectPatch{UpdatedAt: s.now().UnixMilli(), LedgerEnabled: m.LedgerEnabled}
 	if m.Name != nil {
 		name, problem := checkName(m.GetName())
 		if problem != "" {

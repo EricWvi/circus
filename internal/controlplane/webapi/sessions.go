@@ -393,7 +393,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		if err != nil {
 			return err
 		}
-		if res.Created && s.snapshots != nil {
+		if res.Created && p.LedgerEnabled && s.snapshots != nil {
 			// The session's ledger snapshot starts from the main line's
 			// head; the first turn waits until it is ready or failed.
 			head, err := tx.GetLedgerHead(ctx, p.ID)
@@ -449,10 +449,10 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		return nil, s.sessionError(ctx, "create session", err)
 	}
 	s.workspaceCommitted(workspaceChange)
-	if c := created; c.ID != "" && s.snapshots != nil {
-		s.snapshots.Kick(c.ID)
-	}
 	if c := created; c.ID != "" {
+		if s.snapshots != nil && out.GetLedger() != nil {
+			s.snapshots.Kick(c.ID)
+		}
 		s.logger.LogAttrs(ctx, slog.LevelInfo, "session created", slog.String("session_id", c.ID), slog.String("user_id", c.UserID),
 			slog.String("project_id", c.ProjectID), slog.String("device_id", c.DefaultDeviceID), slog.String("pinned_worker_id", c.PinnedWorkerID),
 			slog.Bool("local", c.Local), slog.String("effort", c.Effort))

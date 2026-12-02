@@ -28,7 +28,10 @@ func withSnapshots(cfg *webapi.Config) {
 func readySession(t *testing.T, h *harness, super *client) (*circusv1.Session, store.SessionLedger) {
 	t.Helper()
 	ctx := t.Context()
-	_, sess := sessionSetup(t, h, super)
+	h.device(t, "d1", "box", "linux")
+	p := super.mustCreate(t, "Project", loc("box", "/work"))
+	setProjectLedger(t, super, p.ProjectId, true)
+	sess := super.mustSession(t, p.ProjectId)
 	if sess.GetLedger().GetState() != circusv1.SessionLedgerStatus_STATE_PENDING {
 		t.Fatalf("new session's ledger = %v", sess.GetLedger())
 	}
@@ -71,6 +74,7 @@ func TestSessionLedgerService(t *testing.T) {
 	h, super := newHarness(t, withWorkers, withSnapshots)
 	ctx := t.Context()
 	sess, l := readySession(t, h, super)
+	setProjectLedger(t, super, sess.ProjectId, false)
 	api := circusv1connect.NewLedgerServiceClient(super.http, h.server.URL)
 	got, err := api.GetSessionLedger(ctx, connect.NewRequest(&circusv1.GetSessionLedgerRequest{SessionId: sess.SessionId}))
 	if err != nil {
@@ -148,6 +152,31 @@ func TestSessionLedgerService(t *testing.T) {
 	}
 	if r, err := h.st.GetLedgerSnapshotRemoval(ctx, sess.SessionId); err != nil || r.DeviceID != "d1" {
 		t.Fatalf("removal = %+v, %v", r, err)
+	}
+}
+
+func TestMergeSessionLedgerWhileOff(t *testing.T) {
+	h, owner := newHarness(t, withWorkers, withSnapshots)
+	ctx := t.Context()
+	sess, l := readySession(t, h, owner)
+	api := circusv1connect.NewLedgerServiceClient(owner.http, h.server.URL)
+	setProjectLedger(t, owner, sess.ProjectId, false)
+
+	integrator := h.worker(t, h.owner.ID, "integrator", true)
+	_, err := integrator.GetChangeset(ctx, connect.NewRequest(&circusv1.GetChangesetRequest{ChangesetId: l.ChangesetID}))
+	wantLedgerOff(t, err)
+	merged, err := api.MergeSessionLedger(ctx, connect.NewRequest(&circusv1.MergeSessionLedgerRequest{
+		SessionId: sess.SessionId, ExpectedChangesetId: l.ChangesetID,
+	}))
+	if err != nil || merged.Msg.GetChangeset().GetState() != circusv1.Changeset_STATE_MERGED {
+		t.Fatalf("merge after disabling Ledger = %v, %v", merged, err)
+	}
+	_, err = api.GetLedger(ctx, connect.NewRequest(&circusv1.GetLedgerRequest{ProjectId: sess.ProjectId}))
+	wantLedgerOff(t, err)
+	setProjectLedger(t, owner, sess.ProjectId, true)
+	got, err := api.GetDecision(ctx, connect.NewRequest(&circusv1.GetDecisionRequest{ProjectId: sess.ProjectId}))
+	if err != nil || got.Msg.GetDecision().GetTitle() != "Backups" {
+		t.Fatalf("decision merged while Ledger was off = %v, %v", got, err)
 	}
 }
 

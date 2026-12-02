@@ -423,8 +423,15 @@ func (c *ledgerCLI) export(ctx context.Context, project, dir string) error {
 		}
 	}
 	if err != nil {
+		refused := connect.CodeOf(err) == connect.CodeFailedPrecondition
+		if refused {
+			err = c.fail(err)
+		}
 		if rmErr := snapshot.RemoveAllAt(pfd, tmp); rmErr != nil {
 			return fmt.Errorf("%w\n%s was not created; removing the temporary directory %s failed: %w", err, dir, filepath.Join(parent, tmp), rmErr)
+		}
+		if refused {
+			return err
 		}
 		return fmt.Errorf("%w\n%s was not created", err, dir)
 	}
@@ -475,6 +482,10 @@ func (c *ledgerCLI) writeExport(ctx context.Context, d *os.File, project string,
 	for first := true; ; first = false {
 		page, err := c.api.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, Commit: commit, PageToken: token}))
 		if err != nil {
+			// Let export clean up and report the refusal as sent.
+			if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+				return "", err
+			}
 			return "", c.fail(err)
 		}
 		read := page.Msg.GetCommit()

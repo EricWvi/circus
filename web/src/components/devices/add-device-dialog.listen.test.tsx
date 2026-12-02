@@ -155,6 +155,50 @@ describe("the add device dialog in listen mode", () => {
     expect(ports().map((p) => p.value)).toEqual(["9000", "9001"])
   })
 
+  it("listens on this machine only when asked, for each role and port, leaving the addresses as they are", async () => {
+    await renderPage({ version: () => Promise.resolve("v0.3.0") })
+    await openListen()
+    const localOnly = () => dialog().getByRole("checkbox", { name: "Listen on this machine only (127.0.0.1)" })
+    expect(localOnly().getAttribute("aria-checked")).toBe("false")
+    // No description of its own.
+    expect(localOnly().getAttribute("aria-describedby")).toBeNull()
+    expect(localOnly().closest("label")!.textContent).toBe("Listen on this machine only (127.0.0.1)")
+    expect(command()!.split("\n").at(-2)).toBe("  ~/.local/bin/circus join --listen --role daemon &&")
+
+    const portHint = () => dialog().getByRole("textbox", { name: "Listen port" }).getAttribute("aria-describedby")!
+    expect(document.getElementById(portHint())!.textContent).toBe("The port circus listens on, on all of the machine's network interfaces.")
+
+    fireEvent.click(localOnly())
+    expect(localOnly().getAttribute("aria-checked")).toBe("true")
+    expect(command()!.split("\n").at(-2)).toBe("  ~/.local/bin/circus join --listen --role daemon --daemon-listen 127.0.0.1:28286 &&")
+    // The port's hint says where it listens now.
+    expect(document.getElementById(portHint())!.textContent).toBe("The port circus listens on, on 127.0.0.1 only.")
+    type(dialog().getByRole("textbox", { name: "Listen port" }), "9000")
+    expect(command()!.split("\n").at(-2)).toBe("  ~/.local/bin/circus join --listen --role daemon --daemon-listen 127.0.0.1:9000 &&")
+    // The address the server dials isn't changed by it.
+    expect([hosts()[0].value, ports()[0].value]).toEqual(["", "9000"])
+
+    fireEvent.click(roleChoice().getByRole("radio", { name: /^Worker/ }))
+    expect(localOnly().getAttribute("aria-checked")).toBe("true")
+    expect(command()!.split("\n").at(-2)).toBe("  ~/.local/bin/circus join --listen --role worker --worker-listen 127.0.0.1:28287 &&")
+    type(dialog().getByRole("textbox", { name: "Listen port" }), "9001")
+    expect(command()!.split("\n").at(-2)).toBe("  ~/.local/bin/circus join --listen --role worker --worker-listen 127.0.0.1:9001 &&")
+
+    fireEvent.click(roleChoice().getByRole("radio", { name: /^Both/ }))
+    expect(command()!.split("\n").at(-3)).toBe(
+      "  ~/.local/bin/circus join --listen --role both --daemon-listen 127.0.0.1:9000 --worker-listen 127.0.0.1:9001 &&",
+    )
+    type(dialog().getByRole("textbox", { name: "Device listen port" }), "28286")
+    type(dialog().getByRole("textbox", { name: "Worker listen port" }), "28287")
+    expect(command()!.split("\n").at(-3)).toBe(
+      "  ~/.local/bin/circus join --listen --role both --daemon-listen 127.0.0.1:28286 --worker-listen 127.0.0.1:28287 &&",
+    )
+    expect(ports().map((p) => p.value)).toEqual(["28286", "28287"])
+
+    fireEvent.click(localOnly())
+    expect(command()!.split("\n").at(-3)).toBe("  ~/.local/bin/circus join --listen --role both &&")
+  })
+
   it("shows the development command, without a platform, for a development server", async () => {
     await renderPage()
     await openListen()
@@ -547,6 +591,19 @@ describe("the add device dialog in listen mode", () => {
       expect([hosts()[0].value, ports()[0].value]).toEqual(["nas.example.com", ""])
     })
 
+    it("starts with every interface, even after an earlier dialog listened on this machine only", async () => {
+      await renderPage({ version: () => Promise.resolve("v0.3.0") })
+      await openListen()
+      fireEvent.click(dialog().getByRole("checkbox", { name: "Listen on this machine only (127.0.0.1)" }))
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+      await advance(500)
+      await openRejoin("lab-nas", "device")
+      expect(dialog().getByRole("checkbox", { name: "Listen on this machine only (127.0.0.1)" }).getAttribute("aria-checked")).toBe("false")
+      expect(command()!.split("\n").at(-2)).toBe("  ~/.local/bin/circus join --listen --role daemon --force &&")
+      fireEvent.click(dialog().getByRole("checkbox", { name: "Listen on this machine only (127.0.0.1)" }))
+      expect(command()!.split("\n").at(-2)).toBe("  ~/.local/bin/circus join --listen --role daemon --daemon-listen 127.0.0.1:28286 --force &&")
+    })
+
     it("rejoins a worker as a worker", async () => {
       const { requests } = await renderPage()
       await openRejoin("lab-nas", "worker")
@@ -590,6 +647,8 @@ describe("the add device dialog in listen mode", () => {
     await advance(10)
     expect(dialog().getByText("在机器上运行")).toBeTruthy()
     expect(dialog().getByRole("textbox", { name: "监听端口" })).toBeTruthy()
+    fireEvent.click(dialog().getByRole("checkbox", { name: "只监听本机（127.0.0.1）" }))
+    expect(command()).toBe(" task cli -- join --listen --role daemon --daemon-listen 127.0.0.1:28286 &&\n  task cli -- daemon")
     type(dialog().getByRole("textbox", { name: "主机" }), "refused.lan")
     type(dialog().getByRole("textbox", { name: "配对令牌" }), TOKEN)
     fireEvent.click(dialog().getByRole("button", { name: "连接" }))

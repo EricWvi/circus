@@ -332,6 +332,46 @@ describe("the drawer", () => {
   })
 })
 
+describe("a session whose project turned the Ledger off since", () => {
+  it("keeps its own Ledger, merges it, and shows decision numbers as plain text without reading the project's Ledger", async () => {
+    const state = seedState()
+    state.projects.find((p) => p.projectId === "circus")!.ledgerEnabled = false
+    const reads: string[] = []
+    const record = <A extends unknown[], R>(name: string, call: (...args: A) => R) => (...args: A): R => {
+      reads.push(name)
+      return call(...args)
+    }
+    await renderSession("/p/circus/s/web-vite", {
+      state,
+      wrapClient: patch({
+        ledger: (mock) => ({
+          getLedger: record("getLedger", mock.getLedger),
+          getDecision: record("getDecision", mock.getDecision),
+          listDecisionHistory: record("listDecisionHistory", mock.listDecisionHistory),
+        }),
+      }),
+    })
+    expect(entryButton()?.getAttribute("aria-label")).toBe("Ledger: 5 changes")
+    await openDrawer()
+    expect(row("D3").textContent).toContain("D3")
+    expect(within(drawer()).queryAllByRole("link")).toEqual([])
+    // Nothing to preview either.
+    fireEvent.pointerOver(within(row("D3")).getByText("D3"), { pointerType: "mouse" })
+    await advance(500)
+    expect(document.querySelector("[data-slot=decision-preview]")).toBeNull()
+
+    fireEvent.click(within(drawer()).getByRole("button", { name: "Merge Ledger changes" }))
+    await advance(50)
+    const done = within(drawer()).getAllByRole("status").find((s) => s.textContent?.startsWith("Merged."))!
+    expect(done.textContent).toMatch(/^Merged\. New decisions: D\d+$/)
+    expect(within(done).queryByRole("link")).toBeNull()
+    const merged = document.querySelector<HTMLElement>('[data-ledger-event="merged"]')!
+    expect(merged.textContent).toMatch(/^Ledger changes merged: D\d+$/)
+    expect(within(merged).queryByRole("link")).toBeNull()
+    expect(reads).toEqual([])
+  })
+})
+
 describe("merging", () => {
   it("merges the changeset the user saw and shows the numbers it got", async () => {
     const merges: { expectedChangesetId: string }[] = []

@@ -11,7 +11,9 @@ const PENDING = { kind: "pending" } as const
 /**
  * Resolves the references of one body in O(1) each: the projects by exact
  * name, and the decision numbers of this project's ledger and of the other
- * projects the body names (each ledger read once, as a set).
+ * projects the body names (each ledger read once, as a set). A reference
+ * into a project whose Ledger is off stays plain text, and its ledger is
+ * never read.
  */
 export function useRefResolver(body: string): RefResolver {
   const { t, i18n } = useTranslation()
@@ -20,10 +22,13 @@ export function useRefResolver(body: string): RefResolver {
 
   const byName = useMemo(() => new Map(projects.data?.map((p) => [p.name, p.projectId]) ?? []), [projects.data])
   // The ledgers to read: this project's, and those of projects the body
-  // names as "<name>#D" (a cheap scan; a name only seen in code costs a read).
+  // names as "<name>#D" (a cheap scan; a name only seen in code costs a
+  // read), as long as they keep one.
   const ids = useMemo(() => {
-    const others = (projects.data ?? []).filter((p) => p.projectId !== current && body.includes(`${p.name}#D`))
-    return [...(current === null ? [] : [current]), ...others.map((p) => p.projectId)]
+    const on = (projects.data ?? []).filter((p) => p.ledgerEnabled)
+    const others = on.filter((p) => p.projectId !== current && body.includes(`${p.name}#D`))
+    const own = current !== null && on.some((p) => p.projectId === current) ? [current] : []
+    return [...own, ...others.map((p) => p.projectId)]
   }, [projects.data, current, body])
   const numbers = useLedgerNumbers(ids)
 
@@ -36,7 +41,10 @@ export function useRefResolver(body: string): RefResolver {
         if (projectId === undefined) {
           return { kind: "missing", title: t("ledger.unknownProject", { name: project ?? "" }) }
         }
-        const known = numbers[index.get(projectId) ?? -1]
+        // Not read: the project's Ledger is off.
+        const i = index.get(projectId)
+        if (i === undefined) return PENDING
+        const known = numbers[i]
         if (known === undefined) return PENDING
         if (known !== "failed" && !known.has(number)) {
           return { kind: "missing", title: t("ledger.unknownDecision", { ref: `D${number}` }) }

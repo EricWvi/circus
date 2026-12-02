@@ -25,11 +25,66 @@ import (
 
 func createLedgerProject(t *testing.T, owner *client) string {
 	t.Helper()
-	result, err := owner.projects.CreateProject(t.Context(), connect.NewRequest(&circusv1.CreateProjectRequest{Name: "Ledger"}))
+	p := owner.mustCreate(t, "Ledger")
+	setProjectLedger(t, owner, p.ProjectId, true)
+	return p.ProjectId
+}
+
+func setProjectLedger(t *testing.T, owner *client, id string, enabled bool) {
+	t.Helper()
+	_, err := owner.projects.UpdateProject(t.Context(), connect.NewRequest(&circusv1.UpdateProjectRequest{
+		ProjectId: id, LedgerEnabled: &enabled,
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return result.Msg.GetProject().GetProjectId()
+}
+
+func wantLedgerOff(t *testing.T, err error) {
+	t.Helper()
+	var ce *connect.Error
+	if !errors.As(err, &ce) || ce.Code() != connect.CodeFailedPrecondition || ce.Message() != "the Ledger is off for this project" {
+		t.Fatalf("expected disabled Ledger refusal, got %v", err)
+	}
+}
+
+func TestProjectLedgerReadsWhileOff(t *testing.T) {
+	h, owner := newHarness(t)
+	ctx := t.Context()
+	id := createLedgerProject(t, owner)
+	head := ledgerCommit(t, h, id, []ledger.Decision{{Title: "Keep settings", Body: []byte("Keep them.\n")}}, "Seed", "")
+	api := circusv1connect.NewLedgerServiceClient(owner.http, h.server.URL)
+	list := &circusv1.GetLedgerRequest{ProjectId: id}
+	read := &circusv1.GetDecisionRequest{ProjectId: id}
+	history := &circusv1.ListDecisionHistoryRequest{ProjectId: id}
+
+	setProjectLedger(t, owner, id, false)
+	t.Run("ledger", func(t *testing.T) {
+		_, err := api.GetLedger(ctx, connect.NewRequest(list))
+		wantLedgerOff(t, err)
+	})
+	t.Run("decision", func(t *testing.T) {
+		_, err := api.GetDecision(ctx, connect.NewRequest(read))
+		wantLedgerOff(t, err)
+	})
+	t.Run("history", func(t *testing.T) {
+		_, err := api.ListDecisionHistory(ctx, connect.NewRequest(history))
+		wantLedgerOff(t, err)
+	})
+
+	setProjectLedger(t, owner, id, true)
+	got, err := api.GetLedger(ctx, connect.NewRequest(list))
+	if err != nil || got.Msg.GetHeadCommit() != head || len(got.Msg.GetEntries()) != 1 {
+		t.Fatalf("re-enabled ledger = %v, %v", got, err)
+	}
+	decision, err := api.GetDecision(ctx, connect.NewRequest(read))
+	if err != nil || decision.Msg.GetDecision().GetBody() != "Keep them.\n" {
+		t.Fatalf("re-enabled decision = %v, %v", decision, err)
+	}
+	versions, err := api.ListDecisionHistory(ctx, connect.NewRequest(history))
+	if err != nil || len(versions.Msg.GetVersions()) != 1 || versions.Msg.GetVersions()[0].GetCommit() != head {
+		t.Fatalf("re-enabled history = %v, %v", versions, err)
+	}
 }
 
 func ledgerCommit(t *testing.T, h *harness, project string, decisions []ledger.Decision, message, code string) string {

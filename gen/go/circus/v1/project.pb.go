@@ -98,7 +98,16 @@ type Project struct {
 	// https://host/path, http://host/path, ssh://[user@]host[:port]/path,
 	// git://host/path, file:///abs/path, or scp-like user@host:path. Stored
 	// as given otherwise (not rewritten).
-	RepoUrl       string `protobuf:"bytes,7,opt,name=repo_url,json=repoUrl,proto3" json:"repo_url,omitempty"`
+	RepoUrl string `protobuf:"bytes,7,opt,name=repo_url,json=repoUrl,proto3" json:"repo_url,omitempty"`
+	// The project keeps a Ledger (decision record): new sessions get a
+	// session ledger and the Ledger prompt, and the Ledger can be read and
+	// changed. Off for new projects; turned on in the project's settings.
+	// Turning it off keeps the Ledger's data (shown again when turned back
+	// on) and leaves existing sessions' session ledgers as they are; only
+	// sessions created afterwards follow it. While off, project-level
+	// Ledger reads and the LedgerChangesetService fail with
+	// FAILED_PRECONDITION ("the Ledger is off for this project").
+	LedgerEnabled bool `protobuf:"varint,9,opt,name=ledger_enabled,json=ledgerEnabled,proto3" json:"ledger_enabled,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -180,6 +189,13 @@ func (x *Project) GetRepoUrl() string {
 		return x.RepoUrl
 	}
 	return ""
+}
+
+func (x *Project) GetLedgerEnabled() bool {
+	if x != nil {
+		return x.LedgerEnabled
+	}
+	return false
 }
 
 type CreateProjectRequest struct {
@@ -468,6 +484,10 @@ type UpdateProjectRequest struct {
 	LastUsedLocation *uint32 `protobuf:"varint,4,opt,name=last_used_location,json=lastUsedLocation,proto3,oneof" json:"last_used_location,omitempty"`
 	// Replaces the repository URL when set; "" clears it.
 	RepoUrl *string `protobuf:"bytes,5,opt,name=repo_url,json=repoUrl,proto3,oneof" json:"repo_url,omitempty"`
+	// Turns the project's Ledger on or off when set (see
+	// Project.ledger_enabled). Like last_used_location, it is not guarded by
+	// expected_updated_at_unix_ms and does not move updated_at_unix_ms.
+	LedgerEnabled *bool `protobuf:"varint,8,opt,name=ledger_enabled,json=ledgerEnabled,proto3,oneof" json:"ledger_enabled,omitempty"`
 	// When set, and name, locations or repo_url is set,
 	// the update applies only if the project's updated_at_unix_ms still
 	// equals this value (the version the caller read, such as an edit form
@@ -549,6 +569,13 @@ func (x *UpdateProjectRequest) GetRepoUrl() string {
 		return *x.RepoUrl
 	}
 	return ""
+}
+
+func (x *UpdateProjectRequest) GetLedgerEnabled() bool {
+	if x != nil && x.LedgerEnabled != nil {
+		return *x.LedgerEnabled
+	}
+	return false
 }
 
 func (x *UpdateProjectRequest) GetExpectedUpdatedAtUnixMs() int64 {
@@ -927,7 +954,7 @@ var File_circus_v1_project_proto protoreflect.FileDescriptor
 
 const file_circus_v1_project_proto_rawDesc = "" +
 	"\n" +
-	"\x17circus/v1/project.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\x1a\x19circus/v1/workspace.proto\"\xf6\x03\n" +
+	"\x17circus/v1/project.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\x1a\x19circus/v1/workspace.proto\"\x9d\x04\n" +
 	"\aProject\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
@@ -936,7 +963,8 @@ const file_circus_v1_project_proto_rawDesc = "" +
 	"\x12last_used_location\x18\x04 \x01(\rR\x10lastUsedLocation\x12+\n" +
 	"\x12created_at_unix_ms\x18\x05 \x01(\x03R\x0fcreatedAtUnixMs\x12+\n" +
 	"\x12updated_at_unix_ms\x18\x06 \x01(\x03R\x0fupdatedAtUnixMs\x12\x19\n" +
-	"\brepo_url\x18\a \x01(\tR\arepoUrl\x1a\xbe\x01\n" +
+	"\brepo_url\x18\a \x01(\tR\arepoUrl\x12%\n" +
+	"\x0eledger_enabled\x18\t \x01(\bR\rledgerEnabled\x1a\xbe\x01\n" +
 	"\bLocation\x12\x16\n" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12%\n" +
@@ -956,20 +984,22 @@ const file_circus_v1_project_proto_rawDesc = "" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"B\n" +
 	"\x12GetProjectResponse\x12,\n" +
-	"\aproject\x18\x01 \x01(\v2\x12.circus.v1.ProjectR\aproject\"\xe3\x03\n" +
+	"\aproject\x18\x01 \x01(\v2\x12.circus.v1.ProjectR\aproject\"\xa2\x04\n" +
 	"\x14UpdateProjectRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12J\n" +
 	"\tlocations\x18\x03 \x01(\v2,.circus.v1.UpdateProjectRequest.LocationListR\tlocations\x121\n" +
 	"\x12last_used_location\x18\x04 \x01(\rH\x01R\x10lastUsedLocation\x88\x01\x01\x12\x1e\n" +
-	"\brepo_url\x18\x05 \x01(\tH\x02R\arepoUrl\x88\x01\x01\x12A\n" +
-	"\x1bexpected_updated_at_unix_ms\x18\x06 \x01(\x03H\x03R\x17expectedUpdatedAtUnixMs\x88\x01\x01\x1aI\n" +
+	"\brepo_url\x18\x05 \x01(\tH\x02R\arepoUrl\x88\x01\x01\x12*\n" +
+	"\x0eledger_enabled\x18\b \x01(\bH\x03R\rledgerEnabled\x88\x01\x01\x12A\n" +
+	"\x1bexpected_updated_at_unix_ms\x18\x06 \x01(\x03H\x04R\x17expectedUpdatedAtUnixMs\x88\x01\x01\x1aI\n" +
 	"\fLocationList\x129\n" +
 	"\tlocations\x18\x01 \x03(\v2\x1b.circus.v1.Project.LocationR\tlocationsB\a\n" +
 	"\x05_nameB\x15\n" +
 	"\x13_last_used_locationB\v\n" +
-	"\t_repo_urlB\x1e\n" +
+	"\t_repo_urlB\x11\n" +
+	"\x0f_ledger_enabledB\x1e\n" +
 	"\x1c_expected_updated_at_unix_msJ\x04\b\a\x10\bR\x13default_provider_id\"E\n" +
 	"\x15UpdateProjectResponse\x12,\n" +
 	"\aproject\x18\x01 \x01(\v2\x12.circus.v1.ProjectR\aproject\"g\n" +

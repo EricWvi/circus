@@ -191,9 +191,11 @@ export function enrollCommand({
 /**
  * The shell command that sets up a machine in listen mode (setupChain):
  * `join --listen` with the role, a listen port only where it differs from
- * the role's default, and `--force` for a rejoin (the machine still holds
- * the credential it replaces). The join needs no link and no network, and
- * prints the pairing token for the Web; the name is given in the Web.
+ * the role's default (on every interface), or for each role's port at
+ * 127.0.0.1 with `localOnly`, default or not, and `--force` for a rejoin
+ * (the machine still holds the credential it replaces). The join needs no
+ * link and no network, and prints the pairing token for the Web; the name
+ * is given in the Web.
  */
 export function listenCommand({
   role,
@@ -201,6 +203,7 @@ export function listenCommand({
   platform,
   daemonPort = DEFAULT_LISTEN_PORTS.daemon,
   workerPort = DEFAULT_LISTEN_PORTS.worker,
+  localOnly = false,
   force = false,
 }: {
   role: EnrollRole
@@ -210,12 +213,18 @@ export function listenCommand({
   daemonPort?: number
   /** The worker's listen port, for roles worker and both. */
   workerPort?: number
+  /** Listen on 127.0.0.1 only, not on every interface. */
+  localOnly?: boolean
   /** `join --force`, for a rejoin. */
   force?: boolean
 }): string {
   const flags = [`--role ${role}`]
-  if (role !== "worker" && daemonPort !== DEFAULT_LISTEN_PORTS.daemon) flags.push(`--daemon-listen ${daemonPort}`)
-  if (role !== "daemon" && workerPort !== DEFAULT_LISTEN_PORTS.worker) flags.push(`--worker-listen ${workerPort}`)
+  const listen = (flag: string, port: number, defaultPort: number) => {
+    if (localOnly) flags.push(`${flag} 127.0.0.1:${port}`)
+    else if (port !== defaultPort) flags.push(`${flag} ${port}`)
+  }
+  if (role !== "worker") listen("--daemon-listen", daemonPort, DEFAULT_LISTEN_PORTS.daemon)
+  if (role !== "daemon") listen("--worker-listen", workerPort, DEFAULT_LISTEN_PORTS.worker)
   if (force) flags.push("--force")
   return setupChain({ role, serverVersion, platform, join: (circus) => `${circus} join --listen ${flags.join(" ")}` })
 }

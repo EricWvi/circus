@@ -71,6 +71,17 @@ afterEach(async () => {
   await i18n.changeLanguage("en")
 })
 
+describe("the Ledger link", () => {
+  it("is there while the project keeps a Ledger, and gone while it is off", async () => {
+    await renderProject("circus", seedState())
+    expect(screen.getByRole("link", { name: "Ledger" }).getAttribute("href")).toBe("/p/circus/ledger")
+    cleanup()
+    await renderProject("circus", withCircus((p) => (p.ledgerEnabled = false)))
+    expect(screen.queryByRole("link", { name: "Ledger" })).toBeNull()
+    expect(screen.getByRole("link", { name: "Project settings" })).toBeTruthy()
+  })
+})
+
 describe("a project without a usable location", () => {
   it("can't start a session and links to the settings to add one", async () => {
     const { router } = await renderProject(

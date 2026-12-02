@@ -180,6 +180,12 @@ export interface Project {
   locations: ProjectLocation[]
   /** Index into `locations`; the default for new sessions. 0 while there are none. */
   lastUsedLocation: number
+  /**
+   * The project keeps a Ledger: new sessions get a session ledger, and the
+   * Ledger can be read. Off, the project-level Ledger reads fail with
+   * `failed_precondition`; sessions created while it was on keep theirs.
+   */
+  ledgerEnabled: boolean
   createdAtUnixMs: number
   updatedAtUnixMs: ProjectVersion
 }
@@ -197,7 +203,8 @@ export interface ProjectService {
    * Changes the fields that are set. With `expectedUpdatedAt`, a change of
    * the name, the locations or the repository URL applies only if the
    * project is still at that version, and fails with `aborted` otherwise.
-   * Setting only `lastUsedLocation` is never refused that way.
+   * Setting only `lastUsedLocation` or `ledgerEnabled` is never refused
+   * that way, and neither moves the version.
    */
   updateProject(req: {
     projectId: string
@@ -207,6 +214,8 @@ export interface ProjectService {
     /** "" clears it. */
     repoUrl?: string
     lastUsedLocation?: number
+    /** Turns the project's Ledger on or off. */
+    ledgerEnabled?: boolean
     expectedUpdatedAt?: ProjectVersion
   }): Promise<Project>
   /**

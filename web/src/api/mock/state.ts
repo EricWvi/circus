@@ -64,6 +64,8 @@ export interface MockProject {
    */
   locations: MockLocation[]
   lastUsedLocation: number
+  /** The project keeps a Ledger: on for the demo projects, off for new ones. */
+  ledgerEnabled: boolean
   createdAtUnixMs: number
   /** Moves forward whenever the name, the locations or the repository URL change. */
   updatedAtUnixMs: number
@@ -192,6 +194,7 @@ export function seedState(now: number = Date.now()): MockState {
       name: p.name,
       locations: p.locations.map((l) => ({ ...l, deviceId: `device-${l.device}` })),
       lastUsedLocation: Math.max(0, lastUsed),
+      ledgerEnabled: true,
       repoUrl: "",
       createdAtUnixMs: now - (30 - i * 7) * DAY,
       updatedAtUnixMs: now - (30 - i * 7) * DAY,

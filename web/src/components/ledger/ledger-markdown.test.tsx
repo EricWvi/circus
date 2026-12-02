@@ -3,6 +3,8 @@ import { cleanup, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { seedState } from "@/api/mock/state"
+import type { CircusClient } from "@/api/types"
 import { ledgerRehypePlugins, safeHref, sanitize, sanitizeSchema } from "@/lib/ledger-markdown"
 import { advance, renderWithBackend } from "@/test/render"
 
@@ -17,8 +19,24 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** Renders a body as a decision of `circus` (the demo ledger) shows it. */
-async function renderBody(body: string, projectId = "circus") {
+/**
+ * Renders a body as a decision of `circus` (the demo ledger) shows it.
+ * `ledgerOff` names projects whose Ledger is off; the ledgers read are in `reads`.
+ */
+async function renderBody(body: string, projectId = "circus", ledgerOff: string[] = []) {
+  const state = seedState()
+  for (const p of state.projects) if (ledgerOff.includes(p.projectId)) p.ledgerEnabled = false
+  const reads: string[] = []
+  const wrapClient = (client: CircusClient): CircusClient => ({
+    ...client,
+    ledger: {
+      ...client.ledger,
+      getLedger: (req) => {
+        reads.push(req.projectId)
+        return client.ledger.getLedger(req)
+      },
+    },
+  })
   const result = await renderWithBackend(
     <MemoryRouter>
       <LedgerProjectContext.Provider value={projectId}>
@@ -27,10 +45,11 @@ async function renderBody(body: string, projectId = "circus") {
         </div>
       </LedgerProjectContext.Provider>
     </MemoryRouter>,
+    { state, wrapClient },
   )
   // The projects and the ledgers that references resolve against.
   await advance(50)
-  return { ...result, body: screen.getByTestId("body") }
+  return { ...result, body: screen.getByTestId("body"), reads }
 }
 
 describe("rendering an untrusted body", () => {
@@ -146,6 +165,15 @@ describe("references in a body", () => {
     expect(missing.getAttribute("title")).toBe("D99 doesn't exist")
     expect(screen.getByText("palace#D7").closest("a")).toBeNull()
     expect(screen.getByText(/nowhere#D1/).closest("a")).toBeNull()
+  })
+
+  it("stay plain text, unread, into a project whose Ledger is off", async () => {
+    const { body, reads } = await renderBody("Unlike palace#D1, see D4.", "circus", ["palace"])
+    expect([...body.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["D4"])
+    // Not muted as missing either: just text.
+    expect(body.textContent).toBe("Unlike palace#D1, see D4.")
+    expect(body.querySelector("[title]")).toBeNull()
+    expect(reads).toEqual(["circus"])
   })
 
   it("are left alone in code, links and words", async () => {

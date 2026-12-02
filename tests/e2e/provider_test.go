@@ -113,6 +113,7 @@ func newProviderWorld(t *testing.T) *providerWorld {
 	p, err := w.projects.CreateProject(ctx, connect.NewRequest(&pb.CreateProjectRequest{Name: "Providers", Locations: []*pb.Project_Location{{Device: "solo", Path: h.dir}}}))
 	must(t, err)
 	w.project = p.Msg.GetProject().GetProjectId()
+	setLedgerEnabled(t, ctx, w.projects, w.project, true)
 	return w
 }
 

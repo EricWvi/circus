@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/cookiejar"
@@ -41,6 +42,12 @@ func (h *harness) ledgerOpen(extra []string, project string) (string, string) {
 		h.t.Fatalf("open printed %q", out)
 	}
 	return m[1], m[2]
+}
+
+func setLedgerEnabled(t *testing.T, ctx context.Context, projects circusv1connect.ProjectServiceClient, id string, enabled bool) {
+	t.Helper()
+	_, err := projects.UpdateProject(ctx, connect.NewRequest(&circusv1.UpdateProjectRequest{ProjectId: id, LedgerEnabled: &enabled}))
+	must(t, err)
 }
 
 func ledgerDecision(number, title, body string) string {
@@ -83,9 +90,24 @@ func TestLedgerChangesets(t *testing.T) {
 		Email: enrollmentEmail, Password: enrollmentPassword,
 	}))
 	must(t, err)
-	project, err := circusv1connect.NewProjectServiceClient(browser, h.base).CreateProject(ctx, connect.NewRequest(&circusv1.CreateProjectRequest{Name: "Plans"}))
+	projects := circusv1connect.NewProjectServiceClient(browser, h.base)
+	project, err := projects.CreateProject(ctx, connect.NewRequest(&circusv1.CreateProjectRequest{Name: "Plans"}))
 	must(t, err)
 	projectID := project.Msg.GetProject().GetProjectId()
+	wantOff := func(args ...string) {
+		t.Helper()
+		out, errOut := h.ledgerCLI(nil, 1, args...)
+		if out != "" || errOut != "the Ledger is off for this project\n" {
+			t.Fatalf("ledger %v with Ledger off: stdout %q, stderr %q", args, out, errOut)
+		}
+	}
+	wantOff("open", "Plans")
+	wantOff("list", projectID)
+	wantOff("export", "Plans", "--dir", filepath.Join(h.dir, "disabled-export"))
+	if _, err := os.Stat(filepath.Join(filepath.Dir(h.db), "ledger", projectID+".git")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("disabled project's repository: %v", err)
+	}
+	setLedgerEnabled(t, ctx, projects, projectID, true)
 
 	// A second worker, on its own credential, will hold the grant.
 	integratorConfig := filepath.Join(h.dir, "integrator-config")
@@ -212,6 +234,11 @@ func TestLedgerChangesets(t *testing.T) {
 
 	// Discard one, and find it with its reason.
 	dropped, _ := h.ledgerOpen(nil, "Plans")
+	setLedgerEnabled(t, ctx, projects, projectID, false)
+	wantOff("check", dropped)
+	wantOff("merge", dropped)
+	wantOff("discard", dropped, "--reason", "only reading")
+	setLedgerEnabled(t, ctx, projects, projectID, true)
 	h.ledgerCLI(nil, 0, "discard", dropped, "--reason", "only reading")
 	out, _ = h.ledgerCLI(nil, 0, "list", "Plans", "--state", "discarded")
 	if !strings.HasPrefix(out, dropped+"\tdiscarded") || !strings.Contains(out, "reason only reading") {

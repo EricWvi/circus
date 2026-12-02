@@ -76,6 +76,15 @@ message Project {
   string repo_url = 7;
   reserved 8;
   reserved "default_provider_id";
+  // The project keeps a Ledger (decision record): new sessions get a
+  // session ledger and the Ledger prompt, and the Ledger can be read and
+  // changed. Off for new projects; turned on in the project's settings.
+  // Turning it off keeps the Ledger's data (shown again when turned back
+  // on) and leaves existing sessions' session ledgers as they are; only
+  // sessions created afterwards follow it. While off, project-level
+  // Ledger reads and the LedgerChangesetService fail with
+  // FAILED_PRECONDITION ("the Ledger is off for this project").
+  bool ledger_enabled = 9;
 }
 
 message CreateProjectRequest {
@@ -114,6 +123,10 @@ message UpdateProjectRequest {
   optional uint32 last_used_location = 4;
   // Replaces the repository URL when set; "" clears it.
   optional string repo_url = 5;
+  // Turns the project's Ledger on or off when set (see
+  // Project.ledger_enabled). Like last_used_location, it is not guarded by
+  // expected_updated_at_unix_ms and does not move updated_at_unix_ms.
+  optional bool ledger_enabled = 8;
   reserved 7;
   reserved "default_provider_id";
   // When set, and name, locations or repo_url is set,

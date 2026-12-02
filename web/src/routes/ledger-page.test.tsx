@@ -5,7 +5,9 @@ import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
+import { seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient, DecisionVersion } from "@/api/types"
+import { i18n } from "@/i18n/i18n"
 import { fakeCommitId } from "@/mock/ledger"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { advance, renderWithBackend } from "@/test/render"
@@ -14,7 +16,7 @@ import { LEDGER_VIEW_KEY } from "@/components/ledger/ledger-tree"
 
 import { LedgerPage } from "./ledger-page"
 
-async function renderLedger(path: string, wrapClient?: (client: CircusClient) => CircusClient) {
+async function renderLedger(path: string, wrapClient?: (client: CircusClient) => CircusClient, state: MockState = seedState()) {
   const page = (
     <SidebarProvider>
       <LedgerPage />
@@ -24,11 +26,12 @@ async function renderLedger(path: string, wrapClient?: (client: CircusClient) =>
     [
       { path: "/p/:projectId/ledger", element: page },
       { path: "/p/:projectId/ledger/:decision", element: page },
+      { path: "/p/:projectId/settings", element: <h1>Settings</h1> },
       { path: "*", element: <h1>Elsewhere</h1> },
     ],
     { initialEntries: [path] },
   )
-  const result = await renderWithBackend(<RouterProvider router={router} />, { wrapClient })
+  const result = await renderWithBackend(<RouterProvider router={router} />, { state, wrapClient })
   await advance(50)
   return { ...result, router }
 }
@@ -51,10 +54,55 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(Date.parse("2026-11-21T12:00:00Z"))
 })
-afterEach(() => {
+afterEach(async () => {
   cleanup()
   vi.useRealTimers()
   vi.restoreAllMocks()
+  await i18n.changeLanguage("en")
+})
+
+describe("the ledger page of a project with the Ledger off", () => {
+  /** The demo data with circus's Ledger off; the Ledger calls made are in `calls`. */
+  async function renderOff(path: string) {
+    const state = seedState()
+    state.projects.find((p) => p.projectId === "circus")!.ledgerEnabled = false
+    const calls: string[] = []
+    const result = await renderLedger(
+      path,
+      (client) => ({
+        ...client,
+        ledger: {
+          ...client.ledger,
+          getLedger: (req) => (calls.push("getLedger"), client.ledger.getLedger(req)),
+          getDecision: (req) => (calls.push("getDecision"), client.ledger.getDecision(req)),
+          listDecisionHistory: (req) => (calls.push("listDecisionHistory"), client.ledger.listDecisionHistory(req)),
+        },
+      }),
+      state,
+    )
+    return { ...result, calls }
+  }
+
+  it("says so and links to the project settings, reading nothing", async () => {
+    const { router, calls } = await renderOff("/p/circus/ledger")
+    expect(screen.getByRole("heading", { level: 1, name: "Ledger" })).toBeTruthy()
+    expect(screen.getByText("The Ledger is off for this project")).toBeTruthy()
+    expect(screen.getByText("Turn it on in the project settings to keep a record of decisions.")).toBeTruthy()
+    expect(screen.queryByRole("tree")).toBeNull()
+    fireEvent.click(screen.getByRole("link", { name: "Project settings" }))
+    await advance(10)
+    expect(router.state.location.pathname).toBe("/p/circus/settings")
+    expect(calls).toEqual([])
+  })
+
+  it("says the same for a decision's address, in Chinese too", async () => {
+    await i18n.changeLanguage("zh-CN")
+    const { calls } = await renderOff("/p/circus/ledger/D4?view=history")
+    expect(screen.getByText("这个项目没有启用 Ledger")).toBeTruthy()
+    expect(screen.getByText("在项目设置中开启后即可记录决策。")).toBeTruthy()
+    expect(screen.getByRole("link", { name: "项目设置" }).getAttribute("href")).toBe("/p/circus/settings")
+    expect(calls).toEqual([])
+  })
 })
 
 describe("the ledger page", () => {

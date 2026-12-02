@@ -521,6 +521,8 @@ function ListenAdd({ shared }: { shared: Shared }) {
   const listening = listenRoles(role)
   const [initial] = useState(() => initialListen(rejoin))
   const [ports, setPorts] = useState(initial.ports)
+  // Listen on 127.0.0.1 only; changes the command, not the addresses dialed.
+  const [localOnly, setLocalOnly] = useState(false)
   const [addresses, setAddresses] = useState(initial.addresses)
   const [token, setToken] = useState("")
   // Field problems show once Connect was pressed; from then on as typed.
@@ -671,6 +673,7 @@ function ListenAdd({ shared }: { shared: Shared }) {
           platform,
           daemonPort: listenPort("daemon"),
           workerPort: listenPort("worker"),
+          localOnly,
           force: rejoin !== undefined,
         })
   return (
@@ -686,7 +689,15 @@ function ListenAdd({ shared }: { shared: Shared }) {
         showPlatform={devVersion === undefined}
         onSubmit={run}
       />
-      <ListenPorts roles={listening} values={ports} problems={portProblems} onChange={changePort} disabled={anyPaired || busy} />
+      <ListenPorts
+        roles={listening}
+        values={ports}
+        problems={portProblems}
+        onChange={changePort}
+        localOnly={localOnly}
+        onLocalOnlyChange={setLocalOnly}
+        disabled={anyPaired || busy}
+      />
       <Step number={1} title={t("devices.add.stepRun")}>
         <ListenCommand
           command={command}

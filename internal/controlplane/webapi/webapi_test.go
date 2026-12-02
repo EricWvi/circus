@@ -511,6 +511,53 @@ func TestProjectCRUD(t *testing.T) {
 	wantCode(t, err, connect.CodeNotFound)
 }
 
+func TestProjectLedgerSetting(t *testing.T) {
+	_, owner := newHarness(t)
+	ctx := t.Context()
+	p := owner.mustCreate(t, "Plans")
+	if p.GetLedgerEnabled() {
+		t.Fatal("a new project has Ledger enabled")
+	}
+
+	stale := p.GetUpdatedAtUnixMs() - 1
+	wantSetting := func(got *circusv1.Project, err error, enabled bool) {
+		t.Helper()
+		if err != nil || got.GetLedgerEnabled() != enabled || got.GetUpdatedAtUnixMs() != p.GetUpdatedAtUnixMs() {
+			t.Fatalf("project = %v, %v, want Ledger enabled %t and original update time", got, err, enabled)
+		}
+	}
+	got, err := owner.update(t, &circusv1.UpdateProjectRequest{
+		ProjectId: p.ProjectId, LedgerEnabled: new(true), ExpectedUpdatedAtUnixMs: &stale,
+	})
+	wantSetting(got, err, true)
+	read, err := owner.projects.GetProject(ctx, connect.NewRequest(&circusv1.GetProjectRequest{ProjectId: p.ProjectId}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSetting(read.Msg.GetProject(), nil, true)
+	wantSetting(owner.list(t)[0], nil, true)
+
+	got, err = owner.update(t, &circusv1.UpdateProjectRequest{ProjectId: p.ProjectId, LastUsedLocation: new(uint32(0))})
+	wantSetting(got, err, true)
+	_, err = owner.update(t, &circusv1.UpdateProjectRequest{
+		ProjectId: p.ProjectId, Name: new("Renamed"), LedgerEnabled: new(false), ExpectedUpdatedAtUnixMs: &stale,
+	})
+	wantCode(t, err, connect.CodeAborted)
+	wantSetting(owner.list(t)[0], nil, true)
+
+	got, err = owner.update(t, &circusv1.UpdateProjectRequest{
+		ProjectId: p.ProjectId, LedgerEnabled: new(false), ExpectedUpdatedAtUnixMs: &stale,
+	})
+	wantSetting(got, err, false)
+
+	updated, err := owner.update(t, &circusv1.UpdateProjectRequest{
+		ProjectId: p.ProjectId, Name: new("Renamed"), LedgerEnabled: new(true), ExpectedUpdatedAtUnixMs: &p.UpdatedAtUnixMs,
+	})
+	if err != nil || !updated.GetLedgerEnabled() || updated.GetName() != "Renamed" || updated.GetUpdatedAtUnixMs() <= p.GetUpdatedAtUnixMs() {
+		t.Fatalf("project after renaming and enabling Ledger = %v, %v", updated, err)
+	}
+}
+
 func TestLastUsedFollowsLocation(t *testing.T) {
 	h, super := newHarness(t)
 	h.device(t, "d1", "mbp", "darwin")
