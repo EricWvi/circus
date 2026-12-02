@@ -13,17 +13,11 @@ import (
 	"github.com/EricWvi/circus/internal/daemon/workspace"
 )
 
-// foregroundTimers is what a prepare call arms on the fake clock: the
-// preparation fallback, then the execution deadline and its fallback.
-const foregroundTimers = 3
-
 // toBackground starts a gated clone of url and lets its 2-minute deadline
 // pass; it returns the job ID.
 func (f *fixture) toBackground(path, url string) string {
 	f.t.Helper()
-	before := f.clock.Waiters()
-	id := f.submit(f.prepareCall(path, url, ""))
-	f.armed(before, foregroundTimers)
+	id := f.submitTimed(f.prepareCall(path, url, ""))
 	f.started(1)
 	f.clock.Advance(2 * time.Minute)
 	r := f.wait(id).GetPrepareWorkspace()
@@ -40,10 +34,7 @@ func (f *fixture) toBackground(path, url string) string {
 // resume submits a resume call and returns its ID once its deadline is armed.
 func (f *fixture) resume(path, url, jobID string) string {
 	f.t.Helper()
-	before := f.clock.Waiters()
-	id := f.submit(f.prepareCall(path, url, jobID))
-	f.armed(before, foregroundTimers)
-	return id
+	return f.submitTimed(f.prepareCall(path, url, jobID))
 }
 
 func (f *fixture) jobEnded(id string) jobs.Info {
@@ -202,10 +193,8 @@ func TestConcurrencyLimit(t *testing.T) {
 	f := newFixture(t)
 	url := f.bareRepo("one")
 	f.gate()
-	before := f.clock.Waiters()
-	first := f.submit(f.prepareCall(request, url, ""))
-	second := f.submit(f.prepareCall(request+"-2", url, ""))
-	f.armed(before, 2*foregroundTimers)
+	first := f.submitTimed(f.prepareCall(request, url, ""))
+	second := f.submitTimed(f.prepareCall(request+"-2", url, ""))
 	f.started(2)
 	expectFailed(t, f.prepareNow(request+"-3", url), busy)
 	f.clock.Advance(2 * time.Minute)

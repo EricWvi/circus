@@ -50,6 +50,33 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+// fixtureClock observes the dispatcher's absolute timers. Retention sweeps
+// and background lifetimes use After and cannot satisfy these notifications.
+type fixtureClock struct {
+	*clock.Fake
+	mu            sync.Mutex
+	notifications map[time.Time]chan struct{}
+}
+
+func (c *fixtureClock) notifyAt(at time.Time) <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	armed := make(chan struct{})
+	c.notifications[at] = armed
+	return armed
+}
+
+func (c *fixtureClock) Until(at time.Time) <-chan time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	timer := c.Fake.Until(at)
+	if armed := c.notifications[at]; armed != nil {
+		delete(c.notifications, at)
+		close(armed)
+	}
+	return timer
+}
+
 // fixture is a dispatcher with both workspace tools on a fake clock, a
 // private home and a git wrapper that the test controls through files in
 // ctl: "gate" holds clones until "release" exists, "nospace" and "echo"
@@ -63,7 +90,7 @@ type fixture struct {
 	ctl      string
 	realGit  string
 	gitEnv   []string
-	clock    *clock.Fake
+	clock    *fixtureClock
 	jobs     *jobs.Manager
 	prepare  *workspace.Prepare
 	d        *daemon.Dispatcher
@@ -82,7 +109,8 @@ func newFixture(t *testing.T, configure ...func(*workspace.Options)) *fixture {
 		t.Fatal(err)
 	}
 	leakcheck.Track(t, root)
-	f := &fixture{t: t, root: root, home: filepath.Join(root, "home"), ctl: filepath.Join(root, "ctl"), realGit: realGit, clock: clock.New(), logs: &syncBuffer{}}
+	clk := &fixtureClock{Fake: clock.New(), notifications: make(map[time.Time]chan struct{})}
+	f := &fixture{t: t, root: root, home: filepath.Join(root, "home"), ctl: filepath.Join(root, "ctl"), realGit: realGit, clock: clk, logs: &syncBuffer{}}
 	f.projects = filepath.Join(f.home, "circus", "projects")
 	for _, dir := range []string{f.home, f.ctl, filepath.Join(root, "bin")} {
 		mustMkdir(t, dir)
@@ -208,6 +236,22 @@ func (f *fixture) submit(call *circusv1.DeviceCall) string {
 	return call.CallId
 }
 
+// submitTimed waits for the dispatcher's execution fallback, which it arms
+// after the execution deadline. Submit these calls one at a time so that
+// calls with the same timeout cannot register the same timer concurrently.
+func (f *fixture) submitTimed(call *circusv1.DeviceCall) string {
+	f.t.Helper()
+	fallback := f.clock.Now().Add(time.Duration(call.TimeoutMs)*time.Millisecond + daemon.AbandonGrace)
+	armed := f.clock.notifyAt(fallback)
+	id := f.submit(call)
+	select {
+	case <-armed:
+	case <-time.After(20 * time.Second):
+		f.t.Fatalf("timed out waiting for %s to arm its execution timers", id)
+	}
+	return id
+}
+
 func (f *fixture) wait(id string) *circusv1.DeviceResult {
 	f.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -290,13 +334,6 @@ func (f *fixture) started(n int) {
 
 func (f *fixture) gate()    { mustWrite(f.t, filepath.Join(f.ctl, "gate"), "") }
 func (f *fixture) release() { mustWrite(f.t, filepath.Join(f.ctl, "release"), "") }
-
-// armed waits until the fake clock has want more timers than before,
-// i.e. a submitted call has started its execution timer.
-func (f *fixture) armed(before, want int) {
-	f.t.Helper()
-	eventually(f.t, "the call's timers", func() bool { return f.clock.Waiters() >= before+want })
-}
 
 // entries lists the names in dir.
 func entries(t *testing.T, dir string) []string {
