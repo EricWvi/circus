@@ -323,7 +323,9 @@ func TestGetLaunchEnv(t *testing.T) {
 	// is refused.
 	f.update(otherModels(p))
 	f.settle()
-	noEvent(t, ev0)
+	// A Nudge for the pending input may still arrive; only a revocation
+	// would be wrong.
+	noRevoke(t, ev0, "s")
 	if l := f.lease("s"); uint64(l.Epoch) != epoch || l.WorkerID == "" {
 		t.Fatalf("the change touched the lease: %+v", l)
 	}
