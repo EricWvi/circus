@@ -30,8 +30,8 @@ func run() error {
 	credentialPath := flag.String("credential", "", "worker credential file (default: the circus join worker credential)")
 	flag.StringVar(&o.URL, "url", "", "control plane URL override")
 	flag.StringVar(&o.Name, "name", "fakeworker", "worker name in logs")
-	maxSessions := flag.Uint("max-sessions", 4, "maximum concurrent sessions (1..64)")
-	flag.DurationVar(&o.IdleRelease, "idle-release", 5*time.Minute, "idle time before releasing a session lease")
+	maxSessions := flag.Uint("max-sessions", fakeworker.DefaultMaxSessions, "maximum concurrent sessions (1..64)")
+	flag.DurationVar(&o.IdleRelease, "idle-release", fakeworker.DefaultIdleRelease, "idle time before releasing a session lease")
 	flag.DurationVar(&o.StreamDelay, "stream-delay", 100*time.Millisecond, "delay between streamed chunks")
 	flag.Parse()
 	if flag.NArg() != 0 || *maxSessions < 1 || *maxSessions > 64 {

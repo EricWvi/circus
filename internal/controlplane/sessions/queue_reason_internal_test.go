@@ -81,7 +81,7 @@ func TestQueueReason(t *testing.T) {
 		if s.agents["w1"].agents.Agents == nil || s.agentProvider("w1", store.AgentClaudeCode) != "refused" {
 			e = nil
 		}
-		got, gotFull := s.queueReason(sess, g, e)
+		got, gotFull, _ := s.queueReason(sess, g, e)
 		if got != tc.want || !slices.Equal(gotFull, tc.wantFull) {
 			t.Errorf("%s: queueReason = %v %v, want %v %v", tc.name, got, gotFull, tc.want, tc.wantFull)
 		}
@@ -159,5 +159,22 @@ func TestProviderFactsDecryptOncePerVersion(t *testing.T) {
 	s.providerFacts("u1", ps[:1])
 	if _, ok := s.provCache["locked"]; ok {
 		t.Fatal("a deleted provider stays cached")
+	}
+}
+
+// TestRefusalGivesWayToLeases fills the table with a lease and an entry
+// kept only by its refusal. The existing lease stays when a new one needs
+// its own entry.
+func TestRefusalGivesWayToLeases(t *testing.T) {
+	held := &entry{holder: holder{epoch: 1}}
+	s := &Service{maxTracked: 2, entries: map[string]*entry{
+		"held":    held,
+		"refused": {refused: []refusal{{worker: "w1", reason: circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE}}},
+	}}
+	if s.track("new", "user") == nil {
+		t.Fatal("a refusal-only entry prevented tracking the new lease")
+	}
+	if s.entries["held"] != held || s.entries["refused"] != nil {
+		t.Fatal("expected the refusal-only entry to give way")
 	}
 }

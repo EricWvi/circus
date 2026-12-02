@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -28,11 +29,17 @@ import (
 )
 
 func startScriptedWorker(t *testing.T, h *harness, clk clock.Clock) context.CancelFunc {
+	t.Helper()
+	return startScriptedWorkerAtCapacity(t, h, clk, 1)
+}
+
+func startScriptedWorkerAtCapacity(t *testing.T, h *harness, clk clock.Clock, capacity uint32) context.CancelFunc {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
 		done <- fakeworker.Run(ctx, fakeworker.Options{
-			Credential: h.worker, MaxSessions: 1, StreamDelay: 40 * time.Millisecond, Clock: clk,
+			Credential: h.worker, MaxSessions: capacity, StreamDelay: 40 * time.Millisecond, Clock: clk,
 			Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		})
 	}()
@@ -1014,4 +1021,104 @@ func resultCost(t *testing.T, event *pb.SessionEvent) float64 {
 		t.Fatalf("inconsistent result usage: %v", event)
 	}
 	return result.Cost
+}
+
+func TestWorkerFullReclaimsIdleLease(t *testing.T) {
+	t.Run("oldest idle", func(t *testing.T) {
+		h := newHarness(t)
+		api, project := browserSessionAPI(t, h)
+		startScriptedWorkerAtCapacity(t, h, nil, 2)
+		old := openFakeSession(t, api, project)
+		old.send("first", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+		old.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+		newer := openFakeSession(t, api, project)
+		newer.send("second", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+		newer.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+
+		lease := func(s *sessionBrowser) store.Lease {
+			t.Helper()
+			l, err := h.st.GetLease(s.ctx, s.id)
+			must(t, err)
+			return l
+		}
+		oldLease, newerLease := lease(old), lease(newer)
+		if oldLease.WorkerID == "" || newerLease.WorkerID != oldLease.WorkerID {
+			t.Fatalf("expected both idle leases on one worker: %+v and %+v", oldLease, newerLease)
+		}
+		third := openFakeSession(t, api, project)
+		third.send("third", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+		third.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+		if got := lease(old); got.WorkerID != "" || got.Epoch != oldLease.Epoch {
+			t.Fatalf("old idle lease was not released: %+v", got)
+		}
+		if got := lease(newer); got.WorkerID != newerLease.WorkerID || got.Epoch != newerLease.Epoch {
+			t.Fatalf("newer idle lease changed: %+v", got)
+		}
+	})
+
+	t.Run("both running", func(t *testing.T) {
+		h := newHarness(t)
+		api, project := browserSessionAPI(t, h)
+		firstTurn, secondTurn := make(chan time.Time), make(chan time.Time)
+		finishFirst := sync.OnceFunc(func() { close(firstTurn) })
+		finishSecond := sync.OnceFunc(func() { close(secondTurn) })
+		startScriptedWorkerAtCapacity(t, h, capacityClock{firstTurn: firstTurn, secondTurn: secondTurn}, 2)
+		defer finishFirst()
+		defer finishSecond()
+
+		first := openFakeSession(t, api, project)
+		first.send("/fake slow 4", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+		first.state(pb.Session_STATE_RUNNING, pb.TurnOutcome_TURN_OUTCOME_UNSPECIFIED)
+		second := openFakeSession(t, api, project)
+		second.send("/fake slow 8", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+		second.state(pb.Session_STATE_RUNNING, pb.TurnOutcome_TURN_OUTCOME_UNSPECIFIED)
+
+		third := openFakeSession(t, api, project)
+		watch := third.watch(0)
+		watch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
+		third.send("wait for a slot", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+		testwait.For(t, func() bool {
+			got, err := api.GetSession(third.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: third.id}))
+			must(t, err)
+			return got.Msg.GetState() == pb.Session_STATE_QUEUED && got.Msg.GetQueueReason() == pb.QueueReason_QUEUE_REASON_WORKERS_FULL
+		})
+		queueEvent := func(reason string) func(*pb.SessionEvent) bool {
+			return func(e *pb.SessionEvent) bool {
+				return e.GetKind() == pb.SessionEvent_KIND_QUEUE && e.GetEphemeral() &&
+					e.GetPayloadJson() == `{"queue_reason":"`+reason+`"}`
+			}
+		}
+		watch.until(queueEvent("workers_full"))
+
+		finishFirst()
+		watch.until(queueEvent("unspecified"))
+		first.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+		third.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+		l, err := h.st.GetLease(first.ctx, first.id)
+		must(t, err)
+		if l.WorkerID != "" {
+			t.Fatalf("first lease still held after the third session finished: %+v", l)
+		}
+		second.state(pb.Session_STATE_RUNNING, pb.TurnOutcome_TURN_OUTCOME_UNSPECIFIED)
+		finishSecond()
+		second.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	})
+}
+
+// capacityClock holds the two scripted stream delays independently, so
+// both turns stay running until the test lets each one finish.
+type capacityClock struct {
+	clock.Real
+	firstTurn, secondTurn <-chan time.Time
+}
+
+func (c capacityClock) After(d time.Duration) <-chan time.Time {
+	switch d {
+	case time.Second:
+		return c.firstTurn
+	case 2 * time.Second:
+		return c.secondTurn
+	default:
+		return c.Real.After(d)
+	}
 }

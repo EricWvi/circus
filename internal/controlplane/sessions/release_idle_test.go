@@ -686,3 +686,284 @@ func TestReleaseIdleNotForUnrunnableWaiter(t *testing.T) {
 		t.Fatalf("asked back for a waiter no connection can run: %v", got)
 	}
 }
+
+func TestWorkerFullReclaimsOldestEligibleLease(t *testing.T) {
+	box := newBox(t, testKey)
+	f := newFixture(t, withSecrets(box))
+	sessions.DisableFallback(f.svc)
+
+	other := f.dial(1, "b1")
+	otherEvents := f.attach(other, 1)
+	f.heldIdle(other, otherEvents, "elsewhere")
+	f.clk.Advance(time.Second)
+	f.provider(box, "previous", 0, 0)
+	c := f.dial(0, "b0")
+	ev := f.attach(c, 2)
+	old := f.heldIdle(c, ev, "z-old")
+	// The connection can free a slot using a lease from an older provider.
+	f.use(baseProvider, 0)
+	f.clk.Advance(time.Second)
+	f.heldIdle(c, ev, "a-new")
+
+	f.session("waiter", 0)
+	f.input("waiter", "1", store.InputNormal)
+	if r := f.releaseIdle(c, ev); r.GetSessionId() != "z-old" || r.GetEpoch() != old {
+		t.Fatalf("release request %v, want z-old at %d", r, old)
+	}
+	f.noReleaseIdle(other, otherEvents)
+	f.settle()
+	wantEvents(t, f.queueEvents("waiter"))
+	wantOk(t, call(t, c, wc.Release("z-old", old, circusv1.ReleaseLease_REASON_IDLE)), false)
+	offerTo(t, ev, "waiter")
+	acquire(t, c, "waiter")
+	if l := f.lease("a-new"); l.WorkerID == "" {
+		t.Fatal("newer idle lease was released")
+	}
+}
+
+func TestWorkerFullReasonAndBusyLease(t *testing.T) {
+	f := newFixture(t)
+	sessions.DisableFallback(f.svc)
+	c := f.dial(0, "b0")
+	ev := f.attach(c, 1)
+	f.session("held", 0)
+	f.input("held", "1", store.InputNormal)
+	offerTo(t, ev, "held")
+	epoch := acquire(t, c, "held")
+	f.settle()
+	input := call(t, c, wc.TakeInputs("held", epoch)).GetInputs().GetInputs()[0]
+	call(t, c, wc.Started("held", epoch, 1, circusv1.TurnOrigin_TURN_ORIGIN_INPUT))
+
+	f.session("waiter", 0)
+	f.input("waiter", "1", store.InputNormal)
+	f.settle()
+	if got := f.reason("waiter"); got != circusv1.QueueReason_QUEUE_REASON_WORKERS_FULL {
+		t.Fatalf("queue reason with a busy holder: %v", got)
+	}
+	f.noReleaseIdle(c, ev)
+	wantEvents(t, f.queueEvents("waiter"), "workers_full")
+
+	call(t, c, wc.Ended("held", epoch, 1, circusv1.TurnOutcome_TURN_OUTCOME_COMPLETED,
+		&circusv1.ReportTurn_Persisted{InputIds: []string{input.GetInputId()}}))
+	if r := f.releaseIdle(c, ev); r.GetSessionId() != "held" || r.GetEpoch() != epoch {
+		t.Fatalf("release request after the turn ended: %v", r)
+	}
+	f.waitReason("waiter", circusv1.QueueReason_QUEUE_REASON_UNSPECIFIED)
+	wantEvents(t, f.queueEvents("waiter"), "workers_full", "unspecified")
+	wantOk(t, call(t, c, wc.Release("held", epoch, circusv1.ReleaseLease_REASON_IDLE)), false)
+	offerTo(t, ev, "waiter")
+	if got := f.reason("waiter"); got != 0 {
+		t.Fatalf("queue reason after a slot freed: %v", got)
+	}
+}
+
+func TestWorkerFullReclaimsOncePerWaiter(t *testing.T) {
+	f := newFixture(t)
+	sessions.DisableFallback(f.svc)
+	c := f.dial(0, "b0")
+	ev := f.attach(c, 2)
+	f.heldIdle(c, ev, "first")
+	f.clk.Advance(time.Second)
+	f.heldIdle(c, ev, "second")
+
+	f.session("waiter1", 0)
+	f.input("waiter1", "1", store.InputNormal)
+	if r := f.releaseIdle(c, ev); r.GetSessionId() != "first" {
+		t.Fatalf("first release request: %v", r)
+	}
+	f.svc.Wake("waiter1")
+	f.noReleaseIdle(c, ev)
+	f.session("waiter2", 0)
+	f.input("waiter2", "1", store.InputNormal)
+	if r := f.releaseIdle(c, ev); r.GetSessionId() != "second" {
+		t.Fatalf("second release request: %v", r)
+	}
+	f.noReleaseIdle(c, ev)
+}
+
+func TestWorkerAndProviderFullShareOneReclaim(t *testing.T) {
+	box := newBox(t, testKey)
+	f := newFixture(t, withSecrets(box))
+	sessions.DisableFallback(f.svc)
+	f.provider(box, "capped", 2, 0, 1)
+
+	other := f.dial(1, "b1")
+	otherEvents := f.attach(other, 1)
+	f.heldIdle(other, otherEvents, "provider-only")
+	f.clk.Advance(time.Second)
+	c := f.dial(0, "b0")
+	ev := f.attach(c, 1)
+	epoch := f.heldIdle(c, ev, "both")
+
+	f.session("waiter", 0)
+	f.input("waiter", "1", store.InputNormal)
+	f.waitReason("waiter", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
+	if r := f.releaseIdle(c, ev); r.GetSessionId() != "both" || r.GetEpoch() != epoch {
+		t.Fatalf("release request freeing both slots: %v", r)
+	}
+	f.svc.Wake("waiter")
+	f.noReleaseIdle(c, ev)
+	f.noReleaseIdle(other, otherEvents)
+	wantOk(t, call(t, c, wc.Release("both", epoch, circusv1.ReleaseLease_REASON_IDLE)), false)
+	offerTo(t, ev, "waiter")
+	acquire(t, c, "waiter")
+}
+
+func TestWorkerFullReclaimsAgainAfterConnectionCloses(t *testing.T) {
+	f := newFixture(t)
+	sessions.DisableFallback(f.svc)
+	c0 := f.dial(0, "b0")
+	ev0 := f.attach(c0, 1)
+	f.heldIdle(c0, ev0, "first")
+	f.clk.Advance(time.Second)
+	c1 := f.dial(1, "b1")
+	ev1 := f.attach(c1, 1)
+	epoch := f.heldIdle(c1, ev1, "second")
+
+	f.session("waiter", -1)
+	f.input("waiter", "1", store.InputNormal)
+	if r := f.releaseIdle(c0, ev0); r.GetSessionId() != "first" {
+		t.Fatalf("first release request: %v", r)
+	}
+	f.drop(c0, 1)
+	if r := f.releaseIdle(c1, ev1); r.GetSessionId() != "second" || r.GetEpoch() != epoch {
+		t.Fatalf("release request after close: %v", r)
+	}
+	wantOk(t, call(t, c1, wc.Release("second", epoch, circusv1.ReleaseLease_REASON_IDLE)), false)
+	offerTo(t, ev1, "waiter")
+}
+
+func TestWorkerFullReasonClearsWhenSlotFrees(t *testing.T) {
+	f := newFixture(t)
+	sessions.DisableFallback(f.svc)
+	c := f.dial(0, "b0")
+	ev := f.attach(c, 1)
+	f.session("held", -1)
+	f.input("held", "1", store.InputNormal)
+	offerTo(t, ev, "held")
+	epoch := acquire(t, c, "held")
+	f.settle()
+	call(t, c, wc.TakeInputs("held", epoch))
+	call(t, c, wc.Started("held", epoch, 1, circusv1.TurnOrigin_TURN_ORIGIN_INPUT))
+
+	f.session("waiter", 0)
+	f.input("waiter", "1", store.InputNormal)
+	f.waitReason("waiter", circusv1.QueueReason_QUEUE_REASON_WORKERS_FULL)
+
+	// A second worker can take any work left by the failed session.
+	// The pinned waiter still needs a slot on the original worker.
+	f.attach(f.dial(1, "b1"), 1)
+	f.settle()
+	wantOk(t, call(t, c, wc.Release("held", epoch, circusv1.ReleaseLease_REASON_ERROR)), false)
+	offerTo(t, ev, "waiter")
+	f.waitReason("waiter", circusv1.QueueReason_QUEUE_REASON_UNSPECIFIED)
+	wantEvents(t, f.queueEvents("waiter"), "workers_full", "unspecified")
+}
+
+func TestWorkerFullRechecksWhenCandidateLosesAgent(t *testing.T) {
+	f := newFixture(t)
+	sessions.DisableFallback(f.svc)
+	c := f.dial(0, "b0")
+	ev := f.attach(c, 1)
+	f.heldIdle(c, ev, "held")
+	f.session("waiter", 0)
+	f.input("waiter", "1", store.InputNormal)
+	f.releaseIdle(c, ev)
+	f.waitReason("waiter", circusv1.QueueReason_QUEUE_REASON_UNSPECIFIED)
+
+	report(t, c, wc.ClaudeCode(notInstalled, "", "cli"))
+	f.settle()
+	if got := f.reason("waiter"); got != circusv1.QueueReason_QUEUE_REASON_AGENT_NOT_INSTALLED {
+		t.Fatalf("queue reason after the worker lost its agent: %v", got)
+	}
+	f.noReleaseIdle(c, ev)
+}
+
+func TestProviderFullWaitsForLeaseThatFreesBothSlots(t *testing.T) {
+	box := newBox(t, testKey)
+	f := newFixture(t, withSecrets(box))
+	sessions.DisableFallback(f.svc)
+	f.provider(box, "capped", 2, 0, 1)
+
+	other := f.dial(1, "b1")
+	otherEvents := f.attach(other, 1)
+	f.heldIdle(other, otherEvents, "provider-only")
+
+	c := f.dial(0, "b0")
+	ev := f.attach(c, 1)
+	f.session("held", 0)
+	f.input("held", "1", store.InputNormal)
+	offerTo(t, ev, "held")
+	epoch := acquire(t, c, "held")
+	f.settle()
+	input := call(t, c, wc.TakeInputs("held", epoch)).GetInputs().GetInputs()[0]
+	call(t, c, wc.Started("held", epoch, 1, circusv1.TurnOrigin_TURN_ORIGIN_INPUT))
+
+	f.session("waiter", 0)
+	f.input("waiter", "1", store.InputNormal)
+	f.waitReason("waiter", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
+	f.noReleaseIdle(other, otherEvents)
+
+	call(t, c, wc.Ended("held", epoch, 1, circusv1.TurnOutcome_TURN_OUTCOME_COMPLETED,
+		&circusv1.ReportTurn_Persisted{InputIds: []string{input.GetInputId()}}))
+	if r := f.releaseIdle(c, ev); r.GetSessionId() != "held" || r.GetEpoch() != epoch {
+		t.Fatalf("release request freeing both slots: %v", r)
+	}
+	wantOk(t, call(t, c, wc.Release("held", epoch, circusv1.ReleaseLease_REASON_IDLE)), false)
+	offerTo(t, ev, "waiter")
+	acquire(t, c, "waiter")
+}
+
+func TestWorkerFullOffersFreedSlotToOldestCompatibleWaiter(t *testing.T) {
+	for _, capped := range []bool{false, true} {
+		name := "worker capacity"
+		if capped {
+			name = "worker and provider capacity"
+		}
+		t.Run(name, func(t *testing.T) {
+			box := newBox(t, testKey)
+			f := newFixture(t, withSecrets(box))
+			reason := circusv1.QueueReason_QUEUE_REASON_WORKERS_FULL
+			if capped {
+				f.provider(box, "capped", 1, 0)
+				reason = circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL
+			}
+			sessions.DisableFallback(f.svc)
+			c := f.dial(0, "b0")
+			ev := f.attach(c, 1)
+			f.session("held", 0)
+			f.input("held", "1", store.InputNormal)
+			offerTo(t, ev, "held")
+			epoch := acquire(t, c, "held")
+			f.settle()
+			input := call(t, c, wc.TakeInputs("held", epoch)).GetInputs().GetInputs()[0]
+			call(t, c, wc.Started("held", epoch, 1, circusv1.TurnOrigin_TURN_ORIGIN_INPUT))
+
+			f.session("incompatible", 1)
+			f.input("incompatible", "1", store.InputNormal)
+			f.clk.Advance(time.Second)
+			f.session("first", 0)
+			f.input("first", "1", store.InputNormal)
+			f.clk.Advance(time.Second)
+			f.session("later", 0)
+			f.input("later", "1", store.InputNormal)
+			f.waitReason("first", reason)
+			f.waitReason("later", reason)
+
+			call(t, c, wc.Ended("held", epoch, 1, circusv1.TurnOutcome_TURN_OUTCOME_COMPLETED,
+				&circusv1.ReportTurn_Persisted{InputIds: []string{input.GetInputId()}}))
+			if r := f.releaseIdle(c, ev); r.GetSessionId() != "held" {
+				t.Fatalf("release request: %v", r)
+			}
+			wantOk(t, call(t, c, wc.Release("held", epoch, circusv1.ReleaseLease_REASON_IDLE)), false)
+			for {
+				if o := next(t, ev).GetOffer(); o != nil {
+					if id := o.GetSessionId(); id != "first" {
+						t.Fatalf("freed slot offered to %q, want first", id)
+					}
+					break
+				}
+			}
+		})
+	}
+}

@@ -28,7 +28,7 @@ Notation: F = negotiated `max_fragment_bytes`, M = negotiated
 | Credential role | device (daemon) | worker |
 | Client sends | `DaemonUplink` | `WorkerUplink` |
 | Server sends | `DaemonDownlink` | `WorkerDownlink` |
-| Server connection cap (HTTP 503 when full) | 100 (`gateway.Config.MaxConnections`, max 256) | 8 by default (`worker_connections` in the server config, `workerlink.Config.MaxConnections`), and at most 4 per credential (`workerlink.maxPerCredential`) |
+| Server connection cap (HTTP 503 when full) | 100 (`gateway.Config.MaxConnections`, max 256) | 32 by default (`worker_connections` in the server config, `workerlink.Config.MaxConnections`), with at most 16 per Web user and 4 per credential (`workerlink.maxPerCredential`) |
 
 **URL.** The credential file holds a base `control_plane_url` (no userinfo,
 query or fragment). The link URL is the base with its path's trailing `/`
@@ -1227,11 +1227,11 @@ Semantics:
   operations (SessionRequest, ResumeLeases, ListDevices); otherwise
   long tool calls can hold every slot, transcript appends wait past the SDK's
   retry budget, and the session becomes BROKEN.
-- **Connections:** at most 8 authenticated worker-link connections per
-  control plane by default (`worker_connections` in the server config), of any kind (worker or
-  CLI), and at most 4 per credential; the next gets HTTP 503. CLIs that use
-  the worker's credential count toward its 4. A worker that restarts while
-  its old connection is still half-open (until the server's heartbeat
+- **Connections:** at most 32 authenticated worker-link connections per
+  control plane by default (`worker_connections` in the server config),
+  with at most 16 per Web user and 4 per credential. Workers and
+  `circus call` both count toward these limits. A full cap returns HTTP 503.
+  A worker that restarts while its old connection is still half-open (until the server's heartbeat
   timeout) therefore still gets in, and one busy credential cannot lock
   out another.
 - **Server-side flow control (informational):** updates (including Query
@@ -1327,22 +1327,30 @@ always offers the four aliases.
   `worker_offline` when no live worker may run it, else what the online
   worker that got furthest lacks, in this order: `agent_not_installed`,
   `no_provider`, `model_unavailable`, `provider_secrets_unreadable`,
-  `provider_full`. A provider created, updated or deleted, or a worker's
-  new provider choice, re-evaluates the user's queued sessions. After a
+  `provider_full`. If every eligible worker already holds its Attach
+  `max_sessions`, the reason is `workers_full` while there is no idle lease
+  to ask back and no relevant request outstanding. A provider change or a
+  worker's new provider choice re-evaluates the user's queued sessions. After a
   `PROVIDER_UNAVAILABLE` refusal of AcquireLease the control plane offers
   the session to that worker again only once the providers, the worker's
   provider choice or the session's model change, and the session waits
   with the refusal's reason meanwhile; the worker makes the session's
   Offers wait about 2 seconds after such a refusal (an Offer arriving
-  meanwhile is taken when the wait ends). While
-  sessions wait as `PROVIDER_FULL`, the control plane asks holders of idle
-  leases under the full providers to give them back
-  (`WorkerEvent.ReleaseIdle`), one per waiting session (under whichever
-  of its full providers has an idle lease first) that a live
-  connection of a worker using that provider may run on (its pin and local
-  mode honoured), beyond the requests still outstanding (30 seconds; a
-  request queued on a connection that closes or detaches no longer counts), least recent activity first, only for a lease bound to the
-  holder's live connection with no Nudge reason pending. Idle there means
+  meanwhile is taken when the wait ends). When a session waits for a full
+  provider or all its eligible workers hold their Attach `max_sessions`,
+  the control plane can ask for an idle lease (`WorkerEvent.ReleaseIdle`).
+  A provider wait can reclaim a lease acquired under that provider if a
+  live attached worker has room to run the waiting session with it. A worker
+  capacity wait can reclaim a lease on an eligible worker connection.
+  The control plane asks for the least recently active idle lease, one
+  outstanding request per waiting session across both limits. It prefers
+  a lease that frees both slots when both limits block the session. If
+  all workers using the full provider already hold all their slots, the
+  session waits for a lease that frees both.
+  Requests count for up to 30 seconds. A closed or detached connection,
+  a resumed lease on another connection or a new turn ends the request.
+  The lease must be bound to a live attached connection of the current
+  boot with no Nudge reason pending. Idle there means
   state IDLE, no input pending or taken, no pending TOOL approval (a pending question does not count), no ended
   job whose notice is not yet persisted, no background task recorded at
   the lease's epoch and no ledger merge or discard still to apply. It asks
@@ -2544,7 +2552,7 @@ A read-only session refuses SendMessage. A broken one accepts but does not
 deliver until repaired. ListSessions is paged (default 100, maximum 1000),
 optionally filtered by project_id, and ordered by last_activity_at descending,
 then session_id descending, with an exclusive keyset cursor. It leaves
-`config` unset; GetSession returns it. A Web user has at most 1000
+`config` unset; GetSession returns it. A Web user has at most 10,000
 sessions. Both reads return project_id, title, last_activity_at_unix_ms and
 pending_approval_count. Last activity starts at creation and never moves
 backwards: every stored durable event except KIND_WORKSPACE and every newly

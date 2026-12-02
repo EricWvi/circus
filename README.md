@@ -379,6 +379,12 @@ them) and the worker's own settings when set
 `CIRCUS_WORKER_IDLE_SECONDS`, `CIRCUS_NPM_REGISTRY`, `CLAUDE_CONFIG_DIR`, and
 Node.js's own TLS settings `NODE_EXTRA_CA_CERTS` and `NODE_USE_SYSTEM_CA`;
 `NODE_OPTIONS` is not recorded).
+A worker holds up to 16 sessions by default (`CIRCUS_WORKER_MAX_SESSIONS`,
+1–64), with one CLI process per held session. An idle session keeps its
+lease for up to 3600 seconds by default (`CIRCUS_WORKER_IDLE_SECONDS`,
+1–86400). When a queued session needs a worker or provider slot, the
+control plane can ask for an idle lease back sooner. The released session
+can resume on its next input.
 The proxy variables are stored in the service file as set, credentials in
 their URLs included; the file is readable by the user only, and nothing else
 secret is written. Rerun `circus worker install` to change any of it. It
@@ -593,12 +599,13 @@ included; idle streams get a keepalive every 25 s (an ephemeral event of
 kind `KIND_UNSPECIFIED`). A stream ends after about an hour (±10 %), and within 30 s of
 its browser session being signed out or expiring. At most 32 streams per
 Web user and 256 in all.
+A user can have up to 10,000 sessions, including idle and archived sessions.
 See `docs/wire.md` section 7, "User-side API".
 
-`worker_connections` (default 8, at least 1; zero selects the default) bounds
-authenticated worker connections. Each Web user and each credential may
-hold at most 4 connections. Two users can fill the default global worker
-connection cap. Increase `worker_connections` as the number of users grows.
+`worker_connections` (default 32, at least 1; zero selects the default) bounds
+authenticated worker connections. Each Web user can hold up to 16 links,
+with up to 4 per credential. `circus call` links count toward these caps.
+Two users can fill the default global worker connection cap. Increase `worker_connections` as the number of users grows.
 A full cap answers HTTP 503. Each connection may have 64 operations open.
 
 Each user gets half of each global router budget for subscription slots,
@@ -641,21 +648,24 @@ The daemon-link pools are not the whole process budget. At the default
 | Part | Bound | Arithmetic |
 | --- | --- | --- |
 | Daemon links, wire | about 1,286 MiB | pools 256 + 524 MiB (2·Smin, 2·Rmin) plus 100 sockets × (5 MiB + 64 KiB) = 506 MiB; one borrowed inbound message per socket comes on top |
-| Worker links (own fixed pools; scales with `worker_connections`, default 8) | about 2,557 MiB | pools 256 + 524 MiB; 8 sockets × (5 MiB + 64 KiB + one borrowed inbound message of 2·M + 6 MiB + 4 KiB) = 1,112 MiB; 4 push permits shared by all worker sockets, each one large outbound message (2·M + 6 MiB + 4 KiB) = 536 MiB; small outbound updates (≤ 256 KiB charged) sent without a permit, at most one per operation: 8 × 64 × 256 KiB = 128 MiB |
+| Worker links (own fixed pools, default 32 sockets) | about 6.1 GiB (6,278 MiB) | 780 MiB of pools + about 4,450 MiB for 32 × (5 MiB + 64 KiB + one borrowed inbound message of 2·M + 6 MiB + 4 KiB) + about 536 MiB for 4 shared push permits covering one large outbound message each (2·M + 6 MiB + 4 KiB) + 512 MiB for small outbound updates (32 × 64 × 256 KiB) |
 | Call router | 512 MiB | pending requests 256 MiB plus distinct buffered updates 256 MiB (one global charge per shared immutable clone) |
-| Session service (worker-link side) | about 1,365 MiB | 2 read replies built at once, each ≤ 2·M = 128 MiB, so ≤ 256 MiB together; per worker socket one inline operation's converted request (≤ M) plus its queue of inline replies (≤ 16 MiB encoded, about 32 MiB decoded): 8 × 96 MiB = 768 MiB; session table, Wake queue, user scans and provider reclaim, stale-read and fallback ids, hint queues and extension keys ≤ about 61 MiB; log record batches held at once: (8 + 1) × 5.4 MiB = 49 MiB; provider reports: the pass the writer applies plus those accumulating for the next, 2 × 8192 sessions × about 14 KiB = 230 MiB; see `internal/controlplane/sessions/doc.go` |
+| Session service (worker-link side) | about 4,649 MiB | 8 read replies × 2·M = 1,024 MiB; 32 × 96 MiB = 3,072 MiB for converted inline requests and queued replies; session table, hint queues, reclaim and other scheduler bookkeeping about 145 MiB; log batches (32 + 1) × 5.4 MiB ≈ 178 MiB; provider reports about 230 MiB. Boot changes can also hold lease-loss log records until their links register. See `internal/controlplane/sessions/doc.go`. |
 | Session watch streams | about 888 MiB | 256 streams × about 3.47 MiB each: the bus queue and the batch being delivered (2 × 272 KiB), one replay page (about 294 KiB), the stored event being converted (256 KiB, plus 512 KiB when its UTF-8 must be repaired) and its JSON encoding (up to 1.5 MiB, in a pooled buffer of up to about 1.9 MiB; SessionService does not compress responses); see `internal/controlplane/sessions/bus.go` |
-| Ledger | about 1,291 MiB | `LedgerService`: 4 requests, of which at most 2 read a session's ledger (about 95 MiB each) and the others about 45 MiB = 280 MiB; the 3 ledger write slots (checks, merges and conflict reads, sessions' collections and rebases included) of up to about 199 MiB each plus 4 lighter changeset requests of up to about 36 MiB = 741 MiB; session snapshot operations, 4 at once, each holding up to about 67 MiB of device results and requests = 268 MiB; snapshot queues under 2 MiB; see the Ledger section below |
+| Ledger | about 2,095 MiB | `LedgerService`: 4 requests, of which at most 2 read a session's ledger (about 95 MiB each) and the others about 45 MiB = 280 MiB; the 3 ledger write slots (checks, merges and conflict reads, sessions' collections and rebases included) of up to about 199 MiB each plus 4 lighter changeset requests of up to about 36 MiB = 741 MiB; session snapshot operations, 16 at once, each holding up to about 67 MiB of device results and requests = 1,072 MiB; snapshot queues under 2 MiB; see the Ledger section below |
 
-That is about 7.7 GiB (4,355 MiB for the links and the router, 1,365 MiB
-for the session service, 888 MiB for watch streams, 1,291 MiB for the
-ledger: 7,899 MiB) before SQLite, TLS/kernel buffers, bounded operation scratch, the
-runtime and GC headroom; set `GOMEMLIMIT` above it, for example
-`GOMEMLIMIT=8GiB` with at least 9 GiB of memory for the process. The daemon connection limit (100 sockets)
-is fixed; worker sockets default to 8 (`worker_connections`, at most 4 per
-user and per credential), each adding about 139 MiB to the worker links and 101 MiB to the
-session service (96 MiB of inline operations and 5.4 MiB of log records) at the default message limit. Live-only session events
-handed to the bus are charged to each watcher's queue (at most 256 KiB of
+The table totals about 15.34 GiB (15,708 MiB) as a worst-case live ownership
+bound. RSS measures resident memory and varies with workload and allocator
+behavior. The table excludes SQLite, TLS and kernel buffers, operation
+scratch, and runtime overhead. Set `GOMEMLIMIT` to the Go memory budget
+you can allocate to the server, leaving room for memory outside the Go
+runtime. On a small machine,
+lower `worker_connections` to reduce the worst-case memory budget.
+The daemon connection limit is fixed at 100.
+Each additional worker socket adds about 155 MiB to the worker link
+budget (including small updates) and about 104 MiB to the session service
+(inline operations, hints and log records) at the default message limit.
+Live-only session events handed to the bus are charged to each watcher's queue (at most 256 KiB of
 payload each) and counted in the watch streams' figure. See
 `internal/controlplane/gateway`, `internal/controlplane/workerlink`,
 `internal/controlplane/sessions` (doc.go and bus.go) and
@@ -892,12 +902,11 @@ service and the snapshots' engine work hold at most about 741 MiB. With
 the four
 requests of `LedgerService` (a full listing about 45 MiB each with its index
 rows and message; a session's ledger about 95 MiB, of which at most two
-run at once, see below) and the snapshot operations (268 MiB), the ledger
-holds at most about 1,291 MiB. These are live bytes: with the default
-`GOGC=100` and no `GOMEMLIMIT` the heap may grow to about twice the live
-data before a collection, about 2.6 GiB. With `GOMEMLIMIT` set as the
-process budget above recommends, that budget, which counts these
-1,291 MiB, applies instead.
+run at once, see below) and the snapshot operations (1,072 MiB), the ledger
+holds at most about 2,093 MiB before its queues. With the default
+`GOGC=100` and no `GOMEMLIMIT`, the heap may grow to about twice the live
+data before a collection, about 4.1 GiB for the ledger budget. A
+process-wide `GOMEMLIMIT` includes the rest of the server as well.
 
 #### Session snapshots
 
@@ -928,7 +937,7 @@ a new turn has started and runs when that one ends, and one due while the
 device is offline runs when it connects (the session's status shows
 `collection_due` meanwhile, and the turn's end is announced as a
 `KIND_LEDGER` event). Nothing changes a snapshot while a turn runs. At most
-four snapshot operations run at once, two per device; the others wait in a
+16 snapshot operations run at once, two per device; the others wait in a
 queue that holds only session ids, and work that finds its device busy is
 queued again when one of the device's operations ends. Work for an offline
 device does nothing but a cheap check until the device connects; a revoked
@@ -1073,7 +1082,7 @@ edits of at most 8 MiB plus the generated index (about 11 MiB; a larger
 merge fails the snapshot) and the known changes, copied into the request
 and encoded (about 48 MiB); a preparation holds one chunk, or the
 generated index alone, and its copy in the request: at most about 67 MiB
-for one operation, 268 MiB for four. The engine work of a collection's
+for one operation, 1,072 MiB for 16. The engine work of a collection's
 check (about 70 MiB) and of a rebase's plan (the view, about 106 MiB with
 the index, and the agent's later changes renumbered, up to 8 MiB more:
 about 114 MiB) runs in a write slot, below a conflict read's 199 MiB. `GetSessionLedger`

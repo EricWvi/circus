@@ -270,7 +270,7 @@ func (s *Service) applyAgents(workerID string, wa store.WorkerAgents) {
 			s.setOffer(id, e, nil, "agent_unavailable")
 			s.queueWake(id, 0)
 		}
-		if _, ok := users[e.user]; ok && e.queue != 0 {
+		if _, ok := users[e.user]; ok && (e.queue != 0 || len(e.workers) != 0) {
 			s.queueWake(id, 0)
 		}
 	}

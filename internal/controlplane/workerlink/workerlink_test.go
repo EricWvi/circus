@@ -643,12 +643,11 @@ func TestConnectionCaps(t *testing.T) {
 	})
 	t.Run("per user", func(t *testing.T) {
 		f := setup(t)
-		for range 2 {
-			raw(t, f)
-			rawAs(t, f, f.otherToken)
-		}
-		if got := status(t, f, f.otherToken); got != http.StatusServiceUnavailable {
-			t.Fatalf("fifth connection across two credentials of the same user: %d", got)
+		// Use distinct credentials so the per-credential limit cannot
+		// account for the refusal of the seventeenth link.
+		fillWorkerLinks(t, f, f.f.PrincipalID)
+		if got := status(t, f, extraWorkerCredential(t, f, f.f.PrincipalID, "probe")); got != http.StatusServiceUnavailable {
+			t.Fatalf("seventeenth connection of the same user: %d", got)
 		}
 		linkedAs(t, f, otherUserWorkerToken(t, f))
 	})
@@ -670,24 +669,49 @@ func TestConnectionCaps(t *testing.T) {
 			t.Fatal("negative MaxConnections accepted")
 		}
 		f := setup(t)
-		for range workerlink.MaxPerCredential {
-			raw(t, f)
-		}
-		token := otherUserWorkerToken(t, f)
-		for range workerlink.DefaultMaxConnections - workerlink.MaxPerCredential {
-			rawAs(t, f, token)
-		}
-		if got := status(t, f, token); got != http.StatusServiceUnavailable {
-			t.Fatalf("connection beyond the default total: %d", got)
+		dialed := otherUserWorkerToken(t, f)
+		other, err := f.auth.AuthenticateToken(t.Context(), dialed)
+		must(t, err)
+		fillWorkerLinks(t, f, f.f.PrincipalID)
+		fillWorkerLinks(t, f, other.ID)
+		// The probe cannot hit either of the two users' caps.
+		if got := status(t, f, namedUserWorkerToken(t, f, "third")); got != http.StatusServiceUnavailable {
+			t.Fatalf("thirty-third authenticated connection: %d", got)
 		}
 	})
 }
 
+func extraWorkerCredential(t *testing.T, f *fixture, worker, suffix string) string {
+	t.Helper()
+	token, err := auth.NewToken()
+	must(t, err)
+	must(t, f.st.CreateCredential(t.Context(), store.Credential{
+		ID: worker + "-" + suffix, Kind: store.KindWorker, PrincipalID: worker,
+		TokenHash: auth.HashToken(token), CreatedAt: time.Now().UnixMilli(),
+	}))
+	return token
+}
+
+func fillWorkerLinks(t *testing.T, f *fixture, worker string) {
+	t.Helper()
+	for i := range 4 {
+		token := extraWorkerCredential(t, f, worker, fmt.Sprint(i))
+		for range 4 {
+			rawAs(t, f, token)
+		}
+	}
+}
+
 func otherUserWorkerToken(t *testing.T, f *fixture) string {
+	t.Helper()
+	return namedUserWorkerToken(t, f, "other")
+}
+
+func namedUserWorkerToken(t *testing.T, f *fixture, user string) string {
 	t.Helper()
 	ctx := t.Context()
 	now := time.Now()
-	u := store.User{ID: "other", Email: "other@example.com", Role: store.RoleUser, CreatedAt: now.UnixMilli()}
+	u := store.User{ID: user, Email: user + "@example.com", Role: store.RoleUser, CreatedAt: now.UnixMilli()}
 	must(t, f.st.CreateUser(ctx, u))
 	token, _, err := auth.CreateEnrollToken(ctx, f.st, u.ID, store.KindWorker, time.Hour, now)
 	must(t, err)

@@ -380,6 +380,9 @@ func (s *Service) delivered(id string, tok, g uint64) {
 			e.reasons &^= v
 		}
 	}
+	if e.reasons == 0 {
+		s.wantReclaim(e.user)
+	}
 	s.nudge(id, e)
 	key := store.LeaseKey{SessionID: id, Epoch: e.holder.epoch, WorkerID: e.holder.worker, BootID: e.holder.boot, ConnID: e.holder.conn}
 	s.unlock()

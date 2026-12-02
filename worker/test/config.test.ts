@@ -43,7 +43,7 @@ it("reads what circus join writes under CIRCUS_HOME", () => {
 it("uses XDG and checks permissions and worker settings", () => {
   const path = write(join(dir, "circus"));
   const env = { XDG_CONFIG_HOME: dir };
-  expect(loadConfig(env)).toMatchObject({ maxSessions: 4, logLevel: "info", idleMs: 300_000 });
+  expect(loadConfig(env)).toMatchObject({ maxSessions: 16, logLevel: "info", idleMs: 3_600_000 });
   for (const value of ["0", "65", "4.5", "1e1"]) {
     expect(() => loadConfig({ ...env, CIRCUS_WORKER_MAX_SESSIONS: value })).toThrow("CIRCUS_WORKER_MAX_SESSIONS");
   }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,7 +40,7 @@ const (
 	// ReadConcurrency is the number of read operations (state, transcript
 	// pages, lease replies, device lists) built at once across all
 	// connections.
-	ReadConcurrency = 2
+	ReadConcurrency = 8
 	// MaxTracked bounds the in-memory session table: sessions with a lease
 	// bound to a connection this process knows, or an outstanding Offer.
 	MaxTracked = 8192
@@ -63,7 +64,7 @@ const (
 	MaxWakeQueue = 4096
 	// ReleaseIdleTimeout is how long a ReleaseIdle request counts as
 	// outstanding: its session is not asked again and counts as a lease
-	// about to be freed for the sessions waiting for its provider. A holder
+	// about to be freed for a waiting session. A holder
 	// that keeps a busy session sends no answer, so past this another idle
 	// session (or the same one) may be asked; a turn the session starts
 	// voids the request at once.
@@ -167,8 +168,8 @@ type Service struct {
 	// userScans are users whose queued sessions to evaluate
 	// (ProvidersChanged), at most MaxWakeQueue.
 	userScans map[string]struct{}
-	// reclaims are providers whose sessions wait as PROVIDER_FULL and whose
-	// idle leases may be asked back (ReleaseIdle), at most MaxWakeQueue.
+	// reclaims are users whose idle leases may be asked back (ReleaseIdle),
+	// at most MaxWakeQueue.
 	reclaims map[string]struct{}
 	// idlePage is the page size of reclaim's idle lease reads
 	// (store.MaxPageSize; tests lower it).
@@ -730,6 +731,9 @@ func (c *Conn) Close() {
 	lastOfCurrent := lastOfBoot && s.boots[c.workerID].boot == c.bootID
 	marked := 0
 	for id, e := range s.entries {
+		if slices.Contains(e.workers, c) {
+			s.queueWake(id, 0)
+		}
 		if e.offered == c {
 			s.setOffer(id, e, nil, "conn_closed")
 			s.queueWake(id, 0)
@@ -738,7 +742,7 @@ func (c *Conn) Close() {
 			s.setBound(e, nil)
 			// A ReleaseIdle queued here is gone with the connection: it no
 			// longer counts as outstanding, so another lease may be asked.
-			e.askedAt = 0
+			s.cancelReleaseAsk(e)
 		}
 		// Leases bound here, and those left unbound by an earlier
 		// connection of the boot that closed while this one was live: the
@@ -833,6 +837,9 @@ func (c *Conn) Attach(ctx context.Context, a *circusv1.Attach, send func(context
 	// and boot (the one the worker reconnected from) move here: the worker
 	// ignores its abandoned connection.
 	for id, e := range s.entries {
+		if e.user == c.userID && (len(e.workers) != 0 || e.queue == circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE) {
+			s.queueWake(id, 0)
+		}
 		if o := e.offered; o != nil && o != c && o.workerID == c.workerID && o.bootID == c.bootID && c.leases+c.offers < c.max && c.runs(e.local, e.pin) {
 			s.setOffer(id, e, c, "moved")
 			c.queue(id, func(h *hint) { h.offer = true })
@@ -948,6 +955,9 @@ func (c *Conn) detach() {
 	defer s.unlock()
 	c.attached = false
 	for id, e := range s.entries {
+		if slices.Contains(e.workers, c) {
+			s.queueWake(id, 0)
+		}
 		if e.offered == c {
 			s.setOffer(id, e, nil, "detached")
 			s.queueWake(id, 0)
@@ -955,7 +965,7 @@ func (c *Conn) detach() {
 		if e.bound == c {
 			// No hint reaches the worker any more: a ReleaseIdle queued
 			// here no longer counts as outstanding.
-			e.askedAt = 0
+			s.cancelReleaseAsk(e)
 		}
 	}
 }
@@ -987,7 +997,11 @@ func (s *Service) hintEvents(c *Conn, id string, h *hint) []*circusv1.WorkerEven
 	}
 	// A reason raised since the request was queued (an input, a job's end,
 	// a stop) means the session has work: the request is dropped.
-	if h.release > 0 && e.bound == c && e.holder.epoch == h.release && e.reasons == 0 && !e.pending && !e.abandoned {
+	if h.release > 0 && e.bound == c && e.holder.epoch == h.release && s.asked(e, s.nowMs()) {
+		if e.reasons != 0 || e.pending || e.abandoned || e.reserved != 0 {
+			s.cancelReleaseAsk(e)
+			return out
+		}
 		out = append(out, &circusv1.WorkerEvent{Event: &circusv1.WorkerEvent_ReleaseIdle_{ReleaseIdle: &circusv1.WorkerEvent_ReleaseIdle{
 			SessionId: id, Epoch: uint64(h.release)}}})
 	}

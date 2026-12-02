@@ -143,6 +143,11 @@ func (o *faultyOps) ListIdleLeases(ctx context.Context, providerID string, now i
 	return v, err
 }
 
+func (o *faultyOps) ListUserIdleLeases(ctx context.Context, userID string, now int64, after *store.SessionCursor, limit int) (v []store.IdleLease, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.ListUserIdleLeases(ctx, userID, now, after, limit); return err })
+	return v, err
+}
+
 func (o *faultyOps) CheckFence(ctx context.Context, f store.Fence) (v store.Lease, err error) {
 	err = o.read(ctx, func(x store.Ops) error { v, err = x.CheckFence(ctx, f); return err })
 	return v, err

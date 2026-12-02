@@ -156,8 +156,10 @@ func TestDeletionRemovesSessionWithOfflineDeviceJob(t *testing.T) {
 		t.Fatalf("tombstone owner = %q", owner)
 	}
 	f.clk.Advance(time.Duration(store.DeletedSessionRetentionMs+1) * time.Millisecond)
-	wait.For(t, func() bool {
-		_, err := f.st.DeletedSessionOwner(ctx, "offline")
-		return errors.Is(err, store.ErrNotFound)
-	})
+	// The timer can skip its sweep while the previous pass is still
+	// finishing project cleanup. Run the retention pass synchronously.
+	sessions.RemoveDeleting(f.svc, ctx, ms(f))
+	if _, err := f.st.DeletedSessionOwner(ctx, "offline"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("tombstone after retention: got error %v, want %v", err, store.ErrNotFound)
+	}
 }

@@ -2,8 +2,9 @@ package webapi_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
-	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -156,21 +157,35 @@ func TestCreateSessionRepeatAtCap(t *testing.T) {
 	h, super := newHarness(t)
 	device := h.device(t, "d1", "box", "linux")
 	p := super.mustCreate(t, "Project", loc("box", "/work"))
-	const limit = store.DefaultMaxSessionsPerUser
-	now := h.clock.Load()
-	if err := h.st.Tx(t.Context(), func(ctx context.Context, tx store.Ops) error {
-		for i := range limit - 1 {
-			id := fmt.Sprintf("seed-%d", i)
-			_, err := tx.CreateSession(ctx, store.Session{
-				ID: id, ClientRequestID: id, ClaudeSessionID: id, UserID: h.owner.ID,
-				ProjectID: p.ProjectId, DefaultDeviceID: device.ID, CreatedAt: now,
-			}, nil, limit)
-			if err != nil {
-				return fmt.Errorf("seed session %d: %w", i, err)
-			}
-		}
-		return nil
-	}); err != nil {
+	// Seed the rows in bulk. Creating them individually scans the user's
+	// growing session list for each row, while the RPCs below are the
+	// calls under test for admission and idempotency.
+	const limit = 10_000
+	ctx := t.Context()
+	db, err := sql.Open("sqlite", filepath.Join(h.dir, "web.db")+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `
+		WITH RECURSIVE seed(n) AS (
+			VALUES (1) UNION ALL SELECT n + 1 FROM seed WHERE n < ?5
+		)
+		INSERT INTO sessions (session_id, claude_session_id, client_request_id, user_id, project_id,
+			default_device_id, state, created_at, updated_at, last_activity_at)
+		SELECT 'seed-' || n, 'seed-' || n, 'seed-' || n, ?1, ?2, ?3, 'idle', ?4, ?4, ?4 FROM seed`,
+		h.owner.ID, p.GetProjectId(), device.ID, h.clock.Load(), limit-1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO session_leases (session_id) SELECT session_id FROM sessions WHERE project_id = ?`, p.GetProjectId()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	req := &circusv1.CreateSessionRequest{ProjectId: p.ProjectId, ClientRequestId: "last-key"}

@@ -61,10 +61,10 @@
 // already finished call, or the mapped rejection of the Cancel itself.
 // Closing subscriptions never cancels execution.
 //
-// Connections: at most Config.MaxConnections (default 8) authenticated
+// Connections: at most Config.MaxConnections (default 32) authenticated
 // worker-role connections (long-lived workers and `circus call` CLIs, both
-// use worker credentials), and at most four per credential, so one worker
-// cannot lock out another credential. CLIs using the same credential as a
+// use worker credentials), with at most 16 per user and four per credential.
+// CLIs using the same credential as a
 // worker count toward that worker's four. An authenticated connection holds its
 // place from before the handshake until it closes. HTTP 503 means a cap is
 // full, the authenticator failed (for example the store is unavailable), or
@@ -113,8 +113,9 @@
 //   - router-owned buffers, including queued Query/Cancel answers (globally
 //     <=256 MiB, pending <=256 MiB, counted by calls rather than again here).
 //
-// At defaults (C=8, M=64 MiB): 780 MiB + 8*139 MiB (1,112 MiB) + 4*134 MiB
-// (536 MiB) + 8*64*256 KiB (128 MiB) = about 2,557 MiB (2.5 GiB), plus
+// At defaults (C=32, M=64 MiB), 780 MiB of pools, 4,450 MiB for the 32
+// sockets and their borrowed inbound messages, 536 MiB for 4 push permits,
+// and 32*64*256 KiB (512 MiB) total about 6,278 MiB (6.1 GiB), plus
 // router budgets and bounded operation scratch: request-ID tables (<=64
 // entries per connection, each holding a call ID of at most 64 KiB, so
 // <=C*4 MiB), operation goroutines, and updates built here (rejections,
@@ -146,10 +147,10 @@ import (
 
 const (
 	// DefaultMaxConnections is Config.MaxConnections when zero.
-	DefaultMaxConnections = 8
+	DefaultMaxConnections = 32
 	// maxPerCredential keeps one worker from taking every connection.
 	maxPerCredential = 4
-	maxPerUser       = 4
+	maxPerUser       = 16
 	maxOperations    = 64
 	// pushPermits bounds, across all connections, the large router-owned
 	// updates taken from subscriptions and not yet accepted by the link.
@@ -172,7 +173,7 @@ const (
 // rechecks and send retries; Wire.Clock times the links themselves.
 // MaxConnections (zero: DefaultMaxConnections) bounds authenticated worker
 // links; it sizes the worst-case memory (see the package comment). Each
-// user and each credential may hold at most four authenticated links.
+// user may hold at most 16 authenticated links, four per credential.
 type Config struct {
 	Auth           auth.LinkAuthenticator
 	MetadataStore  auth.HelloMetadataStore

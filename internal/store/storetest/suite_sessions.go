@@ -489,6 +489,18 @@ func testSessionCreate(t *testing.T, b Backend) {
 		t.Fatal("pages overlap")
 	}
 
+	// Ascending pages use the same key in reverse, including session ID
+	// to break ties in last activity.
+	filter := store.SessionFilter{Now: t0, UserID: "u1", Oldest: true, Limit: 1}
+	for _, want := range []string{"s1", "s2"} {
+		page, err := s.ListSessions(ctx, filter)
+		must(t, err)
+		if len(page) != 1 || page[0].ID != want {
+			t.Fatalf("ascending page after %v: %v, want %s", filter.After, page, want)
+		}
+		filter.After = &store.SessionCursor{LastActivityAt: page[0].LastActivityAt, ID: page[0].ID}
+	}
+
 	// Read-only retains its lease for the final flush.
 	must(t, MakeReadOnly(ctx, s, "s1", t0+5))
 	mustEqual(t, "read-only", getSession(t, s, "s1").State, store.SessionReadOnly)

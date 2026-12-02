@@ -140,8 +140,10 @@
 // what the online worker that got furthest lacks, in this order: the
 // agent (AGENT_NOT_INSTALLED), a provider (NO_PROVIDER), the model
 // (MODEL_UNAVAILABLE), readable secrets (PROVIDER_SECRETS_UNREADABLE),
-// room under the cap (PROVIDER_FULL); UNSPECIFIED when one could run it
-// but is busy. An Offer, a lease or leaving the queue clears it, and
+// room under the provider cap (PROVIDER_FULL), and room on a worker
+// (WORKERS_FULL after the idle lease check below). UNSPECIFIED covers
+// an outstanding idle release and capacity reserved by Offers.
+// An Offer, a lease or leaving the queue clears the reason, and
 // every change is announced with an ephemeral KIND_QUEUE event. An entry
 // holding only a reason stays until the reason clears; the fallback
 // re-evaluates a reason no event re-derived for ReasonRecheck (at most
@@ -191,34 +193,35 @@
 // changing a session's model or effort releases its lease in the store,
 // and the Wake that follows revokes it on the holder.
 //
-// While sessions wait as PROVIDER_FULL, the provider's idle leases are
-// asked back (reclaim): one ReleaseIdle per waiting session that a live,
-// attached connection of a worker it may run on could take (its pin and
-// local mode honoured, the agent installed and the worker's provider for
-// it this one; a waiter
-// pinned to an offline worker asks for nothing; a waiter on several full
-// providers counts toward each until a release is asked for it under one,
-// then only toward that one while the request is outstanding, claim, so
-// it gets at most one lease asked back, from whichever provider has an
-// idle lease first), beyond the requests
-// still outstanding (ReleaseIdleTimeout; a request queued on a connection
-// that closes or detaches, or for a lease resumed elsewhere, no longer
-// counts), sent to the holders of the leases ListIdleLeases finds idle
-// (every page), least recent activity first, and
-// only for a lease bound to a live, attached connection of the current
-// boot, its Lease reply delivered, with no Nudge reason pending (checked
-// again when the hint is sent: a reason raised meanwhile drops it). Only
-// as many as the waiting sessions need, not every idle lease: each
-// released session loses its running CLI, which its next input has to
-// start again. An evaluation that derives PROVIDER_FULL, a held
-// session's turn end or background task end (mayIdle), an evaluation of
-// a held idle session without reasons and every fallback pass while a
-// session waits look again (an attaching worker's rescan derives its
-// waiters again); a turn's start voids the request
-// outstanding for its lease. The holder releases with REASON_IDLE, the
-// same release as its idle timer's, only if it finds the session idle
-// itself; otherwise the request is a no-op. Its release wakes the
-// waiting sessions like any other.
+// Reclaim asks for idle leases when a provider is full or when every
+// eligible attached connection already holds its Attach max_sessions.
+// Offers reserve space for scheduling and only held leases count toward
+// worker reclaim. A worker capacity wait can reclaim a lease only from
+// a connection that could run the queued session (current boot, pin and
+// local mode honoured, agent installed and provider usable). A provider
+// wait can reclaim a lease acquired under a full provider if a live,
+// attached connection has room to run the waiter with that provider.
+// When those connections hold all their slots, reclaim waits for a
+// lease that frees both a worker slot and a provider slot.
+//
+// The scheduler reads each affected user's idle leases, across providers
+// and in least recent activity order. Each pass reads up to five pages
+// and keeps the first occurrence of each session. It sends ReleaseIdle only for a
+// lease on a live, attached connection of the current boot, after its
+// Lease reply was delivered and while no Nudge reason is pending. The
+// sender checks again before sending. Each outstanding request counts
+// against one waiter across both limits. It expires after
+// ReleaseIdleTimeout and is invalidated when the lease ends, starts a
+// turn or moves connections, or when its connection closes or detaches.
+// Requests that time out go behind leases that have never been asked.
+//
+// An evaluation that finds a waiter, a turn or background task ending,
+// a pending action clearing, and the fallback can all trigger reclaim.
+// A worker capacity wait is announced as WORKERS_FULL if there is no
+// eligible idle lease to ask back and no relevant ask outstanding.
+// ReleaseIdle uses the holder's usual idle check and REASON_IDLE release.
+// The release wakes queued sessions to use the new capacity. User rescans
+// offer freed slots to compatible queued sessions in ascending last activity.
 //
 // For a held session, Wake adds Nudge reasons to the session's pending set
 // and the scheduler nudges the holder's connection (with the stored
@@ -356,16 +359,16 @@
 //
 // # Bounds and worst-case memory
 //
-// With C worker connections (workerlink.Config.MaxConnections, default 8)
+// With C worker connections (workerlink.Config.MaxConnections, default 32)
 // and M the link's message limit (default 64 MiB), beyond what workerlink
 // already counts (its pools, sockets, push permits and one borrowed inbound
 // message per connection):
 //
-//   - reads: ReadConcurrency (2) replies being built at once, each at most
+//   - reads: ReadConcurrency (8) replies being built at once, each at most
 //     about 2·M (a transcript page with one entry of up to M − 64 KiB, held
 //     once as stored bytes and once as the reply's string; a Lease or full
 //     SessionState at every cap is about 25.5 MiB encoded, about twice that
-//     while built): 4·M = 256 MiB. A read reply the send pool refuses gives
+//     while built): 16·M = 1,024 MiB. A read reply the send pool refuses gives
 //     its read permit back: one of at most 256 KiB is retried without a
 //     permit (at most one per open operation, counted with workerlink's
 //     small updates), a larger one under one of workerlink's four push
@@ -379,34 +382,33 @@
 //     converted copy of its request (an AppendTranscript or PublishEvents
 //     of up to M), plus the connection's queue of inline replies not yet
 //     handed to the link, at most 16 MiB encoded (one larger reply alone),
-//     about twice that decoded: C·(M + 32 MiB) = 768 MiB;
+//     about twice that decoded: C·(M + 32 MiB) = 3,072 MiB;
 //   - the session table: at most MaxTracked (8192) entries, queue reasons
 //     and disconnect marks included (a mark is a field of its lease's
-//     entry, never an entry of its own). An entry is a 368-byte struct
-//     (allocated in the 384-byte size class), about 32 bytes of map slot,
-//     up to 39 ids of at most 128 bytes each (the session id key, user,
-//     pin, the holder's worker, boot, connection and provider, and the
-//     reason's full providers, at most the user's MaxProvidersPerUser
-//     (32), with their 16-byte string headers; the claim is one of
-//     them), and its refusals: one per
-//     worker of the user with a live connection, so at most MaxLiveWorkers
-//     (4), each 48 bytes plus its worker id (the model is kept as a hash):
-//     384 + 32 + 32·16 + 39·128 + 4·(48 + 128) = 6,624 bytes, so
-//     8192 · 6,624 B = 51.75 MiB at every id's cap (24.875 MiB with 36-byte
-//     UUIDs, each in a 48-byte allocation:
-//     384 + 32 + 32·16 + 39·48 + 4·(48 + 48) = 3,184 B); an entry rarely
-//     waits for more than a few providers or holds a refusal. The Wake queue
-//     holds at most MaxWakeQueue (4096) ids (1 MiB); the user scans at
-//     most MaxWakeQueue user ids, each about 16 bytes of string header,
-//     8 of slot and 128 of id: 4096 · 152 B = 0.6 MiB; the stale-read counts, the sessions parked for the
-//     fallback and the providers to reclaim at most MaxWakeQueue ids each
-//     (about 0.6 MiB each at 128-byte ids); a
-//     connection's hint queue at most one hint per session of its user (the
-//     store's per-user cap, 1000), so all queues together at most C·1000
-//     hints (about 2 MiB); one lease extension round copies at most
-//     MaxTracked keys (about 4 MiB); each connection remembers 16 recent
-//     AcquireLeases (about 4 KiB); the current-boot map holds one entry per
-//     worker identity that connected since start;
+//     entry, never an entry of its own). An entry is a 384-byte struct,
+//     with about 32 bytes of map slot. Allow for up to 40 ids of at most
+//     128 bytes each (session key, user, pin, worker, boot, connection,
+//     holder provider, the last ask's waiter, plus up to 32 full provider
+//     ids with their 16-byte string headers). A worker capacity wait
+//     holds up to 16 connection pointers in place of the full providers.
+//     There is up to one refusal per live worker (MaxLiveWorkers is 4),
+//     each 48 bytes plus its worker id. At every id's cap, allow for
+//     384 + 32 + 32·16 + 40·128 + 4·(48 + 128) = 6,752 bytes:
+//     8192 · 6,752 B = 52.75 MiB (25.25 MiB with 36-byte UUIDs in
+//     48-byte allocations). The Wake queue holds 4,096 ids (1 MiB).
+//     User scans, users to reclaim, stale-read counts and parked Wakes
+//     each hold at most 4,096 ids (about 0.6 MiB per map).
+//     Each worker connection can hold one pending hint per session of
+//     its user (up to 10,000). Allowing 256 bytes for an id, hint and
+//     queue/map storage gives C·10,000·256 B, about 78 MiB. A lease
+//     extension round copies up to MaxTracked keys (about 4 MiB).
+//     Reclaim reads at most 5 pages of 256 idle lease rows, with at most
+//     one result per session. Allow about 1.5 MiB for the rows (112 bytes
+//     plus five ids of up to 128 bytes each, up to 1,280 rows), slice
+//     copies and the deduplication map, and about 6 MiB including waiter
+//     selection data. Each connection remembers 16 recent AcquireLeases
+//     (about 4 KiB). The current-boot map holds one entry per worker
+//     identity that connected since start;
 //   - log records: one critical section's batch (s.pend) holds at most one
 //     record per tracked entry for a pass over the table (a connection's
 //     close withdraws an Offer or marks a lease per entry; Connect and the
@@ -429,8 +431,8 @@
 //     page is about 0.33 MiB. The release goes on while pages come back
 //     full, and the code bounds their number only indirectly: the first
 //     pass releases what the old boots held, at most one lease per session
-//     of the worker's user (the store's per-user cap, 1000: four pages,
-//     1.3 MiB); a further full page needs 256 leases the old boot acquired
+//     of the worker's user (the store's per-user cap, 10,000: up to
+//     40 pages or about 13 MiB of records for that boot release); a further full page needs 256 leases the old boot acquired
 //     again between two page transactions, each through an Offer, which
 //     an old connection gets only while its leases and Offers are below its
 //     max_sessions (at most 64), so only an old process with at least four
@@ -438,7 +440,7 @@
 //     replaced worker does not do for long. The
 //     large batches come from the upkeep loop (fallback) and the
 //     connections' link goroutines (Connect, Close), others hold a few
-//     records (a sender's detach at most 64): (C + 1) · 5.4 MiB = 49 MiB;
+//     records (a sender's detach at most 64): (C + 1) · 5.4 MiB = about 178 MiB;
 //   - provider reports waiting for the background writer (reports.go): per
 //     session at most one usage part (16 windows of up to 64-byte names,
 //     about 2 KiB) and one models part (16 entries of up to 256 + 256 +
@@ -454,7 +456,10 @@
 //     per connection, all but ReadConcurrency waiting for a permit or a
 //     send).
 //
-// At the defaults that is about 1,365 MiB. Live-only events handed to the
+// At the defaults the table, queues and scheduler scratch total about
+// 145 MiB. With reads, inline operations, ordinary log batches and provider
+// reports the budget is about 4,649 MiB, plus boot-release log records
+// while connections register. Live-only events handed to the
 // Bus (at most 128 per batch, each payload at most 256 KiB; KIND_QUEUE and
 // KIND_WORKER announcements under 64 bytes each) are charged to
 // each watcher's queue (bus.go) and counted with the watch streams; a

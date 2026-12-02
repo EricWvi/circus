@@ -58,7 +58,7 @@ export interface RunnerDeps {
    * (AgentManager.executable); undefined otherwise. Never the SDK's own.
    */
   agentExecutable: (agent: AgentKind) => string | undefined;
-  /** Idle time before an idle release; five minutes. */
+  /** Idle time before an idle release. Defaults to one hour. */
   idleMs?: number;
   /** Longest wait for running background tasks; two hours. */
   taskHoldMs?: number;
@@ -87,7 +87,11 @@ export interface RunnerDeps {
 /** released: the lease was released; failed: released with ERROR; lost: dropped without a release. */
 export type RunnerEnd = "released" | "failed" | "lost";
 
-const IDLE_MS = 5 * 60_000;
+// Real turns and user actions reset the idle timer. An INPUT re-sent after
+// a control-plane restart also resets it, even if there is no input to take.
+//
+// A future cache keepalive request must leave the idle timer unchanged.
+const IDLE_MS = 60 * 60_000;
 /**
  * How long a ReleaseIdle refused while the session was busy stays
  * wanted: the control plane's ReleaseIdleTimeout, after which it counts
@@ -446,9 +450,8 @@ export class SessionRunner {
   }
 
   /**
-   * ReleaseIdle: the control plane asks for the lease back because a
-   * session that this lease's provider would run waits for that
-   * provider's cap (PROVIDER_FULL). An idle session is
+   * ReleaseIdle asks for the lease back to free a worker or provider slot
+   * for a queued session. An idle session is
    * released exactly as by the idle timer (IDLE, the CLI closed first); a
    * busy one is kept and the request is a no-op. Busy here is more than
    * the idle timer's notion: a background task still running or ended and

@@ -59,6 +59,13 @@ import (
 )
 
 const (
+	// DefaultMaxSessions is the worker's default Attach capacity.
+	DefaultMaxSessions = 16
+	// DefaultIdleRelease is how long an idle session keeps its lease.
+	DefaultIdleRelease = time.Hour
+)
+
+const (
 	retryDelay = 100 * time.Millisecond
 	outageTime = 2 * time.Second
 	opTimeout  = 30 * time.Second
@@ -90,7 +97,7 @@ type Options struct {
 	// URL overrides the server URL in Credential when nonempty.
 	URL         string
 	MaxSessions uint32
-	IdleRelease time.Duration // Defaults to five minutes.
+	IdleRelease time.Duration // Defaults to one hour.
 	StreamDelay time.Duration // Defaults to 100 ms between chunks.
 	Clock       clock.Clock
 	NoticeClock clock.Clock // Compaction, retry and rate-limit simulation. Defaults to Clock.
@@ -140,13 +147,13 @@ func Run(ctx context.Context, o Options) error {
 		o.Name = "fakeworker"
 	}
 	if o.MaxSessions == 0 {
-		o.MaxSessions = 4
+		o.MaxSessions = DefaultMaxSessions
 	}
 	if o.MaxSessions > 64 || o.IdleRelease < 0 || o.StreamDelay < 0 {
 		return errors.New("fakeworker: max sessions must be 1..64 and delays must be nonnegative")
 	}
 	if o.IdleRelease == 0 {
-		o.IdleRelease = 5 * time.Minute
+		o.IdleRelease = DefaultIdleRelease
 	}
 	if o.StreamDelay == 0 {
 		o.StreamDelay = 100 * time.Millisecond

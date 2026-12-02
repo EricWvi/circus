@@ -13,9 +13,13 @@
 // reconnects. The work is driven by the store: a row of
 // session_ledgers with work (a preparation, a due collection, a rebase or
 // a reset) is found by a scan when a hint was missed, and a removal row
-// waits for its device. Memory is bounded by maxInFlight: at most that many
-// snapshot operations, collections included, hold their device results at
-// once; the queue holds only session ids.
+// waits for its device. At most 16 snapshot operations hold device
+// requests and results at once, two per device. A preparation's chunk or
+// generated index and its request copies cost up to about 67 MiB; collections
+// and rebases fit within that allowance. At maxInFlight this is about
+// 16 * 67 MiB = 1,072 MiB. The queues hold only ids and their bookkeeping
+// (under 2 MiB). Engine work is charged separately to the shared ledger
+// write slots. The README details these bounds.
 package ledgersnaps
 
 import (
@@ -41,7 +45,7 @@ const (
 	// maxInFlight bounds the snapshot operations (preparations,
 	// collections, rebases, resets and removals) that run at once, the
 	// RPCs' forced collections included.
-	maxInFlight = 4
+	maxInFlight = 16
 	// maxPerDevice matches the daemon, which runs at most two ledger calls
 	// at once and refuses more as BUSY.
 	maxPerDevice = 2

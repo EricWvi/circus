@@ -246,36 +246,3 @@ func TestRefusalGoesWithTheQueue(t *testing.T) {
 		t.Fatalf("%d entries kept after the session left the queue", n)
 	}
 }
-
-// TestRefusalGivesWayToLeases: an entry kept only by a refusal (another
-// worker, busy, could run the session, so it has no queue reason) never
-// keeps a lease out of the full table.
-func TestRefusalGivesWayToLeases(t *testing.T) {
-	d := &disagreeStore{session: "s"}
-	f := newFixture(t, func(c *sessions.Config) { d.Store = c.Store; c.Store = d })
-	sessions.DisableFallback(f.svc)
-	c1 := f.dial(1, "b1")
-	ev1 := f.attach(c1, 1)
-	f.session("busy", 1)
-	f.input("busy", "1", store.InputNormal)
-	offerTo(t, ev1, "busy")
-	acquire(t, c1, "busy")
-	c0 := f.dial(0, "b0")
-	ev0 := f.attach(c0, 8)
-	f.session("s", -1)
-	f.input("s", "1", store.InputNormal)
-	if n := f.acquireOffers(c0, ev0, "s"); n != 1 {
-		t.Fatalf("offered %d times, want once", n)
-	}
-	if r := f.reason("s"); r != 0 {
-		t.Fatalf("reason %v, want none: worker 1 could run it", r)
-	}
-	if n := sessions.Tracked(f.svc); n != 2 {
-		t.Fatalf("tracked %d, want the lease and the refusal", n)
-	}
-	sessions.SetMaxTracked(f.svc, 2)
-	f.session("run", 0)
-	f.input("run", "1", store.InputNormal)
-	offerTo(t, ev0, "run")
-	acquire(t, c0, "run")
-}

@@ -110,9 +110,9 @@ bearer token and optional CA bundle.
 
 | Environment variable | Default | Values |
 | --- | --- | --- |
-| `CIRCUS_WORKER_MAX_SESSIONS` | `4` | Integer from 1 to 64 |
+| `CIRCUS_WORKER_MAX_SESSIONS` | `16` | Integer from 1 to 64. Each held session uses a CLI process. |
 | `CIRCUS_WORKER_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
-| `CIRCUS_WORKER_IDLE_SECONDS` | `300` | Integer from 1 to 86400: how long an idle session keeps its lease. An idle session releases at once when the control plane asks (`ReleaseIdle`) because a session that this lease's provider would run waits for that provider's `max_sessions` (`PROVIDER_FULL`) |
+| `CIRCUS_WORKER_IDLE_SECONDS` | `3600` | Integer from 1 to 86400. An idle session can release sooner when the control plane asks (`ReleaseIdle`) to free a worker or provider slot for a queued session. |
 | `CIRCUS_BIN` | `circus` on `PATH` | The `circus` binary providing `internal exec-guard` |
 | `CIRCUS_HOME` | unset | Moves the credential (`config/`), installed agents (`agents/`) and the packages `circus worker install` manages (`worker/`) under one directory |
 | `XDG_DATA_HOME` | `~/.local/share` | Installed agents go to `$XDG_DATA_HOME/circus/agents`, and worker packages to `$XDG_DATA_HOME/circus/worker`, when `CIRCUS_HOME` is unset |
@@ -120,6 +120,12 @@ bearer token and optional CA bundle.
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (or lowercase) | unset | Proxy for agent downloads, chosen as Go's `http.ProxyFromEnvironment` does (see "Agents") |
 | `CIRCUS_NODE` | `node` on `PATH` | The Node.js the launcher runs (24 or later) |
 | `CIRCUS_WORKER_STOP_FILE` | `<data>/worker-state/stop.json` | Absolute path of the file the worker and its launcher leave the reason of a terminal stop in; `circus worker install` records it |
+
+Real turns and user actions reset the idle timer. After a control-plane
+restart, a re-sent input notification also starts a full idle period, even
+if there is no input to take.
+
+A future cache keepalive request must leave the idle timer unchanged.
 
 Claude Code runs with the environment of the worker (`CLAUDE_CONFIG_DIR` is
 left alone) with its credential and endpoint variables replaced by the

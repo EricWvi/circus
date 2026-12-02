@@ -133,13 +133,9 @@ type entry struct {
 	// (refusal), so a disagreement between this process and the store
 	// costs one refusal, not a loop.
 	refused []refusal
-	// claim is the full provider whose idle lease was last asked back for
-	// this waiting session (reclaim), at claimAt (Unix ms): while that
-	// request is outstanding (ReleaseIdleTimeout) the session counts toward
-	// no other provider's releases, so one waiting session gets at most one
-	// lease asked back. The release of a lease of that provider ends it.
-	claim   string
-	claimAt int64
+	// workers are the connections that could run this queued session
+	// behind the last provider gate, but had no room for its Offer.
+	workers []*Conn
 	// derivedAt is when an evaluation last derived queue (Unix ms).
 	derivedAt int64
 	// gone is when the last connection of the holder's boot closed while
@@ -160,6 +156,8 @@ type entry struct {
 	// ReleaseIdleTimeout it is no longer outstanding, and the lease is
 	// asked again only after the leases never asked.
 	askedAt int64
+	// askedFor is the waiter this request is counted against.
+	askedFor string
 }
 
 // bit returns the reason value of a one-reason set.
@@ -243,11 +241,10 @@ func (s *Service) clearReasons(id string, epoch int64, rs reasonSet, g uint64) {
 			e.reasons &^= 1 << v
 		}
 	}
-	// The holder acted on the last reason: the session may be idle now, and
-	// sessions waiting for its lease's provider need not wait for the fallback (a
-	// spurious reason raised again by a stale read is cleared here too).
+	// The holder acted on the last reason. Recheck its lease for reclaim
+	// now, including when this cleared a reason raised by a stale read.
 	if had != 0 && e.reasons == 0 {
-		s.wantReclaim(e.holder.provider)
+		s.wantReclaim(e.user)
 	}
 }
 
@@ -278,7 +275,7 @@ func (s *Service) room(n int) bool {
 		if len(s.entries)+n <= s.maxTracked {
 			break
 		}
-		if (e.queue != 0 || len(e.refused) > 0) && e.holder == (holder{}) && e.offered == nil && e.bound == nil && e.reserved == 0 {
+		if (e.queue != 0 || len(e.workers) != 0 || len(e.refused) != 0) && e.holder == (holder{}) && e.offered == nil && e.bound == nil && e.reserved == 0 {
 			// Dropped silently: the reason did not go away, the table only
 			// forgets it, so no event says it cleared.
 			delete(s.entries, id)
@@ -295,16 +292,21 @@ func (s *Service) unreserve(id string) {
 		return
 	}
 	e.reserved--
-	if e.reserved == 0 && e.deferred != 0 {
-		s.requeue(id, e.deferred&allReasons, 0)
-		e.deferred = 0
+	if e.reserved == 0 {
+		if e.deferred != 0 {
+			s.requeue(id, e.deferred&allReasons, 0)
+			e.deferred = 0
+		}
+		if e.bound != nil && e.reasons == 0 && !e.pending && !e.abandoned {
+			s.wantReclaim(e.user)
+		}
 	}
 	s.forget(id, e)
 }
 
 // forget drops e when it holds nothing; s.mu held.
 func (s *Service) forget(id string, e *entry) {
-	if e.holder == (holder{}) && e.offered == nil && e.bound == nil && e.reserved == 0 && e.queue == 0 && len(e.refused) == 0 {
+	if e.holder == (holder{}) && e.offered == nil && e.bound == nil && e.reserved == 0 && e.queue == 0 && len(e.workers) == 0 && len(e.refused) == 0 {
 		delete(s.entries, id)
 	}
 }
@@ -330,6 +332,7 @@ func (s *Service) setQueue(id string, e *entry, r circusv1.QueueReason, provider
 // held. The caller forgets the entry when it holds nothing else.
 func (s *Service) clearQueue(id string, e *entry) {
 	if e != nil {
+		e.workers = nil
 		s.setQueue(id, e, 0, nil)
 	}
 }
@@ -396,183 +399,12 @@ func (s *Service) providerFreed(p string) {
 		if e.waitsFor(p) {
 			s.queueWake(id, 0)
 		}
-		if e.claim == p {
-			e.claim = ""
-		}
-	}
-}
-
-// claimedElsewhere reports whether a release asked for waiting session e
-// under a provider other than p is outstanding at now.
-func (e *entry) claimedElsewhere(p string, now int64) bool {
-	return e.claim != "" && e.claim != p && now < e.claimAt+ReleaseIdleTimeout.Milliseconds()
-}
-
-// wantReclaim asks the scheduler to look for idle leases of provider p to
-// ask back for the sessions waiting as PROVIDER_FULL; s.mu held. Past
-// MaxWakeQueue providers it is dropped: the fallback asks again.
-func (s *Service) wantReclaim(p string) {
-	if p == "" {
-		return
-	}
-	if _, ok := s.reclaims[p]; !ok && len(s.reclaims) >= MaxWakeQueue {
-		return
-	}
-	s.reclaims[p] = struct{}{}
-	s.signal()
-}
-
-// releaseNeed returns how many more leases of provider p to ask back at
-// now: the sessions waiting as PROVIDER_FULL for it that could take a
-// freed lease, less the requests still outstanding for its leases; s.mu
-// held. Without exact every waiter counts, an upper bound; with exact only
-// a waiter that a live, attached connection of the worker's current boot
-// may run with p (its pin and local mode honoured, the agent installed
-// and the worker's provider for it p), so a waiter whose workers are all
-// offline asks for nothing. A waiter for several full providers counts
-// toward each of them until a release is asked for it under one; then it
-// counts toward that one only while the request is outstanding (claim), so
-// one waiting session gets at most one lease asked back, from whichever of
-// its full providers has an idle lease first.
-func (s *Service) releaseNeed(p string, now int64, exact bool) int {
-	n := 0
-	for _, e := range s.entries {
-		if e.waitsFor(p) && !e.claimedElsewhere(p, now) && (!exact || s.runnable(e, p)) {
-			n++
-		}
-		if e.holder.provider == p && s.asked(e, now) {
-			n--
-		}
-	}
-	return n
-}
-
-// runnable reports whether waiting session e could run with provider p on
-// a connection now, the worker's agents and provider choice allowing; s.mu
-// held.
-func (s *Service) runnable(e *entry, p string) bool {
-	for _, c := range s.conns {
-		if !c.closed && !s.stale(c) && c.attached && c.userID == e.user && c.runs(e.local, e.pin) &&
-			s.runsAgent(c.workerID, e.agent) && s.agentProvider(c.workerID, e.agent) == p {
-			return true
-		}
-	}
-	return false
-}
-
-// asked reports whether a ReleaseIdle for e's lease is outstanding at now;
-// s.mu held.
-func (s *Service) asked(e *entry, now int64) bool {
-	return e.askedAt != 0 && now < e.askedAt+ReleaseIdleTimeout.Milliseconds()
-}
-
-// askable reports whether the lease l, which the store found idle under
-// provider p, may get a ReleaseIdle now: the entry still names that lease
-// (epoch, holder, provider), it is bound to l's connection, live,
-// attached and of the worker's current boot, its Lease reply was
-// delivered, no Nudge reason is pending for it, no acquisition or
-// resumption holds it, and no request for it is outstanding; s.mu held.
-func (s *Service) askable(e *entry, l store.IdleLease, p string, now int64) bool {
-	if e == nil || e.holder.epoch != l.Epoch || e.holder.worker != l.WorkerID || e.holder.boot != l.BootID || e.holder.provider != p {
-		return false
-	}
-	c := e.bound
-	return c != nil && c.id == l.ConnID && !c.closed && c.attached && !s.stale(c) && e.reasons == 0 && !e.pending && !e.abandoned &&
-		e.reserved == 0 && !s.asked(e, now)
-}
-
-// reclaim asks the holders of provider p's idle leases to release them
-// (ReleaseIdle), one lease per waiting session that could take it (see
-// releaseNeed) beyond the requests already outstanding, least recent
-// activity first. Every page of the provider's idle leases is read
-// without s.mu, so each lease is checked again against its entry before
-// it is asked (askable). The holder decides: it releases an idle session
-// as its idle timer would and keeps a busy one. A released lease wakes
-// the waiting sessions (providerFreed).
-//
-// The count is a best effort, at worst one release too many or a waiter
-// served 30 s late: a lease released while the store is read leaves its
-// waiters counted until their evaluation, a request already sent is not
-// taken back when the waiter no longer needs it (offered elsewhere,
-// stopped, the cap raised), and a lease's note input after its release
-// (a ledger collection's) queues it again behind the waiter.
-func (s *Service) reclaim(ctx context.Context, p string) {
-	s.mu.Lock()
-	need := s.releaseNeed(p, s.nowMs(), false)
-	s.unlock()
-	if need <= 0 {
-		return
-	}
-	var err error
-	var leases []store.IdleLease
-	var after *store.SessionCursor
-	for err == nil {
-		tctx, cancel := storeCtx(ctx)
-		var page []store.IdleLease
-		page, err = s.cfg.Store.ListIdleLeases(tctx, p, s.nowMs(), after, s.idlePage)
-		cancel()
-		leases = append(leases, page...)
-		if err != nil || len(page) < s.idlePage {
-			break
-		}
-		last := page[len(page)-1]
-		after = &store.SessionCursor{LastActivityAt: last.LastActivityAt, ID: last.SessionID}
-	}
-	if err != nil {
-		if ctx.Err() == nil {
-			s.log.Warn("idle lease read failed; the fallback retries", "provider_id", p, "error", err)
-		}
-		return
-	}
-	s.mu.Lock()
-	defer s.unlock()
-	now := s.nowMs()
-	need = s.releaseNeed(p, now, true)
-	// Leases never asked go first; one whose holder kept it after an
-	// earlier request (it found the session busy) is asked again only
-	// after them, so a holder that keeps declining never blocks the others.
-	for _, again := range []bool{false, true} {
-		for _, l := range leases {
-			if need <= 0 {
-				return
-			}
-			e := s.entries[l.SessionID]
-			if e == nil || (e.askedAt != 0) != again || !s.askable(e, l, p, now) {
-				continue
-			}
-			c := e.bound
-			e.askedAt = now
-			epoch := e.holder.epoch
-			c.queue(l.SessionID, func(h *hint) { h.release = epoch })
-			need--
-			s.claimWaiter(p, now)
-			s.later(slog.LevelInfo, "idle release requested", slog.String("session_id", l.SessionID), slog.String("provider_id", p),
-				slog.String("worker_id", c.workerID), slog.String("conn_id", c.id), slog.Int64("epoch", epoch))
-		}
-	}
-}
-
-// claimWaiter attributes a release just asked under provider p to one
-// waiting session that counts toward p (releaseNeed), preferring one no
-// request was asked for yet; s.mu held.
-func (s *Service) claimWaiter(p string, now int64) {
-	var pick *entry
-	for _, e := range s.entries {
-		if !e.waitsFor(p) || e.claimedElsewhere(p, now) || !s.runnable(e, p) {
-			continue
-		}
-		if pick == nil || (pick.claim == p && e.claim != p) {
-			pick = e
-		}
-	}
-	if pick != nil {
-		pick.claim, pick.claimAt = p, now
 	}
 }
 
 // mayIdle notes that session id's lease at epoch may have become idle (a
-// turn ended, a background task ended): if sessions wait for its
-// provider, the provider's idle leases are looked for. With started (a
+// turn ended, a background task ended): waiters may be able to reclaim
+// its lease now. With started (a
 // turn started) the session is busy instead, and a ReleaseIdle still
 // outstanding is void: its holder keeps the session, so the end of the
 // turn may ask again at once.
@@ -584,10 +416,10 @@ func (s *Service) mayIdle(id string, epoch int64, started bool) {
 		return
 	}
 	if started {
-		e.askedAt = 0
+		s.cancelReleaseAsk(e)
 		return
 	}
-	s.wantReclaim(e.holder.provider)
+	s.wantReclaim(e.user)
 	s.nudge(id, e)
 }
 
@@ -609,7 +441,7 @@ func (s *Service) ProvidersChanged(userID string) {
 func (s *Service) scanUsers(users ...string) {
 	for _, u := range users {
 		for id, e := range s.entries {
-			if e.queue != 0 && e.user == u {
+			if e.user == u && (e.queue != 0 || len(e.workers) != 0) {
 				s.queueWake(id, 0)
 			}
 		}
@@ -680,13 +512,21 @@ func (s *Service) setBound(e *entry, c *Conn) {
 	if e.bound == c {
 		return
 	}
-	if e.bound != nil {
-		e.bound.leases--
-		s.freed(e.bound, 1)
+	if old := e.bound; old != nil {
+		old.leases--
+		s.freed(old, 1)
+		// An Offer can still reserve the freed slot. Recheck WORKERS_FULL
+		// when held leases alone no longer fill the connection.
+		if old.leases == old.max-1 && s.attached(old) {
+			s.wantReclaim(old.userID)
+		}
 	}
 	e.bound = c
 	if c != nil {
 		c.leases++
+		if c.leases == c.max {
+			s.wantReclaim(c.userID)
+		}
 	}
 }
 
@@ -742,9 +582,9 @@ func (s *Service) bind(id string, e *entry, l store.Lease, c *Conn, revokeOld bo
 		s.unbind(id, e, revokeOld, cause)
 	}
 	e.holder = h
-	if c != nil && e.bound != c {
+	if e.bound != c {
 		// A ReleaseIdle queued on another connection went with it.
-		e.askedAt = 0
+		s.cancelReleaseAsk(e)
 	}
 	// pending and abandoned belong to an acquisition (its token): only
 	// AcquireLease and ResumeLeases, the two ways a lease is bound to a
@@ -784,8 +624,9 @@ func (s *Service) unbind(id string, e *entry, revoke bool, cause string) {
 	s.leaseGen++
 	e.changedAt = s.leaseGen
 	s.providerFreed(e.holder.provider)
+	s.cancelReleaseAsk(e)
 	e.holder = holder{}
-	e.reasons, e.interrupt, e.askedAt = 0, 0, 0
+	e.reasons, e.interrupt = 0, 0
 	e.pending, e.abandoned, e.known, e.token = false, false, false, 0
 }
 
@@ -939,19 +780,22 @@ func (s *Service) processWakes(ctx context.Context) {
 		s.reclaims = make(map[string]struct{})
 		s.busy++
 		s.unlock()
+		// Give newly available slots to queued sessions in order before
+		// individual Wakes can claim them (including provider-capacity
+		// Wakes raised by the same release).
+		for u := range users {
+			s.rescanUser(ctx, u)
+		}
 		for id, rs := range wakes {
 			s.evaluate(ctx, id, rs)
 		}
 		for u := range scans {
 			s.scanUser(ctx, u)
 		}
-		for u := range users {
-			s.rescanUser(ctx, u)
-		}
 		// Last: the evaluations above may have offered waiting sessions
 		// (a lease ended) or found more of them waiting.
-		for p := range reclaims {
-			s.reclaim(ctx, p)
+		for u := range reclaims {
+			s.reclaim(ctx, u)
 		}
 		s.mu.Lock()
 		s.busy--
@@ -976,7 +820,7 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 		if e := s.entries[id]; e != nil {
 			s.unbind(id, e, true, "session_gone")
 			s.setOffer(id, e, nil, "session_gone")
-			e.queue, e.refused = 0, nil // the session is gone; nobody watches it
+			e.queue, e.workers, e.refused = 0, nil, nil // the session is gone; nobody watches it
 			s.forget(id, e)
 		}
 		s.unlock()
@@ -1059,7 +903,7 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 		if st.Session.State == store.SessionIdle && rs == 0 {
 			// Something changed that may have left the session idle (a
 			// ledger merge or discard applied, for one).
-			s.wantReclaim(e.holder.provider)
+			s.wantReclaim(e.user)
 		}
 		return
 	}
@@ -1337,18 +1181,23 @@ func (s *Service) workerReason(worker string, sess store.Session, g gate, e *ent
 // and local mode), else the reason of the worker that got furthest
 // through workerReason's checks (AGENT_NOT_INSTALLED, NO_PROVIDER,
 // MODEL_UNAVAILABLE, PROVIDER_SECRETS_UNREADABLE, PROVIDER_FULL), so a
-// reason says what every worker online lacks at least; UNSPECIFIED when
-// one could run it but is busy. With PROVIDER_FULL it also returns the
-// full providers of the workers that stopped there, ordered. e is the
-// session's entry, if tracked; s.mu held.
-func (s *Service) queueReason(sess store.Session, g gate, e *entry) (circusv1.QueueReason, []string) {
+// reason says what every worker online lacks at least. With PROVIDER_FULL
+// it also returns the full providers. With UNSPECIFIED it returns the
+// connections that passed every check but had no room for the Offer;
+// reclaim checks their idle leases before deriving WORKERS_FULL. e is
+// the session's entry, if tracked; s.mu held.
+func (s *Service) queueReason(sess store.Session, g gate, e *entry) (circusv1.QueueReason, []string, []*Conn) {
 	best, rank := circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE, 0
 	var full []string
+	var workers []*Conn
 	for _, c := range s.conns {
-		if c.closed || s.stale(c) || !c.attached || c.userID != sess.UserID || !c.runs(sess.Local, sess.PinnedWorkerID) {
+		if !s.attached(c) || c.userID != sess.UserID || !c.runs(sess.Local, sess.PinnedWorkerID) {
 			continue
 		}
 		r, p := s.workerReason(c.workerID, sess, g, e)
+		if r == 0 {
+			workers = append(workers, c)
+		}
 		if r == circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL && !slices.Contains(full, p) {
 			full = append(full, p)
 		}
@@ -1357,19 +1206,19 @@ func (s *Service) queueReason(sess store.Session, g gate, e *entry) (circusv1.Qu
 		}
 	}
 	if best != circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL {
-		return best, nil
+		return best, nil, workers
 	}
 	slices.Sort(full)
-	return best, full
+	return best, full, nil
 }
 
-// queued records reason r (with the full providers it waits for) for
-// queued session id (entry e, if tracked), read behind g; s.mu held. A
-// cleared reason may let the entry go. When a provider event raced the
-// gate's read of a reason that depends on it, the session is evaluated
-// again.
-func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.QueueReason, full []string, g gate) {
-	if r == 0 {
+// queued records what a session waits for behind gate g. A worker
+// capacity wait stays tracked even with an unspecified reason, so reclaim
+// can clear or publish WORKERS_FULL after it has checked the idle leases.
+// A provider event that raced the gate read queues another evaluation.
+// s.mu held.
+func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.QueueReason, full []string, workers []*Conn, g gate) {
+	if r == 0 && len(workers) == 0 {
 		if e != nil {
 			s.clearQueue(id, e)
 			s.forget(id, e)
@@ -1385,7 +1234,10 @@ func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.Que
 	}
 	// For reclaim, which counts only waiters some connection may run.
 	e.local, e.pin, e.agent = sess.Local, sess.PinnedWorkerID, sess.Agent
-	s.setQueue(id, e, r, full)
+	e.workers = workers
+	if len(workers) == 0 || e.queue != circusv1.QueueReason_QUEUE_REASON_WORKERS_FULL {
+		s.setQueue(id, e, r, full)
+	}
 	e.derivedAt = s.nowMs()
 	// Only a reason derived from the providers read can be stale for a
 	// provider event (WORKER_OFFLINE and AGENT_NOT_INSTALLED come from
@@ -1393,8 +1245,8 @@ func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.Que
 	if g.epoch != s.provEpoch && reasonRank[r] >= reasonRank[circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER] {
 		s.queueWake(id, 0)
 	}
-	for _, p := range full {
-		s.wantReclaim(p)
+	if len(full) != 0 || len(workers) != 0 {
+		s.wantReclaim(e.user)
 	}
 }
 
@@ -1438,7 +1290,7 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 		if e != nil {
 			s.setOffer(id, e, nil, "storage_full")
 		}
-		s.queued(id, e, sess, circusv1.QueueReason_QUEUE_REASON_STORAGE_FULL, nil, g)
+		s.queued(id, e, sess, circusv1.QueueReason_QUEUE_REASON_STORAGE_FULL, nil, nil, g)
 		return
 	}
 	now := s.nowMs()
@@ -1462,8 +1314,8 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 		if e != nil {
 			s.setOffer(id, e, nil, "no_worker")
 		}
-		r, full := s.queueReason(sess, g, e)
-		s.queued(id, e, sess, r, full, g)
+		r, full, workers := s.queueReason(sess, g, e)
+		s.queued(id, e, sess, r, full, workers, g)
 		return
 	}
 	if e == nil {
@@ -1482,7 +1334,7 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 // entry, if tracked, is e): among others, its worker runs the session's
 // agent; s.mu held.
 func (s *Service) candidate(c *Conn, sess store.Session, e *entry) bool {
-	if c.closed || s.stale(c) || !c.attached || c.userID != sess.UserID || !c.runs(sess.Local, sess.PinnedWorkerID) ||
+	if !s.attached(c) || c.userID != sess.UserID || !c.runs(sess.Local, sess.PinnedWorkerID) ||
 		!s.runsAgent(c.workerID, sess.Agent) {
 		return false
 	}
@@ -1521,15 +1373,16 @@ func (s *Service) capacity(user string) bool {
 	return false
 }
 
-// rescanUser offers the user's queued sessions, read in pages (at most the
-// store's per-user session cap). It is incremental: it stops as soon as no
+// rescanUser offers the user's queued sessions in ascending activity
+// order, read in pages (at most the store's per-user session cap). It
+// stops as soon as no
 // connection of the user has capacity, and it evaluates (a store
 // transaction) only sessions that need and can get an Offer.
 func (s *Service) rescanUser(ctx context.Context, user string) {
 	var after *store.SessionCursor
 	for ctx.Err() == nil {
 		tctx, cancel := storeCtx(ctx)
-		page, err := s.cfg.Store.ListSessions(tctx, store.SessionFilter{UserID: user, Runnable: true, States: []store.SessionState{store.SessionQueued},
+		page, err := s.cfg.Store.ListSessions(tctx, store.SessionFilter{UserID: user, Runnable: true, Oldest: true, States: []store.SessionState{store.SessionQueued},
 			Now: s.nowMs(), Limit: store.MaxPageSize, After: after})
 		cancel()
 		if err != nil {
@@ -1577,7 +1430,7 @@ func (s *Service) fallback(ctx context.Context) {
 			// ReasonRecheck is derived again, a bounded number per pass,
 			// so one whose session left the queue unseen (a Wake dropped
 			// past MaxWakeQueue) clears.
-			if e.queue != 0 && e.offered == nil && e.holder == (holder{}) && now >= e.derivedAt+ReasonRecheck.Milliseconds() &&
+			if (e.queue != 0 || len(e.workers) != 0) && e.offered == nil && e.holder == (holder{}) && now >= e.derivedAt+ReasonRecheck.Milliseconds() &&
 				rechecks < MaxReasonRechecks {
 				rechecks++
 				s.queueWake(id, 0)
@@ -1590,13 +1443,10 @@ func (s *Service) fallback(ctx context.Context) {
 				goneChecks++
 				s.queueWake(id, 0)
 			}
-			// While sessions wait for a full provider, its idle leases
-			// are asked back again (a holder that kept a busy session,
-			// a session idle since without an event that said so).
-			if e.queue == circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL {
-				for _, p := range e.providers {
-					s.wantReclaim(p)
-				}
+			// Revisit requests that timed out and leases that became
+			// idle without an event.
+			if len(e.providers) != 0 || len(e.workers) != 0 {
+				s.wantReclaim(e.user)
 			}
 		}
 		for id, rs := range s.parked {

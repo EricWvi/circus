@@ -294,8 +294,13 @@ func (o *ops) ListSessions(ctx context.Context, f store.SessionFilter) ([]store.
 	if f.Runnable {
 		where = append(where, "NOT "+workspaceBlocked)
 	}
+	order, compare := "DESC", "<"
+	if f.Oldest {
+		order, compare = "ASC", ">"
+	}
 	if f.After != nil {
-		where, args = append(where, "(last_activity_at, session_id) < (?, ?)"), append(args, f.After.LastActivityAt, f.After.ID)
+		where = append(where, "(last_activity_at, session_id) "+compare+" (?, ?)")
+		args = append(args, f.After.LastActivityAt, f.After.ID)
 	}
 	if len(f.States) > 5 {
 		return nil, invalid("too many session states")
@@ -312,7 +317,7 @@ func (o *ops) ListSessions(ctx context.Context, f store.SessionFilter) ([]store.
 	if len(where) != 0 {
 		q += ` WHERE ` + strings.Join(where, " AND ")
 	}
-	rows, err := o.q.QueryContext(ctx, q+` ORDER BY last_activity_at DESC, session_id DESC LIMIT ?`, append(args, f.Limit)...)
+	rows, err := o.q.QueryContext(ctx, q+` ORDER BY last_activity_at `+order+`, session_id `+order+` LIMIT ?`, append(args, f.Limit)...)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -1321,20 +1326,31 @@ func (o *ops) ListIdleLeases(ctx context.Context, providerID string, now int64, 
 	if err := store.CheckID("provider id", providerID); err != nil {
 		return nil, err
 	}
+	return o.listIdleLeases(ctx, "l.provider_id", providerID, now, after, limit)
+}
+
+func (o *ops) ListUserIdleLeases(ctx context.Context, userID string, now int64, after *store.SessionCursor, limit int) ([]store.IdleLease, error) {
+	if err := store.CheckID("user id", userID); err != nil {
+		return nil, err
+	}
+	return o.listIdleLeases(ctx, "s.user_id", userID, now, after, limit)
+}
+
+func (o *ops) listIdleLeases(ctx context.Context, column, id string, now int64, after *store.SessionCursor, limit int) ([]store.IdleLease, error) {
 	if err := store.CheckLimit(limit); err != nil {
 		return nil, err
 	}
 	if now == 0 {
 		return nil, invalid("ListIdleLeases needs a time")
 	}
-	cursor, args := "", []any{providerID, now, limit}
+	cursor, args := "", []any{id, now, limit}
 	if after != nil {
 		cursor, args = " AND (s.last_activity_at, l.session_id) > (?4, ?5)", append(args, after.LastActivityAt, after.ID)
 	}
 	rows, err := o.q.QueryContext(ctx, `SELECT l.session_id, l.epoch, l.holder_worker_id, l.holder_boot_id, l.holder_conn_id,
 		l.acquired_at, l.expires_at, l.provider_id, s.last_activity_at
 		FROM session_leases l JOIN sessions s ON s.session_id = l.session_id
-		WHERE l.provider_id = ?1 AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?2 AND s.state = 'idle'
+		WHERE `+column+` = ?1 AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?2 AND s.state = 'idle'
 		AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id = l.session_id
 			AND (i.state = 'taken' OR (i.state = 'pending' AND i.deferred = 0)))
 		AND NOT EXISTS (SELECT 1 FROM session_approvals a WHERE a.session_id = l.session_id AND a.state = 'pending' AND a.kind = 'tool' AND a.expires_at > ?2)

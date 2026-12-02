@@ -1,8 +1,12 @@
 package sessions
 
 import (
+	"context"
+	"fmt"
+	"slices"
 	"testing"
 
+	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/store"
 )
 
@@ -12,8 +16,8 @@ import (
 func releaseCase(mutate func(s *Service, e *entry, c *Conn)) (*Service, *entry, *Conn, store.IdleLease) {
 	c := &Conn{id: "c1", workerID: "w1", bootID: "b1", attached: true}
 	e := &entry{user: "u1", holder: holder{conn: "c1", worker: "w1", boot: "b1", epoch: 3, provider: "p"}, bound: c}
-	s := &Service{entries: map[string]*entry{"s": e}, conns: map[string]*Conn{"c1": c}, boots: map[string]bootRec{"w1": {boot: "b1"}}}
-	l := store.IdleLease{Lease: store.Lease{SessionID: "s", Epoch: 3, WorkerID: "w1", BootID: "b1", ConnID: "c1", ProviderID: "p"}}
+	s := &Service{clk: clock.New(), reclaims: make(map[string]struct{}), entries: map[string]*entry{"s": e}, conns: map[string]*Conn{"c1": c}, boots: map[string]bootRec{"w1": {boot: "b1"}}}
+	l := store.IdleLease{Lease: store.Lease{SessionID: "s", Epoch: 3, WorkerID: "w1", BootID: "b1", ConnID: "c1", ProviderID: "p", ExpiresAt: 2_000_000}}
 	if mutate != nil {
 		mutate(s, e, c)
 	}
@@ -51,7 +55,7 @@ func TestAskable(t *testing.T) {
 	}
 	for _, tc := range cases {
 		s, e, _, l := releaseCase(tc.mutate)
-		if got := s.askable(e, l, "p", now); got != tc.ok {
+		if got := s.askable(e, l, now); got != tc.ok {
 			t.Errorf("%s: askable = %v, want %v", tc.name, got, tc.ok)
 		}
 	}
@@ -72,7 +76,8 @@ func TestAskable(t *testing.T) {
 		{"rebound", func(_ *Service, e *entry, _ *Conn) { e.bound = &Conn{id: "c2"} }, 3, false},
 	}
 	for _, tc := range send {
-		s, _, c, _ := releaseCase(tc.mutate)
+		s, e, c, _ := releaseCase(tc.mutate)
+		e.askedAt = s.nowMs()
 		events := s.hintEvents(c, "s", &hint{release: tc.epoch})
 		got := len(events) == 1 && events[0].GetReleaseIdle().GetEpoch() == uint64(tc.epoch) && events[0].GetReleaseIdle().GetSessionId() == "s"
 		if got != tc.ok || (!tc.ok && len(events) != 0) {
@@ -81,12 +86,12 @@ func TestAskable(t *testing.T) {
 	}
 }
 
-// TestRunnable: a waiting session counts as demand for provider p only
+// TestProviderForWaiter: a waiting session counts as demand for provider p only
 // while a live, attached connection of its user and of its worker's
 // current boot may run it (pin and local mode honoured, the session's
 // agent installed and wanted there) and that worker's provider for the
 // agent is p.
-func TestRunnable(t *testing.T) {
+func TestProviderForWaiter(t *testing.T) {
 	cases := []struct {
 		name   string
 		mutate func(s *Service, e *entry, c *Conn)
@@ -114,7 +119,7 @@ func TestRunnable(t *testing.T) {
 		if tc.mutate != nil {
 			tc.mutate(s, e, c)
 		}
-		if got := s.runnable(e, tc.p); got != tc.ok {
+		if got := s.providerForWaiter(e, c) == tc.p; got != tc.ok {
 			t.Errorf("%s: runnable = %v, want %v", tc.name, got, tc.ok)
 		}
 	}
@@ -139,5 +144,47 @@ func TestDetachVoidsRequests(t *testing.T) {
 	c.detach()
 	if e.askedAt != 0 || other.askedAt != 1 {
 		t.Fatalf("after detach: asked %d, other connection's %d", e.askedAt, other.askedAt)
+	}
+}
+
+type idleLeasePages struct {
+	store.Store
+	ids   []string
+	calls int
+}
+
+func (p *idleLeasePages) ListUserIdleLeases(_ context.Context, _ string, _ int64, after *store.SessionCursor, _ int) ([]store.IdleLease, error) {
+	if p.calls > 0 {
+		want := store.SessionCursor{LastActivityAt: int64(p.calls), ID: p.ids[p.calls-1]}
+		if after == nil || *after != want {
+			return nil, fmt.Errorf("idle lease cursor %v, want %v", after, want)
+		}
+	}
+	if p.calls == len(p.ids) {
+		return nil, nil
+	}
+	id := p.ids[p.calls]
+	p.calls++
+	return []store.IdleLease{{Lease: store.Lease{SessionID: id}, LastActivityAt: int64(p.calls)}}, nil
+}
+
+func TestIdleLeaseScanBoundsAndDeduplicatesPages(t *testing.T) {
+	pages := &idleLeasePages{ids: []string{"a", "a", "b", "b", "c", "d"}}
+	s := &Service{cfg: Config{Store: pages}, clk: clock.New(), idlePage: 1}
+	got, err := s.readIdleLeases(t.Context(), "user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same lease can move past the cursor when its activity increases
+	// between queries. Only the first occurrence is kept.
+	var ids []string
+	for _, l := range got {
+		ids = append(ids, l.SessionID)
+	}
+	if !slices.Equal(ids, []string{"a", "b", "c"}) {
+		t.Errorf("idle leases %v, want [a b c]", ids)
+	}
+	if pages.calls != 5 {
+		t.Errorf("read %d pages, want 5", pages.calls)
 	}
 }

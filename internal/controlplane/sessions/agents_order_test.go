@@ -244,8 +244,8 @@ func TestAgentGainedRederivesReasons(t *testing.T) {
 	f.input("s2", "go", store.InputNormal)
 	f.waitReason("s2", circusv1.QueueReason_QUEUE_REASON_AGENT_NOT_INSTALLED)
 	report(t, c, workerclient.ClaudeInstalled()...)
-	// Online with the agent but full: no reason against it.
-	f.waitReason("s2", circusv1.QueueReason_QUEUE_REASON_UNSPECIFIED)
+	// The worker can run the session once its held slot frees.
+	f.waitReason("s2", circusv1.QueueReason_QUEUE_REASON_WORKERS_FULL)
 }
 
 // TestAgentOlderReadDropped: a read of the worker's agents that finishes

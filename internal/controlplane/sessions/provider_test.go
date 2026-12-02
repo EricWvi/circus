@@ -370,8 +370,8 @@ func TestProviderUnreadable(t *testing.T) {
 }
 
 // TestWorkerOfflineReason: a session whose only possible worker is
-// offline waits with WORKER_OFFLINE; one waiting for capacity has no
-// reason.
+// offline waits with WORKER_OFFLINE. Once it is online and busy, the
+// next session pinned to it waits with WORKERS_FULL.
 func TestWorkerOfflineReason(t *testing.T) {
 	f := newFixture(t)
 	f.localSession("s", 0)
@@ -385,8 +385,8 @@ func TestWorkerOfflineReason(t *testing.T) {
 	f.localSession("t", 0)
 	f.input("t", "1", store.InputNormal)
 	f.settle()
-	if r := f.reason("t"); r != 0 {
-		t.Fatalf("session waiting for capacity has reason %v", r)
+	if r := f.reason("t"); r != circusv1.QueueReason_QUEUE_REASON_WORKERS_FULL {
+		t.Fatalf("session waiting for capacity has reason %v, want WORKERS_FULL", r)
 	}
 }
 

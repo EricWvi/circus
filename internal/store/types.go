@@ -715,7 +715,7 @@ func CheckLimit(limit int) error {
 const (
 	// DefaultMaxSessionsPerUser bounds a user's sessions, deleting ones
 	// included until deleted (CreateSession's maxSessions).
-	DefaultMaxSessionsPerUser = 1000
+	DefaultMaxSessionsPerUser = 10000
 	// DefaultMaxTranscriptBytes bounds one session's transcript charge
 	// (TranscriptQuota.MaxSessionBytes).
 	DefaultMaxTranscriptBytes int64 = 256 << 20
@@ -1077,6 +1077,7 @@ type SessionCursor struct {
 // SessionFilter selects sessions for ListSessions. Limit is required
 // (1..MaxPageSize); other empty fields do not filter.
 type SessionFilter struct {
+	Oldest    bool // order by activity and then session ID, both ascending
 	Runnable  bool // skip sessions blocked on workspace or ledger snapshot preparation
 	UserID    string
 	ProjectID string

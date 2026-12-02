@@ -8,7 +8,7 @@ import {
   GetSessionState_Section, PatchSessionState_BackgroundTaskSchema, ReleaseLease_Reason, ReportTurn_Phase,
   SessionReply_Inputs_Input_Kind as InputKind, SessionReply_Rejected_Code as Code, WorkerEvent_Nudge_Reason as Reason,
 } from "@circus/proto/circus/v1/worker_link_pb";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { fenced, rejected, reply } from "./fake-link.js";
 import { Harness, waitFor } from "./harness.js";
 import { fixture, type Step } from "./replay.js";
@@ -232,6 +232,20 @@ describe("release, idle and lease loss", () => {
     expect(ended(h)).toHaveLength(1);
     expect(h.link.released).toEqual([ReleaseLease_Reason.IDLE]);
     expect(h.query.closed).toBe(true);
+  });
+
+  test("the runner's default idle timeout is one hour", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = await new Harness([steps("text")]).start();
+      await vi.advanceTimersByTimeAsync(3_599_999);
+      expect(h.link.released).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await h.done).toBe("released");
+      expect(h.link.released).toEqual([ReleaseLease_Reason.IDLE]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("a running background task holds the idle release up to its limit", async () => {

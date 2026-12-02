@@ -85,6 +85,7 @@ export const groups = {
     "TestUnwatchFreesSlotImmediately",
     "TestWorkerCloseSlotsAndCancelOrdering",
     "TestWorkerDisconnected",
+    "TestWorkerFullReclaimsIdleLease",
     "TestWorkerPackage",
     "TestWorkerRestartWhileHalfOpen",
     "TestWorkspacePreparationWithFakeDaemon",

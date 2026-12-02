@@ -256,12 +256,12 @@ type SessionOps interface {
 	// even before the expiry sweep runs, as with other expiry reads.
 	GetSession(ctx context.Context, sessionID string, now int64) (Session, error)
 	// ListSessions returns at most f.Limit sessions ordered by LastActivityAt
-	// descending, then ID descending. f.Now has GetSession's expiry semantics.
-	// A traversal is not a snapshot: sessions remaining in the filter with
-	// unchanged activity are returned exactly once. Activity only increases,
-	// so already returned sessions never repeat. A not-yet-returned session
-	// moving above the cursor is skipped until refresh; deleted sessions
-	// disappear, and new sessions above the cursor appear on refresh.
+	// and then ID, both descending by default or ascending with f.Oldest.
+	// f.Now has GetSession's expiry semantics. A traversal is not a snapshot.
+	// Sessions remaining in the filter with unchanged activity are returned
+	// exactly once. In descending order, an unread session whose activity
+	// increases past the cursor is skipped until refresh. In ascending
+	// order, an already-read session whose activity increases can repeat.
 	ListSessions(ctx context.Context, f SessionFilter) ([]Session, error)
 	// ListSessionCwds returns the session's main-thread working directories
 	// (AgentID ""), ordered by device id, at most MaxSessionCwds. It takes no
@@ -465,6 +465,9 @@ type SessionOps interface {
 	// queues the session again. The control plane asks the holders to
 	// release them (ReleaseIdle) when sessions wait for the provider's cap.
 	ListIdleLeases(ctx context.Context, providerID string, now int64, after *SessionCursor, limit int) ([]IdleLease, error)
+	// ListUserIdleLeases lists idle leases by user across providers, with
+	// the same eligibility, ordering and pagination as ListIdleLeases.
+	ListUserIdleLeases(ctx context.Context, userID string, now int64, after *SessionCursor, limit int) ([]IdleLease, error)
 	// CheckFence returns the lease when f matches it, else *FencedError
 	// with the current epoch. ErrNotFound if the session does not exist. It
 	// writes nothing.

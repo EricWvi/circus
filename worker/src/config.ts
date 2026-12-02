@@ -159,12 +159,12 @@ function readConfig(env: NodeJS.ProcessEnv): WorkerConfig {
   } else if (!url || !token || !principalId || pairingToken) {
     throw new Error("invalid worker credential fields");
   }
-  const rawMax = env.CIRCUS_WORKER_MAX_SESSIONS ?? "4";
+  const rawMax = env.CIRCUS_WORKER_MAX_SESSIONS ?? "16";
   const maxSessions = Number(rawMax);
   if (!/^\d+$/.test(rawMax) || maxSessions < 1 || maxSessions > 64) {
     throw new ConfigError("CIRCUS_WORKER_MAX_SESSIONS must be an integer from 1 to 64", "config");
   }
-  const rawIdle = env.CIRCUS_WORKER_IDLE_SECONDS ?? "300";
+  const rawIdle = env.CIRCUS_WORKER_IDLE_SECONDS ?? "3600";
   const idleSeconds = Number(rawIdle);
   if (!/^\d+$/.test(rawIdle) || idleSeconds < 1 || idleSeconds > 86_400) {
     throw new ConfigError("CIRCUS_WORKER_IDLE_SECONDS must be an integer from 1 to 86400", "config");
