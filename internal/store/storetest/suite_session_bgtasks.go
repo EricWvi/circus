@@ -94,12 +94,12 @@ func testBgTaskStops(t *testing.T, b Backend) {
 	mustIs(t, err, store.ErrNotFound)
 	mustEqual(t, "t3 gone", stops(), map[string]int64{"t2": 0})
 
-	// A task of a stopped session does not run, whatever its lease.
+	// A task of a read-only session does not run, whatever its lease.
 	must(t, s.PatchSessionRecords(ctx, at(fence, t0+13), store.RecordsPatch{BgTasksStarted: []store.BgTask{{TaskID: "t4", Kind: "local_bash"}}}))
 	changed, err = s.RequestBgTaskStop(ctx, "s1", "t4", t0+13)
 	must(t, err)
 	mustEqual(t, "running task", changed, true)
-	_, _, _, err = s.StopSession(ctx, "s1", t0+13, "user")
+	err = MakeReadOnly(ctx, s, "s1", t0+13)
 	must(t, err)
 	_, err = s.RequestBgTaskStop(ctx, "s1", "t4", t0+13)
 	mustIs(t, err, store.ErrNotFound)

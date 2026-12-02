@@ -18,7 +18,8 @@ export type SessionState =
   | "interrupted"
   | "failed"
   | "broken"
-  | "stopped"
+  /** The session's history is full: it can be read, renamed and deleted, never continued. */
+  | "read_only"
 
 export type ToolCallStatus =
   | "running"
@@ -31,7 +32,7 @@ export type ToolCallStatus =
 /**
  * How an `interrupted` tool call stopped: the user stopped it while it ran
  * (`stopped_by_user`), or the turn ended under it before its result came,
- * because the session was stopped or the worker was lost (`cut_off`).
+ * because the worker was lost or the session became read-only (`cut_off`).
  */
 export type ToolInterruption = "stopped_by_user" | "cut_off"
 
@@ -95,8 +96,8 @@ export type MessageDelivery = "sending" | "failed" | "accepted" | "delivered" | 
 export type SendFailure =
   /** Too many messages wait for delivery. */
   | "too_many"
-  /** The session is stopped. */
-  | "stopped"
+  /** The session is read-only: its history is full. */
+  | "read_only"
   /** The server can't be reached. */
   | "unreachable"
   /** The session's provider doesn't offer the message's model. */
@@ -202,7 +203,7 @@ export interface QuestionAnswer {
  * - `pending`: the user can answer or dismiss it.
  * - `answered`, `dismissed`: the user did.
  * - `superseded`: a newer question of the session replaced it.
- * - `expired`: the session stopped while it waited.
+ * - `expired`: the session became read-only while it waited.
  * - `not_sent`: the turn ended without it reaching the user.
  */
 export type QuestionStatus =
@@ -269,6 +270,14 @@ export interface TurnErrorEvent extends EventBase {
 /** The user continued a broken session without the history it lost. */
 export interface HistoryGapEvent extends EventBase {
   kind: "history_gap"
+}
+
+/**
+ * The session's history filled (the control plane's SESSION_STATE
+ * `read_only`): it can't go on.
+ */
+export interface SessionReadOnlyEvent extends EventBase {
+  kind: "session_read_only"
 }
 
 /** An event too large for the session's view: its content was dropped. */
@@ -418,6 +427,7 @@ export type SessionEvent =
   | TurnInterruptedEvent
   | TurnErrorEvent
   | HistoryGapEvent
+  | SessionReadOnlyEvent
   | TruncatedEvent
   | NoteEvent
   | WorkspaceEvent

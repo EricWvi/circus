@@ -243,12 +243,6 @@ describe("turns that end early", () => {
     expect(t.turnOpen).toBe(false)
   })
 
-  it("drops what was streaming when the user stops the session", () => {
-    const t = run(raw("stop"))
-    expect(kinds(t)).toEqual(["user_message", "turn_interrupted"])
-    expect(t.turnOpen).toBe(false)
-  })
-
   it("marks a turn the worker lost, which can be retried", () => {
     const t = run(raw("crash"))
     // The worker died while the answer streamed: what streamed stays, unsaved.
@@ -390,7 +384,7 @@ describe("odd input", () => {
   it.each([
     ["turn_stopped", '{"turn_no":"1","outcome":"stopped"}'],
     ["turn_interrupted", '{"turn_no":"1"}'],
-    ["session_state", '{"state":"stopped"}'],
+    ["session_state", '{"state":"read_only","reason":"transcript_full"}'],
   ] as const)("settles a running tool as cut off on %s", (kind, payloadJson) => {
     const events = raw("tool")
     const running = until(events, (e) => e.kind === "user" && e.payloadJson.includes("tool_result"))
@@ -1247,30 +1241,38 @@ describe("the open turn's events", () => {
     expect(durableText.openTurnEvents!.has(text.id)).toBe(true)
   })
 
-  it("end with the session stopped, without any other end", () => {
+  it("end with the session read-only, without any other end", () => {
     const events = raw("tool")
     const running = run(until(events, (e) => e.kind === "result"))
     expect(running.openTurnEvents).not.toBeNull()
-    const stopped = run(
+    const readOnly = run(
       [
         {
           seq: running.lastSeq + 1,
           tsUnixMs: Date.parse("2026-11-21T10:01:00Z"),
           kind: "session_state",
-          payloadJson: JSON.stringify({ state: "stopped", reason: "user" }),
+          payloadJson: JSON.stringify({ state: "read_only", reason: "transcript_full" }),
           ephemeral: false,
           truncated: false,
         },
       ],
       running,
     )
-    expect(stopped.openTurnEvents).toBeNull()
+    expect(readOnly.openTurnEvents).toBeNull()
+    // One line says where it became read-only.
+    expect(readOnly.events.at(-1)).toMatchObject({ kind: "session_read_only", id: `read-only:${running.lastSeq + 1}` })
+    // A state that isn't read-only adds nothing.
+    const other = { ...running, lastSeq: running.lastSeq }
+    const idle = run(
+      [{ seq: running.lastSeq + 1, tsUnixMs: 0, kind: "session_state", payloadJson: '{"state":"idle"}', ephemeral: false, truncated: false }],
+      other,
+    )
+    expect(idle.events.some((e) => e.kind === "session_read_only")).toBe(false)
   })
 
   it("end with a stop or an interruption too", () => {
     expect(run(raw("interrupt_tool")).openTurnEvents).toBeNull()
     expect(run(raw("crash")).openTurnEvents).toBeNull()
-    expect(run(raw("stop")).openTurnEvents).toBeNull()
   })
 })
 

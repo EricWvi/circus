@@ -192,7 +192,7 @@ func (o *ops) ReadEvents(ctx context.Context, f store.EventFilter) (store.EventP
 	var page store.EventPage
 	err := o.unit(ctx, func(tx *ops) error {
 		var lastSeq int64
-		if err := tx.q.QueryRow(ctx, `SELECT last_event_seq FROM sessions WHERE session_id = ?`, f.SessionID).Scan(&lastSeq); err != nil {
+		if err := tx.q.QueryRow(ctx, `SELECT last_event_seq FROM sessions WHERE session_id = ? AND deleting = 0`, f.SessionID).Scan(&lastSeq); err != nil {
 			return mapErr(err)
 		}
 		if err := tx.q.QueryRow(ctx, `SELECT COALESCE(MIN(seq), 0) FROM session_events WHERE session_id = ?`,

@@ -224,7 +224,7 @@ func TestRefusalRacedByChoiceFix(t *testing.T) {
 }
 
 // TestRefusalGoesWithTheQueue: a refusal keeps the session's entry only
-// while the session is queued: once it leaves the queue (stopped), the
+// while the session is queued: once it leaves the queue (marked deleting), the
 // entry and its refusal go.
 func TestRefusalGoesWithTheQueue(t *testing.T) {
 	d := &disagreeStore{session: "s"}
@@ -238,7 +238,7 @@ func TestRefusalGoesWithTheQueue(t *testing.T) {
 		t.Fatalf("offered %d times, want once", n)
 	}
 	f.waitReason("s", circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE)
-	_, _, _, err := f.st.StopSession(t.Context(), "s", ms(f), "user")
+	err := f.st.MarkSessionDeleting(t.Context(), "s", ms(f))
 	must(t, err)
 	f.svc.Wake("s")
 	f.settle()

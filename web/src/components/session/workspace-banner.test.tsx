@@ -283,13 +283,13 @@ describe("the workspace banner", () => {
     expect(screen.getByText("No messages yet")).toBeTruthy()
   })
 
-  it("shows nothing for a stopped session whose folder failed", async () => {
+  it("shows nothing for a read-only session whose folder failed", async () => {
     const { state, session } = await openNewSession(withDefaultProject("https://example.com/not-empty.git"))
     await advance(3_500)
     expect(banner()?.dataset.workspaceState).toBe("failed")
-    state.sessions.find((s) => s.sessionId === session.sessionId)!.state = "stopped"
+    state.sessions.find((s) => s.sessionId === session.sessionId)!.state = "read_only"
     await advance(5_000)
-    expect(screen.getByText("This session is stopped.")).toBeTruthy()
+    expect(screen.getByText("This session's history is full and it cannot continue.")).toBeTruthy()
     expect(banner()).toBeNull()
     expect(badge()).toBeNull()
     expect(screen.queryByText(composerNote)).toBeNull()

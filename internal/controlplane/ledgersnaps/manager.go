@@ -111,8 +111,9 @@ type Manager struct {
 	nblocked int
 	// sweepAfter is where the next sweep of orphaned changesets starts;
 	// only Run's goroutine uses it.
-	sweepAfter string
-	ready      chan struct{}
+	sweepAfter      string
+	refRemovalAfter string
+	ready           chan struct{}
 }
 
 type sessionLock struct {
@@ -303,6 +304,7 @@ func (m *Manager) Run(ctx context.Context) {
 			m.scan(ctx, device, "")
 			m.removals(ctx, device)
 		case <-m.removalHint:
+			m.sweep(ctx)
 			m.removals(ctx, "")
 		case <-retries:
 			retries = m.cfg.Clock.After(retryEvery)
@@ -444,6 +446,13 @@ func (m *Manager) process(ctx context.Context, sessionID string) {
 		return
 	}
 	defer unlock()
+	sess, err := m.cfg.Store.GetSession(ctx, sessionID, m.now())
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			m.logError("read session", sessionID, err)
+		}
+		return
+	}
 	l, err := m.cfg.Store.GetSessionLedger(ctx, sessionID)
 	if err != nil {
 		m.logError("read snapshot", sessionID, err)
@@ -464,11 +473,6 @@ func (m *Manager) process(ctx context.Context, sessionID string) {
 	}
 	if l.State != store.SessionLedgerReady || l.Pending == "" && !l.CollectionDue() || !m.reachable(ctx, l) {
 		// An offline device's work is queued when it connects.
-		return
-	}
-	sess, err := m.cfg.Store.GetSession(ctx, sessionID, m.now())
-	if err != nil {
-		m.logError("read session", sessionID, err)
 		return
 	}
 	if sess.State == store.SessionRunning {

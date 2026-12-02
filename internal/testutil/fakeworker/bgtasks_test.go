@@ -168,7 +168,7 @@ func TestBackgroundJobTask(t *testing.T) {
 			t.Fatalf("task_notification %v", end)
 		}
 		s.call(func(ctx context.Context) error {
-			_, err := s.api.StopSession(ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: s.id}))
+			_, err := s.api.DeleteSession(ctx, connect.NewRequest(&pb.DeleteSessionRequest{SessionId: s.id}))
 			return err
 		})
 	})

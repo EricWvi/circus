@@ -31,7 +31,7 @@ func testTranscriptAppend(t *testing.T, b Backend) {
 	a, bb, c, d := entry("u1", `{"a":1}`), entry("", `{"b":2}`), entry("u2", `{"c":3}`), entry("u4", `{"d":4}`)
 
 	r := appendEntries(t, s, fence, "", 1, a, bb, entry("u1", `{"dup":1}`))
-	mustEqual(t, "first batch", r, store.TranscriptAppended{Inserted: 2, Skipped: 1, LastSeq: 2, SessionBytes: ch(a) + ch(bb)})
+	mustEqual(t, "first batch", r, store.TranscriptAppended{Inserted: 2, Skipped: 1, LastSeq: 2, SessionBytes: ch(a) + ch(bb), AddedBytes: ch(a) + ch(bb)})
 	// The same batch again is a duplicate: nothing written.
 	r = appendEntries(t, s, fence, "", 1, entry("u9", `{"new":1}`))
 	mustEqual(t, "repeated batch", r, store.TranscriptAppended{Deduplicated: true, LastSeq: 2, SessionBytes: ch(a) + ch(bb)})
@@ -40,7 +40,7 @@ func testTranscriptAppend(t *testing.T, b Backend) {
 	mustIs(t, err, store.ErrInvalid)
 	// The next batch; uuids already present are skipped.
 	r = appendEntries(t, s, fence, "", 2, entry("u1", `{"again":1}`), c)
-	mustEqual(t, "next batch", r, store.TranscriptAppended{Inserted: 1, Skipped: 1, LastSeq: 3, SessionBytes: ch(a) + ch(bb) + ch(c)})
+	mustEqual(t, "next batch", r, store.TranscriptAppended{Inserted: 1, Skipped: 1, LastSeq: 3, SessionBytes: ch(a) + ch(bb) + ch(c), AddedBytes: ch(c)})
 	// Another subpath has its own seqs, cursor and uuid space.
 	sub := entry("u1", `{"sub":1}`)
 	r = appendEntries(t, s, fence, "agent-x", 1, sub)
@@ -105,15 +105,15 @@ func testTranscriptCaps(t *testing.T, b Backend) {
 	f1 := acquire(t, s, "s1", "w1", "b1", t0)
 	f2 := acquire(t, s, "s2", "w1", "b1", t0)
 	const unit = 10 + store.TranscriptEntryOverhead // a 10-byte entry without uuid
-	q := store.TranscriptQuota{MaxEntryBytes: unit, MaxSessionBytes: 10 * unit, MaxUserBytes: 15 * unit}
+	q := store.TranscriptQuota{MaxEntryBytes: unit, MaxSessionBytes: 10 * unit}
 	batches := map[string]int64{}
 	add := func(fence store.Fence, es ...store.TranscriptEntry) error {
 		batches[fence.SessionID]++
 		r, err := s.AppendTranscript(ctx, fence, store.TranscriptBatch{BatchSeq: batches[fence.SessionID], Entries: es}, q)
 		if err == nil && r.Full {
 			// A refusal reported as a result: the stop it made commits.
-			mustEqual(t, "full refusal", []any{r.Inserted, getSession(t, s, fence.SessionID).State, getSession(t, s, fence.SessionID).Reason},
-				[]any{0, store.SessionStopped, "TRANSCRIPT_FULL"})
+			mustEqual(t, "full refusal", []any{r.Inserted, getSession(t, s, fence.SessionID).State},
+				[]any{0, store.SessionReadOnly})
 			err = r.FullReason
 		}
 		if err != nil {
@@ -135,31 +135,28 @@ func testTranscriptCaps(t *testing.T, b Backend) {
 	must(t, add(f1, e(10, "")))
 	mustIs(t, add(f1, e(5, ""), e(11, "")), store.ErrTranscriptFull)
 	mustIs(t, add(f1, e(5, "uuid-6")), store.ErrTranscriptFull)
-	// The session cap: exactly 10 units, then one byte more is refused.
+	// The session cap rejects a batch that would reach it.
 	must(t, add(f1, tens(8)...))
-	must(t, add(f1, e(5, "uuid5")))
-	mustIs(t, add(f1, e(1, "")), store.ErrTranscriptFull)
-	mustEqual(t, "s1 charge", getSession(t, s, "s1").TranscriptBytes, int64(10*unit))
-	// The user cap: 15 units across both sessions.
-	must(t, add(f2, tens(5)...))
-	mustIs(t, add(f2, e(0+1, "")), store.ErrTranscriptFull)
-	u, err := s.GetUser(ctx, "u1")
+	mustIs(t, add(f1, e(5, "uuid5")), store.ErrTranscriptFull)
+	mustEqual(t, "s1 charge", getSession(t, s, "s1").TranscriptBytes, int64(9*unit))
+	// Writes to another session still succeed even as the user total grows.
+	must(t, add(f2, tens(7)...))
+	total, err := s.UserTranscriptBytes(ctx, "u1")
 	must(t, err)
-	mustEqual(t, "user charge", u.TranscriptBytes, int64(15*unit))
+	mustEqual(t, "user charge", total, int64(16*unit))
 	page, err := s.LoadTranscript(ctx, f2, store.TranscriptPageRequest{Limit: 100, MaxBytes: 1 << 20})
 	must(t, err)
-	mustEqual(t, "s2 entries", len(page.Entries), 5)
+	mustEqual(t, "s2 entries", len(page.Entries), 7)
 
 	// Deleting s1 frees its charge for the user.
 	_, err = s.ReleaseLease(ctx, f1)
 	must(t, err)
-	_, _, _, err = s.StopSession(ctx, "s1", t0+1, "")
-	must(t, err)
+	must(t, s.MarkSessionDeleting(ctx, "s1", t0+1))
 	must(t, s.DeleteSession(ctx, "s1", t0+1))
-	u, err = s.GetUser(ctx, "u1")
+	total, err = s.UserTranscriptBytes(ctx, "u1")
 	must(t, err)
-	mustEqual(t, "user charge after delete", u.TranscriptBytes, int64(5*unit))
-	must(t, add(f2, tens(5)...))
+	mustEqual(t, "user charge after delete", total, int64(7*unit))
+	must(t, add(f2, tens(2)...))
 
 	// Lengths: the uuid and the subpath, at the bound and one over.
 	createSession(t, s, f, "s3")

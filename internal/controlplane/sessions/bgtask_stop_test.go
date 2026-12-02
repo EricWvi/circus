@@ -97,7 +97,7 @@ func TestNudgeCarriesEveryReason(t *testing.T) {
 	f := newFixture(t)
 	_, ev, _ := held(t, f)
 	all := []circusv1.WorkerEvent_Nudge_Reason{circusv1.WorkerEvent_Nudge_REASON_INPUT, circusv1.WorkerEvent_Nudge_REASON_JOB,
-		circusv1.WorkerEvent_Nudge_REASON_INTERRUPT, circusv1.WorkerEvent_Nudge_REASON_APPROVAL, circusv1.WorkerEvent_Nudge_REASON_STOP, reasonBgtaskStop}
+		circusv1.WorkerEvent_Nudge_REASON_INTERRUPT, circusv1.WorkerEvent_Nudge_REASON_APPROVAL, circusv1.WorkerEvent_Nudge_REASON_RELEASE, reasonBgtaskStop}
 	f.svc.Wake("s1", all...)
 	if n := nudge(t, ev, "s1", all...); len(n.GetReasons()) != 6 {
 		t.Fatalf("nudge %v", n)

@@ -17,7 +17,7 @@ import (
 const ttl = int64(60_000)
 
 // quota is a transcript quota no test reaches by accident.
-var quota = store.TranscriptQuota{MaxEntryBytes: 1 << 20, MaxSessionBytes: 1 << 24, MaxUserBytes: 1 << 26}
+var quota = store.TranscriptQuota{MaxEntryBytes: 1 << 20, MaxSessionBytes: 1 << 24 << 26}
 
 // errRollback ends a Tx used only to look, so nothing it did persists.
 var errRollback = errors.New("storetest: rollback")
@@ -489,19 +489,18 @@ func testSessionCreate(t *testing.T, b Backend) {
 		t.Fatal("pages overlap")
 	}
 
-	// Stop is idempotent and keeps the lease for the final flush.
-	st, lease, changed, err := s.StopSession(ctx, "s1", t0+5, "user")
+	// Read-only retains its lease for the final flush.
+	must(t, MakeReadOnly(ctx, s, "s1", t0+5))
+	mustEqual(t, "read-only", getSession(t, s, "s1").State, store.SessionReadOnly)
+	l, err = s.GetLease(ctx, "s1")
 	must(t, err)
-	mustEqual(t, "stopped", []any{st.State, st.StoppedAt, st.Reason, changed, lease.WorkerID}, []any{store.SessionStopped, t0 + 5, "user", true, "w2"})
-	_, _, changed, err = s.StopSession(ctx, "s1", t0+6, "again")
-	must(t, err)
-	mustEqual(t, "second stop", changed, false)
+	mustEqual(t, "lease kept", l.WorkerID, "w2")
 	appendEntries(t, s, at(fence, t0+7), "", 1, entry("last", `{}`))
 	_, err = s.SubmitInput(ctx, newInput("s1", 1))
-	mustIs(t, err, store.ErrStopped)
+	mustIs(t, err, store.ErrReadOnly)
 	_, err = s.TakeInputs(ctx, at(fence, t0+7))
-	mustIs(t, err, store.ErrStopped)
-	_, _, _, err = s.StopSession(ctx, "ghost", t0, "")
+	mustIs(t, err, store.ErrReadOnly)
+	err = s.MarkSessionDeleting(ctx, "ghost", t0)
 	mustIs(t, err, store.ErrNotFound)
 }
 
@@ -530,18 +529,18 @@ func testSessionCreateIdempotent(t *testing.T, b Backend) {
 	mustEqual(t, "key lookup", byKey, stored)
 
 	// A retry returns the current row even at the cap.
-	stopped, _, _, err := s.StopSession(ctx, first.ID, t0+1, "user")
-	must(t, err)
+	must(t, s.SetSessionTitle(ctx, first.ID, "Renamed"))
+	current := getSession(t, s, first.ID)
 	retry := first
 	retry.ID, retry.ClaudeSessionID, retry.CreatedAt = "retry", "claude-retry", t0+2
 	repeated, err := s.CreateSession(ctx, retry, nil, 1)
 	must(t, err)
-	mustEqual(t, "repeat", repeated, store.SessionCreated{Session: stopped})
+	mustEqual(t, "repeat", repeated, store.SessionCreated{Session: current})
 	defaultMode := retry
 	defaultMode.PermissionMode = ""
 	repeated, err = s.CreateSession(ctx, defaultMode, nil, 1)
 	must(t, err)
-	mustEqual(t, "repeat with default permission mode", repeated, store.SessionCreated{Session: stopped})
+	mustEqual(t, "repeat with default permission mode", repeated, store.SessionCreated{Session: current})
 	for _, tc := range []struct {
 		name   string
 		change func(*store.Session)
@@ -567,6 +566,8 @@ func testSessionCreateIdempotent(t *testing.T, b Backend) {
 	mustEqual(t, "other project", created.Created, true)
 	mustEqual(t, "other session", created.Session.ID, other.ID)
 
+	must(t, s.MarkSessionDeleting(ctx, first.ID, t0+2))
+	mustIs(t, errOf(s.GetSessionByClientRequestID(ctx, first.ProjectID, first.ClientRequestID, t0+2)), store.ErrNotFound)
 	must(t, s.DeleteSession(ctx, first.ID, t0+2))
 	mustIs(t, errOf(s.GetSessionByClientRequestID(ctx, first.ProjectID, first.ClientRequestID, t0+2)), store.ErrNotFound)
 	created, err = s.CreateSession(ctx, retry, nil, 2)
@@ -675,7 +676,7 @@ func testLeaseAcquire(t *testing.T, b Backend) {
 	res, err := s.ResumeLeases(ctx, "w1", "b1", "c5", []store.SessionEpoch{{SessionID: "s2", Epoch: f2.Epoch}, {SessionID: "s2", Epoch: 9}, {SessionID: "ghost", Epoch: 1}}, t0+1, t0+1+ttl)
 	must(t, err)
 	must(t, res[0].Err)
-	mustEqual(t, "resumed", []any{res[0].Lease.ExpiresAt, res[0].Lease.ConnID, res[0].Stopped}, []any{t0 + 1 + ttl, "c5", false})
+	mustEqual(t, "resumed", []any{res[0].Lease.ExpiresAt, res[0].Lease.ConnID, res[0].ReadOnly}, []any{t0 + 1 + ttl, "c5", false})
 	mustFenced(t, res[1].Err, f2.Epoch)
 	mustIs(t, res[2].Err, store.ErrNotFound)
 	_, err = s.CheckFence(ctx, at(f2, t0+2))
@@ -866,4 +867,20 @@ func inputIDs(ins []store.Input) []string {
 		ids = append(ids, in.InputID)
 	}
 	return ids
+}
+
+// MakeReadOnly fills the transcript quota under the session's current lease.
+func MakeReadOnly(ctx context.Context, s store.Ops, id string, now int64) error {
+	l, err := s.GetLease(ctx, id)
+	if err != nil {
+		return err
+	}
+	f := store.Fence{SessionID: id, Epoch: l.Epoch, WorkerID: l.WorkerID, BootID: l.BootID, ConnID: l.ConnID, Now: now}
+	r, err := s.AppendTranscript(ctx, f, store.TranscriptBatch{
+		Subpath: "quota-test", BatchSeq: 1, Entries: []store.TranscriptEntry{{JSON: []byte("{}")}},
+	}, store.TranscriptQuota{MaxEntryBytes: 1, MaxSessionBytes: 1024})
+	if err == nil && !r.Full {
+		err = errors.New("transcript limit did not reject the entry")
+	}
+	return err
 }

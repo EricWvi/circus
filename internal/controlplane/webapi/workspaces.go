@@ -94,37 +94,3 @@ func validateRemovalNames(names []string) error {
 	}
 	return nil
 }
-
-// beginWorkspaceRemoval serializes directory removal for the same project.
-// Session creation checks this gate inside its store transaction, before
-// the deletion preflight can observe the project's sessions.
-func (s *Service) beginWorkspaceRemoval(ctx context.Context, userID, projectID string) (func(), error) {
-	key := [2]string{userID, projectID}
-	for {
-		s.removalMu.Lock()
-		inProgress := s.removals[key]
-		if inProgress == nil {
-			done := make(chan struct{})
-			s.removals[key] = done
-			s.removalMu.Unlock()
-			return func() {
-				s.removalMu.Lock()
-				defer s.removalMu.Unlock()
-				delete(s.removals, key)
-				close(done)
-			}, nil
-		}
-		s.removalMu.Unlock()
-		select {
-		case <-inProgress:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-}
-
-func (s *Service) removingWorkspaces(userID, projectID string) bool {
-	s.removalMu.Lock()
-	defer s.removalMu.Unlock()
-	return s.removals[[2]string{userID, projectID}] != nil
-}

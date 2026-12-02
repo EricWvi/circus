@@ -34,11 +34,10 @@ export const bgtaskOutputPayload = (taskId: string, toolUseId: string, out: { ou
 /**
  * The CLI's task_notification shape for an SDK background task the worker
  * ends itself: lost with its worker (worker_restart), or killed when the
- * session's CLI closed for a release (session_released) or a stop
- * (session_stopped).
+ * query closed for a lease release (session_released).
  */
 export function endedTaskPayload(sessionId: string, uuid: string, task: { taskId: string; toolUseId: string }, summary: string,
-  reason: "worker_restart" | "session_released" | "session_stopped", known: { outputFile?: string; runId?: string } = {}) {
+  reason: "worker_restart" | "session_released", known: { outputFile?: string; runId?: string } = {}) {
   return {
     type: "system", subtype: "task_notification", uuid, session_id: sessionId, task_id: task.taskId,
     status: "stopped", reason, summary, output_file: known.outputFile ?? "",

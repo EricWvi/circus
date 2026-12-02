@@ -40,6 +40,8 @@ type fakeLink struct {
 	entries          map[string][]*pb.TranscriptEntry
 	events           []*pb.PublishEvents_Event
 	reports          []*pb.ReportTurn
+	storageFull      bool
+	refusedInputs    int
 	calls            []*pb.SubmitCall
 	releases         []pb.ReleaseLease_Reason
 	states           []*pb.ProviderReport
@@ -182,6 +184,12 @@ func (f *fakeLink) session(req *pb.SessionRequest) *pb.SessionReply {
 	case *pb.SessionRequest_GetLaunchEnv:
 		return &pb.SessionReply{Result: &pb.SessionReply_LaunchEnv_{LaunchEnv: &pb.SessionReply_LaunchEnv{ProviderId: "p1", Env: f.env}}}
 	case *pb.SessionRequest_TakeInputs:
+		if f.storageFull {
+			f.refusedInputs++
+			return &pb.SessionReply{Result: &pb.SessionReply_Rejected_{Rejected: &pb.SessionReply_Rejected{
+				Code: pb.SessionReply_Rejected_CODE_STORAGE_FULL,
+			}}}
+		}
 		inputs := f.inputs
 		f.inputs = nil
 		return &pb.SessionReply{Result: &pb.SessionReply_Inputs_{Inputs: &pb.SessionReply_Inputs{Inputs: inputs}}}

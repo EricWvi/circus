@@ -400,6 +400,55 @@ export function createMockBackend({
   }
 
   /**
+   * Why a message asked the session to wait (`storage full`, `workers
+   * full` in its next input), as the scheduler would see it, until that is
+   * let go; null when it runs.
+   */
+  function holdOf(s: MockSession): QueueReason | null {
+    if (s.hold) return s.hold.reason
+    const next = s.queue[0]
+    if (!next || next.inputId === s.letGo) return null
+    const reason = /\bstorage full\b/i.test(next.text)
+      ? "storage_full"
+      : /\bworkers full\b/i.test(next.text)
+        ? "workers_full"
+        : null
+    if (reason) s.hold = { reason, inputId: next.inputId }
+    return reason
+  }
+
+  /**
+   * Lets the owner's sessions that wait for `reason` go (the space was
+   * freed, a session finished), except `except`, and schedules them.
+   */
+  function letGo(owner: string | undefined, reason: QueueReason | "any", except?: MockSession) {
+    let any = false
+    for (const s of state.sessions) {
+      if (s === except || !s.hold || ownerOf(s) !== owner || (reason !== "any" && s.hold.reason !== reason)) continue
+      s.letGo = s.hold.inputId
+      delete s.hold
+      any = true
+    }
+    if (any) reschedule()
+  }
+
+  /**
+   * Deletes sessions at once, whatever they do, as the control plane hides
+   * them at once and removes them behind: their turns and tasks stop, their
+   * streams end, their leases go, and the space freed lets their owner's
+   * waiting sessions go.
+   */
+  function removeSessions(sessions: readonly MockSession[]) {
+    if (sessions.length === 0) return
+    const owner = ownerOf(sessions[0])
+    for (const s of sessions) runtime.remove(s)
+    const gone = new Set(sessions)
+    state.sessions = state.sessions.filter((s) => !gone.has(s))
+    letGo(owner, "any")
+    reschedule()
+  }
+
+  /**
    * The worker holding the session's lease is back or the lease ended:
    * announced live as the server does, only when it was disconnected.
    */
@@ -467,7 +516,7 @@ export function createMockBackend({
     now,
     timing: agentTiming,
     // Every session runs the one agent there is.
-    holdsSession: (worker) => state.sessions.some((s) => s.leased && s.state !== "stopped" && hostOf(s) === worker),
+    holdsSession: (worker) => state.sessions.some((s) => s.leased && hostOf(s) === worker),
     installed: () => reschedule(),
   })
 
@@ -491,6 +540,16 @@ export function createMockBackend({
     admit(s) {
       // The lease's holder is away: nothing runs until it is back or the lease ends.
       if (s.workerDisconnectedAtUnixMs) return false
+      const held = holdOf(s)
+      if (held) {
+        // As TakeInputs refused: the holder releases its lease.
+        setQueueReason(s, held)
+        if (s.leased) {
+          s.leased = false
+          queueMicrotask(reschedule)
+        }
+        return false
+      }
       if (s.leased) return true
       const { reason, worker } = providers.schedule(s)
       setQueueReason(s, reason)
@@ -515,6 +574,8 @@ export function createMockBackend({
     },
     turnEnded(s, input) {
       providers.reportUsage(leaseProviderOf(s))
+      // A session finished: a worker is free for one that waited for it.
+      letGo(ownerOf(s), "workers_full", s)
       // A message that asks for a discard plays an integrator discarding the changes.
       if (/\bdiscard\b/i.test(input)) {
         const discarded = discardSessionLedger(s.ledger, now())
@@ -533,7 +594,7 @@ export function createMockBackend({
         ledgerChanged(s, { event: "collected", changeset_id: s.ledger?.open?.changeset.changesetId ?? "" }, false)
       }
     },
-    stopped(s) {
+    released(s) {
       setQueueReason(s, "unspecified")
       clearWorkerDisconnect(s)
       if (!s.leased) return
@@ -552,7 +613,7 @@ export function createMockBackend({
     repoUrl: (projectId) => state.projects.find((p) => p.projectId === projectId)?.repoUrl ?? "",
     changed(ws, durable) {
       for (const s of state.sessions) {
-        if (s.workspace === ws && s.state !== "stopped") runtime.record(s, "workspace", workspacePayload(ws), durable, ws.updatedAtUnixMs)
+        if (s.workspace === ws && s.state !== "read_only") runtime.record(s, "workspace", workspacePayload(ws), durable, ws.updatedAtUnixMs)
       }
     },
     ready(ws) {
@@ -740,12 +801,6 @@ export function createMockBackend({
         const names = req.removeWorkspacesOn ?? []
         if (names.length > 32) throw invalid("At most 32 devices.", "remove_workspaces_on")
         const sessions = state.sessions.filter((s) => s.projectId === project.projectId)
-        if (sessions.some((s) => s.state !== "stopped")) {
-          throw new ApiError(
-            "failed_precondition",
-            "Stop every session in this project before deleting it.",
-          )
-        }
         // Each named device is asked once, before the project goes.
         const workspaceRemovals = names.map((name) =>
           workspaces.remove(
@@ -754,8 +809,9 @@ export function createMockBackend({
             name,
           ),
         )
+        // Its sessions go with it, whatever they do.
+        removeSessions(sessions)
         state.projects = state.projects.filter((p) => p !== project)
-        state.sessions = state.sessions.filter((s) => s.projectId !== project.projectId)
         workspaces.forget(project.projectId)
         ledgers.delete(project.projectId)
         changed()
@@ -980,11 +1036,9 @@ export function createMockBackend({
       deleteSession: callAsync(async ({ sessionId, discardLedgerChanges }: { sessionId: string; discardLedgerChanges?: boolean }) => {
         await sleep(latency())
         const s = ownSession(sessionId)
-        if (s.state !== "stopped" || s.leased) {
-          throw new ApiError("failed_precondition", "The session is not stopped.")
-        }
         deleteSessionLedger(s.ledger, discardLedgerChanges === true, now())
-        state.sessions = state.sessions.filter((x) => x !== s)
+        // Gone at once, in any state: a running turn stops with it.
+        removeSessions([s])
       }),
 
       ...runtime.service,

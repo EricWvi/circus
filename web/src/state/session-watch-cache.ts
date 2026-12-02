@@ -25,8 +25,8 @@
 //   all), it is demoted itself. Slots never move between tabs: another
 //   tab's idle sessions keep theirs. The shown session needs no slot. Without Web
 //   Locks the bound holds per tab: one more demotes the working session
-//   acted on longest ago. A session that stopped is demoted too (the server
-//   keeps its stream open, holding a slot for nothing), once its last
+//   acted on longest ago. A session that became read-only is demoted too (the
+//   server keeps its stream open, holding a slot for nothing), once its last
 //   boundary has refreshed its read. When the server refuses the shown
 //   session's stream as one too many for the user (its limit spans tabs),
 //   the connected background stream acted on longest ago stops, and the
@@ -157,7 +157,7 @@ export interface SessionWatchCache {
   /**
    * The user acted on the session (or created it): it is working from now
    * on, the one acted on most recently. Safe to call before its page ever
-   * showed it. A stopped session isn't.
+   * showed it. A read-only session isn't.
    */
   markWorking(owner: SessionWatchOwner, sessionId: string): void
   /** Drops every kept watch; those shown now stop once released. */
@@ -357,11 +357,11 @@ export function createSessionWatchCache({
 
   /** The watch's state changed. */
   const changed = (entry: Entry) => {
-    const { gone, stopped } = entry.watch.get()
+    const { gone, readOnly } = entry.watch.get()
     // A session gone while no page shows it goes at once (its watch has
     // ended); one shown goes when its page leaves.
     if (gone && !shown(entry)) return drop(entry)
-    if (!stopped || !working.has(entry.sessionId)) return
+    if (!readOnly || !working.has(entry.sessionId)) return
     // After the batch that showed it: its boundary refreshes the read first.
     queueMicrotask(() => {
       if (!working.has(entry.sessionId) || entries.get(entry.sessionId) !== entry) return
@@ -481,7 +481,7 @@ export function createSessionWatchCache({
     },
     markWorking(owner, sessionId) {
       own(owner)
-      if (entries.get(sessionId)?.watch.get().stopped) return
+      if (entries.get(sessionId)?.watch.get().readOnly) return
       working.delete(sessionId)
       working.add(sessionId)
       bound()

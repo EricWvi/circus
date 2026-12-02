@@ -193,7 +193,8 @@ func (o *ops) ListSessionLedgers(ctx context.Context, f store.SessionLedgerFilte
 	if err := store.CheckOptionalID("device id", f.DeviceID); err != nil {
 		return nil, err
 	}
-	query := `SELECT ` + sessionLedgerCols + ` FROM session_ledgers l WHERE ` + sessionLedgerWork + ` AND l.session_id > ?`
+	query := `SELECT ` + sessionLedgerCols + ` FROM session_ledgers l WHERE ` + sessionLedgerWork + ` AND l.session_id > ?
+		AND EXISTS (SELECT 1 FROM sessions s WHERE s.session_id = l.session_id AND s.deleting = 0)`
 	args := []any{f.After}
 	if f.DeviceID != "" {
 		query += ` AND l.device_id = ?`
@@ -297,6 +298,27 @@ func (o *ops) CountNotesSinceUserInput(ctx context.Context, sessionID string) (i
 		AND created_at > COALESCE((SELECT MAX(created_at) FROM session_inputs WHERE session_id = ?1 AND kind IN ('user', 'answer')), 0)`, sessionID)
 }
 
+func (o *ops) ListLedgerSessionRefRemovals(ctx context.Context, after string, limit int) ([]store.LedgerSessionRefRemoval, error) {
+	if err := store.CheckLimit(limit); err != nil {
+		return nil, err
+	}
+	rows, err := o.q.QueryContext(ctx, `SELECT session_id, project_id FROM ledger_session_ref_removals
+		WHERE session_id > ? ORDER BY session_id LIMIT ?`, after, limit)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return collect(rows, func(s scanner) (store.LedgerSessionRefRemoval, error) {
+		var r store.LedgerSessionRefRemoval
+		err := s.Scan(&r.SessionID, &r.ProjectID)
+		return r, mapErr(err)
+	})
+}
+
+func (o *ops) DeleteLedgerSessionRefRemoval(ctx context.Context, sessionID string) error {
+	_, err := o.exec(ctx, `DELETE FROM ledger_session_ref_removals WHERE session_id = ?`, sessionID)
+	return err
+}
+
 func (o *ops) ListOrphanSessionChangesets(ctx context.Context, after string, limit int) ([]store.LedgerChangeset, error) {
 	if err := store.CheckLimit(limit); err != nil {
 		return nil, err
@@ -323,6 +345,10 @@ func (o *ops) PruneLedgerCalls(ctx context.Context, limit int) (int, error) {
 // removeSessionLedger turns a deleted session's snapshot into a removal;
 // the caller deletes the session in the same transaction.
 func (o *ops) removeSessionLedger(ctx context.Context, sessionID string, now int64) error {
+	if _, err := o.exec(ctx, `INSERT INTO ledger_session_ref_removals (session_id, project_id)
+		SELECT session_id, project_id FROM session_ledgers WHERE session_id = ?`, sessionID); err != nil {
+		return err
+	}
 	_, err := o.exec(ctx, `INSERT OR IGNORE INTO ledger_snapshot_removals (session_id, user_id, device_id, created_at)
 		SELECT session_id, user_id, device_id, ? FROM session_ledgers WHERE session_id = ?`, now, sessionID)
 	return err

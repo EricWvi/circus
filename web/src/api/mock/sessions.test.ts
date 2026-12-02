@@ -54,7 +54,7 @@ describe("mock sessions", () => {
     expect(state("fix-auth-refresh")).toBe("awaiting_approval")
     expect(state("libvips")).toBe("broken")
     expect(state("dotfiles-go")).toBe("interrupted")
-    expect(state("quic-spike")).toBe("stopped")
+    expect(state("quic-spike")).toBe("read_only")
     expect(state("web-vite")).toBe("idle")
     expect(sessions.every((s) => s.title !== "")).toBe(true)
   })
@@ -170,12 +170,12 @@ describe("mock sessions", () => {
     expect((await client.sessions.getSession({ sessionId: "web-vite" })).state).toBe("idle")
   })
 
-  it("ends a pending question when the session stops, and refuses its answers afterwards", async () => {
+  it("expires a pending question when the session becomes read-only, and refuses its answers afterwards", async () => {
     const { client } = mock()
     await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "a question" })
     await watchUntil(client, "web-vite", has("result", 2))
     const [approval] = await client.sessions.listApprovals({ sessionId: "web-vite" })
-    await client.sessions.stopSession({ sessionId: "web-vite" })
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "d", text: "the history full of logs" })
     const events = await watchUntil(client, "web-vite", has("session_state"))
     const kinds = events.map((e) => e.kind)
     expect(kinds.indexOf("approval_resolved")).toBeLessThan(kinds.indexOf("session_state"))
@@ -259,14 +259,82 @@ describe("mock sessions", () => {
     expect(t.events.at(-1)?.kind).toBe("turn_stopped")
   })
 
-  it("stops a session for good", async () => {
+  it("makes a session read-only for good when a reply fills its history, which can still be read, renamed and deleted", async () => {
     const { client } = mock()
-    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "hello" })
-    await client.sessions.stopSession({ sessionId: "web-vite" })
-    expect((await client.sessions.getSession({ sessionId: "web-vite" })).state).toBe("stopped")
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "paste the transcript full of logs" })
+    const events = await watchUntil(client, "web-vite", has("turn_interrupted"))
+    const states = events.filter((e) => e.kind === "session_state").map((e) => JSON.parse(e.payloadJson))
+    expect(states).toEqual([{ state: "read_only", reason: "transcript_full" }])
+    const t = view(events)
+    expect(t.turnOpen).toBe(false)
+    expect(t.events.map((e) => e.kind)).toContain("session_read_only")
+    const read = await client.sessions.getSession({ sessionId: "web-vite" })
+    expect(read).toMatchObject({ serverState: "read_only", state: "read_only", leaseProviderId: "" })
     await expect(
       client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "d", text: "again" }),
     ).rejects.toMatchObject({ code: "failed_precondition" })
+    expect((await client.sessions.updateSession({ sessionId: "web-vite", title: "Kept" })).title).toBe("Kept")
+    await client.sessions.deleteSession({ sessionId: "web-vite", discardLedgerChanges: true })
+    await expect(client.sessions.getSession({ sessionId: "web-vite" })).rejects.toMatchObject({ code: "not_found" })
+  })
+
+  it("deletes a running session at once: its stream ends as not found, and deleting it again is not found", async () => {
+    const { client } = mock()
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "hello" })
+    const abort = new AbortController()
+    const seen: RawSessionEvent[] = []
+    const stream = (async () => {
+      for await (const e of client.sessions.watchSession({ sessionId: "web-vite", afterSeq: 0, signal: abort.signal })) seen.push(e)
+    })()
+    const ended = stream.then(
+      () => null,
+      (e: unknown) => e,
+    )
+    while (!seen.some((e) => e.payloadJson.includes("text_delta"))) await new Promise((r) => setTimeout(r, 1))
+    expect((await client.sessions.getSession({ sessionId: "web-vite" })).serverState).toBe("running")
+    await client.sessions.deleteSession({ sessionId: "web-vite", discardLedgerChanges: true })
+    expect(await ended).toMatchObject({ code: "not_found" })
+    abort.abort()
+    expect((await client.sessions.listSessions({})).some((s) => s.sessionId === "web-vite")).toBe(false)
+    await expect(client.sessions.getSession({ sessionId: "web-vite" })).rejects.toMatchObject({ code: "not_found" })
+    await expect(client.sessions.deleteSession({ sessionId: "web-vite" })).rejects.toMatchObject({ code: "not_found" })
+    // Nothing of its turn goes on behind.
+    const count = seen.length
+    await new Promise((r) => setTimeout(r, 50))
+    expect(seen.length).toBe(count)
+  })
+
+  it("deletes a project with a running session at once, its sessions with it", async () => {
+    const { client } = mock()
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "hello" })
+    expect((await client.sessions.getSession({ sessionId: "web-vite" })).serverState).toBe("running")
+    await client.projects.deleteProject({ projectId: "circus" })
+    expect((await client.projects.listProjects()).some((p) => p.projectId === "circus")).toBe(false)
+    expect((await client.sessions.listSessions({})).some((s) => s.projectId === "circus")).toBe(false)
+    await expect(client.sessions.getSession({ sessionId: "web-vite" })).rejects.toMatchObject({ code: "not_found" })
+    await expect(client.projects.deleteProject({ projectId: "circus" })).rejects.toMatchObject({ code: "not_found" })
+  })
+
+  it("holds a message asking for storage full until a session is deleted", async () => {
+    const { client } = mock()
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "storage full now" })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(await client.sessions.getSession({ sessionId: "web-vite" })).toMatchObject({ state: "queued", queueReason: "storage_full" })
+    await client.sessions.deleteSession({ sessionId: "golangci-v2" })
+    await watchUntil(client, "web-vite", has("result", 2))
+    expect(await client.sessions.getSession({ sessionId: "web-vite" })).toMatchObject({ state: "idle", queueReason: "unspecified" })
+  })
+
+  it("holds a message asking for workers full until another session's turn ends", async () => {
+    const { client } = mock()
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "workers full now" })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(await client.sessions.getSession({ sessionId: "web-vite" })).toMatchObject({ state: "queued", queueReason: "workers_full" })
+    // On another worker and provider, so it doesn't take web-vite's.
+    await client.sessions.sendMessage({ sessionId: "fix-auth-refresh", clientMsgId: "c", text: "hello" })
+    await watchUntil(client, "fix-auth-refresh", has("result", 3))
+    await watchUntil(client, "web-vite", has("result", 2))
+    expect(await client.sessions.getSession({ sessionId: "web-vite" })).toMatchObject({ state: "idle", queueReason: "unspecified" })
   })
 
   it("lets a broken session go on without the lost history", async () => {
@@ -368,22 +436,18 @@ describe("the worker demo", () => {
     return { seen, stop: () => abort.abort() }
   }
 
-  it("stopping a session ends its lease: the mark clears, then the turn ends", async () => {
+  it("deletes a session whose worker is away at once, and its lease never ends it afterwards", async () => {
     const { client, state } = demo()
     const s = find(state, "worker-gone-running")
-    expect(s.workerDisconnectedAtUnixMs).toBe(Date.now())
     const stream = follow(client, s.sessionId, s.events.at(-1)!.seq)
     await vi.advanceTimersByTimeAsync(10)
-    const stopped = client.sessions.stopSession({ sessionId: s.sessionId })
+    const deleted = client.sessions.deleteSession({ sessionId: s.sessionId })
     await vi.advanceTimersByTimeAsync(10)
-    await stopped
+    await deleted
+    await vi.advanceTimersByTimeAsync(60_000)
     stream.stop()
-    expect(s.workerDisconnectedAtUnixMs).toBe(0)
-    expect(stream.seen).toEqual([
-      ["session_state", JSON.stringify({ state: "stopped", reason: "user" })],
-      ["worker", JSON.stringify({ disconnected_at_unix_ms: "0" })],
-      ["turn_interrupted", JSON.stringify({ turn_no: String(s.turns), outcome: "interrupted" })],
-    ])
+    expect(stream.seen).toEqual([])
+    expect(state.sessions.includes(s)).toBe(false)
   })
 
   it("ends the lease a minute after the disconnect, the mark clearing before the turn ends", async () => {
@@ -511,14 +575,15 @@ describe("mock background tasks", () => {
     expect([...t.bgtasks.byId.values()].at(-1)?.output?.text).toContain("VITE")
   })
 
-  it("ends the running tasks with the session, without a reply", async () => {
+  it("ends the running tasks as the session becomes read-only, without a reply", async () => {
     const { client } = backend(10_000)
     await watchUntil(client, "e2e-speedup", has("unspecified"))
-    await client.sessions.stopSession({ sessionId: "e2e-speedup" })
-    const events = await watchUntil(client, "e2e-speedup", has("session_state"))
+    await client.sessions.sendMessage({ sessionId: "e2e-speedup", clientMsgId: "c", text: "show the history full" })
+    const events = await watchUntil(client, "e2e-speedup", has("turn_interrupted"))
     const t = view(events)
-    expect([...t.bgtasks.byId.values()].at(-1)).toMatchObject({ status: "stopped" })
-    expect(events.at(-1)?.kind).toBe("session_state")
+    expect([...t.bgtasks.byId.values()].at(-1)).toMatchObject({ status: "stopped", withSession: true })
+    const after = events.slice(events.findIndex((e) => e.kind === "session_state"))
+    expect(after.filter((e) => !e.ephemeral).map((e) => e.kind)).toEqual(["session_state", "bgtask_ended", "turn_interrupted"])
   })
 })
 

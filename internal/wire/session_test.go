@@ -62,7 +62,7 @@ func TestSessionRepeatedEnumsRejectPackedEncoding(t *testing.T) {
 }
 
 func TestSessionRejectionsAreTerminal(t *testing.T) {
-	for _, code := range []circusv1.CallUpdate_Rejected_Code{circusv1.CallUpdate_Rejected_CODE_SESSION_FENCED, circusv1.CallUpdate_Rejected_CODE_SESSION_STOPPED} {
+	for _, code := range []circusv1.CallUpdate_Rejected_Code{circusv1.CallUpdate_Rejected_CODE_SESSION_FENCED, circusv1.CallUpdate_Rejected_CODE_SESSION_READ_ONLY} {
 		u := &circusv1.CallUpdate{CallId: "call", Update: &circusv1.CallUpdate_Rejected_{Rejected: &circusv1.CallUpdate_Rejected{Code: code}}}
 		if !wire.Terminal(u) {
 			t.Errorf("%v must terminate the submission", code)

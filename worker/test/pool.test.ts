@@ -16,7 +16,7 @@ class StubRunner implements Runner {
   releasing = false;
   nudges: Array<[Reason[], bigint]> = [];
   lost?: string;
-  stopped = false;
+  released = false;
   shutdowns = 0;
   readonly #end = Promise.withResolvers<RunnerEnd>();
   constructor(readonly lease: SessionReply_Lease, readonly sessionId: string) {}
@@ -25,7 +25,7 @@ class StubRunner implements Runner {
   nudge(reasons: Reason[], level: bigint) { this.nudges.push([reasons, level]); }
   releaseRequests = 0;
   releaseIdle() { this.releaseRequests++; return true; }
-  stop() { this.stopped = true; }
+  release() { this.released = true; }
   lose(reason: string) { this.lost = reason; this.#end.resolve("lost"); }
   /** When set, shutdown() starts a release that takes this long. */
   releaseMs?: number;
@@ -251,19 +251,20 @@ describe("SessionPool", () => {
     expect(link.calls.filter((c) => c.op.case === "releaseLease")).toEqual([]);
   });
 
-  test("after a reconnect, sessions not resumed are dropped and stopped ones stopped", async () => {
+  test.each(["readOnly", "deleting"] as const)("after reconnect, a lease with %s must be released", async (flag) => {
     const { link, runners, offer } = setup();
     offer("a");
     offer("b");
     offer("c");
     await waitFor(() => runners.length === 3, "runners");
-    const outcome = (r: StubRunner, ok: boolean, stopped = false) =>
-      create(SessionReply_Resumed_OutcomeSchema, { sessionId: r.sessionId, ok, epoch: ok ? r.epoch : r.epoch, stopped });
+    const outcome = (r: StubRunner, ok: boolean, release = false) =>
+      create(SessionReply_Resumed_OutcomeSchema, { sessionId: r.sessionId, ok, epoch: r.epoch, [flag]: release });
     // A refused resume can carry the worker's own epoch: it is lost all the same.
     link.ready([outcome(runners[0], false), outcome(runners[1], true, true), outcome(runners[2], true)]);
     expect(runners[0].lost).toBe("lease not resumed");
-    expect(runners[1].stopped).toBe(true);
+    expect(runners[1].released).toBe(true);
     expect(runners[2].lost).toBeUndefined();
+    expect(runners[2].released).toBe(false);
     void create(ResumeLeases_HeldSchema);
   });
 

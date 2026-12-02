@@ -93,9 +93,16 @@ export interface MockSession {
   workerDisconnectedAtUnixMs?: number
   /**
    * Taken by a worker: the mock keeps the lease from the first turn until
-   * the session stops, as a worker keeping its CLI.
+   * the session becomes read-only or is deleted, as a worker keeping its CLI.
    */
   leased?: boolean
+  /**
+   * Its next input waits for a reason a message asked to play
+   * (`storage_full`, `workers_full`) until it is let go; then `letGo` names
+   * that input, which isn't held again.
+   */
+  hold?: { reason: QueueReason; inputId: string }
+  letGo?: string
   /** The session's ledger snapshot; missing for a session without one. */
   ledger?: MockSessionLedger
   /** Its background Bash tasks; missing before the first. */
@@ -745,10 +752,10 @@ const bgResult = (task: MockBgTask) =>
 /**
  * Claude Code's task_notification for a task that ended, with the output
  * the worker read: `exit` for one that exited, null for one stopped.
- * `reason`: the worker's, for a task its session took along when it
- * stopped (`session_stopped`) or was released (`session_released`).
+ * `reason`: the worker's, for a task its session took along when the
+ * worker released it (`session_released`).
  */
-function bgEnded(task: MockBgTask, exit: number | null, reason?: "session_stopped" | "session_released") {
+function bgEnded(task: MockBgTask, exit: number | null, reason?: "session_released") {
   const description = BG_SCRIPTS[task.script].description
   let status = "stopped"
   // A stopped task's summary is its description.
@@ -917,10 +924,19 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number): M
       session.lastTurnOutcome = "error"
       break
     }
-    case "stopped":
-      r.durable("session_state", { state: "stopped", reason: "user" })
-      session.state = "stopped"
+    case "read_only": {
+      // The reply's transcript went over the session's cap.
+      const text = seed.followUp ?? "Go on"
+      const inputId = r.input(text)
+      r.turnStarted()
+      r.durable("user", userMessage(inputId, text))
+      r.response({ text: "Here is the whole log, line by line." }, inputId)
+      r.durable("session_state", { state: "read_only", reason: "transcript_full" })
+      r.durable("turn_interrupted", { turn_no: String(session.turns), outcome: "interrupted" })
+      session.state = "read_only"
+      session.lastTurnOutcome = "interrupted"
       break
+    }
     case "queued": {
       const text = seed.followUp ?? "Go on"
       session.queue.push({ inputId: r.input(text), text, approval: false })
@@ -1072,8 +1088,8 @@ export interface MockSessionHost {
    * in place.
    */
   setModel?(s: MockSession, change: { model?: string; effort?: Effort }): void
-  /** The session stopped: its lease, if any, is released. */
-  stopped?(s: MockSession): void
+  /** The session became read-only: its lease, if any, is released. */
+  released?(s: MockSession): void
   /** The provider a leased session's lease counts toward (`Session.lease_provider_id`). */
   leaseProviderOf?: LeaseProviderOf
   /** The model id the session's CLI runs for its model, as its provider resolves it. */
@@ -1092,10 +1108,17 @@ export interface MockSessionRuntime {
   wake(s: MockSession): void
   /** The session's lease ended without its holder: an open turn ends as interrupted. */
   leaseLost(s: MockSession): void
+  /**
+   * The session is deleted: whatever it runs stops at once, without a
+   * trace (its rows go with it), and its open streams end as not found.
+   */
+  remove(s: MockSession): void
 }
 
 export function createMockSessionRuntime(host: MockSessionHost): MockSessionRuntime {
   const watchers = new Map<string, Set<Live>>()
+  /** Ends each open stream of a session, by session id. */
+  const closers = new Map<string, Set<() => void>>()
   /** Pending steps of each session's running turn. */
   const turns = new Map<string, Turn>()
 
@@ -1203,7 +1226,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     task: MockBgTask,
     exit: number | null,
     notify: boolean,
-    reason?: "session_stopped" | "session_released",
+    reason?: "session_released",
   ) {
     const timer = bgTimers.get(task.taskId)
     if (timer !== undefined) clearInterval(timer)
@@ -1212,7 +1235,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     task.output += exit === null ? "\n[killed]\n" : `\n[exited with code ${exit}]\n`
     const r = recorder(s)
     r.durable("bgtask_ended", bgEnded(task, exit, reason))
-    if (!notify || s.state === "stopped" || s.state === "broken") return
+    if (!notify || s.state === "read_only" || s.state === "broken") return
     const stopped = exit === null
     if (turns.has(s.sessionId)) {
       if (stopped) r.durable("user", bgStoppedNote(task))
@@ -1409,7 +1432,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
 
   /** Starts a turn for the next queued input, if the session can run one (and its folder is ready). */
   function startNext(s: MockSession) {
-    if (turns.has(s.sessionId) || s.state === "stopped" || s.state === "broken") return
+    if (turns.has(s.sessionId) || s.state === "read_only" || s.state === "broken") return
     if (s.workspace && s.workspace.state !== "ready") return
     if (s.queue.length > 0 && host.admit && !host.admit(s)) {
       s.state = "queued"
@@ -1536,6 +1559,13 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         ),
         ...streamSteps(s, current, "That's the lay of the land: a Go control plane, a worker and a Web UI."),
         finish("Done."),
+      ]
+    } else if (/\b(history|transcript) full\b/i.test(input.text)) {
+      // The reply goes over the session's transcript cap: it becomes read-only.
+      steps = [
+        start,
+        ...streamSteps(s, current, "Here is the whole build log, line by line."),
+        () => becomeReadOnly(s),
       ]
     } else if (/background/i.test(input.text)) {
       steps = [
@@ -1757,6 +1787,35 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     s.lastTurnOutcome = outcome
   }
 
+  /**
+   * An append went over the session's transcript cap, as the control plane
+   * answers it: the session is read-only for good, its pending questions
+   * expire (tool approvals lapse with it), and the worker closes its CLI
+   * (the background tasks end with it) and releases the lease; a turn
+   * still open then ends interrupted.
+   */
+  function becomeReadOnly(s: MockSession) {
+    const turn = turns.get(s.sessionId)
+    if (turn) for (const timer of turn.timers) clearTimeout(timer)
+    turns.delete(s.sessionId)
+    const running = turn !== undefined || s.state === "running"
+    const r = recorder(s)
+    for (const a of s.approvals) {
+      if (a.state !== "pending") continue
+      a.state = "expired"
+      if (a.question) r.durable("approval_resolved", { approval_id: a.approvalId, kind: "question", state: "expired" })
+    }
+    s.state = "read_only"
+    s.queue = []
+    r.durable("session_state", { state: "read_only", reason: "transcript_full" })
+    for (const task of s.bgtasks ?? []) if (task.running) endTask(s, task, null, false, "session_released")
+    host.released?.(s)
+    if (running) {
+      r.durable("turn_interrupted", { turn_no: String(s.turns), outcome: "interrupted" })
+      s.lastTurnOutcome = "interrupted"
+    }
+  }
+
   async function* watchSession({ sessionId, afterSeq, signal }: { sessionId: string; afterSeq: number; signal: AbortSignal }) {
     await host.delay()
     const s = host.own(sessionId)
@@ -1775,8 +1834,18 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     const set = watchers.get(sessionId) ?? new Set()
     watchers.set(sessionId, set)
     set.add(live)
+    // Deleted while open: the stream ends as for a session that is gone.
+    let removed = false
+    const close = () => {
+      removed = true
+      wake?.()
+    }
+    const ends = closers.get(sessionId) ?? new Set()
+    closers.set(sessionId, ends)
+    ends.add(close)
     try {
       while (!signal.aborted) {
+        if (removed) throw new ApiError("not_found", "Session not found.")
         const next = queue.shift()
         if (next) {
           yield next
@@ -1790,6 +1859,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       }
     } finally {
       set.delete(live)
+      ends.delete(close)
     }
   }
 
@@ -1812,7 +1882,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         }
         return { inputId: payload.input_id, eventSeq: seen.seq }
       }
-      if (s.state === "stopped") throw new ApiError("failed_precondition", "The session is stopped.")
+      if (s.state === "read_only") throw new ApiError("failed_precondition", "The session is read-only.")
       if (s.queue.length >= 32) throw new ApiError("resource_exhausted", "Too many messages wait for delivery.")
       if (model !== undefined || effort !== undefined) host.setModel?.(s, { model, effort })
       const inputId = recorder(s).input(text, clientMsgId)
@@ -1833,38 +1903,6 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       } else return
       s.state = "idle"
       startNext(s)
-    },
-    stopSession: async ({ sessionId }) => {
-      await host.delay()
-      const s = host.own(sessionId)
-      if (s.state === "stopped") return
-      // A turn the mock runs, or one it was seeded in the middle of.
-      const running = turns.has(s.sessionId) || s.state === "running"
-      const turn = turns.get(s.sessionId)
-      if (turn) for (const timer of turn.timers) clearTimeout(timer)
-      turns.delete(s.sessionId)
-      s.state = "stopped"
-      s.queue = []
-      for (const a of s.approvals) {
-        if (a.state !== "pending") continue
-        if (!a.question) {
-          a.state = "denied"
-          continue
-        }
-        // The stop ends the pending question, recorded before the stop itself.
-        a.state = "expired"
-        recorder(s).durable("approval_resolved", { approval_id: a.approvalId, kind: "question", state: "expired" })
-      }
-      recorder(s).durable("session_state", { state: "stopped", reason: "user" })
-      // The worker closes its CLI, and its background tasks with it: it
-      // ends each one, with no note and no reply.
-      for (const task of s.bgtasks ?? []) if (task.running) endTask(s, task, null, false, "session_stopped")
-      // The lease ends here (its live announcements first), then the turn.
-      host.stopped?.(s)
-      if (running) {
-        recorder(s).durable("turn_interrupted", { turn_no: String(s.turns), outcome: "interrupted" })
-        s.lastTurnOutcome = "interrupted"
-      }
     },
     stopBackgroundTask: async ({ sessionId, taskId }) => {
       await host.delay()
@@ -1920,7 +1958,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         }
         return
       }
-      if (s.state === "stopped") throw new ApiError("failed_precondition", "The session is stopped.")
+      if (s.state === "read_only") throw new ApiError("failed_precondition", "The session is read-only.")
       if (approval.question) {
         if (!approve) {
           approval.state = "dismissed"
@@ -1973,6 +2011,20 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       else r.ephemeral(kind, payload, tsUnixMs)
     },
     wake: startNext,
+    remove(s) {
+      const turn = turns.get(s.sessionId)
+      if (turn) for (const timer of turn.timers) clearTimeout(timer)
+      turns.delete(s.sessionId)
+      for (const task of s.bgtasks ?? []) {
+        const timer = bgTimers.get(task.taskId)
+        if (timer !== undefined) clearInterval(timer)
+        bgTimers.delete(task.taskId)
+        task.running = false
+      }
+      watchers.delete(s.sessionId)
+      for (const close of closers.get(s.sessionId) ?? []) close()
+      closers.delete(s.sessionId)
+    },
     leaseLost(s) {
       if (turns.has(s.sessionId)) abortTurn(s, "interrupted")
       else if (s.state === "running") {

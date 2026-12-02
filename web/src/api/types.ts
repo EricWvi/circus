@@ -219,8 +219,9 @@ export interface ProjectService {
     expectedUpdatedAt?: ProjectVersion
   }): Promise<Project>
   /**
-   * Fails with `failed_precondition` while any session in it is not stopped.
-   * `removeWorkspacesOn` names devices whose ready default directory of the
+   * Deletes the project and its sessions, whatever they do: from the
+   * answer on they are gone, and the server removes them in the
+   * background. `removeWorkspacesOn` names devices whose ready default directory of the
    * project is deleted too (at most 32); each is asked once, before the
    * project goes, and the outcome comes back per device in request order.
    */
@@ -675,6 +676,10 @@ export type QueueReason =
   | "no_provider"
   /** Workers with the agent and a provider are online, but no provider offers the session's model. */
   | "model_unavailable"
+  /** The user's sessions together reached the user's storage cap: nothing starts until space is freed. */
+  | "storage_full"
+  /** Every worker that may run it holds as many sessions as it runs, none of them idle. */
+  | "workers_full"
 
 /** A session with where it runs, as GetSession returns it. */
 export interface SessionDetails extends SessionSummary {
@@ -802,7 +807,7 @@ export interface CreateSessionRequest {
 }
 
 export interface SessionService {
-  /** Newest activity first; includes stopped sessions. */
+  /** Newest activity first; includes read-only sessions. */
   listSessions(req: { projectId?: string }): Promise<SessionSummary[]>
   /**
    * Also makes `locationIndex` the project's `lastUsedLocation`.
@@ -818,7 +823,7 @@ export interface SessionService {
    * Sends a message. Repeating `clientMsgId` with the same text returns the
    * first answer without sending again; with other text it fails with
    * `already_exists`. `resource_exhausted` while too many messages wait for
-   * delivery, `failed_precondition` once the session is stopped.
+   * delivery, `failed_precondition` once the session is read-only.
    * `model` and `effort` (the composer's selection; unset keeps the
    * session's) become the session's model and effort, the running CLI
    * switching to them in place when it takes the message; while the
@@ -841,8 +846,6 @@ export interface SessionService {
   watchSession(req: { sessionId: string; afterSeq: number; signal: AbortSignal }): AsyncIterable<RawSessionEvent>
   /** Stops the running turn; the session goes on. */
   interrupt(req: { sessionId: string }): Promise<void>
-  /** Ends the session for good. */
-  stopSession(req: { sessionId: string }): Promise<void>
   /**
    * Stops one running background task (`taskId` from its BGTASK_STARTED);
    * its BGTASK_ENDED follows. `not_found` once the task no longer runs.
@@ -857,11 +860,13 @@ export interface SessionService {
   /** Lets a broken session go on without the part of its history that was lost. */
   recoverSession(req: { sessionId: string }): Promise<void>
   /**
-   * Deletes a stopped session and everything recorded for it;
-   * `failed_precondition` while it isn't stopped or still holds a lease.
-   * While its ledger changeset is open with changes, or a collection is
-   * due, it is refused with `failed_precondition` and precondition type
-   * `LEDGER_CHANGES` unless `discardLedgerChanges` is set.
+   * Deletes a session and everything recorded for it, in any state: from
+   * the answer on it is gone (`not_found`, missing from lists), and the
+   * server interrupts it and removes it in the background. `not_found`
+   * when it is already gone. While its ledger changeset is open with
+   * changes, or a collection is due, it is refused with
+   * `failed_precondition` and precondition type `LEDGER_CHANGES` unless
+   * `discardLedgerChanges` is set.
    */
   deleteSession(req: { sessionId: string; discardLedgerChanges?: boolean }): Promise<void>
   /** Changes the session's title. */

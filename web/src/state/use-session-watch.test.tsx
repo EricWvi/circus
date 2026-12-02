@@ -313,11 +313,11 @@ describe("useSessionWatch", () => {
     expect(page.result.current.connection).toEqual({ kind: "connected" })
   })
 
-  it("stops a background session's stream once the session stopped, after reading it once more", async () => {
+  it("stops a background session's stream once the session became read-only, after reading it once more", async () => {
     const { sessions, streamOf, work } = setup()
     await work("w1")
     const reads = sessions.getSession.mock.calls.length
-    streamOf("w1").send(event(1, "session_state", { state: "stopped" }))
+    streamOf("w1").send(event(1, "session_state", { state: "read_only", reason: "transcript_full" }))
     await tick()
     expect(streamOf("w1").signal.aborted).toBe(true)
     expect(sessions.getSession.mock.calls.length).toBe(reads + 1)

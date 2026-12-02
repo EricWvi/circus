@@ -282,17 +282,17 @@ func testAcquireFresh(t *testing.T, b Backend) {
 	req.Fresh = true
 	_, err = s.AcquireLease(ctx, req)
 	mustIs(t, err, store.ErrLeaseHeld)
-	// On a stopped session a plain reattach still works.
-	_, _, _, err = s.StopSession(ctx, "s1", t0+4, "")
+	// On a read-only session a plain reattach still works.
+	err = MakeReadOnly(ctx, s, "s1", t0+4)
 	must(t, err)
 	r, err = s.AcquireLease(ctx, leaseReq("s1", "w1", "b1", "c4", t0+5))
 	must(t, err)
-	mustEqual(t, "reattach on stopped", r.Reattached, true)
+	mustEqual(t, "reattach on read-only", r.Reattached, true)
 	// A non-holder is refused and changes nothing.
 	req = leaseReq("s1", "w2", "b2", "c5", t0+6)
 	req.Fresh = true
 	_, err = s.AcquireLease(ctx, req)
-	mustIs(t, err, store.ErrStopped)
+	mustIs(t, err, store.ErrReadOnly)
 	l, err := s.GetLease(ctx, "s1")
 	must(t, err)
 	mustEqual(t, "lease kept", []any{l.WorkerID, l.Epoch}, []any{"w1", next.Epoch})
@@ -307,9 +307,9 @@ func testAcquireFresh(t *testing.T, b Backend) {
 		r, err = tx.AcquireLease(ctx, req)
 		return err
 	}))
-	mustIs(t, r.Refusal, store.ErrStopped)
+	mustIs(t, r.Refusal, store.ErrReadOnly)
 	mustEqual(t, "released for it", []any{r.Released, r.Loss != nil, r.Loss.Released.Epoch, r.Session.State},
-		[]any{true, true, next.Epoch, store.SessionStopped})
+		[]any{true, true, next.Epoch, store.SessionReadOnly})
 	l, err = s.GetLease(ctx, "s1")
 	must(t, err)
 	mustEqual(t, "lease gone", []any{l.WorkerID, l.Epoch}, []any{"", next.Epoch})
@@ -319,7 +319,7 @@ func testAcquireFresh(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "resend", loss.Repeated, true)
 	r, err = s.AcquireLease(ctx, req)
-	mustIs(t, err, store.ErrStopped)
+	mustIs(t, err, store.ErrReadOnly)
 	mustEqual(t, "nothing more", []any{r.Loss, r.Released}, []any{(*store.LeaseLoss)(nil), false})
 
 	// A broken session: the fresh holder's lease is released too, the
@@ -602,9 +602,9 @@ func testRepairOutsideBroken(t *testing.T, b Backend) {
 	check(store.SessionIdle)
 	report(t, s, fence, store.TurnReport{LocalSeq: 1, Phase: store.TurnStarted})
 	check(store.SessionRunning)
-	_, _, _, err := s.StopSession(ctx, "s1", t0+2, "")
+	err := MakeReadOnly(ctx, s, "s1", t0+2)
 	must(t, err)
-	check(store.SessionStopped)
+	check(store.SessionReadOnly)
 }
 
 // testUnpersistedCallCap: admission refuses a session's call past
@@ -639,7 +639,7 @@ func testTranscriptFullInTx(t *testing.T, b Backend) {
 	f := seed(t, s)
 	createSession(t, s, f, "s1")
 	fence := acquire(t, s, "s1", "w1", "b1", t0)
-	q := store.TranscriptQuota{MaxEntryBytes: 100, MaxSessionBytes: 100, MaxUserBytes: 1000}
+	q := store.TranscriptQuota{MaxEntryBytes: 100, MaxSessionBytes: 100}
 	var r store.TranscriptAppended
 	must(t, s.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		var err error
@@ -648,11 +648,11 @@ func testTranscriptFullInTx(t *testing.T, b Backend) {
 	}))
 	mustIs(t, r.FullReason, store.ErrTranscriptFull)
 	sess := getSession(t, s, "s1")
-	mustEqual(t, "stopped", []any{r.Full, r.Stopped, r.Inserted, sess.State, sess.Reason, sess.TranscriptBytes}, []any{true, true, 0, store.SessionStopped, "TRANSCRIPT_FULL", int64(0)})
-	// Full again: already stopped, so not stopped by this call.
+	mustEqual(t, "read-only", []any{r.Full, r.BecameReadOnly, r.Inserted, sess.State, sess.TranscriptBytes}, []any{true, true, 0, store.SessionReadOnly, int64(0)})
+	// A repeat leaves the read-only state unchanged.
 	again, err := s.AppendTranscript(ctx, fence, store.TranscriptBatch{BatchSeq: 1, Entries: []store.TranscriptEntry{{JSON: []byte(strings.Repeat("x", 200))}}}, q)
 	must(t, err)
-	mustEqual(t, "full again", []any{again.Full, again.Stopped}, []any{true, false})
+	mustEqual(t, "full again", []any{again.Full, again.BecameReadOnly}, []any{true, false})
 	// The holder may still flush what fits.
 	ok, err := s.AppendTranscript(ctx, fence, store.TranscriptBatch{BatchSeq: 1, Entries: []store.TranscriptEntry{{JSON: []byte("{}")}}}, q)
 	must(t, err)

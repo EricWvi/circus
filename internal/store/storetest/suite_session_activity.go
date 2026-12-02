@@ -132,9 +132,9 @@ func testUserProjectSessions(t *testing.T, b Backend) {
 		must(t, errOf(s.GetUser(ctx, "alice")))
 		must(t, errOf(s.GetProject(ctx, "alice", "human-project")))
 		mustEqual(t, fmt.Sprint("session survives ", i), getSession(t, s, sess.ID).ProjectID, "human-project")
-		_, _, _, err = s.StopSession(ctx, sess.ID, t0, "")
-		must(t, err)
 	}
+	must(t, s.MarkSessionDeleting(ctx, sess.ID, t0))
+	mustIs(t, s.DeleteUser(ctx, "alice"), store.ErrHasSessions)
 	must(t, s.DeleteSession(ctx, sess.ID, t0))
 	must(t, s.DeleteProject(ctx, "alice", "human-project", t0))
 	_, err = s.GetProject(ctx, "alice", "human-project")

@@ -150,17 +150,13 @@ type ProjectOps interface {
 	// ErrProjectBytes. A patch that sets nothing returns the project
 	// unchanged.
 	UpdateProject(ctx context.Context, userID, projectID string, patch ProjectPatch) (Project, error)
-	// DeleteProject deletes the user's empty project and locations in one
-	// transaction. Any session, even deletable, is ErrHasSessions and nothing
-	// is deleted. The service preflights all sessions, deletes them one by one
-	// with chunked DeleteSession, then calls this method; a session created
-	// meanwhile makes this final step refuse, so the client can retry.
-	// ErrNotFound if absent or owned by another Web user. now is required
-	// Unix milliseconds, retained for the caller's deletion timestamp.
-	// Outside a transaction, the project's ledger index is first cleared and
-	// its rows deleted in bounded transactions, so a refusal or crash after
-	// the checks can leave the project with an empty ledger index, which the
-	// ledger rebuilds from its repository.
+	// MarkProjectDeleting hides the project and all its sessions atomically.
+	MarkProjectDeleting(ctx context.Context, userID, projectID string, at int64) error
+	// ListDeletingProjects pages marked projects without session rows.
+	ListDeletingProjects(ctx context.Context, after string, limit int) ([]Project, error)
+	// DeleteProject removes an empty project and its locations and Ledger
+	// rows. ErrHasSessions while any session still exists, including one
+	// marked for deletion. Call outside a transaction to chunk Ledger removal.
 	DeleteProject(ctx context.Context, userID, projectID string, now int64) error
 }
 

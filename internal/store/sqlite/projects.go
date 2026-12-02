@@ -18,7 +18,7 @@ const projectQuery = `SELECT p.id, p.user_id, p.name, p.repo_url, p.last_used_lo
 	l.device_id, d.name, l.path, d.deleted_at IS NOT NULL, ` + workspaceCols + `
 	FROM projects p LEFT JOIN project_locations l ON l.project_id = p.id LEFT JOIN devices d ON d.id = l.device_id
 	LEFT JOIN workspaces w ON l.path = '' AND w.project_id = p.id AND w.device_id = l.device_id
-	WHERE p.user_id = ?`
+	WHERE p.user_id = ? AND p.deleting = 0`
 
 func (o *ops) queryProjects(ctx context.Context, where string, args ...any) ([]store.Project, error) {
 	rows, err := o.q.QueryContext(ctx, projectQuery+where+` ORDER BY p.name_key, p.id, l.position`, args...)
@@ -79,7 +79,7 @@ func (o *ops) ListProjects(ctx context.Context, userID string) ([]store.Project,
 // nameTaken reports whether another project of the user (not exceptID) has
 // a name with this key.
 func (o *ops) nameTaken(ctx context.Context, userID, key, exceptID string) error {
-	n, err := o.count(ctx, `SELECT COUNT(*) FROM projects WHERE user_id = ? AND name_key = ? AND id <> ?`, userID, key, exceptID)
+	n, err := o.count(ctx, `SELECT COUNT(*) FROM projects WHERE user_id = ? AND name_key = ? AND id <> ? AND deleting = 0`, userID, key, exceptID)
 	if err != nil {
 		return err
 	}
@@ -314,8 +314,10 @@ func (o *ops) DeleteProject(ctx context.Context, userID, projectID string, now i
 		return invalid("DeleteProject needs a time")
 	}
 	deletable := func(ctx context.Context, tx *ops) ([]string, error) {
-		if _, err := tx.GetProject(ctx, userID, projectID); err != nil {
-			return nil, err
+		var one int
+		if err := tx.q.QueryRow(ctx, `SELECT 1 FROM projects WHERE id = ? AND user_id = ?`,
+			projectID, userID).Scan(&one); err != nil {
+			return nil, mapErr(err)
 		}
 		var hasSessions bool
 		if err := tx.q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sessions WHERE project_id = ?)`, projectID).Scan(&hasSessions); err != nil {
@@ -425,4 +427,55 @@ func (o *ops) deleteWithLedgers(ctx context.Context, deletable func(context.Cont
 			return fmt.Errorf("%w: %w", store.ErrBusy, err)
 		}
 	}
+}
+
+func (o *ops) MarkProjectDeleting(ctx context.Context, userID, projectID string, at int64) error {
+	if err := store.CheckID("user id", userID); err != nil {
+		return err
+	}
+	if err := store.CheckID("project id", projectID); err != nil {
+		return err
+	}
+	if at == 0 {
+		return invalid("MarkProjectDeleting needs a time")
+	}
+	return o.unit(ctx, func(tx *ops) error {
+		n, err := tx.exec(ctx, `UPDATE projects SET deleting = 1 WHERE id = ? AND user_id = ? AND deleting = 0`, projectID, userID)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return store.ErrNotFound
+		}
+		if _, err := tx.exec(ctx, `UPDATE sessions SET deleting = 1, deletion_deadline = ?
+			WHERE project_id = ? AND deleting = 0`, at+store.DeletingLeaseGraceMs, projectID); err != nil {
+			return err
+		}
+		if _, err := tx.exec(ctx, `UPDATE session_leases SET expires_at = MIN(expires_at,
+			(SELECT deletion_deadline FROM sessions WHERE session_id = session_leases.session_id))
+			WHERE holder_worker_id IS NOT NULL AND session_id IN (SELECT session_id FROM sessions WHERE project_id = ?)`, projectID); err != nil {
+			return err
+		}
+		_, err = tx.exec(ctx, `UPDATE session_approvals SET state = 'expired', resolved_at = ?, input_json = NULL
+			WHERE kind = 'question' AND state = 'pending'
+			AND session_id IN (SELECT session_id FROM sessions WHERE project_id = ?)`, at, projectID)
+		return err
+	})
+}
+
+func (o *ops) ListDeletingProjects(ctx context.Context, after string, limit int) ([]store.Project, error) {
+	if err := store.CheckLimit(limit); err != nil {
+		return nil, err
+	}
+	rows, err := o.q.QueryContext(ctx, `SELECT id, user_id FROM projects WHERE deleting = 1 AND id > ?
+		AND NOT EXISTS (SELECT 1 FROM sessions WHERE project_id = projects.id)
+		ORDER BY id LIMIT ?`, after, limit)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return collect(rows, func(sc scanner) (store.Project, error) {
+		var p store.Project
+		err := sc.Scan(&p.ID, &p.UserID)
+		return p, mapErr(err)
+	})
 }

@@ -133,27 +133,96 @@ describe("shutdown", () => {
   });
 });
 
-describe("stop, idle and lease loss", () => {
-  test("STOP closes the query and releases with STOPPED, without ENDED", async () => {
+describe("release, idle and lease loss", () => {
+  test("RELEASE interrupts the turn, closes the query and releases without ENDED", async () => {
     const h = withInput(new Harness([steps("interrupt-stream")]));
     await h.start();
     await waitFor(() => startedCount(h) === 1, "STARTED");
-    h.runner.nudge([Reason.STOP], 0n);
+    h.runner.nudge([Reason.RELEASE], 0n);
     expect(await h.done).toBe("released");
+    expect(h.query.interrupts).toBe(1);
     expect(h.query.closed).toBe(true);
     expect(h.processes.confirmed).toBeGreaterThan(0);
     // The CLI has exited before the lease is given back.
     expect(h.processes.confirmedAt[0]).toBeLessThan(h.link.indexOf((c) => c.op.case === "releaseLease"));
     expect(ended(h)).toEqual([]);
-    expect(h.link.released).toEqual([ReleaseLease_Reason.STOPPED]);
+    expect(h.link.released).toEqual([ReleaseLease_Reason.RELEASED]);
   });
 
-  test("a stopped lease is released at once with STOPPED", async () => {
-    const h = withInput(new Harness([steps("text")], { lease: (lease) => { lease.state!.stopped = true; } }));
+  test.each(["readOnly", "deleting"] as const)("a lease with %s is released without launching", async (flag) => {
+    const h = withInput(new Harness([steps("text")], { lease: (lease) => { lease.state![flag] = true; } }));
     await h.start();
     expect(await h.done).toBe("released");
-    expect(h.link.released).toEqual([ReleaseLease_Reason.STOPPED]);
+    expect(h.link.released).toEqual([ReleaseLease_Reason.RELEASED]);
     expect(h.replay.instances).toHaveLength(0);
+  });
+
+  test("TakeInputs STORAGE_FULL releases the lease without consuming inputs", async () => {
+    const h = withInput(new Harness([steps("text")]));
+    h.link.interceptors.push((call) => call.op.case === "takeInputs" ? rejected(Code.STORAGE_FULL) : undefined);
+    await h.start();
+    expect(await h.done).toBe("released");
+    expect(h.replay.instances).toHaveLength(0);
+    expect(h.link.released).toEqual([ReleaseLease_Reason.RELEASED]);
+  });
+
+  test("TakeInputs STORAGE_FULL during a turn lets ENDED finish before releasing", async () => {
+    const script = steps("text");
+    const result = script.findIndex((s) => s.t === "msg" && s.m.type === "result");
+    const finish = Promise.withResolvers<void>();
+    script.splice(result, 0, { t: "call", fn: () => finish.promise });
+    const h = withInput(new Harness([script]));
+    await h.start();
+    try {
+      await waitFor(() => startedCount(h) === 1, "STARTED");
+      h.link.interceptors.push((call) => call.op.case === "takeInputs" ? rejected(Code.STORAGE_FULL) : undefined);
+      withInput(h, INPUT2, "follow up");
+      h.runner.nudge([Reason.INPUT], 0n);
+      await waitFor(() => h.link.ops("takeInputs").length === 2, "the rejected TakeInputs");
+      h.runner.nudge([Reason.INPUT], 0n);
+      await sleep(30);
+      expect(h.link.ops("takeInputs")).toHaveLength(2);
+      expect(h.link.released).toEqual([]);
+      expect(h.query.interrupts).toBe(0);
+      finish.resolve();
+      expect(await h.done).toBe("released");
+      expect(ended(h)).toMatchObject([{ outcome: TurnOutcome.COMPLETED, persisted: { inputIds: [INPUT1] } }]);
+      expect(h.link.released).toEqual([ReleaseLease_Reason.RELEASED]);
+    } finally {
+      finish.resolve();
+      h.runner.release();
+      await h.done;
+    }
+  });
+
+  test("RELEASE for a deleting session skips closing task output and events", async () => {
+    const script = steps("cli-turn");
+    const cut = script.findIndex((s) => s.t === "msg" && s.m.type === "system" && s.m.subtype === "task_updated");
+    const h = withInput(new Harness([script.slice(0, cut)]));
+    await h.start();
+    await waitFor(() => ended(h).length === 1 && h.link.bgtasks.size === 1, "background task after ENDED");
+    h.link.deleting = true;
+    h.runner.nudge([Reason.RELEASE], 0n);
+    expect(await h.done).toBe("released");
+    expect(h.link.durable().filter((e) => e.kind === Kind.BGTASK_ENDED)).toEqual([]);
+    expect(h.link.ops("getState")).toHaveLength(1);
+    expect(h.link.released).toEqual([ReleaseLease_Reason.RELEASED]);
+  });
+
+  test("STORAGE_FULL blocks an autonomous turn on a held lease", async () => {
+    const h = withInput(new Harness([steps("text")]));
+    await h.start();
+    await waitFor(() => ended(h).length === 1, "the first turn finished");
+    h.link.interceptors.push((call) => call.op.case === "takeInputs" ? rejected(Code.STORAGE_FULL) : undefined);
+    h.query.emit({ type: "system", subtype: "init", session_id: h.link.claudeSessionId, uuid: crypto.randomUUID() });
+    try {
+      await waitFor(() => h.link.released.length > 0 || startedCount(h) > 1, "autonomous turn admission");
+      expect(startedCount(h)).toBe(1);
+      expect(h.link.released).toEqual([ReleaseLease_Reason.RELEASED]);
+    } finally {
+      h.runner.release();
+      await h.done;
+    }
   });
 
   test("an idle session is released with IDLE after the idle time", async () => {
@@ -398,12 +467,12 @@ describe("stop, idle and lease loss", () => {
     expect(h.link.ops("releaseLease")).toEqual([]);
   });
 
-  test("TRANSCRIPT_FULL on an append stops the session", async () => {
+  test("TRANSCRIPT_FULL on an append releases the lease", async () => {
     const h = withInput(new Harness([steps("text")]));
     h.link.interceptors.push((call) => call.op.case === "appendTranscript" ? rejected(Code.TRANSCRIPT_FULL) : undefined);
     await h.start();
     expect(await h.done).toBe("released");
-    expect(h.link.released).toEqual([ReleaseLease_Reason.STOPPED]);
+    expect(h.link.released).toEqual([ReleaseLease_Reason.RELEASED]);
   });
 
   test("a lease that is not local is released with ERROR and an error event", async () => {
@@ -599,8 +668,8 @@ describe("ending the CLI", () => {
       await waitFor(() => h.query?.pushed.length === 1, "input pushed");
       const begun = performance.now();
       if (how === "stop") {
-        h.link.stopped = true;
-        h.runner.stop();
+        h.link.readOnly = true;
+        h.runner.release();
       } else {
         h.runner.shutdown();
       }
@@ -609,7 +678,7 @@ describe("ending the CLI", () => {
       expect(performance.now() - begun).toBeLessThan(1_500);
       expect(h.query.hookResults).toEqual([]);
       expect(startedCount(h)).toBe(0);
-      expect(h.link.released).toEqual([how === "stop" ? ReleaseLease_Reason.STOPPED : ReleaseLease_Reason.IDLE]);
+      expect(h.link.released).toEqual([how === "stop" ? ReleaseLease_Reason.RELEASED : ReleaseLease_Reason.IDLE]);
       expect(h.query.closed).toBe(true);
     });
   }
@@ -625,8 +694,8 @@ describe("ending the CLI", () => {
       await waitFor(() => ended(h).length === 1, "ENDED");
       const begun = performance.now();
       if (how === "stop") {
-        h.link.stopped = true;
-        h.runner.stop();
+        h.link.readOnly = true;
+        h.runner.release();
       } else {
         h.runner.shutdown();
       }
@@ -645,15 +714,15 @@ describe("ending the CLI", () => {
       expect(h.query.closed).toBe(false);
       const begun = performance.now();
       if (how === "stop") {
-        h.link.stopped = true;
-        h.runner.stop();
+        h.link.readOnly = true;
+        h.runner.release();
       } else {
         h.runner.shutdown();
       }
       expect(await h.done).toBe("released");
       expect(performance.now() - begun).toBeLessThan(2_000);
       expect(h.query.closed).toBe(true);
-      expect(h.link.released).toEqual([how === "stop" ? ReleaseLease_Reason.STOPPED : ReleaseLease_Reason.IDLE]);
+      expect(h.link.released).toEqual([how === "stop" ? ReleaseLease_Reason.RELEASED : ReleaseLease_Reason.IDLE]);
     });
   }
 
@@ -666,8 +735,8 @@ describe("ending the CLI", () => {
       tool_input: { command: "ls" }, tool_use_id: "toolu_late" } as never, "toolu_late", { signal: new AbortController().signal });
     // While the session runs, the permission mode decides.
     expect(await ask()).toEqual({});
-    h.link.stopped = true;
-    h.runner.stop();
+    h.link.readOnly = true;
+    h.runner.release();
     expect(await ask()).toEqual({
       hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "The session is ending." },
     });
@@ -755,8 +824,8 @@ describe("ending the CLI", () => {
       await waitFor(() => h.link.ops("patchState").some((p) => p.bgtasksStarted.length), "task recorded");
       const begun = performance.now();
       if (how === "stop") {
-        h.link.stopped = true;
-        h.runner.stop();
+        h.link.readOnly = true;
+        h.runner.release();
       } else if (how === "shutdown") {
         h.runner.shutdown();
       }
@@ -788,14 +857,14 @@ describe("deferred requests and jobs", () => {
     expect(await h.done).toBe("released");
   });
 
-  test("a jobs read that finds the session stopped stops it", async () => {
+  test.each(["readOnly", "deleting"] as const)("a jobs read with %s releases the lease", async (flag) => {
     const h = withInput(new Harness([steps("text")]));
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
-    h.link.stopped = true;
+    h.link[flag] = true;
     h.runner.nudge([Reason.JOB], 0n);
     expect(await h.done).toBe("released");
-    expect(h.link.released).toEqual([ReleaseLease_Reason.STOPPED]);
+    expect(h.link.released).toEqual([ReleaseLease_Reason.RELEASED]);
   });
 });
 

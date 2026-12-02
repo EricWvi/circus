@@ -65,14 +65,16 @@ const (
 )
 
 var (
-	errFenced   = errors.New("lease fenced")
-	errStopped  = errors.New("session stopped")
-	errBroken   = errors.New("session transcript broken")
-	errAbort    = errors.New("turn interrupted by user")
-	errNow      = errors.New("turn preempted by NOW input")
-	errShutdown = errors.New("worker shutting down")
-	errCrash    = errors.New("scripted process crash")
-	errProvider = errors.New("the worker's provider is unavailable")
+	errFenced          = errors.New("lease fenced")
+	errReleaseRequired = errors.New("session lease release required")
+	errDeleting        = fmt.Errorf("%w: session is deleting", errReleaseRequired)
+	errStorageFull     = fmt.Errorf("%w: user transcript storage is full", errReleaseRequired)
+	errBroken          = errors.New("session transcript broken")
+	errAbort           = errors.New("turn interrupted by user")
+	errNow             = errors.New("turn preempted by NOW input")
+	errShutdown        = errors.New("worker shutting down")
+	errCrash           = errors.New("scripted process crash")
+	errProvider        = errors.New("the worker's provider is unavailable")
 )
 
 func isAbort(err error) bool { return errors.Is(err, errAbort) || errors.Is(err, errNow) }
@@ -363,8 +365,9 @@ func (w *worker) resumeChunk(ctx context.Context, c *wc.Client, held []*pb.Resum
 		o := outcomes[s.id]
 		if !o.GetOk() || o.GetEpoch() != s.epoch {
 			s.cancel(errFenced)
-		} else if o.GetStopped() {
-			s.pending.stop = true
+		} else if o.GetReadOnly() || o.GetDeleting() {
+			s.pending.releaseRequired = true
+			s.pending.deleting = o.GetDeleting()
 			s.signal()
 		}
 	}
@@ -493,8 +496,8 @@ func (w *worker) hint(l *connection, event *pb.WorkerEvent) {
 			s.pending.inputs = true
 		case pb.WorkerEvent_Nudge_REASON_JOB:
 			s.pending.jobs = true
-		case pb.WorkerEvent_Nudge_REASON_STOP:
-			s.pending.stop = true
+		case pb.WorkerEvent_Nudge_REASON_RELEASE:
+			s.pending.releaseRequired = true
 		case pb.WorkerEvent_Nudge_REASON_BGTASK_STOP:
 			s.pending.bgtaskStop = true
 		}
@@ -545,8 +548,12 @@ func replyError(r *pb.SessionReply) error {
 	}
 	if r := r.GetRejected(); r != nil {
 		switch r.GetCode() {
-		case pb.SessionReply_Rejected_CODE_STOPPED, pb.SessionReply_Rejected_CODE_TRANSCRIPT_FULL:
-			return errStopped
+		case pb.SessionReply_Rejected_CODE_READ_ONLY, pb.SessionReply_Rejected_CODE_TRANSCRIPT_FULL:
+			return errReleaseRequired
+		case pb.SessionReply_Rejected_CODE_DELETING:
+			return errDeleting
+		case pb.SessionReply_Rejected_CODE_STORAGE_FULL:
+			return errStorageFull
 		case pb.SessionReply_Rejected_CODE_BROKEN:
 			return errBroken
 		default:

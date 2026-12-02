@@ -212,7 +212,7 @@ test("a superseded snapshot refreshes the window but an older answer cannot repl
   await nextTick();
   h.query.emit(assistant("next"));
   await waitFor(() => h.link.events.filter(e => e.kind === Kind.CONTEXT && e.ephemeral).length === 2, "next estimate");
-  h.runner.stop();
+  h.runner.release();
   await h.done;
   expect(h.link.events.filter(e => e.kind === Kind.CONTEXT).map(e => [e.ephemeral, e.payload.max_tokens, e.payload.compact_at_tokens]))
     .toEqual([[false, 1000, 980], [true, 1000, 980], [true, 2000, 1980]]);
@@ -240,7 +240,7 @@ test("two unanswered SDK reads retain their slots after timeout until settlement
   } finally {
     pending.resolve(snapshot);
     vi.useRealTimers();
-    h.runner.stop();
+    h.runner.release();
     await h.done;
   }
 });
@@ -262,7 +262,7 @@ test("a replaced CLI cannot publish its outstanding snapshot in the same epoch",
   expect(h.replay.instances[1]?.options).toMatchObject({ model: "sonnet", effort: "high" });
   old.resolve({ ...snapshot, model: "old" });
   await nextTick();
-  h.runner.stop();
+  h.runner.release();
   await h.done;
   expect(h.link.events.filter(e => e.kind === Kind.CONTEXT).map(e => e.payload.model)).toEqual(["actual"]);
 });
@@ -287,7 +287,7 @@ test("an assistant received before the first window stays ineligible while its p
   } finally {
     gate.resolve();
     drain.mockRestore();
-    h.runner.stop();
+    h.runner.release();
     await h.done;
   }
   expect(h.link.events.filter(e => e.kind === Kind.CONTEXT).map(e => e.ephemeral)).toEqual([false]);
@@ -323,5 +323,5 @@ test("snapshots retain their requested selection and only a new window and respo
     h.query.emit(assistant("new"));
     await waitFor(() => contexts().some(e => e.ephemeral && e.payload.max_tokens === 2000), "new estimate");
     expect(contexts().filter(e => e.ephemeral).map(e => [e.payload.selected_model, e.payload.max_tokens])).toEqual([["opus", 2000]]);
-  } finally { h.runner.stop(); await h.done; }
+  } finally { h.runner.release(); await h.done; }
 });

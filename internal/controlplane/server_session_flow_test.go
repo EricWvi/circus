@@ -26,9 +26,9 @@ import (
 // sends a message; the worker link offers the session to an attached
 // worker, which acquires it, takes the input, reports a turn and publishes
 // events; a WatchSession stream sees the view in order; Interrupt and
-// StopSession reach the worker as Nudges.
+// transcript quota refusal reach the worker as Nudges.
 func TestSessionFlowThroughServer(t *testing.T) {
-	h := newServer(t, controlplane.Config{}, nil)
+	h := newServer(t, controlplane.Config{MaxSessionTranscriptBytes: 1024}, nil)
 	ctx := wait.Ctx(t)
 	var token string
 	for line := range strings.SplitSeq(h.logs.String(), "\n") {
@@ -179,16 +179,16 @@ func TestSessionFlowThroughServer(t *testing.T) {
 	}
 	nextEvent(circusv1.SessionEvent_KIND_TURN_STOPPED)
 
-	if _, err := api.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: id})); err != nil {
-		t.Fatal(err)
+	if r := session(wc.Append(id, epoch, "", 1, &circusv1.TranscriptEntry{Json: strings.Repeat("x", 1024)})); r.GetRejected().GetCode() != circusv1.SessionReply_Rejected_CODE_TRANSCRIPT_FULL {
+		t.Fatalf("quota refusal %v", r)
 	}
 	hint(func(e *circusv1.WorkerEvent) bool {
-		return e.GetNudge().GetSessionId() == id && hasNudgeReason(e.GetNudge(), circusv1.WorkerEvent_Nudge_REASON_STOP)
+		return e.GetNudge().GetSessionId() == id && hasNudgeReason(e.GetNudge(), circusv1.WorkerEvent_Nudge_REASON_RELEASE)
 	})
-	if e := nextEvent(circusv1.SessionEvent_KIND_SESSION_STATE); e.GetPayloadJson() != `{"state":"stopped","reason":"user"}` {
-		t.Fatalf("stop event %v", e)
+	if e := nextEvent(circusv1.SessionEvent_KIND_SESSION_STATE); e.GetPayloadJson() != `{"state":"read_only","reason":"transcript_full"}` {
+		t.Fatalf("read-only event %v", e)
 	}
-	if r := session(wc.Release(id, epoch, circusv1.ReleaseLease_REASON_STOPPED)); r.GetOk() == nil {
+	if r := session(wc.Release(id, epoch, circusv1.ReleaseLease_REASON_RELEASED)); r.GetOk() == nil {
 		t.Fatalf("release %v", r)
 	}
 }

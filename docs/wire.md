@@ -836,7 +836,7 @@ transaction stores the absolute main-thread cwd for existing sessions and
 appends their workspace events. The daemon's READY path must be absolute,
 lexically clean, and end in `/circus/projects/<project_id>`. An invalid
 path fails preparation with DAEMON_FAULT. After commit, the scheduler
-wakes each non-stopped session. New sessions use the stored absolute path directly.
+wakes each writable session. New sessions use the stored absolute path directly.
 
 The project owner makes the unleased device call, under a synthetic
 `session_id` of `workspace-<workspace_id>`. Workspace operations are
@@ -863,7 +863,7 @@ failures back off for 5 seconds times two for each preceding failure in the
 streak, capped at 5 minutes. READY, manual retry, and successful preparation
 admission after a wait other than backoff reset the counter. Moving into a
 background job also resets it. TOOL_UNAVAILABLE waits for a fresh daemon
-connection. Background work survives a session stop or deletion, because
+connection. Background work survives deletion of a session, because
 the real session and the synthetic call session have different IDs.
 
 At most two workspaces per device, four per user, and 64 globally prepare
@@ -875,7 +875,7 @@ and reads at most 1,000 active rows. Terminal calls are pruned in chunks
 once their current write-ahead reference is gone, including after project
 deletion.
 
-KIND_WORKSPACE records state changes for each non-stopped workspace session.
+KIND_WORKSPACE records state changes for each writable workspace session.
 When the state stays the same, changes to the waiting reason or
 `WorkspaceStatus.background` are ephemeral with seq 0. Each workspace
 change advances `updated_at` in Unix milliseconds.
@@ -886,7 +886,7 @@ do not move session activity. Payloads are JSON of at most 4 KiB and use
 lower-case workspace enum names. Workspace status and events redact
 repository credentials. RetryWorkspace resets a failed workspace and both
 retry counters. It returns the current state for PENDING,
-PREPARING and READY, and also accepts stopped workspace sessions.
+PREPARING and READY, and also accepts read-only workspace sessions.
 
 Project deletion asks the router to cancel active preparations and stop
 the synthetic session's jobs. For the requested devices with READY
@@ -1170,7 +1170,7 @@ the ID lives only on the worker envelope.
 | `CancelCall{call_id}` | Cancel before dispatch; after dispatch record the intent (the daemon's result wins). The intent is recorded in receive order, so it cannot overtake an earlier Submit of the same call. | Exactly one `CallUpdate`: the call's state read after the intent was recorded (the call may have finished in between). `cancelled`: cancelled before dispatch. `dispatched` or `unknown`: intent recorded, the daemon's result decides. A terminal outcome (`result`, `lost`, ...): the call had already finished; `unknown` with reason `DEVICE_OFFLINE` when it finished but its result cannot be read now. `rejected NOT_FOUND`: no such call for this user; `rejected INVALID`: invalid id. | At that reply (or Unwatch). The intent stays recorded either way. |
 | `Attach` | Advertise 1..64 session capacity, SDK/account/check metadata, `local_only` and the state of every agent the worker supports (`agents`, at most 16, one per kind); at most once per connection, even after Unwatch. `local_only`: this connection runs only local-mode sessions pinned to its worker (Scheduling below). | WorkerEvent stream: first AgentsWanted (the user's wishes for the worker's agents, complete, each with the count of the user's install requests, `attempt`; sent again whenever they change; a worker retries a FAILED install only for a greater attempt), then Offer, Nudge, LeaseRevoked, ReleaseIdle and UpdateMachine (only on a connection whose Hello listed `machine_update`; see "Machine updates"), starting with every Offer still pending for this worker. Hints (every event except UpdateMachine) are level-triggered, may repeat or coalesce, and carry no authoritative state; UpdateMachine is a one-shot command, sent once and never repeated. Account is recorded only. | Unwatch or disconnect. |
 | `SessionRequest{session_id, epoch, op}` | One of the session operations below; Data with key `session/<session_id>`. | Exactly one SessionReply, success, Fenced or Rejected. | At that reply (or Unwatch). |
-| `ResumeLeases{leases}` | Reattach up to 64 (session_id, epoch) leases on the same worker boot before expiry, rebinding each to this connection. | One SessionReply.resumed, one outcome per requested lease, with retained epoch (and `stopped`) on success or current epoch when fenced. | At that reply (or Unwatch). |
+| `ResumeLeases{leases}` | Reattach up to 64 (session_id, epoch) leases on the same worker boot before expiry, rebinding each to this connection. | One SessionReply.resumed, one outcome per requested lease, with retained epoch (and `read_only` or `deleting`) on success or current epoch when fenced. | At that reply (or Unwatch). |
 | `ListDevices{}` | List the user's devices. | One SessionReply.devices, at most 256 devices with name, online, os, arch, hostname, last_seen_unix_ms. | At that reply (or Unwatch). |
 | `ReportAgents{agents}` | Replace the worker's reported agent states (same rules as `Attach.agents`); sent on every change, at most once a second for install progress. A session is offered to a worker only while it reports the session's agent INSTALLED at its target version and the user still wants it. | One SessionReply: ok, or `rejected INVALID` for a field rule, a replaced boot, or a connection older than the worker's latest attached one (a late report there is older than that Attach's). An Attach of a replaced boot closes the link. | At that reply (or Unwatch). |
 | `UpdateFailed{update_id, error}` | Report that `circus update` run for the UpdateMachine `update_id` failed (see "Machine updates"). | One SessionReply: ok once recorded, or ignored as not the machine's running attempt; `rejected INVALID` for an `update_id` that is not 1-128 bytes of `[A-Za-z0-9_-]`; `rejected STORE_UNAVAILABLE` when it could not be recorded. | At that reply (or Unwatch). |
@@ -1186,7 +1186,7 @@ the ID lives only on the worker envelope.
 | `result` (a `DeviceResult`) | yes |
 | `offline` (device offline, with the user's online device names) | yes |
 | `lost` (e.g. reason `RESULT_UNAVAILABLE`) | yes |
-| `rejected` with `INVALID`, `OVERLOADED`, `CALL_MISMATCH`, `UNKNOWN_DEVICE`, `STORE_UNAVAILABLE`, `DEVICE_SHUTTING_DOWN`, `SESSION_FENCED`, `SESSION_STOPPED` | yes |
+| `rejected` with `INVALID`, `OVERLOADED`, `CALL_MISMATCH`, `UNKNOWN_DEVICE`, `STORE_UNAVAILABLE`, `DEVICE_SHUTTING_DOWN`, `SESSION_FENCED`, `SESSION_READ_ONLY`, `SESSION_DELETING` | yes |
 | `rejected` with `NOT_FOUND` | **no**: it ends only the Query or Cancel it answers (no call with this id is visible to this user) and is not a call outcome |
 | `cancelled` | yes |
 
@@ -1452,8 +1452,9 @@ A SubmitCall MUST carry a nonzero `session_epoch` and the model's opaque
 `tool_use_id` (1-128 UTF-8 bytes), and passes the same fence for
 `call.session_id`. Otherwise `rejected SESSION_FENCED` is terminal: this
 submission was neither recorded nor executed (a call recorded by an earlier
-submission of the same `call_id` is unaffected). A stopped (or broken)
-session gives `rejected SESSION_STOPPED`, also terminal and unrecorded. A
+submission of the same `call_id` is unaffected). A read-only or broken session is rejected with
+`SESSION_READ_ONLY`, and a deleting session with `SESSION_DELETING`. Both
+are terminal and unrecorded. A
 `tool_use_id` over 128 bytes is `rejected INVALID`. A SubmitCall with
 neither field (the call CLI's) is not a session call: it is routed as
 before, unless `call.session_id` names an existing session, which gives
@@ -1480,8 +1481,11 @@ re-sent Nudges until the connection has an Attach stream.
 bound to a live connection every 20 seconds, without a renewal message; a
 lease bound to a closed connection expires naturally (expired leases are
 released within 5 seconds). After a control-plane
-start, no lease expires sooner than one lifetime later, so holders can
-reconnect and ResumeLeases even after a longer outage. Workers reconnect with
+start, ordinary leases are extended to let holders reconnect and resume
+even after a longer outage. Marking a session deleting caps its lease at
+two minutes from the mark, including during extension, reattachment,
+resumption and restart. The expiry sweep sends LeaseRevoked and logs the
+grace-period expiry once. Workers reconnect with
 backoff capped at 10 seconds. A new worker process uses a new `boot_id`; the
 control plane then releases every lease of the previous boot.
 
@@ -1507,12 +1511,13 @@ control-plane start it reads 0 until a holder's connection closes again.
 - If this worker and boot already hold the unexpired lease and `fresh` is
   false, it skips the Offer check, keeps the epoch, rebinds the lease to
   this connection and returns the same lease with `reattached = true`, even
-  for a stopped session (with `state.stopped` set). Nothing is requeued.
-- Otherwise it requires a current Offer to this connection, unless this
-  worker and boot hold the lease (else `NOT_OFFERED`), and refuses a stopped
-  session (`STOPPED`). A `fresh` acquisition by the holder of a stopped
-  session also releases that lease atomically, so a worker without local
-  state never keeps a stopped session's lease it cannot release. It atomically increments the epoch, binds worker,
+  for a read-only or deleting session, with the corresponding state flag set.
+- Otherwise it requires a current Offer to this connection unless this
+  worker and boot already hold the lease. It refuses a read-only session
+  with `READ_ONLY` and a deleting one with `DELETING`. A fresh acquisition
+  by the holder of either also releases the lease atomically. For a new
+  holder the user transcript cap is rechecked (`STORAGE_FULL`). A successful
+  fresh acquisition increments the epoch, binds worker,
   boot and connection, and applies the recovery requeueing below.
 
 A worker sets `fresh` whenever it holds no local state for the session (no
@@ -1525,7 +1530,7 @@ AcquireLease, also after a reconnect: the retry finds the lease held by this
 boot, and with `fresh` advances the epoch once more.
 
 After a successful AcquireLease (fresh or reattached) the worker calls
-TakeInputs: the Lease reply carries the state, stopped flag and interrupt
+TakeInputs: the Lease reply carries the state, read-only and deleting flags and interrupt
 level, but not the inputs, and a pending INPUT or APPROVAL reason is not
 cleared by the acquisition. Reasons still pending when the Lease reply has
 been handed to the link are nudged right after it. A lease is extended
@@ -1551,8 +1556,7 @@ Nudge sent after it often arrives first; answering that Nudge with a second
 
 **ResumeLeases** takes up to 64 (session_id, epoch) pairs held by this boot,
 before expiry. Each outcome is independent: `ok` with the retained epoch
-(and `stopped` if the session is stopped; it still resumes so the holder can
-flush), or not ok with the current epoch. Each resumed lease is rebound to
+(with `read_only` or `deleting` set when the holder needs to release), or not ok with the current epoch. Each resumed lease is rebound to
 this connection.
 
 **ReleaseLease**: close the SDK query and confirm its CLI has exited first.
@@ -1579,8 +1583,8 @@ or repeated, carry no authoritative state, and never replace the fence. The cont
 keeps each session's pending reasons until the holder acts on them
 (TakeInputs clears INPUT and APPROVAL; GetSessionState including jobs clears
 JOB; ReportTurn ENDED clears INTERRUPT; a delivered Lease reply clears JOB,
-INTERRUPT and STOP, which it carries; otherwise STOP stays until the lease
-ends). A lease's first resumption after a control-plane restart adds INPUT
+INTERRUPT and RELEASE, whose state it carries. Otherwise RELEASE stays
+pending until the lease ends). A lease's first resumption after a control-plane restart adds INPUT
 and JOB, and INTERRUPT when the running turn is at or below the stored
 interrupt level, since earlier hints may be lost. Every Nudge carries the
 session's stored interrupt level (also after a resumption). The control
@@ -1628,7 +1632,7 @@ reason withdraws an Offer the session no longer needs.
 | Nudge INPUT or APPROVAL | TakeInputs (an approved request arrives as a `KIND_APPROVAL` input, an answered question as a `KIND_ANSWER` input after a Nudge INPUT). |
 | Nudge JOB | GetSessionState with `SECTION_JOBS`. The control plane registers a session call's background job with the session (`SessionState.jobs`) when the call's result reports it (`BashResult.job_id`), or, for a call settled lost without its result, when it is settled lost (from the job already stored for the call's device and boot), when a late result arrives, or when a JobEvent or snapshot entry of the job from that device and boot names the call; only calls admitted under the session's lease (`tool_use_id`) of the session's own user register. Its end, by event or snapshot, sends Nudge JOB (only when the session is one of the reporting daemon's user) to the holder, or offers the session when no lease is held (an ended job whose notice was not handed is pending work). The job's description is filled only when the call's request is still held at the result. |
 | Nudge INTERRUPT | Interrupt the current turn only if its `turn_no` ≤ `Nudge.interrupt_turn_no`. If STARTED has not been answered yet, wait for its `turn_no`, then compare. |
-| Nudge STOP | Stopping is permanent, so the hint suffices: flush, close the query, ReleaseLease with `REASON_STOPPED`. |
+| Nudge RELEASE | Interrupt the running turn, close the query, flush what is needed, and send ReleaseLease with `REASON_RELEASED`. |
 | Nudge BGTASK_STOP | GetSessionState with `SECTION_BGTASK_STOPS` (Stopping a background task, below). |
 | LeaseRevoked for the held epoch | The fencing procedure above. |
 | ReleaseIdle for the held epoch | If the session is idle (no turn running or starting, no turn end being reported, no input being taken or pushed and not yet answered, no background task running or ended and not yet told to the model, in the CLI or only in the worker's notes, no transcript repair, no transcript append unacknowledged), release exactly as the idle timer does: end the CLI's input and let it exit by itself (closed after a grace; meanwhile no turn starts and every tool use is denied), confirm its exit, store what it wrote as it exited (within the same grace), flush, ReleaseLease with `REASON_IDLE`. A session busy only for a moment (a turn end being reported, an append in flight) is released once that is over, unless a turn starts first or 30 seconds pass. Otherwise keep it: no answer. A Nudge for the session queued before the request is consumed drops it. |
@@ -1641,23 +1645,38 @@ whatever sections were requested; `SECTION_NONE` returns only those.
 A repeated or late hint never interrupts a later turn, and a lost one is
 re-sent after ResumeLeases.
 
-#### Stop
+#### Read-only, deletion and storage pressure
 
-StopSession marks the session stopped; the holder keeps its lease until it
-has flushed and released. The holder observes it through
-`SessionState.stopped` (every SessionState, including `Lease.state`),
-`Resumed.Outcome.stopped`, Nudge STOP and the rejections below.
+An append that would exceed the entry cap or reach the session cap commits
+the read-only state, expires the pending question, and returns
+`TRANSCRIPT_FULL`. The same transaction records the question expiry and
+`KIND_SESSION_STATE` with `{"state":"read_only","reason":"transcript_full"}`.
+A read-only session can be read, renamed and deleted.
 
-| After stop | Operations |
-| --- | --- |
-| Refused | TakeInputs, RequestApproval, ConsumeGrant, GetLaunchEnv: `rejected STOPPED`. SubmitCall: `rejected SESSION_STOPPED` (terminal; nothing recorded or executed). A non-reattaching AcquireLease: `STOPPED` (a `fresh` one by the holder also releases the lease). |
-| Accepted | AppendTranscript, ReportTurn, PatchSessionState, PublishEvents, TranscriptRepaired, LoadTranscript, ListTranscriptKeys, GetSessionState, ReleaseLease, ResumeLeases, a reattaching AcquireLease. |
+Deletion marks the session before returning and removes it from the user
+API. The worker link carries `read_only` and `deleting` on every
+`SessionState` (including the lease) and each successful resume outcome.
+The holder also receives Nudge RELEASE.
 
-On any STOPPED the worker closes the query and sends ReleaseLease with
-`REASON_STOPPED`. `TRANSCRIPT_FULL` stops the session atomically with that
-rejection (recording the stop event `KIND_SESSION_STATE`
-`{"state":"stopped","reason":"transcript_full"}` in the same transaction);
-the worker then releases with `REASON_STOPPED` rather than dropping entries.
+| Operations | Read-only session | Deleting session |
+| --- | --- | --- |
+| TakeInputs, RequestApproval, ConsumeGrant, GetLaunchEnv, fresh AcquireLease | `READ_ONLY` | `DELETING` |
+| SubmitCall | `SESSION_READ_ONLY` | `SESSION_DELETING` |
+| AppendTranscript | Accepted within the transcript caps | Accepted and discarded |
+| ReportTurn, PatchSessionState, PublishEvents, TranscriptRepaired, reads, ReleaseLease, ResumeLeases, reattaching AcquireLease | Accepted | Accepted |
+
+On RELEASE or any `READ_ONLY`, `DELETING` or `TRANSCRIPT_FULL` refusal,
+the holder interrupts a running turn, closes the query, and sends ReleaseLease
+with `REASON_RELEASED`. It reads SessionState on a RELEASE hint to know
+whether it should skip flushing a deleting session.
+
+The user transcript cap gates offers and input delivery. A holder checks
+TakeInputs again before reporting a later or autonomous turn. At the cap a
+session with pending work queues with `STORAGE_FULL`. TakeInputs returns
+`STORAGE_FULL` without taking inputs, including during a running turn.
+The holder stops taking inputs, reports the running turn's end if any,
+then closes the query and releases with `REASON_RELEASED`. The scheduler
+re-evaluates the user's queued sessions when deletion frees space.
 
 #### Stopping a background task
 
@@ -1665,9 +1684,9 @@ the worker then releases with `REASON_STOPPED` rather than dropping entries.
 request to stop one running background task on its `session_bgtasks` row:
 `stop_requested_at`, set once. A task runs when its row was recorded (by
 `bgtasks_started`, not ended since) under the epoch of the session's live
-lease and the session is not stopped. The call is idempotent while the
+lease of a writable session. The call is idempotent while the
 task runs and NOT_FOUND otherwise: no such session (of another user, or
-deleted) or row, a stopped session, or a released or lost lease (the CLI
+deleted) or row, a read-only session, or a released or lost lease (the CLI
 that ran the task is gone; the view shows the task ended, or will at the
 next holder's loss notice, while its row waits for that notice). Every
 successful call wakes the scheduler with `BGTASK_STOP`, which stays
@@ -1711,8 +1730,8 @@ next.
 
 | Session op | Successful SessionReply | Rules |
 | --- | --- | --- |
-| AcquireLease | lease | `fresh` as above. epoch, stable claude_session_id, has_transcript, `state` (cwds, files, jobs and grants), `recovery`, shared SessionConfig, `reattached` and `transcript_gap_turn_no` (broken transcripts below). NOT_OFFERED and STOPPED as above. A new holder is gated by this worker's provider for the session's agent: none chosen, or one not offering the session's model, is PROVIDER_UNAVAILABLE, one at its cap PROVIDER_FULL, nothing written (Providers and the launch environment); a reattaching one is not gated. |
-| ReleaseLease | ok | Reason IDLE, STOPPED, ERROR, FENCED or PROVIDER; relinquishes ownership; repeats as above. |
+| AcquireLease | lease | `fresh` as above. epoch, stable claude_session_id, has_transcript, `state` (cwds, files, jobs and grants), `recovery`, shared SessionConfig, `reattached` and `transcript_gap_turn_no` (broken transcripts below). NOT_OFFERED, READ_ONLY, DELETING and STORAGE_FULL as above. A new holder is gated by this worker's provider for the session's agent: none chosen, or one not offering the session's model, is PROVIDER_UNAVAILABLE, one at its cap PROVIDER_FULL, nothing written (Providers and the launch environment); a reattaching one is not gated. |
+| ReleaseLease | ok | Reason IDLE, RELEASED, ERROR, FENCED or PROVIDER; relinquishes ownership; repeats as above. |
 | GetLaunchEnv | launch_env | Before every CLI start. The variables of the lease's provider, at most 72: the credential's (`ANTHROPIC_*` for an API endpoint, `CLAUDE_CODE_OAUTH_TOKEN` for an OAuth token), then the custom ones. PROVIDER_UNAVAILABLE when its secrets cannot be decrypted or it no longer offers the session's model. Never logged. |
 | LoadTranscript | transcript_page | Opaque subpath (empty = main), exclusive after_seq, max_bytes 1..8 MiB. Return at least one entry if available, even if it alone exceeds max_bytes; it must fit M with its envelope. Continue at next_seq until done. |
 | ListTranscriptKeys | transcript_keys | At most 1024 subpaths. |
@@ -1720,7 +1739,7 @@ next.
 | TakeInputs | inputs | Atomically take pending input; return all taken in this epoch and not yet persisted, at most 32, each text at most 256 KiB. |
 | ReportTurn | turn | STARTED and ENDED return the same assigned turn_no. Rules below. |
 | PatchSessionState | ok | Idempotent upserts/marks. Cwd by (agent_id, device), files by (device, path), CLI tasks by task_id. Empty sha256 forgets a file. Mark returned calls as soon as MCP returns, handed jobs when delivered to the SDK; `persisted` and `awaiting_call_ids` below. |
-| GetSessionState | state | Empty sections = all; otherwise at most five distinct sections (cwds, files, jobs, calls, grants, bgtask stops), or `SECTION_NONE` alone for no data. `stopped` and `interrupt_turn_no` always. `SECTION_JOBS` acknowledges Nudge JOB, `SECTION_BGTASK_STOPS` (`bgtask_stop_ids`) Nudge BGTASK_STOP. Metadata only; use CallQuery for call output. |
+| GetSessionState | state | Empty sections = all; otherwise at most five distinct sections (cwds, files, jobs, calls, grants, bgtask stops), or `SECTION_NONE` alone for no data. `read_only`, `deleting` and `interrupt_turn_no` always. `SECTION_JOBS` acknowledges Nudge JOB, `SECTION_BGTASK_STOPS` (`bgtask_stop_ids`) Nudge BGTASK_STOP. Metadata only; use CallQuery for call output. |
 | PublishEvents | ok | At most 128 per batch, normally every 100 ms; shared SessionEvent.Kind with json and ephemeral. `batch_seq` per epoch, retry rules as AppendTranscript. |
 | RequestApproval | approval | TOOL: merge pending requests by (session, tool, device, match_key); reply includes approval_id and deduplicated. `match_key` is the SHA-256, in 64 lowercase hex digits, of the bash command verbatim or of the write/edit path; display, reason and tool_use_id do not change it. QUESTION: merge by tool_use_id; a new one supersedes the session's pending question (an `APPROVAL_RESOLVED` `superseded` event each). |
 | ConsumeGrant | grant | Atomically find and consume one matching unexpired grant for `tool_use_id`. Repeating with the same tool_use_id and the same (tool, device, match_key) while that grant would still be unexpired replays `allowed = true` without consuming another; the same tool_use_id with another key gets `allowed = false`. Only allowed=true permits a hook to allow. |
@@ -1748,7 +1767,7 @@ next.
 - A nonempty entry uuid independently deduplicates by (session, subpath,
   uuid), including across epochs.
 - `STORE_UNAVAILABLE`: retry the same batch. `TRANSCRIPT_FULL`: not
-  retryable; the session is stopped. `INVALID` (for example an over-cap
+  retryable; the session has become read-only. `INVALID` (for example an over-cap
   uuid or subpath) and `LIMIT` (a subpath beyond 1024 per session) are not
   retryable: the adapter reports a failed append to the SDK, drops that
   batch, and gives the next content (for example the repair appends) its
@@ -1845,8 +1864,8 @@ turn. For NOW, attribute the abort to the turn active at actual delivery,
 deduplicate pushes by input_id, and do not tag the replacement turn.
 An idle interrupt changes nothing, and an idle NOW input starts normal work.
 Natural completion or error is not STOPPED merely because a stop request
-was pending. Ambiguous termination is reported ERROR. STOPPED does not
-stop the session or establish which partial assistant text was saved.
+was pending. Ambiguous termination is reported ERROR. STOPPED is a turn outcome.
+Transcript records determine which partial assistant text was saved.
 
 INTERRUPTED means an unfinished turn was closed without a confirmed
 user-stop report, including lease loss or a successor starting before
@@ -1855,7 +1874,7 @@ first committed closure wins. If STOPPED ENDED commits first, later lease
 loss preserves it. If loss or forced closure commits first, late or fenced
 ENDED cannot relabel it even when an interrupt request preceded the loss.
 Reported mirror failure still makes the session BROKEN, including with a
-confirmed STOPPED outcome; an already STOPPED session keeps that state.
+confirmed STOPPED outcome. A read-only session keeps its state.
 
 The store records exactly one durable `TURN_STOPPED` (kind 17) or
 `TURN_INTERRUPTED` (kind 9) boundary per turn first closed with that
@@ -1869,16 +1888,14 @@ Both kinds survive view truncation without their payloads; replay then
 identifies the category without asserting a turn correlation.
 
 Every lease-loss entry point closes an open turn as INTERRUPTED:
-ReleaseLease (including shutdown or permanent stop cleanup),
+ReleaseLease (including shutdown, deletion or read-only cleanup),
 ReleaseWorkerLeases on a new boot, ExpireLeases, SettleSession of an expired
-lease, AcquireLease takeover or fresh replacement (including a fresh
-holder's release from STOPPED/BROKEN), and RecoverSession revocation.
-A successor STARTED without ENDED uses the same closure rule. StopSession
-and transcript quota stop retain the lease and do not themselves close a
-turn; accepted final ENDED retains its actual outcome, otherwise release
-closes it as INTERRUPTED. Shutdown or control-plane restart alone is not a
-user stop-turn action; restart grace and successful resume preserve an open
-turn. Permanent session stop must not synthesize TURN_STOPPED.
+lease, AcquireLease takeover or fresh replacement, and RecoverSession
+revocation. A successor STARTED without ENDED uses the same closure rule.
+Deletion and the read-only transition retain the lease while the holder
+winds down. An accepted ENDED retains its outcome. Release otherwise
+closes the turn as INTERRUPTED. A control-plane restart and successful
+resume preserve an open turn.
 
 #### Persistence marks
 
@@ -2086,7 +2103,7 @@ The worker forwards the CLI's own SDK `task_notification` messages under this ki
 | `tool_use_id` | Optional originating tool-use ID string |
 | `status` | `completed`, `failed`, or `stopped` |
 | `summary`, `output_file` | Display summary and output path strings. The path may be empty |
-| `reason` | Optional, set when the worker ends the task itself (`status` `stopped`): `worker_restart` for a task lost with its worker, delivered with the loss notice; `session_released` or `session_stopped` for a task killed when the worker closed the CLI (below) |
+| `reason` | Optional, set when the worker ends the task itself (`status` `stopped`): `worker_restart` for a task lost with its worker, delivered with the loss notice; `session_released` for a task killed when the worker closed the CLI (below) |
 | `circus_output` | Optional, added by the worker: `{"output","total_bytes","truncated"}` as in BGTASK_OUTPUT, the task's last output (Claude Code ends it with `\n[exited with code N]\n` or `\n[killed]\n`). Background Bash only (`task_type` `local_bash`); absent when the worker has none |
 
 The worker reads that output at the task's end, one read per task at a
@@ -2109,8 +2126,8 @@ the record ends once that input's turn is persisted.
 
 When the worker closes a session's CLI to release the lease (an idle
 release, including one past the two-hour task hold or requested by the
-control plane, an error, a worker shutdown) or because the session was
-stopped (StopSession), the close kills the CLI's background tasks. Before
+control plane, an error, a worker shutdown or a session becoming read-only),
+the close kills the CLI's background tasks. Before
 it releases the lease, the worker publishes a BGTASK_ENDED for each
 background task it published that is still running once its message loop
 has stopped (a task that ended meanwhile has its own end; one that started
@@ -2118,7 +2135,7 @@ meanwhile is included): the CLI's `task_notification` shape with `status`
 `stopped`, a summary worded like the CLI's (`Background command
 "<description>" was stopped`), `output_file` when known (from the Bash
 `tool_result` that named the task), the CLI's `run_id` when known, `reason`
-`session_stopped` for a stop and `session_released` otherwise, and
+`session_released`, and
 `circus_output`: the shell tasks' last outputs are read in parallel before
 the close within the same 250 ms budget, else the last polled one stands
 in. The model is told nothing then: the tasks' records stay (no
@@ -2195,12 +2212,13 @@ BGTASK_ENDED with `circus_output` before the turn that
 delivers this notice, and StopBackgroundTask as above (TaskStop on the
 device, the `bgtask_stopped` note in that turn; a job that exited by itself
 meanwhile keeps its exit status). It serves stop requests and reads output
-only between turns: a long turn delays both. On a release (not a stop,
-whose jobs the control plane stops) it stops its running device jobs and
+only between turns: a long turn delays both. On an ordinary release it
+stops its running device jobs and
 marks their notices persisted, as Claude Code's close kills its tasks, so a
 job has no effect after the release and the next lease tells the model of
 its loss only; these device calls and the last reads are bounded (a
-shutdown makes none). Its own device calls carry a `tool_use_id` starting
+shutdown makes none). The control plane requests job stops for a deleting
+or read-only session. Its own device calls carry a `tool_use_id` starting
 with `circus_` and are marked persisted at once; recovery never hands one
 to the model. Fake limitations: the bound covers the device calls, not its
 session operations (GetSessionState, PatchSessionState) at release, which
@@ -2342,8 +2360,8 @@ pending work and do not get the session scheduled.
 
 State is independent of lease ownership: IDLE means no running turn;
 QUEUED means pending input or a completed unnotified device job with no valid
-lease; RUNNING means a CLI turn is active; STOPPED is user-stopped; BROKEN
-means transcript mirroring is incomplete. STARTED increments turn_count;
+lease; RUNNING means a CLI turn is active; READ_ONLY means the session
+transcript reached a limit; BROKEN means transcript mirroring is incomplete. STARTED increments turn_count;
 ENDED returns to IDLE (or QUEUED when work remains without a lease). Lease
 loss during a turn records INTERRUPTED, emits TURN_INTERRUPTED and returns
 to IDLE/QUEUED. Idle CLI subagents prevent idle release; otherwise release
@@ -2360,14 +2378,14 @@ shutdown closes the CLI at once.
 #### Rejections and field caps
 
 SessionReply.rejected codes are INVALID, NOT_FOUND, STORE_UNAVAILABLE,
-TRANSCRIPT_FULL, LIMIT, STOPPED, NOT_OFFERED and BROKEN (RequestApproval
-and ConsumeGrant on a broken session; SubmitCall on a broken session is
-`SESSION_STOPPED`). STORE_UNAVAILABLE is
+TRANSCRIPT_FULL, LIMIT, READ_ONLY, DELETING, STORAGE_FULL, NOT_OFFERED,
+provider refusals and BROKEN (RequestApproval and ConsumeGrant on a broken
+session). STORE_UNAVAILABLE is
 retryable and means nothing was written; retry with the same idempotency
 keys. A transport request_id is never an idempotency key and changes after
 reconnect. Pending approvals and unused grants each have a cap of 32 per
 session and a ten-minute expiry. Resolving approval creates one grant and
-one approval input atomically, is idempotent and is refused after StopSession.
+one approval input atomically. A read-only session refuses resolution.
 
 **Field caps.** The control plane checks these byte lengths on every session
 operation and SubmitCall, and answers a violation with `rejected INVALID`
@@ -2429,7 +2447,7 @@ the sessions of other users' projects. ListSessions with project_id
 first requires that project of the caller (NOT_FOUND otherwise); without
 it, the store lists the sessions of every project the caller owns. Store
 errors map to fixed messages: NOT_FOUND, FAILED_PRECONDITION for a
-stopped session (and DeleteSession's and RecoverSession's preconditions),
+read-only session, unmerged Ledger changes or an invalid recovery,
 RESOURCE_EXHAUSTED for the session, input and stream caps,
 ALREADY_EXISTS for a client_msg_id or client_request_id reused with
 different data, UNAVAILABLE when the store is busy, CANCELED or
@@ -2475,10 +2493,10 @@ transaction of the change, with JSON payloads:
 | --- | --- | --- |
 | SendMessage, new input | `KIND_INPUT_ACCEPTED` | `{"input_id","client_msg_id","priority":"normal"\|"now","text"}`, encoded without HTML escaping; not a boundary, so a filled view drops it and event_seq is 0 |
 | RequestApproval that creates an approval (worker link) | `KIND_APPROVAL_PENDING` (boundary) | `{"approval_id","kind":"tool"\|"question","tool","device","tool_use_id","display","reason"}`, plus `"input_json"` for a question (see APPROVAL_PENDING above); a deduplicated request records nothing |
-| ResolveApproval of a pending approval | `KIND_APPROVAL_RESOLVED` (boundary) | `{"approval_id","state":"approved"\|"denied"\|"expired"}`; expired when it expired before the resolution (the call then answers FAILED_PRECONDITION). A QUESTION approval records `{"approval_id","kind":"question","state":"answered","answers":[{"question","selected","other"}],"input_id"}`, where `input_id` is the `KIND_ANSWER` input written in the same transaction (the worker pushes it with that uuid, so the answer's `USER` view event has `uuid` = `input_id`), or `{"approval_id","kind":"question","state":"dismissed"}`. Answering a question that is no longer pending and was not answered (dismissed, superseded, or ended by a stop) answers FAILED_PRECONDITION and records nothing; repeating an answer or a dismissal, or dismissing an answered question, is an idempotent no-op |
+| ResolveApproval of a pending approval | `KIND_APPROVAL_RESOLVED` (boundary) | `{"approval_id","state":"approved"\|"denied"\|"expired"}`; expired when it expired before the resolution (the call then answers FAILED_PRECONDITION). A QUESTION approval records `{"approval_id","kind":"question","state":"answered","answers":[{"question","selected","other"}],"input_id"}`, where `input_id` is the `KIND_ANSWER` input written in the same transaction (the worker pushes it with that uuid, so the answer's `USER` view event has `uuid` = `input_id`), or `{"approval_id","kind":"question","state":"dismissed"}`. Answering a question that is no longer pending and was not answered (dismissed, superseded, or expired on becoming read-only) answers FAILED_PRECONDITION and records nothing; repeating an answer or a dismissal, or dismissing an answered question, is an idempotent no-op |
 | RequestApproval of a QUESTION that supersedes pending ones | `KIND_APPROVAL_RESOLVED` (boundary), one per superseded approval, before the new one's `APPROVAL_PENDING` | `{"approval_id","kind":"question","state":"superseded"}` |
 | Workspace preparation changed state | `KIND_WORKSPACE` (boundary) | `{"state","waiting","device","path","repo_url","background","action","error","error_detail"}`. Changes limited to the waiting reason or background flag are ephemeral. Each event timestamp equals the workspace version reported by `WorkspaceStatus.updated_at_unix_ms`. |
-| StopSession that stopped the session | `KIND_SESSION_STATE` (boundary) | `{"state":"stopped","reason":"user"}`; a stop by the transcript quota (worker link) records `{"state":"stopped","reason":"transcript_full"}`. Either stop first records `KIND_APPROVAL_RESOLVED` `{"approval_id","kind":"question","state":"expired"}` for the pending question it ends |
+| AppendTranscript reaches the session storage limit | `KIND_SESSION_STATE` (boundary) | `{"state":"read_only","reason":"transcript_full"}`. The pending question it expires first gets an `APPROVAL_RESOLVED` event with `{"approval_id","kind":"question","state":"expired"}`. |
 
 These kinds (with `TURN_INTERRUPTED`, `TURN_STOPPED` and
 `TRANSCRIPT_GAP_ACCEPTED`, and the live-only `KIND_QUEUE` and `KIND_WORKER`
@@ -2492,10 +2510,8 @@ commit the server announces new durable events to watchers and hints the
 scheduler: SendMessage with a new input INPUT, plus INTERRUPT for
 INPUT_PRIORITY_NOW while a turn runs (NOW does not raise the interrupt
 level); an approval APPROVAL; an Interrupt that raised the level
-INTERRUPT; a StopSession that stopped the session STOP; RecoverSession
-INPUT; every successful StopBackgroundTask BGTASK_STOP. Every StopSession also asks the session's devices to stop its
-background jobs (best effort; a device offline is skipped and a later
-StopSession retries). The approval input reads "The user approved this
+INTERRUPT; a read-only transition or deletion RELEASE; RecoverSession
+INPUT; every successful StopBackgroundTask BGTASK_STOP. The approval input reads "The user approved this
 <tool> call on device "<name>" once: <display>" followed by "Retry it
 now."; its grant lasts ten minutes. SendMessage refuses empty or blank
 text, and a message whose INPUT_ACCEPTED event payload would exceed the 256 KiB
@@ -2524,7 +2540,7 @@ project.
 
 SendMessage deduplicates by (session_id,
 client_msg_id), retaining identical content, and returns input_id/event_seq.
-A stopped session refuses SendMessage; a broken one accepts but does not
+A read-only session refuses SendMessage. A broken one accepts but does not
 deliver until repaired. ListSessions is paged (default 100, maximum 1000),
 optionally filtered by project_id, and ordered by last_activity_at descending,
 then session_id descending, with an exclusive keyset cursor. It leaves
@@ -2560,29 +2576,20 @@ and at most 1024 bytes; the store's SetSessionTitle enforces nonempty and
 the byte cap, with character validation left to the service. Explicit title
 updates do not move activity and prevent subsequent automatic naming.
 
-The DeleteProject RPC first checks every session's DeleteSession
-preconditions in one snapshot. If any is not deletable it returns
-FAILED_PRECONDITION and deletes nothing. It then deletes the checked
-sessions one at a time through chunked DeleteSession, followed by the empty
-project. The store's DeleteProject always refuses with ErrHasSessions while
-any session remains, including a deletable one. For a deletion without
-removals, a session created during the cascade makes the final step
-return FAILED_PRECONDITION and the client can retry. A failed or interrupted cascade may have removed some
-sessions already; retry finishes the remaining work. This avoids holding
-the database writer for all transcripts in one transaction. Like
-DeleteSession, job rows survive while their jobs are tracked.
+DeleteProject marks the project and its sessions deleting in one
+transaction. It discards the project's Ledger data as part of removal and
+makes the project name available immediately. New sessions in that
+project return NOT_FOUND. The sweep removes the project after its sessions
+and workspace removal requests finish.
 
 DeleteProject accepts up to 32 device names in `remove_workspaces_on`.
-During a deletion with removals, new sessions for that project are refused
-with FAILED_PRECONDITION. After preflight, bounded session deletion, device
-operations, and the final project write continue if the client disconnects.
-After session deletion, requested READY workspaces can be removed on devices
-with a current compatible connection. The response returns a result per
-name in request order, including duplicates. REMOVED includes an already
-absent directory. KEPT covers offline or outdated devices, devices with
-no READY workspace and calls that did not answer in time. FAILED carries
-the device's removal error. The shared 30-second budget and the outcome
-of device operations do not change the project's deletion preconditions.
+It requests job stops for the project's sessions before asking compatible
+devices to remove their READY workspace directories. Directory operations
+continue if the client disconnects. The response returns a result per name
+in request order, including duplicates. REMOVED includes an already absent
+directory. KEPT covers offline or outdated devices, missing READY workspaces
+and requests that did not answer within the shared 30-second removal budget.
+FAILED carries the device's removal error.
 
 DeleteUser cascades its empty projects but refuses with ErrHasSessions if
 any owned project has sessions, deleting nothing; remove those sessions
@@ -2632,13 +2639,28 @@ opaque payload_json, ephemeral and truncated. TURN_STARTED payload includes
 origin. Ephemeral events have seq=0 and are not stored or replayed. Durable
 view payloads over 256 KiB are truncated; after the 64 MiB view fills only
 turn boundaries are stored and Session.view_truncated is set. Interrupt
-raises the interrupt level as above; StopSession is idempotent, prevents new
-turns and stops session jobs. StopBackgroundTask asks the holder to stop one
-running background task (Stopping a background task, section 7);
-NOT_FOUND when the session has no such running task. RecoverSession accepts a broken session's
-transcript gap (section 7, broken transcripts). DeleteSession deletes a stopped session with no
-unexpired lease and no non-terminal call (else FAILED_PRECONDITION); it is
-NOT_FOUND once deleted and finishes an interrupted delete when called again.
+raises the interrupt level as above. StopBackgroundTask asks the holder to
+stop one running background task and returns NOT_FOUND if the task is
+absent. RecoverSession accepts a broken session's transcript gap.
+
+DeleteSession requires `discard_ledger_changes` if Ledger changes are
+unmerged, collection is due, or a READY snapshot has a running turn or a
+held lease. In those cases, omitting the flag returns FAILED_PRECONDITION
+with LEDGER_CHANGES.
+On success it marks the session deleting. ListSessions omits it, session
+RPCs return NOT_FOUND, and an open watch ends. A session filter in
+ListChangesets requires a visible session in the named project.
+
+The lease sweep requests job stops on online devices and removes the
+session's rows when its lease ends and no non-terminal calls remain.
+It records a tombstone for 30 days after physical removal (a device's job
+times stop while it is suspended, so a long sleep must still be covered).
+SubmitCall, including calls without an epoch, refuses deleting and
+tombstoned sessions. Job reports for those sessions are dropped and
+running reports trigger StopSessionJobs on the reporting daemon. Ad hoc
+session IDs keep their usual job handling. Deleting a device marks its
+running jobs lost. Session removal also queues its Ledger Git ref and
+device snapshot for cleanup.
 
 ## 8. Minimal implementation subset
 
@@ -2734,9 +2756,9 @@ consumer-stall pauses). Its own memory bound is one partial message
 - [ ] Never sends an envelope that violates section 5 (sizes, repeated caps, nodes, fields, depth, groups, UTF-8).
 - [ ] Shuts down by flushing and closing with 1000; treats other closes as errors.
 - [ ] Worker link: sends a nonzero `request_id` on every business payload and never reuses one on a connection (a counter from 1); routes CallUpdate/SessionReply/WorkerEvent by `request_id` and drops unknown ids; keeps at most 64 operations open including Attach and all session operations; ends an operation at its last reply (Submit: terminal update; Query, Cancel, SessionRequest, ResumeLeases and ListDevices: their one reply; Attach: stream until Unwatch/disconnect) or by sending `Unwatch`, which frees the slot at once and gets no reply; keeps `Unwatch` before any later operation; treats `unknown` and `NOT_FOUND` as nonterminal call states; recovers by reconnecting and querying.
-- [ ] Worker sessions: Attach at most once per connection; advertise capacity 1..64; treat WorkerEvent hints (all but UpdateMachine) as repeatable/coalescible and fetch authoritative state, and act on each UpdateMachine it receives, since it is sent once; answer an Offer or Nudge for a session it does not hold with AcquireLease; interrupt only a turn whose `turn_no` ≤ `interrupt_turn_no`; release with STOPPED on Nudge STOP or any STOPPED.
+- [ ] Worker sessions: Attach at most once per connection; advertise capacity 1..64; treat WorkerEvent hints (all but UpdateMachine) as repeatable/coalescible and fetch authoritative state, and act on each UpdateMachine it receives, since it is sent once; answer an Offer or Nudge for a session it does not hold with AcquireLease; interrupt only a turn whose `turn_no` ≤ `interrupt_turn_no`; interrupt and release with RELEASED on Nudge RELEASE or a READ_ONLY or DELETING refusal. On STORAGE_FULL from TakeInputs stop taking inputs and release with RELEASED after the active turn ends.
 - [ ] Keeps at most 48 call operations (Submit, Query, Cancel) open per connection, so session operations always find a slot.
-- [ ] Uses epoch 0 only for AcquireLease, sets `fresh` whenever it holds no local state, and retries a lost AcquireLease reply with AcquireLease; after a reconnect sends Attach, then ResumeLeases, then resent operations; fences every other session read/write and SubmitCall; sends session operations only on its newest connection; carries opaque tool_use_id; treats SESSION_FENCED and SESSION_STOPPED as terminal and unrecorded.
+- [ ] Uses epoch 0 only for AcquireLease, sets `fresh` whenever it holds no local state, and retries a lost AcquireLease reply with AcquireLease; after a reconnect sends Attach, then ResumeLeases, then resent operations; fences every other session read/write and SubmitCall; sends session operations only on its newest connection; carries opaque tool_use_id; treats SESSION_FENCED, SESSION_READ_ONLY and SESSION_DELETING as terminal and unrecorded.
 - [ ] Reuses an unacknowledged append or event `batch_seq` with identical content until it is acknowledged (an event batch answered INVALID is consumed; an append answered INVALID or LIMIT is reported to the SDK as failed), splitting oversized SDK appends into consecutive batches; preserves ReportTurn local_seq/phase across retries; reuses taken input ids as SDK uuids; marks persisted items only after the SDK result, splitting them across PatchSessionState.persisted when needed; records owed call notices.
 - [ ] Flushes every queued PublishEvents batch for a turn and waits for acknowledgment (or INVALID consumption) before sending its ENDED or a successor's STARTED, so control-plane turn boundaries follow the turn's worker events in seq order.
 - [ ] Reports mirror_error as ENDED with `transcript_incomplete`, repairs, then sends TranscriptRepaired.

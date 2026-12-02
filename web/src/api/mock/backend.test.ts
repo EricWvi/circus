@@ -299,14 +299,8 @@ describe("projects", () => {
     await expectCode(client.sessions.listSessions({ projectId: "missing" }), "not_found")
   })
 
-  it("refuses to delete a project with sessions that are not stopped", async () => {
-    const client = await signedIn()
-    await expectCode(client.projects.deleteProject({ projectId: "circus" }), "failed_precondition")
-  })
-
-  it("deletes a project whose sessions are all stopped, with its sessions", async () => {
+  it("deletes a project with its sessions, whatever they do", async () => {
     const state = seedState()
-    for (const s of state.sessions) if (s.projectId === "toolbox") s.state = "stopped"
     const { client } = backend(state)
     await client.auth.login(eric)
     await client.projects.deleteProject({ projectId: "toolbox" })
@@ -425,12 +419,12 @@ describe("a device enrolled again under a removed device's name", () => {
 })
 
 describe("sessions", () => {
-  it("lists newest activity first, including stopped sessions", async () => {
+  it("lists newest activity first, including read-only sessions", async () => {
     const client = await signedIn()
     const sessions = await client.sessions.listSessions({ projectId: "circus" })
     const times = sessions.map((s) => s.lastActivityAtUnixMs)
     expect(times).toEqual([...times].sort((a, b) => b - a))
-    expect(sessions.some((s) => s.state === "stopped")).toBe(true)
+    expect(sessions.some((s) => s.state === "read_only")).toBe(true)
   })
 
   it("creates a session at a location and makes it the project's default", async () => {

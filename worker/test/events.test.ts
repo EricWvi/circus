@@ -45,7 +45,7 @@ describe("event payloads equal the Go fake worker's", () => {
     note_bgtask_stopped: [Kind.USER, userMessagePayload(SESSION, EVENT, bgtaskStoppedText("task-1", "Run sleep in the background"), "bgtask_stopped", STAMP)],
     note_bgtask_stopped_without_description: [Kind.USER, userMessagePayload(SESSION, EVENT, bgtaskStoppedText("task-1", ""), "bgtask_stopped", STAMP)],
     closed_task_released: [Kind.BGTASK_ENDED, endedTaskPayload(SESSION, EVENT, { taskId: "task-1", toolUseId: "toolu_fake" }, closedTaskSummary("task-1", "local_bash", "Run sleep"), "session_released", { outputFile: "/tmp/task-1.output", runId: "0mx1vh5wk-b143e83d" })],
-    closed_task_stopped: [Kind.BGTASK_ENDED, endedTaskPayload(SESSION, EVENT, { taskId: "task-1", toolUseId: "" }, closedTaskSummary("task-1", "local_agent", ""), "session_stopped")],
+    closed_task_stopped: [Kind.BGTASK_ENDED, endedTaskPayload(SESSION, EVENT, { taskId: "task-1", toolUseId: "" }, closedTaskSummary("task-1", "local_agent", ""), "session_released")],
     closed_task_agent: [Kind.BGTASK_ENDED, endedTaskPayload(SESSION, EVENT, { taskId: "task-1", toolUseId: "toolu_fake" }, closedTaskSummary("task-1", "local_agent", "Review"), "session_released")],
     bgtask_output: [Kind.BGTASK_OUTPUT, bgtaskOutputPayload("task-1", "toolu_fake", { output: "a\n", total_bytes: 9000, truncated: true })],
     // A control-plane note (a KIND_NOTE input) keeps its category; a ledger

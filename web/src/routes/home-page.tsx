@@ -12,7 +12,6 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { useOpenNewProject } from "@/components/projects/new-project-context"
-import { isVisibleInTree } from "@/lib/status"
 import { projectPath, sessionPath } from "@/lib/tree"
 
 import { BarePage, LoadError } from "./page-states"
@@ -63,7 +62,7 @@ export function HomePage() {
 
   const projectIds = new Set(projects.data.map((p) => p.projectId))
   const latest = sessions.data
-    .filter((s) => projectIds.has(s.projectId) && isVisibleInTree(s))
+    .filter((s) => projectIds.has(s.projectId))
     .sort((a, b) => b.lastActivityAtUnixMs - a.lastActivityAtUnixMs)[0]
   if (latest) return <Navigate to={sessionPath(latest)} replace />
   return <Navigate to={projectPath(projects.data[0].projectId)} replace />

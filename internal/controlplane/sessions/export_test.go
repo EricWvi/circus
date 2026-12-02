@@ -6,7 +6,7 @@ import (
 )
 
 // Expire runs one lease expiry sweep now.
-func Expire(s *Service, ctx context.Context) { s.expire(ctx) }
+func Expire(s *Service, ctx context.Context) { s.expire(ctx, s.nowMs()) }
 
 // Extend runs one lease extension round now.
 func Extend(s *Service, ctx context.Context) { s.extend(ctx) }
@@ -215,3 +215,7 @@ func Unsent(s *Service, id string) bool {
 // SetReportHook makes fn run before (done false) and after (done true)
 // each provider report part is written or dropped.
 func SetReportHook(s *Service, fn func(done bool)) { s.reportHook.Store(&fn) }
+
+func RemoveDeleting(s *Service, ctx context.Context, expiredThrough int64) {
+	s.removeDeleting(ctx, expiredThrough)
+}

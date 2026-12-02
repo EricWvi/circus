@@ -132,8 +132,9 @@ the tab's memory only (`src/api/mock/sessions.ts`), and each page load
 starts with the demo sessions of the demo projects that still exist. One of
 them waits for an approval (`Fix flaky auth token refresh tests`), one was
 interrupted (`Rewrite the dotfiles installer in Go`), one is broken
-(`Migrate thumbnailer to libvips`), one is stopped, in one the user
-stopped a running Bash call (`Add a health check endpoint`), and one has
+(`Migrate thumbnailer to libvips`), one is read-only because its last
+reply went over the session's transcript cap (`Spike: QUIC transport for
+the worker link`), in one the user stopped a running Bash call (`Add a health check endpoint`), and one has
 background Bash tasks (`Speed up the end-to-end suite`): one completed,
 one failed, one the user stopped, one was lost with its worker and a dev
 server still runs. The stop's and the loss's notes are in those tasks' end
@@ -158,10 +159,7 @@ Code starts a turn for its notification with a short reply. Stopping a
 task (its card's Stop, its output preview's, or the list behind the
 session header's background task count) ends it as stopped with `[killed]` at the end of its output,
 then that turn starts with the note that the user stopped it; stopping a
-task that no longer runs fails with `not_found`. Stopping the session
-closes the worker's CLI, as the worker does: after the stop, each running
-task ends as stopped with the reason `session_stopped`, without a note
-or a reply. A message
+task that no longer runs fails with `not_found`. A message
 containing "401" fails its turn the way Claude Code does when the provider
 rejects the key: its own "Failed to authenticate" text and an error result. A new session needs a model
 some provider of the user offers, and takes an effort. Each message
@@ -174,10 +172,26 @@ keeps the permission mode it was created with (`auto` when none); the mock
 accepts any mode, as the control plane does. The session's composer shows
 it, without a way to change it, as the start mode: Claude can leave it
 during the session (after a plan is approved, say), and no event tells the
-view. Stopping the turn, stopping the session and
-continuing a broken session work as on the server. For anything more
+view. Stopping the turn and continuing a broken session work as on the
+server, and so does deleting a session, in any state: it is gone at once
+(a running turn and its background tasks stop with it, an open stream
+ends as not found), and deleting it again fails with `not_found`.
+Deleting a project deletes its sessions the same way. For anything more
 (reconnects, a lost worker, broken transcripts on demand), run against the
 control plane with the scripted worker below.
+
+These words in a message play what the session's storage does:
+
+- `history full` (or `transcript full`): the reply goes over the
+  session's transcript cap, so the session becomes read-only for good:
+  its pending questions expire, the worker closes its CLI (running
+  background tasks end with the reason `session_released`) and releases
+  it, and the turn ends interrupted;
+- `storage full`: the message waits, queued as when the user's sessions
+  together reached the storage cap, until a session is deleted;
+- `workers full`: the message waits, queued as when every worker that may
+  run the session is full, until another session's turn ends or a session
+  is deleted.
 
 After every reply the mock reports the context as the worker does
 (`KIND_CONTEXT`): live after each response and recorded at the turn's end,
@@ -389,7 +403,7 @@ sure that server's `public_url` is the Vite origin.
   tabs. The slots bound only the background streams: several tabs, each
   showing a session, plus the background streams can still use up all
   six, and further requests then wait for a connection.
-- A stopped session is demoted too, after its last boundary refreshed its
+- A read-only session is demoted too, after its last boundary refreshed its
   read. When the server refuses the shown session's stream as one too
   many for the user (32 across tabs), the connected background stream
   acted on longest ago stops (one per refusal, none again for half a
@@ -431,7 +445,7 @@ sure that server's `public_url` is the Vite origin.
   (`showsTurnFailure`), so the header and the conversation agree.
 - Session lists refetch every five seconds while the tab is visible; the
   open session's state is read again at turn and approval boundaries. The
-  stream decides whether a turn runs, except that a stopped or broken
+  stream decides whether a turn runs, except that a read-only or broken
   session runs nothing and a turn the server already counts as over is over
   even when its RESULT never came (`turnRunning` in `src/lib/session-state.ts`).
 

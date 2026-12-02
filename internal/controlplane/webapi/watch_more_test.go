@@ -187,10 +187,6 @@ func TestWatchSeesUserSideEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	want(circusv1.SessionEvent_KIND_TRANSCRIPT_GAP_ACCEPTED)
-	if _, err := super.sessions.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: id})); err != nil {
-		t.Fatal(err)
-	}
-	want(circusv1.SessionEvent_KIND_SESSION_STATE)
 }
 
 func TestWatchEndsOnSignOut(t *testing.T) {
@@ -252,9 +248,6 @@ func TestWatchBlockedSendEnds(t *testing.T) {
 			h, super := newHarness(t, func(c *webapi.Config) { c.Interceptor = exitRecorder{c.Interceptor, exited} })
 			ctx := t.Context()
 			_, sess := sessionSetup(t, h, super)
-			if _, err := super.sessions.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: sess.SessionId})); err != nil {
-				t.Fatal(err)
-			}
 			stream, _ := super.watch(t, sess.SessionId, 0)
 			wait.For(t, func() bool { return h.bus.Watchers() == 1 })
 			// Far more than the connection buffers hold: the handler ends up
@@ -509,9 +502,6 @@ func TestWatchFinalWriteBounded(t *testing.T) {
 	const timeout = 200 * time.Millisecond
 	h, super := newHarness(t, func(c *webapi.Config) { c.WatchWriteTimeout = timeout })
 	_, sess := sessionSetup(t, h, super)
-	if _, err := super.sessions.StopSession(t.Context(), connect.NewRequest(&circusv1.StopSessionRequest{SessionId: sess.SessionId})); err != nil {
-		t.Fatal(err)
-	}
 	l := newPipeListener()
 	closed := make(chan struct{})
 	srv := &http.Server{Handler: h.server.Config.Handler, ConnState: func(_ net.Conn, state http.ConnState) {

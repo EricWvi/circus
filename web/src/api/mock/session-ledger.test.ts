@@ -200,13 +200,11 @@ describe("mock session ledgers", () => {
     await expect(client.sessions.getSession({ sessionId: "quic-spike" })).rejects.toMatchObject({ code: "not_found" })
   })
 
-  it("deletes a stopped session without changes at once, and refuses one that isn't stopped", async () => {
+  it("deletes a session without changes at once, in any state", async () => {
     const { client } = mock()
-    await expect(client.sessions.deleteSession({ sessionId: "web-vite" })).rejects.toMatchObject({
-      code: "failed_precondition",
-    })
-    await client.sessions.stopSession({ sessionId: "libvips" })
-    await client.sessions.deleteSession({ sessionId: "libvips" })
-    await expect(client.sessions.getSession({ sessionId: "libvips" })).rejects.toMatchObject({ code: "not_found" })
+    for (const sessionId of ["golangci-v2", "libvips"]) {
+      await client.sessions.deleteSession({ sessionId })
+      await expect(client.sessions.getSession({ sessionId })).rejects.toMatchObject({ code: "not_found" })
+    }
   })
 })

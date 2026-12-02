@@ -554,9 +554,9 @@ func testIdleLeases(t *testing.T, b Backend) {
 	// session is idle.
 	got, err := s.GetSessionLedger(ctx, "problems")
 	must(t, err)
-	stopped := got
-	stopped.ProblemCount, stopped.Problems, stopped.UpdatedAt = 1, []store.LedgerProblem{{Path: "x", Message: "y"}}, got.UpdatedAt+1
-	ok, err := s.UpdateSessionLedger(ctx, stopped, got.UpdatedAt)
+	withProblems := got
+	withProblems.ProblemCount, withProblems.Problems, withProblems.UpdatedAt = 1, []store.LedgerProblem{{Path: "x", Message: "y"}}, got.UpdatedAt+1
+	ok, err := s.UpdateSessionLedger(ctx, withProblems, got.UpdatedAt)
 	must(t, err)
 	mustEqual(t, "updated", ok, true)
 	// Jobs: an ended job whose notice is owed, an ended one handed and not

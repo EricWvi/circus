@@ -1,13 +1,13 @@
 import type { SessionState } from "./types"
 
 /** The control plane's session states. */
-export type ServerSessionState = "unspecified" | "idle" | "queued" | "running" | "stopped" | "broken"
+export type ServerSessionState = "unspecified" | "idle" | "queued" | "running" | "broken" | "read_only"
 
 /** How the last ended turn ended. */
 export type TurnOutcome = "unspecified" | "completed" | "interrupted" | "error" | "stopped"
 
 /**
- * The state the UI shows for a session. Stopped and broken win; then what
+ * The state the UI shows for a session. Broken and read-only win; then what
  * the session does now: a pending approval, a running turn, or waiting to
  * run (queued, whose reason and actions matter more than how the last turn
  * ended). Only an idle session shows how its last turn ended: lost by the
@@ -19,10 +19,10 @@ export function viewState(session: {
   pendingApprovalCount: number
 }): SessionState {
   switch (session.state) {
-    case "stopped":
-      return "stopped"
     case "broken":
       return "broken"
+    case "read_only":
+      return "read_only"
   }
   if (session.pendingApprovalCount > 0) return "awaiting_approval"
   if (session.state === "running") return "running"
@@ -77,7 +77,7 @@ export function approvalLapsed(
  * Whether a turn runs, as the view should show it (Working…, the Stop
  * button). The stream knows first when a turn starts or ends, so it decides
  * once it has delivered anything; until then the session's state does. A
- * stopped or broken session runs nothing, and a turn the server already
+ * broken or read-only session runs nothing, and a turn the server already
  * counts as over (it doesn't run, and its turn count has reached the turn)
  * is over even if its end never reached the stream: a worker that failed
  * before its result publishes none.
@@ -86,7 +86,7 @@ export function turnRunning(
   stream: { lastSeq: number; turnOpen: boolean; turnNo: number },
   session: { serverState: ServerSessionState; turnCount: number },
 ): boolean {
-  if (session.serverState === "stopped" || session.serverState === "broken") return false
+  if (session.serverState === "broken" || session.serverState === "read_only") return false
   if (stream.lastSeq === 0) return session.serverState === "running"
   // Assumes one RESULT per turn: a RESULT ends the turn for the view even
   // while the server still says running (it reports the end a moment

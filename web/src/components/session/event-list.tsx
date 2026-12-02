@@ -8,6 +8,7 @@ import {
   FolderSyncIcon,
   FolderXIcon,
   GitMergeIcon,
+  LockIcon,
   SquareIcon,
   TriangleAlertIcon,
 } from "lucide-react"
@@ -179,7 +180,7 @@ export function LedgerRow({ event, projectId }: { event: LedgerEvent; projectId:
 
 const failureKeys = {
   too_many: "session.delivery.tooMany",
-  stopped: "session.delivery.stopped",
+  read_only: "session.delivery.readOnly",
   unreachable: "session.delivery.unreachable",
   model_unavailable: "session.delivery.modelUnavailable",
   other: "session.delivery.other",
@@ -351,6 +352,13 @@ export function EventItem({
       )
     case "turn_interrupted":
       return <InterruptedTurnRow actions={interruptedActions} />
+    case "session_read_only":
+      return (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-session-read-only>
+          <LockIcon className="size-3 shrink-0" aria-hidden />
+          {t("session.readOnly.line")}
+        </p>
+      )
     case "history_gap":
       return (
         <div className="flex items-center gap-3 text-xs text-muted-foreground">

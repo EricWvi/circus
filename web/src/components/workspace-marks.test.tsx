@@ -15,7 +15,7 @@ import { withDefaultProject } from "@/test/workspace-state"
 
 /**
  * "fresh" with sessions in its default folders on devbox (preparing),
- * eric-mbp (failed) and palace-builder (ready), and a stopped one whose
+ * eric-mbp (failed) and palace-builder (ready), and a read-only one whose
  * folder failed too.
  */
 async function renderWithFolders(ui: React.ReactNode) {
@@ -33,8 +33,8 @@ async function renderWithFolders(ui: React.ReactNode) {
   await start(0, "Preparing one")
   const failed = await start(1, "Failed one")
   const ready = await start(2, "Ready one")
-  const stopped = await start(1, "Stopped one")
-  stopped.state = "stopped"
+  const readOnly = await start(1, "Read-only one")
+  readOnly.state = "read_only"
   await advance(1_000)
   Object.assign(failed.workspace!, { state: "failed", error: "not_empty" })
   Object.assign(ready.workspace!, { state: "ready", action: "cloned", path: "/home/eric/circus/projects/fresh" })
@@ -66,7 +66,7 @@ describe("sessions whose folder isn't ready", () => {
     const failed = within(row("Failed one")).getByRole("img", { name: "Couldn't prepare its folder" })
     expect(failed.className).toContain("text-destructive")
     expect(within(row("Ready one")).queryByRole("img", { name: /folder/ })).toBeNull()
-    expect(within(row("Stopped one")).queryByRole("img", { name: /folder/ })).toBeNull()
+    expect(within(row("Read-only one")).queryByRole("img", { name: /folder/ })).toBeNull()
   })
 
   it("are marked in the sidebar", async () => {

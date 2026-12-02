@@ -36,8 +36,8 @@ const states: Record<Session_State, ServerSessionState> = {
   [Session_State.IDLE]: "idle",
   [Session_State.QUEUED]: "queued",
   [Session_State.RUNNING]: "running",
-  [Session_State.STOPPED]: "stopped",
   [Session_State.BROKEN]: "broken",
+  [Session_State.READ_ONLY]: "read_only",
 }
 
 const outcomes: Record<ProtoTurnOutcome, TurnOutcome> = {
@@ -56,6 +56,8 @@ const queueReasons: Record<ProtoQueueReason, QueueReason> = {
   [ProtoQueueReason.AGENT_NOT_INSTALLED]: "agent_not_installed",
   [ProtoQueueReason.NO_PROVIDER]: "no_provider",
   [ProtoQueueReason.MODEL_UNAVAILABLE]: "model_unavailable",
+  [ProtoQueueReason.STORAGE_FULL]: "storage_full",
+  [ProtoQueueReason.WORKERS_FULL]: "workers_full",
 }
 
 /** The proto kind names, lower case without `KIND_`; a newer kind reads as unspecified. */
@@ -182,7 +184,6 @@ export function createConnectSessions(transport: Transport): SessionService {
     watchSession: ({ sessionId, afterSeq, signal }) =>
       stream(() => client.watchSession({ sessionId, afterSeq: BigInt(afterSeq) }, { signal }), toRawEvent),
     interrupt: (req) => call(async () => void (await client.interrupt(req))),
-    stopSession: (req) => call(async () => void (await client.stopSession(req))),
     stopBackgroundTask: (req) => call(async () => void (await client.stopBackgroundTask(req))),
     listApprovals: (req) => call(async () => (await client.listApprovals(req)).approvals.map(toApproval)),
     resolveApproval: (req) =>

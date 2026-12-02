@@ -18,7 +18,7 @@ func (o *ops) AppendTranscript(ctx context.Context, f store.Fence, b store.Trans
 	if b.BatchSeq < 1 || len(b.Entries) == 0 {
 		return store.TranscriptAppended{}, invalid("a transcript batch needs a batch sequence of at least 1 and entries")
 	}
-	if q.MaxEntryBytes < 1 || q.MaxEntryBytes > store.MaxTranscriptEntryBytes || q.MaxSessionBytes < 1 || q.MaxUserBytes < 1 {
+	if q.MaxEntryBytes < 1 || q.MaxEntryBytes > store.MaxTranscriptEntryBytes || q.MaxSessionBytes < 1 {
 		return store.TranscriptAppended{}, invalid("transcript quota needs positive bounds, the entry bound at most %d", store.MaxTranscriptEntryBytes)
 	}
 	var batchBytes int
@@ -36,18 +36,21 @@ func (o *ops) AppendTranscript(ctx context.Context, f store.Fence, b store.Trans
 	}
 	var out store.TranscriptAppended
 	err := o.fenced(ctx, f, func(tx *ops) error {
+		s, err := tx.getSession(ctx, f.SessionID, f.Now)
+		if err != nil {
+			return err
+		}
+		if s.Deleting {
+			return nil
+		}
 		var exists bool
 		var lastSeq, bytes, batchEpoch, lastBatch int64
-		err := mapErr(tx.q.QueryRow(ctx, `SELECT last_seq, bytes, batch_epoch, last_batch_seq FROM transcript_subpaths
+		err = mapErr(tx.q.QueryRow(ctx, `SELECT last_seq, bytes, batch_epoch, last_batch_seq FROM transcript_subpaths
 			WHERE session_id = ? AND subpath = ?`, f.SessionID, b.Subpath).Scan(&lastSeq, &bytes, &batchEpoch, &lastBatch))
 		switch {
 		case err == nil:
 			exists = true
 		case !isNotFound(err):
-			return err
-		}
-		s, err := tx.getSession(ctx, f.SessionID, f.Now)
-		if err != nil {
 			return err
 		}
 		out.LastSeq, out.SessionBytes = lastSeq, s.TranscriptBytes
@@ -61,15 +64,14 @@ func (o *ops) AppendTranscript(ctx context.Context, f store.Fence, b store.Trans
 		case b.BatchSeq != lastBatch+1:
 			return invalid("batch %d after %d: a batch is missing", b.BatchSeq, lastBatch)
 		}
-		// A charge cap refuses the batch and stops the session in the same
-		// transaction; the refusal is a result, so the stop commits.
+		// A quota refusal commits the read-only state in this transaction.
 		full := func(reason error) error {
-			n, err := tx.exec(ctx, `UPDATE sessions SET state = 'stopped', stopped_at = ?1, reason = 'TRANSCRIPT_FULL',
-				updated_at = ?1 WHERE session_id = ?2 AND state <> 'stopped'`, f.Now, f.SessionID)
+			n, err := tx.exec(ctx, `UPDATE sessions SET state = 'read_only',
+				updated_at = ?1 WHERE session_id = ?2 AND state <> 'read_only'`, f.Now, f.SessionID)
 			if err != nil {
 				return err
 			}
-			out = store.TranscriptAppended{LastSeq: lastSeq, SessionBytes: s.TranscriptBytes, Full: true, FullReason: reason, Stopped: n > 0}
+			out = store.TranscriptAppended{LastSeq: lastSeq, SessionBytes: s.TranscriptBytes, Full: true, FullReason: reason, BecameReadOnly: n > 0}
 			if n > 0 {
 				return tx.endQuestions(ctx, f.SessionID, f.Now)
 			}
@@ -105,15 +107,8 @@ func (o *ops) AppendTranscript(ctx context.Context, f store.Fence, b store.Trans
 			add += charge
 			insert = append(insert, e)
 		}
-		if s.TranscriptBytes+add > q.MaxSessionBytes {
-			return full(fmt.Errorf("%w: session at %d + %d bytes over %d", store.ErrTranscriptFull, s.TranscriptBytes, add, q.MaxSessionBytes))
-		}
-		var userBytes int64
-		if err := tx.q.QueryRow(ctx, `SELECT transcript_bytes FROM users WHERE id = ?`, s.UserID).Scan(&userBytes); err != nil {
-			return mapErr(err)
-		}
-		if userBytes+add > q.MaxUserBytes {
-			return full(fmt.Errorf("%w: user at %d + %d bytes over %d", store.ErrTranscriptFull, userBytes, add, q.MaxUserBytes))
+		if add > 0 && s.TranscriptBytes+add >= q.MaxSessionBytes {
+			return full(fmt.Errorf("%w: session at %d + %d bytes reaches limit %d", store.ErrTranscriptFull, s.TranscriptBytes, add, q.MaxSessionBytes))
 		}
 		if !exists {
 			var n int
@@ -142,7 +137,7 @@ func (o *ops) AppendTranscript(ctx context.Context, f store.Fence, b store.Trans
 		if err := tx.chargeTranscript(ctx, f.SessionID, s.UserID, add); err != nil {
 			return err
 		}
-		out.Inserted, out.LastSeq, out.SessionBytes = len(insert), lastSeq, s.TranscriptBytes+add
+		out.Inserted, out.LastSeq, out.SessionBytes, out.AddedBytes = len(insert), lastSeq, s.TranscriptBytes+add, add
 		return nil
 	})
 	if err != nil {

@@ -94,6 +94,8 @@ type Config struct {
 	// Bus fans committed session events out to WatchSession streams; the
 	// server shares it with the worker link.
 	Bus *sessions.Bus
+	// StopJobs requests a best-effort stop for a session's online device jobs.
+	StopJobs func(context.Context, string, string) error
 	// Waker hints the scheduler after commits a worker must act on.
 	Waker sessions.Waker
 	// Scheduler reports queue reasons and hears of provider changes;
@@ -104,9 +106,7 @@ type Config struct {
 	OnlineWorkers OnlineFunc
 	// Secrets seals and opens provider secrets. Without it providers
 	// cannot be created and every provider reads as unreadable.
-	Secrets *providers.Box
-	// Jobs stops the background device jobs of a stopped session.
-	Jobs       JobStopper
+	Secrets    *providers.Box
 	Workspaces *workspaces.Manager
 	Ledger     *ledger.Manager
 	// Snapshots keeps sessions' ledger snapshots; nil without a ledger.
@@ -148,17 +148,15 @@ type Service struct {
 	logger        *slog.Logger
 	bus           *sessions.Bus
 	waker         sessions.Waker
+	stopJobs      func(context.Context, string, string) error
 	scheduler     Scheduler
 	onlineWorkers OnlineFunc
 	secrets       *providers.Box
-	jobs          JobStopper
 	workspaces    *workspaces.Manager
 	ledger        *ledger.Manager
 	snapshots     *ledgersnaps.Manager
 	writes        *ledgerslots.Slots
 	workers       *auth.Authenticator
-	removalMu     sync.Mutex
-	removals      map[[2]string]chan struct{}
 	keepalive     time.Duration
 	recheck       time.Duration
 	maxLifetime   time.Duration
@@ -178,18 +176,18 @@ var (
 	_ circusv1connect.ProviderServiceHandler = (*Service)(nil)
 )
 
-// New returns the services. Store, Interceptor, Online, Bus, Waker and Jobs
+// New returns the services. Store, Interceptor, Online, Bus and Waker
 // are required.
 func New(cfg Config) (*Service, error) {
-	if cfg.Store == nil || cfg.Interceptor == nil || cfg.Online == nil || cfg.Bus == nil || cfg.Waker == nil || cfg.Jobs == nil {
-		return nil, errors.New("webapi: store, interceptor, online, bus, waker and jobs are required")
+	if cfg.Store == nil || cfg.Interceptor == nil || cfg.Online == nil || cfg.Bus == nil || cfg.Waker == nil {
+		return nil, errors.New("webapi: store, interceptor, online, bus and waker are required")
 	}
 	s := &Service{st: cfg.Store, interceptor: cfg.Interceptor, online: cfg.Online, now: cfg.Now, logger: cfg.Logger,
 		publicURL: strings.TrimRight(cfg.PublicURL, "/"), version: cfg.Version,
-		bus: cfg.Bus, waker: cfg.Waker, scheduler: cfg.Scheduler, onlineWorkers: cfg.OnlineWorkers, secrets: cfg.Secrets, jobs: cfg.Jobs, keepalive: cfg.WatchKeepalive, recheck: cfg.WatchRecheck,
+		bus: cfg.Bus, waker: cfg.Waker, stopJobs: cfg.StopJobs, scheduler: cfg.Scheduler, onlineWorkers: cfg.OnlineWorkers, secrets: cfg.Secrets, keepalive: cfg.WatchKeepalive, recheck: cfg.WatchRecheck,
 		maxLifetime: cfg.WatchMaxLifetime, writeTimeout: cfg.WatchWriteTimeout,
 		query: cfg.Query, workspaces: cfg.Workspaces, ledger: cfg.Ledger, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,
-		workers: cfg.Workers, updates: cfg.Updates, dialer: cfg.Dialer, removals: make(map[[2]string]chan struct{}), deviceQueries: make(map[string]int)}
+		workers: cfg.Workers, updates: cfg.Updates, dialer: cfg.Dialer, deviceQueries: make(map[string]int)}
 	if s.writes == nil {
 		s.writes = ledgerslots.New(ledgerslots.Writes, ledgerslots.WritesPerUser, ledgerslots.MaxWaiters)
 	}

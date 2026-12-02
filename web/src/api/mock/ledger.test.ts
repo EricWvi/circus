@@ -133,7 +133,6 @@ describe("the mock's ledger service", () => {
   it("drops a deleted project's ledger", async () => {
     const state = seedState()
     state.cookie = SEED_OWNER_ID
-    for (const s of state.sessions) s.state = "stopped"
     const client = createMockBackend({ state, latency: () => 0 }).client
     await client.projects.deleteProject({ projectId: "circus" })
     expect((await rejection(() => client.ledger.getLedger({ projectId: "circus" }))).code).toBe("not_found")

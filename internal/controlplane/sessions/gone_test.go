@@ -3,6 +3,7 @@ package sessions_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/EricWvi/circus/internal/store/storetest"
 	"strconv"
 	"sync"
 	"testing"
@@ -184,19 +185,16 @@ func TestGoneClearedByExpiry(t *testing.T) {
 	f.wantGone("s1", at, 0)
 }
 
-// TestGoneClearedByStop: stopping a session whose holder is gone keeps the
+// TestGoneClearedAfterReadOnly: a read-only session whose holder is gone keeps the
 // mark (the holder still holds the lease) until the lease ends.
-func TestGoneClearedByStop(t *testing.T) {
+func TestGoneClearedAfterReadOnly(t *testing.T) {
 	f := newFixture(t)
 	sessions.DisableFallback(f.svc)
 	c, _, _ := running(t, f)
 	at := f.drop(c, 0)
-	_, _, changed, err := f.st.StopSession(t.Context(), "s1", ms(f), "user")
+	err := storetest.MakeReadOnly(t.Context(), f.st, "s1", ms(f))
 	must(t, err)
-	if !changed {
-		t.Fatal("not stopped")
-	}
-	f.svc.Wake("s1", circusv1.WorkerEvent_Nudge_REASON_STOP)
+	f.svc.Wake("s1", circusv1.WorkerEvent_Nudge_REASON_RELEASE)
 	f.settle()
 	f.wantGone("s1", at)
 	rounds(t, f, sessions.LeaseLifetime+sessions.SweepInterval)
@@ -517,10 +515,10 @@ func TestGoneStaleEvaluationAfterRelease(t *testing.T) {
 	sessions.DisableFallback(f.svc)
 	c, _, epoch := running(t, f)
 	call(t, c, wc.Ended("s1", epoch, 1, circusv1.TurnOutcome_TURN_OUTCOME_COMPLETED, nil))
-	if _, _, changed, err := f.st.StopSession(t.Context(), "s1", ms(f), "user"); err != nil || !changed {
-		t.Fatalf("stop: %v %v", changed, err)
+	if err := storetest.MakeReadOnly(t.Context(), f.st, "s1", ms(f)); err != nil {
+		t.Fatalf("make read-only: %v", err)
 	}
-	f.svc.Wake("s1", circusv1.WorkerEvent_Nudge_REASON_STOP)
+	f.svc.Wake("s1", circusv1.WorkerEvent_Nudge_REASON_RELEASE)
 	sessions.DisableUpkeep(f.svc)
 	f.settle()
 	p.pauseSettle("s1")
@@ -550,8 +548,8 @@ func TestGoneStaleEvaluationAfterUntrackedRelease(t *testing.T) {
 	f := newFixture(t, withPause(p))
 	c, _, epoch := running(t, f)
 	call(t, c, wc.Ended("s1", epoch, 1, circusv1.TurnOutcome_TURN_OUTCOME_COMPLETED, nil))
-	if _, _, changed, err := f.st.StopSession(t.Context(), "s1", ms(f), "user"); err != nil || !changed {
-		t.Fatalf("stop: %v %v", changed, err)
+	if err := storetest.MakeReadOnly(t.Context(), f.st, "s1", ms(f)); err != nil {
+		t.Fatalf("make read-only: %v", err)
 	}
 	f.restart()
 	<-c.Done()

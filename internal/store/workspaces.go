@@ -93,7 +93,7 @@ type WorkspaceOps interface {
 	ListProjectWorkspaces(ctx context.Context, projectID, afterDeviceID string, limit int) ([]Workspace, error)
 	ListDeviceWorkspaces(ctx context.Context, userID, deviceID string, limit int) ([]Workspace, error)
 	// TransitionWorkspace compares the expected version, updates the row and
-	// records the state change for every non-stopped session atomically.
+	// records the state change for each writable session atomically.
 	// Waiting-reason and background-only changes return ephemeral notices.
 	// Stale or deleted rows return Applied=false with a nil error.
 	TransitionWorkspace(ctx context.Context, id string, expect WorkspaceExpect, patch WorkspacePatch) (WorkspaceChange, error)

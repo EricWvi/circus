@@ -268,21 +268,6 @@ func TestWorkspacePreparationWithFakeDaemon(t *testing.T) {
 	if untrusted.GetRejected().GetCode() != pb.CallUpdate_Rejected_CODE_INVALID {
 		t.Fatalf("worker removal = %v", untrusted)
 	}
-	for _, id := range []string{s.id, second.GetSessionId()} {
-		_, err := api.StopSession(ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: id}))
-		must(t, err)
-		// Wait for the holder to give the lease back, with plain reads:
-		// CheckSessionDeletable outside a Tx begins a write transaction, and
-		// polling one from this second process every millisecond keeps the
-		// database's write lock from the control plane, whose release then
-		// times out. DeleteProject checks the rest of the preconditions.
-		testwait.For(t, func() bool {
-			l, err := h.st.GetLease(ctx, id)
-			must(t, err)
-			return !l.Live(time.Now().UnixMilli())
-		})
-	}
-
 	deleted := make(chan error, 1)
 	go func() {
 		res, err := projects.DeleteProject(ctx, connect.NewRequest(&pb.DeleteProjectRequest{

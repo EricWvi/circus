@@ -377,16 +377,23 @@ export function useMergeSessionLedger() {
 }
 
 /**
- * Deletes a stopped session. Once deleted it leaves the cache, so nothing
- * refetches it, and `onDeleted` runs (with the mutation, not with the
- * component that started it, so it runs even if that one stopped
- * listening); on a refusal the session is read again.
+ * Deletes a session, in any state. Once deleted it leaves the cache, so
+ * nothing refetches it, and `onDeleted` runs (with the mutation, not with
+ * the component that started it, so it runs even if that one stopped
+ * listening); on a refusal the session is read again. A session already
+ * gone (`not_found`, a delete that was accepted before) counts as deleted.
  */
 export function useDeleteSession({ onDeleted }: { onDeleted?: (sessionId: string) => void } = {}) {
   const client = useClient()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (req: { sessionId: string; discardLedgerChanges?: boolean }) => client.sessions.deleteSession(req),
+    mutationFn: async (req: { sessionId: string; discardLedgerChanges?: boolean }) => {
+      try {
+        await client.sessions.deleteSession(req)
+      } catch (error) {
+        if (!isApiError(error, "not_found")) throw error
+      }
+    },
     onSuccess: (_data, { sessionId }) => {
       void queryClient.cancelQueries({ queryKey: queryKeys.session(sessionId) })
       queryClient.removeQueries({ queryKey: queryKeys.session(sessionId) })
@@ -405,12 +412,6 @@ export function useDeleteSession({ onDeleted }: { onDeleted?: (sessionId: string
 export function useInterrupt() {
   const client = useClient()
   return useSessionAction((req: { sessionId: string }) => client.sessions.interrupt(req), (r) => r.sessionId)
-}
-
-/** Ends the session for good. */
-export function useStopSession() {
-  const client = useClient()
-  return useSessionAction((req: { sessionId: string }) => client.sessions.stopSession(req), (r) => r.sessionId)
 }
 
 /**
@@ -1265,10 +1266,28 @@ export function useDeleteProject() {
   const client = useClient()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (req: { projectId: string; removeWorkspacesOn?: string[] }) => client.projects.deleteProject(req),
+    // A project already gone (deleted elsewhere) counts as deleted, with no folder asked about.
+    mutationFn: async (req: { projectId: string; removeWorkspacesOn?: string[] }) => {
+      try {
+        return await client.projects.deleteProject(req)
+      } catch (error) {
+        if (!isApiError(error, "not_found")) throw error
+        return { workspaceRemovals: [] }
+      }
+    },
     onSuccess: (_, { projectId }) => {
-      // Drop the project from the cache now, so whatever renders next (the
-      // landing page) never picks it, and its own session list isn't refetched.
+      // Drop the project and its sessions from the cache now, so whatever
+      // renders next (the landing page) never picks them, and nothing of
+      // theirs is refetched: the server has them gone already.
+      const gone = new Set<string>()
+      for (const [, list] of queryClient.getQueriesData<SessionSummary[]>({ queryKey: queryKeys.allSessions })) {
+        for (const s of list ?? []) if (s.projectId === projectId) gone.add(s.sessionId)
+      }
+      for (const sessionId of gone) {
+        void queryClient.cancelQueries({ queryKey: queryKeys.session(sessionId) })
+        queryClient.removeQueries({ queryKey: queryKeys.session(sessionId) })
+        queryClient.removeQueries({ queryKey: queryKeys.sessionLedger(sessionId) })
+      }
       queryClient.removeQueries({ queryKey: queryKeys.sessions(projectId), exact: true })
       queryClient.removeQueries({ queryKey: queryKeys.ledgerAll(projectId) })
       queryClient.setQueryData<Project[]>(queryKeys.projects, (list) =>

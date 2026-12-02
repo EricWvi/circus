@@ -333,7 +333,7 @@ func TestReasonGeneration(t *testing.T) {
 }
 
 // TestRefusedAcquireWithdrawsOffer: an AcquireLease refused because the
-// session stopped frees the Offer's capacity for another session.
+// session is deleting frees the Offer's capacity for another session.
 func TestRefusedAcquireWithdrawsOffer(t *testing.T) {
 	f := newFixture(t)
 	sessions.DisableFallback(f.svc)
@@ -345,9 +345,9 @@ func TestRefusedAcquireWithdrawsOffer(t *testing.T) {
 	offerTo(t, ev, "s1")
 	f.input("s2", "go", store.InputNormal)
 	f.settle()
-	_, _, _, err := f.st.StopSession(t.Context(), "s1", ms(f), "USER")
+	err := f.st.MarkSessionDeleting(t.Context(), "s1", ms(f))
 	must(t, err)
-	wantRejected(t, call(t, c, wc.Acquire("s1", true)), circusv1.SessionReply_Rejected_CODE_STOPPED)
+	wantRejected(t, call(t, c, wc.Acquire("s1", true)), circusv1.SessionReply_Rejected_CODE_DELETING)
 	offerTo(t, ev, "s2")
 }
 
@@ -415,7 +415,7 @@ func TestTakeoverRevokes(t *testing.T) {
 }
 
 // TestBrokenSessionRefusals: a broken session's approvals and grants are
-// BROKEN, and its calls SESSION_STOPPED.
+// BROKEN, and its calls SESSION_READ_ONLY.
 func TestBrokenSessionRefusals(t *testing.T) {
 	f := newFixture(t)
 	c, _, epoch := held(t, f)
@@ -424,7 +424,7 @@ func TestBrokenSessionRefusals(t *testing.T) {
 	call(t, c, wc.Op("s1", epoch, &circusv1.ReportTurn{LocalSeq: 1, Phase: circusv1.ReportTurn_PHASE_ENDED, Outcome: circusv1.TurnOutcome_TURN_OUTCOME_ERROR, TranscriptIncomplete: true}))
 	wantRejected(t, call(t, c, wc.Op("s1", epoch, &circusv1.RequestApproval{ToolUseId: "t", Tool: "bash", Device: "desk", MatchKey: matchKey})), circusv1.SessionReply_Rejected_CODE_BROKEN)
 	wantRejected(t, call(t, c, wc.Op("s1", epoch, &circusv1.ConsumeGrant{ToolUseId: "t", Tool: "bash", Device: "desk", MatchKey: matchKey})), circusv1.SessionReply_Rejected_CODE_BROKEN)
-	wantCallRejected(t, submit(t, c, &circusv1.SubmitCall{Device: "desk", Call: bash("b1", "s1"), SessionEpoch: epoch, ToolUseId: "tu"}), circusv1.CallUpdate_Rejected_CODE_SESSION_STOPPED)
+	wantCallRejected(t, submit(t, c, &circusv1.SubmitCall{Device: "desk", Call: bash("b1", "s1"), SessionEpoch: epoch, ToolUseId: "tu"}), circusv1.CallUpdate_Rejected_CODE_SESSION_READ_ONLY)
 }
 
 // TestUnpersistedCallCap: 1024 calls not yet persisted refuse the next one

@@ -380,15 +380,15 @@ func testSessionApprovals(t *testing.T, b Backend) {
 		[]any{len(ids), slices.Contains(ids, "p-more"), slices.Contains(ids, "p1"), slices.Contains(ids, "g-extra")},
 		[]any{store.MaxSessionGrants, false, true, true})
 
-	// A stopped session takes no new approvals or resolutions.
+	// A read-only session takes no new approvals or resolutions.
 	_, err = s.RequestApproval(ctx, fence, newApproval("q1", "q"))
 	must(t, err)
-	_, _, _, err = s.StopSession(ctx, "s1", t0+200, "")
+	err = MakeReadOnly(ctx, s, "s1", t0+200)
 	must(t, err)
 	_, err = s.RequestApproval(ctx, fence, newApproval("q2", "q2"))
-	mustIs(t, err, store.ErrStopped)
+	mustIs(t, err, store.ErrReadOnly)
 	_, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "q1", At: t0 + 201})
-	mustIs(t, err, store.ErrStopped)
+	mustIs(t, err, store.ErrReadOnly)
 }
 
 // testSessionAdmit: admission checks the fence, the session state and the
@@ -444,7 +444,7 @@ func testSessionAdmit(t *testing.T, b Backend) {
 	must(t, resubmit(fence))
 	mustEqual(t, "resubmitted", getCall(t, s, "lostc").State, store.CallAccepted)
 
-	// Broken and stopped sessions admit nothing.
+	// Broken and read-only sessions admit nothing.
 	report(t, s, fence, store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, TranscriptIncomplete: true})
 	mustIs(t, s.AdmitSessionCall(ctx, fence, "new", 100), store.ErrBroken)
 	sess, repaired, err := s.TranscriptRepaired(ctx, fence)
@@ -452,9 +452,9 @@ func testSessionAdmit(t *testing.T, b Backend) {
 	mustEqual(t, "repaired", sess.State, store.SessionIdle)
 	mustEqual(t, "repaired reported", repaired, true)
 	must(t, s.AdmitSessionCall(ctx, fence, "new", 100))
-	_, _, _, err = s.StopSession(ctx, "s1", t0+3, "")
+	err = MakeReadOnly(ctx, s, "s1", t0+3)
 	must(t, err)
-	mustIs(t, s.AdmitSessionCall(ctx, fence, "new", 100), store.ErrStopped)
+	mustIs(t, s.AdmitSessionCall(ctx, fence, "new", 100), store.ErrReadOnly)
 }
 
 // testSessionDelete: each precondition alone, the chunked delete of a
@@ -487,8 +487,8 @@ func testSessionDelete(t *testing.T, b Backend) {
 	appendEntries(t, s, keep, "", 1, entry("k", `{"keep":1}`))
 	sessionCall(t, s, f, "keep-call", "keep", store.CallCompleted)
 
-	mustIs(t, s.DeleteSession(ctx, "s1", t0+2), store.ErrSessionActive) // not stopped
-	_, _, _, err = s.StopSession(ctx, "s1", t0+2, "")
+	mustIs(t, s.DeleteSession(ctx, "s1", t0+2), store.ErrSessionActive) // unmarked
+	err = s.MarkSessionDeleting(ctx, "s1", t0+2)
 	must(t, err)
 	if !transition(t, s, "c1", expect(store.CallDispatched), store.CallCompleted, store.CallPatch{FinishedAt: t0 + 2}) {
 		t.Fatal("complete c1")
@@ -501,6 +501,7 @@ func testSessionDelete(t *testing.T, b Backend) {
 	if !transition(t, s, "c-unknown", expect(store.CallUnknown), store.CallLost, store.CallPatch{FinishedAt: t0 + 3}) {
 		t.Fatal("lose c-unknown")
 	}
+	// The running device job does not block removal.
 	// Inside a Tx it would hold the store for the whole delete.
 	mustIs(t, s.Tx(ctx, func(ctx context.Context, tx store.Ops) error { return tx.DeleteSession(ctx, "s1", t0+4) }), store.ErrInvalid)
 	must(t, s.DeleteSession(ctx, "s1", t0+4))
@@ -521,14 +522,19 @@ func testSessionDelete(t *testing.T, b Backend) {
 	jobs, err := s.ListJobs(ctx, store.JobFilter{SessionID: "s1", Limit: 10})
 	must(t, err)
 	mustEqual(t, "rows left", []int{len(turns), len(approvals), len(calls)}, []int{0, 0, 0})
-	// The running device job stays until it ends; the ended one is gone.
-	mustEqual(t, "device jobs left", []any{len(jobs), jobs[0].JobID}, []any{1, "j1"})
+	mustEqual(t, "device jobs removed", len(jobs), 0)
 	u, err := s.GetUser(ctx, "u1")
 	must(t, err)
 	mustEqual(t, "user bytes", u.TranscriptBytes, store.TranscriptCharge(entry("k", `{"keep":1}`)))
-	// The other session is untouched; a new session may reuse the ids,
-	// and finds nothing of the old one.
+	// The other session is untouched. After its tombstone expires, a
+	// new fixture using the same ID finds nothing of the deleted session.
 	mustEqual(t, "other call", getCall(t, s, "keep-call").SessionID, "keep")
+	owner, err := s.DeletedSessionOwner(ctx, "s1")
+	must(t, err)
+	mustEqual(t, "tombstone owner", owner, "u1")
+	pruned, err := s.PruneDeletedSessions(ctx, t0+5, 10)
+	must(t, err)
+	mustEqual(t, "pruned tombstones", pruned, 1)
 	createSession(t, s, f, "s1")
 	fresh := acquire(t, s, "s1", "w1", "b1", t0+5)
 	snap := snapSession(t, s, fresh)
@@ -536,6 +542,13 @@ func testSessionDelete(t *testing.T, b Backend) {
 		len(snap.Records.Files), len(snap.Records.Jobs), len(snap.Records.Grants), len(snap.Events.Events)}, []int{0, 0, 0, 0, 0, 0, 0, 0})
 	mustEqual(t, "epoch starts over", fresh.Epoch, int64(1))
 	mustIs(t, s.DeleteSession(ctx, "ghost", t0), store.ErrNotFound)
+}
+
+func endDeletionTestJob(t *testing.T, s store.Store) {
+	t.Helper()
+	_, err := s.PutJob(t.Context(), store.Job{DeviceID: "d1", BootID: "b1", JobID: "j1",
+		UserID: "u1", SessionID: "s1", State: store.JobKilled, LastSeq: 2})
+	must(t, err)
 }
 
 // testSessionUnitAtomic: a session method that fails after some of its
@@ -613,11 +626,10 @@ func testSessionCallsAndJobsByOwner(t *testing.T, b Backend) {
 			BootID: "boot", JobID: "ended", SessionID: "s", State: store.JobExited, LastSeq: 1})
 		must(t, err)
 	}
-	_, _, _, err = s.StopSession(ctx, "s", t0+1, "test")
+	err = s.MarkSessionDeleting(ctx, "s", t0+1)
 	must(t, err)
 	_, err = s.ReleaseLease(ctx, at(fence, t0+1))
 	must(t, err)
-	must(t, s.CheckSessionDeletable(ctx, "s", t0+1))
 	must(t, s.DeleteSession(ctx, "s", t0+1))
 	_, err = s.GetCall(ctx, "mine")
 	mustIs(t, err, store.ErrNotFound)

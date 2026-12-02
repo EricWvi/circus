@@ -11,24 +11,15 @@ const urgency: Record<SessionState, number> = {
   failed: 4,
   interrupted: 5,
   idle: 6,
-  stopped: 7,
+  read_only: 6,
 }
 
-/** Sessions that appear in the sidebar tree; stopped ones live on the project page. */
-export function isVisibleInTree(session: { state: SessionState }): boolean {
-  return session.state !== "stopped"
-}
-
-/**
- * The most urgent state among the visible sessions, or undefined when the
- * project has no visible sessions.
- */
+/** The most urgent state among the sessions, or undefined when there are none. */
 export function rollupState(
   sessions: readonly { state: SessionState }[],
 ): SessionState | undefined {
   let best: SessionState | undefined
   for (const { state } of sessions) {
-    if (!isVisibleInTree({ state })) continue
     if (best === undefined || urgency[state] < urgency[best]) best = state
   }
   return best

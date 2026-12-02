@@ -412,7 +412,7 @@ describe("background task output", () => {
       await h.start();
       await advanceUntil(() => outputs(h).length === 1 && ended(h).length === 1, "an output");
       let done = false;
-      h.runner.stop();
+      h.runner.release();
       void h.done.then(() => { done = true; });
       await advanceUntil(() => done, "the release");
       const reads = h.query.outputReads.length;
@@ -558,7 +558,7 @@ describe("stopping background tasks", () => {
       expect(h.query.stopped).toEqual([]);
       release.resolve();
       await waitFor(() => h.query.stopped.includes(TASK), "stop after SDK consumption");
-    } finally { release.resolve(); h.runner.stop(); await h.done; }
+    } finally { release.resolve(); h.runner.release(); await h.done; }
   });
 
   test("a task already asked to stop is not stopped again; a failed stopTask is logged, its note stands, and a retry pushes none", async () => {
@@ -643,7 +643,7 @@ describe("stopping background tasks", () => {
     await waitFor(() => held, "the stops read");
     // The session starts to end; its close waits on the task's last read, the query still open.
     ending = true;
-    h.runner.stop();
+    h.runner.release();
     await h.query.until(() => h.query.outputReading > 0, "the close's read");
     gate.resolve();
     await waitFor(() => h.link.ops("getState").length > 0, "the read answered");
@@ -894,13 +894,13 @@ describe("tasks killed with the session's CLI", () => {
     const h = harness([first], (q) => { q.taskOutput = () => out("BG\n"); });
     await h.start();
     await waitFor(() => ended(h).length === 1 && h.link.bgtasks.has(TASK), "first turn");
-    h.link.stopped = true;
-    h.runner.nudge([Reason.STOP], 0n);
+    h.link.readOnly = true;
+    h.runner.nudge([Reason.RELEASE], 0n);
     expect(await h.done).toBe("released");
     const ends = closedEnds(h);
     expect(ends.map((e) => e.payload)).toEqual([{
       type: "system", subtype: "task_notification", uuid: expect.any(String), session_id: h.link.claudeSessionId, task_id: TASK,
-      tool_use_id: TOOL_USE, status: "stopped", reason: "session_stopped", summary: 'Background command "Background" was stopped',
+      tool_use_id: TOOL_USE, status: "stopped", reason: "session_released", summary: 'Background command "Background" was stopped',
       // Known from the Bash tool_result, and the CLI's run_id from task_started.
       output_file: `/work/tmp/claude-UID/-work-project/${h.link.claudeSessionId}/tasks/${TASK}.output`, run_id: "0mwqn7gag-2c9046ee",
       circus_output: out("BG\n"),
@@ -951,8 +951,8 @@ describe("tasks killed with the session's CLI", () => {
     h.link.addInput({ inputId: INPUT1, text: "go" });
     await h.start();
     await waitFor(() => ended(h).length === 1 && h.link.bgtasks.has(TASK) && h.link.bgtasks.has("third"), "two tasks running");
-    h.link.stopped = true;
-    h.runner.stop();
+    h.link.readOnly = true;
+    h.runner.release();
     await waitFor(() => h.query.outputReading > 0, "the close's reads");
     // While the close reads: "second" starts, then TASK ends by itself
     // (its end shares the close's read of it).
@@ -967,8 +967,8 @@ describe("tasks killed with the session's CLI", () => {
     expect(ends).toEqual(expect.arrayContaining([
       // Its end awaited the close's read, then read once more.
       [TASK, "completed", null, `${TASK} tail`],
-      ["third", "stopped", "session_stopped", "third tail"],
-      ["second", "stopped", "session_stopped", null],
+      ["third", "stopped", "session_released", "third tail"],
+      ["second", "stopped", "session_released", null],
     ]));
   });
 

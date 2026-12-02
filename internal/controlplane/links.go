@@ -66,15 +66,19 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 	// the service's turn ends reach it through this variable.
 	var snapshots *ledgersnaps.Manager
 	svc, err = sessions.New(sessions.Config{Store: s.st, Bus: bus, InstanceID: s.instanceID, Clock: clk, Logger: s.logger,
-		StopJobs: r.StopSessionJobs, Online: s.onlineDevices, MaxMessageBytes: c.MaxMessageBytes, Secrets: s.secrets,
+		StopJobs: r.StopSessionJobs, MaxSessionTranscriptBytes: c.MaxSessionTranscriptBytes, MaxUserTranscriptBytes: c.MaxUserTranscriptBytes,
+		SnapshotsRemoved: func() {
+			if snapshots != nil {
+				snapshots.RemoveSnapshots()
+			}
+		},
+		RemoveProject: s.removeDeletingProject,
+		Online:        s.onlineDevices, MaxMessageBytes: c.MaxMessageBytes, Secrets: s.secrets,
 		LedgerDue: func(ctx context.Context, sessionID string) {
 			if snapshots != nil {
 				snapshots.Due(ctx, sessionID)
 			}
 		}})
-	if err == nil {
-		err = svc.Start(ctx)
-	}
 	if err != nil {
 		_ = r.Close(ctx)
 		return err
@@ -127,6 +131,12 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 				return online
 			}, Slots: s.ledgerSlots, Bus: bus, Waker: svc, Logger: s.logger, MaxMessageBytes: c.MaxMessageBytes})
 		s.snapshots = snapshots
+	}
+	if err := svc.Start(ctx); err != nil {
+		_ = g.Shutdown(ctx)
+		_ = svc.Close(ctx)
+		_ = r.Close(ctx)
+		return err
 	}
 	s.router = r
 	s.sessions, s.bus = svc, bus
@@ -287,4 +297,23 @@ func closeCallPlane(ctx context.Context, w shutdownWorker, g shutdownGateway, r 
 		}
 	}
 	return errors.Join(we, ge, re, te)
+}
+
+// removeDeletingProject keeps the workspace rows available until the RPC has
+// joined its directory removals. After a restart no RPC holds that pause.
+func (s *Server) removeDeletingProject(ctx context.Context, p store.Project, now int64) error {
+	if s.workspaces.ProjectPaused(p.ID) {
+		return nil
+	}
+	if s.ledger != nil {
+		done := s.ledger.Deleting(p.ID)
+		defer done()
+	}
+	if err := s.st.DeleteProject(ctx, p.UserID, p.ID, now); err != nil {
+		return err
+	}
+	if s.ledger != nil {
+		return s.ledger.Remove(ctx, p.ID)
+	}
+	return nil
 }

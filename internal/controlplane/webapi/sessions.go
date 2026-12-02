@@ -30,10 +30,6 @@ const (
 	maxSessionPage     = 1000
 	// approvalGrantLifetime is how long the grant of an approval lasts.
 	approvalGrantLifetime = 10 * time.Minute
-	// stopReason is the reason StopSession records for a user's stop.
-	stopReason = "USER"
-	// stopJobsTimeout bounds the stop of a stopped session's device jobs.
-	stopJobsTimeout = 5 * time.Second
 )
 
 // approvalMsgPrefix starts the client message id of the input an approval
@@ -44,15 +40,8 @@ const approvalMsgPrefix = "approval:"
 var (
 	errSessionNotFound  = errors.New("session not found")
 	errApprovalNotFound = errors.New("approval not found")
-	errSessionStopped   = errors.New("the session is stopped")
+	errSessionReadOnly  = errors.New("the session is read-only")
 )
-
-// JobStopper stops the background device jobs of a session
-// (calls.Router.StopSessionJobs). It returns once the stop is admitted to
-// the devices' links; an offline device's jobs are not reached.
-type JobStopper interface {
-	StopSessionJobs(ctx context.Context, userID, sessionID string) error
-}
 
 // sessionIDArg checks a request's session id. An empty one is NOT_FOUND
 // like any other unknown id.
@@ -94,8 +83,8 @@ func (s *Service) sessionError(ctx context.Context, op string, err error) error 
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return connect.NewError(connect.CodeNotFound, errSessionNotFound)
-	case errors.Is(err, store.ErrStopped):
-		return connect.NewError(connect.CodeFailedPrecondition, errSessionStopped)
+	case errors.Is(err, store.ErrReadOnly):
+		return connect.NewError(connect.CodeFailedPrecondition, errSessionReadOnly)
 	}
 	return s.internal(ctx, op, err)
 }
@@ -108,8 +97,8 @@ func protoState(st store.SessionState) circusv1.Session_State {
 		return circusv1.Session_STATE_QUEUED
 	case store.SessionRunning:
 		return circusv1.Session_STATE_RUNNING
-	case store.SessionStopped:
-		return circusv1.Session_STATE_STOPPED
+	case store.SessionReadOnly:
+		return circusv1.Session_STATE_READ_ONLY
 	case store.SessionBroken:
 		return circusv1.Session_STATE_BROKEN
 	}
@@ -162,7 +151,7 @@ func (d *deviceNames) name(ctx context.Context, id string) (string, error) {
 func (s *Service) listSession(sess store.Session) *circusv1.Session {
 	out := &circusv1.Session{
 		SessionId: sess.ID, State: protoState(sess.State), LastTurnOutcome: protoOutcome(sess.LastTurnOutcome),
-		TurnCount: uint64(max(sess.TurnCount, 0)), CreatedAtUnixMs: sess.CreatedAt, StoppedAtUnixMs: sess.StoppedAt,
+		TurnCount: uint64(max(sess.TurnCount, 0)), CreatedAtUnixMs: sess.CreatedAt,
 		ViewTruncated: sess.ViewTruncated, PinnedWorkerId: sess.PinnedWorkerID, ProjectId: sess.ProjectID,
 		Title: sess.Title, LastActivityAtUnixMs: sess.LastActivityAt, PendingApprovalCount: sess.PendingApprovalCount,
 		WorkerDisconnectedAtUnixMs: s.scheduler.WorkerDisconnectedAt(sess.ID),
@@ -328,9 +317,6 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			return err
 		case !errors.Is(err, store.ErrNotFound):
 			return err
-		}
-		if s.removingWorkspaces(p.UserID, p.ID) {
-			return connect.NewError(connect.CodeFailedPrecondition, errors.New("the project is being deleted"))
 		}
 		if len(p.Locations) == 0 {
 			return fieldError(connect.CodeFailedPrecondition, "location_index", "the project has no locations")
@@ -1034,55 +1020,6 @@ func (s *Service) Interrupt(ctx context.Context, req *connect.Request[circusv1.I
 	return connect.NewResponse(&circusv1.InterruptResponse{}), nil
 }
 
-func (s *Service) StopSession(ctx context.Context, req *connect.Request[circusv1.StopSessionRequest]) (*connect.Response[circusv1.StopSessionResponse], error) {
-	u, err := user(ctx)
-	if err != nil {
-		return nil, err
-	}
-	id := req.Msg.GetSessionId()
-	if err := sessionIDArg(id); err != nil {
-		return nil, err
-	}
-	var changed bool
-	var sess store.Session
-	var seq int64
-	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		now := s.now().UnixMilli()
-		if _, err := ownSession(ctx, tx, u, id, now); err != nil {
-			return err
-		}
-		sess, _, changed, err = tx.StopSession(ctx, id, now, stopReason)
-		if err != nil || !changed {
-			return err
-		}
-		seq, err = sessions.AppendStopEvent(ctx, tx, id, sessions.StopReasonUser, now, store.DefaultMaxViewBytes)
-		return err
-	})
-	if err != nil {
-		return nil, s.sessionError(ctx, "stop session", err)
-	}
-	if changed {
-		s.bus.Durable(id, uint64(seq))
-		s.waker.Wake(id, circusv1.WorkerEvent_Nudge_REASON_STOP)
-		if s.snapshots != nil {
-			// A turn the stop ended leaves the snapshot due for a collection.
-			s.snapshots.Kick(id)
-		}
-	}
-	// Repeated on every StopSession, so a retry reaches jobs whose device
-	// was offline the first time.
-	jobsCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopJobsTimeout)
-	defer cancel()
-	jobsErr := s.jobs.StopSessionJobs(jobsCtx, sess.UserID, id)
-	if changed {
-		s.logger.LogAttrs(ctx, slog.LevelInfo, "session stopped", slog.String("session_id", id), slog.String("reason", sessions.StopReasonUser))
-	}
-	if jobsErr != nil {
-		s.logger.WarnContext(ctx, "stopping session jobs failed", "session_id", id, "error", jobsErr)
-	}
-	return connect.NewResponse(&circusv1.StopSessionResponse{}), nil
-}
-
 func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circusv1.DeleteSessionRequest]) (*connect.Response[circusv1.DeleteSessionResponse], error) {
 	u, err := user(ctx)
 	if err != nil {
@@ -1092,18 +1029,26 @@ func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circus
 	if err := sessionIDArg(id); err != nil {
 		return nil, err
 	}
-	// DeleteSession runs its own chunked transactions, so the check is a
-	// separate read; a session never changes project, so it stays valid.
 	sess, err := ownSession(ctx, s.st, u, id, s.now().UnixMilli())
 	if err != nil {
 		return nil, s.sessionError(ctx, "delete session", err)
 	}
-	del := func(ctx context.Context) error { return s.st.DeleteSession(ctx, id, s.now().UnixMilli()) }
+	discard := req.Msg.GetDiscardLedgerChanges()
+	mark := func(ctx context.Context) error {
+		return s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+			now := s.now().UnixMilli()
+			if !discard {
+				if err := ledgersnaps.CheckRecordedDeletion(ctx, tx, id, now); err != nil {
+					return err
+				}
+			}
+			return tx.MarkSessionDeleting(ctx, id, now)
+		})
+	}
 	if s.snapshots != nil {
-		check := func(ctx context.Context) error { return s.st.CheckSessionDeletable(ctx, id, s.now().UnixMilli()) }
-		err = s.snapshots.DeleteSession(ctx, sess, req.Msg.GetDiscardLedgerChanges(), check, del)
+		err = s.snapshots.MarkSessionDeleting(ctx, sess.ID, discard, mark)
 	} else {
-		err = del(ctx)
+		err = mark(ctx)
 	}
 	var refusal *ledgersnaps.Refusal
 	var repair *ledger.RepairError
@@ -1112,14 +1057,17 @@ func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circus
 		return nil, refusalError(refusal)
 	case errors.As(err, &repair):
 		return nil, repairRefusal(repair)
-	case errors.Is(err, store.ErrSessionActive) && ctx.Err() == nil:
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the session is not stopped or is still busy"))
 	case err != nil:
 		return nil, s.sessionError(ctx, "delete session", err)
 	}
-	s.bus.Deleted(id)
-	s.logger.LogAttrs(ctx, slog.LevelInfo, "session deleted", slog.String("session_id", id))
+	s.sessionDeleting(id)
+	s.logger.LogAttrs(ctx, slog.LevelInfo, "session marked deleting", slog.String("session_id", id))
 	return connect.NewResponse(&circusv1.DeleteSessionResponse{}), nil
+}
+
+func (s *Service) sessionDeleting(id string) {
+	s.bus.Deleted(id)
+	s.waker.Wake(id, circusv1.WorkerEvent_Nudge_REASON_RELEASE)
 }
 
 func (s *Service) RecoverSession(ctx context.Context, req *connect.Request[circusv1.RecoverSessionRequest]) (*connect.Response[circusv1.RecoverSessionResponse], error) {
@@ -1180,10 +1128,8 @@ var errBgTaskNotFound = errors.New("background task not found")
 // StopBackgroundTask records the user's request to stop one running
 // background task of the session and nudges the holder (BGTASK_STOP), which
 // reads the requests with SECTION_BGTASK_STOPS. Repeats are harmless and
-// nudge again. A task runs only under the session's live lease, recorded
-// in its epoch, while the session is not stopped: one of a stopped or
-// released session, or of a lost holder, is NOT_FOUND (its CLI is gone,
-// and the view shows it ended or will at the next holder's loss notice).
+// nudge again. A running task belongs to the live lease's epoch of a
+// writable session. A missing session or task returns NOT_FOUND.
 func (s *Service) StopBackgroundTask(ctx context.Context, req *connect.Request[circusv1.StopBackgroundTaskRequest]) (*connect.Response[circusv1.StopBackgroundTaskResponse], error) {
 	u, err := user(ctx)
 	if err != nil {

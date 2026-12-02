@@ -315,7 +315,7 @@ describe("launch environment", () => {
     await h.start();
     await waitFor(() => asked === 1, "GetLaunchEnv in flight");
     if (how === "stop") {
-      h.runner.nudge([Reason.STOP], 0n);
+      h.runner.nudge([Reason.RELEASE], 0n);
       await waitFor(() => h.link.released.length === 1, "release");
     } else {
       h.runner.lose("revoked");
@@ -325,7 +325,7 @@ describe("launch environment", () => {
     expect(await h.done).toBe(how === "stop" ? "released" : "lost");
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(h.replay.instances).toHaveLength(0);
-    expect(h.link.released).toEqual(how === "stop" ? [ReleaseLease_Reason.STOPPED] : []);
+    expect(h.link.released).toEqual(how === "stop" ? [ReleaseLease_Reason.RELEASED] : []);
   });
 
   test("a release waits for the exit of a CLI another path is closing", async () => {
@@ -346,12 +346,12 @@ describe("launch environment", () => {
     await h.start();
     // The failed login's query is closed; its CLI is slow to exit.
     await waitFor(() => exits === 1, "the CLI exiting");
-    h.runner.nudge([Reason.STOP], 0n);
+    h.runner.nudge([Reason.RELEASE], 0n);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(order).toEqual([]);
     exit.resolve();
     expect(await h.done).toBe("released");
-    expect(order).toEqual(["exit 1 confirmed", "release STOPPED"]);
+    expect(order).toEqual(["exit 1 confirmed", "release RELEASED"]);
   });
 
   test("a CLI crash while an input is being taken ends the session with ERROR without another CLI", async () => {
@@ -444,14 +444,14 @@ describe("launch environment", () => {
     expect(h.link.released).toEqual([]);
   });
 
-  test("STOPPED: no CLI, release with STOPPED", async () => {
+  test("READ_ONLY: release without launching", async () => {
     const h = new Harness([text()]);
-    h.link.interceptors.push((call) => call.op.case === "getLaunchEnv" ? rejected(Code.STOPPED) : undefined);
+    h.link.interceptors.push((call) => call.op.case === "getLaunchEnv" ? rejected(Code.READ_ONLY) : undefined);
     h.link.addInput({ inputId: ID1, text: "hello" });
     await h.start();
     expect(await h.done).toBe("released");
     expect(h.replay.instances).toHaveLength(0);
-    expect(h.link.released).toEqual([ReleaseLease_Reason.STOPPED]);
+    expect(h.link.released).toEqual([ReleaseLease_Reason.RELEASED]);
   });
 
   test("a lost link is retried after readiness, then the CLI starts", async () => {

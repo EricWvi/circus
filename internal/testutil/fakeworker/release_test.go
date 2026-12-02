@@ -10,6 +10,7 @@ import (
 	"time"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 )
@@ -108,5 +109,66 @@ func TestReleaseIdleRequests(t *testing.T) {
 	defer f.mu.Unlock()
 	if f.releases[0] != pb.ReleaseLease_REASON_IDLE {
 		t.Fatalf("released with %v", f.releases[0])
+	}
+}
+
+// quotaTurnClock holds each quarter of a one-second stream until the
+// worker has seen the quota refusal.
+type quotaTurnClock struct {
+	clock.Real
+	stream <-chan time.Time
+}
+
+func (c quotaTurnClock) After(delay time.Duration) <-chan time.Time {
+	if delay == 250*time.Millisecond {
+		return c.stream
+	}
+	return c.Real.After(delay)
+}
+
+func TestStorageFullDuringTurnReleasesAfterEnded(t *testing.T) {
+	stream := make(chan time.Time)
+	f := &fakeLink{inputs: []*input{userInput("first", "/fake slow 1")}, hints: make(chan *pb.WorkerEvent, 1)}
+	server := httptest.NewServer(http.HandlerFunc(f.serve))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, Options{
+			Credential:  credfile.File{ControlPlaneURL: server.URL, Role: credfile.RoleWorker, PrincipalID: linkWorkerID, Token: "token"},
+			StreamDelay: time.Millisecond, Clock: quotaTurnClock{stream: stream}, Logger: slog.New(slog.DiscardHandler),
+		})
+	}()
+	defer func() {
+		cancel()
+		if err := wait.Recv(t, done); err != nil && !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	}()
+	wait.For(t, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.reports) == 1
+	})
+	f.mu.Lock()
+	f.storageFull = true
+	f.mu.Unlock()
+	f.hints <- inputNudge()
+	wait.For(t, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.refusedInputs != 0
+	})
+	close(stream)
+	wait.For(t, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.releases) != 0
+	})
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.reports) != 2 || f.reports[1].GetOutcome() != pb.TurnOutcome_TURN_OUTCOME_COMPLETED ||
+		len(f.releases) != 1 || f.releases[0] != pb.ReleaseLease_REASON_RELEASED {
+		t.Fatalf("reports = %v, release = %v", f.reports, f.releases)
 	}
 }

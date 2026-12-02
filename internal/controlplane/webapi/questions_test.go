@@ -139,27 +139,20 @@ func TestQuestionApprovals(t *testing.T) {
 			`"input_id":"`+inputs[0].InputID+`"}`,
 		`{"approval_id":"q2","kind":"question","state":"dismissed"}`)
 
-	// A stop ends the pending question, recorded before the stop itself;
-	// answering it then is refused. The tool approval that expired by time
-	// (swept) gets no event from the stop.
+	// Becoming read-only expires the pending question and refuses any
+	// further attempt to answer or dismiss it.
 	if exp, err := h.st.ExpireApprovals(ctx, h.clock.Load(), 10); err != nil || len(exp) != 1 || exp[0].ApprovalID != "ap1" {
 		t.Fatalf("swept %v, %v", exp, err)
 	}
-	if _, err := super.sessions.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: id})); err != nil {
-		t.Fatal(err)
-	}
+	h.makeReadOnly(t, id)
 	wantCode(t, resolve("q5", true, color, features), connect.CodeFailedPrecondition)
 	wantCode(t, resolve("q5", false), connect.CodeFailedPrecondition)
-	var tail []string
-	for _, e := range h.events(t, id) {
-		if e.Kind == "APPROVAL_RESOLVED" || e.Kind == "SESSION_STATE" {
-			tail = append(tail, e.Kind+" "+string(e.Payload))
-		}
+	q, err := h.st.GetApproval(ctx, "q5")
+	if err != nil || q.State != store.ApprovalExpired {
+		t.Fatalf("question after quota refusal = %+v, %v", q, err)
 	}
-	wantCalls(t, "stop events", tail[len(tail)-3:], `APPROVAL_RESOLVED {"approval_id":"q2","kind":"question","state":"dismissed"}`,
-		`APPROVAL_RESOLVED {"approval_id":"q5","kind":"question","state":"expired"}`, `SESSION_STATE {"state":"stopped","reason":"user"}`)
 	list, err = super.sessions.ListApprovals(ctx, connect.NewRequest(&circusv1.ListApprovalsRequest{SessionId: id}))
 	if err != nil || len(list.Msg.Approvals) != 0 {
-		t.Fatalf("list after the stop = %v, %v", list, err)
+		t.Fatalf("list after the quota refusal = %v, %v", list, err)
 	}
 }

@@ -99,18 +99,14 @@ func TestSendMessage(t *testing.T) {
 	_, err = super.send(t, id, "over", "one too many")
 	wantCode(t, err, connect.CodeResourceExhausted)
 
-	// A stopped session refuses new messages but still answers repeats.
-	if _, err := super.sessions.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: id})); err != nil {
-		t.Fatal(err)
-	}
+	// Read-only refuses both new messages and retries.
+	h.makeReadOnly(t, id)
 	h.waker.take()
-	_, err = super.send(t, id, "late", "after stop")
+	_, err = super.send(t, id, "late", "too late")
 	wantCode(t, err, connect.CodeFailedPrecondition)
-	again, err = super.send(t, id, "m1", "  Fix the build\nthen more")
-	if err != nil || again.InputId != first.InputId || again.EventSeq != 1 {
-		t.Fatalf("repeat after stop = %v, %v", again, err)
-	}
-	wantCalls(t, "wakes after stop", h.waker.take())
+	_, err = super.send(t, id, "m1", "  Fix the build\nthen more")
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	wantCalls(t, "read-only wakes nothing", h.waker.take())
 }
 
 func TestSendMessageFullView(t *testing.T) {
@@ -318,16 +314,14 @@ func TestApprovals(t *testing.T) {
 	if err != nil || len(list.Msg.Approvals) != 0 {
 		t.Fatalf("list after = %v, %v", list, err)
 	}
-	// A stopped session refuses resolutions.
+	// A read-only session refuses resolutions.
 	h.requestApproval(t, fence, "ap4", 600_000)
-	if _, err := super.sessions.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: id})); err != nil {
-		t.Fatal(err)
-	}
+	h.makeReadOnly(t, id)
 	wantCode(t, resolve("ap4", true), connect.CodeFailedPrecondition)
 	wantCode(t, resolve("nope", true), connect.CodeNotFound)
 }
 
-func TestInterruptStopDelete(t *testing.T) {
+func TestInterruptAndDelete(t *testing.T) {
 	h, super := newHarness(t)
 	ctx := t.Context()
 	_, sess := sessionSetup(t, h, super)
@@ -349,42 +343,23 @@ func TestInterruptStopDelete(t *testing.T) {
 	}
 
 	_, err := super.sessions.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: id}))
-	wantCode(t, err, connect.CodeFailedPrecondition)
-	stop := func() {
-		t.Helper()
-		if _, err := super.sessions.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: id})); err != nil {
-			t.Fatal(err)
-		}
+	if err != nil {
+		t.Fatal(err)
 	}
-	stop()
-	wantCalls(t, "stop wakes", h.waker.take(), id+":STOP")
-	wantCalls(t, "stop jobs", h.jobs.take(), h.owner.ID+":"+id)
-	h.jobs.err = errors.New("device offline")
-	stop() // idempotent; the job stop is retried and its failure only logged
-	wantCalls(t, "second stop wakes", h.waker.take())
-	wantCalls(t, "second stop jobs", h.jobs.take(), h.owner.ID+":"+id)
-	var stopEvents []string
-	for _, e := range h.events(t, id) {
-		if e.Kind == "SESSION_STATE" {
-			stopEvents = append(stopEvents, string(e.Payload))
-		}
-	}
-	wantCalls(t, "stop events", stopEvents, `{"state":"stopped","reason":"user"}`)
-	got := super.getSession(t, id)
-	if got.State != circusv1.Session_STATE_STOPPED || got.StoppedAtUnixMs == 0 {
-		t.Fatalf("after stop = %v", got)
-	}
-	// The holder still has its lease.
+	wantCalls(t, "delete wakes", h.waker.take(), id+":RELEASE")
+	_, err = super.sessions.GetSession(ctx, connect.NewRequest(&circusv1.GetSessionRequest{SessionId: id}))
+	wantCode(t, err, connect.CodeNotFound)
 	_, err = super.sessions.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: id}))
-	wantCode(t, err, connect.CodeFailedPrecondition)
+	wantCode(t, err, connect.CodeNotFound)
+	if err := h.st.DeleteSession(ctx, id, h.clock.Load()); !errors.Is(err, store.ErrSessionActive) {
+		t.Fatalf("removing a live lease = %v", err)
+	}
 	if _, err := h.st.ReleaseLease(ctx, fence); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := super.sessions.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: id})); err != nil {
+	if err := h.st.DeleteSession(ctx, id, h.clock.Load()); err != nil {
 		t.Fatal(err)
 	}
-	_, err = super.sessions.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: id}))
-	wantCode(t, err, connect.CodeNotFound)
 }
 
 // TestStopBackgroundTask: a stop request needs a recorded, running task of
@@ -428,13 +403,11 @@ func TestStopBackgroundTask(t *testing.T) {
 	}
 	wantCalls(t, "a repeat wakes again", h.waker.take(), id+":BGTASK_STOP")
 
-	// A stopped session's tasks are gone with its CLI, rows or not.
-	if _, err := super.sessions.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: id})); err != nil {
-		t.Fatal(err)
-	}
+	// A read-only session's tasks are gone with its CLI, rows or not.
+	h.makeReadOnly(t, id)
 	h.waker.take()
 	wantCode(t, stop(super, id, "t1"), connect.CodeNotFound)
-	wantCalls(t, "a stopped session wakes nothing", h.waker.take())
+	wantCalls(t, "a read-only session wakes nothing", h.waker.take())
 
 	if err := h.st.PatchSessionRecords(ctx, fence, store.RecordsPatch{BgTasksEnded: []string{"t1"}}); err != nil {
 		t.Fatal(err)
@@ -694,23 +667,6 @@ func TestSendMessageNowWhileIdle(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCalls(t, "wakes", h.waker.take(), sess.SessionId+":INPUT")
-}
-
-// TestStopEventInFullView: the stop event is a boundary, kept when the
-// view only stores boundaries.
-func TestStopEventInFullView(t *testing.T) {
-	h, super := newHarness(t)
-	_, sess := sessionSetup(t, h, super)
-	if _, err := h.st.AppendEvents(t.Context(), sess.SessionId, nil, []store.EventInput{{Kind: "ASSISTANT", Payload: []byte(`"x"`), At: h.clock.Load()}}, 1); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := super.sessions.StopSession(t.Context(), connect.NewRequest(&circusv1.StopSessionRequest{SessionId: sess.SessionId})); err != nil {
-		t.Fatal(err)
-	}
-	events := h.events(t, sess.SessionId)
-	if len(events) != 1 || events[0].Kind != "SESSION_STATE" {
-		t.Fatalf("events = %v", events)
-	}
 }
 
 type staleLocationStore struct {

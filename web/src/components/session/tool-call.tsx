@@ -120,11 +120,7 @@ function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask;
             )}
             {task.status === "lost" && <p className="text-xs text-muted-foreground">{t("session.bgtask.lost")}</p>}
             {task.withSession && (
-              <p className="text-xs text-muted-foreground">
-                {task.withSession === "released"
-                  ? t("session.bgtask.withSessionReleased")
-                  : t("session.bgtask.withSessionStopped")}
-              </p>
+              <p className="text-xs text-muted-foreground">{t("session.bgtask.withSessionReleased")}</p>
             )}
             {errorBlock}
           </>

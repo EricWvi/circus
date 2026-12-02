@@ -197,9 +197,6 @@ func TestCreateSessionReuseAfterDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := super.sessions.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: first.SessionId})); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := super.sessions.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: first.SessionId})); err != nil {
 		t.Fatal(err)
 	}

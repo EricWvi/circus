@@ -31,9 +31,8 @@ func plain(fn func(ctx context.Context) *circusv1.SessionReply) ReadFunc {
 }
 
 const (
-	maxUsageBytes   = 4 << 10
-	maxLoadBytes    = 8 << 20
-	maxJobStopCalls = 4
+	maxUsageBytes = 4 << 10
+	maxLoadBytes  = 8 << 20
 )
 
 // Handle serves one SessionRequest from the connection's receive loop.
@@ -162,7 +161,7 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 	// refusal (refuse).
 	var model string
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		sess, err := tx.GetSession(ctx, id, now)
+		sess, err := tx.GetSessionIncludingDeleting(ctx, id, now)
 		if err != nil {
 			return err
 		}
@@ -183,6 +182,12 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 			notOffered = true
 			return nil
 		}
+		req := store.LeaseRequest{SessionID: id, WorkerID: c.workerID, BootID: c.bootID, ConnID: c.id,
+			Now: now, ExpiresAt: now + LeaseLifetime.Milliseconds(), Fresh: fresh}
+		if sess.Deleting || sess.State == store.SessionReadOnly {
+			res, err = tx.AcquireLease(ctx, req)
+			return err
+		}
 		// Read in this transaction, so a session is never leased to a
 		// worker whose agent the user asked to uninstall meanwhile.
 		agents, err = tx.ListWorkerAgents(ctx, c.workerID)
@@ -196,9 +201,8 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 		// The store gates a new holder by the worker's provider for the
 		// agent (chosen, offering the model, under its cap); whether its
 		// secrets open is only known here, in the same transaction.
-		// Stopped and broken sessions go to the store, which releases a
-		// fresh holder's lease.
-		if a, _ := agents.Get(sess.Agent); a.ProviderID != "" && (fresh || !own) && sess.State.Refusal() == nil {
+		// The store releases a broken session's lease on fresh acquisition.
+		if a, _ := agents.Get(sess.Agent); a.ProviderID != "" && (fresh || !own) && sess.Refusal() == nil {
 			p, err := tx.GetProvider(ctx, sess.UserID, a.ProviderID, now)
 			if err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err
@@ -208,20 +212,28 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 				return nil
 			}
 		}
-		res, err = tx.AcquireLease(ctx, store.LeaseRequest{SessionID: id, WorkerID: c.workerID, BootID: c.bootID, ConnID: c.id,
-			Now: now, ExpiresAt: now + LeaseLifetime.Milliseconds(), Fresh: fresh})
+		if !own && sess.Refusal() == nil {
+			total, err := tx.UserTranscriptBytes(ctx, sess.UserID)
+			if err != nil {
+				return err
+			}
+			if total >= s.maxUserBytes {
+				return store.ErrStorageFull
+			}
+		}
+		res, err = tx.AcquireLease(ctx, req)
 		return err
 	})
 	if err == nil && res.Loss != nil {
-		// Released: a fresh acquisition by the holder of a stopped or
-		// broken session gave its own lease up. Otherwise the loss is the
+		// Released: a fresh acquisition by the holder of a read-only,
+		// deleting or broken session gave its own lease up. Otherwise the loss is the
 		// lease this acquisition replaced: an expired one (any worker with
 		// an Offer may take it over), or the live holder's own (a fresh
 		// acquisition takes a new epoch).
 		var reason string
 		switch {
-		case res.Released && errors.Is(res.Refusal, store.ErrStopped):
-			reason = endStopped
+		case res.Released && (errors.Is(res.Refusal, store.ErrReadOnly) || errors.Is(res.Refusal, store.ErrDeleting)):
+			reason = endReleased
 		case res.Released:
 			reason = endBroken
 		case res.Loss.Released.ExpiresAt <= now:
@@ -272,14 +284,12 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 		return rejected(circusv1.SessionReply_Rejected_CODE_NOT_OFFERED, "not a local session; this connection runs only local sessions"), nil
 	case noAgent:
 		return rejected(circusv1.SessionReply_Rejected_CODE_NOT_OFFERED, "the session's agent is not installed on this worker, or no longer wanted"), nil
-	case errors.Is(err, store.ErrStopped):
-		return rejected(circusv1.SessionReply_Rejected_CODE_STOPPED, "session stopped"), nil
 	case errors.Is(err, store.ErrBroken), errors.Is(err, store.ErrLeaseHeld):
 		return rejected(circusv1.SessionReply_Rejected_CODE_NOT_OFFERED, "session not available"), nil
 	case err != nil:
 		return s.failure(ctx, "acquire", err), nil
-	case res.Released && errors.Is(res.Refusal, store.ErrStopped):
-		return rejected(circusv1.SessionReply_Rejected_CODE_STOPPED, "session stopped; lease released"), nil
+	case res.Released && (errors.Is(res.Refusal, store.ErrReadOnly) || errors.Is(res.Refusal, store.ErrDeleting)):
+		return s.failure(ctx, "acquire", res.Refusal), nil
 	case res.Released:
 		return rejected(circusv1.SessionReply_Rejected_CODE_NOT_OFFERED, "session not available; lease released"), nil
 	}
@@ -349,7 +359,7 @@ func (c *Conn) Unwatched(rid uint64) {
 
 // delivered runs once the Lease reply of epoch is with the link: the reasons
 // the reply carried as of generation g (JOB in state.jobs, INTERRUPT in the
-// interrupt level, STOP in stopped) are cleared, INPUT and APPROVAL stay
+// interrupt level, RELEASE in read_only or deleting) are cleared, INPUT and APPROVAL stay
 // until TakeInputs, whatever is still pending is nudged (after the reply),
 // and the lease is extended from now on.
 func (s *Service) delivered(id string, tok, g uint64) {
@@ -365,7 +375,7 @@ func (s *Service) delivered(id string, tok, g uint64) {
 		s.unlock()
 		return
 	}
-	for _, v := range []reasonSet{reasonJob, reasonInterrupt, reasonStop} {
+	for _, v := range []reasonSet{reasonJob, reasonInterrupt, reasonRelease} {
 		if e.reasons&v != 0 && e.gen[bit(v)] <= g {
 			e.reasons &^= v
 		}
@@ -408,7 +418,7 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 		if err != nil {
 			return err
 		}
-		sess, err := tx.GetSession(ctx, id, f.Now)
+		sess, err := tx.GetSessionIncludingDeleting(ctx, id, f.Now)
 		if err != nil {
 			return err
 		}
@@ -480,7 +490,7 @@ func unavailableReason(unreadable bool, err error) circusv1.QueueReason {
 	return 0
 }
 
-// launchEnv is GetLaunchEnv: fenced, refused after a stop; otherwise the
+// launchEnv is GetLaunchEnv: fenced, refused while read-only or deleting; otherwise the
 // variables of the lease's provider, decrypted, when it still offers the
 // session's model and its secrets open. The reply holds secrets: nothing
 // of it is logged.
@@ -492,12 +502,15 @@ func (c *Conn) launchEnv(ctx context.Context, f store.Fence) *circusv1.SessionRe
 		if err != nil {
 			return err
 		}
-		sess, err := tx.GetSession(ctx, f.SessionID, f.Now)
+		sess, err := tx.GetSessionIncludingDeleting(ctx, f.SessionID, f.Now)
 		if err != nil {
 			return err
 		}
-		if sess.State == store.SessionStopped {
-			return store.ErrStopped
+		if sess.Deleting {
+			return store.ErrDeleting
+		}
+		if sess.State == store.SessionReadOnly {
+			return store.ErrReadOnly
 		}
 		if l.ProviderID == "" {
 			// Not reachable: every lease records its provider.
@@ -600,39 +613,42 @@ func (c *Conn) append(ctx context.Context, f store.Fence, r *circusv1.AppendTran
 		b.Entries[i] = store.TranscriptEntry{UUID: e.GetUuid(), JSON: []byte(e.GetJson())}
 	}
 	var res store.TranscriptAppended
-	var user string
 	var seq int64
+	var storageFilled bool
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		var err error
-		if res, err = tx.AppendTranscript(ctx, f, b, c.s.quota); err != nil || !res.Full {
+		res, err = tx.AppendTranscript(ctx, f, b, c.s.quota)
+		switch {
+		case err != nil:
 			return err
-		}
-		sess, err := tx.GetSession(ctx, f.SessionID, f.Now)
-		if err != nil {
-			return err
-		}
-		user = sess.UserID
-		if res.Stopped {
-			// The stop's view event, in the transaction of the stop.
-			seq, err = AppendStopEvent(ctx, tx, f.SessionID, StopReasonTranscriptFull, f.Now, c.s.cfg.MaxViewBytes)
+		case res.BecameReadOnly:
+			seq, err = appendReadOnly(ctx, tx, f.SessionID, f.Now, c.s.cfg.MaxViewBytes)
+		case res.AddedBytes > 0:
+			var total int64
+			total, err = tx.UserTranscriptBytes(ctx, c.userID)
+			storageFilled = total >= c.s.maxUserBytes && total-res.AddedBytes < c.s.maxUserBytes
 		}
 		return err
 	})
 	if err != nil {
 		return c.failed(ctx, f, "append", err)
 	}
+	if storageFilled {
+		c.s.mu.Lock()
+		c.s.scanUsers(c.userID)
+		c.s.unlock()
+	}
 	if res.Full {
-		// The follow-ups belong to the stop, once: a later refusal of an
-		// already stopped session only answers.
-		if res.Stopped {
+		if res.BecameReadOnly {
 			if seq > 0 {
 				c.s.cfg.Bus.Durable(f.SessionID, uint64(seq))
 			}
-			c.s.stopped(f.SessionID, user)
-			c.s.log.LogAttrs(ctx, slog.LevelInfo, "session stopped", slog.String("session_id", f.SessionID),
-				slog.String("reason", StopReasonTranscriptFull))
+			c.s.Wake(f.SessionID, circusv1.WorkerEvent_Nudge_REASON_RELEASE)
+			c.s.stopReadOnlyJobs(c.userID, f.SessionID)
+			c.s.log.LogAttrs(ctx, slog.LevelInfo, "session became read-only", slog.String("session_id", f.SessionID),
+				slog.String("reason", "transcript_full"))
 		}
-		return rejected(circusv1.SessionReply_Rejected_CODE_TRANSCRIPT_FULL, "transcript full; the session is stopped")
+		return rejected(circusv1.SessionReply_Rejected_CODE_TRANSCRIPT_FULL, "transcript full; the session is read-only")
 	}
 	if c.s.debug(ctx) {
 		n := 0
@@ -646,49 +662,26 @@ func (c *Conn) append(ctx context.Context, f store.Fence, r *circusv1.AppendTran
 	return ok(res.Deduplicated)
 }
 
-// stopped runs the follow-ups of a stop the worker link caused (the
-// transcript quota): Nudge STOP to the holder and stopping the session's
-// device jobs.
-func (s *Service) stopped(id, user string) {
-	s.mu.Lock()
-	if e := s.entries[id]; e != nil {
-		s.addReasons(e, reasonStop)
-		s.nudge(id, e)
-	}
-	s.unlock()
-	if s.cfg.StopJobs == nil || user == "" {
-		return
-	}
-	s.mu.Lock()
-	if s.closed {
-		s.unlock()
-		return
-	}
-	select {
-	case s.jobStops <- struct{}{}:
-	default:
-		s.unlock()
-		s.log.Warn("too many concurrent job stops; session jobs not stopped", "session_id", id)
-		return
-	}
-	s.jobs.Add(1)
-	s.unlock()
-	go func() {
-		defer s.jobs.Done()
-		defer func() { <-s.jobStops }()
-		ctx, cancel := context.WithTimeout(context.Background(), StoreTimeout)
-		defer cancel()
-		if err := s.cfg.StopJobs(ctx, user, id); err != nil {
-			s.log.Warn("stopping the jobs of a session stopped by its transcript quota failed", "session_id", id, "error", err)
-		}
-	}()
-}
-
 func (c *Conn) take(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 	g := c.s.generation()
 	var inputs []store.Input
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		var err error
+		if _, err := tx.CheckFence(ctx, f); err != nil {
+			return err
+		}
+		sess, err := tx.GetSessionIncludingDeleting(ctx, f.SessionID, f.Now)
+		if err != nil {
+			return err
+		}
+		if sess.Refusal() == nil {
+			total, err := tx.UserTranscriptBytes(ctx, sess.UserID)
+			if err != nil {
+				return err
+			}
+			if total >= c.s.maxUserBytes {
+				return store.ErrStorageFull
+			}
+		}
 		inputs, err = tx.TakeInputs(ctx, f)
 		return err
 	})
@@ -741,7 +734,7 @@ func (c *Conn) report(ctx context.Context, f store.Fence, r *circusv1.ReportTurn
 		if tr.Persisted, err = persisted(ctx, tx, f, r.GetPersisted()); err != nil {
 			return err
 		}
-		if before, err = tx.GetSession(ctx, f.SessionID, f.Now); err != nil {
+		if before, err = tx.GetSessionIncludingDeleting(ctx, f.SessionID, f.Now); err != nil {
 			return err
 		}
 		rep, err = tx.ReportTurn(ctx, f, tr)
@@ -790,7 +783,7 @@ func (c *Conn) patch(ctx context.Context, f store.Fence, r *circusv1.PatchSessio
 		if _, err := tx.CheckFence(ctx, f); err != nil {
 			return err
 		}
-		sess, err := tx.GetSession(ctx, f.SessionID, f.Now)
+		sess, err := tx.GetSessionIncludingDeleting(ctx, f.SessionID, f.Now)
 		if err != nil {
 			return err
 		}
@@ -845,7 +838,7 @@ func (c *Conn) getState(ctx context.Context, f store.Fence, r *circusv1.GetSessi
 		if err != nil {
 			return err
 		}
-		sess, err := tx.GetSession(ctx, f.SessionID, f.Now)
+		sess, err := tx.GetSessionIncludingDeleting(ctx, f.SessionID, f.Now)
 		if err != nil {
 			return err
 		}
@@ -967,7 +960,7 @@ func (c *Conn) requestApproval(ctx context.Context, f store.Fence, r *circusv1.R
 		if _, err := tx.CheckFence(ctx, f); err != nil {
 			return err
 		}
-		sess, err := tx.GetSession(ctx, f.SessionID, f.Now)
+		sess, err := tx.GetSessionIncludingDeleting(ctx, f.SessionID, f.Now)
 		if err != nil {
 			return err
 		}
@@ -1021,14 +1014,14 @@ func (c *Conn) consumeGrant(ctx context.Context, f store.Fence, r *circusv1.Cons
 		if _, err := tx.CheckFence(ctx, f); err != nil {
 			return err
 		}
-		sess, err := tx.GetSession(ctx, f.SessionID, f.Now)
+		sess, err := tx.GetSessionIncludingDeleting(ctx, f.SessionID, f.Now)
 		if err != nil {
 			return err
 		}
 		dev, err := newDevices(tx, sess.UserID).id(ctx, r.GetDevice())
 		if errors.Is(err, store.ErrNotFound) {
 			// No device of that name: no grant can match. The store's
-			// stop and broken refusals still apply.
+			// read-only, deletion and broken refusals still apply.
 			dev = "unknown-device"
 		} else if err != nil {
 			return err
@@ -1077,7 +1070,7 @@ func (c *Conn) Resume(ctx context.Context, r *circusv1.ResumeLeases) *circusv1.S
 	c.s.write(ctx, sum.recs)
 	c.s.log.LogAttrs(ctx, slog.LevelInfo, "leases resumed", slog.String("worker_id", c.workerID), slog.String("boot_id", c.bootID),
 		slog.String("conn_id", c.id), slog.String("result", sum.result), slog.Int("requested", len(r.GetLeases())),
-		slog.Int("resumed", sum.resumed), slog.Int("stopped", sum.stopped), slog.Int("fenced", sum.fenced),
+		slog.Int("resumed", sum.resumed), slog.Int("releasing", sum.releasing), slog.Int("fenced", sum.fenced),
 		slog.Int("not_found", sum.notFound), slog.Int("invalid", sum.invalid))
 	return reply
 }
@@ -1086,8 +1079,8 @@ func (c *Conn) Resume(ctx context.Context, r *circusv1.ResumeLeases) *circusv1.S
 // result is ok, rejected (refused as a whole) or failed (the store
 // transaction failed); the counts are per outcome.
 type resumeSummary struct {
-	result                                      string
-	resumed, stopped, fenced, notFound, invalid int
+	result                                        string
+	resumed, releasing, fenced, notFound, invalid int
 	// recs are the records of the critical section that binds the
 	// resumed leases.
 	recs []logRec
@@ -1161,7 +1154,7 @@ func (c *Conn) resume(ctx context.Context, r *circusv1.ResumeLeases, sum *resume
 			if localOnly {
 				resume = nil
 				for j, k := range keys {
-					sess, err := tx.GetSession(ctx, k.SessionID, now)
+					sess, err := tx.GetSessionIncludingDeleting(ctx, k.SessionID, now)
 					if errors.Is(err, store.ErrNotFound) {
 						res[j] = store.LeaseResumed{SessionID: k.SessionID, Err: err}
 						continue
@@ -1195,7 +1188,7 @@ func (c *Conn) resume(ctx context.Context, r *circusv1.ResumeLeases, sum *resume
 				j := idx[i]
 				res[j] = lr
 				if lr.Err == nil {
-					if sessions[j], err = tx.GetSession(ctx, lr.SessionID, now); err != nil {
+					if sessions[j], err = tx.GetSessionIncludingDeleting(ctx, lr.SessionID, now); err != nil {
 						return err
 					}
 				}
@@ -1215,12 +1208,12 @@ func (c *Conn) resume(ctx context.Context, r *circusv1.ResumeLeases, sum *resume
 		e := s.track(lr.SessionID, c.userID) // reserved, so present
 		switch {
 		case lr.Err == nil && e != nil:
-			o.Ok, o.Epoch, o.Stopped = true, uint64(lr.Lease.Epoch), lr.Stopped
+			o.Ok, o.Epoch, o.ReadOnly, o.Deleting = true, uint64(lr.Lease.Epoch), lr.ReadOnly, lr.Deleting
 			sess := sessions[j]
 			fresh := !e.known
 			sum.resumed++
-			if lr.Stopped {
-				sum.stopped++
+			if lr.ReadOnly || lr.Deleting {
+				sum.releasing++
 			}
 			s.bind(lr.SessionID, e, lr.Lease, c, true, "resumed")
 			e.known, e.pending, e.abandoned, e.token = true, false, false, 0
@@ -1236,8 +1229,8 @@ func (c *Conn) resume(ctx context.Context, r *circusv1.ResumeLeases, sum *resume
 					s.addReasons(e, reasonInterrupt)
 				}
 			}
-			if lr.Stopped {
-				s.addReasons(e, reasonStop)
+			if lr.ReadOnly || lr.Deleting {
+				s.addReasons(e, reasonRelease)
 			}
 			// Stop requests the holder may not have acted on (one read
 			// before a restart of this process, a hint lost with it): it

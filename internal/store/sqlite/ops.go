@@ -401,6 +401,12 @@ func (o *ops) DeleteIdentity(ctx context.Context, kind store.PrincipalKind, id s
 				return err
 			}
 		}
+		if kind == store.KindDevice {
+			if _, err := tx.exec(ctx, `UPDATE jobs SET state = 'lost', ended_at = COALESCE(ended_at, ?), updated_at = ?
+				WHERE device_id = ? AND state = 'running'`, at, at, id); err != nil {
+				return err
+			}
+		}
 		deleted = true
 		return nil
 	})
@@ -794,7 +800,9 @@ func (o *ops) PutJob(ctx context.Context, j store.Job) (bool, error) {
 	if j.DeviceID == "" || j.BootID == "" || j.JobID == "" || j.UserID == "" || !j.State.Valid() {
 		return false, invalid("job needs device, boot, job and user ids and a valid state")
 	}
-	n, err := o.exec(ctx, `INSERT INTO jobs (`+jobCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+	n, err := o.exec(ctx, `INSERT INTO jobs (`+jobCols+`)
+		SELECT ?,?,?,?,?,?,?,?,?,?,?,?
+		WHERE NOT EXISTS (SELECT 1 FROM devices WHERE id = ? AND deleted_at IS NOT NULL)
 		ON CONFLICT (device_id, boot_id, job_id) DO UPDATE SET
 			session_id = COALESCE(jobs.session_id, excluded.session_id),
 			call_id    = COALESCE(jobs.call_id, excluded.call_id),
@@ -806,7 +814,7 @@ func (o *ops) PutJob(ctx context.Context, j store.Job) (bool, error) {
 			updated_at = COALESCE(excluded.updated_at, jobs.updated_at)
 		WHERE excluded.last_seq > jobs.last_seq AND jobs.state = 'running'`,
 		j.DeviceID, j.BootID, j.JobID, j.UserID, nstr(j.SessionID), nstr(j.CallID), string(j.State),
-		nexit(j.ExitCode), j.LastSeq, nint(j.StartedAt), nint(j.EndedAt), nint(j.UpdatedAt))
+		nexit(j.ExitCode), j.LastSeq, nint(j.StartedAt), nint(j.EndedAt), nint(j.UpdatedAt), j.DeviceID)
 	return n > 0, err
 }
 

@@ -107,21 +107,21 @@ func (f *fixture) restart() {
 // (no daemon connected) on a SQLite store, with a fake clock for the
 // session service and the router.
 type fixture struct {
-	t       *testing.T
-	st      *sqlite.DB
-	clk     *clock.Fake
-	svc     *sessions.Service
-	bus     *bus
-	router  calls.Router
-	h       *workerlink.Handler
-	srv     *httptest.Server
-	user    store.User
-	device  store.Identity
-	workers []auth.Enrollment
-	stopped []string // StopJobs calls
-	boots   map[string]string
-	cfg     sessions.Config
-	mu      sync.Mutex
+	t        *testing.T
+	st       *sqlite.DB
+	clk      *clock.Fake
+	svc      *sessions.Service
+	bus      *bus
+	router   calls.Router
+	h        *workerlink.Handler
+	srv      *httptest.Server
+	user     store.User
+	device   store.Identity
+	workers  []auth.Enrollment
+	jobStops []string // StopJobs calls
+	boots    map[string]string
+	cfg      sessions.Config
+	mu       sync.Mutex
 	// links counts the worker link requests the server is serving.
 	links atomic.Int64
 }
@@ -178,7 +178,7 @@ func newFixtureWith(t *testing.T, withProvider bool, opts ...option) *fixture {
 		StopJobs: func(_ context.Context, _, id string) error {
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			f.stopped = append(f.stopped, id)
+			f.jobStops = append(f.jobStops, id)
 			return nil
 		},
 		Online: func(context.Context, string) (map[string]bool, error) { return map[string]bool{f.device.ID: true}, nil }}

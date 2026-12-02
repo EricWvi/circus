@@ -166,13 +166,13 @@ func TestSessionLogs(t *testing.T) {
 	}
 	logs.want(t, 1, "interrupt requested", "session_id", id, "level", "1")
 
-	for range 2 {
-		if _, err := super.sessions.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: id})); err != nil {
-			t.Fatal(err)
-		}
+	remove := connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: id})
+	if _, err := super.sessions.DeleteSession(ctx, remove); err != nil {
+		t.Fatal(err)
 	}
-	// Only the stop that changed the session is logged.
-	logs.want(t, 1, "session stopped", "session_id", id, "reason", "user")
+	_, err = super.sessions.DeleteSession(ctx, remove)
+	wantCode(t, err, connect.CodeNotFound)
+	logs.want(t, 1, "session marked deleting", "session_id", id)
 	if raw := logs.raw(); strings.Contains(raw, text) || strings.Contains(raw, display) {
 		t.Fatalf("message or approval text logged:\n%s", raw)
 	}

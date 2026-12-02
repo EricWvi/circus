@@ -221,7 +221,7 @@ func testInterruptSession(t *testing.T, b Backend) {
 	mustIs(t, err, store.ErrNotFound)
 }
 
-// stateRule is one method's answer on a stopped or broken session: nil
+// stateRule is one method's answer on a read-only or broken session: nil
 // when accepted, else the error.
 type stateRule struct {
 	name string
@@ -352,21 +352,21 @@ func ruleSession(t testing.TB, s store.Store, set func(store.Fence)) store.Fence
 	return at(fence, t0+10)
 }
 
-// testStoppedRules: a stopped session refuses new work and accepts the
+// testReadOnlyRules: a read-only session refuses new work and accepts the
 // holder's flush, reads and lease upkeep.
-func testStoppedRules(t *testing.T, b Backend) {
+func testReadOnlyRules(t *testing.T, b Backend) {
 	refused := map[string]bool{"SubmitInput": true, "TakeInputs": true, "RequestApproval": true, "ResolveApproval": true,
 		"ConsumeGrant": true, "AdmitSessionCall": true, "AcquireLease by another worker": true}
 	for _, rule := range stateRules {
 		t.Run(rule.name, func(t *testing.T) {
 			s, _ := open(t, b)
 			fence := ruleSession(t, s, func(f store.Fence) {
-				_, _, _, err := s.StopSession(t.Context(), "s1", t0+7, "user")
+				err := MakeReadOnly(t.Context(), s, "s1", t0+7)
 				must(t, err)
 			})
 			err := rule.call(t.Context(), s, fence)
 			if refused[rule.name] {
-				mustIs(t, err, store.ErrStopped)
+				mustIs(t, err, store.ErrReadOnly)
 			} else {
 				must(t, err)
 			}
@@ -375,12 +375,12 @@ func testStoppedRules(t *testing.T, b Backend) {
 	// ResumeLeases reports the stop.
 	s, _ := open(t, b)
 	fence := ruleSession(t, s, func(f store.Fence) {
-		_, _, _, err := s.StopSession(t.Context(), "s1", t0+7, "user")
+		err := MakeReadOnly(t.Context(), s, "s1", t0+7)
 		must(t, err)
 	})
 	res, err := s.ResumeLeases(t.Context(), "w1", "b1", "c9", []store.SessionEpoch{{SessionID: "s1", Epoch: fence.Epoch}}, t0+10, t0+10+ttl)
 	must(t, err)
-	mustEqual(t, "resumed stopped", []any{res[0].Err, res[0].Stopped, res[0].Lease.ConnID}, []any{error(nil), true, "c9"})
+	mustEqual(t, "resumed read-only", []any{res[0].Err, res[0].ReadOnly, res[0].Lease.ConnID}, []any{error(nil), true, "c9"})
 }
 
 // testBrokenRules: an ENDED with an incomplete transcript makes the session

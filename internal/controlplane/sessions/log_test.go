@@ -3,6 +3,7 @@ package sessions_test
 import (
 	"context"
 	"errors"
+	"github.com/EricWvi/circus/internal/store/storetest"
 	"log/slog"
 	"strings"
 	"sync"
@@ -123,11 +124,11 @@ func hasKey(r logRecord, key string) bool {
 	return ok
 }
 
-// TestSessionLogsStopAndBroken: an ENDED report with an incomplete
+// TestSessionLogsReadOnlyAndBroken: an ENDED report with an incomplete
 // transcript, a repair (and a repair that changes nothing), fresh
-// acquisitions that release the holder's own lease of a broken or stopped
-// session, and a transcript-quota stop.
-func TestSessionLogsStopAndBroken(t *testing.T) {
+// acquisitions that release the holder's own lease of a broken or read-only
+// session, and a transcript quota refusal.
+func TestSessionLogsReadOnlyAndBroken(t *testing.T) {
 	logs := newCapture(slog.LevelInfo)
 	f := newFixture(t, withLogger(logs))
 	c, _, epoch := held(t, f)
@@ -157,16 +158,16 @@ func TestSessionLogsStopAndBroken(t *testing.T) {
 
 	g := newFixture(t, withLogger(logs))
 	c, _, epoch = held(t, g)
-	_, _, _, err := g.st.StopSession(t.Context(), "s1", ms(g), "USER")
+	err := storetest.MakeReadOnly(t.Context(), g.st, "s1", ms(g))
 	must(t, err)
-	wantRejected(t, call(t, c, wc.Acquire("s1", true)), circusv1.SessionReply_Rejected_CODE_STOPPED)
-	logs.want(t, "lease ended", "session_id", "s1", "epoch", kv(epoch), "reason", "stopped")
+	wantRejected(t, call(t, c, wc.Acquire("s1", true)), circusv1.SessionReply_Rejected_CODE_READ_ONLY)
+	logs.want(t, "lease ended", "session_id", "s1", "epoch", kv(epoch), "reason", "released")
 
 	q := newFixture(t, withLogger(logs), func(cfg *sessions.Config) { cfg.MaxSessionTranscriptBytes = 64 })
 	c, _, epoch = held(t, q)
 	wantRejected(t, call(t, c, wc.Append("s1", epoch, "", 1, &circusv1.TranscriptEntry{Uuid: "u1", Json: `{"x":"` + strings.Repeat("y", 100) + `"}`})),
 		circusv1.SessionReply_Rejected_CODE_TRANSCRIPT_FULL)
-	logs.want(t, "session stopped", "session_id", "s1", "reason", "transcript_full")
+	logs.want(t, "session became read-only", "session_id", "s1", "reason", "transcript_full")
 }
 
 // releaseGate holds a committed ReleaseLease transaction back before the

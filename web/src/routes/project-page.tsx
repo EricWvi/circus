@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { BookOpenIcon, BotOffIcon, FolderIcon, SettingsIcon, WifiOffIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Trans, useTranslation } from "react-i18next"
-import { Link, Navigate, useNavigate, useParams } from "react-router"
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router"
 
 import { isApiError } from "@/api/errors"
 import { useCreateSession, useDevices, useProjects, useSessionList, useWorkers } from "@/api/hooks"
@@ -33,7 +33,7 @@ import { effectiveModel } from "@/lib/models"
 import { queueReasonText } from "@/lib/queue-reason"
 import { formatRelative } from "@/lib/time"
 import { sessionTitle } from "@/lib/title"
-import { ledgerPath, projectSettingsPath, sessionPath } from "@/lib/tree"
+import { ledgerPath, newSessionLocation, projectSettingsPath, sessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 import { projectDraftKey } from "@/state/composer-drafts"
 import { useOutbox } from "@/state/outbox-context"
@@ -64,8 +64,10 @@ function ProjectHome({ project }: { project: Project }) {
   const [permissionMode, setPermissionMode] = useState<PermissionMode>(DEFAULT_PERMISSION_MODE)
   // The chosen location, remembered by value: the project can change under
   // us (another tab removes or reorders locations), so the index is derived.
-  // -1 when no location can be used.
-  const [chosen, setChosen] = useState<Location | null>(null)
+  // -1 when no location can be used. A page opened for a new session in a
+  // given location (a read-only session's New session) starts with it.
+  const navigationState: unknown = useLocation().state
+  const [chosen, setChosen] = useState<Location | null>(() => newSessionLocation(navigationState))
   const locationIndex = pickLocation(project, chosen)
   const noLocation =
     locationIndex >= 0
@@ -435,32 +437,26 @@ function SessionList({ sessions, failed }: { sessions: SessionSummary[] | undefi
   const sorted = [...sessions].sort((a, b) => b.lastActivityAtUnixMs - a.lastActivityAtUnixMs)
   return (
     <ul className="flex flex-col">
-      {sorted.map((s) => {
-        const stopped = s.state === "stopped"
-        return (
-          <li key={s.sessionId}>
-            <Link
-              to={sessionPath(s)}
-              className={cn(
-                "flex min-w-0 items-center gap-3 rounded-md px-2 py-2 text-sm outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50",
-                stopped && "text-muted-foreground",
-              )}
+      {sorted.map((s) => (
+        <li key={s.sessionId}>
+          <Link
+            to={sessionPath(s)}
+            className="flex min-w-0 items-center gap-3 rounded-md px-2 py-2 text-sm outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50"
+          >
+            <span className="flex w-3 justify-center" title={stateTitle(s)}>
+              <StatusDot state={s.state} />
+            </span>
+            <span className="min-w-0 flex-1 truncate">{sessionTitle(s.title)}</span>
+            <WorkspaceMark workspace={s.workspace} state={s.state} />
+            <time
+              dateTime={new Date(s.lastActivityAtUnixMs).toISOString()}
+              className="w-14 shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums"
             >
-              <span className="flex w-3 justify-center" title={stateTitle(s)}>
-                <StatusDot state={s.state} />
-              </span>
-              <span className="min-w-0 flex-1 truncate">{sessionTitle(s.title)}</span>
-              <WorkspaceMark workspace={s.workspace} state={s.state} />
-              <time
-                dateTime={new Date(s.lastActivityAtUnixMs).toISOString()}
-                className="w-14 shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums"
-              >
-                {formatRelative(s.lastActivityAtUnixMs)}
-              </time>
-            </Link>
-          </li>
-        )
-      })}
+              {formatRelative(s.lastActivityAtUnixMs)}
+            </time>
+          </Link>
+        </li>
+      ))}
     </ul>
   )
 }

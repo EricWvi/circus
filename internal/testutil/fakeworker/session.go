@@ -20,7 +20,7 @@ import (
 type input = pb.SessionReply_Inputs_Input
 
 type hints struct {
-	inputs, jobs, stop bool
+	inputs, jobs, releaseRequired, deleting bool
 	// bgtaskStop: Nudge BGTASK_STOP; served between turns (stopBgTasks).
 	bgtaskStop bool
 	// release: a ReleaseIdle for the held epoch arrived.
@@ -44,7 +44,9 @@ type session struct {
 	// releases the lease if the session is idle on that pass.
 	releaseAsked bool
 
+	deleting, releaseBlocked                bool
 	released                                bool
+	turnRunning, storageFull                bool
 	sdkID, model, effort, device, cwd, root string
 	parent                                  string
 	usedTokens                              int
@@ -128,7 +130,7 @@ func (s *session) run() error {
 	defer s.shutdownLease()
 	r, err := s.request(wc.Acquire(s.id, true))
 	if rejected(err, pb.SessionReply_Rejected_CODE_NOT_OFFERED) || rejected(err, pb.SessionReply_Rejected_CODE_PROVIDER_FULL) ||
-		rejected(err, pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE) || errors.Is(err, errStopped) {
+		rejected(err, pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE) || errors.Is(err, errReleaseRequired) {
 		return nil
 	}
 	if err != nil {
@@ -141,7 +143,9 @@ func (s *session) run() error {
 	if s.w.opts.Acquired != nil {
 		s.w.opts.Acquired(s.id, lease.GetEpoch())
 	}
-	err = s.launch()
+	if err = releaseForState(lease.GetState()); err == nil {
+		err = s.launch()
+	}
 	if err == nil {
 		err = s.serve(lease)
 	}
@@ -155,8 +159,10 @@ func (s *session) run() error {
 
 	reason := pb.ReleaseLease_REASON_IDLE
 	switch {
-	case errors.Is(err, errStopped):
-		reason, err = pb.ReleaseLease_REASON_STOPPED, nil
+	case errors.Is(err, errReleaseRequired):
+		s.deleting = errors.Is(err, errDeleting)
+		s.releaseBlocked = !errors.Is(err, errStorageFull)
+		reason, err = pb.ReleaseLease_REASON_RELEASED, nil
 	case err != nil || s.broken:
 		reason = pb.ReleaseLease_REASON_ERROR
 	}
@@ -185,9 +191,12 @@ func (s *session) launch() error {
 }
 
 func (s *session) release(ctx context.Context, reason pb.ReleaseLease_Reason) error {
-	s.closeBgTasks(reason == pb.ReleaseLease_REASON_STOPPED)
-	// The turn has stopped and any tool watch has been joined before release.
-	flushErr := s.flushWith(ctx)
+	var flushErr error
+	if !s.deleting {
+		s.closeBgTasks(s.releaseBlocked)
+		// The turn has stopped and any tool watch has been joined before release.
+		flushErr = s.flushWith(ctx)
+	}
 	_, err := s.requestWith(ctx, wc.Release(s.id, s.epoch, reason))
 	if err == nil || errors.Is(err, errFenced) {
 		s.released = true
@@ -233,9 +242,6 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	s.interrupt = lease.GetState().GetInterruptTurnNo()
 	s.gap = lease.GetTranscriptGapTurnNo()
 	s.recovery = lease.GetRecovery()
-	if lease.GetState().GetStopped() {
-		return errStopped
-	}
 	if err := s.takeInputs(); err != nil {
 		return err
 	}
@@ -307,7 +313,14 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 }
 
 func (s *session) takeInputs() error {
+	if s.storageFull {
+		return nil
+	}
 	r, err := s.request(wc.TakeInputs(s.id, s.epoch))
+	if errors.Is(err, errStorageFull) && s.turnRunning {
+		s.storageFull = true
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -337,6 +350,16 @@ func (s *session) takeInputs() error {
 	return nil
 }
 
+func releaseForState(state *pb.SessionState) error {
+	switch {
+	case state.GetDeleting():
+		return errDeleting
+	case state.GetReadOnly():
+		return errReleaseRequired
+	}
+	return nil
+}
+
 func (s *session) serviceHints(t *turn) error {
 	if s.ctx.Err() != nil {
 		return context.Cause(s.ctx)
@@ -346,8 +369,11 @@ func (s *session) serviceHints(t *turn) error {
 	s.pending = hints{}
 	s.w.mu.Unlock()
 	s.interrupt = max(s.interrupt, h.interrupt)
-	if h.stop {
-		return errStopped
+	if h.deleting {
+		return errDeleting
+	}
+	if h.releaseRequired {
+		return errReleaseRequired
 	}
 	s.stopsWanted = s.stopsWanted || h.bgtaskStop
 	// Read by serve's idle pass only (see there).
@@ -363,8 +389,8 @@ func (s *session) serviceHints(t *turn) error {
 			return err
 		}
 		state := r.GetState().GetState()
-		if state.GetStopped() {
-			return errStopped
+		if err := releaseForState(state); err != nil {
+			return err
 		}
 		s.interrupt = max(s.interrupt, state.GetInterruptTurnNo())
 		s.setJobs(state.GetJobs())
@@ -428,6 +454,13 @@ func (s *session) manualCompactInput(in *input) bool {
 }
 
 func (s *session) runTurn() error {
+	// A notification or another turn under the same lease must pass the
+	// storage check again before it starts.
+	if s.localSeq > 0 || len(s.inputs) == 0 {
+		if err := s.takeInputs(); err != nil {
+			return err
+		}
+	}
 	origin := pb.TurnOrigin_TURN_ORIGIN_NOTIFICATION
 	originText := "notification"
 	var in *input
@@ -457,10 +490,15 @@ func (s *session) runTurn() error {
 	}
 	// TURN_STARTED is a worker-published boundary on the current wire.
 	s.queue(pb.SessionEvent_KIND_TURN_STARTED, turnStartedPayload(t.no, originText))
-	if err := s.workTurn(t, in); err != nil {
-		return s.finishTurn(t, err)
+	s.turnRunning = true
+	defer func() { s.turnRunning = false }()
+	if err := s.finishTurn(t, s.workTurn(t, in)); err != nil {
+		return err
 	}
-	return s.finishTurn(t, nil)
+	if s.storageFull {
+		return errStorageFull
+	}
+	return nil
 }
 
 func (s *session) workTurn(t *turn, in *input) error {
@@ -591,7 +629,7 @@ func (s *session) finishTurn(t *turn, workErr error) error {
 	incomplete := errors.Is(workErr, errMirror)
 	switch {
 	case workErr == nil:
-	case errors.Is(workErr, errStopped), errors.Is(workErr, errFenced), errors.Is(workErr, errCrash), s.ctx.Err() != nil:
+	case errors.Is(workErr, errReleaseRequired), errors.Is(workErr, errFenced), errors.Is(workErr, errCrash), s.ctx.Err() != nil:
 		return workErr
 	case errors.Is(workErr, errBroken):
 		s.broken = true

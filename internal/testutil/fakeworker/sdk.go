@@ -511,8 +511,7 @@ type knownTask struct{ outputFile, runID string }
 
 // endedTaskPayload is the task_notification the worker writes for a task it
 // ends itself: lost with its worker (worker_restart), or killed when the
-// session's CLI closed for a release (session_released) or a stop
-// (session_stopped).
+// query closed for a lease release (session_released).
 func endedTaskPayload(sessionID, id string, task *pb.PatchSessionState_BackgroundTask, summary, reason string, known knownTask) object {
 	payload := sdkTaskNotification(sessionID, id, task.GetTaskId(), task.GetToolUseId(), "stopped", summary, known.outputFile, known.runID).payload
 	payload["reason"] = reason

@@ -119,14 +119,14 @@ func TestWorkspaceBackgroundOnlyEvent(t *testing.T) {
 	w := f.setup("linux")
 	ctx := t.Context()
 	watchers := make(map[string]*sessions.Watcher)
-	for _, id := range []string{"one", "two", "stopped"} {
+	for _, id := range []string{"one", "two", "deleting"} {
 		_, err := f.st.CreateSession(ctx, store.Session{
 			ID: id, ClientRequestID: id, ClaudeSessionID: "sdk-" + id, UserID: w.UserID,
 			ProjectID: w.ProjectID, DefaultDeviceID: w.DeviceID, Workspace: true, CreatedAt: f.now(),
 		}, nil, 10)
 		check(t, err)
-		if id == "stopped" {
-			_, _, _, err = f.st.StopSession(ctx, id, f.now(), "user")
+		if id == "deleting" {
+			err = f.st.MarkSessionDeleting(ctx, id, f.now())
 			check(t, err)
 		}
 		watcher, err := f.bus.Watch(id, w.UserID)
@@ -177,10 +177,10 @@ func TestWorkspaceBackgroundOnlyEvent(t *testing.T) {
 		}
 	}
 	stop()
-	items, err := watchers["stopped"].Take()
+	items, err := watchers["deleting"].Take()
 	check(t, err)
 	if len(items) != 0 {
-		t.Fatalf("stopped session received workspace notices: %+v", items)
+		t.Fatalf("deleting session received workspace notices: %+v", items)
 	}
 }
 

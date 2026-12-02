@@ -962,8 +962,7 @@ that input, so it goes as soon as possible. The reason an integrator gives
 for a discard is quoted in the note as data (escaped, at most 300 bytes),
 marked as not an instruction. A note is written in the transaction that records
 what it tells, so it is given exactly when that is recorded, and it survives
-a worker's restart, a lost lease and a stopped session like the user's
-inputs. A held note is never dropped silently: past the bound its text is
+a worker's restart or a lost lease like the user's inputs. A held note is never dropped silently: past the bound its text is
 replaced, together with the other held notes', by the one summary note
 above, which carries none of their details. A session takes notes before
 the user's messages that arrived with them. On a lost lease, an input
@@ -1043,14 +1042,26 @@ held without a word. A file the daemon could not put back
 and the agent is told what to do with it. After an integrator discards a
 session's changeset the snapshot is written again from the view, between
 turns as well, and the agent told (`ledger_discarded`). Deleting a session
-whose changeset has changes, or whose collection is due, needs
-`discard_ledger_changes`; once the session is deleted the changeset is
-discarded (a periodic sweep, one page at a time from where the last one
-stopped, discards what a failure left open) and the snapshot removed from
-the device, when the device connects if it is offline (a removal waits at
-most 30 days). Deleting a project removes its sessions' snapshots the same
-way. A daemon without the ledger calls fails the snapshot for good: the
-session runs without a ledger even after the daemon is updated.
+needs `discard_ledger_changes` when it has unmerged Ledger changes or a
+collection is due. A READY snapshot with a running turn or held lease also
+requires confirmation because the worker may have written to it. The sweep
+discards open changesets and removes session Git refs after physical
+deletion. It removes device snapshots when the device is reachable, for up
+to 30 days. Deleting a project discards all its Ledger data. A daemon without
+the Ledger calls fails the snapshot for good, and the session runs without
+a Ledger even after the daemon is updated.
+
+Deleting a session hides it immediately, even during a turn. The worker
+interrupts the turn and gives back its lease. The control plane asks online
+devices to stop background jobs and removes the session after all calls
+are terminal and its lease ends. A device that reconnects with a running
+job for a deleted session is asked to stop it. Project deletion hides all
+its sessions, requests their job stops before removing workspace
+directories, and returns the outcome per device. Project names can be
+reused as soon as deletion is accepted. Session transcripts become
+read-only at the entry or session storage limit. Users whose transcripts
+reach the user-wide limit can finish running turns and queue more input.
+Queued turns start once deletion frees enough transcript storage.
 
 The snapshot's memory: a collection holds the device's result (8 MiB of
 contents, 4096 paths of up to 4 KiB with their hashes, 4096 reverted paths

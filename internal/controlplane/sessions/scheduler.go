@@ -19,7 +19,7 @@ import (
 type reasonSet uint8
 
 const allReasons = reasonSet(1<<circusv1.WorkerEvent_Nudge_REASON_INPUT | 1<<circusv1.WorkerEvent_Nudge_REASON_JOB |
-	1<<circusv1.WorkerEvent_Nudge_REASON_INTERRUPT | 1<<circusv1.WorkerEvent_Nudge_REASON_STOP |
+	1<<circusv1.WorkerEvent_Nudge_REASON_INTERRUPT | 1<<circusv1.WorkerEvent_Nudge_REASON_RELEASE |
 	1<<circusv1.WorkerEvent_Nudge_REASON_APPROVAL | 1<<circusv1.WorkerEvent_Nudge_REASON_BGTASK_STOP)
 
 func reasonsOf(rs ...circusv1.WorkerEvent_Nudge_Reason) reasonSet {
@@ -50,7 +50,7 @@ const (
 	reasonInput     = reasonSet(1 << circusv1.WorkerEvent_Nudge_REASON_INPUT)
 	reasonJob       = reasonSet(1 << circusv1.WorkerEvent_Nudge_REASON_JOB)
 	reasonInterrupt = reasonSet(1 << circusv1.WorkerEvent_Nudge_REASON_INTERRUPT)
-	reasonStop      = reasonSet(1 << circusv1.WorkerEvent_Nudge_REASON_STOP)
+	reasonRelease   = reasonSet(1 << circusv1.WorkerEvent_Nudge_REASON_RELEASE)
 	reasonApproval  = reasonSet(1 << circusv1.WorkerEvent_Nudge_REASON_APPROVAL)
 	// reasonBgtaskStop: the user asked to stop background tasks; it stays
 	// pending until the holder reads SECTION_BGTASK_STOPS.
@@ -588,6 +588,7 @@ func (s *Service) mayIdle(id string, epoch int64, started bool) {
 		return
 	}
 	s.wantReclaim(e.holder.provider)
+	s.nudge(id, e)
 }
 
 // ProvidersChanged tells the scheduler that user userID's providers or
@@ -824,6 +825,11 @@ func (s *Service) lost(l store.LeaseLoss, initiator *Conn, mayOffer bool, reason
 		if r, ok := leaseEnd(l, reason); ok {
 			recs = append(recs, r)
 		}
+		if reason == endExpired && l.Session.DeletionDeadline != 0 && l.Released.ExpiresAt == l.Session.DeletionDeadline {
+			recs = append(recs, logRec{level: slog.LevelWarn, msg: "revoking a deleting session lease after its grace period",
+				attrs: []slog.Attr{slog.String("session_id", l.Session.ID), slog.String("worker_id", l.Released.WorkerID),
+					slog.Int64("epoch", l.Released.Epoch)}})
+		}
 	}()
 	s.losses++
 	revoke := initiator == nil || initiator.id != l.Released.ConnID
@@ -892,7 +898,10 @@ func (s *Service) upkeep(ctx context.Context, now time.Time, alarm <-chan time.T
 			next = [3]time.Time{now.Add(SweepInterval), now.Add(ExtendInterval), now.Add(ScheduleInterval)}
 		}
 		if !now.Before(next[0]) {
-			s.expire(ctx)
+			at := now.UnixMilli()
+			if s.expire(ctx, at) {
+				s.sweepDeleting(ctx, at)
+			}
 			next[0] = now.Add(SweepInterval)
 		}
 		if !now.Before(next[1]) {
@@ -985,7 +994,7 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 		defer func() { s.write(ctx, recs) }()
 	}
 	var g gate
-	if !st.Lease.Live(now) && st.Session.State == store.SessionQueued && !st.Session.WorkspaceBlocked {
+	if !st.Lease.Live(now) && !st.Session.Deleting && st.Session.State == store.SessionQueued {
 		if g, err = s.gateOf(ctx, st.Session, now); err != nil {
 			if ctx.Err() == nil {
 				s.log.Warn("provider read failed; the fallback retries", "session_id", id, "error", err)
@@ -1042,8 +1051,8 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 		}
 		e.interrupt = st.Session.InterruptTurnNo
 		e.held = st.Session.WorkspaceBlocked
-		if st.Session.State == store.SessionStopped {
-			rs |= reasonStop
+		if st.Session.State == store.SessionReadOnly || st.Session.Deleting {
+			rs |= reasonRelease
 		}
 		s.addReasons(e, rs)
 		s.nudge(id, e)
@@ -1058,7 +1067,7 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 	if e != nil && e.holder != (holder{}) {
 		s.unbind(id, e, true, "no_live_lease")
 	}
-	if st.Session.State == store.SessionQueued && !st.Session.WorkspaceBlocked {
+	if !st.Session.Deleting && st.Session.State == store.SessionQueued && (g.storageFull || !st.Session.WorkspaceBlocked) {
 		s.offer(id, st.Session, g)
 		return
 	}
@@ -1125,6 +1134,7 @@ func (s *Service) requeue(id string, rs reasonSet, interrupt int64) {
 // store for one evaluation; the worker's choice of provider for each
 // agent comes from its agent view (agentProvider).
 type gate struct {
+	storageFull bool
 	// providers are the user's providers by id.
 	providers map[string]provFacts
 	// epoch is provEpoch before the read: a provider lease that ended or a
@@ -1154,8 +1164,16 @@ func (s *Service) gateOf(ctx context.Context, sess store.Session, now int64) (ga
 	g := gate{epoch: s.provEpoch}
 	s.unlock()
 	tctx, cancel := storeCtx(ctx)
+	defer cancel()
+	total, err := s.cfg.Store.UserTranscriptBytes(tctx, sess.UserID)
+	if err != nil {
+		return g, err
+	}
+	if total >= s.maxUserBytes {
+		g.storageFull = true
+		return g, nil
+	}
 	ps, err := s.cfg.Store.ListProviders(tctx, sess.UserID, now)
-	cancel()
 	if err != nil {
 		return g, err
 	}
@@ -1416,6 +1434,13 @@ func (s *Service) scanUser(ctx context.Context, user string) {
 // Offer stays with its connection for ScheduleInterval. s.mu held.
 func (s *Service) offer(id string, sess store.Session, g gate) {
 	e := s.entries[id]
+	if g.storageFull {
+		if e != nil {
+			s.setOffer(id, e, nil, "storage_full")
+		}
+		s.queued(id, e, sess, circusv1.QueueReason_QUEUE_REASON_STORAGE_FULL, nil, g)
+		return
+	}
 	now := s.nowMs()
 	runs := func(c *Conn) bool { r, _ := s.workerReason(c.workerID, sess, g, e); return r == 0 }
 	if e != nil && e.offered != nil && !e.offered.closed && !s.stale(e.offered) && e.offered.attached && now < e.offeredAt+ScheduleInterval.Milliseconds() &&
@@ -1596,18 +1621,18 @@ func (s *Service) fallback(ctx context.Context) {
 	}
 }
 
-// expire releases leases that expired (their connection is gone and the
-// worker did not resume them).
-func (s *Service) expire(ctx context.Context) {
+// expire releases leases that expired at or before at. It reports whether
+// the pass finished, so physical removal cannot overtake lease revocation.
+func (s *Service) expire(ctx context.Context, at int64) bool {
 	for ctx.Err() == nil {
 		tctx, cancel := storeCtx(ctx)
-		losses, err := s.cfg.Store.ExpireLeases(tctx, s.nowMs(), store.MaxPageSize)
+		losses, err := s.cfg.Store.ExpireLeases(tctx, at, store.MaxPageSize)
 		cancel()
 		if err != nil {
 			if ctx.Err() == nil {
 				s.log.Warn("lease expiry sweep failed", "error", err)
 			}
-			return
+			return false
 		}
 		// Every loss of the committed page is applied before any of its
 		// records is written.
@@ -1617,9 +1642,10 @@ func (s *Service) expire(ctx context.Context) {
 		}
 		s.write(ctx, recs)
 		if len(losses) < store.MaxPageSize {
-			return
+			return true
 		}
 	}
+	return false
 }
 
 // extend moves the expiry of every lease bound to a live connection to now

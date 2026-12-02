@@ -413,16 +413,13 @@ func TestWebMachineOwnership(t *testing.T) {
 	if err := h.st.AdmitSessionCall(ctx, fence, "next", 1); err != nil {
 		t.Fatalf("foreign rows blocked admission: %v", err)
 	}
-	if _, err := adminAPI.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: adminSessionID})); err != nil {
+	if _, err := adminAPI.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: adminSessionID})); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.st.ReleaseLease(ctx, fence); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.st.CheckSessionDeletable(ctx, adminSessionID, now+1); err != nil {
-		t.Fatalf("foreign rows blocked deletion: %v", err)
-	}
-	if _, err := adminAPI.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: adminSessionID})); err != nil {
+	if err := h.st.DeleteSession(ctx, adminSessionID, now+1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.st.GetCall(ctx, "foreign-0"); err != nil {

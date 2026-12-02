@@ -70,7 +70,7 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
   const { state } = host
 
   const leased = (providerId: string) =>
-    state.sessions.filter((s) => s.leased && s.state !== "stopped" && host.leaseProviderOf(s) === providerId).length
+    state.sessions.filter((s) => s.leased && host.leaseProviderOf(s) === providerId).length
 
   /** The owner's workers whose agent uses the provider, by worker id. */
   const usedBy = (p: MockProvider) =>

@@ -44,9 +44,13 @@ export class FencedError extends Error {
   }
 }
 
-/** STOPPED or TRANSCRIPT_FULL: the session is stopped; release with STOPPED. */
-export class StoppedError extends Error {
-  override name = "StoppedError";
+/** Final for this lease: close the query and give the lease back. */
+export class ReleaseRequiredError extends Error {
+  override name = "ReleaseRequiredError";
+
+  constructor(readonly code: Code, message: string) {
+    super(`${Code[code]}: ${message}`);
+  }
 }
 
 /** BROKEN: RequestApproval and ConsumeGrant are refused until the repair. */
@@ -220,7 +224,9 @@ export class SessionOps {
             await transient(false);
             continue;
           }
-          if (code === Code.STOPPED || code === Code.TRANSCRIPT_FULL) throw new StoppedError(`${Code[code]}: ${message}`);
+          if (code === Code.READ_ONLY || code === Code.DELETING || code === Code.TRANSCRIPT_FULL || code === Code.STORAGE_FULL) {
+            throw new ReleaseRequiredError(code, message);
+          }
           if (code === Code.BROKEN) throw new BrokenError(message);
           throw new RejectedError(code, message);
         }

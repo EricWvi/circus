@@ -22,6 +22,15 @@ func (o *faultyOps) UpdateProject(ctx context.Context, userID, projectID string,
 	err = o.write(ctx, func(x store.Ops) error { v, err = x.UpdateProject(ctx, userID, projectID, patch); return err })
 	return
 }
+func (o *faultyOps) MarkProjectDeleting(ctx context.Context, userID, projectID string, at int64) error {
+	return o.write(ctx, func(x store.Ops) error { return x.MarkProjectDeleting(ctx, userID, projectID, at) })
+}
+
+func (o *faultyOps) ListDeletingProjects(ctx context.Context, after string, limit int) (v []store.Project, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.ListDeletingProjects(ctx, after, limit); return err })
+	return
+}
+
 func (o *faultyOps) DeleteProject(ctx context.Context, userID, projectID string, now int64) error {
 	return o.write(ctx, func(x store.Ops) error { return x.DeleteProject(ctx, userID, projectID, now) })
 }

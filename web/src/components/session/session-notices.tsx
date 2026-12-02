@@ -1,4 +1,4 @@
-import { TriangleAlertIcon, UnplugIcon } from "lucide-react"
+import { LockIcon, PlusIcon, TriangleAlertIcon, UnplugIcon } from "lucide-react"
 import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -17,10 +17,29 @@ import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useSeconds } from "@/hooks/use-seconds"
 import { workerDisconnectedText } from "@/lib/worker-link"
 
-/** Takes the composer's place in a stopped session. */
-export function StoppedNotice() {
+import { DeleteSessionDialog, type DeleteSessionTarget } from "./delete-session-dialog"
+
+/**
+ * Takes the composer's place in a read-only session: its history is full,
+ * so it can't go on; a new session in the same place can.
+ */
+export function ReadOnlyNotice({ onNewSession }: { onNewSession: () => void }) {
   const { t } = useTranslation()
-  return <p className="py-3 text-center text-sm text-muted-foreground">{t("session.stopped")}</p>
+  return (
+    <div
+      data-read-only
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md border px-3 py-2 text-sm text-muted-foreground"
+    >
+      <p className="flex min-w-0 items-center gap-2">
+        <LockIcon className="size-3.5 shrink-0" aria-hidden />
+        <span className="text-pretty">{t("session.readOnly.notice")}</span>
+      </p>
+      <Button variant="outline" size="sm" className="ml-auto" onClick={onNewSession}>
+        <PlusIcon aria-hidden />
+        {t("session.readOnly.newSession")}
+      </Button>
+    </div>
+  )
 }
 
 /** Takes the composer's place once the session was deleted. */
@@ -32,18 +51,18 @@ export function GoneNotice() {
 /**
  * A broken session: part of its history couldn't be saved. The user can
  * wait for the worker to repair it, continue without the missing part
- * (after confirming), or stop the session.
+ * (after confirming), or delete the session (the session menu's dialog).
  */
 export function BrokenCard({
   disabledReason,
+  deleteTarget,
   onContinueWithout,
-  onStopSession,
   onContinued,
 }: {
   /** Why the actions can't be used right now; null when they can. */
   disabledReason: string | null
+  deleteTarget: DeleteSessionTarget
   onContinueWithout: () => void
-  onStopSession: () => void
   /** Where focus goes once the dialog closed after continuing (the card is gone then). */
   onContinued: () => void
 }) {
@@ -54,6 +73,16 @@ export function BrokenCard({
   const change = (next: boolean) => {
     onOpenChange(next)
     setOpen(next)
+  }
+  const [deleting, setDeleting] = useState(false)
+  const {
+    triggerRef: deleteTrigger,
+    onOpenChange: deleteFocusChange,
+    onCloseAutoFocus: deleteCloseFocus,
+  } = useOverlayFocus<HTMLButtonElement>()
+  const changeDeleting = (next: boolean) => {
+    deleteFocusChange(next)
+    setDeleting(next)
   }
   const disabled = disabledReason !== null
 
@@ -69,13 +98,14 @@ export function BrokenCard({
       <div className="flex flex-wrap justify-end gap-2">
         <DisabledReason reason={disabledReason}>
           <Button
+            ref={deleteTrigger}
             variant="outline"
             size="sm"
             className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive dark:border-destructive/40 dark:hover:bg-destructive/15"
             disabled={disabled}
-            onClick={onStopSession}
+            onClick={() => changeDeleting(true)}
           >
-            {t("session.broken.stopSession")}
+            {t("session.broken.deleteSession")}
           </Button>
         </DisabledReason>
         <DisabledReason reason={disabledReason}>
@@ -114,6 +144,12 @@ export function BrokenCard({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <DeleteSessionDialog
+        open={deleting}
+        onOpenChange={changeDeleting}
+        target={deleteTarget}
+        onCloseAutoFocus={deleteCloseFocus}
+      />
     </section>
   )
 }

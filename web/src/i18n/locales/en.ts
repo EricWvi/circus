@@ -175,7 +175,7 @@ export const en = {
     interrupted: "Interrupted",
     failed: "Turn failed",
     broken: "Broken",
-    stopped: "Stopped",
+    read_only: "Read-only",
   },
 
   sidebar: {
@@ -612,10 +612,6 @@ export const en = {
     ledgerOnFailed: "Couldn't turn the Ledger on: {{error}}",
     ledgerOffFailed: "Couldn't turn the Ledger off: {{error}}",
     deleting: "Deleting",
-    deleteBlocked_one: "Stop its active session first",
-    deleteBlocked_other: "Stop its {{count}} active sessions first",
-    deleteBlockedLoading: "Loading sessions",
-    deleteRaced: "It has active sessions again. Stop them first.",
     alsoDeleteFolder: "Also delete {{path}} on {{device}}",
     checkingDevices: "Checking which devices are online",
     devicesUnknown: "Couldn't check which devices are online, so the default folders stay on them.",
@@ -850,25 +846,31 @@ export const en = {
     deviceOfflineMark: "{{device}} is offline",
     untitled: "New session",
     actions: "Session actions",
-    stopSession: "Stop session",
     delete: {
       menu: "Delete session",
       title: "Delete this session?",
       body: "Its conversation and everything recorded for it are deleted. This can't be undone.",
+      runningTitle: "Delete this running session?",
+      runningBody:
+        "It is running now. Deleting it interrupts it first, then deletes its conversation and everything recorded for it. This can't be undone.",
       confirm: "Delete session",
       ledgerTitle: "Discard unmerged Ledger changes?",
       ledgerBody:
         "This session has Ledger changes that aren't merged. Deleting the session discards them, and they can't be recovered.",
+      ledgerRunningBody:
+        "This session is running and has Ledger changes that aren't merged. Deleting it interrupts it first and discards them, and they can't be recovered.",
       discardAndDelete: "Discard changes and delete",
-      notYet: "The session can't be deleted right now: it is still stopping or busy. Try again in a moment.",
     },
     ledgerMerged: "Ledger changes merged: ",
     ledgerMergedNoNumbers: "Ledger changes merged.",
     ledgerDiscarded: "Ledger changes discarded: {{reason}}",
     ledgerDiscardedNoReason: "Ledger changes discarded.",
-    stopConfirmTitle: "Stop this session?",
-    stopConfirmBody: "Claude stops working in it and its background jobs end. Nothing can be sent to it afterwards.",
-    stopped: "This session is stopped.",
+    readOnly: {
+      notice: "This session's history is full and it cannot continue.",
+      newSession: "New session",
+      // Where the session became read-only, in its conversation.
+      line: "The session's history is full: it is read-only from here on",
+    },
     gone: "This session no longer exists.",
     backToProject: "Back to the project",
     queued: "Waiting for a worker to pick this up",
@@ -890,6 +892,8 @@ export const en = {
       no_provider: "No online worker that can run this session has a provider chosen for Claude Code.",
       model_unavailable: "No worker's provider offers {{model}}.",
       model_unavailableUnnamed: "No provider of the workers that can run this session offers its model.",
+      storage_full: "Storage is full. Delete sessions you no longer need to continue.",
+      workers_full: "All workers are busy. It starts when a session finishes.",
       chooseModel: "Choose another and send a message",
       openDevices: "Open Devices",
       openProviders: "Open Providers",
@@ -931,7 +935,7 @@ export const en = {
       accepted: "Sent",
       notKept: "Sent. This session's history is full, so it won't show here after a reload.",
       tooMany: "Not sent: too many messages are waiting to be delivered.",
-      stopped: "Not sent: the session is stopped.",
+      readOnly: "Not sent: this session's history is full.",
       unreachable: "Not sent: can't reach the server.",
       modelUnavailable: "Not sent: the session's provider doesn't offer this model. Choose another and retry.",
       other: "Not sent.",
@@ -1029,13 +1033,13 @@ export const en = {
     },
     broken: {
       title: "Part of this session's history couldn't be saved",
-      body: "The worker may still repair it. You can also continue without the missing part, or stop the session.",
+      body: "The worker may still repair it. You can also continue without the missing part, or delete the session.",
       continueWithout: "Continue without it",
-      stopSession: "Stop session",
+      deleteSession: "Delete session",
       confirmTitle: "Continue without the missing part?",
       confirmBody: "Claude will not remember the last part of the conversation.",
       confirm: "Continue",
-      composerDisabled: "This session's history is incomplete. Continue without it or stop the session first.",
+      composerDisabled: "This session's history is incomplete. Continue without the missing part first, or delete the session.",
     },
     noMessages: "No messages yet",
     noMessagesHint: "Send a prompt to start working on {{device}}.",
@@ -1064,7 +1068,7 @@ export const en = {
       title: "Allow <tool>{{tool}}</tool> on {{device}}?",
       approve: "Approve",
       deny: "Deny",
-      sessionStopped: "The session is stopped.",
+      sessionReadOnly: "The session's history is full.",
       expired: "This approval request expired.",
       // An approval whose denial gave no reason of its own.
       modeDenied: "The permission mode denied {{tool}}",
@@ -1089,7 +1093,7 @@ export const en = {
       answered: "Answered",
       dismissed: "Dismissed",
       superseded: "Replaced by a newer question",
-      expired: "Ended when the session stopped",
+      expired: "Ended when the session's history filled up",
       // Answering or dismissing a question the server no longer waits on.
       noLongerPending: "This question no longer waits for an answer.",
       notSent: "Didn't reach you",
@@ -1149,7 +1153,7 @@ export const en = {
         failedExit: "Failed, exit code {{code}}",
         stopped: "Stopped",
         lost: "Lost",
-        // The worker closed Claude Code as the session stopped or was released.
+        // The worker closed Claude Code as it released the session.
         withSession: "Ended with the session",
       },
       // The same, short, on a narrow screen.
@@ -1162,10 +1166,9 @@ export const en = {
         lost: "Lost",
         withSession: "Ended",
       },
-      // Under the card of a task that ended with its session (stopped) or was
-      // taken along when Claude Code was closed while the session was idle.
-      withSessionStopped: "The session was stopped, and Claude Code with it, so the task stopped.",
-      withSessionReleased: "Claude Code was closed while the session was idle, so the task stopped. The session can go on.",
+      // Under the card of a task that was taken along when its worker
+      // released the session and closed Claude Code.
+      withSessionReleased: "Claude Code was closed as its worker released the session, so the task stopped.",
       // Kept from before the stream reconnected; the worker sends output only when it changes.
       stale: "May be out of date: nothing new since reconnecting",
       stop: "Stop",

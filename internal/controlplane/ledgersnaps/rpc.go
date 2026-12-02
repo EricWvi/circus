@@ -380,81 +380,87 @@ func (m *Manager) MergeSession(ctx context.Context, sessionID, expected string) 
 	return merged, err
 }
 
-// DeleteSession deletes a session with its snapshot: with the session's
-// lock held it runs check, refuses a session whose changeset is open with
-// changes, or whose collection is due (it collects first when it can),
-// unless discard (LEDGER_CHANGES), and runs del (the store's deletion,
-// which leaves the snapshot's removal behind). Only once the session is
-// deleted is its open changeset discarded and its view forgotten; what a
-// failure leaves behind, the periodic sweep of orphaned changesets
-// finishes. The device removes the snapshot when it can.
-func (m *Manager) DeleteSession(ctx context.Context, sess store.Session, discard bool, check, del func(ctx context.Context) error) error {
-	leave, err := m.enter(ctx, sess.ID)
+// MarkSessionDeleting checks the snapshot and marks the session while
+// holding its snapshot lock. Device snapshot removal follows row removal.
+func (m *Manager) MarkSessionDeleting(ctx context.Context, id string, discard bool, mark func(context.Context) error) error {
+	leave, err := m.enter(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer leave()
-	if err := check(ctx); err != nil {
+	if !discard {
+		if err := CheckRecordedDeletion(ctx, m.cfg.Store, id, m.now()); err != nil {
+			return err
+		}
+	}
+	return mark(ctx)
+}
+
+// CheckRecordedDeletion checks the persisted Ledger and lease state. The
+// caller repeats it in the transaction that marks a session deleting.
+func CheckRecordedDeletion(ctx context.Context, tx store.Ops, id string, now int64) error {
+	l, err := tx.GetSessionLedger(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	l, err := m.cfg.Store.GetSessionLedger(ctx, sess.ID)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		return del(ctx)
-	case err != nil:
-		return err
-	}
-	if l.CollectionDue() && !discard {
-		// A stopped session starts no turn: collected now, the snapshot
-		// says whether it holds changes.
-		f, err := m.force(ctx, sess.ID)
+	changes := l.ChangesetID != "" && l.ChangeCount > 0 || l.CollectionDue()
+	if !changes && l.State == store.SessionLedgerReady {
+		sess, err := tx.GetSession(ctx, id, now)
 		if err != nil {
 			return err
 		}
-		l = f.Ledger
+		if sess.State == store.SessionRunning {
+			changes = true
+		} else {
+			lease, err := tx.GetLease(ctx, id)
+			if err != nil {
+				return err
+			}
+			changes = lease.Live(now)
+		}
 	}
-	changes := l.ChangesetID != "" && l.ChangeCount > 0 || l.CollectionDue()
-	if changes && !discard {
-		return &Refusal{Type: RefuseLedgerChanges, Subject: sess.ID,
-			Description: "the session's ledger changes are not merged; delete it with discard_ledger_changes to discard them"}
+	if changes {
+		return &Refusal{Type: RefuseLedgerChanges, Subject: l.SessionID,
+			Description: "the session may have unmerged ledger changes; delete it with discard_ledger_changes to discard them"}
 	}
-	if err := del(ctx); err != nil {
-		return err
-	}
-	m.forget(context.WithoutCancel(ctx), store.LedgerChangeset{ID: l.ChangesetID, ProjectID: l.ProjectID, SessionID: sess.ID})
-	m.RemoveSnapshots()
 	return nil
 }
 
-// forget discards the open changeset c of a deleted session (none when
-// c.ID is empty) and forgets the session's view.
-func (m *Manager) forget(ctx context.Context, c store.LedgerChangeset) {
-	if c.ID != "" {
-		if _, err := m.cfg.Ledger.DiscardChangeset(ctx, c.ID, SessionDeleted, ledger.SessionAuthor(c.SessionID)); err != nil {
-			// The sweep discards it later.
-			m.logError("discard deleted session's changeset", c.SessionID, err)
-			return
-		}
-	}
-	m.logError("forget session view", c.SessionID, m.cfg.Ledger.RemoveSession(ctx, c.ProjectID, c.SessionID))
-}
-
-// sweep discards the open changesets of sessions that no longer exist,
-// which a DeleteSession that failed after the deletion left behind: one
-// page per pass, from where the last pass stopped, so orphans whose
-// discard keeps failing do not keep the others from their turn.
+// sweep processes one page per queue. The cursor lets other sessions make
+// progress when a changeset discard or a Git ref removal needs a retry.
 func (m *Manager) sweep(ctx context.Context) {
 	orphans, err := m.cfg.Store.ListOrphanSessionChangesets(ctx, m.sweepAfter, sweepPage)
 	if err != nil {
 		m.logError("list orphaned changesets", "", err)
+	} else {
+		for _, c := range orphans {
+			_, err := m.cfg.Ledger.DiscardChangeset(ctx, c.ID, SessionDeleted, ledger.SessionAuthor(c.SessionID))
+			m.logError("discard deleted session's changeset", c.SessionID, err)
+		}
+		m.sweepAfter = ""
+		if len(orphans) == sweepPage {
+			m.sweepAfter = orphans[len(orphans)-1].ID
+		}
+	}
+
+	refs, err := m.cfg.Store.ListLedgerSessionRefRemovals(ctx, m.refRemovalAfter, sweepPage)
+	if err != nil {
+		m.logError("list session Git ref removals", "", err)
 		return
 	}
-	for _, c := range orphans {
-		m.forget(ctx, c)
+	for _, ref := range refs {
+		err := m.cfg.Ledger.RemoveSession(ctx, ref.ProjectID, ref.SessionID)
+		if err == nil {
+			err = m.cfg.Store.DeleteLedgerSessionRefRemoval(ctx, ref.SessionID)
+		}
+		m.logError("remove session Git ref", ref.SessionID, err)
 	}
-	m.sweepAfter = ""
-	if len(orphans) == sweepPage {
-		m.sweepAfter = orphans[len(orphans)-1].ID
+	m.refRemovalAfter = ""
+	if len(refs) == sweepPage {
+		m.refRemovalAfter = refs[len(refs)-1].SessionID
 	}
 }
 

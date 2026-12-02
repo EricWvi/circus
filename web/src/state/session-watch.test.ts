@@ -296,15 +296,15 @@ describe("the session watch", () => {
     expect(onBoundary).toHaveBeenLastCalledWith(new Set(["input_accepted"]), true)
   })
 
-  it("tells when the stream shows the session stopped", async () => {
+  it("tells when the stream shows the session became read-only", async () => {
     const s = server()
     const { watch } = start(s)
     s.streams[0].send(keepalive, input(1, "a"), event(2, "session_state", { state: "idle" }))
     await tick()
-    expect(watch.get().stopped).toBe(false)
-    s.streams[0].send(event(3, "session_state", { state: "stopped" }))
+    expect(watch.get().readOnly).toBe(false)
+    s.streams[0].send(event(3, "session_state", { state: "read_only", reason: "transcript_full" }))
     await tick()
-    expect(watch.get().stopped).toBe(true)
+    expect(watch.get().readOnly).toBe(true)
   })
 
   it("reports a stream refused as one too many once its attempt has settled, so a retry goes at once", async () => {

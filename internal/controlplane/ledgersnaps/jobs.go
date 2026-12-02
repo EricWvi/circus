@@ -90,7 +90,7 @@ type note struct {
 	category, text string
 	deferred       bool
 	// refused, when set, undoes what the change records of the note when
-	// the session takes none (stopped, or too many inputs open).
+	// the session takes none (read-only, or too many inputs open).
 	refused func(l *store.SessionLedger)
 }
 
@@ -120,7 +120,7 @@ func (m *Manager) change(ctx context.Context, sessionID, event string,
 			if n != nil {
 				created, err := m.submitNote(ctx, tx, sessionID, l.Path, n)
 				switch {
-				case errors.Is(err, store.ErrStopped) || errors.Is(err, store.ErrLimit):
+				case errors.Is(err, store.ErrReadOnly) || errors.Is(err, store.ErrLimit) || errors.Is(err, store.ErrNotFound):
 					if n.refused != nil {
 						n.refused(&l)
 					}

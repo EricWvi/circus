@@ -25,10 +25,10 @@ import { createFakeLocks } from "@/test/locks"
 
 /**
  * A watch that records whether it runs and is shown; `set` changes its
- * state as its stream would (gone, stopped, reconnecting).
+ * state as its stream would (gone, read-only, reconnecting).
  */
 function fakeWatch(hooks: SessionWatchHooks) {
-  let state = { gone: false, stopped: false, connection: { kind: "connected" } as Connection }
+  let state = { gone: false, readOnly: false, connection: { kind: "connected" } as Connection }
   const listeners = new Set<() => void>()
   const watch = {
     hooks,
@@ -273,10 +273,10 @@ describe("session watch cache", () => {
     }
   })
 
-  it("demotes a working session that stopped once its last batch is through, and doesn't mark a stopped one", async () => {
+  it("demotes a working session that became read-only once its last batch is through, and doesn't mark a read-only one", async () => {
     const { cache, owner, show, visit } = setup()
     const background = await visit("w1", { working: true })
-    background.set({ stopped: true })
+    background.set({ readOnly: true })
     // Still running while the batch that showed it reports its boundary.
     expect(background.running).toBe(true)
     await settle()
@@ -285,7 +285,7 @@ describe("session watch cache", () => {
     expect(cache.sessionIds()).toEqual(["w1"])
 
     const shown = show("w2", { working: true })
-    shown.watch.set({ stopped: true })
+    shown.watch.set({ readOnly: true })
     await settle()
     expect(shown.watch.running).toBe(true)
     shown.leave()
@@ -362,7 +362,7 @@ describe("session watch cache", () => {
     const x2 = await other.visit("x2", { working: true })
     await slotsSettle()
     expect(x2.running).toBe(false)
-    page.watch.set({ stopped: true })
+    page.watch.set({ readOnly: true })
     await settle()
     const x3 = await other.visit("x3", { working: true })
     await slotsSettle()
@@ -383,7 +383,7 @@ describe("session watch cache", () => {
     expect(tab.cache.workingIds()).toEqual(["w2", "w3"])
   })
 
-  it("frees a background slot when its session is demoted, stopped or dropped", async () => {
+  it("frees a background slot when its session is demoted, read-only or dropped", async () => {
     const slots = createStreamSlots(createFakeLocks())
     const tab = setup({ slots, backgroundLimit: () => 1 })
     const other = setup({ slots, backgroundLimit: () => 1 })
@@ -395,8 +395,8 @@ describe("session watch cache", () => {
     const w1 = await tab.visit("w1", { working: true })
     await slotsSettle()
     expect(await takes("x1")).toBe(false)
-    // Stopped.
-    w1.set({ stopped: true })
+    // Read-only.
+    w1.set({ readOnly: true })
     await settle()
     expect(await takes("x2")).toBe(true)
     other.cache.clear()

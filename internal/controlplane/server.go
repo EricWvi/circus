@@ -107,6 +107,8 @@ type Config struct {
 	// WorkerConnections bounds authenticated worker links; zero uses
 	// workerlink.DefaultMaxConnections, negative values are refused.
 	WorkerConnections int
+	// Transcript quota overrides for tests. Zero uses the store defaults.
+	MaxSessionTranscriptBytes, MaxUserTranscriptBytes int64
 	// LatestRelease reads the latest circus release's version
 	// (selfupdate.Release.Latest), at start and every 6 hours, for Web
 	// machine updates. Nil never knows one: no update is offered.
@@ -240,6 +242,7 @@ type Server struct {
 // New validates cfg and builds the mux with the built-in endpoints and both
 // links. It does not listen yet; call Run or Shutdown to release what it built.
 func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
+	configureTestLimits(&cfg)
 	if err := cfg.validate(); err != nil {
 		return nil, fmt.Errorf("controlplane: %w", err)
 	}
@@ -340,8 +343,8 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 	// finish; the session service closes with the call plane.
 	s.hooks = append(s.hooks, shutdownHook{"session watchers", func(context.Context) error { s.bus.Close(); return nil }})
 	web, err := webapi.New(webapi.Config{Store: st, Interceptor: s.webAuth.Interceptor(), Online: s.onlineDevices, Now: now, Logger: s.logger,
-		Bus: s.bus, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
-		Jobs: s.router, PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Workspaces: s.workspaces, Ledger: ledgerManager,
+		Bus: s.bus, StopJobs: s.router.StopSessionJobs, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
+		PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Workspaces: s.workspaces, Ledger: ledgerManager,
 		Workers: s.authn, Snapshots: s.snapshots, LedgerWrites: s.ledgerSlots, Updates: s.updates, Dialer: s.dialer})
 	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)

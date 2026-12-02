@@ -117,24 +117,28 @@ const (
 	// call recorded by an earlier submission of the same call_id is
 	// unaffected.
 	CallUpdate_Rejected_CODE_SESSION_FENCED CallUpdate_Rejected_Code = 8
-	// Terminal: the session is stopped. This submission was neither
+	// Terminal: the session is read-only. This submission was neither
 	// recorded nor executed.
-	CallUpdate_Rejected_CODE_SESSION_STOPPED CallUpdate_Rejected_Code = 9
+	CallUpdate_Rejected_CODE_SESSION_READ_ONLY CallUpdate_Rejected_Code = 9
+	// Terminal: the session is being deleted. This submission was neither
+	// recorded nor executed.
+	CallUpdate_Rejected_CODE_SESSION_DELETING CallUpdate_Rejected_Code = 10
 )
 
 // Enum value maps for CallUpdate_Rejected_Code.
 var (
 	CallUpdate_Rejected_Code_name = map[int32]string{
-		0: "CODE_UNSPECIFIED",
-		1: "CODE_INVALID",
-		2: "CODE_OVERLOADED",
-		3: "CODE_CALL_MISMATCH",
-		4: "CODE_UNKNOWN_DEVICE",
-		5: "CODE_STORE_UNAVAILABLE",
-		6: "CODE_DEVICE_SHUTTING_DOWN",
-		7: "CODE_NOT_FOUND",
-		8: "CODE_SESSION_FENCED",
-		9: "CODE_SESSION_STOPPED",
+		0:  "CODE_UNSPECIFIED",
+		1:  "CODE_INVALID",
+		2:  "CODE_OVERLOADED",
+		3:  "CODE_CALL_MISMATCH",
+		4:  "CODE_UNKNOWN_DEVICE",
+		5:  "CODE_STORE_UNAVAILABLE",
+		6:  "CODE_DEVICE_SHUTTING_DOWN",
+		7:  "CODE_NOT_FOUND",
+		8:  "CODE_SESSION_FENCED",
+		9:  "CODE_SESSION_READ_ONLY",
+		10: "CODE_SESSION_DELETING",
 	}
 	CallUpdate_Rejected_Code_value = map[string]int32{
 		"CODE_UNSPECIFIED":          0,
@@ -146,7 +150,8 @@ var (
 		"CODE_DEVICE_SHUTTING_DOWN": 6,
 		"CODE_NOT_FOUND":            7,
 		"CODE_SESSION_FENCED":       8,
-		"CODE_SESSION_STOPPED":      9,
+		"CODE_SESSION_READ_ONLY":    9,
+		"CODE_SESSION_DELETING":     10,
 	}
 )
 
@@ -233,7 +238,7 @@ const (
 	WorkerEvent_Nudge_REASON_INPUT       WorkerEvent_Nudge_Reason = 1
 	WorkerEvent_Nudge_REASON_JOB         WorkerEvent_Nudge_Reason = 2
 	WorkerEvent_Nudge_REASON_INTERRUPT   WorkerEvent_Nudge_Reason = 3
-	WorkerEvent_Nudge_REASON_STOP        WorkerEvent_Nudge_Reason = 4
+	WorkerEvent_Nudge_REASON_RELEASE     WorkerEvent_Nudge_Reason = 4
 	WorkerEvent_Nudge_REASON_APPROVAL    WorkerEvent_Nudge_Reason = 5
 	// The user asked to stop background tasks: GetSessionState with
 	// SECTION_BGTASK_STOPS.
@@ -247,7 +252,7 @@ var (
 		1: "REASON_INPUT",
 		2: "REASON_JOB",
 		3: "REASON_INTERRUPT",
-		4: "REASON_STOP",
+		4: "REASON_RELEASE",
 		5: "REASON_APPROVAL",
 		6: "REASON_BGTASK_STOP",
 	}
@@ -256,7 +261,7 @@ var (
 		"REASON_INPUT":       1,
 		"REASON_JOB":         2,
 		"REASON_INTERRUPT":   3,
-		"REASON_STOP":        4,
+		"REASON_RELEASE":     4,
 		"REASON_APPROVAL":    5,
 		"REASON_BGTASK_STOP": 6,
 	}
@@ -294,9 +299,11 @@ type ReleaseLease_Reason int32
 const (
 	ReleaseLease_REASON_UNSPECIFIED ReleaseLease_Reason = 0
 	ReleaseLease_REASON_IDLE        ReleaseLease_Reason = 1
-	ReleaseLease_REASON_STOPPED     ReleaseLease_Reason = 2
-	ReleaseLease_REASON_ERROR       ReleaseLease_Reason = 3
-	ReleaseLease_REASON_FENCED      ReleaseLease_Reason = 4
+	// The session became read-only or is being deleted, or TakeInputs
+	// returned STORAGE_FULL.
+	ReleaseLease_REASON_RELEASED ReleaseLease_Reason = 2
+	ReleaseLease_REASON_ERROR    ReleaseLease_Reason = 3
+	ReleaseLease_REASON_FENCED   ReleaseLease_Reason = 4
 	// GetLaunchEnv returned PROVIDER_UNAVAILABLE; the session queues again.
 	ReleaseLease_REASON_PROVIDER ReleaseLease_Reason = 5
 )
@@ -306,7 +313,7 @@ var (
 	ReleaseLease_Reason_name = map[int32]string{
 		0: "REASON_UNSPECIFIED",
 		1: "REASON_IDLE",
-		2: "REASON_STOPPED",
+		2: "REASON_RELEASED",
 		3: "REASON_ERROR",
 		4: "REASON_FENCED",
 		5: "REASON_PROVIDER",
@@ -314,7 +321,7 @@ var (
 	ReleaseLease_Reason_value = map[string]int32{
 		"REASON_UNSPECIFIED": 0,
 		"REASON_IDLE":        1,
-		"REASON_STOPPED":     2,
+		"REASON_RELEASED":    2,
 		"REASON_ERROR":       3,
 		"REASON_FENCED":      4,
 		"REASON_PROVIDER":    5,
@@ -469,12 +476,14 @@ const (
 	SessionReply_Rejected_CODE_NOT_FOUND   SessionReply_Rejected_Code = 2
 	// Retryable: nothing was written.
 	SessionReply_Rejected_CODE_STORE_UNAVAILABLE SessionReply_Rejected_Code = 3
-	// Not retryable: the control plane stopped the session atomically; the
-	// worker releases with REASON_STOPPED rather than dropping entries.
+	// Not retryable: the control plane made the session read-only
+	// atomically; the worker releases with REASON_RELEASED rather than
+	// dropping entries.
 	SessionReply_Rejected_CODE_TRANSCRIPT_FULL SessionReply_Rejected_Code = 4
 	SessionReply_Rejected_CODE_LIMIT           SessionReply_Rejected_Code = 5
-	SessionReply_Rejected_CODE_STOPPED         SessionReply_Rejected_Code = 6
-	SessionReply_Rejected_CODE_NOT_OFFERED     SessionReply_Rejected_Code = 7
+	// The session is read-only. Not retryable: release.
+	SessionReply_Rejected_CODE_READ_ONLY   SessionReply_Rejected_Code = 6
+	SessionReply_Rejected_CODE_NOT_OFFERED SessionReply_Rejected_Code = 7
 	// RequestApproval or ConsumeGrant on a broken session. Not retryable:
 	// the worker stops calling them until TranscriptRepaired, or until a
 	// RecoverSession ends its lease.
@@ -487,6 +496,11 @@ const (
 	// Nothing was written; the control plane offers the session again
 	// when one is released.
 	SessionReply_Rejected_CODE_PROVIDER_FULL SessionReply_Rejected_Code = 10
+	// The session is being deleted. Not retryable: release.
+	SessionReply_Rejected_CODE_DELETING SessionReply_Rejected_Code = 11
+	// TakeInputs: the user's transcripts are at the user's cap. Nothing
+	// was taken; release, and the session queues until space is freed.
+	SessionReply_Rejected_CODE_STORAGE_FULL SessionReply_Rejected_Code = 12
 )
 
 // Enum value maps for SessionReply_Rejected_Code.
@@ -498,11 +512,13 @@ var (
 		3:  "CODE_STORE_UNAVAILABLE",
 		4:  "CODE_TRANSCRIPT_FULL",
 		5:  "CODE_LIMIT",
-		6:  "CODE_STOPPED",
+		6:  "CODE_READ_ONLY",
 		7:  "CODE_NOT_OFFERED",
 		8:  "CODE_BROKEN",
 		9:  "CODE_PROVIDER_UNAVAILABLE",
 		10: "CODE_PROVIDER_FULL",
+		11: "CODE_DELETING",
+		12: "CODE_STORAGE_FULL",
 	}
 	SessionReply_Rejected_Code_value = map[string]int32{
 		"CODE_UNSPECIFIED":          0,
@@ -511,11 +527,13 @@ var (
 		"CODE_STORE_UNAVAILABLE":    3,
 		"CODE_TRANSCRIPT_FULL":      4,
 		"CODE_LIMIT":                5,
-		"CODE_STOPPED":              6,
+		"CODE_READ_ONLY":            6,
 		"CODE_NOT_OFFERED":          7,
 		"CODE_BROKEN":               8,
 		"CODE_PROVIDER_UNAVAILABLE": 9,
 		"CODE_PROVIDER_FULL":        10,
+		"CODE_DELETING":             11,
+		"CODE_STORAGE_FULL":         12,
 	}
 )
 
@@ -855,7 +873,7 @@ type WorkerUplink_CancelCall struct {
 	// call had already finished; Rejected NOT_FOUND or INVALID mean no such
 	// call is visible. The reply ends the operation, never the call.
 	// CancelCall is not fenced by a session lease: never send it for calls of
-	// a query being closed because of fencing, lease loss, stop or release;
+	// a query being closed because of fencing, lease loss or release;
 	// Unwatch those instead.
 	CancelCall *CancelCall `protobuf:"bytes,11,opt,name=cancel_call,json=cancelCall,proto3,oneof"`
 }
@@ -1259,7 +1277,7 @@ type SubmitCall struct {
 	// Required, nonzero. The control plane admits the call only if
 	// call.session_id's unexpired lease is held at this epoch by this
 	// connection's worker and boot and bound to this connection, and the
-	// session is not stopped.
+	// session is neither read-only nor deleting.
 	SessionEpoch uint64 `protobuf:"varint,3,opt,name=session_epoch,json=sessionEpoch,proto3" json:"session_epoch,omitempty"`
 	// Required model tool_use id, opaque UTF-8, 1-128 bytes.
 	ToolUseId     string `protobuf:"bytes,4,opt,name=tool_use_id,json=toolUseId,proto3" json:"tool_use_id,omitempty"`
@@ -1779,11 +1797,21 @@ func (*WorkerEvent_UpdateMachine) isWorkerEvent_Event() {}
 // upper bounds never all reachable together; split marks across several
 // requests instead.
 //
-// After the session is stopped, TakeInputs, RequestApproval, ConsumeGrant
-// and GetLaunchEnv return Rejected STOPPED (SubmitCall: CODE_SESSION_STOPPED); AppendTranscript,
+// After the session becomes read-only, TakeInputs, RequestApproval,
+// ConsumeGrant and GetLaunchEnv return Rejected READ_ONLY (SubmitCall:
+// CODE_SESSION_READ_ONLY); after it is marked deleting they return Rejected
+// DELETING (SubmitCall: CODE_SESSION_DELETING). In both cases
+// AppendTranscript (deleting: accepted and discarded with the session),
 // ReportTurn, PatchSessionState, PublishEvents, TranscriptRepaired, the reads
-// and ReleaseLease are still accepted so the holder can flush. On any STOPPED
-// the worker closes the query and sends ReleaseLease with REASON_STOPPED.
+// and ReleaseLease are still accepted so the holder can wind down. On any
+// READ_ONLY or DELETING the worker closes the query and sends ReleaseLease
+// with REASON_RELEASED.
+//
+// While the user's transcripts together are at or over the user's transcript
+// cap, TakeInputs returns Rejected STORAGE_FULL and takes nothing (the inputs
+// stay pending); the worker closes the query and sends ReleaseLease with
+// REASON_RELEASED, and the session waits QUEUED with QUEUE_REASON_STORAGE_FULL
+// until space is freed. A turn already running is not stopped.
 type SessionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required, 1-128 bytes, charset [A-Za-z0-9_-].
@@ -2081,8 +2109,9 @@ func (*SessionRequest_GetLaunchEnv) isSessionRequest_Op() {}
 // check, keeps the epoch, rebinds the lease to this connection and returns the
 // same lease with reattached set. Otherwise it requires a current Offer to
 // this connection unless this worker and boot hold the lease (else
-// NOT_OFFERED), refuses a stopped session (STOPPED; a fresh acquisition by
-// the holder of a stopped session also releases that lease atomically),
+// NOT_OFFERED), refuses a read-only session (READ_ONLY) or a deleting one
+// (DELETING; for either, a fresh acquisition by the holder also releases that
+// lease atomically),
 // atomically advances the epoch, binds the lease to worker, boot and connection for 60 seconds and
 // applies recovery. The control plane extends every lease bound to a live
 // connection every 20 seconds; a lease bound to a closed connection expires
@@ -2313,8 +2342,11 @@ func (*ListTranscriptKeys) Descriptor() ([]byte, []int) {
 // Nonempty uuid also deduplicates per (session,
 // subpath), across epochs. A session has at most 1024 subpaths; an append to a
 // new one beyond that returns LIMIT. Transcript storage defaults to 256 MiB per
-// session and 20 GiB per user, counting each entry as json + uuid + 64 bytes;
-// exceeding it returns TRANSCRIPT_FULL and stops the session.
+// session and 20 GiB per user, counting each entry as json + uuid + 64 bytes.
+// An entry over the entry cap or a session over its cap returns
+// TRANSCRIPT_FULL and makes the session read-only. The user cap is not
+// checked here, only before a turn starts (TakeInputs, offers), so a running
+// turn may take the user somewhat over it.
 type AppendTranscript struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// At most 1024 bytes.
@@ -2496,7 +2528,8 @@ type ReportTurn struct {
 	Origin   TurnOrigin       `protobuf:"varint,3,opt,name=origin,proto3,enum=circus.v1.TurnOrigin" json:"origin,omitempty"`
 	// ENDED only. STOPPED requires an observed abort attributable to a
 	// user Interrupt or NOW input applied to this turn. Cleanup after lease
-	// loss, shutdown or StopSession is not a user stop-turn action.
+	// loss, shutdown, deletion or the session becoming read-only is not a user
+	// stop-turn action.
 	Outcome TurnOutcome `protobuf:"varint,4,opt,name=outcome,proto3,enum=circus.v1.TurnOutcome" json:"outcome,omitempty"`
 	// ENDED only: opaque SDK result usage JSON, at most 4 KiB.
 	UsageJson string `protobuf:"bytes,5,opt,name=usage_json,json=usageJson,proto3" json:"usage_json,omitempty"`
@@ -2821,8 +2854,8 @@ func (x *GetSessionState) GetSections() []GetSessionState_Section {
 
 // SessionState is returned on acquisition or by selected sections. It carries
 // metadata, never full call output; use CallQuery for authoritative outcomes.
-// stopped and interrupt_turn_no are set whatever the sections; SECTION_NONE
-// returns only them.
+// read_only, deleting and interrupt_turn_no are set whatever the sections;
+// SECTION_NONE returns only them.
 type SessionState struct {
 	state protoimpl.MessageState          `protogen:"open.v1"`
 	Cwds  []*PatchSessionState_Cwd        `protobuf:"bytes,1,rep,name=cwds,proto3" json:"cwds,omitempty"`   // At most 256.
@@ -2832,14 +2865,18 @@ type SessionState struct {
 	// calls with notice_owed.
 	Calls  []*SessionState_Call  `protobuf:"bytes,4,rep,name=calls,proto3" json:"calls,omitempty"`
 	Grants []*SessionState_Grant `protobuf:"bytes,5,rep,name=grants,proto3" json:"grants,omitempty"` // At most 32 unused, unexpired grants.
-	// The user stopped the session; the holder flushes and releases.
-	Stopped bool `protobuf:"varint,6,opt,name=stopped,proto3" json:"stopped,omitempty"`
+	// The session is read-only (its transcript is full); the holder flushes
+	// and releases.
+	ReadOnly bool `protobuf:"varint,6,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
 	// The highest turn_no the user asked to interrupt, or zero.
 	InterruptTurnNo uint64 `protobuf:"varint,7,opt,name=interrupt_turn_no,json=interruptTurnNo,proto3" json:"interrupt_turn_no,omitempty"`
 	// Task ids of running background tasks (recorded by bgtasks_started, not
 	// yet ended) the user asked to stop; at most 64. A task leaves the list
 	// when PatchSessionState.bgtasks_ended names it.
 	BgtaskStopIds []string `protobuf:"bytes,8,rep,name=bgtask_stop_ids,json=bgtaskStopIds,proto3" json:"bgtask_stop_ids,omitempty"`
+	// The session is being deleted; the holder interrupts its turn and
+	// releases without waiting for anything else.
+	Deleting      bool `protobuf:"varint,9,opt,name=deleting,proto3" json:"deleting,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2909,9 +2946,9 @@ func (x *SessionState) GetGrants() []*SessionState_Grant {
 	return nil
 }
 
-func (x *SessionState) GetStopped() bool {
+func (x *SessionState) GetReadOnly() bool {
 	if x != nil {
-		return x.Stopped
+		return x.ReadOnly
 	}
 	return false
 }
@@ -2928,6 +2965,13 @@ func (x *SessionState) GetBgtaskStopIds() []string {
 		return x.BgtaskStopIds
 	}
 	return nil
+}
+
+func (x *SessionState) GetDeleting() bool {
+	if x != nil {
+		return x.Deleting
+	}
+	return false
 }
 
 // Recovery lists every item not yet acknowledged, whichever epoch produced
@@ -3329,9 +3373,9 @@ func (*TranscriptRepaired) Descriptor() ([]byte, []int) {
 
 // ResumeLeases reconnects at most 64 leases for the same worker boot before
 // expiry, retaining epoch and rebinding each resumed lease to this
-// connection. Failure for one lease does not reject the others. A stopped
-// session still resumes, with stopped set, so the holder can flush and
-// release.
+// connection. Failure for one lease does not reject the others. A read-only
+// or deleting session still resumes, with read_only or deleting set, so the
+// holder can wind down and release.
 // GetLaunchEnv returns the environment for the next Claude Code CLI the
 // worker starts for this session. The worker calls it before every CLI start
 // (a new session, a resume, a replacement query) and never caches it across
@@ -4196,8 +4240,9 @@ func (x *WorkerEvent_Offer) GetSessionId() string {
 
 // After each successful ResumeLeases outcome the control plane re-sends the
 // session's pending reasons. INPUT and APPROVAL: TakeInputs. JOB:
-// GetSessionState with SECTION_JOBS. STOP: stopping is permanent, so the
-// hint suffices: close the query and ReleaseLease with REASON_STOPPED.
+// GetSessionState with SECTION_JOBS. RELEASE: the session became read-only
+// or is being deleted, both final, so the hint suffices: interrupt the
+// running turn, close the query and ReleaseLease with REASON_RELEASED.
 // INTERRUPT: compare interrupt_turn_no with the current turn.
 type WorkerEvent_Nudge struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
@@ -6215,8 +6260,10 @@ type SessionReply_Resumed_Outcome struct {
 	Ok        bool                   `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
 	// Retained epoch on success; current epoch when fenced.
 	Epoch uint64 `protobuf:"varint,3,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	// Resumed, but the session is stopped: flush and release.
-	Stopped       bool `protobuf:"varint,4,opt,name=stopped,proto3" json:"stopped,omitempty"`
+	// Resumed, but the session is read-only: flush and release.
+	ReadOnly bool `protobuf:"varint,4,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	// Resumed, but the session is being deleted: release.
+	Deleting      bool `protobuf:"varint,5,opt,name=deleting,proto3" json:"deleting,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6272,9 +6319,16 @@ func (x *SessionReply_Resumed_Outcome) GetEpoch() uint64 {
 	return 0
 }
 
-func (x *SessionReply_Resumed_Outcome) GetStopped() bool {
+func (x *SessionReply_Resumed_Outcome) GetReadOnly() bool {
 	if x != nil {
-		return x.Stopped
+		return x.ReadOnly
+	}
+	return false
+}
+
+func (x *SessionReply_Resumed_Outcome) GetDeleting() bool {
+	if x != nil {
+		return x.Deleting
 	}
 	return false
 }
@@ -6331,7 +6385,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12)\n" +
 	"\x04call\x18\x02 \x01(\v2\x15.circus.v1.DeviceCallR\x04call\x12#\n" +
 	"\rsession_epoch\x18\x03 \x01(\x04R\fsessionEpoch\x12\x1e\n" +
-	"\vtool_use_id\x18\x04 \x01(\tR\ttoolUseId\"\x8c\b\n" +
+	"\vtool_use_id\x18\x04 \x01(\tR\ttoolUseId\"\xa9\b\n" +
 	"\n" +
 	"CallUpdate\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12<\n" +
@@ -6354,10 +6408,10 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\aUnknown\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\x1a\x1e\n" +
 	"\x04Lost\x12\x16\n" +
-	"\x06reason\x18\x01 \x01(\tR\x06reason\x1a\xd6\x02\n" +
+	"\x06reason\x18\x01 \x01(\tR\x06reason\x1a\xf3\x02\n" +
 	"\bRejected\x127\n" +
 	"\x04code\x18\x01 \x01(\x0e2#.circus.v1.CallUpdate.Rejected.CodeR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xf6\x01\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\x93\x02\n" +
 	"\x04Code\x12\x14\n" +
 	"\x10CODE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fCODE_INVALID\x10\x01\x12\x13\n" +
@@ -6367,8 +6421,10 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x16CODE_STORE_UNAVAILABLE\x10\x05\x12\x1d\n" +
 	"\x19CODE_DEVICE_SHUTTING_DOWN\x10\x06\x12\x12\n" +
 	"\x0eCODE_NOT_FOUND\x10\a\x12\x17\n" +
-	"\x13CODE_SESSION_FENCED\x10\b\x12\x18\n" +
-	"\x14CODE_SESSION_STOPPED\x10\t\x1a\v\n" +
+	"\x13CODE_SESSION_FENCED\x10\b\x12\x1a\n" +
+	"\x16CODE_SESSION_READ_ONLY\x10\t\x12\x19\n" +
+	"\x15CODE_SESSION_DELETING\x10\n" +
+	"\x1a\v\n" +
 	"\tCancelledB\b\n" +
 	"\x06update\"\x93\x04\n" +
 	"\x06Attach\x12!\n" +
@@ -6387,7 +6443,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\rAutoModeCheck\x12\x1f\n" +
 	"\x1bAUTO_MODE_CHECK_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19AUTO_MODE_CHECK_AVAILABLE\x10\x01\x12\x1f\n" +
-	"\x1bAUTO_MODE_CHECK_UNAVAILABLE\x10\x02J\x04\b\x03\x10\x04R\x0eclaude_version\"\xc7\b\n" +
+	"\x1bAUTO_MODE_CHECK_UNAVAILABLE\x10\x02J\x04\b\x03\x10\x04R\x0eclaude_version\"\xca\b\n" +
 	"\vWorkerEvent\x124\n" +
 	"\x05offer\x18\x01 \x01(\v2\x1c.circus.v1.WorkerEvent.OfferH\x00R\x05offer\x124\n" +
 	"\x05nudge\x18\x02 \x01(\v2\x1c.circus.v1.WorkerEvent.NudgeH\x00R\x05nudge\x12J\n" +
@@ -6397,19 +6453,19 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x0eupdate_machine\x18\x06 \x01(\v2\x18.circus.v1.UpdateMachineH\x00R\rupdateMachine\x1a&\n" +
 	"\x05Offer\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\x1a\xae\x02\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x1a\xb1\x02\n" +
 	"\x05Nudge\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12A\n" +
 	"\areasons\x18\x02 \x03(\x0e2#.circus.v1.WorkerEvent.Nudge.ReasonB\x02\x10\x00R\areasons\x12*\n" +
-	"\x11interrupt_turn_no\x18\x03 \x01(\x04R\x0finterruptTurnNo\"\x96\x01\n" +
+	"\x11interrupt_turn_no\x18\x03 \x01(\x04R\x0finterruptTurnNo\"\x99\x01\n" +
 	"\x06Reason\x12\x16\n" +
 	"\x12REASON_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fREASON_INPUT\x10\x01\x12\x0e\n" +
 	"\n" +
 	"REASON_JOB\x10\x02\x12\x14\n" +
-	"\x10REASON_INTERRUPT\x10\x03\x12\x0f\n" +
-	"\vREASON_STOP\x10\x04\x12\x13\n" +
+	"\x10REASON_INTERRUPT\x10\x03\x12\x12\n" +
+	"\x0eREASON_RELEASE\x10\x04\x12\x13\n" +
 	"\x0fREASON_APPROVAL\x10\x05\x12\x16\n" +
 	"\x12REASON_BGTASK_STOP\x10\x06\x1aC\n" +
 	"\fLeaseRevoked\x12\x1d\n" +
@@ -6451,13 +6507,13 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x0eget_launch_env\x18\x17 \x01(\v2\x17.circus.v1.GetLaunchEnvH\x00R\fgetLaunchEnvB\x04\n" +
 	"\x02op\"$\n" +
 	"\fAcquireLease\x12\x14\n" +
-	"\x05fresh\x18\x01 \x01(\bR\x05fresh\"\xc7\x01\n" +
+	"\x05fresh\x18\x01 \x01(\bR\x05fresh\"\xc9\x01\n" +
 	"\fReleaseLease\x126\n" +
-	"\x06reason\x18\x01 \x01(\x0e2\x1e.circus.v1.ReleaseLease.ReasonR\x06reason\"\x7f\n" +
+	"\x06reason\x18\x01 \x01(\x0e2\x1e.circus.v1.ReleaseLease.ReasonR\x06reason\"\x80\x01\n" +
 	"\x06Reason\x12\x16\n" +
 	"\x12REASON_UNSPECIFIED\x10\x00\x12\x0f\n" +
-	"\vREASON_IDLE\x10\x01\x12\x12\n" +
-	"\x0eREASON_STOPPED\x10\x02\x12\x10\n" +
+	"\vREASON_IDLE\x10\x01\x12\x13\n" +
+	"\x0fREASON_RELEASED\x10\x02\x12\x10\n" +
 	"\fREASON_ERROR\x10\x03\x12\x11\n" +
 	"\rREASON_FENCED\x10\x04\x12\x13\n" +
 	"\x0fREASON_PROVIDER\x10\x05\"d\n" +
@@ -6534,16 +6590,17 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\rSECTION_CALLS\x10\x04\x12\x12\n" +
 	"\x0eSECTION_GRANTS\x10\x05\x12\x10\n" +
 	"\fSECTION_NONE\x10\x06\x12\x18\n" +
-	"\x14SECTION_BGTASK_STOPS\x10\a\"\x8a\t\n" +
+	"\x14SECTION_BGTASK_STOPS\x10\a\"\xa9\t\n" +
 	"\fSessionState\x124\n" +
 	"\x04cwds\x18\x01 \x03(\v2 .circus.v1.PatchSessionState.CwdR\x04cwds\x12=\n" +
 	"\x05files\x18\x02 \x03(\v2'.circus.v1.PatchSessionState.FileRecordR\x05files\x12/\n" +
 	"\x04jobs\x18\x03 \x03(\v2\x1b.circus.v1.SessionState.JobR\x04jobs\x122\n" +
 	"\x05calls\x18\x04 \x03(\v2\x1c.circus.v1.SessionState.CallR\x05calls\x125\n" +
-	"\x06grants\x18\x05 \x03(\v2\x1d.circus.v1.SessionState.GrantR\x06grants\x12\x18\n" +
-	"\astopped\x18\x06 \x01(\bR\astopped\x12*\n" +
+	"\x06grants\x18\x05 \x03(\v2\x1d.circus.v1.SessionState.GrantR\x06grants\x12\x1b\n" +
+	"\tread_only\x18\x06 \x01(\bR\breadOnly\x12*\n" +
 	"\x11interrupt_turn_no\x18\a \x01(\x04R\x0finterruptTurnNo\x12&\n" +
-	"\x0fbgtask_stop_ids\x18\b \x03(\tR\rbgtaskStopIds\x1a\xa4\x02\n" +
+	"\x0fbgtask_stop_ids\x18\b \x03(\tR\rbgtaskStopIds\x12\x1a\n" +
+	"\bdeleting\x18\t \x01(\bR\bdeleting\x1a\xa4\x02\n" +
 	"\x03Job\x12#\n" +
 	"\x03key\x18\x01 \x01(\v2\x11.circus.v1.JobKeyR\x03key\x12\x17\n" +
 	"\acall_id\x18\x02 \x01(\tR\x06callId\x12\x1e\n" +
@@ -6610,7 +6667,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\"\r\n" +
 	"\vListDevices\">\n" +
 	"\fReportAgents\x12.\n" +
-	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xae\x18\n" +
+	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xfa\x18\n" +
 	"\fSessionReply\x12,\n" +
 	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.SessionReply.OkH\x00R\x02ok\x128\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
@@ -6631,10 +6688,10 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x02Ok\x12\"\n" +
 	"\fdeduplicated\x18\x01 \x01(\bR\fdeduplicated\x1a\x1e\n" +
 	"\x06Fenced\x12\x14\n" +
-	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x1a\xda\x02\n" +
+	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x1a\x86\x03\n" +
 	"\bRejected\x129\n" +
 	"\x04code\x18\x01 \x01(\x0e2%.circus.v1.SessionReply.Rejected.CodeR\x04code\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xf8\x01\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xa4\x02\n" +
 	"\x04Code\x12\x14\n" +
 	"\x10CODE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fCODE_INVALID\x10\x01\x12\x12\n" +
@@ -6642,13 +6699,15 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x16CODE_STORE_UNAVAILABLE\x10\x03\x12\x18\n" +
 	"\x14CODE_TRANSCRIPT_FULL\x10\x04\x12\x0e\n" +
 	"\n" +
-	"CODE_LIMIT\x10\x05\x12\x10\n" +
-	"\fCODE_STOPPED\x10\x06\x12\x14\n" +
+	"CODE_LIMIT\x10\x05\x12\x12\n" +
+	"\x0eCODE_READ_ONLY\x10\x06\x12\x14\n" +
 	"\x10CODE_NOT_OFFERED\x10\a\x12\x0f\n" +
 	"\vCODE_BROKEN\x10\b\x12\x1d\n" +
 	"\x19CODE_PROVIDER_UNAVAILABLE\x10\t\x12\x16\n" +
 	"\x12CODE_PROVIDER_FULL\x10\n" +
-	"\x1a\xf8\x02\n" +
+	"\x12\x11\n" +
+	"\rCODE_DELETING\x10\v\x12\x15\n" +
+	"\x11CODE_STORAGE_FULL\x10\f\x1a\xf8\x02\n" +
 	"\x05Lease\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12*\n" +
 	"\x11claude_session_id\x18\x02 \x01(\tR\x0fclaudeSessionId\x12%\n" +
@@ -6711,15 +6770,16 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x03env\x18\x03 \x03(\v2%.circus.v1.SessionReply.LaunchEnv.VarR\x03env\x1a/\n" +
 	"\x03Var\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05valueJ\x04\b\x01\x10\x02R\vlocal_login\x1a\xb4\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05valueJ\x04\b\x01\x10\x02R\vlocal_login\x1a\xd4\x01\n" +
 	"\aResumed\x12?\n" +
-	"\x06leases\x18\x01 \x03(\v2'.circus.v1.SessionReply.Resumed.OutcomeR\x06leases\x1ah\n" +
+	"\x06leases\x18\x01 \x03(\v2'.circus.v1.SessionReply.Resumed.OutcomeR\x06leases\x1a\x87\x01\n" +
 	"\aOutcome\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x14\n" +
-	"\x05epoch\x18\x03 \x01(\x04R\x05epoch\x12\x18\n" +
-	"\astopped\x18\x04 \x01(\bR\astoppedB\b\n" +
+	"\x05epoch\x18\x03 \x01(\x04R\x05epoch\x12\x1b\n" +
+	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x1a\n" +
+	"\bdeleting\x18\x05 \x01(\bR\bdeletingB\b\n" +
 	"\x06result*\xfe\x01\n" +
 	"\vCallOutcome\x12\x1c\n" +
 	"\x18CALL_OUTCOME_UNSPECIFIED\x10\x00\x12\x19\n" +

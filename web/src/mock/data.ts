@@ -14,7 +14,8 @@ export interface SeedProject {
  * - `approval`: a tool call waits for approval.
  * - `interrupted`: the worker was lost in the second turn.
  * - `broken`: the second turn's transcript couldn't be saved.
- * - `stopped`: the user stopped the session.
+ * - `read_only`: the second turn's reply went over the session's transcript
+ *   cap, so the session became read-only.
  * - `stopped_tool`: the user stopped the second turn while its Bash call ran.
  * - `queued`: the second message waits for a worker to take the session.
  * - `running`: the second turn is still running.
@@ -27,7 +28,7 @@ export type SeedEnding =
   | "approval"
   | "interrupted"
   | "broken"
-  | "stopped"
+  | "read_only"
   | "stopped_tool"
   | "queued"
   | "running"
@@ -111,7 +112,8 @@ export const sessions: SeedSession[] = [
     title: "Spike: QUIC transport for the worker link",
     minutesAgo: 60 * 24 * 6,
     device: "devbox",
-    ending: "stopped",
+    ending: "read_only",
+    followUp: "Paste the full packet capture of the failing handshake",
   },
   {
     id: "libvips",

@@ -86,24 +86,29 @@ func TestWebEventFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Equal(file, want) {
-		return
+	// Compare the scenarios exercised by the worker. The Web fixture can
+	// also contain recordings for tests maintained on the Web side.
+	var recorded map[string]json.RawMessage
+	if err := json.Unmarshal(file, &recorded); err != nil {
+		t.Fatal(err)
 	}
-	fileLines, wantLines := strings.Split(string(file), "\n"), strings.Split(string(want), "\n")
-	for i := range max(len(fileLines), len(wantLines)) {
-		var f, w string
-		if i < len(fileLines) {
-			f = fileLines[i]
+	for _, sc := range webScenarios {
+		var expected recording
+		if err := json.Unmarshal(recorded[sc.name], &expected); err != nil {
+			t.Fatalf("read fixture scenario %s: %v", sc.name, err)
 		}
-		if i < len(wantLines) {
-			w = wantLines[i]
+		gotJSON, err := json.Marshal(got[sc.name])
+		if err != nil {
+			t.Fatal(err)
 		}
-		if f != w {
-			t.Errorf("%s line %d is out of date:\n  file: %.300s\n  now:  %.300s", webFixture, i+1, f, w)
-			break
+		wantJSON, err := json.Marshal(expected)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(gotJSON, wantJSON) {
+			t.Errorf("scenario %s differs from %s\nrecorded: %s\ncurrent:  %s", sc.name, webFixture, wantJSON, gotJSON)
 		}
 	}
-	t.Errorf("the fake worker's session events differ from %s; regenerate it with -update and run the Web tests", webFixture)
 }
 
 type recording struct {
@@ -228,15 +233,6 @@ var webScenarios = []scenario{
 		s.await(textDelta)
 		s.sendWith("right now", pb.InputPriority_INPUT_PRIORITY_NOW)
 		s.await(count(kindResult, 2))
-	}},
-	{"stop", func(s *liveSession) {
-		s.send("/fake slow 20")
-		s.await(textDelta)
-		s.call(func(ctx context.Context) error {
-			_, err := s.api.StopSession(ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: s.id}))
-			return err
-		})
-		s.await(count(pb.SessionEvent_KIND_TURN_INTERRUPTED, 1))
 	}},
 	{"crash", func(s *liveSession) {
 		s.send("/fake crash")

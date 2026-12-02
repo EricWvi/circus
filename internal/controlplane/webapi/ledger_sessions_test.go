@@ -9,6 +9,7 @@ import (
 	"github.com/EricWvi/circus/gen/go/circus/v1/circusv1connect"
 	"github.com/EricWvi/circus/internal/controlplane/ledgerslots"
 	"github.com/EricWvi/circus/internal/controlplane/ledgersnaps"
+	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/controlplane/webapi"
 	"github.com/EricWvi/circus/internal/ledger"
 	"github.com/EricWvi/circus/internal/store"
@@ -135,10 +136,6 @@ func TestSessionLedgerService(t *testing.T) {
 	if got := preconditionType(t, err); got != ledgersnaps.RefuseDeviceOffline {
 		t.Fatalf("merge with a due collection refused with %s", got)
 	}
-	// Deleting it is refused while it has changes.
-	if _, err := super.sessions.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: sess.SessionId})); err != nil {
-		t.Fatal(err)
-	}
 	_, err = super.sessions.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: sess.SessionId}))
 	if got := preconditionType(t, err); got != ledgersnaps.RefuseLedgerChanges {
 		t.Fatalf("delete refused with %s", got)
@@ -146,12 +143,9 @@ func TestSessionLedgerService(t *testing.T) {
 	if _, err := super.sessions.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: sess.SessionId, DiscardLedgerChanges: true})); err != nil {
 		t.Fatal(err)
 	}
-	c, err := h.st.GetLedgerChangeset(ctx, l.ChangesetID)
-	if err != nil || c.State != store.LedgerChangesetDiscarded || c.DiscardReason != ledgersnaps.SessionDeleted {
-		t.Fatalf("changeset after the delete = %+v, %v", c, err)
-	}
-	if r, err := h.st.GetLedgerSnapshotRemoval(ctx, sess.SessionId); err != nil || r.DeviceID != "d1" {
-		t.Fatalf("removal = %+v, %v", r, err)
+	marked, err := h.st.GetSessionIncludingDeleting(ctx, sess.SessionId, h.clock.Load())
+	if err != nil || !marked.Deleting {
+		t.Fatalf("session after delete = %+v, %v", marked, err)
 	}
 }
 
@@ -204,10 +198,11 @@ func TestSessionChangesetService(t *testing.T) {
 	if !m.GetFastForward() || len(m.GetProblems()) != 0 || len(m.GetWarnings()) != 1 || !strings.Contains(m.GetWarnings()[0].GetMessage(), "offline") {
 		t.Fatalf("check = %v", m)
 	}
+	other := super.mustSession(t, sess.ProjectId)
 	for _, c := range []struct {
 		session string
 		want    int
-	}{{sess.SessionId, 1}, {"other", 0}} {
+	}{{sess.SessionId, 1}, {other.SessionId, 0}} {
 		listed, err := agent.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: sess.ProjectId, SessionId: c.session}))
 		if err != nil {
 			t.Fatal(err)
@@ -229,5 +224,89 @@ func TestSessionChangesetService(t *testing.T) {
 	}
 	if after.Pending != store.SessionLedgerRebase || after.ChangesetID != "" {
 		t.Fatalf("after the merge = %+v", after)
+	}
+}
+
+func TestDeleteSessionWithUncollectedLedgerWrites(t *testing.T) {
+	for _, state := range []string{"idle holder", "running", "collection due"} {
+		t.Run(state, func(t *testing.T) {
+			h, owner := newHarness(t, withWorkers, withSnapshots)
+			ctx := t.Context()
+			h.device(t, "d1", "box", "linux")
+			p := owner.mustCreate(t, "Project", loc("box", "/work"))
+			setProjectLedger(t, owner, p.ProjectId, true)
+			sess := owner.mustSession(t, p.ProjectId)
+			l, err := h.st.GetSessionLedger(ctx, sess.SessionId)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prev := l.UpdatedAt
+			l.State, l.Path, l.UpdatedAt = store.SessionLedgerReady, "/work/ledger", prev+1
+			if state == "collection due" {
+				l.DueAt = h.clock.Load()
+			}
+			if ok, err := h.st.UpdateSessionLedger(ctx, l, prev); err != nil || !ok {
+				t.Fatalf("ready: %v %v", ok, err)
+			}
+			if state != "collection due" {
+				fence := sessionWorker(t, h, sess.SessionId)
+				if state == "running" {
+					if _, err := h.st.ReportTurn(ctx, fence, store.TurnReport{LocalSeq: 1, Phase: store.TurnStarted, Origin: store.TurnFromCLI, At: fence.Now}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			request := &circusv1.DeleteSessionRequest{SessionId: sess.SessionId}
+			_, err = owner.sessions.DeleteSession(ctx, connect.NewRequest(request))
+			if got := preconditionType(t, err); got != ledgersnaps.RefuseLedgerChanges {
+				t.Fatalf("delete refused with %s", got)
+			}
+			request.DiscardLedgerChanges = true
+			if _, err := owner.sessions.DeleteSession(ctx, connect.NewRequest(request)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// An idle holder whose lease has expired, before the sweep clears it, does not
+// count as one that may still write the snapshot.
+func TestDeleteSessionExpiredHolderLedgerClean(t *testing.T) {
+	h, owner := newHarness(t, withWorkers, withSnapshots)
+	ctx := t.Context()
+	h.device(t, "d1", "box", "linux")
+	p := owner.mustCreate(t, "Project", loc("box", "/work"))
+	setProjectLedger(t, owner, p.ProjectId, true)
+	sess := owner.mustSession(t, p.ProjectId)
+	l, err := h.st.GetSessionLedger(ctx, sess.SessionId)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := l.UpdatedAt
+	l.State, l.Path, l.UpdatedAt = store.SessionLedgerReady, "/work/ledger", prev+1
+	if ok, err := h.st.UpdateSessionLedger(ctx, l, prev); err != nil || !ok {
+		t.Fatalf("ready: %v %v", ok, err)
+	}
+	sessionWorker(t, h, sess.SessionId)
+	h.clock.Add(sessions.LeaseLifetime.Milliseconds() + 1)
+	request := &circusv1.DeleteSessionRequest{SessionId: sess.SessionId}
+	if _, err := owner.sessions.DeleteSession(ctx, connect.NewRequest(request)); err != nil {
+		t.Fatalf("delete with an expired idle lease: %v", err)
+	}
+}
+
+func TestDeleteProjectDiscardsSessionLedger(t *testing.T) {
+	h, owner := newHarness(t, withWorkers, withSnapshots)
+	sess, l := readySession(t, h, owner)
+	if l.ChangesetID == "" || l.ChangeCount == 0 {
+		t.Fatalf("expected an open changeset with changes, got %+v", l)
+	}
+	ctx := t.Context()
+	if _, err := owner.projects.DeleteProject(ctx, connect.NewRequest(&circusv1.DeleteProjectRequest{ProjectId: sess.ProjectId})); err != nil {
+		t.Fatal(err)
+	}
+	marked, err := h.st.GetSessionIncludingDeleting(ctx, sess.SessionId, h.clock.Load())
+	if err != nil || !marked.Deleting {
+		t.Fatalf("project session was not marked: %+v, %v", marked, err)
 	}
 }

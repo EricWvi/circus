@@ -137,7 +137,7 @@ func testWorkspaceReadyTransaction(t *testing.T, b Backend) {
 	must(t, db.CreateIdentity(ctx, store.Identity{
 		Kind: store.KindDevice, ID: "other-device", UserID: f.user.ID, Name: "other", MachineID: "other", CreatedAt: t0,
 	}))
-	for _, id := range []string{"a", "b", "stopped", "explicit"} {
+	for _, id := range []string{"a", "b", "deleting", "explicit"} {
 		sess := newSession(id, f)
 		sess.Workspace = id != "explicit"
 		if id == "explicit" {
@@ -150,7 +150,7 @@ func testWorkspaceReadyTransaction(t *testing.T, b Backend) {
 		_, err := db.CreateSession(ctx, sess, cwds, store.DefaultMaxSessionsPerUser)
 		must(t, err)
 	}
-	_, _, _, err = db.StopSession(ctx, "stopped", t0+1, "user")
+	err = db.MarkSessionDeleting(ctx, "deleting", t0+1)
 	must(t, err)
 	submit(t, db, newInput("a", 2))
 	settled, err := db.SettleSession(ctx, "a", t0+2)
@@ -190,7 +190,7 @@ func testWorkspaceReadyTransaction(t *testing.T, b Backend) {
 	paged, err := db.ListSessions(ctx, store.SessionFilter{ProjectID: w.ProjectID, Now: t0 + 4, Limit: 2})
 	must(t, err)
 	mustEqual(t, "session ordering after workspace events", []string{paged[0].ID, paged[1].ID}, []string{"a", "explicit"})
-	for _, id := range []string{"a", "b", "stopped", "explicit"} {
+	for _, id := range []string{"a", "b", "explicit"} {
 		cwds, err := db.ListSessionCwds(ctx, id)
 		must(t, err)
 		want := "/actual/root"

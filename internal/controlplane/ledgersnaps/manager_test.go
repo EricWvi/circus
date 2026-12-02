@@ -26,6 +26,7 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/store/sqlite"
 	"github.com/EricWvi/circus/internal/store/sqlite/sqlitetest"
+	"github.com/EricWvi/circus/internal/store/storetest"
 	"github.com/EricWvi/circus/internal/testutil/providertest"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 )
@@ -196,6 +197,7 @@ func (w *waker) count(id string) int {
 
 type fixture struct {
 	t      *testing.T
+	dbPath string
 	st     *sqlite.DB
 	ledger *ledger.Manager
 	dev    *device
@@ -232,7 +234,7 @@ func newFixture(t *testing.T) *fixture {
 	_, err = lm.CommitMain(ctx, "p1", []ledger.Decision{{Number: 0, Title: "Storage", Body: []byte("SQLite.\n")}},
 		ledger.CommitOptions{Author: "seed", Message: "seed"})
 	check(t, err)
-	f := &fixture{t: t, st: st, ledger: lm, dev: newDevice(t), slots: ledgerslots.New(ledgerslots.Writes, ledgerslots.WritesPerUser, ledgerslots.MaxWaiters),
+	f := &fixture{t: t, dbPath: path, st: st, ledger: lm, dev: newDevice(t), slots: ledgerslots.New(ledgerslots.Writes, ledgerslots.WritesPerUser, ledgerslots.MaxWaiters),
 		wake: &waker{woken: map[string]int{}}, fences: map[string]*store.Fence{}}
 	f.bus = sessions.NewBus(sessions.DefaultBusOptions())
 	f.start(st)
@@ -1510,12 +1512,15 @@ func TestDeferredNoteWaitsForTheUser(t *testing.T) {
 	}
 }
 
-// TestProblemNoteRefused: a stopped session takes no note; the problems
+// TestProblemNoteRefused: a read-only session takes no note; the problems
 // are not recorded as told.
 func TestProblemNoteRefused(t *testing.T) {
 	f := newFixture(t)
 	l := f.session("s1")
-	_, _, _, err := f.st.StopSession(t.Context(), "s1", time.Now().UnixMilli(), "USER")
+	f.worker()
+	turn := f.fence("s1")
+	check(t, storetest.MakeReadOnly(t.Context(), f.st, "s1", turn.Now))
+	_, err := f.st.ReleaseLease(t.Context(), turn)
 	check(t, err)
 	writeFile(t, l.Path, "notes.txt", "x\n")
 	l = f.due("s1")
@@ -1620,29 +1625,30 @@ func TestDeleteSession(t *testing.T) {
 	writeFile(t, l.Path, "D?a-New.md", decision("D?a", "New", "x\n"))
 	l = f.due("s1")
 	ctx := t.Context()
-	sess, err := f.st.GetSession(ctx, "s1", time.Now().UnixMilli())
-	check(t, err)
-	_, _, _, err = f.st.StopSession(ctx, "s1", time.Now().UnixMilli(), "USER")
-	check(t, err)
-	check := func(ctx context.Context) error { return f.st.CheckSessionDeletable(ctx, "s1", time.Now().UnixMilli()) }
-	del := func(ctx context.Context) error { return f.st.DeleteSession(ctx, "s1", time.Now().UnixMilli()) }
-	err = f.m.DeleteSession(ctx, sess, false, check, del)
+	del := func(ctx context.Context) error { return f.st.MarkSessionDeleting(ctx, "s1", time.Now().UnixMilli()) }
+	err := f.m.MarkSessionDeleting(ctx, "s1", false, del)
 	var refusal *Refusal
 	if !errors.As(err, &refusal) || refusal.Type != RefuseLedgerChanges {
 		t.Fatalf("delete with changes: %v", err)
 	}
 	// A deletion that fails discards nothing.
 	failed := errors.New("deletion failed")
-	if err := f.m.DeleteSession(ctx, sess, true, check, func(context.Context) error { return failed }); !errors.Is(err, failed) {
+	if err := f.m.MarkSessionDeleting(ctx, "s1", true, func(context.Context) error { return failed }); !errors.Is(err, failed) {
 		t.Fatalf("failed deletion: %v", err)
 	}
 	if c, err := f.st.GetLedgerChangeset(ctx, l.ChangesetID); err != nil || c.State != store.LedgerChangesetOpen {
 		t.Fatalf("changeset after a failed deletion %+v, %v", c, err)
 	}
 	f.dev.online.Store(false)
-	if err := f.m.DeleteSession(ctx, sess, true, check, del); err != nil {
+	if err := f.m.MarkSessionDeleting(ctx, "s1", true, del); err != nil {
 		t.Fatal(err)
 	}
+	check(t, f.st.DeleteSession(ctx, "s1", time.Now().UnixMilli()))
+	f.m.RemoveSnapshots()
+	wait.For(t, func() bool {
+		c, err := f.st.GetLedgerChangeset(ctx, l.ChangesetID)
+		return err == nil && c.State == store.LedgerChangesetDiscarded
+	})
 	c, err := f.st.GetLedgerChangeset(ctx, l.ChangesetID)
 	if err != nil || c.State != store.LedgerChangesetDiscarded || c.DiscardReason != SessionDeleted {
 		t.Fatalf("changeset %+v, %v", c, err)
@@ -1665,15 +1671,10 @@ func TestDeleteSessionDueOffline(t *testing.T) {
 	l := f.session("s1")
 	writeFile(t, l.Path, "D?a-New.md", decision("D?a", "New", "x\n"))
 	ctx := t.Context()
-	sess, err := f.st.GetSession(ctx, "s1", time.Now().UnixMilli())
-	check(t, err)
-	_, _, _, err = f.st.StopSession(ctx, "s1", time.Now().UnixMilli(), "USER")
-	check(t, err)
 	f.dev.online.Store(false)
 	f.markDue("s1")
-	chk := func(ctx context.Context) error { return f.st.CheckSessionDeletable(ctx, "s1", time.Now().UnixMilli()) }
-	del := func(ctx context.Context) error { return f.st.DeleteSession(ctx, "s1", time.Now().UnixMilli()) }
-	err = f.m.DeleteSession(ctx, sess, false, chk, del)
+	del := func(ctx context.Context) error { return f.st.MarkSessionDeleting(ctx, "s1", time.Now().UnixMilli()) }
+	err := f.m.MarkSessionDeleting(ctx, "s1", false, del)
 	var refusal *Refusal
 	if !errors.As(err, &refusal) || refusal.Type != RefuseLedgerChanges {
 		t.Fatalf("delete with uncollected changes: %v", err)
@@ -1688,8 +1689,7 @@ func TestSweepDiscardsOrphanedChangesets(t *testing.T) {
 	writeFile(t, l.Path, "D?a-New.md", decision("D?a", "New", "x\n"))
 	l = f.due("s1")
 	ctx := t.Context()
-	_, _, _, err := f.st.StopSession(ctx, "s1", time.Now().UnixMilli(), "USER")
-	check(t, err)
+	check(t, f.st.MarkSessionDeleting(ctx, "s1", time.Now().UnixMilli()))
 	check(t, f.st.DeleteSession(ctx, "s1", time.Now().UnixMilli()))
 	f.m.sweep(ctx)
 	c, err := f.st.GetLedgerChangeset(ctx, l.ChangesetID)
@@ -1731,13 +1731,10 @@ func TestRemovalOnABusyDevice(t *testing.T) {
 	f.markDue("s2")
 	wait.For(t, func() bool { return f.dev.running.Load() == maxPerDevice })
 	ctx := t.Context()
-	sess, err := f.st.GetSession(ctx, "s3", time.Now().UnixMilli())
-	check(t, err)
-	_, _, _, err = f.st.StopSession(ctx, "s3", time.Now().UnixMilli(), "USER")
-	check(t, err)
-	chk := func(ctx context.Context) error { return f.st.CheckSessionDeletable(ctx, "s3", time.Now().UnixMilli()) }
-	del := func(ctx context.Context) error { return f.st.DeleteSession(ctx, "s3", time.Now().UnixMilli()) }
-	check(t, f.m.DeleteSession(ctx, sess, true, chk, del))
+	del := func(ctx context.Context) error { return f.st.MarkSessionDeleting(ctx, "s3", time.Now().UnixMilli()) }
+	check(t, f.m.MarkSessionDeleting(ctx, "s3", true, del))
+	check(t, f.st.DeleteSession(ctx, "s3", time.Now().UnixMilli()))
+	f.m.RemoveSnapshots()
 	// The removal was listed and found the device busy.
 	wait.For(t, func() bool {
 		f.m.mu.Lock()
@@ -2019,8 +2016,7 @@ func TestSweepRunsPeriodically(t *testing.T) {
 	l = f.due("s1")
 	f.stop()
 	ctx := t.Context()
-	_, _, _, err := f.st.StopSession(ctx, "s1", time.Now().UnixMilli(), "USER")
-	check(t, err)
+	check(t, f.st.MarkSessionDeleting(ctx, "s1", time.Now().UnixMilli()))
 	check(t, f.st.DeleteSession(ctx, "s1", time.Now().UnixMilli()))
 	clk := clock.New()
 	m := New(Config{Store: f.st, Ledger: f.ledger, Clock: clk, Submit: f.dev.submit, Online: f.dev.isOnline, Slots: f.slots})
@@ -2191,7 +2187,7 @@ func TestSweepMovesOn(t *testing.T) {
 		cs := fmt.Sprintf("01a20000-0000-7000-8000-0000000000%02d", i)
 		check(t, f.st.CreateLedgerChangeset(ctx, store.LedgerChangeset{ID: cs, ProjectID: "p1", SessionID: id, State: store.LedgerChangesetOpen,
 			CreatedAt: now, UpdatedAt: now}))
-		_, _, _, err = f.st.StopSession(ctx, id, now, "USER")
+		err = f.st.MarkSessionDeleting(ctx, id, now)
 		check(t, err)
 		check(t, f.st.DeleteSession(ctx, id, now))
 		ids = append(ids, cs)
@@ -2388,5 +2384,60 @@ func TestDeviceFailureThreshold(t *testing.T) {
 				t.Fatalf("after three failures %+v", got)
 			}
 		})
+	}
+}
+
+func TestSweepRemovesGitRefWithoutOpenChangeset(t *testing.T) {
+	f := newFixture(t)
+	l := f.session("s1")
+	f.stop()
+	ctx := t.Context()
+	if l.ChangesetID != "" || l.ViewCommit == "" {
+		t.Fatalf("wanted a main-line snapshot without an open changeset: %+v", l)
+	}
+	ref := filepath.Join(filepath.Dir(f.dbPath), "ledger", "p1.git", "refs", "sessions", l.SessionID)
+	check(t, os.MkdirAll(filepath.Dir(ref), 0o700))
+	check(t, os.WriteFile(ref, []byte(l.ViewCommit+"\n"), 0o600))
+	check(t, f.st.MarkSessionDeleting(ctx, l.SessionID, time.Now().UnixMilli()))
+	check(t, f.st.DeleteSession(ctx, l.SessionID, time.Now().UnixMilli()))
+
+	// A symbolic ref is invalid here and makes the first removal fail.
+	check(t, os.WriteFile(ref, []byte("ref: refs/heads/main\n"), 0o600))
+	f.m.sweep(ctx)
+	pending, err := f.st.ListLedgerSessionRefRemovals(ctx, "", 10)
+	check(t, err)
+	if len(pending) != 1 || pending[0].SessionID != l.SessionID {
+		t.Fatalf("failed ref removal was not retained: %+v", pending)
+	}
+	check(t, os.WriteFile(ref, []byte(l.ViewCommit+"\n"), 0o600))
+	f.m.sweep(ctx)
+	if _, err := os.Stat(ref); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("session ref survived retry: %v", err)
+	}
+	pending, err = f.st.ListLedgerSessionRefRemovals(ctx, "", 10)
+	check(t, err)
+	if len(pending) != 0 {
+		t.Fatalf("ref removal still queued: %+v", pending)
+	}
+}
+
+func TestLedgerNoteRefusedWhileSessionDeleting(t *testing.T) {
+	f := newFixture(t)
+	l := f.session("s1")
+	ctx := t.Context()
+	check(t, f.st.MarkSessionDeleting(ctx, l.SessionID, time.Now().UnixMilli()))
+	_, updated, err := f.m.change(ctx, l.SessionID, eventCollected,
+		func(_ context.Context, _ store.Ops, _ *store.SessionLedger) (bool, *note, error) {
+			return true, &note{category: noteMerged, text: "The changeset was merged.", deferred: true, refused: func(l *store.SessionLedger) {
+				l.Attempts++
+			}}, nil
+		})
+	if err != nil || !updated {
+		t.Fatalf("snapshot update with refused note = %v, %v", updated, err)
+	}
+	got, err := f.st.GetSessionLedger(ctx, l.SessionID)
+	check(t, err)
+	if got.Attempts != l.Attempts+1 {
+		t.Fatalf("refused note was not recorded: %+v", got)
 	}
 }

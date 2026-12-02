@@ -226,11 +226,20 @@ func TestLedgerService(t *testing.T) {
 	if _, err := owner.projects.DeleteProject(ctx, connect.NewRequest(&circusv1.DeleteProjectRequest{ProjectId: id})); err != nil {
 		t.Fatal(err)
 	}
+	_, err = api.GetLedger(ctx, connect.NewRequest(list))
+	wantCode(t, err, connect.CodeNotFound)
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("repository before cleanup: %v", err)
+	}
+	if err := h.st.DeleteProject(ctx, h.owner.ID, id, h.clock.Load()); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.ledger.Remove(ctx, id); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("deleted repository stat = %v", err)
 	}
-	_, err = api.GetLedger(ctx, connect.NewRequest(list))
-	wantCode(t, err, connect.CodeNotFound)
 }
 
 func TestLedgerAtBound(t *testing.T) {

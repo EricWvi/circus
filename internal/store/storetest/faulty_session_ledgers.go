@@ -67,6 +67,15 @@ func (o *faultyOps) CountNotesSinceUserInput(ctx context.Context, sessionID stri
 	return n, err
 }
 
+func (o *faultyOps) ListLedgerSessionRefRemovals(ctx context.Context, after string, limit int) (rows []store.LedgerSessionRefRemoval, err error) {
+	err = o.read(ctx, func(x store.Ops) error { rows, err = x.ListLedgerSessionRefRemovals(ctx, after, limit); return err })
+	return rows, err
+}
+
+func (o *faultyOps) DeleteLedgerSessionRefRemoval(ctx context.Context, sessionID string) error {
+	return o.write(ctx, func(x store.Ops) error { return x.DeleteLedgerSessionRefRemoval(ctx, sessionID) })
+}
+
 func (o *faultyOps) ListOrphanSessionChangesets(ctx context.Context, after string, limit int) (v []store.LedgerChangeset, err error) {
 	err = o.read(ctx, func(s store.Ops) error { v, err = s.ListOrphanSessionChangesets(ctx, after, limit); return err })
 	return v, err

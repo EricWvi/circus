@@ -18,6 +18,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"embed"
 	"errors"
 	"fmt"
@@ -211,39 +212,109 @@ func (d *DB) migrate(ctx context.Context) error {
 	if len(ms) == 0 {
 		return errors.New("sqlite: no migrations embedded")
 	}
-	// One transaction: DDL is transactional in SQLite, so a failed migration
-	// leaves the previous schema intact.
-	return d.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+	return d.migrateSchema(ctx, ms)
+}
+
+func (d *DB) migrateSchema(ctx context.Context, ms []migration) error {
+	const rebuild = 38
+	if len(ms) < rebuild {
+		return d.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+			return applyMigrations(ctx, tx.(*ops).q, len(ms), ms)
+		})
+	}
+	var current int
+	if err := d.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		q := tx.(*ops).q
-		if _, err := q.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		if err := applyMigrations(ctx, q, len(ms), ms[:rebuild-1]); err != nil {
+			return err
+		}
+		return mapErr(q.QueryRow(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&current))
+	}); err != nil {
+		return err
+	}
+	if current < rebuild {
+		if err := d.rebuildSessionSchema(ctx, ms[rebuild-1], len(ms)); err != nil {
+			return err
+		}
+		current = rebuild
+	}
+	if current == len(ms) {
+		return nil
+	}
+	return d.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+		return applyMigrations(ctx, tx.(*ops).q, len(ms), ms[rebuild:])
+	})
+}
+
+func (d *DB) rebuildSessionSchema(ctx context.Context, m migration, latest int) (err error) {
+	// Rebuilding a referenced table requires disabling foreign keys before
+	// BEGIN. Pin the setting and the transaction to the same connection.
+	conn, err := d.sqldb.Conn(ctx)
+	if err != nil {
+		return mapErr(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
+		return mapErr(err)
+	}
+	defer func() {
+		_, restoreErr := conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA foreign_keys = ON")
+		if restoreErr != nil {
+			// Discard a connection whose foreign-key enforcement is unknown.
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+			err = errors.Join(err, mapErr(restoreErr))
+		}
+	}()
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return mapErr(err)
+	}
+	defer tx.Rollback()
+	if err := applyMigrations(ctx, txQuerier{tx}, latest, []migration{m}); err != nil {
+		return err
+	}
+	var violations bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)").Scan(&violations); err != nil {
+		return mapErr(err)
+	}
+	if violations {
+		return errors.New("sqlite: foreign key violation after migrating sessions")
+	}
+	return mapErr(tx.Commit())
+}
+
+func applyMigrations(ctx context.Context, q querier, latest int, ms []migration) error {
+	if _, err := q.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 			version    INTEGER PRIMARY KEY,
 			applied_at INTEGER NOT NULL
 		) STRICT`); err != nil {
-			return fmt.Errorf("sqlite: create schema_migrations: %w", mapErr(err))
+		return fmt.Errorf("sqlite: create schema_migrations: %w", mapErr(err))
+	}
+	var current int
+	if err := q.QueryRow(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
+		return mapErr(err)
+	}
+	if current > latest {
+		return fmt.Errorf("sqlite: database schema version %d is newer than this binary's %d", current, latest)
+	}
+	for _, m := range ms {
+		if m.version <= current {
+			continue
 		}
-		var current int
-		if err := q.QueryRow(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
-			return mapErr(err)
-		}
-		if current > len(ms) {
-			return fmt.Errorf("sqlite: database schema version %d is newer than this binary's %d", current, len(ms))
-		}
-		for _, m := range ms[current:] {
-			if check := migrationChecks[m.version]; check != nil {
-				if err := check(ctx, q); err != nil {
-					return fmt.Errorf("sqlite: migration %s cannot be applied: %w", m.name, err)
-				}
+		if check := migrationChecks[m.version]; check != nil {
+			if err := check(ctx, q); err != nil {
+				return fmt.Errorf("sqlite: migration %s cannot be applied: %w", m.name, err)
 			}
-			if _, err := q.ExecContext(ctx, m.sql); err != nil {
-				return fmt.Errorf("sqlite: apply migration %s: %w", m.name, mapErr(err))
-			}
-			if _, err := q.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at)
+		}
+		if _, err := q.ExecContext(ctx, m.sql); err != nil {
+			return fmt.Errorf("sqlite: apply migration %s: %w", m.name, mapErr(err))
+		}
+		if _, err := q.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at)
 				VALUES (?, CAST(unixepoch('subsec') * 1000 AS INTEGER))`, m.version); err != nil {
-				return fmt.Errorf("sqlite: record migration %s: %w", m.name, mapErr(err))
-			}
+			return fmt.Errorf("sqlite: record migration %s: %w", m.name, mapErr(err))
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // migrationChecks run before the migration of their version, in its

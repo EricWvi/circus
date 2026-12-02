@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query"
 import { MonitorOffIcon } from "lucide-react"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useTranslation } from "react-i18next"
@@ -9,10 +8,8 @@ import {
   useDeleteProject,
   useDevices,
   useProjects,
-  useSessionList,
   useUpdateProject,
 } from "@/api/hooks"
-import { queryKeys } from "@/api/query-client"
 import type { Project, WorkspaceRemoval } from "@/api/types"
 import { defaultPath } from "@/api/validation"
 import { DisabledReason } from "@/components/disabled-reason"
@@ -48,7 +45,6 @@ import {
   rowsOf,
   type FormValues,
 } from "@/lib/location-form"
-import { deleteBlockedReason } from "@/lib/project-delete"
 import { projectPath } from "@/lib/tree"
 import { showsDetail, workspaceReason } from "@/lib/workspace"
 
@@ -478,8 +474,6 @@ function removalLine(projectId: string, r: WorkspaceRemoval): NoticeLine | null 
 function DeleteSection({ project }: { project: Project }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
-  const sessions = useSessionList(project.projectId)
   const remove = useDeleteProject()
   const showNotice = useShowNotice()
   const [open, setOpen] = useState(false)
@@ -487,7 +481,6 @@ function DeleteSection({ project }: { project: Project }) {
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
   const devices = useDevices({ live: open })
   const focus = useOverlayFocus()
-  const blocked = sessions.data ? deleteBlockedReason(sessions.data) : t("projects.deleteBlockedLoading")
 
   // Ready default folders: deletable with the project while their device
   // is online; otherwise they stay on it, which the dialog says. A folder
@@ -564,35 +557,21 @@ function DeleteSection({ project }: { project: Project }) {
           }
           void navigate("/", { replace: true })
         },
-        // Raced with a new session: refresh the list so the button and its
-        // reason catch up.
-        onError: (e) => {
-          if (isApiError(e, "failed_precondition")) {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.sessions(project.projectId) })
-          }
-        },
       },
     )
 
-  const error =
-    remove.error &&
-    (isApiError(remove.error, "failed_precondition")
-      ? t("projects.deleteRaced")
-      : projectErrorMessage(remove.error))
+  const error = remove.error && projectErrorMessage(remove.error)
 
   return (
     <section className="flex flex-col items-start gap-3 border-t pt-8">
-      <DisabledReason reason={blocked}>
-        <Button
-          type="button"
-          variant="outline"
-          className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive dark:border-destructive/40 dark:hover:bg-destructive/15"
-          disabled={blocked !== null}
-          onClick={() => change(true)}
-        >
-          {t("projects.deleteProject")}
-        </Button>
-      </DisabledReason>
+      <Button
+        type="button"
+        variant="outline"
+        className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive dark:border-destructive/40 dark:hover:bg-destructive/15"
+        onClick={() => change(true)}
+      >
+        {t("projects.deleteProject")}
+      </Button>
       <Dialog open={open} onOpenChange={change}>
         <DialogContent showCloseButton={false} onCloseAutoFocus={focus.onCloseAutoFocus}>
           <DialogHeader>

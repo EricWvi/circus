@@ -52,7 +52,7 @@ export function sendFailure(error: unknown): SendFailure {
   if (isApiError(error, "resource_exhausted")) return "too_many"
   // The session's provider doesn't offer the message's model.
   if (isApiError(error) && error.field === "model") return "model_unavailable"
-  if (isApiError(error, "failed_precondition")) return "stopped"
+  if (isApiError(error, "failed_precondition")) return "read_only"
   if (isApiError(error, "unavailable")) return "unreachable"
   return "other"
 }

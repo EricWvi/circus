@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"connectrpc.com/connect"
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/store"
 )
 
@@ -224,132 +224,96 @@ func (s *Service) UpdateProject(ctx context.Context, req *connect.Request[circus
 	return connect.NewResponse(&circusv1.UpdateProjectResponse{Project: protoProject(p)}), nil
 }
 
-// Each store phase of a deletion with device side effects has its own
-// deadline. The device wait cannot use up the final store write's budget.
-const projectDeleteStoreTimeout = 30 * time.Second
-
-// DeleteProject preflights every session in one snapshot, deleting nothing if
-// any fails DeleteSession's preconditions. It then deletes sessions individually
-// through the chunked store method, followed by the empty project. These are
-// separate transactions: a failure or a newly created session can leave a
-// partially completed cascade. FAILED_PRECONDITION permits the client to retry.
+// DeleteProject hides the project and its sessions in one transaction.
+// The requested directory removals still return their per-device outcomes.
 func (s *Service) DeleteProject(ctx context.Context, req *connect.Request[circusv1.DeleteProjectRequest]) (*connect.Response[circusv1.DeleteProjectResponse], error) {
 	u, err := user(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := projectID(req.Msg.GetProjectId()); err != nil {
+	id, names := req.Msg.GetProjectId(), req.Msg.GetRemoveWorkspacesOn()
+	if err := projectID(id); err != nil {
 		return nil, err
 	}
-	projectID := req.Msg.GetProjectId()
-	names := req.Msg.GetRemoveWorkspacesOn()
 	if err := validateRemovalNames(names); err != nil {
 		return nil, err
 	}
-	if len(names) != 0 {
-		release, err := s.beginWorkspaceRemoval(ctx, u.ID, projectID)
-		if err != nil {
-			return nil, s.internal(ctx, "delete project", err)
-		}
-		defer release()
+	if _, err := s.st.GetProject(ctx, u.ID, id); err != nil {
+		return nil, s.deleteProjectError(ctx, err)
 	}
-	out := &circusv1.DeleteProjectResponse{}
-	now := s.now().UnixMilli()
+	if s.workspaces != nil {
+		unpause := s.workspaces.PauseProject(id)
+		defer unpause()
+	}
 	var ids []string
 	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		if _, err := tx.GetProject(ctx, u.ID, projectID); err != nil {
+		if _, err := tx.GetProject(ctx, u.ID, id); err != nil {
 			return err
 		}
-		filter := store.SessionFilter{ProjectID: projectID, Now: now, Limit: store.MaxPageSize}
-		for {
-			sessions, err := tx.ListSessions(ctx, filter)
-			if err != nil {
-				return err
-			}
-			for _, sess := range sessions {
-				if err := tx.CheckSessionDeletable(ctx, sess.ID, now); err != nil {
-					return err
-				}
-				ids = append(ids, sess.ID)
-			}
-			if len(sessions) < filter.Limit {
-				return nil
-			}
-			last := sessions[len(sessions)-1]
-			filter.After = &store.SessionCursor{LastActivityAt: last.LastActivityAt, ID: last.ID}
+		if err := s.visitProjectSessions(ctx, tx, id, func(sess store.Session) error {
+			ids = append(ids, sess.ID)
+			return nil
+		}); err != nil {
+			return err
 		}
+		return tx.MarkProjectDeleting(ctx, u.ID, id, s.now().UnixMilli())
 	})
-	if err == nil {
-		deleteCtx := ctx
-		sessionCtx := ctx
-		stopSessions := func() {}
-		if len(names) != 0 {
-			deleteCtx = context.WithoutCancel(ctx)
-			sessionCtx, stopSessions = context.WithTimeout(deleteCtx, projectDeleteStoreTimeout)
-			defer stopSessions()
-		}
+	if err != nil {
+		return nil, s.deleteProjectError(ctx, err)
+	}
+	for _, id := range ids {
+		s.sessionDeleting(id)
+	}
+	// Ask devices to stop the sessions' jobs before they remove directories.
+	ctx = context.WithoutCancel(ctx)
+	if s.stopJobs != nil {
+		stopCtx, cancel := context.WithTimeout(ctx, sessions.StoreTimeout)
 		for _, id := range ids {
-			err = s.st.DeleteSession(sessionCtx, id, s.now().UnixMilli())
-			// Another concurrent cascade may already have removed this session.
-			if errors.Is(err, store.ErrNotFound) {
-				err = nil
+			if err := s.stopJobs(stopCtx, u.ID, id); err != nil {
+				s.logger.WarnContext(stopCtx, "stop device jobs before workspace removal", "session_id", id, "error", err)
 			}
-			if err != nil {
+			if stopCtx.Err() != nil {
 				break
 			}
-			s.bus.Deleted(id)
 		}
-		stopSessions()
-		if len(ids) > 0 && s.snapshots != nil {
-			// The deleted sessions' snapshots are removed from their devices.
-			s.snapshots.RemoveSnapshots()
-		}
-		if err == nil {
-			if s.workspaces != nil {
-				unpause := s.workspaces.PauseProject(projectID)
-				defer unpause()
-				out.WorkspaceRemovals = s.workspaces.BeforeDelete(deleteCtx, u.ID, projectID, names)
-			} else {
-				for _, name := range names {
-					out.WorkspaceRemovals = append(out.WorkspaceRemovals, &circusv1.WorkspaceRemoval{
-						Device: name, Outcome: circusv1.WorkspaceRemoval_OUTCOME_KEPT,
-					})
-				}
-			}
-			if len(names) != 0 {
-				var cancel context.CancelFunc
-				deleteCtx, cancel = context.WithTimeout(deleteCtx, projectDeleteStoreTimeout)
-				defer cancel()
-			}
-			if s.ledger != nil {
-				// Reads during the deletion must not rebuild the index
-				// it is clearing.
-				done := s.ledger.Deleting(projectID)
-				defer done()
-			}
-			err = s.st.DeleteProject(deleteCtx, u.ID, projectID, s.now().UnixMilli())
-		}
+		cancel()
 	}
-	if err != nil {
-		switch {
-		case ctx.Err() != nil:
-			return nil, s.internal(ctx, "delete project", err)
-		case errors.Is(err, store.ErrSessionActive):
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the project has sessions that are not stopped or still busy"))
-		case errors.Is(err, store.ErrHasSessions):
-			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("a session was created while deleting; try again"))
-		case errors.Is(err, store.ErrNotFound):
-			return nil, connect.NewError(connect.CodeNotFound, errProjectNotFound)
-		default:
-			return nil, s.internal(ctx, "delete project", err)
-		}
-	}
-	if s.ledger != nil {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), projectDeleteStoreTimeout)
-		defer cancel()
-		if err := s.ledger.Remove(cleanupCtx, projectID); err != nil {
-			s.logger.WarnContext(ctx, "remove project ledger failed", "project_id", projectID, "error", err)
+	out := &circusv1.DeleteProjectResponse{}
+	if s.workspaces != nil {
+		out.WorkspaceRemovals = s.workspaces.BeforeDelete(ctx, u.ID, id, names)
+	} else {
+		for _, name := range names {
+			out.WorkspaceRemovals = append(out.WorkspaceRemovals, &circusv1.WorkspaceRemoval{
+				Device: name, Outcome: circusv1.WorkspaceRemoval_OUTCOME_KEPT,
+			})
 		}
 	}
 	return connect.NewResponse(out), nil
+}
+
+func (s *Service) visitProjectSessions(ctx context.Context, ops store.Ops, id string, visit func(store.Session) error) error {
+	filter := store.SessionFilter{ProjectID: id, IncludeDeleting: true, Now: s.now().UnixMilli(), Limit: store.MaxPageSize}
+	for {
+		page, err := ops.ListSessions(ctx, filter)
+		if err != nil {
+			return err
+		}
+		for _, sess := range page {
+			if err := visit(sess); err != nil {
+				return err
+			}
+		}
+		if len(page) < filter.Limit {
+			return nil
+		}
+		last := page[len(page)-1]
+		filter.After = &store.SessionCursor{LastActivityAt: last.LastActivityAt, ID: last.ID}
+	}
+}
+
+func (s *Service) deleteProjectError(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return s.internal(ctx, "delete project", err)
+	}
+	return s.writeError(ctx, "delete project", err)
 }

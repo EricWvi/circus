@@ -100,7 +100,7 @@ try {
   assert.equal(resumed[0].sessionId, sessionId);
   assert.equal(resumed[0].epoch, epoch);
   assert.equal(resumed[0].ok, true);
-  assert.equal(resumed[0].stopped, false);
+  assert.equal(resumed[0].readOnly, false);
   for (;;) {
     const hint = await Promise.race([hints.next(), failed]);
     assert.ok(!hint.done);
@@ -108,7 +108,7 @@ try {
     if (event.case === "nudge" && event.value.sessionId === sessionId &&
         event.value.reasons.includes(WorkerEvent_Nudge_Reason.JOB)) break;
   }
-  assert.equal((await session(epoch, state, "state")).state?.stopped, false);
+  assert.equal((await session(epoch, state, "state")).state?.readOnly, false);
   // Exercise negotiated fragmentation in both directions with one opaque
   // transcript entry larger than F and the requested page byte budget.
   const json = JSON.stringify({ uuid: inputId, content: inputs[0].text, padding: "x".repeat(300 << 10) });

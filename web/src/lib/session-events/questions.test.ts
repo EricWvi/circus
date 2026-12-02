@@ -200,11 +200,11 @@ describe("an AskUserQuestion call", () => {
     expect(t.events.at(-1)).toMatchObject({ kind: "question_answer", answers: null, text: ANSWER_TEXT })
   })
 
-  it("ends a question still waiting when the session stops", () => {
+  it("ends a question still waiting when the session becomes read-only", () => {
     const t = run([
       ...asked,
       at(8, "approval_resolved", { approval_id: "ap-1", kind: "question", state: "expired" }),
-      at(9, "session_state", { state: "stopped", reason: "user" }),
+      at(9, "session_state", { state: "read_only", reason: "transcript_full" }),
     ])
     expect(questionOf(t)).toMatchObject({ status: "expired" })
   })
@@ -280,7 +280,7 @@ describe("an AskUserQuestion call", () => {
   it.each([
     ["turn_stopped", { turn_no: "1", outcome: "stopped" }],
     ["turn_interrupted", { turn_no: "1" }],
-    ["session_state", { state: "stopped" }],
+    ["session_state", { state: "read_only", reason: "transcript_full" }],
   ] as const)("didn't reach the user when %s cut the turn off before the approval", (kind, payload) => {
     const t = run([...start, toolUse(4), at(5, kind, payload)])
     expect(questionOf(t).status).toBe("not_sent")

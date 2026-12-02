@@ -416,7 +416,6 @@ describe("starting a session again", () => {
 describe("a project deleted elsewhere", () => {
   it("leaves the page when starting a session finds it gone", async () => {
     const state = seedState()
-    for (const session of state.sessions) if (session.projectId === "toolbox") session.state = "stopped"
     // On devbox, where there are models to start with.
     state.projects.find((p) => p.projectId === "toolbox")!.lastUsedLocation = 1
     const { backend, router } = await renderProject("toolbox", state)

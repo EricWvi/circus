@@ -92,14 +92,11 @@ func TestProviderOAuthUsage(t *testing.T) {
 		t.Fatalf("the reports moved the version: %d, was %d", p.GetUpdatedAtUnixMs(), sub.GetUpdatedAtUnixMs())
 	}
 
-	// Stopped, the worker releases the lease: no lease provider any more.
-	_, err = w.sessions.StopSession(s.ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: s.id}))
+	// The holder can have uncollected Ledger changes while the lease is
+	// live. Confirm deletion and check that it gives back the lease.
+	_, err = w.sessions.DeleteSession(s.ctx, connect.NewRequest(&pb.DeleteSessionRequest{SessionId: s.id, DiscardLedgerChanges: true}))
 	must(t, err)
-	testwait.For(t, func() bool {
-		res, err := w.sessions.GetSession(s.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: s.id}))
-		must(t, err)
-		return res.Msg.GetLeaseProviderId() == ""
-	})
+	waitSessionRemoved(t, w.h, s.id)
 }
 
 // holdClock holds the fake worker's 11-second waits (a /fake slow 44

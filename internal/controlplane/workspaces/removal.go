@@ -199,3 +199,10 @@ func removalOutcome(out *circusv1.WorkspaceRemoval, w store.Workspace, result *c
 	}
 	return out
 }
+
+// ProjectPaused reports whether directory removal still needs the project rows.
+func (m *Manager) ProjectPaused(projectID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.paused[projectID] != 0
+}

@@ -1144,3 +1144,33 @@ func TestReadMainLineDeletedProject(t *testing.T) {
 		t.Fatalf("empty ledger = %v, %v", res, err)
 	}
 }
+
+func TestListChangesetsSessionMustBeVisibleInProject(t *testing.T) {
+	h, owner := newHarness(t, withWorkers, withSnapshots)
+	ctx := t.Context()
+	sess, _ := readySession(t, h, owner)
+	w := h.worker(t, h.owner.ID, "w1", false)
+	other := owner.mustCreate(t, "Other")
+	setProjectLedger(t, owner, other.ProjectId, true)
+	request := &circusv1.ListChangesetsRequest{Project: "Project", SessionId: sess.SessionId}
+	page, err := w.ListChangesets(ctx, connect.NewRequest(request))
+	if err != nil || len(page.Msg.GetChangesets()) != 1 {
+		t.Fatalf("visible session changesets = %v, %v", page, err)
+	}
+	_, err = w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: "Other", SessionId: sess.SessionId}))
+	wantCode(t, err, connect.CodeNotFound)
+	if _, err := owner.sessions.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: sess.SessionId, DiscardLedgerChanges: true})); err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.ListChangesets(ctx, connect.NewRequest(request))
+	wantCode(t, err, connect.CodeNotFound)
+	if err := h.st.DeleteSession(ctx, sess.SessionId, h.clock.Load()); err != nil {
+		t.Fatal(err)
+	}
+	_, err = w.ListChangesets(ctx, connect.NewRequest(request))
+	wantCode(t, err, connect.CodeNotFound)
+	page, err = w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: "Project"}))
+	if err != nil || len(page.Msg.GetChangesets()) != 1 {
+		t.Fatalf("project history = %v, %v", page, err)
+	}
+}

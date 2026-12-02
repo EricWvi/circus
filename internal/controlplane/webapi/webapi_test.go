@@ -52,7 +52,6 @@ type harness struct {
 	clock  atomic.Int64
 	bus    *sessions.Bus
 	waker  *recordingWaker
-	jobs   *recordingJobs
 	box    *providers.Box
 	sched  *recordingScheduler
 
@@ -79,7 +78,7 @@ type client struct {
 func newHarness(t *testing.T, options ...func(*webapi.Config)) (*harness, *client) {
 	t.Helper()
 	h := &harness{online: map[string]bool{}, workers: map[string]bool{}, bus: sessions.NewBus(sessions.BusOptions{}), waker: &recordingWaker{},
-		jobs: &recordingJobs{}, sched: &recordingScheduler{reasons: map[string]circusv1.QueueReason{}, gone: map[string]int64{}}}
+		sched: &recordingScheduler{reasons: map[string]circusv1.QueueReason{}, gone: map[string]int64{}}}
 	key := make([]byte, providers.KeyBytes)
 	if _, err := rand.Read(key); err != nil {
 		t.Fatal(err)
@@ -127,7 +126,7 @@ func newHarness(t *testing.T, options ...func(*webapi.Config)) (*harness, *clien
 			t.Error(err)
 		}
 	})
-	cfg := webapi.Config{Store: st, Ledger: h.ledger, Interceptor: web.Interceptor(), Now: now, Online: h.onlineDevices, Bus: h.bus, Waker: h.waker, Jobs: h.jobs, PublicURL: h.server.URL,
+	cfg := webapi.Config{Store: st, Ledger: h.ledger, Interceptor: web.Interceptor(), Now: now, Online: h.onlineDevices, Bus: h.bus, Waker: h.waker, PublicURL: h.server.URL,
 		Secrets: h.box, Scheduler: h.sched, OnlineWorkers: h.onlineWorkers}
 	for _, option := range options {
 		option(&cfg)

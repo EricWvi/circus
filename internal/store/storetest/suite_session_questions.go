@@ -131,32 +131,31 @@ func testQuestionApprovals(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "dismissed", []any{res.Changed, res.Approval.State, res.Input}, []any{true, store.ApprovalDismissed, (*store.Input)(nil)})
 
-	// Stopping the session ends its pending question; tool approvals stay
+	// Becoming read-only expires the pending question; tool approvals stay
 	// until they expire.
 	_, err = s.RequestApproval(ctx, fence, newQuestion("q5", "tu-q5", t0+9))
 	must(t, err)
-	_, _, _, err = s.StopSession(ctx, "s1", t0+20, "user")
+	err = MakeReadOnly(ctx, s, "s1", t0+20)
 	must(t, err)
 	q5, err := s.GetApproval(ctx, "q5")
 	must(t, err)
-	mustEqual(t, "stopped", []any{q5.State, q5.ResolvedAt, q5.InputJSON}, []any{store.ApprovalExpired, t0 + 20, ""})
+	mustEqual(t, "expired", []any{q5.State, q5.ResolvedAt, q5.InputJSON}, []any{store.ApprovalExpired, t0 + 20, ""})
 	res, err = s.ResolveApproval(ctx, store.ApprovalResolution{ApprovalID: "q5", Approve: true, At: t0 + 21, Input: answers})
-	must(t, err)
-	mustEqual(t, "after the stop", []any{res.Changed, res.Approval.State, res.Input}, []any{false, store.ApprovalExpired, (*store.Input)(nil)})
+	mustIs(t, err, store.ErrReadOnly)
 	mustEqual(t, "tool approvals pending", getSessionAt(t, s, "s1", t0+21).PendingApprovalCount, uint32(store.MaxPendingApprovals-1))
 
-	// The transcript quota's stop ends them too.
+	// The entry cap expires questions too.
 	createSession(t, s, f, "s2")
 	fence2 := at(acquire(t, s, "s2", "w1", "b1", t0), t0+1)
 	_, err = s.RequestApproval(ctx, fence2, newQuestion("q6", "tu-q6", t0+2))
 	must(t, err)
 	full, err := s.AppendTranscript(ctx, at(fence2, t0+3), store.TranscriptBatch{BatchSeq: 1, Entries: []store.TranscriptEntry{{JSON: []byte(strings.Repeat("x", 200))}}},
-		store.TranscriptQuota{MaxEntryBytes: 100, MaxSessionBytes: 100, MaxUserBytes: 1000})
+		store.TranscriptQuota{MaxEntryBytes: 100, MaxSessionBytes: 100})
 	must(t, err)
-	mustEqual(t, "full", full.Stopped, true)
+	mustEqual(t, "full", full.BecameReadOnly, true)
 	q6, err := s.GetApproval(ctx, "q6")
 	must(t, err)
-	mustEqual(t, "stopped by the quota", []any{q6.State, q6.ResolvedAt}, []any{store.ApprovalExpired, t0 + 3})
+	mustEqual(t, "expired by the quota", []any{q6.State, q6.ResolvedAt}, []any{store.ApprovalExpired, t0 + 3})
 
 	// The answers are the user's: they move the session's last activity,
 	// and the notes before them no longer count as notes since the user's

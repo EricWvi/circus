@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { isVisibleInTree, rollupState } from "./status"
+import { rollupState } from "./status"
 import type { SessionState } from "./types"
 
 const of = (...states: SessionState[]) => states.map((state) => ({ state }))
@@ -21,16 +21,9 @@ describe("rollupState", () => {
     expect(rollupState(of("failed", "queued"))).toBe("queued")
   })
 
-  it("ignores stopped sessions", () => {
-    expect(rollupState(of("stopped", "idle"))).toBe("idle")
-    expect(rollupState(of("stopped"))).toBeUndefined()
+  it("counts a read-only session as idle", () => {
+    expect(rollupState(of("read_only", "idle"))).toBe("read_only")
+    expect(rollupState(of("read_only", "interrupted"))).toBe("interrupted")
     expect(rollupState([])).toBeUndefined()
-  })
-})
-
-describe("isVisibleInTree", () => {
-  it("hides only stopped sessions", () => {
-    expect(isVisibleInTree({ state: "stopped" })).toBe(false)
-    expect(isVisibleInTree({ state: "broken" })).toBe(true)
   })
 })

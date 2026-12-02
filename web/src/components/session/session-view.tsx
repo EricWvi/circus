@@ -2,7 +2,7 @@ import { FileWarningIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, M
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Link } from "react-router"
+import { Link, useNavigate } from "react-router"
 import { useStickToBottomContext } from "use-stick-to-bottom"
 
 import { errorMessage, isApiError } from "@/api/errors"
@@ -19,7 +19,6 @@ import {
   useRetryWorkspace,
   useSessionLedgerFollows,
   useStopBackgroundTask,
-  useStopSession,
 } from "@/api/hooks"
 import type { Project, QueueReason, SessionDetails, WorkspaceStatus } from "@/api/types"
 import type { ApprovalRequest, QuestionAnswer, QuestionEvent, SessionEvent, SessionState } from "@/lib/types"
@@ -35,6 +34,7 @@ import { Shimmer } from "@/components/ai-elements/shimmer"
 import { PageHeader } from "@/components/page-header"
 import { useAvailableModels, useModelNames } from "@/hooks/use-models"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
+import { useSessionDelete } from "@/hooks/use-session-delete"
 import { StatusBadge, WorkspaceBadge } from "@/components/status-dot"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
 import { modelIdName, modelName, runsOtherModel, saveSelection } from "@/lib/models"
@@ -47,7 +47,7 @@ import { requestLines } from "@/lib/session-events/api-requests"
 import { conversationRows } from "@/lib/session-events/tool-groups"
 import { approvalLapsed, showsTurnFailure, turnRunning } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
-import { projectPath } from "@/lib/tree"
+import { newSessionState, projectPath } from "@/lib/tree"
 import { interruptedTurnInput, latestInterruptId } from "@/lib/turns"
 import { sessionDraftKey } from "@/state/composer-drafts"
 import { useOutbox, useOutboxMessages } from "@/state/outbox-context"
@@ -68,8 +68,9 @@ import { EventItem, TurnErrorRow } from "./event-list"
 import { KeepPlaceOnRegroup } from "./keep-place"
 import { AlwaysShowMessageActions, CONVERSATION_COLUMN } from "./message-actions"
 import { RequestUsageLine } from "./request-usage"
+import type { DeleteSessionTarget } from "./delete-session-dialog"
 import { SessionMenu } from "./session-menu"
-import { BrokenCard, GoneNotice, StoppedNotice, WorkerDisconnectedNotice } from "./session-notices"
+import { BrokenCard, GoneNotice, ReadOnlyNotice, WorkerDisconnectedNotice } from "./session-notices"
 import { SessionPrompt } from "./session-prompt"
 import { ModelPanel, ModelsLoadFailed } from "./model-panel"
 import { SessionPermissionMode } from "./permission-mode"
@@ -79,6 +80,7 @@ import { WorkspaceBanner, WorkspaceComposerNote } from "./workspace-banner"
 
 export function SessionView({ project, session }: { project: Project; session: SessionDetails }) {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const { sessionId } = session
   const watch = useSessionWatch(sessionId)
   const { transcript, connection } = watch
@@ -97,7 +99,7 @@ export function SessionView({ project, session }: { project: Project; session: S
   const codeScroll = useMemo(() => codeScrollMemory(sessionId), [sessionId])
 
   const interrupt = useInterrupt()
-  const stopSession = useStopSession()
+  const removeSession = useSessionDelete(project.projectId)
   const recover = useRecoverSession()
   const resolveApproval = useResolveApproval()
   const retryWorkspace = useRetryWorkspace()
@@ -160,7 +162,7 @@ export function SessionView({ project, session }: { project: Project; session: S
     outbox.send(sessionId, text, selection).catch(() => {})
   }
 
-  // Approvals that can't be decided any more: the session stopped, or the
+  // Approvals that can't be decided any more: the session is read-only, or the
   // request lapsed (`approvalLapsed`; the server records no event for that).
   const pendingApprovals = events.some((e) => e.kind === "tool_call" && e.status === "awaiting_approval")
   const now = useNow(pendingApprovals ? 15_000 : null)
@@ -197,7 +199,9 @@ export function SessionView({ project, session }: { project: Project; session: S
   // The folder isn't ready: no turn runs, messages wait. The latest of
   // GetSession and the stream says how far it is.
   const workspace = currentWorkspace(session.workspace, transcript.workspace)
-  const waitsForFolder = workspaceBlocks(workspace) && session.state !== "stopped" && !watch.gone
+  // Its history is full: it runs nothing again (the stream may say so before the read).
+  const readOnly = session.serverState === "read_only" || watch.readOnly
+  const waitsForFolder = workspaceBlocks(workspace) && !readOnly && !watch.gone
   // A CLI that compacts before its turn starts has the session already.
   const waiting = !busy && session.state === "queued" && !waitsForFolder && !transcript.activity
   const queueReason = currentQueueReason(session.queueReason, session.readSentAtMs, transcript.queue)
@@ -218,7 +222,6 @@ export function SessionView({ project, session }: { project: Project; session: S
   const disconnected =
     connection.kind !== "connected" && watch.lossNoticed ? t("session.connection.disconnected") : null
   const interruptId = session.state === "interrupted" ? latestInterruptId(events) : undefined
-  const stopped = session.state === "stopped"
   // The CLI may run another model than it was last switched to (a
   // fallback, say): the model button keeps the selection and marks it (see
   // `runsOtherModel`).
@@ -239,7 +242,7 @@ export function SessionView({ project, session }: { project: Project; session: S
       : undefined
 
   const approvalBlocked = (approval: ApprovalRequest) => {
-    if (stopped) return t("session.approval.sessionStopped")
+    if (readOnly) return t("session.approval.sessionReadOnly")
     if (lapsed(approval)) return t("session.approval.expired")
     return disconnected
   }
@@ -258,7 +261,7 @@ export function SessionView({ project, session }: { project: Project; session: S
   }
   // Questions don't expire.
   const questionBlocked = (question: QuestionEvent) => {
-    if (stopped) return t("session.approval.sessionStopped")
+    if (readOnly) return t("session.approval.sessionReadOnly")
     if (question.approvalId && resolving.has(question.approvalId)) return t("session.question.sending")
     return disconnected
   }
@@ -286,24 +289,43 @@ export function SessionView({ project, session }: { project: Project; session: S
     tasks: transcript.bgtasks,
     stopping: stops.stopping,
     notRunning: stops.notRunning,
-    stopDisabledReason: stopped ? t("session.approval.sessionStopped") : disconnected,
+    stopDisabledReason: disconnected,
     onStop: stopBackgroundTask,
   }
 
-  // At most one notice above the composer: gone > stopped (instead of it) >
-  // broken > worker disconnected. A device offline is only marked in the
-  // header.
+  // What deleting it is about: a session that runs (a turn or a background
+  // task) is interrupted first, which its dialog says. One that only waits
+  // to run (queued) isn't running.
+  const deleteTarget: DeleteSessionTarget = {
+    sessionId,
+    remove: removeSession,
+    ledger: session.ledger,
+    running:
+      busy ||
+      session.serverState === "running" ||
+      listed.some((task) => task.status === "running"),
+  }
+  // A new session in the same project, on the same device and in the same
+  // location: the project's page, with that location chosen.
+  const newSessionHere = () =>
+    void navigate(projectPath(project.projectId), {
+      state: newSessionState({ device: session.device, path: session.workspace ? "" : session.cwd }),
+    })
+
+  // At most one notice above the composer: gone > read-only (instead of
+  // it) > broken > worker disconnected. A device offline is only marked in
+  // the header.
   let notice = null
   if (session.state === "broken" && !watch.gone) {
     notice = (
       <BrokenCard
         disabledReason={disconnected}
+        deleteTarget={deleteTarget}
         onContinueWithout={() => act(recover, { sessionId })}
-        onStopSession={() => act(stopSession, { sessionId })}
         onContinued={focusComposer}
       />
     )
-  } else if (!stopped && !watch.gone && workerDisconnectedAt > 0) {
+  } else if (!readOnly && !watch.gone && workerDisconnectedAt > 0) {
     notice = (
       <WorkerDisconnectedNotice
         disconnectedAtUnixMs={workerDisconnectedAt}
@@ -333,14 +355,7 @@ export function SessionView({ project, session }: { project: Project; session: S
                   </span>
                 )}
                 {!watch.gone && (
-                  <SessionMenu
-                    sessionId={sessionId}
-                    projectId={project.projectId}
-                    ledger={session.ledger}
-                    stopped={stopped}
-                    disabledReason={disconnected}
-                    onStopSession={() => act(stopSession, { sessionId })}
-                  />
+                  <SessionMenu target={deleteTarget} />
                 )}
               </>
             }
@@ -506,8 +521,8 @@ export function SessionView({ project, session }: { project: Project; session: S
             {notice}
             {watch.gone ? (
               <GoneNotice />
-            ) : stopped ? (
-              <StoppedNotice />
+            ) : readOnly ? (
+              <ReadOnlyNotice onNewSession={newSessionHere} />
             ) : (
               <SessionPrompt
                 busy={busy}
@@ -650,11 +665,11 @@ class QuestionResolveError extends Error {
 /** Why a session action failed, by the server's answer. */
 function actionErrorMessage(error: unknown): string {
   if (error instanceof QuestionResolveError) {
-    // Dismissed elsewhere, superseded, or ended by a stop: the stream will say which.
+    // Dismissed elsewhere, superseded, or expired as the session became read-only: the stream will say which.
     if (isApiError(error.error, "failed_precondition")) return i18n.t("session.question.noLongerPending")
     return actionErrorMessage(error.error)
   }
-  // Stopped, no longer broken, an approval that expired: the view is behind.
+  // Read-only, no longer broken, an approval that expired: the view is behind.
   if (isApiError(error, "failed_precondition")) return i18n.t("session.actionError.stale")
   if (isApiError(error, "not_found")) return i18n.t("session.actionError.gone")
   return errorMessage(error)
@@ -706,13 +721,14 @@ function QueueNotice({
   const fix = queueReasonFix(reason)
   const name = nameOf(model)
   const text = queueReasonText(reason, name.name)
+  const choose = reason === "model_unavailable" && onChooseModel !== undefined
   return (
     <p role="status" data-queue-reason={reason} className="flex items-start gap-2 text-sm text-muted-foreground">
       <HourglassIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
       <span className="min-w-0" title={reason === "model_unavailable" ? name.modelId : undefined}>
         {text}
-        {/* No space after Chinese punctuation. */}
-        {/[。！？]$/.test(text) ? "" : " "}
+        {/* No space after Chinese punctuation, nor without an action after it. */}
+        {(fix !== null || choose) && !/[。！？]$/.test(text) ? " " : ""}
         {fix === "providers" && (
           <Link to="/devices#providers" className={action}>
             {t("session.queue.openProviders")}
@@ -723,7 +739,7 @@ function QueueNotice({
             {t("session.queue.openDevices")}
           </Link>
         )}
-        {reason === "model_unavailable" && onChooseModel && (
+        {choose && (
           <button type="button" className={action} onClick={onChooseModel}>
             {t("session.queue.chooseModel")}
           </button>

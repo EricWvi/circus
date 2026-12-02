@@ -95,7 +95,8 @@ export class FakeLink implements LinkPort {
   providerStates: ProviderReport[] = [];
   /** Whether report() finds the link connected (sending), else it drops. */
   connected = true;
-  stopped = false;
+  readOnly = false;
+  deleting = false;
   /** Background tasks recorded (bgtasks_started) and not ended. */
   bgtasks = new Set<string>();
   /** Recorded tasks the user asked to stop (StopBackgroundTask). */
@@ -230,7 +231,8 @@ export class FakeLink implements LinkPort {
       case "listTranscriptKeys":
         return reply({ case: "transcriptKeys", value: { subpaths: [...this.transcripts.keys()] } });
       case "takeInputs": {
-        if (this.stopped) return rejected(Code.STOPPED);
+        if (this.deleting) return rejected(Code.DELETING);
+        if (this.readOnly) return rejected(Code.READ_ONLY);
         this.taken.push(...this.pending.splice(0));
         // As the control plane returns them: notes first, then in arrival order.
         const open = this.taken.filter((i) => !this.persistedInputs.has(i.inputId));
@@ -261,7 +263,7 @@ export class FakeLink implements LinkPort {
           case: "state",
           value: {
             state: create(SessionStateSchema, {
-              stopped: this.stopped, grants: this.grants.map((g) => create(SessionState_GrantSchema, g)),
+              readOnly: this.readOnly, deleting: this.deleting, grants: this.grants.map((g) => create(SessionState_GrantSchema, g)),
               bgtaskStopIds: [...this.bgtaskStops],
             }),
           },
@@ -282,7 +284,8 @@ export class FakeLink implements LinkPort {
         return ok();
       }
       case "requestApproval": {
-        if (this.stopped) return rejected(Code.STOPPED);
+        if (this.deleting) return rejected(Code.DELETING);
+        if (this.readOnly) return rejected(Code.READ_ONLY);
         const approvalId = `approval-${this.approvals.length + 1}`;
         this.approvals.push({ approvalId, ...op.value });
         return reply({ case: "approval", value: { approvalId, deduplicated: false } });
@@ -301,7 +304,8 @@ export class FakeLink implements LinkPort {
         this.repaired++;
         return ok();
       case "getLaunchEnv":
-        if (this.stopped) return rejected(Code.STOPPED);
+        if (this.deleting) return rejected(Code.DELETING);
+        if (this.readOnly) return rejected(Code.READ_ONLY);
         return this.launchEnv();
     }
     throw new Error(`unhandled op ${(op as SessionOp).case}`);

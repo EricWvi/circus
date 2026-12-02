@@ -150,8 +150,6 @@ func TestRetryWorkspaceIdempotent(t *testing.T) {
 		ErrorCode: pb.WorkspaceError_WORKSPACE_ERROR_INTERRUPTED, UpdatedAt: h.clock.Load(),
 	})
 	workspaceCheck(t, err)
-	_, err = browser.sessions.StopSession(ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: sess.SessionId}))
-	workspaceCheck(t, err)
 	request := func(id string) *connect.Request[pb.RetryWorkspaceRequest] {
 		return connect.NewRequest(&pb.RetryWorkspaceRequest{SessionId: id})
 	}
@@ -228,7 +226,9 @@ func TestDeleteProjectWorkspaceRemovals(t *testing.T) {
 	release := make(chan struct{})
 	calls := make(chan submission, 16)
 	cancelled, stopped := make(chan string, 2), make(chan string, 2)
+	sessionJobsStopped := make(chan string, 2)
 	h, browser := newHarness(t, func(cfg *webapi.Config) {
+		cfg.StopJobs = func(_ context.Context, _, sessionID string) error { sessionJobsStopped <- sessionID; return nil }
 		cfg.Workspaces = workspaces.New(workspaces.Config{
 			Store:    cfg.Store,
 			Cancel:   func(_ context.Context, _, callID string) error { cancelled <- callID; return nil },
@@ -256,6 +256,9 @@ func TestDeleteProjectWorkspaceRemovals(t *testing.T) {
 		h.device(t, name, name, "linux")
 	}
 	p := browser.mustCreate(t, "Project", loc("removed", ""))
+	sess := browser.mustSession(t, p.ProjectId)
+	previous := browser.mustSession(t, p.ProjectId)
+	workspaceCheck(t, h.st.MarkSessionDeleting(t.Context(), previous.SessionId, h.clock.Load()))
 	ready := make(map[string]store.Workspace)
 	for _, name := range []string{"removed", "offline", "failed", "old", "absent"} {
 		ready[name] = h.markWorkspaceReady(t, h.prepareWorkspace(t, p.ProjectId, name))
@@ -280,8 +283,18 @@ func TestDeleteProjectWorkspaceRemovals(t *testing.T) {
 		deleted <- answer{res, err}
 	}()
 	asked := make(map[string]bool)
+	stoppedBeforeRemoval := make(map[string]bool)
 	for range 3 {
 		got := wait.Recv(t, calls)
+		if len(asked) == 0 {
+			for range 2 {
+				select {
+				case id := <-sessionJobsStopped:
+					stoppedBeforeRemoval[id] = true
+				default:
+				}
+			}
+		}
 		if asked[got.device] || got.call.GetSessionId() != ready[got.device].SessionID() || got.user != h.owner.ID ||
 			got.call.GetTimeoutMs() != 30000 || got.call.GetRemoveWorkspace().GetPath() != store.DefaultWorkspacePath(p.ProjectId) {
 			t.Fatalf("removal submission = %+v", got)
@@ -294,6 +307,10 @@ func TestDeleteProjectWorkspaceRemovals(t *testing.T) {
 	close(release)
 	got := wait.Recv(t, deleted)
 	workspaceCheck(t, got.err)
+	if !stoppedBeforeRemoval[sess.SessionId] || !stoppedBeforeRemoval[previous.SessionId] {
+		t.Fatalf("workspace removal started before the session job stops: stopped %v, want %q and %q",
+			stoppedBeforeRemoval, sess.SessionId, previous.SessionId)
+	}
 	results := got.res.Msg.GetWorkspaceRemovals()
 	if len(results) != len(names) {
 		t.Fatalf("removals = %v", results)
@@ -319,26 +336,17 @@ func TestDeleteProjectWorkspaceRemovals(t *testing.T) {
 	if !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("project was not deleted: %v", err)
 	}
-	rows, err := h.st.ListProjectWorkspaces(ctx, p.ProjectId, "", 10)
+	marked, err := h.st.GetSessionIncludingDeleting(ctx, sess.SessionId, h.clock.Load())
 	workspaceCheck(t, err)
-	if len(rows) != 0 {
-		t.Fatalf("workspace rows survived deletion: %+v", rows)
+	if !marked.Deleting {
+		t.Fatalf("project's session wasn't marked deleting: %+v", marked)
 	}
 }
 
 func TestDeleteProjectWorkspaceTimeout(t *testing.T) {
 	clk := clock.New()
 	submitted := make(chan *pb.DeviceCall, 1)
-	finalDeadline := make(chan time.Time, 1)
-	wrapped := &projectDeleteStore{
-		beforeProjectDelete: func(ctx context.Context, _, _ string, _ int64) error {
-			deadline, _ := ctx.Deadline()
-			finalDeadline <- deadline
-			return nil
-		},
-	}
 	h, browser := newHarness(t, func(cfg *webapi.Config) {
-		wrapped.Store, cfg.Store = cfg.Store, wrapped
 		cfg.Workspaces = workspaces.New(workspaces.Config{
 			Store: cfg.Store, Clock: clk,
 			Supports: func(_, feature string) (bool, bool) { return true, feature == wire.FeatureRemoveWorkspace },
@@ -367,23 +375,16 @@ func TestDeleteProjectWorkspaceTimeout(t *testing.T) {
 		t.Fatalf("remove call = %v", call)
 	}
 	_, err := browser.createSession(t, &pb.CreateSessionRequest{ProjectId: p.ProjectId, ClientRequestId: "during-delete"})
-	wantCode(t, err, connect.CodeFailedPrecondition)
+	wantCode(t, err, connect.CodeNotFound)
 	clk.Advance(29*time.Second + 999*time.Millisecond)
 	select {
 	case res := <-deleted:
 		t.Fatalf("delete finished before the timed-out call's deadline: %v", res)
 	default:
 	}
-	// Only the device clock advances here. The final write must get a
-	// fresh 30-second wall-clock deadline after the device wait has expired.
-	earliestDeadline := time.Now().Add(30 * time.Second)
 	clk.Advance(time.Millisecond)
 	got := wait.Recv(t, deleted)
-	latestDeadline := time.Now().Add(30 * time.Second)
 	workspaceCheck(t, got.err)
-	if deadline := wait.Recv(t, finalDeadline); deadline.Before(earliestDeadline) || deadline.After(latestDeadline) {
-		t.Fatalf("final project write deadline = %v, want between %v and %v", deadline, earliestDeadline, latestDeadline)
-	}
 	results := got.res.Msg.GetWorkspaceRemovals()
 	if len(results) != 1 || results[0].GetOutcome() != pb.WorkspaceRemoval_OUTCOME_KEPT || results[0].GetPath() != w.Path {
 		t.Fatalf("timed-out removal = %v", results)
@@ -428,8 +429,6 @@ func TestDeleteProjectWorkspaceClientDisconnect(t *testing.T) {
 	p := browser.mustCreate(t, "Project", loc("box", ""))
 	sess, err := browser.createSession(t, &pb.CreateSessionRequest{ProjectId: p.ProjectId, ClientRequestId: "before-delete"})
 	workspaceCheck(t, err)
-	_, err = browser.sessions.StopSession(t.Context(), connect.NewRequest(&pb.StopSessionRequest{SessionId: sess.SessionId}))
-	workspaceCheck(t, err)
 	w := h.markWorkspaceReady(t, h.prepareWorkspace(t, p.ProjectId, "d1"))
 
 	ctx, cancel := context.WithCancel(wait.Ctx(t))
@@ -453,8 +452,8 @@ func TestDeleteProjectWorkspaceClientDisconnect(t *testing.T) {
 		_, err := h.st.GetProject(t.Context(), h.owner.ID, p.ProjectId)
 		return errors.Is(err, store.ErrNotFound)
 	})
-	_, err = h.st.GetWorkspaceByID(t.Context(), w.ID)
+	_, err = h.st.GetSession(t.Context(), sess.SessionId, h.clock.Load())
 	if !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("ready workspace survived project deletion: %v", err)
+		t.Fatalf("marked project still exposes its session: %v", err)
 	}
 }

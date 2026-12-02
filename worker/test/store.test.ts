@@ -2,7 +2,7 @@ import { InMemorySessionStore, type SessionKey, type SessionStore, type SessionS
 import { SessionReply_Rejected_Code as Code } from "@circus/proto/circus/v1/worker_link_pb";
 import { describe, expect, test } from "vitest";
 import { LinkLostError } from "../src/link/index.js";
-import { BudgetError, FencedError, RejectedError, Semaphore, SessionOps, StoppedError } from "../src/runner/ops.js";
+import { BudgetError, FencedError, RejectedError, Semaphore, SessionOps, ReleaseRequiredError } from "../src/runner/ops.js";
 import { BATCH_BYTES, MAX_QUEUED_BYTES, RetainedBudget, TranscriptLostError, TranscriptStore, WORKER_RETAINED_BYTES } from "../src/runner/store.js";
 import { FakeLink, fenced, rejected } from "./runner/fake-link.js";
 
@@ -13,10 +13,10 @@ function setup(budgetMs = 20_000, maxQueuedBytes?: number, slots = new Semaphore
   link.epoch = 1n;
   let readyCalls = 0;
   const ops = new SessionOps(link, "sess-1", 1n, new AbortController().signal, async () => { readyCalls++; }, slots);
-  const seen = { fenced: 0, stopped: 0, gaps: [] as Array<[string, string[]]> };
+  const seen = { fenced: 0, releaseRequired: 0, gaps: [] as Array<[string, string[]]> };
   const store = new TranscriptStore(ops, SESSION, {
     fenced: () => { seen.fenced++; },
-    stopped: () => { seen.stopped++; },
+    releaseRequired: () => { seen.releaseRequired++; },
     gap: (subpath, parents) => { seen.gaps.push([subpath, parents]); },
   }, new Semaphore(1), budgetMs, maxQueuedBytes, retained);
   return { link, store, seen, readyCalls: () => readyCalls };
@@ -147,8 +147,8 @@ describe("TranscriptStore retries", () => {
     expect(a.seen.fenced).toBe(1);
     const b = setup();
     b.link.interceptors.push(() => rejected(Code.TRANSCRIPT_FULL));
-    await expect(b.store.append(key(), [entry()])).rejects.toBeInstanceOf(StoppedError);
-    expect(b.seen.stopped).toBe(1);
+    await expect(b.store.append(key(), [entry()])).rejects.toBeInstanceOf(ReleaseRequiredError);
+    expect(b.seen.releaseRequired).toBe(1);
   });
 
   test("appends are serialized", async () => {

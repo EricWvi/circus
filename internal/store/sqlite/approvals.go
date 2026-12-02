@@ -44,7 +44,7 @@ func (o *ops) trimResolved(ctx context.Context, sessionID string) error {
 }
 
 // endQuestions expires the session's pending questions (at most one): its
-// session stopped at at.
+// session became read-only or deleting at at.
 func (o *ops) endQuestions(ctx context.Context, sessionID string, at int64) error {
 	_, err := o.exec(ctx, `UPDATE session_approvals SET state = 'expired', resolved_at = ?, input_json = NULL
 		WHERE session_id = ? AND kind = 'question' AND state = 'pending'`, at, sessionID)
@@ -117,7 +117,7 @@ func (o *ops) RequestApproval(ctx context.Context, f store.Fence, a store.Approv
 		if err != nil {
 			return err
 		}
-		if err := s.State.Refusal(); err != nil {
+		if err := s.Refusal(); err != nil {
 			return fmt.Errorf("%w: session %q", err, f.SessionID)
 		}
 		var old store.Approval
@@ -202,6 +202,13 @@ func (o *ops) ResolveApproval(ctx context.Context, r store.ApprovalResolution) (
 		if err != nil {
 			return err
 		}
+		s, err := tx.GetSession(ctx, a.SessionID, r.At)
+		if err != nil {
+			return err
+		}
+		if s.State == store.SessionReadOnly {
+			return store.ErrReadOnly
+		}
 		question := a.Kind == store.ApprovalQuestion
 		if a.State == store.ApprovalPending {
 			var in store.Input
@@ -220,13 +227,6 @@ func (o *ops) ResolveApproval(ctx context.Context, r store.ApprovalResolution) (
 				if err := checkInput(in); err != nil {
 					return err
 				}
-			}
-			s, err := tx.getSession(ctx, a.SessionID, r.At)
-			if err != nil {
-				return err
-			}
-			if s.State == store.SessionStopped {
-				return fmt.Errorf("%w: session %q", store.ErrStopped, a.SessionID)
 			}
 			var state store.ApprovalState
 			switch {
@@ -369,7 +369,7 @@ func (o *ops) ConsumeGrant(ctx context.Context, f store.Fence, k store.GrantKey,
 		if err != nil {
 			return err
 		}
-		if err := s.State.Refusal(); err != nil {
+		if err := s.Refusal(); err != nil {
 			return fmt.Errorf("%w: session %q", err, f.SessionID)
 		}
 		// A resent request of a call that already consumed a grant gets the

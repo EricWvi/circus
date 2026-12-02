@@ -780,20 +780,12 @@ describe("deleting the session", () => {
     expect(within(dialog).getByRole("button", { name: "丢弃改动并删除" })).toBeTruthy()
   })
 
-  it("can't be chosen while the session isn't stopped", async () => {
-    await renderSession("/p/circus/s/web-vite")
-    const trigger = screen.getByRole("button", { name: "Session actions" })
-    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" })
-    await advance(10)
-    expect(screen.getByRole("menuitem", { name: "Delete session" }).getAttribute("aria-disabled")).toBe("true")
-  })
-
   it("says why a delete failed otherwise", async () => {
     await renderSession("/p/circus/s/quic-spike", {
       wrapClient: patch({
         sessions: () => ({
           deleteSession: async () => {
-            throw new ApiError("failed_precondition", "lease held")
+            throw new ApiError("unavailable", "down")
           },
         }),
       }),
@@ -802,7 +794,7 @@ describe("deleting the session", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Discard changes and delete" }))
     await advance(50)
     expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toBe(
-      "The session can't be deleted right now: it is still stopping or busy. Try again in a moment.",
+      "Can't reach the server. Try again.",
     )
   })
 })

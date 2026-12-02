@@ -734,7 +734,26 @@ func (cs *changesetService) ListChangesets(ctx context.Context, req *connect.Req
 		}
 		f.After = &after
 	}
-	page, more, err := cs.st.ListLedgerChangesets(ctx, f)
+	var page []store.LedgerChangeset
+	var more bool
+	if f.SessionID == "" {
+		page, more, err = cs.st.ListLedgerChangesets(ctx, f)
+	} else {
+		err = cs.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+			sess, err := tx.GetSession(ctx, f.SessionID, time.Now().UnixMilli())
+			if err != nil {
+				return err
+			}
+			if sess.ProjectID != projectID {
+				return store.ErrNotFound
+			}
+			page, more, err = tx.ListLedgerChangesets(ctx, f)
+			return err
+		})
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, connect.NewError(connect.CodeNotFound, errors.New("session not found"))
+		}
+	}
 	if err != nil {
 		return nil, cs.internal(ctx, "list changesets", err)
 	}

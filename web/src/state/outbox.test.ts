@@ -116,7 +116,7 @@ describe("the outbox", () => {
 
   it("names the reason of a failure", () => {
     expect(sendFailure(new ApiError("resource_exhausted", ""))).toBe("too_many")
-    expect(sendFailure(new ApiError("failed_precondition", ""))).toBe("stopped")
+    expect(sendFailure(new ApiError("failed_precondition", ""))).toBe("read_only")
     expect(sendFailure(new ApiError("failed_precondition", "", "model"))).toBe("model_unavailable")
     expect(sendFailure(new ApiError("unavailable", ""))).toBe("unreachable")
     expect(sendFailure(new Error("x"))).toBe("other")

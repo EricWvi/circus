@@ -4,7 +4,7 @@ import {
   AppendTranscriptSchema, ListTranscriptKeysSchema, LoadTranscriptSchema, TranscriptEntrySchema,
   type AppendTranscript,
 } from "@circus/proto/circus/v1/worker_link_pb";
-import { FencedError, RejectedError, StoppedError, type Semaphore, type SessionOps } from "./ops.js";
+import { FencedError, RejectedError, ReleaseRequiredError, type Semaphore, type SessionOps } from "./ops.js";
 
 /** Per-call retry budget for transient append failures (docs: plan, SessionStore adapter). */
 export const APPEND_BUDGET_MS = 20_000;
@@ -29,8 +29,8 @@ export const MAX_GAP_PARENTS = 64;
 export interface StoreEvents {
   /** The lease is gone (Fenced). */
   fenced(error: FencedError): void;
-  /** The session was stopped (TRANSCRIPT_FULL). */
-  stopped(error: StoppedError): void;
+  /** The session must release its lease. */
+  releaseRequired(error: ReleaseRequiredError): void;
   /** A loaded transcript has entries whose parentUuid is unknown. */
   gap(subpath: string, unknownParents: string[]): void;
   /** Every append handed to the store so far has settled. */
@@ -261,8 +261,8 @@ export class TranscriptStore implements SessionStore {
           state.lastCall = undefined;
         } else if (error instanceof FencedError) {
           this.events.fenced(error);
-        } else if (error instanceof StoppedError) {
-          this.events.stopped(error);
+        } else if (error instanceof ReleaseRequiredError) {
+          this.events.releaseRequired(error);
         }
         throw error;
       }

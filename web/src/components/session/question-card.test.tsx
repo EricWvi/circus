@@ -214,7 +214,7 @@ describe("a decided question", () => {
   it.each([
     ["dismissed", "Dismissed", "已忽略"],
     ["superseded", "Replaced by a newer question", "已被新的问题取代"],
-    ["expired", "Ended when the session stopped", "会话停止时已结束"],
+    ["expired", "Ended when the session's history filled up", "会话记录已满，已结束"],
     ["not_sent", "Didn't reach you", "未送达"],
   ] as const)("says it was %s, in either language", async (status, en, zh) => {
     show(question({ status }))

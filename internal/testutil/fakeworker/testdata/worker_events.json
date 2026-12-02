@@ -241,7 +241,7 @@
     "ephemeral": false,
     "payload": {
       "output_file": "",
-      "reason": "session_stopped",
+      "reason": "session_released",
       "session_id": "018f0000-0000-7000-8000-000000000001",
       "status": "stopped",
       "subtype": "task_notification",

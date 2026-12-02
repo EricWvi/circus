@@ -10,7 +10,7 @@ import (
 )
 
 func testTurnBoundaries(t *testing.T, b Backend) {
-	for _, path := range []string{"fresh", "fresh-stopped", "fresh-broken", "recover", "stop-release", "quota-release", "shutdown-release"} {
+	for _, path := range []string{"fresh", "fresh-read-only", "fresh-broken", "recover", "read-only-release", "quota-release", "shutdown-release"} {
 		t.Run(path, func(t *testing.T) {
 			s, _ := open(t, b)
 			ctx := t.Context()
@@ -27,17 +27,17 @@ func testTurnBoundaries(t *testing.T, b Backend) {
 			}
 			report(t, s, fence, store.TurnReport{LocalSeq: seq, Phase: store.TurnStarted})
 			switch path {
-			case "fresh-stopped", "stop-release":
-				_, _, _, err := s.StopSession(ctx, "s1", t0+1, "")
+			case "fresh-read-only", "read-only-release":
+				err := MakeReadOnly(ctx, s, "s1", t0+1)
 				must(t, err)
 			case "quota-release":
-				_, err := s.AppendTranscript(ctx, fence, store.TranscriptBatch{BatchSeq: 1, Entries: []store.TranscriptEntry{entry("x", `{}`)}}, store.TranscriptQuota{MaxEntryBytes: 1000, MaxSessionBytes: 1, MaxUserBytes: 1000})
+				_, err := s.AppendTranscript(ctx, fence, store.TranscriptBatch{BatchSeq: 1, Entries: []store.TranscriptEntry{entry("x", `{}`)}}, store.TranscriptQuota{MaxEntryBytes: 1000, MaxSessionBytes: 1})
 				must(t, err)
 			}
 			mustEqual(t, "stop has not closed turn", len(sessionEvents(t, s, "s1")), 0)
 			closeAt := t0 + 2
 			switch path {
-			case "fresh", "fresh-stopped", "fresh-broken":
+			case "fresh", "fresh-read-only", "fresh-broken":
 				req := leaseReq("s1", "w1", "b1", "new", closeAt)
 				req.Fresh = true
 				_, err := s.AcquireLease(ctx, req)
@@ -50,8 +50,8 @@ func testTurnBoundaries(t *testing.T, b Backend) {
 				must(t, err)
 			}
 			checkTurnBoundary(t, s, "s1", seq, closeAt, store.TurnInterrupted)
-			if path == "fresh-stopped" || path == "stop-release" || path == "quota-release" {
-				mustEqual(t, "stopped preserved", getSession(t, s, "s1").State, store.SessionStopped)
+			if path == "fresh-read-only" || path == "read-only-release" || path == "quota-release" {
+				mustEqual(t, "read-only preserved", getSession(t, s, "s1").State, store.SessionReadOnly)
 			}
 			// A stale holder cannot turn cleanup into a confirmed user stop.
 			_, err := s.ReportTurn(ctx, fence, store.TurnReport{LocalSeq: seq, Phase: store.TurnEnded, Outcome: store.TurnStopped, At: t0 + 3})

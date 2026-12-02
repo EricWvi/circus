@@ -293,12 +293,6 @@ func TestWatchEnds(t *testing.T) {
 	h, super := newHarness(t)
 	ctx := t.Context()
 	p, sess := sessionSetup(t, h, super)
-	stop := func(id string) {
-		t.Helper()
-		if _, err := super.sessions.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: id})); err != nil {
-			t.Fatal(err)
-		}
-	}
 	ended := func(stream *watchStream) error {
 		t.Helper()
 		done := make(chan error, 1)
@@ -311,7 +305,6 @@ func TestWatchEnds(t *testing.T) {
 	}
 
 	// Deleting the session.
-	stop(sess.SessionId)
 	stream, _ := super.watch(t, sess.SessionId, 0)
 	wait.For(t, func() bool { return h.bus.Watchers() == 1 })
 	if _, err := super.sessions.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: sess.SessionId})); err != nil {
@@ -322,7 +315,6 @@ func TestWatchEnds(t *testing.T) {
 
 	// Deleting the project deletes its sessions.
 	second := super.mustSession(t, p.ProjectId)
-	stop(second.SessionId)
 	stream, _ = super.watch(t, second.SessionId, 0)
 	wait.For(t, func() bool { return h.bus.Watchers() == 1 })
 	if _, err := super.projects.DeleteProject(ctx, connect.NewRequest(&circusv1.DeleteProjectRequest{ProjectId: p.ProjectId})); err != nil {

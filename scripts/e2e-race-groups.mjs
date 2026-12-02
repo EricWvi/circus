@@ -32,7 +32,7 @@ export const groups = {
     "TestClaudeBackgroundTask",
     "TestClaudeControlPlaneRestart",
     "TestClaudeIdleRelease",
-    "TestClaudeInterruptAndStop",
+    "TestClaudeInterruptAndDelete",
     "TestClaudeMergeAndNow",
     "TestClaudeMissingDirectory",
     "TestClaudeTextAndTools",
@@ -41,6 +41,8 @@ export const groups = {
     "TestFakeWorkerContextReplay",
     "TestFakeWorkerSessions",
     "TestSessionLedgerSnapshots",
+    "TestSessionRemoval",
+    "TestSessionTranscriptQuotas",
   ],
   providers: [
     "TestClaudeAskModes",

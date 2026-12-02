@@ -23,7 +23,6 @@ const (
 	endReleased    = "released"     // the holder's ReleaseLease
 	endExpired     = "expired"      // the expiry sweep, a settle, or an acquisition that replaced an expired lease
 	endTakenOver   = "taken_over"   // the live holder's own fresh acquisition replaced it
-	endStopped     = "stopped"      // a fresh acquisition by the holder of a stopped session released it
 	endBroken      = "broken"       // a fresh acquisition by the holder of a broken session released it
 	endBootChanged = "boot_changed" // a newer boot of the worker released it
 	// LeaseEndRecovered records the loss committed by RecoverSession.

@@ -41,8 +41,7 @@ var (
 	// worker.
 	ErrLeaseHeld = errors.New("store: session lease held")
 	// ErrTranscriptFull reports a transcript batch refused by a size bound:
-	// an entry over the per-entry limit, or the session's or the user's
-	// transcript total over its cap. Nothing of the batch was written.
+	// an entry over the per-entry limit or the session reaching its cap. Nothing of the batch was written.
 	// Retrying the same batch fails the same way.
 	ErrTranscriptFull = errors.New("store: transcript full")
 	// ErrLimit reports a count bound reached (sessions per user, open
@@ -51,9 +50,13 @@ var (
 	ErrLimit = errors.New("store: limit reached")
 	// ErrModelQueueFull reserves the last input slot for a runnable selection.
 	ErrModelQueueFull = fmt.Errorf("%w: select an offered model for the last input slot", ErrLimit)
-	// ErrStopped reports work a stopped session no longer accepts: new
+	// ErrReadOnly reports work a read-only session no longer accepts: new
 	// input, a new lease, taking inputs, approvals, grants, device calls.
-	ErrStopped = errors.New("store: session stopped")
+	ErrReadOnly = errors.New("store: session is read-only")
+	// ErrDeleting reports work refused while the session is being removed.
+	ErrDeleting = errors.New("store: session is deleting")
+	// ErrStorageFull reports a turn blocked by the user's transcript cap.
+	ErrStorageFull = errors.New("store: user transcript storage is full")
 	// ErrBroken reports work a broken session (its transcript misses a
 	// batch) does not accept until the holder repairs it: a new lease,
 	// approvals, grants, device calls.
@@ -62,7 +65,7 @@ var (
 	// not broken. Nothing was written.
 	ErrNotBroken = errors.New("store: session not broken")
 	// ErrSessionActive reports a DeleteSession refused because the session
-	// is not stopped, a worker still holds its lease, or one of its calls
+	// is not deleting, a worker still holds its lease, or one of its calls
 	// has not reached a terminal state. Nothing was deleted.
 	ErrSessionActive = errors.New("store: session still active")
 	// ErrTooManyCalls reports a device call refused by AdmitSessionCall
@@ -710,14 +713,14 @@ func CheckLimit(limit int) error {
 // passes (configurable); the rest are fixed. See SessionOps for where each
 // is enforced.
 const (
-	// DefaultMaxSessionsPerUser bounds a user's sessions, stopped ones
+	// DefaultMaxSessionsPerUser bounds a user's sessions, deleting ones
 	// included until deleted (CreateSession's maxSessions).
 	DefaultMaxSessionsPerUser = 1000
 	// DefaultMaxTranscriptBytes bounds one session's transcript charge
 	// (TranscriptQuota.MaxSessionBytes).
 	DefaultMaxTranscriptBytes int64 = 256 << 20
 	// DefaultMaxUserTranscriptBytes bounds the transcript charge of all of
-	// one user's sessions (TranscriptQuota.MaxUserBytes).
+	// one user's sessions before another turn can start.
 	DefaultMaxUserTranscriptBytes int64 = 20 << 30
 	// DefaultMaxViewBytes bounds one session's stored event payloads before
 	// only boundary events are kept (AppendEvents' maxViewBytes).
@@ -878,8 +881,8 @@ const (
 	SessionQueued SessionState = "queued"
 	// SessionRunning: the CLI is running a turn, of any origin.
 	SessionRunning SessionState = "running"
-	// SessionStopped: stopped by the user. Final.
-	SessionStopped SessionState = "stopped"
+	// SessionReadOnly: the transcript reached its storage limit. Final.
+	SessionReadOnly SessionState = "read_only"
 	// SessionBroken: the transcript misses a batch; only the holder can
 	// repair it and return the session to idle.
 	SessionBroken SessionState = "broken"
@@ -888,19 +891,19 @@ const (
 // Valid reports whether s is a known state.
 func (s SessionState) Valid() bool {
 	switch s {
-	case SessionIdle, SessionQueued, SessionRunning, SessionStopped, SessionBroken:
+	case SessionIdle, SessionQueued, SessionRunning, SessionReadOnly, SessionBroken:
 		return true
 	}
 	return false
 }
 
 // Refusal returns the error a session in state s gives work it does not
-// accept (a new lease, approvals, grants, device calls): ErrStopped,
+// accept (a new lease, approvals, grants, device calls): ErrReadOnly,
 // ErrBroken, or nil.
 func (s SessionState) Refusal() error {
 	switch s {
-	case SessionStopped:
-		return ErrStopped
+	case SessionReadOnly:
+		return ErrReadOnly
 	case SessionBroken:
 		return ErrBroken
 	}
@@ -1018,12 +1021,19 @@ type Session struct {
 	// DroppedEventBatches counts worker event batches refused for an
 	// invalid event (AppendEvents with an EventPublish).
 	DroppedEventBatches int64
-	// Reason is the short code recorded by StopSession, at most
-	// MaxCodeBytes.
-	Reason    string
-	CreatedAt int64
-	UpdatedAt int64
-	StoppedAt int64
+	CreatedAt           int64
+	UpdatedAt           int64
+	Deleting            bool
+	// DeletionDeadline bounds the deleting session's lease in Unix milliseconds.
+	DeletionDeadline int64
+}
+
+// Refusal includes deletion in the restrictions on lease-bound work.
+func (s Session) Refusal() error {
+	if s.Deleting {
+		return ErrDeleting
+	}
+	return s.State.Refusal()
 }
 
 // RequestedWorkerID is the worker the creating request pinned the session
@@ -1070,6 +1080,8 @@ type SessionFilter struct {
 	Runnable  bool // skip sessions blocked on workspace or ledger snapshot preparation
 	UserID    string
 	ProjectID string
+	// IncludeDeleting is for the internal project deletion path.
+	IncludeDeleting bool
 	// WebUserID selects the sessions of the projects this Web user owns
 	// (projects.user_id).
 	WebUserID string
@@ -1163,7 +1175,7 @@ type LeaseAcquired struct {
 	Loss       *LeaseLoss
 	// Released reports a refused fresh acquisition by the holder: its own
 	// lease was released (Loss) because the session takes no new holder,
-	// and Refusal (ErrStopped or ErrBroken) is the answer to give. It
+	// and Refusal (ErrReadOnly or ErrBroken) is the answer to give. It
 	// commits; the method's error is nil.
 	Released bool
 	Refusal  error
@@ -1185,12 +1197,13 @@ type SessionEpoch struct {
 }
 
 // LeaseResumed is ResumeLeases' result for one key. Err is nil (Lease is
-// the rebound, extended lease; Stopped reports a stopped session, which
-// the holder should release), a *FencedError, or ErrNotFound.
+// the rebound, extended lease; ReadOnly and Deleting tell the holder to
+// release), a *FencedError, or ErrNotFound.
 type LeaseResumed struct {
 	SessionID string
 	Lease     Lease
-	Stopped   bool
+	ReadOnly  bool
+	Deleting  bool
 	// BgTaskStops reports that the session has a background task whose
 	// stop the user requested and that has not ended (RequestBgTaskStop).
 	BgTaskStops bool
@@ -1243,12 +1256,11 @@ type Recovery struct {
 }
 
 // TranscriptQuota is the caller-configured size bounds of AppendTranscript.
-// All three are required and positive; MaxEntryBytes ≤
+// Both are required and positive; MaxEntryBytes ≤
 // MaxTranscriptPageBytes, so one entry always fits in a page.
 type TranscriptQuota struct {
 	MaxEntryBytes   int64
 	MaxSessionBytes int64 // DefaultMaxTranscriptBytes
-	MaxUserBytes    int64 // DefaultMaxUserTranscriptBytes
 }
 
 // TranscriptEntry is one stored transcript entry. JSON is the entry as the
@@ -1307,17 +1319,13 @@ type TranscriptAppended struct {
 	Skipped      int   // entries whose uuid was already present
 	LastSeq      int64 // the subpath's highest seq after the call
 	SessionBytes int64 // the session's transcript charge after the call
-	// Full reports a batch refused by a charge cap: nothing of it was
-	// written and the session was stopped in the same transaction (the
-	// caller then runs the usual stop follow-ups: the stop event, Nudge
-	// STOP, stopping the session's jobs). FullReason (matching
-	// ErrTranscriptFull) says which cap. It commits; the method's error is
-	// nil.
+	AddedBytes   int64
+	// Full reports a refused batch that would exceed the entry cap or reach
+	// the session's cap. The read-only transition commits with the refusal.
 	Full       bool
 	FullReason error
-	// Stopped reports that this call stopped the session (it was not
-	// stopped before), so the caller records the stop once.
-	Stopped bool
+	// BecameReadOnly tells the caller to record the transition once.
+	BecameReadOnly bool
 }
 
 // TranscriptPageRequest selects one LoadTranscript page of the fenced
@@ -1797,7 +1805,7 @@ const (
 	ApprovalApproved ApprovalState = "approved"
 	ApprovalDenied   ApprovalState = "denied"
 	// ApprovalExpired: a tool approval past its expiry (or pushed out by
-	// the pending cap), or a question of a session that stopped.
+	// the pending cap), or a question whose session became read-only or deleting.
 	ApprovalExpired ApprovalState = "expired"
 	// ApprovalAnswered, ApprovalDismissed and ApprovalSuperseded end
 	// question approvals only.

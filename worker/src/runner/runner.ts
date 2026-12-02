@@ -32,7 +32,7 @@ import {
   undeliveredTaskText,
 } from "./notes.js";
 import {
-  BrokenError, FencedError, RejectedError, SessionOps, StoppedError, type LinkPort, type ReadyWaiter, Semaphore,
+  BrokenError, FencedError, RejectedError, SessionOps, ReleaseRequiredError, type LinkPort, type ReadyWaiter, Semaphore,
 } from "./ops.js";
 import { isEffortLevel, launchPlan } from "./launch.js";
 import { ledgerNoteKinds, ledgerPrompt } from "./ledger.js";
@@ -312,6 +312,10 @@ export class SessionRunner {
   /** Background tasks that ended between turns: the CLI has yet to start the turn telling the model. */
   #undelivered = new Map<string, { toolUseId: string; status: string; summary: string; patched: boolean }>();
   #stopping = false;
+  #deleting = false;
+  #releaseRequired = false;
+  #checkingRelease = false;
+  #storageFull = false;
   /** The CLI ended on its own: the session ends with ERROR and no other CLI starts. */
   #cliFailed = false;
   /** The query's login failed: replace the query when nothing of it is still needed. */
@@ -367,7 +371,7 @@ export class SessionRunner {
     this.#publisher = new EventPublisher(this.ops, deps.log, (error) => this.#fatal(error));
     this.#store = new TranscriptStore(this.ops, lease.claudeSessionId, {
       fenced: () => this.lose("fenced on append"),
-      stopped: () => this.stop(),
+      releaseRequired: (error) => this.release(error.code === RejectCode.DELETING),
       gap: (subpath, unknown) => {
         if (this.#gapAtLease !== 0n) this.#publisher.add(Kind.TRANSCRIPT_GAP_DETECTED, gapDetectedPayload(subpath, unknown));
       },
@@ -394,8 +398,8 @@ export class SessionRunner {
   nudge(reasons: readonly Reason[], interruptTurnNo: bigint): void {
     if (this.#ending) return;
     if (interruptTurnNo > this.#interruptLevel) this.#interruptLevel = interruptTurnNo;
-    if (reasons.includes(Reason.STOP)) {
-      this.stop();
+    if (reasons.includes(Reason.RELEASE)) {
+      if (!this.#checkingRelease) void this.#releaseOnNudge();
       return;
     }
     void this.#checkInterrupt();
@@ -409,6 +413,19 @@ export class SessionRunner {
     if (reasons.includes(Reason.JOB)) void this.#readJobs().catch((error: unknown) => this.#fatal(error));
   }
 
+  async #releaseOnNudge(): Promise<void> {
+    this.#checkingRelease = true;
+    try {
+      const { state } = await this.ops.call({ case: "getState", value: create(GetSessionStateSchema, { sections: [GetSessionState_Section.NONE] }) }, {
+        budgetMs: this.#abortGraceMs,
+      });
+      this.release(state?.deleting);
+    } catch (error) {
+      if (error instanceof FencedError || error instanceof ReleaseRequiredError) this.#fatal(error);
+      else if (!this.#abort.signal.aborted) this.release();
+    }
+  }
+
   /**
    * Nudge JOB: GetSessionState with SECTION_JOBS, which acknowledges the
    * reason. A local session submits no device calls, so it has no device
@@ -420,8 +437,8 @@ export class SessionRunner {
     const reply = await this.ops.call({
       case: "getState", value: create(GetSessionStateSchema, { sections: [GetSessionState_Section.JOBS] }),
     });
-    if (reply.state?.stopped) {
-      this.stop();
+    if (reply.state?.readOnly || reply.state?.deleting) {
+      this.release(reply.state.deleting);
       return;
     }
     const jobs = reply.state?.jobs.length ?? 0;
@@ -490,9 +507,11 @@ export class SessionRunner {
     this.#idleRelease(true);
   }
 
-  /** Stopped: close the query and release with STOPPED. */
-  stop(): void {
-    this.#finish({ release: ReleaseLease_Reason.STOPPED });
+  /** Interrupt the turn, close the query and give back the lease. */
+  release(deleting = false): void {
+    this.#deleting ||= deleting;
+    this.#releaseRequired = true;
+    this.#finish({ release: ReleaseLease_Reason.RELEASED });
   }
 
   /** The lease is gone (Fenced, LeaseRevoked, resume not ok): drop everything. */
@@ -525,6 +544,10 @@ export class SessionRunner {
     const config = this.#config;
     const { state, recovery } = this.#initial ?? {};
     this.#initial = undefined;
+    if (state?.readOnly || state?.deleting) {
+      this.release(state.deleting);
+      return;
+    }
     if (!config?.local) {
       this.#log.error("lease of a session that is not local; releasing it", { session_id: this.sessionId });
       this.#publisher.add(Kind.ERROR, errorPayload("This worker runs only local sessions, and this session is not local."));
@@ -560,10 +583,6 @@ export class SessionRunner {
       return;
     }
     this.#cwd = cwd;
-    if (state?.stopped) {
-      this.stop();
-      return;
-    }
     this.#interruptLevel = state?.interruptTurnNo ?? 0n;
     for (const grant of state?.grants ?? []) {
       if (grant.device === this.#device) this.#rememberGrant(grant.tool, grant.matchKey);
@@ -603,7 +622,7 @@ export class SessionRunner {
   #fatal(error: unknown): void {
     if (this.#abort.signal.aborted && isLeaseAbort(error)) return;
     if (error instanceof FencedError) this.lose(error.message);
-    else if (error instanceof StoppedError) this.stop();
+    else if (error instanceof ReleaseRequiredError) this.release(error.code === RejectCode.DELETING);
     else if (isLeaseAbort(error)) return;
     else {
       this.#log.error("session runner failed", { session_id: this.sessionId, error: String(error).slice(0, 1024) });
@@ -646,21 +665,27 @@ export class SessionRunner {
     // the query can still answer (one budget for all).
     // The CLI may have exited by itself already: its closed query's poller still has the last outputs.
     const poller = this.#gen?.poller ?? this.#closedPoller;
-    if ("release" in how && !this.#abort.signal.aborted) await this.#readClosingTasks();
+    const releaseRequired = "release" in how && how.release === ReleaseLease_Reason.RELEASED;
+    if (releaseRequired && this.#turn) await this.#interrupt();
+    if ("release" in how && !this.#deleting && !this.#abort.signal.aborted) await this.#readClosingTasks();
     await this.#closeQuery(true, graceful ? deadline : undefined);
-    // Its last writes reach the control plane before the store goes.
-    if (graceful) await within(Promise.race([this.#store.drained(), this.#cutShort.promise]), deadline);
+    // Give outstanding writes a bounded chance to finish after the query closes.
+    if (graceful || (releaseRequired && !this.#deleting)) {
+      await within(Promise.race([this.#store.drained(), this.#cutShort.promise]), deadline);
+    }
     // What is still unacknowledged can no longer be repaired by this worker.
     this.#store.dispose();
     if ("lost" in how || this.#abort.signal.aborted) {
       this.#publisher.close();
       return "lost";
     }
-    this.#publishClosedTasks(poller, (this.#lateReason ?? how.release) === ReleaseLease_Reason.STOPPED);
-    try {
-      await this.#publisher.flush();
-    } catch (error) {
-      if (!isLeaseAbort(error)) this.#log.warn("session events not flushed before release", { session_id: this.sessionId, error: String(error).slice(0, 512) });
+    if (!this.#deleting) {
+      this.#publishClosedTasks(poller);
+      try {
+        await this.#publisher.flush();
+      } catch (error) {
+        if (!isLeaseAbort(error)) this.#log.warn("session events not flushed before release", { session_id: this.sessionId, error: String(error).slice(0, 512) });
+      }
     }
     this.#publisher.close();
     this.#releasing = true;
@@ -707,7 +732,7 @@ export class SessionRunner {
       this.#finish({ release: ReleaseLease_Reason.PROVIDER });
       return undefined;
     }
-    // Stopped, lost or failed while asking: no CLI.
+    // Release required, lost or failed while asking: no CLI.
     if (!this.#mayStart()) return undefined;
     const executable = this.#claudeExecutable();
     if (!executable) return undefined;
@@ -1230,7 +1255,7 @@ export class SessionRunner {
   async #startTurn(claimed: readonly string[] = []): Promise<void> {
     // A graceful end: the CLI started a turn after all; leaving the loop
     // ends the wait, and the query is closed at once.
-    if (this.#exiting) throw new LeaseLost("the CLI is ending; no turn starts");
+    if (this.#exiting || this.#releaseRequired) throw new LeaseLost("the CLI is ending; no turn starts");
     // The SDK announces each input it takes (command_lifecycle "started")
     // before the system/init of the turn that takes it.
     // The init names the inputs it starts with: they are this turn's even
@@ -1250,9 +1275,17 @@ export class SessionRunner {
     this.#silentTimer = undefined;
     this.#releaseWantedAt = 0;
     this.#clearIdle();
+    let moreInputs = false;
     try {
       // The preceding turn's events go first (docs/wire.md, "Inputs and turns").
       await this.#publisher.flush();
+      // Initial input already passed TakeInputs. A later or autonomous turn
+      // can arrive with an open query, after the user's transcript filled.
+      if (turn.localSeq > 1n || origin !== "input") {
+        const { inputs } = await this.ops.call({ case: "takeInputs", value: create(TakeInputsSchema) });
+        moreInputs = inputs.some((input) => !this.#pushed.has(input.inputId));
+      }
+      if (this.#releaseRequired) throw new LeaseLost("the CLI is ending; no turn starts");
       const reply = await this.ops.call({
         case: "reportTurn",
         value: create(ReportTurnSchema, { localSeq: turn.localSeq, phase: ReportTurn_Phase.STARTED, origin: origins[origin] }),
@@ -1275,6 +1308,7 @@ export class SessionRunner {
     // and the inputs' delivery in the view (it still can die before the
     // acknowledgement).
     await this.#publisher.flush();
+    if (moreInputs) this.#kickInputs();
   }
 
   #attribute(uuid: string): void {
@@ -1301,6 +1335,7 @@ export class SessionRunner {
   }
 
   async #endTurn(result: Record<string, unknown>): Promise<void> {
+    if (this.#releaseRequired) return; // ReleaseLease closes the interrupted turn.
     const turn = this.#turn;
     if (!turn) return;
     // The result names the inputs the turn answered.
@@ -1341,6 +1376,10 @@ export class SessionRunner {
       await this.#settle(turn, outcome, usage);
     } finally {
       this.#settling = false;
+    }
+    if (this.#storageFull) {
+      this.release();
+      return;
     }
     if (this.#stopping) {
       this.#finish({ release: ReleaseLease_Reason.IDLE });
@@ -1538,7 +1577,7 @@ export class SessionRunner {
         failure = undefined;
         break;
       } catch (error) {
-        if (error instanceof FencedError || error instanceof StoppedError || isLeaseAbort(error)) throw error;
+        if (error instanceof FencedError || error instanceof ReleaseRequiredError || isLeaseAbort(error)) throw error;
         failure = error;
         if (error instanceof TranscriptLostError) break;
       }
@@ -1594,7 +1633,7 @@ export class SessionRunner {
   // ---- Inputs ----
 
   #kickInputs(): void {
-    if (this.#ending || this.#stopping) return;
+    if (this.#ending || this.#stopping || this.#checkingRelease || this.#storageFull) return;
     if (this.#inputsBusy) {
       this.#inputsAgain = true;
       return;
@@ -1608,6 +1647,14 @@ export class SessionRunner {
           await this.#takeInputs();
         } while (this.#inputsAgain && !this.#ending);
       } catch (error) {
+        if (error instanceof ReleaseRequiredError && error.code === RejectCode.STORAGE_FULL) {
+          // STARTED can commit before its reply reaches the runner.
+          await this.#turn?.started.catch(() => {});
+          if (this.#turn?.turnNo || this.#settling) {
+            this.#storageFull = true;
+            return;
+          }
+        }
         this.#fatal(error);
       } finally {
         this.#inputsBusy = false;
@@ -1811,8 +1858,8 @@ export class SessionRunner {
       case: "getState", value: create(GetSessionStateSchema, { sections: [GetSessionState_Section.GRANTS] }),
     });
     const state = reply.state;
-    if (state?.stopped) {
-      this.stop();
+    if (state?.readOnly || state?.deleting) {
+      this.release(state.deleting);
       return;
     }
     for (const grant of state?.grants ?? []) {
@@ -1865,7 +1912,7 @@ export class SessionRunner {
       return true;
     } catch (error) {
       if (error instanceof BrokenError) this.#broken = true;
-      else if (error instanceof FencedError || error instanceof StoppedError) this.#fatal(error);
+      else if (error instanceof FencedError || error instanceof ReleaseRequiredError) this.#fatal(error);
       else if (!isLeaseAbort(error)) this.#log.warn("ConsumeGrant failed", { session_id: this.sessionId, error: String(error).slice(0, 512) });
       return false;
     }
@@ -1930,7 +1977,7 @@ export class SessionRunner {
       const asked = await this.#requestApproval(toolUseId, tool, decisionReason, agentId);
       return { behavior: "deny", message: asked ? denials.toolSent : denials.toolFailed };
     } catch (error) {
-      // As for a failure in the message loop: fenced, stopped or a worker failure.
+      // As for a failure in the message loop: fenced, release required or a worker failure.
       this.#fatal(error);
       return { behavior: "deny", message: question ? denials.questionFailed : denials.toolFailed };
     }
@@ -2102,17 +2149,17 @@ export class SessionRunner {
 
   /**
    * BGTASK_ENDED for the tasks the closed query killed, so the view does
-   * not show them running (reason session_stopped or session_released).
+   * not show them running (reason session_released).
    * Taken once the message loop has stopped: a task that ended meanwhile
    * has its own end and left the tasks, one that started meanwhile is
    * here, with the output last read when there is one. The model is told
    * nothing here: their records stay, and the next lease delivers the
    * lost-task notice as for a worker that died.
    */
-  #publishClosedTasks(poller: TaskOutputPoller | undefined, stopped: boolean): void {
+  #publishClosedTasks(poller: TaskOutputPoller | undefined): void {
     for (const [taskId, task] of this.#runningTasks()) {
       const payload = endedTaskPayload(this.#claudeSessionId, randomUUID(), { taskId, toolUseId: task.toolUseId },
-        closedTaskSummary(taskId, task.kind, task.description), stopped ? "session_stopped" : "session_released",
+        closedTaskSummary(taskId, task.kind, task.description), "session_released",
         { outputFile: task.outputFile, runId: task.runId });
       const output = task.kind === SHELL_TASK ? poller?.cached(taskId) : undefined;
       this.#publisher.add(Kind.BGTASK_ENDED, output ? { ...payload, circus_output: output } : payload);
@@ -2183,8 +2230,8 @@ export class SessionRunner {
     const reply = await this.ops.call({
       case: "getState", value: create(GetSessionStateSchema, { sections: [GetSessionState_Section.BGTASK_STOPS] }),
     });
-    if (reply.state?.stopped) {
-      this.stop();
+    if (reply.state?.readOnly || reply.state?.deleting) {
+      this.release(reply.state.deleting);
       return;
     }
     const ended: string[] = [];

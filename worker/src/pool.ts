@@ -22,7 +22,7 @@ export interface Runner {
   nudge(reasons: WorkerEvent_Nudge["reasons"], interruptTurnNo: bigint): void;
   /** ReleaseIdle: release as the idle timer would if idle; reports whether it did. */
   releaseIdle(): boolean;
-  stop(): void;
+  release(deleting?: boolean): void;
   lose(reason: string): void;
   shutdown(): void;
 }
@@ -218,7 +218,7 @@ export class SessionPool {
       if (!runner) continue;
       // Any outcome that is not ok is a lost lease, whatever its epoch.
       if (!outcome.ok) runner.lose("lease not resumed");
-      else if (outcome.stopped) runner.stop();
+      else if (outcome.readOnly || outcome.deleting) runner.release(outcome.deleting);
     }
     for (const wake of [...this.#readyWaiters]) wake();
   }
@@ -311,7 +311,7 @@ export class SessionPool {
         // it anyway costs one refusal per wait, not a loop.
         if (code === Code.PROVIDER_UNAVAILABLE) this.#waitUnavailable(id);
         // PROVIDER_FULL: the provider's other sessions hold its leases; it is offered again later.
-        if (code !== Code.NOT_OFFERED && code !== Code.STOPPED && code !== Code.PROVIDER_FULL) {
+        if (code !== Code.NOT_OFFERED && code !== Code.READ_ONLY && code !== Code.DELETING && code !== Code.STORAGE_FULL && code !== Code.PROVIDER_FULL) {
           this.#log.warn("AcquireLease rejected", { session_id: id, code: Code[code] ?? code, error: message.slice(0, 512) });
         }
         return undefined;

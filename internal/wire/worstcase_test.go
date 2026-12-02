@@ -25,7 +25,7 @@ func capped(n int) string { return strings.Repeat("x", n) }
 // calls are included only when withCalls is set (Lease carries them in
 // Recovery instead).
 func worstState(withCalls bool) *circusv1.SessionState {
-	s := &circusv1.SessionState{Stopped: true, InterruptTurnNo: math.MaxUint64}
+	s := &circusv1.SessionState{ReadOnly: true, Deleting: true, InterruptTurnNo: math.MaxUint64}
 	for range 256 {
 		s.Cwds = append(s.Cwds, &circusv1.PatchSessionState_Cwd{AgentId: capped(idCap), Device: capped(idCap), Cwd: capped(pathCap)})
 	}
@@ -54,7 +54,7 @@ func worstCalls() []*circusv1.SessionState_Call {
 		calls = append(calls, &circusv1.SessionState_Call{
 			CallId: capped(idCap), ToolUseId: capped(idCap), Device: capped(idCap), Returned: true, Tool: capped(toolCap),
 			Outcome: circusv1.CallOutcome_CALL_OUTCOME_REJECTED, ExitCode: proto.Int32(-1), NoticeOwed: true,
-			RejectedCode: circusv1.CallUpdate_Rejected_CODE_SESSION_STOPPED,
+			RejectedCode: circusv1.CallUpdate_Rejected_CODE_SESSION_READ_ONLY,
 		})
 	}
 	return calls

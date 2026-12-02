@@ -15,6 +15,7 @@ import (
 	"github.com/EricWvi/circus/internal/controlplane/providers"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/store/storetest"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
 )
@@ -287,7 +288,7 @@ func TestAcquireRefusesWithoutProvider(t *testing.T) {
 // TestGetLaunchEnv: fenced like every session op; the decrypted variables
 // of the lease's provider, also after the worker chose another one;
 // PROVIDER_UNAVAILABLE once that provider no longer offers the session's
-// model; STOPPED after a stop.
+// model; READ_ONLY when the transcript is full.
 func TestGetLaunchEnv(t *testing.T) {
 	box := newBox(t, testKey)
 	f := newFixture(t, withSecrets(box))
@@ -339,10 +340,10 @@ func TestGetLaunchEnv(t *testing.T) {
 		t.Fatalf("lease %+v, want provider %s", l, baseProvider)
 	}
 
-	// STOPPED after a stop.
-	_, _, _, err := f.st.StopSession(t.Context(), "s", ms(f), "user")
+	// READ_ONLY when the transcript is full.
+	err := storetest.MakeReadOnly(t.Context(), f.st, "s", ms(f))
 	must(t, err)
-	wantRejected(t, call(t, c0, wc.LaunchEnv("s", epoch)), circusv1.SessionReply_Rejected_CODE_STOPPED)
+	wantRejected(t, call(t, c0, wc.LaunchEnv("s", epoch)), circusv1.SessionReply_Rejected_CODE_READ_ONLY)
 }
 
 // TestProviderUnreadable: unreadable secrets keep the session from the
@@ -555,7 +556,7 @@ func TestFallbackRederivesStaleReasons(t *testing.T) {
 	f.input("s", "1", store.InputNormal)
 	f.waitReason("s", circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE)
 	// The session leaves the queue without a Wake.
-	_, _, _, err := f.st.StopSession(t.Context(), "s", ms(f), "user")
+	err := f.st.MarkSessionDeleting(t.Context(), "s", ms(f))
 	must(t, err)
 	f.clk.Advance(sessions.ReasonRecheck - time.Second)
 	sessions.Fallback(f.svc, t.Context())

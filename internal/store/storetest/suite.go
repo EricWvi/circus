@@ -167,7 +167,7 @@ func Run(t *testing.T, b Backend) {
 		{"LeaseConnection", testLeaseConnection},
 		{"OwedNotices", testOwedNotices},
 		{"InterruptSession", testInterruptSession},
-		{"StoppedRules", testStoppedRules},
+		{"ReadOnlyRules", testReadOnlyRules},
 		{"BrokenRules", testBrokenRules},
 		{"PersistedFromPatch", testPersistedFromPatch},
 		{"CallOutcome", testCallOutcome},

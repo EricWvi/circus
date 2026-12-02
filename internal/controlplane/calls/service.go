@@ -58,8 +58,10 @@ func admissionCode(err error) (circusv1.CallUpdate_Rejected_Code, bool) {
 	switch {
 	case errors.Is(err, store.ErrFenced), errors.Is(err, store.ErrNotFound):
 		return circusv1.CallUpdate_Rejected_CODE_SESSION_FENCED, true
-	case errors.Is(err, store.ErrStopped), errors.Is(err, store.ErrBroken):
-		return circusv1.CallUpdate_Rejected_CODE_SESSION_STOPPED, true
+	case errors.Is(err, store.ErrDeleting):
+		return circusv1.CallUpdate_Rejected_CODE_SESSION_DELETING, true
+	case errors.Is(err, store.ErrReadOnly), errors.Is(err, store.ErrBroken):
+		return circusv1.CallUpdate_Rejected_CODE_SESSION_READ_ONLY, true
 	case errors.Is(err, store.ErrTooManyCalls):
 		return circusv1.CallUpdate_Rejected_CODE_OVERLOADED, true
 	case errors.Is(err, store.ErrInvalid):
@@ -121,15 +123,19 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 			return err
 		}
 	} else {
-		// A call naming any existing session requires a lease. Use the
-		// same refusal regardless of who owns it.
-		_, err := r.config.Store.GetSession(op.ctx, call.SessionId, r.config.Clock.Now().UnixMilli())
-		switch {
-		case err == nil:
-			return r.once(ctx, user, rejected(id, circusv1.CallUpdate_Rejected_CODE_SESSION_FENCED))
-		case err != nil && !errors.Is(err, store.ErrNotFound):
-			r.storeFailed(err)
-			return nil, errors.Join(ErrStoreUnavailable, err)
+		// A call naming any existing session requires a lease.
+		admit = func(ctx context.Context, tx store.Ops) error {
+			sess, err := tx.GetSessionIncludingDeleting(ctx, call.SessionId, r.config.Clock.Now().UnixMilli())
+			switch {
+			case err == nil && sess.Deleting:
+				return refusal{circusv1.CallUpdate_Rejected_CODE_SESSION_DELETING}
+			case err == nil:
+				return refusal{circusv1.CallUpdate_Rejected_CODE_SESSION_FENCED}
+			case errors.Is(err, store.ErrNotFound):
+				return nil
+			default:
+				return err
+			}
 		}
 	}
 	if snapshotCall {
@@ -176,6 +182,14 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 			return err
 		}
 	}
+	checkAdmission := func(ctx context.Context, tx store.Ops) error {
+		if _, err := tx.DeletedSessionOwner(ctx, call.SessionId); err == nil {
+			return refusal{circusv1.CallUpdate_Rejected_CODE_SESSION_DELETING}
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		return admit(ctx, tx)
+	}
 	envelope := &circusv1.WorkerUplink{Payload: &circusv1.WorkerUplink_SubmitCall{SubmitCall: &circusv1.SubmitCall{Device: name, Call: call}}}
 	cost, err := wire.Charge(envelope, r.config.MaxMessageBytes)
 	if err != nil {
@@ -218,14 +232,12 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 			return r.once(ctx, user, rejected(id, circusv1.CallUpdate_Rejected_CODE_CALL_MISMATCH))
 		}
 		if old.State != store.CallLost || old.DispatchedBootID != "" {
-			if admit != nil {
-				var ref refusal
-				if err := admit(op.ctx, r.config.Store); errors.As(err, &ref) {
-					return r.once(ctx, user, rejected(id, ref.code))
-				} else if err != nil {
-					r.storeFailed(err)
-					return nil, errors.Join(ErrStoreUnavailable, err)
-				}
+			var ref refusal
+			if err := r.config.Store.Tx(op.ctx, checkAdmission); errors.As(err, &ref) {
+				return r.once(ctx, user, rejected(id, ref.code))
+			} else if err != nil {
+				r.storeFailed(err)
+				return nil, errors.Join(ErrStoreUnavailable, err)
 			}
 			return r.attach(op, ctx, old)
 		}
@@ -260,10 +272,8 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 	}
 	initialDispatch := false
 	err = r.config.Store.Tx(op.ctx, func(ctx context.Context, tx store.Ops) error {
-		if admit != nil {
-			if err := admit(ctx, tx); err != nil {
-				return err
-			}
+		if err := checkAdmission(ctx, tx); err != nil {
+			return err
 		}
 		if lookupErr == nil {
 			ok, err := tx.TransitionCall(ctx, id, store.CallExpect{States: []store.CallState{store.CallLost}, Undispatched: true}, store.CallAccepted, store.CallPatch{SubmittedAt: now})
@@ -723,11 +733,10 @@ func (r *router) StopSessionJobs(ctx context.Context, user, session string) erro
 			previous = j.DeviceID
 			route, ok := r.readyRoute(op.ctx, j.DeviceID, j.BootID)
 			if !ok {
-				failures = ErrDeviceOffline
 				continue
 			}
-			err = r.config.Sender.Deliver(op.ctx, route.Target, &circusv1.DaemonDownlink{Payload: &circusv1.DaemonDownlink_StopSessionJobs{StopSessionJobs: &circusv1.StopSessionJobs{SessionId: session}}})
-			if err != nil {
+			err = r.stopJobsOn(op.ctx, route.Target, session)
+			if err != nil && !errors.Is(err, gateway.ErrNoRoute) {
 				failures = err
 			}
 		}
@@ -737,4 +746,12 @@ func (r *router) StopSessionJobs(ctx context.Context, user, session string) erro
 		j := rows[len(rows)-1]
 		after = &store.JobCursor{DeviceID: j.DeviceID, BootID: j.BootID, JobID: j.JobID}
 	}
+}
+
+func (r *router) stopJobsOn(ctx context.Context, target gateway.Target, id string) error {
+	return r.config.Sender.Deliver(ctx, target, &circusv1.DaemonDownlink{
+		Payload: &circusv1.DaemonDownlink_StopSessionJobs{
+			StopSessionJobs: &circusv1.StopSessionJobs{SessionId: id},
+		},
+	})
 }

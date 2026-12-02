@@ -60,9 +60,6 @@ const (
 	// SessionServiceInterruptProcedure is the fully-qualified name of the SessionService's Interrupt
 	// RPC.
 	SessionServiceInterruptProcedure = "/circus.v1.SessionService/Interrupt"
-	// SessionServiceStopSessionProcedure is the fully-qualified name of the SessionService's
-	// StopSession RPC.
-	SessionServiceStopSessionProcedure = "/circus.v1.SessionService/StopSession"
 	// SessionServiceStopBackgroundTaskProcedure is the fully-qualified name of the SessionService's
 	// StopBackgroundTask RPC.
 	SessionServiceStopBackgroundTaskProcedure = "/circus.v1.SessionService/StopBackgroundTask"
@@ -94,7 +91,6 @@ type SessionServiceClient interface {
 	ListApprovals(context.Context, *connect.Request[v1.ListApprovalsRequest]) (*connect.Response[v1.ListApprovalsResponse], error)
 	ResolveApproval(context.Context, *connect.Request[v1.ResolveApprovalRequest]) (*connect.Response[v1.ResolveApprovalResponse], error)
 	Interrupt(context.Context, *connect.Request[v1.InterruptRequest]) (*connect.Response[v1.InterruptResponse], error)
-	StopSession(context.Context, *connect.Request[v1.StopSessionRequest]) (*connect.Response[v1.StopSessionResponse], error)
 	StopBackgroundTask(context.Context, *connect.Request[v1.StopBackgroundTaskRequest]) (*connect.Response[v1.StopBackgroundTaskResponse], error)
 	DeleteSession(context.Context, *connect.Request[v1.DeleteSessionRequest]) (*connect.Response[v1.DeleteSessionResponse], error)
 	RecoverSession(context.Context, *connect.Request[v1.RecoverSessionRequest]) (*connect.Response[v1.RecoverSessionResponse], error)
@@ -166,12 +162,6 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(sessionServiceMethods.ByName("Interrupt")),
 			connect.WithClientOptions(opts...),
 		),
-		stopSession: connect.NewClient[v1.StopSessionRequest, v1.StopSessionResponse](
-			httpClient,
-			baseURL+SessionServiceStopSessionProcedure,
-			connect.WithSchema(sessionServiceMethods.ByName("StopSession")),
-			connect.WithClientOptions(opts...),
-		),
 		stopBackgroundTask: connect.NewClient[v1.StopBackgroundTaskRequest, v1.StopBackgroundTaskResponse](
 			httpClient,
 			baseURL+SessionServiceStopBackgroundTaskProcedure,
@@ -210,7 +200,6 @@ type sessionServiceClient struct {
 	listApprovals      *connect.Client[v1.ListApprovalsRequest, v1.ListApprovalsResponse]
 	resolveApproval    *connect.Client[v1.ResolveApprovalRequest, v1.ResolveApprovalResponse]
 	interrupt          *connect.Client[v1.InterruptRequest, v1.InterruptResponse]
-	stopSession        *connect.Client[v1.StopSessionRequest, v1.StopSessionResponse]
 	stopBackgroundTask *connect.Client[v1.StopBackgroundTaskRequest, v1.StopBackgroundTaskResponse]
 	deleteSession      *connect.Client[v1.DeleteSessionRequest, v1.DeleteSessionResponse]
 	recoverSession     *connect.Client[v1.RecoverSessionRequest, v1.RecoverSessionResponse]
@@ -262,11 +251,6 @@ func (c *sessionServiceClient) Interrupt(ctx context.Context, req *connect.Reque
 	return c.interrupt.CallUnary(ctx, req)
 }
 
-// StopSession calls circus.v1.SessionService.StopSession.
-func (c *sessionServiceClient) StopSession(ctx context.Context, req *connect.Request[v1.StopSessionRequest]) (*connect.Response[v1.StopSessionResponse], error) {
-	return c.stopSession.CallUnary(ctx, req)
-}
-
 // StopBackgroundTask calls circus.v1.SessionService.StopBackgroundTask.
 func (c *sessionServiceClient) StopBackgroundTask(ctx context.Context, req *connect.Request[v1.StopBackgroundTaskRequest]) (*connect.Response[v1.StopBackgroundTaskResponse], error) {
 	return c.stopBackgroundTask.CallUnary(ctx, req)
@@ -304,7 +288,6 @@ type SessionServiceHandler interface {
 	ListApprovals(context.Context, *connect.Request[v1.ListApprovalsRequest]) (*connect.Response[v1.ListApprovalsResponse], error)
 	ResolveApproval(context.Context, *connect.Request[v1.ResolveApprovalRequest]) (*connect.Response[v1.ResolveApprovalResponse], error)
 	Interrupt(context.Context, *connect.Request[v1.InterruptRequest]) (*connect.Response[v1.InterruptResponse], error)
-	StopSession(context.Context, *connect.Request[v1.StopSessionRequest]) (*connect.Response[v1.StopSessionResponse], error)
 	StopBackgroundTask(context.Context, *connect.Request[v1.StopBackgroundTaskRequest]) (*connect.Response[v1.StopBackgroundTaskResponse], error)
 	DeleteSession(context.Context, *connect.Request[v1.DeleteSessionRequest]) (*connect.Response[v1.DeleteSessionResponse], error)
 	RecoverSession(context.Context, *connect.Request[v1.RecoverSessionRequest]) (*connect.Response[v1.RecoverSessionResponse], error)
@@ -372,12 +355,6 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		connect.WithSchema(sessionServiceMethods.ByName("Interrupt")),
 		connect.WithHandlerOptions(opts...),
 	)
-	sessionServiceStopSessionHandler := connect.NewUnaryHandler(
-		SessionServiceStopSessionProcedure,
-		svc.StopSession,
-		connect.WithSchema(sessionServiceMethods.ByName("StopSession")),
-		connect.WithHandlerOptions(opts...),
-	)
 	sessionServiceStopBackgroundTaskHandler := connect.NewUnaryHandler(
 		SessionServiceStopBackgroundTaskProcedure,
 		svc.StopBackgroundTask,
@@ -422,8 +399,6 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServiceResolveApprovalHandler.ServeHTTP(w, r)
 		case SessionServiceInterruptProcedure:
 			sessionServiceInterruptHandler.ServeHTTP(w, r)
-		case SessionServiceStopSessionProcedure:
-			sessionServiceStopSessionHandler.ServeHTTP(w, r)
 		case SessionServiceStopBackgroundTaskProcedure:
 			sessionServiceStopBackgroundTaskHandler.ServeHTTP(w, r)
 		case SessionServiceDeleteSessionProcedure:
@@ -475,10 +450,6 @@ func (UnimplementedSessionServiceHandler) ResolveApproval(context.Context, *conn
 
 func (UnimplementedSessionServiceHandler) Interrupt(context.Context, *connect.Request[v1.InterruptRequest]) (*connect.Response[v1.InterruptResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.SessionService.Interrupt is not implemented"))
-}
-
-func (UnimplementedSessionServiceHandler) StopSession(context.Context, *connect.Request[v1.StopSessionRequest]) (*connect.Response[v1.StopSessionResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.SessionService.StopSession is not implemented"))
 }
 
 func (UnimplementedSessionServiceHandler) StopBackgroundTask(context.Context, *connect.Request[v1.StopBackgroundTaskRequest]) (*connect.Response[v1.StopBackgroundTaskResponse], error) {

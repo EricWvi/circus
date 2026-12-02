@@ -414,7 +414,10 @@ the session ends with ERROR.
   The SDK triage table in `src/runner/triage.ts` also selects the durable
   and ephemeral `KIND_SDK_NOTICE` messages forwarded to the session view.
 - `PROVIDER_UNAVAILABLE`: no CLI starts; the query is closed and the lease
-  released with `PROVIDER`. Fenced, STOPPED and other rejections end the
+  released with `PROVIDER`. A RELEASE hint or a READ_ONLY or DELETING
+  refusal interrupts and closes the query, then gives back the lease with
+  `RELEASED`. On STORAGE_FULL the worker lets the current turn finish
+  before releasing. Fenced and other launch rejections end the
   session as for any session operation.
 
 The reply holds secrets: the worker itself puts no value in its logs,

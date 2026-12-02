@@ -58,7 +58,7 @@ const workspaceBlocked = `((sessions.workspace = 1 AND NOT EXISTS (SELECT 1 FROM
 const sessionCols = `session_id, user_id, claude_session_id, state, default_device_id, model, permission_mode,
 	pinned_worker_id, turn_count, last_turn_outcome, interrupt_turn_no, previous_turn_interrupted, transcript_gap_turn_no, input_tokens, output_tokens,
 	cache_read_tokens, cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, view_bytes,
-	view_truncated, last_event_seq, dropped_event_batches, reason, created_at, updated_at, stopped_at,
+	view_truncated, last_event_seq, dropped_event_batches, created_at, updated_at, deleting, deletion_deadline,
 	project_id, client_request_id, location_index, title, last_activity_at, workspace, local, pin_derived, effort, agent, ` + workspaceBlocked + `,
 	(SELECT COUNT(*) FROM session_approvals a WHERE a.session_id = sessions.session_id
 		AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?1)),
@@ -73,8 +73,8 @@ func scanSession(s scanner) (store.Session, error) {
 		nullStr{&x.PermissionMode}, nullStr{&x.PinnedWorkerID}, &x.TurnCount, nullStr{&outcome}, &x.InterruptTurnNo, &x.PreviousTurnInterrupted, &x.TranscriptGapTurnNo,
 		&x.Usage.InputTokens, &x.Usage.OutputTokens, &x.Usage.CacheReadInputTokens,
 		&x.Usage.CacheCreationInputTokens, &x.Usage.CostMicroUSD, &x.Usage.DurationMs,
-		&x.TranscriptBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches, nullStr{&x.Reason},
-		&x.CreatedAt, &x.UpdatedAt, nullInt{&x.StoppedAt},
+		&x.TranscriptBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches,
+		&x.CreatedAt, &x.UpdatedAt, &x.Deleting, nullInt{&x.DeletionDeadline},
 		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.PinDerived, &x.Effort, &x.Agent, &x.WorkspaceBlocked, &x.PendingApprovalCount,
 		&x.LeaseProviderID, &x.InitialModel, &x.InitialEffort)
 	x.State = store.SessionState(state)
@@ -93,7 +93,7 @@ func (o *ops) setState(ctx context.Context, id string, state store.SessionState,
 }
 
 const sessionByClientRequestIDQuery = `SELECT ` + sessionCols + ` FROM sessions
-	WHERE project_id = ? AND client_request_id = ?`
+	WHERE project_id = ? AND client_request_id = ? AND deleting = 0`
 
 func (o *ops) GetSessionByClientRequestID(ctx context.Context, projectID, clientRequestID string, now int64) (store.Session, error) {
 	if err := store.CheckID("project id", projectID); err != nil {
@@ -162,7 +162,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 	}
 	err := o.unit(ctx, func(tx *ops) error {
 		var exists int
-		if err := tx.q.QueryRow(ctx, `SELECT 1 FROM projects WHERE id = ? AND user_id = ?`, s.ProjectID, s.UserID).Scan(&exists); err != nil {
+		if err := tx.q.QueryRow(ctx, `SELECT 1 FROM projects WHERE id = ? AND user_id = ? AND deleting = 0`, s.ProjectID, s.UserID).Scan(&exists); err != nil {
 			return mapErr(err)
 		}
 		old, err := tx.GetSessionByClientRequestID(ctx, s.ProjectID, s.ClientRequestID, s.CreatedAt)
@@ -174,6 +174,11 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 			out.Session = old
 			return nil
 		case !isNotFound(err):
+			return err
+		}
+		if _, err := tx.DeletedSessionOwner(ctx, s.ID); err == nil {
+			return fmt.Errorf("%w: session ID belongs to a recently deleted session", store.ErrExists)
+		} else if !isNotFound(err) {
 			return err
 		}
 		var n int
@@ -222,10 +227,24 @@ func checkCwd(c store.SessionCwd) error {
 }
 
 func (o *ops) GetSession(ctx context.Context, sessionID string, now int64) (store.Session, error) {
+	s, err := o.GetSessionIncludingDeleting(ctx, sessionID, now)
+	if err == nil && s.Deleting {
+		return store.Session{}, store.ErrNotFound
+	}
+	return s, err
+}
+
+func (o *ops) GetSessionIncludingDeleting(ctx context.Context, sessionID string, now int64) (store.Session, error) {
 	if now == 0 {
 		return store.Session{}, invalid("GetSession needs a time")
 	}
 	return o.getSession(ctx, sessionID, now)
+}
+
+func (o *ops) UserTranscriptBytes(ctx context.Context, userID string) (int64, error) {
+	var n int64
+	err := o.q.QueryRow(ctx, `SELECT transcript_bytes FROM users WHERE id = ?`, userID).Scan(&n)
+	return n, mapErr(err)
 }
 
 func (o *ops) SetSessionTitle(ctx context.Context, sessionID, title string) error {
@@ -235,7 +254,7 @@ func (o *ops) SetSessionTitle(ctx context.Context, sessionID, title string) erro
 	if title == "" || len(title) > store.MaxSessionTitleBytes {
 		return invalid("title must be 1..%d bytes", store.MaxSessionTitleBytes)
 	}
-	n, err := o.exec(ctx, `UPDATE sessions SET title = ? WHERE session_id = ?`, title, sessionID)
+	n, err := o.exec(ctx, `UPDATE sessions SET title = ? WHERE session_id = ? AND deleting = 0`, title, sessionID)
 	if err == nil && n == 0 {
 		return store.ErrNotFound
 	}
@@ -259,6 +278,9 @@ func (o *ops) ListSessions(ctx context.Context, f store.SessionFilter) ([]store.
 		return nil, invalid("ListSessions needs a time")
 	}
 	var where []string
+	if !f.IncludeDeleting {
+		where = append(where, "deleting = 0")
+	}
 	args := []any{f.Now}
 	if f.UserID != "" {
 		where, args = append(where, "user_id = ?"), append(args, f.UserID)
@@ -287,7 +309,7 @@ func (o *ops) ListSessions(ctx context.Context, f store.SessionFilter) ([]store.
 		where, args = append(where, "state IN ("+placeholders(len(f.States))+")"), append(args, anys(f.States)...)
 	}
 	q := `SELECT ` + sessionCols + ` FROM sessions`
-	if len(where) > 0 {
+	if len(where) != 0 {
 		q += ` WHERE ` + strings.Join(where, " AND ")
 	}
 	rows, err := o.q.QueryContext(ctx, q+` ORDER BY last_activity_at DESC, session_id DESC LIMIT ?`, append(args, f.Limit)...)
@@ -304,7 +326,7 @@ func (o *ops) ListSessionCwds(ctx context.Context, sessionID string) ([]store.Se
 	var out []store.SessionCwd
 	err := o.unit(ctx, func(tx *ops) error {
 		var one int
-		if err := tx.q.QueryRow(ctx, `SELECT 1 FROM sessions WHERE session_id = ?`, sessionID).Scan(&one); err != nil {
+		if err := tx.q.QueryRow(ctx, `SELECT 1 FROM sessions WHERE session_id = ? AND deleting = 0`, sessionID).Scan(&one); err != nil {
 			return mapErr(err)
 		}
 		rows, err := tx.q.QueryContext(ctx, `SELECT agent_id, device_id, cwd, updated_at FROM session_cwds
@@ -322,41 +344,54 @@ func (o *ops) ListSessionCwds(ctx context.Context, sessionID string) ([]store.Se
 	return out, err
 }
 
-func (o *ops) StopSession(ctx context.Context, sessionID string, at int64, reason string) (store.Session, store.Lease, bool, error) {
+func (o *ops) MarkSessionDeleting(ctx context.Context, sessionID string, at int64) error {
 	if err := store.CheckID("session id", sessionID); err != nil {
-		return store.Session{}, store.Lease{}, false, err
+		return err
 	}
 	if at == 0 {
-		return store.Session{}, store.Lease{}, false, invalid("StopSession needs a time")
+		return invalid("MarkSessionDeleting needs a time")
 	}
-	if err := store.CheckCodes(reason, ""); err != nil {
-		return store.Session{}, store.Lease{}, false, err
-	}
-	var s store.Session
-	var l store.Lease
-	var changed bool
-	err := o.unit(ctx, func(tx *ops) error {
-		var err error
-		if s, err = tx.getSession(ctx, sessionID, at); err != nil {
+	return o.unit(ctx, func(tx *ops) error {
+		n, err := tx.exec(ctx, `UPDATE sessions SET deleting = 1, deletion_deadline = ?
+			WHERE session_id = ? AND deleting = 0`, at+store.DeletingLeaseGraceMs, sessionID)
+		if err != nil {
 			return err
 		}
-		if s.State != store.SessionStopped {
-			if _, err := tx.exec(ctx, `UPDATE sessions SET state = 'stopped', stopped_at = ?, reason = ?, updated_at = ?
-				WHERE session_id = ?`, at, nstr(reason), at, sessionID); err != nil {
-				return err
-			}
-			if err := tx.endQuestions(ctx, sessionID, at); err != nil {
-				return err
-			}
-			changed = true
-			if s, err = tx.getSession(ctx, sessionID, at); err != nil {
-				return err
-			}
+		if n == 0 {
+			return store.ErrNotFound
 		}
-		l, err = tx.getLease(ctx, sessionID)
-		return err
+		if _, err := tx.exec(ctx, `UPDATE session_leases SET expires_at = MIN(expires_at, ?)
+			WHERE session_id = ? AND holder_worker_id IS NOT NULL`, at+store.DeletingLeaseGraceMs, sessionID); err != nil {
+			return err
+		}
+		return tx.endQuestions(ctx, sessionID, at)
 	})
-	return s, l, changed, err
+}
+
+func (o *ops) DeletedSessionOwner(ctx context.Context, sessionID string) (string, error) {
+	var userID string
+	err := o.q.QueryRow(ctx, `SELECT user_id FROM deleted_sessions WHERE session_id = ?`, sessionID).Scan(&userID)
+	return userID, mapErr(err)
+}
+
+func (o *ops) PruneDeletedSessions(ctx context.Context, before int64, limit int) (int, error) {
+	if err := store.CheckLimit(limit); err != nil {
+		return 0, err
+	}
+	return o.exec(ctx, `DELETE FROM deleted_sessions WHERE session_id IN (
+		SELECT session_id FROM deleted_sessions WHERE deleted_at < ? ORDER BY deleted_at, session_id LIMIT ?)`, before, limit)
+}
+
+func (o *ops) ListDeletingSessions(ctx context.Context, after string, now int64, limit int) ([]store.Session, error) {
+	if err := store.CheckLimit(limit); err != nil {
+		return nil, err
+	}
+	rows, err := o.q.QueryContext(ctx, `SELECT `+sessionCols+` FROM sessions
+		WHERE deleting = 1 AND session_id > ? ORDER BY session_id LIMIT ?`, now, after, limit)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return collect(rows, scanSession)
 }
 
 func (o *ops) InterruptSession(ctx context.Context, sessionID string, at int64) (store.Session, store.Lease, bool, error) {
@@ -372,13 +407,13 @@ func (o *ops) InterruptSession(ctx context.Context, sessionID string, at int64) 
 	err := o.unit(ctx, func(tx *ops) error {
 		n, err := tx.exec(ctx, `UPDATE sessions SET updated_at = ?2, interrupt_turn_no = (
 				SELECT MAX(turn_no) FROM session_turns WHERE session_id = ?1 AND ended_at IS NULL)
-			WHERE session_id = ?1 AND (SELECT MAX(turn_no) FROM session_turns WHERE session_id = ?1 AND ended_at IS NULL)
+			WHERE session_id = ?1 AND deleting = 0 AND state <> 'read_only' AND (SELECT MAX(turn_no) FROM session_turns WHERE session_id = ?1 AND ended_at IS NULL)
 				> interrupt_turn_no`, sessionID, at)
 		if err != nil {
 			return err
 		}
 		changed = n > 0
-		if s, err = tx.getSession(ctx, sessionID, at); err != nil {
+		if s, err = tx.GetSession(ctx, sessionID, at); err != nil {
 			return err
 		}
 		l, err = tx.getLease(ctx, sessionID)
@@ -399,15 +434,14 @@ func (o *ops) RequestBgTaskStop(ctx context.Context, sessionID, taskID string, a
 	}
 	var changed bool
 	err := o.unit(ctx, func(tx *ops) error {
-		// Running: recorded under the live lease's epoch of a session not
-		// stopped. Otherwise its CLI is gone (a release, a stop or a lost
-		// holder ended it).
+		// Only tasks recorded under the live lease of a writable session
+		// can receive a stop request.
 		var requested *int64
 		err := tx.q.QueryRow(ctx, `SELECT b.stop_requested_at FROM session_bgtasks b
 			JOIN session_leases l ON l.session_id = b.session_id
 			JOIN sessions s ON s.session_id = b.session_id
 			WHERE b.session_id = ? AND b.task_id = ? AND b.epoch = l.epoch AND l.holder_worker_id IS NOT NULL
-				AND l.expires_at > ? AND s.state <> 'stopped'`,
+				AND l.expires_at > ? AND s.state <> 'read_only' AND s.deleting = 0`,
 			sessionID, taskID, at).Scan(&requested)
 		if err != nil {
 			return mapErr(err)
@@ -479,7 +513,7 @@ func (o *ops) DeleteSession(ctx context.Context, sessionID string, now int64) er
 				return err
 			}
 			// The bounded rest: every other table hangs off the session.
-			if _, err := tx.exec(ctx, `DELETE FROM jobs WHERE session_id = ? AND user_id = ? AND state <> 'running'`, sessionID, s.UserID); err != nil {
+			if _, err := tx.exec(ctx, `DELETE FROM jobs WHERE session_id = ? AND user_id = ?`, sessionID, s.UserID); err != nil {
 				return err
 			}
 			if err := tx.chargeTranscript(ctx, sessionID, s.UserID, -s.TranscriptBytes); err != nil {
@@ -488,6 +522,10 @@ func (o *ops) DeleteSession(ctx context.Context, sessionID string, now int64) er
 			// The snapshot on the device outlives the row: it is removed
 			// later, when the device can be reached.
 			if err := tx.removeSessionLedger(ctx, sessionID, now); err != nil {
+				return err
+			}
+			if _, err := tx.exec(ctx, `INSERT INTO deleted_sessions (session_id, user_id, deleted_at) VALUES (?, ?, ?)`,
+				sessionID, s.UserID, now); err != nil {
 				return err
 			}
 			_, err = tx.exec(ctx, `DELETE FROM sessions WHERE session_id = ?`, sessionID)
@@ -505,27 +543,14 @@ func (o *ops) DeleteSession(ctx context.Context, sessionID string, now int64) er
 	}
 }
 
-func (o *ops) CheckSessionDeletable(ctx context.Context, sessionID string, now int64) error {
-	if err := store.CheckID("session id", sessionID); err != nil {
-		return err
-	}
-	if now == 0 {
-		return invalid("CheckSessionDeletable needs a time")
-	}
-	return o.unit(ctx, func(tx *ops) error {
-		_, err := tx.deletable(ctx, sessionID, now)
-		return err
-	})
-}
-
 // deletable returns the session when DeleteSession's preconditions hold.
 func (o *ops) deletable(ctx context.Context, sessionID string, now int64) (store.Session, error) {
 	s, err := o.getSession(ctx, sessionID, now)
 	if err != nil {
 		return s, err
 	}
-	if s.State != store.SessionStopped {
-		return s, fmt.Errorf("%w: session %q is %s", store.ErrSessionActive, sessionID, s.State)
+	if !s.Deleting {
+		return s, fmt.Errorf("%w: session %q is not deleting", store.ErrSessionActive, sessionID)
 	}
 	l, err := o.getLease(ctx, sessionID)
 	if err != nil {
@@ -740,7 +765,7 @@ func (o *ops) loseLease(ctx context.Context, l store.Lease, now int64) (store.Le
 	if err != nil {
 		return loss, err
 	}
-	if s.State.Refusal() == nil {
+	if s.Refusal() == nil {
 		work, err := o.pendingWork(ctx, l.SessionID)
 		if err != nil {
 			return loss, err
@@ -783,7 +808,7 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 			}
 			return mapErr(err)
 		}
-		if s.WorkspaceBlocked {
+		if s.WorkspaceBlocked && !s.Deleting && s.State != store.SessionReadOnly {
 			return fmt.Errorf("%w: workspace or ledger snapshot is not ready", store.ErrLeaseHeld)
 		}
 		l, err := tx.getLease(ctx, r.SessionID)
@@ -793,15 +818,19 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 		own := l.Live(r.Now) && l.WorkerID == r.WorkerID && l.BootID == r.BootID
 		if own && !r.Fresh {
 			// The holder again: same epoch, now on this connection.
+			expiresAt := r.ExpiresAt
+			if s.Deleting {
+				expiresAt = min(expiresAt, s.DeletionDeadline)
+			}
 			if _, err := tx.exec(ctx, `UPDATE session_leases SET holder_conn_id = ?, expires_at = ? WHERE session_id = ?`,
-				r.ConnID, r.ExpiresAt, r.SessionID); err != nil {
+				r.ConnID, expiresAt, r.SessionID); err != nil {
 				return err
 			}
-			l.ConnID, l.ExpiresAt = r.ConnID, r.ExpiresAt
+			l.ConnID, l.ExpiresAt = r.ConnID, expiresAt
 			out = store.LeaseAcquired{Lease: l, Session: s, Reattached: true}
 			return nil
 		}
-		if err := s.State.Refusal(); err != nil {
+		if err := s.Refusal(); err != nil {
 			if own {
 				// A fresh holder of a session that takes no new holder has
 				// lost the state it needs to release: release for it, so the
@@ -812,7 +841,7 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 					return err
 				}
 				out = store.LeaseAcquired{Lease: loss.Released, Session: loss.Session, Loss: &loss,
-					Released: true, Refusal: fmt.Errorf("%w: session %q", s.State.Refusal(), r.SessionID)}
+					Released: true, Refusal: fmt.Errorf("%w: session %q", s.Refusal(), r.SessionID)}
 				return nil
 			}
 			return fmt.Errorf("%w: session %q", err, r.SessionID)
@@ -986,7 +1015,8 @@ func (o *ops) ExtendLeases(ctx context.Context, keys []store.LeaseKey, now, expi
 	}
 	// Never backwards: an extension computed earlier (a delivery's) that
 	// commits after a later one keeps the later expiry.
-	rows, err := o.q.QueryContext(ctx, `UPDATE session_leases SET expires_at = MAX(expires_at, ?)
+	rows, err := o.q.QueryContext(ctx, `UPDATE session_leases SET expires_at = MIN(MAX(expires_at, ?),
+			COALESCE((SELECT deletion_deadline FROM sessions WHERE session_id = session_leases.session_id), 9223372036854775807))
 		WHERE expires_at > ? AND (session_id, epoch, holder_worker_id, holder_boot_id, holder_conn_id) IN (VALUES `+
 		strings.Join(values, ",")+`) RETURNING session_id, epoch, holder_worker_id, holder_boot_id, holder_conn_id`, args...)
 	if err != nil {
@@ -1084,9 +1114,11 @@ func (o *ops) ExtendLeasesAfterRestart(ctx context.Context, now, expiresAt int64
 		if !c.Providers {
 			// Unexpired leases and expired ones without a provider, in
 			// session order from the cursor.
-			rows, err := tx.q.QueryContext(ctx, `UPDATE session_leases SET expires_at = ?1 WHERE session_id IN (
+			rows, err := tx.q.QueryContext(ctx, `UPDATE session_leases SET expires_at = MIN(?1,
+				COALESCE((SELECT deletion_deadline FROM sessions WHERE session_id = session_leases.session_id), ?1)) WHERE session_id IN (
 				SELECT session_id FROM session_leases WHERE session_id > ?3 AND holder_worker_id IS NOT NULL
 					AND expires_at < ?1 AND (expires_at > ?2 OR provider_id IS NULL)
+					AND session_id NOT IN (SELECT session_id FROM sessions WHERE deleting = 1 AND deletion_deadline <= ?2)
 				ORDER BY session_id LIMIT ?4) RETURNING session_id`, expiresAt, now, c.SessionID, limit)
 			if err != nil {
 				return mapErr(err)
@@ -1153,9 +1185,11 @@ func (o *ops) ExtendLeasesAfterRestart(ctx context.Context, now, expiresAt int64
 			if c.Within {
 				from = "AND (acquired_at, session_id) > (?5, ?6)"
 			}
-			rows, err := tx.q.QueryContext(ctx, `UPDATE session_leases SET expires_at = ?1 WHERE session_id IN (
+			rows, err := tx.q.QueryContext(ctx, `UPDATE session_leases SET expires_at = MIN(?1,
+				COALESCE((SELECT deletion_deadline FROM sessions WHERE session_id = session_leases.session_id), ?1)) WHERE session_id IN (
 				SELECT session_id FROM session_leases INDEXED BY session_leases_provider_age
-				WHERE provider_id = ?3 AND holder_worker_id IS NOT NULL AND expires_at <= ?2 `+from+`
+				WHERE provider_id = ?3 AND holder_worker_id IS NOT NULL AND expires_at <= ?2
+					AND session_id NOT IN (SELECT session_id FROM sessions WHERE deleting = 1 AND deletion_deadline <= ?2) `+from+`
 				ORDER BY acquired_at, session_id LIMIT ?4) RETURNING acquired_at, session_id`,
 				expiresAt, now, c.ProviderID, room, c.AcquiredAt, c.SessionID)
 			if err != nil {
@@ -1355,16 +1389,20 @@ func (o *ops) ResumeLeases(ctx context.Context, workerID, bootID, connID string,
 				out[i].Err = &store.FencedError{Epoch: l.Epoch}
 				continue
 			}
-			if _, err := tx.exec(ctx, `UPDATE session_leases SET holder_conn_id = ?, expires_at = ? WHERE session_id = ?`,
-				connID, expiresAt, k.SessionID); err != nil {
-				return err
-			}
-			l.ConnID, l.ExpiresAt = connID, expiresAt
 			s, err := tx.getSession(ctx, k.SessionID, now)
 			if err != nil {
 				return err
 			}
-			out[i].Lease, out[i].Stopped = l, s.State == store.SessionStopped
+			expiry := expiresAt
+			if s.Deleting {
+				expiry = min(expiry, s.DeletionDeadline)
+			}
+			if _, err := tx.exec(ctx, `UPDATE session_leases SET holder_conn_id = ?, expires_at = ? WHERE session_id = ?`,
+				connID, expiry, k.SessionID); err != nil {
+				return err
+			}
+			l.ConnID, l.ExpiresAt = connID, expiry
+			out[i].Lease, out[i].ReadOnly, out[i].Deleting = l, s.State == store.SessionReadOnly, s.Deleting
 			stops, err := tx.count(ctx, `SELECT COUNT(*) FROM session_bgtasks WHERE session_id = ? AND stop_requested_at IS NOT NULL`, k.SessionID)
 			if err != nil {
 				return err
@@ -1398,7 +1436,7 @@ func (o *ops) AdmitSessionCall(ctx context.Context, f store.Fence, callID string
 		if err != nil {
 			return err
 		}
-		if err := s.State.Refusal(); err != nil {
+		if err := s.Refusal(); err != nil {
 			return fmt.Errorf("%w: session %q", err, f.SessionID)
 		}
 		var sessionID, userID string

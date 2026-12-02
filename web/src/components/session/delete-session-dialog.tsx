@@ -1,9 +1,7 @@
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
 import { useTranslation } from "react-i18next"
-import { matchPath, useLocation, useNavigate } from "react-router"
 
-import { errorMessage, isApiError, isPreconditionFailure } from "@/api/errors"
-import { useDeleteSession } from "@/api/hooks"
+import { errorMessage, isPreconditionFailure } from "@/api/errors"
 import type { SessionLedgerStatus } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import {
@@ -16,61 +14,43 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
-import { i18n } from "@/i18n/i18n"
+import type { SessionDelete } from "@/hooks/use-session-delete"
 import { holdsUnmergedChanges } from "@/lib/session-ledger"
-import { projectPath } from "@/lib/tree"
-
-/** The route of a session's page. */
-const SESSION_ROUTE = "/p/:projectId/s/:sessionId"
 
 /** The precondition type of a delete refused for unmerged Ledger changes. */
 export const LEDGER_CHANGES = "LEDGER_CHANGES"
 
+/** The session a delete dialog is about, as its page knows it. */
+export interface DeleteSessionTarget {
+  sessionId: string
+  /** The session's snapshot, for warning up front that deleting discards its changes. */
+  ledger: SessionLedgerStatus | undefined
+  /** It runs (a turn or a background task): deleting interrupts it first. */
+  running: boolean
+  /** The page's delete (`useSessionDelete`). */
+  remove: SessionDelete
+}
+
 /**
- * Confirms deleting a stopped session, then deletes it and goes to its
- * project. A session with Ledger changes that aren't merged (as far as the
- * page knows, or as the server answers) asks again, saying they will be
- * discarded; confirming that deletes with the changes discarded.
+ * Confirms deleting a session, in any state, then deletes it (and the page
+ * goes to its project). A running one is said to be interrupted first. A session
+ * with Ledger changes that aren't merged (as far as the page knows, or as
+ * the server answers) asks again, saying they will be discarded;
+ * confirming that deletes with the changes discarded.
  */
 export function DeleteSessionDialog({
   open,
   onOpenChange,
-  sessionId,
-  projectId,
-  ledger,
-  disabledReason,
+  target,
   onCloseAutoFocus,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  sessionId: string
-  projectId: string
-  ledger: SessionLedgerStatus | undefined
-  /** Why deleting can't be done right now; null when it can. */
-  disabledReason: string | null
+  target: DeleteSessionTarget
   onCloseAutoFocus?: (event: Event) => void
 }) {
+  const { sessionId, ledger, running, remove: deleteSession } = target
   const { t } = useTranslation()
-  const navigate = useNavigate()
-  // Where the page is now. When the user went elsewhere while the delete
-  // was under way, this page is gone (it shows one session) and they stay
-  // where they are.
-  const location = useLocation()
-  const here = useRef<string | null>(location.pathname)
-  useEffect(() => {
-    here.current = location.pathname
-    return () => {
-      here.current = null
-    }
-  }, [location.pathname])
-  // Deleted: off to the project while the deleted session's page still
-  // shows, whatever became of the dialog meanwhile.
-  const deleteSession = useDeleteSession({
-    onDeleted: (deleted) => {
-      const match = here.current === null ? null : matchPath(SESSION_ROUTE, here.current)
-      if (match?.params.sessionId === deleted) void navigate(projectPath(projectId))
-    },
-  })
   // The server refused for unmerged changes: they are discarded once confirmed.
   const [refused, setRefused] = useState(false)
   const discard = refused || holdsUnmergedChanges(ledger)
@@ -110,12 +90,14 @@ export function DeleteSessionDialog({
         data-ledger-warning={discard || undefined}
       >
         <DialogHeader>
-          <DialogTitle>{discard ? t("session.delete.ledgerTitle") : t("session.delete.title")}</DialogTitle>
-          <DialogDescription>{discard ? t("session.delete.ledgerBody") : t("session.delete.body")}</DialogDescription>
+          <DialogTitle>{t(`session.delete.${discard ? "ledgerTitle" : running ? "runningTitle" : "title"}`)}</DialogTitle>
+          <DialogDescription>
+            {t(`session.delete.${discard ? (running ? "ledgerRunningBody" : "ledgerBody") : running ? "runningBody" : "body"}`)}
+          </DialogDescription>
         </DialogHeader>
         {error !== null && (
           <p role="alert" className="text-sm text-destructive">
-            {deleteErrorMessage(error)}
+            {errorMessage(error)}
           </p>
         )}
         <DialogFooter>
@@ -126,7 +108,8 @@ export function DeleteSessionDialog({
           </DialogClose>
           <Button
             variant="destructive"
-            disabled={disabledReason !== null || pending}
+            // A unary call: it needs no stream, and a failure shows here.
+            disabled={pending}
             onClick={confirm}
           >
             {pending && <Spinner aria-hidden />}
@@ -136,11 +119,4 @@ export function DeleteSessionDialog({
       </DialogContent>
     </Dialog>
   )
-}
-
-/** Why the delete failed: the session is still stopping or busy, it is gone, or the request failed. */
-function deleteErrorMessage(error: unknown): string {
-  if (isApiError(error, "failed_precondition")) return i18n.t("session.delete.notYet")
-  if (isApiError(error, "not_found")) return i18n.t("session.actionError.gone")
-  return errorMessage(error)
 }

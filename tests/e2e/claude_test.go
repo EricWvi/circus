@@ -368,10 +368,10 @@ func TestClaudeMergeAndNow(t *testing.T) {
 	log.check(t)
 }
 
-// TestClaudeInterruptAndStop: the user interrupts a turn while the model
+// TestClaudeInterruptAndDelete: the user interrupts a turn while the model
 // streams and while Bash runs (the command is killed), and stops a session
 // mid-turn (the lease is released and its Claude Code exits).
-func TestClaudeInterruptAndStop(t *testing.T) {
+func TestClaudeInterruptAndDelete(t *testing.T) {
 	var log scriptLog
 	streaming := fakemodel.NewGate()
 	main := func(r *fakemodel.Request) *fakemodel.Response {
@@ -381,7 +381,7 @@ func TestClaudeInterruptAndStop(t *testing.T) {
 				return log.fail("next input twice: %.2000s", r.Text())
 			}
 			return fakemodel.Text("Next turn done.")
-		case r.Contains("stream then stop"), r.Contains("stream then interrupt"):
+		case r.Contains("stream then delete"), r.Contains("stream then interrupt"):
 			if r.Assistants() == 0 {
 				return &fakemodel.Response{Text: "This answer streams until the user acts.", Hold: streaming}
 			}
@@ -465,19 +465,16 @@ func TestClaudeInterruptAndStop(t *testing.T) {
 	w = sess.watch(0)
 	logOnFailure(t, w)
 	w.expect(pb.SessionEvent_KIND_UNSPECIFIED)
-	sess.send("stream then stop", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	sess.send("stream then delete", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	streamed(t, w, streaming)
 	cli := s.liveCLI(sess.id)
-	_, err = sess.api.StopSession(sess.ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: sess.id}))
-	must(t, err)
-	until(w, pb.SessionEvent_KIND_TURN_INTERRUPTED)
-	compareWithFakeWorker(t, "stop", w)
 	checkStream(t, w, false)
-	sess.state(pb.Session_STATE_STOPPED, pb.TurnOutcome_TURN_OUTCOME_INTERRUPTED)
+	deleteSession(t, sess)
+	assertSessionHidden(t, sess, w)
 	wait(t, 10*time.Second, func() bool {
 		lease, err := s.h.st.GetLease(sess.ctx, sess.id)
-		must(t, err)
-		return lease.WorkerID == "" && !processAlive(cli.PID, cli.Start)
+		return (errors.Is(err, store.ErrNotFound) || err == nil && lease.WorkerID == "") &&
+			!processAlive(cli.PID, cli.Start)
 	})
 	log.check(t)
 }

@@ -171,10 +171,8 @@ what the Web reducer is tested against; `compareEvents` in
 
 - Scope: from the session's first durable event to the next durable event
   after the scenario's last one, so the scenario's trailing ephemeral
-  events are in. Without such an event the session is stopped at the end
-  of the test and its SESSION_STATE ends the scope (every event published
-  before it comes before it on the stream); for a session already
-  stopped, what the watch received.
+  events are in. When the test ends with that turn, its final context
+  snapshot closes the comparison.
 - The same durable event kinds and streamed SDK events in the same order
   (a run of deltas of one type counts as one; `KIND_QUEUE` events, which
   the control plane publishes on its own timing, are left out).

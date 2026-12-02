@@ -313,8 +313,8 @@ func (s *session) stopBgTasks() error {
 		return err
 	}
 	state := r.GetState().GetState()
-	if state.GetStopped() {
-		return errStopped
+	if err := releaseForState(state); err != nil {
+		return err
 	}
 	var unknown []string
 	for _, id := range state.GetBgtaskStopIds() {
@@ -388,13 +388,15 @@ func (s *session) deviceCall(call *pb.DeviceCall) (*pb.CallUpdate, error) {
 	switch update.GetRejected().GetCode() {
 	case pb.CallUpdate_Rejected_CODE_SESSION_FENCED:
 		return nil, errFenced
-	case pb.CallUpdate_Rejected_CODE_SESSION_STOPPED:
+	case pb.CallUpdate_Rejected_CODE_SESSION_DELETING:
+		return nil, errDeleting
+	case pb.CallUpdate_Rejected_CODE_SESSION_READ_ONLY:
 		r, err := s.request(wc.State(s.id, s.epoch, pb.GetSessionState_SECTION_NONE))
 		if err != nil {
 			return nil, err
 		}
-		if r.GetState().GetState().GetStopped() {
-			return nil, errStopped
+		if err := releaseForState(r.GetState().GetState()); err != nil {
+			return nil, err
 		}
 		return nil, errBroken
 	}
@@ -441,22 +443,11 @@ func (s *session) serveBgTasks() error {
 	return nil
 }
 
-// closeBgTasks runs as the lease is released: the real worker's CLI closes
-// and takes its background tasks with it. On a release (not a stop, whose
-// jobs the control plane stops) the fake stops its device jobs too and
-// marks their notices persisted, so a job has no effect after the release
-// and its end starts no turn: the next lease tells the model only of the
-// task's loss, as the real worker's does (its record stays). Each task
-// still recorded is published ended (reason session_stopped or
-// session_released) with its last output: read within a short budget, else
-// the last one polled. The device work is bounded; a stopped session's
-// device calls are refused, and during shutdown none is made.
-func (s *session) closeBgTasks(stopped bool) {
-	reason := "session_released"
-	if stopped {
-		reason = "session_stopped"
-	}
-	live := s.ctx.Err() == nil && !s.broken && !stopped
+// closeBgTasks models the tasks killed when the worker's CLI closes. It
+// stops device jobs while calls are allowed and publishes each task's last
+// known output with its end event.
+func (s *session) closeBgTasks(callsBlocked bool) {
+	live := s.ctx.Err() == nil && !s.broken && !callsBlocked
 	if live && s.running() {
 		s.bounded(releaseStopBudget, s.stopJobsForRelease)
 	}
@@ -486,7 +477,7 @@ func (s *session) closeBgTasks(stopped bool) {
 			continue
 		}
 		payload := endedTaskPayload(s.sdkID, uuid.NewString(), &pb.PatchSessionState_BackgroundTask{TaskId: id, ToolUseId: task.toolUseID},
-			closedTaskSummary(id, shellTask, task.description), reason, knownTask{outputFile: task.outputPath, runID: task.runID})
+			closedTaskSummary(id, shellTask, task.description), "session_released", knownTask{outputFile: task.outputPath, runID: task.runID})
 		if out, ok := outs[id]; ok {
 			payload["circus_output"] = out
 		}

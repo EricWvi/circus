@@ -52,7 +52,7 @@ func TestDeleteFullSessionTiming(t *testing.T) {
 	}
 	perBatch := max(1, min(4096, (4<<20)/entryBytes))
 	body := bytes.Repeat([]byte("x"), entryBytes)
-	q := store.TranscriptQuota{MaxEntryBytes: store.MaxTranscriptPageBytes, MaxSessionBytes: store.DefaultMaxTranscriptBytes, MaxUserBytes: store.DefaultMaxUserTranscriptBytes}
+	q := store.TranscriptQuota{MaxEntryBytes: store.MaxTranscriptPageBytes, MaxSessionBytes: store.DefaultMaxTranscriptBytes}
 	start := time.Now()
 	charge := store.TranscriptCharge(store.TranscriptEntry{UUID: fmt.Sprintf("%036d", 0), JSON: body})
 	n := int(store.DefaultMaxTranscriptBytes / charge)
@@ -71,7 +71,7 @@ func TestDeleteFullSessionTiming(t *testing.T) {
 	t.Logf("appended %d MiB in %d entries: %v", store.DefaultMaxTranscriptBytes>>20, n, time.Since(start))
 	_, err = d.ReleaseLease(ctx, f)
 	must(err)
-	_, _, _, err = d.StopSession(ctx, "s1", now+1, "")
+	err = d.MarkSessionDeleting(ctx, "s1", now+1)
 	must(err)
 	start = time.Now()
 	must(d.DeleteSession(ctx, "s1", now+2))

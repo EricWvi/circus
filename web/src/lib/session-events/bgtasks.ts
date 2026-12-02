@@ -9,7 +9,7 @@
 // BGTASK_ENDED (durable). They may come in any order: output before the
 // start, an end without output. A task started without an end is running,
 // unless a `lost_bgtask` note says it was lost with its worker, or the
-// session stopped (its CLI closed, and the tasks with it).
+// session became read-only (its CLI closed, and the tasks with it).
 
 export type BgTaskStatus = "running" | "completed" | "failed" | "stopped" | "lost"
 
@@ -48,14 +48,14 @@ export interface BgTask {
   /** Its BGTASK_ENDED came (a lost task may be shown as lost before). */
   ended: boolean
   /**
-   * It ended because its worker closed the CLI and took it along: the
-   * session was stopped, or released (idle, or its lease ended; the session
-   * goes on). Null for any other end. Not the model's business: no row.
+   * It ended because its worker closed the CLI and took it along when it
+   * released the session (idle, or its lease ended). Not the model's
+   * business: no row.
    */
-  withSession: "released" | "stopped" | null
+  withSession: boolean
   /**
-   * The session stopped while it ran and its end hasn't come: shown as
-   * stopped, and an end that comes later still says how it ended.
+   * The session became read-only while it ran and its end hasn't come:
+   * shown as stopped, and an end that comes later still says how it ended.
    */
   closedBySession: boolean
 }
@@ -113,7 +113,7 @@ const blank = (taskId: string, toolUseId: string): BgTask => ({
   startedAtUnixMs: 0,
   summary: "",
   ended: false,
-  withSession: null,
+  withSession: false,
   closedBySession: false,
 })
 
@@ -156,20 +156,13 @@ export function taskOutput(tasks: BgTasks, p: Json): BgTasks {
   return withTask(tasks, { ...known, toolUseId: known.toolUseId || str(p.tool_use_id), output })
 }
 
-/** Why the worker ended a task its session took along: the session was released, or stopped. */
-const SESSION_REASONS = new Set(["session_released", "session_stopped"])
-
-/** How the session took an ended task along, by the end's `reason`; null when it didn't. */
-const sessionEnd = (p: Json): BgTask["withSession"] => {
-  const reason = str(p.reason)
-  if (reason === "session_released") return "released"
-  return reason === "session_stopped" ? "stopped" : null
-}
+/** Whether the worker ended the task because it released the session, by the end's `reason`. */
+const sessionEnd = (p: Json): boolean => str(p.reason) === "session_released"
 
 /** The status an end gives: a task orphaned by its worker's restart was lost. */
 function endStatus(p: Json): BgTaskStatus {
   if (str(p.reason) === "worker_restart") return "lost"
-  if (SESSION_REASONS.has(str(p.reason))) return "stopped"
+  if (sessionEnd(p)) return "stopped"
   const status = str(p.status)
   return status === "completed" || status === "failed" ? status : "stopped"
 }
@@ -214,7 +207,7 @@ export function taskEnded(tasks: BgTasks, p: Json, isBash: (toolUseId: string) =
 }
 
 /**
- * The session stopped (a durable `session_state` "stopped"): its CLI
+ * The session became read-only (a durable `session_state` "read_only"): its CLI
  * closed, so the tasks that still run in the view ended with it. They show
  * as stopped; the worker's end for each, when it comes, says more.
  */

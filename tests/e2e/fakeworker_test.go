@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -55,7 +56,7 @@ func openFakeSession(t *testing.T, api circusv1connect.SessionServiceClient, pro
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), testwait.Timeout)
 		defer cancel()
-		_, err := api.StopSession(ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: s.id}))
+		_, err := api.DeleteSession(ctx, connect.NewRequest(&pb.DeleteSessionRequest{SessionId: s.id}))
 		if connect.CodeOf(err) != connect.CodeNotFound {
 			must(t, err)
 		}
@@ -440,23 +441,16 @@ func TestFakeWorkerSessions(t *testing.T) {
 		}
 	})
 
-	t.Run("stop releases lease", func(t *testing.T) {
+	t.Run("delete releases a running lease", func(t *testing.T) {
 		s := open(t)
 		watch := s.watch(0)
 		watch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
 		s.send("/fake slow 12", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 		watch.until(contains(pb.SessionEvent_KIND_ASSISTANT, `"type":"text_delta"`))
-		_, err := api.StopSession(s.ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: s.id}))
-		must(t, err)
-		watch.expect(pb.SessionEvent_KIND_SESSION_STATE)
-		watch.expect(pb.SessionEvent_KIND_TURN_INTERRUPTED)
-		s.state(pb.Session_STATE_STOPPED, pb.TurnOutcome_TURN_OUTCOME_INTERRUPTED)
-		_, err = api.SendMessage(s.ctx, connect.NewRequest(&pb.SendMessageRequest{SessionId: s.id, ClientMsgId: "after-stop", Text: "refuse this"}))
-		if connect.CodeOf(err) != connect.CodeFailedPrecondition {
-			t.Fatalf("send after stop: %v", err)
-		}
-		_, err = api.DeleteSession(s.ctx, connect.NewRequest(&pb.DeleteSessionRequest{SessionId: s.id}))
-		must(t, err)
+		s.state(pb.Session_STATE_RUNNING, pb.TurnOutcome_TURN_OUTCOME_UNSPECIFIED)
+		deleteSession(t, s)
+		assertSessionHidden(t, s, watch)
+		waitSessionRemoved(t, h, s.id)
 	})
 
 	t.Run("mirror failure and recovery", func(t *testing.T) {
@@ -590,21 +584,39 @@ func TestFakeWorkerSessions(t *testing.T) {
 		}
 	})
 
-	t.Run("stop ends a running background task", func(t *testing.T) {
+	t.Run("delete stops the device job", func(t *testing.T) {
 		s := open(t)
 		watch := s.watch(0)
 		watch.expect(pb.SessionEvent_KIND_UNSPECIFIED)
-		s.send("/fake job for i in $(seq 1 3000); do echo tick-$i; sleep 0.1; done", pb.InputPriority_INPUT_PRIORITY_NORMAL)
-		started := watch.until(durableContains(pb.SessionEvent_KIND_BGTASK_STARTED, `"task_type":"local_bash"`))
+		s.send("/fake job echo $$ > deletion-job.pid; for i in $(seq 1 3000); do echo tick-$i; sleep 0.1; done", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+		watch.until(durableContains(pb.SessionEvent_KIND_BGTASK_STARTED, `"task_type":"local_bash"`))
 		watch.until(contains(pb.SessionEvent_KIND_RESULT, "started a background job"))
 		watch.expect(pb.SessionEvent_KIND_CONTEXT)
-		_, err := api.StopSession(s.ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: s.id}))
+		jobs, err := h.st.ListJobs(s.ctx, store.JobFilter{SessionID: s.id, States: []store.JobState{store.JobRunning}, Limit: 10})
 		must(t, err)
-		ended := watch.until(durableContains(pb.SessionEvent_KIND_BGTASK_ENDED, `"task_id":"`+eventString(t, started, "task_id")+`"`))
-		if eventString(t, ended, "reason") != "session_stopped" || eventString(t, ended, "status") != "stopped" {
-			t.Fatalf("task end %v", ended)
+		pidFile := filepath.Join(h.dir, "deletion-job.pid")
+		waitFile(t, pidFile)
+		pid, err := strconv.Atoi(strings.TrimSpace(readFile(t, pidFile)))
+		must(t, err)
+		if !processAlive(pid, "") {
+			t.Fatal("device job process is missing before deletion")
 		}
-		s.state(pb.Session_STATE_STOPPED, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+		if len(jobs) != 1 {
+			t.Fatalf("running device jobs = %+v", jobs)
+		}
+		s.send("/fake slow 12", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+		watch.until(contains(pb.SessionEvent_KIND_ASSISTANT, `"type":"text_delta"`))
+		s.state(pb.Session_STATE_RUNNING, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+		deleteSession(t, s)
+		assertSessionHidden(t, s, watch)
+		deadline := time.Now().Add(12 * time.Second)
+		waitSessionRemoved(t, h, s.id)
+		jobs, err = h.st.ListJobs(s.ctx, store.JobFilter{SessionID: s.id, Limit: 10})
+		must(t, err)
+		if len(jobs) != 0 {
+			t.Fatalf("device job rows after removal = %+v", jobs)
+		}
+		wait(t, time.Until(deadline), func() bool { return !processAlive(pid, "") })
 	})
 
 	t.Run("release ends and stops a running background task", func(t *testing.T) {

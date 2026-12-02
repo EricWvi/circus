@@ -55,7 +55,7 @@ type Service interface {
 	// and its tool_use_id joins the deduplication identity. A refusal is a
 	// terminal Rejected update and records nothing: SESSION_FENCED (no such
 	// lease at a.Epoch on this connection, or a.Epoch or a.ToolUseID
-	// missing), SESSION_STOPPED (stopped or broken session), OVERLOADED
+	// missing), SESSION_READ_ONLY (read-only or broken session), SESSION_DELETING, OVERLOADED
 	// (the session's caps of non-terminal or unpersisted calls), INVALID
 	// (a tool_use_id over 128 bytes). A submission without session fields
 	// (zero Admission) is Submit; it is refused with SESSION_FENCED only

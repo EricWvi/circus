@@ -13,7 +13,6 @@ import (
 	"sync"
 	"testing"
 
-	"connectrpc.com/connect"
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/testutil/fakeworker"
 )
@@ -43,26 +42,26 @@ var fakeWorkerFixture struct {
 	}
 }
 
-// The comparison's scope is the session's events from the first durable
-// event the watch received to the scenario's last durable event (the last
-// one received when the comparison is asked for), plus the ephemeral
-// events after it up to a fence: a durable event that every event the
-// scenario published comes before on the stream. compareBeforeNext uses
-// the session's next durable event (the test goes on with the session);
-// compareWithFakeWorker stops the session (the test is done with it) and
-// uses its SESSION_STATE. A session already stopped needs no fence: its
-// worker's lease ended before its last durable event. The fixture's scope
-// is the same: its recorder reads until the session has settled.
-
-// compareWithFakeWorker compares the scenario's events with the fake
-// worker's recording of scenario now, stopping the session as the fence
-// unless the watch already received a durable event after the scenario.
+// Compare the conversation through its last durable event and the context
+// snapshot that follows it. The worker flushes the turn's events in order.
 func compareWithFakeWorker(t *testing.T, scenario string, w *sessionWatch) {
 	t.Helper()
 	start, last := w.scenarioBounds()
 	end := nextDurable(w.all, last)
 	if end < 0 {
-		end = w.fence(last)
+		for _, ev := range w.all[last+1:] {
+			if ev.GetKind() == pb.SessionEvent_KIND_CONTEXT && !ev.GetEphemeral() {
+				compareScope(t, scenario, w.all[start:w.index(ev)+1])
+				return
+			}
+		}
+		w.within(eventWait, func() {
+			ev := w.until(func(e *pb.SessionEvent) bool { return !e.GetEphemeral() })
+			if ev.GetKind() != pb.SessionEvent_KIND_CONTEXT {
+				t.Fatalf("expected the final context snapshot, got %v", ev)
+			}
+			end = w.index(ev) + 1
+		})
 	}
 	compareScope(t, scenario, w.all[start:end])
 }
@@ -123,7 +122,13 @@ func (w *sessionWatch) scenarioBounds() (start, last int) {
 	if len(w.durable) == 0 {
 		w.t.Fatal("no durable event to compare")
 	}
-	return w.index(w.durable[0]), w.index(w.durable[len(w.durable)-1])
+	for i := len(w.durable) - 1; i >= 0; i-- {
+		if w.durable[i].GetKind() != pb.SessionEvent_KIND_CONTEXT {
+			return w.index(w.durable[0]), w.index(w.durable[i])
+		}
+	}
+	w.t.Fatal("no durable conversation event to compare")
+	return 0, 0
 }
 
 func (w *sessionWatch) index(e *pb.SessionEvent) int {
@@ -145,28 +150,6 @@ func nextDurable(all []*pb.SessionEvent, last int) int {
 		}
 	}
 	return -1
-}
-
-// fence stops the watch's session and returns the index of its
-// SESSION_STATE; for a session stopped already, the index after last.
-func (w *sessionWatch) fence(last int) int {
-	w.t.Helper()
-	s := w.session
-	got, err := s.api.GetSession(s.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: s.id}))
-	must(w.t, err)
-	if got.Msg.GetState() == pb.Session_STATE_STOPPED {
-		return last + 1
-	}
-	_, err = s.api.StopSession(s.ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: s.id}))
-	must(w.t, err)
-	var state *pb.SessionEvent
-	w.within(eventWait, func() {
-		state = w.until(func(e *pb.SessionEvent) bool { return !e.GetEphemeral() && e.GetKind() != pb.SessionEvent_KIND_CONTEXT })
-	})
-	if state.GetKind() != pb.SessionEvent_KIND_SESSION_STATE {
-		w.t.Fatalf("expected the stop's SESSION_STATE, got %v", state)
-	}
-	return len(w.all) - 1
 }
 
 // fixtureEvents converts events to the fixture's format, leaving out

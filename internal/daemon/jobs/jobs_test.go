@@ -135,7 +135,7 @@ func TestJobManagerSessionStopAndShutdown(t *testing.T) {
 		t.Fatalf("session stop: %v", e)
 	}
 	if info, _ := m.Get(infos[2].ID); info.State != circusv1.JobEvent_STATE_RUNNING || processes[2].stops.Load() != 0 {
-		t.Fatalf("other session stopped: %+v", info)
+		t.Fatalf("another session's job was stopped: %+v", info)
 	}
 	if err := m.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)

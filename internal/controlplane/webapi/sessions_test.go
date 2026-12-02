@@ -1,7 +1,6 @@
 package webapi_test
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -11,6 +10,7 @@ import (
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/providers"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/store/storetest"
 	"github.com/EricWvi/circus/internal/testutil/providertest"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -41,51 +41,6 @@ func (w *recordingWaker) take() []string {
 	return calls
 }
 
-// recordingJobs records StopSessionJobs calls as "user:session".
-type recordingJobs struct {
-	mu    sync.Mutex
-	calls []string
-	err   error
-}
-
-func (j *recordingJobs) StopSessionJobs(_ context.Context, userID, sessionID string) error {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	j.calls = append(j.calls, userID+":"+sessionID)
-	return j.err
-}
-
-func (j *recordingJobs) take() []string {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	calls := j.calls
-	j.calls = nil
-	return calls
-}
-
-func wantCalls(t *testing.T, what string, got []string, want ...string) {
-	t.Helper()
-	if strings.Join(got, " ") != strings.Join(want, " ") {
-		t.Fatalf("%s = %q, want %q", what, got, want)
-	}
-}
-
-// sessionSetup gives the super user a device "box" (d1) and a project with
-// the locations box:/work and box's default directory, and creates one
-// session there through the API.
-func sessionSetup(t *testing.T, h *harness, super *client) (*circusv1.Project, *circusv1.Session) {
-	t.Helper()
-	h.device(t, "d1", "box", "linux")
-	p := super.mustCreate(t, "Project", loc("box", "/work"), loc("box", ""))
-	return p, super.mustSession(t, p.ProjectId)
-}
-
-// testModel is the model createSession chooses when the request names
-// none: the one the provider of h.lease offers.
-const testModel = providertest.Model
-
-// createSession creates a session, choosing testModel when req names no
-// model (it sets it on req).
 func (c *client) createSession(t *testing.T, req *circusv1.CreateSessionRequest) (*circusv1.Session, error) {
 	t.Helper()
 	if req.Config == nil {
@@ -240,7 +195,6 @@ func TestSessionAuthorization(t *testing.T) {
 	before := super.getSession(t, id)
 	eventsBefore := len(h.events(t, id))
 	h.waker.take()
-	h.jobs.take()
 
 	bob := h.signIn(t, "bob", "bob@example.com")
 	h.foreignSession(t, "bob", "bob-project", "bob-session")
@@ -264,8 +218,6 @@ func TestSessionAuthorization(t *testing.T) {
 	notFound("ResolveApproval", err)
 	_, err = bob.sessions.Interrupt(ctx, connect.NewRequest(&circusv1.InterruptRequest{SessionId: id}))
 	notFound("Interrupt", err)
-	_, err = bob.sessions.StopSession(ctx, connect.NewRequest(&circusv1.StopSessionRequest{SessionId: id}))
-	notFound("StopSession", err)
 	_, err = bob.sessions.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: id}))
 	notFound("DeleteSession", err)
 	_, err = bob.sessions.RecoverSession(ctx, connect.NewRequest(&circusv1.RecoverSessionRequest{SessionId: id, AcceptTranscriptGap: true}))
@@ -305,7 +257,6 @@ func TestSessionAuthorization(t *testing.T) {
 		t.Fatalf("interrupt level = %v, %v", s.InterruptTurnNo, err)
 	}
 	wantCalls(t, "wakes", h.waker.take())
-	wantCalls(t, "job stops", h.jobs.take())
 	if h.bus.Watchers() != 0 {
 		t.Fatalf("watchers = %d", h.bus.Watchers())
 	}
@@ -439,3 +390,41 @@ func TestCreateSessionLocations(t *testing.T) {
 	}
 	wantCalls(t, "wakes", h.waker.take())
 }
+
+func (h *harness) makeReadOnly(t *testing.T, id string) {
+	t.Helper()
+	ctx := t.Context()
+	l, err := h.st.GetLease(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !l.Live(h.clock.Load()) {
+		h.lease(t, id)
+	}
+	if err := storetest.MakeReadOnly(ctx, h.st, id, h.clock.Load()); err != nil {
+		t.Fatal(err)
+	}
+}
+func wantCalls(t *testing.T, what string, got []string, want ...string) {
+	t.Helper()
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("%s = %q, want %q", what, got, want)
+	}
+}
+
+// sessionSetup gives the super user a device "box" (d1) and a project with
+// the locations box:/work and box's default directory, and creates one
+// session there through the API.
+func sessionSetup(t *testing.T, h *harness, super *client) (*circusv1.Project, *circusv1.Session) {
+	t.Helper()
+	h.device(t, "d1", "box", "linux")
+	p := super.mustCreate(t, "Project", loc("box", "/work"), loc("box", ""))
+	return p, super.mustSession(t, p.ProjectId)
+}
+
+// testModel is the model createSession chooses when the request names
+// none: the one the provider of h.lease offers.
+const testModel = providertest.Model
+
+// createSession creates a session, choosing testModel when req names no
+// model (it sets it on req).

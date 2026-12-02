@@ -156,6 +156,12 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 	if err != nil {
 		return out, err
 	}
+	if s.Deleting {
+		return out, store.ErrNotFound
+	}
+	if s.State == store.SessionReadOnly {
+		return out, store.ErrReadOnly
+	}
 	old, err := scanInput(o.q.QueryRow(ctx, `SELECT `+inputCols+` FROM session_inputs
 		WHERE session_id = ? AND client_msg_id = ?`, in.SessionID, in.ClientMsgID))
 	switch {
@@ -170,9 +176,6 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 	case !isNotFound(err):
 		return out, err
 	default:
-		if s.State == store.SessionStopped {
-			return out, fmt.Errorf("%w: session %q", store.ErrStopped, in.SessionID)
-		}
 		// Deferred notes have their own bound (FoldDeferredNotes) and do
 		// not count here, so they never keep the user's input out.
 		if !in.Deferred {
@@ -246,8 +249,11 @@ func (o *ops) FoldDeferredNotes(ctx context.Context, in store.Input) (int, error
 		if err != nil {
 			return err
 		}
-		if s.State == store.SessionStopped {
-			return fmt.Errorf("%w: session %q", store.ErrStopped, in.SessionID)
+		if s.Deleting {
+			return store.ErrNotFound
+		}
+		if s.State == store.SessionReadOnly {
+			return fmt.Errorf("%w: session %q", store.ErrReadOnly, in.SessionID)
 		}
 		var oldest int64
 		if err := tx.q.QueryRow(ctx, `SELECT COUNT(*), COALESCE(MIN(created_at), 0) FROM session_inputs
@@ -295,9 +301,12 @@ func (o *ops) TakeInputs(ctx context.Context, f store.Fence) ([]store.Input, err
 		if err != nil {
 			return err
 		}
+		if s.Deleting {
+			return store.ErrDeleting
+		}
 		switch s.State {
-		case store.SessionStopped:
-			return fmt.Errorf("%w: session %q", store.ErrStopped, f.SessionID)
+		case store.SessionReadOnly:
+			return fmt.Errorf("%w: session %q", store.ErrReadOnly, f.SessionID)
 		case store.SessionBroken:
 			return nil // inputs wait for the repair
 		}
@@ -428,8 +437,8 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 			}
 			if r.TranscriptIncomplete {
 				if _, err := tx.exec(ctx, `UPDATE sessions SET
-					state = CASE state WHEN 'stopped' THEN state ELSE 'broken' END,
-					broken_turn_no = CASE state WHEN 'stopped' THEN broken_turn_no WHEN 'broken' THEN broken_turn_no
+					state = CASE state WHEN 'read_only' THEN state ELSE 'broken' END,
+					broken_turn_no = CASE state WHEN 'read_only' THEN broken_turn_no WHEN 'broken' THEN broken_turn_no
 						ELSE ?2 END
 					WHERE session_id = ?1`, f.SessionID, t.TurnNo); err != nil {
 					return err

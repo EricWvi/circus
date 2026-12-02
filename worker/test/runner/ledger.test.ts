@@ -395,7 +395,7 @@ describe("note inputs", () => {
       let recorded = false;
       const h = await start([...script.slice(0, script.findIndex((s) => isMsg(s, initOf("$PUSH2")))), { t: "call", fn: () => { recorded = true; } }]);
       await waitFor(() => recorded, "the notes recorded");
-      h.runner.stop();
+      h.runner.release();
       await h.done;
       expect(h.link.ops("patchState").find((p) => p.persisted?.inputIds.length)?.persisted?.inputIds).toEqual([NOTE, SECOND]);
       expect(users(h)).toEqual([[NOTE, "ledger_merged"], [SECOND, "ledger_discarded"]]);

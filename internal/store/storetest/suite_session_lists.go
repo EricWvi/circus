@@ -179,23 +179,29 @@ func testProjectSessions(t *testing.T, b Backend) {
 	fence := busySession(t, s, f.fixture)
 	// A second, already deletable session must survive any refused cascade.
 	createSession(t, s, f.fixture, "s2")
-	_, _, _, err := s.StopSession(ctx, "s2", t0, "")
-	must(t, err)
+	var err error
 	before := snapSession(t, s, fence)
 	mustIs(t, s.DeleteProject(ctx, "bob", "session-project", t0+2), store.ErrNotFound)
-	mustIs(t, s.CheckSessionDeletable(ctx, "s1", t0+2), store.ErrSessionActive)
+	mustIs(t, s.DeleteSession(ctx, "s1", t0+2), store.ErrSessionActive)
 	mustIs(t, s.DeleteProject(ctx, "u1", "session-project", t0+2), store.ErrHasSessions)
 	mustEqual(t, "refusal leaves every row", snapSession(t, s, fence), before)
-	mustEqual(t, "other session survives refusal", getSession(t, s, "s2").State, store.SessionStopped)
-	_, _, _, err = s.StopSession(ctx, "s1", t0+2, "")
+	must(t, s.MarkProjectDeleting(ctx, "u1", "session-project", t0+2))
+	mustIs(t, s.MarkProjectDeleting(ctx, "u1", "session-project", t0+2), store.ErrNotFound)
+	_, err = s.GetProject(ctx, "u1", "session-project")
+	mustIs(t, err, store.ErrNotFound)
+	visible, err := s.ListSessions(ctx, store.SessionFilter{ProjectID: "session-project", Now: t0 + 2, Limit: 10})
 	must(t, err)
+	mustEqual(t, "sessions hidden", len(visible), 0)
+	_, err = s.GetSession(ctx, "s1", t0+2)
+	mustIs(t, err, store.ErrNotFound)
+	mustIs(t, errOf(s.CreateSession(ctx, newSession("late", f.fixture), nil, 100)), store.ErrNotFound)
 	transition(t, s, "c1", expect(store.CallDispatched), store.CallCompleted, store.CallPatch{FinishedAt: t0 + 2})
-	mustIs(t, s.CheckSessionDeletable(ctx, "s1", t0+2), store.ErrSessionActive)
+	mustIs(t, s.DeleteSession(ctx, "s1", t0+2), store.ErrSessionActive)
 	mustIs(t, s.DeleteProject(ctx, "u1", "session-project", t0+2), store.ErrHasSessions) // live lease only
 	_, err = s.ReleaseLease(ctx, at(fence, t0+3))
 	must(t, err)
 	sessionCall(t, s, f.fixture, "unknown", "s1", store.CallUnknown)
-	mustIs(t, s.CheckSessionDeletable(ctx, "s1", t0+3), store.ErrSessionActive)
+	mustIs(t, s.DeleteSession(ctx, "s1", t0+3), store.ErrSessionActive)
 	mustIs(t, s.DeleteProject(ctx, "u1", "session-project", t0+3), store.ErrHasSessions) // call only
 	transition(t, s, "unknown", expect(store.CallUnknown), store.CallLost, store.CallPatch{FinishedAt: t0 + 3})
 	_, err = s.PutJob(ctx, store.Job{DeviceID: "d1", BootID: "b1", JobID: "ended", UserID: "u1", SessionID: "s1", State: store.JobExited, LastSeq: 1})
@@ -209,13 +215,14 @@ func testProjectSessions(t *testing.T, b Backend) {
 	keepFence := acquire(t, s, "keep", "w1", "b1", t0)
 	appendEntries(t, s, keepFence, "", 1, entry("keep", `{}`))
 	// Even fully deletable sessions block the store's project deletion.
-	must(t, s.CheckSessionDeletable(ctx, "s1", t0+4))
-	must(t, s.CheckSessionDeletable(ctx, "s2", t0+4))
+	endDeletionTestJob(t, s)
 	must(t, s.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		mustIs(t, tx.DeleteProject(ctx, "u1", "session-project", t0+4), store.ErrHasSessions)
 		return nil
 	}))
-	mustEqual(t, "refusal preserves stopped session", getSession(t, s, "s1").State, store.SessionStopped)
+	marked, err := s.GetSessionIncludingDeleting(ctx, "s1", t0+4)
+	must(t, err)
+	mustEqual(t, "refusal preserves deletion marker", marked.Deleting, true)
 	must(t, s.DeleteSession(ctx, "s1", t0+4))
 	mustIs(t, s.DeleteProject(ctx, "u1", "session-project", t0+4), store.ErrHasSessions)
 	must(t, s.DeleteSession(ctx, "s2", t0+4))
@@ -240,7 +247,7 @@ func testProjectSessions(t *testing.T, b Backend) {
 	}
 	jobs, err := s.ListJobs(ctx, store.JobFilter{SessionID: "s1", Limit: 10})
 	must(t, err)
-	mustEqual(t, "running device job retained", []any{len(jobs), jobs[0].JobID}, []any{1, "j1"})
+	mustEqual(t, "device jobs removed", len(jobs), 0)
 	owner, err := s.GetUser(ctx, "u1")
 	must(t, err)
 	mustEqual(t, "charge preserved for other project", owner.TranscriptBytes, getSession(t, s, "keep").TranscriptBytes)
@@ -251,15 +258,14 @@ func testProjectSessions(t *testing.T, b Backend) {
 	expired.ProjectID = "expired-project"
 	must(t, errOf(s.CreateSession(ctx, expired, nil, 100)))
 	acquire(t, s, "expired", "w1", "b1", t0)
-	_, _, _, err = s.StopSession(ctx, "expired", t0+1, "")
+	err = s.MarkSessionDeleting(ctx, "expired", t0+1)
 	must(t, err)
 	mustIs(t, s.DeleteProject(ctx, f.user.ID, "expired-project", t0+ttl), store.ErrHasSessions)
-	must(t, s.CheckSessionDeletable(ctx, "expired", t0+ttl))
 	must(t, s.DeleteSession(ctx, "expired", t0+ttl))
 	must(t, s.DeleteProject(ctx, f.user.ID, "expired-project", t0+ttl))
-	mustIs(t, s.CheckSessionDeletable(ctx, "expired", t0+ttl), store.ErrNotFound)
-	mustIs(t, s.CheckSessionDeletable(ctx, "keep", 0), store.ErrInvalid)
-	mustIs(t, s.CheckSessionDeletable(ctx, "", t0), store.ErrInvalid)
+	mustIs(t, s.DeleteSession(ctx, "expired", t0+ttl), store.ErrNotFound)
+	mustIs(t, s.DeleteSession(ctx, "keep", 0), store.ErrInvalid)
+	mustIs(t, s.DeleteSession(ctx, "", t0), store.ErrInvalid)
 }
 
 // testSessionWebReads covers what the user-facing API reads and records

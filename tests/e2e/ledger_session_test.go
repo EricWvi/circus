@@ -624,9 +624,6 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 
 	// A session whose changeset has changes is deleted only with its
 	// changes discarded; its snapshot is removed from the device.
-	_, err = sessions.StopSession(ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: s.id}))
-	must(t, err)
-	s.waitFor("the stop", func() bool { return s.session().GetState() == pb.Session_STATE_STOPPED })
 	_, err = sessions.DeleteSession(ctx, connect.NewRequest(&pb.DeleteSessionRequest{SessionId: s.id}))
 	if got := preconditionType(t, err); got != "LEDGER_CHANGES" {
 		t.Fatalf("delete refused with %s", got)
@@ -634,11 +631,11 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	last := r.GetStatus().GetChangesetId()
 	_, err = sessions.DeleteSession(ctx, connect.NewRequest(&pb.DeleteSessionRequest{SessionId: s.id, DiscardLedgerChanges: true}))
 	must(t, err)
-	cs, err := h.st.GetLedgerChangeset(ctx, last)
-	must(t, err)
-	if cs.State != store.LedgerChangesetDiscarded || cs.DiscardReason != "session deleted" {
-		t.Fatalf("the deleted session's changeset %v", cs)
-	}
+	s.waitFor("changeset discarded", func() bool {
+		cs, err := h.st.GetLedgerChangeset(ctx, last)
+		must(t, err)
+		return cs.State == store.LedgerChangesetDiscarded && cs.DiscardReason == "session deleted"
+	})
 	s.waitFor("the snapshot's removal", func() bool {
 		_, err := os.Stat(snapshot)
 		return errors.Is(err, os.ErrNotExist)
@@ -660,9 +657,6 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	s2.waitLedger("the collection due", func(r *pb.GetSessionLedgerResponse) bool {
 		return r.GetStatus().GetCollectionDue() && r.GetStatus().GetChangesetId() == ""
 	})
-	_, err = sessions.StopSession(ctx, connect.NewRequest(&pb.StopSessionRequest{SessionId: s2.id}))
-	must(t, err)
-	s2.waitFor("the stop", func() bool { return s2.session().GetState() == pb.Session_STATE_STOPPED })
 	_, err = sessions.DeleteSession(ctx, connect.NewRequest(&pb.DeleteSessionRequest{SessionId: s2.id}))
 	if got := preconditionType(t, err); got != "LEDGER_CHANGES" {
 		t.Fatalf("offline delete with uncollected changes refused with %s", got)
@@ -680,9 +674,11 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	h.stopDaemon()
 	_, err = sessions.DeleteSession(ctx, connect.NewRequest(&pb.DeleteSessionRequest{SessionId: s2.id, DiscardLedgerChanges: true}))
 	must(t, err)
-	if cs, err := h.st.GetLedgerChangeset(ctx, offline); err != nil || cs.State != store.LedgerChangesetDiscarded {
-		t.Fatalf("the deleted session's changeset %v, %v", cs, err)
-	}
+	s2.waitFor("changeset discarded offline", func() bool {
+		cs, err := h.st.GetLedgerChangeset(ctx, offline)
+		must(t, err)
+		return cs.State == store.LedgerChangesetDiscarded
+	})
 	if _, err := h.st.GetLedgerSnapshotRemoval(ctx, s2.id); err != nil {
 		t.Fatalf("no pending removal: %v", err)
 	}

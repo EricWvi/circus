@@ -10,7 +10,7 @@ export const NO_RESULT_TOOL_ERROR = "The turn ended without this tool's result."
 
 /**
  * Why a running tool call is settled: the turn was cut off under it (the
- * session stopped, the worker was lost, the turn was interrupted), or the
+ * session became read-only, the worker was lost, the turn was interrupted), or the
  * turn ended without its result.
  */
 export type SettleReason = "interrupted" | "no_result"

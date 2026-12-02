@@ -1,6 +1,7 @@
 package sessions_test
 
 import (
+	"github.com/EricWvi/circus/internal/store/storetest"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ func TestTurnLifecycle(t *testing.T) {
 	l := r.GetLease()
 	if l == nil || l.GetEpoch() != 1 || l.GetReattached() || l.GetClaudeSessionId() != "claude-s1" || l.GetHasTranscript() ||
 		l.GetConfig().GetDefaultDevice() != "desk" || len(l.GetConfig().GetCwds()) != 1 || l.GetConfig().GetCwds()[0].GetCwd() != "/work" ||
-		len(l.GetState().GetCwds()) != 1 || l.GetState().GetCwds()[0].GetDevice() != "desk" || l.GetState().GetStopped() {
+		len(l.GetState().GetCwds()) != 1 || l.GetState().GetCwds()[0].GetDevice() != "desk" || l.GetState().GetReadOnly() {
 		t.Fatalf("lease %v", r)
 	}
 	if f.get("s1").State != store.SessionIdle {
@@ -140,9 +141,9 @@ func TestTurnStoppedAndInterrupt(t *testing.T) {
 	}
 }
 
-// TestStopFlow: a stopped session refuses new work, accepts the holder's
-// flush, nudges STOP and lets the holder release.
-func TestStopFlow(t *testing.T) {
+// TestReadOnlyFlow: a read-only session refuses new work, accepts the holder's
+// flush, nudges RELEASE and lets the holder release.
+func TestReadOnlyFlow(t *testing.T) {
 	f := newFixture(t)
 	f.session("s1", -1)
 	c := f.dial(0, "boot-a")
@@ -150,35 +151,35 @@ func TestStopFlow(t *testing.T) {
 	f.input("s1", "go", store.InputNormal)
 	offerTo(t, ev, "s1")
 	epoch := acquire(t, c, "s1")
-	_, _, _, err := f.st.StopSession(t.Context(), "s1", ms(f), "USER")
+	err := storetest.MakeReadOnly(t.Context(), f.st, "s1", ms(f))
 	must(t, err)
-	f.svc.Wake("s1", circusv1.WorkerEvent_Nudge_REASON_STOP)
-	if n := nudge(t, ev, "s1", circusv1.WorkerEvent_Nudge_REASON_STOP); !hasReason(n, circusv1.WorkerEvent_Nudge_REASON_STOP) {
+	f.svc.Wake("s1", circusv1.WorkerEvent_Nudge_REASON_RELEASE)
+	if n := nudge(t, ev, "s1", circusv1.WorkerEvent_Nudge_REASON_RELEASE); !hasReason(n, circusv1.WorkerEvent_Nudge_REASON_RELEASE) {
 		t.Fatalf("nudge %v", n)
 	}
-	wantRejected(t, call(t, c, wc.TakeInputs("s1", epoch)), circusv1.SessionReply_Rejected_CODE_STOPPED)
+	wantRejected(t, call(t, c, wc.TakeInputs("s1", epoch)), circusv1.SessionReply_Rejected_CODE_READ_ONLY)
 	match := "0000000000000000000000000000000000000000000000000000000000000000"
-	wantRejected(t, call(t, c, wc.Op("s1", epoch, &circusv1.RequestApproval{ToolUseId: "t1", Tool: "bash", Device: "desk", MatchKey: match})), circusv1.SessionReply_Rejected_CODE_STOPPED)
-	wantRejected(t, call(t, c, wc.Op("s1", epoch, &circusv1.ConsumeGrant{ToolUseId: "t1", Tool: "bash", Device: "desk", MatchKey: match})), circusv1.SessionReply_Rejected_CODE_STOPPED)
+	wantRejected(t, call(t, c, wc.Op("s1", epoch, &circusv1.RequestApproval{ToolUseId: "t1", Tool: "bash", Device: "desk", MatchKey: match})), circusv1.SessionReply_Rejected_CODE_READ_ONLY)
+	wantRejected(t, call(t, c, wc.Op("s1", epoch, &circusv1.ConsumeGrant{ToolUseId: "t1", Tool: "bash", Device: "desk", MatchKey: match})), circusv1.SessionReply_Rejected_CODE_READ_ONLY)
 	wantOk(t, call(t, c, wc.Append("s1", epoch, "", 1, &circusv1.TranscriptEntry{Json: `{}`})), false)
-	if !call(t, c, wc.State("s1", epoch)).GetState().GetState().GetStopped() {
-		t.Fatal("state not stopped")
+	if !call(t, c, wc.State("s1", epoch)).GetState().GetState().GetReadOnly() {
+		t.Fatal("state not read-only")
 	}
 	// The holder's reattachment still works; a new holder's does not.
-	if r := call(t, c, wc.Acquire("s1", false)); !r.GetLease().GetState().GetStopped() {
+	if r := call(t, c, wc.Acquire("s1", false)); !r.GetLease().GetState().GetReadOnly() {
 		t.Fatalf("reattach %v", r)
 	}
 	c2 := f.dial(1, "boot-b")
 	wantRejected(t, call(t, c2, wc.Acquire("s1", true)), circusv1.SessionReply_Rejected_CODE_NOT_OFFERED)
-	wantOk(t, call(t, c, wc.Release("s1", epoch, circusv1.ReleaseLease_REASON_STOPPED)), false)
+	wantOk(t, call(t, c, wc.Release("s1", epoch, circusv1.ReleaseLease_REASON_RELEASED)), false)
 	if f.lease("s1").WorkerID != "" {
 		t.Fatal("not released")
 	}
 }
 
-// TestFreshAcquireOfStoppedReleases: a holder without local state that
-// acquires a stopped session fresh gets STOPPED and loses the lease.
-func TestFreshAcquireOfStoppedReleases(t *testing.T) {
+// TestFreshAcquireOfReadOnlyReleases: a holder without local state that
+// acquires a read-only session fresh gets READ_ONLY and loses the lease.
+func TestFreshAcquireOfReadOnlyReleases(t *testing.T) {
 	f := newFixture(t)
 	f.session("s1", -1)
 	c := f.dial(0, "boot-a")
@@ -186,11 +187,11 @@ func TestFreshAcquireOfStoppedReleases(t *testing.T) {
 	f.input("s1", "go", store.InputNormal)
 	offerTo(t, ev, "s1")
 	acquire(t, c, "s1")
-	_, _, _, err := f.st.StopSession(t.Context(), "s1", ms(f), "USER")
+	err := storetest.MakeReadOnly(t.Context(), f.st, "s1", ms(f))
 	must(t, err)
-	wantRejected(t, call(t, c, wc.Acquire("s1", true)), circusv1.SessionReply_Rejected_CODE_STOPPED)
+	wantRejected(t, call(t, c, wc.Acquire("s1", true)), circusv1.SessionReply_Rejected_CODE_READ_ONLY)
 	if f.lease("s1").WorkerID != "" {
-		t.Fatal("fresh STOPPED did not release")
+		t.Fatal("fresh READ_ONLY did not release")
 	}
 }
 

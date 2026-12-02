@@ -114,7 +114,7 @@ describe("background tasks", () => {
       startedAtUnixMs: 1_002_000,
       summary: "",
       ended: false,
-      withSession: null,
+      withSession: false,
       closedBySession: false,
     })
     expect(call(t)).toMatchObject({ status: "completed", backgroundTaskId: "b1" })
@@ -302,9 +302,9 @@ describe("background tasks", () => {
     expect(released.events.at(-1)).toMatchObject({ kind: "note", noteKind: "lost_bgtask" })
   })
 
-  it("gives no row to the end of a task the session stopped, even one that says it completed", () => {
-    const t = run([...start, raw(4, "session_state", { state: "stopped", reason: "user" }), ended(5, "b1", "toolu_1", circusOutput("ok\n\n[exited with code 0]\n"))])
-    expect(task(t)).toMatchObject({ ended: true, withSession: null })
+  it("gives no row to the end of a task that ended as the session became read-only, even one that says it completed", () => {
+    const t = run([...start, raw(4, "session_state", { state: "read_only", reason: "transcript_full" }), ended(5, "b1", "toolu_1", circusOutput("ok\n\n[exited with code 0]\n"))])
+    expect(task(t)).toMatchObject({ ended: true, withSession: false })
     expect(endRows(t)).toEqual([])
   })
 
@@ -362,34 +362,32 @@ describe("background tasks", () => {
     expect(t.events.some((e) => e.kind === "user_message")).toBe(false)
   })
 
-  it("ends the running tasks as stopped when the session stops, without rows, and lets their ends say more", () => {
+  it("ends the running tasks as stopped when the session becomes read-only, without rows, and lets their ends say more", () => {
     const t = run([
       ...start,
       bashUse(4, "toolu_2"),
       started(5, "b2", "toolu_2"),
       ended(6, "b2", "toolu_2"),
-      raw(7, "session_state", { state: "stopped", reason: "user" }),
+      raw(7, "session_state", { state: "read_only", reason: "transcript_full" }),
     ])
-    expect(task(t)).toMatchObject({ status: "stopped", closedBySession: true, withSession: null, exitCode: null })
+    expect(task(t)).toMatchObject({ status: "stopped", closedBySession: true, withSession: false, exitCode: null })
     expect(task(t, "b2")).toMatchObject({ status: "completed", closedBySession: false })
     expect(listedTasks(t.bgtasks).filter((x) => x.status === "running")).toEqual([])
     expect(endRows(t).map((e) => e.taskId)).toEqual(["b2"])
-    // The worker's end for it, after the stop: ended with the session, still no row.
+    // The worker's end for it, as it released the session: ended with the session, still no row.
     const tail = "A-1\n\n[killed]\n"
-    const later = run([ended(8, "b1", "toolu_1", { status: "stopped", reason: "session_stopped", ...circusOutput(tail) })], t)
-    expect(task(later)).toMatchObject({ status: "stopped", withSession: "stopped", closedBySession: false, output: { text: tail } })
+    const later = run([ended(8, "b1", "toolu_1", { status: "stopped", reason: "session_released", ...circusOutput(tail) })], t)
+    expect(task(later)).toMatchObject({ status: "stopped", withSession: true, closedBySession: false, output: { text: tail } })
     expect(endRows(later).map((e) => e.taskId)).toEqual(["b2"])
-    // A live session_state isn't the recorded stop.
-    expect(task(run([raw(0, "session_state", { state: "stopped" })], run(start)))?.status).toBe("running")
+    // A live session_state isn't the recorded one.
+    expect(task(run([raw(0, "session_state", { state: "read_only" })], run(start)))?.status).toBe("running")
   })
 
-  it("ends a task its session took along (released or stopped) without a row", () => {
-    for (const reason of ["session_released", "session_stopped"]) {
-      const t = run([...start, ended(4, "b1", "toolu_1", { status: "stopped", reason, summary: "Run the end-to-end suite" })])
-      expect(task(t)).toMatchObject({ status: "stopped", withSession: reason.slice("session_".length), exitCode: null })
-      expect(endRows(t)).toEqual([])
-      expect(listedTasks(t.bgtasks).filter((x) => x.status === "running")).toEqual([])
-    }
+  it("ends a task its session took along when released without a row", () => {
+    const t = run([...start, ended(4, "b1", "toolu_1", { status: "stopped", reason: "session_released", summary: "Run the end-to-end suite" })])
+    expect(task(t)).toMatchObject({ status: "stopped", withSession: true, exitCode: null })
+    expect(endRows(t)).toEqual([])
+    expect(listedTasks(t.bgtasks).filter((x) => x.status === "running")).toEqual([])
   })
 
   it("marks the kept output of running tasks out of date when the stream reopens, until the next output", () => {
@@ -448,7 +446,7 @@ describe("what Claude was told of a task's end", () => {
   })
 
   it("has none for an end the worker made up", () => {
-    for (const reason of ["worker_restart", "session_released", "session_stopped"]) {
+    for (const reason of ["worker_restart", "session_released"]) {
       expect(taskNotification({ task_id: "b1", status: "stopped", summary: "x", reason })).toBe("")
     }
   })
@@ -477,7 +475,7 @@ describe("the header's list of tasks", () => {
     byId: new Map(
       tasks.map(([taskId, status]) => [
         taskId,
-        { taskId, toolUseId: "", description: "", status, exitCode: null, output: null, startedAtUnixMs: 0, summary: "", ended: status !== "running", withSession: null, closedBySession: false },
+        { taskId, toolUseId: "", description: "", status, exitCode: null, output: null, startedAtUnixMs: 0, summary: "", ended: status !== "running", withSession: false, closedBySession: false },
       ]),
     ),
     ignored: new Set(),

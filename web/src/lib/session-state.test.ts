@@ -10,10 +10,11 @@ import {
 } from "./session-state"
 
 describe("viewState", () => {
-  it("puts stopped and broken first, then approvals, running and a lost or failed turn", () => {
+  it("puts broken and read-only first, then approvals, running and a lost or failed turn", () => {
     const s = (state: Parameters<typeof viewState>[0]["state"], extra = {}) =>
       viewState({ state, lastTurnOutcome: "completed", pendingApprovalCount: 0, ...extra })
-    expect(s("stopped", { pendingApprovalCount: 2 })).toBe("stopped")
+    expect(s("read_only", { pendingApprovalCount: 2 })).toBe("read_only")
+    expect(s("read_only", { lastTurnOutcome: "interrupted" })).toBe("read_only")
     expect(s("broken")).toBe("broken")
     expect(s("running", { pendingApprovalCount: 1 })).toBe("awaiting_approval")
     expect(s("running")).toBe("running")
@@ -81,9 +82,9 @@ describe("turnRunning", () => {
     expect(turnRunning(open, { serverState: "queued", turnCount: 4 })).toBe(false)
   })
 
-  it("runs nothing in a stopped or broken session", () => {
+  it("runs nothing in a broken or read-only session", () => {
     expect(turnRunning(open, { serverState: "broken", turnCount: 3 })).toBe(false)
-    expect(turnRunning(open, { serverState: "stopped", turnCount: 2 })).toBe(false)
+    expect(turnRunning(open, { serverState: "read_only", turnCount: 2 })).toBe(false)
   })
 
   it("follows the session before the stream has delivered anything", () => {

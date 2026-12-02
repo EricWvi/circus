@@ -40,12 +40,6 @@ async function renderSettings(
   return { ...result, router }
 }
 
-/** The state with every session of a project stopped, so it can be deleted. */
-function withStoppedSessions(state: MockState, projectId: string): MockState {
-  for (const session of state.sessions) if (session.projectId === projectId) session.state = "stopped"
-  return state
-}
-
 /** Runs a mock call to completion: its latency is a (fake) timer. */
 async function settle<T>(promise: Promise<T>): Promise<T> {
   await advance(0)
@@ -236,7 +230,7 @@ describe("a removed device whose name is enrolled again", () => {
 describe("a project deleted elsewhere", () => {
   it("leaves the settings when a save finds it gone", async () => {
     const state = seedState()
-    const { backend, router } = await renderSettings("toolbox", withStoppedSessions(state, "toolbox"))
+    const { backend, router } = await renderSettings("toolbox", state)
     await settle(backend.client.projects.deleteProject({ projectId: "toolbox" }))
     fireEvent.change(nameInput(), { target: { value: "toolbox2" } })
     fireEvent.click(save())
@@ -575,7 +569,7 @@ describe("default folders", () => {
 describe("deleting a project with default folders", () => {
   /**
    * "fresh" with ready folders on devbox and eric-mbp, a pending one on the
-   * offline eric-win, none on palace-builder, every session stopped, and
+   * offline eric-win, none on palace-builder, and
    * then `edit` run on the mock's state.
    */
   async function renderDeletable(
@@ -608,7 +602,6 @@ describe("deleting a project with default folders", () => {
       await created
     }
     await advance(4_000)
-    for (const s of state.sessions) if (s.projectId === "fresh") s.state = "stopped"
     edit(state)
     act(() => void result.queryClient.invalidateQueries())
     await advance(10)
@@ -846,13 +839,10 @@ describe("deleting a project with default folders", () => {
   })
 })
 
-/** The demo data, every project's sessions stopped, with the Ledger off for `off`. */
+/** The demo data, with the Ledger off for `off`. */
 function deletable(off: string[] = []): MockState {
   const state = seedState()
-  for (const p of state.projects) {
-    withStoppedSessions(state, p.projectId)
-    if (off.includes(p.projectId)) p.ledgerEnabled = false
-  }
+  for (const p of state.projects) if (off.includes(p.projectId)) p.ledgerEnabled = false
   return state
 }
 
@@ -874,6 +864,44 @@ function recordLedgerReads() {
 }
 
 describe("deleting a project", () => {
+  it("takes a project already gone (deleted elsewhere) as deleted", async () => {
+    const { queryClient, router, backend } = await renderSettings("circus")
+    // Another tab deleted it; this page's copy still has it.
+    await settle(backend.client.projects.deleteProject({ projectId: "circus" }))
+    fireEvent.click(screen.getByRole("button", { name: "Delete project" }))
+    await advance(10)
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }))
+    await advance(50)
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(router.state.location.pathname).toBe("/")
+    const projects = queryClient.getQueryData<{ projectId: string }[]>(queryKeys.projects) ?? []
+    expect(projects.length).toBeGreaterThan(0)
+    expect(projects.some((p) => p.projectId === "circus")).toBe(false)
+  })
+
+  it("can be asked while its sessions run, and the project and its sessions are gone from the lists at once", async () => {
+    const state = seedState()
+    const { queryClient, router, backend } = await renderSettings("circus", state)
+    await settle(backend.client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "hello" }))
+    await advance(150)
+    expect(state.sessions.find((s) => s.sessionId === "web-vite")?.state).toBe("running")
+    queryClient.setQueryData(queryKeys.sessions(), await settle(backend.client.sessions.listSessions({})))
+    queryClient.setQueryData(queryKeys.session("web-vite"), await settle(backend.client.sessions.getSession({ sessionId: "web-vite" })))
+    const button = screen.getByRole("button", { name: "Delete project" })
+    expect(button.hasAttribute("disabled")).toBe(false)
+    fireEvent.click(button)
+    await advance(10)
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }))
+    await advance(50)
+    expect(router.state.location.pathname).toBe("/")
+    const projects = queryClient.getQueryData<{ projectId: string }[]>(queryKeys.projects) ?? []
+    expect(projects.some((p) => p.projectId === "circus")).toBe(false)
+    const sessions = queryClient.getQueryData<{ projectId: string }[]>(queryKeys.sessions()) ?? []
+    expect(sessions.length).toBeGreaterThan(0)
+    expect(sessions.some((s) => s.projectId === "circus")).toBe(false)
+    expect(queryClient.getQueryData(queryKeys.session("web-vite"))).toBeUndefined()
+  })
+
   it("says all of its data goes, the same with the Ledger on or off, without reading the Ledger", async () => {
     for (const [projectId, off] of [["circus", []], ["toolbox", ["toolbox"]]] as const) {
       const { calls, wrapClient } = recordLedgerReads()

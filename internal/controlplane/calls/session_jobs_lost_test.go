@@ -126,23 +126,49 @@ func TestLostCallJobRefusedForOthers(t *testing.T) {
 }
 
 // TestLostCallJobDeletedSession: the session is deleted between the loss
-// and the job's events: nothing is registered or woken, the job is still
-// stored and the router stays healthy.
+// and the job's events. Live reports and snapshots cannot restore its jobs.
 func TestLostCallJobDeletedSession(t *testing.T) {
 	j := newLostFixture(t)
 	j.submitAdmitted("lost1")
 	j.lose("lost1")
 	_, err := j.db.ReleaseLease(j.ctx, j.fence)
 	must(t, err)
-	_, _, _, err = j.db.StopSession(j.ctx, "s", j.clock.Now().UnixMilli(), "user")
+	err = j.db.MarkSessionDeleting(j.ctx, "s", j.clock.Now().UnixMilli())
 	must(t, err)
+	_, err = j.db.PutJob(j.ctx, store.Job{DeviceID: "d2", UserID: "u", BootID: "offline", JobID: "offline-job",
+		SessionID: "s", State: store.JobRunning, LastSeq: 1})
+	must(t, err)
+	must(t, j.router.StopSessionJobs(j.ctx, "u", "s"))
 	must(t, j.db.DeleteSession(j.ctx, "s", j.clock.Now().UnixMilli()))
-	j.eventOn(j.link, "00000000000e", "s", "lost1", 1, circusv1.JobEvent_STATE_EXITED, "/x")
+	j.eventOn(j.link, "00000000000e", "s", "lost1", 1, circusv1.JobEvent_STATE_RUNNING, "/x")
+	if jobs := j.storedJobs(); len(jobs) != 0 {
+		t.Fatalf("running event restored deleted job: %+v", jobs)
+	}
+	if got := receive(t, j.ctx, j.link).GetStopSessionJobs().GetSessionId(); got != "s" {
+		t.Fatalf("stop after running event = %q", got)
+	}
+	j.eventOn(j.link, "00000000000e", "s", "lost1", 2, circusv1.JobEvent_STATE_EXITED, "/x")
+	l := j.openAs("test", "boot")
+	if got := receive(t, j.ctx, l); got.GetListJobs() == nil {
+		t.Fatalf("expected ListJobs, got %v", got)
+	}
+	before := j.hooks.snapshots.Load()
+	send(t, j.ctx, l, &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_JobSnapshot{JobSnapshot: &circusv1.JobSnapshot{
+		Seq: 4, Jobs: []*circusv1.JobEvent{
+			{JobId: "00000000000e", SessionId: "s", CallId: "lost1", Seq: 2, State: circusv1.JobEvent_STATE_EXITED},
+			{JobId: "00000000000f", SessionId: "s", CallId: "another", Seq: 3, State: circusv1.JobEvent_STATE_RUNNING},
+			{JobId: "000000000010", SessionId: "ad-hoc", CallId: "plain", Seq: 4, State: circusv1.JobEvent_STATE_RUNNING},
+		},
+	}}})
+	eventually(t, func() bool { return j.hooks.snapshots.Load() > before })
+	if jobs := j.storedJobs(); len(jobs) != 1 || jobs[0].SessionID != "ad-hoc" {
+		t.Fatalf("snapshot jobs = %+v", jobs)
+	}
+	if got := receive(t, j.ctx, l).GetStopSessionJobs().GetSessionId(); got != "s" {
+		t.Fatalf("stop after reconnect snapshot = %q", got)
+	}
 	if !j.router.Healthy() {
 		t.Fatal("router unhealthy")
-	}
-	if jobs := j.storedJobs(); len(jobs) != 1 || jobs[0].State != store.JobExited {
-		t.Fatalf("job not stored %+v", jobs)
 	}
 	if w := j.wakes(); len(w) != 0 {
 		t.Fatalf("wakes %v", w)
@@ -447,4 +473,32 @@ func TestConflictingJobDoesNotBlockResult(t *testing.T) {
 	if jobs := sessionJobs(t, j.ctx, j.db, j.fence); len(jobs) != 1 || jobs[0].CallID != "c1" {
 		t.Fatalf("jobs %+v", jobs)
 	}
+}
+
+func TestCallsRefuseDeletingAndDeletedSessions(t *testing.T) {
+	j := newJobFixture(t)
+	now := j.clock.Now().UnixMilli()
+	must(t, j.db.MarkSessionDeleting(j.ctx, "s", now))
+	wantRefusal := func(id string) {
+		t.Helper()
+		c := call(id)
+		c.SessionId = "s"
+		for _, admission := range []calls.Admission{{}, {
+			Epoch: uint64(j.fence.Epoch), WorkerID: j.fence.WorkerID, BootID: j.fence.BootID, ConnID: j.fence.ConnID, ToolUseID: "tool",
+		}} {
+			sub, err := j.router.SubmitSession(j.ctx, "u", "desk", c, admission)
+			must(t, err)
+			defer sub.Close()
+			got, err := sub.Next(j.ctx)
+			must(t, err)
+			if code := got.GetRejected().GetCode(); code != circusv1.CallUpdate_Rejected_CODE_SESSION_DELETING {
+				t.Fatalf("submit %s, epoch %d = %v", id, admission.Epoch, got)
+			}
+		}
+	}
+	wantRefusal("deleting")
+	_, err := j.db.ReleaseLease(j.ctx, j.fence)
+	must(t, err)
+	must(t, j.db.DeleteSession(j.ctx, "s", now))
+	wantRefusal("deleted")
 }

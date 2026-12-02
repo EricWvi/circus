@@ -43,9 +43,14 @@ func (r *router) OnJobEvent(ctx context.Context, conn gateway.Connection, event 
 		}
 	}
 	j := r.job(conn, event)
-	wake := false
+	wake, suppressed := false, false
 	err = r.config.Store.Tx(op.ctx, func(ctx context.Context, tx store.Ops) error {
 		wake = false
+		var err error
+		suppressed, err = deletedJobSession(ctx, tx, j)
+		if err != nil || suppressed {
+			return err
+		}
 		changed, err := tx.PutJob(ctx, j)
 		if err != nil || !changed {
 			return err
@@ -63,8 +68,30 @@ func (r *router) OnJobEvent(ctx context.Context, conn gateway.Connection, event 
 	if wake {
 		r.notifyEndedJob(j)
 	}
+	if suppressed && j.State == store.JobRunning {
+		if err := r.stopJobsOn(op.ctx, conn.Target, j.SessionID); err != nil {
+			return err
+		}
+	}
 	d.seq = event.Seq
 	return nil
+}
+
+// A daemon can also report an ad hoc session ID. Only a deleting or deleted
+// session belonging to this daemon's user changes how its reports are handled.
+func deletedJobSession(ctx context.Context, tx store.Ops, j store.Job) (bool, error) {
+	sess, err := tx.GetSessionIncludingDeleting(ctx, j.SessionID, j.UpdatedAt)
+	if err == nil {
+		return sess.Deleting && sess.UserID == j.UserID, nil
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return false, err
+	}
+	owner, err := tx.DeletedSessionOwner(ctx, j.SessionID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && owner == j.UserID, err
 }
 
 // endWake reports, for a stored job j that just changed, whether its end
@@ -263,10 +290,22 @@ func (r *router) OnJobSnapshot(ctx context.Context, conn gateway.Connection, s *
 		seen[j.JobId] = struct{}{}
 	}
 	ended := make([]store.Job, 0, len(s.Jobs)) // bounded by MaxSnapshotJobs
+	stop := make(map[string]struct{})
 	err = r.config.Store.Tx(op.ctx, func(ctx context.Context, tx store.Ops) error {
 		ended = ended[:0]
+		clear(stop)
 		for _, e := range s.Jobs {
 			j := r.job(conn, e)
+			suppressed, err := deletedJobSession(ctx, tx, j)
+			if err != nil {
+				return err
+			}
+			if suppressed {
+				if j.State == store.JobRunning {
+					stop[j.SessionID] = struct{}{}
+				}
+				continue
+			}
 			changed, err := tx.PutJob(ctx, j)
 			if err != nil {
 				return err
@@ -291,6 +330,11 @@ func (r *router) OnJobSnapshot(ctx context.Context, conn gateway.Connection, s *
 	}
 	for _, j := range ended {
 		r.notifyEndedJob(j)
+	}
+	for id := range stop {
+		if err := r.stopJobsOn(op.ctx, conn.Target, id); err != nil {
+			return err
+		}
 	}
 	// The router currently requests only unfiltered snapshots. A truncated one
 	// omitted jobs to fit its caps, so omissions prove nothing.

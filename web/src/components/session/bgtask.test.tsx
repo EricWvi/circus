@@ -47,7 +47,7 @@ const bgTask = (extra: Partial<BgTask> = {}): BgTask => ({
   startedAtUnixMs: Date.parse(at),
   summary: "",
   ended: false,
-  withSession: null,
+  withSession: false,
   closedBySession: false,
   ...extra,
 })
@@ -177,30 +177,23 @@ describe("the card of a call that started a background task", () => {
   })
 
   it("says a task ended with its session, short on a narrow screen, and why", async () => {
-    withTasks(view(tasksOf(bgTask({ status: "stopped", withSession: "stopped" }))), <ToolCall event={call()} />)
+    withTasks(view(tasksOf(bgTask({ status: "stopped", withSession: true }))), <ToolCall event={call()} />)
     const badge = document.querySelector("[data-bgtask-status]")!
     expect(badge.getAttribute("data-bgtask-status")).toBe("with_session")
     expect(within(header()).getByText("Ended with the session")).toBeTruthy()
     expect(within(header()).getByText("Ended")).toBeTruthy()
-    expect(screen.getByText("The session was stopped, and Claude Code with it, so the task stopped.")).toBeTruthy()
+    expect(screen.getByText("Claude Code was closed as its worker released the session, so the task stopped.")).toBeTruthy()
     expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull()
     cleanup()
-    // Released while idle: the session goes on.
-    withTasks(view(tasksOf(bgTask({ status: "stopped", withSession: "released" }))), <ToolCall event={call()} />)
-    expect(within(header()).getAllByText("Ended with the session").length).toBeGreaterThan(0)
-    expect(screen.getByText("Claude Code was closed while the session was idle, so the task stopped. The session can go on.")).toBeTruthy()
-    expect(screen.queryByText(/The session was stopped/)).toBeNull()
-    cleanup()
-    // Stopped by the session's stop alone: the plain stopped status.
+    // Closed as the session became read-only, before its end came: the plain stopped status.
     withTasks(view(tasksOf(bgTask({ status: "stopped", closedBySession: true }))), <ToolCall event={call()} />)
     expect(within(header()).getAllByText("Stopped").length).toBeGreaterThan(0)
+    expect(screen.queryByText(/released the session/)).toBeNull()
     cleanup()
     await i18n.changeLanguage("zh-CN")
-    withTasks(view(tasksOf(bgTask({ status: "stopped", withSession: "stopped" }))), <ToolCall event={call()} />)
-    expect(screen.getByText("会话结束，任务随之停止")).toBeTruthy()
-    cleanup()
-    withTasks(view(tasksOf(bgTask({ status: "stopped", withSession: "released" }))), <ToolCall event={call()} />)
-    expect(screen.getByText("会话空闲时 Claude Code 被关闭，任务随之停止。会话仍可继续。")).toBeTruthy()
+    withTasks(view(tasksOf(bgTask({ status: "stopped", withSession: true }))), <ToolCall event={call()} />)
+    expect(screen.getByText("随会话结束")).toBeTruthy()
+    expect(screen.getByText("工作节点释放会话时关闭了 Claude Code，任务随之停止。")).toBeTruthy()
   })
 
   it("draws the running dot without animation", () => {
@@ -366,7 +359,7 @@ describe("the header's background task indicator", () => {
     const onStop = vi.fn()
     const now = Date.parse(at) + 125_000
     const lost = bgTask({ taskId: "b4", description: "Follow the log", status: "lost" })
-    const withSession = bgTask({ taskId: "b5", description: "Watch", status: "stopped", withSession: "released" })
+    const withSession = bgTask({ taskId: "b5", description: "Watch", status: "stopped", withSession: true })
     withTasks(
       view(tasksOf(bgTask(), second, done, lost, withSession), { onStop }),
       <BgTaskIndicator tasks={[second, bgTask(), done, lost, withSession]} serverNow={() => now} />,

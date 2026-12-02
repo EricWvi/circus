@@ -175,7 +175,7 @@ func TestSessionProjectMigration(t *testing.T) {
 			indexes = append(indexes, entry.Name)
 		}
 	}
-	if want := []string{"sessions_keyset", "sessions_project_client_request_id", "sessions_project_keyset", "sessions_queued", "sessions_user_keyset"}; !reflect.DeepEqual(indexes, want) {
+	if want := []string{"sessions_deleting", "sessions_keyset", "sessions_project_client_request_id", "sessions_project_keyset", "sessions_queued", "sessions_user_keyset"}; !reflect.DeepEqual(indexes, want) {
 		t.Fatalf("session indexes = %v, want %v", indexes, want)
 	}
 	for _, table := range dependents {
@@ -210,7 +210,7 @@ func TestSessionProjectMigration(t *testing.T) {
 		t.Fatal("foreign keys disabled")
 	}
 	// New sessions use a project owned by the same user. All historical
-	// outcomes remain valid, and stopped works in both checks.
+	// outcomes remain valid, including a confirmed user interrupt.
 	_, err = d.CreateProject(ctx, store.Project{ID: "new-project", UserID: "owner", Name: "New", CreatedAt: 10, UpdatedAt: 10})
 	must(err)
 	must(useTestProvider(ctx, d, "owner", "worker", 10))
@@ -240,7 +240,7 @@ func TestSessionProjectMigration(t *testing.T) {
 		var ddl string
 		must(d.q.QueryRow(ctx, `SELECT sql FROM sqlite_master WHERE name=?`, table).Scan(&ddl))
 		if !strings.Contains(ddl, "'stopped'") {
-			t.Fatalf("missing stopped check: %s", table)
+			t.Fatalf("missing stopped turn outcome check: %s", table)
 		}
 	}
 }
@@ -407,5 +407,124 @@ func TestSessionInputNoteMigration(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("inputs after the migration:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestSessionRemovalMigration(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), dbName)
+	raw, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ms, err := migrations()
+	must(err)
+	_, err = raw.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL) STRICT`)
+	must(err)
+	for _, m := range ms[:37] {
+		_, err = raw.ExecContext(ctx, m.sql)
+		must(err)
+		_, err = raw.ExecContext(ctx, `INSERT INTO schema_migrations VALUES (?, 1)`, m.version)
+		must(err)
+	}
+	_, err = raw.ExecContext(ctx, `
+		INSERT INTO users (id, name, created_at, transcript_bytes) VALUES ('u', 'User', 1, 66);
+		INSERT INTO devices (id, user_id, name, name_key, machine_id, created_at)
+			VALUES ('d', 'u', 'Device', 'device', 'm', 1);
+		INSERT INTO projects (id, user_id, name, name_key, created_at, updated_at)
+			VALUES ('p', 'u', 'Project', 'project', 1, 1);
+		INSERT INTO sessions (session_id, user_id, project_id, claude_session_id, state, default_device_id,
+				last_activity_at, created_at, updated_at, stopped_at, reason, transcript_bytes)
+			VALUES ('user', 'u', 'p', 'c1', 'stopped', 'd', 1, 1, 2, 2, 'USER', 66),
+			       ('quota', 'u', 'p', 'c2', 'stopped', 'd', 1, 1, 2, 2, 'TRANSCRIPT_FULL', 0),
+			       ('broken', 'u', 'p', 'c3', 'broken', 'd', 1, 1, 2, NULL, NULL, 0),
+			       ('pending', 'u', 'p', 'c4', 'stopped', 'd', 1, 1, 2, 2, 'USER', 0);
+		INSERT INTO session_inputs (input_id, session_id, client_msg_id, kind, text, priority, state, created_at)
+			VALUES ('input', 'pending', 'message', 'user', 'waiting', 'normal', 'pending', 1);
+		INSERT INTO session_leases (session_id, epoch) VALUES ('user', 5), ('quota', 2), ('broken', 1);
+		INSERT INTO transcript_subpaths (session_id, subpath, last_seq, bytes)
+			VALUES ('user', '', 1, 66);
+		INSERT INTO transcript_entries (session_id, subpath, seq, entry, bytes, epoch)
+			VALUES ('user', '', 1, X'7b7d', 66, 5);
+		INSERT INTO session_events (session_id, seq, at, kind, payload, payload_bytes)
+			VALUES ('user', 1, 2, 'SESSION_STATE', CAST('{"state":"stopped","reason":"user"}' AS BLOB), 35),
+			       ('quota', 1, 2, 'SESSION_STATE', CAST('{"state":"stopped","reason":"transcript_full"}' AS BLOB), 46);
+		UPDATE sessions SET last_event_seq = 1, event_count = 1, view_bytes =
+			(SELECT length(payload) FROM session_events WHERE session_id = sessions.session_id)
+			WHERE session_id IN ('user', 'quota');`)
+	must(err)
+	must(raw.Close())
+
+	d, err := Open(ctx, path, Options{})
+	must(err)
+	t.Cleanup(func() { _ = d.Close() })
+	for id, want := range map[string]store.SessionState{
+		"user": store.SessionIdle, "quota": store.SessionReadOnly, "broken": store.SessionBroken, "pending": store.SessionQueued,
+	} {
+		s, err := d.GetSession(ctx, id, 2)
+		must(err)
+		if s.State != want || s.Deleting {
+			t.Errorf("%s migrated to %+v, want %s", id, s, want)
+		}
+	}
+	var oldColumns, entries int
+	must(d.q.QueryRow(ctx, `SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name IN ('stopped_at', 'reason')`).Scan(&oldColumns))
+	must(d.q.QueryRow(ctx, `SELECT COUNT(*) FROM transcript_entries WHERE session_id = 'user'`).Scan(&entries))
+	l, err := d.GetLease(ctx, "user")
+	must(err)
+	total, err := d.UserTranscriptBytes(ctx, "u")
+	must(err)
+	if oldColumns != 0 || entries != 1 || total != 66 || l.Epoch != 5 {
+		t.Fatalf("migrated rows: old columns %d, transcript entries %d, bytes %d, lease %+v", oldColumns, entries, total, l)
+	}
+	for id, want := range map[string]string{"user": "", "quota": `{"state":"read_only","reason":"transcript_full"}`} {
+		page, err := d.ReadEvents(ctx, store.EventFilter{SessionID: id, Limit: 10, MaxBytes: 1024})
+		must(err)
+		if want == "" && len(page.Events) != 0 || want != "" &&
+			(len(page.Events) != 1 || string(page.Events[0].Payload) != want) {
+			t.Errorf("%s events after migration = %+v, want %q", id, page.Events, want)
+		}
+	}
+}
+
+func TestSessionMigrationForeignKeysAreScoped(t *testing.T) {
+	ms, err := migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name       string
+		migrations []migration
+	}{
+		{"rebuild failure", append(append([]migration(nil), ms[:37]...), migration{38, "broken", "SELECT nonexistent"})},
+		{"later migration", append(append([]migration(nil), ms[:38]...), migration{39, "later", `
+			INSERT INTO project_locations (project_id, position, device_id, path) VALUES ('missing', 0, 'missing', '');
+			DELETE FROM project_locations WHERE project_id = 'missing';`})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			raw, err := sql.Open("sqlite", filepath.Join(t.TempDir(), dbName)+"?_pragma=foreign_keys(1)")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = raw.Close() })
+			raw.SetMaxOpenConns(1)
+			d := &DB{sqldb: raw}
+			d.ops = ops{q: poolQuerier{d}, db: d}
+			if err := d.migrateSchema(ctx, tc.migrations); err == nil {
+				t.Fatal("invalid migration succeeded")
+			}
+			var foreignKeys int
+			if err := raw.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil || foreignKeys != 1 {
+				t.Fatalf("foreign_keys after migration failure = %d, %v", foreignKeys, err)
+			}
+		})
 	}
 }

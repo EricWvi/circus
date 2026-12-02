@@ -18,7 +18,7 @@
 //   - Errors are this package's Err* sentinels (ErrNotFound, ErrExists,
 //     ErrTokenUnusable, ErrInvalidTransition, ErrInvalid, ErrBusy, and for
 //     sessions ErrFenced, ErrLeaseHeld, ErrTranscriptFull, ErrLimit,
-//     ErrStopped, ErrBroken, ErrSessionActive, ErrTooManyCalls), possibly
+//     ErrReadOnly, ErrDeleting, ErrStorageFull, ErrBroken, ErrSessionActive, ErrTooManyCalls), possibly
 //     wrapped; a fenced operation returns *FencedError, which matches
 //     ErrFenced. No driver type or SQL dialect crosses the interface.
 //

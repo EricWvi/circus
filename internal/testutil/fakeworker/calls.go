@@ -202,13 +202,15 @@ func (s *session) callTool(t *turn, u toolCall, arg string, hook bool) (*pb.Call
 	switch update.GetRejected().GetCode() {
 	case pb.CallUpdate_Rejected_CODE_SESSION_FENCED:
 		return nil, false, errFenced
-	case pb.CallUpdate_Rejected_CODE_SESSION_STOPPED:
+	case pb.CallUpdate_Rejected_CODE_SESSION_DELETING:
+		return nil, false, errDeleting
+	case pb.CallUpdate_Rejected_CODE_SESSION_READ_ONLY:
 		reply, err := s.request(wc.State(s.id, s.epoch, pb.GetSessionState_SECTION_NONE))
 		if err != nil {
 			return nil, false, err
 		}
-		if reply.GetState().GetState().GetStopped() {
-			return nil, false, errStopped
+		if err := releaseForState(reply.GetState().GetState()); err != nil {
+			return nil, false, err
 		}
 		return nil, false, errBroken
 	}
@@ -434,8 +436,8 @@ func (s *session) callOnce(id string, cancelCall bool) (*pb.CallUpdate, error) {
 			if err := replyError(r); err != nil {
 				return nil, err
 			}
-			if r.GetState().GetState().GetStopped() {
-				return nil, errStopped
+			if err := releaseForState(r.GetState().GetState()); err != nil {
+				return nil, err
 			}
 			if !s.isCurrent(l) {
 				continue
@@ -479,7 +481,7 @@ func callOp(ctx context.Context, l *connection, id string, cancelCall bool) (*pb
 }
 
 func (s *session) cancelCall(id string, cause error) error {
-	if _, err := s.callOnce(id, true); errors.Is(err, errStopped) || errors.Is(err, errFenced) {
+	if _, err := s.callOnce(id, true); errors.Is(err, errReleaseRequired) || errors.Is(err, errFenced) {
 		return err
 	} else if err != nil && s.ctx.Err() == nil {
 		s.w.log.Warn("call cancel failed", "call_id", id, "error", err)

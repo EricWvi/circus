@@ -2,6 +2,16 @@ package store
 
 import "context"
 
+// DeletingLeaseGraceMs is the maximum time a holder has to wind down.
+const DeletingLeaseGraceMs int64 = 2 * 60 * 1000
+
+// DeletedSessionRetentionMs keeps a removed session's tombstone for 30 days.
+// A device job runs at most two hours and its record stays 30 minutes, but
+// those times run on the device's clock, which stops while it is suspended:
+// a laptop asleep for days can still report a job of a deleted session when it
+// wakes on the same boot. A tombstone is a small row, so it is kept long.
+const DeletedSessionRetentionMs int64 = 30 * 24 * 60 * 60 * 1000
+
 // SessionOps is every session operation. It is embedded in Ops, so the
 // Store and the tx given to Store.Tx both implement it, and a session write
 // can share one transaction with call writes (the call router's admission
@@ -43,7 +53,7 @@ import "context"
 // otherwise; job notifications handed but not persisted go back to not
 // handed; and the session becomes queued when it has pending work (a
 // pending input, or an ended job whose notification is not handed), idle
-// otherwise. A stopped or broken session keeps its state.
+// otherwise. A read-only or broken session keeps its state.
 // Each open turn closed this way gets one EventKindTurnInterrupted boundary
 // in the same transaction. A stop request alone closes no turn.
 //
@@ -90,21 +100,18 @@ import "context"
 //	running ──▶ queued  lease loss with pending work
 //	idle, running ──▶ broken   ReportTurn ENDED with TranscriptIncomplete
 //	broken ──▶ idle     TranscriptRepaired by the holder
-//	any but stopped ──▶ stopped   StopSession
+//	any ──▶ read_only  AppendTranscript reaches a session storage limit
 //
-// Holding the lease is independent of the state: an idle session may have a
-// holder whose CLI waits for input. A stopped session keeps its lease until
-// the holder releases it; a broken one accepts appends (for the repair) and
-// new inputs, but no new lease, no taking of inputs, no approvals and no
-// calls.
+// Holding the lease is independent of state. An idle holder can wait for
+// input. A read-only session keeps its lease while the holder winds down.
+// A broken session accepts inputs and repair appends while work waits.
 //
-// What a stopped session refuses with ErrStopped: SubmitInput,
-// TakeInputs, RequestApproval, ResolveApproval, ConsumeGrant,
-// AdmitSessionCall and AcquireLease. What it still accepts:
-// AppendTranscript, ReportTurn, PatchSessionRecords, AppendEvents, every
-// read, ExtendLeases, ResumeLeases (reporting Stopped) and ReleaseLease.
-// Worker-driven methods that return a session report its state, so the
-// holder learns of the stop from any of them.
+// MarkSessionDeleting and MarkProjectDeleting hide the affected sessions
+// from public reads. A deleting session continues to own its lease and
+// transcript charge until the background removal can finish. Its lease
+// can be extended only up to two minutes after marking. New work is
+// refused with ErrReadOnly or ErrDeleting; fenced reads, final reports,
+// transcript repair and lease release are accepted during wind-down.
 //
 // # Bounds
 //
@@ -115,12 +122,12 @@ import "context"
 // is ErrInvalid.
 //
 //   - sessions: maxSessions per user (DefaultMaxSessionsPerUser), counting
-//     stopped sessions until deleted. ErrLimit.
+//     deleting sessions until removed. ErrLimit.
 //   - session_leases: one row per session.
 //   - transcript_entries: each entry's charge (TranscriptCharge: JSON, uuid
 //     and TranscriptEntryOverhead) ≤ quota.MaxEntryBytes; the session's
-//     charges ≤ quota.MaxSessionBytes (DefaultMaxTranscriptBytes); the
-//     user's ≤ quota.MaxUserBytes (DefaultMaxUserTranscriptBytes).
+//     charges < quota.MaxSessionBytes (DefaultMaxTranscriptBytes). The control
+//     plane reads UserTranscriptBytes to apply the user cap at turn admission.
 //     ErrTranscriptFull, and the whole batch is refused. The overhead bounds
 //     the row count: a full default session holds at most 4 Mi entries.
 //     Subpaths per session ≤ MaxTranscriptSubpaths (ErrLimit).
@@ -175,14 +182,10 @@ import "context"
 //
 // Some refusals are results with a nil error, because they commit a
 // change the caller must keep (it must not roll its Tx back):
-// LeaseAcquired.Released with Refusal ErrStopped (→ STOPPED) or ErrBroken
-// (→ NOT_OFFERED: a broken session is not offered); EventsAppended.Dropped
-// (→ INVALID); TranscriptAppended.Full (→ TRANSCRIPT_FULL, the session is
-// stopped; the control plane then runs its usual stop follow-ups, as after
-// StopSession: the stop event, Nudge STOP to the holder and stopping the
-// session's device jobs). Other errors map as: *FencedError → Fenced, ErrStopped →
-// STOPPED, ErrBroken on AcquireLease → NOT_OFFERED, ErrLimit → LIMIT,
-// ErrInvalid → INVALID, ErrBusy → STORE_UNAVAILABLE.
+// LeaseAcquired.Released with Refusal ErrReadOnly, ErrDeleting or ErrBroken
+// commits the lease loss. EventsAppended.Dropped commits the consumed batch
+// sequence. TranscriptAppended.Full commits the read-only transition.
+// The control plane records the state event in that same transaction.
 //
 //	LoadTranscript              LoadTranscript
 //	ListTranscriptKeys          ListTranscriptSubpaths
@@ -210,9 +213,8 @@ import "context"
 //	ResolveApproval             ResolveApproval
 //	Interrupt                   InterruptSession
 //	StopBackgroundTask          RequestBgTaskStop
-//	StopSession                 StopSession
 //	RecoverSession              RecoverSession
-//	DeleteSession               DeleteSession
+//	DeleteSession               MarkSessionDeleting, then DeleteSession in the lease sweep
 //
 // Event kinds are the SessionEvent.Kind names without the KIND_ prefix,
 // such as "TURN_STARTED" and EventKindTranscriptGapAccepted.
@@ -271,16 +273,19 @@ type SessionOps interface {
 	// MaxSessionTitleBytes. Character validation is the service's job.
 	// ErrNotFound if absent. It does not move LastActivityAt.
 	SetSessionTitle(ctx context.Context, sessionID, title string) error
-	// StopSession moves the session to stopped at time at with reason (a
-	// short code, at most MaxCodeBytes) and returns it with its lease as it
-	// stands. The lease is not released: the caller tells the holder to
-	// stop, and the holder's final transcript appends and turn reports
-	// still pass the fence; the holder then calls ReleaseLease. The
-	// session's pending question approvals expire in the same transaction
-	// (as they do when AppendTranscript stops it). Idempotent: a stopped
-	// session is returned unchanged with changed false.
-	// ErrNotFound if absent.
-	StopSession(ctx context.Context, sessionID string, at int64, reason string) (s Session, lease Lease, changed bool, err error)
+	// MarkSessionDeleting hides the session and expires its pending questions.
+	MarkSessionDeleting(ctx context.Context, sessionID string, at int64) error
+	// ListDeletingSessions pages the deletion queue by ascending session ID.
+	ListDeletingSessions(ctx context.Context, after string, now int64, limit int) ([]Session, error)
+	// GetSessionIncludingDeleting serves the worker protocol during wind-down.
+	GetSessionIncludingDeleting(ctx context.Context, sessionID string, now int64) (Session, error)
+	// DeletedSessionOwner identifies a session removed by the deletion sweep.
+	// ErrNotFound also covers a caller's ad hoc session ID.
+	DeletedSessionOwner(ctx context.Context, sessionID string) (string, error)
+	PruneDeletedSessions(ctx context.Context, before int64, limit int) (int, error)
+
+	// UserTranscriptBytes includes sessions whose rows are still being removed.
+	UserTranscriptBytes(ctx context.Context, userID string) (int64, error)
 	// InterruptSession records an interrupt of the running turn: it sets
 	// the session's InterruptTurnNo to the number of the open turn (the
 	// highest one, when several are open) and returns the session with its
@@ -294,40 +299,22 @@ type SessionOps interface {
 	// running background task taskID: its row gets StopRequestedAt = at
 	// unless it has one already (changed false). The request lasts until
 	// the task's row is deleted (PatchSessionRecords BgTasksEnded, or a
-	// persisted loss notice). Running means recorded under the epoch of
-	// the session's live lease (unexpired at at) while the session is not
-	// stopped. ErrNotFound otherwise: the session or the row is absent
-	// (never recorded, or ended), or the task's CLI is gone (the session
-	// was stopped or released, or its holder lost the lease) although its
-	// row waits for the next holder's loss notice.
+	// persisted loss notice). A running task was recorded under the live
+	// lease's epoch and belongs to a writable session. ErrNotFound when
+	// the task or session is absent or the task no longer runs.
 	RequestBgTaskStop(ctx context.Context, sessionID, taskID string, at int64) (changed bool, err error)
-	// DeleteSession deletes the session and everything that belongs to it:
-	// lease, transcript, inputs, turns, events, working directories, file
-	// records, jobs, background tasks, approvals, grants, its calls rows and
-	// the ended rows of the device jobs table that name it, and subtracts
-	// its transcript bytes from the user's total. It refuses with
-	// ErrSessionActive, deleting nothing, unless the session is stopped, has
-	// no live lease at now, and has no call in a non-terminal state (a
-	// deleted calls row would let the same call id be dispatched again).
+	// DeleteSession removes a deleting session and its dependent records.
+	// ErrSessionActive while the session lacks a deletion marker, has an
+	// unexpired lease or has a non-terminal call.
+	// ErrNotFound if the session was already removed.
 	//
-	// It runs as a series of short transactions on the store handle, each
-	// deleting at most DeleteChunkRows transcript entries or calls rows and
-	// rechecking the preconditions, then one last transaction for the
-	// bounded rest; called inside a Tx it returns ErrInvalid. Between chunks
-	// other operations run; none can reach the transcript, since a stopped
-	// session without a live lease cannot be leased. A delete interrupted by
-	// a crash leaves a stopped session with part of its transcript; calling
-	// DeleteSession again finishes it. Device jobs still running keep their
-	// rows until they end. Timers naming the session or its approvals are
-	// left to their handlers, which find nothing. ErrNotFound if absent,
-	// including after a delete that already succeeded.
+	// Run on the store outside a Tx. Each transaction rechecks the
+	// preconditions and removes up to DeleteChunkRows transcript entries or
+	// calls before the final cascade. Removed transcript bytes are charged
+	// back in the same chunk. The marker survives interruptions, so later
+	// sweeps can continue. The final transaction records the tombstone
+	// and queues Ledger ref and snapshot removal.
 	DeleteSession(ctx context.Context, sessionID string, now int64) error
-	// CheckSessionDeletable checks DeleteSession's preconditions without
-	// deleting anything: ErrSessionActive if not stopped, with a live lease,
-	// or with a non-terminal call; ErrNotFound if absent. now is required.
-	// Use inside one Tx to preflight all sessions before a project cascade.
-	// It reserves nothing; DeleteSession rechecks during its chunked writes.
-	CheckSessionDeletable(ctx context.Context, sessionID string, now int64) error
 	// TranscriptRepaired moves a broken session back to idle after the
 	// holder re-imported the missing transcript batches. It never touches
 	// TranscriptGapTurnNo. Fenced.
@@ -366,26 +353,26 @@ type SessionOps interface {
 	//
 	// Idempotent: a lease already held, unexpired, by the same worker and
 	// boot is returned with the same epoch (Reattached), rebound to
-	// r.ConnID and extended to r.ExpiresAt; this succeeds on a stopped or
-	// broken session too, so a holder whose reply was lost can learn the
+	// r.ConnID and extended to r.ExpiresAt; this succeeds on a read-only,
+	// deleting or broken session too, so a holder whose reply was lost can learn the
 	// epoch and release. With r.Fresh (the worker holds no local state for
 	// the session) the holder is treated as a new holder instead: its own
 	// lease goes through the lease-loss rule (reported as Loss) and the
 	// epoch advances, so the worker's counters starting at 1 never collide
-	// with the old epoch's. A fresh acquisition by the holder of a stopped
+	// with the old epoch's. A fresh acquisition by the holder of a read-only, deleting
 	// or broken session releases its lease instead (the lease-loss rule,
 	// Loss set, remembered for a resent ReleaseLease; a broken session stays
-	// broken) and reports Released with Refusal ErrStopped or ErrBroken and a
+	// broken) and reports Released with Refusal ErrReadOnly, ErrDeleting or ErrBroken and a
 	// nil error, so the release commits even inside the caller's Tx: a
 	// holder that lost its state cannot leave the lease unreleasable. Other
 	// refusals are errors and write nothing: ErrLeaseHeld (another
-	// live holder, or the session is pinned to another worker), ErrStopped
-	// or ErrBroken (a new holder for a stopped or broken session),
+	// live holder, or the session is pinned to another worker), ErrReadOnly
+	// ErrDeleting or ErrBroken (a new holder for a read-only, deleting or broken session),
 	// ErrNotFound (no such session, or the worker is not the session
 	// user's).
 	//
 	// A new holder (anything but the re-attachment above) is gated in the
-	// same transaction, after the stopped and broken rules, by the provider
+	// same transaction, after the read-only, deleting and broken rules, by the provider
 	// r's worker chose for the session's agent: none chosen, or one that
 	// does not offer the session's model (Provider.Offers), is
 	// ErrProviderUnavailable (ErrNoProvider or ErrModelNotOffered), and one whose MaxSessions other sessions
@@ -408,7 +395,7 @@ type SessionOps interface {
 	// ExtendLeases moves ExpiresAt to expiresAt, never backwards (a later
 	// expiry already written stays), in one statement, for each key whose
 	// lease still has that epoch, worker, boot and connection and has not
-	// expired at now; stopped sessions included. It returns the
+	// expired at now, including read-only and deleting sessions. It returns the
 	// keys it did not extend (lease lost, taken over, rebound or expired),
 	// in input order; the caller revokes them on their connections.
 	// len(keys) ≤ MaxPageSize; the caller chunks.
@@ -448,9 +435,9 @@ type SessionOps interface {
 	// ResumeLeases re-attaches leases after the same boot reconnects on
 	// connection connID: for each key, the lease must have that epoch,
 	// workerID and bootID (any connection) and must not have expired at
-	// now; it is then rebound to connID and extended to expiresAt, stopped
-	// sessions included (Stopped reports it; BgTaskStops reports pending
-	// background task stop requests). Results are per key, in input
+	// now; it is then rebound to connID and extended to expiresAt. ReadOnly and
+	// Deleting tell the holder to release. BgTaskStops reports pending
+	// background task stop requests. Results are per key, in input
 	// order: Err nil, *FencedError (another epoch, holder or boot, or
 	// expired), or ErrNotFound. len(keys) ≤ MaxResumeLeases. Idempotent.
 	ResumeLeases(ctx context.Context, workerID, bootID, connID string, keys []SessionEpoch, now, expiresAt int64) ([]LeaseResumed, error)
@@ -489,8 +476,7 @@ type SessionOps interface {
 	// call, and before attaching a subscriber to an existing call. callID
 	// is the call's id; for an existing call it must be a call of
 	// f.SessionID (ErrNotFound otherwise) and is not counted against
-	// maxActive. Checks: f (*FencedError); the session is neither stopped
-	// (ErrStopped) nor broken (ErrBroken); the session has fewer than
+	// maxActive. Checks: f (*FencedError); the session is writable (ErrReadOnly, ErrDeleting, ErrBroken); the session has fewer than
 	// maxActive other calls in a non-terminal state and fewer than
 	// MaxUnpersistedSessionCalls other calls not yet persisted
 	// (ErrTooManyCalls), so recovery lists at most MaxRecoveryCalls. It
@@ -500,7 +486,7 @@ type SessionOps interface {
 	// Every error but a store failure is a refusal, not a store fault: the
 	// router answers it as a terminal rejection, records nothing, and keeps
 	// its store health: *FencedError and ErrNotFound → SESSION_FENCED;
-	// ErrStopped → SESSION_STOPPED; ErrBroken → SESSION_STOPPED (the
+	// ErrDeleting → SESSION_DELETING; ErrReadOnly and ErrBroken → SESSION_READ_ONLY (the
 	// holder of a broken session runs no CLI); ErrTooManyCalls →
 	// OVERLOADED. The cap is a backstop: the worker queues device calls
 	// locally at DefaultMaxActiveSessionCalls per session.
@@ -518,18 +504,13 @@ type SessionOps interface {
 	// so a duplicate is told from a skipped batch. An entry whose uuid is
 	// already in the subpath, or repeats one earlier in the batch, is
 	// skipped. Inserted entries get the next seqs of the subpath. Bounds,
-	// on the charge (TranscriptCharge) of the entries that would be
-	// inserted, all or nothing: each ≤ q.MaxEntryBytes (itself ≤
-	// MaxTranscriptEntryBytes, the link's message limit, which a single
-	// entry may fill), the session's total ≤ q.MaxSessionBytes, the user's
-	// total ≤ q.MaxUserBytes. Past a cap nothing of the batch is written,
-	// the session is stopped (reason TRANSCRIPT_FULL) in the same
-	// transaction, and the result reports Full with a FullReason matching
-	// ErrTranscriptFull; the error is nil, so the stop commits. A batch of
-	// more than one entry holds at most MaxTranscriptBatchBytes of JSON and
-	// uuids (ErrInvalid). A new subpath beyond MaxTranscriptSubpaths is
-	// ErrLimit. Allowed on a stopped or broken session (final flush,
-	// repair).
+	// on each entry to insert and the session total. Reaching the session
+	// cap, or exceeding the entry cap, refuses the whole batch and commits
+	// the read-only state and pending question expiry. The result reports
+	// Full with a FullReason matching ErrTranscriptFull. A batch with
+	// multiple entries is also subject to MaxTranscriptBatchBytes and a
+	// new subpath to MaxTranscriptSubpaths. Deleting sessions acknowledge
+	// appends without storing them.
 	AppendTranscript(ctx context.Context, f Fence, b TranscriptBatch, q TranscriptQuota) (TranscriptAppended, error)
 	// LoadTranscript returns, fenced, the subpath's entries with seq >
 	// r.AfterSeq in seq order, at most r.Limit (1..MaxTranscriptPageEntries)
@@ -549,8 +530,8 @@ type SessionOps interface {
 	// SubmitInput inserts in as pending at in.CreatedAt. Idempotent by
 	// (session, ClientMsgID): a repeat with the same kind, priority, selections and text
 	// returns the stored input with Created false; one that differs is
-	// ErrExists. Checked in the same transaction: the session is not
-	// stopped (ErrStopped), and it has fewer than MaxOpenInputs inputs not
+	// ErrExists. Checked in the same transaction: the session is writable
+	// (ErrReadOnly or ErrNotFound), and it has fewer than MaxOpenInputs inputs not
 	// yet persisted (ErrLimit). A broken session accepts inputs; they wait
 	// for the repair. An idle session without a live lease becomes queued.
 	// Each selection on a new user input also applies to the session and to
@@ -577,7 +558,7 @@ type SessionOps interface {
 	// oldest one's creation time, so it is taken where they were). It
 	// returns how many it replaced, 0 below the bound (replacement is
 	// then not inserted). Called before submitting a deferred note, in the
-	// same transaction. ErrStopped on a stopped session.
+	// same transaction. ErrReadOnly on a read-only session.
 	FoldDeferredNotes(ctx context.Context, replacement Input) (int, error)
 	// SetInputEventSeq records seq as the view event of the session's input
 	// inputID, so a repeated SubmitInput returns it (Input.EventSeq). The
@@ -592,7 +573,7 @@ type SessionOps interface {
 	// itself (a background task ending) takes no input, so it carries
 	// none of them: they wait for the next input.
 	// Idempotent: a retry returns the same inputs plus any that arrived
-	// since. ErrStopped on a stopped session; on a broken one, and while
+	// since. ErrReadOnly on a read-only session and ErrDeleting on a deleting one; on a broken one, and while
 	// the session's turns are held (Session.WorkspaceBlocked: its ledger
 	// snapshot owes a merge's rebase or a discard's reset, say), it takes
 	// nothing and returns none, so a holder that keeps its lease starts no
@@ -627,7 +608,7 @@ type SessionOps interface {
 	// transcript batch), moves the session to broken, remembering the turn
 	// that broke it for RecoverSession; TranscriptIncomplete with a
 	// persisted set is ErrInvalid. A repeated ENDED changes nothing but
-	// applies its persisted set again. Stopped and broken sessions keep
+	// applies its persisted set again. Read-only and broken sessions keep
 	// their state. Only the newest KeptTurns turns, and KeptInputs
 	// persisted inputs, are kept. Either first ENDED, and every turn closed
 	// as interrupted, makes the session's ready ledger snapshot due for a
@@ -723,8 +704,8 @@ type SessionOps interface {
 	// ExpireApprovals would), or a question
 	// with the same tool use id in any state, is returned with Created
 	// false. A new question supersedes the session's pending question in
-	// the same transaction (returned as Superseded). ErrStopped on a
-	// stopped session, ErrBroken on a broken one. With MaxPendingApprovals
+	// the same transaction (returned as Superseded). ErrReadOnly on a
+	// read-only session, ErrBroken on a broken one. With MaxPendingApprovals
 	// pending already (questions included), the oldest pending tool
 	// approval is set to expired in the same transaction and returned as
 	// Expired. Resolved approvals past the newest KeptResolvedApprovals are
@@ -742,7 +723,7 @@ type SessionOps interface {
 	// without a grant; denying makes it dismissed. A pending approval whose
 	// ExpiresAt ≤ r.At is set to expired instead and returned with Changed
 	// false. An approval no longer pending is returned unchanged with
-	// Changed false, whatever r asks. ErrStopped on a stopped session,
+	// Changed false, whatever r asks. ErrReadOnly on a read-only session,
 	// ErrLimit when the input queue is full; neither writes anything.
 	// ErrNotFound if absent.
 	ResolveApproval(ctx context.Context, r ApprovalResolution) (ApprovalResolved, error)
@@ -762,7 +743,7 @@ type SessionOps interface {
 	// first; a resend of a call older than that within the grant lifetime
 	// (33 approvals of one session in its 10 minutes) may consume another
 	// matching grant. Fenced.
-	// ErrStopped on a stopped session, ErrBroken on a broken one. Of
+	// ErrReadOnly on a read-only session, ErrDeleting on a deleting one, ErrBroken on a broken one. Of
 	// concurrent consumers of one grant exactly one gets it.
 	ConsumeGrant(ctx context.Context, f Fence, k GrantKey, toolUseID string) (bool, error)
 	// ExpireApprovals sets at most limit (1..MaxPageSize) pending

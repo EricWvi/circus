@@ -16,12 +16,27 @@ func testDeleteIdentity(t *testing.T, b Backend) {
 	f := seed(t, s)
 	must(t, s.CreateCredential(ctx, store.Credential{ID: "c-d", Kind: store.KindDevice, PrincipalID: "d1", TokenHash: hash("dev"), CreatedAt: t0}))
 
+	job := store.Job{DeviceID: "d1", BootID: "boot", JobID: "running", UserID: "u1", SessionID: "plain", State: store.JobRunning, LastSeq: 1}
+	_, err := s.PutJob(ctx, job)
+	must(t, err)
+
 	ok, err := s.DeleteIdentity(ctx, store.KindDevice, "d1", t0+7)
 	must(t, err)
 	mustEqual(t, "first delete", ok, true)
 	ok, err = s.DeleteIdentity(ctx, store.KindDevice, "d1", t0+8)
 	must(t, err)
 	mustEqual(t, "second delete", ok, false)
+
+	late := job
+	late.JobID = "late"
+	changed, err := s.PutJob(ctx, late)
+	must(t, err)
+	mustEqual(t, "late job on a deleted device", changed, false)
+	jobs, err := s.ListJobs(ctx, store.JobFilter{DeviceID: "d1", Limit: 10})
+	must(t, err)
+	if len(jobs) != 1 || jobs[0].State != store.JobLost || jobs[0].EndedAt != t0+7 {
+		t.Fatalf("jobs after device delete: %+v", jobs)
+	}
 
 	got, err := s.GetIdentity(ctx, store.KindDevice, "d1")
 	must(t, err)

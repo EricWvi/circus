@@ -480,6 +480,15 @@ func TestLedgerSessionChangesets(t *testing.T) {
 	h := newLedgerHarness(t)
 	ctx := t.Context()
 	now := time.Now().UnixMilli()
+	if err := h.st.CreateIdentity(ctx, store.Identity{Kind: store.KindDevice, ID: "ledger-device",
+		UserID: "owner", Name: "ledger-device", MachineID: "ledger-device", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.st.CreateSession(ctx, store.Session{ID: "session-1", UserID: "owner", ProjectID: "p1",
+		ClientRequestID: "session-1", ClaudeSessionID: "claude-session-1", DefaultDeviceID: "ledger-device", CreatedAt: now},
+		nil, store.DefaultMaxSessionsPerUser); err != nil {
+		t.Fatal(err)
+	}
 	if err := h.st.CreateLedgerChangeset(ctx, store.LedgerChangeset{ID: "scs-1", ProjectID: "p1", State: store.LedgerChangesetOpen,
 		SessionID: "session-1", CreatedAt: now, UpdatedAt: now, Archived: true}); err != nil {
 		t.Fatal(err)

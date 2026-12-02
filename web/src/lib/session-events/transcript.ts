@@ -682,12 +682,13 @@ class Builder {
         this.add({ kind: "turn_interrupted", id: `interrupted:${raw.seq}`, at })
         return
       case "session_state":
-        if (p.state === "stopped") {
+        if (p.state === "read_only") {
           this.turnOpen = false
           this.turnEnded()
           this.settle(false)
           // Its CLI closed: the background tasks still running ended with it.
           if (raw.seq > 0) this.bgtasks = tasksClosed(this.bgtasks)
+          this.add({ kind: "session_read_only", id: `read-only:${raw.seq}`, at })
         }
         return
       case "transcript_gap_accepted":
@@ -911,7 +912,7 @@ class Builder {
     this.linkTask(taskId)
     const task = this.bgtasks.byId.get(taskId)
     // Rows are for ends the model hears of: not for a task the session
-    // took along, nor for one whose session had already stopped.
+    // took along, nor for one whose session had already become read-only.
     if (!task?.ended || before?.ended || before?.closedBySession || task.withSession) return
     if (task.status === "running") return
     const toolCallId = task.toolUseId ? toolEventId(task.toolUseId) : ""

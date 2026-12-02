@@ -1,10 +1,8 @@
-import type { Project, SessionSummary } from "@/api/types"
-
-import { isVisibleInTree } from "./status"
+import type { Location, Project, SessionSummary } from "@/api/types"
 
 export interface ProjectNode {
   project: Project
-  /** Visible sessions, most recent activity first. */
+  /** Its sessions, most recent activity first. */
   sessions: SessionSummary[]
 }
 
@@ -12,7 +10,7 @@ export function buildTree(projects: Project[], sessions: SessionSummary[]): Proj
   return projects.map((project) => ({
     project,
     sessions: sessions
-      .filter((s) => s.projectId === project.projectId && isVisibleInTree(s))
+      .filter((s) => s.projectId === project.projectId)
       .sort((a, b) => b.lastActivityAtUnixMs - a.lastActivityAtUnixMs),
   }))
 }
@@ -58,4 +56,19 @@ export function parseDecisionSegment(segment: string | undefined): number | null
   if (digits === undefined) return null
   const number = Number(digits)
   return number <= MAX_DECISION_NUMBER ? number : null
+}
+
+/**
+ * The navigation state that opens a project's page with a location chosen
+ * for a new session (by value: the project's locations may have moved).
+ */
+export const newSessionState = (location: Location) => ({ newSessionAt: location })
+
+/** The location `newSessionState` chose, from a navigation's state; null without one. */
+export function newSessionLocation(state: unknown): Location | null {
+  if (typeof state !== "object" || state === null) return null
+  const at = (state as { newSessionAt?: unknown }).newSessionAt
+  if (typeof at !== "object" || at === null) return null
+  const { device, path } = at as { device?: unknown; path?: unknown }
+  return typeof device === "string" && typeof path === "string" ? { device, path } : null
 }

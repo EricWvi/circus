@@ -42,7 +42,7 @@ message WorkerUplink {
     // call had already finished; Rejected NOT_FOUND or INVALID mean no such
     // call is visible. The reply ends the operation, never the call.
     // CancelCall is not fenced by a session lease: never send it for calls of
-    // a query being closed because of fencing, lease loss, stop or release;
+    // a query being closed because of fencing, lease loss or release;
     // Unwatch those instead.
     CancelCall cancel_call = 11;
     // Opens a Query operation, answered by exactly one CallUpdate (possibly
@@ -146,7 +146,7 @@ message SubmitCall {
   // Required, nonzero. The control plane admits the call only if
   // call.session_id's unexpired lease is held at this epoch by this
   // connection's worker and boot and bound to this connection, and the
-  // session is not stopped.
+  // session is neither read-only nor deleting.
   uint64 session_epoch = 3;
   // Required model tool_use id, opaque UTF-8, 1-128 bytes.
   string tool_use_id = 4;
@@ -213,9 +213,12 @@ message CallUpdate {
       // call recorded by an earlier submission of the same call_id is
       // unaffected.
       CODE_SESSION_FENCED = 8;
-      // Terminal: the session is stopped. This submission was neither
+      // Terminal: the session is read-only. This submission was neither
       // recorded nor executed.
-      CODE_SESSION_STOPPED = 9;
+      CODE_SESSION_READ_ONLY = 9;
+      // Terminal: the session is being deleted. This submission was neither
+      // recorded nor executed.
+      CODE_SESSION_DELETING = 10;
     }
     Code code = 1;
     string message = 2;
@@ -294,8 +297,9 @@ message WorkerEvent {
   }
   // After each successful ResumeLeases outcome the control plane re-sends the
   // session's pending reasons. INPUT and APPROVAL: TakeInputs. JOB:
-  // GetSessionState with SECTION_JOBS. STOP: stopping is permanent, so the
-  // hint suffices: close the query and ReleaseLease with REASON_STOPPED.
+  // GetSessionState with SECTION_JOBS. RELEASE: the session became read-only
+  // or is being deleted, both final, so the hint suffices: interrupt the
+  // running turn, close the query and ReleaseLease with REASON_RELEASED.
   // INTERRUPT: compare interrupt_turn_no with the current turn.
   message Nudge {
     string session_id = 1;
@@ -311,7 +315,7 @@ message WorkerEvent {
       REASON_INPUT = 1;
       REASON_JOB = 2;
       REASON_INTERRUPT = 3;
-      REASON_STOP = 4;
+      REASON_RELEASE = 4;
       REASON_APPROVAL = 5;
       // The user asked to stop background tasks: GetSessionState with
       // SECTION_BGTASK_STOPS.
@@ -396,11 +400,21 @@ message WorkerEvent {
 // upper bounds never all reachable together; split marks across several
 // requests instead.
 //
-// After the session is stopped, TakeInputs, RequestApproval, ConsumeGrant
-// and GetLaunchEnv return Rejected STOPPED (SubmitCall: CODE_SESSION_STOPPED); AppendTranscript,
+// After the session becomes read-only, TakeInputs, RequestApproval,
+// ConsumeGrant and GetLaunchEnv return Rejected READ_ONLY (SubmitCall:
+// CODE_SESSION_READ_ONLY); after it is marked deleting they return Rejected
+// DELETING (SubmitCall: CODE_SESSION_DELETING). In both cases
+// AppendTranscript (deleting: accepted and discarded with the session),
 // ReportTurn, PatchSessionState, PublishEvents, TranscriptRepaired, the reads
-// and ReleaseLease are still accepted so the holder can flush. On any STOPPED
-// the worker closes the query and sends ReleaseLease with REASON_STOPPED.
+// and ReleaseLease are still accepted so the holder can wind down. On any
+// READ_ONLY or DELETING the worker closes the query and sends ReleaseLease
+// with REASON_RELEASED.
+//
+// While the user's transcripts together are at or over the user's transcript
+// cap, TakeInputs returns Rejected STORAGE_FULL and takes nothing (the inputs
+// stay pending); the worker closes the query and sends ReleaseLease with
+// REASON_RELEASED, and the session waits QUEUED with QUEUE_REASON_STORAGE_FULL
+// until space is freed. A turn already running is not stopped.
 message SessionRequest {
   // Required, 1-128 bytes, charset [A-Za-z0-9_-].
   string session_id = 1;
@@ -429,8 +443,9 @@ message SessionRequest {
 // check, keeps the epoch, rebinds the lease to this connection and returns the
 // same lease with reattached set. Otherwise it requires a current Offer to
 // this connection unless this worker and boot hold the lease (else
-// NOT_OFFERED), refuses a stopped session (STOPPED; a fresh acquisition by
-// the holder of a stopped session also releases that lease atomically),
+// NOT_OFFERED), refuses a read-only session (READ_ONLY) or a deleting one
+// (DELETING; for either, a fresh acquisition by the holder also releases that
+// lease atomically),
 // atomically advances the epoch, binds the lease to worker, boot and connection for 60 seconds and
 // applies recovery. The control plane extends every lease bound to a live
 // connection every 20 seconds; a lease bound to a closed connection expires
@@ -468,7 +483,9 @@ message ReleaseLease {
   enum Reason {
     REASON_UNSPECIFIED = 0;
     REASON_IDLE = 1;
-    REASON_STOPPED = 2;
+    // The session became read-only or is being deleted, or TakeInputs
+    // returned STORAGE_FULL.
+    REASON_RELEASED = 2;
     REASON_ERROR = 3;
     REASON_FENCED = 4;
     // GetLaunchEnv returned PROVIDER_UNAVAILABLE; the session queues again.
@@ -501,8 +518,11 @@ message ListTranscriptKeys {}
 // Nonempty uuid also deduplicates per (session,
 // subpath), across epochs. A session has at most 1024 subpaths; an append to a
 // new one beyond that returns LIMIT. Transcript storage defaults to 256 MiB per
-// session and 20 GiB per user, counting each entry as json + uuid + 64 bytes;
-// exceeding it returns TRANSCRIPT_FULL and stops the session.
+// session and 20 GiB per user, counting each entry as json + uuid + 64 bytes.
+// An entry over the entry cap or a session over its cap returns
+// TRANSCRIPT_FULL and makes the session read-only. The user cap is not
+// checked here, only before a turn starts (TakeInputs, offers), so a running
+// turn may take the user somewhat over it.
 message AppendTranscript {
   // At most 1024 bytes.
   string subpath = 1;
@@ -547,7 +567,8 @@ message ReportTurn {
   TurnOrigin origin = 3;
   // ENDED only. STOPPED requires an observed abort attributable to a
   // user Interrupt or NOW input applied to this turn. Cleanup after lease
-  // loss, shutdown or StopSession is not a user stop-turn action.
+  // loss, shutdown, deletion or the session becoming read-only is not a user
+  // stop-turn action.
   TurnOutcome outcome = 4;
   // ENDED only: opaque SDK result usage JSON, at most 4 KiB.
   string usage_json = 5;
@@ -664,8 +685,8 @@ message GetSessionState {
 
 // SessionState is returned on acquisition or by selected sections. It carries
 // metadata, never full call output; use CallQuery for authoritative outcomes.
-// stopped and interrupt_turn_no are set whatever the sections; SECTION_NONE
-// returns only them.
+// read_only, deleting and interrupt_turn_no are set whatever the sections;
+// SECTION_NONE returns only them.
 message SessionState {
   repeated PatchSessionState.Cwd cwds = 1; // At most 256.
   repeated PatchSessionState.FileRecord files = 2; // At most 4096.
@@ -674,14 +695,18 @@ message SessionState {
   // calls with notice_owed.
   repeated Call calls = 4;
   repeated Grant grants = 5; // At most 32 unused, unexpired grants.
-  // The user stopped the session; the holder flushes and releases.
-  bool stopped = 6;
+  // The session is read-only (its transcript is full); the holder flushes
+  // and releases.
+  bool read_only = 6;
   // The highest turn_no the user asked to interrupt, or zero.
   uint64 interrupt_turn_no = 7;
   // Task ids of running background tasks (recorded by bgtasks_started, not
   // yet ended) the user asked to stop; at most 64. A task leaves the list
   // when PatchSessionState.bgtasks_ended names it.
   repeated string bgtask_stop_ids = 8;
+  // The session is being deleted; the holder interrupts its turn and
+  // releases without waiting for anything else.
+  bool deleting = 9;
   message Job {
     JobKey key = 1;
     // At most 128 bytes each: call_id, tool_use_id and device.
@@ -839,9 +864,9 @@ message TranscriptRepaired {}
 
 // ResumeLeases reconnects at most 64 leases for the same worker boot before
 // expiry, retaining epoch and rebinding each resumed lease to this
-// connection. Failure for one lease does not reject the others. A stopped
-// session still resumes, with stopped set, so the holder can flush and
-// release.
+// connection. Failure for one lease does not reject the others. A read-only
+// or deleting session still resumes, with read_only or deleting set, so the
+// holder can wind down and release.
 // GetLaunchEnv returns the environment for the next Claude Code CLI the
 // worker starts for this session. The worker calls it before every CLI start
 // (a new session, a resume, a replacement query) and never caches it across
@@ -914,11 +939,13 @@ message SessionReply {
       CODE_NOT_FOUND = 2;
       // Retryable: nothing was written.
       CODE_STORE_UNAVAILABLE = 3;
-      // Not retryable: the control plane stopped the session atomically; the
-      // worker releases with REASON_STOPPED rather than dropping entries.
+      // Not retryable: the control plane made the session read-only
+      // atomically; the worker releases with REASON_RELEASED rather than
+      // dropping entries.
       CODE_TRANSCRIPT_FULL = 4;
       CODE_LIMIT = 5;
-      CODE_STOPPED = 6;
+      // The session is read-only. Not retryable: release.
+      CODE_READ_ONLY = 6;
       CODE_NOT_OFFERED = 7;
       // RequestApproval or ConsumeGrant on a broken session. Not retryable:
       // the worker stops calling them until TranscriptRepaired, or until a
@@ -932,6 +959,11 @@ message SessionReply {
       // Nothing was written; the control plane offers the session again
       // when one is released.
       CODE_PROVIDER_FULL = 10;
+      // The session is being deleted. Not retryable: release.
+      CODE_DELETING = 11;
+      // TakeInputs: the user's transcripts are at the user's cap. Nothing
+      // was taken; release, and the session queues until space is freed.
+      CODE_STORAGE_FULL = 12;
     }
   }
   // At most 25.5 MiB with every cap reached. state carries every section
@@ -1065,8 +1097,10 @@ message SessionReply {
       bool ok = 2;
       // Retained epoch on success; current epoch when fenced.
       uint64 epoch = 3;
-      // Resumed, but the session is stopped: flush and release.
-      bool stopped = 4;
+      // Resumed, but the session is read-only: flush and release.
+      bool read_only = 4;
+      // Resumed, but the session is being deleted: release.
+      bool deleting = 5;
     }
   }
 }

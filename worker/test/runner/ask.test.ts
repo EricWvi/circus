@@ -448,8 +448,8 @@ describe("canUseTool while the session ends", () => {
     const canUse = h.query.options.canUseTool!;
     const ask = (tool: string, input: Record<string, unknown>, id: string) =>
       canUse(tool, input, { signal: new AbortController().signal, toolUseID: id, requestId: id });
-    h.link.stopped = true;
-    h.runner.stop();
+    h.link.readOnly = true;
+    h.runner.release();
     expect(await ask("AskUserQuestion", questions, "toolu_q")).toEqual({ behavior: "deny", message: denials.ending });
     expect(await ask("Bash", { command }, "toolu_b")).toEqual({ behavior: "deny", message: denials.ending });
     expect(h.link.approvals).toEqual([]);

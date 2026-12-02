@@ -16,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/session.proto.
  */
 export const file_circus_v1_session: GenFile = /*@__PURE__*/
-  fileDesc("ChdjaXJjdXMvdjEvc2Vzc2lvbi5wcm90bxIJY2lyY3VzLnYxIuMBCg1TZXNzaW9uQ29uZmlnEhYKDmRlZmF1bHRfZGV2aWNlGAEgASgJEioKBGN3ZHMYAiADKAsyHC5jaXJjdXMudjEuU2Vzc2lvbkNvbmZpZy5Dd2QSDQoFbW9kZWwYAyABKAkSFwoPcGVybWlzc2lvbl9tb2RlGAQgASgJEg0KBWxvY2FsGAUgASgIEiMKBWFnZW50GAYgASgOMhQuY2lyY3VzLnYxLkFnZW50S2luZBIOCgZlZmZvcnQYByABKAkaIgoDQ3dkEg4KBmRldmljZRgBIAEoCRILCgNjd2QYAiABKAki4wUKB1Nlc3Npb24SEgoKc2Vzc2lvbl9pZBgBIAEoCRInCgVzdGF0ZRgCIAEoDjIYLmNpcmN1cy52MS5TZXNzaW9uLlN0YXRlEjEKEWxhc3RfdHVybl9vdXRjb21lGAMgASgOMhYuY2lyY3VzLnYxLlR1cm5PdXRjb21lEhIKCnR1cm5fY291bnQYBCABKAQSGgoSY3JlYXRlZF9hdF91bml4X21zGAUgASgDEhoKEnN0b3BwZWRfYXRfdW5peF9tcxgGIAEoAxIoCgZjb25maWcYByABKAsyGC5jaXJjdXMudjEuU2Vzc2lvbkNvbmZpZxIWCg52aWV3X3RydW5jYXRlZBgIIAEoCBIYChBwaW5uZWRfd29ya2VyX2lkGAkgASgJEhIKCnByb2plY3RfaWQYCiABKAkSDQoFdGl0bGUYCyABKAkSIAoYbGFzdF9hY3Rpdml0eV9hdF91bml4X21zGAwgASgDEh4KFnBlbmRpbmdfYXBwcm92YWxfY291bnQYDSABKA0SLQoJd29ya3NwYWNlGA4gASgLMhouY2lyY3VzLnYxLldvcmtzcGFjZVN0YXR1cxIsCgxxdWV1ZV9yZWFzb24YECABKA4yFi5jaXJjdXMudjEuUXVldWVSZWFzb24SJgoed29ya2VyX2Rpc2Nvbm5lY3RlZF9hdF91bml4X21zGBEgASgDEi4KBmxlZGdlchgSIAEoCzIeLmNpcmN1cy52MS5TZXNzaW9uTGVkZ2VyU3RhdHVzEhkKEWxlYXNlX3Byb3ZpZGVyX2lkGBMgASgJIngKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASDgoKU1RBVEVfSURMRRABEhAKDFNUQVRFX1FVRVVFRBACEhEKDVNUQVRFX1JVTk5JTkcQAxIRCg1TVEFURV9TVE9QUEVEEAQSEAoMU1RBVEVfQlJPS0VOEAVKBAgPEBBSC3Byb3ZpZGVyX2lkIvkFCgxTZXNzaW9uRXZlbnQSCwoDc2VxGAEgASgEEhIKCnRzX3VuaXhfbXMYAiABKAMSKgoEa2luZBgDIAEoDjIcLmNpcmN1cy52MS5TZXNzaW9uRXZlbnQuS2luZBIUCgxwYXlsb2FkX2pzb24YBCABKAkSEQoJZXBoZW1lcmFsGAUgASgIEhEKCXRydW5jYXRlZBgGIAEoCCLfBAoES2luZBIUChBLSU5EX1VOU1BFQ0lGSUVEEAASFQoRS0lORF9UVVJOX1NUQVJURUQQARISCg5LSU5EX0FTU0lTVEFOVBACEg0KCUtJTkRfVVNFUhADEhYKEktJTkRfVE9PTF9QUk9HUkVTUxAEEg8KC0tJTkRfUkVTVUxUEAUSGgoWS0lORF9QRVJNSVNTSU9OX0RFTklFRBAGEhkKFUtJTkRfQVBQUk9WQUxfUEVORElORxAHEhoKFktJTkRfQVBQUk9WQUxfUkVTT0xWRUQQCBIZChVLSU5EX1RVUk5fSU5URVJSVVBURUQQCRIWChJLSU5EX1NFU1NJT05fU1RBVEUQChIXChNLSU5EX0JHVEFTS19TVEFSVEVEEAsSFQoRS0lORF9CR1RBU0tfRU5ERUQQDBIfChtLSU5EX05PVElGSUNBVElPTl9ERUxJVkVSRUQQDRIOCgpLSU5EX0VSUk9SEA4SIAocS0lORF9UUkFOU0NSSVBUX0dBUF9BQ0NFUFRFRBAPEiAKHEtJTkRfVFJBTlNDUklQVF9HQVBfREVURUNURUQQEBIVChFLSU5EX1RVUk5fU1RPUFBFRBAREhcKE0tJTkRfSU5QVVRfQUNDRVBURUQQEhISCg5LSU5EX1dPUktTUEFDRRATEg4KCktJTkRfUVVFVUUQFBIPCgtLSU5EX1dPUktFUhAVEg8KC0tJTkRfTEVER0VSEBYSFgoSS0lORF9CR1RBU0tfT1VUUFVUEBcSEAoMS0lORF9DT05URVhUEBgSEwoPS0lORF9TREtfTk9USUNFEBki5gEKFENyZWF0ZVNlc3Npb25SZXF1ZXN0EigKBmNvbmZpZxgBIAEoCzIYLmNpcmN1cy52MS5TZXNzaW9uQ29uZmlnEh0KEHBpbm5lZF93b3JrZXJfaWQYAiABKAlIAIgBARISCgpwcm9qZWN0X2lkGAMgASgJEhsKDmxvY2F0aW9uX2luZGV4GAQgASgNSAGIAQESGQoRY2xpZW50X3JlcXVlc3RfaWQYBSABKAlCEwoRX3Bpbm5lZF93b3JrZXJfaWRCEQoPX2xvY2F0aW9uX2luZGV4SgQIBhAHUgtwcm92aWRlcl9pZCI8ChVDcmVhdGVTZXNzaW9uUmVzcG9uc2USIwoHc2Vzc2lvbhgBIAEoCzISLmNpcmN1cy52MS5TZXNzaW9uIrcBChJTZW5kTWVzc2FnZVJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIVCg1jbGllbnRfbXNnX2lkGAIgASgJEgwKBHRleHQYAyABKAkSKgoIcHJpb3JpdHkYBCABKA4yGC5jaXJjdXMudjEuSW5wdXRQcmlvcml0eRISCgVtb2RlbBgFIAEoCUgAiAEBEhMKBmVmZm9ydBgGIAEoCUgBiAEBQggKBl9tb2RlbEIJCgdfZWZmb3J0IjoKE1NlbmRNZXNzYWdlUmVzcG9uc2USEAoIaW5wdXRfaWQYASABKAkSEQoJZXZlbnRfc2VxGAIgASgEIjwKE1dhdGNoU2Vzc2lvblJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIRCglhZnRlcl9zZXEYAiABKAQiUAoTTGlzdFNlc3Npb25zUmVxdWVzdBIRCglwYWdlX3NpemUYASABKA0SEgoKcGFnZV90b2tlbhgCIAEoCRISCgpwcm9qZWN0X2lkGAMgASgJIlUKFExpc3RTZXNzaW9uc1Jlc3BvbnNlEiQKCHNlc3Npb25zGAEgAygLMhIuY2lyY3VzLnYxLlNlc3Npb24SFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIicKEUdldFNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkidgoUVXBkYXRlU2Vzc2lvblJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRISCgV0aXRsZRgCIAEoCUgAiAEBQggKBl90aXRsZUoECAMQBEoECAQQBUoECAUQBlILcHJvdmlkZXJfaWRSBW1vZGVsUgZlZmZvcnQipgIKD1Nlc3Npb25BcHByb3ZhbBITCgthcHByb3ZhbF9pZBgBIAEoCRISCgpzZXNzaW9uX2lkGAIgASgJEhMKC3Rvb2xfdXNlX2lkGAMgASgJEhAKCGFnZW50X2lkGAQgASgJEgwKBHRvb2wYBSABKAkSDgoGZGV2aWNlGAYgASgJEhEKCW1hdGNoX2tleRgHIAEoCRIPCgdkaXNwbGF5GAggASgJEg4KBnJlYXNvbhgJIAEoCRIaChJjcmVhdGVkX2F0X3VuaXhfbXMYCiABKAMSGgoSZXhwaXJlc19hdF91bml4X21zGAsgASgDEiUKBGtpbmQYDCABKA4yFy5jaXJjdXMudjEuQXBwcm92YWxLaW5kEhIKCmlucHV0X2pzb24YDSABKAkiKgoUTGlzdEFwcHJvdmFsc1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCSJGChVMaXN0QXBwcm92YWxzUmVzcG9uc2USLQoJYXBwcm92YWxzGAEgAygLMhouY2lyY3VzLnYxLlNlc3Npb25BcHByb3ZhbCJqChZSZXNvbHZlQXBwcm92YWxSZXF1ZXN0EhMKC2FwcHJvdmFsX2lkGAEgASgJEg8KB2FwcHJvdmUYAiABKAgSKgoHYW5zd2VycxgDIAMoCzIZLmNpcmN1cy52MS5RdWVzdGlvbkFuc3dlciJDCg5RdWVzdGlvbkFuc3dlchIQCghxdWVzdGlvbhgBIAEoCRIQCghzZWxlY3RlZBgCIAMoCRINCgVvdGhlchgDIAEoCSIZChdSZXNvbHZlQXBwcm92YWxSZXNwb25zZSImChBJbnRlcnJ1cHRSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkiEwoRSW50ZXJydXB0UmVzcG9uc2UiKAoSU3RvcFNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkiFQoTU3RvcFNlc3Npb25SZXNwb25zZSJAChlTdG9wQmFja2dyb3VuZFRhc2tSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSDwoHdGFza19pZBgCIAEoCSIcChpTdG9wQmFja2dyb3VuZFRhc2tSZXNwb25zZSJKChREZWxldGVTZXNzaW9uUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEh4KFmRpc2NhcmRfbGVkZ2VyX2NoYW5nZXMYAiABKAgiFwoVRGVsZXRlU2Vzc2lvblJlc3BvbnNlIkoKFVJlY292ZXJTZXNzaW9uUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEh0KFWFjY2VwdF90cmFuc2NyaXB0X2dhcBgCIAEoCCIYChZSZWNvdmVyU2Vzc2lvblJlc3BvbnNlIisKFVJldHJ5V29ya3NwYWNlUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJIkcKFlJldHJ5V29ya3NwYWNlUmVzcG9uc2USLQoJd29ya3NwYWNlGAEgASgLMhouY2lyY3VzLnYxLldvcmtzcGFjZVN0YXR1cypiCg1JbnB1dFByaW9yaXR5Eh4KGklOUFVUX1BSSU9SSVRZX1VOU1BFQ0lGSUVEEAASGQoVSU5QVVRfUFJJT1JJVFlfTk9STUFMEAESFgoSSU5QVVRfUFJJT1JJVFlfTk9XEAIqcwoKVHVybk9yaWdpbhIbChdUVVJOX09SSUdJTl9VTlNQRUNJRklFRBAAEhUKEVRVUk5fT1JJR0lOX0lOUFVUEAESHAoYVFVSTl9PUklHSU5fTk9USUZJQ0FUSU9OEAISEwoPVFVSTl9PUklHSU5fQ0xJEAMqlwEKC1R1cm5PdXRjb21lEhwKGFRVUk5fT1VUQ09NRV9VTlNQRUNJRklFRBAAEhoKFlRVUk5fT1VUQ09NRV9DT01QTEVURUQQARIcChhUVVJOX09VVENPTUVfSU5URVJSVVBURUQQAhIWChJUVVJOX09VVENPTUVfRVJST1IQAxIYChRUVVJOX09VVENPTUVfU1RPUFBFRBAEKs4CCgtRdWV1ZVJlYXNvbhIcChhRVUVVRV9SRUFTT05fVU5TUEVDSUZJRUQQABIeChpRVUVVRV9SRUFTT05fUFJPVklERVJfRlVMTBABEiwKKFFVRVVFX1JFQVNPTl9QUk9WSURFUl9TRUNSRVRTX1VOUkVBREFCTEUQBBIfChtRVUVVRV9SRUFTT05fV09SS0VSX09GRkxJTkUQBRIkCiBRVUVVRV9SRUFTT05fQUdFTlRfTk9UX0lOU1RBTExFRBAGEhwKGFFVRVVFX1JFQVNPTl9OT19QUk9WSURFUhAHEiIKHlFVRVVFX1JFQVNPTl9NT0RFTF9VTkFWQUlMQUJMRRAIIgQIAhACIgQIAxADKh9RVUVVRV9SRUFTT05fTk9fQVNTSUdORURfV09SS0VSKh1RVUVVRV9SRUFTT05fUFJPVklERVJfREVMRVRFRCp5CgxBcHByb3ZhbEtpbmQSHQoZQVBQUk9WQUxfS0lORF9VTlNQRUNJRklFRBAAEhYKEkFQUFJPVkFMX0tJTkRfVE9PTBABEhoKFkFQUFJPVkFMX0tJTkRfUVVFU1RJT04QAhIWChJBUFBST1ZBTF9LSU5EX1BMQU4QAzL9CAoOU2Vzc2lvblNlcnZpY2USUgoNQ3JlYXRlU2Vzc2lvbhIfLmNpcmN1cy52MS5DcmVhdGVTZXNzaW9uUmVxdWVzdBogLmNpcmN1cy52MS5DcmVhdGVTZXNzaW9uUmVzcG9uc2USTAoLU2VuZE1lc3NhZ2USHS5jaXJjdXMudjEuU2VuZE1lc3NhZ2VSZXF1ZXN0Gh4uY2lyY3VzLnYxLlNlbmRNZXNzYWdlUmVzcG9uc2USSQoMV2F0Y2hTZXNzaW9uEh4uY2lyY3VzLnYxLldhdGNoU2Vzc2lvblJlcXVlc3QaFy5jaXJjdXMudjEuU2Vzc2lvbkV2ZW50MAESTwoMTGlzdFNlc3Npb25zEh4uY2lyY3VzLnYxLkxpc3RTZXNzaW9uc1JlcXVlc3QaHy5jaXJjdXMudjEuTGlzdFNlc3Npb25zUmVzcG9uc2USPgoKR2V0U2Vzc2lvbhIcLmNpcmN1cy52MS5HZXRTZXNzaW9uUmVxdWVzdBoSLmNpcmN1cy52MS5TZXNzaW9uEkQKDVVwZGF0ZVNlc3Npb24SHy5jaXJjdXMudjEuVXBkYXRlU2Vzc2lvblJlcXVlc3QaEi5jaXJjdXMudjEuU2Vzc2lvbhJSCg1MaXN0QXBwcm92YWxzEh8uY2lyY3VzLnYxLkxpc3RBcHByb3ZhbHNSZXF1ZXN0GiAuY2lyY3VzLnYxLkxpc3RBcHByb3ZhbHNSZXNwb25zZRJYCg9SZXNvbHZlQXBwcm92YWwSIS5jaXJjdXMudjEuUmVzb2x2ZUFwcHJvdmFsUmVxdWVzdBoiLmNpcmN1cy52MS5SZXNvbHZlQXBwcm92YWxSZXNwb25zZRJGCglJbnRlcnJ1cHQSGy5jaXJjdXMudjEuSW50ZXJydXB0UmVxdWVzdBocLmNpcmN1cy52MS5JbnRlcnJ1cHRSZXNwb25zZRJMCgtTdG9wU2Vzc2lvbhIdLmNpcmN1cy52MS5TdG9wU2Vzc2lvblJlcXVlc3QaHi5jaXJjdXMudjEuU3RvcFNlc3Npb25SZXNwb25zZRJhChJTdG9wQmFja2dyb3VuZFRhc2sSJC5jaXJjdXMudjEuU3RvcEJhY2tncm91bmRUYXNrUmVxdWVzdBolLmNpcmN1cy52MS5TdG9wQmFja2dyb3VuZFRhc2tSZXNwb25zZRJSCg1EZWxldGVTZXNzaW9uEh8uY2lyY3VzLnYxLkRlbGV0ZVNlc3Npb25SZXF1ZXN0GiAuY2lyY3VzLnYxLkRlbGV0ZVNlc3Npb25SZXNwb25zZRJVCg5SZWNvdmVyU2Vzc2lvbhIgLmNpcmN1cy52MS5SZWNvdmVyU2Vzc2lvblJlcXVlc3QaIS5jaXJjdXMudjEuUmVjb3ZlclNlc3Npb25SZXNwb25zZRJVCg5SZXRyeVdvcmtzcGFjZRIgLmNpcmN1cy52MS5SZXRyeVdvcmtzcGFjZVJlcXVlc3QaIS5jaXJjdXMudjEuUmV0cnlXb3Jrc3BhY2VSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw", [file_circus_v1_agent, file_circus_v1_ledger, file_circus_v1_workspace]);
+  fileDesc("ChdjaXJjdXMvdjEvc2Vzc2lvbi5wcm90bxIJY2lyY3VzLnYxIuMBCg1TZXNzaW9uQ29uZmlnEhYKDmRlZmF1bHRfZGV2aWNlGAEgASgJEioKBGN3ZHMYAiADKAsyHC5jaXJjdXMudjEuU2Vzc2lvbkNvbmZpZy5Dd2QSDQoFbW9kZWwYAyABKAkSFwoPcGVybWlzc2lvbl9tb2RlGAQgASgJEg0KBWxvY2FsGAUgASgIEiMKBWFnZW50GAYgASgOMhQuY2lyY3VzLnYxLkFnZW50S2luZBIOCgZlZmZvcnQYByABKAkaIgoDQ3dkEg4KBmRldmljZRgBIAEoCRILCgNjd2QYAiABKAki+QUKB1Nlc3Npb24SEgoKc2Vzc2lvbl9pZBgBIAEoCRInCgVzdGF0ZRgCIAEoDjIYLmNpcmN1cy52MS5TZXNzaW9uLlN0YXRlEjEKEWxhc3RfdHVybl9vdXRjb21lGAMgASgOMhYuY2lyY3VzLnYxLlR1cm5PdXRjb21lEhIKCnR1cm5fY291bnQYBCABKAQSGgoSY3JlYXRlZF9hdF91bml4X21zGAUgASgDEigKBmNvbmZpZxgHIAEoCzIYLmNpcmN1cy52MS5TZXNzaW9uQ29uZmlnEhYKDnZpZXdfdHJ1bmNhdGVkGAggASgIEhgKEHBpbm5lZF93b3JrZXJfaWQYCSABKAkSEgoKcHJvamVjdF9pZBgKIAEoCRINCgV0aXRsZRgLIAEoCRIgChhsYXN0X2FjdGl2aXR5X2F0X3VuaXhfbXMYDCABKAMSHgoWcGVuZGluZ19hcHByb3ZhbF9jb3VudBgNIAEoDRItCgl3b3Jrc3BhY2UYDiABKAsyGi5jaXJjdXMudjEuV29ya3NwYWNlU3RhdHVzEiwKDHF1ZXVlX3JlYXNvbhgQIAEoDjIWLmNpcmN1cy52MS5RdWV1ZVJlYXNvbhImCh53b3JrZXJfZGlzY29ubmVjdGVkX2F0X3VuaXhfbXMYESABKAMSLgoGbGVkZ2VyGBIgASgLMh4uY2lyY3VzLnYxLlNlc3Npb25MZWRnZXJTdGF0dXMSGQoRbGVhc2VfcHJvdmlkZXJfaWQYEyABKAkijwEKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASDgoKU1RBVEVfSURMRRABEhAKDFNUQVRFX1FVRVVFRBACEhEKDVNUQVRFX1JVTk5JTkcQAxIQCgxTVEFURV9CUk9LRU4QBRITCg9TVEFURV9SRUFEX09OTFkQBiIECAQQBCoNU1RBVEVfU1RPUFBFREoECAYQB0oECA8QEFISc3RvcHBlZF9hdF91bml4X21zUgtwcm92aWRlcl9pZCL5BQoMU2Vzc2lvbkV2ZW50EgsKA3NlcRgBIAEoBBISCgp0c191bml4X21zGAIgASgDEioKBGtpbmQYAyABKA4yHC5jaXJjdXMudjEuU2Vzc2lvbkV2ZW50LktpbmQSFAoMcGF5bG9hZF9qc29uGAQgASgJEhEKCWVwaGVtZXJhbBgFIAEoCBIRCgl0cnVuY2F0ZWQYBiABKAgi3wQKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEhUKEUtJTkRfVFVSTl9TVEFSVEVEEAESEgoOS0lORF9BU1NJU1RBTlQQAhINCglLSU5EX1VTRVIQAxIWChJLSU5EX1RPT0xfUFJPR1JFU1MQBBIPCgtLSU5EX1JFU1VMVBAFEhoKFktJTkRfUEVSTUlTU0lPTl9ERU5JRUQQBhIZChVLSU5EX0FQUFJPVkFMX1BFTkRJTkcQBxIaChZLSU5EX0FQUFJPVkFMX1JFU09MVkVEEAgSGQoVS0lORF9UVVJOX0lOVEVSUlVQVEVEEAkSFgoSS0lORF9TRVNTSU9OX1NUQVRFEAoSFwoTS0lORF9CR1RBU0tfU1RBUlRFRBALEhUKEUtJTkRfQkdUQVNLX0VOREVEEAwSHwobS0lORF9OT1RJRklDQVRJT05fREVMSVZFUkVEEA0SDgoKS0lORF9FUlJPUhAOEiAKHEtJTkRfVFJBTlNDUklQVF9HQVBfQUNDRVBURUQQDxIgChxLSU5EX1RSQU5TQ1JJUFRfR0FQX0RFVEVDVEVEEBASFQoRS0lORF9UVVJOX1NUT1BQRUQQERIXChNLSU5EX0lOUFVUX0FDQ0VQVEVEEBISEgoOS0lORF9XT1JLU1BBQ0UQExIOCgpLSU5EX1FVRVVFEBQSDwoLS0lORF9XT1JLRVIQFRIPCgtLSU5EX0xFREdFUhAWEhYKEktJTkRfQkdUQVNLX09VVFBVVBAXEhAKDEtJTkRfQ09OVEVYVBAYEhMKD0tJTkRfU0RLX05PVElDRRAZIuYBChRDcmVhdGVTZXNzaW9uUmVxdWVzdBIoCgZjb25maWcYASABKAsyGC5jaXJjdXMudjEuU2Vzc2lvbkNvbmZpZxIdChBwaW5uZWRfd29ya2VyX2lkGAIgASgJSACIAQESEgoKcHJvamVjdF9pZBgDIAEoCRIbCg5sb2NhdGlvbl9pbmRleBgEIAEoDUgBiAEBEhkKEWNsaWVudF9yZXF1ZXN0X2lkGAUgASgJQhMKEV9waW5uZWRfd29ya2VyX2lkQhEKD19sb2NhdGlvbl9pbmRleEoECAYQB1ILcHJvdmlkZXJfaWQiPAoVQ3JlYXRlU2Vzc2lvblJlc3BvbnNlEiMKB3Nlc3Npb24YASABKAsyEi5jaXJjdXMudjEuU2Vzc2lvbiK3AQoSU2VuZE1lc3NhZ2VSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFQoNY2xpZW50X21zZ19pZBgCIAEoCRIMCgR0ZXh0GAMgASgJEioKCHByaW9yaXR5GAQgASgOMhguY2lyY3VzLnYxLklucHV0UHJpb3JpdHkSEgoFbW9kZWwYBSABKAlIAIgBARITCgZlZmZvcnQYBiABKAlIAYgBAUIICgZfbW9kZWxCCQoHX2VmZm9ydCI6ChNTZW5kTWVzc2FnZVJlc3BvbnNlEhAKCGlucHV0X2lkGAEgASgJEhEKCWV2ZW50X3NlcRgCIAEoBCI8ChNXYXRjaFNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSEQoJYWZ0ZXJfc2VxGAIgASgEIlAKE0xpc3RTZXNzaW9uc1JlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgNEhIKCnBhZ2VfdG9rZW4YAiABKAkSEgoKcHJvamVjdF9pZBgDIAEoCSJVChRMaXN0U2Vzc2lvbnNSZXNwb25zZRIkCghzZXNzaW9ucxgBIAMoCzISLmNpcmN1cy52MS5TZXNzaW9uEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSInChFHZXRTZXNzaW9uUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJInYKFFVwZGF0ZVNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSEgoFdGl0bGUYAiABKAlIAIgBAUIICgZfdGl0bGVKBAgDEARKBAgEEAVKBAgFEAZSC3Byb3ZpZGVyX2lkUgVtb2RlbFIGZWZmb3J0IqYCCg9TZXNzaW9uQXBwcm92YWwSEwoLYXBwcm92YWxfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRITCgt0b29sX3VzZV9pZBgDIAEoCRIQCghhZ2VudF9pZBgEIAEoCRIMCgR0b29sGAUgASgJEg4KBmRldmljZRgGIAEoCRIRCgltYXRjaF9rZXkYByABKAkSDwoHZGlzcGxheRgIIAEoCRIOCgZyZWFzb24YCSABKAkSGgoSY3JlYXRlZF9hdF91bml4X21zGAogASgDEhoKEmV4cGlyZXNfYXRfdW5peF9tcxgLIAEoAxIlCgRraW5kGAwgASgOMhcuY2lyY3VzLnYxLkFwcHJvdmFsS2luZBISCgppbnB1dF9qc29uGA0gASgJIioKFExpc3RBcHByb3ZhbHNSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkiRgoVTGlzdEFwcHJvdmFsc1Jlc3BvbnNlEi0KCWFwcHJvdmFscxgBIAMoCzIaLmNpcmN1cy52MS5TZXNzaW9uQXBwcm92YWwiagoWUmVzb2x2ZUFwcHJvdmFsUmVxdWVzdBITCgthcHByb3ZhbF9pZBgBIAEoCRIPCgdhcHByb3ZlGAIgASgIEioKB2Fuc3dlcnMYAyADKAsyGS5jaXJjdXMudjEuUXVlc3Rpb25BbnN3ZXIiQwoOUXVlc3Rpb25BbnN3ZXISEAoIcXVlc3Rpb24YASABKAkSEAoIc2VsZWN0ZWQYAiADKAkSDQoFb3RoZXIYAyABKAkiGQoXUmVzb2x2ZUFwcHJvdmFsUmVzcG9uc2UiJgoQSW50ZXJydXB0UmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJIhMKEUludGVycnVwdFJlc3BvbnNlIkAKGVN0b3BCYWNrZ3JvdW5kVGFza1JlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJIhwKGlN0b3BCYWNrZ3JvdW5kVGFza1Jlc3BvbnNlIkoKFERlbGV0ZVNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSHgoWZGlzY2FyZF9sZWRnZXJfY2hhbmdlcxgCIAEoCCIXChVEZWxldGVTZXNzaW9uUmVzcG9uc2UiSgoVUmVjb3ZlclNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSHQoVYWNjZXB0X3RyYW5zY3JpcHRfZ2FwGAIgASgIIhgKFlJlY292ZXJTZXNzaW9uUmVzcG9uc2UiKwoVUmV0cnlXb3Jrc3BhY2VSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkiRwoWUmV0cnlXb3Jrc3BhY2VSZXNwb25zZRItCgl3b3Jrc3BhY2UYASABKAsyGi5jaXJjdXMudjEuV29ya3NwYWNlU3RhdHVzKmIKDUlucHV0UHJpb3JpdHkSHgoaSU5QVVRfUFJJT1JJVFlfVU5TUEVDSUZJRUQQABIZChVJTlBVVF9QUklPUklUWV9OT1JNQUwQARIWChJJTlBVVF9QUklPUklUWV9OT1cQAipzCgpUdXJuT3JpZ2luEhsKF1RVUk5fT1JJR0lOX1VOU1BFQ0lGSUVEEAASFQoRVFVSTl9PUklHSU5fSU5QVVQQARIcChhUVVJOX09SSUdJTl9OT1RJRklDQVRJT04QAhITCg9UVVJOX09SSUdJTl9DTEkQAyqXAQoLVHVybk91dGNvbWUSHAoYVFVSTl9PVVRDT01FX1VOU1BFQ0lGSUVEEAASGgoWVFVSTl9PVVRDT01FX0NPTVBMRVRFRBABEhwKGFRVUk5fT1VUQ09NRV9JTlRFUlJVUFRFRBACEhYKElRVUk5fT1VUQ09NRV9FUlJPUhADEhgKFFRVUk5fT1VUQ09NRV9TVE9QUEVEEAQqjAMKC1F1ZXVlUmVhc29uEhwKGFFVRVVFX1JFQVNPTl9VTlNQRUNJRklFRBAAEh4KGlFVRVVFX1JFQVNPTl9QUk9WSURFUl9GVUxMEAESLAooUVVFVUVfUkVBU09OX1BST1ZJREVSX1NFQ1JFVFNfVU5SRUFEQUJMRRAEEh8KG1FVRVVFX1JFQVNPTl9XT1JLRVJfT0ZGTElORRAFEiQKIFFVRVVFX1JFQVNPTl9BR0VOVF9OT1RfSU5TVEFMTEVEEAYSHAoYUVVFVUVfUkVBU09OX05PX1BST1ZJREVSEAcSIgoeUVVFVUVfUkVBU09OX01PREVMX1VOQVZBSUxBQkxFEAgSHQoZUVVFVUVfUkVBU09OX1NUT1JBR0VfRlVMTBAJEh0KGVFVRVVFX1JFQVNPTl9XT1JLRVJTX0ZVTEwQCiIECAIQAiIECAMQAyofUVVFVUVfUkVBU09OX05PX0FTU0lHTkVEX1dPUktFUiodUVVFVUVfUkVBU09OX1BST1ZJREVSX0RFTEVURUQqeQoMQXBwcm92YWxLaW5kEh0KGUFQUFJPVkFMX0tJTkRfVU5TUEVDSUZJRUQQABIWChJBUFBST1ZBTF9LSU5EX1RPT0wQARIaChZBUFBST1ZBTF9LSU5EX1FVRVNUSU9OEAISFgoSQVBQUk9WQUxfS0lORF9QTEFOEAMyrwgKDlNlc3Npb25TZXJ2aWNlElIKDUNyZWF0ZVNlc3Npb24SHy5jaXJjdXMudjEuQ3JlYXRlU2Vzc2lvblJlcXVlc3QaIC5jaXJjdXMudjEuQ3JlYXRlU2Vzc2lvblJlc3BvbnNlEkwKC1NlbmRNZXNzYWdlEh0uY2lyY3VzLnYxLlNlbmRNZXNzYWdlUmVxdWVzdBoeLmNpcmN1cy52MS5TZW5kTWVzc2FnZVJlc3BvbnNlEkkKDFdhdGNoU2Vzc2lvbhIeLmNpcmN1cy52MS5XYXRjaFNlc3Npb25SZXF1ZXN0GhcuY2lyY3VzLnYxLlNlc3Npb25FdmVudDABEk8KDExpc3RTZXNzaW9ucxIeLmNpcmN1cy52MS5MaXN0U2Vzc2lvbnNSZXF1ZXN0Gh8uY2lyY3VzLnYxLkxpc3RTZXNzaW9uc1Jlc3BvbnNlEj4KCkdldFNlc3Npb24SHC5jaXJjdXMudjEuR2V0U2Vzc2lvblJlcXVlc3QaEi5jaXJjdXMudjEuU2Vzc2lvbhJECg1VcGRhdGVTZXNzaW9uEh8uY2lyY3VzLnYxLlVwZGF0ZVNlc3Npb25SZXF1ZXN0GhIuY2lyY3VzLnYxLlNlc3Npb24SUgoNTGlzdEFwcHJvdmFscxIfLmNpcmN1cy52MS5MaXN0QXBwcm92YWxzUmVxdWVzdBogLmNpcmN1cy52MS5MaXN0QXBwcm92YWxzUmVzcG9uc2USWAoPUmVzb2x2ZUFwcHJvdmFsEiEuY2lyY3VzLnYxLlJlc29sdmVBcHByb3ZhbFJlcXVlc3QaIi5jaXJjdXMudjEuUmVzb2x2ZUFwcHJvdmFsUmVzcG9uc2USRgoJSW50ZXJydXB0EhsuY2lyY3VzLnYxLkludGVycnVwdFJlcXVlc3QaHC5jaXJjdXMudjEuSW50ZXJydXB0UmVzcG9uc2USYQoSU3RvcEJhY2tncm91bmRUYXNrEiQuY2lyY3VzLnYxLlN0b3BCYWNrZ3JvdW5kVGFza1JlcXVlc3QaJS5jaXJjdXMudjEuU3RvcEJhY2tncm91bmRUYXNrUmVzcG9uc2USUgoNRGVsZXRlU2Vzc2lvbhIfLmNpcmN1cy52MS5EZWxldGVTZXNzaW9uUmVxdWVzdBogLmNpcmN1cy52MS5EZWxldGVTZXNzaW9uUmVzcG9uc2USVQoOUmVjb3ZlclNlc3Npb24SIC5jaXJjdXMudjEuUmVjb3ZlclNlc3Npb25SZXF1ZXN0GiEuY2lyY3VzLnYxLlJlY292ZXJTZXNzaW9uUmVzcG9uc2USVQoOUmV0cnlXb3Jrc3BhY2USIC5jaXJjdXMudjEuUmV0cnlXb3Jrc3BhY2VSZXF1ZXN0GiEuY2lyY3VzLnYxLlJldHJ5V29ya3NwYWNlUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM", [file_circus_v1_agent, file_circus_v1_ledger, file_circus_v1_workspace]);
 
 /**
  * SessionConfig is reused unchanged when creating a session and acquiring it.
@@ -166,13 +166,6 @@ export type Session = Message<"circus.v1.Session"> & {
   createdAtUnixMs: bigint;
 
   /**
-   * Zero until stopped.
-   *
-   * @generated from field: int64 stopped_at_unix_ms = 6;
-   */
-  stoppedAtUnixMs: bigint;
-
-  /**
    * Unset in ListSessions results; GetSession returns it.
    *
    * @generated from field: circus.v1.SessionConfig config = 7;
@@ -320,14 +313,9 @@ export enum Session_State {
   RUNNING = 3,
 
   /**
-   * @generated from enum value: STATE_STOPPED = 4;
-   */
-  STOPPED = 4,
-
-  /**
    * Transcript mirroring failed and has not been repaired. The holder may
    * repair it; otherwise it stays broken until the user accepts the gap
-   * with RecoverSession or stops the session. In the measured cases (whole
+   * with RecoverSession or deletes the session. In the measured cases (whole
    * turns, single entries and the tail missing) the CLI resumes without
    * error and silently omits the lost entries, so the session is kept from
    * running until the gap is repaired or accepted.
@@ -335,6 +323,16 @@ export enum Session_State {
    * @generated from enum value: STATE_BROKEN = 5;
    */
   BROKEN = 5,
+
+  /**
+   * The session's transcript is full: one entry was over the entry cap or
+   * the session reached its transcript cap (AppendTranscript). Final: it
+   * runs no turn again and refuses new messages, approvals and calls; it
+   * can still be read, renamed and deleted.
+   *
+   * @generated from enum value: STATE_READ_ONLY = 6;
+   */
+  READ_ONLY = 6,
 }
 
 /**
@@ -451,8 +449,8 @@ export enum SessionEvent_Kind {
 
   /**
    * Recorded by the control plane only, when the user resolves an
-   * approval, when a newer question supersedes a pending one, and when a
-   * stop ends a pending question ("state":"expired").
+   * approval, when a newer question supersedes a pending one, and when the
+   * session becoming read-only ends a pending question ("state":"expired").
    *
    * @generated from enum value: KIND_APPROVAL_RESOLVED = 8;
    */
@@ -467,9 +465,8 @@ export enum SessionEvent_Kind {
   TURN_INTERRUPTED = 9,
 
   /**
-   * Recorded by the control plane only. A stop records
-   * {"state":"stopped","reason":"user"} (StopSession) or
-   * {"state":"stopped","reason":"transcript_full"} (the transcript quota).
+   * Recorded by the control plane only, when the session becomes
+   * read-only: {"state":"read_only","reason":"transcript_full"}.
    *
    * @generated from enum value: KIND_SESSION_STATE = 10;
    */
@@ -715,8 +712,9 @@ export const CreateSessionResponseSchema: GenMessage<CreateSessionResponse> = /*
  * At most 32 inputs per session may remain unpersisted, each at most 256 KiB.
  * Repeating (session_id, client_msg_id) returns the same input_id and event_seq
  * without inserting another input. Clients must retain identical content.
- * A stopped session refuses new messages. A broken session accepts them, but
- * they are not delivered until its transcript is repaired.
+ * A read-only session refuses new messages (FAILED_PRECONDITION). A broken
+ * session accepts them, but they are not delivered until its transcript is
+ * repaired.
  *
  * @generated from message circus.v1.SendMessageRequest
  */
@@ -932,7 +930,7 @@ export const UpdateSessionRequestSchema: GenMessage<UpdateSessionRequest> = /*@_
  *
  * QUESTION (and PLAN) requests merge by tool_use_id only and do not expire:
  * one stays pending until it is answered, dismissed, superseded by a newer
- * request of the same kind in the session, or the session stops. They count
+ * request of the same kind in the session, or the session becomes read-only. They count
  * toward the 32 pending requests and pending_approval_count.
  *
  * @generated from message circus.v1.SessionApproval
@@ -1055,7 +1053,7 @@ export const ListApprovalsResponseSchema: GenMessage<ListApprovalsResponse> = /*
 
 /**
  * Resolving an already resolved approval is idempotent and creates no additional
- * grant or input. Approval of a stopped session is refused.
+ * grant or input. Approval of a read-only session is refused.
  *
  * TOOL: approving atomically creates one grant and an approval input asking
  * the model to retry; answers must be empty.
@@ -1070,7 +1068,8 @@ export const ListApprovalsResponseSchema: GenMessage<ListApprovalsResponse> = /*
  * A question that is no longer pending: answering it again after it was
  * answered, or dismissing it again after it was dismissed, is idempotent;
  * dismissing an answered (or superseded) question is a no-op; answering a
- * question that was dismissed, superseded by a newer one or ended by a stop
+ * question that was dismissed, superseded by a newer one or expired because the
+ * session became read-only
  * is FAILED_PRECONDITION, as is any resolution of an expired approval.
  *
  * @generated from message circus.v1.ResolveApprovalRequest
@@ -1182,39 +1181,6 @@ export const InterruptResponseSchema: GenMessage<InterruptResponse> = /*@__PURE_
   messageDesc(file_circus_v1_session, 19);
 
 /**
- * StopSession is idempotent, prevents new turns and stops the session's jobs.
- * The holder keeps its lease until it has flushed and released it.
- *
- * @generated from message circus.v1.StopSessionRequest
- */
-export type StopSessionRequest = Message<"circus.v1.StopSessionRequest"> & {
-  /**
-   * @generated from field: string session_id = 1;
-   */
-  sessionId: string;
-};
-
-/**
- * Describes the message circus.v1.StopSessionRequest.
- * Use `create(StopSessionRequestSchema)` to create a new message.
- */
-export const StopSessionRequestSchema: GenMessage<StopSessionRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 20);
-
-/**
- * @generated from message circus.v1.StopSessionResponse
- */
-export type StopSessionResponse = Message<"circus.v1.StopSessionResponse"> & {
-};
-
-/**
- * Describes the message circus.v1.StopSessionResponse.
- * Use `create(StopSessionResponseSchema)` to create a new message.
- */
-export const StopSessionResponseSchema: GenMessage<StopSessionResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 21);
-
-/**
  * StopBackgroundTask asks the session's worker to stop one running
  * background task (task_id from its KIND_BGTASK_STARTED). Idempotent while
  * the task runs; NOT_FOUND when the session has no such running task. The
@@ -1240,7 +1206,7 @@ export type StopBackgroundTaskRequest = Message<"circus.v1.StopBackgroundTaskReq
  * Use `create(StopBackgroundTaskRequestSchema)` to create a new message.
  */
 export const StopBackgroundTaskRequestSchema: GenMessage<StopBackgroundTaskRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 22);
+  messageDesc(file_circus_v1_session, 20);
 
 /**
  * @generated from message circus.v1.StopBackgroundTaskResponse
@@ -1253,14 +1219,21 @@ export type StopBackgroundTaskResponse = Message<"circus.v1.StopBackgroundTaskRe
  * Use `create(StopBackgroundTaskResponseSchema)` to create a new message.
  */
 export const StopBackgroundTaskResponseSchema: GenMessage<StopBackgroundTaskResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 23);
+  messageDesc(file_circus_v1_session, 21);
 
 /**
- * DeleteSession deletes a session and everything recorded for it. It is
- * refused with FAILED_PRECONDITION, deleting nothing, unless the session is
- * stopped, holds no unexpired lease and has no non-terminal call. NOT_FOUND
- * when absent, including after a delete that already succeeded; an
- * interrupted delete is finished by calling it again.
+ * DeleteSession deletes a session and everything recorded for it, in any
+ * state, including a running one. It returns as soon as the session is marked
+ * deleting; from then on the session is gone for clients (ListSessions omits
+ * it; GetSession, WatchSession and every other call naming it return
+ * NOT_FOUND) and refuses new inputs, leases, approvals and calls. The control
+ * plane then interrupts its running turn, asks the holder to release the
+ * lease (Nudge REASON_RELEASE), stops its background jobs on the devices, and
+ * removes the rows in the background once no unexpired lease and no
+ * non-terminal call remain (a disconnected holder's lease expires within
+ * about a minute). A deleting session still counts toward the user's session
+ * limit until it is removed. NOT_FOUND when absent, including after a delete
+ * that was already accepted.
  * DeleteSession refuses with FAILED_PRECONDITION, a
  * google.rpc.PreconditionFailure of type "LEDGER_CHANGES", when the
  * session's ledger changeset is open with changes, or a collection is due,
@@ -1287,7 +1260,7 @@ export type DeleteSessionRequest = Message<"circus.v1.DeleteSessionRequest"> & {
  * Use `create(DeleteSessionRequestSchema)` to create a new message.
  */
 export const DeleteSessionRequestSchema: GenMessage<DeleteSessionRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 24);
+  messageDesc(file_circus_v1_session, 22);
 
 /**
  * @generated from message circus.v1.DeleteSessionResponse
@@ -1300,7 +1273,7 @@ export type DeleteSessionResponse = Message<"circus.v1.DeleteSessionResponse"> &
  * Use `create(DeleteSessionResponseSchema)` to create a new message.
  */
 export const DeleteSessionResponseSchema: GenMessage<DeleteSessionResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 25);
+  messageDesc(file_circus_v1_session, 23);
 
 /**
  * RecoverSession accepts a gap in a broken session's transcript. Allowed only
@@ -1342,7 +1315,7 @@ export type RecoverSessionRequest = Message<"circus.v1.RecoverSessionRequest"> &
  * Use `create(RecoverSessionRequestSchema)` to create a new message.
  */
 export const RecoverSessionRequestSchema: GenMessage<RecoverSessionRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 26);
+  messageDesc(file_circus_v1_session, 24);
 
 /**
  * @generated from message circus.v1.RecoverSessionResponse
@@ -1355,13 +1328,13 @@ export type RecoverSessionResponse = Message<"circus.v1.RecoverSessionResponse">
  * Use `create(RecoverSessionResponseSchema)` to create a new message.
  */
 export const RecoverSessionResponseSchema: GenMessage<RecoverSessionResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 27);
+  messageDesc(file_circus_v1_session, 25);
 
 /**
  * RetryWorkspace starts the session's workspace over after a failure:
  * FAILED becomes PENDING. Any other state is returned unchanged
  * (idempotent). FAILED_PRECONDITION for a session without a workspace.
- * Allowed for stopped sessions too: the workspace belongs to the project.
+ * Allowed for read-only sessions too: the workspace belongs to the project.
  *
  * @generated from message circus.v1.RetryWorkspaceRequest
  */
@@ -1377,7 +1350,7 @@ export type RetryWorkspaceRequest = Message<"circus.v1.RetryWorkspaceRequest"> &
  * Use `create(RetryWorkspaceRequestSchema)` to create a new message.
  */
 export const RetryWorkspaceRequestSchema: GenMessage<RetryWorkspaceRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 28);
+  messageDesc(file_circus_v1_session, 26);
 
 /**
  * @generated from message circus.v1.RetryWorkspaceResponse
@@ -1394,7 +1367,7 @@ export type RetryWorkspaceResponse = Message<"circus.v1.RetryWorkspaceResponse">
  * Use `create(RetryWorkspaceResponseSchema)` to create a new message.
  */
 export const RetryWorkspaceResponseSchema: GenMessage<RetryWorkspaceResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_session, 29);
+  messageDesc(file_circus_v1_session, 27);
 
 /**
  * InputPriority controls input delivery even while a turn is running.
@@ -1562,6 +1535,25 @@ export enum QueueReason {
    * @generated from enum value: QUEUE_REASON_MODEL_UNAVAILABLE = 8;
    */
   MODEL_UNAVAILABLE = 8,
+
+  /**
+   * The user's transcripts together reached the user's transcript cap. No
+   * turn of the user's sessions starts until space is freed (a session is
+   * deleted); a turn already running finishes. The session keeps its
+   * pending inputs and is scheduled again when space is freed.
+   *
+   * @generated from enum value: QUEUE_REASON_STORAGE_FULL = 9;
+   */
+  STORAGE_FULL = 9,
+
+  /**
+   * Workers that may run it are online, but every one holds its
+   * max_sessions sessions and none of them is idle, so none can be asked
+   * back. Not set while idle sessions are being asked back.
+   *
+   * @generated from enum value: QUEUE_REASON_WORKERS_FULL = 10;
+   */
+  WORKERS_FULL = 10,
 }
 
 /**
@@ -1702,14 +1694,6 @@ export const SessionService: GenService<{
     methodKind: "unary";
     input: typeof InterruptRequestSchema;
     output: typeof InterruptResponseSchema;
-  },
-  /**
-   * @generated from rpc circus.v1.SessionService.StopSession
-   */
-  stopSession: {
-    methodKind: "unary";
-    input: typeof StopSessionRequestSchema;
-    output: typeof StopSessionResponseSchema;
   },
   /**
    * @generated from rpc circus.v1.SessionService.StopBackgroundTask

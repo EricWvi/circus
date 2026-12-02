@@ -40,8 +40,12 @@ func (s *Service) failure(ctx context.Context, op string, err error) *circusv1.S
 	switch {
 	case errors.As(err, &fe):
 		return fencedReply(fe.Epoch)
-	case errors.Is(err, store.ErrStopped):
-		return rejected(circusv1.SessionReply_Rejected_CODE_STOPPED, "session stopped")
+	case errors.Is(err, store.ErrReadOnly):
+		return rejected(circusv1.SessionReply_Rejected_CODE_READ_ONLY, "session is read-only")
+	case errors.Is(err, store.ErrDeleting):
+		return rejected(circusv1.SessionReply_Rejected_CODE_DELETING, "session is deleting")
+	case errors.Is(err, store.ErrStorageFull):
+		return rejected(circusv1.SessionReply_Rejected_CODE_STORAGE_FULL, "user transcript storage is full")
 	case errors.Is(err, store.ErrBroken):
 		return rejected(circusv1.SessionReply_Rejected_CODE_BROKEN, "session transcript is broken; wait for its repair or recovery")
 	case errors.Is(err, store.ErrLimit):
@@ -339,9 +343,9 @@ func sections(in []circusv1.GetSessionState_Section) (recs store.RecordSections,
 const maxBgTaskStops = 64
 
 // buildState reads the selected sections of the fenced session's state.
-// The scalars (stopped, interrupt level) come from sess.
+// The read-only and deleting flags and the interrupt level come from sess.
 func buildState(ctx context.Context, tx store.Ops, d *devices, f store.Fence, sess store.Session, recs store.RecordSections) (*circusv1.SessionState, error) {
-	st := &circusv1.SessionState{Stopped: sess.State == store.SessionStopped, InterruptTurnNo: uint64(max(sess.InterruptTurnNo, 0))}
+	st := &circusv1.SessionState{ReadOnly: sess.State == store.SessionReadOnly, Deleting: sess.Deleting, InterruptTurnNo: uint64(max(sess.InterruptTurnNo, 0))}
 	var after *store.RecordsCursor
 	for recs != 0 {
 		page, err := tx.GetSessionRecords(ctx, f, store.RecordsRequest{Sections: recs, MaxBytes: store.MaxTranscriptPageBytes, After: after})

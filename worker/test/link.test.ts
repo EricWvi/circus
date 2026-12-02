@@ -464,7 +464,7 @@ describe("WorkerLink operations", () => {
     }
     for (const [reasons, interruptTurnNo] of [[
       [Reason.INPUT, Reason.INTERRUPT], 4n,
-    ], [[Reason.INPUT, Reason.STOP], 2n]] as const) {
+    ], [[Reason.INPUT, Reason.RELEASE], 2n]] as const) {
       peer.send({ case: "workerEvent", value: { event: { case: "nudge", value: {
         sessionId: "s", reasons: [...reasons], interruptTurnNo,
       } } } }, 1n);
@@ -477,7 +477,7 @@ describe("WorkerLink operations", () => {
     expect((await firstHint).value).toMatchObject({ event: { case: "offer" } });
     expect(ordering).toEqual(["ready", "hint"]);
     expect((await hints.next()).value).toMatchObject({
-      event: { case: "nudge", value: { reasons: [Reason.INPUT, Reason.INTERRUPT, Reason.STOP], interruptTurnNo: 4n } },
+      event: { case: "nudge", value: { reasons: [Reason.INPUT, Reason.INTERRUPT, Reason.RELEASE], interruptTurnNo: 4n } },
     });
     expect((await hints.next()).value).toMatchObject({ event: { case: "leaseRevoked", value: { epoch: 2n } } });
     const waiting = hints.next();

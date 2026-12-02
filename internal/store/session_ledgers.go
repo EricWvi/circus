@@ -152,6 +152,12 @@ type SessionLedgerFilter struct {
 }
 
 // SessionLedgerOps are the operations on session ledger snapshots.
+// LedgerSessionRefRemoval records a Git ref left by physical session removal.
+type LedgerSessionRefRemoval struct {
+	SessionID string
+	ProjectID string
+}
+
 type SessionLedgerOps interface {
 	// CreateSessionLedger inserts a session's snapshot row. The session
 	// must exist (ErrNotFound); ErrExists if it has one.
@@ -188,6 +194,9 @@ type SessionLedgerOps interface {
 	CountNotesSinceUserInput(ctx context.Context, sessionID string) (int, error)
 	// ListOrphanSessionChangesets lists at most limit open changesets of
 	// sessions that no longer exist, by id after after.
+	ListLedgerSessionRefRemovals(ctx context.Context, after string, limit int) ([]LedgerSessionRefRemoval, error)
+	DeleteLedgerSessionRefRemoval(ctx context.Context, sessionID string) error
+
 	ListOrphanSessionChangesets(ctx context.Context, after string, limit int) ([]LedgerChangeset, error)
 	// PruneLedgerCalls deletes at most limit terminal snapshot device
 	// calls (session ids "ledger-*", call ids "lg-*") and returns how

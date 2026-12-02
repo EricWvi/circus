@@ -165,7 +165,7 @@ func TestWorkerEventPayloads(t *testing.T) {
 			&pb.PatchSessionState_BackgroundTask{TaskId: "task-1", ToolUseId: "toolu_fake"}, closedTaskSummary("task-1", "local_bash", "Run sleep"), "session_released",
 			knownTask{outputFile: "/tmp/task-1.output", runID: "0mx1vh5wk-b143e83d"})},
 		{"closed_task_stopped", pb.SessionEvent_KIND_BGTASK_ENDED, endedTaskPayload(sessionID, eventID,
-			&pb.PatchSessionState_BackgroundTask{TaskId: "task-1"}, closedTaskSummary("task-1", "local_agent", ""), "session_stopped", knownTask{})},
+			&pb.PatchSessionState_BackgroundTask{TaskId: "task-1"}, closedTaskSummary("task-1", "local_agent", ""), "session_released", knownTask{})},
 		{"closed_task_agent", pb.SessionEvent_KIND_BGTASK_ENDED, endedTaskPayload(sessionID, eventID,
 			&pb.PatchSessionState_BackgroundTask{TaskId: "task-1", ToolUseId: "toolu_fake"}, closedTaskSummary("task-1", "local_agent", "Review"), "session_released", knownTask{})},
 		{"bgtask_output", pb.SessionEvent_KIND_BGTASK_OUTPUT, bgtaskOutputPayload("task-1", "toolu_fake",

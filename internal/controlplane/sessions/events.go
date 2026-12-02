@@ -8,24 +8,9 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
-// Stop reasons recorded in the stop event's payload.
-const (
-	StopReasonUser           = "user"
-	StopReasonTranscriptFull = "transcript_full"
-)
-
-// AppendStopEvent records the control-plane view events of a session stop
-// in the caller's transaction (the one that stopped the session): first
-// APPROVAL_RESOLVED {"approval_id","kind":"question","state":"expired"} for
-// each pending question the stop ended (only a stop expires a question, and
-// a session stops once, so these are the session's expired questions), then
-// KIND_SESSION_STATE {"state":"stopped","reason":reason}, all boundaries. It
-// returns the last event's seq, 0 when the view no longer stores it. Both
-// stops use it: StopSession (StopReasonUser) and the transcript quota
-// (StopReasonTranscriptFull). maxViewBytes is the session view's cap, as
-// for every other event the caller's service appends. The caller announces
-// the seq on the Bus after commit.
-func AppendStopEvent(ctx context.Context, tx store.Ops, sessionID, reason string, at, maxViewBytes int64) (int64, error) {
+// appendReadOnly records the expired questions and state change in the
+// transaction that refused the append.
+func appendReadOnly(ctx context.Context, tx store.Ops, sessionID string, at, maxViewBytes int64) (int64, error) {
 	ended, err := tx.ListApprovals(ctx, store.ApprovalFilter{SessionID: sessionID, States: []store.ApprovalState{store.ApprovalExpired},
 		Limit: store.MaxPageSize, MaxBytes: store.MaxTranscriptPageBytes})
 	if err != nil {
@@ -47,7 +32,7 @@ func AppendStopEvent(ctx context.Context, tx store.Ops, sessionID, reason string
 	n, err := appendJSONEvent(ctx, tx, sessionID, store.EventKindSessionState, struct {
 		State  string `json:"state"`
 		Reason string `json:"reason"`
-	}{"stopped", reason}, at, maxViewBytes)
+	}{"read_only", "transcript_full"}, at, maxViewBytes)
 	return max(seq, n), err
 }
 

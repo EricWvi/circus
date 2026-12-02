@@ -2,6 +2,7 @@ package sessions_test
 
 import (
 	"fmt"
+	"github.com/EricWvi/circus/internal/store/storetest"
 	"strings"
 	"testing"
 
@@ -34,7 +35,7 @@ func wantCallRejected(t *testing.T, u *circusv1.CallUpdate, code circusv1.CallUp
 
 // TestSubmitCallAdmission: a session call is admitted only on the holder's
 // connection at the lease's epoch, with a tool_use_id, while the session
-// is not stopped and under its call caps; refusals record nothing.
+// is writable and under its call caps; refusals record nothing.
 func TestSubmitCallAdmission(t *testing.T) {
 	f := newFixture(t)
 	f.session("s1", -1)
@@ -96,10 +97,10 @@ func TestSubmitCallAdmission(t *testing.T) {
 		t.Fatal("an overloaded call was recorded")
 	}
 
-	// Stopped.
-	_, _, _, err = f.st.StopSession(t.Context(), "s1", ms(f), "USER")
+	// Read-only.
+	err = storetest.MakeReadOnly(t.Context(), f.st, "s1", ms(f))
 	must(t, err)
-	wantCallRejected(t, submit(t, c, &circusv1.SubmitCall{Device: "desk", Call: bash("late", "s1"), SessionEpoch: epoch, ToolUseId: "tu"}), circusv1.CallUpdate_Rejected_CODE_SESSION_STOPPED)
+	wantCallRejected(t, submit(t, c, &circusv1.SubmitCall{Device: "desk", Call: bash("late", "s1"), SessionEpoch: epoch, ToolUseId: "tu"}), circusv1.CallUpdate_Rejected_CODE_SESSION_READ_ONLY)
 
 	// After a resume on a new connection the old one is fenced.
 	f.session("s2", -1)

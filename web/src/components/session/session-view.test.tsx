@@ -235,15 +235,15 @@ describe("sending", () => {
     expect(screen.getByText("Sent. This session's history is full, so it won't show here after a reload.")).toBeTruthy()
   })
 
-  it("says why a stopped session refused a message", async () => {
+  it("says why a read-only session refused a message", async () => {
     await renderSession("/p/circus/s/web-vite", {
       wrapClient: withSessions(() => ({
-        sendMessage: () => Promise.reject(new ApiError("failed_precondition", "stopped")),
+        sendMessage: () => Promise.reject(new ApiError("failed_precondition", "read-only")),
       })),
     })
     await type("Anything")
     await advance(10)
-    expect(screen.getByText("Not sent: the session is stopped.")).toBeTruthy()
+    expect(screen.getByText("Not sent: this session's history is full.")).toBeTruthy()
   })
 })
 
@@ -433,9 +433,9 @@ describe("recorded questions", () => {
     expect(screen.getByRole("radio", { name: /^Red/ })).toBeTruthy()
   })
 
-  it("can't be answered once the session is stopped", async () => {
+  it("can't be answered once the session is read-only", async () => {
     const resolved = ask.findIndex((e) => e.kind === "approval_resolved")
-    await renderRecorded("ask", { upTo: resolved, session: { serverState: "stopped", state: "stopped" } })
+    await renderRecorded("ask", { upTo: resolved, session: { serverState: "read_only", state: "read_only" } })
     const form = within(screen.getByRole("region", { name: "Claude has 2 questions" }))
     expect(form.getByRole("button", { name: "Dismiss" })).toHaveProperty("disabled", true)
     expect(form.getByRole("radio", { name: /^Red/ })).toHaveProperty("disabled", true)
@@ -529,10 +529,10 @@ describe("recorded questions", () => {
   })
 })
 
-describe("approvals in a stopped session", () => {
+describe("approvals in a read-only session", () => {
   it("can't be decided any more", async () => {
     const state = seedState()
-    state.sessions.find((x) => x.sessionId === "fix-auth-refresh")!.state = "stopped"
+    state.sessions.find((x) => x.sessionId === "fix-auth-refresh")!.state = "read_only"
     await renderSession("/p/circus/s/fix-auth-refresh", { state })
     expect(screen.getByRole("button", { name: "Approve" })).toHaveProperty("disabled", true)
   })
@@ -1024,12 +1024,12 @@ describe("notices above the composer", () => {
     expect(composer().disabled).toBe(true)
   })
 
-  it("replaces the composer in a stopped session, with no other notice", async () => {
+  it("replaces the composer in a read-only session, with no other notice", async () => {
     const state = seedState()
-    state.sessions.find((s) => s.sessionId === "libvips")!.state = "stopped"
+    state.sessions.find((s) => s.sessionId === "libvips")!.state = "read_only"
     state.devices.find((d) => d.name === "palace-builder")!.online = false
     await renderSession("/p/palace/s/libvips", { state })
-    expect(screen.getByText("This session is stopped.")).toBeTruthy()
+    expect(screen.getByText("This session's history is full and it cannot continue.")).toBeTruthy()
     expect(screen.queryByText(broken)).toBeNull()
     expect(screen.queryByRole("textbox")).toBeNull()
   })
@@ -1349,7 +1349,7 @@ describe("a queued session", () => {
       "provider_secrets_unreadable",
       "The key or token and the variable values of the provider that would run this session can't be read. Enter them again. Open Providers",
     ],
-    ["queue-offline", "worker_offline", "The worker that runs this session is offline. "],
+    ["queue-offline", "worker_offline", "The worker that runs this session is offline."],
     [
       "queue-no-provider",
       "no_provider",
@@ -1629,12 +1629,12 @@ describe("a disconnected worker", () => {
     expect(notice()).toBeNull()
   })
 
-  it("is not shown in a stopped session", async () => {
+  it("is not shown in a read-only session", async () => {
     const state = seedState()
     addWorkerDemo(state)
-    state.sessions.find((s) => s.sessionId === "worker-gone-idle")!.state = "stopped"
+    state.sessions.find((s) => s.sessionId === "worker-gone-idle")!.state = "read_only"
     await renderSession("/p/palace/s/worker-gone-idle", { state })
-    expect(screen.getByText("This session is stopped.")).toBeTruthy()
+    expect(screen.getByText("This session's history is full and it cannot continue.")).toBeTruthy()
     expect(notice()).toBeNull()
   })
 
@@ -2192,12 +2192,13 @@ describe("background tasks", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show the output of Start the Web UI dev server" }))
   })
 
-  it("ends the running tasks with the session: no Stop, a count of 0, no row, said on the card", async () => {
+  it("ends the running tasks as the session becomes read-only: no Stop, a count of 0, no row, said on the card", async () => {
     const { client, state } = await renderSession("/p/circus/s/e2e-speedup")
     const dev = devTask(state)
     const rows = document.querySelectorAll("[data-bgtask-ended]").length
-    void client.sessions.stopSession({ sessionId: "e2e-speedup" })
-    await advance(100)
+    void client.sessions.sendMessage({ sessionId: "e2e-speedup", clientMsgId: "h", text: "the history full" })
+    await advance(5_000)
+    expect(state.sessions.find((s) => s.sessionId === "e2e-speedup")!.state).toBe("read_only")
     expect(indicator(1)).toBeNull()
     expect(indicator(0)).toBeTruthy()
     expect(document.querySelectorAll("[data-bgtask-ended]")).toHaveLength(rows)

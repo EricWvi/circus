@@ -29,6 +29,7 @@ function Glyph({ state }: { state: SessionState }) {
         </span>
       )
     case "idle":
+    case "read_only":
       return <span className="size-2 rounded-full border border-muted-foreground/70" />
     case "interrupted":
       return (
@@ -38,8 +39,6 @@ function Glyph({ state }: { state: SessionState }) {
       return <span className="size-2 rounded-full border-[1.5px] border-destructive" />
     case "broken":
       return <span className="size-2 rounded-full bg-destructive" />
-    case "stopped":
-      return <span className="size-[7px] bg-muted-foreground/60" />
   }
 }
 
@@ -96,7 +95,7 @@ export function StatusBadge({ state }: { state: SessionState }) {
  * Next to a session in a list while its folder isn't ready: a folder being
  * prepared (pending or preparing), or one that failed (the theme's
  * destructive color, like a broken session). Nothing otherwise, and
- * nothing for a stopped session, which waits for nothing.
+ * nothing for a read-only session, which waits for nothing.
  */
 export function WorkspaceMark({
   workspace,
@@ -108,7 +107,7 @@ export function WorkspaceMark({
   className?: string
 }) {
   const { t } = useTranslation()
-  if (!workspace || state === "stopped") return null
+  if (!workspace || state === "read_only") return null
   const failed = workspace.state === "failed"
   if (!failed && workspace.state !== "pending" && workspace.state !== "preparing") return null
   const label = t(failed ? "workspace.mark.failed" : "workspace.mark.preparing")

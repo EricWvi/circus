@@ -173,7 +173,6 @@ describe("mock workspaces", () => {
     const { client, state } = mock("https://example.com/remove-fails.git", ["devbox", "eric-mbp", "palace-builder"])
     const sessions = [await start(client, 0), await start(client, 1)]
     await Promise.all(sessions.map((s) => watchUntil(client, s.sessionId, reached("ready"))))
-    for (const s of sessions) await client.sessions.stopSession({ sessionId: s.sessionId })
     state.devices.find((d) => d.name === "eric-mbp")!.online = false
 
     const { workspaceRemovals } = await client.projects.deleteProject({
@@ -191,7 +190,6 @@ describe("mock workspaces", () => {
     const { client } = mock("")
     const s = await start(client)
     await watchUntil(client, s.sessionId, reached("ready"))
-    await client.sessions.stopSession({ sessionId: s.sessionId })
     expect(await client.projects.deleteProject({ projectId: "fresh", removeWorkspacesOn: ["devbox"] })).toEqual({
       workspaceRemovals: [
         { device: "devbox", outcome: "removed", path: "/home/eric/circus/projects/fresh", error: "unspecified", errorDetail: "" },

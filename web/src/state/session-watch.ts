@@ -43,8 +43,8 @@ export interface SessionWatchState {
    * that, the server's time is this browser's.
    */
   clockKnown: boolean
-  /** The stream showed the session stopped (for good). */
-  stopped: boolean
+  /** The stream showed the session became read-only (for good). */
+  readOnly: boolean
 }
 
 export interface SessionWatch {
@@ -139,11 +139,11 @@ export interface SessionWatchOptions {
   online?: boolean
 }
 
-/** Whether a SESSION_STATE event's payload says the session stopped. */
-function stoppedState(payloadJson: string): boolean {
+/** Whether a SESSION_STATE event's payload says the session became read-only. */
+function readOnlyState(payloadJson: string): boolean {
   try {
     const p: unknown = JSON.parse(payloadJson)
-    return typeof p === "object" && p !== null && (p as { state?: unknown }).state === "stopped"
+    return typeof p === "object" && p !== null && (p as { state?: unknown }).state === "read_only"
   } catch {
     return false
   }
@@ -161,7 +161,7 @@ export function createSessionWatch({
   const resultTimers = new Set<ReturnType<typeof setTimeout>>()
   let transcript = emptyTranscript
   let gone = false
-  let stopped = false
+  let readOnly = false
   let shown = true
   /** Watching ended for good (gone, or signed out). */
   let ended = false
@@ -181,7 +181,7 @@ export function createSessionWatch({
   const listeners = new Set<() => void>()
 
   const controller = createConnectionController({ attempt: () => attempt(), online })
-  let state: SessionWatchState = { transcript, connection: controller.get(), gone, clockKnown, stopped }
+  let state: SessionWatchState = { transcript, connection: controller.get(), gone, clockKnown, readOnly }
 
   const publish = () => {
     const connection = controller.get()
@@ -198,8 +198,8 @@ export function createSessionWatch({
       transcript.context === state.transcript.context &&
       transcript.activity === state.transcript.activity
     const same = sameView && connection === state.connection && gone === state.gone && clockKnown === state.clockKnown
-    if (same && stopped === state.stopped) return
-    state = { transcript, connection, gone, clockKnown, stopped }
+    if (same && readOnly === state.readOnly) return
+    state = { transcript, connection, gone, clockKnown, readOnly }
     for (const listener of listeners) listener()
   }
   controller.subscribe(publish)
@@ -217,7 +217,7 @@ export function createSessionWatch({
       const durable = e.seq > before && boundaryKinds.has(e.kind)
       const live = e.seq === 0 && liveBoundaryKinds.has(e.kind)
       if (durable || live) kinds.add(e.kind)
-      if (e.kind === "session_state" && e.seq > 0 && stoppedState(e.payloadJson)) stopped = true
+      if (e.kind === "session_state" && e.seq > 0 && readOnlyState(e.payloadJson)) readOnly = true
     }
     publish()
     if (kinds.size === 0 || !running) return

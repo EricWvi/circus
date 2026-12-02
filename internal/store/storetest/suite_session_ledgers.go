@@ -230,7 +230,7 @@ func testSessionLedgerRemovals(t *testing.T, b Backend) {
 	createSession(t, s, f, "s2")
 	must(t, s.CreateSessionLedger(ctx, newSessionLedger("s1", f)))
 	for _, id := range []string{"s1", "s2"} {
-		_, _, _, err := s.StopSession(ctx, id, t0+1, "USER")
+		err := s.MarkSessionDeleting(ctx, id, t0+1)
 		must(t, err)
 		must(t, s.DeleteSession(ctx, id, t0+2))
 	}
@@ -541,12 +541,12 @@ func testSessionLedgerHolds(t *testing.T, b Backend) {
 	mustEqual(t, "taken while held", len(taken), 0)
 	got, err := s.GetSessionLedger(ctx, "s1")
 	must(t, err)
-	stopped := got
-	stopped.ProblemCount, stopped.Problems, stopped.UpdatedAt = 1, []store.LedgerProblem{{Path: "x", Message: "y"}}, got.UpdatedAt+1
-	ok, err := s.UpdateSessionLedger(ctx, stopped, got.UpdatedAt)
+	withProblems := got
+	withProblems.ProblemCount, withProblems.Problems, withProblems.UpdatedAt = 1, []store.LedgerProblem{{Path: "x", Message: "y"}}, got.UpdatedAt+1
+	ok, err := s.UpdateSessionLedger(ctx, withProblems, got.UpdatedAt)
 	must(t, err)
 	mustEqual(t, "updated", ok, true)
-	mustEqual(t, "stopped by problems", held(), false)
+	mustEqual(t, "hold cleared by problems", held(), false)
 	taken, err = s.TakeInputs(ctx, fence)
 	must(t, err)
 	mustEqual(t, "taken once not held", len(taken), 1)
@@ -577,7 +577,7 @@ func testOrphanSessionChangesets(t *testing.T, b Backend) {
 		must(t, s.CreateLedgerChangeset(ctx, c))
 	}
 	must(t, s.CreateLedgerChangeset(ctx, newChangeset("cs-worker", "session-project", t0)))
-	_, _, _, err := s.StopSession(ctx, "s1", t0+1, "USER")
+	err := s.MarkSessionDeleting(ctx, "s1", t0+1)
 	must(t, err)
 	must(t, s.DeleteSession(ctx, "s1", t0+2))
 	orphans, err := s.ListOrphanSessionChangesets(ctx, "", 10)
@@ -640,7 +640,7 @@ func testSessionChangesetTurnRefusal(t *testing.T, b Backend) {
 	c2 := newChangeset("cs2", "session-project", t0)
 	c2.OpenerWorkerID, c2.SessionID = "", "s2"
 	must(t, s.CreateLedgerChangeset(ctx, c2))
-	_, _, _, err = s.StopSession(ctx, "s2", t0+5, "USER")
+	err = s.MarkSessionDeleting(ctx, "s2", t0+5)
 	must(t, err)
 	must(t, s.DeleteSession(ctx, "s2", t0+6))
 	ok, err = s.DiscardLedgerChangeset(ctx, "cs2", "session deleted", true, t0+7)

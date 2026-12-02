@@ -110,7 +110,7 @@ func TestPatchAndState(t *testing.T) {
 	}
 	wantOk(t, call(t, c, wc.Patch("s1", epoch, p)), false)
 	st := call(t, c, wc.State("s1", epoch)).GetState().GetState()
-	if len(st.GetCwds()) != 2 || len(st.GetFiles()) != 1 || st.GetFiles()[0].GetSha256() != sha || st.GetFiles()[0].GetDevice() != "desk" || st.GetStopped() {
+	if len(st.GetCwds()) != 2 || len(st.GetFiles()) != 1 || st.GetFiles()[0].GetSha256() != sha || st.GetFiles()[0].GetDevice() != "desk" || st.GetReadOnly() {
 		t.Fatalf("state %v", st)
 	}
 	wantRejected(t, call(t, c, wc.Patch("s1", epoch, &circusv1.PatchSessionState{Files: []*circusv1.PatchSessionState_FileRecord{{Device: "desk", Path: "/b", Sha256: "xyz"}}})), circusv1.SessionReply_Rejected_CODE_INVALID)
@@ -173,7 +173,7 @@ func TestTurnRules(t *testing.T) {
 }
 
 // TestEventAndTranscriptRules: batch sequence rules, control-plane-only
-// kinds, and the transcript quota stop.
+// kinds, and the transcript quota refusal.
 func TestEventAndTranscriptRules(t *testing.T) {
 	f := newFixture(t, func(c *sessions.Config) { c.MaxSessionTranscriptBytes = 1000 })
 	c, ev, epoch := held(t, f)
@@ -210,40 +210,40 @@ func TestEventAndTranscriptRules(t *testing.T) {
 	if k := call(t, c, wc.Op("s1", epoch, &circusv1.ListTranscriptKeys{})).GetTranscriptKeys().GetSubpaths(); len(k) != 1 || k[0] != "agent-1" {
 		t.Fatalf("keys %v", k)
 	}
-	// A pending question, which the stop ends.
+	// A pending question, which the read-only transition expires.
 	q := call(t, c, wc.Op("s1", epoch, &circusv1.RequestApproval{Kind: circusv1.ApprovalKind_APPROVAL_KIND_QUESTION, ToolUseId: "tu-q",
 		Tool: "AskUserQuestion", InputJson: askInput})).GetApproval().GetApprovalId()
-	// Past the session quota: TRANSCRIPT_FULL, the session stops, its
+	// Past the session quota: TRANSCRIPT_FULL, the session becomes read-only, its
 	// holder is nudged and its jobs are stopped.
 	wantRejected(t, call(t, c, wc.Append("s1", epoch, "", 1, &circusv1.TranscriptEntry{Json: strings.Repeat("x", 2000)})), circusv1.SessionReply_Rejected_CODE_TRANSCRIPT_FULL)
 	sess := f.get("s1")
-	if sess.State != store.SessionStopped {
-		t.Fatal("not stopped")
+	if sess.State != store.SessionReadOnly {
+		t.Fatal("not read-only")
 	}
-	// The stop's view events, recorded with the stop and announced: the
-	// question's end, then the stop.
+	// The question expires before the read-only event in the same
+	// transaction.
 	page, err := f.st.ReadEvents(t.Context(), store.EventFilter{SessionID: "s1", AfterSeq: sess.LastEventSeq - 2, Limit: 2, MaxBytes: 1 << 20})
 	must(t, err)
 	if len(page.Events) != 2 || page.Events[0].Kind != store.EventKindApprovalResolved ||
 		string(page.Events[0].Payload) != `{"approval_id":"`+q+`","kind":"question","state":"expired"}` ||
-		page.Events[1].Kind != store.EventKindSessionState || string(page.Events[1].Payload) != `{"state":"stopped","reason":"transcript_full"}` ||
+		page.Events[1].Kind != store.EventKindSessionState || string(page.Events[1].Payload) != `{"state":"read_only","reason":"transcript_full"}` ||
 		f.bus.seq("s1") != uint64(sess.LastEventSeq) {
-		t.Fatalf("stop event %+v, announced %d", page.Events, f.bus.seq("s1"))
+		t.Fatalf("read-only event %+v, announced %d", page.Events, f.bus.seq("s1"))
 	}
-	// A second refusal stops nothing more.
+	// A second refusal appends no state event.
 	wantRejected(t, call(t, c, wc.Append("s1", epoch, "", 1, &circusv1.TranscriptEntry{Json: strings.Repeat("y", 2000)})), circusv1.SessionReply_Rejected_CODE_TRANSCRIPT_FULL)
 	if f.get("s1").LastEventSeq != sess.LastEventSeq {
-		t.Fatal("a second stop event")
+		t.Fatal("a second state event")
 	}
-	if n := nudge(t, ev, "s1", circusv1.WorkerEvent_Nudge_REASON_STOP); !hasReason(n, circusv1.WorkerEvent_Nudge_REASON_STOP) {
+	if n := nudge(t, ev, "s1", circusv1.WorkerEvent_Nudge_REASON_RELEASE); !hasReason(n, circusv1.WorkerEvent_Nudge_REASON_RELEASE) {
 		t.Fatalf("nudge %v", n)
 	}
 	wait.For(t, func() bool {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		return len(f.stopped) == 1 && f.stopped[0] == "s1"
+		return len(f.jobStops) == 1 && f.jobStops[0] == "s1"
 	})
-	wantOk(t, call(t, c, wc.Release("s1", epoch, circusv1.ReleaseLease_REASON_STOPPED)), false)
+	wantOk(t, call(t, c, wc.Release("s1", epoch, circusv1.ReleaseLease_REASON_RELEASED)), false)
 }
 
 // TestListDevices lists the user's devices.
@@ -316,22 +316,22 @@ func TestAttachRules(t *testing.T) {
 	})
 }
 
-// TestStopEventConfiguredViewCap: the stop event a TRANSCRIPT_FULL refusal
+// TestReadOnlyEventConfiguredViewCap: the read-only event a TRANSCRIPT_FULL refusal
 // records is held to the service's configured view cap, like the worker's
 // events: past it, only the boundary is stored, without its payload.
-func TestStopEventConfiguredViewCap(t *testing.T) {
+func TestReadOnlyEventConfiguredViewCap(t *testing.T) {
 	f := newFixture(t, func(c *sessions.Config) { c.MaxSessionTranscriptBytes = 1000; c.MaxViewBytes = 64 })
 	c, _, epoch := held(t, f)
 	wantOk(t, call(t, c, wc.Publish("s1", epoch, 1, &circusv1.PublishEvents_Event{Kind: circusv1.SessionEvent_KIND_ASSISTANT, Json: `"` + strings.Repeat("a", 40) + `"`})), false)
 	wantRejected(t, call(t, c, wc.Append("s1", epoch, "", 1, &circusv1.TranscriptEntry{Json: strings.Repeat("x", 2000)})), circusv1.SessionReply_Rejected_CODE_TRANSCRIPT_FULL)
 	sess := f.get("s1")
-	if sess.State != store.SessionStopped {
-		t.Fatal("not stopped")
+	if sess.State != store.SessionReadOnly {
+		t.Fatal("not read-only")
 	}
 	page, err := f.st.ReadEvents(t.Context(), store.EventFilter{SessionID: "s1", AfterSeq: sess.LastEventSeq - 1, Limit: 1, MaxBytes: 1 << 20})
 	must(t, err)
 	if len(page.Events) != 1 || page.Events[0].Kind != store.EventKindSessionState || !page.Events[0].Truncated || page.Events[0].Payload != nil {
-		t.Fatalf("stop event past the configured cap %+v", page.Events)
+		t.Fatalf("read-only event past the configured cap %+v", page.Events)
 	}
 }
 

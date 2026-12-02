@@ -33,7 +33,7 @@ func TestDeleteStopsBetweenChunks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	q := store.TranscriptQuota{MaxEntryBytes: 1 << 20, MaxSessionBytes: 1 << 30, MaxUserBytes: 1 << 30}
+	q := store.TranscriptQuota{MaxEntryBytes: 1 << 20, MaxSessionBytes: 1 << 30}
 	fill := func(id string, n int) {
 		r, err := d.AcquireLease(ctx, store.LeaseRequest{SessionID: id, WorkerID: "w1", BootID: "b1", ConnID: "c", Now: now, ExpiresAt: now + 1000})
 		must(err)
@@ -51,7 +51,7 @@ func TestDeleteStopsBetweenChunks(t *testing.T) {
 	}
 	fill("s1", 2*store.DeleteChunkRows+7)
 	fill("keep", 3)
-	_, _, _, err := d.StopSession(ctx, "s1", now+1, "")
+	err := d.MarkSessionDeleting(ctx, "s1", now+1)
 	must(err)
 
 	stop := errors.New("stop after one chunk")
@@ -65,7 +65,7 @@ func TestDeleteStopsBetweenChunks(t *testing.T) {
 	var left, subpath, sess, user int64
 	must(mapErr(d.sqldb.QueryRow(`SELECT COALESCE(SUM(bytes), 0) FROM transcript_entries WHERE session_id = 's1'`).Scan(&left)))
 	must(mapErr(d.sqldb.QueryRow(`SELECT bytes FROM transcript_subpaths WHERE session_id = 's1'`).Scan(&subpath)))
-	s1, err := d.GetSession(ctx, "s1", now)
+	s1, err := d.GetSessionIncludingDeleting(ctx, "s1", now)
 	must(err)
 	sess = s1.TranscriptBytes
 	k, err := d.GetSession(ctx, "keep", now)

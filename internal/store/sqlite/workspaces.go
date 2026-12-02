@@ -88,7 +88,8 @@ func (o *ops) ListActiveWorkspaces(ctx context.Context, after *store.WorkspaceCu
 	if err := store.CheckLimit(limit); err != nil {
 		return nil, err
 	}
-	query := `SELECT ` + workspaceCols + workspaceFrom + ` WHERE w.state IN ('pending', 'preparing')`
+	query := `SELECT ` + workspaceCols + workspaceFrom + ` WHERE w.state IN ('pending', 'preparing')
+		AND EXISTS (SELECT 1 FROM projects p WHERE p.id = w.project_id AND p.deleting = 0)`
 	var args []any
 	if after != nil {
 		query += ` AND (w.state, w.updated_at, w.workspace_id) < (?, ?, ?)`
@@ -233,7 +234,7 @@ func checkWorkspacePatch(w store.Workspace, p store.WorkspacePatch) error {
 
 func (o *ops) workspaceNotices(ctx context.Context, w store.Workspace, durable bool) ([]store.WorkspaceNotice, error) {
 	rows, err := o.q.QueryContext(ctx, `SELECT session_id FROM sessions WHERE `+workspaceSessions+
-		` AND state <> 'stopped' ORDER BY session_id`, w.ProjectID, w.DeviceID)
+		` AND state <> 'read_only' AND deleting = 0 ORDER BY session_id`, w.ProjectID, w.DeviceID)
 	if err != nil {
 		return nil, mapErr(err)
 	}

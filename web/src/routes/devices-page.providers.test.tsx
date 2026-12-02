@@ -720,7 +720,7 @@ describe("deleting a provider", () => {
   it("says why it can't while sessions still run with it, and deletes it after", async () => {
     const state = seedState(NOW)
     state.workers.find((w) => w.workerId === "worker-devbox")!.agents[0].providerId = "provider-anthropic"
-    const session = state.sessions.find((s) => s.state !== "stopped")!
+    const session = state.sessions.find((s) => s.state !== "read_only")!
     Object.assign(session, { leased: true, leaseProviderId: "provider-proxy" })
     await renderProviders(state)
     fireEvent.click(row("Team proxy").getByRole("button", { name: "Delete Team proxy" }))

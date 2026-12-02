@@ -6,7 +6,7 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
-// Session operations. CheckSessionDeletable, CheckFence, AdmitSessionCall, LoadTranscript,
+// Session operations. CheckFence, AdmitSessionCall, LoadTranscript,
 // HasTranscriptUUID, ListSessionCwds and ReadEvents are reads, like Get* and List*; every
 // other method is a write point. DeleteSession is one write point however
 // many transactions it runs.
@@ -43,18 +43,33 @@ func (o *faultyOps) SetInputEventSeq(ctx context.Context, sessionID, inputID str
 	return o.write(ctx, func(x store.Ops) error { return x.SetInputEventSeq(ctx, sessionID, inputID, seq) })
 }
 
-func (o *faultyOps) StopSession(ctx context.Context, sessionID string, at int64, reason string) (s store.Session, l store.Lease, changed bool, err error) {
-	err = o.write(ctx, func(x store.Ops) error { s, l, changed, err = x.StopSession(ctx, sessionID, at, reason); return err })
-	return s, l, changed, err
+func (o *faultyOps) MarkSessionDeleting(ctx context.Context, sessionID string, at int64) error {
+	return o.write(ctx, func(x store.Ops) error { return x.MarkSessionDeleting(ctx, sessionID, at) })
 }
 
-func (o *faultyOps) DeleteSession(ctx context.Context, sessionID string, now int64) error {
-	return o.write(ctx, func(x store.Ops) error { return x.DeleteSession(ctx, sessionID, now) })
+func (o *faultyOps) ListDeletingSessions(ctx context.Context, after string, now int64, limit int) (v []store.Session, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.ListDeletingSessions(ctx, after, now, limit); return err })
+	return
 }
 
-func (o *faultyOps) TranscriptRepaired(ctx context.Context, f store.Fence) (v store.Session, repaired bool, err error) {
-	err = o.write(ctx, func(x store.Ops) error { v, repaired, err = x.TranscriptRepaired(ctx, f); return err })
-	return v, repaired, err
+func (o *faultyOps) GetSessionIncludingDeleting(ctx context.Context, sessionID string, now int64) (v store.Session, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.GetSessionIncludingDeleting(ctx, sessionID, now); return err })
+	return
+}
+
+func (o *faultyOps) DeletedSessionOwner(ctx context.Context, id string) (owner string, err error) {
+	err = o.read(ctx, func(x store.Ops) error { owner, err = x.DeletedSessionOwner(ctx, id); return err })
+	return owner, err
+}
+
+func (o *faultyOps) PruneDeletedSessions(ctx context.Context, before int64, limit int) (n int, err error) {
+	err = o.write(ctx, func(x store.Ops) error { n, err = x.PruneDeletedSessions(ctx, before, limit); return err })
+	return n, err
+}
+
+func (o *faultyOps) UserTranscriptBytes(ctx context.Context, userID string) (v int64, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.UserTranscriptBytes(ctx, userID); return err })
+	return
 }
 
 func (o *faultyOps) InterruptSession(ctx context.Context, sessionID string, at int64) (s store.Session, l store.Lease, changed bool, err error) {
@@ -264,6 +279,11 @@ func (o *faultyOps) SetSessionTitle(ctx context.Context, sessionID, title string
 	return o.write(ctx, func(x store.Ops) error { return x.SetSessionTitle(ctx, sessionID, title) })
 }
 
-func (o *faultyOps) CheckSessionDeletable(ctx context.Context, sessionID string, now int64) (err error) {
-	return o.read(ctx, func(x store.Ops) error { return x.CheckSessionDeletable(ctx, sessionID, now) })
+func (o *faultyOps) DeleteSession(ctx context.Context, sessionID string, now int64) error {
+	return o.write(ctx, func(x store.Ops) error { return x.DeleteSession(ctx, sessionID, now) })
+}
+
+func (o *faultyOps) TranscriptRepaired(ctx context.Context, f store.Fence) (v store.Session, repaired bool, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, repaired, err = x.TranscriptRepaired(ctx, f); return err })
+	return v, repaired, err
 }

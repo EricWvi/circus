@@ -27,9 +27,9 @@
 // events of PublishEvents go to Bus.Ephemeral and never reach the store.
 // Workers may not publish the kinds only the control plane records
 // (store.ControlPlaneOnlyKind), nor durable events of an ephemeral-only kind
-// (store.EphemeralOnlyKind). A stop by the transcript quota records its
-// view event with AppendStopEvent, the helper StopSession uses too, in the
-// transaction of the stop. The call router registers a session call's
+// (store.EphemeralOnlyKind). A transcript quota refusal records the
+// read-only transition and pending question expiry in one transaction.
+// The call router registers a session call's
 // background job with its session when the result reports one (or, for a
 // call settled lost without its result, at the loss, at a late result, or
 // from the job's events), only for calls admitted under the session's
@@ -78,7 +78,7 @@
 // clears, announced the same way ("0"), when the lease is bound to a live
 // connection again (ResumeLeases, AcquireLease, an evaluation that finds it
 // bound to one) and when it ends for any reason (unbind: release, expiry,
-// revocation, a boot change, a takeover, a stopped session's release); a
+// revocation, a boot change, a takeover, release of a read-only or deleting session); a
 // later close of the boot's last connection moves it. A lease this process
 // has seen no connection of its holder's boot close for (after a restart,
 // before the boot reconnects) is not marked: unknown reads 0, and
@@ -225,7 +225,7 @@
 // interrupt level); reasons stay pending until the holder acts (TakeInputs
 // clears INPUT and APPROVAL, GetSessionState with jobs clears JOB,
 // ReportTurn ENDED clears INTERRUPT, a delivered Lease reply clears what it
-// carries: JOB, INTERRUPT and STOP; otherwise STOP stays until the lease
+// carries: JOB, INTERRUPT and RELEASE; otherwise RELEASE stays until the lease
 // ends) and are re-sent after Attach, after each successful ResumeLeases
 // outcome and after a delivered Lease reply. The first resumption after a
 // restart (a resumption of a lease this process has not bound itself,
@@ -234,6 +234,21 @@
 // its outbox for its Attach. A reason raised by a Wake the operation did
 // not see survives the operation's clearing (each reason carries the Wake
 // generation that set it).
+//
+// # Transcript quotas and deletion
+//
+// The entry and session caps are enforced on append. The user cap gates
+// offers and TakeInputs. STORAGE_FULL during a turn defers the holder's
+// release until the turn ends, with further inputs left pending.
+// STORAGE_FULL keeps later work queued until transcript removal frees space.
+//
+// Deletion is recorded before the Web RPC returns. The bus ends watchers
+// and the scheduler nudges the holder to release. A pass started after
+// each lease expiry sweep requests job stops from online devices and removes
+// session rows in chunks once leases and non-terminal calls are gone. It
+// then removes empty projects. The deletion marker
+// is durable, so a later process continues unfinished removal. Completing
+// a session's removal re-evaluates the owner's queued sessions.
 //
 // # Logging
 //
@@ -245,7 +260,7 @@
 // ResumeLeases call, refused and failed ones included: result ok, rejected
 // or failed, and counts per outcome); "turn started" and "turn ended" (a
 // duplicate report logs nothing); "transcript repaired" (only when the
-// session was broken); "session stopped" (reason transcript_full); "queue
+// session was broken); "session became read-only" (reason transcript_full); "queue
 // reason changed" (the KIND_QUEUE name); "idle release requested" (a
 // ReleaseIdle queued for a holder); "worker disconnect marked" and
 // "worker disconnect cleared" (only on a change); "worker attached",
@@ -263,16 +278,16 @@
 // end: released (the holder's ReleaseLease; a repeated release ended
 // nothing and logs nothing), expired (the sweep, an evaluation's settle, or
 // an acquisition that replaced an expired lease), taken_over (the live
-// holder's own fresh acquisition took a new epoch), stopped and broken (a
-// fresh acquisition by the holder of a stopped or broken session released
-// it), boot_changed (a newer boot of the worker released it),
-// recovered (RecoverSession). A
+// holder's own fresh acquisition took a new epoch), broken (a fresh
+// acquisition by the holder of a broken session released it),
+// boot_changed (a newer boot of the worker released it) and recovered
+// (RecoverSession). A fresh acquisition by a read-only or deleting holder
+// also logs released. A
 // binding the scheduler only infers is gone (an evaluation that finds no
 // live lease or another holder, a deleted session, an acquisition or
 // resumption replacing a different tracked holder) is a debug "lease
 // binding dropped" with a cause, never a second "lease ended". A lease row
-// deleted with its session (an expired, unswept lease of a stopped
-// session) is reported by no store call and logs no "lease ended".
+// deleted with its session (an expired, unswept lease) is reported by no store call and logs no "lease ended".
 //
 // At debug, the high-frequency events: "offer queued" and "offer
 // withdrawn" (the scheduler's decision, with the connection's load and a
@@ -435,7 +450,7 @@
 //   - goroutines: the scheduler, the upkeep loop and the provider report
 //     writer, one hint sender per
 //     attached connection, at most 4 job-stop calls after a
-//     transcript-quota stop, and one per open read operation (at most 64
+//     transcript quota refusal, and one per open read operation (at most 64
 //     per connection, all but ReadConcurrency waiting for a permit or a
 //     send).
 //

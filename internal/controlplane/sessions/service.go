@@ -98,9 +98,13 @@ type Config struct {
 	// times its upkeep with.
 	Clock  clock.Clock
 	Logger *slog.Logger
-	// StopJobs stops a session's device jobs after the transcript quota
-	// stopped the session (calls.Service.StopSessionJobs). Optional.
+	// StopJobs asks devices to stop jobs when a session is read-only or deleting.
 	StopJobs func(ctx context.Context, userID, sessionID string) error
+	// SnapshotsRemoved wakes the device snapshot removal scan.
+	SnapshotsRemoved func()
+	// RemoveProject removes the project rows and ledger files when workspace
+	// removal has finished. A nil callback removes only store rows.
+	RemoveProject func(ctx context.Context, p store.Project, now int64) error
 	// Online reports which of the user's devices have a live daemon link,
 	// for ListDevices. Optional: nil reports every device offline.
 	Online func(ctx context.Context, userID string) (map[string]bool, error)
@@ -130,19 +134,21 @@ type Config struct {
 // onto attached workers. It implements Waker. Create it with New, call Start
 // once before serving connections, and Close at shutdown.
 type Service struct {
-	cfg   Config
-	clk   clock.Clock
-	log   *slog.Logger
-	quota store.TranscriptQuota
-	nonce string
-	seq   atomic.Uint64
+	cfg          Config
+	clk          clock.Clock
+	log          *slog.Logger
+	quota        store.TranscriptQuota
+	maxUserBytes int64
+	nonce        string
+	seq          atomic.Uint64
 	// rounds counts upkeep rounds, each ending with the next alarm armed.
 	rounds atomic.Uint64
 	reads  chan struct{}
-	// jobStops bounds the concurrent StopJobs calls after a transcript
-	// quota stop (maxJobStopCalls); jobs joins them at Close.
+
+	// A deletion pass can wait on device links and chunked store writes.
+	// Keep only one in flight so lease upkeep can still extend leases.
+	deleting chan struct{}
 	jobStops chan struct{}
-	jobs     sync.WaitGroup
 
 	mu sync.Mutex
 	// pend holds the log records of the current s.mu critical section,
@@ -249,7 +255,6 @@ func New(cfg Config) (*Service, error) {
 	q := store.TranscriptQuota{
 		MaxEntryBytes:   int64(min(cfg.MaxMessageBytes-64<<10, store.MaxTranscriptEntryBytes)),
 		MaxSessionBytes: store.DefaultMaxTranscriptBytes,
-		MaxUserBytes:    store.DefaultMaxUserTranscriptBytes,
 	}
 	if q.MaxEntryBytes < 1 {
 		return nil, errors.New("sessions: message limit too small")
@@ -257,15 +262,16 @@ func New(cfg Config) (*Service, error) {
 	if cfg.MaxSessionTranscriptBytes > 0 {
 		q.MaxSessionBytes = cfg.MaxSessionTranscriptBytes
 	}
-	if cfg.MaxUserTranscriptBytes > 0 {
-		q.MaxUserBytes = cfg.MaxUserTranscriptBytes
+	if cfg.MaxUserTranscriptBytes == 0 {
+		cfg.MaxUserTranscriptBytes = store.DefaultMaxUserTranscriptBytes
 	}
 	return &Service{
-		cfg: cfg, clk: cfg.Clock, log: cfg.Logger, quota: q,
+		cfg: cfg, clk: cfg.Clock, log: cfg.Logger, quota: q, maxUserBytes: cfg.MaxUserTranscriptBytes,
 		dbg:          cfg.Logger.Enabled(context.Background(), slog.LevelDebug),
 		nonce:        uuid.NewString()[:8],
 		reads:        make(chan struct{}, ReadConcurrency),
-		jobStops:     make(chan struct{}, maxJobStopCalls),
+		deleting:     make(chan struct{}, 1),
+		jobStops:     make(chan struct{}, 4),
 		conns:        make(map[string]*Conn),
 		entries:      make(map[string]*entry),
 		reports:      newReportWriter(),
@@ -342,7 +348,7 @@ func (s *Service) Close(ctx context.Context) error {
 	}
 	stop()
 	joined := make(chan struct{})
-	go func() { s.loops.Wait(); s.jobs.Wait(); close(joined) }()
+	go func() { s.loops.Wait(); close(joined) }()
 	select {
 	case <-joined:
 		return nil
