@@ -306,7 +306,8 @@ function MachineCard({
     <li data-machine-card aria-labelledby={nameId} className="flex min-w-0 flex-col border">
       <div className="flex min-w-0 flex-col gap-1.5 px-4 pt-3 pb-2 sm:flex-row sm:items-center sm:gap-3">
         <p className="flex min-w-0 flex-1 items-baseline gap-x-3">
-          <span id={nameId} className="truncate text-sm font-medium">
+          {/* As tall as the update button (h-6), so the row keeps its height as the button comes and goes. */}
+          <span id={nameId} className="truncate text-sm leading-6 font-medium">
             {machine.name}
           </span>
           {platform && <span className="shrink-0 text-xs text-muted-foreground">{platform}</span>}
