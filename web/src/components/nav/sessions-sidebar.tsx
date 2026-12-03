@@ -238,7 +238,7 @@ function ProjectGroup({
               <SidebarMenuSubItem>
                 <SidebarMenuSubButton asChild className={`h-8 text-muted-foreground ${rowStates}`}>
                   <Link to={projectPath(project.projectId)} onClick={() => isMobile && setOpenMobile(false)}>
-                    <span className="min-w-0 flex-1 truncate">{t("sidebar.allSessions", { n: sessions.length })}</span>
+                    <span className="min-w-0 flex-1 truncate">{t("sidebar.allSessions")}</span>
                   </Link>
                 </SidebarMenuSubButton>
               </SidebarMenuSubItem>

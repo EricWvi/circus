@@ -78,11 +78,11 @@ describe("a project's sessions in the sidebar", () => {
       .sort((a, b) => b.lastActivityAtUnixMs - a.lastActivityAtUnixMs)
     expect(circus.length).toBe(17)
     expect(sessionLinks("circus")).toEqual(circus.slice(0, 10).map((s) => `/p/circus/s/${s.sessionId}`))
-    const all = screen.getByRole("link", { name: "All 17 sessions" })
+    const all = screen.getByRole("link", { name: "All sessions" })
     expect(all.getAttribute("href")).toBe("/p/circus")
     // A project with fewer has no such row.
     expect(sessionLinks("palace")).toHaveLength(2)
-    expect(screen.getAllByRole("link", { name: /^All \d+ sessions$/ })).toHaveLength(1)
+    expect(screen.getAllByRole("link", { name: "All sessions" })).toHaveLength(1)
   })
 
   it("show the open session after the ten when it isn't among them, marked current", async () => {
@@ -101,7 +101,7 @@ describe("a project's sessions in the sidebar", () => {
     expect(current.getAttribute("aria-current")).toBe("page")
     // Then the link to all of them.
     const items = Array.from(current.closest("ul")!.children)
-    expect(items.at(-1)!.textContent).toBe("All 18 sessions")
+    expect(items.at(-1)!.textContent).toBe("All sessions")
     expect(items.at(-2)!.contains(current)).toBe(true)
   })
 
@@ -119,7 +119,7 @@ describe("a project's sessions in the sidebar", () => {
     const state = seedState()
     addManySessionsDemo(state)
     await renderSidebar(state)
-    expect(screen.getByRole("link", { name: "全部 18 个会话" }).getAttribute("href")).toBe("/p/circus")
+    expect(screen.getByRole("link", { name: "全部会话" }).getAttribute("href")).toBe("/p/circus")
   })
 })
 

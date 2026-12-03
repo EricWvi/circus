@@ -194,7 +194,7 @@ export const zhCN = {
     projects: "项目",
     projectsLoadFailed: "无法加载项目",
     noActiveSessions: "没有活动会话",
-    allSessions: "全部 {{n}} 个会话",
+    allSessions: "全部会话",
     expandProject: "展开 {{name}}",
     collapseProject: "收起 {{name}}",
     sections: "模块",

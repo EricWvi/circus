@@ -191,7 +191,7 @@ export const en = {
     projects: "Projects",
     projectsLoadFailed: "Couldn't load projects",
     noActiveSessions: "No active sessions",
-    allSessions: "All {{n}} sessions",
+    allSessions: "All sessions",
     expandProject: "Expand {{name}}",
     collapseProject: "Collapse {{name}}",
     sections: "Sections",
