@@ -1031,7 +1031,7 @@ func TestEncodedBytes(t *testing.T) {
 	for c := range 128 {
 		all = append(all, byte(c))
 	}
-	for _, s := range []string{"", "plain", string(all), "中文 \"\\\x00\x1f\x7f", strings.Repeat("\x01", 100)} {
+	for _, s := range []string{"", "plain", string(all), "中文\u2028\"\\\x00\x1f\x7f", strings.Repeat("\x01", 100)} {
 		encoded, err := protojson.Marshal(wrapperspb.String(s))
 		check(t, err)
 		if got := EncodedBytes([]byte(s)); got != len(encoded) {

@@ -444,7 +444,7 @@ func foldCollisions(ref reference, changes []change) []Problem {
 // checkContent is checkDecision without the number and the path, which
 // a changeset's validation checks itself.
 func (v *validation) checkContent(p string, d Decision) {
-	if d.Title == "" || len(d.Title) > store.MaxLedgerTitleBytes || !utf8.ValidString(d.Title) || strings.ContainsAny(d.Title, "\r\n\u0085  ") || strings.ContainsFunc(d.Title, invalidTitleControl) {
+	if d.Title == "" || len(d.Title) > store.MaxLedgerTitleBytes || !utf8.ValidString(d.Title) || strings.ContainsAny(d.Title, "\r\n\u0085\u2028\u2029") || strings.ContainsFunc(d.Title, invalidTitleControl) {
 		v.add(p, "title must be a nonempty, single UTF-8 line of at most 512 bytes without control characters")
 	}
 	if !utf8.Valid(d.Body) {
