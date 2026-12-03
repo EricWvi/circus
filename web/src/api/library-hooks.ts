@@ -64,8 +64,12 @@ function editCachedItems(queryClient: QueryClient, edit: (items: LibraryItem[]) 
   )
 }
 
-/** One item; a folder's view reads its name, size and file count here. */
-export function useLibraryItem(itemId: string, { enabled = true }: { enabled?: boolean } = {}) {
+/**
+ * One item; a folder's view reads its name, size and file count here, and
+ * a reference in a message its kind (`staleTime`: how long a read is kept
+ * without reading it again).
+ */
+export function useLibraryItem(itemId: string, { enabled = true, staleTime = 0 }: { enabled?: boolean; staleTime?: number } = {}) {
   const client = useClient()
   return useQuery({
     queryKey: queryKeys.libraryItem(itemId),
@@ -73,6 +77,30 @@ export function useLibraryItem(itemId: string, { enabled = true }: { enabled?: b
     // A missing item stays missing.
     retry: false,
     enabled,
+    staleTime,
+  })
+}
+
+/**
+ * The session an item's agent upload came from: null once it is known to
+ * be gone (deleted, or not the user's any more).
+ */
+export function useSourceSession(sessionId: string) {
+  const client = useClient()
+  return useQuery({
+    queryKey: ["library", "source-session", sessionId],
+    queryFn: async () => {
+      try {
+        const session = await client.sessions.getSession({ sessionId })
+        return { sessionId, projectId: session.projectId, title: session.title }
+      } catch (error) {
+        if (isApiError(error, "not_found")) return null
+        throw error
+      }
+    },
+    enabled: sessionId !== "",
+    retry: false,
+    staleTime: 60_000,
   })
 }
 

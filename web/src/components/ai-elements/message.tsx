@@ -11,7 +11,9 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { MessageLink } from "@/components/library/message-link";
 import { useStreamdownTranslations } from "@/i18n/streamdown";
+import { messageRehypePlugins } from "@/lib/message-markdown";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
@@ -327,6 +329,11 @@ export const MessageBranchPage = ({
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
 const streamdownPlugins = { cjk, code, math, mermaid };
+// Library references show as chips; other circus links as text.
+const messageComponents = { a: MessageLink };
+const rehypePlugins = messageRehypePlugins as unknown as NonNullable<
+  MessageResponseProps["rehypePlugins"]
+>;
 
 export const MessageResponse = memo(
   ({ className, ...props }: MessageResponseProps) => {
@@ -339,6 +346,8 @@ export const MessageResponse = memo(
         )}
         plugins={streamdownPlugins}
         translations={translations}
+        components={messageComponents}
+        rehypePlugins={rehypePlugins}
         {...props}
       />
     );

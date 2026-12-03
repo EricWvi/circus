@@ -17,11 +17,13 @@ const SHOWN_PROBLEMS = 3
 /**
  * The tab's uploads that are under way or failed, one row each (a file,
  * or a folder with all its files): progress in bytes, cancel, and retry
- * for a failed one. Shown only while there are any.
+ * for a failed one. Shown only while there are any. Attachments being
+ * uploaded from a composer show there, not here.
  */
 export function UploadsPanel() {
   const { t } = useTranslation()
-  const views = useUploadViews()
+  // A composer's uploads show as its attachments.
+  const views = useUploadViews().filter((v) => v.origin === "library")
   if (views.length === 0) return null
   const running = views.some((v) => v.state !== "failed" && v.state !== "rejected")
   return (

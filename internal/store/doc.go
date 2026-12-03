@@ -23,7 +23,7 @@
 //     ErrFenced. No driver type or SQL dialect crosses the interface.
 //
 // Sessions (SessionOps) add leases with a monotonic epoch, bound to one
-// connection: every worker operation carries a Fence checked in its own
+// connection. Worker session operations carry a Fence checked in their
 // transaction, and every session table and string has a bound the store
 // enforces. The sessions table stores archived_at and unarchived_at as Unix
 // milliseconds, with zero for an unarchived session or one that has never
@@ -48,7 +48,14 @@
 // and transcript charges atomically. Session deletion
 // and recovery from corrupt packs release the reference.
 //
-// Identities are per machine × role: a device (daemon role) and
+// LibraryOps owns the per-user item metadata, upload reservations, and
+// reference-counted objects. Worker requests fence on the current session
+// lease. Link uploads share the browser's quota and object references, and
+// bind their reservations to the creating session and epoch. Publishing a
+// link upload records its session ID on the item, where it remains after
+// session deletion.
+//
+// // Identities are per machine × role: a device (daemon role) and
 // a worker are separate identities in tables of the same shape, both linked to
 // the machine they run on by MachineID, each with its own credentials, so one
 // role can be revoked without the other.

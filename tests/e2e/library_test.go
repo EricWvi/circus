@@ -5,6 +5,8 @@ package e2e
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -179,13 +181,15 @@ func TestLibrary(t *testing.T) {
 		must(t, err)
 		entries := root.Msg.GetEntries()
 		if len(entries) != 2 || entries[0].GetPath() != "dir" || !entries[0].GetDirectory() ||
-			entries[0].GetFileCount() != 1 || entries[0].GetSizeBytes() != int64(len(text)) || entries[1].GetPath() != "zero" {
+			entries[0].GetFileCount() != 1 || entries[0].GetSizeBytes() != int64(len(text)) || entries[1].GetPath() != "zero" || entries[0].GetSha256() != "" ||
+			entries[1].GetSha256() != fmt.Sprintf("%x", sha256.Sum256(nil)) {
 			t.Fatalf("root entries = %v", entries)
 		}
 		sub, err := b.api.ListFolderEntries(ctx, connect.NewRequest(&pb.ListFolderEntriesRequest{ItemId: folder.GetItemId(), Directory: "dir"}))
 		must(t, err)
 		if len(sub.Msg.GetEntries()) != 1 || sub.Msg.GetEntries()[0].GetName() != "note.txt" ||
-			sub.Msg.GetEntries()[0].GetPath() != "dir/note.txt" {
+			sub.Msg.GetEntries()[0].GetPath() != "dir/note.txt" ||
+			sub.Msg.GetEntries()[0].GetSha256() != fmt.Sprintf("%x", sha256.Sum256([]byte(text))) {
 			t.Fatalf("nested entries = %v", sub.Msg)
 		}
 		fileURL := "/items/" + file.GetItemId()

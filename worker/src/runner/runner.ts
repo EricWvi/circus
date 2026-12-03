@@ -16,6 +16,11 @@ import {
   type PatchSessionState_BackgroundTask, type ReportTurn_Persisted, type SessionReply_Inputs_Input, type SessionReply_Lease,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
+import type { LibraryLink } from "../link/index.js";
+import { LibraryClient } from "../library/client.js";
+import { READ_TOOLS, UPLOAD_TOOL, errorText } from "../library/contract.js";
+import { LibraryTools, libraryPrompt } from "../library/index.js";
+import { uploadSubject } from "../library/upload-approval.js";
 import type { Logger } from "../log.js";
 import type { CliProcessesPort } from "../process.js";
 import {
@@ -52,6 +57,7 @@ export interface RunnerDeps {
   loadSlots: Semaphore;
   log: Logger;
   query: QueryFactory;
+  libraryLink?: LibraryLink;
   processes: CliProcessesPort;
   /**
    * The agent's executable when it is installed at this worker's version
@@ -186,6 +192,8 @@ class Turn {
 }
 
 interface Generation {
+  libraryAbort: AbortController;
+  library: LibraryTools;
   query: Query;
   prompt: PushQueue;
   closing: boolean;
@@ -279,6 +287,7 @@ export class SessionRunner {
   #initial?: Pick<SessionReply_Lease, "state" | "recovery">;
 
   #cwd = "";
+  #libraryPreparation: "pending" | "ready" | "failed" = "pending";
   #gen?: Generation;
   #cli = 0;
   /** The closed query's CLI is confirming its exit: no new CLI starts before. */
@@ -328,6 +337,11 @@ export class SessionRunner {
   #toolUses = new ToolUses();
   #handledDenials = new Set<string>();
   #grants = new Map<string, true>();
+  /** Uploads need both the displayed request we made and a fresh grant on an approval input. */
+  #uploadRequests = new Map<string, { display: string; expires: number; granted: boolean; confirmed: boolean }>();
+  /** The permission hook and canUseTool can both run for the same upload. */
+  #uploadPreparationRetries = new Map<string, Promise<string | undefined> | undefined>();
+  #seenUploadGrants = new Map<string, bigint>();
   /**
    * Tool uses a grant allowed. An ask rule still sends such a call to
    * canUseTool after the hook allowed it; canUseTool then allows it too.
@@ -588,7 +602,9 @@ export class SessionRunner {
     this.#cwd = cwd;
     this.#interruptLevel = state?.interruptTurnNo ?? 0n;
     for (const grant of state?.grants ?? []) {
-      if (grant.device === this.#device) this.#rememberGrant(grant.tool, grant.matchKey);
+      if (grant.device !== this.#device) continue;
+      if (grant.tool === UPLOAD_TOOL) this.#observeUploadGrant(grant.matchKey, grant.expiresAtUnixMs, false);
+      else this.#rememberGrant(grant.tool, grant.matchKey);
     }
     if (recovery?.calls.length) {
       this.#log.error("recovery lists device calls for a local session; ignoring them", {
@@ -602,7 +618,32 @@ export class SessionRunner {
       this.#notes.push({ kind: "lost_bgtask", text: lostTaskText(task.taskId, task.toolUseId, task.description), task });
       this.#owedLost.add(task.taskId);
     }
+    void this.#prepareLibraryDevice(this.#abort.signal);
     this.#kickInputs();
+  }
+
+  async #prepareLibraryDevice(signal: AbortSignal, { retryOnLimit = true } = {}): Promise<string | undefined> {
+    const link = this.deps.libraryLink;
+    if (!link || signal.aborted) return;
+    const client = new LibraryClient(link, this.sessionId, this.epoch, signal);
+    try {
+      await client.prepareDevice({ retryOnLimit });
+      this.#libraryPreparation = "ready";
+    } catch (error) {
+      // Parallel retries may finish in either order. A successful prepare
+      // established the workspace for the lease.
+      if (signal.aborted || this.#libraryPreparation === "ready") return;
+      this.#libraryPreparation = "failed";
+      const detail = errorText(error);
+      this.#log.warn("could not prepare the Library workspace on the session device", {
+        session_id: this.sessionId, error: detail.slice(0, 512),
+      });
+      return `The device could not prepare the Library workspace. ${detail}`;
+    }
+  }
+
+  #retryLibraryPreparation(signal: AbortSignal): Promise<string | undefined> | undefined {
+    if (this.#libraryPreparation === "failed") return this.#prepareLibraryDevice(signal, { retryOnLimit: false });
   }
 
   /**
@@ -767,14 +808,30 @@ export class SessionRunner {
     });
     const prompt = new PushQueue();
     const mode = (this.#config?.permissionMode || "auto") as PermissionMode;
-    const hook: HookCallback = (input, _toolUseId, { signal }) => this.#preToolUse(input, signal);
     const published = new PublishedToolUses(undefined, this.deps.publishWaitMs);
+    const libraryAbort = new AbortController();
+    const library = new LibraryTools(this.deps.libraryLink, this.sessionId, this.epoch,
+      AbortSignal.any([libraryAbort.signal, this.#abort.signal]), (signal) => this.#retryLibraryPreparation(signal));
+    const hook: HookCallback = (input, _toolUseId, { signal }) => this.#preToolUse(input, signal);
+    const uploadHook: HookCallback = async (input, _toolUseId, { signal }) => {
+      if (input.hook_event_name !== "PreToolUse" || input.tool_name !== UPLOAD_TOOL) return {};
+      const decision = await this.#authorizeUpload(library, published, input.tool_input, input.tool_use_id, input.agent_id ?? "", signal);
+      return { hookSpecificOutput: {
+        hookEventName: "PreToolUse", permissionDecision: decision.behavior, permissionDecisionReason: decision.message,
+      } };
+    };
     const canUseTool: CanUseTool = (tool, input, { toolUseID, agentID, decisionReason, signal }) =>
-      this.#canUseTool(published, tool, input, toolUseID, agentID ?? "", decisionReason, signal);
+      tool === UPLOAD_TOOL
+        ? this.#authorizeUpload(library, published, input, toolUseID, agentID ?? "", signal).then((decision) =>
+          decision.behavior === "allow" ? { behavior: "allow", updatedInput: input } : decision)
+        : this.#canUseTool(published, tool, input, toolUseID, agentID ?? "", decisionReason, signal);
     const options: Options = {
       cwd: this.#cwd,
       settingSources: ["user", "project", "local"],
-      systemPrompt: { type: "preset", preset: "claude_code", ...(this.#ledgerPath ? { append: ledgerPrompt(this.#ledgerPath) } : {}) },
+      systemPrompt: { type: "preset", preset: "claude_code", append: this.#ledgerPath
+        ? ledgerPrompt(this.#ledgerPath) + "\n\n" + libraryPrompt : libraryPrompt },
+      mcpServers: { circus: library.server },
+      allowedTools: READ_TOOLS,
       permissionMode: mode,
       ...(mode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
       // The session's model, one its provider offers (a model id or an alias
@@ -786,7 +843,10 @@ export class SessionRunner {
       ...(this.#hasTranscript ? { resume: this.#claudeSessionId } : { sessionId: this.#claudeSessionId }),
       sessionStore: this.#store,
       sessionStoreFlush: "eager",
-      hooks: { PreToolUse: [{ hooks: [hook] }] },
+      hooks: { PreToolUse: [
+        { hooks: [hook] },
+        { matcher: UPLOAD_TOOL, hooks: [uploadHook], onFailure: "block" },
+      ] },
       // With canUseTool, a call the permission mode asks about reaches the
       // worker instead of being denied, and AskUserQuestion is available.
       canUseTool,
@@ -802,7 +862,7 @@ export class SessionRunner {
       (taskId, toolUseId, output) => this.#publisher.add(Kind.BGTASK_OUTPUT, bgtaskOutputPayload(taskId, toolUseId, output), true),
       this.#log, this.sessionId, this.deps.taskOutputIntervalMs);
     const gen: Generation = {
-      query, prompt, closing: false, cli: ++this.#cli, selectedModel: model, effort: isEffortLevel(effort) ? effort : "", modelEchoes: new Map(), inputTail: Promise.resolve(), selectionRevision: { model: 0, effort: 0 }, published, poller,
+      query, prompt, libraryAbort, library, closing: false, cli: ++this.#cli, selectedModel: model, effort: isEffortLevel(effort) ? effort : "", modelEchoes: new Map(), inputTail: Promise.resolve(), selectionRevision: { model: 0, effort: 0 }, published, poller,
       contextMessages: new Set(), contextIssued: 0, contextPublished: 0, contextWindowTicket: 0, contextReads: 0,
       offered,
     };
@@ -913,6 +973,7 @@ export class SessionRunner {
     }
     gen.prompt.end();
     gen.closing = true;
+    gen.libraryAbort.abort();
     try {
       gen.query.close();
     } catch (error) {
@@ -1359,7 +1420,7 @@ export class SessionRunner {
     for (const denial of Array.isArray(result.permission_denials) ? result.permission_denials as Array<Record<string, unknown>> : []) {
       const toolUseId = typeof denial.tool_use_id === "string" ? denial.tool_use_id : "";
       const tool = typeof denial.tool_name === "string" ? denial.tool_name : "";
-      if (!toolUseId || !tool || tool === QUESTION_TOOL || this.#handledDenials.has(toolUseId)) continue;
+      if (!toolUseId || !tool || tool === QUESTION_TOOL || tool === UPLOAD_TOOL || this.#handledDenials.has(toolUseId)) continue;
       this.#trackDenial(toolUseId);
       this.#toolUses.remember(toolUseId, { tool, input: denial.tool_input, agentId: this.#toolUses.get(toolUseId)?.agentId ?? "" });
       await this.#requestApproval(toolUseId, tool, undefined);
@@ -1462,6 +1523,7 @@ export class SessionRunner {
   async #interrupt(): Promise<void> {
     const gen = this.#gen;
     if (!gen) return;
+    gen.library.interrupt();
     try {
       await withTimeout(gen.query.interrupt(), this.#abortGraceMs);
     } catch (error) {
@@ -1844,6 +1906,7 @@ export class SessionRunner {
   // ---- Approvals ----
 
   #rememberGrant(tool: string, matchKey: string): void {
+    if (tool === UPLOAD_TOOL) return;
     const key = `${tool}\n${matchKey}`;
     this.#grants.delete(key);
     this.#grants.set(key, true);
@@ -1866,12 +1929,14 @@ export class SessionRunner {
       return;
     }
     for (const grant of state?.grants ?? []) {
-      if (grant.device === this.#device) this.#rememberGrant(grant.tool, grant.matchKey);
+      if (grant.device !== this.#device) continue;
+      if (grant.tool === UPLOAD_TOOL) this.#observeUploadGrant(grant.matchKey, grant.expiresAtUnixMs, true);
+      else this.#rememberGrant(grant.tool, grant.matchKey);
     }
   }
 
   async #preToolUse(input: Parameters<HookCallback>[0], signal: AbortSignal): Promise<HookJSONOutput> {
-    if (input.hook_event_name !== "PreToolUse") return {};
+    if (input.hook_event_name !== "PreToolUse" || input.tool_name === UPLOAD_TOOL) return {};
     const agentId = input.agent_id ?? "";
     this.#toolUses.remember(input.tool_use_id, { tool: input.tool_name, input: input.tool_input, agentId });
     // The session is ending (its CLI may still run while it closes, or
@@ -1880,7 +1945,8 @@ export class SessionRunner {
     if (this.#ending) {
       return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "The session is ending." } };
     }
-    if (!(await this.#consumeGrant(input.tool_name, input.tool_input, input.tool_use_id, signal))) return {};
+    const subject = approvalSubject(input.tool_name, input.tool_input, this.#cwd);
+    if (!subject || !(await this.#consumeGrant(subject, input.tool_use_id, signal))) return {};
     return {
       hookSpecificOutput: {
         hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "The user approved this call once.",
@@ -1893,14 +1959,17 @@ export class SessionRunner {
    * it; true when the call may run. A tool use that consumed one already
    * stays allowed.
    */
-  async #consumeGrant(tool: string, toolInput: unknown, toolUseId: string, signal: AbortSignal): Promise<boolean> {
-    const subject = approvalSubject(tool, toolInput, this.#cwd);
-    if (!subject) return false;
+  async #consumeGrant(subject: ApprovalSubject, toolUseId: string, signal: AbortSignal): Promise<boolean> {
     const key = `${subject.tool}\n${subject.matchKey}`;
     // Allowed already, for the same tool and input (another hook may have
     // rewritten the input since).
-    if (this.#granted.has(toolUseId)) return this.#granted.get(toolUseId) === key;
-    if (this.#broken || !this.#grants.has(key)) return false;
+    const approval = subject.tool === UPLOAD_TOOL ? `${key}\n${subject.display}` : key;
+    if (this.#granted.has(toolUseId)) return this.#granted.get(toolUseId) === approval;
+    const pending = this.#uploadRequests.get(subject.matchKey);
+    const eligible = subject.tool === UPLOAD_TOOL
+      ? pending?.granted && pending.confirmed && pending.expires > Date.now() && pending.display === subject.display
+      : this.#grants.has(key);
+    if (this.#broken || !eligible || signal.aborted) return false;
     try {
       const reply = await this.ops.call({
         case: "consumeGrant",
@@ -1909,8 +1978,9 @@ export class SessionRunner {
         }),
       }, { budgetMs: this.deps.grantBudgetMs ?? GRANT_BUDGET_MS });
       if (!reply.allowed || signal.aborted) return false;
-      this.#grants.delete(key);
-      this.#granted.set(toolUseId, key);
+      if (subject.tool === UPLOAD_TOOL) this.#uploadRequests.delete(subject.matchKey);
+      else this.#grants.delete(key);
+      this.#granted.set(toolUseId, approval);
       if (this.#granted.size > MAX_TRACKED) this.#granted.delete(this.#granted.keys().next().value!);
       return true;
     } catch (error) {
@@ -1925,7 +1995,7 @@ export class SessionRunner {
     const toolUseId = typeof message.tool_use_id === "string" ? message.tool_use_id : "";
     const tool = typeof message.tool_name === "string" ? message.tool_name : "";
     // A question is never a tool approval: canUseTool asks it, or it was refused.
-    if (!toolUseId || !tool || tool === QUESTION_TOOL || this.#handledDenials.has(toolUseId)) return;
+    if (!toolUseId || !tool || tool === QUESTION_TOOL || tool === UPLOAD_TOOL || this.#handledDenials.has(toolUseId)) return;
     this.#trackDenial(toolUseId);
     // Explicit deny rules and hooks decided on purpose; only the permission
     // mode (auto's classifier, dontAsk, ...) is asked about.
@@ -1952,7 +2022,8 @@ export class SessionRunner {
   async #canUseTool(published: PublishedToolUses, tool: string, input: Record<string, unknown>, toolUseId: string, agentId: string,
     decisionReason: string | undefined, signal: AbortSignal): Promise<PermissionResult> {
     if (this.#ending) return { behavior: "deny", message: denials.ending };
-    if (tool !== QUESTION_TOOL && await this.#consumeGrant(tool, input, toolUseId, signal)) {
+    const subject = tool === QUESTION_TOOL ? undefined : approvalSubject(tool, input, this.#cwd);
+    if (subject && await this.#consumeGrant(subject, toolUseId, signal)) {
       return { behavior: "allow", updatedInput: input };
     }
     // The turn's result lists this denial again (permission_denials): it
@@ -2017,11 +2088,82 @@ export class SessionRunner {
     }
   }
 
+  #observeUploadGrant(matchKey: string, expires: bigint, approvalInput: boolean) {
+    const fresh = expires > (this.#seenUploadGrants.get(matchKey) ?? 0n);
+    if (!fresh) return;
+    this.#seenUploadGrants.set(matchKey, expires);
+    if (this.#seenUploadGrants.size > MAX_TRACKED) this.#seenUploadGrants.delete(this.#seenUploadGrants.keys().next().value!);
+    const pending = this.#uploadRequests.get(matchKey);
+    if (approvalInput && pending && pending.expires > Date.now()) {
+      pending.granted = true;
+      pending.expires = Number(expires);
+    }
+  }
+
+  async #authorizeUpload(library: LibraryTools, published: PublishedToolUses, input: unknown, toolUseId: string, agentId: string,
+    signal: AbortSignal): Promise<{ behavior: "allow" | "deny"; message: string }> {
+    let notice: string | undefined;
+    const deny = (message: string) => ({ behavior: "deny" as const, message: notice ? `${message}\n\n${notice}` : message });
+    if (this.#ending || library.signal.aborted) return deny(denials.ending);
+    signal = library.callSignal(signal);
+    let plan;
+    try {
+      let retry = this.#uploadPreparationRetries.get(toolUseId);
+      if (!this.#uploadPreparationRetries.has(toolUseId)) {
+        retry = this.#retryLibraryPreparation(signal);
+        this.#uploadPreparationRetries.set(toolUseId, retry);
+        if (this.#uploadPreparationRetries.size > MAX_TRACKED) {
+          this.#uploadPreparationRetries.delete(this.#uploadPreparationRetries.keys().next().value!);
+        }
+      }
+      notice = await retry;
+      signal.throwIfAborted();
+      plan = await library.prepare(input, signal);
+    } catch (error) {
+      return deny(errorText(error));
+    }
+    const subject = uploadSubject(plan);
+    const approval = `${subject.tool}\n${subject.matchKey}\n${subject.display}`;
+    if (this.#ending || library.signal.aborted) return deny(denials.ending);
+    if (signal.aborted) return deny(denials.toolFailed);
+    if (this.#granted.get(toolUseId) === approval) return { behavior: "allow", message: "The user approved this upload once." };
+    if (await this.#consumeGrant(subject, toolUseId, signal)) {
+      if (signal.aborted || library.signal.aborted || this.#ending) return deny(denials.ending);
+      try {
+        library.permit(input, plan, notice);
+      } catch (error) {
+        this.#granted.delete(toolUseId);
+        return deny(errorText(error));
+      }
+      return { behavior: "allow", message: "The user approved this upload once." };
+    }
+    if (this.#handledDenials.has(toolUseId)) return deny(denials.toolSent);
+    this.#trackDenial(toolUseId);
+    try {
+      const waited = agentId ? "published" : await published.wait(toolUseId, signal);
+      if (waited === "cancelled" || signal.aborted || library.signal.aborted || this.#ending) return deny(denials.toolFailed);
+      const previous = this.#uploadRequests.get(subject.matchKey);
+      const pending = previous && previous.expires > Date.now() ? previous :
+        { display: subject.display, expires: Date.now() + 10 * 60_000, granted: false, confirmed: false };
+      this.#uploadRequests.set(subject.matchKey, pending);
+      if (this.#uploadRequests.size > MAX_TRACKED) this.#uploadRequests.delete(this.#uploadRequests.keys().next().value!);
+      const asked = await this.#requestApproval(toolUseId, UPLOAD_TOOL, "Library uploads require one-time user approval.", agentId, subject);
+      if (!asked && pending !== previous && this.#uploadRequests.get(subject.matchKey) === pending) {
+        this.#uploadRequests.delete(subject.matchKey);
+      }
+      return deny(asked ? `Upload denied pending user approval. ${denials.toolSent}` : denials.toolFailed);
+    } catch (error) {
+      this.#fatal(error);
+      return deny(denials.toolFailed);
+    }
+  }
+
   /** Requests a tool approval; false when none was requested. */
-  async #requestApproval(toolUseId: string, tool: string, reason: string | undefined, agentId?: string): Promise<boolean> {
+  async #requestApproval(toolUseId: string, tool: string, reason: string | undefined, agentId?: string,
+    prepared?: ApprovalSubject): Promise<boolean> {
     if (this.#broken) return false;
     const use = this.#toolUses.get(toolUseId);
-    const subject: ApprovalSubject | undefined = use ? approvalSubject(tool, use.input, this.#cwd) : undefined;
+    const subject = prepared ?? (use ? approvalSubject(tool, use.input, this.#cwd) : undefined);
     if (!subject) {
       this.#log.warn("denied tool use without a known input; no approval requested", { session_id: this.sessionId, tool: tool.slice(0, 256) });
       return false;
@@ -2032,13 +2174,18 @@ export class SessionRunner {
       // grant exists only once the user approves): what the CLI reported of
       // the call goes to the view first.
       await this.#publisher.flush();
-      await this.ops.call({
+      const reply = await this.ops.call({
         case: "requestApproval",
         value: create(RequestApprovalSchema, {
           toolUseId, agentId: agentId ?? use?.agentId ?? "", tool: subject.tool, device: this.#device,
           matchKey: subject.matchKey, display: subject.display, reason: why,
+          ...(prepared ? { kind: ApprovalKind.TOOL } : {}),
         }),
       });
+      if (prepared && !reply.deduplicated) {
+        const request = this.#uploadRequests.get(subject.matchKey);
+        if (request && request.display === subject.display) request.confirmed = true;
+      }
       return true;
     } catch (error) {
       if (error instanceof BrokenError) {

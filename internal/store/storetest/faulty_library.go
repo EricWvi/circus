@@ -2,8 +2,39 @@ package storetest
 
 import (
 	"context"
+
 	"github.com/EricWvi/circus/internal/store"
 )
+
+func (o *faultyOps) CheckLibraryLinkFence(ctx context.Context, f store.Fence, userID string) error {
+	return o.read(ctx, func(s store.Ops) error { return s.CheckLibraryLinkFence(ctx, f, userID) })
+}
+
+func (o *faultyOps) CreateLibraryLinkUpload(ctx context.Context, u store.LibraryLinkUpload, quota, now int64) error {
+	return o.write(ctx, func(s store.Ops) error { return s.CreateLibraryLinkUpload(ctx, u, quota, now) })
+}
+
+func (o *faultyOps) TouchLibraryLinkUpload(ctx context.Context, u store.LibraryLinkUpload, files []store.LibraryFileSpec, commit bool, now int64) error {
+	return o.write(ctx, func(s store.Ops) error { return s.TouchLibraryLinkUpload(ctx, u, files, commit, now) })
+}
+
+func (o *faultyOps) SetLibraryLinkUploadFile(ctx context.Context, u store.LibraryLinkUpload, path, hash string, size, now int64) error {
+	return o.write(ctx, func(s store.Ops) error { return s.SetLibraryLinkUploadFile(ctx, u, path, hash, size, now) })
+}
+
+func (o *faultyOps) CommitLibraryLinkUpload(ctx context.Context, u store.LibraryLinkUpload, itemID string, now int64) (v store.LibraryItem, err error) {
+	err = o.write(ctx, func(s store.Ops) error { v, err = s.CommitLibraryLinkUpload(ctx, u, itemID, now); return err })
+	return v, err
+}
+
+func (o *faultyOps) AbortLibraryLinkUpload(ctx context.Context, u store.LibraryLinkUpload, now int64) error {
+	return o.write(ctx, func(s store.Ops) error { return s.AbortLibraryLinkUpload(ctx, u, now) })
+}
+
+func (o *faultyOps) ReapLibraryLinkUpload(ctx context.Context, now int64, all bool) (id, userID string, err error) {
+	err = o.write(ctx, func(s store.Ops) error { id, userID, err = s.ReapLibraryLinkUpload(ctx, now, all); return err })
+	return id, userID, err
+}
 
 func (o *faultyOps) GetStorageUsage(ctx context.Context, userID string, now int64) (v store.StorageUsage, err error) {
 	err = o.read(ctx, func(s store.Ops) error { v, err = s.GetStorageUsage(ctx, userID, now); return err })
@@ -86,7 +117,10 @@ func (o *faultyOps) SetLibraryUploadFile(ctx context.Context, userID, id, path, 
 }
 
 func (o *faultyOps) CommitLibraryUpload(ctx context.Context, userID, id, itemID string, now int64) (v store.LibraryItem, err error) {
-	err = o.write(ctx, func(s store.Ops) error { v, err = s.CommitLibraryUpload(ctx, userID, id, itemID, now); return err })
+	err = o.write(ctx, func(s store.Ops) error {
+		v, err = s.CommitLibraryUpload(ctx, userID, id, itemID, now)
+		return err
+	})
 	return v, err
 }
 

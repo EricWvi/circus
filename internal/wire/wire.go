@@ -187,6 +187,7 @@ type Stats struct {
 // per-fragment chunks so every written fragment frees its memory. charged is
 // the part still reserved from the shared send pool.
 type outbound struct {
+	written       chan struct{} // non-nil for Library traffic
 	data          []byte
 	chunks        [][]byte
 	size, charged int
@@ -200,6 +201,7 @@ type outbound struct {
 type inbound struct {
 	message proto.Message
 	charge  charge
+	refusal *LibraryReceiveLimit
 }
 
 // A charge records where admission came from; n is also the decoded cost that
@@ -232,19 +234,21 @@ type Link struct {
 	done, wake, notify, space, changed chan struct{}
 	// stopDrain (closed once by Close) ends expireDrain; drainDone is non-nil
 	// while a graceful drain deadline runs. Guarded by mu.
-	stopDrain, drainDone         chan struct{}
-	closeOnce                    sync.Once
-	testAdmitted                 func() // test hook between admission and acceptance
-	mu                           sync.Mutex
-	err                          error
-	closing                      bool
-	queue                        []*outbound
-	received                     []inbound
-	stats                        Stats
-	lastRead, reassemblyDeadline time.Time
-	heartbeat                    bool
-	order                        uint64
-	wg                           sync.WaitGroup
+	stopDrain, drainDone                                       chan struct{}
+	closeOnce                                                  sync.Once
+	testAdmitted                                               func() // test hook between admission and acceptance
+	mu                                                         sync.Mutex
+	err                                                        error
+	closing                                                    bool
+	queue                                                      []*outbound
+	librarySendBytes, librarySendCount, libraryReceiveRefusals int
+	libraryBusinessFrames                                      int
+	received                                                   []inbound
+	stats                                                      Stats
+	lastRead, reassemblyDeadline                               time.Time
+	heartbeat                                                  bool
+	order                                                      uint64
+	wg                                                         sync.WaitGroup
 }
 
 // New takes Conn ownership only on success. Complete Hello/Welcome/Reject on

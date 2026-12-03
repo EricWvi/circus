@@ -87,7 +87,7 @@ export class FakeLink implements LinkPort {
     approvalId: string; kind: ApprovalKind; tool: string; device: string; matchKey: string; toolUseId: string; agentId: string; display: string;
     reason: string; inputJson: string;
   }> = [];
-  grants: Array<{ tool: string; device: string; matchKey: string }> = [];
+  grants: Array<{ tool: string; device: string; matchKey: string; expiresAtUnixMs: bigint }> = [];
   consumed = new Map<string, string>();
   released: number[] = [];
   repaired = 0;
@@ -171,8 +171,8 @@ export class FakeLink implements LinkPort {
     return true;
   }
 
-  grant(tool: string, matchKey: string, device = ""): void {
-    this.grants.push({ tool, device, matchKey });
+  grant(tool: string, matchKey: string, device = "", expiresAtUnixMs = BigInt(Date.now() + 600_000)): void {
+    this.grants.push({ tool, device, matchKey, expiresAtUnixMs });
   }
 
   ops<C extends SessionOp["case"]>(kind: C): Array<Extract<SessionOp, { case: C }>["value"]> {

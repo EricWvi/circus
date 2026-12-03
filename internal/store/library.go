@@ -64,9 +64,11 @@ type LibraryObject struct {
 
 type LibraryItem struct {
 	ID, Name, UserID, SHA256 string
-	Kind                     LibraryKind
-	Size, CreatedAt          int64
-	FileCount                int
+	// SourceSessionID is empty for browser uploads and survives session deletion.
+	SourceSessionID string
+	Kind            LibraryKind
+	Size, CreatedAt int64
+	FileCount       int
 }
 
 // LibraryFileSpec declares a file's original byte count.
@@ -81,6 +83,17 @@ type LibraryUpload struct {
 	Files            []LibraryFileSpec
 }
 
+// LibraryLinkUpload reserves storage for a daemon transfer. The ID is its transfer ID.
+// The lease fields allow reservations to expire if the session loses its lease.
+type LibraryLinkUpload struct {
+	ID, UserID, SessionID, Name string
+	Epoch, Size                 int64
+	Count                       int
+	File                        bool
+}
+
+const LibraryLinkUploadIdle = time.Minute
+
 // LibraryUploadRequest identifies an admitted PUT until the last of its
 // database and object-store work is done.
 type LibraryUploadRequest struct {
@@ -89,6 +102,7 @@ type LibraryUploadRequest struct {
 }
 
 type LibraryEntry struct {
+	SHA256    string
 	Path      string
 	Size      int64
 	FileCount int
@@ -120,6 +134,13 @@ func (e *MissingLibraryFile) Error() string { return fmt.Sprintf("missing file %
 // deletion queue. The service serializes Stage through publication and
 // Queue through physical deletion for each object key.
 type LibraryOps interface {
+	CheckLibraryLinkFence(context.Context, Fence, string) error
+	CreateLibraryLinkUpload(context.Context, LibraryLinkUpload, int64, int64) error
+	TouchLibraryLinkUpload(context.Context, LibraryLinkUpload, []LibraryFileSpec, bool, int64) error
+	SetLibraryLinkUploadFile(context.Context, LibraryLinkUpload, string, string, int64, int64) error
+	CommitLibraryLinkUpload(context.Context, LibraryLinkUpload, string, int64) (LibraryItem, error)
+	AbortLibraryLinkUpload(context.Context, LibraryLinkUpload, int64) error
+	ReapLibraryLinkUpload(context.Context, int64, bool) (id, userID string, err error)
 	GetStorageUsage(ctx context.Context, userID string, now int64) (StorageUsage, error)
 	CheckLibraryFileQuota(ctx context.Context, userID string, size, quota, now int64) error
 	StageLibraryObject(ctx context.Context, object LibraryObject, now int64) (ready bool, err error)

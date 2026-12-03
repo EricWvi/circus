@@ -1,0 +1,34 @@
+import type { ComponentProps } from "react"
+import { defaultComponents, type ExtraProps } from "streamdown"
+
+import { baseName, isCircusUrl, parseLibraryRef } from "@/lib/library-refs"
+
+import { LibraryRefChip } from "./library-chip"
+
+interface HastLike {
+  type: string
+  value?: string
+  children?: HastLike[]
+}
+
+/** The plain text of a rendered element. */
+const textOf = (node: HastLike | undefined): string =>
+  !node ? "" : node.type === "text" ? (node.value ?? "") : (node.children ?? []).map(textOf).join("")
+
+const DefaultLink = defaultComponents.a as (props: ComponentProps<"a"> & ExtraProps) => React.ReactNode
+
+/**
+ * A link in a message: a Library reference shows as its chip (named by the
+ * link's text), another circus link as its text, any other link as
+ * Streamdown shows it.
+ */
+export function MessageLink(props: ComponentProps<"a"> & ExtraProps) {
+  const { href, children, node } = props
+  const target = parseLibraryRef(href)
+  if (target) {
+    const name = textOf(node as HastLike | undefined).trim() || baseName(target.path ?? target.itemId)
+    return <LibraryRefChip libraryRef={{ ...target, name }} />
+  }
+  if (isCircusUrl(href)) return <span data-circus-link>{children}</span>
+  return <DefaultLink {...props} />
+}

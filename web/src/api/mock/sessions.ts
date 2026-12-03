@@ -6,7 +6,11 @@
 // ("approve" anywhere in it), AskUserQuestion questions when it asks
 // for those ("question" anywhere in it), several calls with thinking
 // and a narration summary between them when it asks to "look around", and background Bash tasks
-// with live output when it mentions "background". After each reply it
+// with live output when it mentions "background". "library links" gets a
+// reply that links Library files (`circus://library/...`), and "library
+// upload" asks to upload a file to the Library (the agent's
+// `mcp__circus__library_upload` tool), which, once approved, creates the
+// item for the session. After each reply it
 // reports the context's usage, and a few words play what only the SDK's
 // notices tell: compaction, API retries, rate limits and refusals (see
 // web/README.md, "Mock sessions").
@@ -28,6 +32,7 @@ import type {
 } from "@/api/types"
 import { sessionPermissionMode } from "@/lib/permission-mode"
 import { viewState, type ServerSessionState, type TurnOutcome } from "@/lib/session-state"
+import { LIBRARY_UPLOAD_TOOL, type UploadDisplay } from "@/lib/library-upload"
 import { answerLine, MAX_OTHER_BYTES, utf8Length } from "@/lib/questions"
 import { NARRATION_SIGNATURES } from "@/lib/session-events/signature-fixtures"
 import { titleFromMessage } from "@/lib/title"
@@ -43,6 +48,10 @@ export interface MockApproval {
   command: string
   state: "pending" | "approved" | "denied" | "answered" | "dismissed" | "superseded" | "expired"
   createdAtUnixMs: number
+  /** A tool approval's tool; Bash when missing. */
+  tool?: string
+  /** What the approval shows, when it isn't the command (the upload's JSON). */
+  display?: string
   /** Set for a question: the AskUserQuestion input. */
   question?: MockQuestionInput
 }
@@ -71,7 +80,7 @@ export interface MockSession {
   events: RawSessionEvent[]
   approvals: MockApproval[]
   /** Inputs not yet taken by a turn; `answer`: the answers to a question. */
-  queue: { inputId: string; text: string; approval: boolean; answer?: boolean }[]
+  queue: { inputId: string; text: string; approval: boolean; answer?: boolean; upload?: UploadDisplay }[]
   turns: number
   /** The request that created the session, for retries of it; forgotten with the session. */
   created?: { clientRequestId: string; locationIndex: number; model: string; effort: string; permissionMode: string }
@@ -180,6 +189,21 @@ export interface MockSessionTiming {
 export const defaultSessionTiming: MockSessionTiming = { stepMs: 400, chunkMs: 120 }
 
 const APPROVAL_REASON = "Pushing to a remote needs your approval"
+
+
+/** A reply that links Library files: a file, an image, an SVG, a file in a folder, a folder, a deleted item and a link that isn't the Library's. */
+export const LIBRARY_LINKS_REPLY = [
+  "Here is what I found in your Library:",
+  "",
+  "- [notes.md](circus://library/lib_notes), the migration notes",
+  "- [screenshot 2026-11-30.png](circus://library/lib_screenshot) and [logo.svg](circus://library/lib_logo)",
+  "- [auth.ts](circus://library/lib_archive/src/api/auth.ts) in the archive, and the whole [project-archive](circus://library/lib_archive)",
+  "- [build.log](circus://library/lib_buildlog), too long to show in full",
+  "- [old-plan.md](circus://library/lib_deleted_plan), deleted since",
+  "",
+  "The [session](circus://sessions/libvips) that wrote the script isn't a Library file.",
+].join("\n")
+const UPLOAD_DENIAL = "Uploading to the Library needs the user's approval."
 const DENIAL = `Permission for this action was denied by the Claude Code auto mode classifier. Reason: ${APPROVAL_REASON}.`
 const INTERRUPTED_TOOL =
   "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). " +
@@ -1177,6 +1201,8 @@ export interface MockSessionHost {
   leaseProviderOf?: LeaseProviderOf
   /** The model id the session's CLI runs for its model, as its provider resolves it. */
   resolveModel?(s: MockSession): string
+  /** The session's agent uploads to its user's Library (approved): the new item's id. */
+  libraryUpload?(s: MockSession, upload: UploadDisplay): string
 }
 
 type Live = (event: RawSessionEvent) => void
@@ -1602,6 +1628,16 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         },
         finish(""),
       ]
+    } else if (input.upload) {
+      const upload = input.upload
+      const itemId = host.libraryUpload?.(s, upload) ?? "lib_missing"
+      const link = `[${upload.name}](circus://library/${itemId})`
+      steps = [
+        start,
+        ...callSteps(s, current, LIBRARY_UPLOAD_TOOL, { path: upload.path }, `Uploaded to the Library as ${link}.`),
+        ...streamSteps(s, current, `Uploaded the report to your Library: ${link}`),
+        finish("Uploaded."),
+      ]
     } else if (input.approval) {
       const command = input.text
       steps = [
@@ -1667,6 +1703,37 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         ...backgroundSteps(s, current, "vet"),
         ...streamSteps(s, current, "Both run in the background; I'll report back when they finish."),
         finish("Both run in the background."),
+      ]
+    } else if (/\blibrary links\b/i.test(input.text)) {
+      steps = [start, ...streamSteps(s, current, LIBRARY_LINKS_REPLY), finish("Here is what I found in your Library.")]
+    } else if (/\blibrary upload\b/i.test(input.text)) {
+      const upload: UploadDisplay = {
+        path: `${s.cwd}/.circus/local/thumbnail-benchmarks/report-2026-12.md`,
+        kind: "file",
+        files: 1,
+        bytes: 18_432,
+        name: "report-2026-12.md",
+      }
+      const display = JSON.stringify(upload)
+      const toolId = `toolu_${nanoid()}`
+      steps = [
+        start,
+        ...streamSteps(s, current, "I wrote the report. I'll upload it to your Library."),
+        () => {
+          r.durable("assistant", assistantMessage(`msg_${nanoid()}`, { type: "tool_use", id: toolId, name: LIBRARY_UPLOAD_TOOL, input: { path: upload.path } }))
+        },
+        () => {
+          // Asked in every permission mode; the model hears it was not allowed yet.
+          r.durable("permission_denied", { ...permissionDenied(toolId), tool_name: LIBRARY_UPLOAD_TOOL, decision_reason: "", message: UPLOAD_DENIAL })
+          const approvalId = nanoid()
+          s.approvals.push({ approvalId, toolUseId: toolId, command: upload.path, state: "pending", createdAtUnixMs: host.now(), tool: LIBRARY_UPLOAD_TOOL, display })
+          r.durable("approval_pending", { approval_id: approvalId, tool: LIBRARY_UPLOAD_TOOL, kind: "tool", device: s.device, tool_use_id: toolId, display, reason: "" })
+          r.durable("user", toolResult(nanoid(), toolId, UPLOAD_DENIAL, true, `Error: ${UPLOAD_DENIAL}`, {
+            permission_decision: { decision: "reject", reason_type: "user", source: "user" },
+          }))
+        },
+        ...streamSteps(s, current, "I need your approval to upload the report."),
+        finish("I need your approval to upload the report."),
       ]
     } else if (/approve/i.test(input.text)) {
       const command = "git push -u origin HEAD"
@@ -2029,10 +2096,10 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
                   approvalId: a.approvalId,
                   sessionId,
                   toolUseId: a.toolUseId,
-                  tool: "Bash",
+                  tool: a.tool ?? "Bash",
                   device: s.device,
-                  display: a.command,
-                  reason: APPROVAL_REASON,
+                  display: a.display ?? a.command,
+                  reason: a.tool === LIBRARY_UPLOAD_TOOL ? "" : APPROVAL_REASON,
                   expiresAtUnixMs: a.createdAtUnixMs + 10 * MINUTE,
                   kind: "tool",
                   inputJson: "",
@@ -2077,7 +2144,8 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       approval.state = approve ? "approved" : "denied"
       recorder(s).durable("approval_resolved", { approval_id: approvalId, state: approval.state })
       if (approve) {
-        s.queue.push({ inputId: nanoid(), text: approval.command, approval: true })
+        const upload = approval.tool === LIBRARY_UPLOAD_TOOL && approval.display ? (JSON.parse(approval.display) as UploadDisplay) : undefined
+        s.queue.push({ inputId: nanoid(), text: approval.command, approval: true, upload })
         startNext(s)
       }
     },

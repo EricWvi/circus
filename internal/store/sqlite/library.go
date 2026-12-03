@@ -94,18 +94,18 @@ func (o *ops) dropLibraryRefs(ctx context.Context, userID string, now int64, sou
 	return err
 }
 
-const libraryItemCols = `id, user_id, name, kind, size, file_count, COALESCE(sha256, ''), created_at`
+const libraryItemCols = `id, user_id, name, kind, size, file_count, COALESCE(sha256, ''), created_at, source_session_id`
 
 func scanLibraryItem(row scanner) (store.LibraryItem, error) {
 	var v store.LibraryItem
-	err := row.Scan(&v.ID, &v.UserID, &v.Name, &v.Kind, &v.Size, &v.FileCount, &v.SHA256, &v.CreatedAt)
+	err := row.Scan(&v.ID, &v.UserID, &v.Name, &v.Kind, &v.Size, &v.FileCount, &v.SHA256, &v.CreatedAt, &v.SourceSessionID)
 	return v, mapErr(err)
 }
 
 func (o *ops) insertLibraryItem(ctx context.Context, item store.LibraryItem) error {
-	if _, err := o.exec(ctx, `INSERT INTO library_items (id, user_id, name, kind, size, file_count, sha256, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, item.ID, item.UserID, item.Name, item.Kind, item.Size, item.FileCount,
-		nstr(item.SHA256), item.CreatedAt); err != nil {
+	if _, err := o.exec(ctx, `INSERT INTO library_items (id, user_id, name, kind, size, file_count, sha256, created_at, source_session_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, item.ID, item.UserID, item.Name, item.Kind, item.Size, item.FileCount,
+		nstr(item.SHA256), item.CreatedAt, item.SourceSessionID); err != nil {
 		return err
 	}
 	_, err := o.exec(ctx, `UPDATE users SET library_bytes = library_bytes + ? WHERE id = ?`, item.Size, item.UserID)

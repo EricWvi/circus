@@ -3,7 +3,9 @@ syntax = "proto3";
 package circus.v1;
 
 import "circus/v1/agent.proto";
+import "circus/v1/daemon_link.proto";
 import "circus/v1/device.proto";
+import "circus/v1/library.proto";
 import "circus/v1/link.proto";
 import "circus/v1/provider.proto";
 import "circus/v1/session.proto";
@@ -64,6 +66,10 @@ message WorkerUplink {
     // One-way: carries request_id 0, opens no operation, has no reply and
     // does not count toward the per-connection operation cap.
     ProviderReport provider_report = 21;
+    // Opens one Library operation for a session this worker holds: a short
+    // one, or a transfer on the session's device; answered by exactly one
+    // LibraryReply (see LibraryRequest).
+    LibraryRequest library = 22;
   }
   // Nonzero on every business payload except ProviderReport; 0 on Hello,
   // Heartbeat, Fragment and ProviderReport.
@@ -122,6 +128,7 @@ message WorkerDownlink {
     CallUpdate call_update = 10;
     SessionReply session_reply = 12;
     WorkerEvent worker_event = 13;
+    LibraryReply library_reply = 14;
   }
   // On business payloads: the request_id of the operation answered.
   // WorkerEvent carries the Attach request_id; transport payloads carry 0.
@@ -1102,5 +1109,197 @@ message SessionReply {
       // Resumed, but the session is being deleted: release.
       bool deleting = 5;
     }
+  }
+}
+
+// LibraryRequest is one operation for the model's Library tools on a
+// session this worker holds. Data with ordering key library/<session_id>,
+// so it never waits behind the session's own requests (session/<session_id>)
+// and they never wait behind it. Like a SessionRequest it is fenced by
+// (session, epoch, worker, boot, connection): a mismatch is Fenced, a
+// deleting session Rejected DELETING; it acts as the session's user, with
+// the same item, path and per-user concurrency rules as the browser's
+// Library (library.proto).
+//
+// Two classes of operation:
+//   - Short (ListItems, GetItem, ListFolder, ReadChunk, CancelTransfer, and
+//     the device checks ScanDeviceUpload and PrepareDevice): answered as
+//     soon as the control plane, or for a check the device, has served it.
+//   - Transfer (DownloadToDevice, UploadFromDevice): answered once the
+//     device has finished it.
+// Device checks and transfers run on the session's default_device over
+// that daemon's link (LibraryTransfer in daemon_link.proto), in the
+// session's working directory there (SessionConfig.cwds' entry for
+// default_device). File content never crosses the worker link for a
+// transfer.
+//
+// Every LibraryRequest and every LibraryReply fits one frame (at most
+// 256 KiB with its envelope, so it is never fragmented). The worker keeps
+// at most 4 short (device checks included) and at most 2 transfer
+// operations in flight per connection, counted separately, and queues the
+// rest itself (one FIFO per class); the control plane answers Rejected
+// LIMIT at once past either cap (the worker retries after a short delay). Up to four Library frames may precede a
+// session reply on the downlink, including a frame already being written.
+// Heartbeats have their own scheduling priority. The control plane serves
+// Library requests off the link's read loop (a slow store, object read or
+// device never stalls other traffic) and frees an operation's slot only
+// once its reply has been written.
+//
+// A transfer ends with exactly one reply. It fails, with no resume across
+// reconnects, when the device is offline (Rejected DEVICE_UNAVAILABLE at
+// once), when the daemon's link closes or the device makes no progress for
+// 60 seconds (DEVICE_UNAVAILABLE), or when the worker cancels it
+// (CANCELED). When the session's lease ends or this worker connection
+// closes, the control plane cancels it on the device; no reply is owed on a
+// closed connection. A failed or canceled upload never creates an item.
+message LibraryRequest {
+  // Required, 1-128 bytes, charset [A-Za-z0-9_-].
+  string session_id = 1;
+  // The lease epoch; required (nonzero).
+  uint64 epoch = 2;
+  oneof op {
+    ListItems list_items = 10;
+    GetItem get_item = 11;
+    ListFolder list_folder = 12;
+    ReadChunk read_chunk = 13;
+    DownloadToDevice download_to_device = 20;
+    ScanDeviceUpload scan_device_upload = 21;
+    UploadFromDevice upload_from_device = 22;
+    CancelTransfer cancel_transfer = 23;
+    PrepareDevice prepare_device = 24;
+  }
+  // Top-level items, newest first, as ListLibraryItems (page size 100).
+  message ListItems {
+    string page_token = 1;
+  }
+  message GetItem {
+    string item_id = 1;
+  }
+  // One directory of a folder, as ListFolderEntries.
+  message ListFolder {
+    string item_id = 1;
+    // "" for the folder's top directory.
+    string path = 2;
+    string page_token = 3;
+  }
+  // Up to length bytes of a file item (path "") or of one file of a folder
+  // item, from offset, for showing text or an image to the model inline
+  // (library_read): the Library's content, identical to the copy
+  // DownloadToDevice writes. length is 1 to 196608 (192 KiB); a read past
+  // the end returns fewer bytes (none at or past the end). Each ReadChunk
+  // is a one-shot read: the control plane keeps no read position between
+  // requests, so nothing holds the user's download slots once a tool call
+  // has its bytes. The worker reads at most the first 256 KiB of a text
+  // file and 5 MiB of an image this way; text past that is read on the
+  // device copy.
+  message ReadChunk {
+    string item_id = 1;
+    string path = 2;
+    int64 offset = 3;
+    uint32 length = 4;
+  }
+  // Downloads a read-only copy of an item, or of one file or directory of a
+  // folder item, under <cwd>/.circus/library/ on the device (layout in
+  // LibraryTransfer.Download). Answered by Downloaded.
+  message DownloadToDevice {
+    string item_id = 1;
+    // "" for the whole item; else a file or directory inside a folder item.
+    string path = 2;
+  }
+  // Walks a path on the device for library_upload's approval: answered by
+  // Scanned (what an upload of it would hold) or device_failed (it cannot be
+  // uploaded). No content leaves the device.
+  message ScanDeviceUpload {
+    // Absolute, or relative to the session's working directory; at most
+    // 4 KiB.
+    string path = 1;
+  }
+  // Uploads a path on the device as one new top-level item named name,
+  // after the user approved it. fingerprint is Scanned.fingerprint from the
+  // scan the approval showed: the device walks the path again and fails
+  // with LibraryDeviceError CHANGED if anything differs. The item records
+  // the session in source_session_id. Answered by the new LibraryItem.
+  message UploadFromDevice {
+    // As ScanDeviceUpload.path.
+    string path = 1;
+    // Library item name rules (library.proto).
+    string name = 2;
+    string fingerprint = 3;
+  }
+  // Makes the session's working directory on its device ready for the
+  // model's output, as LibraryTransfer.Prepare. The worker sends it once
+  // per lease, before the session's first turn, and ignores failures
+  // (the model is told on its first Library call). Answered Ok.
+  message PrepareDevice {}
+  // Cancels this connection's transfer opened by request_id (the envelope
+  // request_id of a transfer operation). Answered Ok at once, also for an
+  // unknown or finished transfer; the transfer itself then answers
+  // CANCELED unless it already answered. A short operation.
+  message CancelTransfer {
+    uint64 request_id = 1;
+  }
+}
+
+message LibraryReply {
+  oneof result {
+    Ok ok = 1;
+    SessionReply.Fenced fenced = 2;
+    Rejected rejected = 3;
+    // A transfer failed on the device.
+    LibraryDeviceError device_failed = 4;
+    Items items = 10;
+    // GetItem; UploadFromDevice (the new item).
+    LibraryItem item = 11;
+    Entries entries = 12;
+    Chunk chunk = 13;
+    LibraryTransferResult.Downloaded downloaded = 15;
+    LibraryTransferResult.Scanned scanned = 16;
+  }
+  message Ok {}
+  message Rejected {
+    Code code = 1;
+    // At most 1024 bytes, diagnostic only; may name a field or path.
+    string message = 2;
+    enum Code {
+      CODE_UNSPECIFIED = 0;
+      CODE_INVALID = 1;
+      // No such item or path of the session's user.
+      CODE_NOT_FOUND = 2;
+      // Retryable: the store or object storage failed; nothing was created.
+      CODE_UNAVAILABLE = 3;
+      // Too many operations of this class in flight on this connection.
+      // Retryable after a short delay.
+      CODE_LIMIT = 4;
+      // The user's storage quota would be passed.
+      CODE_QUOTA = 5;
+      // Over a size limit (file, folder, path).
+      CODE_TOO_LARGE = 6;
+      // The session is being deleted. Not retryable.
+      CODE_DELETING = 7;
+      // The session's device is not connected, or during the transfer its
+      // link closed or it made no progress for 60 seconds. Retryable.
+      CODE_DEVICE_UNAVAILABLE = 8;
+      // The worker canceled the transfer.
+      CODE_CANCELED = 9;
+      // The user already has the most uploads in progress at once (the
+      // browser's included). Not retried by the worker: the model is told
+      // to try again once other uploads finish.
+      CODE_USER_LIMIT = 10;
+    }
+  }
+  message Items {
+    repeated LibraryItem items = 1;
+    string next_page_token = 2;
+  }
+  message Entries {
+    repeated FolderEntry entries = 1;
+    string next_page_token = 2;
+  }
+  message Chunk {
+    bytes data = 1;
+    // The file's whole size.
+    int64 size_bytes = 2;
+    // Lowercase hex SHA-256 of the whole file.
+    string sha256 = 3;
   }
 }

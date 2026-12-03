@@ -995,6 +995,11 @@ export interface LibraryItem {
   /** 1 for a file; the number of files of a folder. */
   fileCount: number
   createdAtUnixMs: number
+  /**
+   * The session whose agent uploaded the item; empty for the user's own
+   * uploads. Kept when the session is deleted.
+   */
+  sourceSessionId: string
 }
 
 /** One entry of a folder's directory: a file, or a directory with the files below it. */
@@ -1027,6 +1032,24 @@ export interface SessionStorage {
 
 /** What a download link fetches: an item, one file of a folder (`path`), or a folder as a zip. */
 export type LibraryDownload = { itemId: string } | { itemId: string; path: string } | { itemId: string; zip: true }
+
+/** What a preview shows: a file item, or one file of a folder (`path`). */
+export interface LibraryPreviewTarget {
+  itemId: string
+  path?: string
+}
+
+/**
+ * A file's preview as the server typed it from its content: text (the
+ * first 1 MiB, `truncated` when cut), an image (PNG, JPEG, GIF, WebP or
+ * SVG, as a Blob of that type, shown only through `<img>`), a type that has
+ * no preview (415), or an image too large to preview (413).
+ */
+export type LibraryPreview =
+  | { kind: "text"; text: string; truncated: boolean }
+  | { kind: "image"; blob: Blob }
+  | { kind: "unsupported" }
+  | { kind: "too_large" }
 
 /** An upload's body, with its progress and cancellation. */
 export interface UploadBody {
@@ -1085,6 +1108,11 @@ export interface LibraryService {
   }): Promise<{ sessions: SessionStorage[]; nextPageToken: string }>
   /** Where a download link points; the server always answers with an attachment. */
   downloadUrl(target: LibraryDownload): string
+  /**
+   * A file's preview (GET /v1/library/items/<id>/preview): a missing item
+   * or path is `not_found`; `signal` aborts it (`canceled`).
+   */
+  preview(req: LibraryPreviewTarget & { signal?: AbortSignal }): Promise<LibraryPreview>
 }
 
 /**

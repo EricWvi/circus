@@ -19,6 +19,11 @@
 // before hashing or execution. ErrInvalidCall distinguishes invalid requests.
 // Daemon failures carry a fixed-code fault; tool-reported errors do not.
 //
+// The link also owns Library transfers independently of device calls. The
+// workspace/library package walks approved upload paths and installs verified
+// read-only downloads beneath the session working directory. File work runs
+// outside the link reader and stops when canceled or when its connection ends.
+//
 // Result callback backlog is capped at 128 MiB of serialized data and 4096
 // entries by default, separate from retained authoritative results. Overflow
 // drops the notification and invokes the nonblocking OnOverflow hook; link

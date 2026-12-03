@@ -50,6 +50,7 @@ type peer struct {
 	features      map[string]struct{}
 	queries       map[string]pendingQuery
 	queriesClosed bool
+	library       *libraryPeer
 }
 
 func newHandler(c Config) (Handler, error) {
@@ -236,6 +237,7 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 	// consistent with the registry.
 	h.mu.Lock()
 	p.link = link
+	p.library = newLibraryPeer(ctx, link, p.cancel, opts.MaxFragmentBytes)
 	p.info = info
 	p.features = wire.HelloFeatures(hello.Features)
 	p.queries = make(map[string]pendingQuery)
@@ -267,6 +269,7 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 		predecessor = h.peers[previous.Target.ConnectionID]
 		if predecessor != nil {
 			predecessor.closeQueries()
+			predecessor.library.detach()
 		}
 	}
 	h.mu.Unlock()
@@ -309,8 +312,15 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 		p.closeQueries()
 		h.mu.Unlock()
 	}()
+	defer p.library.close()
 	for {
 		m, err := link.Receive(ctx)
+		if refusal, ok := err.(*wire.LibraryReceiveLimit); ok {
+			if err := p.library.request(refusal.RequestID, refusal.TransferID, nil); err != nil {
+				return
+			}
+			continue
+		}
 		if err != nil {
 			return
 		}
@@ -333,6 +343,13 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 			if h.config.UpdateFailed != nil {
 				_ = h.config.UpdateFailed(ctx, principal.ID, v.UpdateFailed)
 			}
+		case *circusv1.DaemonUplink_LibraryTransferRequest:
+			req := v.LibraryTransferRequest
+			if err := p.library.request(req.GetRequestId(), req.GetTransferId(), req); err != nil {
+				return
+			}
+		case *circusv1.DaemonUplink_LibraryTransferResult:
+			p.library.result(v.LibraryTransferResult)
 		case *circusv1.DaemonUplink_Heartbeat:
 		default:
 			err = fmt.Errorf("gateway: unexpected business message")

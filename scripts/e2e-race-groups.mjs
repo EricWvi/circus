@@ -4,10 +4,9 @@
 // timeout, so the nightly workflow runs `task e2e-race` once per group with
 // E2E_RUN set to the group's -run pattern. Every top-level test of
 // tests/e2e, as `go test -race -tags e2e -list` finds them on Linux,
-// belongs to exactly one group; `--check` fails otherwise, and when the
-// workflow's matrix does not give every group its three runs, so a new
-// test cannot silently drop out of the nightly runs. It needs Go and runs
-// on Linux.
+// belongs to exactly one group. `--check` also requires the workflow's group
+// list to match the script and each group to run three times. It needs Go
+// and runs on Linux.
 //
 // Usage (from the repository root):
 //
@@ -21,80 +20,85 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
-// Each group's tests take under 4 minutes under the race detector on a
-// 12-CPU developer machine (sessions 229 s, providers 227 s, calls 212 s of
-// 667 s in all, measured 2026-11-27), so with a runner twice as slow every
-// group's run stays well under go test's 10-minute timeout. A new test goes
-// into the group with the most room.
+// Keep each single race pass at about 220 s or less locally. Measure one
+// group at a time with `-v` after the one-minute load average falls below 4.
+// The measured passes took 178.3 s (part-1), 176.1 s (part-2), 177.1 s
+// (part-3), 156.0 s (part-4), and 174.1 s (part-5). Add new tests to the
+// group with the most room.
 export const groups = {
-  sessions: [
-    "TestClaudeApproval",
-    "TestClaudeBackgroundTask",
-    "TestClaudeControlPlaneRestart",
-    "TestClaudeIdleRelease",
-    "TestClaudeInterruptAndDelete",
+  "part-1": [
+    "TestCLITransportFailureIsUnknown",
+    "TestCallValidationAndNotFound",
     "TestClaudeMergeAndNow",
-    "TestClaudeMissingDirectory",
-    "TestClaudeTextAndTools",
-    "TestClaudeWorkerKilled",
-    "TestClaudeWorkerKilledDuringBash",
-    "TestFakeWorkerContextReplay",
-    "TestFakeWorkerSessions",
-    "TestSessionLedgerSnapshots",
-    "TestSessionRemoval",
-    "TestSessionTranscriptQuotas",
-  ],
-  providers: [
-    "TestClaudeAskModes",
-    "TestClaudeAskTwoQuestions",
-    "TestClaudeAskUserQuestion",
-    "TestClaudeProviderConflictingConfig",
-    "TestClaudeProviderFullAfterRestart",
-    "TestClaudeProviderModelChange",
-    "TestClaudeProviderResume",
     "TestClaudeProviderSchemes",
-    "TestProviderChangesAndLeases",
-    "TestProviderChoiceAndModel",
-    "TestRunningMessageChangesModel",
+    "TestListenDaemonCallAndRevoke",
     "TestProviderFullReleasesIdleLease",
     "TestProviderOAuthUsage",
     "TestProviderScheduling",
+    "TestServerCrashLosesAcceptedCallThenResubmits",
+    "TestSessionColdStorage",
+    "TestSessionTranscriptQuotas",
+    "TestWorkspacePreparationWithFakeDaemon",
   ],
-  calls: [
-    "TestCLIExitCodes",
-    "TestCLITransportFailureIsUnknown",
-    "TestCallValidationAndNotFound",
-    "TestCancelErrorDoesNotBlockLaterCancel",
-    "TestCancelReplies",
+  "part-2": [
+    "TestClaudeAskModes",
+    "TestClaudeInterruptAndDelete",
+    "TestClaudeWorkerKilled",
     "TestClientCancelWatchedCall",
-    "TestDaemonCrashLeavesCallUnknown",
-    "TestGracefulShutdown",
-    "TestHappyPath",
     "TestLedgerChangesets",
+    "TestLocalMode",
+    "TestProviderChoiceAndModel",
+    "TestRunningMessageChangesModel",
+    "TestSessionArchive",
+    "TestSessionLedgerSnapshots",
+    "TestUnwatchFreesSlotImmediately",
+    "TestWorkerCloseSlotsAndCancelOrdering",
+  ],
+  "part-3": [
+    "TestCLIExitCodes",
+    "TestCancelErrorDoesNotBlockLaterCancel",
+    "TestClaudeAskTwoQuestions",
+    "TestClaudeBackgroundTask",
+    "TestClaudeProviderFullAfterRestart",
+    "TestClaudeProviderResume",
+    "TestFakeWorkerContextReplay",
+    "TestFakeWorkerSessions",
     "TestLibrary",
     "TestListDirectoryOnDaemon",
-    "TestListenDaemonCallAndRevoke",
-    "TestLocalMode",
-    "TestRevocationEndsDaemon",
     "TestRunDirectorySweepUsesFlock",
+    "TestWorkerPackage",
+    "TestWorkspaceReattachAfterControlPlaneRestart",
+    "TestWorkspaceRetryAfterDaemonRestart",
+  ],
+  "part-4": [
+    "TestClaudeControlPlaneRestart",
+    "TestClaudeIdleRelease",
+    "TestClaudeMissingDirectory",
+    "TestClaudeProviderModelChange",
+    "TestClaudeTextAndTools",
+    "TestClaudeWorkerKilledDuringBash",
+    "TestDaemonCrashLeavesCallUnknown",
+    "TestHappyPath",
+    "TestProviderChangesAndLeases",
     "TestServerCrashAfterDispatchCommitLosesCall",
-    "TestServerCrashLosesAcceptedCallThenResubmits",
     "TestServerCrashWithRunningToolRecoversResult",
-    "TestSessionArchive",
-    "TestSessionColdStorage",
     "TestSessionRead",
+    "TestWorkerRestartWhileHalfOpen",
+  ],
+  "part-5": [
+    "TestCancelReplies",
+    "TestClaudeApproval",
+    "TestClaudeAskUserQuestion",
+    "TestClaudeProviderConflictingConfig",
+    "TestGracefulShutdown",
+    "TestLibraryWorkerAccess",
+    "TestRevocationEndsDaemon",
+    "TestSessionRemoval",
     "TestSessionTurn",
     "TestSessionWithoutLedger",
     "TestTypeScriptWorkerLink",
-    "TestUnwatchFreesSlotImmediately",
-    "TestWorkerCloseSlotsAndCancelOrdering",
     "TestWorkerDisconnected",
     "TestWorkerFullReclaimsIdleLease",
-    "TestWorkerPackage",
-    "TestWorkerRestartWhileHalfOpen",
-    "TestWorkspacePreparationWithFakeDaemon",
-    "TestWorkspaceReattachAfterControlPlaneRestart",
-    "TestWorkspaceRetryAfterDaemonRestart",
   ],
 };
 
@@ -180,8 +184,8 @@ export const RUNS = 3;
 /**
  * The problems with groups for tests and the workflow's matrix: a test that
  * no group's pattern or more than one matches, a group name that names no
- * test, a group without tests, and a matrix that does not give every group,
- * and nothing else, RUNS runs. The patterns are matched as go test -run
+ * test, a group without tests, and mismatches in the matrix's group list
+ * or run count. The patterns are matched as go test -run
  * matches a top-level test: an unanchored search, which is the same in
  * JavaScript for these patterns.
  */
@@ -202,12 +206,13 @@ export function problems(tests, groups, matrix) {
   }
   found.push(...matrix.problems);
   if (matrix.runs) {
-    for (const group of Object.keys(groups)) {
-      const n = matrix.runs.get(group) ?? 0;
-      if (n !== RUNS) found.push(`the e2e-race matrix runs group ${group} ${n} times, want ${RUNS}`);
+    const expected = Object.keys(groups);
+    const actual = [...matrix.runs.keys()];
+    if (actual.length !== expected.length || expected.some((group, i) => group !== actual[i])) {
+      found.push(`the e2e-race matrix group list is [${actual.join(", ")}], want [${expected.join(", ")}]`);
     }
-    for (const group of matrix.runs.keys()) {
-      if (!Object.hasOwn(groups, group)) found.push(`the e2e-race matrix runs ${group}, which is no group`);
+    for (const [group, n] of matrix.runs) {
+      if (n !== RUNS) found.push(`the e2e-race matrix runs group ${group} ${n} times, want ${RUNS}`);
     }
   }
   return found;

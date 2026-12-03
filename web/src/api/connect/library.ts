@@ -1,7 +1,7 @@
 import { createClient, type Transport } from "@connectrpc/connect"
 import { LibraryService as LibraryServiceDesc, SessionStorage_Stage } from "@circus/proto/circus/v1/library_pb"
 
-import { abandonFolderUpload, libraryDownloadPath, uploadFile, uploadFolderFile } from "@/api/library-http"
+import { abandonFolderUpload, fetchPreview, libraryDownloadPath, uploadFile, uploadFolderFile } from "@/api/library-http"
 import type { LibraryService, SessionStorageStage } from "@/api/types"
 
 import { call } from "./call"
@@ -84,5 +84,6 @@ export function createConnectLibrary(transport: Transport): LibraryService {
         }
       }),
     downloadUrl: libraryDownloadPath,
+    preview: fetchPreview,
   }
 }

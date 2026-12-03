@@ -21,10 +21,12 @@
 // callers. A transcript reply can be M on the wire (up to 2*M of strings),
 // so the runner needs its own budget for concurrent reads and writes.
 import { create } from "@bufbuild/protobuf";
+import { setTimeout as delay } from "node:timers/promises";
 import {
-  AttachSchema, GetSessionState_Section, ReportAgentsSchema, ResumeLeasesSchema, SessionReply_Rejected_Code, SessionRequestSchema,
+  AttachSchema, LibraryReply_Rejected_Code, LibraryRequestSchema, LibraryRequest_CancelTransferSchema,
+  GetSessionState_Section, ReportAgentsSchema, ResumeLeasesSchema, SessionReply_Rejected_Code, SessionRequestSchema,
   UnwatchSchema, WorkerUplinkSchema,
-  type Attach, type SessionReply, type SessionReply_Resumed_Outcome, type SessionRequest,
+  type Attach, type LibraryReply, type LibraryRequest, type SessionReply, type SessionReply_Resumed_Outcome, type SessionRequest,
   type ProviderReport, type WorkerEvent, type WorkerUplink,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { UpdateFailedSchema } from "@circus/proto/circus/v1/link_pb";
@@ -32,7 +34,7 @@ import { readBoundedFile } from "../config.js";
 import type { AgentStatus } from "@circus/proto/circus/v1/agent_pb";
 import type { Logger } from "../log.js";
 import { METADATA_BYTES, ProtocolError, TRANSCRIPT_BATCH_BYTES, encodeUplink } from "../wire/codec.js";
-import { MAX_UINT64, TerminalLinkError, WireConnection, type WireDial } from "../wire/connection.js";
+import { MAX_LIBRARY_SHORT_REQUESTS, MAX_LIBRARY_TRANSFERS, MAX_UINT64, TerminalLinkError, WireConnection, type WireDial } from "../wire/connection.js";
 import { workerEndpoint, type LinkSocket } from "../wire/socket.js";
 import { SendAdmission, type SendPermit } from "./admission.js";
 import { HintQueue, validSessionId } from "./hints.js";
@@ -41,6 +43,25 @@ export { TerminalLinkError };
 export type { SessionReply, WorkerEvent };
 export type SessionOp = Exclude<SessionRequest["op"], { case: undefined }>;
 export type ResumeOutcome = SessionReply_Resumed_Outcome;
+export type LibraryOp = Exclude<LibraryRequest["op"], { case: undefined }>;
+
+/** A snapshot of the ready link. Transfers cannot resume on another connection. */
+export interface LibraryConnection {
+  readonly frameBytes: number;
+  request(sessionId: string, epoch: bigint, op: LibraryOp, signal: AbortSignal, timing?: LibraryRequestTiming): Promise<LibraryReply>;
+}
+
+export interface LibraryLink {
+  libraryConnection(signal: AbortSignal): Promise<LibraryConnection>;
+}
+
+export interface LibraryRequestTiming {
+  replyMs: number;
+}
+
+export const LIBRARY_REPLY_MS = 30_000;
+export const LIBRARY_FIRST_BACKOFF_MS = 100;
+export const LIBRARY_MAX_BACKOFF_MS = 1000;
 
 export interface LinkOptions extends WorkerOptions {
   url: string;
@@ -74,6 +95,8 @@ interface WorkerOptions {
 export class LinkLostError extends Error {
   override name = "LinkLostError";
 }
+
+export class LibraryRequestNotSentError extends LinkLostError {}
 
 const MAX_OPERATIONS = 64;
 const FIRST_BACKOFF_MS = 500;
@@ -112,6 +135,21 @@ interface Operation {
   retired?: () => void;
 }
 
+interface LibraryOperation {
+  requestId: bigint;
+  message: WorkerUplink;
+  bytes: number;
+  resolve: (reply: LibraryReply) => void;
+  reject: (error: unknown) => void;
+  cleanup: () => void;
+  cancelFrame?: () => boolean;
+  started: boolean;
+  transfer: boolean;
+  timing?: LibraryRequestTiming;
+  timer?: NodeJS.Timeout;
+  abort: (reason: unknown) => void;
+}
+
 /**
  * ProviderReports queued on a connection and not yet written, at most: a
  * report past them is dropped, so reports never take the room in the send
@@ -126,6 +164,11 @@ class Connection {
   #reports = 0;
   #attachId = 0n;
   #ops = new Map<bigint, Operation>();
+  #libraryOps = new Map<bigint, LibraryOperation>();
+  #libraryShortWaiters: LibraryOperation[] = [];
+  #libraryTransferWaiters: LibraryOperation[] = [];
+  #libraryTransfers = 0;
+  #libraryUnwatches = 0;
   #acquiring = new Set<string>();
   #admission?: SendAdmission;
   readonly wire: WireConnection;
@@ -141,9 +184,26 @@ class Connection {
       switch (payload.case) {
         case "workerEvent":
           if (requestId !== 0n && requestId === this.#attachId) hint(payload.value);
-          else if (this.#ops.get(requestId)?.sent) throw new ProtocolError("worker event for a one-shot operation");
+          else if (this.#ops.get(requestId)?.sent || this.#libraryOps.has(requestId)) throw new ProtocolError("worker event for a one-shot operation");
           break;
+        case "libraryReply": {
+          const op = this.#libraryOps.get(requestId);
+          if (!op) {
+            if (this.#ops.get(requestId)?.sent || (requestId !== 0n && requestId === this.#attachId)) {
+              throw new ProtocolError("Library reply for a non-Library operation");
+            }
+            break;
+          }
+          if (!op.started) throw new ProtocolError("reply for an unsent Library request");
+          this.#libraryOps.delete(requestId);
+          if (op.transfer) this.#libraryTransfers--;
+          op.cleanup();
+          op.resolve(payload.value);
+          this.#drainLibrary();
+          break;
+        }
         case "sessionReply": {
+          if (this.#libraryOps.has(requestId)) throw new ProtocolError("session reply for a Library operation");
           const op = this.#ops.get(requestId);
           if (!op?.sent) {
             if (requestId !== 0n && requestId === this.#attachId) {
@@ -161,7 +221,7 @@ class Connection {
           break;
         }
         case "callUpdate":
-          if (this.#ops.get(requestId)?.sent || (requestId !== 0n && requestId === this.#attachId)) {
+          if (this.#ops.get(requestId)?.sent || this.#libraryOps.has(requestId) || (requestId !== 0n && requestId === this.#attachId)) {
             throw new ProtocolError("call update for a worker operation");
           }
           break;
@@ -209,7 +269,7 @@ class Connection {
   ): Promise<SessionReply> {
     signal?.throwIfAborted();
     if (!this.wire.active) throw new LinkLostError("worker link is disconnected");
-    if (this.#ops.size >= MAX_OPERATIONS - 1) throw new RangeError("worker operation slots exhausted (63 plus Attach)");
+    if (this.#ops.size + this.#libraryOps.size + this.#libraryUnwatches >= MAX_OPERATIONS - 1) throw new RangeError("worker operation slots exhausted (63 plus Attach)");
     if (acquire && this.#acquiring.has(acquire)) throw new Error("AcquireLease already in flight for session");
     const requestId = this.#id();
     const message = create(WorkerUplinkSchema, { requestId, payload });
@@ -271,16 +331,140 @@ class Connection {
     return pending.promise;
   }
 
+  get frameBytes(): number {
+    return this.wire.libraryFrameBytes;
+  }
+
+  async library(sessionId: string, epoch: bigint, op: LibraryOp, signal: AbortSignal,
+    timing?: LibraryRequestTiming): Promise<LibraryReply> {
+    signal.throwIfAborted();
+    if (!this.wire.active) throw new LibraryRequestNotSentError("worker link is disconnected");
+    if (!validSessionId(sessionId) || epoch <= 0n || epoch > MAX_UINT64) throw new RangeError("invalid session ID or epoch");
+    const requestId = this.#id();
+    const message = create(WorkerUplinkSchema, {
+      requestId, payload: { case: "library", value: create(LibraryRequestSchema, { sessionId, epoch, op }) },
+    });
+    const bytes = this.wire.measure(message);
+    const pending = Promise.withResolvers<LibraryReply>();
+    const transfer = op.case === "downloadToDevice" || op.case === "uploadFromDevice";
+    const onAbort = () => this.#cancelLibrary(operation, signal.reason);
+    const operation: LibraryOperation = {
+      requestId, message, bytes, ...pending, timing, transfer, started: false,
+      abort: (reason) => this.#cancelLibrary(operation, reason),
+      cleanup: () => {
+        signal.removeEventListener("abort", onAbort);
+        clearTimeout(operation.timer);
+      },
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    (transfer ? this.#libraryTransferWaiters : this.#libraryShortWaiters).push(operation);
+    this.#drainLibrary();
+    return pending.promise;
+  }
+
+  #drainLibrary(): void {
+    while (this.wire.active && this.#ops.size + this.#libraryOps.size + this.#libraryUnwatches < MAX_OPERATIONS - 1) {
+      const short = this.#libraryOps.size - this.#libraryTransfers + this.#libraryUnwatches;
+      const op = (short < MAX_LIBRARY_SHORT_REQUESTS ? this.#libraryShortWaiters.shift() : undefined) ??
+        (this.#libraryTransfers < MAX_LIBRARY_TRANSFERS ? this.#libraryTransferWaiters.shift() : undefined);
+      if (!op) break;
+      this.#libraryOps.set(op.requestId, op);
+      if (op.transfer) this.#libraryTransfers++;
+      try {
+        op.cancelFrame = this.wire.sendLibrary(op.message, op.bytes, () => {
+          op.started = true;
+        }, () => {
+          if (!this.#libraryOps.has(op.requestId) || op.timing === undefined) return;
+          op.timer = setTimeout(() => op.abort(new Error("The Library request timed out waiting for a reply.")),
+            Math.min(op.timing.replyMs, 0x7fffffff));
+          op.timer.unref();
+        });
+      } catch (error) {
+        this.#libraryOps.delete(op.requestId);
+        if (op.transfer) this.#libraryTransfers--;
+        op.cleanup();
+        op.reject(error);
+      }
+    }
+  }
+
+  #cancelLibrary(op: LibraryOperation, reason: unknown): void {
+    const waiters = op.transfer ? this.#libraryTransferWaiters : this.#libraryShortWaiters;
+    const queued = waiters.indexOf(op);
+    if (queued >= 0) {
+      waiters.splice(queued, 1);
+    } else if (op.transfer && op.started) {
+      // The caller is finished. Hold the transfer slot until its terminal
+      // reply so the next transfer cannot overtake cancellation on the peer.
+      // Settling this promise now also discards any late success or failure.
+      op.cleanup();
+      op.reject(reason);
+      const request = op.message.payload;
+      if (request.case === "library") {
+        void this.#cancelTransfer(request.value, op.requestId);
+      }
+      return;
+    } else {
+      if (!this.#libraryOps.delete(op.requestId)) return;
+      if (op.transfer) this.#libraryTransfers--;
+      if (!op.cancelFrame?.() && this.wire.active) {
+        // Flush the cancellation on the fair lane. Hold the wire and
+        // shared operation capacity until the peer can see the Unwatch.
+        this.#libraryUnwatches++;
+        try {
+          const message = create(WorkerUplinkSchema, {
+            requestId: op.requestId, payload: { case: "unwatch", value: create(UnwatchSchema) },
+          });
+          this.wire.sendLibrary(message, this.wire.measure(message), () => {}, () => {
+            this.#libraryUnwatches--;
+            this.#drainLibrary();
+          });
+        } catch (error) {
+          this.wire.fail(error);
+        }
+      }
+    }
+    op.cleanup();
+    op.reject(reason);
+    this.#drainLibrary();
+  }
+
+  async #cancelTransfer({ sessionId, epoch }: LibraryRequest, requestId: bigint): Promise<void> {
+    const op = { case: "cancelTransfer", value: create(LibraryRequest_CancelTransferSchema, { requestId }) } as const;
+    const signal = new AbortController().signal;
+    let backoff = LIBRARY_FIRST_BACKOFF_MS;
+    try {
+      while (this.wire.active && this.#libraryOps.has(requestId)) {
+        const { result } = await this.library(sessionId, epoch, op, signal, { replyMs: LIBRARY_REPLY_MS });
+        if (result.case !== "rejected" || result.value.code !== LibraryReply_Rejected_Code.LIMIT) return;
+        await delay(backoff, undefined, { ref: false });
+        backoff = Math.min(backoff * 2, LIBRARY_MAX_BACKOFF_MS);
+      }
+    } catch {
+      // The control plane also cancels this transfer when the link closes
+      // or the lease ends.
+    }
+  }
+
   #finish(id: bigint, op: Operation, unwatch = false): void {
     this.#ops.delete(id);
     if (op.acquire) this.#acquiring.delete(op.acquire);
     op.removeAbort?.();
     if (!unwatch) op.retired?.();
+    this.#drainLibrary();
   }
 
   #lost(cause?: unknown): void {
     const error = new LinkLostError("worker link closed before the reply", { cause });
+    const unsent = new LibraryRequestNotSentError("worker link closed before the request was sent", { cause });
     this.#admission?.close(error);
+    for (const op of [...this.#libraryOps.values(), ...this.#libraryShortWaiters.splice(0), ...this.#libraryTransferWaiters.splice(0)]) {
+      op.cancelFrame?.();
+      op.cleanup();
+      op.reject(op.started ? error : unsent);
+    }
+    this.#libraryOps.clear();
+    this.#libraryTransfers = 0;
     for (const [id, op] of this.#ops) {
       this.#finish(id, op);
       op.reject(error);
@@ -296,6 +480,7 @@ export class WorkerLink {
   #listeners = new Set<(outcomes: ResumeOutcome[]) => void>();
   #current?: Connection;
   #active?: Connection;
+  #libraryReady = new Set<() => void>();
   #stop = new AbortController();
   #closed = Promise.withResolvers<void>();
   #started = false;
@@ -397,6 +582,31 @@ export class WorkerLink {
       acquire ? sessionId : undefined);
   }
 
+  async libraryConnection(signal: AbortSignal): Promise<LibraryConnection> {
+    signal = AbortSignal.any([signal, this.#stop.signal]);
+    for (;;) {
+      signal.throwIfAborted();
+      const connection = this.#active;
+      if (connection?.wire.active) return {
+        frameBytes: connection.frameBytes,
+        request: (id, epoch, op, caller, timing) => connection.library(id, epoch, op, caller, timing),
+      };
+      await new Promise<void>((resolve, reject) => {
+        const wake = () => {
+          this.#libraryReady.delete(wake);
+          signal.removeEventListener("abort", abort);
+          resolve();
+        };
+        const abort = () => {
+          this.#libraryReady.delete(wake);
+          reject(signal.reason);
+        };
+        this.#libraryReady.add(wake);
+        signal.addEventListener("abort", abort, { once: true });
+      });
+    }
+  }
+
   /**
    * ReportAgents on the ready connection: resolves when the control plane
    * accepted it. Rejects with LinkLostError when the link is not ready
@@ -490,6 +700,7 @@ export class WorkerLink {
         const resumed = await this.#resume(connection);
         if (connection.wire.active && !this.#stop.signal.aborted) {
           this.#active = connection;
+          for (const wake of this.#libraryReady) wake();
           readyAt = performance.now();
           for (const outcome of resumed) {
             if (!outcome.ok) this.#held.delete(outcome.sessionId);

@@ -33,6 +33,7 @@ import {
 } from "@/components/ai-elements/conversation"
 import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
 import { CodeScrollContext } from "@/components/ai-elements/code-preview-context"
+import { LibraryPanelLayout } from "@/components/library/library-panel"
 import { Shimmer } from "@/components/ai-elements/shimmer"
 import { PageHeader } from "@/components/page-header"
 import { useAvailableModels, useModelNames } from "@/hooks/use-models"
@@ -407,6 +408,8 @@ export function SessionView({
     <BgTaskContext.Provider value={bgTaskView}>
       {/* Around the header too: its list of background tasks opens their output. */}
       <CodePreviewProvider live={(preview) => liveTaskPreview(preview, transcript.bgtasks, t)}>
+        {/* Library references in the messages and the composer open beside the conversation. */}
+        <LibraryPanelLayout>
         <div className="flex h-full min-h-0 flex-col">
           <PageHeader
             actions={
@@ -661,6 +664,7 @@ export function SessionView({
             {waitsForFolder && <WorkspaceComposerNote />}
           </div>
         </div>
+        </LibraryPanelLayout>
       </CodePreviewProvider>
     </BgTaskContext.Provider>
   )

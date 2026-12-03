@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The original bytes must be served with the SVG sandbox policy. -->
+<!DOCTYPE svg [
+  <!-- The internal subset can contain > and ]. -->
+  <!ENTITY label "left > right">
+]>
+<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)" width="32" height="32">
+  <script>alert(2)</script>
+  <foreignObject width="32" height="32">
+    <div xmlns="http://www.w3.org/1999/xhtml" onclick="alert(3)">&label;</div>
+  </foreignObject>
+  <image href="https://example.invalid/external.png" width="32" height="32"/>
+</svg>

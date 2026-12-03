@@ -48,7 +48,7 @@ type sessionLink struct {
 	worker auth.Enrollment
 }
 
-func newSessionLink(t *testing.T, clk clock.Clock, hook func(*circusv1.WorkerDownlink) error, configure func(*workerlink.Handler)) *sessionLink {
+func newSessionLink(t *testing.T, clk clock.Clock, hook func(*circusv1.WorkerDownlink) error, configure func(*workerlink.Handler), options ...func(*workerlink.Config, *sqlite.DB)) *sessionLink {
 	t.Helper()
 	baseline := goleak.IgnoreCurrent()
 	t.Cleanup(func() { goleak.VerifyNone(t, baseline) })
@@ -84,8 +84,12 @@ func newSessionLink(t *testing.T, clk clock.Clock, hook func(*circusv1.WorkerDow
 		Secrets: box})
 	must(t, err)
 	must(t, svc.Start(ctx))
-	h, err := workerlink.New(workerlink.Config{Auth: auth.NewAuthenticator(st, auth.Options{}), Router: &service{started: make(chan string, 1)},
-		InstanceID: "test", Wire: wire.Options{MaxMessageBytes: 1 << 20}, Sessions: svc, Logger: quiet})
+	cfg := workerlink.Config{Auth: auth.NewAuthenticator(st, auth.Options{}), Router: &service{started: make(chan string, 1)},
+		InstanceID: "test", Wire: wire.Options{MaxMessageBytes: 1 << 20}, Sessions: svc, Logger: quiet}
+	for _, option := range options {
+		option(&cfg, st)
+	}
+	h, err := workerlink.New(cfg)
 	must(t, err)
 	if hook != nil {
 		workerlink.SetSessionSend(h, hook)

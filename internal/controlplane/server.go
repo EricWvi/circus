@@ -322,6 +322,9 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 		Store: st, Objects: objects, SpoolDir: spoolDir, Now: now, Logger: s.logger, Quota: cfg.UserStorageQuotaBytes, DiskReserveBytes: cfg.Storage.DiskReserveBytes,
 		StorageChanged: func(userID string) { s.sessions.StorageChanged(userID) },
 	})
+	if err := s.library.ReapLinkUploads(ctx, true); err != nil {
+		return nil, fmt.Errorf("controlplane: clear interrupted Library link uploads: %w", err)
+	}
 	s.libraryCleanup = make(chan struct{}, 1)
 	s.coldDaily = make(chan struct{}, 1)
 	s.cold = coldstorage.New(st, s.library, cfg.ColdStorage, now, s.logger,
@@ -448,7 +451,9 @@ func (s *Server) closeLibrary() error {
 	if s.libraryClose == nil {
 		return nil
 	}
-	return s.libraryClose()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return errors.Join(s.library.ReapLinkUploads(ctx, true), s.libraryClose())
 }
 
 func (s *Server) runLibraryCleanup(ctx context.Context) {
@@ -535,7 +540,7 @@ func (s *Server) Start() error {
 	s.timersDone = make(chan struct{})
 	coldCtx, stopCold := context.WithCancel(bgCtx)
 	s.stopCold = stopCold
-	s.bg.Add(7)
+	s.bg.Add(8)
 	go func() {
 		defer s.bg.Done()
 		s.cold.RunRestores(coldCtx)
@@ -547,6 +552,10 @@ func (s *Server) Start() error {
 	go func() {
 		defer s.bg.Done()
 		s.runLibraryCleanup(bgCtx)
+	}()
+	go func() {
+		defer s.bg.Done()
+		s.library.RunLinkUploadCleanup(bgCtx)
 	}()
 	go func() {
 		defer s.bg.Done()

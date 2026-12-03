@@ -142,6 +142,9 @@ func handshake(hctx context.Context, conn wire.Conn, o Options) (*Client, error)
 // Welcome returns the server's Welcome.
 func (c *Client) Welcome() *circusv1.Welcome { return c.welcome }
 
+// LinkStats reports the transport's counters.
+func (c *Client) LinkStats() wire.Stats { return c.link.Stats() }
+
 func (c *Client) read() {
 	defer close(c.done)
 	for {
@@ -384,6 +387,36 @@ func (c *Client) Session(ctx context.Context, req *circusv1.SessionRequest) (*ci
 		return nil, err
 	}
 	return r.Wait(ctx)
+}
+
+// OpenLibrary sends a Library operation and exposes its request ID for cancellation.
+func (c *Client) OpenLibrary(ctx context.Context, req *circusv1.LibraryRequest) (*Stream, error) {
+	return c.Open(ctx, &circusv1.WorkerUplink{Payload: &circusv1.WorkerUplink_Library{Library: req}})
+}
+
+// Library sends a Library operation and waits for its one reply.
+func (c *Client) Library(ctx context.Context, req *circusv1.LibraryRequest) (*circusv1.LibraryReply, error) {
+	s, err := c.OpenLibrary(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return s.LibraryReply(ctx)
+}
+
+// LibraryReply waits for one terminal Library reply.
+func (s *Stream) LibraryReply(ctx context.Context) (*circusv1.LibraryReply, error) {
+	defer s.c.forget(s.ID)
+	d, err := s.Next(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			s.Abandon()
+		}
+		return nil, err
+	}
+	if d.GetLibraryReply() == nil {
+		return nil, fmt.Errorf("workerclient: Library operation got %T", d.GetPayload())
+	}
+	return d.GetLibraryReply(), nil
 }
 
 // Resume sends ResumeLeases and waits for its reply.

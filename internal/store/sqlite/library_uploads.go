@@ -8,10 +8,18 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
-// Bind ?1 to the current time. An admitted PUT keeps the reservation
-// active across idle expiry. The hard deadline still applies to all PUTs.
-const activeLibraryUpload = `(u.expires_at > ?1 OR (u.hard_expires_at > ?1 AND EXISTS (
-	SELECT 1 FROM library_upload_requests r WHERE r.upload_id = u.id)))`
+// Bind ?1 to the current time. A resumed lease keeps its epoch.
+const liveLibraryLinkLease = `EXISTS (
+	SELECT 1 FROM session_leases l JOIN sessions s ON s.session_id = l.session_id
+	WHERE l.session_id = u.link_session_id AND l.epoch = u.link_epoch
+	  AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1 AND s.deleting = 0)`
+
+// An admitted browser PUT or link commit keeps the reservation active
+// across idle expiry. The browser's hard deadline and the link's lease
+// still apply during the transfer.
+const activeLibraryUpload = `((u.link_session_id = '' OR ` + liveLibraryLinkLease + `)
+	AND (u.expires_at > ?1 OR (u.hard_expires_at > ?1 AND EXISTS (
+	SELECT 1 FROM library_upload_requests r WHERE r.upload_id = u.id))))`
 
 func (o *ops) CreateLibraryUpload(ctx context.Context, v store.LibraryUpload, quota, now int64) error {
 	total, _, err := store.CheckLibraryFiles(v.Files)
@@ -28,16 +36,8 @@ func (o *ops) CreateLibraryUpload(ctx context.Context, v store.LibraryUpload, qu
 		return invalid("invalid Library upload quota or expiry")
 	}
 	return o.unit(ctx, func(tx *ops) error {
-		if err := tx.libraryQuota(ctx, v.UserID, total, quota, now); err != nil {
+		if err := tx.checkLibraryUploadQuota(ctx, v.UserID, total, quota, now); err != nil {
 			return err
-		}
-		var count int
-		if err := tx.q.QueryRow(ctx, `SELECT COUNT(*) FROM library_uploads u
-			WHERE u.user_id = ?2 AND u.item_id IS NULL AND `+activeLibraryUpload, now, v.UserID).Scan(&count); err != nil {
-			return mapErr(err)
-		}
-		if count >= store.MaxLibraryUploads {
-			return store.ErrLibraryUploadLimit
 		}
 		if _, err := tx.exec(ctx, `INSERT INTO library_uploads (id, user_id, name, declared_size, file_count, expires_at, hard_expires_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)`, v.ID, v.UserID, v.Name, total, len(v.Files),
@@ -46,6 +46,21 @@ func (o *ops) CreateLibraryUpload(ctx context.Context, v store.LibraryUpload, qu
 		}
 		return tx.insertLibraryUploadFiles(ctx, v)
 	})
+}
+
+func (o *ops) checkLibraryUploadQuota(ctx context.Context, userID string, size, quota, now int64) error {
+	if err := o.libraryQuota(ctx, userID, size, quota, now); err != nil {
+		return err
+	}
+	var count int
+	if err := o.q.QueryRow(ctx, `SELECT COUNT(*) FROM library_uploads u
+		WHERE u.user_id = ?2 AND u.item_id IS NULL AND `+activeLibraryUpload, now, userID).Scan(&count); err != nil {
+		return mapErr(err)
+	}
+	if count >= store.MaxLibraryUploads {
+		return store.ErrLibraryUploadLimit
+	}
+	return nil
 }
 
 // Batch declarations to avoid 10000 separate INSERT preparations.
@@ -171,27 +186,31 @@ func (o *ops) SetLibraryUploadFile(ctx context.Context, userID, id, path, hash s
 		if err != nil {
 			return err
 		}
-		if old == hash {
-			return tx.touchLibraryUpload(ctx, id, now)
-		}
-		if err := tx.addLibraryRef(ctx, key, size); err != nil {
-			return err
-		}
-		if old != "" {
-			if err := tx.dropLibraryRefs(ctx, userID, now, `SELECT ? AS sha256`, old); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.exec(ctx, `UPDATE library_upload_files SET sha256 = ? WHERE upload_id = ? AND path = ?`, hash, id, path); err != nil {
-			return err
-		}
-		return tx.touchLibraryUpload(ctx, id, now)
+		return tx.attachLibraryUploadFile(ctx, key, id, path, old, size, now)
 	})
 }
 
+func (o *ops) attachLibraryUploadFile(ctx context.Context, key store.LibraryObjectKey, id, path, old string, size, now int64) error {
+	if old == key.SHA256 {
+		return o.touchLibraryUpload(ctx, id, now)
+	}
+	if err := o.addLibraryRef(ctx, key, size); err != nil {
+		return err
+	}
+	if old != "" {
+		if err := o.dropLibraryRefs(ctx, key.UserID, now, `SELECT ? AS sha256`, old); err != nil {
+			return err
+		}
+	}
+	if _, err := o.exec(ctx, `UPDATE library_upload_files SET sha256 = ? WHERE upload_id = ? AND path = ?`, key.SHA256, id, path); err != nil {
+		return err
+	}
+	return o.touchLibraryUpload(ctx, id, now)
+}
+
 func (o *ops) touchLibraryUpload(ctx context.Context, id string, now int64) error {
-	_, err := o.exec(ctx, `UPDATE library_uploads SET expires_at = MIN(hard_expires_at, MAX(expires_at, ?))
-		WHERE id = ?`, now+store.LibraryUploadIdle.Milliseconds(), id)
+	_, err := o.exec(ctx, `UPDATE library_uploads SET expires_at = MIN(hard_expires_at, MAX(expires_at, ? + CASE WHEN link_session_id = '' THEN ? ELSE ? END))
+		WHERE id = ?`, now, store.LibraryUploadIdle.Milliseconds(), store.LibraryLinkUploadIdle.Milliseconds(), id)
 	return err
 }
 
@@ -233,26 +252,32 @@ func (o *ops) CommitLibraryUpload(ctx context.Context, userID, id, itemID string
 			return err
 		}
 		item.ID, item.UserID, item.Kind, item.CreatedAt = itemID, userID, store.LibraryFolder, now
-		if err := tx.insertLibraryItem(ctx, item); err != nil {
-			return err
-		}
-		if _, err := tx.exec(ctx, `INSERT INTO library_entries (item_id, path, sort_path, sha256, size, file_number, bytes_through)
-			SELECT ?, path, sort_path, sha256, size, ROW_NUMBER() OVER (ORDER BY sort_path),
-			       SUM(size) OVER (ORDER BY sort_path ROWS UNBOUNDED PRECEDING)
-			FROM library_upload_files WHERE upload_id = ?`, itemID, id); err != nil {
-			return err
-		}
-		if _, err := tx.exec(ctx, `DELETE FROM library_upload_files WHERE upload_id = ?`, id); err != nil {
-			return err
-		}
-		// The uploaded references move to the manifest without a count change.
-		_, err = tx.exec(ctx, `UPDATE library_uploads SET item_id = ? WHERE id = ?`, itemID, id)
-		return err
+		return tx.publishLibraryUpload(ctx, id, item)
 	})
 	if err == nil && refused != nil {
 		err = refused
 	}
 	return item, err
+}
+
+func (o *ops) publishLibraryUpload(ctx context.Context, id string, item store.LibraryItem) error {
+	if err := o.insertLibraryItem(ctx, item); err != nil {
+		return err
+	}
+	if item.Kind == store.LibraryFolder {
+		if _, err := o.exec(ctx, `INSERT INTO library_entries (item_id, path, sort_path, sha256, size, file_number, bytes_through)
+			SELECT ?, path, sort_path, sha256, size, ROW_NUMBER() OVER (ORDER BY sort_path),
+			       SUM(size) OVER (ORDER BY sort_path ROWS UNBOUNDED PRECEDING)
+			FROM library_upload_files WHERE upload_id = ?`, item.ID, id); err != nil {
+			return err
+		}
+	}
+	if _, err := o.exec(ctx, `DELETE FROM library_upload_files WHERE upload_id = ?`, id); err != nil {
+		return err
+	}
+	// The uploaded references move to the item without a count change.
+	_, err := o.exec(ctx, `UPDATE library_uploads SET item_id = ? WHERE id = ?`, item.ID, id)
+	return err
 }
 
 func (o *ops) removeLibraryUpload(ctx context.Context, userID, id string, now int64) error {
@@ -282,7 +307,7 @@ func (o *ops) ExpireLibraryUpload(ctx context.Context, now int64) (user string, 
 	// manifests even when many uploads expire at once.
 	err = o.unit(ctx, func(tx *ops) error {
 		var id string
-		err := mapErr(tx.q.QueryRow(ctx, `SELECT u.user_id, u.id FROM library_uploads u WHERE u.item_id IS NULL
+		err := mapErr(tx.q.QueryRow(ctx, `SELECT u.user_id, u.id FROM library_uploads u WHERE u.item_id IS NULL AND u.link_session_id = ''
 			AND u.expires_at <= ?1 AND NOT `+activeLibraryUpload+` ORDER BY u.expires_at, u.id LIMIT 1`, now).Scan(&user, &id))
 		if errors.Is(err, store.ErrNotFound) {
 			return nil

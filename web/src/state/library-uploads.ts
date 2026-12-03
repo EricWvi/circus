@@ -34,9 +34,16 @@ export const SIGN_OUT_WAIT_MS = 3_000
  */
 export type UploadState = "reading" | "waiting" | "uploading" | "committing" | "failed" | "rejected"
 
+/**
+ * Who started an upload: the Library page (its uploads panel shows it), or
+ * a composer, whose attachment shows it instead.
+ */
+export type UploadOrigin = "library" | "composer"
+
 /** One row of the uploads panel: a file, or a folder with all its files. */
 export interface UploadView {
   id: string
+  origin: UploadOrigin
   kind: "file" | "folder"
   name: string
   state: UploadState
@@ -81,6 +88,9 @@ interface FileTask {
 
 interface Entry {
   id: string
+  origin: UploadOrigin
+  /** Told the item once it exists. */
+  onUploaded?: (item: LibraryItem) => void
   kind: "file" | "folder"
   name: string
   /** Emptied once the row can send nothing more (done, canceled, rejected). */
@@ -186,16 +196,28 @@ export class LibraryUploads {
     return this.entries.reduce((n, e) => n + e.files.length, 0) + this.queue.length
   }
 
-  /** Uploads each file as its own item. */
-  addFiles(files: readonly File[]) {
-    if (this.stopped) return
-    for (const file of files) {
-      const problems = fileProblems(file.name, file.size)
-      const entry = this.add("file", file.name)
-      this.fill(entry, [{ path: file.name, file }], problems)
+  /**
+   * Uploads each file as its own item, under `name` when given (a pasted
+   * image's); returns the rows' ids, none after `stopAll`. A composer's
+   * uploads (`origin`) are told their item (`onUploaded`).
+   */
+  addFiles(
+    files: readonly (File | { file: File; name: string })[],
+    { origin = "library", onUploaded }: { origin?: UploadOrigin; onUploaded?: (id: string, item: LibraryItem) => void } = {},
+  ): string[] {
+    if (this.stopped) return []
+    const ids: string[] = []
+    for (const added of files) {
+      const { file, name } = added instanceof File ? { file: added, name: added.name } : added
+      const problems = fileProblems(name, file.size)
+      const entry = this.add("file", name, origin)
+      if (onUploaded) entry.onUploaded = (item) => onUploaded(entry.id, item)
+      this.fill(entry, [{ path: name, file }], problems)
       if (problems.length === 0) this.enqueue(entry.files)
+      ids.push(entry.id)
     }
     this.changed()
+    return ids
   }
 
   /** Uploads a folder as one item, after checking it against the limits. */
@@ -346,9 +368,10 @@ export class LibraryUploads {
     this.stopped = false
   }
 
-  private add(kind: Entry["kind"], name: string): Entry {
+  private add(kind: Entry["kind"], name: string, origin: UploadOrigin = "library"): Entry {
     const entry: Entry = {
       id: `upload-${++nextId}`,
+      origin,
       kind,
       name,
       files: [],
@@ -572,6 +595,7 @@ export class LibraryUploads {
   /** The item exists: the row goes, and the lists and the usage are read again. */
   private finish(entry: Entry, item: LibraryItem) {
     this.end(entry)
+    entry.onUploaded?.(item)
     this.events.uploaded?.(item)
     this.events.usageChanged?.()
     this.openFolders()
@@ -586,6 +610,7 @@ function viewOf(entry: Entry): UploadView {
   for (const task of entry.running) running += task.sent
   return {
     id: entry.id,
+    origin: entry.origin,
     kind: entry.kind,
     name: entry.name,
     state: entry.state,

@@ -267,6 +267,12 @@ require a worker credential that dials the control plane. To rejoin a
 listening role, use `circus join --listen --role ROLE --force` and pair
 through **Rejoin…** on its offline identity.
 
+Worker Library operations use the authenticated worker link in both
+dialing and listening mode. Each operation names the session and current
+lease epoch. The control plane checks the lease and charges the session
+user's quota and concurrency limits. File transfers run on the session's
+device over its daemon link in either connection mode. [Library wire protocol](docs/wire.md#library-transfers-on-the-daemon-link)
+
 For Web development, use `task web:dev:daemon LISTEN=1` and
 `task web:dev:worker LISTEN=1` in separate terminals. Both use
 `.tmp/dev-listen` and print the pairing token while it remains available.
@@ -283,6 +289,11 @@ stopped. Each daemon state directory admits one daemon process at a time.
 Daemons using the same credentials in different state directories displace
 each other on the control plane. Stop a foreground daemon before installing
 the service in the same state directory.
+
+The device daemon handles Library copies and uploads from the session's
+working directory. Downloads land in `.circus/library/` as read-only
+copies and matching cached files are reused. Uploads are checked against
+the approved scan on the same device before their content is committed.
 
 ```sh
 circus daemon install                   # optionally pass --credentials path
@@ -617,8 +628,20 @@ See `docs/wire.md` section 7, "User-side API".
 
 ### Library storage
 
-The Library holds each user's uploaded files and folder snapshots. The
-`user_storage_quota_bytes` setting defaults to 20 GiB per user. The quota
+The Library holds each user's uploaded files and folder snapshots. In a
+conversation, `circus://library/<item_id>` references an item. A file in a
+folder appends its relative path with each segment URL-encoded. The
+conversation preview serves text and supported images through a
+browser-only, sandboxed endpoint. Downloads are attachments.
+
+A worker holding a session lease can list items, read inline content and
+ask the control plane to transfer files on the session's default device.
+The daemon downloads items into the session workspace or scans and uploads
+local files and folders after approval. Uploaded items retain the source
+session ID even after that session is deleted. An unfinished upload releases
+its reservation when the transfer ends.
+
+The `user_storage_quota_bytes` setting defaults to 20 GiB per user. The quota
 combines logical session transcript bytes, the original sizes of Library
 items, and reservations for unfinished folder uploads. Session Web views are
 excluded. Identical bytes from the same user share one stored object, and

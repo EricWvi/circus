@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/library.proto.
  */
 export const file_circus_v1_library: GenFile = /*@__PURE__*/
-  fileDesc("ChdjaXJjdXMvdjEvbGlicmFyeS5wcm90bxIJY2lyY3VzLnYxIhgKFkdldFN0b3JhZ2VVc2FnZVJlcXVlc3QibwoXR2V0U3RvcmFnZVVzYWdlUmVzcG9uc2USEwoLcXVvdGFfYnl0ZXMYASABKAMSEgoKZmlsZV9ieXRlcxgCIAEoAxIVCg1zZXNzaW9uX2J5dGVzGAMgASgDEhQKDHVwbG9hZF9ieXRlcxgEIAEoAyLZAQoLTGlicmFyeUl0ZW0SDwoHaXRlbV9pZBgBIAEoCRIpCgRraW5kGAIgASgOMhsuY2lyY3VzLnYxLkxpYnJhcnlJdGVtLktpbmQSDAoEbmFtZRgDIAEoCRISCgpzaXplX2J5dGVzGAQgASgDEhIKCmZpbGVfY291bnQYBSABKA0SGgoSY3JlYXRlZF9hdF91bml4X21zGAYgASgDIjwKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEg0KCUtJTkRfRklMRRABEg8KC0tJTkRfRk9MREVSEAIiQAoXTGlzdExpYnJhcnlJdGVtc1JlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgNEhIKCnBhZ2VfdG9rZW4YAiABKAkiWgoYTGlzdExpYnJhcnlJdGVtc1Jlc3BvbnNlEiUKBWl0ZW1zGAEgAygLMhYuY2lyY3VzLnYxLkxpYnJhcnlJdGVtEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSIoChVHZXRMaWJyYXJ5SXRlbVJlcXVlc3QSDwoHaXRlbV9pZBgBIAEoCSI+ChZHZXRMaWJyYXJ5SXRlbVJlc3BvbnNlEiQKBGl0ZW0YASABKAsyFi5jaXJjdXMudjEuTGlicmFyeUl0ZW0iZQoYTGlzdEZvbGRlckVudHJpZXNSZXF1ZXN0Eg8KB2l0ZW1faWQYASABKAkSEQoJZGlyZWN0b3J5GAIgASgJEhEKCXBhZ2Vfc2l6ZRgDIAEoDRISCgpwYWdlX3Rva2VuGAQgASgJImQKC0ZvbGRlckVudHJ5EgwKBG5hbWUYASABKAkSDAoEcGF0aBgCIAEoCRIRCglkaXJlY3RvcnkYAyABKAgSEgoKc2l6ZV9ieXRlcxgEIAEoAxISCgpmaWxlX2NvdW50GAUgASgNIl0KGUxpc3RGb2xkZXJFbnRyaWVzUmVzcG9uc2USJwoHZW50cmllcxgBIAMoCzIWLmNpcmN1cy52MS5Gb2xkZXJFbnRyeRIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiOQoYUmVuYW1lTGlicmFyeUl0ZW1SZXF1ZXN0Eg8KB2l0ZW1faWQYASABKAkSDAoEbmFtZRgCIAEoCSJBChlSZW5hbWVMaWJyYXJ5SXRlbVJlc3BvbnNlEiQKBGl0ZW0YASABKAsyFi5jaXJjdXMudjEuTGlicmFyeUl0ZW0iKwoYRGVsZXRlTGlicmFyeUl0ZW1SZXF1ZXN0Eg8KB2l0ZW1faWQYASABKAkiGwoZRGVsZXRlTGlicmFyeUl0ZW1SZXNwb25zZSKNAQoZQ3JlYXRlRm9sZGVyVXBsb2FkUmVxdWVzdBIMCgRuYW1lGAEgASgJEjgKBWZpbGVzGAIgAygLMikuY2lyY3VzLnYxLkNyZWF0ZUZvbGRlclVwbG9hZFJlcXVlc3QuRmlsZRooCgRGaWxlEgwKBHBhdGgYASABKAkSEgoKc2l6ZV9ieXRlcxgCIAEoAyJLChpDcmVhdGVGb2xkZXJVcGxvYWRSZXNwb25zZRIRCgl1cGxvYWRfaWQYASABKAkSGgoSZXhwaXJlc19hdF91bml4X21zGAIgASgDIi4KGUNvbW1pdEZvbGRlclVwbG9hZFJlcXVlc3QSEQoJdXBsb2FkX2lkGAEgASgJIkIKGkNvbW1pdEZvbGRlclVwbG9hZFJlc3BvbnNlEiQKBGl0ZW0YASABKAsyFi5jaXJjdXMudjEuTGlicmFyeUl0ZW0iLQoYQWJvcnRGb2xkZXJVcGxvYWRSZXF1ZXN0EhEKCXVwbG9hZF9pZBgBIAEoCSIbChlBYm9ydEZvbGRlclVwbG9hZFJlc3BvbnNlIkIKGUxpc3RTZXNzaW9uU3RvcmFnZVJlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgNEhIKCnBhZ2VfdG9rZW4YAiABKAkiigIKDlNlc3Npb25TdG9yYWdlEhIKCnNlc3Npb25faWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRINCgV0aXRsZRgDIAEoCRIYChB0cmFuc2NyaXB0X2J5dGVzGAQgASgDEiAKGGxhc3RfYWN0aXZpdHlfYXRfdW5peF9tcxgFIAEoAxIuCgVzdGFnZRgGIAEoDjIfLmNpcmN1cy52MS5TZXNzaW9uU3RvcmFnZS5TdGFnZSJVCgVTdGFnZRIVChFTVEFHRV9VTlNQRUNJRklFRBAAEhAKDFNUQUdFX0FDVElWRRABEhAKDFNUQUdFX1BBQ0tFRBACEhEKDVNUQUdFX0NMRUFSRUQQAyJiChpMaXN0U2Vzc2lvblN0b3JhZ2VSZXNwb25zZRIrCghzZXNzaW9ucxgBIAMoCzIZLmNpcmN1cy52MS5TZXNzaW9uU3RvcmFnZRIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkyxwcKDkxpYnJhcnlTZXJ2aWNlElgKD0dldFN0b3JhZ2VVc2FnZRIhLmNpcmN1cy52MS5HZXRTdG9yYWdlVXNhZ2VSZXF1ZXN0GiIuY2lyY3VzLnYxLkdldFN0b3JhZ2VVc2FnZVJlc3BvbnNlElsKEExpc3RMaWJyYXJ5SXRlbXMSIi5jaXJjdXMudjEuTGlzdExpYnJhcnlJdGVtc1JlcXVlc3QaIy5jaXJjdXMudjEuTGlzdExpYnJhcnlJdGVtc1Jlc3BvbnNlElUKDkdldExpYnJhcnlJdGVtEiAuY2lyY3VzLnYxLkdldExpYnJhcnlJdGVtUmVxdWVzdBohLmNpcmN1cy52MS5HZXRMaWJyYXJ5SXRlbVJlc3BvbnNlEl4KEUxpc3RGb2xkZXJFbnRyaWVzEiMuY2lyY3VzLnYxLkxpc3RGb2xkZXJFbnRyaWVzUmVxdWVzdBokLmNpcmN1cy52MS5MaXN0Rm9sZGVyRW50cmllc1Jlc3BvbnNlEl4KEVJlbmFtZUxpYnJhcnlJdGVtEiMuY2lyY3VzLnYxLlJlbmFtZUxpYnJhcnlJdGVtUmVxdWVzdBokLmNpcmN1cy52MS5SZW5hbWVMaWJyYXJ5SXRlbVJlc3BvbnNlEl4KEURlbGV0ZUxpYnJhcnlJdGVtEiMuY2lyY3VzLnYxLkRlbGV0ZUxpYnJhcnlJdGVtUmVxdWVzdBokLmNpcmN1cy52MS5EZWxldGVMaWJyYXJ5SXRlbVJlc3BvbnNlEmEKEkNyZWF0ZUZvbGRlclVwbG9hZBIkLmNpcmN1cy52MS5DcmVhdGVGb2xkZXJVcGxvYWRSZXF1ZXN0GiUuY2lyY3VzLnYxLkNyZWF0ZUZvbGRlclVwbG9hZFJlc3BvbnNlEmEKEkNvbW1pdEZvbGRlclVwbG9hZBIkLmNpcmN1cy52MS5Db21taXRGb2xkZXJVcGxvYWRSZXF1ZXN0GiUuY2lyY3VzLnYxLkNvbW1pdEZvbGRlclVwbG9hZFJlc3BvbnNlEl4KEUFib3J0Rm9sZGVyVXBsb2FkEiMuY2lyY3VzLnYxLkFib3J0Rm9sZGVyVXBsb2FkUmVxdWVzdBokLmNpcmN1cy52MS5BYm9ydEZvbGRlclVwbG9hZFJlc3BvbnNlEmEKEkxpc3RTZXNzaW9uU3RvcmFnZRIkLmNpcmN1cy52MS5MaXN0U2Vzc2lvblN0b3JhZ2VSZXF1ZXN0GiUuY2lyY3VzLnYxLkxpc3RTZXNzaW9uU3RvcmFnZVJlc3BvbnNlQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z");
+  fileDesc("ChdjaXJjdXMvdjEvbGlicmFyeS5wcm90bxIJY2lyY3VzLnYxIhgKFkdldFN0b3JhZ2VVc2FnZVJlcXVlc3QibwoXR2V0U3RvcmFnZVVzYWdlUmVzcG9uc2USEwoLcXVvdGFfYnl0ZXMYASABKAMSEgoKZmlsZV9ieXRlcxgCIAEoAxIVCg1zZXNzaW9uX2J5dGVzGAMgASgDEhQKDHVwbG9hZF9ieXRlcxgEIAEoAyL0AQoLTGlicmFyeUl0ZW0SDwoHaXRlbV9pZBgBIAEoCRIpCgRraW5kGAIgASgOMhsuY2lyY3VzLnYxLkxpYnJhcnlJdGVtLktpbmQSDAoEbmFtZRgDIAEoCRISCgpzaXplX2J5dGVzGAQgASgDEhIKCmZpbGVfY291bnQYBSABKA0SGgoSY3JlYXRlZF9hdF91bml4X21zGAYgASgDEhkKEXNvdXJjZV9zZXNzaW9uX2lkGAcgASgJIjwKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEg0KCUtJTkRfRklMRRABEg8KC0tJTkRfRk9MREVSEAIiQAoXTGlzdExpYnJhcnlJdGVtc1JlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgNEhIKCnBhZ2VfdG9rZW4YAiABKAkiWgoYTGlzdExpYnJhcnlJdGVtc1Jlc3BvbnNlEiUKBWl0ZW1zGAEgAygLMhYuY2lyY3VzLnYxLkxpYnJhcnlJdGVtEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSIoChVHZXRMaWJyYXJ5SXRlbVJlcXVlc3QSDwoHaXRlbV9pZBgBIAEoCSI+ChZHZXRMaWJyYXJ5SXRlbVJlc3BvbnNlEiQKBGl0ZW0YASABKAsyFi5jaXJjdXMudjEuTGlicmFyeUl0ZW0iZQoYTGlzdEZvbGRlckVudHJpZXNSZXF1ZXN0Eg8KB2l0ZW1faWQYASABKAkSEQoJZGlyZWN0b3J5GAIgASgJEhEKCXBhZ2Vfc2l6ZRgDIAEoDRISCgpwYWdlX3Rva2VuGAQgASgJInQKC0ZvbGRlckVudHJ5EgwKBG5hbWUYASABKAkSDAoEcGF0aBgCIAEoCRIRCglkaXJlY3RvcnkYAyABKAgSEgoKc2l6ZV9ieXRlcxgEIAEoAxISCgpmaWxlX2NvdW50GAUgASgNEg4KBnNoYTI1NhgGIAEoCSJdChlMaXN0Rm9sZGVyRW50cmllc1Jlc3BvbnNlEicKB2VudHJpZXMYASADKAsyFi5jaXJjdXMudjEuRm9sZGVyRW50cnkSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIjkKGFJlbmFtZUxpYnJhcnlJdGVtUmVxdWVzdBIPCgdpdGVtX2lkGAEgASgJEgwKBG5hbWUYAiABKAkiQQoZUmVuYW1lTGlicmFyeUl0ZW1SZXNwb25zZRIkCgRpdGVtGAEgASgLMhYuY2lyY3VzLnYxLkxpYnJhcnlJdGVtIisKGERlbGV0ZUxpYnJhcnlJdGVtUmVxdWVzdBIPCgdpdGVtX2lkGAEgASgJIhsKGURlbGV0ZUxpYnJhcnlJdGVtUmVzcG9uc2UijQEKGUNyZWF0ZUZvbGRlclVwbG9hZFJlcXVlc3QSDAoEbmFtZRgBIAEoCRI4CgVmaWxlcxgCIAMoCzIpLmNpcmN1cy52MS5DcmVhdGVGb2xkZXJVcGxvYWRSZXF1ZXN0LkZpbGUaKAoERmlsZRIMCgRwYXRoGAEgASgJEhIKCnNpemVfYnl0ZXMYAiABKAMiSwoaQ3JlYXRlRm9sZGVyVXBsb2FkUmVzcG9uc2USEQoJdXBsb2FkX2lkGAEgASgJEhoKEmV4cGlyZXNfYXRfdW5peF9tcxgCIAEoAyIuChlDb21taXRGb2xkZXJVcGxvYWRSZXF1ZXN0EhEKCXVwbG9hZF9pZBgBIAEoCSJCChpDb21taXRGb2xkZXJVcGxvYWRSZXNwb25zZRIkCgRpdGVtGAEgASgLMhYuY2lyY3VzLnYxLkxpYnJhcnlJdGVtIi0KGEFib3J0Rm9sZGVyVXBsb2FkUmVxdWVzdBIRCgl1cGxvYWRfaWQYASABKAkiGwoZQWJvcnRGb2xkZXJVcGxvYWRSZXNwb25zZSJCChlMaXN0U2Vzc2lvblN0b3JhZ2VSZXF1ZXN0EhEKCXBhZ2Vfc2l6ZRgBIAEoDRISCgpwYWdlX3Rva2VuGAIgASgJIooCCg5TZXNzaW9uU3RvcmFnZRISCgpzZXNzaW9uX2lkGAEgASgJEhIKCnByb2plY3RfaWQYAiABKAkSDQoFdGl0bGUYAyABKAkSGAoQdHJhbnNjcmlwdF9ieXRlcxgEIAEoAxIgChhsYXN0X2FjdGl2aXR5X2F0X3VuaXhfbXMYBSABKAMSLgoFc3RhZ2UYBiABKA4yHy5jaXJjdXMudjEuU2Vzc2lvblN0b3JhZ2UuU3RhZ2UiVQoFU3RhZ2USFQoRU1RBR0VfVU5TUEVDSUZJRUQQABIQCgxTVEFHRV9BQ1RJVkUQARIQCgxTVEFHRV9QQUNLRUQQAhIRCg1TVEFHRV9DTEVBUkVEEAMiYgoaTGlzdFNlc3Npb25TdG9yYWdlUmVzcG9uc2USKwoIc2Vzc2lvbnMYASADKAsyGS5jaXJjdXMudjEuU2Vzc2lvblN0b3JhZ2USFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJMscHCg5MaWJyYXJ5U2VydmljZRJYCg9HZXRTdG9yYWdlVXNhZ2USIS5jaXJjdXMudjEuR2V0U3RvcmFnZVVzYWdlUmVxdWVzdBoiLmNpcmN1cy52MS5HZXRTdG9yYWdlVXNhZ2VSZXNwb25zZRJbChBMaXN0TGlicmFyeUl0ZW1zEiIuY2lyY3VzLnYxLkxpc3RMaWJyYXJ5SXRlbXNSZXF1ZXN0GiMuY2lyY3VzLnYxLkxpc3RMaWJyYXJ5SXRlbXNSZXNwb25zZRJVCg5HZXRMaWJyYXJ5SXRlbRIgLmNpcmN1cy52MS5HZXRMaWJyYXJ5SXRlbVJlcXVlc3QaIS5jaXJjdXMudjEuR2V0TGlicmFyeUl0ZW1SZXNwb25zZRJeChFMaXN0Rm9sZGVyRW50cmllcxIjLmNpcmN1cy52MS5MaXN0Rm9sZGVyRW50cmllc1JlcXVlc3QaJC5jaXJjdXMudjEuTGlzdEZvbGRlckVudHJpZXNSZXNwb25zZRJeChFSZW5hbWVMaWJyYXJ5SXRlbRIjLmNpcmN1cy52MS5SZW5hbWVMaWJyYXJ5SXRlbVJlcXVlc3QaJC5jaXJjdXMudjEuUmVuYW1lTGlicmFyeUl0ZW1SZXNwb25zZRJeChFEZWxldGVMaWJyYXJ5SXRlbRIjLmNpcmN1cy52MS5EZWxldGVMaWJyYXJ5SXRlbVJlcXVlc3QaJC5jaXJjdXMudjEuRGVsZXRlTGlicmFyeUl0ZW1SZXNwb25zZRJhChJDcmVhdGVGb2xkZXJVcGxvYWQSJC5jaXJjdXMudjEuQ3JlYXRlRm9sZGVyVXBsb2FkUmVxdWVzdBolLmNpcmN1cy52MS5DcmVhdGVGb2xkZXJVcGxvYWRSZXNwb25zZRJhChJDb21taXRGb2xkZXJVcGxvYWQSJC5jaXJjdXMudjEuQ29tbWl0Rm9sZGVyVXBsb2FkUmVxdWVzdBolLmNpcmN1cy52MS5Db21taXRGb2xkZXJVcGxvYWRSZXNwb25zZRJeChFBYm9ydEZvbGRlclVwbG9hZBIjLmNpcmN1cy52MS5BYm9ydEZvbGRlclVwbG9hZFJlcXVlc3QaJC5jaXJjdXMudjEuQWJvcnRGb2xkZXJVcGxvYWRSZXNwb25zZRJhChJMaXN0U2Vzc2lvblN0b3JhZ2USJC5jaXJjdXMudjEuTGlzdFNlc3Npb25TdG9yYWdlUmVxdWVzdBolLmNpcmN1cy52MS5MaXN0U2Vzc2lvblN0b3JhZ2VSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw");
 
 /**
  * @generated from message circus.v1.GetStorageUsageRequest
@@ -102,6 +102,16 @@ export type LibraryItem = Message<"circus.v1.LibraryItem"> & {
    * @generated from field: int64 created_at_unix_ms = 6;
    */
   createdAtUnixMs: bigint;
+
+  /**
+   * The session whose agent uploaded the item (library_upload, through
+   * LibraryTransferRequest.CommitUpload on its device's link);
+   * empty for the user's own uploads. Kept when the session is
+   * deleted.
+   *
+   * @generated from field: string source_session_id = 7;
+   */
+  sourceSessionId: string;
 };
 
 /**
@@ -293,6 +303,13 @@ export type FolderEntry = Message<"circus.v1.FolderEntry"> & {
    * @generated from field: uint32 file_count = 5;
    */
   fileCount: number;
+
+  /**
+   * A file's lowercase hex SHA-256; empty for a directory.
+   *
+   * @generated from field: string sha256 = 6;
+   */
+  sha256: string;
 };
 
 /**
@@ -717,9 +734,41 @@ export const ListSessionStorageResponseSchema: GenMessage<ListSessionStorageResp
  *     A folder as a zip archive (stored, not compressed), streamed; no
  *     Content-Length.
  *
+ *   GET /v1/library/items/<item_id>/preview
+ *   GET /v1/library/items/<item_id>/preview?path=<path>
+ *     The content of a file item, or of one file of a folder, for the Web's
+ *     preview. The server decides the type from the content, never from
+ *     the name:
+ *       - PNG, JPEG, GIF or WebP by their signatures: the whole file, with
+ *         that image's Content-Type, if at most 20 MiB (else 413);
+ *       - SVG (UTF-8 text whose first element is <svg>, after an optional
+ *         XML declaration, comments and a doctype): the whole file, at most
+ *         5 MiB, as image/svg+xml with Content-Security-Policy:
+ *         "sandbox; default-src 'none'; style-src 'unsafe-inline'";
+ *       - text, decided from the first 1 MiB only (never by reading the
+ *         rest of the file): valid UTF-8 without NUL bytes, where an
+ *         incomplete sequence at the 1 MiB cut is allowed. Served as
+ *         text/plain; charset=utf-8, at most that first 1 MiB (cut at a
+ *         UTF-8 boundary), with Circus-Truncated: true when the file is
+ *         longer;
+ *       - anything else: 415.
+ *     Every preview response is inline (no Content-Disposition), with
+ *     X-Content-Type-Options: nosniff, Cache-Control: private, and, besides
+ *     the SVG policy above, Content-Security-Policy: "sandbox;
+ *     default-src 'none'". The Web renders text itself and shows images,
+ *     SVG included, only through <img> from a blob: URL, never inline in
+ *     its DOM.
+ *
  * A user has at most 4 upload requests and 4 uncommitted folder uploads at
  * once (429 / RESOURCE_EXHAUSTED past them). An upload request whose body
  * stalls for 60 seconds is ended.
+ *
+ * Agents. The model's Library tools reach the user's Library only over the
+ * links, never through these calls or endpoints: the worker lists and reads
+ * small parts over its link (worker_link.proto LibraryRequest), and content
+ * moves between the Library and the session's device over that daemon's
+ * link (daemon_link.proto LibraryTransfer). Items an agent uploads record
+ * the session in LibraryItem.source_session_id.
  *
  * @generated from service circus.v1.LibraryService
  */

@@ -75,12 +75,14 @@ type entry struct {
 	// and agent, which never change; set when the session is offered
 	// (Attach checks them before it moves an Offer) or gets a queue reason
 	// (reclaim counts a waiter only where it may run).
-	local   bool
-	pin     string
-	agent   store.AgentKind
-	holder  holder // zero when no live lease is known
-	bound   *Conn  // the live connection named by holder.conn, if any
-	offered *Conn
+	local    bool
+	pin      string
+	agent    store.AgentKind
+	holder   holder // zero when no live lease is known
+	bound    *Conn  // the live connection named by holder.conn, if any
+	boundCtx context.Context
+	endBound context.CancelFunc
+	offered  *Conn
 	// offeredAt is when the Offer was made (Unix ms).
 	offeredAt int64
 	reasons   reasonSet
@@ -521,6 +523,10 @@ func (s *Service) setBound(e *entry, c *Conn) {
 		return
 	}
 	if old := e.bound; old != nil {
+		if e.endBound != nil {
+			e.endBound()
+			e.boundCtx, e.endBound = nil, nil
+		}
 		old.leases--
 		s.freed(old, 1)
 		// An Offer can still reserve the freed slot. Recheck WORKERS_FULL

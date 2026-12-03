@@ -14,5 +14,6 @@ export function toLibraryItem(item: ProtoLibraryItem | undefined, rpc: string): 
     sizeBytes: Number(item.sizeBytes),
     fileCount: item.fileCount,
     createdAtUnixMs: Number(item.createdAtUnixMs),
+    sourceSessionId: item.sourceSessionId,
   }
 }

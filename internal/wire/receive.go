@@ -8,7 +8,18 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Receive drains complete messages before terminal errors, including after Done.
+// LibraryReceiveLimit reports a Library request skipped before decoding
+// because there was no receive space. The worker link answers LIMIT for
+// RequestID and continues receiving. This is a nonterminal error.
+type LibraryReceiveLimit struct {
+	RequestID  uint64
+	TransferID string
+}
+
+func (e *LibraryReceiveLimit) Error() string { return "wire: Library receive limit" }
+
+// Receive can return a nonterminal *LibraryReceiveLimit on a control-plane reader.
+// Otherwise it drains complete messages before terminal errors, including after Done.
 // With a Budget, a link that failed (or ended gracefully and was not drained
 // within MaxConsumerStall) has dropped messages holding shared receive budget, so
 // Receive returns the remaining in-order prefix and then the error.
@@ -25,11 +36,17 @@ func (l *Link) Receive(ctx context.Context) (proto.Message, error) {
 			l.stats.ReceivedBytes -= entry.charge.n
 			l.releaseLocked(entry.charge)
 			l.stats.ReceivedMessages--
+			if entry.refusal != nil {
+				l.libraryReceiveRefusals--
+			}
 			if len(l.received) > 0 {
 				signal(l.notify)
 			}
 			l.mu.Unlock()
 			signal(l.space)
+			if entry.refusal != nil {
+				return nil, entry.refusal
+			}
 			return entry.message, nil
 		}
 		if l.err != nil {
@@ -55,6 +72,9 @@ func (l *Link) dropReceivedLocked(i int) {
 		l.stats.ReceivedBytes -= entry.charge.n
 		l.releaseLocked(entry.charge)
 		l.stats.ReceivedMessages--
+		if entry.refusal != nil {
+			l.libraryReceiveRefusals--
+		}
 		l.received[j] = inbound{}
 	}
 	l.received = l.received[:i]
@@ -96,6 +116,12 @@ func (l *Link) read() {
 		l.stats.FramesRead++
 		l.mu.Unlock()
 		m, c, err := l.decodeReceived(r, data, l.opts.MaxFragmentBytes+FrameOverhead, false)
+		if refusal, ok := err.(*LibraryReceiveLimit); ok {
+			err = l.enqueueLibraryRefusal(refusal)
+			if err == nil {
+				continue
+			}
+		}
 		if err != nil {
 			l.fail(err)
 			return
@@ -120,9 +146,9 @@ func (l *Link) read() {
 				l.fail(err)
 				return
 			}
-			if _, ok := body(m).(*circusv1.Fragment); ok {
+			if name := payload(m).Name(); name == "fragment" || isLibrary(name) {
 				l.releaseCharge(c)
-				l.fail(protocol("nested fragment"))
+				l.fail(protocol("payload may not be fragmented"))
 				return
 			}
 		} else if len(data) > l.opts.MaxFragmentBytes || len(data) > l.opts.MaxMessageBytes {
@@ -156,12 +182,30 @@ func (l *Link) read() {
 			l.mu.Unlock()
 			return
 		}
-		l.received = append(l.received, inbound{m, c})
+		l.received = append(l.received, inbound{message: m, charge: c})
 		l.stats.ReceivedBytes += c.n
 		l.stats.ReceivedMessages++
 		l.mu.Unlock()
 		signal(l.notify)
 	}
+}
+
+// Refusal notices have their own small count bound. They do not consume
+// the per-link reserve used by ordinary frames and heartbeats.
+func (l *Link) enqueueLibraryRefusal(refusal *LibraryReceiveLimit) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.err != nil {
+		return l.err
+	}
+	if l.libraryReceiveRefusals >= LibraryRefusals {
+		return protocol("too many unconsumed Library requests")
+	}
+	l.libraryReceiveRefusals++
+	l.received = append(l.received, inbound{refusal: refusal})
+	l.stats.ReceivedMessages++
+	signal(l.notify)
+	return nil
 }
 
 // waitReceive pauses only this reader. shared reports whether acquire waits for
@@ -224,6 +268,22 @@ func (l *Link) decodeReceived(r *reassembler, data []byte, limit int, assembled 
 	cost := b.cost(len(data))
 	c := charge{n: cost + len(data)}
 	switch {
+	case b.payload == "library_transfer_request" || b.payload == "library":
+		if assembled {
+			return nil, charge{}, protocol("Library requests may not be fragmented")
+		}
+		l.mu.Lock()
+		hasSpace := cost <= l.opts.MaxReceiveBytes-l.stats.ReceivedBytes
+		l.mu.Unlock()
+		if !hasSpace {
+			return nil, charge{}, &LibraryReceiveLimit{RequestID: b.requestID, TransferID: b.transferID}
+		}
+		if l.opts.Budget != nil {
+			if ok, _ := l.reserveShared(c.n); !ok {
+				return nil, charge{}, &LibraryReceiveLimit{RequestID: b.requestID, TransferID: b.transferID}
+			}
+			c.from = sharedPool
+		}
 	case l.opts.Budget == nil:
 	case !assembled && c.n <= LinkReserveBytes:
 		c.from = linkReserve

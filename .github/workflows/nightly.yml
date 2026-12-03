@@ -35,18 +35,16 @@ jobs:
       - name: seeds from ${{ matrix.first-seed }}
         run: task seeds CIRCUS_ROUTER_SEEDS=100 CIRCUS_ROUTER_FIRST_SEED=${{ matrix.first-seed }}
 
-  # Three race runs of the e2e suite in parallel, one pass each: three
-  # passes in one process outgrow go test's 10-minute timeout. Even one
-  # pass of the whole suite does now, so each run covers one group of its
-  # tests (scripts/e2e-race-groups.mjs, which checks that every test is in
-  # exactly one group): three passes of every group.
+  # Run each e2e race group three times in separate jobs. Groups are
+  # balanced by measured race time to fit go test's 10-minute timeout.
+  # scripts/e2e-race-groups.mjs checks the matrix and test coverage.
   e2e-race:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        group: [sessions, providers, calls]
+        group: [part-1, part-2, part-3, part-4, part-5]
         run: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4

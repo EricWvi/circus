@@ -1075,6 +1075,24 @@ export const en = {
     scrollToLatest: "Scroll to the latest message",
     promptPlaceholder: "Message Claude (Shift+Enter for a new line)",
     uploadFiles: "Upload files",
+    // Files attached to a message: uploaded to the Library, or chosen there.
+    attachments: {
+      attach: "Attach files",
+      uploadFiles: "Upload files",
+      chooseFromLibrary: "Choose from Library",
+      label: "Attachments",
+      limit: "A message has at most {{max}} attachments.",
+      unreadable: "Some dropped files couldn't be read.",
+      folderRefused: "Folders can't be attached here. Upload them in the <library>Library</library>, then choose them from there.",
+      // Before why an attachment failed.
+      reason: "<name>{{name}}</name>: ",
+      removeNamed: "Remove {{name}}",
+      sendWaiting: "Waiting for the attachments to upload",
+      sendFailed: "Retry or remove the attachments that failed",
+      drop: "Drop files to attach them",
+      pastedImage: "Pasted image {{time}}",
+      percent: "{{percent}}%",
+    },
     send: "Submit",
     stop: "Stop",
     attachment: "Attachment",
@@ -1100,6 +1118,16 @@ export const en = {
       expired: "This approval request expired.",
       // An approval whose denial gave no reason of its own.
       modeDenied: "The permission mode denied {{tool}}",
+      // The agent asks to upload a file or folder of the device to the Library.
+      upload: {
+        title: "Upload to the Library?",
+        path: "Path on the device",
+        kind: "Kind",
+        files: "Files",
+        size: "Total size",
+        name: "Name in the Library",
+        note: "It becomes a new item in the Library; nothing there is replaced.",
+      },
     },
     // The model's AskUserQuestion: questions the user answers here.
     question: {
@@ -1237,6 +1265,46 @@ export const en = {
   // other units are the same in every language.
   library: {
     title: "Library",
+    // A Library reference in a message.
+    ref: {
+      open: "Open {{name}}",
+      deleted: "Deleted",
+      deletedNamed: "{{name}} was deleted from the Library",
+    },
+    // Choosing Library items to attach to a message.
+    picker: {
+      title: "Choose from Library",
+      description: "Pick files or folders to attach to the message. A folder opens to pick one of its files.",
+      items: "Library items",
+      done: "Done",
+      attached: "Attached",
+      attachNamed: "Attach {{name}}",
+      openFolder: "Open {{name}}",
+      attachFolder: "Attach folder",
+      attachFolderNamed: "Attach the folder {{name}}",
+      back: "Back",
+    },
+    // The session page's panel that shows a Library file.
+    panel: {
+      back: "Back",
+      showInLibrary: "Show in Library",
+      close: "Close",
+      resize: "Resize the panel",
+      loadFailed: "Couldn't load the preview",
+      noPreview: "This file can't be previewed.",
+      tooLarge: "This image is too large to preview.",
+      kind: "Kind",
+      size: "Size",
+      uploaded: "Uploaded",
+      truncated: "Only the first 1 MB is shown. <download>Download</download> the whole file.",
+      markdownTooLong: "This Markdown is too long to render here, so its source is shown.",
+      view: "View",
+      rendered: "Preview",
+      source: "Source",
+      fit: "Fit",
+      actualSize: "Actual size",
+      separator: " · ",
+    },
     nav: "Library sections",
     tabs: {
       files: "Files",
@@ -1338,6 +1406,12 @@ export const en = {
       deleteFolderBody_one: "The folder and its {{count}} file are deleted from the Library. This can't be undone.",
       deleteFolderBody_other: "The folder and its {{count}} files are deleted from the Library. This can't be undone.",
       uploadedAt: "Uploaded {{time}}",
+      // Where an item came from, when a session's agent uploaded it.
+      source: {
+        label: "Uploaded by a session",
+        session: "Uploaded by a session: <session>{{title}}</session>",
+        deleted: "Uploaded by a session: deleted session",
+      },
       folder: "Folder",
       file: "File",
     },

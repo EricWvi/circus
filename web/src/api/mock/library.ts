@@ -13,6 +13,10 @@
 //   client's own retry); the third try goes through;
 // - "diskfull": refused as the server's disk being full, every time;
 // - "overloaded": refused once as the server being busy (503).
+//
+// Previews are typed from the content (see `library-content.ts`): an
+// uploaded file keeps the Blob it was sent, a seeded one holds content
+// made up from its name. Items a session's agent uploaded name the session.
 
 import { nanoid } from "nanoid"
 
@@ -21,6 +25,7 @@ import {
   DISK_FULL,
   FILE_TOO_LARGE,
   httpError,
+  readPreviewResponse,
   STORAGE_FULL,
   TOO_MANY_ITEMS,
   TOO_MANY_UPLOADS,
@@ -29,12 +34,15 @@ import type {
   FolderEntry,
   LibraryDownload,
   LibraryItem,
+  LibraryPreview,
   LibraryService,
   SessionStorage,
   StorageUsage,
   UploadBody,
 } from "@/api/types"
 import { folderProblems, MAX_FILE_BYTES, nameProblem } from "@/lib/library"
+
+import { previewResponse, seededContent } from "./library-content"
 
 const MIB = 1024 ** 2
 const GIB = 1024 ** 3
@@ -64,12 +72,16 @@ export type MockStorageFill = "seed" | "high" | "full"
 interface MockFolderFile {
   path: string
   sizeBytes: number
+  /** What was uploaded; a seeded file's content is made up from its path. */
+  content?: Blob
 }
 
 interface MockItem extends LibraryItem {
   owner: string
   /** A folder's files, by path bytewise. */
   files?: MockFolderFile[]
+  /** An uploaded file's content; a seeded file's is made up from its name. */
+  content?: Blob
 }
 
 interface MockUpload {
@@ -78,6 +90,8 @@ interface MockUpload {
   name: string
   declared: Map<string, number>
   uploaded: Set<string>
+  /** What each uploaded file holds. */
+  contents: Map<string, Blob>
   expiresAtUnixMs: number
   /** Its last file upload (or its creation); an hour later it expires. */
   usedAtUnixMs: number
@@ -148,10 +162,19 @@ function archiveFiles(): MockFolderFile[] {
   return files.sort((a, b) => compareBytes(a.path, b.path))
 }
 
-/** The demo owner's items, newest first: two folders (`lib_archive` holds 301 files in nested directories) and six files. */
+/** A session of the demo data whose agent uploaded items. */
+export const MOCK_SOURCE_SESSION_ID = "libvips"
+/** A session that uploaded an item and was deleted since. */
+export const MOCK_DELETED_SOURCE_SESSION_ID = "deleted-benchmark-session"
+
+/**
+ * The demo owner's items, newest first: two folders (`lib_archive` holds
+ * 301 files in nested directories) and ten files, two of them uploaded by
+ * a session's agent (one session since deleted).
+ */
 function seedItems(owner: string, now: number): MockItem[] {
   const DAY = 86_400_000
-  const file = (itemId: string, name: string, sizeBytes: number, daysAgo: number): MockItem => ({
+  const file = (itemId: string, name: string, sizeBytes: number, daysAgo: number, sourceSessionId = ""): MockItem => ({
     itemId,
     owner,
     kind: "file",
@@ -159,6 +182,7 @@ function seedItems(owner: string, now: number): MockItem[] {
     sizeBytes,
     fileCount: 1,
     createdAtUnixMs: now - daysAgo * DAY,
+    sourceSessionId,
   })
   const folder = (itemId: string, name: string, files: MockFolderFile[], daysAgo: number): MockItem => ({
     ...file(itemId, name, files.reduce((n, f) => n + f.sizeBytes, 0), daysAgo),
@@ -170,6 +194,7 @@ function seedItems(owner: string, now: number): MockItem[] {
     file("lib_report", "quarterly-report.pdf", Math.round(2.4 * MIB), 0.1),
     folder("lib_archive", "project-archive", archiveFiles(), 0.4),
     file("lib_screenshot", "screenshot 2026-11-30.png", 860 * 1024, 2),
+    file("lib_logo", "logo.svg", 1_400, 2.5),
     folder(
       "lib_mockups",
       "design-mockups",
@@ -183,7 +208,10 @@ function seedItems(owner: string, now: number): MockItem[] {
       ],
       3,
     ),
+    file("lib_thumbnail", "thumbnail.py", 520, 4, MOCK_SOURCE_SESSION_ID),
     file("lib_notes", "notes.md", 12_300, 5),
+    file("lib_buildlog", "build.log", Math.round(1.2 * MIB), 6),
+    file("lib_benchmarks", "benchmarks.csv", 96, 7, MOCK_DELETED_SOURCE_SESSION_ID),
     file("lib_dump", "dump-2026-11.sql.gz", Math.round(620 * MIB), 9),
     file("lib_dataset", "sessions-dataset.parquet", Math.round(1.3 * GIB), 14),
     file("lib_notes_old", "notes.md", 9_800, 21),
@@ -191,6 +219,9 @@ function seedItems(owner: string, now: number): MockItem[] {
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+/** A preview as the browser client reads the server's answer. */
+const readPreview = (res: Response): Promise<LibraryPreview> => readPreviewResponse(res)
 
 const invalid = (message: string, field: string) => new ApiError("invalid_argument", message, field)
 const notFound = (what: string) => new ApiError("not_found", `No such ${what}.`)
@@ -234,6 +265,15 @@ export interface MockLibrary {
   full(owner: string): boolean
   /** Fills the user's storage to a level, with a folder of large files (`?mock=storagehigh`, `?mock=storagefull`). */
   fill(owner: string, level: Exclude<MockStorageFill, "seed">): void
+  /**
+   * A session's agent uploads a file or a folder from its device (after the
+   * user approved it): a new top-level item that names the session.
+   */
+  agentUpload(
+    owner: string,
+    sessionId: string,
+    upload: { name: string; kind: "file" | "folder"; files: number; bytes: number; content?: Blob },
+  ): LibraryItem
 }
 
 /**
@@ -305,7 +345,7 @@ export function createMockLibrary({
     return upload
   }
   const itemsFull = (owner: string) => ownItems(owner).length >= maxItems
-  const publicItem = ({ owner: _, files: __, ...item }: MockItem): LibraryItem => ({ ...item })
+  const publicItem = ({ owner: _, files: __, content: ___, ...item }: MockItem): LibraryItem => ({ ...item })
   const newId = () => `lib_${nanoid(16)}`
 
   // Runs a Connect call after the simulated delay; answers are copies.
@@ -451,6 +491,8 @@ export function createMockLibrary({
         sizeBytes: req.body.size,
         fileCount: 1,
         createdAtUnixMs: host.now(),
+        sourceSessionId: "",
+        content: req.body,
       }
       items.push(item)
       changed(owner)
@@ -472,6 +514,7 @@ export function createMockLibrary({
         name: req.name,
         declared: new Map(req.files.map((f) => [f.path, f.sizeBytes])),
         uploaded: new Set(),
+        contents: new Map(),
         expiresAtUnixMs: host.now() + 86_400_000,
         usedAtUnixMs: host.now(),
       }
@@ -491,6 +534,7 @@ export function createMockLibrary({
       // Aborted meanwhile: the upload is gone.
       if (!uploads.has(upload.uploadId)) throw notFound("upload")
       upload.uploaded.add(req.path)
+      upload.contents.set(req.path, req.body)
       upload.usedAtUnixMs = host.now()
     },
 
@@ -500,7 +544,9 @@ export function createMockLibrary({
       const missing = [...upload.declared.keys()].sort(compareBytes).find((p) => !upload.uploaded.has(p))
       if (missing !== undefined) throw new ApiError("failed_precondition", `The file ${missing} was not uploaded.`)
       if (itemsFull(upload.owner)) throw exhausted("Too many items.", TOO_MANY_ITEMS)
-      const files = [...upload.declared].map(([path, sizeBytes]) => ({ path, sizeBytes })).sort((a, b) => compareBytes(a.path, b.path))
+      const files = [...upload.declared]
+        .map(([path, sizeBytes]) => ({ path, sizeBytes, content: upload.contents.get(path) }))
+        .sort((a, b) => compareBytes(a.path, b.path))
       const item: MockItem = {
         itemId: newId(),
         owner: upload.owner,
@@ -509,6 +555,7 @@ export function createMockLibrary({
         sizeBytes: files.reduce((n, f) => n + f.sizeBytes, 0),
         fileCount: files.length,
         createdAtUnixMs: host.now(),
+        sourceSessionId: "",
         files,
       }
       items.push(item)
@@ -551,12 +598,60 @@ export function createMockLibrary({
       const item = items.find((i) => i.itemId === target.itemId)
       return `data:application/octet-stream;charset=utf-8,${encodeURIComponent(downloadText(item, target))}`
     },
+
+    preview: async ({ itemId, path, signal }) => {
+      const canceled = () => new ApiError("canceled", "The preview was canceled.")
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, latency())
+        signal?.addEventListener("abort", () => {
+          clearTimeout(timer)
+          resolve()
+        }, { once: true })
+      })
+      if (signal?.aborted) throw canceled()
+      const item = ownItem(itemId)
+      let bytes: Uint8Array<ArrayBuffer>
+      if (path === undefined) {
+        if (item.kind === "folder") return readPreview(new Response("a folder has no preview", { status: 415 }))
+        bytes = item.content ? new Uint8Array(await item.content.arrayBuffer()) : seededContent(item.name)
+      } else {
+        const file = item.files?.find((f) => f.path === path)
+        if (!file) throw notFound("file")
+        bytes = file.content ? new Uint8Array(await file.content.arrayBuffer()) : seededContent(file.path)
+      }
+      if (signal?.aborted) throw canceled()
+      return readPreview(previewResponse(bytes))
+    },
   }
 
   return {
     service,
     usage,
     full,
+    agentUpload(owner, sessionId, upload) {
+      const files =
+        upload.kind === "folder"
+          ? Array.from({ length: Math.max(1, upload.files) }, (_, i) => ({
+              path: `file-${String(i + 1).padStart(3, "0")}.txt`,
+              sizeBytes: Math.floor(upload.bytes / Math.max(1, upload.files)),
+            }))
+          : undefined
+      const item: MockItem = {
+        itemId: newId(),
+        owner,
+        kind: upload.kind,
+        name: upload.name,
+        sizeBytes: files ? files.reduce((n, f) => n + f.sizeBytes, 0) : upload.bytes,
+        fileCount: files?.length ?? 1,
+        createdAtUnixMs: host.now(),
+        sourceSessionId: sessionId,
+        files,
+        content: upload.content,
+      }
+      items.push(item)
+      changed(owner)
+      return publicItem(item)
+    },
     fill(owner, level) {
       const target = level === "full" ? quotaBytes + 300 * MIB : Math.round(quotaBytes * 0.86)
       let missing = target - used(owner)
@@ -575,6 +670,7 @@ export function createMockLibrary({
         sizeBytes: files.reduce((n, f) => n + f.sizeBytes, 0),
         fileCount: files.length,
         createdAtUnixMs: host.now() - 30 * 86_400_000,
+        sourceSessionId: "",
         files,
       })
     },

@@ -51,8 +51,11 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 			if id := holder.Descriptor().Fields().ByName("call_id"); id != nil {
 				holder.Set(id, protoreflect.ValueOfString(callID))
 			}
-			if id := body.Descriptor().Fields().ByName("session_id"); f.Name() == "session" && id != nil {
+			if id := body.Descriptor().Fields().ByName("session_id"); (f.Name() == "session" || f.Name() == "library") && id != nil {
 				body.Set(id, protoreflect.ValueOfString(callID))
+			}
+			if id := body.Descriptor().Fields().ByName("transfer_id"); id != nil {
+				body.Set(id, protoreflect.ValueOfString("transfer-test"))
 			}
 			queryID := string(f.Name()) + "-test"
 			if f.Name() == "device_query" || f.Name() == "device_query_result" {
@@ -79,7 +82,15 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 				if key != "session/"+callID {
 					t.Errorf("session ordering key for %s: %q", f.FullName(), key)
 				}
-			case "attach", "resume_leases", "list_devices", "report_agents", "session_reply", "worker_event", "update_machine", "update_failed":
+			case "library":
+				if key != "library/"+callID {
+					t.Errorf("Library ordering key for %s: %q", f.FullName(), key)
+				}
+			case "library_transfer", "cancel_library_transfer", "library_transfer_request", "library_transfer_result":
+				if key != "library/transfer-test" {
+					t.Errorf("Library transfer ordering key for %s: %q", f.FullName(), key)
+				}
+			case "attach", "resume_leases", "list_devices", "report_agents", "session_reply", "library_transfer_reply", "library_reply", "worker_event", "update_machine", "update_failed":
 				if key != "" {
 					t.Errorf("unexpected ordering key for %s: %q", f.FullName(), key)
 				}

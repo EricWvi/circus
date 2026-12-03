@@ -630,6 +630,92 @@ func (SessionReply_Inputs_Input_Kind) EnumDescriptor() ([]byte, []int) {
 	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{30, 6, 0, 0}
 }
 
+type LibraryReply_Rejected_Code int32
+
+const (
+	LibraryReply_Rejected_CODE_UNSPECIFIED LibraryReply_Rejected_Code = 0
+	LibraryReply_Rejected_CODE_INVALID     LibraryReply_Rejected_Code = 1
+	// No such item or path of the session's user.
+	LibraryReply_Rejected_CODE_NOT_FOUND LibraryReply_Rejected_Code = 2
+	// Retryable: the store or object storage failed; nothing was created.
+	LibraryReply_Rejected_CODE_UNAVAILABLE LibraryReply_Rejected_Code = 3
+	// Too many operations of this class in flight on this connection.
+	// Retryable after a short delay.
+	LibraryReply_Rejected_CODE_LIMIT LibraryReply_Rejected_Code = 4
+	// The user's storage quota would be passed.
+	LibraryReply_Rejected_CODE_QUOTA LibraryReply_Rejected_Code = 5
+	// Over a size limit (file, folder, path).
+	LibraryReply_Rejected_CODE_TOO_LARGE LibraryReply_Rejected_Code = 6
+	// The session is being deleted. Not retryable.
+	LibraryReply_Rejected_CODE_DELETING LibraryReply_Rejected_Code = 7
+	// The session's device is not connected, or during the transfer its
+	// link closed or it made no progress for 60 seconds. Retryable.
+	LibraryReply_Rejected_CODE_DEVICE_UNAVAILABLE LibraryReply_Rejected_Code = 8
+	// The worker canceled the transfer.
+	LibraryReply_Rejected_CODE_CANCELED LibraryReply_Rejected_Code = 9
+	// The user already has the most uploads in progress at once (the
+	// browser's included). Not retried by the worker: the model is told
+	// to try again once other uploads finish.
+	LibraryReply_Rejected_CODE_USER_LIMIT LibraryReply_Rejected_Code = 10
+)
+
+// Enum value maps for LibraryReply_Rejected_Code.
+var (
+	LibraryReply_Rejected_Code_name = map[int32]string{
+		0:  "CODE_UNSPECIFIED",
+		1:  "CODE_INVALID",
+		2:  "CODE_NOT_FOUND",
+		3:  "CODE_UNAVAILABLE",
+		4:  "CODE_LIMIT",
+		5:  "CODE_QUOTA",
+		6:  "CODE_TOO_LARGE",
+		7:  "CODE_DELETING",
+		8:  "CODE_DEVICE_UNAVAILABLE",
+		9:  "CODE_CANCELED",
+		10: "CODE_USER_LIMIT",
+	}
+	LibraryReply_Rejected_Code_value = map[string]int32{
+		"CODE_UNSPECIFIED":        0,
+		"CODE_INVALID":            1,
+		"CODE_NOT_FOUND":          2,
+		"CODE_UNAVAILABLE":        3,
+		"CODE_LIMIT":              4,
+		"CODE_QUOTA":              5,
+		"CODE_TOO_LARGE":          6,
+		"CODE_DELETING":           7,
+		"CODE_DEVICE_UNAVAILABLE": 8,
+		"CODE_CANCELED":           9,
+		"CODE_USER_LIMIT":         10,
+	}
+)
+
+func (x LibraryReply_Rejected_Code) Enum() *LibraryReply_Rejected_Code {
+	p := new(LibraryReply_Rejected_Code)
+	*p = x
+	return p
+}
+
+func (x LibraryReply_Rejected_Code) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (LibraryReply_Rejected_Code) Descriptor() protoreflect.EnumDescriptor {
+	return file_circus_v1_worker_link_proto_enumTypes[9].Descriptor()
+}
+
+func (LibraryReply_Rejected_Code) Type() protoreflect.EnumType {
+	return &file_circus_v1_worker_link_proto_enumTypes[9]
+}
+
+func (x LibraryReply_Rejected_Code) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use LibraryReply_Rejected_Code.Descriptor instead.
+func (LibraryReply_Rejected_Code) EnumDescriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{32, 1, 0}
+}
+
 // WorkerUplink is the worker-to-control-plane envelope.
 // Hello must be first; no business messages before Welcome.
 // Frames are FIFO; fragment/control scheduling follows
@@ -664,6 +750,7 @@ type WorkerUplink struct {
 	//	*WorkerUplink_ReportAgents
 	//	*WorkerUplink_UpdateFailed
 	//	*WorkerUplink_ProviderReport
+	//	*WorkerUplink_Library
 	Payload isWorkerUplink_Payload `protobuf_oneof:"payload"`
 	// Nonzero on every business payload except ProviderReport; 0 on Hello,
 	// Heartbeat, Fragment and ProviderReport.
@@ -835,6 +922,15 @@ func (x *WorkerUplink) GetProviderReport() *ProviderReport {
 	return nil
 }
 
+func (x *WorkerUplink) GetLibrary() *LibraryRequest {
+	if x != nil {
+		if x, ok := x.Payload.(*WorkerUplink_Library); ok {
+			return x.Library
+		}
+	}
+	return nil
+}
+
 func (x *WorkerUplink) GetRequestId() uint64 {
 	if x != nil {
 		return x.RequestId
@@ -924,6 +1020,13 @@ type WorkerUplink_ProviderReport struct {
 	ProviderReport *ProviderReport `protobuf:"bytes,21,opt,name=provider_report,json=providerReport,proto3,oneof"`
 }
 
+type WorkerUplink_Library struct {
+	// Opens one Library operation for a session this worker holds: a short
+	// one, or a transfer on the session's device; answered by exactly one
+	// LibraryReply (see LibraryRequest).
+	Library *LibraryRequest `protobuf:"bytes,22,opt,name=library,proto3,oneof"`
+}
+
 func (*WorkerUplink_Hello) isWorkerUplink_Payload() {}
 
 func (*WorkerUplink_Heartbeat) isWorkerUplink_Payload() {}
@@ -951,6 +1054,8 @@ func (*WorkerUplink_ReportAgents) isWorkerUplink_Payload() {}
 func (*WorkerUplink_UpdateFailed) isWorkerUplink_Payload() {}
 
 func (*WorkerUplink_ProviderReport) isWorkerUplink_Payload() {}
+
+func (*WorkerUplink_Library) isWorkerUplink_Payload() {}
 
 // ProviderReport tells the control plane what a CLI started with a lease's
 // provider learned about that provider; the control plane stores it on the
@@ -1063,6 +1168,7 @@ type WorkerDownlink struct {
 	//	*WorkerDownlink_CallUpdate
 	//	*WorkerDownlink_SessionReply
 	//	*WorkerDownlink_WorkerEvent
+	//	*WorkerDownlink_LibraryReply
 	Payload isWorkerDownlink_Payload `protobuf_oneof:"payload"`
 	// On business payloads: the request_id of the operation answered.
 	// WorkerEvent carries the Attach request_id; transport payloads carry 0.
@@ -1172,6 +1278,15 @@ func (x *WorkerDownlink) GetWorkerEvent() *WorkerEvent {
 	return nil
 }
 
+func (x *WorkerDownlink) GetLibraryReply() *LibraryReply {
+	if x != nil {
+		if x, ok := x.Payload.(*WorkerDownlink_LibraryReply); ok {
+			return x.LibraryReply
+		}
+	}
+	return nil
+}
+
 func (x *WorkerDownlink) GetRequestId() uint64 {
 	if x != nil {
 		return x.RequestId
@@ -1211,6 +1326,10 @@ type WorkerDownlink_WorkerEvent struct {
 	WorkerEvent *WorkerEvent `protobuf:"bytes,13,opt,name=worker_event,json=workerEvent,proto3,oneof"`
 }
 
+type WorkerDownlink_LibraryReply struct {
+	LibraryReply *LibraryReply `protobuf:"bytes,14,opt,name=library_reply,json=libraryReply,proto3,oneof"`
+}
+
 func (*WorkerDownlink_Welcome) isWorkerDownlink_Payload() {}
 
 func (*WorkerDownlink_Reject) isWorkerDownlink_Payload() {}
@@ -1224,6 +1343,8 @@ func (*WorkerDownlink_CallUpdate) isWorkerDownlink_Payload() {}
 func (*WorkerDownlink_SessionReply) isWorkerDownlink_Payload() {}
 
 func (*WorkerDownlink_WorkerEvent) isWorkerDownlink_Payload() {}
+
+func (*WorkerDownlink_LibraryReply) isWorkerDownlink_Payload() {}
 
 // Unwatch stops delivery for the operation named by the envelope's
 // request_id and frees its slot immediately. It has no reply and never
@@ -3832,6 +3953,471 @@ func (*SessionReply_Resumed_) isSessionReply_Result() {}
 
 func (*SessionReply_LaunchEnv_) isSessionReply_Result() {}
 
+// LibraryRequest is one operation for the model's Library tools on a
+// session this worker holds. Data with ordering key library/<session_id>,
+// so it never waits behind the session's own requests (session/<session_id>)
+// and they never wait behind it. Like a SessionRequest it is fenced by
+// (session, epoch, worker, boot, connection): a mismatch is Fenced, a
+// deleting session Rejected DELETING; it acts as the session's user, with
+// the same item, path and per-user concurrency rules as the browser's
+// Library (library.proto).
+//
+// Two classes of operation:
+//   - Short (ListItems, GetItem, ListFolder, ReadChunk, CancelTransfer, and
+//     the device checks ScanDeviceUpload and PrepareDevice): answered as
+//     soon as the control plane, or for a check the device, has served it.
+//   - Transfer (DownloadToDevice, UploadFromDevice): answered once the
+//     device has finished it.
+//
+// Device checks and transfers run on the session's default_device over
+// that daemon's link (LibraryTransfer in daemon_link.proto), in the
+// session's working directory there (SessionConfig.cwds' entry for
+// default_device). File content never crosses the worker link for a
+// transfer.
+//
+// Every LibraryRequest and every LibraryReply fits one frame (at most
+// 256 KiB with its envelope, so it is never fragmented). The worker keeps
+// at most 4 short (device checks included) and at most 2 transfer
+// operations in flight per connection, counted separately, and queues the
+// rest itself (one FIFO per class); the control plane answers Rejected
+// LIMIT at once past either cap (the worker retries after a short delay). Up to four Library frames may precede a
+// session reply on the downlink, including a frame already being written.
+// Heartbeats have their own scheduling priority. The control plane serves
+// Library requests off the link's read loop (a slow store, object read or
+// device never stalls other traffic) and frees an operation's slot only
+// once its reply has been written.
+//
+// A transfer ends with exactly one reply. It fails, with no resume across
+// reconnects, when the device is offline (Rejected DEVICE_UNAVAILABLE at
+// once), when the daemon's link closes or the device makes no progress for
+// 60 seconds (DEVICE_UNAVAILABLE), or when the worker cancels it
+// (CANCELED). When the session's lease ends or this worker connection
+// closes, the control plane cancels it on the device; no reply is owed on a
+// closed connection. A failed or canceled upload never creates an item.
+type LibraryRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required, 1-128 bytes, charset [A-Za-z0-9_-].
+	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// The lease epoch; required (nonzero).
+	Epoch uint64 `protobuf:"varint,2,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	// Types that are valid to be assigned to Op:
+	//
+	//	*LibraryRequest_ListItems_
+	//	*LibraryRequest_GetItem_
+	//	*LibraryRequest_ListFolder_
+	//	*LibraryRequest_ReadChunk_
+	//	*LibraryRequest_DownloadToDevice_
+	//	*LibraryRequest_ScanDeviceUpload_
+	//	*LibraryRequest_UploadFromDevice_
+	//	*LibraryRequest_CancelTransfer_
+	//	*LibraryRequest_PrepareDevice_
+	Op            isLibraryRequest_Op `protobuf_oneof:"op"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryRequest) Reset() {
+	*x = LibraryRequest{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryRequest) ProtoMessage() {}
+
+func (x *LibraryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryRequest.ProtoReflect.Descriptor instead.
+func (*LibraryRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *LibraryRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *LibraryRequest) GetEpoch() uint64 {
+	if x != nil {
+		return x.Epoch
+	}
+	return 0
+}
+
+func (x *LibraryRequest) GetOp() isLibraryRequest_Op {
+	if x != nil {
+		return x.Op
+	}
+	return nil
+}
+
+func (x *LibraryRequest) GetListItems() *LibraryRequest_ListItems {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryRequest_ListItems_); ok {
+			return x.ListItems
+		}
+	}
+	return nil
+}
+
+func (x *LibraryRequest) GetGetItem() *LibraryRequest_GetItem {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryRequest_GetItem_); ok {
+			return x.GetItem
+		}
+	}
+	return nil
+}
+
+func (x *LibraryRequest) GetListFolder() *LibraryRequest_ListFolder {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryRequest_ListFolder_); ok {
+			return x.ListFolder
+		}
+	}
+	return nil
+}
+
+func (x *LibraryRequest) GetReadChunk() *LibraryRequest_ReadChunk {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryRequest_ReadChunk_); ok {
+			return x.ReadChunk
+		}
+	}
+	return nil
+}
+
+func (x *LibraryRequest) GetDownloadToDevice() *LibraryRequest_DownloadToDevice {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryRequest_DownloadToDevice_); ok {
+			return x.DownloadToDevice
+		}
+	}
+	return nil
+}
+
+func (x *LibraryRequest) GetScanDeviceUpload() *LibraryRequest_ScanDeviceUpload {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryRequest_ScanDeviceUpload_); ok {
+			return x.ScanDeviceUpload
+		}
+	}
+	return nil
+}
+
+func (x *LibraryRequest) GetUploadFromDevice() *LibraryRequest_UploadFromDevice {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryRequest_UploadFromDevice_); ok {
+			return x.UploadFromDevice
+		}
+	}
+	return nil
+}
+
+func (x *LibraryRequest) GetCancelTransfer() *LibraryRequest_CancelTransfer {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryRequest_CancelTransfer_); ok {
+			return x.CancelTransfer
+		}
+	}
+	return nil
+}
+
+func (x *LibraryRequest) GetPrepareDevice() *LibraryRequest_PrepareDevice {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryRequest_PrepareDevice_); ok {
+			return x.PrepareDevice
+		}
+	}
+	return nil
+}
+
+type isLibraryRequest_Op interface {
+	isLibraryRequest_Op()
+}
+
+type LibraryRequest_ListItems_ struct {
+	ListItems *LibraryRequest_ListItems `protobuf:"bytes,10,opt,name=list_items,json=listItems,proto3,oneof"`
+}
+
+type LibraryRequest_GetItem_ struct {
+	GetItem *LibraryRequest_GetItem `protobuf:"bytes,11,opt,name=get_item,json=getItem,proto3,oneof"`
+}
+
+type LibraryRequest_ListFolder_ struct {
+	ListFolder *LibraryRequest_ListFolder `protobuf:"bytes,12,opt,name=list_folder,json=listFolder,proto3,oneof"`
+}
+
+type LibraryRequest_ReadChunk_ struct {
+	ReadChunk *LibraryRequest_ReadChunk `protobuf:"bytes,13,opt,name=read_chunk,json=readChunk,proto3,oneof"`
+}
+
+type LibraryRequest_DownloadToDevice_ struct {
+	DownloadToDevice *LibraryRequest_DownloadToDevice `protobuf:"bytes,20,opt,name=download_to_device,json=downloadToDevice,proto3,oneof"`
+}
+
+type LibraryRequest_ScanDeviceUpload_ struct {
+	ScanDeviceUpload *LibraryRequest_ScanDeviceUpload `protobuf:"bytes,21,opt,name=scan_device_upload,json=scanDeviceUpload,proto3,oneof"`
+}
+
+type LibraryRequest_UploadFromDevice_ struct {
+	UploadFromDevice *LibraryRequest_UploadFromDevice `protobuf:"bytes,22,opt,name=upload_from_device,json=uploadFromDevice,proto3,oneof"`
+}
+
+type LibraryRequest_CancelTransfer_ struct {
+	CancelTransfer *LibraryRequest_CancelTransfer `protobuf:"bytes,23,opt,name=cancel_transfer,json=cancelTransfer,proto3,oneof"`
+}
+
+type LibraryRequest_PrepareDevice_ struct {
+	PrepareDevice *LibraryRequest_PrepareDevice `protobuf:"bytes,24,opt,name=prepare_device,json=prepareDevice,proto3,oneof"`
+}
+
+func (*LibraryRequest_ListItems_) isLibraryRequest_Op() {}
+
+func (*LibraryRequest_GetItem_) isLibraryRequest_Op() {}
+
+func (*LibraryRequest_ListFolder_) isLibraryRequest_Op() {}
+
+func (*LibraryRequest_ReadChunk_) isLibraryRequest_Op() {}
+
+func (*LibraryRequest_DownloadToDevice_) isLibraryRequest_Op() {}
+
+func (*LibraryRequest_ScanDeviceUpload_) isLibraryRequest_Op() {}
+
+func (*LibraryRequest_UploadFromDevice_) isLibraryRequest_Op() {}
+
+func (*LibraryRequest_CancelTransfer_) isLibraryRequest_Op() {}
+
+func (*LibraryRequest_PrepareDevice_) isLibraryRequest_Op() {}
+
+type LibraryReply struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Result:
+	//
+	//	*LibraryReply_Ok_
+	//	*LibraryReply_Fenced
+	//	*LibraryReply_Rejected_
+	//	*LibraryReply_DeviceFailed
+	//	*LibraryReply_Items_
+	//	*LibraryReply_Item
+	//	*LibraryReply_Entries_
+	//	*LibraryReply_Chunk_
+	//	*LibraryReply_Downloaded
+	//	*LibraryReply_Scanned
+	Result        isLibraryReply_Result `protobuf_oneof:"result"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryReply) Reset() {
+	*x = LibraryReply{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryReply) ProtoMessage() {}
+
+func (x *LibraryReply) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryReply.ProtoReflect.Descriptor instead.
+func (*LibraryReply) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *LibraryReply) GetResult() isLibraryReply_Result {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+func (x *LibraryReply) GetOk() *LibraryReply_Ok {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryReply_Ok_); ok {
+			return x.Ok
+		}
+	}
+	return nil
+}
+
+func (x *LibraryReply) GetFenced() *SessionReply_Fenced {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryReply_Fenced); ok {
+			return x.Fenced
+		}
+	}
+	return nil
+}
+
+func (x *LibraryReply) GetRejected() *LibraryReply_Rejected {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryReply_Rejected_); ok {
+			return x.Rejected
+		}
+	}
+	return nil
+}
+
+func (x *LibraryReply) GetDeviceFailed() *LibraryDeviceError {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryReply_DeviceFailed); ok {
+			return x.DeviceFailed
+		}
+	}
+	return nil
+}
+
+func (x *LibraryReply) GetItems() *LibraryReply_Items {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryReply_Items_); ok {
+			return x.Items
+		}
+	}
+	return nil
+}
+
+func (x *LibraryReply) GetItem() *LibraryItem {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryReply_Item); ok {
+			return x.Item
+		}
+	}
+	return nil
+}
+
+func (x *LibraryReply) GetEntries() *LibraryReply_Entries {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryReply_Entries_); ok {
+			return x.Entries
+		}
+	}
+	return nil
+}
+
+func (x *LibraryReply) GetChunk() *LibraryReply_Chunk {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryReply_Chunk_); ok {
+			return x.Chunk
+		}
+	}
+	return nil
+}
+
+func (x *LibraryReply) GetDownloaded() *LibraryTransferResult_Downloaded {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryReply_Downloaded); ok {
+			return x.Downloaded
+		}
+	}
+	return nil
+}
+
+func (x *LibraryReply) GetScanned() *LibraryTransferResult_Scanned {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryReply_Scanned); ok {
+			return x.Scanned
+		}
+	}
+	return nil
+}
+
+type isLibraryReply_Result interface {
+	isLibraryReply_Result()
+}
+
+type LibraryReply_Ok_ struct {
+	Ok *LibraryReply_Ok `protobuf:"bytes,1,opt,name=ok,proto3,oneof"`
+}
+
+type LibraryReply_Fenced struct {
+	Fenced *SessionReply_Fenced `protobuf:"bytes,2,opt,name=fenced,proto3,oneof"`
+}
+
+type LibraryReply_Rejected_ struct {
+	Rejected *LibraryReply_Rejected `protobuf:"bytes,3,opt,name=rejected,proto3,oneof"`
+}
+
+type LibraryReply_DeviceFailed struct {
+	// A transfer failed on the device.
+	DeviceFailed *LibraryDeviceError `protobuf:"bytes,4,opt,name=device_failed,json=deviceFailed,proto3,oneof"`
+}
+
+type LibraryReply_Items_ struct {
+	Items *LibraryReply_Items `protobuf:"bytes,10,opt,name=items,proto3,oneof"`
+}
+
+type LibraryReply_Item struct {
+	// GetItem; UploadFromDevice (the new item).
+	Item *LibraryItem `protobuf:"bytes,11,opt,name=item,proto3,oneof"`
+}
+
+type LibraryReply_Entries_ struct {
+	Entries *LibraryReply_Entries `protobuf:"bytes,12,opt,name=entries,proto3,oneof"`
+}
+
+type LibraryReply_Chunk_ struct {
+	Chunk *LibraryReply_Chunk `protobuf:"bytes,13,opt,name=chunk,proto3,oneof"`
+}
+
+type LibraryReply_Downloaded struct {
+	Downloaded *LibraryTransferResult_Downloaded `protobuf:"bytes,15,opt,name=downloaded,proto3,oneof"`
+}
+
+type LibraryReply_Scanned struct {
+	Scanned *LibraryTransferResult_Scanned `protobuf:"bytes,16,opt,name=scanned,proto3,oneof"`
+}
+
+func (*LibraryReply_Ok_) isLibraryReply_Result() {}
+
+func (*LibraryReply_Fenced) isLibraryReply_Result() {}
+
+func (*LibraryReply_Rejected_) isLibraryReply_Result() {}
+
+func (*LibraryReply_DeviceFailed) isLibraryReply_Result() {}
+
+func (*LibraryReply_Items_) isLibraryReply_Result() {}
+
+func (*LibraryReply_Item) isLibraryReply_Result() {}
+
+func (*LibraryReply_Entries_) isLibraryReply_Result() {}
+
+func (*LibraryReply_Chunk_) isLibraryReply_Result() {}
+
+func (*LibraryReply_Downloaded) isLibraryReply_Result() {}
+
+func (*LibraryReply_Scanned) isLibraryReply_Result() {}
+
 // Accepted means metadata was accepted, but execution is not yet dispatched.
 type CallUpdate_Accepted struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -3841,7 +4427,7 @@ type CallUpdate_Accepted struct {
 
 func (x *CallUpdate_Accepted) Reset() {
 	*x = CallUpdate_Accepted{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[31]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3853,7 +4439,7 @@ func (x *CallUpdate_Accepted) String() string {
 func (*CallUpdate_Accepted) ProtoMessage() {}
 
 func (x *CallUpdate_Accepted) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[31]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3880,7 +4466,7 @@ type CallUpdate_Dispatched struct {
 
 func (x *CallUpdate_Dispatched) Reset() {
 	*x = CallUpdate_Dispatched{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[32]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3892,7 +4478,7 @@ func (x *CallUpdate_Dispatched) String() string {
 func (*CallUpdate_Dispatched) ProtoMessage() {}
 
 func (x *CallUpdate_Dispatched) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[32]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3918,7 +4504,7 @@ type CallUpdate_DeviceOffline struct {
 
 func (x *CallUpdate_DeviceOffline) Reset() {
 	*x = CallUpdate_DeviceOffline{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[33]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3930,7 +4516,7 @@ func (x *CallUpdate_DeviceOffline) String() string {
 func (*CallUpdate_DeviceOffline) ProtoMessage() {}
 
 func (x *CallUpdate_DeviceOffline) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[33]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3963,7 +4549,7 @@ type CallUpdate_Unknown struct {
 
 func (x *CallUpdate_Unknown) Reset() {
 	*x = CallUpdate_Unknown{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[34]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3975,7 +4561,7 @@ func (x *CallUpdate_Unknown) String() string {
 func (*CallUpdate_Unknown) ProtoMessage() {}
 
 func (x *CallUpdate_Unknown) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[34]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4008,7 +4594,7 @@ type CallUpdate_Lost struct {
 
 func (x *CallUpdate_Lost) Reset() {
 	*x = CallUpdate_Lost{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[35]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4020,7 +4606,7 @@ func (x *CallUpdate_Lost) String() string {
 func (*CallUpdate_Lost) ProtoMessage() {}
 
 func (x *CallUpdate_Lost) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[35]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4054,7 +4640,7 @@ type CallUpdate_Rejected struct {
 
 func (x *CallUpdate_Rejected) Reset() {
 	*x = CallUpdate_Rejected{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[36]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4066,7 +4652,7 @@ func (x *CallUpdate_Rejected) String() string {
 func (*CallUpdate_Rejected) ProtoMessage() {}
 
 func (x *CallUpdate_Rejected) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[36]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4106,7 +4692,7 @@ type CallUpdate_Cancelled struct {
 
 func (x *CallUpdate_Cancelled) Reset() {
 	*x = CallUpdate_Cancelled{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[37]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4118,7 +4704,7 @@ func (x *CallUpdate_Cancelled) String() string {
 func (*CallUpdate_Cancelled) ProtoMessage() {}
 
 func (x *CallUpdate_Cancelled) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[37]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4145,7 +4731,7 @@ type Attach_Account struct {
 
 func (x *Attach_Account) Reset() {
 	*x = Attach_Account{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[38]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4157,7 +4743,7 @@ func (x *Attach_Account) String() string {
 func (*Attach_Account) ProtoMessage() {}
 
 func (x *Attach_Account) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[38]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4203,7 +4789,7 @@ type WorkerEvent_Offer struct {
 
 func (x *WorkerEvent_Offer) Reset() {
 	*x = WorkerEvent_Offer{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[39]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4215,7 +4801,7 @@ func (x *WorkerEvent_Offer) String() string {
 func (*WorkerEvent_Offer) ProtoMessage() {}
 
 func (x *WorkerEvent_Offer) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[39]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4260,7 +4846,7 @@ type WorkerEvent_Nudge struct {
 
 func (x *WorkerEvent_Nudge) Reset() {
 	*x = WorkerEvent_Nudge{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[40]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4272,7 +4858,7 @@ func (x *WorkerEvent_Nudge) String() string {
 func (*WorkerEvent_Nudge) ProtoMessage() {}
 
 func (x *WorkerEvent_Nudge) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[40]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4319,7 +4905,7 @@ type WorkerEvent_LeaseRevoked struct {
 
 func (x *WorkerEvent_LeaseRevoked) Reset() {
 	*x = WorkerEvent_LeaseRevoked{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[41]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4331,7 +4917,7 @@ func (x *WorkerEvent_LeaseRevoked) String() string {
 func (*WorkerEvent_LeaseRevoked) ProtoMessage() {}
 
 func (x *WorkerEvent_LeaseRevoked) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[41]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4398,7 +4984,7 @@ type WorkerEvent_ReleaseIdle struct {
 
 func (x *WorkerEvent_ReleaseIdle) Reset() {
 	*x = WorkerEvent_ReleaseIdle{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[42]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4410,7 +4996,7 @@ func (x *WorkerEvent_ReleaseIdle) String() string {
 func (*WorkerEvent_ReleaseIdle) ProtoMessage() {}
 
 func (x *WorkerEvent_ReleaseIdle) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[42]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4465,7 +5051,7 @@ type WorkerEvent_AgentsWanted struct {
 
 func (x *WorkerEvent_AgentsWanted) Reset() {
 	*x = WorkerEvent_AgentsWanted{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[43]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4477,7 +5063,7 @@ func (x *WorkerEvent_AgentsWanted) String() string {
 func (*WorkerEvent_AgentsWanted) ProtoMessage() {}
 
 func (x *WorkerEvent_AgentsWanted) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[43]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4514,7 +5100,7 @@ type WorkerEvent_AgentsWanted_Wanted struct {
 
 func (x *WorkerEvent_AgentsWanted_Wanted) Reset() {
 	*x = WorkerEvent_AgentsWanted_Wanted{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[44]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4526,7 +5112,7 @@ func (x *WorkerEvent_AgentsWanted_Wanted) String() string {
 func (*WorkerEvent_AgentsWanted_Wanted) ProtoMessage() {}
 
 func (x *WorkerEvent_AgentsWanted_Wanted) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[44]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4584,7 +5170,7 @@ type ReportTurn_Persisted struct {
 
 func (x *ReportTurn_Persisted) Reset() {
 	*x = ReportTurn_Persisted{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[45]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4596,7 +5182,7 @@ func (x *ReportTurn_Persisted) String() string {
 func (*ReportTurn_Persisted) ProtoMessage() {}
 
 func (x *ReportTurn_Persisted) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[45]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4661,7 +5247,7 @@ type PatchSessionState_Cwd struct {
 
 func (x *PatchSessionState_Cwd) Reset() {
 	*x = PatchSessionState_Cwd{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[46]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4673,7 +5259,7 @@ func (x *PatchSessionState_Cwd) String() string {
 func (*PatchSessionState_Cwd) ProtoMessage() {}
 
 func (x *PatchSessionState_Cwd) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[46]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4725,7 +5311,7 @@ type PatchSessionState_FileRecord struct {
 
 func (x *PatchSessionState_FileRecord) Reset() {
 	*x = PatchSessionState_FileRecord{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[47]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4737,7 +5323,7 @@ func (x *PatchSessionState_FileRecord) String() string {
 func (*PatchSessionState_FileRecord) ProtoMessage() {}
 
 func (x *PatchSessionState_FileRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[47]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4796,7 +5382,7 @@ type PatchSessionState_BackgroundTask struct {
 
 func (x *PatchSessionState_BackgroundTask) Reset() {
 	*x = PatchSessionState_BackgroundTask{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[48]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4808,7 +5394,7 @@ func (x *PatchSessionState_BackgroundTask) String() string {
 func (*PatchSessionState_BackgroundTask) ProtoMessage() {}
 
 func (x *PatchSessionState_BackgroundTask) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[48]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4873,7 +5459,7 @@ type SessionState_Job struct {
 
 func (x *SessionState_Job) Reset() {
 	*x = SessionState_Job{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[49]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4885,7 +5471,7 @@ func (x *SessionState_Job) String() string {
 func (*SessionState_Job) ProtoMessage() {}
 
 func (x *SessionState_Job) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[49]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4989,7 +5575,7 @@ type SessionState_Call struct {
 
 func (x *SessionState_Call) Reset() {
 	*x = SessionState_Call{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[50]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5001,7 +5587,7 @@ func (x *SessionState_Call) String() string {
 func (*SessionState_Call) ProtoMessage() {}
 
 func (x *SessionState_Call) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[50]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5095,7 +5681,7 @@ type SessionState_Grant struct {
 
 func (x *SessionState_Grant) Reset() {
 	*x = SessionState_Grant{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[51]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5107,7 +5693,7 @@ func (x *SessionState_Grant) String() string {
 func (*SessionState_Grant) ProtoMessage() {}
 
 func (x *SessionState_Grant) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[51]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5162,7 +5748,7 @@ type PublishEvents_Event struct {
 
 func (x *PublishEvents_Event) Reset() {
 	*x = PublishEvents_Event{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[52]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5174,7 +5760,7 @@ func (x *PublishEvents_Event) String() string {
 func (*PublishEvents_Event) ProtoMessage() {}
 
 func (x *PublishEvents_Event) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[52]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5221,7 +5807,7 @@ type ResumeLeases_Held struct {
 
 func (x *ResumeLeases_Held) Reset() {
 	*x = ResumeLeases_Held{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[53]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5233,7 +5819,7 @@ func (x *ResumeLeases_Held) String() string {
 func (*ResumeLeases_Held) ProtoMessage() {}
 
 func (x *ResumeLeases_Held) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[53]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5272,7 +5858,7 @@ type SessionReply_Ok struct {
 
 func (x *SessionReply_Ok) Reset() {
 	*x = SessionReply_Ok{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[54]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5284,7 +5870,7 @@ func (x *SessionReply_Ok) String() string {
 func (*SessionReply_Ok) ProtoMessage() {}
 
 func (x *SessionReply_Ok) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[54]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5317,7 +5903,7 @@ type SessionReply_Fenced struct {
 
 func (x *SessionReply_Fenced) Reset() {
 	*x = SessionReply_Fenced{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[55]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5329,7 +5915,7 @@ func (x *SessionReply_Fenced) String() string {
 func (*SessionReply_Fenced) ProtoMessage() {}
 
 func (x *SessionReply_Fenced) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[55]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5363,7 +5949,7 @@ type SessionReply_Rejected struct {
 
 func (x *SessionReply_Rejected) Reset() {
 	*x = SessionReply_Rejected{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[56]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5375,7 +5961,7 @@ func (x *SessionReply_Rejected) String() string {
 func (*SessionReply_Rejected) ProtoMessage() {}
 
 func (x *SessionReply_Rejected) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[56]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5438,7 +6024,7 @@ type SessionReply_Lease struct {
 
 func (x *SessionReply_Lease) Reset() {
 	*x = SessionReply_Lease{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[57]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5450,7 +6036,7 @@ func (x *SessionReply_Lease) String() string {
 func (*SessionReply_Lease) ProtoMessage() {}
 
 func (x *SessionReply_Lease) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[57]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5541,7 +6127,7 @@ type SessionReply_TranscriptPage struct {
 
 func (x *SessionReply_TranscriptPage) Reset() {
 	*x = SessionReply_TranscriptPage{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[58]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5553,7 +6139,7 @@ func (x *SessionReply_TranscriptPage) String() string {
 func (*SessionReply_TranscriptPage) ProtoMessage() {}
 
 func (x *SessionReply_TranscriptPage) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[58]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5599,7 +6185,7 @@ type SessionReply_TranscriptKeys struct {
 
 func (x *SessionReply_TranscriptKeys) Reset() {
 	*x = SessionReply_TranscriptKeys{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[59]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5611,7 +6197,7 @@ func (x *SessionReply_TranscriptKeys) String() string {
 func (*SessionReply_TranscriptKeys) ProtoMessage() {}
 
 func (x *SessionReply_TranscriptKeys) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[59]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5643,7 +6229,7 @@ type SessionReply_Inputs struct {
 
 func (x *SessionReply_Inputs) Reset() {
 	*x = SessionReply_Inputs{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[60]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5655,7 +6241,7 @@ func (x *SessionReply_Inputs) String() string {
 func (*SessionReply_Inputs) ProtoMessage() {}
 
 func (x *SessionReply_Inputs) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[60]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5688,7 +6274,7 @@ type SessionReply_Turn struct {
 
 func (x *SessionReply_Turn) Reset() {
 	*x = SessionReply_Turn{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[61]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5700,7 +6286,7 @@ func (x *SessionReply_Turn) String() string {
 func (*SessionReply_Turn) ProtoMessage() {}
 
 func (x *SessionReply_Turn) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[61]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5732,7 +6318,7 @@ type SessionReply_SessionStateReply struct {
 
 func (x *SessionReply_SessionStateReply) Reset() {
 	*x = SessionReply_SessionStateReply{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[62]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5744,7 +6330,7 @@ func (x *SessionReply_SessionStateReply) String() string {
 func (*SessionReply_SessionStateReply) ProtoMessage() {}
 
 func (x *SessionReply_SessionStateReply) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[62]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5778,7 +6364,7 @@ type SessionReply_Approval struct {
 
 func (x *SessionReply_Approval) Reset() {
 	*x = SessionReply_Approval{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[63]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5790,7 +6376,7 @@ func (x *SessionReply_Approval) String() string {
 func (*SessionReply_Approval) ProtoMessage() {}
 
 func (x *SessionReply_Approval) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[63]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5829,7 +6415,7 @@ type SessionReply_Grant struct {
 
 func (x *SessionReply_Grant) Reset() {
 	*x = SessionReply_Grant{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[64]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5841,7 +6427,7 @@ func (x *SessionReply_Grant) String() string {
 func (*SessionReply_Grant) ProtoMessage() {}
 
 func (x *SessionReply_Grant) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[64]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5873,7 +6459,7 @@ type SessionReply_Devices struct {
 
 func (x *SessionReply_Devices) Reset() {
 	*x = SessionReply_Devices{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[65]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5885,7 +6471,7 @@ func (x *SessionReply_Devices) String() string {
 func (*SessionReply_Devices) ProtoMessage() {}
 
 func (x *SessionReply_Devices) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[65]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5924,7 +6510,7 @@ type SessionReply_LaunchEnv struct {
 
 func (x *SessionReply_LaunchEnv) Reset() {
 	*x = SessionReply_LaunchEnv{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[66]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5936,7 +6522,7 @@ func (x *SessionReply_LaunchEnv) String() string {
 func (*SessionReply_LaunchEnv) ProtoMessage() {}
 
 func (x *SessionReply_LaunchEnv) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[66]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5975,7 +6561,7 @@ type SessionReply_Resumed struct {
 
 func (x *SessionReply_Resumed) Reset() {
 	*x = SessionReply_Resumed{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[67]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5987,7 +6573,7 @@ func (x *SessionReply_Resumed) String() string {
 func (*SessionReply_Resumed) ProtoMessage() {}
 
 func (x *SessionReply_Resumed) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[67]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6040,7 +6626,7 @@ type SessionReply_Inputs_Input struct {
 
 func (x *SessionReply_Inputs_Input) Reset() {
 	*x = SessionReply_Inputs_Input{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[68]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6052,7 +6638,7 @@ func (x *SessionReply_Inputs_Input) String() string {
 func (*SessionReply_Inputs_Input) ProtoMessage() {}
 
 func (x *SessionReply_Inputs_Input) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[68]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6132,7 +6718,7 @@ type SessionReply_Devices_Device struct {
 
 func (x *SessionReply_Devices_Device) Reset() {
 	*x = SessionReply_Devices_Device{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[69]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6144,7 +6730,7 @@ func (x *SessionReply_Devices_Device) String() string {
 func (*SessionReply_Devices_Device) ProtoMessage() {}
 
 func (x *SessionReply_Devices_Device) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[69]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6212,7 +6798,7 @@ type SessionReply_LaunchEnv_Var struct {
 
 func (x *SessionReply_LaunchEnv_Var) Reset() {
 	*x = SessionReply_LaunchEnv_Var{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[70]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6224,7 +6810,7 @@ func (x *SessionReply_LaunchEnv_Var) String() string {
 func (*SessionReply_LaunchEnv_Var) ProtoMessage() {}
 
 func (x *SessionReply_LaunchEnv_Var) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[70]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6270,7 +6856,7 @@ type SessionReply_Resumed_Outcome struct {
 
 func (x *SessionReply_Resumed_Outcome) Reset() {
 	*x = SessionReply_Resumed_Outcome{}
-	mi := &file_circus_v1_worker_link_proto_msgTypes[71]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6282,7 +6868,7 @@ func (x *SessionReply_Resumed_Outcome) String() string {
 func (*SessionReply_Resumed_Outcome) ProtoMessage() {}
 
 func (x *SessionReply_Resumed_Outcome) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_worker_link_proto_msgTypes[71]
+	mi := &file_circus_v1_worker_link_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6333,11 +6919,755 @@ func (x *SessionReply_Resumed_Outcome) GetDeleting() bool {
 	return false
 }
 
+// Top-level items, newest first, as ListLibraryItems (page size 100).
+type LibraryRequest_ListItems struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PageToken     string                 `protobuf:"bytes,1,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryRequest_ListItems) Reset() {
+	*x = LibraryRequest_ListItems{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[74]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryRequest_ListItems) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryRequest_ListItems) ProtoMessage() {}
+
+func (x *LibraryRequest_ListItems) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[74]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryRequest_ListItems.ProtoReflect.Descriptor instead.
+func (*LibraryRequest_ListItems) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{31, 0}
+}
+
+func (x *LibraryRequest_ListItems) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type LibraryRequest_GetItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ItemId        string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryRequest_GetItem) Reset() {
+	*x = LibraryRequest_GetItem{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[75]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryRequest_GetItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryRequest_GetItem) ProtoMessage() {}
+
+func (x *LibraryRequest_GetItem) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[75]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryRequest_GetItem.ProtoReflect.Descriptor instead.
+func (*LibraryRequest_GetItem) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{31, 1}
+}
+
+func (x *LibraryRequest_GetItem) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+// One directory of a folder, as ListFolderEntries.
+type LibraryRequest_ListFolder struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	ItemId string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	// "" for the folder's top directory.
+	Path          string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	PageToken     string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryRequest_ListFolder) Reset() {
+	*x = LibraryRequest_ListFolder{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[76]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryRequest_ListFolder) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryRequest_ListFolder) ProtoMessage() {}
+
+func (x *LibraryRequest_ListFolder) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[76]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryRequest_ListFolder.ProtoReflect.Descriptor instead.
+func (*LibraryRequest_ListFolder) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{31, 2}
+}
+
+func (x *LibraryRequest_ListFolder) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *LibraryRequest_ListFolder) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *LibraryRequest_ListFolder) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+// Up to length bytes of a file item (path "") or of one file of a folder
+// item, from offset, for showing text or an image to the model inline
+// (library_read): the Library's content, identical to the copy
+// DownloadToDevice writes. length is 1 to 196608 (192 KiB); a read past
+// the end returns fewer bytes (none at or past the end). Each ReadChunk
+// is a one-shot read: the control plane keeps no read position between
+// requests, so nothing holds the user's download slots once a tool call
+// has its bytes. The worker reads at most the first 256 KiB of a text
+// file and 5 MiB of an image this way; text past that is read on the
+// device copy.
+type LibraryRequest_ReadChunk struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ItemId        string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	Offset        int64                  `protobuf:"varint,3,opt,name=offset,proto3" json:"offset,omitempty"`
+	Length        uint32                 `protobuf:"varint,4,opt,name=length,proto3" json:"length,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryRequest_ReadChunk) Reset() {
+	*x = LibraryRequest_ReadChunk{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[77]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryRequest_ReadChunk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryRequest_ReadChunk) ProtoMessage() {}
+
+func (x *LibraryRequest_ReadChunk) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[77]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryRequest_ReadChunk.ProtoReflect.Descriptor instead.
+func (*LibraryRequest_ReadChunk) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{31, 3}
+}
+
+func (x *LibraryRequest_ReadChunk) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *LibraryRequest_ReadChunk) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *LibraryRequest_ReadChunk) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *LibraryRequest_ReadChunk) GetLength() uint32 {
+	if x != nil {
+		return x.Length
+	}
+	return 0
+}
+
+// Downloads a read-only copy of an item, or of one file or directory of a
+// folder item, under <cwd>/.circus/library/ on the device (layout in
+// LibraryTransfer.Download). Answered by Downloaded.
+type LibraryRequest_DownloadToDevice struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	ItemId string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	// "" for the whole item; else a file or directory inside a folder item.
+	Path          string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryRequest_DownloadToDevice) Reset() {
+	*x = LibraryRequest_DownloadToDevice{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[78]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryRequest_DownloadToDevice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryRequest_DownloadToDevice) ProtoMessage() {}
+
+func (x *LibraryRequest_DownloadToDevice) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[78]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryRequest_DownloadToDevice.ProtoReflect.Descriptor instead.
+func (*LibraryRequest_DownloadToDevice) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{31, 4}
+}
+
+func (x *LibraryRequest_DownloadToDevice) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *LibraryRequest_DownloadToDevice) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+// Walks a path on the device for library_upload's approval: answered by
+// Scanned (what an upload of it would hold) or device_failed (it cannot be
+// uploaded). No content leaves the device.
+type LibraryRequest_ScanDeviceUpload struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Absolute, or relative to the session's working directory; at most
+	// 4 KiB.
+	Path          string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryRequest_ScanDeviceUpload) Reset() {
+	*x = LibraryRequest_ScanDeviceUpload{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[79]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryRequest_ScanDeviceUpload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryRequest_ScanDeviceUpload) ProtoMessage() {}
+
+func (x *LibraryRequest_ScanDeviceUpload) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[79]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryRequest_ScanDeviceUpload.ProtoReflect.Descriptor instead.
+func (*LibraryRequest_ScanDeviceUpload) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{31, 5}
+}
+
+func (x *LibraryRequest_ScanDeviceUpload) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+// Uploads a path on the device as one new top-level item named name,
+// after the user approved it. fingerprint is Scanned.fingerprint from the
+// scan the approval showed: the device walks the path again and fails
+// with LibraryDeviceError CHANGED if anything differs. The item records
+// the session in source_session_id. Answered by the new LibraryItem.
+type LibraryRequest_UploadFromDevice struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// As ScanDeviceUpload.path.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// Library item name rules (library.proto).
+	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Fingerprint   string `protobuf:"bytes,3,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryRequest_UploadFromDevice) Reset() {
+	*x = LibraryRequest_UploadFromDevice{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[80]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryRequest_UploadFromDevice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryRequest_UploadFromDevice) ProtoMessage() {}
+
+func (x *LibraryRequest_UploadFromDevice) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[80]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryRequest_UploadFromDevice.ProtoReflect.Descriptor instead.
+func (*LibraryRequest_UploadFromDevice) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{31, 6}
+}
+
+func (x *LibraryRequest_UploadFromDevice) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *LibraryRequest_UploadFromDevice) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *LibraryRequest_UploadFromDevice) GetFingerprint() string {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return ""
+}
+
+// Makes the session's working directory on its device ready for the
+// model's output, as LibraryTransfer.Prepare. The worker sends it once
+// per lease, before the session's first turn, and ignores failures
+// (the model is told on its first Library call). Answered Ok.
+type LibraryRequest_PrepareDevice struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryRequest_PrepareDevice) Reset() {
+	*x = LibraryRequest_PrepareDevice{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[81]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryRequest_PrepareDevice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryRequest_PrepareDevice) ProtoMessage() {}
+
+func (x *LibraryRequest_PrepareDevice) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[81]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryRequest_PrepareDevice.ProtoReflect.Descriptor instead.
+func (*LibraryRequest_PrepareDevice) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{31, 7}
+}
+
+// Cancels this connection's transfer opened by request_id (the envelope
+// request_id of a transfer operation). Answered Ok at once, also for an
+// unknown or finished transfer; the transfer itself then answers
+// CANCELED unless it already answered. A short operation.
+type LibraryRequest_CancelTransfer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     uint64                 `protobuf:"varint,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryRequest_CancelTransfer) Reset() {
+	*x = LibraryRequest_CancelTransfer{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[82]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryRequest_CancelTransfer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryRequest_CancelTransfer) ProtoMessage() {}
+
+func (x *LibraryRequest_CancelTransfer) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[82]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryRequest_CancelTransfer.ProtoReflect.Descriptor instead.
+func (*LibraryRequest_CancelTransfer) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{31, 8}
+}
+
+func (x *LibraryRequest_CancelTransfer) GetRequestId() uint64 {
+	if x != nil {
+		return x.RequestId
+	}
+	return 0
+}
+
+type LibraryReply_Ok struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryReply_Ok) Reset() {
+	*x = LibraryReply_Ok{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[83]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryReply_Ok) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryReply_Ok) ProtoMessage() {}
+
+func (x *LibraryReply_Ok) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[83]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryReply_Ok.ProtoReflect.Descriptor instead.
+func (*LibraryReply_Ok) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{32, 0}
+}
+
+type LibraryReply_Rejected struct {
+	state protoimpl.MessageState     `protogen:"open.v1"`
+	Code  LibraryReply_Rejected_Code `protobuf:"varint,1,opt,name=code,proto3,enum=circus.v1.LibraryReply_Rejected_Code" json:"code,omitempty"`
+	// At most 1024 bytes, diagnostic only; may name a field or path.
+	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryReply_Rejected) Reset() {
+	*x = LibraryReply_Rejected{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[84]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryReply_Rejected) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryReply_Rejected) ProtoMessage() {}
+
+func (x *LibraryReply_Rejected) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[84]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryReply_Rejected.ProtoReflect.Descriptor instead.
+func (*LibraryReply_Rejected) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{32, 1}
+}
+
+func (x *LibraryReply_Rejected) GetCode() LibraryReply_Rejected_Code {
+	if x != nil {
+		return x.Code
+	}
+	return LibraryReply_Rejected_CODE_UNSPECIFIED
+}
+
+func (x *LibraryReply_Rejected) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type LibraryReply_Items struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*LibraryItem         `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryReply_Items) Reset() {
+	*x = LibraryReply_Items{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[85]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryReply_Items) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryReply_Items) ProtoMessage() {}
+
+func (x *LibraryReply_Items) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[85]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryReply_Items.ProtoReflect.Descriptor instead.
+func (*LibraryReply_Items) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{32, 2}
+}
+
+func (x *LibraryReply_Items) GetItems() []*LibraryItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *LibraryReply_Items) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type LibraryReply_Entries struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*FolderEntry         `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryReply_Entries) Reset() {
+	*x = LibraryReply_Entries{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[86]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryReply_Entries) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryReply_Entries) ProtoMessage() {}
+
+func (x *LibraryReply_Entries) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[86]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryReply_Entries.ProtoReflect.Descriptor instead.
+func (*LibraryReply_Entries) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{32, 3}
+}
+
+func (x *LibraryReply_Entries) GetEntries() []*FolderEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *LibraryReply_Entries) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type LibraryReply_Chunk struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Data  []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	// The file's whole size.
+	SizeBytes int64 `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	// Lowercase hex SHA-256 of the whole file.
+	Sha256        string `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryReply_Chunk) Reset() {
+	*x = LibraryReply_Chunk{}
+	mi := &file_circus_v1_worker_link_proto_msgTypes[87]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryReply_Chunk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryReply_Chunk) ProtoMessage() {}
+
+func (x *LibraryReply_Chunk) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_worker_link_proto_msgTypes[87]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryReply_Chunk.ProtoReflect.Descriptor instead.
+func (*LibraryReply_Chunk) Descriptor() ([]byte, []int) {
+	return file_circus_v1_worker_link_proto_rawDescGZIP(), []int{32, 4}
+}
+
+func (x *LibraryReply_Chunk) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *LibraryReply_Chunk) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *LibraryReply_Chunk) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
 var File_circus_v1_worker_link_proto protoreflect.FileDescriptor
 
 const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\n" +
-	"\x1bcircus/v1/worker_link.proto\x12\tcircus.v1\x1a\x15circus/v1/agent.proto\x1a\x16circus/v1/device.proto\x1a\x14circus/v1/link.proto\x1a\x18circus/v1/provider.proto\x1a\x17circus/v1/session.proto\"\xcd\x06\n" +
+	"\x1bcircus/v1/worker_link.proto\x12\tcircus.v1\x1a\x15circus/v1/agent.proto\x1a\x1bcircus/v1/daemon_link.proto\x1a\x16circus/v1/device.proto\x1a\x17circus/v1/library.proto\x1a\x14circus/v1/link.proto\x1a\x18circus/v1/provider.proto\x1a\x17circus/v1/session.proto\"\x84\a\n" +
 	"\fWorkerUplink\x12(\n" +
 	"\x05hello\x18\x01 \x01(\v2\x10.circus.v1.HelloH\x00R\x05hello\x124\n" +
 	"\theartbeat\x18\x02 \x01(\v2\x14.circus.v1.HeartbeatH\x00R\theartbeat\x121\n" +
@@ -6356,7 +7686,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\flist_devices\x18\x11 \x01(\v2\x16.circus.v1.ListDevicesH\x00R\vlistDevices\x12>\n" +
 	"\rreport_agents\x18\x12 \x01(\v2\x17.circus.v1.ReportAgentsH\x00R\freportAgents\x12>\n" +
 	"\rupdate_failed\x18\x13 \x01(\v2\x17.circus.v1.UpdateFailedH\x00R\fupdateFailed\x12D\n" +
-	"\x0fprovider_report\x18\x15 \x01(\v2\x19.circus.v1.ProviderReportH\x00R\x0eproviderReport\x12\x1d\n" +
+	"\x0fprovider_report\x18\x15 \x01(\v2\x19.circus.v1.ProviderReportH\x00R\x0eproviderReport\x125\n" +
+	"\alibrary\x18\x16 \x01(\v2\x19.circus.v1.LibraryRequestH\x00R\alibrary\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x14 \x01(\x04R\trequestIdB\t\n" +
 	"\apayload\"\xc2\x01\n" +
@@ -6365,7 +7696,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\x12.\n" +
 	"\x05usage\x18\x04 \x01(\v2\x18.circus.v1.ProviderUsageR\x05usage\x120\n" +
-	"\x06models\x18\x05 \x03(\v2\x18.circus.v1.ResolvedModelR\x06modelsJ\x04\b\x03\x10\x04R\x13observed_at_unix_ms\"\xc8\x03\n" +
+	"\x06models\x18\x05 \x03(\v2\x18.circus.v1.ResolvedModelR\x06modelsJ\x04\b\x03\x10\x04R\x13observed_at_unix_ms\"\x88\x04\n" +
 	"\x0eWorkerDownlink\x12.\n" +
 	"\awelcome\x18\x01 \x01(\v2\x12.circus.v1.WelcomeH\x00R\awelcome\x12+\n" +
 	"\x06reject\x18\x02 \x01(\v2\x11.circus.v1.RejectH\x00R\x06reject\x124\n" +
@@ -6375,7 +7706,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	" \x01(\v2\x15.circus.v1.CallUpdateH\x00R\n" +
 	"callUpdate\x12>\n" +
 	"\rsession_reply\x18\f \x01(\v2\x17.circus.v1.SessionReplyH\x00R\fsessionReply\x12;\n" +
-	"\fworker_event\x18\r \x01(\v2\x16.circus.v1.WorkerEventH\x00R\vworkerEvent\x12\x1d\n" +
+	"\fworker_event\x18\r \x01(\v2\x16.circus.v1.WorkerEventH\x00R\vworkerEvent\x12>\n" +
+	"\rlibrary_reply\x18\x0e \x01(\v2\x17.circus.v1.LibraryReplyH\x00R\flibraryReply\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x14 \x01(\x04R\trequestIdB\t\n" +
 	"\apayloadJ\x04\b\v\x10\fR\tjob_event\"\t\n" +
@@ -6780,6 +8112,99 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x03 \x01(\x04R\x05epoch\x12\x1b\n" +
 	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x1a\n" +
 	"\bdeleting\x18\x05 \x01(\bR\bdeletingB\b\n" +
+	"\x06result\"\xb8\n" +
+	"\n" +
+	"\x0eLibraryRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
+	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\x12D\n" +
+	"\n" +
+	"list_items\x18\n" +
+	" \x01(\v2#.circus.v1.LibraryRequest.ListItemsH\x00R\tlistItems\x12>\n" +
+	"\bget_item\x18\v \x01(\v2!.circus.v1.LibraryRequest.GetItemH\x00R\agetItem\x12G\n" +
+	"\vlist_folder\x18\f \x01(\v2$.circus.v1.LibraryRequest.ListFolderH\x00R\n" +
+	"listFolder\x12D\n" +
+	"\n" +
+	"read_chunk\x18\r \x01(\v2#.circus.v1.LibraryRequest.ReadChunkH\x00R\treadChunk\x12Z\n" +
+	"\x12download_to_device\x18\x14 \x01(\v2*.circus.v1.LibraryRequest.DownloadToDeviceH\x00R\x10downloadToDevice\x12Z\n" +
+	"\x12scan_device_upload\x18\x15 \x01(\v2*.circus.v1.LibraryRequest.ScanDeviceUploadH\x00R\x10scanDeviceUpload\x12Z\n" +
+	"\x12upload_from_device\x18\x16 \x01(\v2*.circus.v1.LibraryRequest.UploadFromDeviceH\x00R\x10uploadFromDevice\x12S\n" +
+	"\x0fcancel_transfer\x18\x17 \x01(\v2(.circus.v1.LibraryRequest.CancelTransferH\x00R\x0ecancelTransfer\x12P\n" +
+	"\x0eprepare_device\x18\x18 \x01(\v2'.circus.v1.LibraryRequest.PrepareDeviceH\x00R\rprepareDevice\x1a*\n" +
+	"\tListItems\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x01 \x01(\tR\tpageToken\x1a\"\n" +
+	"\aGetItem\x12\x17\n" +
+	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x1aX\n" +
+	"\n" +
+	"ListFolder\x12\x17\n" +
+	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\x1ah\n" +
+	"\tReadChunk\x12\x17\n" +
+	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
+	"\x06offset\x18\x03 \x01(\x03R\x06offset\x12\x16\n" +
+	"\x06length\x18\x04 \x01(\rR\x06length\x1a?\n" +
+	"\x10DownloadToDevice\x12\x17\n" +
+	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x1a&\n" +
+	"\x10ScanDeviceUpload\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x1a\\\n" +
+	"\x10UploadFromDevice\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
+	"\vfingerprint\x18\x03 \x01(\tR\vfingerprint\x1a\x0f\n" +
+	"\rPrepareDevice\x1a/\n" +
+	"\x0eCancelTransfer\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\x04R\trequestIdB\x04\n" +
+	"\x02op\"\xdb\t\n" +
+	"\fLibraryReply\x12,\n" +
+	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.LibraryReply.OkH\x00R\x02ok\x128\n" +
+	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
+	"\brejected\x18\x03 \x01(\v2 .circus.v1.LibraryReply.RejectedH\x00R\brejected\x12D\n" +
+	"\rdevice_failed\x18\x04 \x01(\v2\x1d.circus.v1.LibraryDeviceErrorH\x00R\fdeviceFailed\x125\n" +
+	"\x05items\x18\n" +
+	" \x01(\v2\x1d.circus.v1.LibraryReply.ItemsH\x00R\x05items\x12,\n" +
+	"\x04item\x18\v \x01(\v2\x16.circus.v1.LibraryItemH\x00R\x04item\x12;\n" +
+	"\aentries\x18\f \x01(\v2\x1f.circus.v1.LibraryReply.EntriesH\x00R\aentries\x125\n" +
+	"\x05chunk\x18\r \x01(\v2\x1d.circus.v1.LibraryReply.ChunkH\x00R\x05chunk\x12M\n" +
+	"\n" +
+	"downloaded\x18\x0f \x01(\v2+.circus.v1.LibraryTransferResult.DownloadedH\x00R\n" +
+	"downloaded\x12D\n" +
+	"\ascanned\x18\x10 \x01(\v2(.circus.v1.LibraryTransferResult.ScannedH\x00R\ascanned\x1a\x04\n" +
+	"\x02Ok\x1a\xc6\x02\n" +
+	"\bRejected\x129\n" +
+	"\x04code\x18\x01 \x01(\x0e2%.circus.v1.LibraryReply.Rejected.CodeR\x04code\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xe4\x01\n" +
+	"\x04Code\x12\x14\n" +
+	"\x10CODE_UNSPECIFIED\x10\x00\x12\x10\n" +
+	"\fCODE_INVALID\x10\x01\x12\x12\n" +
+	"\x0eCODE_NOT_FOUND\x10\x02\x12\x14\n" +
+	"\x10CODE_UNAVAILABLE\x10\x03\x12\x0e\n" +
+	"\n" +
+	"CODE_LIMIT\x10\x04\x12\x0e\n" +
+	"\n" +
+	"CODE_QUOTA\x10\x05\x12\x12\n" +
+	"\x0eCODE_TOO_LARGE\x10\x06\x12\x11\n" +
+	"\rCODE_DELETING\x10\a\x12\x1b\n" +
+	"\x17CODE_DEVICE_UNAVAILABLE\x10\b\x12\x11\n" +
+	"\rCODE_CANCELED\x10\t\x12\x13\n" +
+	"\x0fCODE_USER_LIMIT\x10\n" +
+	"\x1a]\n" +
+	"\x05Items\x12,\n" +
+	"\x05items\x18\x01 \x03(\v2\x16.circus.v1.LibraryItemR\x05items\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x1ac\n" +
+	"\aEntries\x120\n" +
+	"\aentries\x18\x01 \x03(\v2\x16.circus.v1.FolderEntryR\aentries\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x1aR\n" +
+	"\x05Chunk\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256B\b\n" +
 	"\x06result*\xfe\x01\n" +
 	"\vCallOutcome\x12\x1c\n" +
 	"\x18CALL_OUTCOME_UNSPECIFIED\x10\x00\x12\x19\n" +
@@ -6804,8 +8229,8 @@ func file_circus_v1_worker_link_proto_rawDescGZIP() []byte {
 	return file_circus_v1_worker_link_proto_rawDescData
 }
 
-var file_circus_v1_worker_link_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_circus_v1_worker_link_proto_msgTypes = make([]protoimpl.MessageInfo, 72)
+var file_circus_v1_worker_link_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
+var file_circus_v1_worker_link_proto_msgTypes = make([]protoimpl.MessageInfo, 88)
 var file_circus_v1_worker_link_proto_goTypes = []any{
 	(CallOutcome)(0),                         // 0: circus.v1.CallOutcome
 	(CallUpdate_Rejected_Code)(0),            // 1: circus.v1.CallUpdate.Rejected.Code
@@ -6816,221 +8241,267 @@ var file_circus_v1_worker_link_proto_goTypes = []any{
 	(GetSessionState_Section)(0),             // 6: circus.v1.GetSessionState.Section
 	(SessionReply_Rejected_Code)(0),          // 7: circus.v1.SessionReply.Rejected.Code
 	(SessionReply_Inputs_Input_Kind)(0),      // 8: circus.v1.SessionReply.Inputs.Input.Kind
-	(*WorkerUplink)(nil),                     // 9: circus.v1.WorkerUplink
-	(*ProviderReport)(nil),                   // 10: circus.v1.ProviderReport
-	(*WorkerDownlink)(nil),                   // 11: circus.v1.WorkerDownlink
-	(*Unwatch)(nil),                          // 12: circus.v1.Unwatch
-	(*SubmitCall)(nil),                       // 13: circus.v1.SubmitCall
-	(*CallUpdate)(nil),                       // 14: circus.v1.CallUpdate
-	(*Attach)(nil),                           // 15: circus.v1.Attach
-	(*WorkerEvent)(nil),                      // 16: circus.v1.WorkerEvent
-	(*SessionRequest)(nil),                   // 17: circus.v1.SessionRequest
-	(*AcquireLease)(nil),                     // 18: circus.v1.AcquireLease
-	(*ReleaseLease)(nil),                     // 19: circus.v1.ReleaseLease
-	(*LoadTranscript)(nil),                   // 20: circus.v1.LoadTranscript
-	(*ListTranscriptKeys)(nil),               // 21: circus.v1.ListTranscriptKeys
-	(*AppendTranscript)(nil),                 // 22: circus.v1.AppendTranscript
-	(*TranscriptEntry)(nil),                  // 23: circus.v1.TranscriptEntry
-	(*TakeInputs)(nil),                       // 24: circus.v1.TakeInputs
-	(*ReportTurn)(nil),                       // 25: circus.v1.ReportTurn
-	(*JobKey)(nil),                           // 26: circus.v1.JobKey
-	(*PatchSessionState)(nil),                // 27: circus.v1.PatchSessionState
-	(*GetSessionState)(nil),                  // 28: circus.v1.GetSessionState
-	(*SessionState)(nil),                     // 29: circus.v1.SessionState
-	(*Recovery)(nil),                         // 30: circus.v1.Recovery
-	(*PublishEvents)(nil),                    // 31: circus.v1.PublishEvents
-	(*RequestApproval)(nil),                  // 32: circus.v1.RequestApproval
-	(*ConsumeGrant)(nil),                     // 33: circus.v1.ConsumeGrant
-	(*TranscriptRepaired)(nil),               // 34: circus.v1.TranscriptRepaired
-	(*GetLaunchEnv)(nil),                     // 35: circus.v1.GetLaunchEnv
-	(*ResumeLeases)(nil),                     // 36: circus.v1.ResumeLeases
-	(*ListDevices)(nil),                      // 37: circus.v1.ListDevices
-	(*ReportAgents)(nil),                     // 38: circus.v1.ReportAgents
-	(*SessionReply)(nil),                     // 39: circus.v1.SessionReply
-	(*CallUpdate_Accepted)(nil),              // 40: circus.v1.CallUpdate.Accepted
-	(*CallUpdate_Dispatched)(nil),            // 41: circus.v1.CallUpdate.Dispatched
-	(*CallUpdate_DeviceOffline)(nil),         // 42: circus.v1.CallUpdate.DeviceOffline
-	(*CallUpdate_Unknown)(nil),               // 43: circus.v1.CallUpdate.Unknown
-	(*CallUpdate_Lost)(nil),                  // 44: circus.v1.CallUpdate.Lost
-	(*CallUpdate_Rejected)(nil),              // 45: circus.v1.CallUpdate.Rejected
-	(*CallUpdate_Cancelled)(nil),             // 46: circus.v1.CallUpdate.Cancelled
-	(*Attach_Account)(nil),                   // 47: circus.v1.Attach.Account
-	(*WorkerEvent_Offer)(nil),                // 48: circus.v1.WorkerEvent.Offer
-	(*WorkerEvent_Nudge)(nil),                // 49: circus.v1.WorkerEvent.Nudge
-	(*WorkerEvent_LeaseRevoked)(nil),         // 50: circus.v1.WorkerEvent.LeaseRevoked
-	(*WorkerEvent_ReleaseIdle)(nil),          // 51: circus.v1.WorkerEvent.ReleaseIdle
-	(*WorkerEvent_AgentsWanted)(nil),         // 52: circus.v1.WorkerEvent.AgentsWanted
-	(*WorkerEvent_AgentsWanted_Wanted)(nil),  // 53: circus.v1.WorkerEvent.AgentsWanted.Wanted
-	(*ReportTurn_Persisted)(nil),             // 54: circus.v1.ReportTurn.Persisted
-	(*PatchSessionState_Cwd)(nil),            // 55: circus.v1.PatchSessionState.Cwd
-	(*PatchSessionState_FileRecord)(nil),     // 56: circus.v1.PatchSessionState.FileRecord
-	(*PatchSessionState_BackgroundTask)(nil), // 57: circus.v1.PatchSessionState.BackgroundTask
-	(*SessionState_Job)(nil),                 // 58: circus.v1.SessionState.Job
-	(*SessionState_Call)(nil),                // 59: circus.v1.SessionState.Call
-	(*SessionState_Grant)(nil),               // 60: circus.v1.SessionState.Grant
-	(*PublishEvents_Event)(nil),              // 61: circus.v1.PublishEvents.Event
-	(*ResumeLeases_Held)(nil),                // 62: circus.v1.ResumeLeases.Held
-	(*SessionReply_Ok)(nil),                  // 63: circus.v1.SessionReply.Ok
-	(*SessionReply_Fenced)(nil),              // 64: circus.v1.SessionReply.Fenced
-	(*SessionReply_Rejected)(nil),            // 65: circus.v1.SessionReply.Rejected
-	(*SessionReply_Lease)(nil),               // 66: circus.v1.SessionReply.Lease
-	(*SessionReply_TranscriptPage)(nil),      // 67: circus.v1.SessionReply.TranscriptPage
-	(*SessionReply_TranscriptKeys)(nil),      // 68: circus.v1.SessionReply.TranscriptKeys
-	(*SessionReply_Inputs)(nil),              // 69: circus.v1.SessionReply.Inputs
-	(*SessionReply_Turn)(nil),                // 70: circus.v1.SessionReply.Turn
-	(*SessionReply_SessionStateReply)(nil),   // 71: circus.v1.SessionReply.SessionStateReply
-	(*SessionReply_Approval)(nil),            // 72: circus.v1.SessionReply.Approval
-	(*SessionReply_Grant)(nil),               // 73: circus.v1.SessionReply.Grant
-	(*SessionReply_Devices)(nil),             // 74: circus.v1.SessionReply.Devices
-	(*SessionReply_LaunchEnv)(nil),           // 75: circus.v1.SessionReply.LaunchEnv
-	(*SessionReply_Resumed)(nil),             // 76: circus.v1.SessionReply.Resumed
-	(*SessionReply_Inputs_Input)(nil),        // 77: circus.v1.SessionReply.Inputs.Input
-	(*SessionReply_Devices_Device)(nil),      // 78: circus.v1.SessionReply.Devices.Device
-	(*SessionReply_LaunchEnv_Var)(nil),       // 79: circus.v1.SessionReply.LaunchEnv.Var
-	(*SessionReply_Resumed_Outcome)(nil),     // 80: circus.v1.SessionReply.Resumed.Outcome
-	(*Hello)(nil),                            // 81: circus.v1.Hello
-	(*Heartbeat)(nil),                        // 82: circus.v1.Heartbeat
-	(*Fragment)(nil),                         // 83: circus.v1.Fragment
-	(*CancelCall)(nil),                       // 84: circus.v1.CancelCall
-	(*CallQuery)(nil),                        // 85: circus.v1.CallQuery
-	(*UpdateFailed)(nil),                     // 86: circus.v1.UpdateFailed
-	(*ProviderUsage)(nil),                    // 87: circus.v1.ProviderUsage
-	(*ResolvedModel)(nil),                    // 88: circus.v1.ResolvedModel
-	(*Welcome)(nil),                          // 89: circus.v1.Welcome
-	(*Reject)(nil),                           // 90: circus.v1.Reject
-	(*DeviceCall)(nil),                       // 91: circus.v1.DeviceCall
-	(*DeviceResult)(nil),                     // 92: circus.v1.DeviceResult
-	(*AgentStatus)(nil),                      // 93: circus.v1.AgentStatus
-	(*UpdateMachine)(nil),                    // 94: circus.v1.UpdateMachine
-	(TurnOrigin)(0),                          // 95: circus.v1.TurnOrigin
-	(TurnOutcome)(0),                         // 96: circus.v1.TurnOutcome
-	(ApprovalKind)(0),                        // 97: circus.v1.ApprovalKind
-	(AgentKind)(0),                           // 98: circus.v1.AgentKind
-	(JobEvent_State)(0),                      // 99: circus.v1.JobEvent.State
-	(SessionEvent_Kind)(0),                   // 100: circus.v1.SessionEvent.Kind
-	(*SessionConfig)(nil),                    // 101: circus.v1.SessionConfig
-	(InputPriority)(0),                       // 102: circus.v1.InputPriority
+	(LibraryReply_Rejected_Code)(0),          // 9: circus.v1.LibraryReply.Rejected.Code
+	(*WorkerUplink)(nil),                     // 10: circus.v1.WorkerUplink
+	(*ProviderReport)(nil),                   // 11: circus.v1.ProviderReport
+	(*WorkerDownlink)(nil),                   // 12: circus.v1.WorkerDownlink
+	(*Unwatch)(nil),                          // 13: circus.v1.Unwatch
+	(*SubmitCall)(nil),                       // 14: circus.v1.SubmitCall
+	(*CallUpdate)(nil),                       // 15: circus.v1.CallUpdate
+	(*Attach)(nil),                           // 16: circus.v1.Attach
+	(*WorkerEvent)(nil),                      // 17: circus.v1.WorkerEvent
+	(*SessionRequest)(nil),                   // 18: circus.v1.SessionRequest
+	(*AcquireLease)(nil),                     // 19: circus.v1.AcquireLease
+	(*ReleaseLease)(nil),                     // 20: circus.v1.ReleaseLease
+	(*LoadTranscript)(nil),                   // 21: circus.v1.LoadTranscript
+	(*ListTranscriptKeys)(nil),               // 22: circus.v1.ListTranscriptKeys
+	(*AppendTranscript)(nil),                 // 23: circus.v1.AppendTranscript
+	(*TranscriptEntry)(nil),                  // 24: circus.v1.TranscriptEntry
+	(*TakeInputs)(nil),                       // 25: circus.v1.TakeInputs
+	(*ReportTurn)(nil),                       // 26: circus.v1.ReportTurn
+	(*JobKey)(nil),                           // 27: circus.v1.JobKey
+	(*PatchSessionState)(nil),                // 28: circus.v1.PatchSessionState
+	(*GetSessionState)(nil),                  // 29: circus.v1.GetSessionState
+	(*SessionState)(nil),                     // 30: circus.v1.SessionState
+	(*Recovery)(nil),                         // 31: circus.v1.Recovery
+	(*PublishEvents)(nil),                    // 32: circus.v1.PublishEvents
+	(*RequestApproval)(nil),                  // 33: circus.v1.RequestApproval
+	(*ConsumeGrant)(nil),                     // 34: circus.v1.ConsumeGrant
+	(*TranscriptRepaired)(nil),               // 35: circus.v1.TranscriptRepaired
+	(*GetLaunchEnv)(nil),                     // 36: circus.v1.GetLaunchEnv
+	(*ResumeLeases)(nil),                     // 37: circus.v1.ResumeLeases
+	(*ListDevices)(nil),                      // 38: circus.v1.ListDevices
+	(*ReportAgents)(nil),                     // 39: circus.v1.ReportAgents
+	(*SessionReply)(nil),                     // 40: circus.v1.SessionReply
+	(*LibraryRequest)(nil),                   // 41: circus.v1.LibraryRequest
+	(*LibraryReply)(nil),                     // 42: circus.v1.LibraryReply
+	(*CallUpdate_Accepted)(nil),              // 43: circus.v1.CallUpdate.Accepted
+	(*CallUpdate_Dispatched)(nil),            // 44: circus.v1.CallUpdate.Dispatched
+	(*CallUpdate_DeviceOffline)(nil),         // 45: circus.v1.CallUpdate.DeviceOffline
+	(*CallUpdate_Unknown)(nil),               // 46: circus.v1.CallUpdate.Unknown
+	(*CallUpdate_Lost)(nil),                  // 47: circus.v1.CallUpdate.Lost
+	(*CallUpdate_Rejected)(nil),              // 48: circus.v1.CallUpdate.Rejected
+	(*CallUpdate_Cancelled)(nil),             // 49: circus.v1.CallUpdate.Cancelled
+	(*Attach_Account)(nil),                   // 50: circus.v1.Attach.Account
+	(*WorkerEvent_Offer)(nil),                // 51: circus.v1.WorkerEvent.Offer
+	(*WorkerEvent_Nudge)(nil),                // 52: circus.v1.WorkerEvent.Nudge
+	(*WorkerEvent_LeaseRevoked)(nil),         // 53: circus.v1.WorkerEvent.LeaseRevoked
+	(*WorkerEvent_ReleaseIdle)(nil),          // 54: circus.v1.WorkerEvent.ReleaseIdle
+	(*WorkerEvent_AgentsWanted)(nil),         // 55: circus.v1.WorkerEvent.AgentsWanted
+	(*WorkerEvent_AgentsWanted_Wanted)(nil),  // 56: circus.v1.WorkerEvent.AgentsWanted.Wanted
+	(*ReportTurn_Persisted)(nil),             // 57: circus.v1.ReportTurn.Persisted
+	(*PatchSessionState_Cwd)(nil),            // 58: circus.v1.PatchSessionState.Cwd
+	(*PatchSessionState_FileRecord)(nil),     // 59: circus.v1.PatchSessionState.FileRecord
+	(*PatchSessionState_BackgroundTask)(nil), // 60: circus.v1.PatchSessionState.BackgroundTask
+	(*SessionState_Job)(nil),                 // 61: circus.v1.SessionState.Job
+	(*SessionState_Call)(nil),                // 62: circus.v1.SessionState.Call
+	(*SessionState_Grant)(nil),               // 63: circus.v1.SessionState.Grant
+	(*PublishEvents_Event)(nil),              // 64: circus.v1.PublishEvents.Event
+	(*ResumeLeases_Held)(nil),                // 65: circus.v1.ResumeLeases.Held
+	(*SessionReply_Ok)(nil),                  // 66: circus.v1.SessionReply.Ok
+	(*SessionReply_Fenced)(nil),              // 67: circus.v1.SessionReply.Fenced
+	(*SessionReply_Rejected)(nil),            // 68: circus.v1.SessionReply.Rejected
+	(*SessionReply_Lease)(nil),               // 69: circus.v1.SessionReply.Lease
+	(*SessionReply_TranscriptPage)(nil),      // 70: circus.v1.SessionReply.TranscriptPage
+	(*SessionReply_TranscriptKeys)(nil),      // 71: circus.v1.SessionReply.TranscriptKeys
+	(*SessionReply_Inputs)(nil),              // 72: circus.v1.SessionReply.Inputs
+	(*SessionReply_Turn)(nil),                // 73: circus.v1.SessionReply.Turn
+	(*SessionReply_SessionStateReply)(nil),   // 74: circus.v1.SessionReply.SessionStateReply
+	(*SessionReply_Approval)(nil),            // 75: circus.v1.SessionReply.Approval
+	(*SessionReply_Grant)(nil),               // 76: circus.v1.SessionReply.Grant
+	(*SessionReply_Devices)(nil),             // 77: circus.v1.SessionReply.Devices
+	(*SessionReply_LaunchEnv)(nil),           // 78: circus.v1.SessionReply.LaunchEnv
+	(*SessionReply_Resumed)(nil),             // 79: circus.v1.SessionReply.Resumed
+	(*SessionReply_Inputs_Input)(nil),        // 80: circus.v1.SessionReply.Inputs.Input
+	(*SessionReply_Devices_Device)(nil),      // 81: circus.v1.SessionReply.Devices.Device
+	(*SessionReply_LaunchEnv_Var)(nil),       // 82: circus.v1.SessionReply.LaunchEnv.Var
+	(*SessionReply_Resumed_Outcome)(nil),     // 83: circus.v1.SessionReply.Resumed.Outcome
+	(*LibraryRequest_ListItems)(nil),         // 84: circus.v1.LibraryRequest.ListItems
+	(*LibraryRequest_GetItem)(nil),           // 85: circus.v1.LibraryRequest.GetItem
+	(*LibraryRequest_ListFolder)(nil),        // 86: circus.v1.LibraryRequest.ListFolder
+	(*LibraryRequest_ReadChunk)(nil),         // 87: circus.v1.LibraryRequest.ReadChunk
+	(*LibraryRequest_DownloadToDevice)(nil),  // 88: circus.v1.LibraryRequest.DownloadToDevice
+	(*LibraryRequest_ScanDeviceUpload)(nil),  // 89: circus.v1.LibraryRequest.ScanDeviceUpload
+	(*LibraryRequest_UploadFromDevice)(nil),  // 90: circus.v1.LibraryRequest.UploadFromDevice
+	(*LibraryRequest_PrepareDevice)(nil),     // 91: circus.v1.LibraryRequest.PrepareDevice
+	(*LibraryRequest_CancelTransfer)(nil),    // 92: circus.v1.LibraryRequest.CancelTransfer
+	(*LibraryReply_Ok)(nil),                  // 93: circus.v1.LibraryReply.Ok
+	(*LibraryReply_Rejected)(nil),            // 94: circus.v1.LibraryReply.Rejected
+	(*LibraryReply_Items)(nil),               // 95: circus.v1.LibraryReply.Items
+	(*LibraryReply_Entries)(nil),             // 96: circus.v1.LibraryReply.Entries
+	(*LibraryReply_Chunk)(nil),               // 97: circus.v1.LibraryReply.Chunk
+	(*Hello)(nil),                            // 98: circus.v1.Hello
+	(*Heartbeat)(nil),                        // 99: circus.v1.Heartbeat
+	(*Fragment)(nil),                         // 100: circus.v1.Fragment
+	(*CancelCall)(nil),                       // 101: circus.v1.CancelCall
+	(*CallQuery)(nil),                        // 102: circus.v1.CallQuery
+	(*UpdateFailed)(nil),                     // 103: circus.v1.UpdateFailed
+	(*ProviderUsage)(nil),                    // 104: circus.v1.ProviderUsage
+	(*ResolvedModel)(nil),                    // 105: circus.v1.ResolvedModel
+	(*Welcome)(nil),                          // 106: circus.v1.Welcome
+	(*Reject)(nil),                           // 107: circus.v1.Reject
+	(*DeviceCall)(nil),                       // 108: circus.v1.DeviceCall
+	(*DeviceResult)(nil),                     // 109: circus.v1.DeviceResult
+	(*AgentStatus)(nil),                      // 110: circus.v1.AgentStatus
+	(*UpdateMachine)(nil),                    // 111: circus.v1.UpdateMachine
+	(TurnOrigin)(0),                          // 112: circus.v1.TurnOrigin
+	(TurnOutcome)(0),                         // 113: circus.v1.TurnOutcome
+	(ApprovalKind)(0),                        // 114: circus.v1.ApprovalKind
+	(*LibraryDeviceError)(nil),               // 115: circus.v1.LibraryDeviceError
+	(*LibraryItem)(nil),                      // 116: circus.v1.LibraryItem
+	(*LibraryTransferResult_Downloaded)(nil), // 117: circus.v1.LibraryTransferResult.Downloaded
+	(*LibraryTransferResult_Scanned)(nil),    // 118: circus.v1.LibraryTransferResult.Scanned
+	(AgentKind)(0),                           // 119: circus.v1.AgentKind
+	(JobEvent_State)(0),                      // 120: circus.v1.JobEvent.State
+	(SessionEvent_Kind)(0),                   // 121: circus.v1.SessionEvent.Kind
+	(*SessionConfig)(nil),                    // 122: circus.v1.SessionConfig
+	(InputPriority)(0),                       // 123: circus.v1.InputPriority
+	(*FolderEntry)(nil),                      // 124: circus.v1.FolderEntry
 }
 var file_circus_v1_worker_link_proto_depIdxs = []int32{
-	81,  // 0: circus.v1.WorkerUplink.hello:type_name -> circus.v1.Hello
-	82,  // 1: circus.v1.WorkerUplink.heartbeat:type_name -> circus.v1.Heartbeat
-	83,  // 2: circus.v1.WorkerUplink.fragment:type_name -> circus.v1.Fragment
-	13,  // 3: circus.v1.WorkerUplink.submit_call:type_name -> circus.v1.SubmitCall
-	84,  // 4: circus.v1.WorkerUplink.cancel_call:type_name -> circus.v1.CancelCall
-	85,  // 5: circus.v1.WorkerUplink.call_query:type_name -> circus.v1.CallQuery
-	12,  // 6: circus.v1.WorkerUplink.unwatch:type_name -> circus.v1.Unwatch
-	15,  // 7: circus.v1.WorkerUplink.attach:type_name -> circus.v1.Attach
-	17,  // 8: circus.v1.WorkerUplink.session:type_name -> circus.v1.SessionRequest
-	36,  // 9: circus.v1.WorkerUplink.resume_leases:type_name -> circus.v1.ResumeLeases
-	37,  // 10: circus.v1.WorkerUplink.list_devices:type_name -> circus.v1.ListDevices
-	38,  // 11: circus.v1.WorkerUplink.report_agents:type_name -> circus.v1.ReportAgents
-	86,  // 12: circus.v1.WorkerUplink.update_failed:type_name -> circus.v1.UpdateFailed
-	10,  // 13: circus.v1.WorkerUplink.provider_report:type_name -> circus.v1.ProviderReport
-	87,  // 14: circus.v1.ProviderReport.usage:type_name -> circus.v1.ProviderUsage
-	88,  // 15: circus.v1.ProviderReport.models:type_name -> circus.v1.ResolvedModel
-	89,  // 16: circus.v1.WorkerDownlink.welcome:type_name -> circus.v1.Welcome
-	90,  // 17: circus.v1.WorkerDownlink.reject:type_name -> circus.v1.Reject
-	82,  // 18: circus.v1.WorkerDownlink.heartbeat:type_name -> circus.v1.Heartbeat
-	83,  // 19: circus.v1.WorkerDownlink.fragment:type_name -> circus.v1.Fragment
-	14,  // 20: circus.v1.WorkerDownlink.call_update:type_name -> circus.v1.CallUpdate
-	39,  // 21: circus.v1.WorkerDownlink.session_reply:type_name -> circus.v1.SessionReply
-	16,  // 22: circus.v1.WorkerDownlink.worker_event:type_name -> circus.v1.WorkerEvent
-	91,  // 23: circus.v1.SubmitCall.call:type_name -> circus.v1.DeviceCall
-	40,  // 24: circus.v1.CallUpdate.accepted:type_name -> circus.v1.CallUpdate.Accepted
-	41,  // 25: circus.v1.CallUpdate.dispatched:type_name -> circus.v1.CallUpdate.Dispatched
-	92,  // 26: circus.v1.CallUpdate.result:type_name -> circus.v1.DeviceResult
-	42,  // 27: circus.v1.CallUpdate.offline:type_name -> circus.v1.CallUpdate.DeviceOffline
-	43,  // 28: circus.v1.CallUpdate.unknown:type_name -> circus.v1.CallUpdate.Unknown
-	44,  // 29: circus.v1.CallUpdate.lost:type_name -> circus.v1.CallUpdate.Lost
-	45,  // 30: circus.v1.CallUpdate.rejected:type_name -> circus.v1.CallUpdate.Rejected
-	46,  // 31: circus.v1.CallUpdate.cancelled:type_name -> circus.v1.CallUpdate.Cancelled
-	47,  // 32: circus.v1.Attach.account:type_name -> circus.v1.Attach.Account
-	2,   // 33: circus.v1.Attach.auto_mode_check:type_name -> circus.v1.Attach.AutoModeCheck
-	93,  // 34: circus.v1.Attach.agents:type_name -> circus.v1.AgentStatus
-	48,  // 35: circus.v1.WorkerEvent.offer:type_name -> circus.v1.WorkerEvent.Offer
-	49,  // 36: circus.v1.WorkerEvent.nudge:type_name -> circus.v1.WorkerEvent.Nudge
-	50,  // 37: circus.v1.WorkerEvent.lease_revoked:type_name -> circus.v1.WorkerEvent.LeaseRevoked
-	51,  // 38: circus.v1.WorkerEvent.release_idle:type_name -> circus.v1.WorkerEvent.ReleaseIdle
-	52,  // 39: circus.v1.WorkerEvent.agents_wanted:type_name -> circus.v1.WorkerEvent.AgentsWanted
-	94,  // 40: circus.v1.WorkerEvent.update_machine:type_name -> circus.v1.UpdateMachine
-	18,  // 41: circus.v1.SessionRequest.acquire_lease:type_name -> circus.v1.AcquireLease
-	19,  // 42: circus.v1.SessionRequest.release_lease:type_name -> circus.v1.ReleaseLease
-	20,  // 43: circus.v1.SessionRequest.load_transcript:type_name -> circus.v1.LoadTranscript
-	21,  // 44: circus.v1.SessionRequest.list_transcript_keys:type_name -> circus.v1.ListTranscriptKeys
-	22,  // 45: circus.v1.SessionRequest.append_transcript:type_name -> circus.v1.AppendTranscript
-	24,  // 46: circus.v1.SessionRequest.take_inputs:type_name -> circus.v1.TakeInputs
-	25,  // 47: circus.v1.SessionRequest.report_turn:type_name -> circus.v1.ReportTurn
-	27,  // 48: circus.v1.SessionRequest.patch_state:type_name -> circus.v1.PatchSessionState
-	28,  // 49: circus.v1.SessionRequest.get_state:type_name -> circus.v1.GetSessionState
-	31,  // 50: circus.v1.SessionRequest.publish_events:type_name -> circus.v1.PublishEvents
-	32,  // 51: circus.v1.SessionRequest.request_approval:type_name -> circus.v1.RequestApproval
-	33,  // 52: circus.v1.SessionRequest.consume_grant:type_name -> circus.v1.ConsumeGrant
-	34,  // 53: circus.v1.SessionRequest.transcript_repaired:type_name -> circus.v1.TranscriptRepaired
-	35,  // 54: circus.v1.SessionRequest.get_launch_env:type_name -> circus.v1.GetLaunchEnv
-	4,   // 55: circus.v1.ReleaseLease.reason:type_name -> circus.v1.ReleaseLease.Reason
-	23,  // 56: circus.v1.AppendTranscript.entries:type_name -> circus.v1.TranscriptEntry
-	5,   // 57: circus.v1.ReportTurn.phase:type_name -> circus.v1.ReportTurn.Phase
-	95,  // 58: circus.v1.ReportTurn.origin:type_name -> circus.v1.TurnOrigin
-	96,  // 59: circus.v1.ReportTurn.outcome:type_name -> circus.v1.TurnOutcome
-	54,  // 60: circus.v1.ReportTurn.persisted:type_name -> circus.v1.ReportTurn.Persisted
-	55,  // 61: circus.v1.PatchSessionState.cwds:type_name -> circus.v1.PatchSessionState.Cwd
-	56,  // 62: circus.v1.PatchSessionState.files:type_name -> circus.v1.PatchSessionState.FileRecord
-	57,  // 63: circus.v1.PatchSessionState.bgtasks_started:type_name -> circus.v1.PatchSessionState.BackgroundTask
-	26,  // 64: circus.v1.PatchSessionState.handed_jobs:type_name -> circus.v1.JobKey
-	54,  // 65: circus.v1.PatchSessionState.persisted:type_name -> circus.v1.ReportTurn.Persisted
-	6,   // 66: circus.v1.GetSessionState.sections:type_name -> circus.v1.GetSessionState.Section
-	55,  // 67: circus.v1.SessionState.cwds:type_name -> circus.v1.PatchSessionState.Cwd
-	56,  // 68: circus.v1.SessionState.files:type_name -> circus.v1.PatchSessionState.FileRecord
-	58,  // 69: circus.v1.SessionState.jobs:type_name -> circus.v1.SessionState.Job
-	59,  // 70: circus.v1.SessionState.calls:type_name -> circus.v1.SessionState.Call
-	60,  // 71: circus.v1.SessionState.grants:type_name -> circus.v1.SessionState.Grant
-	59,  // 72: circus.v1.Recovery.calls:type_name -> circus.v1.SessionState.Call
-	57,  // 73: circus.v1.Recovery.lost_bgtasks:type_name -> circus.v1.PatchSessionState.BackgroundTask
-	61,  // 74: circus.v1.PublishEvents.events:type_name -> circus.v1.PublishEvents.Event
-	97,  // 75: circus.v1.RequestApproval.kind:type_name -> circus.v1.ApprovalKind
-	62,  // 76: circus.v1.ResumeLeases.leases:type_name -> circus.v1.ResumeLeases.Held
-	93,  // 77: circus.v1.ReportAgents.agents:type_name -> circus.v1.AgentStatus
-	63,  // 78: circus.v1.SessionReply.ok:type_name -> circus.v1.SessionReply.Ok
-	64,  // 79: circus.v1.SessionReply.fenced:type_name -> circus.v1.SessionReply.Fenced
-	65,  // 80: circus.v1.SessionReply.rejected:type_name -> circus.v1.SessionReply.Rejected
-	66,  // 81: circus.v1.SessionReply.lease:type_name -> circus.v1.SessionReply.Lease
-	67,  // 82: circus.v1.SessionReply.transcript_page:type_name -> circus.v1.SessionReply.TranscriptPage
-	68,  // 83: circus.v1.SessionReply.transcript_keys:type_name -> circus.v1.SessionReply.TranscriptKeys
-	69,  // 84: circus.v1.SessionReply.inputs:type_name -> circus.v1.SessionReply.Inputs
-	70,  // 85: circus.v1.SessionReply.turn:type_name -> circus.v1.SessionReply.Turn
-	71,  // 86: circus.v1.SessionReply.state:type_name -> circus.v1.SessionReply.SessionStateReply
-	72,  // 87: circus.v1.SessionReply.approval:type_name -> circus.v1.SessionReply.Approval
-	73,  // 88: circus.v1.SessionReply.grant:type_name -> circus.v1.SessionReply.Grant
-	74,  // 89: circus.v1.SessionReply.devices:type_name -> circus.v1.SessionReply.Devices
-	76,  // 90: circus.v1.SessionReply.resumed:type_name -> circus.v1.SessionReply.Resumed
-	75,  // 91: circus.v1.SessionReply.launch_env:type_name -> circus.v1.SessionReply.LaunchEnv
-	1,   // 92: circus.v1.CallUpdate.Rejected.code:type_name -> circus.v1.CallUpdate.Rejected.Code
-	3,   // 93: circus.v1.WorkerEvent.Nudge.reasons:type_name -> circus.v1.WorkerEvent.Nudge.Reason
-	53,  // 94: circus.v1.WorkerEvent.AgentsWanted.agents:type_name -> circus.v1.WorkerEvent.AgentsWanted.Wanted
-	98,  // 95: circus.v1.WorkerEvent.AgentsWanted.Wanted.agent:type_name -> circus.v1.AgentKind
-	26,  // 96: circus.v1.ReportTurn.Persisted.jobs:type_name -> circus.v1.JobKey
-	26,  // 97: circus.v1.SessionState.Job.key:type_name -> circus.v1.JobKey
-	99,  // 98: circus.v1.SessionState.Job.state:type_name -> circus.v1.JobEvent.State
-	0,   // 99: circus.v1.SessionState.Call.outcome:type_name -> circus.v1.CallOutcome
-	1,   // 100: circus.v1.SessionState.Call.rejected_code:type_name -> circus.v1.CallUpdate.Rejected.Code
-	100, // 101: circus.v1.PublishEvents.Event.kind:type_name -> circus.v1.SessionEvent.Kind
-	7,   // 102: circus.v1.SessionReply.Rejected.code:type_name -> circus.v1.SessionReply.Rejected.Code
-	29,  // 103: circus.v1.SessionReply.Lease.state:type_name -> circus.v1.SessionState
-	30,  // 104: circus.v1.SessionReply.Lease.recovery:type_name -> circus.v1.Recovery
-	101, // 105: circus.v1.SessionReply.Lease.config:type_name -> circus.v1.SessionConfig
-	23,  // 106: circus.v1.SessionReply.TranscriptPage.entries:type_name -> circus.v1.TranscriptEntry
-	77,  // 107: circus.v1.SessionReply.Inputs.inputs:type_name -> circus.v1.SessionReply.Inputs.Input
-	29,  // 108: circus.v1.SessionReply.SessionStateReply.state:type_name -> circus.v1.SessionState
-	78,  // 109: circus.v1.SessionReply.Devices.devices:type_name -> circus.v1.SessionReply.Devices.Device
-	79,  // 110: circus.v1.SessionReply.LaunchEnv.env:type_name -> circus.v1.SessionReply.LaunchEnv.Var
-	80,  // 111: circus.v1.SessionReply.Resumed.leases:type_name -> circus.v1.SessionReply.Resumed.Outcome
-	8,   // 112: circus.v1.SessionReply.Inputs.Input.kind:type_name -> circus.v1.SessionReply.Inputs.Input.Kind
-	102, // 113: circus.v1.SessionReply.Inputs.Input.priority:type_name -> circus.v1.InputPriority
-	114, // [114:114] is the sub-list for method output_type
-	114, // [114:114] is the sub-list for method input_type
-	114, // [114:114] is the sub-list for extension type_name
-	114, // [114:114] is the sub-list for extension extendee
-	0,   // [0:114] is the sub-list for field type_name
+	98,  // 0: circus.v1.WorkerUplink.hello:type_name -> circus.v1.Hello
+	99,  // 1: circus.v1.WorkerUplink.heartbeat:type_name -> circus.v1.Heartbeat
+	100, // 2: circus.v1.WorkerUplink.fragment:type_name -> circus.v1.Fragment
+	14,  // 3: circus.v1.WorkerUplink.submit_call:type_name -> circus.v1.SubmitCall
+	101, // 4: circus.v1.WorkerUplink.cancel_call:type_name -> circus.v1.CancelCall
+	102, // 5: circus.v1.WorkerUplink.call_query:type_name -> circus.v1.CallQuery
+	13,  // 6: circus.v1.WorkerUplink.unwatch:type_name -> circus.v1.Unwatch
+	16,  // 7: circus.v1.WorkerUplink.attach:type_name -> circus.v1.Attach
+	18,  // 8: circus.v1.WorkerUplink.session:type_name -> circus.v1.SessionRequest
+	37,  // 9: circus.v1.WorkerUplink.resume_leases:type_name -> circus.v1.ResumeLeases
+	38,  // 10: circus.v1.WorkerUplink.list_devices:type_name -> circus.v1.ListDevices
+	39,  // 11: circus.v1.WorkerUplink.report_agents:type_name -> circus.v1.ReportAgents
+	103, // 12: circus.v1.WorkerUplink.update_failed:type_name -> circus.v1.UpdateFailed
+	11,  // 13: circus.v1.WorkerUplink.provider_report:type_name -> circus.v1.ProviderReport
+	41,  // 14: circus.v1.WorkerUplink.library:type_name -> circus.v1.LibraryRequest
+	104, // 15: circus.v1.ProviderReport.usage:type_name -> circus.v1.ProviderUsage
+	105, // 16: circus.v1.ProviderReport.models:type_name -> circus.v1.ResolvedModel
+	106, // 17: circus.v1.WorkerDownlink.welcome:type_name -> circus.v1.Welcome
+	107, // 18: circus.v1.WorkerDownlink.reject:type_name -> circus.v1.Reject
+	99,  // 19: circus.v1.WorkerDownlink.heartbeat:type_name -> circus.v1.Heartbeat
+	100, // 20: circus.v1.WorkerDownlink.fragment:type_name -> circus.v1.Fragment
+	15,  // 21: circus.v1.WorkerDownlink.call_update:type_name -> circus.v1.CallUpdate
+	40,  // 22: circus.v1.WorkerDownlink.session_reply:type_name -> circus.v1.SessionReply
+	17,  // 23: circus.v1.WorkerDownlink.worker_event:type_name -> circus.v1.WorkerEvent
+	42,  // 24: circus.v1.WorkerDownlink.library_reply:type_name -> circus.v1.LibraryReply
+	108, // 25: circus.v1.SubmitCall.call:type_name -> circus.v1.DeviceCall
+	43,  // 26: circus.v1.CallUpdate.accepted:type_name -> circus.v1.CallUpdate.Accepted
+	44,  // 27: circus.v1.CallUpdate.dispatched:type_name -> circus.v1.CallUpdate.Dispatched
+	109, // 28: circus.v1.CallUpdate.result:type_name -> circus.v1.DeviceResult
+	45,  // 29: circus.v1.CallUpdate.offline:type_name -> circus.v1.CallUpdate.DeviceOffline
+	46,  // 30: circus.v1.CallUpdate.unknown:type_name -> circus.v1.CallUpdate.Unknown
+	47,  // 31: circus.v1.CallUpdate.lost:type_name -> circus.v1.CallUpdate.Lost
+	48,  // 32: circus.v1.CallUpdate.rejected:type_name -> circus.v1.CallUpdate.Rejected
+	49,  // 33: circus.v1.CallUpdate.cancelled:type_name -> circus.v1.CallUpdate.Cancelled
+	50,  // 34: circus.v1.Attach.account:type_name -> circus.v1.Attach.Account
+	2,   // 35: circus.v1.Attach.auto_mode_check:type_name -> circus.v1.Attach.AutoModeCheck
+	110, // 36: circus.v1.Attach.agents:type_name -> circus.v1.AgentStatus
+	51,  // 37: circus.v1.WorkerEvent.offer:type_name -> circus.v1.WorkerEvent.Offer
+	52,  // 38: circus.v1.WorkerEvent.nudge:type_name -> circus.v1.WorkerEvent.Nudge
+	53,  // 39: circus.v1.WorkerEvent.lease_revoked:type_name -> circus.v1.WorkerEvent.LeaseRevoked
+	54,  // 40: circus.v1.WorkerEvent.release_idle:type_name -> circus.v1.WorkerEvent.ReleaseIdle
+	55,  // 41: circus.v1.WorkerEvent.agents_wanted:type_name -> circus.v1.WorkerEvent.AgentsWanted
+	111, // 42: circus.v1.WorkerEvent.update_machine:type_name -> circus.v1.UpdateMachine
+	19,  // 43: circus.v1.SessionRequest.acquire_lease:type_name -> circus.v1.AcquireLease
+	20,  // 44: circus.v1.SessionRequest.release_lease:type_name -> circus.v1.ReleaseLease
+	21,  // 45: circus.v1.SessionRequest.load_transcript:type_name -> circus.v1.LoadTranscript
+	22,  // 46: circus.v1.SessionRequest.list_transcript_keys:type_name -> circus.v1.ListTranscriptKeys
+	23,  // 47: circus.v1.SessionRequest.append_transcript:type_name -> circus.v1.AppendTranscript
+	25,  // 48: circus.v1.SessionRequest.take_inputs:type_name -> circus.v1.TakeInputs
+	26,  // 49: circus.v1.SessionRequest.report_turn:type_name -> circus.v1.ReportTurn
+	28,  // 50: circus.v1.SessionRequest.patch_state:type_name -> circus.v1.PatchSessionState
+	29,  // 51: circus.v1.SessionRequest.get_state:type_name -> circus.v1.GetSessionState
+	32,  // 52: circus.v1.SessionRequest.publish_events:type_name -> circus.v1.PublishEvents
+	33,  // 53: circus.v1.SessionRequest.request_approval:type_name -> circus.v1.RequestApproval
+	34,  // 54: circus.v1.SessionRequest.consume_grant:type_name -> circus.v1.ConsumeGrant
+	35,  // 55: circus.v1.SessionRequest.transcript_repaired:type_name -> circus.v1.TranscriptRepaired
+	36,  // 56: circus.v1.SessionRequest.get_launch_env:type_name -> circus.v1.GetLaunchEnv
+	4,   // 57: circus.v1.ReleaseLease.reason:type_name -> circus.v1.ReleaseLease.Reason
+	24,  // 58: circus.v1.AppendTranscript.entries:type_name -> circus.v1.TranscriptEntry
+	5,   // 59: circus.v1.ReportTurn.phase:type_name -> circus.v1.ReportTurn.Phase
+	112, // 60: circus.v1.ReportTurn.origin:type_name -> circus.v1.TurnOrigin
+	113, // 61: circus.v1.ReportTurn.outcome:type_name -> circus.v1.TurnOutcome
+	57,  // 62: circus.v1.ReportTurn.persisted:type_name -> circus.v1.ReportTurn.Persisted
+	58,  // 63: circus.v1.PatchSessionState.cwds:type_name -> circus.v1.PatchSessionState.Cwd
+	59,  // 64: circus.v1.PatchSessionState.files:type_name -> circus.v1.PatchSessionState.FileRecord
+	60,  // 65: circus.v1.PatchSessionState.bgtasks_started:type_name -> circus.v1.PatchSessionState.BackgroundTask
+	27,  // 66: circus.v1.PatchSessionState.handed_jobs:type_name -> circus.v1.JobKey
+	57,  // 67: circus.v1.PatchSessionState.persisted:type_name -> circus.v1.ReportTurn.Persisted
+	6,   // 68: circus.v1.GetSessionState.sections:type_name -> circus.v1.GetSessionState.Section
+	58,  // 69: circus.v1.SessionState.cwds:type_name -> circus.v1.PatchSessionState.Cwd
+	59,  // 70: circus.v1.SessionState.files:type_name -> circus.v1.PatchSessionState.FileRecord
+	61,  // 71: circus.v1.SessionState.jobs:type_name -> circus.v1.SessionState.Job
+	62,  // 72: circus.v1.SessionState.calls:type_name -> circus.v1.SessionState.Call
+	63,  // 73: circus.v1.SessionState.grants:type_name -> circus.v1.SessionState.Grant
+	62,  // 74: circus.v1.Recovery.calls:type_name -> circus.v1.SessionState.Call
+	60,  // 75: circus.v1.Recovery.lost_bgtasks:type_name -> circus.v1.PatchSessionState.BackgroundTask
+	64,  // 76: circus.v1.PublishEvents.events:type_name -> circus.v1.PublishEvents.Event
+	114, // 77: circus.v1.RequestApproval.kind:type_name -> circus.v1.ApprovalKind
+	65,  // 78: circus.v1.ResumeLeases.leases:type_name -> circus.v1.ResumeLeases.Held
+	110, // 79: circus.v1.ReportAgents.agents:type_name -> circus.v1.AgentStatus
+	66,  // 80: circus.v1.SessionReply.ok:type_name -> circus.v1.SessionReply.Ok
+	67,  // 81: circus.v1.SessionReply.fenced:type_name -> circus.v1.SessionReply.Fenced
+	68,  // 82: circus.v1.SessionReply.rejected:type_name -> circus.v1.SessionReply.Rejected
+	69,  // 83: circus.v1.SessionReply.lease:type_name -> circus.v1.SessionReply.Lease
+	70,  // 84: circus.v1.SessionReply.transcript_page:type_name -> circus.v1.SessionReply.TranscriptPage
+	71,  // 85: circus.v1.SessionReply.transcript_keys:type_name -> circus.v1.SessionReply.TranscriptKeys
+	72,  // 86: circus.v1.SessionReply.inputs:type_name -> circus.v1.SessionReply.Inputs
+	73,  // 87: circus.v1.SessionReply.turn:type_name -> circus.v1.SessionReply.Turn
+	74,  // 88: circus.v1.SessionReply.state:type_name -> circus.v1.SessionReply.SessionStateReply
+	75,  // 89: circus.v1.SessionReply.approval:type_name -> circus.v1.SessionReply.Approval
+	76,  // 90: circus.v1.SessionReply.grant:type_name -> circus.v1.SessionReply.Grant
+	77,  // 91: circus.v1.SessionReply.devices:type_name -> circus.v1.SessionReply.Devices
+	79,  // 92: circus.v1.SessionReply.resumed:type_name -> circus.v1.SessionReply.Resumed
+	78,  // 93: circus.v1.SessionReply.launch_env:type_name -> circus.v1.SessionReply.LaunchEnv
+	84,  // 94: circus.v1.LibraryRequest.list_items:type_name -> circus.v1.LibraryRequest.ListItems
+	85,  // 95: circus.v1.LibraryRequest.get_item:type_name -> circus.v1.LibraryRequest.GetItem
+	86,  // 96: circus.v1.LibraryRequest.list_folder:type_name -> circus.v1.LibraryRequest.ListFolder
+	87,  // 97: circus.v1.LibraryRequest.read_chunk:type_name -> circus.v1.LibraryRequest.ReadChunk
+	88,  // 98: circus.v1.LibraryRequest.download_to_device:type_name -> circus.v1.LibraryRequest.DownloadToDevice
+	89,  // 99: circus.v1.LibraryRequest.scan_device_upload:type_name -> circus.v1.LibraryRequest.ScanDeviceUpload
+	90,  // 100: circus.v1.LibraryRequest.upload_from_device:type_name -> circus.v1.LibraryRequest.UploadFromDevice
+	92,  // 101: circus.v1.LibraryRequest.cancel_transfer:type_name -> circus.v1.LibraryRequest.CancelTransfer
+	91,  // 102: circus.v1.LibraryRequest.prepare_device:type_name -> circus.v1.LibraryRequest.PrepareDevice
+	93,  // 103: circus.v1.LibraryReply.ok:type_name -> circus.v1.LibraryReply.Ok
+	67,  // 104: circus.v1.LibraryReply.fenced:type_name -> circus.v1.SessionReply.Fenced
+	94,  // 105: circus.v1.LibraryReply.rejected:type_name -> circus.v1.LibraryReply.Rejected
+	115, // 106: circus.v1.LibraryReply.device_failed:type_name -> circus.v1.LibraryDeviceError
+	95,  // 107: circus.v1.LibraryReply.items:type_name -> circus.v1.LibraryReply.Items
+	116, // 108: circus.v1.LibraryReply.item:type_name -> circus.v1.LibraryItem
+	96,  // 109: circus.v1.LibraryReply.entries:type_name -> circus.v1.LibraryReply.Entries
+	97,  // 110: circus.v1.LibraryReply.chunk:type_name -> circus.v1.LibraryReply.Chunk
+	117, // 111: circus.v1.LibraryReply.downloaded:type_name -> circus.v1.LibraryTransferResult.Downloaded
+	118, // 112: circus.v1.LibraryReply.scanned:type_name -> circus.v1.LibraryTransferResult.Scanned
+	1,   // 113: circus.v1.CallUpdate.Rejected.code:type_name -> circus.v1.CallUpdate.Rejected.Code
+	3,   // 114: circus.v1.WorkerEvent.Nudge.reasons:type_name -> circus.v1.WorkerEvent.Nudge.Reason
+	56,  // 115: circus.v1.WorkerEvent.AgentsWanted.agents:type_name -> circus.v1.WorkerEvent.AgentsWanted.Wanted
+	119, // 116: circus.v1.WorkerEvent.AgentsWanted.Wanted.agent:type_name -> circus.v1.AgentKind
+	27,  // 117: circus.v1.ReportTurn.Persisted.jobs:type_name -> circus.v1.JobKey
+	27,  // 118: circus.v1.SessionState.Job.key:type_name -> circus.v1.JobKey
+	120, // 119: circus.v1.SessionState.Job.state:type_name -> circus.v1.JobEvent.State
+	0,   // 120: circus.v1.SessionState.Call.outcome:type_name -> circus.v1.CallOutcome
+	1,   // 121: circus.v1.SessionState.Call.rejected_code:type_name -> circus.v1.CallUpdate.Rejected.Code
+	121, // 122: circus.v1.PublishEvents.Event.kind:type_name -> circus.v1.SessionEvent.Kind
+	7,   // 123: circus.v1.SessionReply.Rejected.code:type_name -> circus.v1.SessionReply.Rejected.Code
+	30,  // 124: circus.v1.SessionReply.Lease.state:type_name -> circus.v1.SessionState
+	31,  // 125: circus.v1.SessionReply.Lease.recovery:type_name -> circus.v1.Recovery
+	122, // 126: circus.v1.SessionReply.Lease.config:type_name -> circus.v1.SessionConfig
+	24,  // 127: circus.v1.SessionReply.TranscriptPage.entries:type_name -> circus.v1.TranscriptEntry
+	80,  // 128: circus.v1.SessionReply.Inputs.inputs:type_name -> circus.v1.SessionReply.Inputs.Input
+	30,  // 129: circus.v1.SessionReply.SessionStateReply.state:type_name -> circus.v1.SessionState
+	81,  // 130: circus.v1.SessionReply.Devices.devices:type_name -> circus.v1.SessionReply.Devices.Device
+	82,  // 131: circus.v1.SessionReply.LaunchEnv.env:type_name -> circus.v1.SessionReply.LaunchEnv.Var
+	83,  // 132: circus.v1.SessionReply.Resumed.leases:type_name -> circus.v1.SessionReply.Resumed.Outcome
+	8,   // 133: circus.v1.SessionReply.Inputs.Input.kind:type_name -> circus.v1.SessionReply.Inputs.Input.Kind
+	123, // 134: circus.v1.SessionReply.Inputs.Input.priority:type_name -> circus.v1.InputPriority
+	9,   // 135: circus.v1.LibraryReply.Rejected.code:type_name -> circus.v1.LibraryReply.Rejected.Code
+	116, // 136: circus.v1.LibraryReply.Items.items:type_name -> circus.v1.LibraryItem
+	124, // 137: circus.v1.LibraryReply.Entries.entries:type_name -> circus.v1.FolderEntry
+	138, // [138:138] is the sub-list for method output_type
+	138, // [138:138] is the sub-list for method input_type
+	138, // [138:138] is the sub-list for extension type_name
+	138, // [138:138] is the sub-list for extension extendee
+	0,   // [0:138] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_worker_link_proto_init() }
@@ -7039,7 +8510,9 @@ func file_circus_v1_worker_link_proto_init() {
 		return
 	}
 	file_circus_v1_agent_proto_init()
+	file_circus_v1_daemon_link_proto_init()
 	file_circus_v1_device_proto_init()
+	file_circus_v1_library_proto_init()
 	file_circus_v1_link_proto_init()
 	file_circus_v1_provider_proto_init()
 	file_circus_v1_session_proto_init()
@@ -7058,6 +8531,7 @@ func file_circus_v1_worker_link_proto_init() {
 		(*WorkerUplink_ReportAgents)(nil),
 		(*WorkerUplink_UpdateFailed)(nil),
 		(*WorkerUplink_ProviderReport)(nil),
+		(*WorkerUplink_Library)(nil),
 	}
 	file_circus_v1_worker_link_proto_msgTypes[2].OneofWrappers = []any{
 		(*WorkerDownlink_Welcome)(nil),
@@ -7067,6 +8541,7 @@ func file_circus_v1_worker_link_proto_init() {
 		(*WorkerDownlink_CallUpdate)(nil),
 		(*WorkerDownlink_SessionReply)(nil),
 		(*WorkerDownlink_WorkerEvent)(nil),
+		(*WorkerDownlink_LibraryReply)(nil),
 	}
 	file_circus_v1_worker_link_proto_msgTypes[5].OneofWrappers = []any{
 		(*CallUpdate_Accepted_)(nil),
@@ -7118,15 +8593,38 @@ func file_circus_v1_worker_link_proto_init() {
 		(*SessionReply_Resumed_)(nil),
 		(*SessionReply_LaunchEnv_)(nil),
 	}
-	file_circus_v1_worker_link_proto_msgTypes[50].OneofWrappers = []any{}
-	file_circus_v1_worker_link_proto_msgTypes[68].OneofWrappers = []any{}
+	file_circus_v1_worker_link_proto_msgTypes[31].OneofWrappers = []any{
+		(*LibraryRequest_ListItems_)(nil),
+		(*LibraryRequest_GetItem_)(nil),
+		(*LibraryRequest_ListFolder_)(nil),
+		(*LibraryRequest_ReadChunk_)(nil),
+		(*LibraryRequest_DownloadToDevice_)(nil),
+		(*LibraryRequest_ScanDeviceUpload_)(nil),
+		(*LibraryRequest_UploadFromDevice_)(nil),
+		(*LibraryRequest_CancelTransfer_)(nil),
+		(*LibraryRequest_PrepareDevice_)(nil),
+	}
+	file_circus_v1_worker_link_proto_msgTypes[32].OneofWrappers = []any{
+		(*LibraryReply_Ok_)(nil),
+		(*LibraryReply_Fenced)(nil),
+		(*LibraryReply_Rejected_)(nil),
+		(*LibraryReply_DeviceFailed)(nil),
+		(*LibraryReply_Items_)(nil),
+		(*LibraryReply_Item)(nil),
+		(*LibraryReply_Entries_)(nil),
+		(*LibraryReply_Chunk_)(nil),
+		(*LibraryReply_Downloaded)(nil),
+		(*LibraryReply_Scanned)(nil),
+	}
+	file_circus_v1_worker_link_proto_msgTypes[52].OneofWrappers = []any{}
+	file_circus_v1_worker_link_proto_msgTypes[70].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_worker_link_proto_rawDesc), len(file_circus_v1_worker_link_proto_rawDesc)),
-			NumEnums:      9,
-			NumMessages:   72,
+			NumEnums:      10,
+			NumMessages:   88,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

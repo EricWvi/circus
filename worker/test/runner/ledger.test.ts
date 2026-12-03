@@ -3,6 +3,7 @@ import {
   ReportTurn_Phase, SessionReply_Inputs_Input_Kind as InputKind, WorkerEvent_Nudge_Reason as Reason,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { describe, expect, test } from "vitest";
+import { libraryPrompt } from "../../src/library/index.js";
 import { ledgerNoteMarker, ledgerPrompt } from "../../src/runner/ledger.js";
 import { Harness, waitFor, type HarnessOptions } from "./harness.js";
 import { fixture, type Step } from "./replay.js";
@@ -54,17 +55,17 @@ describe("ledger snapshot in the system prompt", () => {
     h.link.addInput({ inputId: NOTE, text: "hello" });
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
-    expect(h.query.options.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: ledgerPrompt(LEDGER) });
+    expect(h.query.options.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: ledgerPrompt(LEDGER) + "\n\n" + libraryPrompt });
     h.runner.shutdown();
     await h.done;
   });
 
-  test("a lease without one leaves the preset unchanged", async () => {
+  test("a lease without a ledger path appends the Library section", async () => {
     const h = new Harness([text()]);
     h.link.addInput({ inputId: NOTE, text: "hello" });
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
-    expect(h.query.options.systemPrompt).toEqual({ type: "preset", preset: "claude_code" });
+    expect(h.query.options.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: libraryPrompt });
     h.runner.shutdown();
     await h.done;
   });

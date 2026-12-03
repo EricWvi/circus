@@ -37,6 +37,10 @@ func (l *Library) OpenObject(ctx context.Context, key store.LibraryObjectKey) (i
 // NewObjectSpool shares the upload disk budget. A negative size streams
 // through that budget in increments as compressed bytes become available.
 func (l *Library) NewObjectSpool(size int64) (objstore.Spool, error) {
+	return l.newLibraryObjectSpool(size)
+}
+
+func (l *Library) newLibraryObjectSpool(size int64) (*libraryObjectSpool, error) {
 	reservation, err := l.disk.admit(max(size, 0))
 	if err != nil {
 		return nil, err
@@ -70,6 +74,11 @@ type libraryObjectSpool struct {
 	local       *objstore.LocalStage
 	reservation *libraryDiskReservation
 	incremental bool
+	progress    func()
+}
+
+func (s *libraryObjectSpool) Read(p []byte) (int, error) {
+	return (libraryProgressReader{s.File, s.progress}).Read(p)
 }
 
 func (s *libraryObjectSpool) Write(p []byte) (int, error) {
@@ -91,4 +100,16 @@ func (s *libraryObjectSpool) Close() error {
 		return s.local.Close()
 	}
 	return s.File.Close()
+}
+
+func (s *libraryObjectSpool) put(objects objstore.Store) func(context.Context, string, int64) error {
+	return func(ctx context.Context, key string, size int64) error {
+		if s.local != nil {
+			return s.local.Publish(ctx, key)
+		}
+		if _, err := s.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		return objects.Put(ctx, key, s, size)
+	}
 }

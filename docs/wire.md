@@ -262,7 +262,10 @@ scheduling metadata; nothing about them is on the wire.
 | device_query, device_query_result | Data | `device_query/<request_id>` for valid IDs |
 | job_event (daemon uplink) | Data | one key for the whole boot |
 | session (worker uplink) | Data | `session/<session_id>` |
-| list_devices, report_agents, session_reply, worker_event, update_machine, update_failed, provider_report | Data | none |
+| library (worker uplink) | Data | `library/<session_id>` |
+| library_transfer, cancel_library_transfer, library_transfer_request, library_transfer_result | Data | `library/<transfer_id>` |
+| library_transfer_reply | Data | `library/<transfer_id>` resolved from its request |
+| list_devices, report_agents, session_reply, library_reply, worker_event, update_machine, update_failed, provider_report | Data | none |
 | result, call_status, job_snapshot (and hello, welcome, reject) | Data | none |
 
 Independently of the class, a message is **small** if its serialized
@@ -274,9 +277,9 @@ an oversized `call_ack`).
 Rules the sender enforces (`blocked`):
 - Messages with the same nonempty key are written in enqueue order, and a
   later one is not started until the earlier one is completely written.
-- A Barrier is not started until every earlier Data/Barrier message is
-  completely written, and no later Data/Barrier message starts before the
-  barrier is completely written.
+- A Barrier waits for earlier ordinary Data/Barrier messages to finish.
+  Later Data/Barrier messages wait for the barrier. A queued Library frame
+  can yield its place to a barrier for ordinary business traffic.
 - Control messages are never held back by keys or barriers.
 - Messages without a key have no order relative to anything else.
 
@@ -410,6 +413,7 @@ closing; other senders MUST NOT send what the scan would reject.
 | Payload | Max envelope bytes |
 | --- | --- |
 | dispatch_call, submit_call, result, call_status, call_ack, call_update, session, session_reply | M |
+| library, library_reply, library_transfer, cancel_library_transfer, library_transfer_request, library_transfer_reply, library_transfer_result | min(F, 256 KiB), always unfragmented |
 | job_snapshot | 8 MiB (`MaxSnapshotBytes`) |
 | device_query_result | 4 MiB (`MaxDirectoryResultBytes`) |
 | fragment | F + 128 (`FrameOverhead`) |
@@ -444,6 +448,8 @@ Further size rules:
 | Field occurrences: every tag at every level, unknown fields included; a packed repeated field counts once | 65536 (`MaxDecodeFields`) |
 | `JobSnapshot.jobs` elements | 4096 (`MaxSnapshotJobs`) |
 | `ListDirectoryResult.entries` elements | 1000 (`MaxDirectoryEntries`) |
+| `LibraryTransferRequest.DeclareFiles.files` | 1000 |
+| `LibraryReply.Items.items`, `LibraryReply.Entries.entries`, `ListFolderEntriesResponse.entries` | 100, 200 and 200 respectively |
 | `ToolOutput.content` elements | 128 |
 | `BashRequest.working_dirs` elements | 256 |
 | `CallUpdate.DeviceOffline.online_devices` elements | 256 |
@@ -491,9 +497,9 @@ in the envelope, more than one `op` field in a `SessionRequest` (even the same o
 charges this estimate against its local receive memory before decoding; on
 a link with a shared budget, an unfragmented frame whose cost plus its
 length fits 64 KiB (`LinkReserveBytes`) uses a per-link reserve instead of
-the shared pool. The cost never makes a message invalid; it only decides
-when the Go reader pauses (section 4). It is local accounting, and a
-non-Go peer may bound its memory differently.
+the shared pool. Library requests try the shared pool without waiting and
+receive LIMIT when it has no space. This accounting is local to Go. Other
+implementations can bound their memory differently.
 
 ## 6. Ordering as observed by the peer
 
@@ -507,8 +513,8 @@ A peer can rely on:
   `CancelCall`/`CallQuery` of the same call; job events of one boot, which
   also carry increasing `seq`).
 - **Barriers:** `ListJobs`/`StopSessionJobs`/`Unwatch`/`Attach`/`ResumeLeases` arrive after every
-  Data/Barrier message sent before them, and before every one sent after
-  them.
+  ordinary Data/Barrier message sent before them. Later Data/Barrier messages
+  wait for them. Earlier Library frames can yield to a daemon-link barrier.
 - **Interleaving:** small messages and other messages' fragments can arrive
   between the fragments of a large message.
 
@@ -517,7 +523,7 @@ A peer must not assume:
   `DeviceResult` may arrive before its `CallAck`; a small `CallUpdate` for
   call B may arrive before a large one for call A that was sent first);
 - that Control messages (heartbeat, GoAway, `CallAck`) keep their position
-  relative to business messages: they are sent ahead of queued business;
+  relative to business messages. They are sent ahead of queued business;
 - that heartbeats arrive exactly every interval (one can wait behind a
   fragment being written);
 - contiguous `message_id`s, or that only messages larger than F are
@@ -611,6 +617,67 @@ then up to `min(2, max_in_flight_messages)` fragments, rotating between
 started large messages. A started fragmented control message rotates like
 any large message. A sender is conforming as long as it keeps the rules of
 sections 3.2 and 3.3; this round structure is not required.
+
+### Library transfers on the daemon link
+
+The control plane resolves the session's default device and its working
+directory, then sends `LibraryTransfer{transfer_id, session_id, cwd, op}` on
+that user's current device connection. That exact connection owns its
+transfer IDs. Downloads and uploads share two active slots. Device checks
+(`Scan` and `Prepare`) share four active slots. Each class has its own FIFO.
+A scan reads metadata and returns an approval fingerprint. `Prepare`
+makes `.circus/` ready before the first turn, including its Git ignore
+and local output directory.
+
+A download uses `ListFolder` for a folder's layout, file sizes and SHA-256
+digests. It requests missing content with `ReadChunk`. A file item supplies
+its metadata with the first chunk reply. The daemon stages writes outside
+the destination tree, verifies size and SHA-256 and installs files with
+mode 0400 under `<cwd>/.circus/library/`. The daemon reuses copies whose
+recorded digest, size, modification time, change time and inode match. A
+cached folder file needs only its listing entry. The daemon
+reserves the remaining write bytes before staging content. It leaves at
+least 1 GiB and 5% of the destination volume free. It checks names on that
+volume before writing and prunes unlisted entries in the requested folder
+or subtree.
+
+For an upload, the daemon verifies the approved fingerprint, then sends
+`BeginUpload`, batches of at most 1000 `DeclareFiles` entries for a folder,
+and sequential `WriteChunk` requests. It checks file identity during a
+read and repeats the walk before each `CommitUpload` attempt. After a
+commit returns `LIMIT`, the daemon backs off from 250 ms to at most
+5 seconds before the next walk. Scan and upload skip the session's own
+`<cwd>/.circus` only when it is below the chosen path. The caller may
+select `.circus` itself or a path under it, such as `.circus/local/report.pdf`.
+The control plane reserves bytes against the user's Library quota, validates
+the manifest and offsets, publishes the objects, and commits the item with
+`source_session_id`. Repeating a successful commit of an active transfer
+returns the same item. Too many unfinished uploads returns `USER_LIMIT`.
+The storage and item count limits return `QUOTA`.
+
+Every order, request, reply, cancel and result fits one frame. A chunk
+carries up to 192 KiB of content. The daemon keeps one request in flight
+per transfer and retries `LIMIT` with a bounded backoff. The daemon sends
+`Progress` within 20 seconds when local work has advanced between
+requests. While a download waits for another transfer to write the same
+copy, the writing transfer's progress also counts. Any request counts
+toward the control plane's 60-second progress deadline. The control plane
+handles requests off the receive loop with four slots per daemon link. A
+slot stays occupied through the socket write of its reply. Slot or upload
+receive-budget exhaustion returns `LIMIT` without waiting. The transfer
+ordering key is `library/<transfer_id>`, including replies paired with a
+request by request ID. Both writers serve eight ordinary business frames
+per Library frame while both have eligible work. Heartbeats and small call
+acknowledgements have first service.
+
+The daemon sends one terminal `LibraryTransferResult` per accepted order
+on a live connection. `CancelLibraryTransfer` interrupts the work and
+releases temporary files, and later requests for that transfer receive
+`Ended`. The control plane cancels on lease loss, worker disconnect or
+explicit cancellation. A daemon disconnect or 60 seconds without progress
+ends the transfer with `DEVICE_UNAVAILABLE`. Explicit worker cancellation
+returns `CANCELED`. Transfers are connection-local and start afresh after
+a disconnect. Uploads that end before commit release their reservation.
 
 ### Machine updates
 
@@ -1134,10 +1201,11 @@ a staged copy.
 ## 7. Worker link operations
 
 Every `SubmitCall`, `CallQuery`, `CancelCall`, `Attach`, `SessionRequest`,
-`ResumeLeases` and `ListDevices` opens one **operation** named by the
+`ResumeLeases`, `ListDevices` and `LibraryRequest` opens one **operation** named by the
 worker envelope's `request_id`; `Unwatch` names an open operation.
 Among the new session operations, only Attach is a stream; each of the
-others gets exactly one SessionReply. SubmitCall retains its existing stream.
+others gets exactly one SessionReply. LibraryRequest gets one LibraryReply.
+SubmitCall retains its existing stream.
 `CancelCall` and `CallQuery` are the messages the daemon link uses too, so
 the ID lives only on the worker envelope.
 
@@ -1156,7 +1224,7 @@ the ID lives only on the worker envelope.
 - On any business uplink payload but ProviderReport, `request_id = 0` closes the link;
   so does an opening payload whose ID names an operation that is
   still open (the server can only detect reuse of an open id).
-- Every `CallUpdate`, `SessionReply` and `WorkerEvent` carries the `request_id` of the
+- Every `CallUpdate`, `SessionReply`, `LibraryReply` and `WorkerEvent` carries the `request_id` of the
   operation it answers (two operations on the same call get separate
   updates). WorkerEvent uses the Attach request_id. Hello, Welcome, Reject,
   Heartbeat and Fragment frames carry 0.
@@ -1170,6 +1238,7 @@ the ID lives only on the worker envelope.
 | `CancelCall{call_id}` | Cancel before dispatch; after dispatch record the intent (the daemon's result wins). The intent is recorded in receive order, so it cannot overtake an earlier Submit of the same call. | Exactly one `CallUpdate`: the call's state read after the intent was recorded (the call may have finished in between). `cancelled`: cancelled before dispatch. `dispatched` or `unknown`: intent recorded, the daemon's result decides. A terminal outcome (`result`, `lost`, ...): the call had already finished; `unknown` with reason `DEVICE_OFFLINE` when it finished but its result cannot be read now. `rejected NOT_FOUND`: no such call for this user; `rejected INVALID`: invalid id. | At that reply (or Unwatch). The intent stays recorded either way. |
 | `Attach` | Advertise 1..64 session capacity, SDK/account/check metadata, `local_only` and the state of every agent the worker supports (`agents`, at most 16, one per kind); at most once per connection, even after Unwatch. `local_only`: this connection runs only local-mode sessions pinned to its worker (Scheduling below). | WorkerEvent stream: first AgentsWanted (the user's wishes for the worker's agents, complete, each with the count of the user's install requests, `attempt`; sent again whenever they change; a worker retries a FAILED install only for a greater attempt), then Offer, Nudge, LeaseRevoked, ReleaseIdle and UpdateMachine (only on a connection whose Hello listed `machine_update`; see "Machine updates"), starting with every Offer still pending for this worker. Hints (every event except UpdateMachine) are level-triggered, may repeat or coalesce, and carry no authoritative state; UpdateMachine is a one-shot command, sent once and never repeated. Account is recorded only. | Unwatch or disconnect. |
 | `SessionRequest{session_id, epoch, op}` | One of the session operations below; Data with key `session/<session_id>`. | Exactly one SessionReply, success, Fenced or Rejected. | At that reply (or Unwatch). |
+| `LibraryRequest{session_id, epoch, op}` | A Library operation for the leased session with key `library/<session_id>`. | Exactly one LibraryReply. | At that reply or Unwatch. |
 | `ResumeLeases{leases}` | Reattach up to 64 (session_id, epoch) leases on the same worker boot before expiry, rebinding each to this connection. | One SessionReply.resumed, one outcome per requested lease, with retained epoch (and `read_only` or `deleting`) on success or current epoch when fenced. | At that reply (or Unwatch). |
 | `ListDevices{}` | List the user's devices. | One SessionReply.devices, at most 256 devices with name, online, os, arch, hostname, last_seen_unix_ms. | At that reply (or Unwatch). |
 | `ReportAgents{agents}` | Replace the worker's reported agent states (same rules as `Attach.agents`); sent on every change, at most once a second for install progress. A session is offered to a worker only while it reports the session's agent INSTALLED at its target version and the user still wants it. | One SessionReply: ok, or `rejected INVALID` for a field rule, a replaced boot, or a connection older than the worker's latest attached one (a late report there is older than that Attach's). An Attach of a replaced boot closes the link. | At that reply (or Unwatch). |
@@ -1205,7 +1274,7 @@ Semantics:
   `rejected OVERLOADED`: terminal for this submission, nothing is recorded,
   and the same `call_id` may be submitted again later.
 - **Per-connection operation cap: 64** (`workerlink.maxOperations`). Every
-  open Submit, Query, Cancel, Attach, SessionRequest, ResumeLeases and ListDevices
+  open Submit, Query, Cancel, Attach, SessionRequest, ResumeLeases, ListDevices and LibraryRequest
   holds a slot. Attach occupies one slot for its entire stream; even with
   `max_sessions = 64`, a worker has only 63 other operation slots while
   attached. The server releases a slot
@@ -2433,6 +2502,40 @@ to `Lease.recovery` so that the Lease stays within 8192 message nodes. The
 session-op request side is bounded by the 64 KiB rule, except appends and
 event batches.
 
+#### Library on the worker link
+
+A worker uses `LibraryRequest` on its authenticated link for the session
+named by `session_id` and `epoch`. The control plane checks the lease's
+worker, boot and connection and uses the session's owner for all metadata
+and quota. A stale fence returns `Fenced` with the current epoch. A deleting
+session with a matching fence returns `Rejected DELETING`. Missing items
+and paths, including those of other users, return `Rejected NOT_FOUND`.
+
+`ListItems` and `ListFolder` page through the browser's item and directory
+order. `GetItem` returns one item. `ReadChunk` reads a file or folder entry
+at a byte offset and returns its total size and stored SHA-256 alongside
+the bytes. At or past EOF it returns an empty chunk. A page may end early
+to fit its frame. Each worker read opens and releases its own object
+stream within the request. Daemon downloads retain a cursor for their
+transfer.
+
+`DownloadToDevice` and `UploadFromDevice` start transfers on the session's
+device. `ScanDeviceUpload` and `PrepareDevice` are short operations that
+answer after the same device serves the check. The worker sends
+`PrepareDevice` once per lease before the first turn.
+`CancelTransfer` names a transfer's worker request ID on this connection
+and returns `Ok` even if it has already ended. Device errors are returned
+as `device_failed`. Control-plane refusals use `Rejected`.
+
+Every request and reply fits one frame. Worker `ReadChunk` carries up to
+192 KiB per reply for inline text and images. One worker connection may
+have four short operations, including device checks and cancellation, and
+two transfer operations in flight. The classes have separate slots. A slot stays
+occupied until its reply is written or the link closes. The handler works
+off the reader and replies `LIMIT` when either class or the receive budget
+is full. A bounded Library send reserve leaves room for ordinary session
+and call traffic.
+
 #### User-side API
 
 The user-side Connect API authenticates a browser session cookie, with the
@@ -2727,8 +2830,8 @@ device snapshot for cleanup.
 `LibraryService` in [library.proto](../proto/circus/v1/library.proto) serves
 Library item metadata, one directory level of a folder snapshot, folder
 upload reservations and commits, and the per-user storage totals and
-session sizes. The same signed-in browser cookie and Origin rules apply to
-its Connect calls and to the streaming transfers in that protocol.
+session sizes. Signed-in browsers use the same session cookie and Origin
+rules for Connect calls, streaming transfers and previews.
 
 Uploads use `PUT /v1/library/files?name=…` and
 `PUT /v1/library/uploads/<id>/files?path=…`. Both require Content-Length.
@@ -2736,6 +2839,22 @@ The latter accepts exactly the declared size for that path. The download
 routes are `GET /v1/library/items/<id>`, `…/files?path=…` and `…/zip`.
 All download responses specify an attachment filename, octet-stream and
 nosniff. ZIP entries use their relative paths and the Store method.
+
+The browser can preview a file with `GET /v1/library/items/<id>/preview`.
+For a file in a folder, add `?path=<relative path>`. PNG, JPEG, GIF and WebP
+are identified by their signatures and returned whole, up to 20 MiB. A
+UTF-8 SVG with an `svg` root visible in the initial prefix is returned
+as `image/svg+xml` up to 5 MiB.
+Oversized images receive 413. The first 1 MiB identifies text without
+reading the remainder. A prefix that is valid UTF-8 without NUL bytes
+is returned as `text/plain; charset=utf-8`. An incomplete rune at the
+cut is removed. Longer files carry `Circus-Truncated: true`. Unsupported
+content receives 415.
+Preview responses are inline and use `Cache-Control: private`,
+`X-Content-Type-Options: nosniff`, and
+`Content-Security-Policy: sandbox; default-src 'none'`. The SVG policy adds
+`style-src 'unsafe-inline'`. The browser renders text itself and displays
+images from blob URLs in an `<img>`.
 
 A folder upload expires after one idle hour, with a hard limit of 24
 hours from creation. An in-flight file PUT prevents idle expiry and
@@ -2806,7 +2925,7 @@ worker client accepts any valid value.)
    handle it as in section 3.4: stop new sends, flush, close with 1000,
    reconnect after the given delay.
 8. **Operations** (section 7): a per-connection request-id counter from 1;
-   a table of open operations, at most 64, routing each CallUpdate, SessionReply and WorkerEvent by
+   a table of open operations, at most 64, routing each CallUpdate, SessionReply, LibraryReply and WorkerEvent by
    request_id and dropping unknown ids; an operation ends at its last
    reply (terminal update for Submit, one reply for Query/Cancel/SessionRequest/
    ResumeLeases/ListDevices; Attach remains open for WorkerEvent), or
@@ -2845,7 +2964,7 @@ consumer-stall pauses). Its own memory bound is one partial message
 - [ ] Sends heartbeats every `heartbeat_interval_ms` regardless of traffic; closes after `heartbeat_timeout_ms` with no received frame.
 - [ ] Never sends an envelope that violates section 5 (sizes, repeated caps, nodes, fields, depth, groups, UTF-8).
 - [ ] Shuts down by flushing and closing with 1000; treats other closes as errors.
-- [ ] Worker link: sends a nonzero `request_id` on every business payload and never reuses one on a connection (a counter from 1); routes CallUpdate/SessionReply/WorkerEvent by `request_id` and drops unknown ids; keeps at most 64 operations open including Attach and all session operations; ends an operation at its last reply (Submit: terminal update; Query, Cancel, SessionRequest, ResumeLeases and ListDevices: their one reply; Attach: stream until Unwatch/disconnect) or by sending `Unwatch`, which frees the slot at once and gets no reply; keeps `Unwatch` before any later operation; treats `unknown` and `NOT_FOUND` as nonterminal call states; recovers by reconnecting and querying.
+- [ ] Worker link: sends a nonzero `request_id` on every business payload and never reuses one on a connection (a counter from 1); routes CallUpdate/SessionReply/LibraryReply/WorkerEvent by `request_id` and drops unknown ids; keeps at most 64 operations open including Attach and all session operations; ends an operation at its last reply (Submit: terminal update; Query, Cancel, SessionRequest, ResumeLeases, ListDevices and LibraryRequest: their one reply; Attach: stream until Unwatch/disconnect) or by sending `Unwatch`, which frees the slot at once and gets no reply; keeps `Unwatch` before any later operation; treats `unknown` and `NOT_FOUND` as nonterminal call states; recovers by reconnecting and querying.
 - [ ] Worker sessions: Attach at most once per connection; advertise capacity 1..64; treat WorkerEvent hints (all but UpdateMachine) as repeatable/coalescible and fetch authoritative state, and act on each UpdateMachine it receives, since it is sent once; answer an Offer or Nudge for a session it does not hold with AcquireLease; interrupt only a turn whose `turn_no` ≤ `interrupt_turn_no`; interrupt and release with RELEASED on Nudge RELEASE or a READ_ONLY or DELETING refusal. On STORAGE_FULL from TakeInputs stop taking inputs and release with RELEASED after the active turn ends.
 - [ ] Keeps at most 48 call operations (Submit, Query, Cancel) open per connection, so session operations always find a slot.
 - [ ] Uses epoch 0 only for AcquireLease, sets `fresh` whenever it holds no local state, and retries a lost AcquireLease reply with AcquireLease; after a reconnect sends Attach, then ResumeLeases, then resent operations; fences every other session read/write and SubmitCall; sends session operations only on its newest connection; carries opaque tool_use_id; treats SESSION_FENCED, SESSION_READ_ONLY and SESSION_DELETING as terminal and unrecorded.

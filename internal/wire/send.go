@@ -18,10 +18,49 @@ func (l *Link) Send(ctx context.Context, m proto.Message) error {
 	if err != nil {
 		return err
 	}
-	return l.send(ctx, m, class, key)
+	var written chan struct{}
+	if isLibrary(payload(m).Name()) && l.outgoing != WorkerUplink {
+		written = make(chan struct{})
+	}
+	return l.send(ctx, m, class, key, written)
 }
 
-func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingKey string) error {
+// Library frames use a separate per-link queue budget sized for the
+// worker request slots and the daemon transfer batches, plus compact refusals.
+const (
+	LibraryOperations         = 4
+	LibraryTransferOperations = 2
+	LibraryChunkBytes         = 192 << 10
+	LibraryRefusals           = 64
+	librarySendBytes          = (LibraryOperations+LibraryTransferOperations)*DefaultMaxFragmentBytes + LibraryRefusals*256
+)
+
+// SendLibraryReply queues one reply in the bounded Library send reserve.
+// The returned channel closes after the socket write succeeds. If the link
+// closes before the write, callers can stop waiting on Link.Done.
+func (l *Link) SendLibraryReply(ctx context.Context, m *circusv1.WorkerDownlink) (<-chan struct{}, error) {
+	if m.GetLibraryReply() == nil {
+		return nil, fmt.Errorf("wire: expected a Library reply")
+	}
+	written := make(chan struct{})
+	if err := l.send(ctx, m, Data, "", written); err != nil {
+		return nil, err
+	}
+	return written, nil
+}
+
+// SendLibraryTransferReply orders the reply with messages of its transfer
+// and returns a notification of the completed socket write.
+func (l *Link) SendLibraryTransferReply(ctx context.Context, transferID string, reply *circusv1.LibraryTransferReply) (<-chan struct{}, error) {
+	m := &circusv1.DaemonDownlink{Payload: &circusv1.DaemonDownlink_LibraryTransferReply{LibraryTransferReply: reply}}
+	written := make(chan struct{})
+	if err := l.send(ctx, m, Data, libraryOrderingKey(transferID), written); err != nil {
+		return nil, err
+	}
+	return written, nil
+}
+
+func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingKey string, written chan struct{}) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -53,10 +92,13 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 	// A fragmented message is copied into fragment-sized chunks so each written
 	// fragment really frees its share; reserve that brief overlap before Marshal.
 	charged := size
-	if fragmented {
+	switch {
+	case written != nil:
+		charged = 0 // The Library reserve is charged when the frame is queued.
+	case fragmented:
 		charged = 2 * size
 	}
-	if !l.reserveSend(charged) {
+	if charged != 0 && !l.reserveSend(charged) {
 		return ErrBusy
 	}
 	accepted := false
@@ -80,7 +122,7 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 	if _, err := scan(l.outgoing, data, l.opts.MaxMessageBytes, l.opts.MaxFragmentBytes); err != nil {
 		return fmt.Errorf("%w: %v", ErrTooLarge, err)
 	}
-	out := &outbound{data: data, size: size, class: class, key: strings.Clone(orderingKey)}
+	out := &outbound{data: data, size: size, class: class, key: strings.Clone(orderingKey), written: written}
 	if fragmented {
 		out.data = nil
 		for off := 0; off < size; off += l.opts.MaxFragmentBytes {
@@ -107,7 +149,15 @@ func (l *Link) enqueue(m *outbound) error {
 		l.mu.Unlock()
 		return ErrClosing
 	}
-	if !m.heartbeat && (m.size > l.opts.MaxQueuedBytes-l.stats.QueuedBytes || l.stats.QueuedMessages >= l.opts.MaxQueuedMessages) {
+	if m.written != nil {
+		if m.size > librarySendBytes-l.librarySendBytes || l.librarySendCount >= LibraryOperations+LibraryTransferOperations+LibraryRefusals {
+			l.mu.Unlock()
+			return ErrBusy
+		}
+		l.librarySendBytes += m.size
+		l.librarySendCount++
+	} else if !m.heartbeat && (m.size > l.opts.MaxQueuedBytes-(l.stats.QueuedBytes-l.librarySendBytes) ||
+		l.stats.QueuedMessages-l.librarySendCount >= l.opts.MaxQueuedMessages) {
 		l.mu.Unlock()
 		l.fail(ErrQueueFull)
 		return ErrQueueFull
@@ -164,7 +214,7 @@ func (l *Link) blocked(m *outbound) bool {
 		if m.key != "" && p.key == m.key {
 			return true
 		}
-		if (m.class == Barrier || p.class == Barrier) && p.class != Control && m.class != Control {
+		if (m.class == Barrier || p.class == Barrier) && p.class != Control && m.class != Control && p.written == nil {
 			return true
 		}
 	}
@@ -189,6 +239,39 @@ func (l *Link) canStart(m *outbound) bool {
 // business message, then up to K rotating large fragments. A started large
 // control joins rotation; it cannot monopolize the link until logical completion.
 func (l *Link) next() *outbound {
+	var library *outbound
+	if l.librarySendCount > 0 {
+		for _, m := range l.queue {
+			if m.written != nil && !l.blocked(m) {
+				library = m
+				break
+			}
+		}
+		for _, m := range l.queue {
+			if m.class == Control && m.chunks == nil {
+				return m
+			}
+		}
+	}
+	controlUsed, smallUsed, largeUsed := l.controlUsed, l.smallUsed, l.largeUsed
+	if business := l.nextBusiness(); business != nil {
+		if business.class != Control {
+			if library != nil && l.libraryBusinessFrames >= 8 {
+				l.controlUsed, l.smallUsed, l.largeUsed = controlUsed, smallUsed, largeUsed
+				l.libraryBusinessFrames = 0
+				return library
+			}
+			if l.librarySendCount > 0 {
+				l.libraryBusinessFrames = min(8, l.libraryBusinessFrames+1)
+			}
+		}
+		return business
+	}
+	l.libraryBusinessFrames = 0
+	return library
+}
+
+func (l *Link) nextBusiness() *outbound {
 	for attempt := 0; attempt < 2; attempt++ {
 		if !l.controlUsed {
 			for _, m := range l.queue {
@@ -203,7 +286,7 @@ func (l *Link) next() *outbound {
 		}
 		if !l.smallUsed {
 			for _, m := range l.queue {
-				if m.class != Control && m.chunks == nil && !l.blocked(m) {
+				if m.class != Control && m.chunks == nil && m.written == nil && !l.blocked(m) {
 					l.smallUsed = true
 					return m
 				}
@@ -234,6 +317,10 @@ func (l *Link) write() {
 				l.stats.QueuedMessages--
 				l.releaseSend(m.charged)
 				m.charged = 0
+				if m.written != nil {
+					l.librarySendBytes -= m.size
+					l.librarySendCount--
+				}
 			} else {
 				l.heartbeatQueued = false
 			}
@@ -313,6 +400,14 @@ func (l *Link) write() {
 		l.releaseSend(released)
 		if done {
 			m.data = nil
+			if m.written != nil {
+				l.librarySendBytes -= m.size
+				l.librarySendCount--
+				if l.librarySendCount == 0 {
+					l.libraryBusinessFrames = 0
+				}
+				close(m.written)
+			}
 			if !m.heartbeat {
 				l.stats.QueuedBytes -= m.size
 				l.stats.QueuedMessages--

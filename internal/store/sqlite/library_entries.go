@@ -16,7 +16,7 @@ func librarySortPath(path string) []byte {
 }
 
 type libraryLeaf struct {
-	path                       string
+	path, sha256               string
 	size, number, bytesThrough int64
 }
 
@@ -60,9 +60,9 @@ func (o *ops) ListLibraryEntries(ctx context.Context, userID, id, directory, aft
 		}
 		for len(entries) < limit {
 			var first libraryLeaf
-			err := mapErr(tx.q.QueryRow(ctx, `SELECT path, size, file_number, bytes_through FROM library_entries
+			err := mapErr(tx.q.QueryRow(ctx, `SELECT path, sha256, size, file_number, bytes_through FROM library_entries
 				WHERE item_id = ? AND sort_path >= ? AND sort_path < ? ORDER BY sort_path LIMIT 1`,
-				id, lower, upper).Scan(&first.path, &first.size, &first.number, &first.bytesThrough))
+				id, lower, upper).Scan(&first.path, &first.sha256, &first.size, &first.number, &first.bytesThrough))
 			if errors.Is(err, store.ErrNotFound) && (directory == "" || after != "" || len(entries) > 0) {
 				return nil
 			}
@@ -82,6 +82,8 @@ func (o *ops) ListLibraryEntries(ctx context.Context, userID, id, directory, aft
 				}
 				entry.Size += last.bytesThrough - first.bytesThrough
 				entry.FileCount = int(last.number-first.number) + 1
+			} else {
+				entry.SHA256 = first.sha256
 			}
 			entries = append(entries, entry)
 		}

@@ -9,6 +9,7 @@ import {
   SessionReply_Inputs_Input_Kind as InputKind, SessionReply_Rejected_Code as Code, WorkerEvent_Nudge_Reason as Reason,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { describe, expect, test, vi } from "vitest";
+import { UPLOAD_TOOL } from "../../src/library/contract.js";
 import { fenced, rejected, reply } from "./fake-link.js";
 import { Harness, waitFor } from "./harness.js";
 import { fixture, type Step } from "./replay.js";
@@ -519,8 +520,9 @@ describe("query options", () => {
     });
     expect(options.resume).toBeUndefined();
     expect(options.tools).toBeUndefined();
-    expect(options.mcpServers).toBeUndefined();
-    expect(options.hooks?.PreToolUse).toHaveLength(1);
+    expect(options.mcpServers?.circus).toMatchObject({ type: "sdk", name: "circus" });
+    expect(options.hooks?.PreToolUse).toHaveLength(2);
+    expect(options.hooks?.PreToolUse?.[1]).toMatchObject({ matcher: UPLOAD_TOOL, onFailure: "block" });
     expect(typeof options.spawnClaudeCodeProcess).toBe("function");
     h.runner.shutdown();
     await h.done;

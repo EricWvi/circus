@@ -528,7 +528,8 @@ tool name. The match key is the SHA-256 of:
 | Glob | canonical JSON of `pattern` and `path` (those present; `path` made absolute against the cwd) |
 | Grep | canonical JSON of `pattern`, `path`, `glob` and `type` (those present; `path` made absolute) |
 | Agent (Task) | `subagent_type`, verbatim |
-| MCP tools (`mcp__*`) and every other tool | canonical JSON of the whole input (object keys sorted at every level), so only an identical input matches |
+| `mcp__circus__library_upload` | Compact JSON of the full approval summary, with the absolute path, kind, file count, byte count and destination name |
+| Other MCP tools (`mcp__*`) and every other tool | canonical JSON of the whole input (object keys sorted at every level), so only an identical input matches |
 
 The reason is the permission mode's own, clipped to 1 KiB, or empty when
 it gave none (a denial known only from `result.permission_denials`, or
@@ -538,6 +539,74 @@ known to the worker only once the control plane has it (`Lease.state.grants`,
 or a GetSessionState refresh when an approval input arrives), never at
 RequestApproval. The PreToolUse hook allows a call only when `ConsumeGrant`
 returns `allowed` for that tool, device, key and tool use.
+
+## Library
+
+Every Claude Code query registers the worker's in-process `circus` MCP
+server. Library requests use the authenticated worker link in dial and listen
+modes. Each request names the session and its current lease epoch.
+
+Library messages fit one negotiated frame, with data chunks up to 192 KiB.
+At most four Library requests can be outstanding on a connection, with FIFO
+admission. At most two transfers run at a time, with one outstanding chunk
+per transfer. Metadata requests can use the other slots. The send queue
+gives heartbeats priority and interleaves a waiting Library frame after at
+most eight ordinary frames, including fragments of transcript appends,
+while preserving protocol ordering for attach, resume and ordinary Unwatch.
+The worker retries server limits with backoff until the tool deadline.
+Downloads resume at their last written and hashed offset after a reconnect.
+Uploads abort the old upload and start again after a reconnect during
+declarations or writes. The worker can replay a commit whose reply was lost
+while the tool is still waiting. Cancellation withdraws queued frames,
+unwatches sent requests and attempts to abort the upload. If a commit already
+left the worker and its outcome is unknown, the tool says so.
+
+`library_list` and `library_read` are in `allowedTools`. On CLI launch, the
+worker prepares `.circus/local/` for outputs and `.circus/.gitignore` to
+ignore the directory. If workspace preparation fails, the worker logs a
+warning once per session runner and starts the CLI. Library tools check the
+workspace when called and report any remaining problem. Worker-managed
+directories use mode 0700 and downloaded copies use mode 0400. Downloads
+go to `.circus/library/`. The worker verifies the file against the SHA-256
+supplied with its chunks before publishing it. Its sidecar records that digest, size, modification
+time, device and inode. A cache hit with changed metadata requires a new
+hash before reusing the copy. Copies stage outside the downloaded folder tree.
+A whole-folder download checks for filesystem name conflicts and prunes
+unlisted local entries when complete. Downloads lock only the item being
+copied, and disk-space checks reserve only unwritten bytes on the same
+filesystem. Images up to 5 MiB and numbered text lines can be returned
+inline. If the text reaches binary data, the tool points to the full copy.
+
+`library_upload` runs a dedicated PreToolUse permission check in every mode.
+It walks the local path one entry at a time, with limits of 10,000 files,
+10,000 subdirectories and 20,000 entries. It sends the absolute path, kind,
+file count, byte count and destination name in an ordinary tool approval.
+A change to those fields requires a separate approval. The initial call
+returns a denial while the user decides. The worker checks for a fresh one-off grant
+when it receives an approval input and matches it to the display it recorded
+for the pending upload. The MCP handler requires the resulting one-use upload
+plan. Folder manifests are declared in batches of at most 1,000 entries,
+with smaller batches for long paths to fit the frame limit. The worker
+checks the folder members again before sending the commit. Transfer deadlines
+start at admission and scale with bytes and file count. Commit has a
+separate size-scaled deadline to allow time for the control plane to publish
+the data.
+
+Measured with the pinned SDK and Claude Code and Haiku:
+
+- Bare `allowedTools` entries let in-process MCP list and read calls run
+  without `canUseTool` in every worker permission mode. In
+  `bypassPermissions`, `canUseTool` did not run for the upload probe.
+  PreToolUse saw the call and could deny it with a tool error. An explicit
+  PreToolUse allow let the retry run in all five modes.
+- A PNG containing a random four-digit number reached the model as MCP
+  image content. The model returned that number.
+- Native Read used one-based line numbers with a tab, kept trailing empty
+  lines, and refused a default read over 256 KiB. The CLI defaults to
+  25,000 tokens for a native Read or an MCP result. In the MCP probe,
+  40,000 ASCII hex characters arrived inline while 70,000 and 80,000
+  were replaced with a tool-results file notice. Library inline text
+  uses a 24 KiB budget so its local-copy instructions stay visible.
 
 ## Claude Code processes
 

@@ -5,7 +5,7 @@ import {
 } from "@circus/proto/circus/v1/worker_link_pb";
 import {
   decodeEnvelope, encodeUplink, FRAME_OVERHEAD, FRAGMENT_BYTES, MESSAGE_BYTES,
-  METADATA_BYTES, ProtocolError, measureUplink,
+  LIBRARY_FRAME_BYTES, METADATA_BYTES, ProtocolError, measureUplink,
 } from "./codec.js";
 import { fragmentFrame, Receiver, type Limits } from "./framing.js";
 import { dialWorkerSocket, LinkSocket } from "./socket.js";
@@ -13,6 +13,9 @@ import { dialWorkerSocket, LinkSocket } from "./socket.js";
 const HELLO_TIMEOUT_MS = 10_000;
 const CLOSE_TIMEOUT_MS = 5_000;
 const MAX_QUEUED_MESSAGES = 256;
+export const MAX_LIBRARY_SHORT_REQUESTS = 4;
+export const MAX_LIBRARY_TRANSFERS = 2;
+const ORDINARY_FRAMES_PER_LIBRARY_FRAME = 8;
 export const MAX_UINT64 = (1n << 64n) - 1n;
 
 /** The header the control plane sets on its own link authentication refusals (`internal/wire.LinkAuthHeader`). */
@@ -95,7 +98,11 @@ interface Outbound {
   id: bigint;
   index: number;
   written?: () => void;
+  barrier?: boolean;
 }
+
+type QueuedOutbound = Outbound & { sequence: number };
+type LibraryOutbound = QueuedOutbound & { started: () => void };
 
 export class WireConnection {
   #socket: LinkSocket;
@@ -113,8 +120,12 @@ export class WireConnection {
   #cancelHeartbeat?: () => void;
   #cancelIdle?: () => void;
   #cancelFragment?: () => void;
-  #queue: Outbound[] = [];
+  #queue: QueuedOutbound[] = [];
   #queuedBytes = 0;
+  /** Single frames that can pass ordinary frames after a bounded wait. */
+  #libraryQueue: LibraryOutbound[] = [];
+  #ordinaryFrames = 0;
+  #outboundSequence = 0;
   #writing = false;
   #heartbeat?: Outbound;
   #seq = 0n;
@@ -203,6 +214,10 @@ export class WireConnection {
     return this.#limits!.messageBytes;
   }
 
+  get libraryFrameBytes(): number {
+    return Math.min(this.#limits!.fragmentBytes, LIBRARY_FRAME_BYTES);
+  }
+
   measure(message: WorkerUplink): number {
     const { messageBytes, fragmentBytes, inFlightBytes } = this.#limits!;
     const size = measureUplink(message, messageBytes, fragmentBytes);
@@ -219,11 +234,30 @@ export class WireConnection {
     if (this.#queue.length >= MAX_QUEUED_MESSAGES || this.#queuedBytes + bytes.length > 2 * messageBytes) {
       throw new RangeError("worker send queue full");
     }
-    // All business frames use one FIFO: session ordering keys and the
-    // Attach, ResumeLeases and Unwatch barriers hold even across fragments.
-    this.#queue.push({ bytes, id: 0n, index: 0, written });
+    const kind = message.payload.case;
+    const barrier = kind === "attach" || kind === "resumeLeases" || kind === "unwatch";
+    this.#queue.push({ bytes, id: 0n, index: 0, written, barrier, sequence: ++this.#outboundSequence });
     this.#queuedBytes += bytes.length;
     this.#pump();
+  }
+
+  /** Queues a Library frame. The returned function withdraws it before it starts. */
+  sendLibrary(message: WorkerUplink, measured: number, started: () => void, written: () => void): () => boolean {
+    if (!this.active) throw new Error("worker connection is closed");
+    const bytes = encodeUplink(message, measured, this.#limits!.fragmentBytes);
+    if (this.#libraryQueue.length >= MAX_LIBRARY_SHORT_REQUESTS + MAX_LIBRARY_TRANSFERS) {
+      throw new RangeError("Library send queue invariant violated");
+    }
+    const item: LibraryOutbound = { bytes, id: 0n, index: 0, written, started, sequence: ++this.#outboundSequence };
+    this.#libraryQueue.push(item);
+    this.#pump();
+    return () => {
+      const index = this.#libraryQueue.indexOf(item);
+      if (index < 0) return false;
+      this.#libraryQueue.splice(index, 1);
+      if (!this.#libraryQueue.length) this.#ordinaryFrames = 0;
+      return true;
+    };
   }
 
   #write(bytes: Uint8Array, complete: () => void): void {
@@ -246,7 +280,14 @@ export class WireConnection {
     const heartbeat = this.#heartbeat;
     const useHeartbeat = heartbeat !== undefined &&
       (heartbeat.id !== 0n || heartbeat.bytes.length <= f || !head?.id);
-    const item = useHeartbeat ? heartbeat : head;
+    const candidate = this.#libraryQueue[0];
+    const barrier = candidate && this.#queue.find((item) => item.barrier);
+    // Ordinary frames go first except when a Library frame has waited a
+    // full round, or must precede the barrier at the head of the queue.
+    const library = !useHeartbeat && candidate !== undefined &&
+      (!barrier || candidate.sequence < barrier.sequence) &&
+      (!head || head.barrier || this.#ordinaryFrames >= ORDINARY_FRAMES_PER_LIBRARY_FRAME);
+    const item = useHeartbeat ? heartbeat : library ? candidate : head;
     if (!item) {
       if (this.#closing && !this.#receiver?.partial) this.#socket.close(1000);
       return;
@@ -264,9 +305,16 @@ export class WireConnection {
       frame = fragmentFrame(item.bytes, f, item.id, item.index++);
       last = item.index * f >= item.bytes.length;
     }
+    if (library) {
+      this.#libraryQueue.shift();
+      candidate.started();
+    }
     this.#write(frame, () => {
+      if (library) this.#ordinaryFrames = 0;
+      else if (!useHeartbeat && this.#libraryQueue.length) this.#ordinaryFrames++;
       if (last) {
         if (useHeartbeat) this.#heartbeat = undefined;
+        else if (library) item.written?.();
         else {
           this.#queue.shift();
           this.#queuedBytes -= item.bytes.length;
@@ -351,6 +399,7 @@ export class WireConnection {
     this.#cancelFragment?.();
     this.#receiver?.clear();
     this.#queue = [];
+    this.#libraryQueue = [];
     this.#heartbeat = undefined;
     this.#ready.reject(this.#error ?? new Error("worker closed before Welcome"));
     this.#done.resolve(this.#error);

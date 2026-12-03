@@ -6,7 +6,9 @@ import { applyEvents, emptyTranscript } from "@/lib/session-events/transcript"
 import { fakeWorkerEvents, type Scenario } from "@/test/fake-worker-events"
 
 import { createMockBackend } from "./backend"
-import { answerText, MOCK_QUESTIONS } from "./sessions"
+import { LIBRARY_UPLOAD_TOOL } from "@/lib/library-upload"
+
+import { answerText, LIBRARY_LINKS_REPLY, MOCK_QUESTIONS } from "./sessions"
 import { addWorkerDemo, SEED_OWNER_ID, seedState, type MockState } from "./state"
 
 function mock(state: MockState = seedState()) {
@@ -105,6 +107,50 @@ describe("mock sessions", () => {
     expect(tools.at(-2)).toMatchObject({ approval: { decision: "approved" } })
     expect(tools.at(-1)).toMatchObject({ status: "completed", input: { command: "git push -u origin HEAD" } })
     expect((await client.sessions.getSession({ sessionId: "web-vite" })).state).toBe("idle")
+  })
+
+  it("answers \"library links\" with links to Library files, a deleted item and a link that isn't the Library's", async () => {
+    const { client } = mock()
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "show me the library links" })
+    const events = await watchUntil(client, "web-vite", has("result", 2))
+    const text = view(events).events.findLast((e) => e.kind === "assistant_text")
+    expect(text?.kind === "assistant_text" && text.text).toBe(LIBRARY_LINKS_REPLY)
+    for (const link of [
+      "[notes.md](circus://library/lib_notes)",
+      "[logo.svg](circus://library/lib_logo)",
+      "[auth.ts](circus://library/lib_archive/src/api/auth.ts)",
+      "[project-archive](circus://library/lib_archive)",
+      "[old-plan.md](circus://library/lib_deleted_plan)",
+      "[session](circus://sessions/libvips)",
+    ]) {
+      expect(LIBRARY_LINKS_REPLY).toContain(link)
+    }
+  })
+
+  it("asks to upload to the Library on \"library upload\", and once approved uploads it for the session", async () => {
+    const { client } = mock()
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "library upload please" })
+    const pending = await watchUntil(client, "web-vite", has("approval_pending"))
+    const [approval] = await client.sessions.listApprovals({ sessionId: "web-vite" })
+    expect(approval).toMatchObject({ tool: LIBRARY_UPLOAD_TOOL, kind: "tool", reason: "" })
+    const display = JSON.parse(approval!.display)
+    expect(display).toEqual({
+      path: expect.stringMatching(/^\/.*\/\.circus\/local\/.*report-2026-12\.md$/),
+      kind: "file",
+      files: 1,
+      bytes: 18_432,
+      name: "report-2026-12.md",
+    })
+    expect(view(pending).events.at(-1)).toMatchObject({ kind: "tool_call", tool: LIBRARY_UPLOAD_TOOL, status: "awaiting_approval" })
+    await watchUntil(client, "web-vite", has("result", 2))
+
+    await client.sessions.resolveApproval({ approvalId: approval!.approvalId, approve: true })
+    const events = await watchUntil(client, "web-vite", has("result", 3))
+    const { items } = await client.library.listItems({ pageSize: 100 })
+    const uploaded = items.find((i) => i.name === "report-2026-12.md")
+    expect(uploaded).toMatchObject({ kind: "file", sizeBytes: 18_432, sourceSessionId: "web-vite" })
+    const reply = view(events).events.findLast((e) => e.kind === "assistant_text")
+    expect(reply?.kind === "assistant_text" && reply.text).toContain(`[report-2026-12.md](circus://library/${uploaded!.itemId})`)
   })
 
   it("asks questions, refuses answers that don't fit them, and takes the answers to the model", async () => {

@@ -26,10 +26,10 @@ const attr = (props: Record<string, unknown>, name: string) => {
   return typeof value === "string" ? value : ""
 }
 
-const linkClass =
+export const linkClass =
   "wrap-anywhere font-medium text-foreground underline decoration-foreground/40 underline-offset-4 hover:decoration-foreground rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 
-function SafeLink({ href, children, ...props }: { href?: string; children?: ReactNode } & Record<string, unknown>) {
+export function SafeLink({ href, children, ...props }: { href?: string; children?: ReactNode } & Record<string, unknown>) {
   // Footnotes and their way back stay in the page.
   if (isFootnoteHref(href)) {
     const id = attr(props, "id")

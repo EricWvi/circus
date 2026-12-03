@@ -19,6 +19,7 @@ import { checkItemName } from "@/lib/library-text"
 import { cn } from "@/lib/utils"
 
 import { ItemMenu } from "./item-actions"
+import { SourceSession } from "./library-files"
 
 const crumbLink =
   "min-w-0 truncate rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
@@ -54,7 +55,12 @@ export function FolderView({ itemId, directory }: { itemId: string; directory: s
           ) : item.isError ? (
             <LoadFailed onRetry={() => void item.refetch()} />
           ) : (
-            <Entries itemId={itemId} directory={directory} enabled={folder !== undefined} />
+            <>
+              {folder && folder.sourceSessionId !== "" && directory === "" && (
+                <SourceSession sessionId={folder.sourceSessionId} />
+              )}
+              <Entries itemId={itemId} directory={directory} enabled={folder !== undefined} />
+            </>
           )}
         </div>
       </div>

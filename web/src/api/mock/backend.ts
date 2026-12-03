@@ -640,6 +640,7 @@ export function createMockBackend({
     now,
     timing: sessionTiming,
     leaseProviderOf,
+    libraryUpload: (s, upload) => library.agentUpload(ownerOf(s) ?? "", s.sessionId, upload).itemId,
     resolveModel(s) {
       // As its provider's CLI resolves the model; one that never reported
       // resolves as the owner's other providers' CLIs did (Claude Code's

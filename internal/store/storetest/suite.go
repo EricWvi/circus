@@ -43,6 +43,7 @@ func Run(t *testing.T, b Backend) {
 	}{
 		{"Users", testUsers},
 		{"LibraryMetadata", testLibraryMetadata},
+		{"LibrarySessionLease", testLibrarySessionLease},
 		{"LibraryReservations", testLibraryReservations},
 		{"LibrarySessionStorage", testLibrarySessionStorage},
 		{"LibraryIdleAndReservedFiles", testLibraryIdleAndReservedFiles},

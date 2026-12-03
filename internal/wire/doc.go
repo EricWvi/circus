@@ -12,7 +12,7 @@
 // the worker's Unwatch, and
 // Control for heartbeat/GoAway/ack. Ordering keys are cloned and capped
 // at 1024 bytes so a short substring cannot retain an unbounded backing string.
-// Barriers fence earlier business messages; later business cannot overtake them. Different keys may interleave. At most
+// Barriers fence ordinary business messages; later business cannot overtake them. Different keys may interleave. At most
 // two fragmented messages start, respecting negotiated in-flight count/bytes.
 // Each round serves one eligible control, one small business message and up to K
 // rotating large fragments. Started controls join rotation; neither a small
@@ -99,6 +99,14 @@
 //     messages before its reader pauses (backpressure; after MaxConsumerStall,
 //     ErrConsumerStalled). Without a Budget the bound is MaxReceiveBytes
 //     (136 MiB). Consumers must keep Receive running to sustain throughput.
+//
+// Worker Library requests and daemon Library transfer requests try the shared
+// receive pool without waiting and leave a bounded refusal notice when it
+// cannot admit them. Library frames use a per-link send reserve for six full
+// frames and 64 compact refusals. Reply slots last through the socket write.
+// Both daemon-link writers serve at least eight ordinary business frames per
+// Library frame while both are eligible. Heartbeats and small acknowledgements
+// take priority.
 //
 // New rejects pools that cannot hold one maximum-size message (MinBudget):
 // send >= 2M, receive >= 2M + 2M + 6 MiB + 4 KiB = 4M + 6 MiB + 4 KiB, which is

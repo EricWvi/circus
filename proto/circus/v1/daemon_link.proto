@@ -3,6 +3,7 @@ syntax = "proto3";
 package circus.v1;
 
 import "circus/v1/device.proto";
+import "circus/v1/library.proto";
 import "circus/v1/link.proto";
 
 option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
@@ -30,6 +31,10 @@ message DaemonUplink {
     DeviceQueryResult device_query_result = 15;
     // Only for an UpdateMachine this daemon received.
     UpdateFailed update_failed = 16;
+    // One step of a running Library download or upload (LibraryTransfer).
+    LibraryTransferRequest library_transfer_request = 17;
+    // Ends one LibraryTransfer.
+    LibraryTransferResult library_transfer_result = 18;
   }
 }
 
@@ -39,6 +44,8 @@ message DaemonUplink {
 // including resends. ListJobs and StopSessionJobs are barriers behind every
 // earlier DispatchCall, including queued and partially written dispatches.
 // Only heartbeats, GoAway and acknowledgements receive urgent control priority.
+// Library transfer messages have their own ordering key per transfer and
+// yield to other business messages (see LibraryTransfer).
 // Unrelated small business messages may bypass large ones with different keys;
 // no business message bypasses a barrier. Fragmented controls obey in-flight caps.
 message DaemonDownlink {
@@ -56,6 +63,11 @@ message DaemonDownlink {
     DeviceQuery device_query = 15;
     // Sent only to a daemon whose Hello.features lists "machine_update".
     UpdateMachine update_machine = 16;
+    // Library content to or from the device for a session's tool call.
+    LibraryTransfer library_transfer = 17;
+    CancelLibraryTransfer cancel_library_transfer = 18;
+    // Answers one LibraryTransferRequest.
+    LibraryTransferReply library_transfer_reply = 19;
   }
 }
 
@@ -268,4 +280,349 @@ enum GitRemoteError {
   // Anything else, including a URL that is not valid UTF-8 or too long; see
   // the daemon logs.
   GIT_REMOTE_ERROR_FAILED = 7;
+}
+
+// LibraryTransfer asks the daemon to move Library content between the
+// control plane and the device for one session's Library tool call
+// (WorkerUplink LibraryRequest's transfer operations, worker_link.proto).
+// Like DeviceQuery it is not persisted, deduplicated, fenced to a boot or
+// resent, has no ordering relative to calls, ListJobs or StopSessionJobs
+// and is never a barrier; if the link closes, both sides abandon every
+// transfer of that link (the daemon removes its temporary files; nothing
+// resumes on reconnect).
+//
+// The daemon answers every LibraryTransfer it receives with exactly one
+// LibraryTransferResult with the same transfer_id, including orders it
+// cannot parse or run. While a download or upload runs, the daemon drives
+// it: it sends LibraryTransferRequests and the control plane answers each
+// with one LibraryTransferReply. Checks (Scan, Prepare) send only
+// Progress.
+//
+// Flow control (the same rules as the worker link's Library traffic):
+//   - Every LibraryTransfer, LibraryTransferRequest, LibraryTransferReply
+//     and LibraryTransferResult fits one frame (at most 256 KiB with its
+//     envelope; never fragmented); content moves in chunks of at most
+//     196608 bytes (192 KiB), one chunk per request or reply.
+//   - The daemon keeps at most one request in flight per transfer. The
+//     control plane serves them off the link's read loop and allows at
+//     most 4 in flight per connection: past that it answers Rejected LIMIT
+//     at once, and also when its receive budget for upload chunks is full
+//     (the daemon retries after a short delay). A request's slot is freed
+//     only once its reply has been written.
+//   - The control plane runs at most 2 downloads or uploads and at most 4
+//     checks (Scan, Prepare) per daemon at a time and queues the rest, one
+//     FIFO per class, so a queued download never holds up a check; a daemon
+//     that receives more answers BUSY.
+//   - Library messages have their own ordering key, library/<transfer_id>,
+//     in both directions: heartbeats, GoAway and acknowledgements keep their
+//     control priority, other business messages are never queued behind
+//     Library frames, and when both are pending each side's writer sends
+//     at least 8 other frames for every Library frame. At most four Library
+//     frames precede any other business frame, including one already being
+//     written.
+//   - A transfer fails on the control plane when it receives nothing for
+//     it for 60 seconds: no request (any request counts, Progress
+//     included) and no result. While the daemon works locally without
+//     other requests (walking, hashing, waiting for another transfer that
+//     writes the same copy), it sends Progress at least every 20 seconds.
+//     The control plane then cancels it on the device.
+message LibraryTransfer {
+  // Required: 1-128 bytes, charset [A-Za-z0-9_-]; unique among the link's
+  // outstanding transfers.
+  string transfer_id = 1;
+  // The session whose Library tool call this is; 1-128 bytes, charset
+  // [A-Za-z0-9_-]. Diagnostic for the daemon (logs).
+  string session_id = 2;
+  // The session's working directory on this device; absolute, at most
+  // 4 KiB.
+  string cwd = 3;
+  oneof op {
+    Download download = 10;
+    Scan scan = 11;
+    Upload upload = 12;
+    Prepare prepare = 13;
+  }
+
+  // Prepare makes .circus/ ready in cwd as the first step of Download
+  // describes, and answers Prepared. It fails only when cwd is missing
+  // (NOT_FOUND) or .circus/ cannot be made a directory (IO).
+  message Prepare {}
+
+  // Download writes a read-only copy under <cwd>/.circus/library/:
+  //   - a file item: .circus/library/<item_id><ext>, where <ext> is the
+  //     extension of name (its last "." and what follows, when that is 1 to
+  //     16 bytes of [A-Za-z0-9]; else none);
+  //   - a folder item: .circus/library/<item_id>/<path of each file>; path
+  //     names the whole folder (""), one directory or one file of it, and
+  //     only that part is written.
+  // The daemon first makes .circus/ ready, best effort and never failing a
+  // download for anything but the directories it needs: .circus/ (0700)
+  // holding a .gitignore whose content is "*" (rewritten when missing or
+  // different), and the directories .circus/local/ and .circus/library/
+  // (0700). Copies are 0400, directories under .circus/library/ 0700.
+  //
+  // The daemon reads a folder's layout, with each file's size and SHA-256,
+  // with ListFolder, and content with ReadChunk (a file item's size and
+  // SHA-256 come with its first chunk). A copy already present whose
+  // size, modification and change times and inode match what the daemon
+  // recorded when it wrote it, and whose recorded SHA-256 equals the
+  // Library's, is kept without moving its content (for a folder, without
+  // any ReadChunk). Files are written to a
+  // temporary name outside every copy's tree, checked against the
+  // Library's size and SHA-256, then renamed into place. In the part of a
+  // folder being downloaded, entries the Library does not list are removed
+  // (symlinks removed, never followed). Two Library names that the device's
+  // file system treats as the same name fail NAME_CONFLICT before anything
+  // is written. Before writing, free space must exceed the bytes still to
+  // write plus a margin (NO_SPACE otherwise).
+  message Download {
+    string item_id = 1;
+    LibraryItem.Kind kind = 2;
+    // The item's name.
+    string name = 3;
+    // "" for the whole item; else a directory or file inside a folder item.
+    string path = 4;
+  }
+
+  // Scan walks path (absolute, or relative to cwd) as an upload would and
+  // reports what it holds. Only path itself and what lies below it are
+  // checked: a symlink, device, FIFO or socket there fails NOT_REGULAR
+  // (symlinks among path's ancestors are followed). The Library's limits
+  // apply (a file at most 2 GiB, a folder 1 to 10000 files, paths valid
+  // UTF-8 and at most 1024 bytes, the folder path rules of
+  // CreateFolderUploadRequest), plus at most 10000 subdirectories and
+  // 100000 directory entries walked (TOO_LARGE or INVALID_NAME otherwise).
+  // The session's own <cwd>/.circus is skipped when the walk meets it
+  // below path (uploading cwd never takes the copies or outputs along); a
+  // path at or inside it, such as an output under .circus/local/, is
+  // walked as any other. Scan only reads metadata.
+  message Scan {
+    string path = 1;
+  }
+
+  // Upload walks path as Scan does and fails CHANGED unless the walk's
+  // fingerprint equals fingerprint; it then sends BeginUpload, DeclareFiles
+  // (folders), WriteChunk for every file in order, and CommitUpload. A file
+  // whose size or modification time changes while it is read, and any
+  // difference found by a second walk just before CommitUpload, fail
+  // CHANGED (no item is created). A CommitUpload answered LIMIT is resent
+  // only after another walk matched. A file that cannot be opened or read
+  // (permissions, I/O) fails IO naming it, not CHANGED.
+  message Upload {
+    string path = 1;
+    // The new item's name.
+    string name = 2;
+    string fingerprint = 3;
+  }
+}
+
+// CancelLibraryTransfer stops a transfer of this link. The daemon stops
+// sending requests for it, removes its temporary files and answers its
+// LibraryTransferResult (CANCELED unless it had already finished). An
+// unknown or finished transfer_id is ignored. The control plane answers
+// Rejected ENDED to any later request of a canceled transfer.
+message CancelLibraryTransfer {
+  string transfer_id = 1;
+}
+
+// LibraryTransferRequest is one step of a running download or upload. The
+// item, the user and the session come from the transfer; the control plane
+// checks each request against it: the transfer still runs on this
+// connection (Rejected ENDED otherwise; the daemon stops it) and every
+// path is inside the item or upload.
+message LibraryTransferRequest {
+  // Nonzero; unique among the link's outstanding requests.
+  uint64 request_id = 1;
+  string transfer_id = 2;
+  oneof op {
+    // Downloads.
+    ListFolder list_folder = 10;
+    ReadChunk read_chunk = 11;
+    // Uploads.
+    BeginUpload begin_upload = 20;
+    DeclareFiles declare_files = 21;
+    WriteChunk write_chunk = 22;
+    CommitUpload commit_upload = 23;
+    // Any transfer, checks included.
+    Progress progress = 30;
+  }
+  // Keeps the transfer alive while the daemon works locally; answered Ok.
+  // At most one per 10 seconds per transfer.
+  message Progress {}
+  // One directory of the folder item, as ListFolderEntries.
+  message ListFolder {
+    // "" for the folder's top directory.
+    string path = 1;
+    string page_token = 2;
+  }
+  // Up to length bytes (1 to 196608) of the file item (path "") or of one
+  // file of the folder item, from offset; fewer past the end.
+  message ReadChunk {
+    string path = 1;
+    int64 offset = 2;
+    uint32 length = 3;
+  }
+  // Starts the upload: kind FILE (file_count 1; its one file has path ""
+  // and size total_bytes) or kind FOLDER (file_count 1 to 10000, declared
+  // with DeclareFiles). It reserves total_bytes against the user's quota
+  // (Rejected QUOTA past it, also when the user's item count is full) and
+  // counts against the user's uncommitted uploads (Rejected USER_LIMIT
+  // past them). Once per transfer.
+  message BeginUpload {
+    LibraryItem.Kind kind = 1;
+    uint32 file_count = 2;
+    int64 total_bytes = 3;
+  }
+  // Declares more files of a FOLDER upload, at most 1000 per request.
+  // Paths follow the folder rules (distinct, none a prefix directory of
+  // another, across every batch); more files than file_count, or sizes
+  // summing past total_bytes, is Rejected INVALID with nothing declared
+  // from the batch. A file may be written only once declared.
+  message DeclareFiles {
+    repeated CreateFolderUploadRequest.File files = 1;
+  }
+  // Appends data (1 to 196608 bytes) to one declared file at offset, which
+  // must equal the bytes already written to it (else Rejected INVALID;
+  // nothing written). Writing past the declared size is INVALID.
+  message WriteChunk {
+    string path = 1;
+    int64 offset = 2;
+    bytes data = 3;
+  }
+  // Creates the item once every declared file is complete (Rejected
+  // INVALID naming what is missing otherwise), with source_session_id set
+  // to the transfer's session. Repeating it returns the same item. The
+  // daemon sends it only after its second walk matched.
+  message CommitUpload {}
+}
+
+message LibraryTransferReply {
+  uint64 request_id = 1;
+  oneof result {
+    Rejected rejected = 2;
+    // The transfer is no longer running here (canceled, timed out, or not
+    // of this connection): the daemon stops it and answers its result.
+    Ended ended = 3;
+    // BeginUpload, DeclareFiles, WriteChunk, Progress.
+    Ok ok = 4;
+    ListFolderEntriesResponse entries = 10;
+    Chunk chunk = 11;
+    // CommitUpload.
+    LibraryItem item = 12;
+  }
+  message Ok {}
+  message Ended {}
+  message Rejected {
+    Code code = 1;
+    // At most 1024 bytes, diagnostic only; may name a field or path.
+    string message = 2;
+    enum Code {
+      CODE_UNSPECIFIED = 0;
+      CODE_INVALID = 1;
+      // No such path in the item.
+      CODE_NOT_FOUND = 2;
+      // Retryable: the store or object storage failed; nothing was written.
+      CODE_UNAVAILABLE = 3;
+      // Too many requests in flight on this connection, or the upload
+      // receive budget is full. Retryable after a short delay.
+      CODE_LIMIT = 4;
+      // The user's storage quota would be passed.
+      CODE_QUOTA = 5;
+      // Over a size limit (file, folder, path).
+      CODE_TOO_LARGE = 6;
+      // The user already has the most uploads in progress at once. Not
+      // retried by the daemon (it ends the transfer REFUSED); the worker
+      // gets Rejected USER_LIMIT.
+      CODE_USER_LIMIT = 7;
+    }
+  }
+  message Chunk {
+    bytes data = 1;
+    // The file's whole size.
+    int64 size_bytes = 2;
+    // Lowercase hex SHA-256 of the whole file.
+    string sha256 = 3;
+  }
+}
+
+// LibraryTransferResult ends one LibraryTransfer.
+message LibraryTransferResult {
+  string transfer_id = 1;
+  // Exactly one outcome.
+  oneof outcome {
+    LibraryDeviceError error = 2;
+    Downloaded downloaded = 10;
+    Scanned scanned = 11;
+    // The upload's CommitUpload succeeded; the control plane already holds
+    // the item from its reply.
+    Uploaded uploaded = 12;
+    Prepared prepared = 13;
+  }
+  message Prepared {
+    // Absolute device path of <cwd>/.circus.
+    string device_path = 1;
+  }
+  message Downloaded {
+    // Absolute device path of the copy (a file, or the directory holding
+    // the folder's or directory's files).
+    string device_path = 1;
+    uint32 file_count = 2;
+    int64 size_bytes = 3;
+  }
+  message Scanned {
+    // Absolute device path walked.
+    string device_path = 1;
+    LibraryItem.Kind kind = 2;
+    uint32 file_count = 3;
+    int64 size_bytes = 4;
+    // Lowercase hex SHA-256 over what the walk saw: every file's relative
+    // path, size, device, inode, modification and change times, and every
+    // directory's relative path, device, inode and times. Equal walks give
+    // equal fingerprints whatever order the file system lists entries in.
+    string fingerprint = 5;
+  }
+  message Uploaded {}
+}
+
+// LibraryDeviceError reports why the daemon did not complete a transfer.
+message LibraryDeviceError {
+  enum Code {
+    CODE_UNSPECIFIED = 0;
+    // A malformed order, such as a missing transfer_id or an empty oneof.
+    CODE_INVALID = 1;
+    // More transfers than the daemon runs at once.
+    CODE_BUSY = 2;
+    // The daemon is shutting down.
+    CODE_SHUTTING_DOWN = 3;
+    // A CancelLibraryTransfer stopped it.
+    CODE_CANCELED = 4;
+    // The control plane answered a request with Rejected (other than a
+    // LIMIT the daemon retries) or Ended; it knows why and tells the worker
+    // itself.
+    CODE_REFUSED = 5;
+    // The working directory or the path to upload does not exist.
+    CODE_NOT_FOUND = 6;
+    // A symlink, device, FIFO or socket at or below the path to upload, or
+    // the path is not a file or directory.
+    CODE_NOT_REGULAR = 7;
+    // Over a size or count limit.
+    CODE_TOO_LARGE = 8;
+    // A name is not valid UTF-8 or breaks the Library's path rules.
+    CODE_INVALID_NAME = 9;
+    // The content differs from the approved scan, or changed while it was
+    // read.
+    CODE_CHANGED = 10;
+    // Not enough free space on the device.
+    CODE_NO_SPACE = 11;
+    // Two Library names map to one name on the device's file system.
+    CODE_NAME_CONFLICT = 12;
+    // A copy did not match the Library's size or SHA-256 after writing.
+    CODE_CORRUPT = 13;
+    // Any other I/O error (permissions, a read-only file system, .circus
+    // not a directory); message says which.
+    CODE_IO = 14;
+  }
+  Code code = 1;
+  // At most 1024 bytes; shown to the model, may name a path.
+  string message = 2;
 }

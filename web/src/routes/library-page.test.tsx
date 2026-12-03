@@ -584,7 +584,10 @@ describe("the item list", () => {
     expect(itemNames()).toHaveLength(6)
     fireEvent.click(screen.getByRole("button", { name: "Load more" }))
     await advance(50)
-    expect(itemNames()).toHaveLength(8)
+    expect(itemNames()).toHaveLength(9)
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }))
+    await advance(50)
+    expect(itemNames()).toHaveLength(12)
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull()
   })
 
@@ -795,5 +798,59 @@ describe("the Sessions tab", () => {
     await advance(500)
     expect(rows().some((r) => r.dataset.sessionStorage === "web-vite")).toBe(false)
     expect(calls.getStorageUsage).toBeGreaterThan(reads)
+  })
+})
+
+describe("items an agent uploaded", () => {
+  it("say a session uploaded them, linking to it, or that the session is gone", async () => {
+    const { router } = await renderLibrary()
+    await advance(50)
+    const source = (itemId: string) => itemRow(itemId)!.querySelector<HTMLElement>("[data-source-session]")
+    expect(source("lib_report")).toBeNull()
+    expect(source("lib_thumbnail")!.textContent).toBe("Uploaded by a session: Migrate thumbnailer to libvips")
+    expect(source("lib_benchmarks")!.textContent).toBe("Uploaded by a session: deleted session")
+    expect(within(source("lib_benchmarks")!).queryByRole("link")).toBeNull()
+    fireEvent.click(within(source("lib_thumbnail")!).getByRole("link", { name: "Migrate thumbnailer to libvips" }))
+    await advance(0)
+    expect(router.state.location.pathname).toBe("/p/palace/s/libvips")
+  })
+
+  it("say it in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await renderLibrary()
+    await advance(50)
+    expect(itemRow("lib_thumbnail")!.querySelector("[data-source-session]")!.textContent).toBe(
+      "由会话上传：Migrate thumbnailer to libvips",
+    )
+    expect(itemRow("lib_benchmarks")!.querySelector("[data-source-session]")!.textContent).toBe("由会话上传：已删除的会话")
+  })
+})
+
+describe("a file picked out from a session's panel", () => {
+  it("is marked on the item list", async () => {
+    await renderLibrary("/library?item=lib_notes")
+    expect(itemRow("lib_notes")!.dataset.picked).toBe("true")
+    expect(itemRow("lib_report")!.dataset.picked).toBeUndefined()
+  })
+
+  it("is found past the first page: pages are read until it is there", async () => {
+    await renderLibrary("/library?item=lib_notes_old", {
+      wrap: (s) => ({ listItems: (req) => s.listItems({ ...req, pageSize: 3 }) }),
+    })
+    await advance(200)
+    // The oldest item, on the fourth page of three.
+    expect(itemNames()).toHaveLength(12)
+    expect(itemRow("lib_notes_old")!.dataset.picked).toBe("true")
+    expect(document.querySelector("[data-picked-missing]")).toBeNull()
+  })
+
+  it("says so when it isn't in the Library any more, once every page is read", async () => {
+    await renderLibrary("/library?item=lib_gone", {
+      wrap: (s) => ({ listItems: (req) => s.listItems({ ...req, pageSize: 5 }) }),
+    })
+    await advance(200)
+    expect(itemNames()).toHaveLength(12)
+    expect(document.querySelector("[data-picked]")).toBeNull()
+    expect(document.querySelector("[data-picked-missing]")!.textContent).toBe("This file or folder is no longer in the Library.")
   })
 })

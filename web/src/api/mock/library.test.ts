@@ -49,8 +49,12 @@ describe("the mock Library", () => {
     const rest = await read(library.listItems({ pageSize: 10, pageToken: first.nextPageToken }))
     expect(rest.nextPageToken).toBe("")
     expect(rest.items.map((i) => i.name)).toEqual([
+      "logo.svg",
       "design-mockups",
+      "thumbnail.py",
       "notes.md",
+      "build.log",
+      "benchmarks.csv",
       "dump-2026-11.sql.gz",
       "sessions-dataset.parquet",
       "notes.md",
@@ -226,8 +230,8 @@ describe("the mock Library", () => {
   })
 
   it("refuses past the item limit, with its reason", async () => {
-    // The demo owner has eight items.
-    const { library } = setup({ maxItems: 9 })
+    // The demo owner has twelve items.
+    const { library } = setup({ maxItems: 13 })
     const first = library.uploadFile({ name: "a", body: blob(10) })
     await advance(600)
     await first

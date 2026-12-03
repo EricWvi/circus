@@ -275,6 +275,183 @@ func (DeviceQueryError_Code) EnumDescriptor() ([]byte, []int) {
 	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{10, 0}
 }
 
+type LibraryTransferReply_Rejected_Code int32
+
+const (
+	LibraryTransferReply_Rejected_CODE_UNSPECIFIED LibraryTransferReply_Rejected_Code = 0
+	LibraryTransferReply_Rejected_CODE_INVALID     LibraryTransferReply_Rejected_Code = 1
+	// No such path in the item.
+	LibraryTransferReply_Rejected_CODE_NOT_FOUND LibraryTransferReply_Rejected_Code = 2
+	// Retryable: the store or object storage failed; nothing was written.
+	LibraryTransferReply_Rejected_CODE_UNAVAILABLE LibraryTransferReply_Rejected_Code = 3
+	// Too many requests in flight on this connection, or the upload
+	// receive budget is full. Retryable after a short delay.
+	LibraryTransferReply_Rejected_CODE_LIMIT LibraryTransferReply_Rejected_Code = 4
+	// The user's storage quota would be passed.
+	LibraryTransferReply_Rejected_CODE_QUOTA LibraryTransferReply_Rejected_Code = 5
+	// Over a size limit (file, folder, path).
+	LibraryTransferReply_Rejected_CODE_TOO_LARGE LibraryTransferReply_Rejected_Code = 6
+	// The user already has the most uploads in progress at once. Not
+	// retried by the daemon (it ends the transfer REFUSED); the worker
+	// gets Rejected USER_LIMIT.
+	LibraryTransferReply_Rejected_CODE_USER_LIMIT LibraryTransferReply_Rejected_Code = 7
+)
+
+// Enum value maps for LibraryTransferReply_Rejected_Code.
+var (
+	LibraryTransferReply_Rejected_Code_name = map[int32]string{
+		0: "CODE_UNSPECIFIED",
+		1: "CODE_INVALID",
+		2: "CODE_NOT_FOUND",
+		3: "CODE_UNAVAILABLE",
+		4: "CODE_LIMIT",
+		5: "CODE_QUOTA",
+		6: "CODE_TOO_LARGE",
+		7: "CODE_USER_LIMIT",
+	}
+	LibraryTransferReply_Rejected_Code_value = map[string]int32{
+		"CODE_UNSPECIFIED": 0,
+		"CODE_INVALID":     1,
+		"CODE_NOT_FOUND":   2,
+		"CODE_UNAVAILABLE": 3,
+		"CODE_LIMIT":       4,
+		"CODE_QUOTA":       5,
+		"CODE_TOO_LARGE":   6,
+		"CODE_USER_LIMIT":  7,
+	}
+)
+
+func (x LibraryTransferReply_Rejected_Code) Enum() *LibraryTransferReply_Rejected_Code {
+	p := new(LibraryTransferReply_Rejected_Code)
+	*p = x
+	return p
+}
+
+func (x LibraryTransferReply_Rejected_Code) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (LibraryTransferReply_Rejected_Code) Descriptor() protoreflect.EnumDescriptor {
+	return file_circus_v1_daemon_link_proto_enumTypes[4].Descriptor()
+}
+
+func (LibraryTransferReply_Rejected_Code) Type() protoreflect.EnumType {
+	return &file_circus_v1_daemon_link_proto_enumTypes[4]
+}
+
+func (x LibraryTransferReply_Rejected_Code) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use LibraryTransferReply_Rejected_Code.Descriptor instead.
+func (LibraryTransferReply_Rejected_Code) EnumDescriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{19, 2, 0}
+}
+
+type LibraryDeviceError_Code int32
+
+const (
+	LibraryDeviceError_CODE_UNSPECIFIED LibraryDeviceError_Code = 0
+	// A malformed order, such as a missing transfer_id or an empty oneof.
+	LibraryDeviceError_CODE_INVALID LibraryDeviceError_Code = 1
+	// More transfers than the daemon runs at once.
+	LibraryDeviceError_CODE_BUSY LibraryDeviceError_Code = 2
+	// The daemon is shutting down.
+	LibraryDeviceError_CODE_SHUTTING_DOWN LibraryDeviceError_Code = 3
+	// A CancelLibraryTransfer stopped it.
+	LibraryDeviceError_CODE_CANCELED LibraryDeviceError_Code = 4
+	// The control plane answered a request with Rejected (other than a
+	// LIMIT the daemon retries) or Ended; it knows why and tells the worker
+	// itself.
+	LibraryDeviceError_CODE_REFUSED LibraryDeviceError_Code = 5
+	// The working directory or the path to upload does not exist.
+	LibraryDeviceError_CODE_NOT_FOUND LibraryDeviceError_Code = 6
+	// A symlink, device, FIFO or socket at or below the path to upload, or
+	// the path is not a file or directory.
+	LibraryDeviceError_CODE_NOT_REGULAR LibraryDeviceError_Code = 7
+	// Over a size or count limit.
+	LibraryDeviceError_CODE_TOO_LARGE LibraryDeviceError_Code = 8
+	// A name is not valid UTF-8 or breaks the Library's path rules.
+	LibraryDeviceError_CODE_INVALID_NAME LibraryDeviceError_Code = 9
+	// The content differs from the approved scan, or changed while it was
+	// read.
+	LibraryDeviceError_CODE_CHANGED LibraryDeviceError_Code = 10
+	// Not enough free space on the device.
+	LibraryDeviceError_CODE_NO_SPACE LibraryDeviceError_Code = 11
+	// Two Library names map to one name on the device's file system.
+	LibraryDeviceError_CODE_NAME_CONFLICT LibraryDeviceError_Code = 12
+	// A copy did not match the Library's size or SHA-256 after writing.
+	LibraryDeviceError_CODE_CORRUPT LibraryDeviceError_Code = 13
+	// Any other I/O error (permissions, a read-only file system, .circus
+	// not a directory); message says which.
+	LibraryDeviceError_CODE_IO LibraryDeviceError_Code = 14
+)
+
+// Enum value maps for LibraryDeviceError_Code.
+var (
+	LibraryDeviceError_Code_name = map[int32]string{
+		0:  "CODE_UNSPECIFIED",
+		1:  "CODE_INVALID",
+		2:  "CODE_BUSY",
+		3:  "CODE_SHUTTING_DOWN",
+		4:  "CODE_CANCELED",
+		5:  "CODE_REFUSED",
+		6:  "CODE_NOT_FOUND",
+		7:  "CODE_NOT_REGULAR",
+		8:  "CODE_TOO_LARGE",
+		9:  "CODE_INVALID_NAME",
+		10: "CODE_CHANGED",
+		11: "CODE_NO_SPACE",
+		12: "CODE_NAME_CONFLICT",
+		13: "CODE_CORRUPT",
+		14: "CODE_IO",
+	}
+	LibraryDeviceError_Code_value = map[string]int32{
+		"CODE_UNSPECIFIED":   0,
+		"CODE_INVALID":       1,
+		"CODE_BUSY":          2,
+		"CODE_SHUTTING_DOWN": 3,
+		"CODE_CANCELED":      4,
+		"CODE_REFUSED":       5,
+		"CODE_NOT_FOUND":     6,
+		"CODE_NOT_REGULAR":   7,
+		"CODE_TOO_LARGE":     8,
+		"CODE_INVALID_NAME":  9,
+		"CODE_CHANGED":       10,
+		"CODE_NO_SPACE":      11,
+		"CODE_NAME_CONFLICT": 12,
+		"CODE_CORRUPT":       13,
+		"CODE_IO":            14,
+	}
+)
+
+func (x LibraryDeviceError_Code) Enum() *LibraryDeviceError_Code {
+	p := new(LibraryDeviceError_Code)
+	*p = x
+	return p
+}
+
+func (x LibraryDeviceError_Code) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (LibraryDeviceError_Code) Descriptor() protoreflect.EnumDescriptor {
+	return file_circus_v1_daemon_link_proto_enumTypes[5].Descriptor()
+}
+
+func (LibraryDeviceError_Code) Type() protoreflect.EnumType {
+	return &file_circus_v1_daemon_link_proto_enumTypes[5]
+}
+
+func (x LibraryDeviceError_Code) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use LibraryDeviceError_Code.Descriptor instead.
+func (LibraryDeviceError_Code) EnumDescriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{21, 0}
+}
+
 // DaemonUplink is one daemon-to-control-plane WSS binary message.
 // Physical frames are FIFO in each direction. Ack, result and job events have
 // NO relative ordering: result may precede ack and implies acknowledgement;
@@ -299,6 +476,8 @@ type DaemonUplink struct {
 	//	*DaemonUplink_JobSnapshot
 	//	*DaemonUplink_DeviceQueryResult
 	//	*DaemonUplink_UpdateFailed
+	//	*DaemonUplink_LibraryTransferRequest
+	//	*DaemonUplink_LibraryTransferResult
 	Payload       isDaemonUplink_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -431,6 +610,24 @@ func (x *DaemonUplink) GetUpdateFailed() *UpdateFailed {
 	return nil
 }
 
+func (x *DaemonUplink) GetLibraryTransferRequest() *LibraryTransferRequest {
+	if x != nil {
+		if x, ok := x.Payload.(*DaemonUplink_LibraryTransferRequest); ok {
+			return x.LibraryTransferRequest
+		}
+	}
+	return nil
+}
+
+func (x *DaemonUplink) GetLibraryTransferResult() *LibraryTransferResult {
+	if x != nil {
+		if x, ok := x.Payload.(*DaemonUplink_LibraryTransferResult); ok {
+			return x.LibraryTransferResult
+		}
+	}
+	return nil
+}
+
 type isDaemonUplink_Payload interface {
 	isDaemonUplink_Payload()
 }
@@ -476,6 +673,16 @@ type DaemonUplink_UpdateFailed struct {
 	UpdateFailed *UpdateFailed `protobuf:"bytes,16,opt,name=update_failed,json=updateFailed,proto3,oneof"`
 }
 
+type DaemonUplink_LibraryTransferRequest struct {
+	// One step of a running Library download or upload (LibraryTransfer).
+	LibraryTransferRequest *LibraryTransferRequest `protobuf:"bytes,17,opt,name=library_transfer_request,json=libraryTransferRequest,proto3,oneof"`
+}
+
+type DaemonUplink_LibraryTransferResult struct {
+	// Ends one LibraryTransfer.
+	LibraryTransferResult *LibraryTransferResult `protobuf:"bytes,18,opt,name=library_transfer_result,json=libraryTransferResult,proto3,oneof"`
+}
+
 func (*DaemonUplink_Hello) isDaemonUplink_Payload() {}
 
 func (*DaemonUplink_Heartbeat) isDaemonUplink_Payload() {}
@@ -496,12 +703,18 @@ func (*DaemonUplink_DeviceQueryResult) isDaemonUplink_Payload() {}
 
 func (*DaemonUplink_UpdateFailed) isDaemonUplink_Payload() {}
 
+func (*DaemonUplink_LibraryTransferRequest) isDaemonUplink_Payload() {}
+
+func (*DaemonUplink_LibraryTransferResult) isDaemonUplink_Payload() {}
+
 // DaemonDownlink is one control-plane-to-daemon WSS binary message.
 // No business message precedes Welcome. Every same-call DispatchCall,
 // CancelCall and CallQuery shares an ordering key and is delivered FIFO,
 // including resends. ListJobs and StopSessionJobs are barriers behind every
 // earlier DispatchCall, including queued and partially written dispatches.
 // Only heartbeats, GoAway and acknowledgements receive urgent control priority.
+// Library transfer messages have their own ordering key per transfer and
+// yield to other business messages (see LibraryTransfer).
 // Unrelated small business messages may bypass large ones with different keys;
 // no business message bypasses a barrier. Fragmented controls obey in-flight caps.
 type DaemonDownlink struct {
@@ -520,6 +733,9 @@ type DaemonDownlink struct {
 	//	*DaemonDownlink_StopSessionJobs
 	//	*DaemonDownlink_DeviceQuery
 	//	*DaemonDownlink_UpdateMachine
+	//	*DaemonDownlink_LibraryTransfer
+	//	*DaemonDownlink_CancelLibraryTransfer
+	//	*DaemonDownlink_LibraryTransferReply
 	Payload       isDaemonDownlink_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -670,6 +886,33 @@ func (x *DaemonDownlink) GetUpdateMachine() *UpdateMachine {
 	return nil
 }
 
+func (x *DaemonDownlink) GetLibraryTransfer() *LibraryTransfer {
+	if x != nil {
+		if x, ok := x.Payload.(*DaemonDownlink_LibraryTransfer); ok {
+			return x.LibraryTransfer
+		}
+	}
+	return nil
+}
+
+func (x *DaemonDownlink) GetCancelLibraryTransfer() *CancelLibraryTransfer {
+	if x != nil {
+		if x, ok := x.Payload.(*DaemonDownlink_CancelLibraryTransfer); ok {
+			return x.CancelLibraryTransfer
+		}
+	}
+	return nil
+}
+
+func (x *DaemonDownlink) GetLibraryTransferReply() *LibraryTransferReply {
+	if x != nil {
+		if x, ok := x.Payload.(*DaemonDownlink_LibraryTransferReply); ok {
+			return x.LibraryTransferReply
+		}
+	}
+	return nil
+}
+
 type isDaemonDownlink_Payload interface {
 	isDaemonDownlink_Payload()
 }
@@ -723,6 +966,20 @@ type DaemonDownlink_UpdateMachine struct {
 	UpdateMachine *UpdateMachine `protobuf:"bytes,16,opt,name=update_machine,json=updateMachine,proto3,oneof"`
 }
 
+type DaemonDownlink_LibraryTransfer struct {
+	// Library content to or from the device for a session's tool call.
+	LibraryTransfer *LibraryTransfer `protobuf:"bytes,17,opt,name=library_transfer,json=libraryTransfer,proto3,oneof"`
+}
+
+type DaemonDownlink_CancelLibraryTransfer struct {
+	CancelLibraryTransfer *CancelLibraryTransfer `protobuf:"bytes,18,opt,name=cancel_library_transfer,json=cancelLibraryTransfer,proto3,oneof"`
+}
+
+type DaemonDownlink_LibraryTransferReply struct {
+	// Answers one LibraryTransferRequest.
+	LibraryTransferReply *LibraryTransferReply `protobuf:"bytes,19,opt,name=library_transfer_reply,json=libraryTransferReply,proto3,oneof"`
+}
+
 func (*DaemonDownlink_Welcome) isDaemonDownlink_Payload() {}
 
 func (*DaemonDownlink_Reject) isDaemonDownlink_Payload() {}
@@ -746,6 +1003,12 @@ func (*DaemonDownlink_StopSessionJobs) isDaemonDownlink_Payload() {}
 func (*DaemonDownlink_DeviceQuery) isDaemonDownlink_Payload() {}
 
 func (*DaemonDownlink_UpdateMachine) isDaemonDownlink_Payload() {}
+
+func (*DaemonDownlink_LibraryTransfer) isDaemonDownlink_Payload() {}
+
+func (*DaemonDownlink_CancelLibraryTransfer) isDaemonDownlink_Payload() {}
+
+func (*DaemonDownlink_LibraryTransferReply) isDaemonDownlink_Payload() {}
 
 // DispatchCall fences execution to one daemon boot.
 type DispatchCall struct {
@@ -1714,11 +1977,1835 @@ func (x *GitRemoteResult) GetError() GitRemoteError {
 	return GitRemoteError_GIT_REMOTE_ERROR_UNSPECIFIED
 }
 
+// LibraryTransfer asks the daemon to move Library content between the
+// control plane and the device for one session's Library tool call
+// (WorkerUplink LibraryRequest's transfer operations, worker_link.proto).
+// Like DeviceQuery it is not persisted, deduplicated, fenced to a boot or
+// resent, has no ordering relative to calls, ListJobs or StopSessionJobs
+// and is never a barrier; if the link closes, both sides abandon every
+// transfer of that link (the daemon removes its temporary files; nothing
+// resumes on reconnect).
+//
+// The daemon answers every LibraryTransfer it receives with exactly one
+// LibraryTransferResult with the same transfer_id, including orders it
+// cannot parse or run. While a download or upload runs, the daemon drives
+// it: it sends LibraryTransferRequests and the control plane answers each
+// with one LibraryTransferReply. Checks (Scan, Prepare) send only
+// Progress.
+//
+// Flow control (the same rules as the worker link's Library traffic):
+//   - Every LibraryTransfer, LibraryTransferRequest, LibraryTransferReply
+//     and LibraryTransferResult fits one frame (at most 256 KiB with its
+//     envelope; never fragmented); content moves in chunks of at most
+//     196608 bytes (192 KiB), one chunk per request or reply.
+//   - The daemon keeps at most one request in flight per transfer. The
+//     control plane serves them off the link's read loop and allows at
+//     most 4 in flight per connection: past that it answers Rejected LIMIT
+//     at once, and also when its receive budget for upload chunks is full
+//     (the daemon retries after a short delay). A request's slot is freed
+//     only once its reply has been written.
+//   - The control plane runs at most 2 downloads or uploads and at most 4
+//     checks (Scan, Prepare) per daemon at a time and queues the rest, one
+//     FIFO per class, so a queued download never holds up a check; a daemon
+//     that receives more answers BUSY.
+//   - Library messages have their own ordering key, library/<transfer_id>,
+//     in both directions: heartbeats, GoAway and acknowledgements keep their
+//     control priority, other business messages are never queued behind
+//     Library frames, and when both are pending each side's writer sends
+//     at least 8 other frames for every Library frame. At most four Library
+//     frames precede any other business frame, including one already being
+//     written.
+//   - A transfer fails on the control plane when it receives nothing for
+//     it for 60 seconds: no request (any request counts, Progress
+//     included) and no result. While the daemon works locally without
+//     other requests (walking, hashing, waiting for another transfer that
+//     writes the same copy), it sends Progress at least every 20 seconds.
+//     The control plane then cancels it on the device.
+type LibraryTransfer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required: 1-128 bytes, charset [A-Za-z0-9_-]; unique among the link's
+	// outstanding transfers.
+	TransferId string `protobuf:"bytes,1,opt,name=transfer_id,json=transferId,proto3" json:"transfer_id,omitempty"`
+	// The session whose Library tool call this is; 1-128 bytes, charset
+	// [A-Za-z0-9_-]. Diagnostic for the daemon (logs).
+	SessionId string `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// The session's working directory on this device; absolute, at most
+	// 4 KiB.
+	Cwd string `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	// Types that are valid to be assigned to Op:
+	//
+	//	*LibraryTransfer_Download_
+	//	*LibraryTransfer_Scan_
+	//	*LibraryTransfer_Upload_
+	//	*LibraryTransfer_Prepare_
+	Op            isLibraryTransfer_Op `protobuf_oneof:"op"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransfer) Reset() {
+	*x = LibraryTransfer{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransfer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransfer) ProtoMessage() {}
+
+func (x *LibraryTransfer) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransfer.ProtoReflect.Descriptor instead.
+func (*LibraryTransfer) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *LibraryTransfer) GetTransferId() string {
+	if x != nil {
+		return x.TransferId
+	}
+	return ""
+}
+
+func (x *LibraryTransfer) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *LibraryTransfer) GetCwd() string {
+	if x != nil {
+		return x.Cwd
+	}
+	return ""
+}
+
+func (x *LibraryTransfer) GetOp() isLibraryTransfer_Op {
+	if x != nil {
+		return x.Op
+	}
+	return nil
+}
+
+func (x *LibraryTransfer) GetDownload() *LibraryTransfer_Download {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryTransfer_Download_); ok {
+			return x.Download
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransfer) GetScan() *LibraryTransfer_Scan {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryTransfer_Scan_); ok {
+			return x.Scan
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransfer) GetUpload() *LibraryTransfer_Upload {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryTransfer_Upload_); ok {
+			return x.Upload
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransfer) GetPrepare() *LibraryTransfer_Prepare {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryTransfer_Prepare_); ok {
+			return x.Prepare
+		}
+	}
+	return nil
+}
+
+type isLibraryTransfer_Op interface {
+	isLibraryTransfer_Op()
+}
+
+type LibraryTransfer_Download_ struct {
+	Download *LibraryTransfer_Download `protobuf:"bytes,10,opt,name=download,proto3,oneof"`
+}
+
+type LibraryTransfer_Scan_ struct {
+	Scan *LibraryTransfer_Scan `protobuf:"bytes,11,opt,name=scan,proto3,oneof"`
+}
+
+type LibraryTransfer_Upload_ struct {
+	Upload *LibraryTransfer_Upload `protobuf:"bytes,12,opt,name=upload,proto3,oneof"`
+}
+
+type LibraryTransfer_Prepare_ struct {
+	Prepare *LibraryTransfer_Prepare `protobuf:"bytes,13,opt,name=prepare,proto3,oneof"`
+}
+
+func (*LibraryTransfer_Download_) isLibraryTransfer_Op() {}
+
+func (*LibraryTransfer_Scan_) isLibraryTransfer_Op() {}
+
+func (*LibraryTransfer_Upload_) isLibraryTransfer_Op() {}
+
+func (*LibraryTransfer_Prepare_) isLibraryTransfer_Op() {}
+
+// CancelLibraryTransfer stops a transfer of this link. The daemon stops
+// sending requests for it, removes its temporary files and answers its
+// LibraryTransferResult (CANCELED unless it had already finished). An
+// unknown or finished transfer_id is ignored. The control plane answers
+// Rejected ENDED to any later request of a canceled transfer.
+type CancelLibraryTransfer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TransferId    string                 `protobuf:"bytes,1,opt,name=transfer_id,json=transferId,proto3" json:"transfer_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelLibraryTransfer) Reset() {
+	*x = CancelLibraryTransfer{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelLibraryTransfer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelLibraryTransfer) ProtoMessage() {}
+
+func (x *CancelLibraryTransfer) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelLibraryTransfer.ProtoReflect.Descriptor instead.
+func (*CancelLibraryTransfer) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *CancelLibraryTransfer) GetTransferId() string {
+	if x != nil {
+		return x.TransferId
+	}
+	return ""
+}
+
+// LibraryTransferRequest is one step of a running download or upload. The
+// item, the user and the session come from the transfer; the control plane
+// checks each request against it: the transfer still runs on this
+// connection (Rejected ENDED otherwise; the daemon stops it) and every
+// path is inside the item or upload.
+type LibraryTransferRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Nonzero; unique among the link's outstanding requests.
+	RequestId  uint64 `protobuf:"varint,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	TransferId string `protobuf:"bytes,2,opt,name=transfer_id,json=transferId,proto3" json:"transfer_id,omitempty"`
+	// Types that are valid to be assigned to Op:
+	//
+	//	*LibraryTransferRequest_ListFolder_
+	//	*LibraryTransferRequest_ReadChunk_
+	//	*LibraryTransferRequest_BeginUpload_
+	//	*LibraryTransferRequest_DeclareFiles_
+	//	*LibraryTransferRequest_WriteChunk_
+	//	*LibraryTransferRequest_CommitUpload_
+	//	*LibraryTransferRequest_Progress_
+	Op            isLibraryTransferRequest_Op `protobuf_oneof:"op"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferRequest) Reset() {
+	*x = LibraryTransferRequest{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferRequest) ProtoMessage() {}
+
+func (x *LibraryTransferRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferRequest.ProtoReflect.Descriptor instead.
+func (*LibraryTransferRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *LibraryTransferRequest) GetRequestId() uint64 {
+	if x != nil {
+		return x.RequestId
+	}
+	return 0
+}
+
+func (x *LibraryTransferRequest) GetTransferId() string {
+	if x != nil {
+		return x.TransferId
+	}
+	return ""
+}
+
+func (x *LibraryTransferRequest) GetOp() isLibraryTransferRequest_Op {
+	if x != nil {
+		return x.Op
+	}
+	return nil
+}
+
+func (x *LibraryTransferRequest) GetListFolder() *LibraryTransferRequest_ListFolder {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryTransferRequest_ListFolder_); ok {
+			return x.ListFolder
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferRequest) GetReadChunk() *LibraryTransferRequest_ReadChunk {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryTransferRequest_ReadChunk_); ok {
+			return x.ReadChunk
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferRequest) GetBeginUpload() *LibraryTransferRequest_BeginUpload {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryTransferRequest_BeginUpload_); ok {
+			return x.BeginUpload
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferRequest) GetDeclareFiles() *LibraryTransferRequest_DeclareFiles {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryTransferRequest_DeclareFiles_); ok {
+			return x.DeclareFiles
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferRequest) GetWriteChunk() *LibraryTransferRequest_WriteChunk {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryTransferRequest_WriteChunk_); ok {
+			return x.WriteChunk
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferRequest) GetCommitUpload() *LibraryTransferRequest_CommitUpload {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryTransferRequest_CommitUpload_); ok {
+			return x.CommitUpload
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferRequest) GetProgress() *LibraryTransferRequest_Progress {
+	if x != nil {
+		if x, ok := x.Op.(*LibraryTransferRequest_Progress_); ok {
+			return x.Progress
+		}
+	}
+	return nil
+}
+
+type isLibraryTransferRequest_Op interface {
+	isLibraryTransferRequest_Op()
+}
+
+type LibraryTransferRequest_ListFolder_ struct {
+	// Downloads.
+	ListFolder *LibraryTransferRequest_ListFolder `protobuf:"bytes,10,opt,name=list_folder,json=listFolder,proto3,oneof"`
+}
+
+type LibraryTransferRequest_ReadChunk_ struct {
+	ReadChunk *LibraryTransferRequest_ReadChunk `protobuf:"bytes,11,opt,name=read_chunk,json=readChunk,proto3,oneof"`
+}
+
+type LibraryTransferRequest_BeginUpload_ struct {
+	// Uploads.
+	BeginUpload *LibraryTransferRequest_BeginUpload `protobuf:"bytes,20,opt,name=begin_upload,json=beginUpload,proto3,oneof"`
+}
+
+type LibraryTransferRequest_DeclareFiles_ struct {
+	DeclareFiles *LibraryTransferRequest_DeclareFiles `protobuf:"bytes,21,opt,name=declare_files,json=declareFiles,proto3,oneof"`
+}
+
+type LibraryTransferRequest_WriteChunk_ struct {
+	WriteChunk *LibraryTransferRequest_WriteChunk `protobuf:"bytes,22,opt,name=write_chunk,json=writeChunk,proto3,oneof"`
+}
+
+type LibraryTransferRequest_CommitUpload_ struct {
+	CommitUpload *LibraryTransferRequest_CommitUpload `protobuf:"bytes,23,opt,name=commit_upload,json=commitUpload,proto3,oneof"`
+}
+
+type LibraryTransferRequest_Progress_ struct {
+	// Any transfer, checks included.
+	Progress *LibraryTransferRequest_Progress `protobuf:"bytes,30,opt,name=progress,proto3,oneof"`
+}
+
+func (*LibraryTransferRequest_ListFolder_) isLibraryTransferRequest_Op() {}
+
+func (*LibraryTransferRequest_ReadChunk_) isLibraryTransferRequest_Op() {}
+
+func (*LibraryTransferRequest_BeginUpload_) isLibraryTransferRequest_Op() {}
+
+func (*LibraryTransferRequest_DeclareFiles_) isLibraryTransferRequest_Op() {}
+
+func (*LibraryTransferRequest_WriteChunk_) isLibraryTransferRequest_Op() {}
+
+func (*LibraryTransferRequest_CommitUpload_) isLibraryTransferRequest_Op() {}
+
+func (*LibraryTransferRequest_Progress_) isLibraryTransferRequest_Op() {}
+
+type LibraryTransferReply struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	RequestId uint64                 `protobuf:"varint,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	// Types that are valid to be assigned to Result:
+	//
+	//	*LibraryTransferReply_Rejected_
+	//	*LibraryTransferReply_Ended_
+	//	*LibraryTransferReply_Ok_
+	//	*LibraryTransferReply_Entries
+	//	*LibraryTransferReply_Chunk_
+	//	*LibraryTransferReply_Item
+	Result        isLibraryTransferReply_Result `protobuf_oneof:"result"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferReply) Reset() {
+	*x = LibraryTransferReply{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferReply) ProtoMessage() {}
+
+func (x *LibraryTransferReply) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferReply.ProtoReflect.Descriptor instead.
+func (*LibraryTransferReply) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *LibraryTransferReply) GetRequestId() uint64 {
+	if x != nil {
+		return x.RequestId
+	}
+	return 0
+}
+
+func (x *LibraryTransferReply) GetResult() isLibraryTransferReply_Result {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+func (x *LibraryTransferReply) GetRejected() *LibraryTransferReply_Rejected {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryTransferReply_Rejected_); ok {
+			return x.Rejected
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferReply) GetEnded() *LibraryTransferReply_Ended {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryTransferReply_Ended_); ok {
+			return x.Ended
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferReply) GetOk() *LibraryTransferReply_Ok {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryTransferReply_Ok_); ok {
+			return x.Ok
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferReply) GetEntries() *ListFolderEntriesResponse {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryTransferReply_Entries); ok {
+			return x.Entries
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferReply) GetChunk() *LibraryTransferReply_Chunk {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryTransferReply_Chunk_); ok {
+			return x.Chunk
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferReply) GetItem() *LibraryItem {
+	if x != nil {
+		if x, ok := x.Result.(*LibraryTransferReply_Item); ok {
+			return x.Item
+		}
+	}
+	return nil
+}
+
+type isLibraryTransferReply_Result interface {
+	isLibraryTransferReply_Result()
+}
+
+type LibraryTransferReply_Rejected_ struct {
+	Rejected *LibraryTransferReply_Rejected `protobuf:"bytes,2,opt,name=rejected,proto3,oneof"`
+}
+
+type LibraryTransferReply_Ended_ struct {
+	// The transfer is no longer running here (canceled, timed out, or not
+	// of this connection): the daemon stops it and answers its result.
+	Ended *LibraryTransferReply_Ended `protobuf:"bytes,3,opt,name=ended,proto3,oneof"`
+}
+
+type LibraryTransferReply_Ok_ struct {
+	// BeginUpload, DeclareFiles, WriteChunk, Progress.
+	Ok *LibraryTransferReply_Ok `protobuf:"bytes,4,opt,name=ok,proto3,oneof"`
+}
+
+type LibraryTransferReply_Entries struct {
+	Entries *ListFolderEntriesResponse `protobuf:"bytes,10,opt,name=entries,proto3,oneof"`
+}
+
+type LibraryTransferReply_Chunk_ struct {
+	Chunk *LibraryTransferReply_Chunk `protobuf:"bytes,11,opt,name=chunk,proto3,oneof"`
+}
+
+type LibraryTransferReply_Item struct {
+	// CommitUpload.
+	Item *LibraryItem `protobuf:"bytes,12,opt,name=item,proto3,oneof"`
+}
+
+func (*LibraryTransferReply_Rejected_) isLibraryTransferReply_Result() {}
+
+func (*LibraryTransferReply_Ended_) isLibraryTransferReply_Result() {}
+
+func (*LibraryTransferReply_Ok_) isLibraryTransferReply_Result() {}
+
+func (*LibraryTransferReply_Entries) isLibraryTransferReply_Result() {}
+
+func (*LibraryTransferReply_Chunk_) isLibraryTransferReply_Result() {}
+
+func (*LibraryTransferReply_Item) isLibraryTransferReply_Result() {}
+
+// LibraryTransferResult ends one LibraryTransfer.
+type LibraryTransferResult struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	TransferId string                 `protobuf:"bytes,1,opt,name=transfer_id,json=transferId,proto3" json:"transfer_id,omitempty"`
+	// Exactly one outcome.
+	//
+	// Types that are valid to be assigned to Outcome:
+	//
+	//	*LibraryTransferResult_Error
+	//	*LibraryTransferResult_Downloaded_
+	//	*LibraryTransferResult_Scanned_
+	//	*LibraryTransferResult_Uploaded_
+	//	*LibraryTransferResult_Prepared_
+	Outcome       isLibraryTransferResult_Outcome `protobuf_oneof:"outcome"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferResult) Reset() {
+	*x = LibraryTransferResult{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferResult) ProtoMessage() {}
+
+func (x *LibraryTransferResult) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferResult.ProtoReflect.Descriptor instead.
+func (*LibraryTransferResult) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *LibraryTransferResult) GetTransferId() string {
+	if x != nil {
+		return x.TransferId
+	}
+	return ""
+}
+
+func (x *LibraryTransferResult) GetOutcome() isLibraryTransferResult_Outcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return nil
+}
+
+func (x *LibraryTransferResult) GetError() *LibraryDeviceError {
+	if x != nil {
+		if x, ok := x.Outcome.(*LibraryTransferResult_Error); ok {
+			return x.Error
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferResult) GetDownloaded() *LibraryTransferResult_Downloaded {
+	if x != nil {
+		if x, ok := x.Outcome.(*LibraryTransferResult_Downloaded_); ok {
+			return x.Downloaded
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferResult) GetScanned() *LibraryTransferResult_Scanned {
+	if x != nil {
+		if x, ok := x.Outcome.(*LibraryTransferResult_Scanned_); ok {
+			return x.Scanned
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferResult) GetUploaded() *LibraryTransferResult_Uploaded {
+	if x != nil {
+		if x, ok := x.Outcome.(*LibraryTransferResult_Uploaded_); ok {
+			return x.Uploaded
+		}
+	}
+	return nil
+}
+
+func (x *LibraryTransferResult) GetPrepared() *LibraryTransferResult_Prepared {
+	if x != nil {
+		if x, ok := x.Outcome.(*LibraryTransferResult_Prepared_); ok {
+			return x.Prepared
+		}
+	}
+	return nil
+}
+
+type isLibraryTransferResult_Outcome interface {
+	isLibraryTransferResult_Outcome()
+}
+
+type LibraryTransferResult_Error struct {
+	Error *LibraryDeviceError `protobuf:"bytes,2,opt,name=error,proto3,oneof"`
+}
+
+type LibraryTransferResult_Downloaded_ struct {
+	Downloaded *LibraryTransferResult_Downloaded `protobuf:"bytes,10,opt,name=downloaded,proto3,oneof"`
+}
+
+type LibraryTransferResult_Scanned_ struct {
+	Scanned *LibraryTransferResult_Scanned `protobuf:"bytes,11,opt,name=scanned,proto3,oneof"`
+}
+
+type LibraryTransferResult_Uploaded_ struct {
+	// The upload's CommitUpload succeeded; the control plane already holds
+	// the item from its reply.
+	Uploaded *LibraryTransferResult_Uploaded `protobuf:"bytes,12,opt,name=uploaded,proto3,oneof"`
+}
+
+type LibraryTransferResult_Prepared_ struct {
+	Prepared *LibraryTransferResult_Prepared `protobuf:"bytes,13,opt,name=prepared,proto3,oneof"`
+}
+
+func (*LibraryTransferResult_Error) isLibraryTransferResult_Outcome() {}
+
+func (*LibraryTransferResult_Downloaded_) isLibraryTransferResult_Outcome() {}
+
+func (*LibraryTransferResult_Scanned_) isLibraryTransferResult_Outcome() {}
+
+func (*LibraryTransferResult_Uploaded_) isLibraryTransferResult_Outcome() {}
+
+func (*LibraryTransferResult_Prepared_) isLibraryTransferResult_Outcome() {}
+
+// LibraryDeviceError reports why the daemon did not complete a transfer.
+type LibraryDeviceError struct {
+	state protoimpl.MessageState  `protogen:"open.v1"`
+	Code  LibraryDeviceError_Code `protobuf:"varint,1,opt,name=code,proto3,enum=circus.v1.LibraryDeviceError_Code" json:"code,omitempty"`
+	// At most 1024 bytes; shown to the model, may name a path.
+	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryDeviceError) Reset() {
+	*x = LibraryDeviceError{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryDeviceError) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryDeviceError) ProtoMessage() {}
+
+func (x *LibraryDeviceError) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryDeviceError.ProtoReflect.Descriptor instead.
+func (*LibraryDeviceError) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *LibraryDeviceError) GetCode() LibraryDeviceError_Code {
+	if x != nil {
+		return x.Code
+	}
+	return LibraryDeviceError_CODE_UNSPECIFIED
+}
+
+func (x *LibraryDeviceError) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+// Prepare makes .circus/ ready in cwd as the first step of Download
+// describes, and answers Prepared. It fails only when cwd is missing
+// (NOT_FOUND) or .circus/ cannot be made a directory (IO).
+type LibraryTransfer_Prepare struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransfer_Prepare) Reset() {
+	*x = LibraryTransfer_Prepare{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransfer_Prepare) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransfer_Prepare) ProtoMessage() {}
+
+func (x *LibraryTransfer_Prepare) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransfer_Prepare.ProtoReflect.Descriptor instead.
+func (*LibraryTransfer_Prepare) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{16, 0}
+}
+
+// Download writes a read-only copy under <cwd>/.circus/library/:
+//   - a file item: .circus/library/<item_id><ext>, where <ext> is the
+//     extension of name (its last "." and what follows, when that is 1 to
+//     16 bytes of [A-Za-z0-9]; else none);
+//   - a folder item: .circus/library/<item_id>/<path of each file>; path
+//     names the whole folder (""), one directory or one file of it, and
+//     only that part is written.
+//
+// The daemon first makes .circus/ ready, best effort and never failing a
+// download for anything but the directories it needs: .circus/ (0700)
+// holding a .gitignore whose content is "*" (rewritten when missing or
+// different), and the directories .circus/local/ and .circus/library/
+// (0700). Copies are 0400, directories under .circus/library/ 0700.
+//
+// The daemon reads a folder's layout, with each file's size and SHA-256,
+// with ListFolder, and content with ReadChunk (a file item's size and
+// SHA-256 come with its first chunk). A copy already present whose
+// size, modification and change times and inode match what the daemon
+// recorded when it wrote it, and whose recorded SHA-256 equals the
+// Library's, is kept without moving its content (for a folder, without
+// any ReadChunk). Files are written to a
+// temporary name outside every copy's tree, checked against the
+// Library's size and SHA-256, then renamed into place. In the part of a
+// folder being downloaded, entries the Library does not list are removed
+// (symlinks removed, never followed). Two Library names that the device's
+// file system treats as the same name fail NAME_CONFLICT before anything
+// is written. Before writing, free space must exceed the bytes still to
+// write plus a margin (NO_SPACE otherwise).
+type LibraryTransfer_Download struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	ItemId string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	Kind   LibraryItem_Kind       `protobuf:"varint,2,opt,name=kind,proto3,enum=circus.v1.LibraryItem_Kind" json:"kind,omitempty"`
+	// The item's name.
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// "" for the whole item; else a directory or file inside a folder item.
+	Path          string `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransfer_Download) Reset() {
+	*x = LibraryTransfer_Download{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransfer_Download) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransfer_Download) ProtoMessage() {}
+
+func (x *LibraryTransfer_Download) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransfer_Download.ProtoReflect.Descriptor instead.
+func (*LibraryTransfer_Download) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{16, 1}
+}
+
+func (x *LibraryTransfer_Download) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *LibraryTransfer_Download) GetKind() LibraryItem_Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return LibraryItem_KIND_UNSPECIFIED
+}
+
+func (x *LibraryTransfer_Download) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *LibraryTransfer_Download) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+// Scan walks path (absolute, or relative to cwd) as an upload would and
+// reports what it holds. Only path itself and what lies below it are
+// checked: a symlink, device, FIFO or socket there fails NOT_REGULAR
+// (symlinks among path's ancestors are followed). The Library's limits
+// apply (a file at most 2 GiB, a folder 1 to 10000 files, paths valid
+// UTF-8 and at most 1024 bytes, the folder path rules of
+// CreateFolderUploadRequest), plus at most 10000 subdirectories and
+// 100000 directory entries walked (TOO_LARGE or INVALID_NAME otherwise).
+// The session's own <cwd>/.circus is skipped when the walk meets it
+// below path (uploading cwd never takes the copies or outputs along); a
+// path at or inside it, such as an output under .circus/local/, is
+// walked as any other. Scan only reads metadata.
+type LibraryTransfer_Scan struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransfer_Scan) Reset() {
+	*x = LibraryTransfer_Scan{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransfer_Scan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransfer_Scan) ProtoMessage() {}
+
+func (x *LibraryTransfer_Scan) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransfer_Scan.ProtoReflect.Descriptor instead.
+func (*LibraryTransfer_Scan) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{16, 2}
+}
+
+func (x *LibraryTransfer_Scan) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+// Upload walks path as Scan does and fails CHANGED unless the walk's
+// fingerprint equals fingerprint; it then sends BeginUpload, DeclareFiles
+// (folders), WriteChunk for every file in order, and CommitUpload. A file
+// whose size or modification time changes while it is read, and any
+// difference found by a second walk just before CommitUpload, fail
+// CHANGED (no item is created). A CommitUpload answered LIMIT is resent
+// only after another walk matched. A file that cannot be opened or read
+// (permissions, I/O) fails IO naming it, not CHANGED.
+type LibraryTransfer_Upload struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Path  string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// The new item's name.
+	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Fingerprint   string `protobuf:"bytes,3,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransfer_Upload) Reset() {
+	*x = LibraryTransfer_Upload{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransfer_Upload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransfer_Upload) ProtoMessage() {}
+
+func (x *LibraryTransfer_Upload) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransfer_Upload.ProtoReflect.Descriptor instead.
+func (*LibraryTransfer_Upload) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{16, 3}
+}
+
+func (x *LibraryTransfer_Upload) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *LibraryTransfer_Upload) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *LibraryTransfer_Upload) GetFingerprint() string {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return ""
+}
+
+// Keeps the transfer alive while the daemon works locally; answered Ok.
+// At most one per 10 seconds per transfer.
+type LibraryTransferRequest_Progress struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferRequest_Progress) Reset() {
+	*x = LibraryTransferRequest_Progress{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferRequest_Progress) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferRequest_Progress) ProtoMessage() {}
+
+func (x *LibraryTransferRequest_Progress) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferRequest_Progress.ProtoReflect.Descriptor instead.
+func (*LibraryTransferRequest_Progress) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{18, 0}
+}
+
+// One directory of the folder item, as ListFolderEntries.
+type LibraryTransferRequest_ListFolder struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "" for the folder's top directory.
+	Path          string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	PageToken     string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferRequest_ListFolder) Reset() {
+	*x = LibraryTransferRequest_ListFolder{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferRequest_ListFolder) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferRequest_ListFolder) ProtoMessage() {}
+
+func (x *LibraryTransferRequest_ListFolder) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferRequest_ListFolder.ProtoReflect.Descriptor instead.
+func (*LibraryTransferRequest_ListFolder) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{18, 1}
+}
+
+func (x *LibraryTransferRequest_ListFolder) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *LibraryTransferRequest_ListFolder) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+// Up to length bytes (1 to 196608) of the file item (path "") or of one
+// file of the folder item, from offset; fewer past the end.
+type LibraryTransferRequest_ReadChunk struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Offset        int64                  `protobuf:"varint,2,opt,name=offset,proto3" json:"offset,omitempty"`
+	Length        uint32                 `protobuf:"varint,3,opt,name=length,proto3" json:"length,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferRequest_ReadChunk) Reset() {
+	*x = LibraryTransferRequest_ReadChunk{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferRequest_ReadChunk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferRequest_ReadChunk) ProtoMessage() {}
+
+func (x *LibraryTransferRequest_ReadChunk) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferRequest_ReadChunk.ProtoReflect.Descriptor instead.
+func (*LibraryTransferRequest_ReadChunk) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{18, 2}
+}
+
+func (x *LibraryTransferRequest_ReadChunk) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *LibraryTransferRequest_ReadChunk) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *LibraryTransferRequest_ReadChunk) GetLength() uint32 {
+	if x != nil {
+		return x.Length
+	}
+	return 0
+}
+
+// Starts the upload: kind FILE (file_count 1; its one file has path ""
+// and size total_bytes) or kind FOLDER (file_count 1 to 10000, declared
+// with DeclareFiles). It reserves total_bytes against the user's quota
+// (Rejected QUOTA past it, also when the user's item count is full) and
+// counts against the user's uncommitted uploads (Rejected USER_LIMIT
+// past them). Once per transfer.
+type LibraryTransferRequest_BeginUpload struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          LibraryItem_Kind       `protobuf:"varint,1,opt,name=kind,proto3,enum=circus.v1.LibraryItem_Kind" json:"kind,omitempty"`
+	FileCount     uint32                 `protobuf:"varint,2,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`
+	TotalBytes    int64                  `protobuf:"varint,3,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferRequest_BeginUpload) Reset() {
+	*x = LibraryTransferRequest_BeginUpload{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferRequest_BeginUpload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferRequest_BeginUpload) ProtoMessage() {}
+
+func (x *LibraryTransferRequest_BeginUpload) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferRequest_BeginUpload.ProtoReflect.Descriptor instead.
+func (*LibraryTransferRequest_BeginUpload) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{18, 3}
+}
+
+func (x *LibraryTransferRequest_BeginUpload) GetKind() LibraryItem_Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return LibraryItem_KIND_UNSPECIFIED
+}
+
+func (x *LibraryTransferRequest_BeginUpload) GetFileCount() uint32 {
+	if x != nil {
+		return x.FileCount
+	}
+	return 0
+}
+
+func (x *LibraryTransferRequest_BeginUpload) GetTotalBytes() int64 {
+	if x != nil {
+		return x.TotalBytes
+	}
+	return 0
+}
+
+// Declares more files of a FOLDER upload, at most 1000 per request.
+// Paths follow the folder rules (distinct, none a prefix directory of
+// another, across every batch); more files than file_count, or sizes
+// summing past total_bytes, is Rejected INVALID with nothing declared
+// from the batch. A file may be written only once declared.
+type LibraryTransferRequest_DeclareFiles struct {
+	state         protoimpl.MessageState            `protogen:"open.v1"`
+	Files         []*CreateFolderUploadRequest_File `protobuf:"bytes,1,rep,name=files,proto3" json:"files,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferRequest_DeclareFiles) Reset() {
+	*x = LibraryTransferRequest_DeclareFiles{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferRequest_DeclareFiles) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferRequest_DeclareFiles) ProtoMessage() {}
+
+func (x *LibraryTransferRequest_DeclareFiles) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferRequest_DeclareFiles.ProtoReflect.Descriptor instead.
+func (*LibraryTransferRequest_DeclareFiles) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{18, 4}
+}
+
+func (x *LibraryTransferRequest_DeclareFiles) GetFiles() []*CreateFolderUploadRequest_File {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+// Appends data (1 to 196608 bytes) to one declared file at offset, which
+// must equal the bytes already written to it (else Rejected INVALID;
+// nothing written). Writing past the declared size is INVALID.
+type LibraryTransferRequest_WriteChunk struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Offset        int64                  `protobuf:"varint,2,opt,name=offset,proto3" json:"offset,omitempty"`
+	Data          []byte                 `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferRequest_WriteChunk) Reset() {
+	*x = LibraryTransferRequest_WriteChunk{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferRequest_WriteChunk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferRequest_WriteChunk) ProtoMessage() {}
+
+func (x *LibraryTransferRequest_WriteChunk) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferRequest_WriteChunk.ProtoReflect.Descriptor instead.
+func (*LibraryTransferRequest_WriteChunk) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{18, 5}
+}
+
+func (x *LibraryTransferRequest_WriteChunk) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *LibraryTransferRequest_WriteChunk) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+func (x *LibraryTransferRequest_WriteChunk) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+// Creates the item once every declared file is complete (Rejected
+// INVALID naming what is missing otherwise), with source_session_id set
+// to the transfer's session. Repeating it returns the same item. The
+// daemon sends it only after its second walk matched.
+type LibraryTransferRequest_CommitUpload struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferRequest_CommitUpload) Reset() {
+	*x = LibraryTransferRequest_CommitUpload{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferRequest_CommitUpload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferRequest_CommitUpload) ProtoMessage() {}
+
+func (x *LibraryTransferRequest_CommitUpload) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferRequest_CommitUpload.ProtoReflect.Descriptor instead.
+func (*LibraryTransferRequest_CommitUpload) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{18, 6}
+}
+
+type LibraryTransferReply_Ok struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferReply_Ok) Reset() {
+	*x = LibraryTransferReply_Ok{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferReply_Ok) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferReply_Ok) ProtoMessage() {}
+
+func (x *LibraryTransferReply_Ok) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferReply_Ok.ProtoReflect.Descriptor instead.
+func (*LibraryTransferReply_Ok) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{19, 0}
+}
+
+type LibraryTransferReply_Ended struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferReply_Ended) Reset() {
+	*x = LibraryTransferReply_Ended{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferReply_Ended) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferReply_Ended) ProtoMessage() {}
+
+func (x *LibraryTransferReply_Ended) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferReply_Ended.ProtoReflect.Descriptor instead.
+func (*LibraryTransferReply_Ended) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{19, 1}
+}
+
+type LibraryTransferReply_Rejected struct {
+	state protoimpl.MessageState             `protogen:"open.v1"`
+	Code  LibraryTransferReply_Rejected_Code `protobuf:"varint,1,opt,name=code,proto3,enum=circus.v1.LibraryTransferReply_Rejected_Code" json:"code,omitempty"`
+	// At most 1024 bytes, diagnostic only; may name a field or path.
+	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferReply_Rejected) Reset() {
+	*x = LibraryTransferReply_Rejected{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferReply_Rejected) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferReply_Rejected) ProtoMessage() {}
+
+func (x *LibraryTransferReply_Rejected) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferReply_Rejected.ProtoReflect.Descriptor instead.
+func (*LibraryTransferReply_Rejected) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{19, 2}
+}
+
+func (x *LibraryTransferReply_Rejected) GetCode() LibraryTransferReply_Rejected_Code {
+	if x != nil {
+		return x.Code
+	}
+	return LibraryTransferReply_Rejected_CODE_UNSPECIFIED
+}
+
+func (x *LibraryTransferReply_Rejected) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type LibraryTransferReply_Chunk struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Data  []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	// The file's whole size.
+	SizeBytes int64 `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	// Lowercase hex SHA-256 of the whole file.
+	Sha256        string `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferReply_Chunk) Reset() {
+	*x = LibraryTransferReply_Chunk{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferReply_Chunk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferReply_Chunk) ProtoMessage() {}
+
+func (x *LibraryTransferReply_Chunk) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferReply_Chunk.ProtoReflect.Descriptor instead.
+func (*LibraryTransferReply_Chunk) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{19, 3}
+}
+
+func (x *LibraryTransferReply_Chunk) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *LibraryTransferReply_Chunk) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *LibraryTransferReply_Chunk) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+type LibraryTransferResult_Prepared struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Absolute device path of <cwd>/.circus.
+	DevicePath    string `protobuf:"bytes,1,opt,name=device_path,json=devicePath,proto3" json:"device_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferResult_Prepared) Reset() {
+	*x = LibraryTransferResult_Prepared{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferResult_Prepared) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferResult_Prepared) ProtoMessage() {}
+
+func (x *LibraryTransferResult_Prepared) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferResult_Prepared.ProtoReflect.Descriptor instead.
+func (*LibraryTransferResult_Prepared) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{20, 0}
+}
+
+func (x *LibraryTransferResult_Prepared) GetDevicePath() string {
+	if x != nil {
+		return x.DevicePath
+	}
+	return ""
+}
+
+type LibraryTransferResult_Downloaded struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Absolute device path of the copy (a file, or the directory holding
+	// the folder's or directory's files).
+	DevicePath    string `protobuf:"bytes,1,opt,name=device_path,json=devicePath,proto3" json:"device_path,omitempty"`
+	FileCount     uint32 `protobuf:"varint,2,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`
+	SizeBytes     int64  `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferResult_Downloaded) Reset() {
+	*x = LibraryTransferResult_Downloaded{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferResult_Downloaded) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferResult_Downloaded) ProtoMessage() {}
+
+func (x *LibraryTransferResult_Downloaded) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferResult_Downloaded.ProtoReflect.Descriptor instead.
+func (*LibraryTransferResult_Downloaded) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{20, 1}
+}
+
+func (x *LibraryTransferResult_Downloaded) GetDevicePath() string {
+	if x != nil {
+		return x.DevicePath
+	}
+	return ""
+}
+
+func (x *LibraryTransferResult_Downloaded) GetFileCount() uint32 {
+	if x != nil {
+		return x.FileCount
+	}
+	return 0
+}
+
+func (x *LibraryTransferResult_Downloaded) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+type LibraryTransferResult_Scanned struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Absolute device path walked.
+	DevicePath string           `protobuf:"bytes,1,opt,name=device_path,json=devicePath,proto3" json:"device_path,omitempty"`
+	Kind       LibraryItem_Kind `protobuf:"varint,2,opt,name=kind,proto3,enum=circus.v1.LibraryItem_Kind" json:"kind,omitempty"`
+	FileCount  uint32           `protobuf:"varint,3,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`
+	SizeBytes  int64            `protobuf:"varint,4,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	// Lowercase hex SHA-256 over what the walk saw: every file's relative
+	// path, size, device, inode, modification and change times, and every
+	// directory's relative path, device, inode and times. Equal walks give
+	// equal fingerprints whatever order the file system lists entries in.
+	Fingerprint   string `protobuf:"bytes,5,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferResult_Scanned) Reset() {
+	*x = LibraryTransferResult_Scanned{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferResult_Scanned) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferResult_Scanned) ProtoMessage() {}
+
+func (x *LibraryTransferResult_Scanned) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferResult_Scanned.ProtoReflect.Descriptor instead.
+func (*LibraryTransferResult_Scanned) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{20, 2}
+}
+
+func (x *LibraryTransferResult_Scanned) GetDevicePath() string {
+	if x != nil {
+		return x.DevicePath
+	}
+	return ""
+}
+
+func (x *LibraryTransferResult_Scanned) GetKind() LibraryItem_Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return LibraryItem_KIND_UNSPECIFIED
+}
+
+func (x *LibraryTransferResult_Scanned) GetFileCount() uint32 {
+	if x != nil {
+		return x.FileCount
+	}
+	return 0
+}
+
+func (x *LibraryTransferResult_Scanned) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *LibraryTransferResult_Scanned) GetFingerprint() string {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return ""
+}
+
+type LibraryTransferResult_Uploaded struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibraryTransferResult_Uploaded) Reset() {
+	*x = LibraryTransferResult_Uploaded{}
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibraryTransferResult_Uploaded) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibraryTransferResult_Uploaded) ProtoMessage() {}
+
+func (x *LibraryTransferResult_Uploaded) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_daemon_link_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibraryTransferResult_Uploaded.ProtoReflect.Descriptor instead.
+func (*LibraryTransferResult_Uploaded) Descriptor() ([]byte, []int) {
+	return file_circus_v1_daemon_link_proto_rawDescGZIP(), []int{20, 3}
+}
+
 var File_circus_v1_daemon_link_proto protoreflect.FileDescriptor
 
 const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"\n" +
-	"\x1bcircus/v1/daemon_link.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\x1a\x14circus/v1/link.proto\"\xcb\x04\n" +
+	"\x1bcircus/v1/daemon_link.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\x1a\x17circus/v1/library.proto\x1a\x14circus/v1/link.proto\"\x86\x06\n" +
 	"\fDaemonUplink\x12(\n" +
 	"\x05hello\x18\x01 \x01(\v2\x10.circus.v1.HelloH\x00R\x05hello\x124\n" +
 	"\theartbeat\x18\x02 \x01(\v2\x14.circus.v1.HeartbeatH\x00R\theartbeat\x121\n" +
@@ -1731,8 +3818,10 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"\tjob_event\x18\r \x01(\v2\x13.circus.v1.JobEventH\x00R\bjobEvent\x12;\n" +
 	"\fjob_snapshot\x18\x0e \x01(\v2\x16.circus.v1.JobSnapshotH\x00R\vjobSnapshot\x12N\n" +
 	"\x13device_query_result\x18\x0f \x01(\v2\x1c.circus.v1.DeviceQueryResultH\x00R\x11deviceQueryResult\x12>\n" +
-	"\rupdate_failed\x18\x10 \x01(\v2\x17.circus.v1.UpdateFailedH\x00R\fupdateFailedB\t\n" +
-	"\apayload\"\xbe\x05\n" +
+	"\rupdate_failed\x18\x10 \x01(\v2\x17.circus.v1.UpdateFailedH\x00R\fupdateFailed\x12]\n" +
+	"\x18library_transfer_request\x18\x11 \x01(\v2!.circus.v1.LibraryTransferRequestH\x00R\x16libraryTransferRequest\x12Z\n" +
+	"\x17library_transfer_result\x18\x12 \x01(\v2 .circus.v1.LibraryTransferResultH\x00R\x15libraryTransferResultB\t\n" +
+	"\apayload\"\xbc\a\n" +
 	"\x0eDaemonDownlink\x12.\n" +
 	"\awelcome\x18\x01 \x01(\v2\x12.circus.v1.WelcomeH\x00R\awelcome\x12+\n" +
 	"\x06reject\x18\x02 \x01(\v2\x11.circus.v1.RejectH\x00R\x06reject\x124\n" +
@@ -1748,7 +3837,10 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"\tlist_jobs\x18\r \x01(\v2\x13.circus.v1.ListJobsH\x00R\blistJobs\x12H\n" +
 	"\x11stop_session_jobs\x18\x0e \x01(\v2\x1a.circus.v1.StopSessionJobsH\x00R\x0fstopSessionJobs\x12;\n" +
 	"\fdevice_query\x18\x0f \x01(\v2\x16.circus.v1.DeviceQueryH\x00R\vdeviceQuery\x12A\n" +
-	"\x0eupdate_machine\x18\x10 \x01(\v2\x18.circus.v1.UpdateMachineH\x00R\rupdateMachineB\t\n" +
+	"\x0eupdate_machine\x18\x10 \x01(\v2\x18.circus.v1.UpdateMachineH\x00R\rupdateMachine\x12G\n" +
+	"\x10library_transfer\x18\x11 \x01(\v2\x1a.circus.v1.LibraryTransferH\x00R\x0flibraryTransfer\x12Z\n" +
+	"\x17cancel_library_transfer\x18\x12 \x01(\v2 .circus.v1.CancelLibraryTransferH\x00R\x15cancelLibraryTransfer\x12W\n" +
+	"\x16library_transfer_reply\x18\x13 \x01(\v2\x1f.circus.v1.LibraryTransferReplyH\x00R\x14libraryTransferReplyB\t\n" +
 	"\apayload\"\x92\x01\n" +
 	"\fDispatchCall\x12)\n" +
 	"\x04call\x18\x01 \x01(\v2\x15.circus.v1.DeviceCallR\x04call\x12$\n" +
@@ -1823,7 +3915,162 @@ const file_circus_v1_daemon_link_proto_rawDesc = "" +
 	"\x04path\x18\x01 \x01(\tR\x04path\"T\n" +
 	"\x0fGitRemoteResult\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12/\n" +
-	"\x05error\x18\x02 \x01(\x0e2\x19.circus.v1.GitRemoteErrorR\x05error*\xf1\x01\n" +
+	"\x05error\x18\x02 \x01(\x0e2\x19.circus.v1.GitRemoteErrorR\x05error\"\xd9\x04\n" +
+	"\x0fLibraryTransfer\x12\x1f\n" +
+	"\vtransfer_id\x18\x01 \x01(\tR\n" +
+	"transferId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x10\n" +
+	"\x03cwd\x18\x03 \x01(\tR\x03cwd\x12A\n" +
+	"\bdownload\x18\n" +
+	" \x01(\v2#.circus.v1.LibraryTransfer.DownloadH\x00R\bdownload\x125\n" +
+	"\x04scan\x18\v \x01(\v2\x1f.circus.v1.LibraryTransfer.ScanH\x00R\x04scan\x12;\n" +
+	"\x06upload\x18\f \x01(\v2!.circus.v1.LibraryTransfer.UploadH\x00R\x06upload\x12>\n" +
+	"\aprepare\x18\r \x01(\v2\".circus.v1.LibraryTransfer.PrepareH\x00R\aprepare\x1a\t\n" +
+	"\aPrepare\x1a|\n" +
+	"\bDownload\x12\x17\n" +
+	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12/\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x1b.circus.v1.LibraryItem.KindR\x04kind\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x12\n" +
+	"\x04path\x18\x04 \x01(\tR\x04path\x1a\x1a\n" +
+	"\x04Scan\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x1aR\n" +
+	"\x06Upload\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
+	"\vfingerprint\x18\x03 \x01(\tR\vfingerprintB\x04\n" +
+	"\x02op\"8\n" +
+	"\x15CancelLibraryTransfer\x12\x1f\n" +
+	"\vtransfer_id\x18\x01 \x01(\tR\n" +
+	"transferId\"\xe7\b\n" +
+	"\x16LibraryTransferRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\x04R\trequestId\x12\x1f\n" +
+	"\vtransfer_id\x18\x02 \x01(\tR\n" +
+	"transferId\x12O\n" +
+	"\vlist_folder\x18\n" +
+	" \x01(\v2,.circus.v1.LibraryTransferRequest.ListFolderH\x00R\n" +
+	"listFolder\x12L\n" +
+	"\n" +
+	"read_chunk\x18\v \x01(\v2+.circus.v1.LibraryTransferRequest.ReadChunkH\x00R\treadChunk\x12R\n" +
+	"\fbegin_upload\x18\x14 \x01(\v2-.circus.v1.LibraryTransferRequest.BeginUploadH\x00R\vbeginUpload\x12U\n" +
+	"\rdeclare_files\x18\x15 \x01(\v2..circus.v1.LibraryTransferRequest.DeclareFilesH\x00R\fdeclareFiles\x12O\n" +
+	"\vwrite_chunk\x18\x16 \x01(\v2,.circus.v1.LibraryTransferRequest.WriteChunkH\x00R\n" +
+	"writeChunk\x12U\n" +
+	"\rcommit_upload\x18\x17 \x01(\v2..circus.v1.LibraryTransferRequest.CommitUploadH\x00R\fcommitUpload\x12H\n" +
+	"\bprogress\x18\x1e \x01(\v2*.circus.v1.LibraryTransferRequest.ProgressH\x00R\bprogress\x1a\n" +
+	"\n" +
+	"\bProgress\x1a?\n" +
+	"\n" +
+	"ListFolder\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x02 \x01(\tR\tpageToken\x1aO\n" +
+	"\tReadChunk\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
+	"\x06offset\x18\x02 \x01(\x03R\x06offset\x12\x16\n" +
+	"\x06length\x18\x03 \x01(\rR\x06length\x1a~\n" +
+	"\vBeginUpload\x12/\n" +
+	"\x04kind\x18\x01 \x01(\x0e2\x1b.circus.v1.LibraryItem.KindR\x04kind\x12\x1d\n" +
+	"\n" +
+	"file_count\x18\x02 \x01(\rR\tfileCount\x12\x1f\n" +
+	"\vtotal_bytes\x18\x03 \x01(\x03R\n" +
+	"totalBytes\x1aO\n" +
+	"\fDeclareFiles\x12?\n" +
+	"\x05files\x18\x01 \x03(\v2).circus.v1.CreateFolderUploadRequest.FileR\x05files\x1aL\n" +
+	"\n" +
+	"WriteChunk\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
+	"\x06offset\x18\x02 \x01(\x03R\x06offset\x12\x12\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\x1a\x0e\n" +
+	"\fCommitUploadB\x04\n" +
+	"\x02op\"\x9c\x06\n" +
+	"\x14LibraryTransferReply\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\x04R\trequestId\x12F\n" +
+	"\brejected\x18\x02 \x01(\v2(.circus.v1.LibraryTransferReply.RejectedH\x00R\brejected\x12=\n" +
+	"\x05ended\x18\x03 \x01(\v2%.circus.v1.LibraryTransferReply.EndedH\x00R\x05ended\x124\n" +
+	"\x02ok\x18\x04 \x01(\v2\".circus.v1.LibraryTransferReply.OkH\x00R\x02ok\x12@\n" +
+	"\aentries\x18\n" +
+	" \x01(\v2$.circus.v1.ListFolderEntriesResponseH\x00R\aentries\x12=\n" +
+	"\x05chunk\x18\v \x01(\v2%.circus.v1.LibraryTransferReply.ChunkH\x00R\x05chunk\x12,\n" +
+	"\x04item\x18\f \x01(\v2\x16.circus.v1.LibraryItemH\x00R\x04item\x1a\x04\n" +
+	"\x02Ok\x1a\a\n" +
+	"\x05Ended\x1a\x8b\x02\n" +
+	"\bRejected\x12A\n" +
+	"\x04code\x18\x01 \x01(\x0e2-.circus.v1.LibraryTransferReply.Rejected.CodeR\x04code\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xa1\x01\n" +
+	"\x04Code\x12\x14\n" +
+	"\x10CODE_UNSPECIFIED\x10\x00\x12\x10\n" +
+	"\fCODE_INVALID\x10\x01\x12\x12\n" +
+	"\x0eCODE_NOT_FOUND\x10\x02\x12\x14\n" +
+	"\x10CODE_UNAVAILABLE\x10\x03\x12\x0e\n" +
+	"\n" +
+	"CODE_LIMIT\x10\x04\x12\x0e\n" +
+	"\n" +
+	"CODE_QUOTA\x10\x05\x12\x12\n" +
+	"\x0eCODE_TOO_LARGE\x10\x06\x12\x13\n" +
+	"\x0fCODE_USER_LIMIT\x10\a\x1aR\n" +
+	"\x05Chunk\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256B\b\n" +
+	"\x06result\"\x85\x06\n" +
+	"\x15LibraryTransferResult\x12\x1f\n" +
+	"\vtransfer_id\x18\x01 \x01(\tR\n" +
+	"transferId\x125\n" +
+	"\x05error\x18\x02 \x01(\v2\x1d.circus.v1.LibraryDeviceErrorH\x00R\x05error\x12M\n" +
+	"\n" +
+	"downloaded\x18\n" +
+	" \x01(\v2+.circus.v1.LibraryTransferResult.DownloadedH\x00R\n" +
+	"downloaded\x12D\n" +
+	"\ascanned\x18\v \x01(\v2(.circus.v1.LibraryTransferResult.ScannedH\x00R\ascanned\x12G\n" +
+	"\buploaded\x18\f \x01(\v2).circus.v1.LibraryTransferResult.UploadedH\x00R\buploaded\x12G\n" +
+	"\bprepared\x18\r \x01(\v2).circus.v1.LibraryTransferResult.PreparedH\x00R\bprepared\x1a+\n" +
+	"\bPrepared\x12\x1f\n" +
+	"\vdevice_path\x18\x01 \x01(\tR\n" +
+	"devicePath\x1ak\n" +
+	"\n" +
+	"Downloaded\x12\x1f\n" +
+	"\vdevice_path\x18\x01 \x01(\tR\n" +
+	"devicePath\x12\x1d\n" +
+	"\n" +
+	"file_count\x18\x02 \x01(\rR\tfileCount\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x03 \x01(\x03R\tsizeBytes\x1a\xbb\x01\n" +
+	"\aScanned\x12\x1f\n" +
+	"\vdevice_path\x18\x01 \x01(\tR\n" +
+	"devicePath\x12/\n" +
+	"\x04kind\x18\x02 \x01(\x0e2\x1b.circus.v1.LibraryItem.KindR\x04kind\x12\x1d\n" +
+	"\n" +
+	"file_count\x18\x03 \x01(\rR\tfileCount\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x04 \x01(\x03R\tsizeBytes\x12 \n" +
+	"\vfingerprint\x18\x05 \x01(\tR\vfingerprint\x1a\n" +
+	"\n" +
+	"\bUploadedB\t\n" +
+	"\aoutcome\"\x94\x03\n" +
+	"\x12LibraryDeviceError\x126\n" +
+	"\x04code\x18\x01 \x01(\x0e2\".circus.v1.LibraryDeviceError.CodeR\x04code\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xab\x02\n" +
+	"\x04Code\x12\x14\n" +
+	"\x10CODE_UNSPECIFIED\x10\x00\x12\x10\n" +
+	"\fCODE_INVALID\x10\x01\x12\r\n" +
+	"\tCODE_BUSY\x10\x02\x12\x16\n" +
+	"\x12CODE_SHUTTING_DOWN\x10\x03\x12\x11\n" +
+	"\rCODE_CANCELED\x10\x04\x12\x10\n" +
+	"\fCODE_REFUSED\x10\x05\x12\x12\n" +
+	"\x0eCODE_NOT_FOUND\x10\x06\x12\x14\n" +
+	"\x10CODE_NOT_REGULAR\x10\a\x12\x12\n" +
+	"\x0eCODE_TOO_LARGE\x10\b\x12\x15\n" +
+	"\x11CODE_INVALID_NAME\x10\t\x12\x10\n" +
+	"\fCODE_CHANGED\x10\n" +
+	"\x12\x11\n" +
+	"\rCODE_NO_SPACE\x10\v\x12\x16\n" +
+	"\x12CODE_NAME_CONFLICT\x10\f\x12\x10\n" +
+	"\fCODE_CORRUPT\x10\r\x12\v\n" +
+	"\aCODE_IO\x10\x0e*\xf1\x01\n" +
 	"\x0eDirectoryError\x12\x1f\n" +
 	"\x1bDIRECTORY_ERROR_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cDIRECTORY_ERROR_INVALID_PATH\x10\x01\x12\x1d\n" +
@@ -1854,86 +4101,150 @@ func file_circus_v1_daemon_link_proto_rawDescGZIP() []byte {
 	return file_circus_v1_daemon_link_proto_rawDescData
 }
 
-var file_circus_v1_daemon_link_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_circus_v1_daemon_link_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_circus_v1_daemon_link_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_circus_v1_daemon_link_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_circus_v1_daemon_link_proto_goTypes = []any{
-	(DirectoryError)(0),         // 0: circus.v1.DirectoryError
-	(GitRemoteError)(0),         // 1: circus.v1.GitRemoteError
-	(Rejection_Code)(0),         // 2: circus.v1.Rejection.Code
-	(DeviceQueryError_Code)(0),  // 3: circus.v1.DeviceQueryError.Code
-	(*DaemonUplink)(nil),        // 4: circus.v1.DaemonUplink
-	(*DaemonDownlink)(nil),      // 5: circus.v1.DaemonDownlink
-	(*DispatchCall)(nil),        // 6: circus.v1.DispatchCall
-	(*CallAck)(nil),             // 7: circus.v1.CallAck
-	(*Rejection)(nil),           // 8: circus.v1.Rejection
-	(*ListJobs)(nil),            // 9: circus.v1.ListJobs
-	(*JobSnapshot)(nil),         // 10: circus.v1.JobSnapshot
-	(*StopSessionJobs)(nil),     // 11: circus.v1.StopSessionJobs
-	(*DeviceQuery)(nil),         // 12: circus.v1.DeviceQuery
-	(*DeviceQueryResult)(nil),   // 13: circus.v1.DeviceQueryResult
-	(*DeviceQueryError)(nil),    // 14: circus.v1.DeviceQueryError
-	(*ListDirectoryQuery)(nil),  // 15: circus.v1.ListDirectoryQuery
-	(*ListDirectoryResult)(nil), // 16: circus.v1.ListDirectoryResult
-	(*DirectoryEntry)(nil),      // 17: circus.v1.DirectoryEntry
-	(*GitRemoteQuery)(nil),      // 18: circus.v1.GitRemoteQuery
-	(*GitRemoteResult)(nil),     // 19: circus.v1.GitRemoteResult
-	(*Hello)(nil),               // 20: circus.v1.Hello
-	(*Heartbeat)(nil),           // 21: circus.v1.Heartbeat
-	(*Fragment)(nil),            // 22: circus.v1.Fragment
-	(*DeviceResult)(nil),        // 23: circus.v1.DeviceResult
-	(*CallStatus)(nil),          // 24: circus.v1.CallStatus
-	(*JobEvent)(nil),            // 25: circus.v1.JobEvent
-	(*UpdateFailed)(nil),        // 26: circus.v1.UpdateFailed
-	(*Welcome)(nil),             // 27: circus.v1.Welcome
-	(*Reject)(nil),              // 28: circus.v1.Reject
-	(*GoAway)(nil),              // 29: circus.v1.GoAway
-	(*CancelCall)(nil),          // 30: circus.v1.CancelCall
-	(*CallQuery)(nil),           // 31: circus.v1.CallQuery
-	(*UpdateMachine)(nil),       // 32: circus.v1.UpdateMachine
-	(*DeviceCall)(nil),          // 33: circus.v1.DeviceCall
+	(DirectoryError)(0),                         // 0: circus.v1.DirectoryError
+	(GitRemoteError)(0),                         // 1: circus.v1.GitRemoteError
+	(Rejection_Code)(0),                         // 2: circus.v1.Rejection.Code
+	(DeviceQueryError_Code)(0),                  // 3: circus.v1.DeviceQueryError.Code
+	(LibraryTransferReply_Rejected_Code)(0),     // 4: circus.v1.LibraryTransferReply.Rejected.Code
+	(LibraryDeviceError_Code)(0),                // 5: circus.v1.LibraryDeviceError.Code
+	(*DaemonUplink)(nil),                        // 6: circus.v1.DaemonUplink
+	(*DaemonDownlink)(nil),                      // 7: circus.v1.DaemonDownlink
+	(*DispatchCall)(nil),                        // 8: circus.v1.DispatchCall
+	(*CallAck)(nil),                             // 9: circus.v1.CallAck
+	(*Rejection)(nil),                           // 10: circus.v1.Rejection
+	(*ListJobs)(nil),                            // 11: circus.v1.ListJobs
+	(*JobSnapshot)(nil),                         // 12: circus.v1.JobSnapshot
+	(*StopSessionJobs)(nil),                     // 13: circus.v1.StopSessionJobs
+	(*DeviceQuery)(nil),                         // 14: circus.v1.DeviceQuery
+	(*DeviceQueryResult)(nil),                   // 15: circus.v1.DeviceQueryResult
+	(*DeviceQueryError)(nil),                    // 16: circus.v1.DeviceQueryError
+	(*ListDirectoryQuery)(nil),                  // 17: circus.v1.ListDirectoryQuery
+	(*ListDirectoryResult)(nil),                 // 18: circus.v1.ListDirectoryResult
+	(*DirectoryEntry)(nil),                      // 19: circus.v1.DirectoryEntry
+	(*GitRemoteQuery)(nil),                      // 20: circus.v1.GitRemoteQuery
+	(*GitRemoteResult)(nil),                     // 21: circus.v1.GitRemoteResult
+	(*LibraryTransfer)(nil),                     // 22: circus.v1.LibraryTransfer
+	(*CancelLibraryTransfer)(nil),               // 23: circus.v1.CancelLibraryTransfer
+	(*LibraryTransferRequest)(nil),              // 24: circus.v1.LibraryTransferRequest
+	(*LibraryTransferReply)(nil),                // 25: circus.v1.LibraryTransferReply
+	(*LibraryTransferResult)(nil),               // 26: circus.v1.LibraryTransferResult
+	(*LibraryDeviceError)(nil),                  // 27: circus.v1.LibraryDeviceError
+	(*LibraryTransfer_Prepare)(nil),             // 28: circus.v1.LibraryTransfer.Prepare
+	(*LibraryTransfer_Download)(nil),            // 29: circus.v1.LibraryTransfer.Download
+	(*LibraryTransfer_Scan)(nil),                // 30: circus.v1.LibraryTransfer.Scan
+	(*LibraryTransfer_Upload)(nil),              // 31: circus.v1.LibraryTransfer.Upload
+	(*LibraryTransferRequest_Progress)(nil),     // 32: circus.v1.LibraryTransferRequest.Progress
+	(*LibraryTransferRequest_ListFolder)(nil),   // 33: circus.v1.LibraryTransferRequest.ListFolder
+	(*LibraryTransferRequest_ReadChunk)(nil),    // 34: circus.v1.LibraryTransferRequest.ReadChunk
+	(*LibraryTransferRequest_BeginUpload)(nil),  // 35: circus.v1.LibraryTransferRequest.BeginUpload
+	(*LibraryTransferRequest_DeclareFiles)(nil), // 36: circus.v1.LibraryTransferRequest.DeclareFiles
+	(*LibraryTransferRequest_WriteChunk)(nil),   // 37: circus.v1.LibraryTransferRequest.WriteChunk
+	(*LibraryTransferRequest_CommitUpload)(nil), // 38: circus.v1.LibraryTransferRequest.CommitUpload
+	(*LibraryTransferReply_Ok)(nil),             // 39: circus.v1.LibraryTransferReply.Ok
+	(*LibraryTransferReply_Ended)(nil),          // 40: circus.v1.LibraryTransferReply.Ended
+	(*LibraryTransferReply_Rejected)(nil),       // 41: circus.v1.LibraryTransferReply.Rejected
+	(*LibraryTransferReply_Chunk)(nil),          // 42: circus.v1.LibraryTransferReply.Chunk
+	(*LibraryTransferResult_Prepared)(nil),      // 43: circus.v1.LibraryTransferResult.Prepared
+	(*LibraryTransferResult_Downloaded)(nil),    // 44: circus.v1.LibraryTransferResult.Downloaded
+	(*LibraryTransferResult_Scanned)(nil),       // 45: circus.v1.LibraryTransferResult.Scanned
+	(*LibraryTransferResult_Uploaded)(nil),      // 46: circus.v1.LibraryTransferResult.Uploaded
+	(*Hello)(nil),                               // 47: circus.v1.Hello
+	(*Heartbeat)(nil),                           // 48: circus.v1.Heartbeat
+	(*Fragment)(nil),                            // 49: circus.v1.Fragment
+	(*DeviceResult)(nil),                        // 50: circus.v1.DeviceResult
+	(*CallStatus)(nil),                          // 51: circus.v1.CallStatus
+	(*JobEvent)(nil),                            // 52: circus.v1.JobEvent
+	(*UpdateFailed)(nil),                        // 53: circus.v1.UpdateFailed
+	(*Welcome)(nil),                             // 54: circus.v1.Welcome
+	(*Reject)(nil),                              // 55: circus.v1.Reject
+	(*GoAway)(nil),                              // 56: circus.v1.GoAway
+	(*CancelCall)(nil),                          // 57: circus.v1.CancelCall
+	(*CallQuery)(nil),                           // 58: circus.v1.CallQuery
+	(*UpdateMachine)(nil),                       // 59: circus.v1.UpdateMachine
+	(*DeviceCall)(nil),                          // 60: circus.v1.DeviceCall
+	(*ListFolderEntriesResponse)(nil),           // 61: circus.v1.ListFolderEntriesResponse
+	(*LibraryItem)(nil),                         // 62: circus.v1.LibraryItem
+	(LibraryItem_Kind)(0),                       // 63: circus.v1.LibraryItem.Kind
+	(*CreateFolderUploadRequest_File)(nil),      // 64: circus.v1.CreateFolderUploadRequest.File
 }
 var file_circus_v1_daemon_link_proto_depIdxs = []int32{
-	20, // 0: circus.v1.DaemonUplink.hello:type_name -> circus.v1.Hello
-	21, // 1: circus.v1.DaemonUplink.heartbeat:type_name -> circus.v1.Heartbeat
-	22, // 2: circus.v1.DaemonUplink.fragment:type_name -> circus.v1.Fragment
-	7,  // 3: circus.v1.DaemonUplink.call_ack:type_name -> circus.v1.CallAck
-	23, // 4: circus.v1.DaemonUplink.result:type_name -> circus.v1.DeviceResult
-	24, // 5: circus.v1.DaemonUplink.call_status:type_name -> circus.v1.CallStatus
-	25, // 6: circus.v1.DaemonUplink.job_event:type_name -> circus.v1.JobEvent
-	10, // 7: circus.v1.DaemonUplink.job_snapshot:type_name -> circus.v1.JobSnapshot
-	13, // 8: circus.v1.DaemonUplink.device_query_result:type_name -> circus.v1.DeviceQueryResult
-	26, // 9: circus.v1.DaemonUplink.update_failed:type_name -> circus.v1.UpdateFailed
-	27, // 10: circus.v1.DaemonDownlink.welcome:type_name -> circus.v1.Welcome
-	28, // 11: circus.v1.DaemonDownlink.reject:type_name -> circus.v1.Reject
-	21, // 12: circus.v1.DaemonDownlink.heartbeat:type_name -> circus.v1.Heartbeat
-	22, // 13: circus.v1.DaemonDownlink.fragment:type_name -> circus.v1.Fragment
-	29, // 14: circus.v1.DaemonDownlink.go_away:type_name -> circus.v1.GoAway
-	6,  // 15: circus.v1.DaemonDownlink.dispatch_call:type_name -> circus.v1.DispatchCall
-	30, // 16: circus.v1.DaemonDownlink.cancel_call:type_name -> circus.v1.CancelCall
-	31, // 17: circus.v1.DaemonDownlink.call_query:type_name -> circus.v1.CallQuery
-	9,  // 18: circus.v1.DaemonDownlink.list_jobs:type_name -> circus.v1.ListJobs
-	11, // 19: circus.v1.DaemonDownlink.stop_session_jobs:type_name -> circus.v1.StopSessionJobs
-	12, // 20: circus.v1.DaemonDownlink.device_query:type_name -> circus.v1.DeviceQuery
-	32, // 21: circus.v1.DaemonDownlink.update_machine:type_name -> circus.v1.UpdateMachine
-	33, // 22: circus.v1.DispatchCall.call:type_name -> circus.v1.DeviceCall
-	24, // 23: circus.v1.CallAck.status:type_name -> circus.v1.CallStatus
-	8,  // 24: circus.v1.CallAck.rejection:type_name -> circus.v1.Rejection
-	2,  // 25: circus.v1.Rejection.code:type_name -> circus.v1.Rejection.Code
-	25, // 26: circus.v1.JobSnapshot.jobs:type_name -> circus.v1.JobEvent
-	15, // 27: circus.v1.DeviceQuery.list_directory:type_name -> circus.v1.ListDirectoryQuery
-	18, // 28: circus.v1.DeviceQuery.git_remote:type_name -> circus.v1.GitRemoteQuery
-	14, // 29: circus.v1.DeviceQueryResult.error:type_name -> circus.v1.DeviceQueryError
-	16, // 30: circus.v1.DeviceQueryResult.list_directory:type_name -> circus.v1.ListDirectoryResult
-	19, // 31: circus.v1.DeviceQueryResult.git_remote:type_name -> circus.v1.GitRemoteResult
-	3,  // 32: circus.v1.DeviceQueryError.code:type_name -> circus.v1.DeviceQueryError.Code
-	17, // 33: circus.v1.ListDirectoryResult.entries:type_name -> circus.v1.DirectoryEntry
-	0,  // 34: circus.v1.ListDirectoryResult.error:type_name -> circus.v1.DirectoryError
-	1,  // 35: circus.v1.GitRemoteResult.error:type_name -> circus.v1.GitRemoteError
-	36, // [36:36] is the sub-list for method output_type
-	36, // [36:36] is the sub-list for method input_type
-	36, // [36:36] is the sub-list for extension type_name
-	36, // [36:36] is the sub-list for extension extendee
-	0,  // [0:36] is the sub-list for field type_name
+	47, // 0: circus.v1.DaemonUplink.hello:type_name -> circus.v1.Hello
+	48, // 1: circus.v1.DaemonUplink.heartbeat:type_name -> circus.v1.Heartbeat
+	49, // 2: circus.v1.DaemonUplink.fragment:type_name -> circus.v1.Fragment
+	9,  // 3: circus.v1.DaemonUplink.call_ack:type_name -> circus.v1.CallAck
+	50, // 4: circus.v1.DaemonUplink.result:type_name -> circus.v1.DeviceResult
+	51, // 5: circus.v1.DaemonUplink.call_status:type_name -> circus.v1.CallStatus
+	52, // 6: circus.v1.DaemonUplink.job_event:type_name -> circus.v1.JobEvent
+	12, // 7: circus.v1.DaemonUplink.job_snapshot:type_name -> circus.v1.JobSnapshot
+	15, // 8: circus.v1.DaemonUplink.device_query_result:type_name -> circus.v1.DeviceQueryResult
+	53, // 9: circus.v1.DaemonUplink.update_failed:type_name -> circus.v1.UpdateFailed
+	24, // 10: circus.v1.DaemonUplink.library_transfer_request:type_name -> circus.v1.LibraryTransferRequest
+	26, // 11: circus.v1.DaemonUplink.library_transfer_result:type_name -> circus.v1.LibraryTransferResult
+	54, // 12: circus.v1.DaemonDownlink.welcome:type_name -> circus.v1.Welcome
+	55, // 13: circus.v1.DaemonDownlink.reject:type_name -> circus.v1.Reject
+	48, // 14: circus.v1.DaemonDownlink.heartbeat:type_name -> circus.v1.Heartbeat
+	49, // 15: circus.v1.DaemonDownlink.fragment:type_name -> circus.v1.Fragment
+	56, // 16: circus.v1.DaemonDownlink.go_away:type_name -> circus.v1.GoAway
+	8,  // 17: circus.v1.DaemonDownlink.dispatch_call:type_name -> circus.v1.DispatchCall
+	57, // 18: circus.v1.DaemonDownlink.cancel_call:type_name -> circus.v1.CancelCall
+	58, // 19: circus.v1.DaemonDownlink.call_query:type_name -> circus.v1.CallQuery
+	11, // 20: circus.v1.DaemonDownlink.list_jobs:type_name -> circus.v1.ListJobs
+	13, // 21: circus.v1.DaemonDownlink.stop_session_jobs:type_name -> circus.v1.StopSessionJobs
+	14, // 22: circus.v1.DaemonDownlink.device_query:type_name -> circus.v1.DeviceQuery
+	59, // 23: circus.v1.DaemonDownlink.update_machine:type_name -> circus.v1.UpdateMachine
+	22, // 24: circus.v1.DaemonDownlink.library_transfer:type_name -> circus.v1.LibraryTransfer
+	23, // 25: circus.v1.DaemonDownlink.cancel_library_transfer:type_name -> circus.v1.CancelLibraryTransfer
+	25, // 26: circus.v1.DaemonDownlink.library_transfer_reply:type_name -> circus.v1.LibraryTransferReply
+	60, // 27: circus.v1.DispatchCall.call:type_name -> circus.v1.DeviceCall
+	51, // 28: circus.v1.CallAck.status:type_name -> circus.v1.CallStatus
+	10, // 29: circus.v1.CallAck.rejection:type_name -> circus.v1.Rejection
+	2,  // 30: circus.v1.Rejection.code:type_name -> circus.v1.Rejection.Code
+	52, // 31: circus.v1.JobSnapshot.jobs:type_name -> circus.v1.JobEvent
+	17, // 32: circus.v1.DeviceQuery.list_directory:type_name -> circus.v1.ListDirectoryQuery
+	20, // 33: circus.v1.DeviceQuery.git_remote:type_name -> circus.v1.GitRemoteQuery
+	16, // 34: circus.v1.DeviceQueryResult.error:type_name -> circus.v1.DeviceQueryError
+	18, // 35: circus.v1.DeviceQueryResult.list_directory:type_name -> circus.v1.ListDirectoryResult
+	21, // 36: circus.v1.DeviceQueryResult.git_remote:type_name -> circus.v1.GitRemoteResult
+	3,  // 37: circus.v1.DeviceQueryError.code:type_name -> circus.v1.DeviceQueryError.Code
+	19, // 38: circus.v1.ListDirectoryResult.entries:type_name -> circus.v1.DirectoryEntry
+	0,  // 39: circus.v1.ListDirectoryResult.error:type_name -> circus.v1.DirectoryError
+	1,  // 40: circus.v1.GitRemoteResult.error:type_name -> circus.v1.GitRemoteError
+	29, // 41: circus.v1.LibraryTransfer.download:type_name -> circus.v1.LibraryTransfer.Download
+	30, // 42: circus.v1.LibraryTransfer.scan:type_name -> circus.v1.LibraryTransfer.Scan
+	31, // 43: circus.v1.LibraryTransfer.upload:type_name -> circus.v1.LibraryTransfer.Upload
+	28, // 44: circus.v1.LibraryTransfer.prepare:type_name -> circus.v1.LibraryTransfer.Prepare
+	33, // 45: circus.v1.LibraryTransferRequest.list_folder:type_name -> circus.v1.LibraryTransferRequest.ListFolder
+	34, // 46: circus.v1.LibraryTransferRequest.read_chunk:type_name -> circus.v1.LibraryTransferRequest.ReadChunk
+	35, // 47: circus.v1.LibraryTransferRequest.begin_upload:type_name -> circus.v1.LibraryTransferRequest.BeginUpload
+	36, // 48: circus.v1.LibraryTransferRequest.declare_files:type_name -> circus.v1.LibraryTransferRequest.DeclareFiles
+	37, // 49: circus.v1.LibraryTransferRequest.write_chunk:type_name -> circus.v1.LibraryTransferRequest.WriteChunk
+	38, // 50: circus.v1.LibraryTransferRequest.commit_upload:type_name -> circus.v1.LibraryTransferRequest.CommitUpload
+	32, // 51: circus.v1.LibraryTransferRequest.progress:type_name -> circus.v1.LibraryTransferRequest.Progress
+	41, // 52: circus.v1.LibraryTransferReply.rejected:type_name -> circus.v1.LibraryTransferReply.Rejected
+	40, // 53: circus.v1.LibraryTransferReply.ended:type_name -> circus.v1.LibraryTransferReply.Ended
+	39, // 54: circus.v1.LibraryTransferReply.ok:type_name -> circus.v1.LibraryTransferReply.Ok
+	61, // 55: circus.v1.LibraryTransferReply.entries:type_name -> circus.v1.ListFolderEntriesResponse
+	42, // 56: circus.v1.LibraryTransferReply.chunk:type_name -> circus.v1.LibraryTransferReply.Chunk
+	62, // 57: circus.v1.LibraryTransferReply.item:type_name -> circus.v1.LibraryItem
+	27, // 58: circus.v1.LibraryTransferResult.error:type_name -> circus.v1.LibraryDeviceError
+	44, // 59: circus.v1.LibraryTransferResult.downloaded:type_name -> circus.v1.LibraryTransferResult.Downloaded
+	45, // 60: circus.v1.LibraryTransferResult.scanned:type_name -> circus.v1.LibraryTransferResult.Scanned
+	46, // 61: circus.v1.LibraryTransferResult.uploaded:type_name -> circus.v1.LibraryTransferResult.Uploaded
+	43, // 62: circus.v1.LibraryTransferResult.prepared:type_name -> circus.v1.LibraryTransferResult.Prepared
+	5,  // 63: circus.v1.LibraryDeviceError.code:type_name -> circus.v1.LibraryDeviceError.Code
+	63, // 64: circus.v1.LibraryTransfer.Download.kind:type_name -> circus.v1.LibraryItem.Kind
+	63, // 65: circus.v1.LibraryTransferRequest.BeginUpload.kind:type_name -> circus.v1.LibraryItem.Kind
+	64, // 66: circus.v1.LibraryTransferRequest.DeclareFiles.files:type_name -> circus.v1.CreateFolderUploadRequest.File
+	4,  // 67: circus.v1.LibraryTransferReply.Rejected.code:type_name -> circus.v1.LibraryTransferReply.Rejected.Code
+	63, // 68: circus.v1.LibraryTransferResult.Scanned.kind:type_name -> circus.v1.LibraryItem.Kind
+	69, // [69:69] is the sub-list for method output_type
+	69, // [69:69] is the sub-list for method input_type
+	69, // [69:69] is the sub-list for extension type_name
+	69, // [69:69] is the sub-list for extension extendee
+	0,  // [0:69] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_daemon_link_proto_init() }
@@ -1942,6 +4253,7 @@ func file_circus_v1_daemon_link_proto_init() {
 		return
 	}
 	file_circus_v1_device_proto_init()
+	file_circus_v1_library_proto_init()
 	file_circus_v1_link_proto_init()
 	file_circus_v1_daemon_link_proto_msgTypes[0].OneofWrappers = []any{
 		(*DaemonUplink_Hello)(nil),
@@ -1954,6 +4266,8 @@ func file_circus_v1_daemon_link_proto_init() {
 		(*DaemonUplink_JobSnapshot)(nil),
 		(*DaemonUplink_DeviceQueryResult)(nil),
 		(*DaemonUplink_UpdateFailed)(nil),
+		(*DaemonUplink_LibraryTransferRequest)(nil),
+		(*DaemonUplink_LibraryTransferResult)(nil),
 	}
 	file_circus_v1_daemon_link_proto_msgTypes[1].OneofWrappers = []any{
 		(*DaemonDownlink_Welcome)(nil),
@@ -1968,6 +4282,9 @@ func file_circus_v1_daemon_link_proto_init() {
 		(*DaemonDownlink_StopSessionJobs)(nil),
 		(*DaemonDownlink_DeviceQuery)(nil),
 		(*DaemonDownlink_UpdateMachine)(nil),
+		(*DaemonDownlink_LibraryTransfer)(nil),
+		(*DaemonDownlink_CancelLibraryTransfer)(nil),
+		(*DaemonDownlink_LibraryTransferReply)(nil),
 	}
 	file_circus_v1_daemon_link_proto_msgTypes[3].OneofWrappers = []any{
 		(*CallAck_Status)(nil),
@@ -1982,13 +4299,43 @@ func file_circus_v1_daemon_link_proto_init() {
 		(*DeviceQueryResult_ListDirectory)(nil),
 		(*DeviceQueryResult_GitRemote)(nil),
 	}
+	file_circus_v1_daemon_link_proto_msgTypes[16].OneofWrappers = []any{
+		(*LibraryTransfer_Download_)(nil),
+		(*LibraryTransfer_Scan_)(nil),
+		(*LibraryTransfer_Upload_)(nil),
+		(*LibraryTransfer_Prepare_)(nil),
+	}
+	file_circus_v1_daemon_link_proto_msgTypes[18].OneofWrappers = []any{
+		(*LibraryTransferRequest_ListFolder_)(nil),
+		(*LibraryTransferRequest_ReadChunk_)(nil),
+		(*LibraryTransferRequest_BeginUpload_)(nil),
+		(*LibraryTransferRequest_DeclareFiles_)(nil),
+		(*LibraryTransferRequest_WriteChunk_)(nil),
+		(*LibraryTransferRequest_CommitUpload_)(nil),
+		(*LibraryTransferRequest_Progress_)(nil),
+	}
+	file_circus_v1_daemon_link_proto_msgTypes[19].OneofWrappers = []any{
+		(*LibraryTransferReply_Rejected_)(nil),
+		(*LibraryTransferReply_Ended_)(nil),
+		(*LibraryTransferReply_Ok_)(nil),
+		(*LibraryTransferReply_Entries)(nil),
+		(*LibraryTransferReply_Chunk_)(nil),
+		(*LibraryTransferReply_Item)(nil),
+	}
+	file_circus_v1_daemon_link_proto_msgTypes[20].OneofWrappers = []any{
+		(*LibraryTransferResult_Error)(nil),
+		(*LibraryTransferResult_Downloaded_)(nil),
+		(*LibraryTransferResult_Scanned_)(nil),
+		(*LibraryTransferResult_Uploaded_)(nil),
+		(*LibraryTransferResult_Prepared_)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_daemon_link_proto_rawDesc), len(file_circus_v1_daemon_link_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   16,
+			NumEnums:      6,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

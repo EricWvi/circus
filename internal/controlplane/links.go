@@ -109,7 +109,8 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 		_ = r.Close(ctx)
 		return err
 	}
-	w, err := workerlink.New(workerlink.Config{Auth: s.authn, MetadataStore: metadata, Router: r, InstanceID: s.instanceID, Clock: clk, Wire: opts, Logger: s.logger, MaxConnections: c.WorkerConnections, Sessions: svc,
+	s.library.SetDeviceLibrary(g.DeviceLibrary)
+	w, err := workerlink.New(workerlink.Config{Auth: s.authn, MetadataStore: metadata, Router: r, InstanceID: s.instanceID, Clock: clk, Wire: opts, Logger: s.logger, MaxConnections: c.WorkerConnections, Sessions: svc, Library: s.library.LinkLibrary,
 		UpdateFailed: func(ctx context.Context, workerID string, f *circusv1.UpdateFailed) error {
 			return s.updateFailed(ctx, store.KindWorker, workerID, f)
 		}})

@@ -1,9 +1,9 @@
 import { ChevronDownIcon, FileIcon, FolderIcon, FolderUpIcon, TriangleAlertIcon, UploadIcon } from "lucide-react"
-import { useRef } from "react"
-import { useTranslation } from "react-i18next"
-import { Link } from "react-router"
+import { useEffect, useRef } from "react"
+import { Trans, useTranslation } from "react-i18next"
+import { Link, useSearchParams } from "react-router"
 
-import { loadedItems, useLibraryItems } from "@/api/library-hooks"
+import { loadedItems, useLibraryItems, useSourceSession } from "@/api/library-hooks"
 import type { LibraryItem } from "@/api/types"
 import { TitleInput } from "@/components/session/title-editor"
 import { Button } from "@/components/ui/button"
@@ -23,6 +23,8 @@ import { useTitleEditor } from "@/hooks/use-title-editor"
 import { folderPath, formatSize } from "@/lib/library"
 import { checkItemName } from "@/lib/library-text"
 import { formatDateTime, formatRelative } from "@/lib/time"
+import { sessionTitle } from "@/lib/title"
+import { sessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 import { ItemMenu } from "./item-actions"
@@ -63,6 +65,17 @@ export function LibraryFiles({ pickers }: { pickers: UploadPickers }) {
   const { t } = useTranslation()
   const items = useLibraryItems()
   const rows = loadedItems(items.data)
+  // "Show in Library" from a session's panel picks out a file: pages are
+  // read until it is among them, or there are no more.
+  const [params] = useSearchParams()
+  const picked = params.get("item")
+  const found = picked === null || rows?.some((i) => i.itemId === picked) === true
+  const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = items
+  const seeking = !found && rows !== undefined && hasNextPage && !isFetchNextPageError
+  useEffect(() => {
+    if (seeking && !isFetching) void fetchNextPage()
+  }, [seeking, isFetching, fetchNextPage])
+  const missing = !found && rows !== undefined && !hasNextPage && !isFetching
 
   let body
   if (items.isError && !rows) {
@@ -81,9 +94,15 @@ export function LibraryFiles({ pickers }: { pickers: UploadPickers }) {
   } else {
     body = (
       <>
+        {missing && (
+          <p role="status" className="flex items-center gap-2 px-2 text-sm text-muted-foreground" data-picked-missing>
+            <TriangleAlertIcon className="size-3.5 shrink-0" aria-hidden />
+            {t("library.folder.notFound")}
+          </p>
+        )}
         <ul className="flex flex-col" aria-label={t("library.tabs.files")}>
           {rows.map((item) => (
-            <ItemRow key={item.itemId} item={item} />
+            <ItemRow key={item.itemId} item={item} picked={item.itemId === picked} />
           ))}
         </ul>
         {items.isFetchNextPageError ? (
@@ -129,7 +148,7 @@ const reveal =
  * time, with its menu. A folder's row opens the folder; a file has no view
  * of its own (its menu downloads it).
  */
-function ItemRow({ item }: { item: LibraryItem }) {
+function ItemRow({ item, picked = false }: { item: LibraryItem; picked?: boolean }) {
   const { t } = useTranslation()
   const rename = useRenameItem()
   const link = useRef<HTMLAnchorElement>(null)
@@ -141,6 +160,10 @@ function ItemRow({ item }: { item: LibraryItem }) {
   })
   const folder = item.kind === "folder"
   const Icon = folder ? FolderIcon : FileIcon
+  const row = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (picked) row.current?.scrollIntoView?.({ block: "center" })
+  }, [picked])
   const content = (
     <>
       <Icon
@@ -152,8 +175,12 @@ function ItemRow({ item }: { item: LibraryItem }) {
         {editor.editing ? (
           <TitleInput {...editor.inputProps} label={t("library.items.nameLabel")} placeholder={item.name} />
         ) : (
-          <span className="min-w-0 truncate sm:flex-1" title={item.name}>
-            {item.name}
+          <span className="flex min-w-0 flex-col gap-0.5 sm:flex-1">
+            <span className="min-w-0 truncate" title={item.name}>
+              {item.name}
+            </span>
+            {/* A folder's row is a link already: its folder page links the session. */}
+            {item.sourceSessionId !== "" && <SourceSession sessionId={item.sourceSessionId} linked={!folder} />}
           </span>
         )}
         <span className="flex items-center gap-3 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
@@ -174,7 +201,12 @@ function ItemRow({ item }: { item: LibraryItem }) {
   )
   const rowClass = "flex min-w-0 flex-1 items-center gap-3 rounded-md py-2 pr-1 pl-2 text-sm"
   return (
-    <li data-item-row={item.itemId} className="group/row flex items-center gap-1 rounded-md hover:bg-foreground/5">
+    <li
+      ref={row}
+      data-item-row={item.itemId}
+      data-picked={picked || undefined}
+      className={cn("group/row flex items-center gap-1 rounded-md hover:bg-foreground/5", picked && "bg-foreground/5 ring-1 ring-foreground/20")}
+    >
       {folder && !editor.editing ? (
         <Link
           ref={link}
@@ -230,5 +262,50 @@ function NoItems({ pickers }: { pickers: UploadPickers }) {
         </Button>
       </EmptyContent>
     </Empty>
+  )
+}
+
+/**
+ * Where an item an agent uploaded came from: "Uploaded by a session", with
+ * a link to it, or that the session was deleted since.
+ */
+export function SourceSession({ sessionId, linked = true }: { sessionId: string; linked?: boolean }) {
+  const { t } = useTranslation()
+  const session = useSourceSession(sessionId)
+  const lineClass = "min-w-0 truncate text-xs text-muted-foreground"
+  if (session.data === null) {
+    return (
+      <span className={lineClass} data-source-session="deleted">
+        {t("library.items.source.deleted")}
+      </span>
+    )
+  }
+  if (!session.data) {
+    return (
+      <span className={lineClass} data-source-session="">
+        {t("library.items.source.label")}
+      </span>
+    )
+  }
+  const title = sessionTitle(session.data.title)
+  return (
+    <span className={lineClass} data-source-session={sessionId}>
+      <Trans
+        i18nKey="library.items.source.session"
+        values={{ title }}
+        components={{
+          session: !linked ? (
+            <span className="text-foreground" />
+          ) : (
+            // oxlint-disable-next-line jsx-a11y/anchor-has-content -- Trans fills it
+            <Link
+              to={sessionPath(session.data)}
+              title={title}
+              className="relative z-10 rounded-sm text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
+            />
+          ),
+        }}
+      />
+    </span>
   )
 }

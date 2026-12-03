@@ -61,6 +61,9 @@ func Decode(k Kind, data []byte, maxBytes int) (proto.Message, error) {
 }
 
 type decodeBudget struct {
+	payload       protoreflect.Name
+	requestID     uint64
+	transferID    string
 	nodes, fields int
 	repeated      [len(repeatedLimits)]int
 	resultBytes   int
@@ -77,6 +80,9 @@ func maxMessageCost(n int) int {
 }
 
 func payloadLimit(name protoreflect.Name, fragmentBytes, messageBytes int) int {
+	if isLibrary(name) {
+		return min(fragmentBytes, DefaultMaxFragmentBytes)
+	}
 	switch name {
 	case "dispatch_call", "submit_call", "result", "call_status", "call_ack", "call_update", "session", "session_reply":
 		return messageBytes
@@ -118,12 +124,15 @@ func scan(k Kind, data []byte, maxBytes, fragmentBytes int) (decodeBudget, error
 			if payloads > 1 || typ != protowire.BytesType || len(data) > payloadLimit(field.Name(), fragmentBytes, maxBytes) {
 				return budget, protocol("payload size or multiplicity limit")
 			}
+		} else if k == WorkerUplink && field != nil && field.Name() == "request_id" && typ == protowire.VarintType {
+			budget.requestID, _ = protowire.ConsumeVarint(rest)
 		}
 		rest = rest[length:]
 	}
 	if payloads != 1 {
 		return budget, protocol("missing envelope payload")
 	}
+	budget.payload = name
 	if err := scanMessage(descriptor, data, 0, &budget); err != nil {
 		return budget, err
 	}
@@ -175,6 +184,25 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 					return protocol("multiple session operations")
 				}
 				b.sessionOp = field.Name()
+			}
+			switch field.FullName() {
+			case "circus.v1.LibraryTransferRequest.request_id":
+				if typ == protowire.VarintType {
+					b.requestID, _ = protowire.ConsumeVarint(data)
+				}
+			case "circus.v1.LibraryTransferRequest.transfer_id":
+				if typ == protowire.BytesType {
+					raw, _ := protowire.ConsumeBytes(data)
+					if len(raw) <= 128 {
+						b.transferID = string(raw)
+					} else {
+						b.transferID = ""
+					}
+				}
+			case "circus.v1.LibraryTransferRequest.WriteChunk.data", "circus.v1.LibraryTransferReply.Chunk.data", "circus.v1.LibraryReply.Chunk.data":
+				if raw, _ := protowire.ConsumeBytes(data); len(raw) > LibraryChunkBytes {
+					return protocol("Library chunk size limit")
+				}
 			}
 			if field.FullName() == "circus.v1.AppendTranscript.entries" {
 				b.appendEntries++

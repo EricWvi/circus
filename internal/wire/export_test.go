@@ -17,7 +17,7 @@ func DecodedCost(k Kind, data []byte) int64 {
 
 // SendAs sends m with an explicit class and ordering key.
 func (l *Link) SendAs(ctx context.Context, m proto.Message, class Class, key string) error {
-	return l.send(ctx, m, class, key)
+	return l.send(ctx, m, class, key, nil)
 }
 
 // Classify is the scheduling table Send uses.

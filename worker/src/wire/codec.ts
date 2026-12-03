@@ -9,6 +9,8 @@ import { WorkerUplinkSchema, type WorkerUplink } from "@circus/proto/circus/v1/w
 export const METADATA_BYTES = 64 << 10;
 export const MESSAGE_BYTES = 64 << 20;
 export const FRAGMENT_BYTES = 256 << 10;
+export const LIBRARY_FRAME_BYTES = 256 << 10;
+export const LIBRARY_CHUNK_BYTES = 192 << 10;
 export const FRAME_OVERHEAD = 128;
 export const TRANSCRIPT_BATCH_BYTES = 8 << 20;
 const MAX_NODES = 8192;
@@ -23,6 +25,7 @@ function requireWire(condition: unknown, message: string): asserts condition {
 
 // Same per-envelope counters as internal/wire/charge.go for the worker schemas.
 const repeatedLimits = new Map<string, number>(Object.entries({
+  "LibraryReply.Items.items": 100,
   "CallUpdate.DeviceOffline.online_devices": 256,
   "ToolOutput.content": 128,
   "WorkerEvent.Nudge.reasons": 6,
@@ -242,6 +245,8 @@ class Scanner extends Budget {
         this.#payload = field.name;
         let limit = METADATA_BYTES;
         switch (field.name) {
+          case "library":
+          case "library_reply": limit = Math.min(this.fragmentBytes, LIBRARY_FRAME_BYTES); break;
           case "fragment": limit = this.fragmentBytes + FRAME_OVERHEAD; break;
           case "session":
           case "session_reply":
@@ -425,6 +430,9 @@ export function measureUplink(message: WorkerUplink, maxBytes: number, fragmentB
     const op = payload.value.op;
     requireWire(op.case !== undefined, "missing session operation");
     if (op.case === "appendTranscript" || op.case === "publishEvents") limit = maxBytes;
+  } else if (payload.case === "library") {
+    requireWire(payload.value.op.case !== undefined, "missing Library operation");
+    limit = Math.min(maxBytes, fragmentBytes, LIBRARY_FRAME_BYTES);
   } else if (payload.case === "fragment") {
     limit = Math.min(maxBytes, fragmentBytes + FRAME_OVERHEAD);
   }

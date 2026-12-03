@@ -1,9 +1,11 @@
 import { PencilIcon } from "lucide-react"
-import type { ReactNode } from "react"
+import { Fragment, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
 import { Message, MessageContent } from "@/components/ai-elements/message"
+import { LibraryRefChip } from "@/components/library/library-chip"
 import { Button } from "@/components/ui/button"
+import { splitUserText } from "@/lib/library-refs"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
@@ -36,7 +38,9 @@ export function UserMessage({ text, at, footer }: { text: string; at: string; fo
         from="user"
         className="col-span-3 row-start-1 w-auto min-w-0 wide-hover:col-span-1 wide-hover:col-start-2 wide-hover:max-w-none"
       >
-        <MessageContent className="whitespace-pre-wrap break-words">{text}</MessageContent>
+        <MessageContent className="whitespace-pre-wrap break-words">
+          <UserText text={text} />
+        </MessageContent>
       </Message>
       <MessageActionsBar
         className={cn(
@@ -64,6 +68,27 @@ export function UserMessage({ text, at, footer }: { text: string; at: string; fo
       >
         {footer}
       </div>
+    </div>
+  )
+}
+
+/**
+ * A message's text as typed, but for its Library references
+ * (`[name](circus://library/...)`), which show as chips.
+ */
+function UserText({ text }: { text: string }) {
+  const parts = splitUserText(text)
+  if (parts.length === 1 && parts[0]!.kind === "text") return text
+  return (
+    // One block, so the chips flow with the text.
+    <div>
+      {parts.map((part, i) =>
+        part.kind === "text" ? (
+          <Fragment key={i}>{part.text}</Fragment>
+        ) : (
+          <LibraryRefChip key={i} libraryRef={part.ref} />
+        ),
+      )}
     </div>
   )
 }

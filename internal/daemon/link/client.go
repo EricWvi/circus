@@ -73,6 +73,7 @@ import (
 	"github.com/EricWvi/circus/internal/daemon/bashtool"
 	"github.com/EricWvi/circus/internal/daemon/dirlist"
 	"github.com/EricWvi/circus/internal/daemon/jobs"
+	"github.com/EricWvi/circus/internal/daemon/workspace/library"
 	"github.com/EricWvi/circus/internal/identifier"
 	"github.com/EricWvi/circus/internal/loopback"
 	"github.com/EricWvi/circus/internal/machineid"
@@ -141,7 +142,8 @@ type Stats struct {
 }
 
 type connection struct {
-	link *wire.Link
+	link    *wire.Link
+	library *library.Link
 	// maxUplink is the largest envelope an idle link accepts; larger results
 	// become placeholders instead of failing the connection on every resync.
 	maxUplink       int
@@ -548,6 +550,9 @@ func (c *Client) accept(handshake context.Context, raw wire.Conn, principalID st
 		welcomeMono:     welcomeMono,
 		welcomeServerMs: welcome.ServerTimeUnixMs,
 	}
+	a.library = library.NewLink(a.ctx, options.MaxFragmentBytes, func(ctx context.Context, m *circusv1.DaemonUplink) error {
+		return l.Send(ctx, m)
+	}, a.fail)
 	// Reset retry state before publishing a, so Stats never reports a connected
 	// link together with the previous retry delay.
 	c.mu.Lock()
@@ -620,6 +625,12 @@ func (c *Client) reader(a *connection) (time.Duration, error) {
 			c.send(a, &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_JobSnapshot{JobSnapshot: snapshot}})
 		case *circusv1.DaemonDownlink_StopSessionJobs:
 			c.jobs.RequestStopSession(p.StopSessionJobs.GetSessionId())
+		case *circusv1.DaemonDownlink_LibraryTransfer:
+			a.library.Start(p.LibraryTransfer)
+		case *circusv1.DaemonDownlink_LibraryTransferReply:
+			a.library.Reply(p.LibraryTransferReply)
+		case *circusv1.DaemonDownlink_CancelLibraryTransfer:
+			a.library.Cancel(p.CancelLibraryTransfer.GetTransferId())
 		case *circusv1.DaemonDownlink_GoAway:
 			delay := time.Duration(p.GoAway.GetReconnectAfterMs()) * time.Millisecond
 			return delay, nil
@@ -645,6 +656,7 @@ func (c *Client) serve(ctx context.Context, a *connection) (time.Duration, error
 		r.err = a.failErr
 	}
 	c.detach(a)
+	a.library.Stop()
 	if r.err == nil {
 		// GoAway: write what wire accepted. Outer cancellation still bounds it.
 		closing, cancel := clock.WithTimeout(ctx, c.opts.Clock, c.opts.ShutdownTimeout)
@@ -663,6 +675,7 @@ func (c *Client) serve(ctx context.Context, a *connection) (time.Duration, error
 // joinReader cancels a's Receive and waits, bounded, for the reader to return.
 func (c *Client) joinReader(a *connection) error {
 	a.cancel()
+	defer a.library.Close()
 	join, cancel := clock.WithTimeout(context.Background(), c.opts.Clock, readerJoinTimeout)
 	defer cancel()
 	return waitDone(join, a.readerDone)
@@ -677,6 +690,9 @@ func (c *Client) stop(a *connection) error {
 	cleanup, cancelCleanup := clock.WithTimeout(total, c.opts.Clock, c.opts.ShutdownTimeout-c.opts.FlushReserve)
 	c.stopping.Store(true)
 	c.stopQueries()
+	if a != nil {
+		a.library.Stop()
+	}
 	jobsDone := make(chan error, 1)
 	go func() { jobsDone <- c.jobs.Shutdown(cleanup) }()
 	err := c.dispatcher.Shutdown(cleanup)

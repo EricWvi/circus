@@ -190,8 +190,13 @@ func TestRepeatedLimitsMatchWireDoc(t *testing.T) {
 		"circus.v1.CollectLedgerResult.problems":            1024,
 		"circus.v1.RebaseLedgerRequest.edits":               4096,
 		"circus.v1.RebaseLedgerRequest.known":               4096,
+		"circus.v1.LibraryReply.Items.items":                100,
+		"circus.v1.ListFolderEntriesResponse.entries":       200,
+		"circus.v1.LibraryReply.Entries.entries":            200,
 		"circus.v1.ProviderReport.models":                   16,
 		"circus.v1.ProviderUsage.windows":                   16,
+
+		"circus.v1.LibraryTransferRequest.DeclareFiles.files": 1000,
 	}
 	got := map[protoreflect.FullName]int{}
 	for _, r := range repeatedLimits {

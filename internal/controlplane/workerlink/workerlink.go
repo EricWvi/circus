@@ -106,6 +106,9 @@
 //   - per connection 5 MiB+64 KiB wire overhead plus one borrowed inbound
 //     proto (the receive loop handles one message at a time), each
 //     <=2M+6 MiB+4 KiB: C*(5 MiB+64 KiB + 2M+6 MiB+4 KiB);
+//   - per connection, the Library send reserve (six frames and up to 64
+//     compact refusals), at most four short and two transfer requests in operations
+//     outside the wire pools, and a bounded queue of receive refusal notices;
 //   - four push permits, each covering one large update taken from the
 //     router, <=2M+6 MiB+4 KiB, independent of C and of the 64 slots;
 //   - small updates taken without a permit: at most one per operation
@@ -138,6 +141,7 @@ import (
 	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/controlplane/calls"
+	"github.com/EricWvi/circus/internal/controlplane/gateway"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/identifier"
 	"github.com/EricWvi/circus/internal/store"
@@ -188,6 +192,9 @@ type Config struct {
 	// and ListDevices and records worker boots. Nil leaves the link a call link: those
 	// payloads close it as unexpected.
 	Sessions *sessions.Service
+	// Library serves one fenced request. It runs in a bounded operation
+	// goroutine, outside the receive loop and session-read permits.
+	Library func(context.Context, context.Context, string, store.Fence, *circusv1.LibraryRequest, int) *circusv1.LibraryReply
 	// UpdateFailed receives a worker's UpdateFailed with a valid update_id,
 	// with the worker id; nil drops it. It runs in the link's receive loop
 	// and must return promptly. An error (the report could not be
@@ -218,7 +225,9 @@ type Handler struct {
 	maxInline int
 	// sessionSend, when set by tests, runs before each SessionReply send
 	// attempt; its error replaces the attempt's.
-	sessionSend func(m *circusv1.WorkerDownlink) error
+	// libraryQueued observes Library reply acceptance in tests.
+	libraryQueued func(*circusv1.WorkerDownlink)
+	sessionSend   func(m *circusv1.WorkerDownlink) error
 	// afterWelcome, when set by tests, runs after the Welcome was sent and
 	// before the connection is registered with the session service.
 	afterWelcome func()
@@ -835,8 +844,117 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			}
 		}()
 	}
+	// A Library slot covers processing, queueing and the socket write.
+	// Refusals are separately bounded and never do storage work.
+	librarySlots := make(chan struct{}, wire.LibraryOperations)
+	transferSlots := make(chan struct{}, wire.LibraryTransferOperations)
+	libraryRefusals := make(chan struct{}, wire.LibraryRefusals)
+	libraryReply := func(rid uint64, op *operation, req *circusv1.LibraryRequest, receiveLimited bool) {
+		slots := librarySlots
+		device := true
+		switch req.GetOp().(type) {
+		case *circusv1.LibraryRequest_DownloadToDevice_, *circusv1.LibraryRequest_UploadFromDevice_:
+			slots = transferSlots
+		case *circusv1.LibraryRequest_ScanDeviceUpload_, *circusv1.LibraryRequest_PrepareDevice_:
+		default:
+			device = false
+		}
+		if receiveLimited {
+			slots = libraryRefusals
+		} else {
+			select {
+			case slots <- struct{}{}:
+			default:
+				slots = libraryRefusals
+			}
+		}
+		if slots == libraryRefusals {
+			// A refusal can wait on the socket without retaining the
+			// decoded request that caused it.
+			req = nil
+			select {
+			case slots <- struct{}{}:
+			default:
+				protocolError("Library refusal queue full", rid)
+				return
+			}
+		}
+		work := op.ctx
+		var stopWork context.CancelCauseFunc
+		var unbindLease func() bool
+		if device && slots != libraryRefusals {
+			work, stopWork = context.WithCancelCause(op.ctx)
+			if slots == transferSlots {
+				ops.setTransfer(op, req.GetSessionId(), req.GetEpoch(), stopWork)
+			}
+			if lease := sc.BoundLeaseContext(req.GetSessionId(), req.GetEpoch()); lease != nil {
+				unbindLease = context.AfterFunc(lease, func() { stopWork(context.Canceled) })
+			}
+		}
+		wg.Go(func() {
+			if stopWork != nil {
+				defer stopWork(nil)
+			}
+			if unbindLease != nil {
+				defer unbindLease()
+			}
+			defer func() { <-slots }()
+			defer op.cancel()
+			defer ops.end(rid, op)
+			var r *circusv1.LibraryReply
+			if slots == libraryRefusals {
+				r = &circusv1.LibraryReply{Result: &circusv1.LibraryReply_Rejected_{Rejected: &circusv1.LibraryReply_Rejected{
+					Code: circusv1.LibraryReply_Rejected_CODE_LIMIT, Message: "Library request limit",
+				}}}
+			} else {
+				f := store.Fence{SessionID: req.GetSessionId(), Epoch: int64(req.GetEpoch()), WorkerID: principal.ID,
+					BootID: hello.GetBootId(), ConnID: sc.ID()}
+				r = h.cfg.Library(work, ctx, principal.UserID, f, req, opts.MaxFragmentBytes)
+				if cancel := req.GetCancelTransfer(); cancel != nil && r.GetOk() != nil {
+					ops.cancelTransfer(cancel.GetRequestId(), f.SessionID, req.GetEpoch())
+				}
+			}
+			if !ops.active(rid, op) {
+				return
+			}
+			payload := &circusv1.WorkerDownlink_LibraryReply{LibraryReply: r}
+			m := &circusv1.WorkerDownlink{RequestId: rid, Payload: payload}
+			if proto.Size(m) > min(opts.MaxFragmentBytes, wire.DefaultMaxFragmentBytes) {
+				payload.LibraryReply = &circusv1.LibraryReply{
+					Result: &circusv1.LibraryReply_Rejected_{Rejected: &circusv1.LibraryReply_Rejected{Code: circusv1.LibraryReply_Rejected_CODE_TOO_LARGE}},
+				}
+			}
+			written, err := link.SendLibraryReply(op.ctx, m)
+			if err != nil {
+				if op.ctx.Err() == nil {
+					h.cfg.Logger.WarnContext(ctx, "worker Library reply closed link", "error", err)
+					cancel()
+				}
+				return
+			}
+			if h.libraryQueued != nil {
+				h.libraryQueued(m)
+			}
+			// Unwatch can end the operation, but an accepted frame still
+			// owns its slot until it leaves the writer or the link closes.
+			select {
+			case <-written:
+			case <-link.Done():
+			}
+		})
+	}
 	for {
 		m, err := link.Receive(ctx)
+		if refusal, ok := err.(*wire.LibraryReceiveLimit); ok {
+			if sc == nil || h.cfg.Library == nil {
+				protocolError("unexpected Library payload", refusal.RequestID)
+				return
+			}
+			if op, ok := admit(refusal.RequestID); ok {
+				libraryReply(refusal.RequestID, op, nil, true)
+			}
+			continue
+		}
 		if err != nil {
 			return
 		}
@@ -945,6 +1063,14 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			} else {
 				answer(rid, op, r)
 			}
+		case *circusv1.WorkerUplink_Library:
+			if sc == nil || h.cfg.Library == nil {
+				protocolError("unexpected Library payload", rid)
+				return
+			}
+			if op, ok := admit(rid); ok {
+				libraryReply(rid, op, v.Library, false)
+			}
 		case *circusv1.WorkerUplink_ResumeLeases:
 			if sc == nil {
 				h.cfg.Logger.WarnContext(ctx, "worker protocol error closed link", "reason", "unexpected payload")
@@ -1017,8 +1143,11 @@ func hasFeature(features []string, feature string) bool {
 
 // operation is one open request ID. ctx ends on Unwatch or with the link.
 type operation struct {
-	ctx    context.Context
-	cancel context.CancelFunc
+	ctx             context.Context
+	cancel          context.CancelFunc
+	transferCancel  context.CancelCauseFunc // protected by operations.mu
+	transferSession string
+	transferEpoch   uint64
 }
 
 // operations is one connection's request-ID table. Each open operation holds
@@ -1051,6 +1180,27 @@ func (o *operations) open(ctx context.Context, id uint64) (*operation, string) {
 	op.ctx, op.cancel = context.WithCancel(ctx)
 	o.byID[id] = op
 	return op, ""
+}
+
+func (o *operations) setTransfer(op *operation, session string, epoch uint64, cancel context.CancelCauseFunc) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	op.transferSession, op.transferEpoch, op.transferCancel = session, epoch, cancel
+}
+
+func (o *operations) cancelTransfer(id uint64, session string, epoch uint64) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	op := o.byID[id]
+	if op != nil && op.transferCancel != nil && op.transferSession == session && op.transferEpoch == epoch {
+		op.transferCancel(gateway.ErrLibraryCanceled)
+	}
+}
+
+func (o *operations) active(id uint64, op *operation) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.byID[id] == op
 }
 
 // end releases op's slot once and reports whether this call released it: false

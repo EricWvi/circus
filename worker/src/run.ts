@@ -72,7 +72,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
   const link = new WorkerLink(config.credential ? linkOptions : { ...config, ...linkOptions });
   const pool = new SessionPool({
     link, maxSessions: config.maxSessions, log, processes,
-    runner: { query, idleMs: config.idleMs, agentExecutable: (kind) => agents.executable(kind) },
+    runner: { query, libraryLink: link, idleMs: config.idleMs, agentExecutable: (kind) => agents.executable(kind) },
     agentsWanted: (wanted) => agents.want(wanted),
     updateMachine: (update) => {
       if (service) updater.update(update);

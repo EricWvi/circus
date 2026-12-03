@@ -185,7 +185,7 @@ func (l *Library) put(w http.ResponseWriter, r *http.Request, name, uploadID, pa
 
 // Even a disconnected client finishes its activity and releases the idle
 // expiry protection. Retry SQLite contention within a fresh, bounded context.
-func (l *Library) finishFolderUploadFile(ctx context.Context, requestID string) {
+func (l *Library) finishFolderUploadFile(ctx context.Context, requestID string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	var err error
@@ -198,8 +198,9 @@ func (l *Library) finishFolderUploadFile(ctx context.Context, requestID string) 
 		}
 	}
 	if err != nil {
-		l.cfg.Logger.ErrorContext(ctx, "finish Library file upload", "error", err)
+		l.cfg.Logger.ErrorContext(ctx, "finish Library upload activity", "error", err)
 	}
+	return err
 }
 
 // receiveAndPublish hashes the original bytes and spools the stored form

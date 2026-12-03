@@ -34,18 +34,8 @@ func (l *Library) downloadFolderFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (l *Library) serveLibraryFile(w http.ResponseWriter, r *http.Request, path string) {
-	id := r.PathValue("item")
-	if err := store.CheckLibraryID(id, "lib_"); err != nil {
-		l.httpError(w, r, err)
-		return
-	}
 	u, _ := auth.WebUser(r.Context())
-	l.pinsMu.Lock()
-	item, file, err := l.cfg.Store.GetLibraryDownload(r.Context(), u.ID, id, path)
-	if err == nil {
-		l.pins[file.LibraryObjectKey]++
-	}
-	l.pinsMu.Unlock()
+	item, file, err := l.pinLibraryFile(r.Context(), u.ID, r.PathValue("item"), path)
 	if err != nil {
 		l.httpError(w, r, err)
 		return
@@ -75,6 +65,20 @@ func (l *Library) serveLibraryFile(w http.ResponseWriter, r *http.Request, path 
 	if err := http.NewResponseController(w).Flush(); err != nil {
 		l.abortDownload(r, err)
 	}
+}
+
+// pinLibraryFile keeps the object readable while the transfer is in progress.
+func (l *Library) pinLibraryFile(ctx context.Context, userID, id, path string) (store.LibraryItem, store.LibraryDownload, error) {
+	if err := store.CheckLibraryID(id, "lib_"); err != nil {
+		return store.LibraryItem{}, store.LibraryDownload{}, err
+	}
+	l.pinsMu.Lock()
+	defer l.pinsMu.Unlock()
+	item, file, err := l.cfg.Store.GetLibraryDownload(ctx, userID, id, path)
+	if err == nil {
+		l.pins[file.LibraryObjectKey]++
+	}
+	return item, file, err
 }
 
 func (l *Library) downloadZip(w http.ResponseWriter, r *http.Request) {

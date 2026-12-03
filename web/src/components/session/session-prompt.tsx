@@ -2,6 +2,7 @@ import {
   PromptInput,
   PromptInputBody,
   PromptInputFooter,
+  PromptInputHeader,
   PromptInputProvider,
   PromptInputSubmit,
   PromptInputTextarea,
@@ -9,10 +10,14 @@ import {
   type PromptInputMessage,
 } from "@/components/ai-elements/prompt-input"
 import { DisabledReason } from "@/components/disabled-reason"
+import { useComposerFiles } from "@/hooks/use-composer-files"
+import { messageWithRefs } from "@/lib/library-refs"
 import { useComposerDraft } from "@/state/composer-drafts"
 import type { ReactNode } from "react"
 
-/** Pasting keeps only text: messages are text only for now. */
+import { AttachMenu, AttachmentList, DropHint } from "./composer-attachments"
+
+/** Pasting keeps only text where there are no attachments: messages carry no inline files. */
 const textOnlyPaste = () => {}
 
 export function SessionPrompt({
@@ -43,7 +48,10 @@ export function SessionPrompt({
   sendDisabledReason?: string | null
   /** Why the whole composer is disabled, typing included. Null when it isn't. */
   disabledReason?: string | null
-  /** A rejected promise keeps the text for another try. */
+  /**
+   * A rejected promise keeps the text (and the attachments) for another
+   * try. The text ends with a Markdown link to each attachment.
+   */
   onSend: (text: string) => void | Promise<void>
   onStop?: () => void
   /** Controls in the composer's bottom left corner. */
@@ -59,16 +67,28 @@ export function SessionPrompt({
   draftKey?: string | null
 }) {
   const status = pending ? "submitted" : busy ? "streaming" : "ready"
-  const blocked = disabledReason ?? sendDisabledReason
   const draft = useComposerDraft(draftKey)
-  // Dropped files never show (there is no attachment list) and are ignored.
+  // Files dropped or pasted become attachments (Library items), which the
+  // message references once they are all uploaded.
+  const files = useComposerFiles(draftKey)
+  const attachments = files?.views ?? []
+  const attachBlocked = files?.sendBlocked ?? null
+  // While a turn runs, the button stops it: attachments that aren't ready
+  // only keep Enter from sending.
+  const blocked = disabledReason ?? sendDisabledReason ?? (busy ? null : attachBlocked)
   const handleSubmit = async ({ text }: PromptInputMessage) => {
     const trimmed = text.trim()
-    if (pending || blocked || !trimmed) throw new Error("nothing to send")
-    await onSend(trimmed)
+    if (pending || blocked || attachBlocked || (!trimmed && attachments.length === 0)) throw new Error("nothing to send")
+    const sending = attachments
+    await onSend(messageWithRefs(trimmed, sending.map((a) => a.ref!)))
     // Dropped here, not when the provider empties the input: a send that
-    // leaves the page unmounts the composer first.
+    // leaves the page unmounts the composer first. Attachments added
+    // meanwhile stay.
     draft.clear()
+    files?.store.sent(
+      files.key,
+      sending.map((a) => a.id),
+    )
   }
 
   // The provider keeps the text when sending fails. The tree stays the same
@@ -76,13 +96,19 @@ export function SessionPrompt({
   // with another draft.
   return (
     <PromptInputProvider key={draftKey} initialInput={draft.initial}>
+      <div className="relative" {...(files && disabledReason === null ? files.dropTarget : {})} data-composer>
       <PromptInput onSubmit={handleSubmit}>
+        {files && (files.views.length > 0 || files.note !== null) && (
+          <PromptInputHeader className="p-0">
+            <AttachmentList files={files} />
+          </PromptInputHeader>
+        )}
         <PromptInputBody>
           <PromptInputTextarea
             placeholder={disabledReason ?? placeholder}
             title={disabledReason ?? undefined}
             disabled={disabledReason !== null}
-            onPaste={textOnlyPaste}
+            onPaste={files?.onPaste ?? textOnlyPaste}
             onChange={(e) => draft.change(e.currentTarget.value)}
             // One line when empty, growing with the text. The footer's row
             // already spaces the last line from the button; the sides line
@@ -93,6 +119,7 @@ export function SessionPrompt({
         </PromptInputBody>
         <PromptInputFooter>
           <PromptInputTools className="min-w-0 flex-wrap">
+            {files && <AttachMenu files={files} disabledReason={disabledReason} />}
             {tools}
             {context}
           </PromptInputTools>
@@ -109,6 +136,9 @@ export function SessionPrompt({
           </div>
         </PromptInputFooter>
       </PromptInput>
+      {files?.dragging && <DropHint />}
+      {files?.hidden}
+      </div>
     </PromptInputProvider>
   )
 }

@@ -215,7 +215,7 @@ const getHighlighter = (
 };
 
 // Create raw tokens for immediate display while highlighting loads
-const createRawTokens = (code: string): TokenizedCode => ({
+export const createRawTokens = (code: string): TokenizedCode => ({
   bg: "transparent",
   fg: "inherit",
   tokens: code.split("\n").map((line) =>
@@ -229,6 +229,31 @@ const createRawTokens = (code: string): TokenizedCode => ({
         ]
   ),
 });
+
+/**
+ * Highlights code without the token cache: for content that is large or
+ * that only its full text tells apart (a Library file's preview), which
+ * the cache's key (length and both ends) would confuse and keep forever.
+ * Only the highlighter for the language is shared.
+ */
+export const highlightUncached = async (
+  code: string,
+  language: BundledLanguage
+): Promise<TokenizedCode> => {
+  const highlighter = await getHighlighter(language);
+  const langToUse = highlighter.getLoadedLanguages().includes(language)
+    ? language
+    : "text";
+  const result = highlighter.codeToTokens(code, {
+    lang: langToUse,
+    themes: { dark: "github-dark", light: "github-light" },
+  });
+  return {
+    bg: result.bg ?? "transparent",
+    fg: result.fg ?? "inherit",
+    tokens: result.tokens,
+  };
+};
 
 // Synchronous highlight with callback for async results
 export const highlightCode = (

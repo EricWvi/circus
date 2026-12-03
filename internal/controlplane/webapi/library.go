@@ -52,16 +52,18 @@ type LibraryConfig struct {
 // Library owns the upload slots, the object lock registry and the transfer
 // handlers for one control plane.
 type Library struct {
-	cfg           LibraryConfig
-	keys          libraryKeyLocks
-	uploads       ledgerSlots
-	downloads     ledgerSlots
-	manifests     ledgerSlots
-	disk          libraryDisk
-	pinsMu        sync.Mutex
-	pins          map[store.LibraryObjectKey]int
-	uploadStall   time.Duration
-	downloadStall time.Duration
+	cfg             LibraryConfig
+	keys            libraryKeyLocks
+	uploads         ledgerSlots
+	downloads       ledgerSlots
+	manifests       ledgerSlots
+	disk            libraryDisk
+	deviceLibrary   DeviceLibrary
+	failedTransfers sync.Map // transfer ID to store.LibraryLinkUpload
+	pinsMu          sync.Mutex
+	pins            map[store.LibraryObjectKey]int
+	uploadStall     time.Duration
+	downloadStall   time.Duration
 }
 
 func NewLibrary(cfg LibraryConfig) *Library {
@@ -100,7 +102,7 @@ func (l *Library) Register(mux *http.ServeMux, webAuth *auth.WebService) {
 		})
 	}
 	download := func(handler http.HandlerFunc) http.Handler {
-		return webAuth.RequireWeb(withStreamWriter(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		return withStreamWriter(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			u, _ := auth.WebUser(r.Context())
 			if !l.downloads.take(u.ID) {
 				l.httpError(w, r, errLibraryDownloadLimit)
@@ -112,13 +114,17 @@ func (l *Library) Register(mux *http.ServeMux, webAuth *auth.WebService) {
 				return
 			}
 			handler.ServeHTTP(w, r)
-		}), l.downloadStall))
+		}), l.downloadStall)
 	}
 	mux.Handle("PUT /v1/library/files", upload(l.putFile))
 	mux.Handle("PUT /v1/library/uploads/{upload}/files", upload(l.putUploadFile))
-	mux.Handle("GET /v1/library/items/{item}", download(l.downloadFile))
-	mux.Handle("GET /v1/library/items/{item}/files", download(l.downloadFolderFile))
-	mux.Handle("GET /v1/library/items/{item}/zip", download(l.downloadZip))
+	mux.Handle("GET /v1/library/items/{item}", webAuth.RequireWeb(download(l.downloadFile)))
+	mux.Handle("GET /v1/library/items/{item}/files", webAuth.RequireWeb(download(l.downloadFolderFile)))
+	mux.Handle("GET /v1/library/items/{item}/zip", webAuth.RequireWeb(download(l.downloadZip)))
+	// Browser auth sets no-store on admission. Apply the preview headers
+	// again after auth so both admitted requests and early refusals have them.
+	preview := webAuth.RequireWeb(previewHeaders(download(l.previewFile)))
+	mux.Handle("GET /v1/library/items/{item}/preview", previewHeaders(preview))
 }
 
 // libraryRPC authenticates and admits the request before Connect reads or
@@ -137,7 +143,7 @@ func (l *Library) libraryRPC(next http.Handler, webAuth *auth.WebService, limit 
 			refuse(errs, w, r, err)
 			return
 		}
-		u, _ := auth.WebUser(ctx)
+		u, _ := user(ctx)
 		if manifest {
 			taken, userFull := l.manifests.tryTake(u.ID)
 			if !taken {
@@ -205,7 +211,7 @@ func libraryProtoItem(item store.LibraryItem) *pb.LibraryItem {
 		kind = pb.LibraryItem_KIND_FOLDER
 	}
 	return &pb.LibraryItem{ItemId: item.ID, Name: item.Name, Kind: kind, SizeBytes: item.Size,
-		FileCount: uint32(item.FileCount), CreatedAtUnixMs: item.CreatedAt}
+		FileCount: uint32(item.FileCount), CreatedAtUnixMs: item.CreatedAt, SourceSessionId: item.SourceSessionID}
 }
 
 func libraryID(prefix string) (string, error) {
@@ -323,16 +329,9 @@ func (l *Library) ListFolderEntries(ctx context.Context, req *connect.Request[pb
 	if err != nil {
 		return nil, err
 	}
-	var after string
-	if token := req.Msg.GetPageToken(); token != "" {
-		if len(token) > base64.RawURLEncoding.EncodedLen(store.MaxLibraryNameBytes) {
-			return nil, invalidField("page_token", "invalid page token")
-		}
-		raw, err := base64.RawURLEncoding.DecodeString(token)
-		if err != nil || store.CheckLibraryName(string(raw)) != nil {
-			return nil, invalidField("page_token", "invalid page token")
-		}
-		after = string(raw)
+	after, err := libraryFolderCursor(req.Msg.GetPageToken())
+	if err != nil {
+		return nil, err
 	}
 	entries, err := l.cfg.Store.ListLibraryEntries(ctx, u.ID, id, directory, after, limit+1)
 	if err != nil {
@@ -340,14 +339,36 @@ func (l *Library) ListFolderEntries(ctx context.Context, req *connect.Request[pb
 	}
 	out := &pb.ListFolderEntriesResponse{}
 	for _, entry := range entries[:min(limit, len(entries))] {
-		name := entry.Path[strings.LastIndexByte(entry.Path, '/')+1:]
-		out.Entries = append(out.Entries, &pb.FolderEntry{Name: name, Path: entry.Path, Directory: entry.Directory,
-			SizeBytes: entry.Size, FileCount: uint32(entry.FileCount)})
+		out.Entries = append(out.Entries, libraryProtoEntry(entry))
 	}
 	if len(entries) > limit {
-		out.NextPageToken = base64.RawURLEncoding.EncodeToString([]byte(out.Entries[limit-1].Name))
+		out.NextPageToken = encodeLibraryFolderCursor(out.Entries[limit-1].Name)
 	}
 	return connect.NewResponse(out), nil
+}
+
+func libraryFolderCursor(token string) (string, error) {
+	if token == "" {
+		return "", nil
+	}
+	if len(token) > base64.RawURLEncoding.EncodedLen(store.MaxLibraryNameBytes) {
+		return "", invalidField("page_token", "invalid page token")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil || store.CheckLibraryName(string(raw)) != nil {
+		return "", invalidField("page_token", "invalid page token")
+	}
+	return string(raw), nil
+}
+
+func encodeLibraryFolderCursor(name string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(name))
+}
+
+func libraryProtoEntry(entry store.LibraryEntry) *pb.FolderEntry {
+	name := entry.Path[strings.LastIndexByte(entry.Path, '/')+1:]
+	return &pb.FolderEntry{Name: name, Path: entry.Path, Directory: entry.Directory,
+		SizeBytes: entry.Size, FileCount: uint32(entry.FileCount), Sha256: entry.SHA256}
 }
 
 func (l *Library) RenameLibraryItem(ctx context.Context, req *connect.Request[pb.RenameLibraryItemRequest]) (*connect.Response[pb.RenameLibraryItemResponse], error) {

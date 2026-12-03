@@ -9,7 +9,7 @@ import { check, groups, listTests, matrixRuns, problems, runPattern } from "./e2
 const run = promisify(execFile);
 const linux = process.platform === "linux";
 
-test("every e2e test of the nightly build is in exactly one group, and the nightly runs every group three times", { skip: !linux && "Linux only" }, async () => {
+test("every e2e test is in exactly one group, and the nightly matrix matches the script", { skip: !linux && "Linux only" }, async () => {
   assert.deepEqual(await check(process.cwd()), []);
 });
 
@@ -96,10 +96,17 @@ test("reports a test in no group or in several, unknown names, empty groups and 
     ["group three lists TestGone, which is not a top-level test of tests/e2e"]);
   assert.deepEqual(problems(tests, { ...ok, three: [] }, runs([["one", 3], ["two", 3], ["three", 3]])), ["group three has no tests"]);
   assert.deepEqual(problems(["TestÉtage", "Example"], { one: ["TestÉtage", "Example"] }, runs([["one", 3]])), []);
-  assert.deepEqual(problems(tests, ok, runs([["one", 3]])), ["the e2e-race matrix runs group two 0 times, want 3"]);
   assert.deepEqual(problems(tests, ok, runs([["one", 1], ["two", 3]])), ["the e2e-race matrix runs group one 1 times, want 3"]);
-  assert.deepEqual(problems(tests, ok, runs([["one", 3], ["two", 3], ["four", 3]])), ["the e2e-race matrix runs four, which is no group"]);
   assert.deepEqual(problems(tests, ok, { problems: ["bad matrix"] }), ["bad matrix"]);
+});
+
+test("rejects missing, extra and reordered workflow groups", () => {
+  const definitions = { one: ["TestA"], two: ["TestB"] };
+  for (const list of ["one", "one, two, extra", "two, one"]) {
+    const matrix = matrixRuns(nightly([`        group: [${list}]`, "        run: [1, 2, 3]"]));
+    assert.deepEqual(problems(["TestA", "TestB"], definitions, matrix),
+      [`the e2e-race matrix group list is [${list}], want [one, two]`]);
+  }
 });
 
 test("prints a group's pattern, and refuses an unknown group", async () => {

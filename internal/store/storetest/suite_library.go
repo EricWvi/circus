@@ -19,6 +19,20 @@ func libraryTestObject(user string, content string) store.LibraryObject {
 	}
 }
 
+func testLibrarySessionLease(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	f := seed(t, s)
+	ctx := t.Context()
+	const sessionID = "source"
+	createSession(t, s, f, sessionID)
+	fence := acquire(t, s, sessionID, f.worker.ID, "boot", t0)
+	must(t, s.CheckLibraryLinkFence(ctx, at(fence, t0+ttl-1), f.user.ID))
+	mustIs(t, s.CheckLibraryLinkFence(ctx, at(fence, t0+ttl), f.user.ID), store.ErrFenced)
+	mustIs(t, s.CheckLibraryLinkFence(ctx, fence, "other-user"), store.ErrFenced)
+	must(t, s.MarkSessionDeleting(ctx, sessionID, t0+1))
+	mustIs(t, s.CheckLibraryLinkFence(ctx, at(fence, t0+1), f.user.ID), store.ErrDeleting)
+}
+
 func testLibraryMetadata(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
@@ -69,7 +83,7 @@ func testLibraryMetadata(t *testing.T, b Backend) {
 	mustEqual(t, "first root page", entries, []store.LibraryEntry{{Path: "a", Size: 4, FileCount: 2, Directory: true}})
 	entries, err = s.ListLibraryEntries(ctx, user, item.ID, "", "a", 3)
 	must(t, err)
-	mustEqual(t, "sibling after directory", entries, []store.LibraryEntry{{Path: "a!", Size: 2, FileCount: 1}, {Path: "zero", FileCount: 1}})
+	mustEqual(t, "sibling after directory", entries, []store.LibraryEntry{{Path: "a!", SHA256: a.SHA256, Size: 2, FileCount: 1}, {Path: "zero", SHA256: zero.SHA256, FileCount: 1}})
 	entries, err = s.ListLibraryEntries(ctx, user, item.ID, "a", "x", 3)
 	must(t, err)
 	mustEqual(t, "nested page sorted within prefix", entries, []store.LibraryEntry{{Path: "a/y", Size: 2, FileCount: 1, Directory: true}})

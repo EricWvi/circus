@@ -703,6 +703,22 @@ type hint struct {
 // ID returns the connection's opaque id (it never appears on the wire).
 func (c *Conn) ID() string { return c.id }
 
+// BoundLeaseContext ends when this exact lease is no longer bound to c.
+// The storage fence is still authoritative for admission and writes.
+func (c *Conn) BoundLeaseContext(sessionID string, epoch uint64) context.Context {
+	s := c.s
+	s.mu.Lock()
+	defer s.unlock()
+	e := s.entries[sessionID]
+	if e == nil || e.bound != c || uint64(e.holder.epoch) != epoch {
+		return nil
+	}
+	if e.boundCtx == nil {
+		e.boundCtx, e.endBound = context.WithCancel(context.Background())
+	}
+	return e.boundCtx
+}
+
 // Close unregisters the connection. Leases bound to it stay in the store
 // and expire unless the worker resumes them on a new connection; Offers
 // made to it go to another connection. When it was the last connection of

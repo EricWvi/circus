@@ -6,6 +6,7 @@ import (
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/controlplane/calls"
+	"github.com/EricWvi/circus/internal/wire"
 )
 
 // Subscription is the push side of a router subscription.
@@ -87,3 +88,9 @@ func SetAfterWelcome(h *Handler, f func()) { h.afterWelcome = f }
 func SetUpdateFailed(h *Handler, f func(ctx context.Context, workerID string, u *circusv1.UpdateFailed) error) {
 	h.cfg.UpdateFailed = f
 }
+
+// SetLibraryQueued observes replies as they enter the wire queue.
+func SetLibraryQueued(h *Handler, f func(*circusv1.WorkerDownlink)) { h.libraryQueued = f }
+
+// WireBudget returns the budget shared by the handler's links.
+func WireBudget(h *Handler) *wire.Budget { return h.cfg.Wire.Budget }

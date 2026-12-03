@@ -243,6 +243,11 @@ type LibraryItem struct {
 	// 1 for a file; the number of files in a folder.
 	FileCount       uint32 `protobuf:"varint,5,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`
 	CreatedAtUnixMs int64  `protobuf:"varint,6,opt,name=created_at_unix_ms,json=createdAtUnixMs,proto3" json:"created_at_unix_ms,omitempty"`
+	// The session whose agent uploaded the item (library_upload, through
+	// LibraryTransferRequest.CommitUpload on its device's link);
+	// empty for the user's own uploads. Kept when the session is
+	// deleted.
+	SourceSessionId string `protobuf:"bytes,7,opt,name=source_session_id,json=sourceSessionId,proto3" json:"source_session_id,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -317,6 +322,13 @@ func (x *LibraryItem) GetCreatedAtUnixMs() int64 {
 		return x.CreatedAtUnixMs
 	}
 	return 0
+}
+
+func (x *LibraryItem) GetSourceSessionId() string {
+	if x != nil {
+		return x.SourceSessionId
+	}
+	return ""
 }
 
 type ListLibraryItemsRequest struct {
@@ -595,7 +607,9 @@ type FolderEntry struct {
 	// A file's size; for a directory, the sum of the files below it.
 	SizeBytes int64 `protobuf:"varint,4,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
 	// 1 for a file; for a directory, the number of files below it.
-	FileCount     uint32 `protobuf:"varint,5,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`
+	FileCount uint32 `protobuf:"varint,5,opt,name=file_count,json=fileCount,proto3" json:"file_count,omitempty"`
+	// A file's lowercase hex SHA-256; empty for a directory.
+	Sha256        string `protobuf:"bytes,6,opt,name=sha256,proto3" json:"sha256,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -663,6 +677,13 @@ func (x *FolderEntry) GetFileCount() uint32 {
 		return x.FileCount
 	}
 	return 0
+}
+
+func (x *FolderEntry) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
 }
 
 type ListFolderEntriesResponse struct {
@@ -1428,7 +1449,7 @@ const file_circus_v1_library_proto_rawDesc = "" +
 	"\n" +
 	"file_bytes\x18\x02 \x01(\x03R\tfileBytes\x12#\n" +
 	"\rsession_bytes\x18\x03 \x01(\x03R\fsessionBytes\x12!\n" +
-	"\fupload_bytes\x18\x04 \x01(\x03R\vuploadBytes\"\x94\x02\n" +
+	"\fupload_bytes\x18\x04 \x01(\x03R\vuploadBytes\"\xc0\x02\n" +
 	"\vLibraryItem\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12/\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1b.circus.v1.LibraryItem.KindR\x04kind\x12\x12\n" +
@@ -1437,7 +1458,8 @@ const file_circus_v1_library_proto_rawDesc = "" +
 	"size_bytes\x18\x04 \x01(\x03R\tsizeBytes\x12\x1d\n" +
 	"\n" +
 	"file_count\x18\x05 \x01(\rR\tfileCount\x12+\n" +
-	"\x12created_at_unix_ms\x18\x06 \x01(\x03R\x0fcreatedAtUnixMs\"<\n" +
+	"\x12created_at_unix_ms\x18\x06 \x01(\x03R\x0fcreatedAtUnixMs\x12*\n" +
+	"\x11source_session_id\x18\a \x01(\tR\x0fsourceSessionId\"<\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tKIND_FILE\x10\x01\x12\x0f\n" +
@@ -1458,7 +1480,7 @@ const file_circus_v1_library_proto_rawDesc = "" +
 	"\tdirectory\x18\x02 \x01(\tR\tdirectory\x12\x1b\n" +
 	"\tpage_size\x18\x03 \x01(\rR\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x04 \x01(\tR\tpageToken\"\x91\x01\n" +
+	"page_token\x18\x04 \x01(\tR\tpageToken\"\xa9\x01\n" +
 	"\vFolderEntry\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1c\n" +
@@ -1466,7 +1488,8 @@ const file_circus_v1_library_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x04 \x01(\x03R\tsizeBytes\x12\x1d\n" +
 	"\n" +
-	"file_count\x18\x05 \x01(\rR\tfileCount\"u\n" +
+	"file_count\x18\x05 \x01(\rR\tfileCount\x12\x16\n" +
+	"\x06sha256\x18\x06 \x01(\tR\x06sha256\"u\n" +
 	"\x19ListFolderEntriesResponse\x120\n" +
 	"\aentries\x18\x01 \x03(\v2\x16.circus.v1.FolderEntryR\aentries\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"G\n" +

@@ -226,6 +226,18 @@ These words in a message play what the session's storage does:
   run the session is full, until another session's turn ends or a session
   is deleted.
 
+These words play the agent's Library tools:
+
+- `library links`: a reply that links Library files as the agent does
+  (`circus://library/...`): a file, an image, an SVG, a file of a folder,
+  a folder, an item deleted since and a circus link that isn't the
+  Library's (shown as text);
+- `library upload`: the agent asks to upload a report from the session's
+  `.circus/local/` to the Library (the `mcp__circus__library_upload`
+  approval card); approved, the item is created for the session (its row
+  on `/library` names the session) and the reply links it; denied, the
+  turn stays as it ended.
+
 After every reply the mock reports the context as the worker does
 (`KIND_CONTEXT`): live after each response and recorded at the turn's end,
 growing from about 15k tokens of a 1,000,000-token window, with auto
@@ -285,10 +297,12 @@ footnotes) and `Large body` (about 250 KiB with some 25,000 references).
 
 The Library (`/library`) lives in the tab's memory too
 (`src/api/mock/library.ts`), rebuilt on every page load, and only in this
-tab. The demo owner starts with six files and two folders:
+tab. The demo owner starts with ten files and two folders:
 `project-archive` holds 301 files in nested directories (`docs/design/diagrams`,
 `src/components/ui`, 150 icons under `assets/icons`, which page), and
-`design-mockups` six. The usage counts the items, the transcripts of the
+`design-mockups` six. `thumbnail.py` was uploaded by the agent of
+`Migrate thumbnailer to libvips` and `benchmarks.csv` by a session deleted
+since, which the item list says. The usage counts the items, the transcripts of the
 user's sessions (a size each session stands for, plus what it records here;
 the read-only one is at its 256 MiB cap) and the folder uploads not yet
 committed, against a 20 GiB quota. Uploads take fake time, about 6 MiB a
@@ -310,6 +324,19 @@ folder file's path) play a failure:
 - `diskfull`: refused as the server's disk being full, every time;
 - `overloaded`: refused once as the server being busy (503); Retry then
   succeeds.
+
+Previews (the session page's right panel) are typed from the content as
+the server types them (`src/api/mock/library-content.ts`): an uploaded file
+keeps what was sent; a demo file's content is made up from its name.
+`notes.md` is Markdown with raw HTML (a script, an image with `onerror`)
+and an external image, none of which may run or load; `build.log` is over
+1 MiB, so its preview is cut; `screenshot 2026-11-30.png` and the
+archive's PNGs are a small picture; `logo.svg` (and the archive's
+`docs/design/diagrams/overview.svg`) is an SVG with a script, an `onload`
+handler, a `foreignObject` and external loads, which must show only as a
+picture; `thumbnail.py`, `.ts` and `.json` files are code;
+`quarterly-report.pdf`, the `.gz`, `.parquet`, `.fig` and font files have
+no preview (415).
 
 `?mock=storagehigh` fills the demo owner's storage past 80 % and
 `?mock=storagefull` past the quota, each with a `vm-backups` folder of large

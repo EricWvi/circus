@@ -6,6 +6,8 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
 import type { CallQuery, CallStatus, CancelCall, DeviceCall, DeviceResult, JobEvent } from "./device_pb.js";
 import { file_circus_v1_device } from "./device_pb.js";
+import type { CreateFolderUploadRequest_File, LibraryItem, LibraryItem_Kind, ListFolderEntriesResponse } from "./library_pb.js";
+import { file_circus_v1_library } from "./library_pb.js";
 import type { Fragment, GoAway, Heartbeat, Hello, Reject, UpdateFailed, UpdateMachine, Welcome } from "./link_pb.js";
 import { file_circus_v1_link } from "./link_pb.js";
 import type { Message } from "@bufbuild/protobuf";
@@ -14,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/daemon_link.proto.
  */
 export const file_circus_v1_daemon_link: GenFile = /*@__PURE__*/
-  fileDesc("ChtjaXJjdXMvdjEvZGFlbW9uX2xpbmsucHJvdG8SCWNpcmN1cy52MSLaAwoMRGFlbW9uVXBsaW5rEiEKBWhlbGxvGAEgASgLMhAuY2lyY3VzLnYxLkhlbGxvSAASKQoJaGVhcnRiZWF0GAIgASgLMhQuY2lyY3VzLnYxLkhlYXJ0YmVhdEgAEicKCGZyYWdtZW50GAMgASgLMhMuY2lyY3VzLnYxLkZyYWdtZW50SAASJgoIY2FsbF9hY2sYCiABKAsyEi5jaXJjdXMudjEuQ2FsbEFja0gAEikKBnJlc3VsdBgLIAEoCzIXLmNpcmN1cy52MS5EZXZpY2VSZXN1bHRIABIsCgtjYWxsX3N0YXR1cxgMIAEoCzIVLmNpcmN1cy52MS5DYWxsU3RhdHVzSAASKAoJam9iX2V2ZW50GA0gASgLMhMuY2lyY3VzLnYxLkpvYkV2ZW50SAASLgoMam9iX3NuYXBzaG90GA4gASgLMhYuY2lyY3VzLnYxLkpvYlNuYXBzaG90SAASOwoTZGV2aWNlX3F1ZXJ5X3Jlc3VsdBgPIAEoCzIcLmNpcmN1cy52MS5EZXZpY2VRdWVyeVJlc3VsdEgAEjAKDXVwZGF0ZV9mYWlsZWQYECABKAsyFy5jaXJjdXMudjEuVXBkYXRlRmFpbGVkSABCCQoHcGF5bG9hZCK0BAoORGFlbW9uRG93bmxpbmsSJQoHd2VsY29tZRgBIAEoCzISLmNpcmN1cy52MS5XZWxjb21lSAASIwoGcmVqZWN0GAIgASgLMhEuY2lyY3VzLnYxLlJlamVjdEgAEikKCWhlYXJ0YmVhdBgDIAEoCzIULmNpcmN1cy52MS5IZWFydGJlYXRIABInCghmcmFnbWVudBgEIAEoCzITLmNpcmN1cy52MS5GcmFnbWVudEgAEiQKB2dvX2F3YXkYBSABKAsyES5jaXJjdXMudjEuR29Bd2F5SAASMAoNZGlzcGF0Y2hfY2FsbBgKIAEoCzIXLmNpcmN1cy52MS5EaXNwYXRjaENhbGxIABIsCgtjYW5jZWxfY2FsbBgLIAEoCzIVLmNpcmN1cy52MS5DYW5jZWxDYWxsSAASKgoKY2FsbF9xdWVyeRgMIAEoCzIULmNpcmN1cy52MS5DYWxsUXVlcnlIABIoCglsaXN0X2pvYnMYDSABKAsyEy5jaXJjdXMudjEuTGlzdEpvYnNIABI3ChFzdG9wX3Nlc3Npb25fam9icxgOIAEoCzIaLmNpcmN1cy52MS5TdG9wU2Vzc2lvbkpvYnNIABIuCgxkZXZpY2VfcXVlcnkYDyABKAsyFi5jaXJjdXMudjEuRGV2aWNlUXVlcnlIABIyCg51cGRhdGVfbWFjaGluZRgQIAEoCzIYLmNpcmN1cy52MS5VcGRhdGVNYWNoaW5lSABCCQoHcGF5bG9hZCJqCgxEaXNwYXRjaENhbGwSIwoEY2FsbBgBIAEoCzIVLmNpcmN1cy52MS5EZXZpY2VDYWxsEhYKDnRhcmdldF9ib290X2lkGAIgASgJEh0KFWRpc3BhdGNoZWRfYXRfdW5peF9tcxgDIAEoAyJ5CgdDYWxsQWNrEg8KB2NhbGxfaWQYASABKAkSJwoGc3RhdHVzGAIgASgLMhUuY2lyY3VzLnYxLkNhbGxTdGF0dXNIABIpCglyZWplY3Rpb24YAyABKAsyFC5jaXJjdXMudjEuUmVqZWN0aW9uSABCCQoHb3V0Y29tZSLQAQoJUmVqZWN0aW9uEicKBGNvZGUYASABKA4yGS5jaXJjdXMudjEuUmVqZWN0aW9uLkNvZGUSDwoHbWVzc2FnZRgCIAEoCSKIAQoEQ29kZRIUChBDT0RFX1VOU1BFQ0lGSUVEEAASFgoSQ09ERV9CT09UX01JU01BVENIEAESEAoMQ09ERV9JTlZBTElEEAISFgoSQ09ERV9DQUxMX01JU01BVENIEAMSEAoMQ09ERV9FWFBJUkVEEAQSFgoSQ09ERV9TSFVUVElOR19ET1dOEAUiHgoITGlzdEpvYnMSEgoKc2Vzc2lvbl9pZBgBIAEoCSJQCgtKb2JTbmFwc2hvdBILCgNzZXEYASABKAQSIQoEam9icxgCIAMoCzITLmNpcmN1cy52MS5Kb2JFdmVudBIRCgl0cnVuY2F0ZWQYAyABKAgiJQoPU3RvcFNlc3Npb25Kb2JzEhIKCnNlc3Npb25faWQYASABKAkilAEKC0RldmljZVF1ZXJ5EhIKCnJlcXVlc3RfaWQYASABKAkSNwoObGlzdF9kaXJlY3RvcnkYCiABKAsyHS5jaXJjdXMudjEuTGlzdERpcmVjdG9yeVF1ZXJ5SAASLwoKZ2l0X3JlbW90ZRgLIAEoCzIZLmNpcmN1cy52MS5HaXRSZW1vdGVRdWVyeUgAQgcKBXF1ZXJ5IswBChFEZXZpY2VRdWVyeVJlc3VsdBISCgpyZXF1ZXN0X2lkGAEgASgJEiwKBWVycm9yGAIgASgLMhsuY2lyY3VzLnYxLkRldmljZVF1ZXJ5RXJyb3JIABI4Cg5saXN0X2RpcmVjdG9yeRgKIAEoCzIeLmNpcmN1cy52MS5MaXN0RGlyZWN0b3J5UmVzdWx0SAASMAoKZ2l0X3JlbW90ZRgLIAEoCzIaLmNpcmN1cy52MS5HaXRSZW1vdGVSZXN1bHRIAEIJCgdvdXRjb21lIsABChBEZXZpY2VRdWVyeUVycm9yEi4KBGNvZGUYASABKA4yIC5jaXJjdXMudjEuRGV2aWNlUXVlcnlFcnJvci5Db2RlEg8KB21lc3NhZ2UYAiABKAkiawoEQ29kZRIUChBDT0RFX1VOU1BFQ0lGSUVEEAASEAoMQ09ERV9JTlZBTElEEAESFAoQQ09ERV9VTlNVUFBPUlRFRBACEg0KCUNPREVfQlVTWRADEhYKEkNPREVfU0hVVFRJTkdfRE9XThAEIjoKEkxpc3REaXJlY3RvcnlRdWVyeRIMCgRwYXRoGAEgASgJEhYKDmluY2x1ZGVfaGlkZGVuGAIgASgIIqoBChNMaXN0RGlyZWN0b3J5UmVzdWx0EgwKBHBhdGgYASABKAkSDgoGcGFyZW50GAIgASgJEgwKBGhvbWUYAyABKAkSKgoHZW50cmllcxgEIAMoCzIZLmNpcmN1cy52MS5EaXJlY3RvcnlFbnRyeRIRCgl0cnVuY2F0ZWQYBSABKAgSKAoFZXJyb3IYBiABKA4yGS5jaXJjdXMudjEuRGlyZWN0b3J5RXJyb3IiRwoORGlyZWN0b3J5RW50cnkSDAoEbmFtZRgBIAEoCRIWCg5naXRfcmVwb3NpdG9yeRgCIAEoCBIPCgdzeW1saW5rGAMgASgIIh4KDkdpdFJlbW90ZVF1ZXJ5EgwKBHBhdGgYASABKAkiSAoPR2l0UmVtb3RlUmVzdWx0EgsKA3VybBgBIAEoCRIoCgVlcnJvchgCIAEoDjIZLmNpcmN1cy52MS5HaXRSZW1vdGVFcnJvcirxAQoORGlyZWN0b3J5RXJyb3ISHwobRElSRUNUT1JZX0VSUk9SX1VOU1BFQ0lGSUVEEAASIAocRElSRUNUT1JZX0VSUk9SX0lOVkFMSURfUEFUSBABEh0KGURJUkVDVE9SWV9FUlJPUl9OT1RfRk9VTkQQAhIhCh1ESVJFQ1RPUllfRVJST1JfTk9UX0RJUkVDVE9SWRADEiUKIURJUkVDVE9SWV9FUlJPUl9QRVJNSVNTSU9OX0RFTklFRBAEEhsKF0RJUkVDVE9SWV9FUlJPUl9USU1FT1VUEAUSFgoSRElSRUNUT1JZX0VSUk9SX0lPEAYqmwIKDkdpdFJlbW90ZUVycm9yEiAKHEdJVF9SRU1PVEVfRVJST1JfVU5TUEVDSUZJRUQQABIhCh1HSVRfUkVNT1RFX0VSUk9SX0lOVkFMSURfUEFUSBABEh4KGkdJVF9SRU1PVEVfRVJST1JfTk9UX0ZPVU5EEAISIwofR0lUX1JFTU9URV9FUlJPUl9OT1RfUkVQT1NJVE9SWRADEh4KGkdJVF9SRU1PVEVfRVJST1JfTk9fT1JJR0lOEAQSJAogR0lUX1JFTU9URV9FUlJPUl9HSVRfVU5BVkFJTEFCTEUQBRIcChhHSVRfUkVNT1RFX0VSUk9SX1RJTUVPVVQQBhIbChdHSVRfUkVNT1RFX0VSUk9SX0ZBSUxFRBAHQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z", [file_circus_v1_device, file_circus_v1_link]);
+  fileDesc("ChtjaXJjdXMvdjEvZGFlbW9uX2xpbmsucHJvdG8SCWNpcmN1cy52MSLmBAoMRGFlbW9uVXBsaW5rEiEKBWhlbGxvGAEgASgLMhAuY2lyY3VzLnYxLkhlbGxvSAASKQoJaGVhcnRiZWF0GAIgASgLMhQuY2lyY3VzLnYxLkhlYXJ0YmVhdEgAEicKCGZyYWdtZW50GAMgASgLMhMuY2lyY3VzLnYxLkZyYWdtZW50SAASJgoIY2FsbF9hY2sYCiABKAsyEi5jaXJjdXMudjEuQ2FsbEFja0gAEikKBnJlc3VsdBgLIAEoCzIXLmNpcmN1cy52MS5EZXZpY2VSZXN1bHRIABIsCgtjYWxsX3N0YXR1cxgMIAEoCzIVLmNpcmN1cy52MS5DYWxsU3RhdHVzSAASKAoJam9iX2V2ZW50GA0gASgLMhMuY2lyY3VzLnYxLkpvYkV2ZW50SAASLgoMam9iX3NuYXBzaG90GA4gASgLMhYuY2lyY3VzLnYxLkpvYlNuYXBzaG90SAASOwoTZGV2aWNlX3F1ZXJ5X3Jlc3VsdBgPIAEoCzIcLmNpcmN1cy52MS5EZXZpY2VRdWVyeVJlc3VsdEgAEjAKDXVwZGF0ZV9mYWlsZWQYECABKAsyFy5jaXJjdXMudjEuVXBkYXRlRmFpbGVkSAASRQoYbGlicmFyeV90cmFuc2Zlcl9yZXF1ZXN0GBEgASgLMiEuY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcXVlc3RIABJDChdsaWJyYXJ5X3RyYW5zZmVyX3Jlc3VsdBgSIAEoCzIgLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXN1bHRIAEIJCgdwYXlsb2FkIvQFCg5EYWVtb25Eb3dubGluaxIlCgd3ZWxjb21lGAEgASgLMhIuY2lyY3VzLnYxLldlbGNvbWVIABIjCgZyZWplY3QYAiABKAsyES5jaXJjdXMudjEuUmVqZWN0SAASKQoJaGVhcnRiZWF0GAMgASgLMhQuY2lyY3VzLnYxLkhlYXJ0YmVhdEgAEicKCGZyYWdtZW50GAQgASgLMhMuY2lyY3VzLnYxLkZyYWdtZW50SAASJAoHZ29fYXdheRgFIAEoCzIRLmNpcmN1cy52MS5Hb0F3YXlIABIwCg1kaXNwYXRjaF9jYWxsGAogASgLMhcuY2lyY3VzLnYxLkRpc3BhdGNoQ2FsbEgAEiwKC2NhbmNlbF9jYWxsGAsgASgLMhUuY2lyY3VzLnYxLkNhbmNlbENhbGxIABIqCgpjYWxsX3F1ZXJ5GAwgASgLMhQuY2lyY3VzLnYxLkNhbGxRdWVyeUgAEigKCWxpc3Rfam9icxgNIAEoCzITLmNpcmN1cy52MS5MaXN0Sm9ic0gAEjcKEXN0b3Bfc2Vzc2lvbl9qb2JzGA4gASgLMhouY2lyY3VzLnYxLlN0b3BTZXNzaW9uSm9ic0gAEi4KDGRldmljZV9xdWVyeRgPIAEoCzIWLmNpcmN1cy52MS5EZXZpY2VRdWVyeUgAEjIKDnVwZGF0ZV9tYWNoaW5lGBAgASgLMhguY2lyY3VzLnYxLlVwZGF0ZU1hY2hpbmVIABI2ChBsaWJyYXJ5X3RyYW5zZmVyGBEgASgLMhouY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlckgAEkMKF2NhbmNlbF9saWJyYXJ5X3RyYW5zZmVyGBIgASgLMiAuY2lyY3VzLnYxLkNhbmNlbExpYnJhcnlUcmFuc2ZlckgAEkEKFmxpYnJhcnlfdHJhbnNmZXJfcmVwbHkYEyABKAsyHy5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVwbHlIAEIJCgdwYXlsb2FkImoKDERpc3BhdGNoQ2FsbBIjCgRjYWxsGAEgASgLMhUuY2lyY3VzLnYxLkRldmljZUNhbGwSFgoOdGFyZ2V0X2Jvb3RfaWQYAiABKAkSHQoVZGlzcGF0Y2hlZF9hdF91bml4X21zGAMgASgDInkKB0NhbGxBY2sSDwoHY2FsbF9pZBgBIAEoCRInCgZzdGF0dXMYAiABKAsyFS5jaXJjdXMudjEuQ2FsbFN0YXR1c0gAEikKCXJlamVjdGlvbhgDIAEoCzIULmNpcmN1cy52MS5SZWplY3Rpb25IAEIJCgdvdXRjb21lItABCglSZWplY3Rpb24SJwoEY29kZRgBIAEoDjIZLmNpcmN1cy52MS5SZWplY3Rpb24uQ29kZRIPCgdtZXNzYWdlGAIgASgJIogBCgRDb2RlEhQKEENPREVfVU5TUEVDSUZJRUQQABIWChJDT0RFX0JPT1RfTUlTTUFUQ0gQARIQCgxDT0RFX0lOVkFMSUQQAhIWChJDT0RFX0NBTExfTUlTTUFUQ0gQAxIQCgxDT0RFX0VYUElSRUQQBBIWChJDT0RFX1NIVVRUSU5HX0RPV04QBSIeCghMaXN0Sm9icxISCgpzZXNzaW9uX2lkGAEgASgJIlAKC0pvYlNuYXBzaG90EgsKA3NlcRgBIAEoBBIhCgRqb2JzGAIgAygLMhMuY2lyY3VzLnYxLkpvYkV2ZW50EhEKCXRydW5jYXRlZBgDIAEoCCIlCg9TdG9wU2Vzc2lvbkpvYnMSEgoKc2Vzc2lvbl9pZBgBIAEoCSKUAQoLRGV2aWNlUXVlcnkSEgoKcmVxdWVzdF9pZBgBIAEoCRI3Cg5saXN0X2RpcmVjdG9yeRgKIAEoCzIdLmNpcmN1cy52MS5MaXN0RGlyZWN0b3J5UXVlcnlIABIvCgpnaXRfcmVtb3RlGAsgASgLMhkuY2lyY3VzLnYxLkdpdFJlbW90ZVF1ZXJ5SABCBwoFcXVlcnkizAEKEURldmljZVF1ZXJ5UmVzdWx0EhIKCnJlcXVlc3RfaWQYASABKAkSLAoFZXJyb3IYAiABKAsyGy5jaXJjdXMudjEuRGV2aWNlUXVlcnlFcnJvckgAEjgKDmxpc3RfZGlyZWN0b3J5GAogASgLMh4uY2lyY3VzLnYxLkxpc3REaXJlY3RvcnlSZXN1bHRIABIwCgpnaXRfcmVtb3RlGAsgASgLMhouY2lyY3VzLnYxLkdpdFJlbW90ZVJlc3VsdEgAQgkKB291dGNvbWUiwAEKEERldmljZVF1ZXJ5RXJyb3ISLgoEY29kZRgBIAEoDjIgLmNpcmN1cy52MS5EZXZpY2VRdWVyeUVycm9yLkNvZGUSDwoHbWVzc2FnZRgCIAEoCSJrCgRDb2RlEhQKEENPREVfVU5TUEVDSUZJRUQQABIQCgxDT0RFX0lOVkFMSUQQARIUChBDT0RFX1VOU1VQUE9SVEVEEAISDQoJQ09ERV9CVVNZEAMSFgoSQ09ERV9TSFVUVElOR19ET1dOEAQiOgoSTGlzdERpcmVjdG9yeVF1ZXJ5EgwKBHBhdGgYASABKAkSFgoOaW5jbHVkZV9oaWRkZW4YAiABKAgiqgEKE0xpc3REaXJlY3RvcnlSZXN1bHQSDAoEcGF0aBgBIAEoCRIOCgZwYXJlbnQYAiABKAkSDAoEaG9tZRgDIAEoCRIqCgdlbnRyaWVzGAQgAygLMhkuY2lyY3VzLnYxLkRpcmVjdG9yeUVudHJ5EhEKCXRydW5jYXRlZBgFIAEoCBIoCgVlcnJvchgGIAEoDjIZLmNpcmN1cy52MS5EaXJlY3RvcnlFcnJvciJHCg5EaXJlY3RvcnlFbnRyeRIMCgRuYW1lGAEgASgJEhYKDmdpdF9yZXBvc2l0b3J5GAIgASgIEg8KB3N5bWxpbmsYAyABKAgiHgoOR2l0UmVtb3RlUXVlcnkSDAoEcGF0aBgBIAEoCSJICg9HaXRSZW1vdGVSZXN1bHQSCwoDdXJsGAEgASgJEigKBWVycm9yGAIgASgOMhkuY2lyY3VzLnYxLkdpdFJlbW90ZUVycm9yIuMDCg9MaWJyYXJ5VHJhbnNmZXISEwoLdHJhbnNmZXJfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRILCgNjd2QYAyABKAkSNwoIZG93bmxvYWQYCiABKAsyIy5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyLkRvd25sb2FkSAASLwoEc2NhbhgLIAEoCzIfLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXIuU2NhbkgAEjMKBnVwbG9hZBgMIAEoCzIhLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXIuVXBsb2FkSAASNQoHcHJlcGFyZRgNIAEoCzIiLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXIuUHJlcGFyZUgAGgkKB1ByZXBhcmUaYgoIRG93bmxvYWQSDwoHaXRlbV9pZBgBIAEoCRIpCgRraW5kGAIgASgOMhsuY2lyY3VzLnYxLkxpYnJhcnlJdGVtLktpbmQSDAoEbmFtZRgDIAEoCRIMCgRwYXRoGAQgASgJGhQKBFNjYW4SDAoEcGF0aBgBIAEoCRo5CgZVcGxvYWQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC2ZpbmdlcnByaW50GAMgASgJQgQKAm9wIiwKFUNhbmNlbExpYnJhcnlUcmFuc2ZlchITCgt0cmFuc2Zlcl9pZBgBIAEoCSKbBwoWTGlicmFyeVRyYW5zZmVyUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgEEhMKC3RyYW5zZmVyX2lkGAIgASgJEkMKC2xpc3RfZm9sZGVyGAogASgLMiwuY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcXVlc3QuTGlzdEZvbGRlckgAEkEKCnJlYWRfY2h1bmsYCyABKAsyKy5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVxdWVzdC5SZWFkQ2h1bmtIABJFCgxiZWdpbl91cGxvYWQYFCABKAsyLS5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVxdWVzdC5CZWdpblVwbG9hZEgAEkcKDWRlY2xhcmVfZmlsZXMYFSABKAsyLi5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVxdWVzdC5EZWNsYXJlRmlsZXNIABJDCgt3cml0ZV9jaHVuaxgWIAEoCzIsLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXF1ZXN0LldyaXRlQ2h1bmtIABJHCg1jb21taXRfdXBsb2FkGBcgASgLMi4uY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcXVlc3QuQ29tbWl0VXBsb2FkSAASPgoIcHJvZ3Jlc3MYHiABKAsyKi5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVxdWVzdC5Qcm9ncmVzc0gAGgoKCFByb2dyZXNzGi4KCkxpc3RGb2xkZXISDAoEcGF0aBgBIAEoCRISCgpwYWdlX3Rva2VuGAIgASgJGjkKCVJlYWRDaHVuaxIMCgRwYXRoGAEgASgJEg4KBm9mZnNldBgCIAEoAxIOCgZsZW5ndGgYAyABKA0aYQoLQmVnaW5VcGxvYWQSKQoEa2luZBgBIAEoDjIbLmNpcmN1cy52MS5MaWJyYXJ5SXRlbS5LaW5kEhIKCmZpbGVfY291bnQYAiABKA0SEwoLdG90YWxfYnl0ZXMYAyABKAMaSAoMRGVjbGFyZUZpbGVzEjgKBWZpbGVzGAEgAygLMikuY2lyY3VzLnYxLkNyZWF0ZUZvbGRlclVwbG9hZFJlcXVlc3QuRmlsZRo4CgpXcml0ZUNodW5rEgwKBHBhdGgYASABKAkSDgoGb2Zmc2V0GAIgASgDEgwKBGRhdGEYAyABKAwaDgoMQ29tbWl0VXBsb2FkQgQKAm9wIr4FChRMaWJyYXJ5VHJhbnNmZXJSZXBseRISCgpyZXF1ZXN0X2lkGAEgASgEEjwKCHJlamVjdGVkGAIgASgLMiguY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcGx5LlJlamVjdGVkSAASNgoFZW5kZWQYAyABKAsyJS5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVwbHkuRW5kZWRIABIwCgJvaxgEIAEoCzIiLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXBseS5Pa0gAEjcKB2VudHJpZXMYCiABKAsyJC5jaXJjdXMudjEuTGlzdEZvbGRlckVudHJpZXNSZXNwb25zZUgAEjYKBWNodW5rGAsgASgLMiUuY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcGx5LkNodW5rSAASJgoEaXRlbRgMIAEoCzIWLmNpcmN1cy52MS5MaWJyYXJ5SXRlbUgAGgQKAk9rGgcKBUVuZGVkGvwBCghSZWplY3RlZBI7CgRjb2RlGAEgASgOMi0uY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcGx5LlJlamVjdGVkLkNvZGUSDwoHbWVzc2FnZRgCIAEoCSKhAQoEQ29kZRIUChBDT0RFX1VOU1BFQ0lGSUVEEAASEAoMQ09ERV9JTlZBTElEEAESEgoOQ09ERV9OT1RfRk9VTkQQAhIUChBDT0RFX1VOQVZBSUxBQkxFEAMSDgoKQ09ERV9MSU1JVBAEEg4KCkNPREVfUVVPVEEQBRISCg5DT0RFX1RPT19MQVJHRRAGEhMKD0NPREVfVVNFUl9MSU1JVBAHGjkKBUNodW5rEgwKBGRhdGEYASABKAwSEgoKc2l6ZV9ieXRlcxgCIAEoAxIOCgZzaGEyNTYYAyABKAlCCAoGcmVzdWx0IuYEChVMaWJyYXJ5VHJhbnNmZXJSZXN1bHQSEwoLdHJhbnNmZXJfaWQYASABKAkSLgoFZXJyb3IYAiABKAsyHS5jaXJjdXMudjEuTGlicmFyeURldmljZUVycm9ySAASQQoKZG93bmxvYWRlZBgKIAEoCzIrLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXN1bHQuRG93bmxvYWRlZEgAEjsKB3NjYW5uZWQYCyABKAsyKC5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVzdWx0LlNjYW5uZWRIABI9Cgh1cGxvYWRlZBgMIAEoCzIpLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXN1bHQuVXBsb2FkZWRIABI9CghwcmVwYXJlZBgNIAEoCzIpLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXN1bHQuUHJlcGFyZWRIABofCghQcmVwYXJlZBITCgtkZXZpY2VfcGF0aBgBIAEoCRpJCgpEb3dubG9hZGVkEhMKC2RldmljZV9wYXRoGAEgASgJEhIKCmZpbGVfY291bnQYAiABKA0SEgoKc2l6ZV9ieXRlcxgDIAEoAxqGAQoHU2Nhbm5lZBITCgtkZXZpY2VfcGF0aBgBIAEoCRIpCgRraW5kGAIgASgOMhsuY2lyY3VzLnYxLkxpYnJhcnlJdGVtLktpbmQSEgoKZmlsZV9jb3VudBgDIAEoDRISCgpzaXplX2J5dGVzGAQgASgDEhMKC2ZpbmdlcnByaW50GAUgASgJGgoKCFVwbG9hZGVkQgkKB291dGNvbWUihQMKEkxpYnJhcnlEZXZpY2VFcnJvchIwCgRjb2RlGAEgASgOMiIuY2lyY3VzLnYxLkxpYnJhcnlEZXZpY2VFcnJvci5Db2RlEg8KB21lc3NhZ2UYAiABKAkiqwIKBENvZGUSFAoQQ09ERV9VTlNQRUNJRklFRBAAEhAKDENPREVfSU5WQUxJRBABEg0KCUNPREVfQlVTWRACEhYKEkNPREVfU0hVVFRJTkdfRE9XThADEhEKDUNPREVfQ0FOQ0VMRUQQBBIQCgxDT0RFX1JFRlVTRUQQBRISCg5DT0RFX05PVF9GT1VORBAGEhQKEENPREVfTk9UX1JFR1VMQVIQBxISCg5DT0RFX1RPT19MQVJHRRAIEhUKEUNPREVfSU5WQUxJRF9OQU1FEAkSEAoMQ09ERV9DSEFOR0VEEAoSEQoNQ09ERV9OT19TUEFDRRALEhYKEkNPREVfTkFNRV9DT05GTElDVBAMEhAKDENPREVfQ09SUlVQVBANEgsKB0NPREVfSU8QDirxAQoORGlyZWN0b3J5RXJyb3ISHwobRElSRUNUT1JZX0VSUk9SX1VOU1BFQ0lGSUVEEAASIAocRElSRUNUT1JZX0VSUk9SX0lOVkFMSURfUEFUSBABEh0KGURJUkVDVE9SWV9FUlJPUl9OT1RfRk9VTkQQAhIhCh1ESVJFQ1RPUllfRVJST1JfTk9UX0RJUkVDVE9SWRADEiUKIURJUkVDVE9SWV9FUlJPUl9QRVJNSVNTSU9OX0RFTklFRBAEEhsKF0RJUkVDVE9SWV9FUlJPUl9USU1FT1VUEAUSFgoSRElSRUNUT1JZX0VSUk9SX0lPEAYqmwIKDkdpdFJlbW90ZUVycm9yEiAKHEdJVF9SRU1PVEVfRVJST1JfVU5TUEVDSUZJRUQQABIhCh1HSVRfUkVNT1RFX0VSUk9SX0lOVkFMSURfUEFUSBABEh4KGkdJVF9SRU1PVEVfRVJST1JfTk9UX0ZPVU5EEAISIwofR0lUX1JFTU9URV9FUlJPUl9OT1RfUkVQT1NJVE9SWRADEh4KGkdJVF9SRU1PVEVfRVJST1JfTk9fT1JJR0lOEAQSJAogR0lUX1JFTU9URV9FUlJPUl9HSVRfVU5BVkFJTEFCTEUQBRIcChhHSVRfUkVNT1RFX0VSUk9SX1RJTUVPVVQQBhIbChdHSVRfUkVNT1RFX0VSUk9SX0ZBSUxFRBAHQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z", [file_circus_v1_device, file_circus_v1_library, file_circus_v1_link]);
 
 /**
  * DaemonUplink is one daemon-to-control-plane WSS binary message.
@@ -96,6 +98,22 @@ export type DaemonUplink = Message<"circus.v1.DaemonUplink"> & {
      */
     value: UpdateFailed;
     case: "updateFailed";
+  } | {
+    /**
+     * One step of a running Library download or upload (LibraryTransfer).
+     *
+     * @generated from field: circus.v1.LibraryTransferRequest library_transfer_request = 17;
+     */
+    value: LibraryTransferRequest;
+    case: "libraryTransferRequest";
+  } | {
+    /**
+     * Ends one LibraryTransfer.
+     *
+     * @generated from field: circus.v1.LibraryTransferResult library_transfer_result = 18;
+     */
+    value: LibraryTransferResult;
+    case: "libraryTransferResult";
   } | { case: undefined; value?: undefined };
 };
 
@@ -113,6 +131,8 @@ export const DaemonUplinkSchema: GenMessage<DaemonUplink> = /*@__PURE__*/
  * including resends. ListJobs and StopSessionJobs are barriers behind every
  * earlier DispatchCall, including queued and partially written dispatches.
  * Only heartbeats, GoAway and acknowledgements receive urgent control priority.
+ * Library transfer messages have their own ordering key per transfer and
+ * yield to other business messages (see LibraryTransfer).
  * Unrelated small business messages may bypass large ones with different keys;
  * no business message bypasses a barrier. Fragmented controls obey in-flight caps.
  *
@@ -196,6 +216,28 @@ export type DaemonDownlink = Message<"circus.v1.DaemonDownlink"> & {
      */
     value: UpdateMachine;
     case: "updateMachine";
+  } | {
+    /**
+     * Library content to or from the device for a session's tool call.
+     *
+     * @generated from field: circus.v1.LibraryTransfer library_transfer = 17;
+     */
+    value: LibraryTransfer;
+    case: "libraryTransfer";
+  } | {
+    /**
+     * @generated from field: circus.v1.CancelLibraryTransfer cancel_library_transfer = 18;
+     */
+    value: CancelLibraryTransfer;
+    case: "cancelLibraryTransfer";
+  } | {
+    /**
+     * Answers one LibraryTransferRequest.
+     *
+     * @generated from field: circus.v1.LibraryTransferReply library_transfer_reply = 19;
+     */
+    value: LibraryTransferReply;
+    case: "libraryTransferReply";
   } | { case: undefined; value?: undefined };
 };
 
@@ -771,6 +813,1071 @@ export type GitRemoteResult = Message<"circus.v1.GitRemoteResult"> & {
  */
 export const GitRemoteResultSchema: GenMessage<GitRemoteResult> = /*@__PURE__*/
   messageDesc(file_circus_v1_daemon_link, 15);
+
+/**
+ * LibraryTransfer asks the daemon to move Library content between the
+ * control plane and the device for one session's Library tool call
+ * (WorkerUplink LibraryRequest's transfer operations, worker_link.proto).
+ * Like DeviceQuery it is not persisted, deduplicated, fenced to a boot or
+ * resent, has no ordering relative to calls, ListJobs or StopSessionJobs
+ * and is never a barrier; if the link closes, both sides abandon every
+ * transfer of that link (the daemon removes its temporary files; nothing
+ * resumes on reconnect).
+ *
+ * The daemon answers every LibraryTransfer it receives with exactly one
+ * LibraryTransferResult with the same transfer_id, including orders it
+ * cannot parse or run. While a download or upload runs, the daemon drives
+ * it: it sends LibraryTransferRequests and the control plane answers each
+ * with one LibraryTransferReply. Checks (Scan, Prepare) send only
+ * Progress.
+ *
+ * Flow control (the same rules as the worker link's Library traffic):
+ *   - Every LibraryTransfer, LibraryTransferRequest, LibraryTransferReply
+ *     and LibraryTransferResult fits one frame (at most 256 KiB with its
+ *     envelope; never fragmented); content moves in chunks of at most
+ *     196608 bytes (192 KiB), one chunk per request or reply.
+ *   - The daemon keeps at most one request in flight per transfer. The
+ *     control plane serves them off the link's read loop and allows at
+ *     most 4 in flight per connection: past that it answers Rejected LIMIT
+ *     at once, and also when its receive budget for upload chunks is full
+ *     (the daemon retries after a short delay). A request's slot is freed
+ *     only once its reply has been written.
+ *   - The control plane runs at most 2 downloads or uploads and at most 4
+ *     checks (Scan, Prepare) per daemon at a time and queues the rest, one
+ *     FIFO per class, so a queued download never holds up a check; a daemon
+ *     that receives more answers BUSY.
+ *   - Library messages have their own ordering key, library/<transfer_id>,
+ *     in both directions: heartbeats, GoAway and acknowledgements keep their
+ *     control priority, other business messages are never queued behind
+ *     Library frames, and when both are pending each side's writer sends
+ *     at least 8 other frames for every Library frame. At most four Library
+ *     frames precede any other business frame, including one already being
+ *     written.
+ *   - A transfer fails on the control plane when it receives nothing for
+ *     it for 60 seconds: no request (any request counts, Progress
+ *     included) and no result. While the daemon works locally without
+ *     other requests (walking, hashing, waiting for another transfer that
+ *     writes the same copy), it sends Progress at least every 20 seconds.
+ *     The control plane then cancels it on the device.
+ *
+ * @generated from message circus.v1.LibraryTransfer
+ */
+export type LibraryTransfer = Message<"circus.v1.LibraryTransfer"> & {
+  /**
+   * Required: 1-128 bytes, charset [A-Za-z0-9_-]; unique among the link's
+   * outstanding transfers.
+   *
+   * @generated from field: string transfer_id = 1;
+   */
+  transferId: string;
+
+  /**
+   * The session whose Library tool call this is; 1-128 bytes, charset
+   * [A-Za-z0-9_-]. Diagnostic for the daemon (logs).
+   *
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * The session's working directory on this device; absolute, at most
+   * 4 KiB.
+   *
+   * @generated from field: string cwd = 3;
+   */
+  cwd: string;
+
+  /**
+   * @generated from oneof circus.v1.LibraryTransfer.op
+   */
+  op: {
+    /**
+     * @generated from field: circus.v1.LibraryTransfer.Download download = 10;
+     */
+    value: LibraryTransfer_Download;
+    case: "download";
+  } | {
+    /**
+     * @generated from field: circus.v1.LibraryTransfer.Scan scan = 11;
+     */
+    value: LibraryTransfer_Scan;
+    case: "scan";
+  } | {
+    /**
+     * @generated from field: circus.v1.LibraryTransfer.Upload upload = 12;
+     */
+    value: LibraryTransfer_Upload;
+    case: "upload";
+  } | {
+    /**
+     * @generated from field: circus.v1.LibraryTransfer.Prepare prepare = 13;
+     */
+    value: LibraryTransfer_Prepare;
+    case: "prepare";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransfer.
+ * Use `create(LibraryTransferSchema)` to create a new message.
+ */
+export const LibraryTransferSchema: GenMessage<LibraryTransfer> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 16);
+
+/**
+ * Prepare makes .circus/ ready in cwd as the first step of Download
+ * describes, and answers Prepared. It fails only when cwd is missing
+ * (NOT_FOUND) or .circus/ cannot be made a directory (IO).
+ *
+ * @generated from message circus.v1.LibraryTransfer.Prepare
+ */
+export type LibraryTransfer_Prepare = Message<"circus.v1.LibraryTransfer.Prepare"> & {
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransfer.Prepare.
+ * Use `create(LibraryTransfer_PrepareSchema)` to create a new message.
+ */
+export const LibraryTransfer_PrepareSchema: GenMessage<LibraryTransfer_Prepare> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 16, 0);
+
+/**
+ * Download writes a read-only copy under <cwd>/.circus/library/:
+ *   - a file item: .circus/library/<item_id><ext>, where <ext> is the
+ *     extension of name (its last "." and what follows, when that is 1 to
+ *     16 bytes of [A-Za-z0-9]; else none);
+ *   - a folder item: .circus/library/<item_id>/<path of each file>; path
+ *     names the whole folder (""), one directory or one file of it, and
+ *     only that part is written.
+ * The daemon first makes .circus/ ready, best effort and never failing a
+ * download for anything but the directories it needs: .circus/ (0700)
+ * holding a .gitignore whose content is "*" (rewritten when missing or
+ * different), and the directories .circus/local/ and .circus/library/
+ * (0700). Copies are 0400, directories under .circus/library/ 0700.
+ *
+ * The daemon reads a folder's layout, with each file's size and SHA-256,
+ * with ListFolder, and content with ReadChunk (a file item's size and
+ * SHA-256 come with its first chunk). A copy already present whose
+ * size, modification and change times and inode match what the daemon
+ * recorded when it wrote it, and whose recorded SHA-256 equals the
+ * Library's, is kept without moving its content (for a folder, without
+ * any ReadChunk). Files are written to a
+ * temporary name outside every copy's tree, checked against the
+ * Library's size and SHA-256, then renamed into place. In the part of a
+ * folder being downloaded, entries the Library does not list are removed
+ * (symlinks removed, never followed). Two Library names that the device's
+ * file system treats as the same name fail NAME_CONFLICT before anything
+ * is written. Before writing, free space must exceed the bytes still to
+ * write plus a margin (NO_SPACE otherwise).
+ *
+ * @generated from message circus.v1.LibraryTransfer.Download
+ */
+export type LibraryTransfer_Download = Message<"circus.v1.LibraryTransfer.Download"> & {
+  /**
+   * @generated from field: string item_id = 1;
+   */
+  itemId: string;
+
+  /**
+   * @generated from field: circus.v1.LibraryItem.Kind kind = 2;
+   */
+  kind: LibraryItem_Kind;
+
+  /**
+   * The item's name.
+   *
+   * @generated from field: string name = 3;
+   */
+  name: string;
+
+  /**
+   * "" for the whole item; else a directory or file inside a folder item.
+   *
+   * @generated from field: string path = 4;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransfer.Download.
+ * Use `create(LibraryTransfer_DownloadSchema)` to create a new message.
+ */
+export const LibraryTransfer_DownloadSchema: GenMessage<LibraryTransfer_Download> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 16, 1);
+
+/**
+ * Scan walks path (absolute, or relative to cwd) as an upload would and
+ * reports what it holds. Only path itself and what lies below it are
+ * checked: a symlink, device, FIFO or socket there fails NOT_REGULAR
+ * (symlinks among path's ancestors are followed). The Library's limits
+ * apply (a file at most 2 GiB, a folder 1 to 10000 files, paths valid
+ * UTF-8 and at most 1024 bytes, the folder path rules of
+ * CreateFolderUploadRequest), plus at most 10000 subdirectories and
+ * 100000 directory entries walked (TOO_LARGE or INVALID_NAME otherwise).
+ * The session's own <cwd>/.circus is skipped when the walk meets it
+ * below path (uploading cwd never takes the copies or outputs along); a
+ * path at or inside it, such as an output under .circus/local/, is
+ * walked as any other. Scan only reads metadata.
+ *
+ * @generated from message circus.v1.LibraryTransfer.Scan
+ */
+export type LibraryTransfer_Scan = Message<"circus.v1.LibraryTransfer.Scan"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransfer.Scan.
+ * Use `create(LibraryTransfer_ScanSchema)` to create a new message.
+ */
+export const LibraryTransfer_ScanSchema: GenMessage<LibraryTransfer_Scan> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 16, 2);
+
+/**
+ * Upload walks path as Scan does and fails CHANGED unless the walk's
+ * fingerprint equals fingerprint; it then sends BeginUpload, DeclareFiles
+ * (folders), WriteChunk for every file in order, and CommitUpload. A file
+ * whose size or modification time changes while it is read, and any
+ * difference found by a second walk just before CommitUpload, fail
+ * CHANGED (no item is created). A CommitUpload answered LIMIT is resent
+ * only after another walk matched. A file that cannot be opened or read
+ * (permissions, I/O) fails IO naming it, not CHANGED.
+ *
+ * @generated from message circus.v1.LibraryTransfer.Upload
+ */
+export type LibraryTransfer_Upload = Message<"circus.v1.LibraryTransfer.Upload"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * The new item's name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string fingerprint = 3;
+   */
+  fingerprint: string;
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransfer.Upload.
+ * Use `create(LibraryTransfer_UploadSchema)` to create a new message.
+ */
+export const LibraryTransfer_UploadSchema: GenMessage<LibraryTransfer_Upload> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 16, 3);
+
+/**
+ * CancelLibraryTransfer stops a transfer of this link. The daemon stops
+ * sending requests for it, removes its temporary files and answers its
+ * LibraryTransferResult (CANCELED unless it had already finished). An
+ * unknown or finished transfer_id is ignored. The control plane answers
+ * Rejected ENDED to any later request of a canceled transfer.
+ *
+ * @generated from message circus.v1.CancelLibraryTransfer
+ */
+export type CancelLibraryTransfer = Message<"circus.v1.CancelLibraryTransfer"> & {
+  /**
+   * @generated from field: string transfer_id = 1;
+   */
+  transferId: string;
+};
+
+/**
+ * Describes the message circus.v1.CancelLibraryTransfer.
+ * Use `create(CancelLibraryTransferSchema)` to create a new message.
+ */
+export const CancelLibraryTransferSchema: GenMessage<CancelLibraryTransfer> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 17);
+
+/**
+ * LibraryTransferRequest is one step of a running download or upload. The
+ * item, the user and the session come from the transfer; the control plane
+ * checks each request against it: the transfer still runs on this
+ * connection (Rejected ENDED otherwise; the daemon stops it) and every
+ * path is inside the item or upload.
+ *
+ * @generated from message circus.v1.LibraryTransferRequest
+ */
+export type LibraryTransferRequest = Message<"circus.v1.LibraryTransferRequest"> & {
+  /**
+   * Nonzero; unique among the link's outstanding requests.
+   *
+   * @generated from field: uint64 request_id = 1;
+   */
+  requestId: bigint;
+
+  /**
+   * @generated from field: string transfer_id = 2;
+   */
+  transferId: string;
+
+  /**
+   * @generated from oneof circus.v1.LibraryTransferRequest.op
+   */
+  op: {
+    /**
+     * Downloads.
+     *
+     * @generated from field: circus.v1.LibraryTransferRequest.ListFolder list_folder = 10;
+     */
+    value: LibraryTransferRequest_ListFolder;
+    case: "listFolder";
+  } | {
+    /**
+     * @generated from field: circus.v1.LibraryTransferRequest.ReadChunk read_chunk = 11;
+     */
+    value: LibraryTransferRequest_ReadChunk;
+    case: "readChunk";
+  } | {
+    /**
+     * Uploads.
+     *
+     * @generated from field: circus.v1.LibraryTransferRequest.BeginUpload begin_upload = 20;
+     */
+    value: LibraryTransferRequest_BeginUpload;
+    case: "beginUpload";
+  } | {
+    /**
+     * @generated from field: circus.v1.LibraryTransferRequest.DeclareFiles declare_files = 21;
+     */
+    value: LibraryTransferRequest_DeclareFiles;
+    case: "declareFiles";
+  } | {
+    /**
+     * @generated from field: circus.v1.LibraryTransferRequest.WriteChunk write_chunk = 22;
+     */
+    value: LibraryTransferRequest_WriteChunk;
+    case: "writeChunk";
+  } | {
+    /**
+     * @generated from field: circus.v1.LibraryTransferRequest.CommitUpload commit_upload = 23;
+     */
+    value: LibraryTransferRequest_CommitUpload;
+    case: "commitUpload";
+  } | {
+    /**
+     * Any transfer, checks included.
+     *
+     * @generated from field: circus.v1.LibraryTransferRequest.Progress progress = 30;
+     */
+    value: LibraryTransferRequest_Progress;
+    case: "progress";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferRequest.
+ * Use `create(LibraryTransferRequestSchema)` to create a new message.
+ */
+export const LibraryTransferRequestSchema: GenMessage<LibraryTransferRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 18);
+
+/**
+ * Keeps the transfer alive while the daemon works locally; answered Ok.
+ * At most one per 10 seconds per transfer.
+ *
+ * @generated from message circus.v1.LibraryTransferRequest.Progress
+ */
+export type LibraryTransferRequest_Progress = Message<"circus.v1.LibraryTransferRequest.Progress"> & {
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferRequest.Progress.
+ * Use `create(LibraryTransferRequest_ProgressSchema)` to create a new message.
+ */
+export const LibraryTransferRequest_ProgressSchema: GenMessage<LibraryTransferRequest_Progress> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 18, 0);
+
+/**
+ * One directory of the folder item, as ListFolderEntries.
+ *
+ * @generated from message circus.v1.LibraryTransferRequest.ListFolder
+ */
+export type LibraryTransferRequest_ListFolder = Message<"circus.v1.LibraryTransferRequest.ListFolder"> & {
+  /**
+   * "" for the folder's top directory.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string page_token = 2;
+   */
+  pageToken: string;
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferRequest.ListFolder.
+ * Use `create(LibraryTransferRequest_ListFolderSchema)` to create a new message.
+ */
+export const LibraryTransferRequest_ListFolderSchema: GenMessage<LibraryTransferRequest_ListFolder> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 18, 1);
+
+/**
+ * Up to length bytes (1 to 196608) of the file item (path "") or of one
+ * file of the folder item, from offset; fewer past the end.
+ *
+ * @generated from message circus.v1.LibraryTransferRequest.ReadChunk
+ */
+export type LibraryTransferRequest_ReadChunk = Message<"circus.v1.LibraryTransferRequest.ReadChunk"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: int64 offset = 2;
+   */
+  offset: bigint;
+
+  /**
+   * @generated from field: uint32 length = 3;
+   */
+  length: number;
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferRequest.ReadChunk.
+ * Use `create(LibraryTransferRequest_ReadChunkSchema)` to create a new message.
+ */
+export const LibraryTransferRequest_ReadChunkSchema: GenMessage<LibraryTransferRequest_ReadChunk> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 18, 2);
+
+/**
+ * Starts the upload: kind FILE (file_count 1; its one file has path ""
+ * and size total_bytes) or kind FOLDER (file_count 1 to 10000, declared
+ * with DeclareFiles). It reserves total_bytes against the user's quota
+ * (Rejected QUOTA past it, also when the user's item count is full) and
+ * counts against the user's uncommitted uploads (Rejected USER_LIMIT
+ * past them). Once per transfer.
+ *
+ * @generated from message circus.v1.LibraryTransferRequest.BeginUpload
+ */
+export type LibraryTransferRequest_BeginUpload = Message<"circus.v1.LibraryTransferRequest.BeginUpload"> & {
+  /**
+   * @generated from field: circus.v1.LibraryItem.Kind kind = 1;
+   */
+  kind: LibraryItem_Kind;
+
+  /**
+   * @generated from field: uint32 file_count = 2;
+   */
+  fileCount: number;
+
+  /**
+   * @generated from field: int64 total_bytes = 3;
+   */
+  totalBytes: bigint;
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferRequest.BeginUpload.
+ * Use `create(LibraryTransferRequest_BeginUploadSchema)` to create a new message.
+ */
+export const LibraryTransferRequest_BeginUploadSchema: GenMessage<LibraryTransferRequest_BeginUpload> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 18, 3);
+
+/**
+ * Declares more files of a FOLDER upload, at most 1000 per request.
+ * Paths follow the folder rules (distinct, none a prefix directory of
+ * another, across every batch); more files than file_count, or sizes
+ * summing past total_bytes, is Rejected INVALID with nothing declared
+ * from the batch. A file may be written only once declared.
+ *
+ * @generated from message circus.v1.LibraryTransferRequest.DeclareFiles
+ */
+export type LibraryTransferRequest_DeclareFiles = Message<"circus.v1.LibraryTransferRequest.DeclareFiles"> & {
+  /**
+   * @generated from field: repeated circus.v1.CreateFolderUploadRequest.File files = 1;
+   */
+  files: CreateFolderUploadRequest_File[];
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferRequest.DeclareFiles.
+ * Use `create(LibraryTransferRequest_DeclareFilesSchema)` to create a new message.
+ */
+export const LibraryTransferRequest_DeclareFilesSchema: GenMessage<LibraryTransferRequest_DeclareFiles> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 18, 4);
+
+/**
+ * Appends data (1 to 196608 bytes) to one declared file at offset, which
+ * must equal the bytes already written to it (else Rejected INVALID;
+ * nothing written). Writing past the declared size is INVALID.
+ *
+ * @generated from message circus.v1.LibraryTransferRequest.WriteChunk
+ */
+export type LibraryTransferRequest_WriteChunk = Message<"circus.v1.LibraryTransferRequest.WriteChunk"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: int64 offset = 2;
+   */
+  offset: bigint;
+
+  /**
+   * @generated from field: bytes data = 3;
+   */
+  data: Uint8Array;
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferRequest.WriteChunk.
+ * Use `create(LibraryTransferRequest_WriteChunkSchema)` to create a new message.
+ */
+export const LibraryTransferRequest_WriteChunkSchema: GenMessage<LibraryTransferRequest_WriteChunk> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 18, 5);
+
+/**
+ * Creates the item once every declared file is complete (Rejected
+ * INVALID naming what is missing otherwise), with source_session_id set
+ * to the transfer's session. Repeating it returns the same item. The
+ * daemon sends it only after its second walk matched.
+ *
+ * @generated from message circus.v1.LibraryTransferRequest.CommitUpload
+ */
+export type LibraryTransferRequest_CommitUpload = Message<"circus.v1.LibraryTransferRequest.CommitUpload"> & {
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferRequest.CommitUpload.
+ * Use `create(LibraryTransferRequest_CommitUploadSchema)` to create a new message.
+ */
+export const LibraryTransferRequest_CommitUploadSchema: GenMessage<LibraryTransferRequest_CommitUpload> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 18, 6);
+
+/**
+ * @generated from message circus.v1.LibraryTransferReply
+ */
+export type LibraryTransferReply = Message<"circus.v1.LibraryTransferReply"> & {
+  /**
+   * @generated from field: uint64 request_id = 1;
+   */
+  requestId: bigint;
+
+  /**
+   * @generated from oneof circus.v1.LibraryTransferReply.result
+   */
+  result: {
+    /**
+     * @generated from field: circus.v1.LibraryTransferReply.Rejected rejected = 2;
+     */
+    value: LibraryTransferReply_Rejected;
+    case: "rejected";
+  } | {
+    /**
+     * The transfer is no longer running here (canceled, timed out, or not
+     * of this connection): the daemon stops it and answers its result.
+     *
+     * @generated from field: circus.v1.LibraryTransferReply.Ended ended = 3;
+     */
+    value: LibraryTransferReply_Ended;
+    case: "ended";
+  } | {
+    /**
+     * BeginUpload, DeclareFiles, WriteChunk, Progress.
+     *
+     * @generated from field: circus.v1.LibraryTransferReply.Ok ok = 4;
+     */
+    value: LibraryTransferReply_Ok;
+    case: "ok";
+  } | {
+    /**
+     * @generated from field: circus.v1.ListFolderEntriesResponse entries = 10;
+     */
+    value: ListFolderEntriesResponse;
+    case: "entries";
+  } | {
+    /**
+     * @generated from field: circus.v1.LibraryTransferReply.Chunk chunk = 11;
+     */
+    value: LibraryTransferReply_Chunk;
+    case: "chunk";
+  } | {
+    /**
+     * CommitUpload.
+     *
+     * @generated from field: circus.v1.LibraryItem item = 12;
+     */
+    value: LibraryItem;
+    case: "item";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferReply.
+ * Use `create(LibraryTransferReplySchema)` to create a new message.
+ */
+export const LibraryTransferReplySchema: GenMessage<LibraryTransferReply> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 19);
+
+/**
+ * @generated from message circus.v1.LibraryTransferReply.Ok
+ */
+export type LibraryTransferReply_Ok = Message<"circus.v1.LibraryTransferReply.Ok"> & {
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferReply.Ok.
+ * Use `create(LibraryTransferReply_OkSchema)` to create a new message.
+ */
+export const LibraryTransferReply_OkSchema: GenMessage<LibraryTransferReply_Ok> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 19, 0);
+
+/**
+ * @generated from message circus.v1.LibraryTransferReply.Ended
+ */
+export type LibraryTransferReply_Ended = Message<"circus.v1.LibraryTransferReply.Ended"> & {
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferReply.Ended.
+ * Use `create(LibraryTransferReply_EndedSchema)` to create a new message.
+ */
+export const LibraryTransferReply_EndedSchema: GenMessage<LibraryTransferReply_Ended> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 19, 1);
+
+/**
+ * @generated from message circus.v1.LibraryTransferReply.Rejected
+ */
+export type LibraryTransferReply_Rejected = Message<"circus.v1.LibraryTransferReply.Rejected"> & {
+  /**
+   * @generated from field: circus.v1.LibraryTransferReply.Rejected.Code code = 1;
+   */
+  code: LibraryTransferReply_Rejected_Code;
+
+  /**
+   * At most 1024 bytes, diagnostic only; may name a field or path.
+   *
+   * @generated from field: string message = 2;
+   */
+  message: string;
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferReply.Rejected.
+ * Use `create(LibraryTransferReply_RejectedSchema)` to create a new message.
+ */
+export const LibraryTransferReply_RejectedSchema: GenMessage<LibraryTransferReply_Rejected> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 19, 2);
+
+/**
+ * @generated from enum circus.v1.LibraryTransferReply.Rejected.Code
+ */
+export enum LibraryTransferReply_Rejected_Code {
+  /**
+   * @generated from enum value: CODE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: CODE_INVALID = 1;
+   */
+  INVALID = 1,
+
+  /**
+   * No such path in the item.
+   *
+   * @generated from enum value: CODE_NOT_FOUND = 2;
+   */
+  NOT_FOUND = 2,
+
+  /**
+   * Retryable: the store or object storage failed; nothing was written.
+   *
+   * @generated from enum value: CODE_UNAVAILABLE = 3;
+   */
+  UNAVAILABLE = 3,
+
+  /**
+   * Too many requests in flight on this connection, or the upload
+   * receive budget is full. Retryable after a short delay.
+   *
+   * @generated from enum value: CODE_LIMIT = 4;
+   */
+  LIMIT = 4,
+
+  /**
+   * The user's storage quota would be passed.
+   *
+   * @generated from enum value: CODE_QUOTA = 5;
+   */
+  QUOTA = 5,
+
+  /**
+   * Over a size limit (file, folder, path).
+   *
+   * @generated from enum value: CODE_TOO_LARGE = 6;
+   */
+  TOO_LARGE = 6,
+
+  /**
+   * The user already has the most uploads in progress at once. Not
+   * retried by the daemon (it ends the transfer REFUSED); the worker
+   * gets Rejected USER_LIMIT.
+   *
+   * @generated from enum value: CODE_USER_LIMIT = 7;
+   */
+  USER_LIMIT = 7,
+}
+
+/**
+ * Describes the enum circus.v1.LibraryTransferReply.Rejected.Code.
+ */
+export const LibraryTransferReply_Rejected_CodeSchema: GenEnum<LibraryTransferReply_Rejected_Code> = /*@__PURE__*/
+  enumDesc(file_circus_v1_daemon_link, 19, 2, 0);
+
+/**
+ * @generated from message circus.v1.LibraryTransferReply.Chunk
+ */
+export type LibraryTransferReply_Chunk = Message<"circus.v1.LibraryTransferReply.Chunk"> & {
+  /**
+   * @generated from field: bytes data = 1;
+   */
+  data: Uint8Array;
+
+  /**
+   * The file's whole size.
+   *
+   * @generated from field: int64 size_bytes = 2;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * Lowercase hex SHA-256 of the whole file.
+   *
+   * @generated from field: string sha256 = 3;
+   */
+  sha256: string;
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferReply.Chunk.
+ * Use `create(LibraryTransferReply_ChunkSchema)` to create a new message.
+ */
+export const LibraryTransferReply_ChunkSchema: GenMessage<LibraryTransferReply_Chunk> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 19, 3);
+
+/**
+ * LibraryTransferResult ends one LibraryTransfer.
+ *
+ * @generated from message circus.v1.LibraryTransferResult
+ */
+export type LibraryTransferResult = Message<"circus.v1.LibraryTransferResult"> & {
+  /**
+   * @generated from field: string transfer_id = 1;
+   */
+  transferId: string;
+
+  /**
+   * Exactly one outcome.
+   *
+   * @generated from oneof circus.v1.LibraryTransferResult.outcome
+   */
+  outcome: {
+    /**
+     * @generated from field: circus.v1.LibraryDeviceError error = 2;
+     */
+    value: LibraryDeviceError;
+    case: "error";
+  } | {
+    /**
+     * @generated from field: circus.v1.LibraryTransferResult.Downloaded downloaded = 10;
+     */
+    value: LibraryTransferResult_Downloaded;
+    case: "downloaded";
+  } | {
+    /**
+     * @generated from field: circus.v1.LibraryTransferResult.Scanned scanned = 11;
+     */
+    value: LibraryTransferResult_Scanned;
+    case: "scanned";
+  } | {
+    /**
+     * The upload's CommitUpload succeeded; the control plane already holds
+     * the item from its reply.
+     *
+     * @generated from field: circus.v1.LibraryTransferResult.Uploaded uploaded = 12;
+     */
+    value: LibraryTransferResult_Uploaded;
+    case: "uploaded";
+  } | {
+    /**
+     * @generated from field: circus.v1.LibraryTransferResult.Prepared prepared = 13;
+     */
+    value: LibraryTransferResult_Prepared;
+    case: "prepared";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferResult.
+ * Use `create(LibraryTransferResultSchema)` to create a new message.
+ */
+export const LibraryTransferResultSchema: GenMessage<LibraryTransferResult> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 20);
+
+/**
+ * @generated from message circus.v1.LibraryTransferResult.Prepared
+ */
+export type LibraryTransferResult_Prepared = Message<"circus.v1.LibraryTransferResult.Prepared"> & {
+  /**
+   * Absolute device path of <cwd>/.circus.
+   *
+   * @generated from field: string device_path = 1;
+   */
+  devicePath: string;
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferResult.Prepared.
+ * Use `create(LibraryTransferResult_PreparedSchema)` to create a new message.
+ */
+export const LibraryTransferResult_PreparedSchema: GenMessage<LibraryTransferResult_Prepared> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 20, 0);
+
+/**
+ * @generated from message circus.v1.LibraryTransferResult.Downloaded
+ */
+export type LibraryTransferResult_Downloaded = Message<"circus.v1.LibraryTransferResult.Downloaded"> & {
+  /**
+   * Absolute device path of the copy (a file, or the directory holding
+   * the folder's or directory's files).
+   *
+   * @generated from field: string device_path = 1;
+   */
+  devicePath: string;
+
+  /**
+   * @generated from field: uint32 file_count = 2;
+   */
+  fileCount: number;
+
+  /**
+   * @generated from field: int64 size_bytes = 3;
+   */
+  sizeBytes: bigint;
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferResult.Downloaded.
+ * Use `create(LibraryTransferResult_DownloadedSchema)` to create a new message.
+ */
+export const LibraryTransferResult_DownloadedSchema: GenMessage<LibraryTransferResult_Downloaded> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 20, 1);
+
+/**
+ * @generated from message circus.v1.LibraryTransferResult.Scanned
+ */
+export type LibraryTransferResult_Scanned = Message<"circus.v1.LibraryTransferResult.Scanned"> & {
+  /**
+   * Absolute device path walked.
+   *
+   * @generated from field: string device_path = 1;
+   */
+  devicePath: string;
+
+  /**
+   * @generated from field: circus.v1.LibraryItem.Kind kind = 2;
+   */
+  kind: LibraryItem_Kind;
+
+  /**
+   * @generated from field: uint32 file_count = 3;
+   */
+  fileCount: number;
+
+  /**
+   * @generated from field: int64 size_bytes = 4;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * Lowercase hex SHA-256 over what the walk saw: every file's relative
+   * path, size, device, inode, modification and change times, and every
+   * directory's relative path, device, inode and times. Equal walks give
+   * equal fingerprints whatever order the file system lists entries in.
+   *
+   * @generated from field: string fingerprint = 5;
+   */
+  fingerprint: string;
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferResult.Scanned.
+ * Use `create(LibraryTransferResult_ScannedSchema)` to create a new message.
+ */
+export const LibraryTransferResult_ScannedSchema: GenMessage<LibraryTransferResult_Scanned> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 20, 2);
+
+/**
+ * @generated from message circus.v1.LibraryTransferResult.Uploaded
+ */
+export type LibraryTransferResult_Uploaded = Message<"circus.v1.LibraryTransferResult.Uploaded"> & {
+};
+
+/**
+ * Describes the message circus.v1.LibraryTransferResult.Uploaded.
+ * Use `create(LibraryTransferResult_UploadedSchema)` to create a new message.
+ */
+export const LibraryTransferResult_UploadedSchema: GenMessage<LibraryTransferResult_Uploaded> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 20, 3);
+
+/**
+ * LibraryDeviceError reports why the daemon did not complete a transfer.
+ *
+ * @generated from message circus.v1.LibraryDeviceError
+ */
+export type LibraryDeviceError = Message<"circus.v1.LibraryDeviceError"> & {
+  /**
+   * @generated from field: circus.v1.LibraryDeviceError.Code code = 1;
+   */
+  code: LibraryDeviceError_Code;
+
+  /**
+   * At most 1024 bytes; shown to the model, may name a path.
+   *
+   * @generated from field: string message = 2;
+   */
+  message: string;
+};
+
+/**
+ * Describes the message circus.v1.LibraryDeviceError.
+ * Use `create(LibraryDeviceErrorSchema)` to create a new message.
+ */
+export const LibraryDeviceErrorSchema: GenMessage<LibraryDeviceError> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 21);
+
+/**
+ * @generated from enum circus.v1.LibraryDeviceError.Code
+ */
+export enum LibraryDeviceError_Code {
+  /**
+   * @generated from enum value: CODE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A malformed order, such as a missing transfer_id or an empty oneof.
+   *
+   * @generated from enum value: CODE_INVALID = 1;
+   */
+  INVALID = 1,
+
+  /**
+   * More transfers than the daemon runs at once.
+   *
+   * @generated from enum value: CODE_BUSY = 2;
+   */
+  BUSY = 2,
+
+  /**
+   * The daemon is shutting down.
+   *
+   * @generated from enum value: CODE_SHUTTING_DOWN = 3;
+   */
+  SHUTTING_DOWN = 3,
+
+  /**
+   * A CancelLibraryTransfer stopped it.
+   *
+   * @generated from enum value: CODE_CANCELED = 4;
+   */
+  CANCELED = 4,
+
+  /**
+   * The control plane answered a request with Rejected (other than a
+   * LIMIT the daemon retries) or Ended; it knows why and tells the worker
+   * itself.
+   *
+   * @generated from enum value: CODE_REFUSED = 5;
+   */
+  REFUSED = 5,
+
+  /**
+   * The working directory or the path to upload does not exist.
+   *
+   * @generated from enum value: CODE_NOT_FOUND = 6;
+   */
+  NOT_FOUND = 6,
+
+  /**
+   * A symlink, device, FIFO or socket at or below the path to upload, or
+   * the path is not a file or directory.
+   *
+   * @generated from enum value: CODE_NOT_REGULAR = 7;
+   */
+  NOT_REGULAR = 7,
+
+  /**
+   * Over a size or count limit.
+   *
+   * @generated from enum value: CODE_TOO_LARGE = 8;
+   */
+  TOO_LARGE = 8,
+
+  /**
+   * A name is not valid UTF-8 or breaks the Library's path rules.
+   *
+   * @generated from enum value: CODE_INVALID_NAME = 9;
+   */
+  INVALID_NAME = 9,
+
+  /**
+   * The content differs from the approved scan, or changed while it was
+   * read.
+   *
+   * @generated from enum value: CODE_CHANGED = 10;
+   */
+  CHANGED = 10,
+
+  /**
+   * Not enough free space on the device.
+   *
+   * @generated from enum value: CODE_NO_SPACE = 11;
+   */
+  NO_SPACE = 11,
+
+  /**
+   * Two Library names map to one name on the device's file system.
+   *
+   * @generated from enum value: CODE_NAME_CONFLICT = 12;
+   */
+  NAME_CONFLICT = 12,
+
+  /**
+   * A copy did not match the Library's size or SHA-256 after writing.
+   *
+   * @generated from enum value: CODE_CORRUPT = 13;
+   */
+  CORRUPT = 13,
+
+  /**
+   * Any other I/O error (permissions, a read-only file system, .circus
+   * not a directory); message says which.
+   *
+   * @generated from enum value: CODE_IO = 14;
+   */
+  IO = 14,
+}
+
+/**
+ * Describes the enum circus.v1.LibraryDeviceError.Code.
+ */
+export const LibraryDeviceError_CodeSchema: GenEnum<LibraryDeviceError_Code> = /*@__PURE__*/
+  enumDesc(file_circus_v1_daemon_link, 21, 0);
 
 /**
  * @generated from enum circus.v1.DirectoryError

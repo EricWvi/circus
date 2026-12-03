@@ -108,6 +108,7 @@ describe("uploading a file", () => {
       sizeBytes: 1000,
       fileCount: 1,
       createdAtUnixMs: 1764000000000,
+      sourceSessionId: "",
     })
     expect(progress).toEqual([400, 1000])
   })

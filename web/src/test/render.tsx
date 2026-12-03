@@ -15,6 +15,7 @@ import { createQueryClient, followUnauthenticated } from "@/api/query-client"
 import type { CircusClient } from "@/api/types"
 import { NoticeProvider, NoticeStrip } from "@/components/notices"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { LibraryUploadsProvider } from "@/state/library-uploads-provider"
 import { OutboxProvider } from "@/state/outbox-provider"
 
 /** Fast pacing for the mock's scripted replies. */
@@ -58,10 +59,12 @@ export async function renderWithBackend(
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <OutboxProvider>
-            <NoticeProvider>
-              <NoticeStrip />
-              {children}
-            </NoticeProvider>
+            <LibraryUploadsProvider>
+              <NoticeProvider>
+                <NoticeStrip />
+                {children}
+              </NoticeProvider>
+            </LibraryUploadsProvider>
           </OutboxProvider>
         </TooltipProvider>
       </QueryClientProvider>
