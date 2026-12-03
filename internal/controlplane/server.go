@@ -16,12 +16,14 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/EricWvi/circus/gen/go/circus/v1/circusv1connect"
 	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/controlplane/calls"
+	"github.com/EricWvi/circus/internal/controlplane/coldstorage"
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
 	"github.com/EricWvi/circus/internal/controlplane/ledgerslots"
 	"github.com/EricWvi/circus/internal/controlplane/ledgersnaps"
@@ -64,8 +66,9 @@ type Config struct {
 	Listen string
 	// DBPath is the SQLite file. The server keeps ledger repositories beside it.
 	DBPath string
-	// Storage holds uploaded Library content.
-	Storage objstore.Config
+	// Storage holds uploaded Library content and cold transcripts.
+	Storage     objstore.Config
+	ColdStorage coldstorage.Config
 	// ProviderKeyFile is the file holding the key that seals provider
 	// secrets; empty means provider.key beside DBPath. It is created, with
 	// a new random key and mode 0600, when missing. With neither set (a
@@ -124,6 +127,9 @@ type Config struct {
 }
 
 func (c Config) validate() error {
+	if c.ColdStorage.PackAfter < 0 || c.ColdStorage.ClearAfter < 0 {
+		return errors.New("cold_storage durations must not be negative")
+	}
 	if c.UserStorageQuotaBytes < 0 {
 		return errors.New("user_storage_quota_bytes must not be negative")
 	}
@@ -225,6 +231,10 @@ type Server struct {
 	library        *webapi.Library
 	libraryClose   func() error
 	libraryCleanup chan struct{}
+	cold           *coldstorage.Manager
+	coldDaily      chan struct{}
+	coldRunning    atomic.Bool
+	stopCold       context.CancelFunc
 
 	mu             sync.Mutex
 	started        bool
@@ -313,6 +323,9 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 		StorageChanged: func(userID string) { s.sessions.StorageChanged(userID) },
 	})
 	s.libraryCleanup = make(chan struct{}, 1)
+	s.coldDaily = make(chan struct{}, 1)
+	s.cold = coldstorage.New(st, s.library, cfg.ColdStorage, now, s.logger,
+		func(id string) { s.sessions.Wake(id) }, func(userID string) { s.sessions.StorageChanged(userID) })
 	var ledgerManager *ledger.Manager
 	if cfg.DBPath != "" {
 		ledgerManager, err = ledger.New(cfg.DBPath, st, now, s.logger)
@@ -497,7 +510,10 @@ func (s *Server) Start() error {
 	err = s.dialer.Start(startup)
 	if err == nil {
 		err = s.st.Tx(startup, func(ctx context.Context, tx store.Ops) error {
-			return s.ensureCleanupTimer(ctx, tx, timers.LibraryCleanup)
+			if err := s.ensureCleanupTimer(ctx, tx, timers.LibraryCleanup); err != nil {
+				return err
+			}
+			return s.seedColdStorage(ctx, tx)
 		})
 	}
 	finishStartup()
@@ -517,7 +533,17 @@ func (s *Server) Start() error {
 	bgCtx, s.stopBg = context.WithCancel(context.Background())
 	s.started = true
 	s.timersDone = make(chan struct{})
-	s.bg.Add(5)
+	coldCtx, stopCold := context.WithCancel(bgCtx)
+	s.stopCold = stopCold
+	s.bg.Add(7)
+	go func() {
+		defer s.bg.Done()
+		s.cold.RunRestores(coldCtx)
+	}()
+	go func() {
+		defer s.bg.Done()
+		s.runColdStorageDaily(coldCtx)
+	}()
 	go func() {
 		defer s.bg.Done()
 		s.runLibraryCleanup(bgCtx)
@@ -614,6 +640,9 @@ func (s *Server) shutdown(ctx context.Context) error {
 	s.mu.Unlock()
 	if !started {
 		return errors.Join(s.closeCalls(ctx), s.closeLibrary())
+	}
+	if s.stopCold != nil {
+		s.stopCold()
 	}
 	begin := time.Now()
 

@@ -24,6 +24,11 @@ storage:
 #     prefix: "production/"
 #     path_style: true
 #     credentials_file: "/run/secrets/circus-s3.json"
+# Session cold storage runs daily at 01:45 in the server's local time zone (TZ).
+cold_storage:
+  pack_after: 336h
+  clear_after: 720h
+
 # Logical bytes per user across transcripts, Library items and pending uploads.
 # Zero uses 20 GiB.
 user_storage_quota_bytes: 0

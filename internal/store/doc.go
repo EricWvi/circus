@@ -32,6 +32,15 @@
 // SessionFilter.Archived selects one archive state for Web lists. Internal
 // scans can include both. See SessionOps for the session rules.
 //
+// ColdStorageOps moves idle transcripts into reference-counted Library objects.
+// The active, packed and cleared stages control transcript availability. A
+// pack leaves subpath counters and logical charges in place. Large pack
+// deletions and restore inserts use bounded transactions with a durable
+// stage that holds worker access across batches. Clear rewrites view
+// payloads and their charges in bounded transactions, then swaps the pack
+// and transcript charges atomically. Session deletion
+// and recovery from corrupt packs release the reference.
+//
 // Identities are per machine × role: a device (daemon role) and
 // a worker are separate identities in tables of the same shape, both linked to
 // the machine they run on by MachineID, each with its own credentials, so one

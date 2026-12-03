@@ -21,6 +21,7 @@ const (
 	// EnrollTokenExpiry triggers metadata-only enrollment token cleanup.
 	EnrollTokenExpiry = "enroll_token_expiry"
 	LibraryCleanup    = "library_cleanup"
+	ColdStorage       = "cold_storage"
 	// MachineUpdate fails a machine update still running at its deadline;
 	// its subject is the update ID.
 	MachineUpdate = "machine_update"

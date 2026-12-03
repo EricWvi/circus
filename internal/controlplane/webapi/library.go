@@ -508,8 +508,15 @@ func (l *Library) ListSessionStorage(ctx context.Context, req *connect.Request[p
 	}
 	out := &pb.ListSessionStorageResponse{}
 	for _, row := range rows[:min(limit, len(rows))] {
+		stage := pb.SessionStorage_STAGE_ACTIVE
+		switch row.StorageStage {
+		case store.StoragePacked:
+			stage = pb.SessionStorage_STAGE_PACKED
+		case store.StorageCleared:
+			stage = pb.SessionStorage_STAGE_CLEARED
+		}
 		out.Sessions = append(out.Sessions, &pb.SessionStorage{SessionId: row.ID, ProjectId: row.ProjectID, Title: row.Title,
-			TranscriptBytes: row.TranscriptBytes, LastActivityAtUnixMs: row.LastActivityAt, Stage: pb.SessionStorage_STAGE_ACTIVE})
+			TranscriptBytes: row.TranscriptBytes, LastActivityAtUnixMs: row.LastActivityAt, Stage: stage})
 	}
 	if len(rows) > limit {
 		last := rows[limit-1]

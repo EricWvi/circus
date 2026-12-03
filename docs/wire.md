@@ -1683,10 +1683,17 @@ transcript bytes, original Library item sizes and active upload reservations. A 
 TakeInputs again before reporting a later or autonomous turn. At the cap a
 session with pending work queues with `STORAGE_FULL`. TakeInputs returns
 `STORAGE_FULL` without taking inputs, including during a running turn.
+
 The holder stops taking inputs, reports the running turn's end if any,
 then closes the query and releases with `REASON_RELEASED`. The scheduler
 re-evaluates the user's queued sessions when a session or Library item is deleted
 or an upload reservation is released.
+
+A session with pending work and a packed or cleared transcript queues with
+`QUEUE_REASON_RESTORING`. The control plane restores the transcript in the
+background before offering the session or granting a lease. Session reads
+and watches use the stored view. A corrupt pack puts the session in
+`BROKEN`, where accepting the transcript gap starts with empty history.
 
 #### Stopping a background task
 

@@ -542,7 +542,7 @@ export function createMockLibrary({
       const sorted = host
         .sessionsOf(host.currentUser())
         .sort((a, b) => b.transcriptBytes - a.transcriptBytes || (a.sessionId < b.sessionId ? 1 : -1))
-        .map((s): SessionStorage => ({ ...s, stage: "active" }))
+        .map((s): SessionStorage => ({ ...s, stage: mockStage(s.lastActivityAtUnixMs) }))
       const { page, nextPageToken } = pageOf(sorted, req.pageSize, req.pageToken, 100)
       return { sessions: page, nextPageToken }
     }),
@@ -579,4 +579,14 @@ export function createMockLibrary({
       })
     },
   }
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** The cold-storage stage a real control plane would show by the default thresholds. */
+function mockStage(lastActivityAtUnixMs: number): SessionStorage["stage"] {
+  const idle = Date.now() - lastActivityAtUnixMs
+  if (idle >= 30 * DAY_MS) return "cleared"
+  if (idle >= 14 * DAY_MS) return "packed"
+  return "active"
 }

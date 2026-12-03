@@ -159,7 +159,11 @@ func (s *Service) listSession(sess store.Session) *circusv1.Session {
 		LeaseProviderId:            sess.LeaseProviderID,
 	}
 	if sess.State == store.SessionQueued {
-		out.QueueReason = s.scheduler.QueueReason(sess.ID)
+		if sess.StorageStage.Cold() {
+			out.QueueReason = circusv1.QueueReason_QUEUE_REASON_RESTORING
+		} else if reason := s.scheduler.QueueReason(sess.ID); reason != circusv1.QueueReason_QUEUE_REASON_RESTORING {
+			out.QueueReason = reason
+		}
 	}
 	return out
 }
@@ -1139,6 +1143,9 @@ func (s *Service) RecoverSession(ctx context.Context, req *connect.Request[circu
 	// The session's last seq covers the gap event and a boundary the lease
 	// release may have recorded.
 	s.bus.Durable(id, uint64(max(res.Session.LastEventSeq, res.EventSeq)))
+	if res.BytesFreed > 0 {
+		s.scheduler.StorageChanged(u.ID)
+	}
 	s.waker.Wake(id, circusv1.WorkerEvent_Nudge_REASON_INPUT)
 	s.logger.LogAttrs(ctx, slog.LevelInfo, "session recovered", slog.String("session_id", id))
 	if res.Loss != nil {

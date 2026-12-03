@@ -46,6 +46,7 @@ type Scheduler interface {
 	// ProvidersChanged re-evaluates the user's queued sessions after one
 	// of the user's providers was created, changed or deleted.
 	ProvidersChanged(userID string)
+	StorageChanged(userID string)
 	// RefreshWorkerAgents applies a change of the user's wishes or
 	// provider choices for a worker's agents: the worker gets the wishes
 	// at once (AgentsWanted) and its sessions are offered or withdrawn as
@@ -60,6 +61,7 @@ type noScheduler struct{ now func() time.Time }
 func (n noScheduler) Now() time.Time                                  { return n.now() }
 func (noScheduler) QueueReason(string) circusv1.QueueReason           { return 0 }
 func (noScheduler) WorkerDisconnectedAt(string) int64                 { return 0 }
+func (noScheduler) StorageChanged(string)                             {}
 func (noScheduler) ProvidersChanged(string)                           {}
 func (noScheduler) RefreshWorkerAgents(context.Context, string) error { return nil }
 

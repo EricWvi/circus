@@ -33,6 +33,8 @@ func (s *Server) handleTimer(ctx context.Context, claim store.Timer) error {
 			return s.completeUnhandledTimer(ctx, claim, "no update manager")
 		}
 		return s.updates.HandleTimer(ctx, claim)
+	case timers.ColdStorage:
+		return s.scheduleColdStorage(ctx, claim)
 	case timers.LibraryCleanup:
 		if s.library == nil {
 			return s.completeUnhandledTimer(ctx, claim, "no Library")

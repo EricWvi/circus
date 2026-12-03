@@ -446,6 +446,7 @@ func testSessionCreate(t *testing.T, b Backend) {
 	want := s1
 	want.InitialModel, want.InitialEffort = s1.Model, s1.Effort
 	want.State, want.UpdatedAt, want.LastActivityAt = store.SessionIdle, t0, t0
+	want.StorageStage = store.StorageActive
 	mustEqual(t, "GetSession", getSession(t, s, "s1"), want)
 	l, err := s.GetLease(ctx, "s1")
 	must(t, err)

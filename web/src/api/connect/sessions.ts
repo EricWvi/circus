@@ -60,6 +60,7 @@ const queueReasons: Record<ProtoQueueReason, QueueReason> = {
   [ProtoQueueReason.MODEL_UNAVAILABLE]: "model_unavailable",
   [ProtoQueueReason.STORAGE_FULL]: "storage_full",
   [ProtoQueueReason.WORKERS_FULL]: "workers_full",
+  [ProtoQueueReason.RESTORING]: "restoring",
 }
 
 /** The proto kind names, lower case without `KIND_`; a newer kind reads as unspecified. */

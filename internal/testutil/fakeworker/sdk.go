@@ -37,6 +37,11 @@ func (m sdkMessage) transcriptWith(parent string, only object) *pb.TranscriptEnt
 	payload := maps.Clone(m.payload)
 	delete(payload, "aborted")
 	delete(payload, "circus_note")
+	delete(payload, "tool_result_meta")
+	if result, ok := payload["tool_use_result"]; ok {
+		delete(payload, "tool_use_result")
+		payload["toolUseResult"] = result
+	}
 	maps.Copy(payload, only)
 	payload["parentUuid"] = nil
 	if parent != "" {

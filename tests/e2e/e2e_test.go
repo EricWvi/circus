@@ -268,7 +268,7 @@ func (p *child) wait(t *testing.T, d time.Duration) error {
 type harness struct {
 	t                   *testing.T
 	dir, db, addr, base string
-	grace               string
+	grace, serverConfig string
 	env                 []string
 	server, daemon      *child
 	st                  *sqlite.DB
@@ -291,7 +291,12 @@ func newHarnessWithDaemon(t *testing.T, startDaemon bool, grace ...string) *harn
 
 func newHarnessWithEnv(t *testing.T, startDaemon bool, extra []string, grace ...string) *harness {
 	t.Helper()
-	h := &harness{t: t, dir: t.TempDir(), grace: "5s"}
+	return newHarnessWithConfig(t, startDaemon, extra, "", grace...)
+}
+
+func newHarnessWithConfig(t *testing.T, startDaemon bool, extra []string, config string, grace ...string) *harness {
+	t.Helper()
+	h := &harness{t: t, dir: t.TempDir(), grace: "5s", serverConfig: config}
 	if len(grace) > 0 {
 		h.grace = grace[0]
 	}
@@ -430,7 +435,7 @@ func (h *harness) startServer(fault bool) {
 		extra = append(extra, "CIRCUS_E2E_CRASH_DISPATCH=1")
 	}
 	configPath := filepath.Join(filepath.Dir(h.db), "server.yaml")
-	must(h.t, os.WriteFile(configPath, []byte(fmt.Sprintf("db: %q\nlisten: %q\ndev_insecure: true\ndevice_grace: %s\ntimer_poll_interval: 50ms\nheartbeat_interval: 1s\nheartbeat_timeout: 6s\nshutdown_timeout: 4s\nmax_message_bytes: 8388608\nrelease_check: false\n", h.db, listen, h.grace)), 0o600))
+	must(h.t, os.WriteFile(configPath, []byte(fmt.Sprintf("db: %q\nlisten: %q\ndev_insecure: true\ndevice_grace: %s\ntimer_poll_interval: 50ms\nheartbeat_interval: 1s\nheartbeat_timeout: 6s\nshutdown_timeout: 4s\nmax_message_bytes: 8388608\nrelease_check: false\n%s", h.db, listen, h.grace, h.serverConfig)), 0o600))
 	h.server = h.start(extra, "", "server", "--config", configPath)
 	h.waitServerListening()
 	client := &http.Client{Timeout: 5 * time.Second}

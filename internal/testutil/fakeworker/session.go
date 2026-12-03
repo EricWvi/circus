@@ -819,6 +819,9 @@ func (s *session) loadSubpath(key string) error {
 		}
 		page := r.GetTranscriptPage()
 		for _, e := range page.GetEntries() {
+			if observe := s.w.opts.TranscriptLoaded; observe != nil {
+				observe(s.id, e)
+			}
 			if key == usageSubpath {
 				if err := s.loadUsage(e.GetJson()); err != nil {
 					return err

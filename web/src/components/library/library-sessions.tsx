@@ -125,7 +125,9 @@ function SessionRow({
   project: string | undefined
   summary: SessionSummary | undefined
 }) {
+  const { t } = useTranslation()
   const title = sessionTitle(s.title)
+  const cold = s.stage === "packed" || s.stage === "cleared" ? s.stage : null
   return (
     <li data-session-storage={s.sessionId} className="group/row flex items-center gap-1 rounded-md hover:bg-foreground/5">
       <Link
@@ -137,6 +139,11 @@ function SessionRow({
           <span className="min-w-0 flex-1 truncate sm:w-32 sm:flex-none" data-project>
             {project ?? ""}
           </span>
+          {cold && (
+            <span className="shrink-0 whitespace-nowrap" data-stage={cold} title={t(`library.sessions.stage.${cold}Hint`)}>
+              {t(`library.sessions.stage.${cold}`)}
+            </span>
+          )}
           <span className="w-16 shrink-0 text-right whitespace-nowrap text-foreground tabular-nums" data-size>
             {formatSize(s.transcriptBytes)}
           </span>

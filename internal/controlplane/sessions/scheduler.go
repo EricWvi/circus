@@ -845,7 +845,7 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 		defer func() { s.write(ctx, recs) }()
 	}
 	var g gate
-	if !st.Lease.Live(now) && !st.Session.Deleting && st.Session.State == store.SessionQueued {
+	if !st.Lease.Live(now) && !st.Session.Deleting && st.Session.State == store.SessionQueued && !st.Session.StorageStage.Cold() {
 		if g, err = s.gateOf(ctx, st.Session, now); err != nil {
 			if ctx.Err() == nil {
 				s.log.Warn("provider read failed; the fallback retries", "session_id", id, "error", err)
@@ -917,6 +917,16 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 	e := s.entries[id]
 	if e != nil && e.holder != (holder{}) {
 		s.unbind(id, e, true, "no_live_lease")
+	}
+	if !st.Session.Deleting && st.Session.State == store.SessionQueued && st.Session.StorageStage.Cold() {
+		if e != nil {
+			s.setOffer(id, e, nil, "restoring")
+		}
+		s.queued(id, e, st.Session, circusv1.QueueReason_QUEUE_REASON_RESTORING, nil, nil, g)
+		if s.cfg.ColdQueued != nil {
+			s.cfg.ColdQueued()
+		}
+		return
 	}
 	if !st.Session.Deleting && st.Session.State == store.SessionQueued && (g.storageFull || !st.Session.WorkspaceBlocked) {
 		s.offer(id, st.Session, g)

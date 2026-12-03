@@ -224,6 +224,8 @@ func (r *recordingScheduler) WorkerDisconnectedAt(id string) int64 {
 
 func (r *recordingScheduler) Now() time.Time { return r.now() }
 
+func (r *recordingScheduler) StorageChanged(userID string) { r.ProvidersChanged(userID) }
+
 func (r *recordingScheduler) ProvidersChanged(userID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

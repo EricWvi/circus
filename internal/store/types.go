@@ -951,7 +951,9 @@ const (
 type Session struct {
 	InitialModel, InitialEffort string // Immutable creation arguments for idempotent retries.
 	Workspace                   bool   // the session uses a project default directory
-	WorkspaceBlocked            bool   // computed from the workspace and ledger snapshot rows on reads
+	WorkspaceBlocked            bool   // computed from workspace, ledger snapshot, and transcript storage
+	StorageStage                StorageStage
+	TranscriptPack              string
 	ID                          string // UUIDv7, chosen by the control plane; never reused
 	// UserID owns the project, session, and the devices and workers that serve it.
 	UserID          string
@@ -1230,9 +1232,10 @@ type LeaseLoss struct {
 // SessionRecovered is RecoverSession's result. Loss is the held lease it
 // released, if any; EventSeq is the seq of the gap event.
 type SessionRecovered struct {
-	Session  Session
-	Loss     *LeaseLoss
-	EventSeq int64
+	Session    Session
+	Loss       *LeaseLoss
+	EventSeq   int64
+	BytesFreed int64
 }
 
 // Recovery is everything the holder of a session must recover, whichever

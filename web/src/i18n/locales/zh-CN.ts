@@ -885,6 +885,7 @@ export const zhCN = {
       model_unavailableUnnamed: "能运行此会话的工作节点的提供方都不提供它的模型。",
       storage_full: "存储空间已满，删除不需要的文件或会话后才能继续。",
       workers_full: "工作节点已满，有会话结束后开始。",
+      restoring: "正在取回历史记录，稍后开始。",
       chooseModel: "另选一个并发送一条消息",
       openDevices: "打开设备",
       openProviders: "打开模型提供方",
@@ -1288,6 +1289,12 @@ export const zhCN = {
     },
     sessions: {
       note: "会话记录和文件共用同一份存储配额。",
+      stage: {
+        packed: "已打包",
+        packedHint: "历史记录已压缩存放，继续会话时自动取回。",
+        cleared: "已清理工具结果",
+        clearedHint: "30 天前的工具结果已清理以节省空间。",
+      },
       empty: "没有会话",
       loadFailed: "无法读取会话",
     },

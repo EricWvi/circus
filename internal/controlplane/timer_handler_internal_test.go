@@ -203,3 +203,40 @@ func createMachineTestUser(t *testing.T, st store.Store) store.User {
 	}
 	return u
 }
+
+func TestColdStorageTimerSeed(t *testing.T) {
+	var logs bytes.Buffer
+	s, st := purgeTestServer(t, &logs)
+	ctx := t.Context()
+	now := time.Date(2026, 7, 21, 23, 0, 0, 0, time.Local)
+	s.now = func() time.Time { return now }
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	dueAt := func(want time.Time) {
+		t.Helper()
+		must(st.Tx(ctx, s.seedColdStorage))
+		rows, err := st.ListTimers(ctx, store.TimerFilter{Kind: timers.ColdStorage, SubjectID: coldStorageSubject, Limit: 1})
+		must(err)
+		if len(rows) != 1 || rows[0].DueAt != want.UnixMilli() {
+			t.Fatalf("cold timer = %v, want %v", rows, want)
+		}
+	}
+	must(st.BeginColdStorage(ctx))
+	must(st.FinishColdStorage(ctx, now.Add(-time.Hour).UnixMilli()))
+	dueAt(time.Date(2026, 7, 22, 1, 45, 0, 0, time.Local))
+
+	// The missed finish deadline takes precedence over tomorrow's date.
+	now = now.Add(25 * time.Hour)
+	must(st.SetTimer(ctx, timers.ColdStorage, coldStorageSubject, now.Add(time.Hour).UnixMilli()))
+	dueAt(now)
+
+	// An interrupted run is retried at startup even after a recent finish.
+	must(st.FinishColdStorage(ctx, now.Add(-time.Minute).UnixMilli()))
+	must(st.BeginColdStorage(ctx))
+	must(st.SetTimer(ctx, timers.ColdStorage, coldStorageSubject, now.Add(time.Minute).UnixMilli()))
+	dueAt(now)
+}

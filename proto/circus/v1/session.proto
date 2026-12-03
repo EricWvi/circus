@@ -231,15 +231,21 @@ enum QueueReason {
   // Workers with the agent and a provider are online, but none's provider
   // offers the session's model; a SendMessage naming another model changes it.
   QUEUE_REASON_MODEL_UNAVAILABLE = 8;
-  // The user's transcripts together reached the user's transcript cap. No
-  // turn of the user's sessions starts until space is freed (a session is
-  // deleted); a turn already running finishes. The session keeps its
+  // The user's storage (session transcripts, Library items and pending
+  // folder uploads) reached the user's storage quota. No turn of the user's
+  // sessions starts until space is freed (a session or an item is deleted,
+  // an upload ends); a turn already running finishes. The session keeps its
   // pending inputs and is scheduled again when space is freed.
   QUEUE_REASON_STORAGE_FULL = 9;
   // Workers that may run it are online, but every one holds its
   // max_sessions sessions and none of them is idle, so none can be asked
   // back. Not set while idle sessions are being asked back.
   QUEUE_REASON_WORKERS_FULL = 10;
+  // The session's transcript is in cold storage (packed after a period
+  // without activity) and is being restored before the session can run.
+  // Reading the session (its view, GetSession, WatchSession) never
+  // restores it; pending work does.
+  QUEUE_REASON_RESTORING = 11;
 }
 
 // SessionEvent is the user-facing view, not the authoritative transcript.

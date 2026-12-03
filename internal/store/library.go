@@ -101,6 +101,7 @@ type LibraryDownload struct {
 }
 
 type LibrarySession struct {
+	StorageStage                    StorageStage
 	ID, ProjectID, Title            string
 	TranscriptBytes, LastActivityAt int64
 }
@@ -122,6 +123,7 @@ type LibraryOps interface {
 	GetStorageUsage(ctx context.Context, userID string, now int64) (StorageUsage, error)
 	CheckLibraryFileQuota(ctx context.Context, userID string, size, quota, now int64) error
 	StageLibraryObject(ctx context.Context, object LibraryObject, now int64) (ready bool, err error)
+	GetLibraryObject(ctx context.Context, key LibraryObjectKey) (LibraryObject, error)
 	CreateLibraryFile(ctx context.Context, item LibraryItem, quota int64) error
 	GetLibraryItem(ctx context.Context, userID, id string) (LibraryItem, error)
 	ListLibraryItems(ctx context.Context, userID string, after *LibraryCursor, limit int) ([]LibraryItem, error)

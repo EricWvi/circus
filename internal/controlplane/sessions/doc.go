@@ -36,6 +36,11 @@
 // lease, and wakes the scheduler (JOB) when it is registered ended or ends
 // (a job's end only for a session of the reporting daemon's user).
 //
+// Cold transcripts hold turns at the same gate as workspace and ledger
+// readiness. A queued cold session reports RESTORING and wakes the background
+// restore scan. Only pending work triggers restoration. Once SQLite has the
+// complete transcript, the control plane wakes scheduling again.
+//
 // # Leases
 //
 // A lease is bound to the connection that acquired or last resumed it. The

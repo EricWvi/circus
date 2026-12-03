@@ -639,6 +639,35 @@ together. For a consistent backup, stop the control plane before copying
 them, and restore both from the same backup. Include the provider key and
 Ledger repositories as described below.
 
+### Session cold storage
+
+The control plane checks idle sessions daily at 01:45 in its local time zone
+(`TZ`, UTC by default in the container). If more than 24 hours have passed
+since the last completed check, it runs a catch-up check at startup.
+
+```yaml
+cold_storage:
+  pack_after: 336h
+  clear_after: 720h
+```
+
+Both ages are measured from the last activity. After 14 days by default,
+the control plane packs the transcript, including subagent records, into
+a reference-counted zstd object in the same backend as Library uploads.
+The Web view stays in SQLite, and packing preserves the transcript charge.
+After 30 days by default, the job replaces tool output with
+`[Tool result removed after 30 days]` in the packed transcript and stored
+view and recalculates usage. The Library reports the active, packed, or
+cleared stage.
+
+Sending work to a cold session queues it for restoration. The control plane
+restores up to four sessions at a time and retries temporary storage failures.
+Opening a session reads its Web view directly. If a pack is corrupt, the
+session becomes broken. Accepting the history gap continues with an empty
+transcript, and deleting the session releases the pack for collection.
+
+### Upload limits
+
 Uploads require Content-Length and allow up to 2 GiB per file, four concurrent
 requests per user and 32 server-wide. Each pending folder upload expires
 after one hour of inactivity or 24 hours from creation, whichever comes first.

@@ -763,6 +763,25 @@ describe("the Sessions tab", () => {
     expect(router.state.location.pathname).toBe("/p/circus/s/quic-spike")
   })
 
+  it("marks a session whose history is packed or whose tool results were cleared", async () => {
+    await renderLibrary("/library/sessions", {
+      wrap: (base) => ({
+        listSessionStorage: async (req) => {
+          const res = await base.listSessionStorage(req)
+          const stages = ["packed", "cleared"] as const
+          return { ...res, sessions: res.sessions.map((s, i) => ({ ...s, stage: stages[i] ?? "active" })) }
+        },
+      }),
+    })
+    const [packed, cleared, active] = rows()
+    expect(packed!.querySelector("[data-stage]")!.textContent).toBe("Packed")
+    expect(packed!.querySelector("[data-stage]")!.getAttribute("title")).toBe(
+      "Its history is compressed in storage and comes back when the session continues.",
+    )
+    expect(cleared!.querySelector("[data-stage]")!.textContent).toBe("Tool results cleared")
+    expect(active!.querySelector("[data-stage]")).toBeNull()
+  })
+
   it("deletes a session with the session delete dialog, asking about its Ledger changes", async () => {
     const { calls } = await renderLibrary("/library/sessions")
     const row = rows().find((r) => r.dataset.sessionStorage === "web-vite")!

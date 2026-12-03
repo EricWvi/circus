@@ -428,3 +428,63 @@ const testModel = providertest.Model
 
 // createSession creates a session, choosing testModel when req names no
 // model (it sets it on req).
+
+func TestRecoverColdGapNotifiesStorageScheduler(t *testing.T) {
+	h, browser := newHarness(t)
+	_, s := sessionSetup(t, h, browser)
+	ctx := t.Context()
+	now := h.clock.Load()
+	id := s.GetSessionId()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := h.lease(t, id)
+	_, err := h.st.AppendTranscript(ctx, f, store.TranscriptBatch{BatchSeq: 1, Entries: []store.TranscriptEntry{{UUID: "old", JSON: []byte(`"old history"`)}}},
+		store.TranscriptQuota{MaxEntryBytes: store.MaxTranscriptPageBytes, MaxSessionBytes: store.DefaultMaxTranscriptBytes})
+	must(err)
+	// Even an expired holder must settle before pack can delete its rows.
+	h.clock.Store(now + 3_600_001)
+	candidates, err := h.st.ListColdCandidates(ctx, store.StorageActive, h.clock.Load(), nil, 10)
+	must(err)
+	if len(candidates) != 0 {
+		t.Fatalf("expired holder remained eligible for packing: %v", candidates)
+	}
+	_, err = h.st.SettleSession(ctx, id, h.clock.Load())
+	must(err)
+	candidates, err = h.st.ListColdCandidates(ctx, store.StorageActive, h.clock.Load(), nil, 10)
+	must(err)
+	if len(candidates) != 1 {
+		t.Fatal("settled fixture was not eligible to pack")
+	}
+	key := store.LibraryObjectKey{UserID: h.owner.ID, SHA256: strings.Repeat("a", 64)}
+	_, err = h.st.StageLibraryObject(ctx, store.LibraryObject{LibraryObjectKey: key, Size: 1, StoredSize: 1, Encoding: store.LibraryRaw}, now)
+	must(err)
+	ok, err := h.st.PackSession(ctx, candidates[0], key, 1, h.clock.Load(), false)
+	must(err)
+	if !ok {
+		t.Fatal("could not pack the fixture")
+	}
+	packed := candidates[0]
+	packed.Stage, packed.Pack = store.StoragePacked, key.SHA256
+	ok, err = h.st.BreakSessionPack(ctx, packed, h.clock.Load())
+	must(err)
+	if !ok {
+		t.Fatal("could not mark the fixture broken")
+	}
+	h.sched.take()
+	_, err = browser.sessions.RecoverSession(ctx, connect.NewRequest(&circusv1.RecoverSessionRequest{SessionId: id, AcceptTranscriptGap: true}))
+	must(err)
+	usage, err := h.st.UserTranscriptBytes(ctx, h.owner.ID)
+	must(err)
+	recovered, err := h.st.GetSession(ctx, id, h.clock.Load())
+	must(err)
+	if usage != 0 || recovered.TranscriptBytes != 0 || recovered.StorageStage != store.StorageActive {
+		t.Fatalf("accepted gap retained cold charge or stage: %d %d %s", usage, recovered.TranscriptBytes, recovered.StorageStage)
+	}
+	if got := h.sched.take(); len(got) != 1 || got[0] != h.owner.ID {
+		t.Fatalf("quota release did not notify the scheduler: %v", got)
+	}
+}

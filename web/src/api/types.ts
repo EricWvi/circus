@@ -700,6 +700,8 @@ export type QueueReason =
   | "storage_full"
   /** Every worker that may run it holds as many sessions as it runs, none of them idle. */
   | "workers_full"
+  /** Its transcript is being restored from cold storage before it can run. */
+  | "restoring"
 
 /** A session with where it runs, as GetSession returns it. */
 export interface SessionDetails extends SessionSummary {

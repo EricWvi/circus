@@ -136,3 +136,8 @@ func (o *faultyOps) ListLibrarySessions(ctx context.Context, userID string, afte
 	err = o.read(ctx, func(s store.Ops) error { v, err = s.ListLibrarySessions(ctx, userID, after, limit); return err })
 	return v, err
 }
+
+func (o *faultyOps) GetLibraryObject(ctx context.Context, key store.LibraryObjectKey) (v store.LibraryObject, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.GetLibraryObject(ctx, key); return err })
+	return
+}

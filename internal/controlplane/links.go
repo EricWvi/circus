@@ -73,6 +73,7 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 			}
 		},
 		RemoveProject: s.removeDeletingProject,
+		ColdQueued:    s.cold.WakeRestores,
 		Online:        s.onlineDevices, MaxMessageBytes: c.MaxMessageBytes, Secrets: s.secrets,
 		LedgerDue: func(ctx context.Context, sessionID string) {
 			if snapshots != nil {

@@ -99,7 +99,7 @@ type LocalStage struct {
 
 func (l *Local) NewStage() (*LocalStage, error) {
 	name := pending + "/" + rand.Text()
-	f, err := l.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	f, err := l.root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return nil, err
 	}

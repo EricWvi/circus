@@ -909,6 +909,7 @@ export const en = {
       model_unavailableUnnamed: "No provider of the workers that can run this session offers its model.",
       storage_full: "Storage is full. Delete files or sessions you no longer need to continue.",
       workers_full: "All workers are busy. It starts when a session finishes.",
+      restoring: "Restoring this session's history. It starts shortly.",
       chooseModel: "Choose another and send a message",
       openDevices: "Open Devices",
       openProviders: "Open Providers",
@@ -1344,6 +1345,12 @@ export const en = {
     },
     sessions: {
       note: "Session transcripts count toward the same storage quota as your files.",
+      stage: {
+        packed: "Packed",
+        packedHint: "Its history is compressed in storage and comes back when the session continues.",
+        cleared: "Tool results cleared",
+        clearedHint: "Tool results older than 30 days were removed to save space.",
+      },
       empty: "No sessions",
       loadFailed: "Couldn't load the sessions",
     },

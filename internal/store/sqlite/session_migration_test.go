@@ -175,8 +175,9 @@ func TestSessionProjectMigration(t *testing.T) {
 			indexes = append(indexes, entry.Name)
 		}
 	}
-	if want := []string{"sessions_deleting", "sessions_keyset", "sessions_project_client_request_id", "sessions_project_keyset",
-		"sessions_project_unarchived_keyset", "sessions_queued", "sessions_storage_page", "sessions_user_keyset", "sessions_user_unarchived_keyset"}; !reflect.DeepEqual(indexes, want) {
+	if want := []string{"sessions_cold_candidates", "sessions_cold_pruning", "sessions_deleting", "sessions_keyset",
+		"sessions_project_client_request_id", "sessions_project_keyset", "sessions_project_unarchived_keyset", "sessions_queued",
+		"sessions_restore_due", "sessions_storage_page", "sessions_user_keyset", "sessions_user_unarchived_keyset"}; !reflect.DeepEqual(indexes, want) {
 		t.Fatalf("session indexes = %v, want %v", indexes, want)
 	}
 	for _, table := range dependents {

@@ -209,15 +209,21 @@ const (
 	// Workers with the agent and a provider are online, but none's provider
 	// offers the session's model; a SendMessage naming another model changes it.
 	QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE QueueReason = 8
-	// The user's transcripts together reached the user's transcript cap. No
-	// turn of the user's sessions starts until space is freed (a session is
-	// deleted); a turn already running finishes. The session keeps its
+	// The user's storage (session transcripts, Library items and pending
+	// folder uploads) reached the user's storage quota. No turn of the user's
+	// sessions starts until space is freed (a session or an item is deleted,
+	// an upload ends); a turn already running finishes. The session keeps its
 	// pending inputs and is scheduled again when space is freed.
 	QueueReason_QUEUE_REASON_STORAGE_FULL QueueReason = 9
 	// Workers that may run it are online, but every one holds its
 	// max_sessions sessions and none of them is idle, so none can be asked
 	// back. Not set while idle sessions are being asked back.
 	QueueReason_QUEUE_REASON_WORKERS_FULL QueueReason = 10
+	// The session's transcript is in cold storage (packed after a period
+	// without activity) and is being restored before the session can run.
+	// Reading the session (its view, GetSession, WatchSession) never
+	// restores it; pending work does.
+	QueueReason_QUEUE_REASON_RESTORING QueueReason = 11
 )
 
 // Enum value maps for QueueReason.
@@ -232,6 +238,7 @@ var (
 		8:  "QUEUE_REASON_MODEL_UNAVAILABLE",
 		9:  "QUEUE_REASON_STORAGE_FULL",
 		10: "QUEUE_REASON_WORKERS_FULL",
+		11: "QUEUE_REASON_RESTORING",
 	}
 	QueueReason_value = map[string]int32{
 		"QUEUE_REASON_UNSPECIFIED":                 0,
@@ -243,6 +250,7 @@ var (
 		"QUEUE_REASON_MODEL_UNAVAILABLE":           8,
 		"QUEUE_REASON_STORAGE_FULL":                9,
 		"QUEUE_REASON_WORKERS_FULL":                10,
+		"QUEUE_REASON_RESTORING":                   11,
 	}
 )
 
@@ -2880,7 +2888,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x16TURN_OUTCOME_COMPLETED\x10\x01\x12\x1c\n" +
 	"\x18TURN_OUTCOME_INTERRUPTED\x10\x02\x12\x16\n" +
 	"\x12TURN_OUTCOME_ERROR\x10\x03\x12\x18\n" +
-	"\x14TURN_OUTCOME_STOPPED\x10\x04*\x8c\x03\n" +
+	"\x14TURN_OUTCOME_STOPPED\x10\x04*\xa8\x03\n" +
 	"\vQueueReason\x12\x1c\n" +
 	"\x18QUEUE_REASON_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aQUEUE_REASON_PROVIDER_FULL\x10\x01\x12,\n" +
@@ -2891,7 +2899,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x1eQUEUE_REASON_MODEL_UNAVAILABLE\x10\b\x12\x1d\n" +
 	"\x19QUEUE_REASON_STORAGE_FULL\x10\t\x12\x1d\n" +
 	"\x19QUEUE_REASON_WORKERS_FULL\x10\n" +
-	"\"\x04\b\x02\x10\x02\"\x04\b\x03\x10\x03*\x1fQUEUE_REASON_NO_ASSIGNED_WORKER*\x1dQUEUE_REASON_PROVIDER_DELETED*y\n" +
+	"\x12\x1a\n" +
+	"\x16QUEUE_REASON_RESTORING\x10\v\"\x04\b\x02\x10\x02\"\x04\b\x03\x10\x03*\x1fQUEUE_REASON_NO_ASSIGNED_WORKER*\x1dQUEUE_REASON_PROVIDER_DELETED*y\n" +
 	"\fApprovalKind\x12\x1d\n" +
 	"\x19APPROVAL_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12APPROVAL_KIND_TOOL\x10\x01\x12\x1a\n" +

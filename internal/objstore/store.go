@@ -89,3 +89,9 @@ func (c Config) Open(ctx context.Context, dbPath string) (Store, func() error, e
 		return nil, nil, fmt.Errorf("unknown storage backend %q", c.Backend)
 	}
 }
+
+// Spool is a seekable temporary object file with storage admission.
+type Spool interface {
+	io.ReadWriteSeeker
+	io.Closer
+}

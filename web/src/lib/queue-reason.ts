@@ -14,6 +14,7 @@ const REASONS: ReadonlySet<QueueReason> = new Set<QueueReason>([
   "model_unavailable",
   "storage_full",
   "workers_full",
+  "restoring",
 ])
 
 /** The reason a KIND_QUEUE payload carries; one this client doesn't know reads as none. */
@@ -67,6 +68,7 @@ export function queueReasonText(reason: QueueReason, model?: string): string {
     case "no_provider":
     case "storage_full":
     case "workers_full":
+    case "restoring":
       return i18n.t(`session.queue.${reason}`)
     case "model_unavailable":
       return model === undefined

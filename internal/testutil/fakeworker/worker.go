@@ -112,6 +112,8 @@ type Options struct {
 	// synchronously and must not block.
 	Offer    func(sessionID string)
 	Acquired func(sessionID string, epoch uint64)
+	// TranscriptLoaded observes each entry read during resume. It must not block.
+	TranscriptLoaded func(sessionID string, entry *pb.TranscriptEntry)
 	// ClaudeCode is the state of Claude Code the worker reports at start:
 	// INSTALLED at its target version by default (UNSPECIFIED); OUTDATED
 	// and UNINSTALLING have version "old" installed. AgentTarget is its

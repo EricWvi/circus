@@ -229,7 +229,7 @@ func (o *ops) ListLibrarySessions(ctx context.Context, userID string, after *sto
 	if err := store.CheckID("user id", userID); err != nil {
 		return nil, err
 	}
-	query := `SELECT session_id, project_id, title, transcript_bytes, last_activity_at
+	query := `SELECT session_id, project_id, title, transcript_bytes, last_activity_at, storage_stage
 		FROM sessions WHERE user_id = ? AND deleting = 0`
 	args := []any{userID}
 	if after != nil {
@@ -242,7 +242,17 @@ func (o *ops) ListLibrarySessions(ctx context.Context, userID string, after *sto
 	return libraryRows(ctx, o.q, query+` ORDER BY transcript_bytes DESC, session_id DESC LIMIT ?`, append(args, limit),
 		func(row scanner) (store.LibrarySession, error) {
 			var v store.LibrarySession
-			err := row.Scan(&v.ID, &v.ProjectID, &v.Title, &v.TranscriptBytes, &v.LastActivityAt)
+			err := row.Scan(&v.ID, &v.ProjectID, &v.Title, &v.TranscriptBytes, &v.LastActivityAt, &v.StorageStage)
 			return v, mapErr(err)
 		})
+}
+
+func (o *ops) GetLibraryObject(ctx context.Context, key store.LibraryObjectKey) (store.LibraryObject, error) {
+	obj := store.LibraryObject{LibraryObjectKey: key}
+	if !key.Valid() {
+		return obj, invalid("invalid Library object key")
+	}
+	err := o.q.QueryRow(ctx, `SELECT size, stored_size, encoding FROM library_objects WHERE user_id = ? AND sha256 = ? AND ready = 1`,
+		key.UserID, key.SHA256).Scan(&obj.Size, &obj.StoredSize, &obj.Encoding)
+	return obj, mapErr(err)
 }

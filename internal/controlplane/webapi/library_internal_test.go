@@ -387,3 +387,29 @@ func TestLibraryUploadAdmission(t *testing.T) {
 	libraryMust(t, err)
 	status(b, http.StatusRequestEntityTooLarge)
 }
+
+func TestColdObjectSpoolsShareUploadReserve(t *testing.T) {
+	f := newLibraryFixture(t, nil, store.DefaultUserStorageQuota, nil)
+	disk := &f.library.disk
+	free := disk.reserve + 3*librarySpoolOverhead + 8
+	disk.free = func(string) (int64, error) { return free, nil }
+	upload, err := disk.admit(librarySpoolOverhead + 8)
+	libraryMust(t, err)
+	defer func() { upload.release(upload.remaining) }()
+	if spool, err := f.library.NewObjectSpool(64); !errors.Is(err, store.ErrDiskFull) {
+		if spool != nil {
+			spool.Close()
+		}
+		t.Fatalf("download reserved space belonging to an upload: %v", err)
+	}
+
+	spool, err := f.library.NewObjectSpool(-1)
+	libraryMust(t, err)
+	defer spool.Close()
+	if _, err := spool.Write([]byte("one byte too many")); !errors.Is(err, store.ErrDiskFull) {
+		t.Fatalf("encoder wrote through the upload reserve: %v", err)
+	}
+	free += librarySpoolOverhead + 1024
+	_, err = spool.Write([]byte("allowed after space becomes available"))
+	libraryMust(t, err)
+}

@@ -67,6 +67,7 @@ type Ops interface {
 	// of Ops so a session write and a call write can share one Tx.
 	SessionOps
 	LibraryOps
+	ColdStorageOps
 
 	// CreateUser inserts a regular user.
 	// Human email is normalized; an empty name becomes the id. Super users

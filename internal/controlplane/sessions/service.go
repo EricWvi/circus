@@ -103,6 +103,8 @@ type Config struct {
 	StopJobs func(ctx context.Context, userID, sessionID string) error
 	// SnapshotsRemoved wakes the device snapshot removal scan.
 	SnapshotsRemoved func()
+	// ColdQueued wakes the background restore scan after a cold session gains work.
+	ColdQueued func()
 	// RemoveProject removes the project rows and ledger files when workspace
 	// removal has finished. A nil callback removes only store rows.
 	RemoveProject func(ctx context.Context, p store.Project, now int64) error

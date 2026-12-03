@@ -85,6 +85,18 @@ describe("queue reasons", () => {
     }
   })
 
+  it("say when a session's history is being restored, in either language", async () => {
+    expect(queueReasonFromPayload({ queue_reason: "restoring" })).toBe("restoring")
+    expect(queueReasonText("restoring")).toBe("Restoring this session's history. It starts shortly.")
+    expect(queueReasonFix("restoring")).toBeNull()
+    await i18n.changeLanguage("zh-CN")
+    try {
+      expect(queueReasonText("restoring")).toBe("正在取回历史记录，稍后开始。")
+    } finally {
+      await i18n.changeLanguage("en")
+    }
+  })
+
   it("send the user where the reason can be fixed", () => {
     expect(queueReasonFix("no_provider")).toBe("devices")
     expect(queueReasonFix("agent_not_installed")).toBe("devices")

@@ -46,11 +46,12 @@ const activeCallStates = `('accepted', 'dispatched', 'running', 'unknown')`
 
 // Sessions.
 
-// workspaceBlocked holds a session's turns until its workspace is ready
+// workspaceBlocked holds a session's turns while its transcript is cold,
+// until its workspace is ready,
 // and while its ledger snapshot, when it has one, holds them
 // (store.SessionLedger.HoldsTurns): waiting for its device, prepared, or
 // with a merge or discard still to apply that no problem stops.
-const workspaceBlocked = `((sessions.workspace = 1 AND NOT EXISTS (SELECT 1 FROM workspaces w
+const workspaceBlocked = `(sessions.storage_stage <> 'active' OR (sessions.workspace = 1 AND NOT EXISTS (SELECT 1 FROM workspaces w
 	WHERE w.project_id = sessions.project_id AND w.device_id = sessions.default_device_id AND w.state = 'ready'))
 	OR EXISTS (SELECT 1 FROM session_ledgers sl WHERE sl.session_id = sessions.session_id
 		AND (sl.state IN ('pending', 'preparing') OR (sl.state = 'ready' AND sl.pending <> '' AND sl.problem_count = 0))))`
@@ -63,7 +64,7 @@ const sessionCols = `session_id, user_id, claude_session_id, state, default_devi
 	(SELECT COUNT(*) FROM session_approvals a WHERE a.session_id = sessions.session_id
 		AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?1)),
 	COALESCE((SELECT l.provider_id FROM session_leases l WHERE l.session_id = sessions.session_id
-		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''), initial_model, initial_effort, archived_at, unarchived_at`
+		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''), initial_model, initial_effort, archived_at, unarchived_at, storage_stage, transcript_pack`
 
 func scanSession(s scanner) (store.Session, error) {
 	var x store.Session
@@ -76,7 +77,7 @@ func scanSession(s scanner) (store.Session, error) {
 		&x.TranscriptBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches,
 		&x.CreatedAt, &x.UpdatedAt, &x.Deleting, nullInt{&x.DeletionDeadline},
 		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.PinDerived, &x.Effort, &x.Agent, &x.WorkspaceBlocked, &x.PendingApprovalCount,
-		&x.LeaseProviderID, &x.InitialModel, &x.InitialEffort, &x.ArchivedAt, &x.UnarchivedAt)
+		&x.LeaseProviderID, &x.InitialModel, &x.InitialEffort, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack)
 	x.State = store.SessionState(state)
 	x.LastTurnOutcome = store.TurnOutcome(outcome)
 	x.ViewTruncated = truncated != 0
@@ -554,6 +555,9 @@ func (o *ops) DeleteSession(ctx context.Context, sessionID string, now int64) er
 				return err
 			}
 			if len(removed) > 0 {
+				if s.StorageStage.Cold() {
+					return nil // The pack still accounts for the entire transcript.
+				}
 				per := map[string]int64{}
 				var total int64
 				for _, g := range removed {
@@ -579,6 +583,11 @@ func (o *ops) DeleteSession(ctx context.Context, sessionID string, now int64) er
 			}
 			if err := tx.chargeTranscript(ctx, sessionID, s.UserID, -s.TranscriptBytes); err != nil {
 				return err
+			}
+			if s.TranscriptPack != "" {
+				if err := tx.dropPackRef(ctx, sessionID, s.UserID, now); err != nil {
+					return err
+				}
 			}
 			// The snapshot on the device outlives the row: it is removed
 			// later, when the device can be reached.
@@ -869,8 +878,8 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 			}
 			return mapErr(err)
 		}
-		if s.WorkspaceBlocked && !s.Deleting && s.State != store.SessionReadOnly {
-			return fmt.Errorf("%w: workspace or ledger snapshot is not ready", store.ErrLeaseHeld)
+		if s.StorageStage.Cold() || (s.WorkspaceBlocked && !s.Deleting && s.State != store.SessionReadOnly) {
+			return fmt.Errorf("%w: transcript, workspace or ledger snapshot is not ready", store.ErrLeaseHeld)
 		}
 		l, err := tx.getLease(ctx, r.SessionID)
 		if err != nil {
@@ -1327,6 +1336,9 @@ func (o *ops) RecoverSession(ctx context.Context, sessionID string, accept bool,
 		if work {
 			next = store.SessionQueued
 		}
+		if err := tx.discardCorruptPack(ctx, s, at); err != nil {
+			return err
+		}
 		// The accepted gap is the turn that broke; the model learns of it
 		// from the next holder's reminder, which acknowledges the mark.
 		if _, err := tx.exec(ctx, `UPDATE sessions SET state = ?, transcript_gap_turn_no = broken_turn_no,
@@ -1339,6 +1351,9 @@ func (o *ops) RecoverSession(ctx context.Context, sessionID string, accept bool,
 		}
 		out.EventSeq = seqs[0]
 		out.Session, err = tx.getSession(ctx, sessionID, at)
+		if err == nil {
+			out.BytesFreed = s.TranscriptBytes - out.Session.TranscriptBytes
+		}
 		if out.Loss != nil {
 			out.Loss.Session = out.Session
 		}
