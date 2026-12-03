@@ -205,3 +205,43 @@ func testWebSessions(t *testing.T, b Backend) {
 }
 
 func webHash(s string) []byte { h := sha256.Sum256([]byte(s)); return h[:] }
+
+func testUpdateSettings(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	user := store.User{ID: "user", Name: "Human", Email: "human@example.com", Role: store.RoleUser, CreatedAt: t0, AutoArchiveDays: 90}
+	must(t, s.CreateUser(ctx, user))
+	user.AutoArchiveDays = 14
+	get := func() store.User {
+		t.Helper()
+		got, err := s.GetUser(ctx, user.ID)
+		must(t, err)
+		return got
+	}
+	mustEqual(t, "new user defaults", get(), user)
+
+	update := func(settings store.UserSettings, want store.User) {
+		t.Helper()
+		got, err := s.UpdateSettings(ctx, user.ID, settings)
+		must(t, err)
+		mustEqual(t, "returned user", got, want)
+		mustEqual(t, "stored user", get(), want)
+	}
+	user.DeveloperMode = true
+	update(store.UserSettings{DeveloperMode: new(true)}, user)
+	for _, days := range []uint32{0, 7, 14, 30, 90} {
+		user.AutoArchiveDays = days
+		update(store.UserSettings{AutoArchiveDays: &days}, user)
+	}
+	user.DeveloperMode = false
+	update(store.UserSettings{DeveloperMode: new(false)}, user)
+	user.DeveloperMode, user.AutoArchiveDays = true, 7
+	update(store.UserSettings{DeveloperMode: new(true), AutoArchiveDays: new(uint32(7))}, user)
+
+	mustIs(t, errOf(s.UpdateSettings(ctx, user.ID, store.UserSettings{})), store.ErrInvalid)
+	mustIs(t, errOf(s.UpdateSettings(ctx, user.ID, store.UserSettings{
+		DeveloperMode: new(false), AutoArchiveDays: new(uint32(15)),
+	})), store.ErrInvalid)
+	mustIs(t, errOf(s.UpdateSettings(ctx, "missing", store.UserSettings{AutoArchiveDays: new(uint32(7))})), store.ErrNotFound)
+	mustEqual(t, "rejected updates leave existing settings intact", get(), user)
+}

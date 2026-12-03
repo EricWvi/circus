@@ -21,8 +21,8 @@ func (o *faultyOps) DeveloperMode(ctx context.Context, userID string) (v bool, e
 	err = o.read(ctx, func(x store.Ops) error { v, err = x.DeveloperMode(ctx, userID); return err })
 	return
 }
-func (o *faultyOps) SetDeveloperMode(ctx context.Context, userID string, enabled bool) (v store.User, err error) {
-	err = o.write(ctx, func(x store.Ops) error { v, err = x.SetDeveloperMode(ctx, userID, enabled); return err })
+func (o *faultyOps) UpdateSettings(ctx context.Context, userID string, settings store.UserSettings) (v store.User, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, err = x.UpdateSettings(ctx, userID, settings); return err })
 	return
 }
 func (o *faultyOps) CreateUserIdentity(ctx context.Context, id store.UserIdentity) error {

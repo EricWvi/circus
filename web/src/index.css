@@ -334,3 +334,17 @@ html[data-scrollbar-dragging] {
 .overlay-scrollbar[data-axis="horizontal"][data-dragging] {
   height: 8px;
 }
+/*
+ * The session page's unread line (components/session/unread-line.tsx): a
+ * wave 8px long and 2px high either side of its middle, drawn with a 1px
+ * stroke, repeated across the conversation's column. A mask over the
+ * theme's muted foreground, so it follows the theme.
+ */
+.unread-wave {
+  height: 6px;
+  background-color: color-mix(in oklab, var(--muted-foreground) 40%, transparent);
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6' viewBox='0 0 8 6'%3E%3Cpath d='M0 3Q2 -1 4 3T8 3' fill='none' stroke='%23000' stroke-width='1'/%3E%3C/svg%3E");
+  mask-repeat: repeat-x;
+  mask-position: left center;
+  mask-size: 8px 6px;
+}

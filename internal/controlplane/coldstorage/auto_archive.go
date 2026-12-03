@@ -1,0 +1,62 @@
+package coldstorage
+
+import (
+	"context"
+
+	"github.com/EricWvi/circus/internal/store"
+)
+
+const autoArchiveUserPageSize = 100
+
+func (m *Manager) autoArchive(ctx context.Context, now int64, watching func(string) bool) {
+	var after string
+	for ctx.Err() == nil {
+		// The store closes the page's rows before returning. Each user's
+		// reads and write batches use their own transactions.
+		users, err := m.st.ListAutoArchiveUsers(ctx, after, autoArchiveUserPageSize)
+		if err != nil {
+			m.log.WarnContext(ctx, "auto-archive could not list users", "error", err)
+			return
+		}
+		for _, id := range users {
+			if ctx.Err() != nil {
+				return
+			}
+			if err := m.autoArchiveUser(ctx, id, now, watching); err != nil {
+				m.log.WarnContext(ctx, "auto-archive skipped user", "user_id", id, "error", err)
+			}
+		}
+		if len(users) < autoArchiveUserPageSize {
+			return
+		}
+		after = users[len(users)-1]
+	}
+}
+
+func (m *Manager) autoArchiveUser(ctx context.Context, userID string, now int64, watching func(string) bool) error {
+	var after *store.SessionCursor
+	for ctx.Err() == nil {
+		rows, err := m.st.ListAutoArchiveCandidates(ctx, userID, now, after)
+		if err != nil || len(rows) == 0 {
+			return err
+		}
+		ids := make([]string, 0, len(rows))
+		// Watchers live in memory. A stream can open after this check and
+		// before the archive write; the job accepts that race.
+		for _, row := range rows {
+			if !watching(row.ID) {
+				ids = append(ids, row.ID)
+			}
+		}
+		if len(ids) > 0 {
+			if err := m.st.AutoArchiveSessions(ctx, userID, now, ids); err != nil {
+				return err
+			}
+		}
+		if len(rows) < store.MaxSessionBatch {
+			return nil
+		}
+		after = &rows[len(rows)-1]
+	}
+	return ctx.Err()
+}

@@ -95,9 +95,24 @@ export interface Transcript {
    * that starts ends a retry, not a compaction.
    */
   readonly activity: LiveActivity | null
+  /**
+   * The seq of the durable event each view event first came from, by event
+   * id; missing for one known only from live events so far (text still
+   * streaming), which is newer than anything recorded. See `firstSeqOf`.
+   */
+  readonly firstSeqs: ReadonlyMap<string, number>
+  /**
+   * The approval or question request (APPROVAL_PENDING) each tool call or
+   * question got, by event id: its seq and time (the server's clock).
+   */
+  readonly requests: ReadonlyMap<string, { seq: number; atMs: number }>
   /** Bookkeeping; opaque to callers. */
   readonly internal: Internal
 }
+
+/** The seq a view event first came from; Infinity while it is known only live (newer than every recorded event). */
+export const firstSeqOf = (transcript: Pick<Transcript, "firstSeqs">, id: string): number =>
+  transcript.firstSeqs.get(id) ?? Infinity
 
 interface Internal {
   order: string[]
@@ -183,6 +198,10 @@ interface Internal {
     /** The view event it came after, where its line goes; null at the start. */
     after: string | null
   } | null
+  /** See `Transcript.firstSeqs`. */
+  firstSeqs: Map<string, number>
+  /** See `Transcript.requests`. */
+  requests: Map<string, { seq: number; atMs: number }>
 }
 
 export const emptyTranscript: Transcript = {
@@ -199,6 +218,8 @@ export const emptyTranscript: Transcript = {
   bgtasks: emptyBgTasks,
   context: null,
   activity: null,
+  firstSeqs: new Map(),
+  requests: new Map(),
   internal: {
     order: [],
     byId: new Map(),
@@ -221,6 +242,8 @@ export const emptyTranscript: Transcript = {
     hideSynthetic: false,
     hiddenErrors: [],
     failure: null,
+    firstSeqs: new Map(),
+    requests: new Map(),
   },
 }
 
@@ -440,6 +463,8 @@ class Builder {
   bgtasks: BgTasks
   context: LiveContext | null
   activity: LiveActivity | null
+  /** The seq of the durable event being applied; 0 for a live one. */
+  private seq = 0
   private changed = false
 
   constructor(private readonly base: Transcript) {
@@ -466,6 +491,8 @@ class Builder {
       hideSynthetic: i.hideSynthetic,
       hiddenErrors: i.hiddenErrors,
       failure: i.failure,
+      firstSeqs: new Map(i.firstSeqs),
+      requests: new Map(i.requests),
     }
     this.lastSeq = base.lastSeq
     this.turnOpen = base.turnOpen
@@ -494,6 +521,8 @@ class Builder {
       context: this.context,
       activity: this.activity,
       events: this.changed ? order.map((id) => byId.get(id)!) : this.base.events,
+      firstSeqs: this.internal.firstSeqs,
+      requests: this.internal.requests,
       internal: this.internal,
     }
   }
@@ -509,6 +538,7 @@ class Builder {
    */
   private add(event: SessionEvent) {
     const { order, byId } = this.internal
+    this.noteSeq(event.id)
     const existing = byId.get(event.id)
     if (existing && !isStreaming(existing)) {
       byId.set(event.id, event)
@@ -534,10 +564,16 @@ class Builder {
     if (byId.has(event.id)) return
     const i = after === null ? 0 : order.indexOf(after) + 1
     if (after !== null && i === 0) return this.add(event)
+    this.noteSeq(event.id)
     order.splice(i, 0, event.id)
     byId.set(event.id, event)
     this.addedToTurn(event.id)
     this.changed = true
+  }
+
+  /** A view event added or replaced by a durable event came from it, unless an earlier one made it. */
+  private noteSeq(id: string) {
+    if (this.seq > 0 && !this.internal.firstSeqs.has(id)) this.internal.firstSeqs.set(id, this.seq)
   }
 
   /** A new view event belongs to the open turn, if one is. */
@@ -561,7 +597,11 @@ class Builder {
   private remove(ids: Set<string>) {
     if (ids.size === 0) return
     this.internal.order = this.internal.order.filter((id) => !ids.has(id))
-    for (const id of ids) this.internal.byId.delete(id)
+    for (const id of ids) {
+      this.internal.byId.delete(id)
+      this.internal.firstSeqs.delete(id)
+      this.internal.requests.delete(id)
+    }
     this.changed = true
   }
 
@@ -611,6 +651,7 @@ class Builder {
       if (raw.seq <= this.lastSeq) return
       this.lastSeq = raw.seq
     }
+    this.seq = raw.seq
     if (raw.kind === "unspecified") return
     // Only a run of notes delivered together is moved: any other durable
     // event ends it, except a lost task's BGTASK_ENDED, which follows its note.
@@ -1388,6 +1429,7 @@ class Builder {
     if (!approvalId) return
     const toolUseId = str(p.tool_use_id)
     const id = toolEventId(toolUseId || approvalId)
+    if (this.seq > 0) this.internal.requests.set(id, { seq: this.seq, atMs: ts })
     if (p.kind === "question") return this.questionPending(p, id, approvalId, at)
     const approval = { approvalId, reason: str(p.reason), display: str(p.display), requestedAtUnixMs: ts }
     const event = this.get(id)

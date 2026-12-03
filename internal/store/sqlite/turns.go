@@ -437,6 +437,7 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 			}
 			if r.TranscriptIncomplete {
 				if _, err := tx.exec(ctx, `UPDATE sessions SET
+					unread = CASE WHEN state IN ('read_only', 'broken') THEN unread ELSE 1 END,
 					state = CASE state WHEN 'read_only' THEN state ELSE 'broken' END,
 					broken_turn_no = CASE state WHEN 'read_only' THEN broken_turn_no WHEN 'broken' THEN broken_turn_no
 						ELSE ?2 END
@@ -519,7 +520,7 @@ func (o *ops) endTurn(ctx context.Context, f store.Fence, r store.TurnReport) er
 			return err
 		}
 	}
-	_, err := o.exec(ctx, `UPDATE sessions SET last_turn_outcome = ?, updated_at = ?,
+	_, err := o.exec(ctx, `UPDATE sessions SET last_turn_outcome = ?, updated_at = ?, unread = 1,
 		input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cache_read_tokens = cache_read_tokens + ?,
 		cache_create_tokens = cache_create_tokens + ?, cost_micro_usd = cost_micro_usd + ?, duration_ms = duration_ms + ?,
 		state = CASE WHEN state = 'running' AND NOT EXISTS (
@@ -551,6 +552,9 @@ func (o *ops) interruptOpenTurns(ctx context.Context, sessionID string, at int64
 		}
 	}
 	if len(turns) > 0 {
+		if _, err := o.exec(ctx, `UPDATE sessions SET unread = 1 WHERE session_id = ?`, sessionID); err != nil {
+			return 0, err
+		}
 		// An interrupted turn may have changed the ledger snapshot too.
 		if _, err := o.ledgerDue(ctx, sessionID, at); err != nil {
 			return 0, err

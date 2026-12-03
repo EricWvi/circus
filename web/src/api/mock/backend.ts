@@ -1,6 +1,7 @@
 import { nanoid } from "nanoid"
 
 import { ApiError } from "@/api/errors"
+import { AUTO_ARCHIVE_DAYS } from "@/api/types"
 import type {
   AgentKind,
   AuthState,
@@ -18,6 +19,7 @@ import type {
   QueueReason,
   SessionPage,
   SessionSummary,
+  SettingsChange,
   User,
   Worker,
 } from "@/api/types"
@@ -70,6 +72,7 @@ import {
   defaultSessionTiming,
   detailsOf,
   setArchived,
+  setRead,
   summaryOf,
   type MockSession,
   type MockSessionTiming,
@@ -82,6 +85,7 @@ import {
   type MockWorkspaceTiming,
 } from "./workspaces"
 import {
+  DEFAULT_AUTO_ARCHIVE_DAYS,
   MOCK_LOGIN_METHODS,
   OIDC_SETUP_EMAIL,
   SEED_OWNER_ID,
@@ -165,6 +169,15 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 const invalid = (message: string, field?: string) =>
   new ApiError("invalid_argument", message, field)
+
+/** The ids of a call on several sessions: 1 to 1000, distinct, none empty. */
+function checkSessionIds(sessionIds: readonly string[]) {
+  if (sessionIds.length === 0 || sessionIds.length > 1000) {
+    throw invalid("session_ids must hold 1 to 1000 sessions.", "session_ids")
+  }
+  if (new Set(sessionIds).size !== sessionIds.length) throw invalid("session_ids repeats a session.", "session_ids")
+  if (sessionIds.some((id) => id === "")) throw invalid("A session id is empty.", "session_ids")
+}
 
 /** An in-memory control plane with the server's validation and error semantics. */
 export function createMockBackend({
@@ -318,11 +331,12 @@ export function createMockBackend({
   }
 
   const hasSuper = () => state.users.some((u) => u.role === "super")
-  const publicUser = ({ userId, email, role, developerMode }: MockUser): User => ({
+  const publicUser = ({ userId, email, role, developerMode, autoArchiveDays }: MockUser): User => ({
     userId,
     email,
     role,
     developerMode: developerMode ?? false,
+    autoArchiveDays: autoArchiveDays ?? DEFAULT_AUTO_ARCHIVE_DAYS,
   })
 
   function signIn(user: MockUser): User {
@@ -778,10 +792,19 @@ export function createMockBackend({
         changed()
       }),
 
-      setDeveloperMode: call((developerMode: boolean): User => {
+      // Only what is set changes; at least one setting, and a known auto-archive value.
+      updateSettings: call((change: SettingsChange): User => {
         const userId = currentUser()
+        if (change.developerMode === undefined && change.autoArchiveDays === undefined) {
+          throw invalid("Set at least one setting.")
+        }
+        const days = change.autoArchiveDays
+        if (days !== undefined && !(AUTO_ARCHIVE_DAYS as readonly number[]).includes(days)) {
+          throw invalid("auto_archive_days must be 0, 7, 14, 30 or 90.", "auto_archive_days")
+        }
         const user = state.users.find((u) => u.userId === userId)!
-        user.developerMode = developerMode
+        if (change.developerMode !== undefined) user.developerMode = change.developerMode
+        if (days !== undefined) user.autoArchiveDays = days
         changed()
         return publicUser(user)
       }),
@@ -1039,13 +1062,15 @@ export function createMockBackend({
       listSessionsPage: call(listPage),
       // All or nothing, in every state; a session already as asked keeps its time.
       setSessionsArchived: call(({ sessionIds, archived }: { sessionIds: string[]; archived: boolean }) => {
-        if (sessionIds.length === 0 || sessionIds.length > 1000) {
-          throw invalid("session_ids must hold 1 to 1000 sessions.", "session_ids")
-        }
-        if (new Set(sessionIds).size !== sessionIds.length) throw invalid("session_ids repeats a session.", "session_ids")
-        if (sessionIds.some((id) => id === "")) throw invalid("A session id is empty.", "session_ids")
+        checkSessionIds(sessionIds)
         const sessions = sessionIds.map(ownSession)
         for (const s of sessions) setArchived(s, archived, now())
+      }),
+      // The same id rules; all or nothing, in every state.
+      setSessionsRead: call(({ sessionIds, read }: { sessionIds: string[]; read: boolean }) => {
+        checkSessionIds(sessionIds)
+        const sessions = sessionIds.map(ownSession)
+        for (const s of sessions) setRead(s, read)
       }),
 
       createSession: callAsync(async (req: CreateSessionRequest) => {

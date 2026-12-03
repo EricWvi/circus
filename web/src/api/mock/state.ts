@@ -17,6 +17,7 @@ import {
   projects as seedProjects,
   queueDemoSessions,
   sessions as seedSessionList,
+  unreadDemoSessions,
   workerDemoSessions,
   type SeedSession,
 } from "@/mock/data"
@@ -48,7 +49,12 @@ export interface MockUser {
   role: Role
   /** Off when missing (a state saved before the setting existed). */
   developerMode?: boolean
+  /** `DEFAULT_AUTO_ARCHIVE_DAYS` when missing. The mock archives nothing by it. */
+  autoArchiveDays?: number
 }
+
+/** Every user's auto-archive setting until they change it. */
+export const DEFAULT_AUTO_ARCHIVE_DAYS = 14
 
 /**
  * A stored project. Locations keep only what a request sets; the default
@@ -554,6 +560,11 @@ export function addListenDemo(state: MockState, now: number = Date.now()) {
  */
 export function addWorkerDemo(state: MockState, now: number = Date.now()) {
   state.sessions.push(...seedSessions(state, now, workerDemoSessions))
+}
+
+/** Adds an unread session whose unread part is taller than a screen (`?mock=unread`). */
+export function addUnreadDemo(state: MockState, now: number = Date.now()) {
+  state.sessions.push(...seedSessions(state, now, unreadDemoSessions))
 }
 
 /** Adds more sessions to circus than the sidebar shows for a project (`?mock=many`). */

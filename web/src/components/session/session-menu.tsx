@@ -1,4 +1,4 @@
-import { ArchiveIcon, ArchiveRestoreIcon, EllipsisIcon, PencilIcon, Trash2Icon } from "lucide-react"
+import { ArchiveIcon, ArchiveRestoreIcon, EllipsisIcon, MailIcon, PencilIcon, Trash2Icon } from "lucide-react"
 import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -17,19 +17,22 @@ import { DeleteSessionDialog, type DeleteSessionTarget } from "./delete-session-
 
 /**
  * The session header's actions: renaming the session (its title turns into
- * an input), archiving or unarchiving it, and deleting it, after confirming.
+ * an input), marking it unread, archiving or unarchiving it, and deleting
+ * it, after confirming.
  */
 export function SessionMenu({
   target,
   archived,
   onRename,
   onArchive,
+  onMarkUnread,
 }: {
   target: DeleteSessionTarget
   archived: boolean
   onRename: () => void
   /** Archives the session (`archive`) or unarchives it. */
   onArchive: (archive: boolean) => void
+  onMarkUnread: () => void
 }) {
   const { t } = useTranslation()
   const menuFocus = useMenuFocus()
@@ -72,6 +75,10 @@ export function SessionMenu({
           >
             <PencilIcon />
             {t("session.rename")}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onMarkUnread}>
+            <MailIcon />
+            {t("session.markUnread")}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onArchive(!archived)}>
             {archived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}

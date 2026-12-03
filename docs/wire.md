@@ -2437,7 +2437,13 @@ event batches.
 
 The user-side Connect API authenticates a browser session cookie, with the
 same Origin rule as ProjectService. A Bearer credential for the CLI comes
-later. CreateSession requires a project of the caller and optionally a
+later. AuthService.UpdateSettings requires a browser session and updates the
+supplied fields on that user. It accepts optional `developer_mode` and
+`auto_archive_days` and returns the updated User. An empty request or a day
+value outside 0, 7, 14, 30 and 90 returns INVALID_ARGUMENT. Zero disables
+auto-archive. New and existing users default to 14 days.
+
+CreateSession requires a project of the caller and optionally a
 location_index (otherwise the project's last_used_location) and pinned
 worker.
 config.default_device and config.cwds must be empty; the control plane fills
@@ -2566,7 +2572,8 @@ sessions and use each page token with the archive filter that issued it.
 ListSessions leaves `config` unset. GetSession returns it. A Web user has
 at most 10,000 sessions. Both reads return project_id, title,
 last_activity_at_unix_ms and pending_approval_count. Those reads and
-UpdateSession return `archived_at_unix_ms`, which is zero while unarchived.
+UpdateSession return `archived_at_unix_ms`, which is zero while unarchived,
+and the session's `unread` and `read_seq`.
 Last activity starts at creation and never moves backwards. Every stored
 durable event except KIND_WORKSPACE and every newly
 accepted user-kind input sets it to max(current, its timestamp). This includes control-plane
@@ -2671,6 +2678,24 @@ Repeating the requested state preserves the timestamps. Archiving sets
 `archived_at`, and unarchiving clears it and records `unarchived_at` for
 internal use. The RPC leaves last activity and session state as they were.
 Archive changes emit no live event, so clients refetch the session and lists.
+
+SetSessionsRead uses the same batch size, distinct ID and ownership rules.
+It works in every session state. Marking read clears `unread` and moves
+`read_seq` to the latest durable seq, including for an already-read session.
+Marking a read session unread sets `unread` and moves `read_seq` to the last
+TURN_STARTED seq minus one, or to zero if there is no turn. Repeating a mark
+unread preserves its position. Read changes emit no live event and leave
+activity and archive state unchanged. Turn closure, new approvals or
+questions, and transitions to BROKEN set `unread` in their own transactions
+and preserve `read_seq`. Existing sessions start read up to their last
+durable event.
+
+The daily job applies auto-archive before cold storage, including on a
+catch-up run. It sets `archived_at` on eligible sessions older than the
+user's setting, measured from the later of last activity and last unarchive.
+It skips already-archived, deleting, running, queued, and unread sessions,
+along with sessions with pending approvals or open WatchSession streams.
+Auto-archive emits no live event.
 
 SendMessage unarchives when it inserts a new input. ResolveApproval
 unarchives when it approves or denies a pending tool approval or answers

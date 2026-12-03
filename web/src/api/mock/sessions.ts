@@ -116,6 +116,38 @@ export interface MockSession {
   archivedAtUnixMs?: number
   /** When it was last unarchived (the server keeps it without showing it); missing before. */
   unarchivedAtUnixMs?: number
+  /** Something happened the user hasn't seen (see `SessionSummary.unread`); read when missing. */
+  unread?: boolean
+  /** The last event's seq when it was last marked read; 0 when missing. */
+  readSeq?: number
+}
+
+/** Event kinds whose recording makes a session unread: a turn's end, and a new approval or question. */
+const UNREAD_KINDS: ReadonlySet<SessionEventKind> = new Set<SessionEventKind>([
+  "result",
+  "turn_stopped",
+  "turn_interrupted",
+  "approval_pending",
+])
+
+/** The session's last durable event seq; 0 before any. */
+const lastSeqOf = (s: MockSession) => s.events.at(-1)?.seq ?? 0
+
+/**
+ * Marks a session read or unread, as SetSessionsRead does: read moves
+ * `readSeq` to its last event, also when it was read already; unread leaves
+ * an unread session as it is and moves another's `readSeq` to just before
+ * its last turn started (0 without a turn).
+ */
+export function setRead(s: MockSession, read: boolean) {
+  if (read) {
+    s.unread = false
+    s.readSeq = lastSeqOf(s)
+    return
+  }
+  if (s.unread) return
+  s.unread = true
+  s.readSeq = Math.max(0, (s.events.findLast((e) => e.kind === "turn_started")?.seq ?? 1) - 1)
 }
 
 /** What a mock background task runs; see `BG_SCRIPTS`. */
@@ -532,6 +564,8 @@ export class Recorder {
     }
     s.events.push(event)
     s.lastActivityAtUnixMs = Math.max(s.lastActivityAtUnixMs, event.tsUnixMs)
+    // In the same step as the event, as the server sets it in the event's transaction.
+    if (UNREAD_KINDS.has(kind)) s.unread = true
     this.emit(event)
   }
 
@@ -1028,10 +1062,37 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number): M
       session.lastTurnOutcome = "completed"
       break
     }
+    case "long":
+      for (const [i, topic] of LONG_TOPICS.entries()) {
+        clock = at - (LONG_TOPICS.length - i) * MINUTE
+        exchange(`Write the section on ${topic}`, longReply(topic))
+      }
+      break
   }
   session.lastActivityAtUnixMs = at
+  // Read through its last event, as the server's migration leaves every
+  // session; or unread, read through the seed's turns.
+  session.unread = seed.readThroughTurn !== undefined
+  session.readSeq =
+    seed.readThroughTurn === undefined
+      ? lastSeqOf(session)
+      : (session.events.filter((e) => e.kind === "result")[seed.readThroughTurn - 1]?.seq ?? 0)
   return session
 }
+
+/** What the `long` ending's exchanges ask for, one section each. */
+const LONG_TOPICS = ["leases", "heartbeats", "transcript mirroring", "background tasks", "shutdown"]
+
+/** A reply of several paragraphs on `topic`, long enough that a few of them fill a screen. */
+const longReply = (topic: string) =>
+  [
+    `## ${topic[0]!.toUpperCase()}${topic.slice(1)}`,
+    `Here is a draft of the section on ${topic}. It describes what the worker and the control plane each keep, which side decides, and what happens when the link between them breaks in the middle of a turn.`,
+    `The control plane is the only writer of the session's state. The worker reports what it sees and asks for what it needs; every change it asks for is checked against the lease it holds, so a worker that lost its lease can't change anything any more, however late its messages arrive.`,
+    `- The worker sends its reports in order, each with the lease's token.\n- The control plane answers each one, or refuses it with the reason.\n- Nothing a refused report asked for has happened.`,
+    `When the link breaks, the worker keeps going for up to a minute and sends what it has once it is back. After that the lease ends, a running turn ends as interrupted, and the next message starts a new lease.`,
+    `Open questions: whether ${topic} need their own section in docs/wire.md, and whether the examples should show a reconnect.`,
+  ].join("\n\n")
 
 // --- The service --------------------------------------------------------
 
@@ -1059,6 +1120,8 @@ export function summaryOf(s: MockSession, leaseProviderOf: LeaseProviderOf = rec
     ...(s.ledger ? { ledger: ledgerStatusOf(s.ledger) } : {}),
     leaseProviderId: s.leased ? (leaseProviderOf(s) ?? "") : "",
     archivedAtUnixMs: s.archivedAtUnixMs ?? 0,
+    unread: s.unread ?? false,
+    readSeq: s.readSeq ?? 0,
   }
 }
 
@@ -1120,10 +1183,16 @@ type Live = (event: RawSessionEvent) => void
 
 /** What the rest of the mock backend can do to sessions. */
 export interface MockSessionRuntime {
-  /** The session RPCs besides listing, archiving, creating and retrying a workspace, which need the projects. */
+  /** The session RPCs besides listing, archiving, marking read, creating and retrying a workspace, which need the projects. */
   service: Omit<
     SessionService,
-    "listSessions" | "listSessionsPage" | "setSessionsArchived" | "createSession" | "retryWorkspace" | "deleteSession"
+    | "listSessions"
+    | "listSessionsPage"
+    | "setSessionsArchived"
+    | "setSessionsRead"
+    | "createSession"
+    | "retryWorkspace"
+    | "deleteSession"
   >
   /** Records an event as the control plane does: durable, or live only, at `tsUnixMs`. */
   record(s: MockSession, kind: SessionEventKind, payload: object, durable: boolean, tsUnixMs: number): void

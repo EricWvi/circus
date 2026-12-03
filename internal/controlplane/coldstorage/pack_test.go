@@ -299,7 +299,7 @@ func TestDailyMarksCorruptPack(t *testing.T) {
 	requireOK(t, err)
 	key := store.LibraryObjectKey{UserID: s.UserID, SHA256: s.TranscriptPack}
 	o.data[key][0] ^= 1
-	result, err := m.RunDaily(t.Context())
+	result, err := m.RunDaily(t.Context(), func(string) bool { return false })
 	requireOK(t, err)
 	s, err = st.GetSession(t.Context(), "s", m.now().UnixMilli())
 	requireOK(t, err)
@@ -422,7 +422,7 @@ func TestClearViewWritesBoundedBatches(t *testing.T) {
 	seedColdTranscript(t, m, db, []byte(`"old"`), 1)
 	recording := &timedViewStore{Store: st}
 	m.st = recording
-	result, err := m.RunDaily(t.Context())
+	result, err := m.RunDaily(t.Context(), func(string) bool { return false })
 	requireOK(t, err)
 	s, err := st.GetSession(t.Context(), "s", m.now().UnixMilli())
 	requireOK(t, err)
@@ -512,7 +512,7 @@ func TestColdDailyFailureWaitsAnHour(t *testing.T) {
 			start := m.now()
 			now := start
 			m = New(st, failure, m.cfg, func() time.Time { return now }, m.log, m.changed, m.freed)
-			result, err := m.RunDaily(t.Context())
+			result, err := m.RunDaily(t.Context(), func(string) bool { return false })
 			requireOK(t, err)
 			if result.Failed != 1 || failure.attempts != 1 {
 				t.Fatalf("first candidate failure: %+v, attempts=%d", result, failure.attempts)
@@ -521,7 +521,7 @@ func TestColdDailyFailureWaitsAnHour(t *testing.T) {
 			m = New(st, failure, m.cfg, m.now, m.log, m.changed, m.freed)
 			for _, step := range []time.Duration{10 * time.Minute, 50 * time.Minute, time.Hour - time.Millisecond} {
 				now = start.Add(step)
-				result, err := m.RunDaily(t.Context())
+				result, err := m.RunDaily(t.Context(), func(string) bool { return false })
 				requireOK(t, err)
 				if failure.attempts != 1 {
 					t.Fatalf("candidate retried after %v, want at least an hour", step)
@@ -531,7 +531,7 @@ func TestColdDailyFailureWaitsAnHour(t *testing.T) {
 				}
 			}
 			now = start.Add(time.Hour)
-			result, err = m.RunDaily(t.Context())
+			result, err = m.RunDaily(t.Context(), func(string) bool { return false })
 			requireOK(t, err)
 			if result.Failed != 1 || failure.attempts != 2 {
 				t.Fatalf("candidate did not retry after an hour: %+v, attempts=%d", result, failure.attempts)

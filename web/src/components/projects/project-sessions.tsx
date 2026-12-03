@@ -1,4 +1,15 @@
-import { ArchiveIcon, ArchiveRestoreIcon, ChevronRightIcon, EllipsisIcon, PencilIcon, Trash2Icon, TriangleAlertIcon, XIcon } from "lucide-react"
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  ChevronRightIcon,
+  EllipsisIcon,
+  MailCheckIcon,
+  MailIcon,
+  PencilIcon,
+  Trash2Icon,
+  TriangleAlertIcon,
+  XIcon,
+} from "lucide-react"
 import { useRef, useState, type MouseEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
@@ -10,13 +21,14 @@ import {
   useArchivedSessions,
   useRenameSession,
   useSetSessionsArchived,
+  useSetSessionsRead,
 } from "@/api/hooks"
 import type { Project, SessionSummary } from "@/api/types"
 import { useShowNotice } from "@/components/notice-context"
 import { DeleteConfirmDialog, DeleteSessionDialog } from "@/components/session/delete-session-dialog"
 import { TitleInput } from "@/components/session/title-editor"
 import { useTitleEditor } from "@/hooks/use-title-editor"
-import { StatusDot, WorkspaceMark } from "@/components/status-dot"
+import { StatusDot, UnreadDot, WorkspaceMark } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -34,6 +46,7 @@ import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useSessionDelete, type SessionDelete } from "@/hooks/use-session-delete"
 import { i18n } from "@/i18n/i18n"
 import { queueReasonText } from "@/lib/queue-reason"
+import { listStateLabel } from "@/lib/session-state"
 import {
   deselect,
   emptySelection,
@@ -84,6 +97,7 @@ export function ProjectSessions({
   const activeRows = sessions && [...sessions].sort((a, b) => b.lastActivityAtUnixMs - a.lastActivityAtUnixMs)
   const setArchived = useSetSessionsArchived()
   const rename = useRenameSession()
+  const setRead = useSetSessionsRead()
   const removeOne = useSessionDelete(project.projectId)
   const bulk = useBulkDelete(project.projectId, { onDeleted: (ids) => setSelection((s) => deselect(s, ids)) })
 
@@ -100,6 +114,21 @@ export function ProjectSessions({
           content: () => ({
             title: i18n.t(toArchive ? "sessionList.archiveFailed" : "sessionList.unarchiveFailed", { count }),
             lines: [{ text: errorMessage(error instanceof ArchiveStopped ? error.cause : error) }],
+          }),
+          failure: true,
+        })
+      })
+  const markRead = (sessionIds: string[], read: boolean) =>
+    setRead
+      .mutateAsync({ sessionIds, read })
+      .then(() => setSelection((s) => deselect(s, sessionIds)))
+      .catch((error: unknown) => {
+        showNotice({
+          content: () => ({
+            title: read
+              ? i18n.t("sessionList.markReadFailed", { count: sessionIds.length })
+              : i18n.t("sessionList.markUnreadFailed"),
+            lines: [{ text: errorMessage(error) }],
           }),
           failure: true,
         })
@@ -126,6 +155,7 @@ export function ProjectSessions({
             onSelectAll={() => setSelection(selectAll(name, order))}
             onClear={() => setSelection(emptySelection())}
             onArchive={() => void archive(selected, name === "active")}
+            onMarkRead={name === "active" ? () => void markRead(selected, true) : undefined}
             onDelete={() => bulk.request(rows.filter((s) => picked.has(s.sessionId)))}
           />
         )}
@@ -140,6 +170,7 @@ export function ProjectSessions({
               onToggle={(range) => setSelection((sel) => toggleSelection(sel, name, s.sessionId, order, range))}
               onRename={(title) => renameRow(s.sessionId, title)}
               onArchive={() => void archive([s.sessionId], name === "active")}
+              onMarkRead={name === "active" ? (read) => void markRead([s.sessionId], read) : undefined}
               remove={removeOne}
             />
           ))}
@@ -239,6 +270,7 @@ function SelectionBar({
   onSelectAll,
   onClear,
   onArchive,
+  onMarkRead,
   onDelete,
 }: {
   count: number
@@ -247,6 +279,8 @@ function SelectionBar({
   onSelectAll: () => void
   onClear: () => void
   onArchive: () => void
+  /** Marks the selected sessions read; missing where unread isn't shown (the archived list). */
+  onMarkRead?: () => void
   onDelete: () => void
 }) {
   const { t } = useTranslation()
@@ -266,6 +300,12 @@ function SelectionBar({
       </Button>
       <span className="flex-1" />
       {/* On a narrow screen the actions show their icons only. */}
+      {onMarkRead && (
+        <Button variant="ghost" size="sm" onClick={onMarkRead}>
+          <MailCheckIcon />
+          <span className="max-sm:sr-only">{t("sessionList.markRead")}</span>
+        </Button>
+      )}
       <Button variant="ghost" size="sm" disabled={busy} onClick={onArchive}>
         {archivedList ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
         <span className="max-sm:sr-only">{t(archivedList ? "sessionList.unarchive" : "sessionList.archive")}</span>
@@ -286,6 +326,7 @@ function SessionRow({
   onToggle,
   onRename,
   onArchive,
+  onMarkRead,
   remove,
 }: {
   session: SessionSummary
@@ -297,6 +338,8 @@ function SessionRow({
   onToggle: (range: boolean) => void
   onRename: (title: string) => Promise<unknown>
   onArchive: () => void
+  /** Marks it read or unread; missing where unread isn't shown (the archived list). */
+  onMarkRead?: (read: boolean) => void
   remove: SessionDelete
 }) {
   const { t } = useTranslation()
@@ -307,6 +350,8 @@ function SessionRow({
     onDone: () => link.current?.focus({ preventScroll: true }),
   })
   const title = sessionTitle(s.title)
+  const unread = s.unread && !archivedList
+  const stateLabel = listStateLabel(s.state)
   /** The state, and why a queued session waits. */
   const stateTitle = () => {
     const state = t(`status.${s.state}`)
@@ -322,9 +367,22 @@ function SessionRow({
       {editor.editing ? (
         <TitleInput {...editor.inputProps} />
       ) : (
-        <span className="min-w-0 flex-1 truncate">{title}</span>
+        <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>{title}</span>
       )}
       <WorkspaceMark workspace={s.workspace} state={s.state} />
+      {stateLabel && (
+        <span
+          className={cn(
+            "shrink-0 text-xs whitespace-nowrap",
+            stateLabel === "needsYou" ? "text-foreground" : "text-muted-foreground",
+          )}
+          title={stateTitle()}
+          data-state-label={stateLabel}
+        >
+          {t(`sessionList.states.${stateLabel}`)}
+        </span>
+      )}
+      {unread && <UnreadDot />}
       <time
         dateTime={new Date(s.lastActivityAtUnixMs).toISOString()}
         className="w-14 shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums"
@@ -376,19 +434,24 @@ function SessionRow({
         archivedList={archivedList}
         onRename={editor.start}
         onArchive={onArchive}
+        onMarkRead={onMarkRead}
         remove={remove}
       />
     </li>
   )
 }
 
-/** A row's actions: rename, archive (or unarchive) and delete, after confirming. */
+/**
+ * A row's actions: rename, mark read or unread (whichever it isn't),
+ * archive (or unarchive) and delete, after confirming.
+ */
 function RowMenu({
   session,
   title,
   archivedList,
   onRename,
   onArchive,
+  onMarkRead,
   remove,
 }: {
   session: SessionSummary
@@ -396,6 +459,7 @@ function RowMenu({
   archivedList: boolean
   onRename: () => void
   onArchive: () => void
+  onMarkRead?: (read: boolean) => void
   remove: SessionDelete
 }) {
   const { t } = useTranslation()
@@ -445,6 +509,12 @@ function RowMenu({
             <PencilIcon />
             {t("session.rename")}
           </DropdownMenuItem>
+          {onMarkRead && (
+            <DropdownMenuItem onSelect={() => onMarkRead(session.unread)}>
+              {session.unread ? <MailCheckIcon /> : <MailIcon />}
+              {t(session.unread ? "sessionList.markRead" : "sessionList.markUnread")}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={onArchive}>
             {archivedList ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
             {t(archivedList ? "session.unarchive" : "session.archive")}

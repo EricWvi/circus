@@ -541,6 +541,13 @@ export const zhCN = {
     sizeRange: "{{min}}–{{max}} px",
     preview: "预览",
     reset: "重置代码字体",
+    sessions: "会话",
+    autoArchive: "自动归档",
+    autoArchiveOff: "关闭",
+    autoArchiveDays_one: "{{count}} 天",
+    autoArchiveDays_other: "{{count}} 天",
+    autoArchiveDescription: "超过这么久没有活动的会话会移到已归档。正在运行、等你操作、未读或正开着的会话不会被归档。",
+    autoArchiveFailed: "无法更改自动归档，请重试。",
   },
 
   projects: {
@@ -837,6 +844,8 @@ export const zhCN = {
   },
 
   session: {
+    unreadBelow: "以下为未读消息",
+    markUnread: "标为未读",
     titleLabel: "会话标题",
     rename: "重命名",
     archive: "归档",
@@ -1302,6 +1311,17 @@ export const zhCN = {
   },
 
   sessionList: {
+    unread: "未读",
+    states: {
+      running: "运行中",
+      needsYou: "等你操作",
+      queued: "排队中",
+    },
+    markRead: "标为已读",
+    markUnread: "标为未读",
+    markReadFailed_one: "无法将这个会话标为已读",
+    markReadFailed_other: "无法将 {{count}} 个会话标为已读",
+    markUnreadFailed: "无法将这个会话标为未读",
     select: "选择 {{title}}",
     rowActions: "{{title}} 的操作",
     selected: "已选 {{n}} 个",

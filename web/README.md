@@ -190,6 +190,24 @@ for paging the Archived section. `Which Vite version does web use?` and
 aren't merged, so deleting them, alone or with others, asks to discard
 those changes first; in a session started in the mock (in a project
 whose Ledger is on), a message containing "ledger" makes such changes.
+
+Unread sessions work as on the server: a turn that ends (with any outcome)
+and a new approval or question make a session unread, and the user's own
+messages and answers don't; the session page marks the session read while
+it is visible. Lists show unread sessions in bold with a dot before the
+time, and a project page's row menu, its selection bar and a session's
+menu mark them read or unread (marking the open session unread goes to the
+project's page). Three demo sessions start unread, read up to the end of
+an earlier turn, so their page opens with the unread line above the first
+message after it: `Fix flaky auth token refresh tests` (above the approval
+card), `Migrate thumbnailer to libvips` (above the broken turn's error)
+and `Speed up the end-to-end suite` (above Claude's report of `go vet`,
+past the task's end row). Each page load starts them unread again.
+`?mock=unread` adds `Write up the worker protocol` to circus, unread with
+four long replies below its line, so its page opens scrolled to the line
+rather than at the end. The mock keeps each user's auto-archive setting
+(14 days at first) but archives nothing by it.
+
 For anything more
 (reconnects, a lost worker, broken transcripts on demand), run against the
 control plane with the scripted worker below.

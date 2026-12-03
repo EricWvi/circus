@@ -64,7 +64,7 @@ const sessionCols = `session_id, user_id, claude_session_id, state, default_devi
 	(SELECT COUNT(*) FROM session_approvals a WHERE a.session_id = sessions.session_id
 		AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?1)),
 	COALESCE((SELECT l.provider_id FROM session_leases l WHERE l.session_id = sessions.session_id
-		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''), initial_model, initial_effort, archived_at, unarchived_at, storage_stage, transcript_pack`
+		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''), initial_model, initial_effort, archived_at, unarchived_at, storage_stage, transcript_pack, unread, read_seq`
 
 func scanSession(s scanner) (store.Session, error) {
 	var x store.Session
@@ -77,7 +77,7 @@ func scanSession(s scanner) (store.Session, error) {
 		&x.TranscriptBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches,
 		&x.CreatedAt, &x.UpdatedAt, &x.Deleting, nullInt{&x.DeletionDeadline},
 		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.PinDerived, &x.Effort, &x.Agent, &x.WorkspaceBlocked, &x.PendingApprovalCount,
-		&x.LeaseProviderID, &x.InitialModel, &x.InitialEffort, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack)
+		&x.LeaseProviderID, &x.InitialModel, &x.InitialEffort, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack, &x.Unread, &x.ReadSeq)
 	x.State = store.SessionState(state)
 	x.LastTurnOutcome = store.TurnOutcome(outcome)
 	x.ViewTruncated = truncated != 0
@@ -263,14 +263,39 @@ func (o *ops) SetSessionTitle(ctx context.Context, sessionID, title string) erro
 }
 
 func (o *ops) SetSessionsArchived(ctx context.Context, webUserID string, sessionIDs []string, archived bool, at int64) error {
+	if at == 0 {
+		return invalid("SetSessionsArchived needs a time")
+	}
+	return o.updateOwnedSessions(ctx, webUserID, sessionIDs, func(tx *ops, scope string, args []any) error {
+		update, condition := "archived_at = ?", "archived_at = 0"
+		if !archived {
+			update, condition = "archived_at = 0, unarchived_at = ?", "archived_at <> 0"
+		}
+		_, err := tx.exec(ctx, `UPDATE sessions SET `+update+scope+" AND "+condition, append([]any{at}, args...)...)
+		return err
+	})
+}
+
+func (o *ops) SetSessionsRead(ctx context.Context, webUserID string, sessionIDs []string, read bool) error {
+	return o.updateOwnedSessions(ctx, webUserID, sessionIDs, func(tx *ops, scope string, args []any) error {
+		if read {
+			_, err := tx.exec(ctx, `UPDATE sessions SET unread = 0, read_seq = last_event_seq`+scope, args...)
+			return err
+		}
+		_, err := tx.exec(ctx, `UPDATE sessions SET unread = 1, read_seq = COALESCE((
+			SELECT seq - 1 FROM session_events INDEXED BY session_events_turn_started
+			WHERE session_id = sessions.session_id AND kind = 'TURN_STARTED' ORDER BY seq DESC LIMIT 1
+		), 0)`+scope+` AND unread = 0`, args...)
+		return err
+	})
+}
+
+func (o *ops) updateOwnedSessions(ctx context.Context, webUserID string, sessionIDs []string, update func(*ops, string, []any) error) error {
 	if err := store.CheckID("web user id", webUserID); err != nil {
 		return err
 	}
-	if len(sessionIDs) == 0 || len(sessionIDs) > store.MaxSessionArchiveBatch {
-		return invalid("archive batch needs 1..%d session ids", store.MaxSessionArchiveBatch)
-	}
-	if at == 0 {
-		return invalid("SetSessionsArchived needs a time")
+	if len(sessionIDs) == 0 || len(sessionIDs) > store.MaxSessionBatch {
+		return invalid("session batch needs 1..%d session ids", store.MaxSessionBatch)
 	}
 	seen := make(map[string]struct{}, len(sessionIDs))
 	for _, id := range sessionIDs {
@@ -278,7 +303,7 @@ func (o *ops) SetSessionsArchived(ctx context.Context, webUserID string, session
 			return err
 		}
 		if _, exists := seen[id]; exists {
-			return invalid("archive batch contains duplicate session ids")
+			return invalid("session batch contains duplicate session ids")
 		}
 		seen[id] = struct{}{}
 	}
@@ -293,12 +318,7 @@ func (o *ops) SetSessionsArchived(ctx context.Context, webUserID string, session
 		if count != len(sessionIDs) {
 			return store.ErrNotFound
 		}
-		update, condition := "archived_at = ?", "archived_at = 0"
-		if !archived {
-			update, condition = "archived_at = 0, unarchived_at = ?", "archived_at <> 0"
-		}
-		_, err := tx.exec(ctx, `UPDATE sessions SET `+update+scope+" AND "+condition, append([]any{at}, args...)...)
-		return err
+		return update(tx, scope, args)
 	})
 }
 

@@ -194,3 +194,22 @@ export function DeviceStatusDot({ online, className }: { online: boolean; classN
     </span>
   )
 }
+
+/**
+ * Before a list row's time while the session is unread: a small solid dot,
+ * smaller than the state's and on the other side of the row, so the two
+ * don't read as one.
+ */
+export function UnreadDot({ className }: { className?: string }) {
+  const { t } = useTranslation()
+  const label = t("sessionList.unread")
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      data-unread-dot
+      className={cn("size-1.5 shrink-0 rounded-full bg-foreground", className)}
+    />
+  )
+}

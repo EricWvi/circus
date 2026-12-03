@@ -95,3 +95,18 @@ export function turnRunning(
   if (!stream.turnOpen) return false
   return session.serverState === "running" || session.turnCount < stream.turnNo
 }
+
+/** The states a list names in words: what runs, waits for the user, or waits to run. Null for the others. */
+export function listStateLabel(state: SessionState): "running" | "needsYou" | "queued" | null {
+  switch (state) {
+    case "running":
+      return "running"
+    case "awaiting_approval":
+    case "awaiting_answer":
+      return "needsYou"
+    case "queued":
+      return "queued"
+    default:
+      return null
+  }
+}

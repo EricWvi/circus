@@ -6,6 +6,20 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
+func (o *faultyOps) ListAutoArchiveUsers(ctx context.Context, after string, limit int) (v []string, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.ListAutoArchiveUsers(ctx, after, limit); return err })
+	return
+}
+
+func (o *faultyOps) ListAutoArchiveCandidates(ctx context.Context, userID string, now int64, after *store.SessionCursor) (v []store.SessionCursor, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.ListAutoArchiveCandidates(ctx, userID, now, after); return err })
+	return
+}
+
+func (o *faultyOps) AutoArchiveSessions(ctx context.Context, userID string, now int64, ids []string) error {
+	return o.write(ctx, func(x store.Ops) error { return x.AutoArchiveSessions(ctx, userID, now, ids) })
+}
+
 func (o *faultyOps) ListColdCandidates(ctx context.Context, stage store.StorageStage, before int64, after *store.SessionCursor, limit int) (v []store.ColdSession, err error) {
 	err = o.read(ctx, func(x store.Ops) error {
 		v, err = x.ListColdCandidates(ctx, stage, before, after, limit)

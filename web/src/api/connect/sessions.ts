@@ -94,6 +94,8 @@ export function toSummary(session: ProtoSession): SessionSummary {
     ...(session.ledger ? { ledger: toSessionLedgerStatus(session.ledger) } : {}),
     leaseProviderId: session.leaseProviderId,
     archivedAtUnixMs: Number(session.archivedAtUnixMs),
+    unread: session.unread,
+    readSeq: Number(session.readSeq),
   }
 }
 
@@ -174,6 +176,8 @@ export function createConnectSessions(transport: Transport): SessionService {
     listSessionsPage: (req) => call(() => page(req)),
     setSessionsArchived: (req) =>
       call(async () => void (await client.setSessionsArchived({ sessionIds: req.sessionIds, archived: req.archived }))),
+    setSessionsRead: (req) =>
+      call(async () => void (await client.setSessionsRead({ sessionIds: req.sessionIds, read: req.read }))),
     createSession: (req) =>
       call(async () => {
         const res = await client.createSession({

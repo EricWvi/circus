@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next"
 import { useProjects, useSessionList } from "@/api/hooks"
 import type { SessionSummary } from "@/api/types"
 import { useOpenNewProject } from "@/components/projects/new-project-context"
-import { StatusDot, WorkspaceMark } from "@/components/status-dot"
+import { StatusDot, UnreadDot, WorkspaceMark } from "@/components/status-dot"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   SidebarContent,
@@ -22,6 +22,7 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { listStateLabel } from "@/lib/session-state"
 import { rollupState } from "@/lib/status"
 import { formatRelative } from "@/lib/time"
 import { sessionTitle } from "@/lib/title"
@@ -133,6 +134,8 @@ function ProjectGroup({
   const [open, setOpen] = useState(true)
   const { isMobile, setOpenMobile } = useSidebar()
   const rollup = rollupState(sessions)
+  // Collapsed, its name says when one of its sessions is unread.
+  const unread = sessions.some((s) => s.unread)
 
   // The name opens the project's page (and expands it); the chevron only
   // toggles, so it sits on top of the row as its own button.
@@ -148,7 +151,9 @@ function ProjectGroup({
               if (isMobile) setOpenMobile(false)
             }}
           >
-            <span className="flex-1 truncate">{project.name}</span>
+            <span className={cn("flex-1 truncate", !open && unread && "font-semibold")} data-project-unread={(!open && unread) || undefined}>
+              {project.name}
+            </span>
             {!open && rollup && (
               <span className="flex items-center" title={t(`status.${rollup}`)}>
                 <StatusDot state={rollup} />
@@ -207,14 +212,24 @@ function ProjectGroup({
                     aria-current={session.sessionId === activeSessionId ? "page" : undefined}
                   >
                     <StatusDot state={session.state} />
-                    <span className="min-w-0 flex-1 truncate">{sessionTitle(session.title)}</span>
+                    <span className={cn("min-w-0 flex-1 truncate", session.unread && "font-semibold")}>
+                      {sessionTitle(session.title)}
+                    </span>
                     <WorkspaceMark workspace={session.workspace} state={session.state} />
-                    <time
-                      dateTime={new Date(session.lastActivityAtUnixMs).toISOString()}
-                      className="shrink-0 text-xs text-muted-foreground tabular-nums"
-                    >
-                      {formatRelative(session.lastActivityAtUnixMs)}
-                    </time>
+                    {session.unread && <UnreadDot />}
+                    {/* Only the dot tells a state here, but one that waits for the user says so in words. */}
+                    {listStateLabel(session.state) === "needsYou" ? (
+                      <span className="shrink-0 text-xs" data-state-label="needsYou">
+                        {t("sessionList.states.needsYou")}
+                      </span>
+                    ) : (
+                      <time
+                        dateTime={new Date(session.lastActivityAtUnixMs).toISOString()}
+                        className="shrink-0 text-xs text-muted-foreground tabular-nums"
+                      >
+                        {formatRelative(session.lastActivityAtUnixMs)}
+                      </time>
+                    )}
                   </Link>
                 </SidebarMenuSubButton>
               </SidebarMenuSubItem>

@@ -22,6 +22,7 @@ export interface SeedProject {
  * - `bgtasks`: the second turn started background Bash tasks: one
  *   completed, one failed, one was lost with its worker and one (a dev
  *   server) still runs.
+ * - `long`: five more exchanges, each with a reply of several paragraphs.
  */
 export type SeedEnding =
   | "idle"
@@ -33,6 +34,7 @@ export type SeedEnding =
   | "queued"
   | "running"
   | "bgtasks"
+  | "long"
 
 export interface SeedSession {
   id: string
@@ -58,6 +60,12 @@ export interface SeedSession {
    * before the page loaded; the lease ends a minute after that.
    */
   workerDisconnectedSecondsAgo?: number
+  /**
+   * The session is unread, read through the end (the RESULT) of this many
+   * turns: the session page's unread line goes above the first message
+   * after that. Read through its last event when missing.
+   */
+  readThroughTurn?: number
 }
 
 export const projects: SeedProject[] = [
@@ -97,6 +105,7 @@ export const sessions: SeedSession[] = [
     ending: "approval",
     followUp: "Push the fix to a branch",
     command: "git push -u origin fix/auth-refresh-clock",
+    readThroughTurn: 1,
   },
   {
     id: "web-vite",
@@ -123,6 +132,7 @@ export const sessions: SeedSession[] = [
     device: "palace-builder",
     ending: "broken",
     followUp: "Run the thumbnail benchmarks",
+    readThroughTurn: 1,
   },
   {
     id: "palace-new",
@@ -152,6 +162,7 @@ export const sessions: SeedSession[] = [
     ending: "bgtasks",
     followUp: "Run the e2e suite and go vet in the background, and start the dev server",
     leased: true,
+    readThroughTurn: 2,
   },
   {
     id: "golangci-v2",
@@ -287,6 +298,23 @@ export const manySessions: SeedSession[] = Array.from({ length: 14 }, (_, i) => 
   device: "devbox",
   ending: "idle" as const,
 }))
+
+/**
+ * An unread session whose unread part is taller than a screen: read through
+ * its first two turns, then four more with long replies (the mock's
+ * `?mock=unread` mode).
+ */
+export const unreadDemoSessions: SeedSession[] = [
+  {
+    id: "unread-long",
+    projectId: "circus",
+    title: "Write up the worker protocol",
+    minutesAgo: 3,
+    device: "devbox",
+    ending: "long",
+    readThroughTurn: 2,
+  },
+]
 
 /**
  * Archived sessions enough for several pages: 120 idle ones in palace, a

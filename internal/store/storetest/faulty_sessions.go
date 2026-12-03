@@ -296,3 +296,7 @@ func (o *faultyOps) TranscriptRepaired(ctx context.Context, f store.Fence) (v st
 	err = o.write(ctx, func(x store.Ops) error { v, repaired, err = x.TranscriptRepaired(ctx, f); return err })
 	return v, repaired, err
 }
+
+func (o *faultyOps) SetSessionsRead(ctx context.Context, webUserID string, sessionIDs []string, read bool) error {
+	return o.write(ctx, func(x store.Ops) error { return x.SetSessionsRead(ctx, webUserID, sessionIDs, read) })
+}

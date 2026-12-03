@@ -31,7 +31,7 @@ export function SessionPage() {
   const project = projects.data.find((p) => p.projectId === projectId)
   if (!project || session.data.projectId !== projectId) return <Navigate to="/" replace />
 
-  return <SessionView key={sessionId} project={project} session={session.data} />
+  return <SessionView key={sessionId} project={project} session={session.data} fresh={session.isFetchedAfterMount} />
 }
 
 /** The session doesn't exist (any more). */

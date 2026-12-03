@@ -54,6 +54,15 @@ type ColdStorageJob struct {
 }
 
 type ColdStorageOps interface {
+	// ListAutoArchiveUsers returns up to limit enabled user IDs in ascending
+	// order, strictly after the supplied ID. An empty cursor starts the scan.
+	ListAutoArchiveUsers(ctx context.Context, after string, limit int) ([]string, error)
+	// ListAutoArchiveCandidates pages by descending activity time and id,
+	// returning at most MaxSessionBatch sessions for the given user.
+	ListAutoArchiveCandidates(ctx context.Context, userID string, now int64, after *SessionCursor) ([]SessionCursor, error)
+	// AutoArchiveSessions rechecks eligibility and archives up to
+	// MaxSessionBatch candidates in one transaction.
+	AutoArchiveSessions(ctx context.Context, userID string, now int64, ids []string) error
 	ListColdCandidates(ctx context.Context, stage StorageStage, before int64, after *SessionCursor, limit int) ([]ColdSession, error)
 	ListColdPruning(ctx context.Context, limit int) ([]ColdSession, error)
 	ListSessionRestores(ctx context.Context, now int64, limit int) ([]ColdSession, error)

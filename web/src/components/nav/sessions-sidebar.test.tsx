@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, screen } from "@testing-library/react"
+import { cleanup, fireEvent, screen } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -120,5 +120,61 @@ describe("a project's sessions in the sidebar", () => {
     addManySessionsDemo(state)
     await renderSidebar(state)
     expect(screen.getByRole("link", { name: "全部 18 个会话" }).getAttribute("href")).toBe("/p/circus")
+  })
+})
+
+describe("unread sessions and states in the sidebar", () => {
+  const link = (sessionId: string, projectId = "circus") =>
+    document.querySelector<HTMLAnchorElement>(`a[href="/p/${projectId}/s/${sessionId}"]`)!
+  const title = (sessionId: string, projectId?: string) => link(sessionId, projectId).querySelector("span.truncate")!
+  const projectName = (projectId: string) => document.querySelector(`a[href="/p/${projectId}"] > span`)!
+  const collapse = async (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name: `Collapse ${name}` }))
+    await advance(10)
+  }
+
+  it("shows an unread session's title bold with a small dot before its time, a read one as before", async () => {
+    await renderSidebar()
+    const e2e = link("e2e-speedup")
+    expect(title("e2e-speedup").className).toContain("font-semibold")
+    const dot = e2e.querySelector("[data-unread-dot]")!
+    expect(dot.getAttribute("aria-label")).toBe("Unread")
+    expect(dot.nextElementSibling?.tagName).toBe("TIME")
+    expect(title("web-vite").className).not.toContain("font-semibold")
+    expect(link("web-vite").querySelector("[data-unread-dot]")).toBeNull()
+  })
+
+  it("shows a collapsed project's name bold while one of its sessions is unread", async () => {
+    const state = seedState()
+    for (const s of state.sessions) if (s.projectId === "toolbox") s.unread = false
+    await renderSidebar(state)
+    // Open, the sessions say it themselves.
+    expect(projectName("circus").className).not.toContain("font-semibold")
+    await collapse("circus")
+    expect(projectName("circus").className).toContain("font-semibold")
+    await collapse("toolbox")
+    expect(projectName("toolbox").className).not.toContain("font-semibold")
+  })
+
+  it("keeps only the state's dot, except that a session waiting for the user says so in place of its time", async () => {
+    const state = seedState()
+    state.sessions.find((s) => s.sessionId === "web-vite")!.state = "running"
+    await renderSidebar(state)
+    const waiting = link("fix-auth-refresh")
+    expect(waiting.querySelector("time")).toBeNull()
+    expect(waiting.querySelector("[data-state-label]")?.textContent).toBe("Needs you")
+    // Unread too: the dot comes before the words.
+    expect(waiting.querySelector("[data-unread-dot]")?.nextElementSibling?.hasAttribute("data-state-label")).toBe(true)
+    const running = link("web-vite")
+    expect(running.querySelector("time")).not.toBeNull()
+    expect(running.querySelector("[data-state-label]")).toBeNull()
+    expect(running.textContent).not.toContain("Running")
+  })
+
+  it("says it in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await renderSidebar()
+    expect(link("fix-auth-refresh").querySelector("[data-state-label]")?.textContent).toBe("等你操作")
+    expect(link("e2e-speedup").querySelector("[data-unread-dot]")?.getAttribute("aria-label")).toBe("未读")
   })
 })

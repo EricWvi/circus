@@ -20,6 +20,7 @@ import {
   useRetryWorkspace,
   useSessionLedgerFollows,
   useSetSessionsArchived,
+  useSetSessionsRead,
   useStopBackgroundTask,
 } from "@/api/hooks"
 import type { Project, QueueReason, SessionDetails, WorkspaceStatus } from "@/api/types"
@@ -48,6 +49,8 @@ import { withOutbox } from "@/lib/session-events/outbox"
 import { groupOpen, itemOpen, previewOpened, setGroupOpen, setItemOpen } from "@/lib/session-events/tool-cards"
 import { requestLines } from "@/lib/session-events/api-requests"
 import { conversationRows } from "@/lib/session-events/tool-groups"
+import { firstSeqOf } from "@/lib/session-events/transcript"
+import { unreadLineRow } from "@/lib/unread-line"
 import { approvalLapsed, showsTurnFailure, turnRunning } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
 import { newSessionState, projectPath } from "@/lib/tree"
@@ -73,6 +76,8 @@ import { AlwaysShowMessageActions, CONVERSATION_COLUMN } from "./message-actions
 import { RequestUsageLine } from "./request-usage"
 import type { DeleteSessionTarget } from "./delete-session-dialog"
 import { SessionMenu } from "./session-menu"
+import { CONVERSATION_GAP, ScrollToUnreadLine, UnreadLine } from "./unread-line"
+import { useReadMarking, type UnreadLine as UnreadLineFrom } from "./use-read-marking"
 import { useTitleEditor } from "@/hooks/use-title-editor"
 
 import { TitleInput } from "./title-editor"
@@ -84,7 +89,16 @@ import { ToolGroup } from "./tool-group"
 import { LedgerButton, SessionLedgerSheet } from "./session-ledger"
 import { WorkspaceBanner, WorkspaceComposerNote } from "./workspace-banner"
 
-export function SessionView({ project, session }: { project: Project; session: SessionDetails }) {
+export function SessionView({
+  project,
+  session,
+  fresh,
+}: {
+  project: Project
+  session: SessionDetails
+  /** `session` is a read made since the page opened (see `useReadMarking`). */
+  fresh: boolean
+}) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { sessionId } = session
@@ -109,6 +123,7 @@ export function SessionView({ project, session }: { project: Project; session: S
   const recover = useRecoverSession()
   const rename = useRenameSession()
   const setArchived = useSetSessionsArchived()
+  const setRead = useSetSessionsRead()
   const resolveApproval = useResolveApproval()
   const retryWorkspace = useRetryWorkspace()
   // While the session holds a lease, only what its provider offers: its CLI switches in place.
@@ -205,6 +220,37 @@ export function SessionView({ project, session }: { project: Project; session: S
     return ids
   }, [unrecordedTurn, transcript.approvalsAfterTurn, transcript.events])
   const rows = useMemo(() => conversationRows(events, openTurn, standalone), [events, openTurn, standalone])
+  // The session stays read while the page shows it; the unread line marks
+  // where the page found it read up to, and stays with its message.
+  const reading = useReadMarking({ session, fresh, lastSeq: transcript.lastSeq })
+  const [pin, setPin] = useState<{ line: UnreadLineFrom; seq: number } | null>(null)
+  const pinned = pin && pin.line === reading.line ? pin.seq : null
+  const unreadAt = reading.line
+    ? unreadLineRow(
+        rows,
+        { first: (id) => firstSeqOf(transcript, id), request: (id) => transcript.requests.get(id) },
+        reading.line,
+        pinned,
+      )
+    : null
+  // Pinned to its message's seq once found.
+  if (reading.line && unreadAt && pinned === null) {
+    setPin({ line: reading.line, seq: unreadAt.seq })
+  }
+  // Marked unread from its own page, the session would be read again at
+  // once: marking stops, and the page leaves for the project's.
+  const markUnread = () => {
+    setActionError(null)
+    // A mark read in flight lands first, or the server could take it after.
+    reading
+      .pause()
+      .then(() => setRead.mutateAsync({ sessionIds: [sessionId], read: false }))
+      .then(() => void navigate(projectPath(project.projectId)))
+      .catch((error: unknown) => {
+        reading.resume()
+        setActionError(error)
+      })
+  }
   // Developer mode: message times always, and each API request's cache use.
   const developerMode = useCurrentUser().user?.developerMode ?? false
   const lines = useMemo(() => (developerMode ? requestLines(rows) : null), [developerMode, rows])
@@ -382,6 +428,7 @@ export function SessionView({ project, session }: { project: Project; session: S
                       archived={session.archivedAtUnixMs > 0}
                       onRename={titleEditor.start}
                       onArchive={(archive) => act(setArchived, { sessionIds: [sessionId], archived: archive })}
+                      onMarkUnread={markUnread}
                     />
                   </div>
                 )}
@@ -444,7 +491,9 @@ export function SessionView({ project, session }: { project: Project; session: S
           <CodeScrollContext.Provider value={codeScroll}>
             <AlwaysShowMessageActions value={developerMode}>
               <Conversation className="min-h-0">
-                <ConversationContent className={cn(CONVERSATION_COLUMN, "mx-auto w-full max-w-3xl gap-6 px-4 pt-6 pb-16")}>
+                <ConversationContent
+                  className={cn(CONVERSATION_COLUMN, CONVERSATION_GAP, "mx-auto w-full max-w-3xl px-4 pt-6 pb-16")}
+                >
                   {events.length === 0 ? (
                     // A session with turns is loading its history: blank, not "no messages".
                     session.turnCount === 0 && (
@@ -462,8 +511,11 @@ export function SessionView({ project, session }: { project: Project; session: S
                       const after = (lines?.get(index) ?? []).map((line) => (
                         <RequestUsageLine key={`request:${line.id}`} line={line} className="-mt-4" />
                       ))
+                      // The unread line before its message, as a row of its own too.
+                      const before = unreadAt?.index === index ? [<UnreadLine key="unread-line" />] : []
                       if (row.kind === "tool_group") {
                         return [
+                          ...before,
                           <ToolGroup
                             key={row.id}
                             id={row.id}
@@ -480,6 +532,7 @@ export function SessionView({ project, session }: { project: Project; session: S
                       const { event, live } = row
                       const card = event.kind === "tool_call" || event.kind === "reasoning"
                       return [
+                        ...before,
                         <EventItem
                           key={event.id}
                           event={event}
@@ -519,6 +572,7 @@ export function SessionView({ project, session }: { project: Project; session: S
                     })
                   )}
                   <KeepPlaceOnRegroup turn={openTurn === null ? null : transcript.turnNo} />
+                  <ScrollToUnreadLine opening={reading.line?.opened ? reading.line.readSeq : null} />
                   {showsTurnFailure(transcript, session, busy) && <TurnErrorRow message="" />}
                   {/* A typed /compact compacts before its turn starts. */}
                   {transcript.activity ? (

@@ -46,7 +46,7 @@ func TestDeveloperModeMigration(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	u, err := db.GetSuperUser(ctx)
 	must(err)
-	want := store.User{ID: "u", Name: "admin", CreatedAt: 1, Email: "admin@example.com", Role: store.RoleSuper, PasswordHash: "old-hash"}
+	want := store.User{ID: "u", Name: "admin", CreatedAt: 1, Email: "admin@example.com", Role: store.RoleSuper, PasswordHash: "old-hash", AutoArchiveDays: 14}
 	if u != want {
 		t.Fatalf("migrated user = %+v, want %+v", u, want)
 	}

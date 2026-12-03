@@ -546,6 +546,14 @@ export const en = {
     sizeRange: "{{min}}–{{max}} px",
     preview: "Preview",
     reset: "Reset code font",
+    sessions: "Sessions",
+    autoArchive: "Auto-archive",
+    autoArchiveOff: "Off",
+    autoArchiveDays_one: "{{count}} day",
+    autoArchiveDays_other: "{{count}} days",
+    autoArchiveDescription:
+      "Sessions with no activity for this long move to Archived. Sessions that are running, need you, are unread or are open stay.",
+    autoArchiveFailed: "Couldn't change auto-archive. Try again.",
   },
 
   projects: {
@@ -853,6 +861,8 @@ export const en = {
   },
 
   session: {
+    unreadBelow: "Unread messages below",
+    markUnread: "Mark as unread",
     titleLabel: "Session title",
     rename: "Rename",
     archive: "Archive",
@@ -1358,6 +1368,17 @@ export const en = {
   },
 
   sessionList: {
+    unread: "Unread",
+    states: {
+      running: "Running",
+      needsYou: "Needs you",
+      queued: "Queued",
+    },
+    markRead: "Mark as read",
+    markUnread: "Mark as unread",
+    markReadFailed_one: "Couldn't mark the session as read",
+    markReadFailed_other: "Couldn't mark {{count}} sessions as read",
+    markUnreadFailed: "Couldn't mark the session as unread",
     select: "Select {{title}}",
     rowActions: "Actions for {{title}}",
     selected: "{{n}} selected",

@@ -605,7 +605,12 @@ describe("a row's menu", () => {
   it("renames, archives or deletes the row, and unarchives one that is archived", async () => {
     await renderProject("circus")
     await openRowMenu("web-vite")
-    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Rename", "Archive", "Delete session"])
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+      "Rename",
+      "Mark as unread",
+      "Archive",
+      "Delete session",
+    ])
     fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }))
     await advance(500)
     expect(rowIds("active")).not.toContain("web-vite")
@@ -777,5 +782,147 @@ describe("renaming a row", () => {
     await advance(50)
     expect(screen.getByText("Couldn't rename the session")).toBeTruthy()
     expect(within(row("web-vite")).getByRole("link").textContent).toContain("Which Vite version does web use?")
+  })
+})
+
+describe("unread sessions and states in the list", () => {
+  const title = (sessionId: string) => row(sessionId).querySelector("a > span.truncate, div > span.truncate")!
+  const dot = (sessionId: string) => row(sessionId).querySelector("[data-unread-dot]")
+  const label = (sessionId: string) => row(sessionId).querySelector<HTMLElement>("[data-state-label]")
+
+  it("shows an unread session's title bold with a small dot before its time, a read one as before", async () => {
+    await renderProject("circus")
+    for (const id of ["fix-auth-refresh", "e2e-speedup"]) {
+      expect(title(id).className).toContain("font-semibold")
+      expect(dot(id)?.getAttribute("aria-label")).toBe("Unread")
+      // Right before the time.
+      expect(dot(id)?.nextElementSibling?.tagName).toBe("TIME")
+    }
+    expect(title("web-vite").className).not.toContain("font-semibold")
+    expect(dot("web-vite")).toBeNull()
+  })
+
+  it("doesn't show or change unread in the archived list", async () => {
+    const state = seedState(NOW)
+    state.sessions.find((s) => s.sessionId === "e2e-speedup")!.archivedAtUnixMs = NOW - 1_000
+    await renderProject("circus", { state })
+    await openArchived()
+    expect(rowIds("archived")).toEqual(["e2e-speedup"])
+    expect(title("e2e-speedup").className).not.toContain("font-semibold")
+    expect(dot("e2e-speedup")).toBeNull()
+    await openRowMenu("e2e-speedup")
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Rename", "Unarchive", "Delete session"])
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" })
+    await advance(10)
+    await tick("e2e-speedup")
+    expect(within(bar()!).queryByRole("button", { name: "Mark as read" })).toBeNull()
+  })
+
+  it("names running, waiting and queued sessions left of the time, the queue reason on hover, and no other state", async () => {
+    const state = seedState(NOW)
+    const set = (id: string, change: Partial<MockState["sessions"][number]>) =>
+      Object.assign(state.sessions.find((s) => s.sessionId === id)!, change)
+    set("web-vite", { state: "running" })
+    set("e2e-speedup", { state: "queued", queueReason: "worker_offline", leased: false })
+    await renderProject("circus", { state })
+    expect(label("web-vite")?.textContent).toBe("Running")
+    expect(label("web-vite")?.className).toContain("text-muted-foreground")
+    expect(label("fix-auth-refresh")?.textContent).toBe("Needs you")
+    expect(label("fix-auth-refresh")?.className).toContain("text-foreground")
+    expect(label("fix-auth-refresh")?.className).not.toContain("text-muted-foreground")
+    expect(label("e2e-speedup")?.textContent).toBe("Queued")
+    expect(label("e2e-speedup")?.title).toMatch(/^Queued: /)
+    expect(label("e2e-speedup")?.className).toContain("text-xs")
+    // Left of the time (and of an unread dot).
+    expect(label("web-vite")?.nextElementSibling?.tagName).toBe("TIME")
+    expect(label("fix-auth-refresh")?.nextElementSibling?.hasAttribute("data-unread-dot")).toBe(true)
+    // Read-only and idle sessions get none.
+    expect(label("quic-spike")).toBeNull()
+  })
+
+  it("names them in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    const state = seedState(NOW)
+    state.sessions.find((s) => s.sessionId === "web-vite")!.state = "running"
+    Object.assign(state.sessions.find((s) => s.sessionId === "e2e-speedup")!, { state: "queued", leased: false })
+    await renderProject("circus", { state })
+    expect(label("web-vite")?.textContent).toBe("运行中")
+    expect(label("fix-auth-refresh")?.textContent).toBe("等你操作")
+    expect(label("e2e-speedup")?.textContent).toBe("排队中")
+  })
+})
+
+describe("marking sessions read or unread", () => {
+  const dot = (sessionId: string) => row(sessionId).querySelector("[data-unread-dot]")
+
+  /** Records the marks and counts the reads of the session lists after them. */
+  function recorded() {
+    const marks: { sessionIds: string[]; read: boolean }[] = []
+    const reads = { lists: 0 }
+    const wrapClient = withSessions((s) => ({
+      setSessionsRead: (req) => (marks.push(req), s.setSessionsRead(req)),
+      listSessions: (req) => (reads.lists++, s.listSessions(req)),
+    }))
+    return { marks, reads, wrapClient }
+  }
+
+  it("marks a read row unread from its menu, then an unread one read, reading the lists again after each", async () => {
+    const { marks, reads, wrapClient } = recorded()
+    const { state } = await renderProject("circus", { wrapClient })
+    expect(dot("web-vite")).toBeNull()
+    let before = reads.lists
+    await chooseInRowMenu("web-vite", "Mark as unread")
+    await advance(50)
+    expect(marks).toEqual([{ sessionIds: ["web-vite"], read: false }])
+    expect(reads.lists).toBeGreaterThan(before)
+    expect(state.sessions.find((s) => s.sessionId === "web-vite")!.unread).toBe(true)
+    expect(dot("web-vite")).not.toBeNull()
+
+    await openRowMenu("web-vite")
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+      "Rename",
+      "Mark as read",
+      "Archive",
+      "Delete session",
+    ])
+    before = reads.lists
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark as read" }))
+    // The lists are read again at most once in a short window (see `invalidateSessionLists`).
+    await advance(500)
+    expect(marks[1]).toEqual({ sessionIds: ["web-vite"], read: true })
+    expect(reads.lists).toBeGreaterThan(before)
+    expect(dot("web-vite")).toBeNull()
+  })
+
+  it("marks the selection read in one call, clearing it, and reads the lists again", async () => {
+    const { marks, reads, wrapClient } = recorded()
+    const { state } = await renderProject("circus", { wrapClient })
+    await tick("fix-auth-refresh")
+    await tick("e2e-speedup")
+    const before = reads.lists
+    fireEvent.click(within(bar()!).getByRole("button", { name: "Mark as read" }))
+    await advance(50)
+    // In the list's order, newest first.
+    expect(marks).toEqual([{ sessionIds: ["fix-auth-refresh", "e2e-speedup"], read: true }])
+    expect(bar()).toBeNull()
+    expect(reads.lists).toBeGreaterThan(before)
+    expect(dot("fix-auth-refresh")).toBeNull()
+    expect(dot("e2e-speedup")).toBeNull()
+    expect(state.sessions.filter((s) => s.unread).map((s) => s.sessionId)).toEqual(["libvips"])
+  })
+
+  it("keeps the selection and says so when marking fails", async () => {
+    await renderProject("circus", {
+      wrapClient: withSessions(() => ({
+        setSessionsRead: () => Promise.reject(new ApiError("unavailable", "down")),
+      })),
+    })
+    await tick("fix-auth-refresh")
+    await tick("e2e-speedup")
+    fireEvent.click(within(bar()!).getByRole("button", { name: "Mark as read" }))
+    await advance(50)
+    expect(screen.getByText("Couldn't mark 2 sessions as read")).toBeTruthy()
+    expect(barText()).toBe("2 selected")
+    expect(dot("fix-auth-refresh")).not.toBeNull()
   })
 })

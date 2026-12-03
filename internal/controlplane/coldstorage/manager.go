@@ -1,4 +1,6 @@
-// Package coldstorage moves idle transcripts between SQLite and object storage.
+// Package coldstorage runs the daily session maintenance job. Each scheduled
+// or catch-up run auto-archives eligible sessions, then moves idle transcripts
+// between SQLite and object storage.
 package coldstorage
 
 import (
@@ -68,8 +70,9 @@ type DailyResult struct {
 	Failed, Corrupt, Deferred int
 }
 
-func (m *Manager) RunDaily(ctx context.Context) (result DailyResult, err error) {
+func (m *Manager) RunDaily(ctx context.Context, watching func(string) bool) (result DailyResult, err error) {
 	now := m.now()
+	m.autoArchive(ctx, now.UnixMilli(), watching)
 	if err := m.drainPruning(ctx); err != nil {
 		return result, err
 	}

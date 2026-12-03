@@ -46,7 +46,7 @@ func TestSetSessionsArchived(t *testing.T) {
 	wantField(t, super.setArchived(t, true, id, id), connect.CodeInvalidArgument, "session_ids")
 	wantField(t, super.setArchived(t, true, id, strings.Repeat("s", store.MaxIDBytes+1)), connect.CodeInvalidArgument, "session_id")
 	wantCode(t, super.setArchived(t, true, id, ""), connect.CodeNotFound)
-	batch := make([]string, store.MaxSessionArchiveBatch+1)
+	batch := make([]string, store.MaxSessionBatch+1)
 	for i := range batch {
 		batch[i] = fmt.Sprintf("missing-%d", i)
 	}

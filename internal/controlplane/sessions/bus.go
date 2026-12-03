@@ -223,6 +223,13 @@ func (b *Bus) Close() {
 	}
 }
 
+// Watching reports whether the session has a registered watcher.
+func (b *Bus) Watching(sessionID string) bool {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return len(b.sessions[sessionID]) > 0
+}
+
 // Watchers reports the number of registered watchers.
 func (b *Bus) Watchers() int {
 	b.mu.RLock()

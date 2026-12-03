@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/auth.proto.
  */
 export const file_circus_v1_auth: GenFile = /*@__PURE__*/
-  fileDesc("ChRjaXJjdXMvdjEvYXV0aC5wcm90bxIJY2lyY3VzLnYxIp8BCgRVc2VyEg8KB3VzZXJfaWQYASABKAkSDQoFZW1haWwYAiABKAkSIgoEcm9sZRgDIAEoDjIULmNpcmN1cy52MS5Vc2VyLlJvbGUSFgoOZGV2ZWxvcGVyX21vZGUYBCABKAgiOwoEUm9sZRIUChBST0xFX1VOU1BFQ0lGSUVEEAASDQoJUk9MRV9VU0VSEAESDgoKUk9MRV9TVVBFUhACInYKDExvZ2luTWV0aG9kcxIQCghwYXNzd29yZBgBIAEoCBIwCgRvaWRjGAIgASgLMiIuY2lyY3VzLnYxLkxvZ2luTWV0aG9kcy5PaWRjTWV0aG9kGiIKCk9pZGNNZXRob2QSFAoMZGlzcGxheV9uYW1lGAEgASgJIg8KDVdob0FtSVJlcXVlc3Qi9wEKDldob0FtSVJlc3BvbnNlEjsKC25lZWRzX3NldHVwGAEgASgLMiQuY2lyY3VzLnYxLldob0FtSVJlc3BvbnNlLk5lZWRzU2V0dXBIABI5CgpzaWduZWRfb3V0GAIgASgLMiMuY2lyY3VzLnYxLldob0FtSVJlc3BvbnNlLlNpZ25lZE91dEgAEh8KBHVzZXIYAyABKAsyDy5jaXJjdXMudjEuVXNlckgAEigKB21ldGhvZHMYBCABKAsyFy5jaXJjdXMudjEuTG9naW5NZXRob2RzGgwKCk5lZWRzU2V0dXAaCwoJU2lnbmVkT3V0QgcKBXN0YXRlIj4KDFNldHVwUmVxdWVzdBINCgV0b2tlbhgBIAEoCRINCgVlbWFpbBgCIAEoCRIQCghwYXNzd29yZBgDIAEoCSIuCg1TZXR1cFJlc3BvbnNlEh0KBHVzZXIYASABKAsyDy5jaXJjdXMudjEuVXNlciIvCgxMb2dpblJlcXVlc3QSDQoFZW1haWwYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLgoNTG9naW5SZXNwb25zZRIdCgR1c2VyGAEgASgLMg8uY2lyY3VzLnYxLlVzZXIiDwoNTG9nb3V0UmVxdWVzdCIQCg5Mb2dvdXRSZXNwb25zZSIxChdTZXREZXZlbG9wZXJNb2RlUmVxdWVzdBIWCg5kZXZlbG9wZXJfbW9kZRgBIAEoCCI5ChhTZXREZXZlbG9wZXJNb2RlUmVzcG9uc2USHQoEdXNlchgBIAEoCzIPLmNpcmN1cy52MS5Vc2VyMuACCgtBdXRoU2VydmljZRI9CgZXaG9BbUkSGC5jaXJjdXMudjEuV2hvQW1JUmVxdWVzdBoZLmNpcmN1cy52MS5XaG9BbUlSZXNwb25zZRI6CgVTZXR1cBIXLmNpcmN1cy52MS5TZXR1cFJlcXVlc3QaGC5jaXJjdXMudjEuU2V0dXBSZXNwb25zZRI6CgVMb2dpbhIXLmNpcmN1cy52MS5Mb2dpblJlcXVlc3QaGC5jaXJjdXMudjEuTG9naW5SZXNwb25zZRI9CgZMb2dvdXQSGC5jaXJjdXMudjEuTG9nb3V0UmVxdWVzdBoZLmNpcmN1cy52MS5Mb2dvdXRSZXNwb25zZRJbChBTZXREZXZlbG9wZXJNb2RlEiIuY2lyY3VzLnYxLlNldERldmVsb3Blck1vZGVSZXF1ZXN0GiMuY2lyY3VzLnYxLlNldERldmVsb3Blck1vZGVSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw");
+  fileDesc("ChRjaXJjdXMvdjEvYXV0aC5wcm90bxIJY2lyY3VzLnYxIroBCgRVc2VyEg8KB3VzZXJfaWQYASABKAkSDQoFZW1haWwYAiABKAkSIgoEcm9sZRgDIAEoDjIULmNpcmN1cy52MS5Vc2VyLlJvbGUSFgoOZGV2ZWxvcGVyX21vZGUYBCABKAgSGQoRYXV0b19hcmNoaXZlX2RheXMYBSABKA0iOwoEUm9sZRIUChBST0xFX1VOU1BFQ0lGSUVEEAASDQoJUk9MRV9VU0VSEAESDgoKUk9MRV9TVVBFUhACInYKDExvZ2luTWV0aG9kcxIQCghwYXNzd29yZBgBIAEoCBIwCgRvaWRjGAIgASgLMiIuY2lyY3VzLnYxLkxvZ2luTWV0aG9kcy5PaWRjTWV0aG9kGiIKCk9pZGNNZXRob2QSFAoMZGlzcGxheV9uYW1lGAEgASgJIg8KDVdob0FtSVJlcXVlc3Qi9wEKDldob0FtSVJlc3BvbnNlEjsKC25lZWRzX3NldHVwGAEgASgLMiQuY2lyY3VzLnYxLldob0FtSVJlc3BvbnNlLk5lZWRzU2V0dXBIABI5CgpzaWduZWRfb3V0GAIgASgLMiMuY2lyY3VzLnYxLldob0FtSVJlc3BvbnNlLlNpZ25lZE91dEgAEh8KBHVzZXIYAyABKAsyDy5jaXJjdXMudjEuVXNlckgAEigKB21ldGhvZHMYBCABKAsyFy5jaXJjdXMudjEuTG9naW5NZXRob2RzGgwKCk5lZWRzU2V0dXAaCwoJU2lnbmVkT3V0QgcKBXN0YXRlIj4KDFNldHVwUmVxdWVzdBINCgV0b2tlbhgBIAEoCRINCgVlbWFpbBgCIAEoCRIQCghwYXNzd29yZBgDIAEoCSIuCg1TZXR1cFJlc3BvbnNlEh0KBHVzZXIYASABKAsyDy5jaXJjdXMudjEuVXNlciIvCgxMb2dpblJlcXVlc3QSDQoFZW1haWwYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLgoNTG9naW5SZXNwb25zZRIdCgR1c2VyGAEgASgLMg8uY2lyY3VzLnYxLlVzZXIiDwoNTG9nb3V0UmVxdWVzdCIQCg5Mb2dvdXRSZXNwb25zZSJ9ChVVcGRhdGVTZXR0aW5nc1JlcXVlc3QSGwoOZGV2ZWxvcGVyX21vZGUYASABKAhIAIgBARIeChFhdXRvX2FyY2hpdmVfZGF5cxgCIAEoDUgBiAEBQhEKD19kZXZlbG9wZXJfbW9kZUIUChJfYXV0b19hcmNoaXZlX2RheXMiNwoWVXBkYXRlU2V0dGluZ3NSZXNwb25zZRIdCgR1c2VyGAEgASgLMg8uY2lyY3VzLnYxLlVzZXIy2gIKC0F1dGhTZXJ2aWNlEj0KBldob0FtSRIYLmNpcmN1cy52MS5XaG9BbUlSZXF1ZXN0GhkuY2lyY3VzLnYxLldob0FtSVJlc3BvbnNlEjoKBVNldHVwEhcuY2lyY3VzLnYxLlNldHVwUmVxdWVzdBoYLmNpcmN1cy52MS5TZXR1cFJlc3BvbnNlEjoKBUxvZ2luEhcuY2lyY3VzLnYxLkxvZ2luUmVxdWVzdBoYLmNpcmN1cy52MS5Mb2dpblJlc3BvbnNlEj0KBkxvZ291dBIYLmNpcmN1cy52MS5Mb2dvdXRSZXF1ZXN0GhkuY2lyY3VzLnYxLkxvZ291dFJlc3BvbnNlElUKDlVwZGF0ZVNldHRpbmdzEiAuY2lyY3VzLnYxLlVwZGF0ZVNldHRpbmdzUmVxdWVzdBohLmNpcmN1cy52MS5VcGRhdGVTZXR0aW5nc1Jlc3BvbnNlQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z");
 
 /**
  * @generated from message circus.v1.User
@@ -40,6 +40,15 @@ export type User = Message<"circus.v1.User"> & {
    * @generated from field: bool developer_mode = 4;
    */
   developerMode: boolean;
+
+  /**
+   * Sessions with no activity for this many days are archived by the
+   * control plane's daily job (Session.archived_at_unix_ms says which). One
+   * of 0 (off), 7, 14, 30 and 90; 14 by default.
+   *
+   * @generated from field: uint32 auto_archive_days = 5;
+   */
+  autoArchiveDays: number;
 };
 
 /**
@@ -303,26 +312,33 @@ export const LogoutResponseSchema: GenMessage<LogoutResponse> = /*@__PURE__*/
   messageDesc(file_circus_v1_auth, 9);
 
 /**
- * @generated from message circus.v1.SetDeveloperModeRequest
+ * @generated from message circus.v1.UpdateSettingsRequest
  */
-export type SetDeveloperModeRequest = Message<"circus.v1.SetDeveloperModeRequest"> & {
+export type UpdateSettingsRequest = Message<"circus.v1.UpdateSettingsRequest"> & {
   /**
-   * @generated from field: bool developer_mode = 1;
+   * @generated from field: optional bool developer_mode = 1;
    */
-  developerMode: boolean;
+  developerMode?: boolean | undefined;
+
+  /**
+   * 0, 7, 14, 30 or 90, else INVALID_ARGUMENT.
+   *
+   * @generated from field: optional uint32 auto_archive_days = 2;
+   */
+  autoArchiveDays?: number | undefined;
 };
 
 /**
- * Describes the message circus.v1.SetDeveloperModeRequest.
- * Use `create(SetDeveloperModeRequestSchema)` to create a new message.
+ * Describes the message circus.v1.UpdateSettingsRequest.
+ * Use `create(UpdateSettingsRequestSchema)` to create a new message.
  */
-export const SetDeveloperModeRequestSchema: GenMessage<SetDeveloperModeRequest> = /*@__PURE__*/
+export const UpdateSettingsRequestSchema: GenMessage<UpdateSettingsRequest> = /*@__PURE__*/
   messageDesc(file_circus_v1_auth, 10);
 
 /**
- * @generated from message circus.v1.SetDeveloperModeResponse
+ * @generated from message circus.v1.UpdateSettingsResponse
  */
-export type SetDeveloperModeResponse = Message<"circus.v1.SetDeveloperModeResponse"> & {
+export type UpdateSettingsResponse = Message<"circus.v1.UpdateSettingsResponse"> & {
   /**
    * @generated from field: circus.v1.User user = 1;
    */
@@ -330,10 +346,10 @@ export type SetDeveloperModeResponse = Message<"circus.v1.SetDeveloperModeRespon
 };
 
 /**
- * Describes the message circus.v1.SetDeveloperModeResponse.
- * Use `create(SetDeveloperModeResponseSchema)` to create a new message.
+ * Describes the message circus.v1.UpdateSettingsResponse.
+ * Use `create(UpdateSettingsResponseSchema)` to create a new message.
  */
-export const SetDeveloperModeResponseSchema: GenMessage<SetDeveloperModeResponse> = /*@__PURE__*/
+export const UpdateSettingsResponseSchema: GenMessage<UpdateSettingsResponse> = /*@__PURE__*/
   messageDesc(file_circus_v1_auth, 11);
 
 /**
@@ -381,15 +397,16 @@ export const AuthService: GenService<{
     output: typeof LogoutResponseSchema;
   },
   /**
-   * Turns the signed-in user's developer mode on or off and returns the
-   * user. Needs a browser session cookie (UNAUTHENTICATED without one).
+   * Changes the signed-in user's settings that are set (at least one, else
+   * INVALID_ARGUMENT) and returns the user. Needs a browser session cookie
+   * (UNAUTHENTICATED without one).
    *
-   * @generated from rpc circus.v1.AuthService.SetDeveloperMode
+   * @generated from rpc circus.v1.AuthService.UpdateSettings
    */
-  setDeveloperMode: {
+  updateSettings: {
     methodKind: "unary";
-    input: typeof SetDeveloperModeRequestSchema;
-    output: typeof SetDeveloperModeResponseSchema;
+    input: typeof UpdateSettingsRequestSchema;
+    output: typeof UpdateSettingsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_circus_v1_auth, 0);

@@ -356,6 +356,7 @@ func (o *ops) verifyRestoredPaths(ctx context.Context, id string, expected []sto
 
 func (o *ops) BreakSessionPack(ctx context.Context, s store.ColdSession, now int64) (bool, error) {
 	n, err := o.exec(ctx, `UPDATE sessions SET state = 'broken', cold_corrupt = 1,
+		unread = CASE WHEN state = 'broken' THEN unread ELSE 1 END,
 		broken_turn_no = max(turn_count, 1), updated_at = ? WHERE session_id = ? AND storage_stage = ?
 		AND transcript_pack = ? AND state <> 'running' AND cold_corrupt = 0 AND deleting = 0`, now, s.ID, s.Stage, s.Pack)
 	return n > 0, err

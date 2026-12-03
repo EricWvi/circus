@@ -176,6 +176,9 @@ func (o *ops) RequestApproval(ctx context.Context, f store.Fence, a store.Approv
 			a.CreatedAt, nint(a.ExpiresAt)); err != nil {
 			return err
 		}
+		if _, err := tx.exec(ctx, `UPDATE sessions SET unread = 1 WHERE session_id = ?`, f.SessionID); err != nil {
+			return err
+		}
 		if err := tx.trimResolved(ctx, f.SessionID); err != nil {
 			return err
 		}

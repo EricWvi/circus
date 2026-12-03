@@ -27,6 +27,7 @@ import { announceAuthChange, queryKeys, resetAuth, type CachedAuth } from "./que
 import type {
   AgentKind,
   ApprovalAnswer,
+  CircusClient,
   ConnectMachineRequest,
   CreateSessionRequest,
   Device,
@@ -43,6 +44,7 @@ import type {
   SessionLedger,
   SessionPage,
   SessionSummary,
+  SettingsChange,
   User,
   Worker,
   WorkspaceStatus,
@@ -219,6 +221,17 @@ function shareSessionRead(sessionId: string, old: unknown, next: unknown): unkno
   return replaceEqualDeep(old, next)
 }
 
+/** Per session: when the latest read that landed was sent. */
+const readsLanded = new Map<string, number>()
+
+/**
+ * When the latest read of the session that landed was sent (this
+ * browser's clock); 0 before any. Unlike the cached read's `readSentAtMs`,
+ * it moves on with every read, also one the cache keeps the earlier,
+ * equal read for. Set just before the read is cached.
+ */
+export const sessionReadSentAt = (sessionId: string) => readsLanded.get(sessionId) ?? 0
+
 /**
  * One session with where it runs. Its stream refreshes it at turn and
  * approval boundaries (see `useSessionWatch`); a slow poll covers the rest.
@@ -230,6 +243,7 @@ export function useSession(sessionId: string) {
     queryFn: async () => {
       const readSentAtMs = Date.now()
       const session = await client.sessions.getSession({ sessionId })
+      readsLanded.set(sessionId, readSentAtMs)
       return { ...session, readSentAtMs }
     },
     structuralSharing: (old, next) => shareSessionRead(sessionId, old, next),
@@ -543,6 +557,48 @@ export function useSetSessionsArchived() {
       for (const sessionId of sessionIds) invalidateSessionRead(queryClient, sessionId)
       invalidateSessionLists(queryClient)
     },
+  })
+}
+
+/** The most sessions one SetSessionsRead call takes. */
+export const READ_CHUNK = 1000
+
+/**
+ * Marks sessions read or unread, `READ_CHUNK` at a time, one call after
+ * another; the first refused chunk stops it. The sessions marked show it at
+ * once wherever they are cached; then the lists and those sessions are
+ * read again (the server doesn't announce it), whether it went through or
+ * not.
+ */
+export async function setSessionsRead(
+  client: CircusClient,
+  queryClient: QueryClient,
+  { sessionIds, read }: { sessionIds: string[]; read: boolean },
+) {
+  const marked = new Set<string>()
+  try {
+    for (let i = 0; i < sessionIds.length; i += READ_CHUNK) {
+      const chunk = sessionIds.slice(i, i + READ_CHUNK)
+      await client.sessions.setSessionsRead({ sessionIds: chunk, read })
+      for (const id of chunk) marked.add(id)
+    }
+  } finally {
+    const mark = <T extends SessionSummary>(s: T): T => (marked.has(s.sessionId) ? { ...s, unread: !read } : s)
+    if (marked.size > 0) {
+      editCachedSessionLists(queryClient, (list) => list.map(mark))
+      for (const id of marked) queryClient.setQueryData<SessionDetails>(queryKeys.session(id), (s) => s && mark(s))
+    }
+    for (const id of sessionIds) invalidateSessionRead(queryClient, id)
+    invalidateSessionLists(queryClient)
+  }
+}
+
+/** Marks sessions read or unread, as `setSessionsRead` does. */
+export function useSetSessionsRead() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (req: { sessionIds: string[]; read: boolean }) => setSessionsRead(client, queryClient, req),
   })
 }
 
@@ -1344,16 +1400,16 @@ export function useLogout() {
 }
 
 /**
- * Turns the signed-in user's developer mode on or off. The user the server
- * returns replaces the cached one, so everything that reads the setting
- * follows it; a WhoAmI in flight may predate the change, so it is dropped.
- * Other tabs catch up when they next check who is signed in.
+ * Changes the signed-in user's settings (developer mode, auto-archive).
+ * The user the server returns replaces the cached one, so everything that
+ * reads a setting follows it; a WhoAmI in flight may predate the change, so
+ * it is dropped. Other tabs catch up when they next check who is signed in.
  */
-export function useSetDeveloperMode() {
+export function useUpdateSettings() {
   const client = useClient()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (developerMode: boolean) => client.auth.setDeveloperMode(developerMode),
+    mutationFn: (change: SettingsChange) => client.auth.updateSettings(change),
     onSuccess: async (user) => {
       await queryClient.cancelQueries({ queryKey: queryKeys.auth }, { revert: false, silent: true })
       queryClient.setQueryData<CachedAuth>(queryKeys.auth, (auth) =>

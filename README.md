@@ -515,7 +515,10 @@ with a `/setup?token=...` link. This is the only logged secret: treat the log
 as sensitive until setup is complete. The token exists only as a hash in
 memory, changes on restart, and becomes unusable after setup. `AuthService.Setup`
 creates the super user using email and an 8–72 byte password; `Login`,
-`Logout` and `WhoAmI` serve browser sessions. Password hashes use bcrypt cost
+`Logout` and `WhoAmI` serve browser sessions. Signed-in users can call
+`UpdateSettings` to change developer mode, auto-archive days, or both.
+Developer mode defaults to off. Auto-archive defaults to 14 days and
+accepts 0 (off), 7, 14, 30 or 90 days. Password hashes use bcrypt cost
 12. Session cookies are HttpOnly, SameSite=Lax and Secure unless `dev_insecure`
 is enabled. Idle sessions expire after 7 days; all sessions expire after
 30 days. Expired sessions are deleted by the periodic cleanup. Failed password
@@ -585,6 +588,12 @@ project of the caller and answers `NOT_FOUND` for anything else, and
 unarchived sessions by default and archived sessions with `archived=true`.
 `SetSessionsArchived` archives or unarchives up to 1,000 sessions at once.
 Archived sessions can still run, be opened, renamed, and deleted.
+`SetSessionsRead` marks up to 1,000 sessions read or unread in one request.
+The `sessions` table stores the unread flag and the durable event position
+used to find the first unread message. Ending a turn, creating an approval
+or question, or entering the broken state sets the flag. Marking read
+advances the position to the latest durable event. Marking a read session
+unread moves it to just before the last turn, or to zero if there is no turn.
 `CreateSession` starts in a project location (`location_index`,
 or the project's last used one, which it then records) on a device of the
 caller that is not revoked (`FAILED_PRECONDITION` otherwise); the server
@@ -641,9 +650,14 @@ Ledger repositories as described below.
 
 ### Session cold storage
 
-The control plane checks idle sessions daily at 01:45 in its local time zone
-(`TZ`, UTC by default in the container). If more than 24 hours have passed
-since the last completed check, it runs a catch-up check at startup.
+The control plane runs session maintenance daily at 01:45 in its local time
+zone (`TZ`, UTC by default in the container), with a catch-up run at startup if
+the scheduled run was missed. Each run auto-archives sessions before checking
+for cold storage. A session is eligible for auto-archive once both its last
+activity and last unarchive are older than the user's setting. Sessions that
+are archived, deleting, running, queued, unread, watched, or waiting for an
+approval or answer are excluded. Auto-archive affects list visibility and
+takes effect on the next list refresh.
 
 ```yaml
 cold_storage:

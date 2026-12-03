@@ -154,7 +154,8 @@ func (s *Service) listSession(sess store.Session) *circusv1.Session {
 		TurnCount: uint64(max(sess.TurnCount, 0)), CreatedAtUnixMs: sess.CreatedAt,
 		ViewTruncated: sess.ViewTruncated, PinnedWorkerId: sess.PinnedWorkerID, ProjectId: sess.ProjectID,
 		Title: sess.Title, LastActivityAtUnixMs: sess.LastActivityAt, PendingApprovalCount: sess.PendingApprovalCount,
-		ArchivedAtUnixMs:           sess.ArchivedAt,
+		ArchivedAtUnixMs: sess.ArchivedAt,
+		Unread:           sess.Unread, ReadSeq: uint64(sess.ReadSeq),
 		WorkerDisconnectedAtUnixMs: s.scheduler.WorkerDisconnectedAt(sess.ID),
 		LeaseProviderId:            sess.LeaseProviderID,
 	}
@@ -739,25 +740,47 @@ func (s *Service) SetSessionsArchived(ctx context.Context, req *connect.Request[
 		return nil, err
 	}
 	ids := req.Msg.GetSessionIds()
-	if len(ids) == 0 || len(ids) > store.MaxSessionArchiveBatch {
-		return nil, invalidField("session_ids", fmt.Sprintf("provide 1 to %d session ids", store.MaxSessionArchiveBatch))
-	}
-	seen := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		if _, exists := seen[id]; exists {
-			return nil, invalidField("session_ids", "session ids must be distinct")
-		}
-		seen[id] = struct{}{}
-	}
-	for _, id := range ids {
-		if err := sessionIDArg(id); err != nil {
-			return nil, err
-		}
+	if err := sessionBatchArg(ids); err != nil {
+		return nil, err
 	}
 	if err := s.st.SetSessionsArchived(ctx, u.ID, ids, req.Msg.GetArchived(), s.now().UnixMilli()); err != nil {
 		return nil, s.sessionError(ctx, "set sessions archived", err)
 	}
 	return connect.NewResponse(&circusv1.SetSessionsArchivedResponse{}), nil
+}
+
+func (s *Service) SetSessionsRead(ctx context.Context, req *connect.Request[circusv1.SetSessionsReadRequest]) (*connect.Response[circusv1.SetSessionsReadResponse], error) {
+	u, err := user(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := req.Msg.GetSessionIds()
+	if err := sessionBatchArg(ids); err != nil {
+		return nil, err
+	}
+	if err := s.st.SetSessionsRead(ctx, u.ID, ids, req.Msg.GetRead()); err != nil {
+		return nil, s.sessionError(ctx, "set sessions read", err)
+	}
+	return connect.NewResponse(&circusv1.SetSessionsReadResponse{}), nil
+}
+
+func sessionBatchArg(ids []string) error {
+	if len(ids) == 0 || len(ids) > store.MaxSessionBatch {
+		return invalidField("session_ids", fmt.Sprintf("provide 1 to %d session ids", store.MaxSessionBatch))
+	}
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if _, exists := seen[id]; exists {
+			return invalidField("session_ids", "session ids must be distinct")
+		}
+		seen[id] = struct{}{}
+	}
+	for _, id := range ids {
+		if err := sessionIDArg(id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circusv1.UpdateSessionRequest]) (*connect.Response[circusv1.Session], error) {

@@ -181,19 +181,40 @@ describe("auth", () => {
     await expectCode(client.projects.listProjects(), "unauthenticated")
   })
 
-  it("keeps each user's developer mode, off by default, across sign-ins", async () => {
+  it("keeps each user's settings, developer mode off and auto-archive at 14 days by default, across sign-ins", async () => {
     const state = seedState()
     const { client } = backend(state)
-    await expectCode(client.auth.setDeveloperMode(true), "unauthenticated")
-    expect(await client.auth.login(eric)).toMatchObject({ developerMode: false })
-    expect(await client.auth.setDeveloperMode(true)).toMatchObject({ email: eric.email, developerMode: true })
-    expect(await client.auth.whoAmI()).toMatchObject({ user: { developerMode: true } })
-    // Another user's is their own.
-    expect(await client.auth.login(dev)).toMatchObject({ developerMode: false })
+    await expectCode(client.auth.updateSettings({ developerMode: true }), "unauthenticated")
+    expect(await client.auth.login(eric)).toMatchObject({ developerMode: false, autoArchiveDays: 14 })
+    expect(await client.auth.updateSettings({ developerMode: true })).toMatchObject({
+      email: eric.email,
+      developerMode: true,
+      autoArchiveDays: 14,
+    })
+    expect(await client.auth.updateSettings({ autoArchiveDays: 0 })).toMatchObject({ developerMode: true, autoArchiveDays: 0 })
+    expect(await client.auth.whoAmI()).toMatchObject({ user: { developerMode: true, autoArchiveDays: 0 } })
+    // Another user's are their own.
+    expect(await client.auth.login(dev)).toMatchObject({ developerMode: false, autoArchiveDays: 14 })
     await client.auth.logout()
-    expect(await client.auth.login(eric)).toMatchObject({ developerMode: true })
-    expect(await client.auth.setDeveloperMode(false)).toMatchObject({ developerMode: false })
-    expect(await client.auth.whoAmI()).toMatchObject({ user: { developerMode: false } })
+    expect(await client.auth.login(eric)).toMatchObject({ developerMode: true, autoArchiveDays: 0 })
+    expect(await client.auth.updateSettings({ developerMode: false, autoArchiveDays: 90 })).toMatchObject({
+      developerMode: false,
+      autoArchiveDays: 90,
+    })
+    expect(await client.auth.whoAmI()).toMatchObject({ user: { developerMode: false, autoArchiveDays: 90 } })
+  })
+
+  it("refuses settings without any change, or an auto-archive value it doesn't offer", async () => {
+    const client = await signedIn()
+    await expectCode(client.auth.updateSettings({}), "invalid_argument")
+    for (const days of [1, 13, 15, 60, 365, -7]) {
+      await expectCode(client.auth.updateSettings({ autoArchiveDays: days }), "invalid_argument")
+    }
+    // Nothing changed.
+    expect(await client.auth.whoAmI()).toMatchObject({ user: { developerMode: false, autoArchiveDays: 14 } })
+    for (const days of [0, 7, 14, 30, 90]) {
+      expect(await client.auth.updateSettings({ autoArchiveDays: days })).toMatchObject({ autoArchiveDays: days })
+    }
   })
 })
 

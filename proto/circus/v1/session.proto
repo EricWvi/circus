@@ -31,6 +31,7 @@ service SessionService {
   rpc StopBackgroundTask(StopBackgroundTaskRequest) returns (StopBackgroundTaskResponse);
   rpc DeleteSession(DeleteSessionRequest) returns (DeleteSessionResponse);
   rpc SetSessionsArchived(SetSessionsArchivedRequest) returns (SetSessionsArchivedResponse);
+  rpc SetSessionsRead(SetSessionsReadRequest) returns (SetSessionsReadResponse);
   rpc RecoverSession(RecoverSessionRequest) returns (RecoverSessionResponse);
   rpc RetryWorkspace(RetryWorkspaceRequest) returns (RetryWorkspaceResponse);
 }
@@ -205,8 +206,28 @@ message Session {
   // without archived set); an archived session is read, run, renamed and
   // deleted as any other. It is unarchived by SetSessionsArchived, by
   // SendMessage and by ResolveApproval on it; turns started by background
-  // jobs or other agent activity leave it archived.
+  // jobs or other agent activity leave it archived. The control plane also
+  // archives sessions automatically in its daily job (User.auto_archive_days):
+  // a session that is not archived, whose later of last_activity_at and its
+  // last unarchive time is more than that many days ago, that is neither
+  // RUNNING nor QUEUED, has no pending approval, is not unread and has no
+  // open WatchSession stream. Automatic and manual archiving are not told
+  // apart.
   int64 archived_at_unix_ms = 20;
+  // The session has something the user has not seen. Set, in the same
+  // transaction, when a turn ends (any outcome and any origin, including a
+  // turn interrupted by a lost lease), when an approval or question is
+  // created (a deduplicated request creates none) and when the session
+  // becomes BROKEN. Nothing else sets it: the user's own messages, answers
+  // and approvals, a background task ending without starting a turn,
+  // archiving, renaming, ledger changes and cold storage do not. Cleared and
+  // set by SetSessionsRead only.
+  bool unread = 21;
+  // How far the user has read: the session's last durable event seq when it
+  // was last marked read (SetSessionsRead). The Web marks the first unread
+  // message, the first message after it, when the session page opens.
+  // Sessions that existed before this field start read up to their last seq.
+  uint64 read_seq = 22;
 }
 
 // QueueReason says why a queued session cannot be leased now.
@@ -612,6 +633,25 @@ message SetSessionsArchivedRequest {
   bool archived = 2;
 }
 message SetSessionsArchivedResponse {}
+
+// SetSessionsRead marks the sessions read (read=true) or unread in one
+// transaction, with the same id rules as SetSessionsArchived: 1 to 1000
+// distinct ids, every one a session of the caller that is not being
+// deleted, else the whole call is NOT_FOUND and nothing changes.
+//   - read=true clears unread and sets read_seq to the session's last
+//     durable event seq, also on a session already read (so a page the user
+//     keeps open follows the session).
+//   - read=false sets unread and moves read_seq back to just before the
+//     session's last turn (the seq of its last TURN_STARTED event minus one;
+//     0 without a turn), so the first unread message is the last turn's
+//     first one. A session already unread is left as it is.
+// Neither changes last_activity_at, the archive state or anything else, and
+// no event is published. Allowed in every session state.
+message SetSessionsReadRequest {
+  repeated string session_ids = 1;
+  bool read = 2;
+}
+message SetSessionsReadResponse {}
 // RecoverSession accepts a gap in a broken session's transcript. Allowed only
 // while the session is BROKEN (else FAILED_PRECONDITION); accept_transcript_gap
 // must be true (else INVALID_ARGUMENT). It first revokes any held lease

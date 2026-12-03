@@ -52,6 +52,7 @@ func testUsers(t *testing.T, b Backend) {
 	must(t, s.CreateUser(ctx, u))
 	got, err := s.GetUser(ctx, "u1")
 	must(t, err)
+	u.AutoArchiveDays = 14
 	mustEqual(t, "GetUser", got, u)
 
 	mustIs(t, s.CreateUser(ctx, store.User{ID: "u1", Name: "other", CreatedAt: t0}), store.ErrExists)

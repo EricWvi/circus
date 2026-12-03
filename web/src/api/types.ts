@@ -23,6 +23,21 @@ export interface User {
    * in every browser.
    */
   developerMode: boolean
+  /**
+   * Sessions with no activity for this many days are archived by the
+   * control plane's daily job; 0 turns it off. One of `AUTO_ARCHIVE_DAYS`.
+   */
+  autoArchiveDays: number
+}
+
+/** The values `User.autoArchiveDays` takes: 0 (off), 7, 14, 30 or 90; 14 by default. */
+export const AUTO_ARCHIVE_DAYS = [0, 7, 14, 30, 90] as const
+
+/** The user settings `AuthService.updateSettings` changes; at least one. */
+export interface SettingsChange {
+  developerMode?: boolean
+  /** One of `AUTO_ARCHIVE_DAYS`, else `invalid_argument`. */
+  autoArchiveDays?: number
 }
 
 /** How users can sign in on this server. */
@@ -44,8 +59,11 @@ export interface AuthService {
   setup(req: { token: string; email: string; password: string }): Promise<User>
   login(req: { email: string; password: string }): Promise<User>
   logout(): Promise<void>
-  /** Turns the signed-in user's developer mode on or off; returns the user. */
-  setDeveloperMode(developerMode: boolean): Promise<User>
+  /**
+   * Changes the signed-in user's settings that are set (at least one, else
+   * `invalid_argument`) and returns the user.
+   */
+  updateSettings(change: SettingsChange): Promise<User>
 }
 
 /**
@@ -662,6 +680,18 @@ export interface SessionSummary {
    * other. Not announced live: read again after archiving or unarchiving.
    */
   archivedAtUnixMs: number
+  /**
+   * Something happened the user hasn't seen: a turn ended, an approval or
+   * question was asked, or the session became broken. Cleared and set only
+   * by `setSessionsRead`; not announced live.
+   */
+  unread: boolean
+  /**
+   * How far the user has read: the session's last durable event seq when it
+   * was last marked read. The session page's unread line goes above the
+   * first message after it.
+   */
+  readSeq: number
 }
 
 /** One page of a session list. */
@@ -848,6 +878,16 @@ export interface SessionService {
    * an archived session, or resolving one of its approvals, unarchives it.
    */
   setSessionsArchived(req: { sessionIds: string[]; archived: boolean }): Promise<void>
+  /**
+   * Marks 1 to 1000 distinct sessions read (`read`) or unread in one go,
+   * with the same rules as `setSessionsArchived`. Read: `unread` clears and
+   * `readSeq` moves to the session's last event, also for a session already
+   * read. Unread: a session already unread is left as it is; another
+   * becomes unread with `readSeq` just before its last turn started (0
+   * without a turn). Nothing else changes, in every state; not announced
+   * live.
+   */
+  setSessionsRead(req: { sessionIds: string[]; read: boolean }): Promise<void>
   /**
    * Also makes `locationIndex` the project's `lastUsedLocation`.
    * `clientRequestId` makes retries safe: repeating it in the same project

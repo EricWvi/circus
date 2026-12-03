@@ -92,7 +92,7 @@ describe("the session menu", () => {
       await renderSession(path, { state })
       await openMenu()
       const items = screen.getAllByRole("menuitem")
-      expect(items.map((item) => item.textContent)).toEqual(["Rename", "Archive", "Delete session"])
+      expect(items.map((item) => item.textContent)).toEqual(["Rename", "Mark as unread", "Archive", "Delete session"])
       for (const item of items) expect(item.getAttribute("aria-disabled")).toBeNull()
       expect(screen.queryByText(/stop session/i)).toBeNull()
       cleanup()

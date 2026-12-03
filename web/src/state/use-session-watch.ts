@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState, useSyncExternalStore } from "react"
 
+import type { SessionEventKind } from "@/api/types"
 import { useClient } from "@/api/context"
 import {
   invalidateSession,
@@ -14,6 +15,25 @@ import { createSessionWatch, type SessionWatchState } from "./session-watch"
 import { sessionWatches } from "./session-watch-cache"
 
 const browserOnline = () => typeof navigator === "undefined" || navigator.onLine !== false
+
+type BoundaryListener = (kinds: ReadonlySet<SessionEventKind>, lastSeq: number) => void
+const boundaryListeners = new Map<string, Set<BoundaryListener>>()
+
+/**
+ * Calls `listener` with the boundary kinds of each batch the session's
+ * watch applies (see `SessionWatchOptions.onBoundary`, once more a moment
+ * after a RESULT) and the transcript's last seq after it, while it is
+ * registered. Returns the unregister.
+ */
+export function onSessionBoundary(sessionId: string, listener: BoundaryListener): () => void {
+  const set = boundaryListeners.get(sessionId) ?? new Set()
+  boundaryListeners.set(sessionId, set)
+  set.add(listener)
+  return () => {
+    set.delete(listener)
+    if (set.size === 0) boundaryListeners.delete(sessionId)
+  }
+}
 
 /**
  * Watches the session while the calling component is mounted (key it by
@@ -47,6 +67,8 @@ export function useSessionWatch(sessionId: string): SessionWatchState & {
           if (kinds.has("ledger")) invalidateSessionLedger(queryClient, sessionId, { lists: shown })
           else if (shown) invalidateSession(queryClient, sessionId)
           else invalidateSessionRead(queryClient, sessionId)
+          const lastSeq = watch.get().transcript.lastSeq
+          for (const listener of boundaryListeners.get(sessionId) ?? []) listener(kinds, lastSeq)
         },
         // Every stream after the first (not on the first mount, which
         // fetches anyway): a loss's reconnect, and a kept watch resumed by

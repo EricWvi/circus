@@ -7,7 +7,7 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { ClientContext } from "@/api/context"
 import { ApiError } from "@/api/errors"
 import { createQueryClient } from "@/api/query-client"
-import type { CircusClient, User } from "@/api/types"
+import type { CircusClient, SettingsChange, User } from "@/api/types"
 import { ThemeProvider } from "@/components/theme/theme-provider"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
@@ -75,15 +75,15 @@ afterEach(async () => {
 })
 
 /**
- * The server's side of the signed-in user: WhoAmI, and SetDeveloperMode,
- * which `setDeveloperMode` answers (by default: the user, changed).
+ * The server's side of the signed-in user: WhoAmI, and UpdateSettings,
+ * which `updateSettings` answers (by default: the user, changed).
  */
-function fakeAuth(developerMode = false) {
-  let user: User = { userId: "u1", email: "eric@example.com", role: "super", developerMode }
+function fakeAuth(developerMode = false, autoArchiveDays = 14) {
+  let user: User = { userId: "u1", email: "eric@example.com", role: "super", developerMode, autoArchiveDays }
   const auth = {
     whoAmI: vi.fn(async () => ({ kind: "signed_in" as const, user })),
-    setDeveloperMode: vi.fn(async (on: boolean): Promise<User> => {
-      user = { ...user, developerMode: on }
+    updateSettings: vi.fn(async (change: SettingsChange): Promise<User> => {
+      user = { ...user, ...change }
       return user
     }),
   }
@@ -292,16 +292,17 @@ describe("SettingsPage", () => {
     await i18n.changeLanguage("zh-CN")
     renderPage()
     await waitFor(() => expect(screen.getByRole("switch", { name: "开发者模式" })).toBeDefined())
-    for (const label of ["账户", "外观", "代码字体", "代码字号", "默认（随平台）"]) {
+    for (const label of ["账户", "外观", "代码字体", "代码字号", "默认（随平台）", "会话"]) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0)
     }
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "自动归档" }).textContent).toBe("14 天"))
   })
 })
 
 describe("developer mode", () => {
   it("shows the user's setting and turns it on, following the user the server returns", async () => {
     let answer!: (user: User) => void
-    auth.setDeveloperMode.mockImplementationOnce(() => new Promise<User>((resolve) => (answer = resolve)))
+    auth.updateSettings.mockImplementationOnce(() => new Promise<User>((resolve) => (answer = resolve)))
     renderPage()
     await waitFor(() => expect(auth.whoAmI).toHaveResolved())
     expect(isOn(developerMode())).toBe(false)
@@ -309,24 +310,26 @@ describe("developer mode", () => {
     expect(screen.getByText(/Shows each API request's model and cache use/).id).toBe("settings-developer-mode-description")
 
     fireEvent.click(developerMode())
-    await waitFor(() => expect(auth.setDeveloperMode).toHaveBeenCalledWith(true))
+    await waitFor(() => expect(auth.updateSettings).toHaveBeenCalledWith({ developerMode: true }))
     // While the server answers: the requested state, busy; further presses wait.
     await waitFor(() => expect(developerMode().getAttribute("aria-busy")).toBe("true"))
     expect(isOn(developerMode())).toBe(true)
     fireEvent.click(developerMode())
     await act(async () => {})
-    expect(auth.setDeveloperMode).toHaveBeenCalledTimes(1)
+    expect(auth.updateSettings).toHaveBeenCalledTimes(1)
     expect(isOn(developerMode())).toBe(true)
 
     // The server's answer decides, whatever was asked.
-    await act(async () => answer({ userId: "u1", email: "eric@example.com", role: "super", developerMode: false }))
+    await act(async () =>
+      answer({ userId: "u1", email: "eric@example.com", role: "super", developerMode: false, autoArchiveDays: 14 }),
+    )
     await waitFor(() => expect(developerMode().getAttribute("aria-busy")).toBeNull())
     expect(isOn(developerMode())).toBe(false)
 
     fireEvent.click(developerMode())
     await waitFor(() => expect(isOn(developerMode())).toBe(true))
     await waitFor(() => expect(developerMode().getAttribute("aria-busy")).toBeNull())
-    expect(auth.setDeveloperMode).toHaveBeenLastCalledWith(true)
+    expect(auth.updateSettings).toHaveBeenLastCalledWith({ developerMode: true })
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
@@ -335,13 +338,13 @@ describe("developer mode", () => {
     renderPage()
     await waitFor(() => expect(isOn(developerMode())).toBe(true))
     fireEvent.click(developerMode())
-    await waitFor(() => expect(auth.setDeveloperMode).toHaveBeenCalledWith(false))
+    await waitFor(() => expect(auth.updateSettings).toHaveBeenCalledWith({ developerMode: false }))
     await waitFor(() => expect(developerMode().getAttribute("aria-busy")).toBeNull())
     expect(isOn(developerMode())).toBe(false)
   })
 
   it("says so when the change fails, shows the setting as it was, and clears the error on the next try", async () => {
-    auth.setDeveloperMode.mockRejectedValueOnce(new ApiError("unavailable", "down"))
+    auth.updateSettings.mockRejectedValueOnce(new ApiError("unavailable", "down"))
     renderPage()
     await waitFor(() => expect(auth.whoAmI).toHaveResolved())
     fireEvent.click(developerMode())
@@ -352,6 +355,67 @@ describe("developer mode", () => {
 
     fireEvent.click(developerMode())
     await waitFor(() => expect(isOn(developerMode())).toBe(true))
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+  })
+})
+
+describe("auto-archive", () => {
+  const select = () => screen.getByRole("combobox", { name: "Auto-archive" })
+  const choose = async (name: string) => {
+    fireEvent.pointerDown(select(), { button: 0, pointerType: "mouse" })
+    fireEvent.click(await screen.findByRole("option", { name }))
+  }
+
+  it("comes after the appearance settings, with the user's setting and what it does", async () => {
+    renderPage()
+    await waitFor(() => expect(select().textContent).toBe("14 days"))
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
+    expect(headings).toEqual(["Account", "Appearance", "Sessions"])
+    const described = document.getElementById(select().getAttribute("aria-describedby")!)
+    expect(described?.textContent).toBe(
+      "Sessions with no activity for this long move to Archived. Sessions that are running, need you, are unread or are open stay.",
+    )
+    fireEvent.pointerDown(select(), { button: 0, pointerType: "mouse" })
+    const options = await screen.findAllByRole("option")
+    expect(options.map((o) => o.textContent)).toEqual(["Off", "7 days", "14 days", "30 days", "90 days"])
+  })
+
+  it("saves a choice at once, showing it meanwhile, then the user the server returns", async () => {
+    let answer!: (user: User) => void
+    auth.updateSettings.mockImplementationOnce(() => new Promise<User>((resolve) => (answer = resolve)))
+    renderPage()
+    await waitFor(() => expect(select().textContent).toBe("14 days"))
+    await choose("Off")
+    await waitFor(() => expect(auth.updateSettings).toHaveBeenCalledWith({ autoArchiveDays: 0 }))
+    expect(select().textContent).toBe("Off")
+    expect(select().getAttribute("aria-busy")).toBe("true")
+    await act(async () =>
+      answer({ userId: "u1", email: "eric@example.com", role: "super", developerMode: false, autoArchiveDays: 0 }),
+    )
+    await waitFor(() => expect(select().getAttribute("aria-busy")).toBeNull())
+    expect(select().textContent).toBe("Off")
+
+    await choose("90 days")
+    await waitFor(() => expect(auth.updateSettings).toHaveBeenLastCalledWith({ autoArchiveDays: 90 }))
+    await waitFor(() => expect(select().getAttribute("aria-busy")).toBeNull())
+    expect(select().textContent).toBe("90 days")
+    // Developer mode is left alone.
+    expect(isOn(developerMode())).toBe(false)
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("says so when saving fails, goes back to the setting as it was, and clears the error on the next try", async () => {
+    auth = fakeAuth(false, 30)
+    auth.updateSettings.mockRejectedValueOnce(new ApiError("unavailable", "down"))
+    renderPage()
+    await waitFor(() => expect(select().textContent).toBe("30 days"))
+    await choose("7 days")
+    const alert = await screen.findByRole("alert")
+    expect(alert.textContent).toBe("Couldn't change auto-archive. Try again.")
+    expect(select().textContent).toBe("30 days")
+
+    await choose("7 days")
+    await waitFor(() => expect(select().textContent).toBe("7 days"))
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
   })
 })

@@ -2,12 +2,13 @@
 import { cleanup } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { MutationState } from "@tanstack/react-query"
+import type { MutationState, QueryClient } from "@tanstack/react-query"
 
 import {
   AGENT_ANSWER_WAIT_MS,
   ArchiveStopped,
   answeredReport,
+  setSessionsRead,
   useCreateSession,
   useSetWorkerAgent,
   useSetSessionsArchived,
@@ -17,7 +18,7 @@ import {
 } from "@/api/hooks"
 import { addAgentsDemo, seedState } from "@/api/mock/state"
 import { queryKeys } from "@/api/query-client"
-import type { CircusClient, SessionDetails, Worker } from "@/api/types"
+import type { CircusClient, SessionDetails, SessionSummary, Worker } from "@/api/types"
 import { advance, renderWithBackend } from "@/test/render"
 
 beforeEach(() => {
@@ -269,5 +270,63 @@ describe("archiving many sessions", () => {
     ])
     expect(outcome).toBeInstanceOf(ArchiveStopped)
     expect((outcome as ArchiveStopped).changed).toEqual(ids.slice(0, 1000))
+  })
+})
+
+describe("marking sessions read or unread", () => {
+  /** A mock call's answer, which waits for a zero-delay timer. */
+  async function settled<T>(call: Promise<T>): Promise<T> {
+    await advance(0)
+    return call
+  }
+  /** A list and two sessions cached as the pages have them, with the calls the client gets. */
+  async function setup(fail?: (ids: string[]) => boolean) {
+    const calls: { size: number; read: boolean }[] = []
+    const result = await renderWithBackend(null, {
+      wrapClient: (client) => ({
+        ...client,
+        sessions: {
+          ...client.sessions,
+          setSessionsRead: async (req) => {
+            calls.push({ size: req.sessionIds.length, read: req.read })
+            if (fail?.(req.sessionIds)) throw new Error("refused")
+            if (req.sessionIds.length <= 2) await client.sessions.setSessionsRead(req)
+          },
+        },
+      }),
+    })
+    const { queryClient, client } = result
+    queryClient.setQueryData(queryKeys.sessions(), await settled(client.sessions.listSessions({})))
+    for (const id of ["web-vite", "fix-auth-refresh"]) {
+      queryClient.setQueryData(queryKeys.session(id), await settled(client.sessions.getSession({ sessionId: id })))
+    }
+    return { ...result, calls }
+  }
+  const cached = (queryClient: QueryClient, id: string) => ({
+    listed: queryClient.getQueryData<SessionSummary[]>(queryKeys.sessions())!.find((s) => s.sessionId === id)!.unread,
+    session: queryClient.getQueryData<SessionDetails>(queryKeys.session(id))!.unread,
+  })
+
+  it("shows the change wherever the sessions are cached, then reads the lists and the sessions again", async () => {
+    const { queryClient, client, calls } = await setup()
+    await settled(setSessionsRead(client, queryClient, { sessionIds: ["web-vite", "fix-auth-refresh"], read: false }))
+    expect(calls).toEqual([{ size: 2, read: false }])
+    expect(cached(queryClient, "web-vite")).toEqual({ listed: true, session: true })
+    expect(queryClient.getQueryState(queryKeys.sessions())!.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(queryKeys.session("web-vite"))!.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(queryKeys.session("fix-auth-refresh"))!.isInvalidated).toBe(true)
+  })
+
+  it("sends a thousand at a time; a refused chunk stops it, the lists are read again all the same", async () => {
+    const { queryClient, client, calls } = await setup((ids) => ids.length === 500)
+    const ids = [...Array.from({ length: 1500 }, (_, i) => `s${i}`)]
+    let outcome: unknown = null
+    await settled(setSessionsRead(client, queryClient, { sessionIds: ids, read: true }).catch((e: unknown) => (outcome = e)))
+    expect(calls).toEqual([
+      { size: 1000, read: true },
+      { size: 500, read: true },
+    ])
+    expect(outcome).toBeInstanceOf(Error)
+    expect(queryClient.getQueryState(queryKeys.sessions())!.isInvalidated).toBe(true)
   })
 })

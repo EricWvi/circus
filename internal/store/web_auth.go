@@ -58,8 +58,8 @@ type WebAuthOps interface {
 	GetUserByEmail(context.Context, string) (User, error)
 	// DeveloperMode reports whether to collect developer-only data for a user, or ErrNotFound if absent.
 	DeveloperMode(ctx context.Context, userID string) (bool, error)
-	// SetDeveloperMode updates the flag and returns the updated user, or ErrNotFound if absent.
-	SetDeveloperMode(ctx context.Context, userID string, enabled bool) (User, error)
+	// UpdateSettings updates the supplied fields and returns the updated user, or ErrNotFound if absent.
+	UpdateSettings(ctx context.Context, userID string, settings UserSettings) (User, error)
 	// CreateUserIdentity binds an identity; ErrExists if already bound.
 	CreateUserIdentity(context.Context, UserIdentity) error
 	GetUserIdentity(context.Context, string, string) (UserIdentity, error)
@@ -81,4 +81,13 @@ type WebAuthOps interface {
 	DeleteWebSession(context.Context, []byte) error
 	// PurgeWebSessions deletes sessions whose ExpiresAt is at or before now.
 	PurgeWebSessions(context.Context, int64) (int, error)
+}
+
+// DefaultAutoArchiveDays is the auto-archive setting of a newly created user.
+const DefaultAutoArchiveDays uint32 = 14
+
+// UserSettings holds the fields supplied in a settings update.
+type UserSettings struct {
+	DeveloperMode   *bool
+	AutoArchiveDays *uint32
 }

@@ -2,7 +2,8 @@ import { MinusIcon, PlusIcon } from "lucide-react"
 import { memo, useMemo, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
-import { useCurrentUser, useSetDeveloperMode } from "@/api/hooks"
+import { useCurrentUser, useUpdateSettings } from "@/api/hooks"
+import { AUTO_ARCHIVE_DAYS } from "@/api/types"
 import { CodeBlock } from "@/components/ai-elements/code-block"
 import { PageHeader } from "@/components/page-header"
 import { isTheme, themeChoices } from "@/components/theme/theme-choices"
@@ -53,7 +54,8 @@ func fetchToken(ctx context.Context) (Token, error) {
 
 /**
  * The user's settings: developer mode, kept on the server for the account,
- * then how the app looks, kept in this browser.
+ * then how the app looks, kept in this browser, then how sessions are kept
+ * (auto-archive), on the server.
  */
 export function SettingsPage() {
   const { t } = useTranslation()
@@ -80,38 +82,64 @@ export function SettingsPage() {
             <CodeFontSizeField />
             <CodePreview />
           </section>
+          <section aria-labelledby="settings-sessions" className="flex flex-col gap-6">
+            <h2 id="settings-sessions" className="text-sm font-medium">
+              {t("settings.sessions")}
+            </h2>
+            <AutoArchiveField />
+          </section>
         </div>
       </div>
     </div>
   )
 }
 
-/** A labelled select whose focus handling leaves no ring after pointer use. */
+/**
+ * A labelled select whose focus handling leaves no ring after pointer use.
+ * `busy`: a change is being saved (a spinner by the label, the trigger
+ * marked busy); `description` goes under it.
+ */
 function SettingSelect({
   id,
   label,
   value,
   onChange,
+  busy = false,
+  description,
   children,
 }: {
   id: string
   label: string
   value: string
   onChange: (value: string) => void
+  busy?: boolean
+  description?: ReactNode
   children: ReactNode
 }) {
+  const { t } = useTranslation()
   const { triggerRef, onOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
+  const descriptionId = `${id}-description`
   return (
     <Field className="max-w-sm">
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <div className="flex items-center gap-2">
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        {busy && <Spinner className="size-3 text-muted-foreground" aria-label={t("common.saving")} />}
+      </div>
       <Select value={value} onValueChange={onChange} onOpenChange={onOpenChange}>
-        <SelectTrigger id={id} ref={triggerRef} className="w-full">
+        <SelectTrigger
+          id={id}
+          ref={triggerRef}
+          className="w-full aria-busy:cursor-progress"
+          aria-busy={busy || undefined}
+          aria-describedby={description ? descriptionId : undefined}
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent position="popper" onCloseAutoFocus={onCloseAutoFocus}>
           {children}
         </SelectContent>
       </Select>
+      {description && <FieldDescription id={descriptionId}>{description}</FieldDescription>}
     </Field>
   )
 }
@@ -165,9 +193,9 @@ function LanguageField() {
 function DeveloperModeField() {
   const { t } = useTranslation()
   const { user } = useCurrentUser()
-  const change = useSetDeveloperMode()
+  const change = useUpdateSettings()
   const pending = change.isPending
-  const checked = pending ? change.variables === true : (user?.developerMode ?? false)
+  const checked = pending ? change.variables.developerMode === true : (user?.developerMode ?? false)
   return (
     <div className="flex flex-col gap-2">
       <Field orientation="horizontal" className="max-w-xl">
@@ -178,7 +206,7 @@ function DeveloperModeField() {
           aria-describedby="settings-developer-mode-description"
           className="aria-busy:cursor-progress aria-busy:opacity-70"
           onCheckedChange={(on) => {
-            if (!pending) change.mutate(on)
+            if (!pending) change.mutate({ developerMode: on })
           }}
         />
         <FieldContent>
@@ -194,6 +222,45 @@ function DeveloperModeField() {
       {change.isError && (
         <p role="alert" className="text-sm text-destructive">
           {t("settings.developerModeFailed")}
+        </p>
+      )}
+    </div>
+  )
+}
+
+/**
+ * After how many days without activity the control plane archives a
+ * session, as the server keeps it; saved as soon as it is chosen, like
+ * developer mode: the choice shows while it is saved (another waits), then
+ * the user the server returned, and a failure is shown until the next try.
+ */
+function AutoArchiveField() {
+  const { t } = useTranslation()
+  const { user } = useCurrentUser()
+  const change = useUpdateSettings()
+  const pending = change.isPending
+  const days = pending ? change.variables.autoArchiveDays : user?.autoArchiveDays
+  return (
+    <div className="flex flex-col gap-2">
+      <SettingSelect
+        id="settings-auto-archive"
+        label={t("settings.autoArchive")}
+        value={days === undefined ? "" : String(days)}
+        busy={pending}
+        description={t("settings.autoArchiveDescription")}
+        onChange={(value) => {
+          if (!pending) change.mutate({ autoArchiveDays: Number(value) })
+        }}
+      >
+        {AUTO_ARCHIVE_DAYS.map((n) => (
+          <SelectItem key={n} value={String(n)}>
+            {n === 0 ? t("settings.autoArchiveOff") : t("settings.autoArchiveDays", { count: n })}
+          </SelectItem>
+        ))}
+      </SettingSelect>
+      {change.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          {t("settings.autoArchiveFailed")}
         </p>
       )}
     </div>

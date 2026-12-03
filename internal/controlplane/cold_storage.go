@@ -71,7 +71,7 @@ func (s *Server) runColdStorageDaily(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-s.coldDaily:
-			result, err := s.cold.RunDaily(ctx)
+			result, err := s.cold.RunDaily(ctx, s.bus.Watching)
 			if err == nil {
 				now := s.now()
 				err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {

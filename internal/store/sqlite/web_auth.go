@@ -101,11 +101,23 @@ func (o *ops) DeveloperMode(ctx context.Context, userID string) (bool, error) {
 	return enabled, mapErr(err)
 }
 
-func (o *ops) SetDeveloperMode(ctx context.Context, userID string, enabled bool) (store.User, error) {
+func (o *ops) UpdateSettings(ctx context.Context, userID string, settings store.UserSettings) (store.User, error) {
 	if err := store.CheckID("user id", userID); err != nil {
 		return store.User{}, err
 	}
-	return scanUser(o.q.QueryRow(ctx, `UPDATE users SET developer_mode = ? WHERE id = ? RETURNING `+userCols, b2i(enabled), userID))
+	if settings.DeveloperMode == nil && settings.AutoArchiveDays == nil {
+		return store.User{}, invalid("supply at least one setting")
+	}
+	if days := settings.AutoArchiveDays; days != nil {
+		switch *days {
+		case 0, 7, 14, 30, 90:
+		default:
+			return store.User{}, invalid("auto_archive_days must be 0, 7, 14, 30 or 90")
+		}
+	}
+	return scanUser(o.q.QueryRow(ctx, `UPDATE users SET developer_mode = coalesce(?, developer_mode),
+		auto_archive_days = coalesce(?, auto_archive_days) WHERE id = ? RETURNING `+userCols,
+		settings.DeveloperMode, settings.AutoArchiveDays, userID))
 }
 
 func (o *ops) CreateUserIdentity(ctx context.Context, id store.UserIdentity) error {

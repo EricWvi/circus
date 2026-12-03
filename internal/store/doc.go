@@ -30,9 +30,16 @@
 // been unarchived, respectively. SetSessionsArchived checks project ownership
 // for the whole batch and changes only the archive timestamps. An explicit
 // SessionFilter.Archived selects one archive state for Web lists. Internal
-// scans can include both. See SessionOps for the session rules.
+// scans can include both. The sessions table also stores unread and read_seq.
+// Turn closure, approval or question creation, and transitions to broken mark
+// the session unread in the same transaction. SetSessionsRead batches changes
+// under the same ownership rules and updates the durable read position without
+// moving activity or archive timestamps. See SessionOps for the session rules.
 //
-// ColdStorageOps moves idle transcripts into reference-counted Library objects.
+// ColdStorageOps supports per-user auto-archive in bounded batches. It checks
+// the current database eligibility again when setting archived_at. The daily
+// job checks the in-memory watchers between reading and updating candidates.
+// ColdStorageOps also moves idle transcripts into reference-counted Library objects.
 // The active, packed and cleared stages control transcript availability. A
 // pack leaves subpath counters and logical charges in place. Large pack
 // deletions and restore inserts use bounded transactions with a durable
@@ -48,7 +55,8 @@
 //
 // Web users own their machine identities. UserIdentity binds OIDC
 // issuer/subject pairs; WebSession contains only a cookie token hash, with
-// caller-supplied idle and maximum deadlines.
+// caller-supplied idle and maximum deadlines. The users table stores developer
+// mode and auto-archive days. UpdateSettings updates the supplied fields atomically.
 //
 // Projects (ProjectOps) belong to one user and hold an optional repository
 // URL and 0 to 16 locations, each a device id and a path (empty for the

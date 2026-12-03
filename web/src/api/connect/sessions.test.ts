@@ -51,6 +51,8 @@ describe("the Connect session client", () => {
         config: { defaultDevice: "box", cwds: [{ device: "other", cwd: "/o" }, { device: "box", cwd: "/src" }] },
         leaseProviderId: "prov-1",
         archivedAtUnixMs: 7_000n,
+        unread: true,
+        readSeq: 41n,
       }),
     })
     expect(await client.getSession({ sessionId: "s1" })).toEqual({
@@ -74,6 +76,8 @@ describe("the Connect session client", () => {
       workerDisconnectedAtUnixMs: 0,
       leaseProviderId: "prov-1",
       archivedAtUnixMs: 7_000,
+      unread: true,
+      readSeq: 41,
     })
   })
 
@@ -335,6 +339,26 @@ describe("the Connect session client", () => {
       [["s1", "s2"], true],
       [["s1"], false],
       [["s1", "gone"], true],
+    ])
+  })
+
+  it("marks sessions read or unread in one call, and reports a missing one as not_found", async () => {
+    const calls: [string[], boolean][] = []
+    const client = sessions({
+      setSessionsRead: (req) => {
+        calls.push([req.sessionIds, req.read])
+        if (req.sessionIds.includes("gone")) throw new ConnectError("session not found", Code.NotFound)
+        return {}
+      },
+    })
+    await client.setSessionsRead({ sessionIds: ["s1", "s2"], read: true })
+    await client.setSessionsRead({ sessionIds: ["s1"], read: false })
+    const error = await client.setSessionsRead({ sessionIds: ["gone"], read: true }).catch((e: unknown) => e)
+    expect((error as ApiError).code).toBe("not_found")
+    expect(calls).toEqual([
+      [["s1", "s2"], true],
+      [["s1"], false],
+      [["gone"], true],
     ])
   })
 

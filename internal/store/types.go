@@ -113,7 +113,10 @@ type User struct {
 	ID            string
 	Name          string // unique; defaults to ID when omitted
 	CreatedAt     int64
-	DeveloperMode bool // starts off and is changed through SetDeveloperMode
+	DeveloperMode bool // off by default
+	// AutoArchiveDays starts at DefaultAutoArchiveDays for every new user.
+	// CreateUser and CreateSuperUser ignore this field. Zero disables auto-archiving.
+	AutoArchiveDays uint32
 	// TranscriptBytes is the sum of the transcript bytes of the user's
 	// sessions, kept by AppendTranscript and DeleteSession for the per-user
 	// cap. CreateUser ignores it.
@@ -966,6 +969,8 @@ type Session struct {
 	LastActivityAt int64
 	ArchivedAt     int64 // Unix milliseconds, zero while unarchived.
 	UnarchivedAt   int64 // Unix milliseconds of the last unarchive, zero if never.
+	Unread         bool
+	ReadSeq        int64 // durable event position used to locate unread content
 	// PendingApprovalCount excludes approvals expired at the read's supplied now.
 	PendingApprovalCount uint32
 	// LeaseProviderID, filled by reads, is the provider of the session's

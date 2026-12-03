@@ -13,9 +13,10 @@ service AuthService {
   rpc Login(LoginRequest) returns (LoginResponse);
   // Deletes the current session and clears its cookie; idempotent.
   rpc Logout(LogoutRequest) returns (LogoutResponse);
-  // Turns the signed-in user's developer mode on or off and returns the
-  // user. Needs a browser session cookie (UNAUTHENTICATED without one).
-  rpc SetDeveloperMode(SetDeveloperModeRequest) returns (SetDeveloperModeResponse);
+  // Changes the signed-in user's settings that are set (at least one, else
+  // INVALID_ARGUMENT) and returns the user. Needs a browser session cookie
+  // (UNAUTHENTICATED without one).
+  rpc UpdateSettings(UpdateSettingsRequest) returns (UpdateSettingsResponse);
 }
 
 message User {
@@ -32,6 +33,10 @@ message User {
   // who turned it on (for example machine resource usage). Stored on the
   // server, so it follows the user across browsers. Off by default.
   bool developer_mode = 4;
+  // Sessions with no activity for this many days are archived by the
+  // control plane's daily job (Session.archived_at_unix_ms says which). One
+  // of 0 (off), 7, 14, 30 and 90; 14 by default.
+  uint32 auto_archive_days = 5;
 }
 
 message LoginMethods {
@@ -71,9 +76,11 @@ message LoginResponse {
 message LogoutRequest {}
 message LogoutResponse {}
 
-message SetDeveloperModeRequest {
-  bool developer_mode = 1;
+message UpdateSettingsRequest {
+  optional bool developer_mode = 1;
+  // 0, 7, 14, 30 or 90, else INVALID_ARGUMENT.
+  optional uint32 auto_archive_days = 2;
 }
-message SetDeveloperModeResponse {
+message UpdateSettingsResponse {
   User user = 1;
 }
