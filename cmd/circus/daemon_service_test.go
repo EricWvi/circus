@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -53,6 +54,35 @@ func runDaemonCLI(t *testing.T, binary string, args ...string) (string, int) {
 		t.Fatalf("daemon child: %v\n%s", err, out)
 	}
 	return string(out), exit.ExitCode()
+}
+
+// installedDaemonTestBinary places the test executable outside the transient Go build tree.
+func installedDaemonTestBinary(t *testing.T, dir string) string {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(dir, "circus")
+	if err := os.Link(exe, binary); err == nil {
+		return binary
+	}
+
+	// The build and test directories can be on different filesystems.
+	src, err := os.Open(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	dst, err := os.OpenFile(binary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, copyErr := io.Copy(dst, src)
+	if err := errors.Join(copyErr, dst.Close()); err != nil {
+		t.Fatalf("copy test executable: %v", err)
+	}
+	return binary
 }
 
 func serviceExitCode() int {
@@ -360,21 +390,7 @@ fi
 			t.Fatal(err)
 		}
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	binary := filepath.Join(dir, "circus")
-	// An install requires an executable outside the transient Go build tree.
-	if err := os.Link(exe, binary); err != nil {
-		data, err := os.ReadFile(exe)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(binary, data, 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
+	binary := installedDaemonTestBinary(t, dir)
 	creds, err := credfile.Path(credfile.RoleDaemon)
 	if err != nil {
 		t.Fatal(err)

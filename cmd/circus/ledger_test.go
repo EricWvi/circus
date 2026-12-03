@@ -10,11 +10,14 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +28,7 @@ import (
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/store"
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/proto"
 )
 
 // ledgerHarness runs `circus ledger` against an in-process control plane
@@ -311,7 +315,10 @@ func TestLedgerResolveToRemoval(t *testing.T) {
 func TestLedgerOmittedConflicts(t *testing.T) {
 	h := newLedgerHarness(t)
 	seed, seedDir := h.open()
-	body := strings.Repeat("x", 240<<10)
+	// Each padding byte costs six bytes in the server's JSON size budget.
+	// Keep the conflict contents over that budget with smaller binary RPCs.
+	const padding = "\x01"
+	body := strings.Repeat(padding, 40<<10)
 	const n = 12
 	name := func(i int) string { return fmt.Sprintf("D%d-T%d.md", i, i) }
 	for i := range n {
@@ -324,15 +331,69 @@ func TestLedgerOmittedConflicts(t *testing.T) {
 		}
 	})
 	listed := h.must("list", "Notes")
-	out, _, code := h.run("check", b)
+
+	// Observe the real check response and page requests from this invocation.
+	target, err := url.Parse(h.base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var checked, omitted, pages atomic.Int32
+	proxy := httptest.NewServer(&httputil.ReverseProxy{
+		Rewrite: func(req *httputil.ProxyRequest) {
+			if req.In.URL.Path == circusv1connect.LedgerChangesetServiceReadChangesetConflictsProcedure {
+				pages.Add(1)
+			}
+			req.SetURL(target)
+		},
+		ModifyResponse: func(res *http.Response) error {
+			if res.Request.URL.Path != circusv1connect.LedgerChangesetServiceCheckChangesetProcedure || res.StatusCode != http.StatusOK {
+				return nil
+			}
+			data, err := io.ReadAll(res.Body)
+			if err != nil {
+				return err
+			}
+			if err := res.Body.Close(); err != nil {
+				return err
+			}
+			res.Body = io.NopCloser(bytes.NewReader(data))
+			var check circusv1.CheckChangesetResponse
+			if err := proto.Unmarshal(data, &check); err != nil {
+				return err
+			}
+			checked.Store(int32(len(check.GetConflicts())))
+			for _, conflict := range check.GetConflicts() {
+				if conflict.GetContentOmitted() {
+					omitted.Add(1)
+				}
+			}
+			return nil
+		},
+	})
+	t.Cleanup(proxy.Close)
+	worker, _ := h.cred(credfile.RoleWorker)
+	worker.ControlPlaneURL = proxy.URL
+	credentials := filepath.Join(t.TempDir(), "worker.json")
+	if err := credfile.Save(credentials, worker); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code := h.run("check", b, "--credentials", credentials)
+	t.Logf("check omitted %d of %d conflicts and requested %d conflict pages", omitted.Load(), checked.Load(), pages.Load())
+	// The original 240 KiB bodies fit all but one conflict in the check response.
+	if checked.Load() != n || omitted.Load() < 1 {
+		t.Errorf("CheckChangeset omitted %d of %d conflicts, want at least one of %d", omitted.Load(), checked.Load(), n)
+	}
+	if got := pages.Load(); got < 2 {
+		t.Errorf("ReadChangesetConflicts requests = %d, want at least two", got)
+	}
 	if code != 3 || strings.Contains(out, "problem") || strings.Count(out, "conflict: ") != n || strings.Contains(out, "not written") {
-		t.Fatalf("check: exit %d\n%s", code, out[:min(len(out), 2000)])
+		t.Fatalf("check: exit %d\n%s%s", code, out[:min(len(out), 2000)], errOut)
 	}
 	conflicts := filepath.Join(h.state, "circus", "ledger", "cli", b+".conflicts")
 	for i := range n {
-		for side, prefix := range map[string]string{"base": "x", "changeset": "b", "main": "a"} {
+		for side, prefix := range map[string]string{"base": padding, "changeset": "b", "main": "a"} {
 			got := readFile(t, filepath.Join(conflicts, name(i)+"."+side))
-			if !strings.Contains(got, "\n\n"+prefix+"x") {
+			if !strings.Contains(got, "\n\n"+prefix+padding) {
 				t.Fatalf("%s.%s starts %q", name(i), side, got[:min(len(got), 80)])
 			}
 		}

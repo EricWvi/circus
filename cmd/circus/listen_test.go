@@ -5,8 +5,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -130,20 +128,7 @@ func TestListenServiceInstall(t *testing.T) {
 					t.Fatalf("worker install: %v\n%s", err, diagnostics)
 				}
 			} else {
-				exe, err := os.Executable()
-				if err != nil {
-					t.Fatal(err)
-				}
-				binary := filepath.Join(fixture.dir, "circus")
-				if err := os.Link(exe, binary); err != nil {
-					data, err := os.ReadFile(exe)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(binary, data, 0700); err != nil {
-						t.Fatal(err)
-					}
-				}
+				binary := installedDaemonTestBinary(t, fixture.dir)
 				var code int
 				out, code = runDaemonCLI(t, binary, "install", "--listen", "31286")
 				if code != 0 {
