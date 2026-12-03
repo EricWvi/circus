@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { MockState } from "@/api/mock/state"
-import { AppSidebar } from "@/components/app-sidebar"
+import { SessionsSidebar } from "@/components/nav/sessions-sidebar"
 import { NewProjectContext } from "@/components/projects/new-project-context"
 import { ThemeProvider } from "@/components/theme/theme-provider"
 import { SidebarProvider } from "@/components/ui/sidebar"
@@ -74,7 +74,7 @@ describe("sessions whose folder isn't ready", () => {
       <ThemeProvider>
         <NewProjectContext.Provider value={() => {}}>
           <SidebarProvider>
-            <AppSidebar />
+            <SessionsSidebar />
           </SidebarProvider>
         </NewProjectContext.Provider>
       </ThemeProvider>,

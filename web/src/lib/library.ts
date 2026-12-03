@@ -97,18 +97,6 @@ export function folderProblems(name: string, files: readonly { path: string; siz
   return problems
 }
 
-const GIB = 1024 ** 3
-
-/**
- * A size in GB (1024-based) for the usage summary: one decimal under 10,
- * none from there on ("3.2", "20").
- */
-export function formatGB(bytes: number, language: string = currentLanguage()): string {
-  const value = Math.max(0, bytes) / GIB
-  const digits = Number(value.toFixed(1)) < 10 ? 1 : 0
-  return new Intl.NumberFormat(language, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)
-}
-
 const UNITS = ["B", "KB", "MB", "GB", "TB"] as const
 
 /**

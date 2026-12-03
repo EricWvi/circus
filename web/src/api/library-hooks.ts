@@ -65,13 +65,14 @@ function editCachedItems(queryClient: QueryClient, edit: (items: LibraryItem[]) 
 }
 
 /** One item; a folder's view reads its name, size and file count here. */
-export function useLibraryItem(itemId: string) {
+export function useLibraryItem(itemId: string, { enabled = true }: { enabled?: boolean } = {}) {
   const client = useClient()
   return useQuery({
     queryKey: queryKeys.libraryItem(itemId),
     queryFn: () => client.library.getItem({ itemId }),
     // A missing item stays missing.
     retry: false,
+    enabled,
   })
 }
 

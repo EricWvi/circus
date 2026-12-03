@@ -128,7 +128,7 @@ describe("the Library page", () => {
       { text: "Sessions", href: "/library/sessions", current: null },
     ])
     expect(itemRow("lib_report")).not.toBeNull()
-    fireEvent.click(screen.getByRole("link", { name: "Sessions" }))
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Library sections" })).getByRole("link", { name: "Sessions" }))
     await advance(50)
     expect(router.state.location.pathname).toBe("/library/sessions")
     expect(tabs().map((t) => t.current)).toEqual([null, "page"])
@@ -137,8 +137,8 @@ describe("the Library page", () => {
     cleanup()
     await renderLibrary("/library/sessions")
     expect(tabs().map((t) => t.current)).toEqual([null, "page"])
-    // The Library row of the sidebar is current on every Library page.
-    expect(document.querySelector('[data-sidebar=footer] a[href="/library"]')!.getAttribute("aria-current")).toBe("page")
+    // The rail's Library icon is current on every Library page.
+    expect(document.querySelector("[data-nav-rail] [data-section=library]")!.getAttribute("aria-current")).toBe("page")
   })
 
   it("shows the usage as segments with a legend", async () => {
@@ -149,6 +149,16 @@ describe("the Library page", () => {
       "sessionBytes",
     ])
     expect(screen.getByText(/^\d+(\.\d)? GB of 20 GB used$/)).toBeTruthy()
+  })
+
+  it("reads the usage again every minute", async () => {
+    const { calls } = await renderLibrary()
+    const reads = calls.getStorageUsage ?? 0
+    expect(reads).toBeGreaterThan(0)
+    await advance(59_000)
+    expect(calls.getStorageUsage).toBe(reads)
+    await advance(1_000)
+    expect(calls.getStorageUsage).toBe(reads + 1)
   })
 
   it("says it in Chinese", async () => {
@@ -621,7 +631,7 @@ describe("the item list", () => {
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(itemRow("lib_archive")).toBeNull()
     expect(calls.deleteItem).toBe(1)
-    // The sidebar's usage was read again at once.
+    // The usage was read again at once.
     expect(calls.getStorageUsage).toBeGreaterThan(reads)
     await chooseInItemMenu("lib_report", "Delete")
     expect(screen.getByRole("dialog").textContent).toContain("The file is deleted from the Library.")
@@ -687,7 +697,7 @@ describe("a folder", () => {
     expect(screen.getByRole("link", { name: "Download as zip" }).getAttribute("href")).toBe(
       client.library.downloadUrl({ itemId: "lib_archive", zip: true }),
     )
-    fireEvent.click(screen.getByRole("link", { name: "docs" }))
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "docs" }))
     await advance(50)
     expect(router.state.location.search).toBe("?dir=docs")
     expect(entries()[0]).toEqual(["docs/design", true])
@@ -718,7 +728,8 @@ describe("a folder", () => {
     await renderLibrary("/library/items/lib_archive?dir=assets%2Ficons", {
       wrap: (s) => ({ listFolderEntries: (req) => (sizes.push(req.pageSize), s.listFolderEntries(req)) }),
     })
-    expect(sizes).toEqual([1000])
+    // The page reads assets/icons; the sidebar's tree reads the levels above it too.
+    expect(sizes).toEqual([1000, 1000, 1000])
     expect(document.querySelectorAll("[data-entry]")).toHaveLength(150)
   })
 
@@ -738,10 +749,10 @@ describe("the Sessions tab", () => {
   it("lists the sessions largest first, with their project, and opens one", async () => {
     const { client, router } = await renderLibrary("/library/sessions")
     expect(screen.getByText("Session transcripts count toward the same storage quota as your files.")).toBeTruthy()
-    const listed = await new Promise<Awaited<ReturnType<LibraryService["listSessionStorage"]>>>((resolve) => {
-      void client.library.listSessionStorage({}).then(resolve)
-      void advance(10)
-    })
+    // Awaited before going on: an act left running beside the next ones left the following test's render empty.
+    const reading = client.library.listSessionStorage({})
+    await advance(10)
+    const listed = await reading
     expect(rows().map((r) => r.dataset.sessionStorage)).toEqual(listed.sessions.map((s) => s.sessionId))
     const first = rows()[0]!
     expect(first.textContent).toContain("Spike: QUIC transport for the worker link")

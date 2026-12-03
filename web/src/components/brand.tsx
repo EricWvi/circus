@@ -7,8 +7,13 @@ export function Brand({ className }: { className?: string }) {
   const { t } = useTranslation()
   return (
     <span className={cn("flex items-center gap-2", className)}>
-      <span className="size-3 bg-current" aria-hidden />
+      <BrandMark />
       <span className="text-sm font-semibold tracking-tight">{t("app.name")}</span>
     </span>
   )
+}
+
+/** The product mark alone. */
+export function BrandMark({ className }: { className?: string }) {
+  return <span className={cn("size-3 shrink-0 bg-current", className)} aria-hidden />
 }

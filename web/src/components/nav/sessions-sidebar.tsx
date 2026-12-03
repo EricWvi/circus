@@ -1,21 +1,17 @@
 import { useState } from "react"
 import { Link } from "react-router"
-import { BookOpenIcon, ChevronRightIcon, LibraryIcon, MonitorSmartphoneIcon, PlusIcon, SearchIcon } from "lucide-react"
+import { BookOpenIcon, ChevronRightIcon, PlusIcon, SearchIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
-import { useCurrentUser, useDevices, useProjects, useSessionList } from "@/api/hooks"
-import { useStorageUsage } from "@/api/library-hooks"
+import { useProjects, useSessionList } from "@/api/hooks"
 import type { SessionSummary } from "@/api/types"
-import { Brand } from "@/components/brand"
 import { useOpenNewProject } from "@/components/projects/new-project-context"
 import { StatusDot, WorkspaceMark } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Kbd } from "@/components/ui/kbd"
 import {
-  Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupLabel,
   SidebarHeader,
@@ -29,14 +25,13 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar"
-import { formatGB, LIBRARY_PATH, usageLevel, usedBytes } from "@/lib/library"
 import { rollupState } from "@/lib/status"
 import { formatRelative } from "@/lib/time"
 import { sessionTitle } from "@/lib/title"
 import { buildTree, ledgerPath, projectPath, sessionPath, type ProjectNode } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
-import { UserMenu } from "./user-menu"
+import { rowStates } from "./styles"
 
 /** The most sessions a project shows in the sidebar; its page lists them all. */
 export const SIDEBAR_SESSIONS = 10
@@ -53,15 +48,15 @@ function shownSessions(sessions: SessionSummary[], activeSessionId: string | und
   return active ? [...shown, active] : shown
 }
 
-// Hover is half the strength of the selected state.
-const rowStates =
-  "hover:bg-sidebar-foreground/5 active:bg-sidebar-foreground/5 data-active:bg-sidebar-foreground/10 data-active:hover:bg-sidebar-foreground/10"
 
-export function AppSidebar({
+/**
+ * The Sessions section's sidebar: search, then the projects with their
+ * latest sessions, then a new project. Its header and content, for the
+ * sidebar beside the rail or the phone's drawer to hold.
+ */
+export function SessionsSidebar({
   activeSessionId,
   activeProjectId,
-  devicesActive = false,
-  libraryActive = false,
   ledgerProjectId,
 }: {
   activeSessionId?: string
@@ -69,32 +64,19 @@ export function AppSidebar({
   activeProjectId?: string
   /** The project whose ledger is open. */
   ledgerProjectId?: string
-  /** The devices page is open. */
-  devicesActive?: boolean
-  /** A Library page is open. */
-  libraryActive?: boolean
 }) {
   const { t } = useTranslation()
-  const { user } = useCurrentUser()
   const openNewProject = useOpenNewProject()
   const { isMobile, setOpenMobile } = useSidebar()
   const projects = useProjects()
   const sessions = useSessionList()
-  const devices = useDevices()
   const tree = projects.data && sessions.data ? buildTree(projects.data, sessions.data) : null
   // Only a failed first load shows an error; a failed refetch keeps the list.
   const loadFailed = (projects.isError && !projects.data) || (sessions.isError && !sessions.data)
 
   return (
-    <Sidebar collapsible="offcanvas">
-      <SidebarHeader className="gap-3 px-3 pt-3">
-        <Link
-          to="/"
-          className="w-fit rounded-md outline-hidden ring-sidebar-ring focus-visible:ring-2"
-          onClick={() => isMobile && setOpenMobile(false)}
-        >
-          <Brand className="h-7 px-1" />
-        </Link>
+    <>
+      <SidebarHeader className="px-3 pt-3">
         <Button
           variant="outline"
           className="h-8 w-full justify-start gap-2 bg-background px-2 font-normal text-muted-foreground"
@@ -144,41 +126,7 @@ export function AppSidebar({
           </SidebarMenu>
         </SidebarGroup>
       </SidebarContent>
-
-      <SidebarFooter className="border-t">
-        <SidebarMenu>
-          <LibraryRow active={libraryActive} />
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild isActive={devicesActive} className={rowStates}>
-              <Link
-                to="/devices"
-                aria-current={devicesActive ? "page" : undefined}
-                onClick={() => isMobile && setOpenMobile(false)}
-              >
-                <MonitorSmartphoneIcon />
-                <span className="flex-1">{t("sidebar.devices")}</span>
-                {devices.data && (
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {t("sidebar.devicesOnline", {
-                      online: devices.data.filter((d) => d.online).length,
-                      total: devices.data.length,
-                    })}
-                  </span>
-                )}
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          {user && (
-            <SidebarMenuItem>
-              <UserMenu
-                user={user}
-                className={`h-10 data-[state=open]:bg-sidebar-foreground/10 ${rowStates}`}
-              />
-            </SidebarMenuItem>
-          )}
-        </SidebarMenu>
-      </SidebarFooter>
-    </Sidebar>
+    </>
   )
 }
 
@@ -296,46 +244,5 @@ function ProjectGroup({
         </CollapsibleContent>
       </SidebarMenuItem>
     </Collapsible>
-  )
-}
-
-/**
- * The footer's Library row: the storage used of the quota ("3.2 / 20 GB"),
- * amber from 80 % and red from 100 %. Read every minute, and again after
- * the user's uploads and deletes.
- */
-function LibraryRow({ active }: { active: boolean }) {
-  const { t } = useTranslation()
-  const { isMobile, setOpenMobile } = useSidebar()
-  const usage = useStorageUsage().data
-  const used = usage && usedBytes(usage)
-  const level = usage && usageLevel(used!, usage.quotaBytes)
-  return (
-    <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={active} className={rowStates}>
-        <Link
-          to={LIBRARY_PATH}
-          aria-current={active ? "page" : undefined}
-          onClick={() => isMobile && setOpenMobile(false)}
-        >
-          <LibraryIcon />
-          <span className="flex-1">{t("sidebar.library")}</span>
-          {usage && (
-            <span
-              data-usage-level={level}
-              className={cn(
-                "text-xs whitespace-nowrap tabular-nums",
-                level === "normal" && "text-muted-foreground",
-                level === "warning" && "text-amber-700 dark:text-amber-400",
-                level === "full" && "text-destructive",
-              )}
-              title={t("sidebar.libraryUsageLabel", { used: formatGB(used!), quota: formatGB(usage.quotaBytes) })}
-            >
-              {t("sidebar.libraryUsage", { used: formatGB(used!), quota: formatGB(usage.quotaBytes) })}
-            </span>
-          )}
-        </Link>
-      </SidebarMenuButton>
-    </SidebarMenuItem>
   )
 }

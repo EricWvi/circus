@@ -192,11 +192,10 @@ export const en = {
     allSessions: "All {{n}} sessions",
     expandProject: "Expand {{name}}",
     collapseProject: "Collapse {{name}}",
-    devices: "Devices",
-    devicesOnline: "{{online}}/{{total}} online",
+    sections: "Sections",
+    sessions: "Sessions",
     library: "Library",
-    libraryUsage: "{{used}} / {{quota}} GB",
-    libraryUsageLabel: "{{used}} GB of {{quota}} GB used",
+    devices: "Devices",
   },
 
   devices: {
@@ -1338,6 +1337,9 @@ export const en = {
       directoryNotFound: "This folder has no directory {{path}}.",
       backToLibrary: "Back to the Library",
       openTop: "Open the folder",
+      tree: "Directories",
+      expandDirectory: "Expand {{name}}",
+      collapseDirectory: "Collapse {{name}}",
       empty: "This directory is empty.",
     },
     sessions: {

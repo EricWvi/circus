@@ -1,10 +1,11 @@
-import { ChevronsUpDownIcon, LanguagesIcon, LogOutIcon, SettingsIcon } from "lucide-react"
+import { LanguagesIcon, LogOutIcon, SettingsIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { useNavigate } from "react-router"
 
 import { useLogout } from "@/api/hooks"
 import type { User } from "@/api/types"
 import { isTheme, themeChoices } from "@/components/theme/theme-choices"
+import { useShowNotice } from "@/components/notice-context"
 import { useTheme } from "@/components/theme/theme-context"
 import {
   DropdownMenu,
@@ -19,13 +20,18 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { SidebarMenuButton, useSidebar } from "@/components/ui/sidebar"
+import { useSidebar } from "@/components/ui/sidebar"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useMenuFocus } from "@/hooks/use-menu-focus"
 import { isPreference, languageNames, languagePreferences } from "@/i18n/language"
+import { i18n } from "@/i18n/i18n"
 import { setLanguagePreference, useLanguagePreference } from "@/i18n/preference"
 
-/** The signed-in user's row in the sidebar footer, opening account options. */
-export function UserMenu({ user, className }: { user: User; className?: string }) {
+/**
+ * The signed-in user's avatar at the bottom of the icon rail, opening
+ * account options. A failed sign-out shows as a notice.
+ */
+export function UserMenu({ user }: { user: User }) {
   const { t } = useTranslation()
   const { theme, setTheme } = useTheme()
   const language = useLanguagePreference()
@@ -33,92 +39,101 @@ export function UserMenu({ user, className }: { user: User; className?: string }
   const focus = useMenuFocus()
   const navigate = useNavigate()
   const { isMobile, setOpenMobile } = useSidebar()
+  const showNotice = useShowNotice()
 
   return (
-    <>
-      <DropdownMenu onOpenChange={(open) => open && logout.reset()}>
-        <DropdownMenuTrigger asChild {...focus.trigger}>
-          <SidebarMenuButton className={className}>
-            <span
-              className="flex size-6 shrink-0 items-center justify-center bg-sidebar-primary text-xs font-medium text-sidebar-primary-foreground uppercase"
-              aria-hidden
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild {...focus.trigger}>
+            <button
+              type="button"
+              aria-label={user.email}
+              data-user-menu
+              className="flex h-10 w-full items-center justify-center outline-hidden ring-sidebar-ring ring-inset focus-visible:ring-2"
             >
-              {user.email.slice(0, 1).toUpperCase()}
-            </span>
-            <span className="flex-1 truncate">{user.email}</span>
-            <ChevronsUpDownIcon className="text-muted-foreground" />
-          </SidebarMenuButton>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="start" {...focus.content}>
-          <DropdownMenuLabel className="flex items-center gap-2 font-normal">
-            <span className="min-w-0 truncate">{user.email}</span>
-            {user.role === "super" && (
-              <span className="shrink-0 rounded-sm border px-1 text-[0.625rem] leading-4">
-                {t("userMenu.superUser")}
-              </span>
-            )}
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>{t("userMenu.theme")}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={theme}
-            onValueChange={(value) => isTheme(value) && setTheme(value)}
-          >
-            {themeChoices.map(({ value, icon: Icon }) => (
-              <DropdownMenuRadioItem key={value} value={value}>
-                <Icon />
-                {t(`userMenu.themes.${value}`)}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <LanguagesIcon />
-              <span className="flex-1">{t("userMenu.language")}</span>
-              <span className="text-xs text-muted-foreground">
-                {language === "system" ? t("userMenu.systemLanguage") : languageNames[language]}
-              </span>
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              <DropdownMenuRadioGroup
-                value={language}
-                onValueChange={(value) => isPreference(value) && setLanguagePreference(value)}
+              <span
+                className="flex size-6 shrink-0 items-center justify-center bg-sidebar-primary text-xs font-medium text-sidebar-primary-foreground uppercase"
+                aria-hidden
               >
-                {languagePreferences.map((choice) => (
-                  // Language names are shown in their own language.
-                  <DropdownMenuRadioItem
-                    key={choice}
-                    value={choice}
-                    lang={choice === "system" ? undefined : choice}
-                  >
-                    {choice === "system" ? t("userMenu.systemLanguage") : languageNames[choice]}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onSelect={() => {
-              if (isMobile) setOpenMobile(false)
-              void navigate("/settings")
-            }}
-          >
-            <SettingsIcon />
-            {t("userMenu.settings")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => logout.mutate()}>
-            <LogOutIcon />
-            {t("userMenu.signOut")}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {logout.isError && (
-        <p role="alert" className="px-2 pt-1 text-xs text-destructive">
-          {t("userMenu.signOutFailed")}
-        </p>
-      )}
-    </>
+                {user.email.slice(0, 1).toUpperCase()}
+              </span>
+            </button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="right">{user.email}</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent side="right" align="end" {...focus.content}>
+        <DropdownMenuLabel className="flex items-center gap-2 font-normal">
+          <span className="min-w-0 truncate">{user.email}</span>
+          {user.role === "super" && (
+            <span className="shrink-0 rounded-sm border px-1 text-[0.625rem] leading-4">
+              {t("userMenu.superUser")}
+            </span>
+          )}
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>{t("userMenu.theme")}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={theme}
+          onValueChange={(value) => isTheme(value) && setTheme(value)}
+        >
+          {themeChoices.map(({ value, icon: Icon }) => (
+            <DropdownMenuRadioItem key={value} value={value}>
+              <Icon />
+              {t(`userMenu.themes.${value}`)}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <LanguagesIcon />
+            <span className="flex-1">{t("userMenu.language")}</span>
+            <span className="text-xs text-muted-foreground">
+              {language === "system" ? t("userMenu.systemLanguage") : languageNames[language]}
+            </span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuRadioGroup
+              value={language}
+              onValueChange={(value) => isPreference(value) && setLanguagePreference(value)}
+            >
+              {languagePreferences.map((choice) => (
+                // Language names are shown in their own language.
+                <DropdownMenuRadioItem
+                  key={choice}
+                  value={choice}
+                  lang={choice === "system" ? undefined : choice}
+                >
+                  {choice === "system" ? t("userMenu.systemLanguage") : languageNames[choice]}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => {
+            if (isMobile) setOpenMobile(false)
+            void navigate("/settings")
+          }}
+        >
+          <SettingsIcon />
+          {t("userMenu.settings")}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() =>
+            logout.mutate(undefined, {
+              onError: () =>
+                showNotice({ content: () => ({ title: i18n.t("userMenu.signOutFailed"), lines: [] }), failure: true }),
+            })
+          }
+        >
+          <LogOutIcon />
+          {t("userMenu.signOut")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

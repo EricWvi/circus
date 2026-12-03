@@ -4,7 +4,6 @@ import {
   fileProblems,
   folderPath,
   folderProblems,
-  formatGB,
   formatSize,
   MAX_FILE_BYTES,
   MAX_FOLDER_FILES,
@@ -14,20 +13,6 @@ import {
 } from "./library"
 
 const GIB = 1024 ** 3
-
-describe("formatGB", () => {
-  it("shows one decimal under 10 GB and none from there, 1024-based", () => {
-    expect(formatGB(3.2 * GIB, "en")).toBe("3.2")
-    expect(formatGB(0, "en")).toBe("0.0")
-    expect(formatGB(9.94 * GIB, "en")).toBe("9.9")
-    // 9.96 rounds to 10: no decimal then.
-    expect(formatGB(9.96 * GIB, "en")).toBe("10")
-    expect(formatGB(20 * GIB, "en")).toBe("20")
-    expect(formatGB(12.7 * GIB, "en")).toBe("13")
-    // 1000-based would read 3.4.
-    expect(formatGB(3_435_973_837, "en")).toBe("3.2")
-  })
-})
 
 describe("formatSize", () => {
   it("is 1024-based with the same units in every language", () => {

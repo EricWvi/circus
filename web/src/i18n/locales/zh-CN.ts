@@ -195,11 +195,10 @@ export const zhCN = {
     allSessions: "全部 {{n}} 个会话",
     expandProject: "展开 {{name}}",
     collapseProject: "收起 {{name}}",
-    devices: "设备",
-    devicesOnline: "{{online}}/{{total}} 在线",
+    sections: "模块",
+    sessions: "会话",
     library: "资料空间",
-    libraryUsage: "{{used}} / {{quota}} GB",
-    libraryUsageLabel: "已用 {{used}} GB，共 {{quota}} GB",
+    devices: "设备",
   },
 
   devices: {
@@ -1282,6 +1281,9 @@ export const zhCN = {
       directoryNotFound: "这个文件夹里没有目录 {{path}}。",
       backToLibrary: "返回资料空间",
       openTop: "打开文件夹",
+      tree: "目录",
+      expandDirectory: "展开 {{name}}",
+      collapseDirectory: "收起 {{name}}",
       empty: "这个目录是空的。",
     },
     sessions: {
