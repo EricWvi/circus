@@ -159,14 +159,18 @@ function Sidebar({
   side = "left",
   variant = "sidebar",
   collapsible = "offcanvas",
+  peek = false,
   className,
   children,
   dir,
+  style,
   ...props
 }: React.ComponentProps<"div"> & {
   side?: "left" | "right"
   variant?: "sidebar" | "floating" | "inset"
   collapsible?: "offcanvas" | "icon" | "none"
+  /** A hidden (offcanvas, left) sidebar is shown over the page, without taking its room. */
+  peek?: boolean
 }) {
   const { t } = useTranslation()
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
@@ -179,6 +183,7 @@ function Sidebar({
           "flex h-full w-(--sidebar-width) flex-col bg-sidebar text-sidebar-foreground",
           className
         )}
+        style={style}
         {...props}
       >
         {children}
@@ -212,6 +217,8 @@ function Sidebar({
     )
   }
 
+  const peeking = peek && state === "collapsed" && collapsible === "offcanvas" && side === "left"
+
   return (
     <div
       className="group peer hidden text-sidebar-foreground md:block"
@@ -236,12 +243,15 @@ function Sidebar({
       <div
         data-slot="sidebar-container"
         data-side={side}
+        data-peek={peeking || undefined}
+        style={peeking ? { left: "var(--sidebar-left)", ...style } : style}
         className={cn(
           "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear data-[side=left]:left-(--sidebar-left) data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-left)-var(--sidebar-width))] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex",
           // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
             ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
             : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+          peeking && "z-30 shadow-lg",
           className
         )}
         {...props}

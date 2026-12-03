@@ -5,6 +5,7 @@ import { Link } from "react-router"
 
 import { loadedEntries, useFolderEntries, useLibraryItem } from "@/api/library-hooks"
 import type { FolderEntry } from "@/api/types"
+import { SidebarTop } from "@/components/nav/sidebar-top"
 import { rowStates } from "@/components/nav/styles"
 import { Button } from "@/components/ui/button"
 import {
@@ -77,7 +78,8 @@ export function FolderTree({ itemId, directory }: { itemId: string; directory: s
 
   return (
     <>
-      <SidebarHeader className="px-2 pt-3">
+      <SidebarTop />
+      <SidebarHeader className="px-2 pt-0">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild className={`text-muted-foreground ${rowStates}`}>

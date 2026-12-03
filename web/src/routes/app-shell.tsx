@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from "react"
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { matchPath, Outlet, useLocation, useMatch, useSearchParams } from "react-router"
 
 import { useCurrentUser, useSessionList } from "@/api/hooks"
@@ -6,7 +6,7 @@ import { useLibraryItem } from "@/api/library-hooks"
 import { FolderTree } from "@/components/library/folder-tree"
 import { NavDrawer } from "@/components/nav/nav-drawer"
 import { NavRail } from "@/components/nav/nav-rail"
-import { SectionSidebarContext, sectionOf, sidebarOf, type SectionSidebar } from "@/components/nav/sections"
+import { sectionOf, sidebarOf, type SectionSidebar } from "@/components/nav/sections"
 import { SessionsSidebar } from "@/components/nav/sessions-sidebar"
 import { NoticeProvider, NoticeStrip } from "@/components/notices"
 import { NewProjectDialogProvider } from "@/components/projects/new-project-dialog"
@@ -68,12 +68,13 @@ function useSectionSidebar(): SectionSidebar | undefined {
 function Navigation({ sidebar, children }: { sidebar: SectionSidebar | undefined; children: ReactNode }) {
   const { pathname, search } = useLocation()
   const [params] = useSearchParams()
-  const { isMobile } = useSidebar()
+  const { isMobile, open } = useSidebar()
   const sessionId = useMatch("/p/:projectId/s/:sessionId")?.params.sessionId
   const projectHome = useMatch("/p/:projectId")?.params.projectId
   const projectSettings = useMatch("/p/:projectId/settings")?.params.projectId
   const projectLedger = useMatch("/p/:projectId/ledger/*")?.params.projectId
   const section = sectionOf(pathname)
+  const peek = usePeek(!isMobile && sidebar !== undefined && !open)
 
   // The Sessions icon brings the user back to the Sessions page they left,
   // or home when that was a session since deleted or archived.
@@ -98,7 +99,7 @@ function Navigation({ sidebar, children }: { sidebar: SectionSidebar | undefined
   )
 
   return (
-    <SectionSidebarContext.Provider value={sidebar !== undefined}>
+    <>
       {isMobile ? (
         <NavDrawer
           current={section}
@@ -107,11 +108,56 @@ function Navigation({ sidebar, children }: { sidebar: SectionSidebar | undefined
         />
       ) : (
         <>
-          <NavRail current={section} sessionsTo={sessionsTo} className="relative z-20 hidden md:flex" />
-          {sidebar && <Sidebar collapsible="offcanvas">{sidebar.kind === "sessions" ? sessions : folder}</Sidebar>}
+          <NavRail
+            current={section}
+            sessionsTo={sessionsTo}
+            peek={
+              peek.enabled
+                ? { section: sidebar?.kind === "folder" ? "library" : "sessions", enter: peek.enter, leave: peek.leave }
+                : undefined
+            }
+            className="relative z-40 hidden md:flex"
+          />
+          {sidebar && (
+            <Sidebar collapsible="offcanvas" peek={peek.shown} onPointerEnter={peek.enter} onPointerLeave={peek.leave}>
+              {sidebar.kind === "sessions" ? sessions : folder}
+            </Sidebar>
+          )}
         </>
       )}
       {children}
-    </SectionSidebarContext.Provider>
+    </>
   )
+}
+
+/** How long the pointer may be off both the icon and the sidebar before a peeking sidebar hides. */
+export const PEEK_HIDE_MS = 200
+
+/**
+ * Whether a hidden sidebar shows over the page: while the pointer is on its
+ * section's icon in the rail or on the sidebar itself, and a moment after,
+ * so the pointer can cross from one to the other.
+ */
+function usePeek(enabled: boolean) {
+  const [shown, setShown] = useState(false)
+  // Each time the sidebar is hidden, it starts out not shown.
+  const [wasEnabled, setWasEnabled] = useState(enabled)
+  if (wasEnabled !== enabled) {
+    setWasEnabled(enabled)
+    setShown(false)
+  }
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  return {
+    enabled,
+    shown: enabled && shown,
+    enter: () => {
+      clearTimeout(timer.current)
+      if (enabled) setShown(true)
+    },
+    leave: () => {
+      clearTimeout(timer.current)
+      timer.current = setTimeout(() => setShown(false), PEEK_HIDE_MS)
+    },
+  }
 }

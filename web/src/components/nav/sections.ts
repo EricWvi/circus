@@ -1,6 +1,5 @@
 // Where the user is, as the icon rail and the sidebar beside it see it.
 
-import { createContext, useContext } from "react"
 import { matchPath } from "react-router"
 
 /** The sections the icon rail switches between, top to bottom. */
@@ -29,8 +28,3 @@ export function sidebarOf(pathname: string): SectionSidebar | undefined {
   const itemId = matchPath("/library/items/:itemId", pathname)?.params.itemId
   return itemId ? { kind: "folder", itemId } : undefined
 }
-
-/** Whether the open page has a sidebar beside the rail (so the sidebar toggle has something to hide). */
-export const SectionSidebarContext = createContext(false)
-
-export const useHasSectionSidebar = () => useContext(SectionSidebarContext)

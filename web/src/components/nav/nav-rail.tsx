@@ -1,10 +1,9 @@
-import { LibraryIcon, MessagesSquareIcon, MonitorSmartphoneIcon, type LucideIcon } from "lucide-react"
+import { LibraryIcon, MonitorSmartphoneIcon, TentIcon, type LucideIcon } from "lucide-react"
 import type { MouseEvent } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 
 import { useCurrentUser } from "@/api/hooks"
-import { BrandMark } from "@/components/brand"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { UserMenu } from "@/components/user-menu"
 import { LIBRARY_PATH } from "@/lib/library"
@@ -13,7 +12,7 @@ import { cn } from "@/lib/utils"
 import { SECTIONS, type Section } from "./sections"
 
 const ICONS: Record<Section, LucideIcon> = {
-  sessions: MessagesSquareIcon,
+  sessions: TentIcon,
   library: LibraryIcon,
   devices: MonitorSmartphoneIcon,
 }
@@ -29,18 +28,27 @@ export interface DrawerRail {
   close: () => void
 }
 
+/** Shows a hidden sidebar over the page while the pointer is on its section's icon. */
+export interface RailPeek {
+  section: Section
+  enter: () => void
+  leave: () => void
+}
+
 const item =
   "relative flex h-10 w-full items-center justify-center text-muted-foreground outline-hidden ring-sidebar-ring ring-inset hover:text-sidebar-foreground focus-visible:ring-2 aria-[current=page]:text-sidebar-foreground [&_svg]:size-5"
 
 /**
- * The narrow column of icons at the far left: the brand (home), then one
- * icon per section, the open one marked by a bar on its left edge, and the
- * user's avatar at the bottom. Each icon names its section in a tooltip.
+ * The narrow column of icons at the far left: one icon per section, the
+ * open one marked by a bar on its left edge, and the user's avatar at the
+ * bottom. Each icon names its section in a tooltip. The brand is in the
+ * sidebar beside it, not here.
  */
 export function NavRail({
   current,
   sessionsTo,
   drawer,
+  peek,
   className,
 }: {
   /** The section of the open page. */
@@ -48,15 +56,17 @@ export function NavRail({
   /** Where the Sessions icon goes: the last Sessions page open, so the user comes back to it. */
   sessionsTo: string
   drawer?: DrawerRail
+  /** The section whose hidden sidebar shows over the page while the pointer is on its icon. */
+  peek?: RailPeek
   className?: string
 }) {
   const { t } = useTranslation()
   const { user } = useCurrentUser()
   const to: Record<Section, string> = { sessions: sessionsTo, library: LIBRARY_PATH, devices: "/devices" }
   // In the drawer a link to another page closes it; the open section's own icon does nothing.
-  const follow = (section: Section | undefined) => (event: MouseEvent) => {
+  const follow = (section: Section) => (event: MouseEvent) => {
     if (!drawer) return
-    if (section !== undefined && section === current) event.preventDefault()
+    if (section === current) event.preventDefault()
     else drawer.close()
   }
   return (
@@ -64,15 +74,7 @@ export function NavRail({
       data-nav-rail
       className={cn("flex h-full w-11 shrink-0 flex-col border-r bg-rail text-sidebar-foreground", className)}
     >
-      <Link
-        to="/"
-        aria-label={t("app.name")}
-        className="flex h-12 shrink-0 items-center justify-center outline-hidden ring-sidebar-ring ring-inset focus-visible:ring-2"
-        onClick={follow(undefined)}
-      >
-        <BrandMark className="size-3.5" />
-      </Link>
-      <nav aria-label={t("sidebar.sections")}>
+      <nav aria-label={t("sidebar.sections")} className="pt-1">
         <ul className="flex flex-col">
           {SECTIONS.map((section) => {
             const Icon = ICONS[section]
@@ -90,10 +92,11 @@ export function NavRail({
               "aria-label": label,
               "data-section": section,
               className: item,
+              ...(peek?.section === section && { onPointerEnter: peek.enter, onPointerLeave: peek.leave }),
             }
             return (
               <li key={section}>
-                <Tooltip>
+                <Tooltip {...(peek?.section === section && { open: false })}>
                   <TooltipTrigger asChild>
                     {drawer?.panels.includes(section) ? (
                       <button

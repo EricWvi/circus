@@ -1,20 +1,17 @@
 import { useState } from "react"
 import { Link } from "react-router"
-import { BookOpenIcon, ChevronRightIcon, PlusIcon, SearchIcon } from "lucide-react"
+import { BookOpenIcon, ChevronRightIcon, PlusIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { useProjects, useSessionList } from "@/api/hooks"
 import type { SessionSummary } from "@/api/types"
 import { useOpenNewProject } from "@/components/projects/new-project-context"
 import { StatusDot, WorkspaceMark } from "@/components/status-dot"
-import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { Kbd } from "@/components/ui/kbd"
 import {
   SidebarContent,
   SidebarGroup,
   SidebarGroupLabel,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuAction,
   SidebarMenuButton,
@@ -31,6 +28,7 @@ import { sessionTitle } from "@/lib/title"
 import { buildTree, ledgerPath, projectPath, sessionPath, type ProjectNode } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
+import { SidebarTop } from "./sidebar-top"
 import { rowStates } from "./styles"
 
 /** The most sessions a project shows in the sidebar; its page lists them all. */
@@ -50,7 +48,7 @@ function shownSessions(sessions: SessionSummary[], activeSessionId: string | und
 
 
 /**
- * The Sessions section's sidebar: search, then the projects with their
+ * The Sessions section's sidebar: the brand, search and hide, then the projects with their
  * latest sessions, then a new project. Its header and content, for the
  * sidebar beside the rail or the phone's drawer to hold.
  */
@@ -76,17 +74,7 @@ export function SessionsSidebar({
 
   return (
     <>
-      <SidebarHeader className="px-3 pt-3">
-        <Button
-          variant="outline"
-          className="h-8 w-full justify-start gap-2 bg-background px-2 font-normal text-muted-foreground"
-        >
-          <SearchIcon />
-          <span className="flex-1 text-left">{t("sidebar.search")}</span>
-          {/* oxlint-disable-next-line i18next/no-literal-string -- a key glyph, the same in every language */}
-          <Kbd>⌘K</Kbd>
-        </Button>
-      </SidebarHeader>
+      <SidebarTop />
 
       <SidebarContent>
         <SidebarGroup>

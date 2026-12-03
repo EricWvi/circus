@@ -10,7 +10,7 @@ import { ThemeProvider } from "@/components/theme/theme-provider"
 import { i18n } from "@/i18n/i18n"
 import { advance, renderWithBackend } from "@/test/render"
 
-import { AppShell } from "./app-shell"
+import { AppShell, PEEK_HIDE_MS } from "./app-shell"
 import { LibraryFolderPage, LibraryPage } from "./library-page"
 
 const page = (name: string) => (
@@ -134,19 +134,18 @@ describe("the icon rail", () => {
     expect(currentSections()).toEqual({ current: [], marked: [] })
   })
 
-  it("has the brand, the sections in order and the user's avatar, each reachable by keyboard", async () => {
+  it("has the sections in order and the user's avatar, each reachable by keyboard, and no brand", async () => {
     await renderShell("/devices")
     const reachable = Array.from(rail().querySelectorAll<HTMLElement>("a[href], button")).filter(
       (e) => e.tabIndex >= 0 && !e.hasAttribute("disabled"),
     )
     expect(reachable.map((e) => e.getAttribute("aria-label"))).toEqual([
-      "Circus",
-      "Sessions",
+      "Home",
       "Library",
       "Devices",
       SEED_SUPER_EMAIL,
     ])
-    expect(reachable.slice(0, 4).map((e) => e.getAttribute("href"))).toEqual(["/", "/", "/library", "/devices"])
+    expect(reachable.slice(0, 3).map((e) => e.getAttribute("href"))).toEqual(["/", "/library", "/devices"])
   })
 
   it("names each icon in a tooltip on focus and on hover", async () => {
@@ -166,13 +165,13 @@ describe("the icon rail", () => {
     await i18n.changeLanguage("zh-CN")
     await renderShell("/devices")
     expect(["sessions", "library", "devices"].map((s) => railItem(s).getAttribute("aria-label"))).toEqual([
-      "会话",
+      "首页",
       "资料空间",
       "设备",
     ])
     act(() => railItem("sessions").focus())
     await advance(10)
-    expect(screen.getByRole("tooltip").textContent).toBe("会话")
+    expect(screen.getByRole("tooltip").textContent).toBe("首页")
   })
 
   it("brings the user back to the Sessions page they left", async () => {
@@ -238,10 +237,14 @@ describe("the sidebar beside the rail", () => {
       await renderShell(path)
       const sidebar = sectionSidebar()!
       expect(within(sidebar).getByRole("link", { name: "circus" }).getAttribute("href")).toBe("/p/circus")
-      expect(within(sidebar).getByRole("button", { name: /^Search/ })).toBeTruthy()
+      expect(within(sidebar).getByRole("button", { name: "Search" })).toBeTruthy()
       expect(within(sidebar).getByRole("button", { name: "New project" })).toBeTruthy()
-      // The toggle is there to hide it.
-      expect(toggle().className).not.toContain("md:hidden")
+      // The brand is at the top of the sidebar, with the button that hides it, and not in the rail.
+      expect(within(sidebar).getByRole("link", { name: "Circus" }).getAttribute("href")).toBe("/")
+      expect(within(sidebar).getByRole("button", { name: "Hide sidebar" })).toBeTruthy()
+      expect(within(rail()).queryByRole("link", { name: "Circus" })).toBeNull()
+      // The page header's toggle is only for the phone's drawer.
+      expect(toggle().className).toContain("md:hidden")
     },
   )
 
@@ -253,6 +256,7 @@ describe("the sidebar beside the rail", () => {
     // Nothing to hide on a wide screen: the toggle is only for the phone's drawer.
     expect(toggle().className).toContain("md:hidden")
     expect(rail()).not.toBeNull()
+    expect(within(rail()).queryByRole("link", { name: "Circus" })).toBeNull()
   })
 
   it("isn't changed by the shortcut on a page without one", async () => {
@@ -284,20 +288,76 @@ describe("the sidebar beside the rail", () => {
     expect(document.querySelectorAll('a[href="/devices"]')).toHaveLength(1)
   })
 
-  it("hides with the toggle and the shortcut, keeping the rail", async () => {
+  const hide = () => within(sectionSidebar()!).getByRole("button", { name: "Hide sidebar" })
+  const keep = () => within(sectionSidebar()!).getByRole("button", { name: "Keep sidebar open" })
+  const container = () => sectionSidebar()!.querySelector<HTMLElement>("[data-slot=sidebar-container]")!
+
+  it("hides with its own button and the shortcut, keeping the rail", async () => {
     await renderShell("/p/circus")
     expect(sectionSidebar()!.dataset.state).toBe("expanded")
-    fireEvent.click(toggle())
+    fireEvent.click(hide())
     await advance(10)
     expect(sectionSidebar()!.dataset.state).toBe("collapsed")
     expect(document.cookie).toContain("sidebar_state=false")
     expect(rail()).not.toBeNull()
-    expect(rail().className).not.toContain("collapsed")
+    expect(within(rail()).queryByRole("link", { name: "Circus" })).toBeNull()
     expect(currentSections()).toEqual({ current: ["sessions"], marked: ["sessions"] })
     fireEvent.keyDown(window, { key: "b", ctrlKey: true })
     await advance(10)
     expect(sectionSidebar()!.dataset.state).toBe("expanded")
     expect(document.cookie).toContain("sidebar_state=true")
+  })
+
+  it("shows over the page while hidden and the pointer is on its icon or on it", async () => {
+    await renderShell("/p/circus")
+    fireEvent.click(hide())
+    await advance(10)
+    expect(container().dataset.peek).toBeUndefined()
+    // Only the icon of the section the sidebar belongs to.
+    fireEvent.pointerEnter(railItem("library"))
+    await advance(10)
+    expect(container().dataset.peek).toBeUndefined()
+    fireEvent.pointerEnter(railItem("sessions"))
+    await advance(10)
+    expect(container().dataset.peek).toBe("true")
+    expect(sectionSidebar()!.dataset.state).toBe("collapsed")
+    // Crossing from the icon to the sidebar keeps it.
+    fireEvent.pointerLeave(railItem("sessions"))
+    await advance(100)
+    fireEvent.pointerEnter(container())
+    await advance(1000)
+    expect(container().dataset.peek).toBe("true")
+    fireEvent.pointerLeave(container())
+    await advance(PEEK_HIDE_MS + 10)
+    expect(container().dataset.peek).toBeUndefined()
+    // Its button keeps it open.
+    fireEvent.pointerEnter(railItem("sessions"))
+    await advance(10)
+    fireEvent.click(keep())
+    await advance(10)
+    expect(sectionSidebar()!.dataset.state).toBe("expanded")
+    expect(container().dataset.peek).toBeUndefined()
+    // Hidden again by the shortcut, it doesn't come back over the page.
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true })
+    await advance(10)
+    expect(sectionSidebar()!.dataset.state).toBe("collapsed")
+    expect(container().dataset.peek).toBeUndefined()
+  })
+
+  it("doesn't show over the page while open", async () => {
+    await renderShell("/p/circus")
+    fireEvent.pointerEnter(railItem("sessions"))
+    await advance(10)
+    expect(container().dataset.peek).toBeUndefined()
+  })
+
+  it("shows a hidden folder tree over the page from the Library icon", async () => {
+    await renderShell("/library/items/lib_archive")
+    fireEvent.click(hide())
+    await advance(10)
+    fireEvent.pointerEnter(railItem("library"))
+    await advance(10)
+    expect(container().dataset.peek).toBe("true")
   })
 })
 
@@ -322,7 +382,7 @@ describe("a Library folder's tree", () => {
   it("goes back to the Library, marks the open directory and opens the ones above it, reading only those", async () => {
     const { directories } = await renderShell("/library/items/lib_archive?dir=docs%2Fdesign")
     const sidebar = sectionSidebar()!
-    const back = within(sidebar).getAllByRole("link")[0]!
+    const back = sidebar.querySelector<HTMLElement>("[data-folder-tree-back]")!
     expect(back.textContent).toBe("Library")
     expect(back.getAttribute("href")).toBe("/library")
     expect(treeRows()).toEqual([
@@ -399,7 +459,7 @@ describe("a Library folder's tree", () => {
   it("says it in Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
     await renderShell("/library/items/lib_archive")
-    expect(within(sectionSidebar()!).getAllByRole("link")[0]!.textContent).toBe("资料空间")
+    expect(sectionSidebar()!.querySelector("[data-folder-tree-back]")!.textContent).toBe("资料空间")
     expect(screen.getByRole("navigation", { name: "目录" })).toBeTruthy()
     expect(screen.getByRole("button", { name: "展开 docs" })).toBeTruthy()
   })
