@@ -42,6 +42,14 @@ func Run(t *testing.T, b Backend) {
 		fn   func(*testing.T, Backend)
 	}{
 		{"Users", testUsers},
+		{"LibraryMetadata", testLibraryMetadata},
+		{"LibraryReservations", testLibraryReservations},
+		{"LibrarySessionStorage", testLibrarySessionStorage},
+		{"LibraryIdleAndReservedFiles", testLibraryIdleAndReservedFiles},
+		{"LibraryUserDeletion", testLibraryUserDeletion},
+		{"LibraryCommitLostReply", testLibraryCommitLostReply},
+		{"LibraryPurgeBatches", testLibraryPurgeBatches},
+		{"LibraryInterruptedFileUpload", testLibraryInterruptedFileUpload},
 		{"WebUsers", testWebUsers},
 		{"SuperConcurrent", testSuperConcurrent},
 		{"WebSessions", testWebSessions},

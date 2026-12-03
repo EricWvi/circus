@@ -31,6 +31,7 @@ import (
 	"github.com/EricWvi/circus/internal/gitenv"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/store/sqlite"
+	"github.com/EricWvi/circus/internal/store/sqlite/sqlitetest"
 	"github.com/EricWvi/circus/internal/testutil/providertest"
 	testwait "github.com/EricWvi/circus/internal/testutil/wait"
 	"github.com/EricWvi/circus/internal/wire"
@@ -192,11 +193,22 @@ func runE2E(m *testing.M) (code int) {
 
 type lockedBuffer struct {
 	sync.Mutex
-	b bytes.Buffer
+	b       bytes.Buffer
+	changed chan struct{}
 }
 
-func (b *lockedBuffer) Write(p []byte) (int, error) { b.Lock(); defer b.Unlock(); return b.b.Write(p) }
-func (b *lockedBuffer) String() string              { b.Lock(); defer b.Unlock(); return b.b.String() }
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.Lock()
+	n, err := b.b.Write(p)
+	b.Unlock()
+	select {
+	case b.changed <- struct{}{}:
+	default: // The next read sees all buffered writes.
+	}
+	return n, err
+}
+
+func (b *lockedBuffer) String() string { b.Lock(); defer b.Unlock(); return b.b.String() }
 
 type child struct {
 	cmd            *exec.Cmd
@@ -286,6 +298,9 @@ func newHarnessWithEnv(t *testing.T, startDaemon bool, extra []string, grace ...
 	h.db = filepath.Join(h.dir, "db")
 	h.env = append(os.Environ(), "HOME="+h.dir, "CIRCUS_HOME=", "XDG_CONFIG_HOME="+filepath.Join(h.dir, "config"), "XDG_DATA_HOME="+filepath.Join(h.dir, "data"), "XDG_STATE_HOME="+filepath.Join(h.dir, "state"), "XDG_CACHE_HOME="+filepath.Join(h.dir, "cache"), "CIRCUS_E2E_CRASH_DISPATCH=0", "GORACE=atexit_sleep_ms=0")
 	h.env = append(h.env, extra...)
+	// Finish preparing the schema before starting the server. Cold migrations
+	// only build the fixture template once per e2e process.
+	sqlitetest.Seed(t, h.db)
 	h.startServer(false)
 	h.createWebUser()
 	link := h.run("", 0, "server", "enroll-token", "create", "--user", enrollmentEmail, "--config", filepath.Join(filepath.Dir(h.db), "server.yaml"), "--role", "both", "--url", h.base)
@@ -345,7 +360,7 @@ func (h *harness) startCommand(cmd *exec.Cmd, extra []string) *child {
 // startCommandEnv starts cmd with exactly env, tracked like startCommand.
 func (h *harness) startCommandEnv(cmd *exec.Cmd, env []string) *child {
 	h.t.Helper()
-	p := &child{cmd: cmd, done: make(chan struct{})}
+	p := &child{cmd: cmd, stderr: lockedBuffer{changed: make(chan struct{}, 1)}, done: make(chan struct{})}
 	p.cmd.Env = env
 	p.cmd.Stderr = &p.stderr
 	p.cmd.Stdout = &p.stdout
@@ -417,20 +432,7 @@ func (h *harness) startServer(fault bool) {
 	configPath := filepath.Join(filepath.Dir(h.db), "server.yaml")
 	must(h.t, os.WriteFile(configPath, []byte(fmt.Sprintf("db: %q\nlisten: %q\ndev_insecure: true\ndevice_grace: %s\ntimer_poll_interval: 50ms\nheartbeat_interval: 1s\nheartbeat_timeout: 6s\nshutdown_timeout: 4s\nmax_message_bytes: 8388608\nrelease_check: false\n", h.db, listen, h.grace)), 0o600))
 	h.server = h.start(extra, "", "server", "--config", configPath)
-	wait(h.t, 5*time.Second, func() bool {
-		if h.server.exited() {
-			h.t.Fatalf("server exited: %s", h.server.stderr.String())
-		}
-		for line := range strings.Lines(h.server.stderr.String()) {
-			var rec struct{ Msg, Addr string }
-			if json.Unmarshal([]byte(line), &rec) == nil && rec.Msg == "control plane listening" {
-				h.addr = rec.Addr
-				h.base = "http://" + h.addr
-				return true
-			}
-		}
-		return false
-	})
+	h.waitServerListening()
 	client := &http.Client{Timeout: 5 * time.Second}
 	defer client.CloseIdleConnections()
 	wait(h.t, 5*time.Second, func() bool {
@@ -442,6 +444,32 @@ func (h *harness) startServer(fault bool) {
 		return res.StatusCode == 200
 	})
 }
+
+func (h *harness) waitServerListening() {
+	h.t.Helper()
+	ctx, cancel := context.WithTimeout(h.t.Context(), testwait.Timeout)
+	defer cancel()
+	for {
+		if h.server.exited() {
+			h.t.Fatalf("server exited: %s", h.server.stderr.String())
+		}
+		for line := range strings.Lines(h.server.stderr.String()) {
+			var rec struct{ Msg, Addr string }
+			if json.Unmarshal([]byte(line), &rec) == nil && rec.Msg == "control plane listening" {
+				h.addr = rec.Addr
+				h.base = "http://" + h.addr
+				return
+			}
+		}
+		select {
+		case <-h.server.stderr.changed:
+		case <-h.server.done:
+		case <-ctx.Done():
+			h.t.Fatal("control plane did not report listening before the startup deadline")
+		}
+	}
+}
+
 func (h *harness) startDaemon() { h.daemon = h.start(nil, "", "daemon") }
 func (h *harness) client() *workerclient.Client {
 	h.t.Helper()

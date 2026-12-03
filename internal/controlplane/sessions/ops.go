@@ -213,11 +213,11 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 			}
 		}
 		if !own && sess.Refusal() == nil {
-			total, err := tx.UserTranscriptBytes(ctx, sess.UserID)
+			usage, err := tx.GetStorageUsage(ctx, sess.UserID, now)
 			if err != nil {
 				return err
 			}
-			if total >= s.maxUserBytes {
+			if usage.Total() >= s.maxUserBytes {
 				return store.ErrStorageFull
 			}
 		}
@@ -627,9 +627,9 @@ func (c *Conn) append(ctx context.Context, f store.Fence, r *circusv1.AppendTran
 		case res.BecameReadOnly:
 			seq, err = appendReadOnly(ctx, tx, f.SessionID, f.Now, c.s.cfg.MaxViewBytes)
 		case res.AddedBytes > 0:
-			var total int64
-			total, err = tx.UserTranscriptBytes(ctx, c.userID)
-			storageFilled = total >= c.s.maxUserBytes && total-res.AddedBytes < c.s.maxUserBytes
+			var usage store.StorageUsage
+			usage, err = tx.GetStorageUsage(ctx, c.userID, f.Now)
+			storageFilled = usage.Total() >= c.s.maxUserBytes && usage.Total()-res.AddedBytes < c.s.maxUserBytes
 		}
 		return err
 	})
@@ -677,11 +677,11 @@ func (c *Conn) take(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 			return err
 		}
 		if sess.Refusal() == nil {
-			total, err := tx.UserTranscriptBytes(ctx, sess.UserID)
+			usage, err := tx.GetStorageUsage(ctx, sess.UserID, f.Now)
 			if err != nil {
 				return err
 			}
-			if total >= c.s.maxUserBytes {
+			if usage.Total() >= c.s.maxUserBytes {
 				return store.ErrStorageFull
 			}
 		}

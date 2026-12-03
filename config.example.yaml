@@ -4,6 +4,29 @@
 listen: ":8443"
 # Empty uses $XDG_DATA_HOME/circus/circus.db (or ~/.local/share/circus/circus.db).
 db: ""
+# Library objects default to library/ beside db. Relative paths use the
+# working directory. Select one backend.
+storage:
+  backend: local
+  local_dir: ""
+  # Minimum free bytes on the upload staging filesystem. Zero uses 1 GiB.
+  disk_reserve_bytes: 0
+# For S3, replace storage above with this block and provision the bucket first.
+# Use a private regular credentials file (mode 0600 or stricter).
+# It contains a JSON object with access_key_id and secret_access_key.
+# storage:
+#   backend: s3
+#   disk_reserve_bytes: 0
+#   s3:
+#     endpoint: "https://s3.example.com"
+#     bucket: "circus-library"
+#     region: "us-east-1"
+#     prefix: "production/"
+#     path_style: true
+#     credentials_file: "/run/secrets/circus-s3.json"
+# Logical bytes per user across transcripts, Library items and pending uploads.
+# Zero uses 20 GiB.
+user_storage_quota_bytes: 0
 # The key that encrypts model provider secrets (API keys, variable values).
 # Empty uses provider.key in the directory of db, created with a random key
 # and mode 0600 on first start. The file must be 32 bytes and not readable

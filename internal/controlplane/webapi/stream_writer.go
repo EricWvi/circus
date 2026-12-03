@@ -51,19 +51,23 @@ func (sw *streamWriter) Write(p []byte) (int, error) {
 	written := 0
 	for {
 		n := min(len(p)-written, streamWriteChunk)
-		sw.mu.Lock()
-		deadline := time.Now().Add(sw.timeout)
-		if sw.aborted {
-			deadline = time.Now()
-		}
-		_ = sw.setDeadline(deadline)
-		sw.mu.Unlock()
+		sw.renewDeadline()
 		m, err := sw.ResponseWriter.Write(p[written : written+n])
 		written += m
 		if err != nil || written == len(p) {
 			return written, err
 		}
 	}
+}
+
+func (sw *streamWriter) renewDeadline() {
+	sw.mu.Lock()
+	defer sw.mu.Unlock()
+	deadline := time.Now().Add(sw.timeout)
+	if sw.aborted {
+		deadline = time.Now()
+	}
+	_ = sw.setDeadline(deadline)
 }
 
 // abort fails the response's current and later writes.
@@ -84,6 +88,11 @@ func (sw *streamWriter) resume() {
 
 // Flush and Unwrap keep http.Flusher and http.ResponseController working
 // through the wrapper.
-func (sw *streamWriter) Flush() { _ = http.NewResponseController(sw.ResponseWriter).Flush() }
+func (sw *streamWriter) Flush() { _ = sw.FlushError() }
+
+func (sw *streamWriter) FlushError() error {
+	sw.renewDeadline()
+	return http.NewResponseController(sw.ResponseWriter).Flush()
+}
 
 func (sw *streamWriter) Unwrap() http.ResponseWriter { return sw.ResponseWriter }

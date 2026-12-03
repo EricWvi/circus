@@ -41,6 +41,7 @@ import { StatusBadge, WorkspaceBadge } from "@/components/status-dot"
 import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
 import { modelIdName, modelName, runsOtherModel, saveSelection } from "@/lib/models"
 import { retryReason, type LiveActivity } from "@/lib/session-events/sdk-notices"
+import { LIBRARY_SESSIONS_PATH } from "@/lib/library"
 import { currentQueueReason, queueReasonFix, queueReasonText } from "@/lib/queue-reason"
 import { listedTasks } from "@/lib/session-events/bgtasks"
 import { withOutbox } from "@/lib/session-events/outbox"
@@ -789,6 +790,11 @@ function QueueNotice({
         {fix === "devices" && (
           <Link to="/devices" className={action}>
             {t("session.queue.openDevices")}
+          </Link>
+        )}
+        {fix === "library" && (
+          <Link to={LIBRARY_SESSIONS_PATH} className={action}>
+            {t("session.queue.openLibrary")}
           </Link>
         )}
         {choose && (

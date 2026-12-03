@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react"
 
-import { checkSessionTitle } from "@/api/validation"
+import { checkSessionTitle, type Checked } from "@/api/validation"
 
 /**
  * Renaming a session in place: its title turns into an input
@@ -13,15 +13,18 @@ import { checkSessionTitle } from "@/api/validation"
  * `onDone` gives focus back once the input has closed and what stood in
  * its place is shown again: after Enter or Escape always, after a blur
  * only when focus went nowhere (it stays where the user moved it).
+ * `check` checks another kind of title (a Library item's name).
  */
 export function useTitleEditor({
   title,
   save,
   onDone,
+  check = checkSessionTitle,
 }: {
   title: string
   save: (title: string) => Promise<unknown>
   onDone?: () => void
+  check?: (raw: string) => Checked
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState("")
@@ -66,7 +69,7 @@ export function useTitleEditor({
   const commit = (byKey: boolean) => {
     if (closed.current || inFlight.current) return
     if (draft.trim() === title) return close(byKey)
-    const checked = checkSessionTitle(draft)
+    const checked = check(draft)
     if (!checked.ok) return setProblem(checked.problem)
     inFlight.current = true
     setSaving(true)

@@ -130,7 +130,7 @@ const MaxSessionArchiveBatch = 1000
 //   - transcript_entries: each entry's charge (TranscriptCharge: JSON, uuid
 //     and TranscriptEntryOverhead) ≤ quota.MaxEntryBytes; the session's
 //     charges < quota.MaxSessionBytes (DefaultMaxTranscriptBytes). The control
-//     plane reads UserTranscriptBytes to apply the user cap at turn admission.
+//     plane reads GetStorageUsage to enforce the user storage quota at turn admission.
 //     ErrTranscriptFull, and the whole batch is refused. The overhead bounds
 //     the row count: a full default session holds at most 4 Mi entries.
 //     Subpaths per session ≤ MaxTranscriptSubpaths (ErrLimit).

@@ -20,6 +20,7 @@ const (
 	CallWatchdog = "call_watchdog"
 	// EnrollTokenExpiry triggers metadata-only enrollment token cleanup.
 	EnrollTokenExpiry = "enroll_token_expiry"
+	LibraryCleanup    = "library_cleanup"
 	// MachineUpdate fails a machine update still running at its deadline;
 	// its subject is the update ID.
 	MachineUpdate = "machine_update"

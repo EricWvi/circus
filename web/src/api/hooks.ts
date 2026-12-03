@@ -21,7 +21,8 @@ import { localDeadline } from "@/lib/enroll"
 import { sessionWatches } from "@/state/session-watch-cache"
 
 import { useClient } from "./context"
-import { ApiError, isApiError, isLedgerBusy } from "./errors"
+import { runBeforeSignOut } from "./before-sign-out"
+import { ApiError, isApiError, isLedgerBusy, serverMessage } from "./errors"
 import { announceAuthChange, queryKeys, resetAuth, type CachedAuth } from "./query-client"
 import type {
   AgentKind,
@@ -480,6 +481,9 @@ export function forgetDeletedSessions(queryClient: QueryClient, sessionIds: read
   }
   editCachedSessionLists(queryClient, (list) => list.filter((s) => !gone.has(s.sessionId)))
   void queryClient.invalidateQueries({ queryKey: queryKeys.allSessions })
+  // Their transcripts no longer count toward the storage quota.
+  void queryClient.invalidateQueries({ queryKey: queryKeys.storageUsage })
+  void queryClient.invalidateQueries({ queryKey: queryKeys.sessionStorage })
 }
 
 /** The most sessions one SetSessionsArchived call takes. */
@@ -804,16 +808,6 @@ export function useSetWorkerAgent({ workerId, name }: Pick<Worker, "workerId" | 
       })
     },
   })
-}
-
-/**
- * The message the server sent with an error (a Connect error's raw
- * message, kept as the ApiError's cause), else the error's own message.
- */
-function serverMessage(error: unknown): string {
-  const cause = error instanceof Error ? (error.cause as { rawMessage?: unknown } | undefined) : undefined
-  if (typeof cause?.rawMessage === "string") return cause.rawMessage
-  return error instanceof Error ? error.message : ""
 }
 
 /**
@@ -1335,6 +1329,7 @@ export function useLogout() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async () => {
+      await runBeforeSignOut()
       await client.auth.logout()
       // The sign-in page needs the login methods; if this fails, the cache
       // refetches them.
@@ -1451,6 +1446,9 @@ export function useDeleteProject() {
       )
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects })
       void queryClient.invalidateQueries({ queryKey: queryKeys.allSessions })
+      // Its sessions' transcripts no longer count toward the storage quota.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.storageUsage })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.sessionStorage })
     },
   })
 }

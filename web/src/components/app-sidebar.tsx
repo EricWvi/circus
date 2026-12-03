@@ -1,9 +1,10 @@
 import { useState } from "react"
 import { Link } from "react-router"
-import { BookOpenIcon, ChevronRightIcon, MonitorSmartphoneIcon, PlusIcon, SearchIcon } from "lucide-react"
+import { BookOpenIcon, ChevronRightIcon, LibraryIcon, MonitorSmartphoneIcon, PlusIcon, SearchIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { useCurrentUser, useDevices, useProjects, useSessionList } from "@/api/hooks"
+import { useStorageUsage } from "@/api/library-hooks"
 import type { SessionSummary } from "@/api/types"
 import { Brand } from "@/components/brand"
 import { useOpenNewProject } from "@/components/projects/new-project-context"
@@ -28,6 +29,7 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { formatGB, LIBRARY_PATH, usageLevel, usedBytes } from "@/lib/library"
 import { rollupState } from "@/lib/status"
 import { formatRelative } from "@/lib/time"
 import { sessionTitle } from "@/lib/title"
@@ -59,6 +61,7 @@ export function AppSidebar({
   activeSessionId,
   activeProjectId,
   devicesActive = false,
+  libraryActive = false,
   ledgerProjectId,
 }: {
   activeSessionId?: string
@@ -68,6 +71,8 @@ export function AppSidebar({
   ledgerProjectId?: string
   /** The devices page is open. */
   devicesActive?: boolean
+  /** A Library page is open. */
+  libraryActive?: boolean
 }) {
   const { t } = useTranslation()
   const { user } = useCurrentUser()
@@ -142,6 +147,7 @@ export function AppSidebar({
 
       <SidebarFooter className="border-t">
         <SidebarMenu>
+          <LibraryRow active={libraryActive} />
           <SidebarMenuItem>
             <SidebarMenuButton asChild isActive={devicesActive} className={rowStates}>
               <Link
@@ -290,5 +296,46 @@ function ProjectGroup({
         </CollapsibleContent>
       </SidebarMenuItem>
     </Collapsible>
+  )
+}
+
+/**
+ * The footer's Library row: the storage used of the quota ("3.2 / 20 GB"),
+ * amber from 80 % and red from 100 %. Read every minute, and again after
+ * the user's uploads and deletes.
+ */
+function LibraryRow({ active }: { active: boolean }) {
+  const { t } = useTranslation()
+  const { isMobile, setOpenMobile } = useSidebar()
+  const usage = useStorageUsage().data
+  const used = usage && usedBytes(usage)
+  const level = usage && usageLevel(used!, usage.quotaBytes)
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton asChild isActive={active} className={rowStates}>
+        <Link
+          to={LIBRARY_PATH}
+          aria-current={active ? "page" : undefined}
+          onClick={() => isMobile && setOpenMobile(false)}
+        >
+          <LibraryIcon />
+          <span className="flex-1">{t("sidebar.library")}</span>
+          {usage && (
+            <span
+              data-usage-level={level}
+              className={cn(
+                "text-xs whitespace-nowrap tabular-nums",
+                level === "normal" && "text-muted-foreground",
+                level === "warning" && "text-amber-700 dark:text-amber-400",
+                level === "full" && "text-destructive",
+              )}
+              title={t("sidebar.libraryUsageLabel", { used: formatGB(used!), quota: formatGB(usage.quotaBytes) })}
+            >
+              {t("sidebar.libraryUsage", { used: formatGB(used!), quota: formatGB(usage.quotaBytes) })}
+            </span>
+          )}
+        </Link>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
   )
 }

@@ -44,6 +44,16 @@ export const queryKeys = {
   decision: (projectId: string, number: number, commit: string) =>
     ["ledger", projectId, "decision", number, commit] as const,
   decisionHistory: (projectId: string, number: number) => ["ledger", projectId, "history", number] as const,
+  /** Everything of the Library. */
+  library: ["library"] as const,
+  storageUsage: ["library", "usage"] as const,
+  /** The Library's items, page by page (an infinite query). */
+  libraryItems: ["library", "items"] as const,
+  /** An item, and (under it) its folder's directories. */
+  libraryItem: (itemId: string) => ["library", "item", itemId] as const,
+  folderEntries: (itemId: string, directory: string) => ["library", "item", itemId, "entries", directory] as const,
+  /** The sessions by storage, page by page (an infinite query). */
+  sessionStorage: ["library", "sessions"] as const,
 }
 
 /**

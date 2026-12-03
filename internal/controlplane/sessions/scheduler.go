@@ -435,6 +435,14 @@ func (s *Service) ProvidersChanged(userID string) {
 	s.scanUsers(userID)
 }
 
+// StorageChanged re-evaluates queued sessions after the user's storage charge
+// or reservation changes.
+func (s *Service) StorageChanged(userID string) {
+	s.mu.Lock()
+	defer s.unlock()
+	s.scanUsers(userID)
+}
+
 // scanUsers queues a full evaluation of the queued sessions of the users;
 // s.mu held. Their tracked queued sessions are evaluated at once too, so
 // a scan dropped past MaxWakeQueue users still re-derives their reasons.
@@ -739,9 +747,8 @@ func (s *Service) upkeep(ctx context.Context, now time.Time, alarm <-chan time.T
 			next = [3]time.Time{now.Add(SweepInterval), now.Add(ExtendInterval), now.Add(ScheduleInterval)}
 		}
 		if !now.Before(next[0]) {
-			at := now.UnixMilli()
-			if s.expire(ctx, at) {
-				s.sweepDeleting(ctx, at)
+			if s.expire(ctx, now.UnixMilli()) {
+				s.sweepDeleting(ctx)
 			}
 			next[0] = now.Add(SweepInterval)
 		}
@@ -1009,11 +1016,11 @@ func (s *Service) gateOf(ctx context.Context, sess store.Session, now int64) (ga
 	s.unlock()
 	tctx, cancel := storeCtx(ctx)
 	defer cancel()
-	total, err := s.cfg.Store.UserTranscriptBytes(tctx, sess.UserID)
+	usage, err := s.cfg.Store.GetStorageUsage(tctx, sess.UserID, now)
 	if err != nil {
 		return g, err
 	}
-	if total >= s.maxUserBytes {
+	if usage.Total() >= s.maxUserBytes {
 		g.storageFull = true
 		return g, nil
 	}
@@ -1472,7 +1479,7 @@ func (s *Service) fallback(ctx context.Context) {
 }
 
 // expire releases leases that expired at or before at. It reports whether
-// the pass finished, so physical removal cannot overtake lease revocation.
+// the pass finished so upkeep can then sweep deleting sessions.
 func (s *Service) expire(ctx context.Context, at int64) bool {
 	for ctx.Err() == nil {
 		tctx, cancel := storeCtx(ctx)

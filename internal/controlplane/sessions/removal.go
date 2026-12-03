@@ -10,7 +10,7 @@ import (
 )
 
 // sweepDeleting starts the deletion pass after lease expiry.
-func (s *Service) sweepDeleting(ctx context.Context, expiredThrough int64) {
+func (s *Service) sweepDeleting(ctx context.Context) {
 	select {
 	case s.deleting <- struct{}{}:
 	default:
@@ -18,13 +18,13 @@ func (s *Service) sweepDeleting(ctx context.Context, expiredThrough int64) {
 	}
 	s.loops.Go(func() {
 		defer func() { <-s.deleting }()
-		s.removeDeleting(ctx, expiredThrough)
+		s.removeDeleting(ctx)
 	})
 }
 
 // removeDeleting runs after lease expiry. The store owns the deletion queue,
 // including sessions left midway through chunked removal after a restart.
-func (s *Service) removeDeleting(ctx context.Context, expiredThrough int64) {
+func (s *Service) removeDeleting(ctx context.Context) {
 	tctx, cancel := storeCtx(ctx)
 	_, err := s.cfg.Store.PruneDeletedSessions(tctx, s.nowMs()-store.DeletedSessionRetentionMs, store.MaxPageSize)
 	cancel()
@@ -43,7 +43,7 @@ func (s *Service) removeDeleting(ctx context.Context, expiredThrough int64) {
 			if ctx.Err() != nil {
 				return
 			}
-			s.removeSession(ctx, sess, expiredThrough)
+			s.removeSession(ctx, sess)
 		}
 		if len(page) < store.MaxPageSize {
 			break
@@ -79,7 +79,7 @@ func (s *Service) removeDeleting(ctx context.Context, expiredThrough int64) {
 	}
 }
 
-func (s *Service) removeSession(ctx context.Context, sess store.Session, expiredThrough int64) {
+func (s *Service) removeSession(ctx context.Context, sess store.Session) {
 	s.Wake(sess.ID, circusv1.WorkerEvent_Nudge_REASON_RELEASE)
 	if s.cfg.StopJobs != nil {
 		stopCtx, cancel := storeCtx(ctx)
@@ -88,22 +88,34 @@ func (s *Service) removeSession(ctx context.Context, sess store.Session, expired
 		s.logRemovalError(ctx, "stop device jobs", sess.ID, err)
 	}
 	tctx, cancel := storeCtx(ctx)
-	defer cancel()
-	now := s.nowMs()
-	if sess.DeletionDeadline > expiredThrough {
-		// Let the next expiry pass revoke a lease whose grace period
-		// elapsed while this asynchronous deletion pass was running.
-		now = min(now, sess.DeletionDeadline-1)
+	lease, err := s.cfg.Store.GetLease(tctx, sess.ID)
+	cancel()
+	if err != nil {
+		s.logRemovalError(ctx, "read deleting session lease", sess.ID, err)
+		return
 	}
-	err := s.cfg.Store.DeleteSession(tctx, sess.ID, now)
+	if lease.WorkerID != "" {
+		return // An expired lease still needs to be cleared by lease loss.
+	}
+	// Once the stored holder is cleared, a deleting session cannot acquire
+	// another one. Check local state second: lease loss commits before it
+	// clears the binding and queues the worker's revocation.
+	s.mu.Lock()
+	e := s.entries[sess.ID]
+	pending := e != nil && (e.holder != (holder{}) || e.reserved > 0)
+	s.unlock()
+	if pending {
+		return
+	}
+	tctx, cancel = storeCtx(ctx)
+	defer cancel()
+	err = s.cfg.Store.DeleteSession(tctx, sess.ID, s.nowMs())
 	s.logRemovalError(ctx, "remove session", sess.ID, err)
 	if err == nil {
 		if s.cfg.SnapshotsRemoved != nil {
 			s.cfg.SnapshotsRemoved()
 		}
-		s.mu.Lock()
-		s.scanUsers(sess.UserID)
-		s.unlock()
+		s.StorageChanged(sess.UserID)
 	}
 }
 

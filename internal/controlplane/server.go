@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,7 @@ import (
 	"github.com/EricWvi/circus/internal/controlplane/workspaces"
 	"github.com/EricWvi/circus/internal/ledger"
 	"github.com/EricWvi/circus/internal/loopback"
+	"github.com/EricWvi/circus/internal/objstore"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/wire"
 	"github.com/google/uuid"
@@ -62,6 +64,8 @@ type Config struct {
 	Listen string
 	// DBPath is the SQLite file. The server keeps ledger repositories beside it.
 	DBPath string
+	// Storage holds uploaded Library content.
+	Storage objstore.Config
 	// ProviderKeyFile is the file holding the key that seals provider
 	// secrets; empty means provider.key beside DBPath. It is created, with
 	// a new random key and mode 0600, when missing. With neither set (a
@@ -107,8 +111,8 @@ type Config struct {
 	// WorkerConnections bounds authenticated worker links; zero uses
 	// workerlink.DefaultMaxConnections, negative values are refused.
 	WorkerConnections int
-	// Transcript quota overrides for tests. Zero uses the store defaults.
-	MaxSessionTranscriptBytes, MaxUserTranscriptBytes int64
+	// Zero uses the store defaults. The session override is a test hook.
+	MaxSessionTranscriptBytes, UserStorageQuotaBytes int64
 	// LatestRelease reads the latest circus release's version
 	// (selfupdate.Release.Latest), at start and every 6 hours, for Web
 	// machine updates. Nil never knows one: no update is offered.
@@ -120,6 +124,9 @@ type Config struct {
 }
 
 func (c Config) validate() error {
+	if c.UserStorageQuotaBytes < 0 {
+		return errors.New("user_storage_quota_bytes must not be negative")
+	}
 	if c.OIDC != nil && c.PublicURL == "" {
 		return errors.New("oidc requires public_url")
 	}
@@ -213,8 +220,11 @@ type Server struct {
 	snapshots   *ledgersnaps.Manager
 	ledgerSlots *ledgerslots.Slots
 	// secrets seals and opens provider secrets.
-	secrets *providers.Box
-	dialer  *machinedial.Manager
+	secrets        *providers.Box
+	dialer         *machinedial.Manager
+	library        *webapi.Library
+	libraryClose   func() error
+	libraryCleanup chan struct{}
 
 	mu             sync.Mutex
 	started        bool
@@ -246,6 +256,9 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, fmt.Errorf("controlplane: %w", err)
 	}
+	if cfg.UserStorageQuotaBytes == 0 {
+		cfg.UserStorageQuotaBytes = store.DefaultUserStorageQuota
+	}
 	if cfg.ShutdownTimeout == 0 {
 		cfg.ShutdownTimeout = DefaultShutdownTimeout
 	}
@@ -276,6 +289,30 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 	if s.secrets, err = providerBox(cfg); err != nil {
 		return nil, fmt.Errorf("controlplane: %w", err)
 	}
+	objects, closeObjects, spoolDir, err := openLibraryStorage(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("controlplane: open Library storage: %w", err)
+	}
+	libraryOwned := false
+	defer func() {
+		if !libraryOwned {
+			_ = closeObjects()
+		}
+	}()
+	s.libraryClose = closeObjects
+	if s3, ok := objects.(*objstore.S3); ok {
+		if err := s3.Check(ctx); err != nil {
+			s.logger.WarnContext(ctx, "Library S3 unavailable at startup", "error", err)
+		}
+	}
+	if err := st.ClearLibraryUploadRequests(ctx); err != nil {
+		return nil, fmt.Errorf("controlplane: clear interrupted Library uploads: %w", err)
+	}
+	s.library = webapi.NewLibrary(webapi.LibraryConfig{
+		Store: st, Objects: objects, SpoolDir: spoolDir, Now: now, Logger: s.logger, Quota: cfg.UserStorageQuotaBytes, DiskReserveBytes: cfg.Storage.DiskReserveBytes,
+		StorageChanged: func(userID string) { s.sessions.StorageChanged(userID) },
+	})
+	s.libraryCleanup = make(chan struct{}, 1)
 	var ledgerManager *ledger.Manager
 	if cfg.DBPath != "" {
 		ledgerManager, err = ledger.New(cfg.DBPath, st, now, s.logger)
@@ -332,6 +369,7 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 		OIDC: cfg.OIDC, Now: now, BcryptCost: cfg.BcryptCost, Logger: s.logger, BehindProxy: cfg.BehindProxy,
 	})
 	if err != nil {
+		libraryOwned = true // Shutdown releases the backend.
 		cleanup, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
 		return nil, errors.Join(err, s.Shutdown(cleanup))
@@ -347,13 +385,73 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 		PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Workspaces: s.workspaces, Ledger: ledgerManager,
 		Workers: s.authn, Snapshots: s.snapshots, LedgerWrites: s.ledgerSlots, Updates: s.updates, Dialer: s.dialer})
 	if err != nil {
+		libraryOwned = true // Shutdown releases the backend.
 		cleanup, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
 		return nil, errors.Join(err, s.Shutdown(cleanup))
 	}
 	web.Register(s.mux)
-
+	s.library.Register(s.mux, s.webAuth)
+	libraryOwned = true
 	return s, nil
+}
+
+// openLibraryStorage uses an isolated directory for servers without a
+// database path (typically an in-process test).
+func openLibraryStorage(ctx context.Context, cfg Config) (objstore.Store, func() error, string, error) {
+	spoolDir := ""
+	if cfg.DBPath != "" {
+		spoolDir = filepath.Dir(cfg.DBPath)
+	}
+	storageCfg := cfg.Storage
+	var tmp string
+	if cfg.DBPath == "" && storageCfg.LocalDir == "" && storageCfg.S3 == nil &&
+		(storageCfg.Backend == "" || storageCfg.Backend == "local") {
+		var err error
+		tmp, err = os.MkdirTemp("", "circus-library-")
+		if err != nil {
+			return nil, nil, "", err
+		}
+		storageCfg.LocalDir = tmp
+		spoolDir = tmp
+	}
+	startup, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	objects, closeObjects, err := storageCfg.Open(startup, cfg.DBPath)
+	if err != nil {
+		if tmp != "" {
+			_ = os.RemoveAll(tmp)
+		}
+		return nil, nil, "", err
+	}
+	if tmp != "" {
+		closeLocal := closeObjects
+		closeObjects = func() error { return errors.Join(closeLocal(), os.RemoveAll(tmp)) }
+	}
+	return objects, closeObjects, spoolDir, nil
+}
+
+func (s *Server) closeLibrary() error {
+	if s.libraryClose == nil {
+		return nil
+	}
+	return s.libraryClose()
+}
+
+func (s *Server) runLibraryCleanup(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.libraryCleanup:
+			sweep, cancel := context.WithTimeout(ctx, 45*time.Second)
+			err := s.library.Sweep(sweep)
+			cancel()
+			if err != nil && ctx.Err() == nil {
+				s.logger.WarnContext(ctx, "library cleanup will retry", "error", err)
+			}
+		}
+	}
 }
 
 // Start listens on cfg.Listen and serves in the background. It returns once
@@ -397,10 +495,15 @@ func (s *Server) Start() error {
 	}
 	startup, finishStartup := context.WithTimeout(context.Background(), 5*time.Second)
 	err = s.dialer.Start(startup)
+	if err == nil {
+		err = s.st.Tx(startup, func(ctx context.Context, tx store.Ops) error {
+			return s.ensureCleanupTimer(ctx, tx, timers.LibraryCleanup)
+		})
+	}
 	finishStartup()
 	if err != nil {
 		_ = ln.Close()
-		return fmt.Errorf("restore listening identities: %w", err)
+		return fmt.Errorf("restore control plane background work: %w", err)
 	}
 	s.ln = ln
 	s.httpSrv = &http.Server{
@@ -414,7 +517,11 @@ func (s *Server) Start() error {
 	bgCtx, s.stopBg = context.WithCancel(context.Background())
 	s.started = true
 	s.timersDone = make(chan struct{})
-	s.bg.Add(4)
+	s.bg.Add(5)
+	go func() {
+		defer s.bg.Done()
+		s.runLibraryCleanup(bgCtx)
+	}()
 	go func() {
 		defer s.bg.Done()
 		s.updates.Run(bgCtx)
@@ -506,7 +613,7 @@ func (s *Server) shutdown(ctx context.Context) error {
 	s.started = true // forbid Start from now on
 	s.mu.Unlock()
 	if !started {
-		return s.closeCalls(ctx)
+		return errors.Join(s.closeCalls(ctx), s.closeLibrary())
 	}
 	begin := time.Now()
 
@@ -579,7 +686,7 @@ func (s *Server) shutdown(ctx context.Context) error {
 	}
 	s.stopBg()
 	s.bg.Wait()
-	result := errors.Join(all...)
+	result := errors.Join(errors.Join(all...), s.closeLibrary())
 	if result != nil {
 		s.logger.Warn("shutdown finished with errors", "error", result, "duration_ms", time.Since(begin).Milliseconds())
 	} else {

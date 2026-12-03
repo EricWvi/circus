@@ -1,0 +1,138 @@
+package storetest
+
+import (
+	"context"
+	"github.com/EricWvi/circus/internal/store"
+)
+
+func (o *faultyOps) GetStorageUsage(ctx context.Context, userID string, now int64) (v store.StorageUsage, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.GetStorageUsage(ctx, userID, now); return err })
+	return v, err
+}
+
+func (o *faultyOps) CheckLibraryFileQuota(ctx context.Context, userID string, size, quota, now int64) error {
+	return o.read(ctx, func(s store.Ops) error { return s.CheckLibraryFileQuota(ctx, userID, size, quota, now) })
+}
+
+func (o *faultyOps) StageLibraryObject(ctx context.Context, object store.LibraryObject, now int64) (v bool, err error) {
+	err = o.write(ctx, func(s store.Ops) error { v, err = s.StageLibraryObject(ctx, object, now); return err })
+	return v, err
+}
+
+func (o *faultyOps) CreateLibraryFile(ctx context.Context, item store.LibraryItem, quota int64) error {
+	return o.write(ctx, func(s store.Ops) error { return s.CreateLibraryFile(ctx, item, quota) })
+}
+
+func (o *faultyOps) GetLibraryItem(ctx context.Context, userID, id string) (v store.LibraryItem, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.GetLibraryItem(ctx, userID, id); return err })
+	return v, err
+}
+
+func (o *faultyOps) ListLibraryItems(ctx context.Context, userID string, after *store.LibraryCursor, limit int) (v []store.LibraryItem, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.ListLibraryItems(ctx, userID, after, limit); return err })
+	return v, err
+}
+
+func (o *faultyOps) RenameLibraryItem(ctx context.Context, userID, id, name string) (v store.LibraryItem, err error) {
+	err = o.write(ctx, func(s store.Ops) error { v, err = s.RenameLibraryItem(ctx, userID, id, name); return err })
+	return v, err
+}
+
+func (o *faultyOps) DeleteLibraryItem(ctx context.Context, userID, id string, now int64) (v int64, err error) {
+	err = o.write(ctx, func(s store.Ops) error { v, err = s.DeleteLibraryItem(ctx, userID, id, now); return err })
+	return v, err
+}
+
+func (o *faultyOps) ListLibraryEntries(ctx context.Context, userID, id, directory, after string, limit int) (v []store.LibraryEntry, err error) {
+	err = o.read(ctx, func(s store.Ops) error {
+		v, err = s.ListLibraryEntries(ctx, userID, id, directory, after, limit)
+		return err
+	})
+	return v, err
+}
+
+func (o *faultyOps) GetLibraryDownload(ctx context.Context, userID, id, path string) (v store.LibraryItem, w store.LibraryDownload, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, w, err = s.GetLibraryDownload(ctx, userID, id, path); return err })
+	return v, w, err
+}
+
+func (o *faultyOps) ListLibraryDownloads(ctx context.Context, userID, id string) (v store.LibraryItem, w []store.LibraryDownload, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, w, err = s.ListLibraryDownloads(ctx, userID, id); return err })
+	return v, w, err
+}
+
+func (o *faultyOps) CreateLibraryUpload(ctx context.Context, upload store.LibraryUpload, quota, now int64) error {
+	return o.write(ctx, func(s store.Ops) error { return s.CreateLibraryUpload(ctx, upload, quota, now) })
+}
+
+func (o *faultyOps) CheckLibraryUploadFile(ctx context.Context, userID, id, path string, size, now int64) error {
+	return o.read(ctx, func(s store.Ops) error { return s.CheckLibraryUploadFile(ctx, userID, id, path, size, now) })
+}
+
+func (o *faultyOps) BeginLibraryUploadFile(ctx context.Context, request store.LibraryUploadRequest, now int64) error {
+	return o.write(ctx, func(s store.Ops) error { return s.BeginLibraryUploadFile(ctx, request, now) })
+}
+
+func (o *faultyOps) FinishLibraryUploadFile(ctx context.Context, requestID string, now int64) error {
+	return o.write(ctx, func(s store.Ops) error { return s.FinishLibraryUploadFile(ctx, requestID, now) })
+}
+
+func (o *faultyOps) ClearLibraryUploadRequests(ctx context.Context) error {
+	return o.write(ctx, func(s store.Ops) error { return s.ClearLibraryUploadRequests(ctx) })
+}
+
+func (o *faultyOps) SetLibraryUploadFile(ctx context.Context, userID, id, path, hash string, size, now int64) error {
+	return o.write(ctx, func(s store.Ops) error { return s.SetLibraryUploadFile(ctx, userID, id, path, hash, size, now) })
+}
+
+func (o *faultyOps) CommitLibraryUpload(ctx context.Context, userID, id, itemID string, now int64) (v store.LibraryItem, err error) {
+	err = o.write(ctx, func(s store.Ops) error { v, err = s.CommitLibraryUpload(ctx, userID, id, itemID, now); return err })
+	return v, err
+}
+
+func (o *faultyOps) AbortLibraryUpload(ctx context.Context, userID, id string, now int64) (v int64, err error) {
+	err = o.write(ctx, func(s store.Ops) error { v, err = s.AbortLibraryUpload(ctx, userID, id, now); return err })
+	return v, err
+}
+
+func (o *faultyOps) ExpireLibraryUpload(ctx context.Context, now int64) (v string, err error) {
+	err = o.write(ctx, func(s store.Ops) error { v, err = s.ExpireLibraryUpload(ctx, now); return err })
+	return v, err
+}
+
+func (o *faultyOps) PurgeLibraryItems(ctx context.Context, limit int) (n int, err error) {
+	err = o.write(ctx, func(s store.Ops) error { n, err = s.PurgeLibraryItems(ctx, limit); return err })
+	return n, err
+}
+
+func (o *faultyOps) ListUnusedLibraryObjects(ctx context.Context, through int64, limit int) (v []store.LibraryObjectKey, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.ListUnusedLibraryObjects(ctx, through, limit); return err })
+	return v, err
+}
+
+func (o *faultyOps) QueueLibraryObjectDeletion(ctx context.Context, key store.LibraryObjectKey, through int64) error {
+	return o.write(ctx, func(s store.Ops) error { return s.QueueLibraryObjectDeletion(ctx, key, through) })
+}
+
+func (o *faultyOps) ListLibraryObjectDeletions(ctx context.Context, now int64, limit int) (v []store.LibraryObjectKey, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.ListLibraryObjectDeletions(ctx, now, limit); return err })
+	return v, err
+}
+
+func (o *faultyOps) HasLibraryObjectDeletion(ctx context.Context, key store.LibraryObjectKey) (v bool, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.HasLibraryObjectDeletion(ctx, key); return err })
+	return v, err
+}
+
+func (o *faultyOps) FinishLibraryObjectDeletion(ctx context.Context, key store.LibraryObjectKey) error {
+	return o.write(ctx, func(s store.Ops) error { return s.FinishLibraryObjectDeletion(ctx, key) })
+}
+
+func (o *faultyOps) RetryLibraryObjectDeletion(ctx context.Context, key store.LibraryObjectKey, at int64) error {
+	return o.write(ctx, func(s store.Ops) error { return s.RetryLibraryObjectDeletion(ctx, key, at) })
+}
+
+func (o *faultyOps) ListLibrarySessions(ctx context.Context, userID string, after *store.LibraryCursor, limit int) (v []store.LibrarySession, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.ListLibrarySessions(ctx, userID, after, limit); return err })
+	return v, err
+}

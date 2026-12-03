@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"time"
 
 	"github.com/EricWvi/circus/internal/store"
 )
@@ -151,6 +152,22 @@ func (o *ops) DeleteUser(ctx context.Context, id string) error {
 		})
 	}
 	return o.deleteWithLedgers(ctx, deletable, func(ctx context.Context, tx *ops) error {
+		// Keep the physical delete records after their owner and Library
+		// metadata are gone. In-flight downloads retain their normal pins.
+		at := time.Now().Add(store.LibraryObjectGrace).UnixMilli()
+		if _, err := tx.exec(ctx, `INSERT INTO library_object_deletions (user_id, sha256, retry_at)
+			SELECT user_id, sha256, ? FROM library_objects WHERE user_id = ?`, at, id); err != nil {
+			return err
+		}
+		for _, statement := range []string{
+			`DELETE FROM library_uploads WHERE user_id = ?`,
+			`DELETE FROM library_items WHERE user_id = ?`,
+			`DELETE FROM library_objects WHERE user_id = ?`,
+		} {
+			if _, err := tx.exec(ctx, statement, id); err != nil {
+				return err
+			}
+		}
 		_, err := tx.exec(ctx, `DELETE FROM users WHERE id = ?`, id)
 		return err
 	})

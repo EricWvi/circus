@@ -14,7 +14,14 @@ export function TitleInput({
   onCommit,
   onCancel,
   className,
-}: TitleInputProps & { className?: string }) {
+  label,
+  placeholder,
+}: TitleInputProps & {
+  className?: string
+  /** What the input names; a session's title by default. */
+  label?: string
+  placeholder?: string
+}) {
   const { t } = useTranslation()
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -29,11 +36,11 @@ export function TitleInput({
       <Input
         ref={ref}
         value={value}
-        aria-label={t("session.titleLabel")}
+        aria-label={label ?? t("session.titleLabel")}
         aria-invalid={problem !== null || undefined}
         aria-describedby={problem !== null ? problemId : undefined}
         readOnly={saving}
-        placeholder={t("session.untitled")}
+        placeholder={placeholder ?? t("session.untitled")}
         className="h-7 px-2 py-0.5"
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {

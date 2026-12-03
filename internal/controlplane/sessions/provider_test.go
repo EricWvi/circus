@@ -554,6 +554,9 @@ func TestProvidersChangedScansUntracked(t *testing.T) {
 // left the queue unseen clears; a fresher one is left alone.
 func TestFallbackRederivesStaleReasons(t *testing.T) {
 	f := newFixture(t)
+	// Advance the clock for the manual fallback without running the
+	// periodic removal sweep, which independently wakes deleted sessions.
+	sessions.DisableUpkeep(f.svc)
 	f.session("s", 1) // worker 1 never connects
 	f.input("s", "1", store.InputNormal)
 	f.waitReason("s", circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE)

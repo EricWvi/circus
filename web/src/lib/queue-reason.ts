@@ -42,10 +42,15 @@ export function currentQueueReason(
   return live && live.receivedAtMs >= (readSentAtMs ?? 0) ? live.reason : fetched
 }
 
-/** Where the user can do something about a reason: the providers or the workers on the Devices page. */
-export function queueReasonFix(reason: QueueReason): "providers" | "devices" | null {
+/**
+ * Where the user can do something about a reason: the providers or the
+ * workers on the Devices page, or the Library's sessions (which free
+ * storage).
+ */
+export function queueReasonFix(reason: QueueReason): "providers" | "devices" | "library" | null {
   if (reason === "provider_full" || reason === "provider_secrets_unreadable") return "providers"
   if (reason === "agent_not_installed" || reason === "no_provider") return "devices"
+  if (reason === "storage_full") return "library"
   return null
 }
 

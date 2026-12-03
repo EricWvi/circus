@@ -324,7 +324,12 @@ describe("a read-only session", () => {
 
 describe("a session that waits for storage or a worker", () => {
   it.each([
-    ["storage full", "storage_full", "Storage is full. Delete sessions you no longer need to continue.", "存储空间已满，删除不需要的会话后才能继续。"],
+    [
+      "storage full",
+      "storage_full",
+      "Storage is full. Delete files or sessions you no longer need to continue. Open Library",
+      "存储空间已满，删除不需要的文件或会话后才能继续。打开资料空间",
+    ],
     ["workers full", "workers_full", "All workers are busy. It starts when a session finishes.", "工作节点已满，有会话结束后开始。"],
   ])("says why after a message asking for %s", async (words, reason, en, zh) => {
     await renderSession("/p/toolbox/s/golangci-v2")
@@ -336,5 +341,14 @@ describe("a session that waits for storage or a worker", () => {
     await i18n.changeLanguage("zh-CN")
     await advance(10)
     expect(document.querySelector(`[data-queue-reason="${reason}"]`)?.textContent).toBe(zh)
+  })
+
+  it("links to the Library's sessions when storage is full, which frees space", async () => {
+    await renderSession("/p/toolbox/s/golangci-v2")
+    fireEvent.change(composer()!, { target: { value: "play storage full" } })
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }))
+    await advance(200)
+    const notice = document.querySelector<HTMLElement>('[data-queue-reason="storage_full"]')!
+    expect(within(notice).getByRole("link", { name: "Open Library" }).getAttribute("href")).toBe("/library/sessions")
   })
 })

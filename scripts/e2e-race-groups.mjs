@@ -71,6 +71,7 @@ export const groups = {
     "TestGracefulShutdown",
     "TestHappyPath",
     "TestLedgerChangesets",
+    "TestLibrary",
     "TestListDirectoryOnDaemon",
     "TestListenDaemonCallAndRevoke",
     "TestLocalMode",

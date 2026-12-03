@@ -1,5 +1,6 @@
 // Package webapi serves the user-facing Connect services of the Web UI that
-// are not authentication: ProjectService, MachineService and SessionService.
+// are not authentication, including ProjectService, MachineService,
+// SessionService and LibraryService. It also serves Library HTTP transfers.
 //
 // Every call is authenticated by the browser session cookie through the
 // interceptor of auth.WebService (the same one AuthService uses), which
@@ -25,4 +26,23 @@
 // Name, path and repository URL rules (rules.go) are the authority. The Web
 // UI runs a port of them (web/src/api/validation.ts and git-url.ts) before
 // sending; TestWebParityFixture (parity_test.go) keeps the two in step.
+//
+// Library transfer and collection invariants:
+//
+// The request spool holds the final encoded bytes. The hash covers the
+// original bytes. Publication stages a zero-reference SQLite row before
+// writing the object. It attaches the ready object and charges the user in
+// a later transaction. A failed transfer or quota race leaves the staged
+// row eligible for garbage collection. No transaction spans storage I/O.
+//
+// A process-local lock serializes publication and collection for each
+// (user, hash). Collection moves the zero-reference row to a deletion queue
+// before calling the backend. This queue makes failed deletes restartable.
+// A new upload under the same key stages a fresh row and clears the queue
+// under the same lock. Download snapshots pin content until the response
+// finishes, even when the item has since been deleted.
+//
+// Folder browsing seeks the first file in each child range and, for a
+// directory, its last file. The ranks and prefix sums recorded at commit
+// give descendant counts and sizes from those boundary rows.
 package webapi

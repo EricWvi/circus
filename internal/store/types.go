@@ -55,8 +55,8 @@ var (
 	ErrReadOnly = errors.New("store: session is read-only")
 	// ErrDeleting reports work refused while the session is being removed.
 	ErrDeleting = errors.New("store: session is deleting")
-	// ErrStorageFull reports a turn blocked by the user's transcript cap.
-	ErrStorageFull = errors.New("store: user transcript storage is full")
+	// ErrStorageFull reports a write or turn blocked by the user's storage quota.
+	ErrStorageFull = errors.New("store: user storage quota is full")
 	// ErrBroken reports work a broken session (its transcript misses a
 	// batch) does not accept until the holder repairs it: a new lease,
 	// approvals, grants, device calls.
@@ -719,9 +719,6 @@ const (
 	// DefaultMaxTranscriptBytes bounds one session's transcript charge
 	// (TranscriptQuota.MaxSessionBytes).
 	DefaultMaxTranscriptBytes int64 = 256 << 20
-	// DefaultMaxUserTranscriptBytes bounds the transcript charge of all of
-	// one user's sessions before another turn can start.
-	DefaultMaxUserTranscriptBytes int64 = 20 << 30
 	// DefaultMaxViewBytes bounds one session's stored event payloads before
 	// only boundary events are kept (AppendEvents' maxViewBytes).
 	DefaultMaxViewBytes int64 = 64 << 20

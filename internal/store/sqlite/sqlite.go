@@ -383,6 +383,8 @@ func mapErr(err error) error {
 		return err
 	}
 	switch code := se.Code(); {
+	case code&0xff == 13: // SQLITE_FULL
+		return fmt.Errorf("%w: %s", store.ErrDiskFull, se.Error())
 	case code&0xff == codeBusy || code&0xff == codeLocked:
 		return fmt.Errorf("%w: %s", store.ErrBusy, se.Error())
 	case code == codeConstraintPK || code == codeConstraintUnique:

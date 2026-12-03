@@ -1,0 +1,229 @@
+syntax = "proto3";
+
+package circus.v1;
+
+option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
+
+// LibraryService is the signed-in browser user's Library: files and
+// folders they uploaded, and the storage their sessions use.
+//
+// Every call needs a browser session cookie (UNAUTHENTICATED without one)
+// and is refused with PERMISSION_DENIED when its Origin header differs from
+// the server's public URL. An item or upload of another user is NOT_FOUND,
+// like an unknown one; so is an item being deleted. Invalid input is
+// INVALID_ARGUMENT with a google.rpc.BadRequest field violation naming the
+// field.
+//
+// Items. A Library holds top-level items only: files and folders, each
+// with its own id, never moved. A folder is an immutable snapshot of the
+// files uploaded with it; a file in a folder is addressed by the folder's
+// id and its path. Names need not be unique: uploading a second item with
+// the same name keeps both. A user has at most 10000 items.
+//
+// Names and paths. UTF-8 without control characters. A name is 1 to 255
+// bytes and has no "/". A path is relative, "/"-separated segments, each a
+// valid name other than "." and "..", at most 1024 bytes in all. A folder
+// has 1 to 10000 files, distinct paths, none of which is a prefix
+// directory of another file's path (a path names either a file or a
+// directory, never both). A file is at most 2 GiB (2^31 bytes); an empty
+// file is allowed.
+//
+// Quota. A user's storage quota (default 20 GiB) covers the logical size
+// of their session transcripts (as before, the Web view excluded), the
+// sizes of their items (each item counts its full size, even when its
+// content is stored once for several items), and the declared sizes of
+// their uncommitted folder uploads. A write that would pass it is
+// RESOURCE_EXHAUSTED; sessions queue with QUEUE_REASON_STORAGE_FULL while
+// the user is at or over it.
+//
+// HTTP endpoints (not Connect; same cookie and Origin rules; errors are
+// plain-text bodies with these statuses: 400 invalid input, 401, 403, 404,
+// 409 conflict, 413 over a size limit or the quota, 429 too many uploads at
+// once; downloads add Content-Disposition: attachment with the
+// item's name (RFC 6266 filename*), X-Content-Type-Options: nosniff,
+// Content-Type: application/octet-stream and Content-Length when known):
+//
+//   PUT /v1/library/files?name=<name>
+//     Uploads one file as a new top-level item. The body is the file's
+//     content; Content-Length is required. 201 with the Connect JSON of
+//     LibraryItem as the body (protojson, camelCase).
+//   PUT /v1/library/uploads/<upload_id>/files?path=<path>
+//     Uploads one file of a folder upload. Content-Length must equal the
+//     size declared for that path (else 400); uploading a path again
+//     replaces what was uploaded for it. 204.
+//   GET /v1/library/items/<item_id>
+//     A file item's content.
+//   GET /v1/library/items/<item_id>/files?path=<path>
+//     One file of a folder.
+//   GET /v1/library/items/<item_id>/zip
+//     A folder as a zip archive (stored, not compressed), streamed; no
+//     Content-Length.
+//
+// A user has at most 4 upload requests and 4 uncommitted folder uploads at
+// once (429 / RESOURCE_EXHAUSTED past them). An upload request whose body
+// stalls for 60 seconds is ended.
+service LibraryService {
+  rpc GetStorageUsage(GetStorageUsageRequest) returns (GetStorageUsageResponse);
+  // Newest first (created_at descending, then item_id descending).
+  rpc ListLibraryItems(ListLibraryItemsRequest) returns (ListLibraryItemsResponse);
+  rpc GetLibraryItem(GetLibraryItemRequest) returns (GetLibraryItemResponse);
+  // One directory level of a folder, ordered by name (bytewise).
+  rpc ListFolderEntries(ListFolderEntriesRequest) returns (ListFolderEntriesResponse);
+  rpc RenameLibraryItem(RenameLibraryItemRequest) returns (RenameLibraryItemResponse);
+  // The item disappears at once and its size leaves the usage; its
+  // content is removed in the background.
+  rpc DeleteLibraryItem(DeleteLibraryItemRequest) returns (DeleteLibraryItemResponse);
+  rpc CreateFolderUpload(CreateFolderUploadRequest) returns (CreateFolderUploadResponse);
+  rpc CommitFolderUpload(CommitFolderUploadRequest) returns (CommitFolderUploadResponse);
+  rpc AbortFolderUpload(AbortFolderUploadRequest) returns (AbortFolderUploadResponse);
+  // The user's sessions by transcript size, largest first (then
+  // session_id descending).
+  rpc ListSessionStorage(ListSessionStorageRequest) returns (ListSessionStorageResponse);
+}
+
+message GetStorageUsageRequest {}
+message GetStorageUsageResponse {
+  int64 quota_bytes = 1;
+  // Sizes of the user's items.
+  int64 file_bytes = 2;
+  // Logical size of the user's session transcripts.
+  int64 session_bytes = 3;
+  // Declared sizes of uncommitted folder uploads.
+  int64 upload_bytes = 4;
+}
+
+message LibraryItem {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_FILE = 1;
+    KIND_FOLDER = 2;
+  }
+  // "lib_" followed by a random suffix; at most 128 bytes.
+  string item_id = 1;
+  Kind kind = 2;
+  string name = 3;
+  // A file's size, or the sum of a folder's file sizes.
+  int64 size_bytes = 4;
+  // 1 for a file; the number of files in a folder.
+  uint32 file_count = 5;
+  int64 created_at_unix_ms = 6;
+}
+
+message ListLibraryItemsRequest {
+  // Zero selects 100; maximum 1000.
+  uint32 page_size = 1;
+  string page_token = 2;
+}
+message ListLibraryItemsResponse {
+  repeated LibraryItem items = 1;
+  string next_page_token = 2;
+}
+
+message GetLibraryItemRequest {
+  string item_id = 1;
+}
+message GetLibraryItemResponse {
+  LibraryItem item = 1;
+}
+
+message ListFolderEntriesRequest {
+  string item_id = 1;
+  // The directory to list: empty for the folder's top level, else a
+  // directory path inside it (no trailing "/"); NOT_FOUND when the folder
+  // has no such directory.
+  string directory = 2;
+  // Zero selects 200; maximum 1000.
+  uint32 page_size = 3;
+  string page_token = 4;
+}
+message FolderEntry {
+  // The last segment.
+  string name = 1;
+  // The full path inside the folder.
+  string path = 2;
+  // True for a directory (it holds at least one file somewhere below it).
+  bool directory = 3;
+  // A file's size; for a directory, the sum of the files below it.
+  int64 size_bytes = 4;
+  // 1 for a file; for a directory, the number of files below it.
+  uint32 file_count = 5;
+}
+message ListFolderEntriesResponse {
+  repeated FolderEntry entries = 1;
+  string next_page_token = 2;
+}
+
+message RenameLibraryItemRequest {
+  string item_id = 1;
+  string name = 2;
+}
+message RenameLibraryItemResponse {
+  LibraryItem item = 1;
+}
+
+message DeleteLibraryItemRequest {
+  string item_id = 1;
+}
+message DeleteLibraryItemResponse {}
+
+// CreateFolderUpload declares a folder upload: its name and every file
+// with its size. It reserves the declared total against the quota
+// (RESOURCE_EXHAUSTED past it, nothing reserved). The upload expires 24
+// hours after it is created unless committed; an expired or aborted
+// upload releases its reservation and its uploaded files.
+message CreateFolderUploadRequest {
+  message File {
+    string path = 1;
+    int64 size_bytes = 2;
+  }
+  string name = 1;
+  repeated File files = 2;
+}
+message CreateFolderUploadResponse {
+  string upload_id = 1;
+  int64 expires_at_unix_ms = 2;
+}
+
+// CommitFolderUpload creates the folder item once every declared file has
+// been uploaded (FAILED_PRECONDITION naming the first missing path
+// otherwise). The reservation becomes the item's size. Committing an
+// upload that was already committed returns the same item.
+message CommitFolderUploadRequest {
+  string upload_id = 1;
+}
+message CommitFolderUploadResponse {
+  LibraryItem item = 1;
+}
+
+message AbortFolderUploadRequest {
+  string upload_id = 1;
+}
+message AbortFolderUploadResponse {}
+
+message ListSessionStorageRequest {
+  // Zero selects 100; maximum 1000.
+  uint32 page_size = 1;
+  string page_token = 2;
+}
+message SessionStorage {
+  enum Stage {
+    STAGE_UNSPECIFIED = 0;
+    // The transcript is in the database.
+    STAGE_ACTIVE = 1;
+    // Reserved: the transcript is packed in object storage.
+    STAGE_PACKED = 2;
+    // Reserved: packed, and tool results were cleared.
+    STAGE_CLEARED = 3;
+  }
+  string session_id = 1;
+  string project_id = 2;
+  string title = 3;
+  // Logical size of the transcript, as counted against the quota.
+  int64 transcript_bytes = 4;
+  int64 last_activity_at_unix_ms = 5;
+  Stage stage = 6;
+}
+message ListSessionStorageResponse {
+  repeated SessionStorage sessions = 1;
+  string next_page_token = 2;
+}

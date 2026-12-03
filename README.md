@@ -606,6 +606,75 @@ Web user and 256 in all.
 A user can have up to 10,000 sessions, including idle and archived sessions.
 See `docs/wire.md` section 7, "User-side API".
 
+### Library storage
+
+The Library holds each user's uploaded files and folder snapshots. The
+`user_storage_quota_bytes` setting defaults to 20 GiB per user. The quota
+combines logical session transcript bytes, the original sizes of Library
+items, and reservations for unfinished folder uploads. Session Web views are
+excluded. Identical bytes from the same user share one stored object, and
+each item still contributes its full size to usage. At the quota, sessions
+queue before starting another turn. Uploads beyond the quota are refused.
+Deleting a Library item or session, or aborting or expiring a folder upload,
+triggers another evaluation of queued sessions.
+
+By default, the server stores Library objects in `library/` beside the
+SQLite database. Set `storage.backend: local` and optionally set
+`storage.local_dir` to choose another directory. To use S3-compatible
+storage, set `storage.backend: s3` and configure `storage.s3.endpoint` as an
+HTTP or HTTPS origin, an existing `bucket`, optional `region` and key
+`prefix`, and `path_style: true` if the endpoint needs path-style addressing.
+An unreachable bucket leaves the control plane running. The server logs
+the startup failure and Library requests return unavailable until a
+bucket probe succeeds. Put the access key in a separate private regular
+JSON file (mode 0600 or stricter) at `storage.s3.credentials_file` with
+string fields `access_key_id` and `secret_access_key`. Use a dedicated
+directory or S3 bucket prefix for each database. Configure S3 to expire
+incomplete multipart uploads so it can reclaim parts if the server stops
+during an upload. With bucket versioning, deleted versions remain until the
+bucket expires them.
+
+Back up the database and the matching local object directory or S3 prefix
+together. For a consistent backup, stop the control plane before copying
+them, and restore both from the same backup. Include the provider key and
+Ledger repositories as described below.
+
+Uploads require Content-Length and allow up to 2 GiB per file, four concurrent
+requests per user and 32 server-wide. Each pending folder upload expires
+after one hour of inactivity or 24 hours from creation, whichever comes first.
+A file PUT keeps its reservation active while the request runs, up to the
+hard deadline. Starting or finishing a file PUT or attempting a commit on
+an active upload renews its idle deadline. A user can hold four pending folder uploads. The RPC that declares
+a folder authenticates before decoding, allows one manifest per user and
+two server-wide, and limits each message to 62,081,658 bytes and 10,000
+entries. The other Library RPCs accept requests up to 4 KiB.
+
+Each upload uses bounded streaming buffers, including a 32 KiB input buffer
+and, when needed, a single zstd encoder with a 256 KiB window. S3 buffers one
+8 MiB part at a time. The server writes the stored form to one temporary file.
+For local storage, it stages under the object root and publishes by rename.
+For S3, it spools beside the database. With all 32 slots full, staged data
+can reach about 64 GiB plus compression framing. Admission accounts for
+in-flight spool bytes and leaves at least `storage.disk_reserve_bytes`
+available on the staging filesystem. Zero selects the default of 1 GiB.
+An upload that runs out of disk space returns HTTP 507. Published objects
+awaiting garbage collection use additional space.
+
+Each download uses a 32 KiB copy buffer and at most one zstd decoder with
+a 256 KiB window. It opens one local object file or S3 response at a time.
+ZIP downloads also keep a manifest and central directory for up to 10,000
+paths. Budget roughly 4 MiB of active working memory for a single-file
+download or 24 MiB for a ZIP. With eight concurrent downloads per user and
+64 server-wide, the ZIP working sets can add up to about 1.5 GiB. All
+downloads are attachments.
+
+Browser upload reads, browser download writes and S3 transfers time out
+after 60 seconds without progress. S3 upload requests retry transient
+errors with backoff, and failed multipart uploads are aborted.
+The cleanup timer drains batches for up to 45 seconds per minute. An
+unreferenced object becomes eligible ten minutes after its last reference
+is released, and a download already in progress keeps its objects pinned.
+
 `worker_connections` (default 32, at least 1; zero selects the default) bounds
 authenticated worker connections. Each Web user can hold up to 16 links,
 with up to 4 per credential. `circus call` links count toward these caps.

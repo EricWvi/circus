@@ -927,6 +927,122 @@ export interface CircusClient {
   sessions: SessionService
   ledger: LedgerService
   modelProviders: ModelProviderService
+  library: LibraryService
+}
+
+/** The user's storage quota and what uses it, in bytes. */
+export interface StorageUsage {
+  quotaBytes: number
+  /** Sizes of the user's Library items. */
+  fileBytes: number
+  /** Logical size of the user's session transcripts. */
+  sessionBytes: number
+  /** Declared sizes of folder uploads not committed yet. */
+  uploadBytes: number
+}
+
+/** A top-level item of the Library: an uploaded file, or a folder (an immutable snapshot). */
+export interface LibraryItem {
+  /** "lib_" and a random suffix. */
+  itemId: string
+  kind: "file" | "folder"
+  /** Not unique: two items may share a name. */
+  name: string
+  /** A file's size, or the sum of a folder's file sizes. */
+  sizeBytes: number
+  /** 1 for a file; the number of files of a folder. */
+  fileCount: number
+  createdAtUnixMs: number
+}
+
+/** One entry of a folder's directory: a file, or a directory with the files below it. */
+export interface FolderEntry {
+  /** The last segment of `path`. */
+  name: string
+  /** The full path inside the folder. */
+  path: string
+  directory: boolean
+  /** A file's size; for a directory, the sum of the files below it. */
+  sizeBytes: number
+  /** 1 for a file; for a directory, the number of files below it. */
+  fileCount: number
+}
+
+/** How a session's transcript is stored, by the proto names without `STAGE_`. */
+export type SessionStorageStage = "unspecified" | "active" | "packed" | "cleared"
+
+/** A session as the storage view lists it. */
+export interface SessionStorage {
+  sessionId: string
+  projectId: string
+  /** Empty until the first message. */
+  title: string
+  /** Logical size of the transcript, as counted against the quota. */
+  transcriptBytes: number
+  lastActivityAtUnixMs: number
+  stage: SessionStorageStage
+}
+
+/** What a download link fetches: an item, one file of a folder (`path`), or a folder as a zip. */
+export type LibraryDownload = { itemId: string } | { itemId: string; path: string } | { itemId: string; zip: true }
+
+/** An upload's body, with its progress and cancellation. */
+export interface UploadBody {
+  body: Blob
+  /** Called as the body is sent, with the bytes sent so far. */
+  onProgress?: (sentBytes: number) => void
+  /** Aborts the request; it then fails with `canceled`. */
+  signal?: AbortSignal
+}
+
+/**
+ * The signed-in user's Library: files and folders they uploaded, and the
+ * storage their sessions use, under one quota. Uploads and downloads are
+ * plain HTTP (see `library-http.ts`); the rest is LibraryService over
+ * Connect. Refusals name their reason in `ApiError.reason` (see
+ * `library-http.ts`): over the quota `STORAGE_FULL`, too many uploads at
+ * once `TOO_MANY_UPLOADS`, the item limit `TOO_MANY_ITEMS`, the server's
+ * disk `DISK_FULL`.
+ */
+export interface LibraryService {
+  getStorageUsage(): Promise<StorageUsage>
+  /** Newest first. `pageSize` 0 or missing: 100. */
+  listItems(req: { pageSize?: number; pageToken?: string }): Promise<{ items: LibraryItem[]; nextPageToken: string }>
+  getItem(req: { itemId: string }): Promise<LibraryItem>
+  /** One directory level of a folder (`directory` empty for its top), ordered by name bytewise. */
+  listFolderEntries(req: {
+    itemId: string
+    directory: string
+    pageSize?: number
+    pageToken?: string
+  }): Promise<{ entries: FolderEntry[]; nextPageToken: string }>
+  renameItem(req: { itemId: string; name: string }): Promise<LibraryItem>
+  /** The item is gone at once, and its size leaves the usage. */
+  deleteItem(req: { itemId: string }): Promise<void>
+  /** Uploads one file as a new item (PUT /v1/library/files). */
+  uploadFile(req: { name: string } & UploadBody): Promise<LibraryItem>
+  /** Reserves a folder's declared size against the quota; then its files are uploaded and it is committed. */
+  createFolderUpload(req: {
+    name: string
+    files: { path: string; sizeBytes: number }[]
+  }): Promise<{ uploadId: string; expiresAtUnixMs: number }>
+  /** Uploads one declared file of a folder upload (PUT /v1/library/uploads/<id>/files); again replaces it. */
+  uploadFolderFile(req: { uploadId: string; path: string } & UploadBody): Promise<void>
+  /** `failed_precondition` while a declared file is missing; again returns the same item. */
+  commitFolderUpload(req: { uploadId: string }): Promise<LibraryItem>
+  abortFolderUpload(req: { uploadId: string }): Promise<void>
+  /**
+   * Aborts a folder upload with a request that outlives the page
+   * (`keepalive`), answering nothing: for leaving the page or signing out.
+   */
+  abandonFolderUpload(req: { uploadId: string }): void
+  /** The user's sessions, largest transcript first. `pageSize` 0 or missing: 100. */
+  listSessionStorage(req: {
+    pageSize?: number
+    pageToken?: string
+  }): Promise<{ sessions: SessionStorage[]; nextPageToken: string }>
+  /** Where a download link points; the server always answers with an attachment. */
+  downloadUrl(target: LibraryDownload): string
 }
 
 /**

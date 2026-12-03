@@ -149,6 +149,25 @@ func WebUser(ctx context.Context) (store.User, bool) {
 // keep their independent Bearer authentication.
 func (s *WebService) Interceptor() connect.Interceptor { return webInterceptor{s} }
 
+// RequireBrowserContext authenticates before a request body is read. It
+// returns Connect errors so the caller can encode an early RPC refusal.
+func (s *WebService) RequireBrowserContext(ctx context.Context, header http.Header) (context.Context, error) {
+	if !s.sameOrigin(header.Get("Origin")) {
+		return ctx, connect.NewError(connect.CodePermissionDenied, errors.New("untrusted origin"))
+	}
+	u, err := s.resolve(ctx, header)
+	if errors.Is(err, ErrUnauthenticated) {
+		return ctx, connect.NewError(connect.CodeUnauthenticated, errors.New("sign in first"))
+	}
+	if errors.Is(err, store.ErrBusy) || errors.Is(err, store.ErrDiskFull) {
+		return ctx, err
+	}
+	if err != nil {
+		return ctx, s.rpcError(ctx, err)
+	}
+	return context.WithValue(ctx, webUserKey{}, u), nil
+}
+
 type webInterceptor struct{ s *WebService }
 
 func (i webInterceptor) requestContext(ctx context.Context, procedure string, header http.Header) (context.Context, error) {
@@ -200,7 +219,7 @@ func (i webInterceptor) WrapStreamingHandler(next connect.StreamingHandlerFunc) 
 // RequireWeb provides the same cookie and Origin checks for HTTP handlers.
 func (s *WebService) RequireWeb(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !s.sameOrigin(r.Header.Get("Origin")) {
+		if !s.sameOrigin(r.Header.Get("Origin")) {
 			http.Error(w, "untrusted origin", http.StatusForbidden)
 			return
 		}
@@ -214,6 +233,7 @@ func (s *WebService) RequireWeb(next http.Handler) http.Handler {
 			http.Error(w, http.StatusText(status), status)
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), webUserKey{}, u)))
 	})
 }

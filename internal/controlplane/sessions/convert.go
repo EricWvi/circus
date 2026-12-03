@@ -45,7 +45,7 @@ func (s *Service) failure(ctx context.Context, op string, err error) *circusv1.S
 	case errors.Is(err, store.ErrDeleting):
 		return rejected(circusv1.SessionReply_Rejected_CODE_DELETING, "session is deleting")
 	case errors.Is(err, store.ErrStorageFull):
-		return rejected(circusv1.SessionReply_Rejected_CODE_STORAGE_FULL, "user transcript storage is full")
+		return rejected(circusv1.SessionReply_Rejected_CODE_STORAGE_FULL, "user storage is full")
 	case errors.Is(err, store.ErrBroken):
 		return rejected(circusv1.SessionReply_Rejected_CODE_BROKEN, "session transcript is broken; wait for its repair or recovery")
 	case errors.Is(err, store.ErrLimit):

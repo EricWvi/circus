@@ -40,6 +40,15 @@ import { seedLedgers } from "@/mock/ledger"
 
 import { listMockDirectory, readMockGitRemote } from "./directories"
 import { decisionOf, historyOf, ledgerOf, type MockLedgers } from "./ledger"
+import {
+  createMockLibrary,
+  defaultUploadTiming,
+  MOCK_QUOTA_BYTES,
+  MOCK_TRANSCRIPT_CAP_BYTES,
+  seededTranscriptBytes,
+  type MockStorageFill,
+  type MockUploadTiming,
+} from "./library"
 import { createMockAgents, defaultAgentTiming, type MockAgentTiming } from "./agents"
 import { createMockListen } from "./listen"
 import { createMockMachineUpdates, defaultUpdateTiming, type MockUpdateTiming } from "./machine-updates"
@@ -133,6 +142,14 @@ export interface MockBackendOptions {
   largeSnapshotChange?: boolean
   /** The version the mock server reports, with its links and on its own (default "dev"). */
   serverVersion?: string
+  /** How the Library's uploads pace themselves. */
+  uploadTiming?: MockUploadTiming
+  /** Every user's storage quota (default 20 GiB). */
+  quotaBytes?: number
+  /** How full the demo owner's storage starts (default as seeded). */
+  storageFill?: MockStorageFill
+  /** The most Library items a user has (default 10000). */
+  maxItems?: number
 }
 
 /** Failed sign-ins per email within the window before further tries are refused. */
@@ -165,6 +182,10 @@ export function createMockBackend({
   ledgers = seedLedgers(now()),
   largeSnapshotChange = false,
   serverVersion = "dev",
+  uploadTiming = defaultUploadTiming,
+  quotaBytes = MOCK_QUOTA_BYTES,
+  storageFill = "seed",
+  maxItems,
 }: MockBackendOptions): MockBackend {
   const methods = (): LoginMethods =>
     oidc ? structuredClone(MOCK_LOGIN_METHODS) : { password: MOCK_LOGIN_METHODS.password }
@@ -425,6 +446,35 @@ export function createMockBackend({
     const worker = s.leaseProviderId === undefined ? hostOf(s) : undefined
     return s.leaseProviderId ?? (worker && workerProvider(worker))
   }
+  /** The logical size of a session's transcript: what its seed stands for, and what it recorded here. */
+  const transcriptBytes = (s: MockSession) =>
+    s.state === "read_only"
+      ? MOCK_TRANSCRIPT_CAP_BYTES
+      : seededTranscriptBytes(s.sessionId) + s.events.reduce((n, e) => n + e.payloadJson.length + 64, 0)
+  const library = createMockLibrary({
+    host: {
+      now,
+      currentUser,
+      sessionsOf: (owner) =>
+        state.sessions
+          .filter((s) => ownerOf(s) === owner)
+          .map((s) => ({
+            sessionId: s.sessionId,
+            projectId: s.projectId,
+            title: s.title,
+            transcriptBytes: transcriptBytes(s),
+            lastActivityAtUnixMs: s.lastActivityAtUnixMs,
+          })),
+      freed: (owner) => letGo(owner, "storage_full"),
+    },
+    seedOwner: SEED_OWNER_ID,
+    quotaBytes,
+    ...(maxItems === undefined ? {} : { maxItems }),
+    timing: uploadTiming,
+    latency,
+  })
+  if (storageFill !== "seed") library.fill(SEED_OWNER_ID, storageFill)
+
   const providers = createMockModelProviders({ state, currentUser, now, ownerOf, leaseProviderOf, reschedule })
 
   /** Refuses an effort the server doesn't know. */
@@ -447,7 +497,14 @@ export function createMockBackend({
   function holdOf(s: MockSession): QueueReason | null {
     if (s.hold) return s.hold.reason
     const next = s.queue[0]
-    if (!next || next.inputId === s.letGo) return null
+    if (!next) return null
+    // At or over the quota, every turn waits until space is freed.
+    const owner = ownerOf(s)
+    if (owner !== undefined && library.full(owner)) {
+      s.hold = { reason: "storage_full", inputId: next.inputId }
+      return "storage_full"
+    }
+    if (next.inputId === s.letGo) return null
     const reason = /\bstorage full\b/i.test(next.text)
       ? "storage_full"
       : /\bworkers full\b/i.test(next.text)
@@ -463,8 +520,10 @@ export function createMockBackend({
    */
   function letGo(owner: string | undefined, reason: QueueReason | "any", except?: MockSession) {
     let any = false
+    const stillFull = owner !== undefined && library.full(owner)
     for (const s of state.sessions) {
       if (s === except || !s.hold || ownerOf(s) !== owner || (reason !== "any" && s.hold.reason !== reason)) continue
+      if (stillFull && s.hold.reason === "storage_full") continue
       s.letGo = s.hold.inputId
       delete s.hold
       any = true
@@ -1105,6 +1164,8 @@ export function createMockBackend({
       ),
       deleteProvider: call((req: { providerId: string }) => providers.service.deleteProvider(req)),
     },
+
+    library: library.service,
 
     ledger: {
       getLedger: call(({ projectId }: { projectId: string }) =>

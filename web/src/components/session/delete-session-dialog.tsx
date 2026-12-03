@@ -111,6 +111,7 @@ export function DeleteConfirmDialog({
   error = null,
   confirmLabel,
   onConfirm,
+  describeError = errorMessage,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -123,6 +124,8 @@ export function DeleteConfirmDialog({
   error?: unknown
   confirmLabel: string
   onConfirm: () => void
+  /** What a failure says; chosen by its code by default. */
+  describeError?: (error: unknown) => string
 }) {
   const { t } = useTranslation()
   return (
@@ -140,7 +143,7 @@ export function DeleteConfirmDialog({
         </DialogHeader>
         {error !== null && error !== undefined && (
           <p role="alert" className="text-sm text-destructive">
-            {errorMessage(error)}
+            {describeError(error)}
           </p>
         )}
         <DialogFooter>

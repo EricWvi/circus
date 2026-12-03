@@ -1524,7 +1524,7 @@ control-plane start it reads 0 until a holder's connection closes again.
   worker and boot already hold the lease. It refuses a read-only session
   with `READ_ONLY` and a deleting one with `DELETING`. A fresh acquisition
   by the holder of either also releases the lease atomically. For a new
-  holder the user transcript cap is rechecked (`STORAGE_FULL`). A successful
+  holder the user storage quota is rechecked (`STORAGE_FULL`). A successful
   fresh acquisition increments the epoch, binds worker,
   boot and connection, and applies the recovery requeueing below.
 
@@ -1678,13 +1678,15 @@ the holder interrupts a running turn, closes the query, and sends ReleaseLease
 with `REASON_RELEASED`. It reads SessionState on a RELEASE hint to know
 whether it should skip flushing a deleting session.
 
-The user transcript cap gates offers and input delivery. A holder checks
+The user storage quota gates offers and input delivery. It includes logical
+transcript bytes, original Library item sizes and active upload reservations. A holder checks
 TakeInputs again before reporting a later or autonomous turn. At the cap a
 session with pending work queues with `STORAGE_FULL`. TakeInputs returns
 `STORAGE_FULL` without taking inputs, including during a running turn.
 The holder stops taking inputs, reports the running turn's end if any,
 then closes the query and releases with `REASON_RELEASED`. The scheduler
-re-evaluates the user's queued sessions when deletion frees space.
+re-evaluates the user's queued sessions when a session or Library item is deleted
+or an upload reservation is released.
 
 #### Stopping a background task
 
@@ -2687,6 +2689,36 @@ running reports trigger StopSessionJobs on the reporting daemon. Ad hoc
 session IDs keep their usual job handling. Deleting a device marks its
 running jobs lost. Session removal also queues its Ledger Git ref and
 device snapshot for cleanup.
+
+#### Library
+
+`LibraryService` in [library.proto](../proto/circus/v1/library.proto) serves
+Library item metadata, one directory level of a folder snapshot, folder
+upload reservations and commits, and the per-user storage totals and
+session sizes. The same signed-in browser cookie and Origin rules apply to
+its Connect calls and to the streaming transfers in that protocol.
+
+Uploads use `PUT /v1/library/files?name=…` and
+`PUT /v1/library/uploads/<id>/files?path=…`. Both require Content-Length.
+The latter accepts exactly the declared size for that path. The download
+routes are `GET /v1/library/items/<id>`, `…/files?path=…` and `…/zip`.
+All download responses specify an attachment filename, octet-stream and
+nosniff. ZIP entries use their relative paths and the Store method.
+
+A folder upload expires after one idle hour, with a hard limit of 24
+hours from creation. An in-flight file PUT prevents idle expiry and
+renews the idle deadline when it starts and finishes. A commit attempt on
+an active upload also renews it. The initial idle deadline appears in
+`expires_at_unix_ms`. Downloads are
+limited to eight per user and 64 in all. Upload reads and download writes
+that stall for 60 seconds end the transfer.
+
+Library resource refusals include `google.rpc.ErrorInfo` with domain
+`circus` and reason `STORAGE_FULL`, `TOO_MANY_UPLOADS`, `TOO_MANY_ITEMS`,
+`DISK_FULL`, or `LEDGER_BUSY` for retryable server contention. The HTTP
+transfers use `Circus-Error-Reason` with 413 (`STORAGE_FULL` or
+`FILE_TOO_LARGE`), 429 (`TOO_MANY_UPLOADS` or `TOO_MANY_DOWNLOADS`),
+409 (`TOO_MANY_ITEMS`) or 507 (`DISK_FULL`).
 
 ## 8. Minimal implementation subset
 

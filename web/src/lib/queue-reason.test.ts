@@ -69,16 +69,16 @@ describe("queue reasons", () => {
     expect(queueReasonText("unspecified", "opus")).toBe("Waiting for a worker to pick this up")
   })
 
-  it("say when storage or the workers are full, in either language, with nothing to open", async () => {
+  it("say when storage or the workers are full, in either language; storage opens the Library", async () => {
     expect(queueReasonFromPayload({ queue_reason: "storage_full" })).toBe("storage_full")
     expect(queueReasonFromPayload({ queue_reason: "workers_full" })).toBe("workers_full")
-    expect(queueReasonText("storage_full")).toBe("Storage is full. Delete sessions you no longer need to continue.")
+    expect(queueReasonText("storage_full")).toBe("Storage is full. Delete files or sessions you no longer need to continue.")
     expect(queueReasonText("workers_full", "opus")).toBe("All workers are busy. It starts when a session finishes.")
-    expect(queueReasonFix("storage_full")).toBeNull()
+    expect(queueReasonFix("storage_full")).toBe("library")
     expect(queueReasonFix("workers_full")).toBeNull()
     await i18n.changeLanguage("zh-CN")
     try {
-      expect(queueReasonText("storage_full")).toBe("存储空间已满，删除不需要的会话后才能继续。")
+      expect(queueReasonText("storage_full")).toBe("存储空间已满，删除不需要的文件或会话后才能继续。")
       expect(queueReasonText("workers_full")).toBe("工作节点已满，有会话结束后开始。")
     } finally {
       await i18n.changeLanguage("en")

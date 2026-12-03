@@ -14,29 +14,32 @@ import (
 	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/controlplane"
 	"github.com/EricWvi/circus/internal/loopback"
+	"github.com/EricWvi/circus/internal/objstore"
 	"gopkg.in/yaml.v3"
 )
 
 // Config contains all server settings. Zero values select the server defaults.
 type Config struct {
-	Listen            string        `yaml:"listen"`
-	DB                string        `yaml:"db"`
-	ProviderKeyFile   string        `yaml:"provider_key_file"`
-	TLSCert           string        `yaml:"tls_cert"`
-	TLSKey            string        `yaml:"tls_key"`
-	BehindProxy       bool          `yaml:"behind_proxy"`
-	DevInsecure       bool          `yaml:"dev_insecure"`
-	PublicURL         string        `yaml:"public_url"`
-	ShutdownTimeout   time.Duration `yaml:"shutdown_timeout"`
-	TimerPollInterval time.Duration `yaml:"timer_poll_interval"`
-	MaxMessageBytes   int           `yaml:"max_message_bytes"`
-	DeviceGrace       time.Duration `yaml:"device_grace"`
-	HeartbeatInterval time.Duration `yaml:"heartbeat_interval"`
-	HeartbeatTimeout  time.Duration `yaml:"heartbeat_timeout"`
-	SendPoolBytes     int           `yaml:"send_pool_bytes"`
-	ReceivePoolBytes  int           `yaml:"receive_pool_bytes"`
-	WorkerConnections int           `yaml:"worker_connections"`
-	Debug             bool          `yaml:"debug"`
+	Listen                string          `yaml:"listen"`
+	DB                    string          `yaml:"db"`
+	Storage               objstore.Config `yaml:"storage"`
+	UserStorageQuotaBytes int64           `yaml:"user_storage_quota_bytes"`
+	ProviderKeyFile       string          `yaml:"provider_key_file"`
+	TLSCert               string          `yaml:"tls_cert"`
+	TLSKey                string          `yaml:"tls_key"`
+	BehindProxy           bool            `yaml:"behind_proxy"`
+	DevInsecure           bool            `yaml:"dev_insecure"`
+	PublicURL             string          `yaml:"public_url"`
+	ShutdownTimeout       time.Duration   `yaml:"shutdown_timeout"`
+	TimerPollInterval     time.Duration   `yaml:"timer_poll_interval"`
+	MaxMessageBytes       int             `yaml:"max_message_bytes"`
+	DeviceGrace           time.Duration   `yaml:"device_grace"`
+	HeartbeatInterval     time.Duration   `yaml:"heartbeat_interval"`
+	HeartbeatTimeout      time.Duration   `yaml:"heartbeat_timeout"`
+	SendPoolBytes         int             `yaml:"send_pool_bytes"`
+	ReceivePoolBytes      int             `yaml:"receive_pool_bytes"`
+	WorkerConnections     int             `yaml:"worker_connections"`
+	Debug                 bool            `yaml:"debug"`
 	// ReleaseCheck reads the latest circus release for Web machine
 	// updates; absent means on.
 	ReleaseCheck *bool            `yaml:"release_check"`
@@ -106,5 +109,6 @@ func (c Config) Server() controlplane.Config {
 		HeartbeatInterval: c.HeartbeatInterval, HeartbeatTimeout: c.HeartbeatTimeout,
 		SendPoolBytes: c.SendPoolBytes, ReceivePoolBytes: c.ReceivePoolBytes,
 		WorkerConnections: c.WorkerConnections, OIDC: c.OIDC,
+		Storage: c.Storage, UserStorageQuotaBytes: c.UserStorageQuotaBytes,
 	}
 }

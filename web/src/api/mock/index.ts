@@ -58,7 +58,9 @@ function save(state: MockState) {
  * whose dials fail (see `listen.ts` for the add dialog's words that make
  * them fail); `?mock=release` makes the server a release (v0.2.0)
  * instead of a development build, for the setup commands of the add
- * device dialog. The demo owner's machines show each state of a
+ * device dialog; `?mock=storagehigh` and `?mock=storagefull` fill the
+ * demo owner's storage past 80 % and past the quota (see `library.ts` for
+ * the Library and the words that make uploads fail). The demo owner's machines show each state of a
  * machine update (see `machine-updates.ts`): offered, running and failed.
  * Modes combine with commas (`?mock=reset,nooidc`); the query parameter is
  * removed afterwards. Sessions live in this tab's memory only. A message
@@ -104,6 +106,7 @@ export function startMockBackend(): MockBackend {
     updatesDemo: true,
     ...(modes.has("release") ? { serverVersion: "v0.2.0" } : {}),
     ...(modes.has("stress") ? { ledgers: stressLedgers(), largeSnapshotChange: true } : {}),
+    ...(modes.has("storagefull") ? { storageFill: "full" as const } : modes.has("storagehigh") ? { storageFill: "high" as const } : {}),
   })
 
   // Another tab changed the store: adopt its state so this tab's next write

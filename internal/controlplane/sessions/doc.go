@@ -243,7 +243,7 @@
 // The entry and session caps are enforced on append. The user cap gates
 // offers and TakeInputs. STORAGE_FULL during a turn defers the holder's
 // release until the turn ends, with further inputs left pending.
-// STORAGE_FULL keeps later work queued until transcript removal frees space.
+// STORAGE_FULL keeps later work queued until a removal frees space in the user storage quota.
 //
 // Deletion is recorded before the Web RPC returns. The bus ends watchers
 // and the scheduler nudges the holder to release. A pass started after

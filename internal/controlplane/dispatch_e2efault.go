@@ -40,6 +40,6 @@ func configureTestLimits(cfg *Config) {
 		if err != nil || n < 1 {
 			panic("invalid CIRCUS_E2E_USER_TRANSCRIPT_BYTES")
 		}
-		cfg.MaxUserTranscriptBytes = n
+		cfg.UserStorageQuotaBytes = n
 	}
 }

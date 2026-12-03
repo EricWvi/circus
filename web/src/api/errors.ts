@@ -79,3 +79,14 @@ export function errorMessage(error: unknown): string {
   if (isApiError(error, "resource_exhausted")) return i18n.t("errors.tooManyAttempts")
   return i18n.t("errors.generic")
 }
+
+/**
+ * The message the server sent with an error (a Connect error's raw
+ * message, or an HTTP endpoint's plain-text body, kept as the ApiError's
+ * cause), else the error's own message.
+ */
+export function serverMessage(error: unknown): string {
+  const cause = error instanceof Error ? (error.cause as { rawMessage?: unknown } | undefined) : undefined
+  if (typeof cause?.rawMessage === "string") return cause.rawMessage
+  return error instanceof Error ? error.message : ""
+}

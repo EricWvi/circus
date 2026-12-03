@@ -216,6 +216,6 @@ func Unsent(s *Service, id string) bool {
 // each provider report part is written or dropped.
 func SetReportHook(s *Service, fn func(done bool)) { s.reportHook.Store(&fn) }
 
-func RemoveDeleting(s *Service, ctx context.Context, expiredThrough int64) {
-	s.removeDeleting(ctx, expiredThrough)
+func RemoveDeleting(s *Service, ctx context.Context) {
+	s.removeDeleting(ctx)
 }

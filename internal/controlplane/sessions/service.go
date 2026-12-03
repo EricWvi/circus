@@ -113,9 +113,9 @@ type Config struct {
 	// single transcript entry may be at most M - 64 KiB, so it fits a page
 	// reply with its envelope.
 	MaxMessageBytes int
-	// MaxSessionTranscriptBytes and MaxUserTranscriptBytes are the
-	// transcript quotas; zero means the store defaults.
-	MaxSessionTranscriptBytes, MaxUserTranscriptBytes int64
+	// MaxSessionTranscriptBytes and UserStorageQuotaBytes bound one transcript
+	// and the user’s combined storage; zero means the store defaults.
+	MaxSessionTranscriptBytes, UserStorageQuotaBytes int64
 	// MaxViewBytes bounds a session's stored event payloads; zero means
 	// store.DefaultMaxViewBytes.
 	MaxViewBytes int64
@@ -238,7 +238,7 @@ var _ Waker = (*Service)(nil)
 // New validates cfg. It starts nothing.
 func New(cfg Config) (*Service, error) {
 	if cfg.Store == nil || cfg.Bus == nil || cfg.InstanceID == "" || len(cfg.InstanceID) > 64 || cfg.MaxMessageBytes < 0 ||
-		cfg.MaxSessionTranscriptBytes < 0 || cfg.MaxUserTranscriptBytes < 0 || cfg.MaxViewBytes < 0 {
+		cfg.MaxSessionTranscriptBytes < 0 || cfg.UserStorageQuotaBytes < 0 || cfg.MaxViewBytes < 0 {
 		return nil, errors.New("sessions: invalid configuration")
 	}
 	if cfg.Clock == nil {
@@ -263,11 +263,11 @@ func New(cfg Config) (*Service, error) {
 	if cfg.MaxSessionTranscriptBytes > 0 {
 		q.MaxSessionBytes = cfg.MaxSessionTranscriptBytes
 	}
-	if cfg.MaxUserTranscriptBytes == 0 {
-		cfg.MaxUserTranscriptBytes = store.DefaultMaxUserTranscriptBytes
+	if cfg.UserStorageQuotaBytes == 0 {
+		cfg.UserStorageQuotaBytes = store.DefaultUserStorageQuota
 	}
 	return &Service{
-		cfg: cfg, clk: cfg.Clock, log: cfg.Logger, quota: q, maxUserBytes: cfg.MaxUserTranscriptBytes,
+		cfg: cfg, clk: cfg.Clock, log: cfg.Logger, quota: q, maxUserBytes: cfg.UserStorageQuotaBytes,
 		dbg:          cfg.Logger.Enabled(context.Background(), slog.LevelDebug),
 		nonce:        uuid.NewString()[:8],
 		reads:        make(chan struct{}, ReadConcurrency),

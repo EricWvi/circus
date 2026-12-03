@@ -50,7 +50,7 @@ func TestDeletingWorkerReplies(t *testing.T) {
 }
 
 func TestTakeInputsAtUserTranscriptCap(t *testing.T) {
-	f := newFixture(t, func(c *sessions.Config) { c.MaxUserTranscriptBytes = 100 })
+	f := newFixture(t, func(c *sessions.Config) { c.UserStorageQuotaBytes = 100 })
 	c, events, epoch := held(t, f)
 	first := call(t, c, wc.TakeInputs("s1", epoch)).GetInputs().GetInputs()
 	if len(first) != 1 {
@@ -78,7 +78,21 @@ func TestTakeInputsAtUserTranscriptCap(t *testing.T) {
 
 func TestDeletingLeaseRevokedAtGraceDeadline(t *testing.T) {
 	logs := newCapture(slog.LevelWarn)
-	f := newFixture(t, withLogger(logs))
+	pause := &pauseDeletingLeaseLoss{cleared: make(chan struct{}), resume: make(chan struct{})}
+	f := newFixture(t, withLogger(logs), func(c *sessions.Config) {
+		pause.Store, c.Store = c.Store, pause
+		c.StopJobs = func(ctx context.Context, _, _ string) error {
+			// Let the removal's Wake commit lease loss before removal
+			// continues. The scheduler is still paused before revoking it.
+			select {
+			case <-pause.cleared:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	})
+	defer close(pause.resume)
 	sessions.DisableUpkeep(f.svc)
 	c, events, epoch := held(t, f)
 	at := ms(f)
@@ -104,15 +118,18 @@ func TestDeletingLeaseRevokedAtGraceDeadline(t *testing.T) {
 	if got := f.lease("s1").ExpiresAt; got != deadline {
 		t.Fatalf("reattached lease expires at %d, want %d", got, deadline)
 	}
-	cutoff := ms(f)
 	sessions.Expire(f.svc, t.Context())
 	f.clk.Advance(20 * time.Second)
-	sessions.RemoveDeleting(f.svc, t.Context(), cutoff)
+	sessions.RemoveDeleting(f.svc, t.Context())
+	select {
+	case <-pause.cleared:
+	default:
+		t.Fatal("scheduler did not clear the expired lease during removal")
+	}
 	if _, err := f.st.GetSessionIncludingDeleting(t.Context(), "s1", ms(f)); err != nil {
 		t.Fatalf("removal overtook lease revocation: %v", err)
 	}
-	_, _, err = f.st.ExtendLeasesAfterRestart(t.Context(), ms(f), deadline+60_000, nil, store.MaxPageSize)
-	must(t, err)
+	pause.resume <- struct{}{}
 	sessions.Expire(f.svc, t.Context())
 	for {
 		if revoked := next(t, events).GetLeaseRevoked(); revoked != nil {
@@ -123,8 +140,79 @@ func TestDeletingLeaseRevokedAtGraceDeadline(t *testing.T) {
 		}
 	}
 	sessions.Expire(f.svc, t.Context())
+	f.settle()
 	if records := logs.matching("revoking a deleting session lease after its grace period", "session_id", "s1"); len(records) != 1 {
 		t.Fatalf("got %d grace expiry warnings", len(records))
+	}
+	sessions.RemoveDeleting(f.svc, t.Context())
+	if _, err := f.st.GetSessionIncludingDeleting(t.Context(), "s1", ms(f)); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("session after revocation and removal: %v", err)
+	}
+}
+
+// pauseDeletingLeaseLoss holds the scheduler between committing a deleting
+// session's lease loss and notifying the worker.
+type pauseDeletingLeaseLoss struct {
+	store.Store
+	cleared chan struct{}
+	resume  chan struct{}
+}
+
+func (p *pauseDeletingLeaseLoss) SettleSession(ctx context.Context, id string, now int64) (store.SessionSettled, error) {
+	settled, err := p.Store.SettleSession(ctx, id, now)
+	if err == nil && settled.Loss != nil && settled.Session.Deleting {
+		close(p.cleared)
+		<-p.resume
+	}
+	return settled, err
+}
+
+func TestDeletionWaitsForStoredLeaseLoss(t *testing.T) {
+	resume := make(chan struct{})
+	f := newFixture(t, func(c *sessions.Config) {
+		c.Store = holdLeaseEvaluation{Store: c.Store, resume: resume}
+	})
+	defer close(resume)
+	sessions.DisableUpkeep(f.svc)
+	f.session("s1", -1)
+	ctx := t.Context()
+	at := ms(f)
+	deadline := at + store.DeletingLeaseGraceMs
+	// A lease persisted by a previous control plane has no local binding.
+	_, err := f.st.AcquireLease(ctx, store.LeaseRequest{SessionID: "s1", WorkerID: f.workers[0].Identity.ID,
+		BootID: "old-boot", ConnID: "old-conn", Now: at, ExpiresAt: deadline})
+	must(t, err)
+	must(t, f.st.MarkSessionDeleting(ctx, "s1", at))
+	f.clk.Advance(time.Duration(store.DeletingLeaseGraceMs) * time.Millisecond)
+	_, _, err = f.st.ExtendLeasesAfterRestart(ctx, ms(f), deadline+60_000, nil, store.MaxPageSize)
+	must(t, err)
+	if got := f.lease("s1").ExpiresAt; got != deadline {
+		t.Fatalf("restart extended the expired lease to %d, want %d", got, deadline)
+	}
+	sessions.RemoveDeleting(f.svc, ctx)
+	if _, err := f.st.GetSessionIncludingDeleting(ctx, "s1", ms(f)); err != nil {
+		t.Fatalf("removal overtook stored lease loss: %v", err)
+	}
+	sessions.Expire(f.svc, ctx)
+	sessions.RemoveDeleting(f.svc, ctx)
+	if _, err := f.st.GetSessionIncludingDeleting(ctx, "s1", ms(f)); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("session after expiry and removal: %v", err)
+	}
+}
+
+// holdLeaseEvaluation leaves the durable lease untouched by the Wake during
+// the deletion pass so the test controls when it is cleared.
+type holdLeaseEvaluation struct {
+	store.Store
+	resume <-chan struct{}
+}
+
+func (p holdLeaseEvaluation) SettleSession(ctx context.Context, id string, now int64) (store.SessionSettled, error) {
+	select {
+	case <-p.resume:
+		return p.Store.SettleSession(ctx, id, now)
+	case <-ctx.Done():
+		return store.SessionSettled{}, ctx.Err()
 	}
 }
 
@@ -158,7 +246,7 @@ func TestDeletionRemovesSessionWithOfflineDeviceJob(t *testing.T) {
 	f.clk.Advance(time.Duration(store.DeletedSessionRetentionMs+1) * time.Millisecond)
 	// The timer can skip its sweep while the previous pass is still
 	// finishing project cleanup. Run the retention pass synchronously.
-	sessions.RemoveDeleting(f.svc, ctx, ms(f))
+	sessions.RemoveDeleting(f.svc, ctx)
 	if _, err := f.st.DeletedSessionOwner(ctx, "offline"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("tombstone after retention: got error %v, want %v", err, store.ErrNotFound)
 	}

@@ -75,7 +75,7 @@ var (
 	errFenced          = errors.New("lease fenced")
 	errReleaseRequired = errors.New("session lease release required")
 	errDeleting        = fmt.Errorf("%w: session is deleting", errReleaseRequired)
-	errStorageFull     = fmt.Errorf("%w: user transcript storage is full", errReleaseRequired)
+	errStorageFull     = fmt.Errorf("%w: user storage quota is full", errReleaseRequired)
 	errBroken          = errors.New("session transcript broken")
 	errAbort           = errors.New("turn interrupted by user")
 	errNow             = errors.New("turn preempted by NOW input")

@@ -66,7 +66,7 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 	// the service's turn ends reach it through this variable.
 	var snapshots *ledgersnaps.Manager
 	svc, err = sessions.New(sessions.Config{Store: s.st, Bus: bus, InstanceID: s.instanceID, Clock: clk, Logger: s.logger,
-		StopJobs: r.StopSessionJobs, MaxSessionTranscriptBytes: c.MaxSessionTranscriptBytes, MaxUserTranscriptBytes: c.MaxUserTranscriptBytes,
+		StopJobs: r.StopSessionJobs, MaxSessionTranscriptBytes: c.MaxSessionTranscriptBytes, UserStorageQuotaBytes: c.UserStorageQuotaBytes,
 		SnapshotsRemoved: func() {
 			if snapshots != nil {
 				snapshots.RemoveSnapshots()

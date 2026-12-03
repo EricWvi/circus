@@ -201,8 +201,9 @@ These words in a message play what the session's storage does:
   its pending questions expire, the worker closes its CLI (running
   background tasks end with the reason `session_released`) and releases
   it, and the turn ends interrupted;
-- `storage full`: the message waits, queued as when the user's sessions
-  together reached the storage cap, until a session is deleted;
+- `storage full`: the message waits, queued as when the user's storage
+  (sessions and Library together) is full, until a session or a Library
+  item is deleted;
 - `workers full`: the message waits, queued as when every worker that may
   run the session is full, until another session's turn ends or a session
   is deleted.
@@ -261,6 +262,42 @@ decisions and to `palace#D1`. `palace` has two decisions and `toolbox` none.
 `?mock=stress` adds two decisions to `palace` for that page load: `Layout
 torture` (long words, inline code, headings, links, deep lists and quotes,
 footnotes) and `Large body` (about 250 KiB with some 25,000 references).
+
+### Mock Library
+
+The Library (`/library`) lives in the tab's memory too
+(`src/api/mock/library.ts`), rebuilt on every page load, and only in this
+tab. The demo owner starts with six files and two folders:
+`project-archive` holds 301 files in nested directories (`docs/design/diagrams`,
+`src/components/ui`, 150 icons under `assets/icons`, which page), and
+`design-mockups` six. The usage counts the items, the transcripts of the
+user's sessions (a size each session stands for, plus what it records here;
+the read-only one is at its 256 MiB cap) and the folder uploads not yet
+committed, against a 20 GiB quota. Uploads take fake time, about 6 MiB a
+second and at least two and a half seconds each, with progress as they go;
+the mock keeps sizes, not contents, so a download is a short text file.
+The mock refuses what the server refuses, naming the reason as the server
+does (an ErrorInfo over Connect, the `Circus-Error-Reason` header over HTTP):
+past the quota, a fifth upload request or a fifth open folder upload at
+once, the 10000th item, a name or path against the rules. A folder upload
+not committed expires 24 hours after it is created, or an hour after its
+last file upload; leaving the page (or signing out) aborts this tab's
+open ones at once. Words in a file's name (or in the last segment of a
+folder file's path) play a failure:
+
+- `fail`: the upload fails once part of the way through, with the server's
+  message; Retry then succeeds;
+- `busy`: refused as too many uploads at once, twice, so the client's own
+  retry is refused too; Retry then succeeds;
+- `diskfull`: refused as the server's disk being full, every time;
+- `overloaded`: refused once as the server being busy (503); Retry then
+  succeeds.
+
+`?mock=storagehigh` fills the demo owner's storage past 80 % and
+`?mock=storagefull` past the quota, each with a `vm-backups` folder of large
+files, for that page load. Over the quota, uploads are refused and every
+session's next turn waits as storage full until an item, an upload or a
+session is deleted and the usage is under the quota again.
 
 ## Running against the control plane
 

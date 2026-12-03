@@ -66,14 +66,22 @@ type ledgerSlots struct {
 }
 
 func (l *ledgerSlots) take(userID string) bool {
+	taken, _ := l.tryTake(userID)
+	return taken
+}
+
+func (l *ledgerSlots) tryTake(userID string) (taken, userFull bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.total == l.limit || l.byUser[userID] == l.perUser {
-		return false
+	if l.byUser[userID] == l.perUser {
+		return false, true
+	}
+	if l.total == l.limit {
+		return false, false
 	}
 	l.total++
 	l.byUser[userID]++
-	return true
+	return true, false
 }
 
 func (l *ledgerSlots) release(userID string) {
