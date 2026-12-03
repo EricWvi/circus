@@ -11,7 +11,8 @@ import { CREDENTIAL_GONE, removeRevoked, SERVICE_FLAG, type RunningCredential } 
 import { clearStop, recordStop, stopReason } from "./stop.js";
 import { createLogger } from "./log.js";
 import { SessionPool } from "./pool.js";
-import { CliProcesses, ensureStateDirectory, findExecGuard, stateDirectory } from "./process.js";
+import { Keepalives, sweepKeepalives } from "./runner/keepalive.js";
+import { CliProcesses, ensureStateDirectory, findExecGuard, spawnKeepalive, stateDirectory } from "./process.js";
 import { helloFeatures, Updater } from "./update.js";
 import { sdkVersion } from "./versions.js";
 
@@ -45,6 +46,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
   }
   const processes = new CliProcesses(dir, guard, log);
   processes.cleanupAll();
+  await sweepKeepalives(dir);
   // A crashed CLI's stderr tail is logged when its stderr ends: not later than the worker's exit.
   const flushExits = () => processes.flush();
   process.once("exit", flushExits);
@@ -72,7 +74,13 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
   const link = new WorkerLink(config.credential ? linkOptions : { ...config, ...linkOptions });
   const pool = new SessionPool({
     link, maxSessions: config.maxSessions, log, processes,
-    runner: { query, libraryLink: link, idleMs: config.idleMs, agentExecutable: (kind) => agents.executable(kind) },
+    runner: {
+      query, libraryLink: link, idleMs: config.idleMs, agentExecutable: (kind) => agents.executable(kind),
+      keepalives: new Keepalives(dir, query, (attemptDir, options) => {
+        if (!guard) throw new Error("keepalive requires circus internal exec-guard");
+        return spawnKeepalive(attemptDir, options, guard);
+      }),
+    },
     agentsWanted: (wanted) => agents.want(wanted),
     updateMachine: (update) => {
       if (service) updater.update(update);
@@ -94,8 +102,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
     stopping ??= (async () => {
       log.info("worker shutting down", { signal });
       const listenerClosed = listener?.close();
-      await agents.close();
-      await pool.shutdown(SHUTDOWN_MS);
+      await Promise.all([agents.close(), pool.shutdown(SHUTDOWN_MS)]);
       await link.close();
       await listenerClosed;
     })();
@@ -127,8 +134,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
     process.removeListener("SIGINT", onInt);
     await listener?.close();
     if (!stopping) {
-      await agents.close();
-      await pool.shutdown(SHUTDOWN_MS);
+      await Promise.all([agents.close(), pool.shutdown(SHUTDOWN_MS)]);
     }
     await link.close();
     processes.flush();

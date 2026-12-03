@@ -1065,7 +1065,11 @@ export function createMockBackend({
       setSessionsArchived: call(({ sessionIds, archived }: { sessionIds: string[]; archived: boolean }) => {
         checkSessionIds(sessionIds)
         const sessions = sessionIds.map(ownSession)
-        for (const s of sessions) setArchived(s, archived, now())
+        for (const s of sessions) {
+          const was = s.archivedAtUnixMs !== undefined
+          setArchived(s, archived, now())
+          if (archived && !was) runtime.archived(s)
+        }
       }),
       // The same id rules; all or nothing, in every state.
       setSessionsRead: call(({ sessionIds, read }: { sessionIds: string[]; read: boolean }) => {

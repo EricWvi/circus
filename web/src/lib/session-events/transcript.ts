@@ -7,6 +7,7 @@
 
 import type { RawSessionEvent, WorkspaceStatus } from "@/api/types"
 import { queueReasonFromPayload, type LiveQueueReason } from "@/lib/queue-reason"
+import { cacheStatusFromPayload, type LiveCache } from "@/lib/prompt-cache"
 import { workerDisconnectedAtFromPayload, type LiveWorkerLink } from "@/lib/worker-link"
 import { workspaceFromPayload, type LiveWorkspace } from "@/lib/workspace"
 import { ASK_USER_QUESTION, parseAnswers, parseQuestions } from "@/lib/questions"
@@ -43,6 +44,7 @@ import {
   type LiveContext,
 } from "./sdk-notices"
 import { apiRequestOf } from "./api-requests"
+import { keepaliveAttemptOf, type KeepaliveAttempt } from "./keepalives"
 import { isNarration } from "./narration"
 
 export interface Transcript {
@@ -76,6 +78,10 @@ export interface Transcript {
   readonly queue: LiveQueueReason | null
   /** The latest worker disconnect time the stream announced (live only); null before any. */
   readonly worker: LiveWorkerLink | null
+  /** The latest keepalive switch and cache the stream announced (KIND_CACHE, live only); null before any. */
+  readonly cache: LiveCache | null
+  /** The keepalive attempts recorded (KIND_KEEPALIVE), oldest first; developer mode shows them. */
+  readonly keepalives: readonly KeepaliveAttempt[]
   /**
    * The session's background Bash tasks, from their recorded starts and
    * ends and their live output (`bgtasks.ts`); their calls link to them
@@ -215,6 +221,8 @@ export const emptyTranscript: Transcript = {
   workspace: null,
   queue: null,
   worker: null,
+  cache: null,
+  keepalives: [],
   bgtasks: emptyBgTasks,
   context: null,
   activity: null,
@@ -460,6 +468,8 @@ class Builder {
   workspace: LiveWorkspace | null
   queue: LiveQueueReason | null
   worker: LiveWorkerLink | null
+  cache: LiveCache | null
+  keepalives: readonly KeepaliveAttempt[]
   bgtasks: BgTasks
   context: LiveContext | null
   activity: LiveActivity | null
@@ -500,6 +510,8 @@ class Builder {
     this.workspace = base.workspace
     this.queue = base.queue
     this.worker = base.worker
+    this.cache = base.cache
+    this.keepalives = base.keepalives
     this.bgtasks = base.bgtasks
     this.context = base.context
     this.activity = base.activity
@@ -517,6 +529,8 @@ class Builder {
       workspace: this.workspace,
       queue: this.queue,
       worker: this.worker,
+      cache: this.cache,
+      keepalives: this.keepalives,
       bgtasks: this.bgtasks,
       context: this.context,
       activity: this.activity,
@@ -753,6 +767,21 @@ class Builder {
         // Live only, like a queue reason: the latest one received counts.
         this.worker = { disconnectedAtUnixMs: workerDisconnectedAtFromPayload(p), receivedAtMs: raw.receivedAtMs ?? 0 }
         return
+      case "cache":
+        // Live only, like a queue reason: the latest one received counts.
+        this.cache = { status: cacheStatusFromPayload(p), receivedAtMs: raw.receivedAtMs ?? 0 }
+        return
+      case "keepalive": {
+        // Recorded only; after the view event recorded last, streamed ones aside.
+        if (raw.seq === 0) return
+        const { order } = this.internal
+        let after: string | null = null
+        for (let i = order.length - 1; i >= 0 && after === null; i--) {
+          if (!isStreaming(this.get(order[i])!)) after = order[i]
+        }
+        this.keepalives = [...this.keepalives, keepaliveAttemptOf(p, raw.seq, raw.tsUnixMs, after)]
+        return
+      }
       case "bgtask_started":
         this.bgtasks = taskStarted(this.bgtasks, p, raw.tsUnixMs)
         return this.linkTask(str(p.task_id))

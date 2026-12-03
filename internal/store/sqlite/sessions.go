@@ -64,12 +64,13 @@ const sessionCols = `session_id, user_id, claude_session_id, state, default_devi
 	(SELECT COUNT(*) FROM session_approvals a WHERE a.session_id = sessions.session_id
 		AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?1)),
 	COALESCE((SELECT l.provider_id FROM session_leases l WHERE l.session_id = sessions.session_id
-		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''), initial_model, initial_effort, archived_at, unarchived_at, storage_stage, transcript_pack, unread, read_seq`
+		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''), initial_model, initial_effort, archived_at, unarchived_at, storage_stage, transcript_pack, unread, read_seq, ` + cacheCols
 
 func scanSession(s scanner) (store.Session, error) {
 	var x store.Session
 	var state, outcome string
 	var truncated int64
+	c, a := &x.Cache, &x.Cache.Attempt
 	err := s.Scan(&x.ID, &x.UserID, &x.ClaudeSessionID, &state, &x.DefaultDeviceID, nullStr{&x.Model},
 		nullStr{&x.PermissionMode}, nullStr{&x.PinnedWorkerID}, &x.TurnCount, nullStr{&outcome}, &x.InterruptTurnNo, &x.PreviousTurnInterrupted, &x.TranscriptGapTurnNo,
 		&x.Usage.InputTokens, &x.Usage.OutputTokens, &x.Usage.CacheReadInputTokens,
@@ -77,7 +78,11 @@ func scanSession(s scanner) (store.Session, error) {
 		&x.TranscriptBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches,
 		&x.CreatedAt, &x.UpdatedAt, &x.Deleting, nullInt{&x.DeletionDeadline},
 		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.PinDerived, &x.Effort, &x.Agent, &x.WorkspaceBlocked, &x.PendingApprovalCount,
-		&x.LeaseProviderID, &x.InitialModel, &x.InitialEffort, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack, &x.Unread, &x.ReadSeq)
+		&x.LeaseProviderID, &x.InitialModel, &x.InitialEffort, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack, &x.Unread, &x.ReadSeq,
+		&x.Keepalive, &c.ExpiresAt, &c.TTL, &c.PrefixStable, &c.ContextTokens, &c.ProviderID, &c.State, &c.StopReason,
+		&c.NextAt, &c.Until, &c.OnAt, &c.TurnEndedAt, &c.CheckAt, &c.HadWorker, &c.Eager, &c.ReportedEpoch,
+		&a.ID, &a.Epoch, &a.ConnID, &a.At, &a.TTL, &a.ContextTokens, &a.Obsolete,
+		&c.StartedAt, &c.Model, &c.Attempts, &c.RetryAt, &a.Deadline, &a.CancelPending)
 	x.State = store.SessionState(state)
 	x.LastTurnOutcome = store.TurnOutcome(outcome)
 	x.ViewTruncated = truncated != 0
@@ -267,7 +272,7 @@ func (o *ops) SetSessionsArchived(ctx context.Context, webUserID string, session
 		return invalid("SetSessionsArchived needs a time")
 	}
 	return o.updateOwnedSessions(ctx, webUserID, sessionIDs, func(tx *ops, scope string, args []any) error {
-		update, condition := "archived_at = ?", "archived_at = 0"
+		update, condition := "archived_at = ?, "+clearKeepalive, "archived_at = 0"
 		if !archived {
 			update, condition = "archived_at = 0, unarchived_at = ?", "archived_at <> 0"
 		}
@@ -434,7 +439,7 @@ func (o *ops) MarkSessionDeleting(ctx context.Context, sessionID string, at int6
 		return invalid("MarkSessionDeleting needs a time")
 	}
 	return o.unit(ctx, func(tx *ops) error {
-		n, err := tx.exec(ctx, `UPDATE sessions SET deleting = 1, deletion_deadline = ?
+		n, err := tx.exec(ctx, `UPDATE sessions SET deleting = 1, deletion_deadline = ?, `+clearKeepalive+`
 			WHERE session_id = ? AND deleting = 0`, at+store.DeletingLeaseGraceMs, sessionID)
 		if err != nil {
 			return err
@@ -752,12 +757,12 @@ func (o *ops) pendingWork(ctx context.Context, sessionID string) (bool, error) {
 
 // Leases.
 
-const leaseCols = `session_id, epoch, holder_worker_id, holder_boot_id, holder_conn_id, acquired_at, expires_at, provider_id`
+const leaseCols = `session_id, epoch, holder_worker_id, holder_boot_id, holder_conn_id, acquired_at, expires_at, provider_id, keepalive_only`
 
 func scanLease(s scanner) (store.Lease, error) {
 	var l store.Lease
 	err := s.Scan(&l.SessionID, &l.Epoch, nullStr{&l.WorkerID}, nullStr{&l.BootID}, nullStr{&l.ConnID},
-		nullInt{&l.AcquiredAt}, nullInt{&l.ExpiresAt}, nullStr{&l.ProviderID})
+		nullInt{&l.AcquiredAt}, nullInt{&l.ExpiresAt}, nullStr{&l.ProviderID}, &l.KeepaliveOnly)
 	return l, mapErr(err)
 }
 
@@ -813,7 +818,7 @@ const inputInTranscript = `(EXISTS (SELECT 1 FROM transcript_entries t
 func (o *ops) loseLease(ctx context.Context, l store.Lease, now int64) (store.LeaseLoss, error) {
 	loss := store.LeaseLoss{Released: l}
 	if _, err := o.exec(ctx, `UPDATE session_leases SET holder_worker_id = NULL, holder_boot_id = NULL,
-		holder_conn_id = NULL, acquired_at = NULL, expires_at = NULL, provider_id = NULL, released_worker_id = ?, released_boot_id = ?
+		holder_conn_id = NULL, acquired_at = NULL, expires_at = NULL, provider_id = NULL, keepalive_only = 0, released_worker_id = ?, released_boot_id = ?
 		WHERE session_id = ?`, l.WorkerID, l.BootID, l.SessionID); err != nil {
 		return loss, err
 	}
@@ -864,8 +869,10 @@ func (o *ops) loseLease(ctx context.Context, l store.Lease, now int64) (store.Le
 		if work {
 			next = store.SessionQueued
 		}
-		if err := o.setState(ctx, l.SessionID, next, now); err != nil {
-			return loss, err
+		if !l.KeepaliveOnly || s.State != next {
+			if err := o.setState(ctx, l.SessionID, next, now); err != nil {
+				return loss, err
+			}
 		}
 	} else if _, err := o.exec(ctx, `UPDATE sessions SET updated_at = ? WHERE session_id = ?`, now, l.SessionID); err != nil {
 		return loss, err
@@ -936,15 +943,35 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 			}
 			return fmt.Errorf("%w: session %q", err, r.SessionID)
 		}
+		if own {
+			r.KeepaliveOnly = l.KeepaliveOnly
+		}
+		if !own && r.KeepaliveOnly && (!s.Keepalive || s.ArchivedAt != 0 || s.State != store.SessionIdle ||
+			s.Cache.State != store.CacheScheduled || s.Cache.Attempt.ID != "" || s.Cache.NextAt > r.Now ||
+			s.Cache.ExpiresAt <= r.Now || s.Cache.Until <= r.Now) {
+			return store.ErrLeaseHeld
+		}
+		if !own && r.KeepaliveOnly {
+			pending, err := tx.KeepaliveHasInputs(ctx, s.ID)
+			if err != nil {
+				return err
+			}
+			if pending {
+				return store.ErrLeaseHeld
+			}
+		}
 		if s.PinnedWorkerID != "" && s.PinnedWorkerID != r.WorkerID {
 			return fmt.Errorf("%w: session is pinned to another worker", store.ErrLeaseHeld)
 		}
 		if l.Live(r.Now) && !own {
 			return fmt.Errorf("%w: epoch %d", store.ErrLeaseHeld, l.Epoch)
 		}
-		provider, err := tx.gateProvider(ctx, s, r)
-		if err != nil {
-			return err
+		provider := l.ProviderID
+		if !own || !r.KeepaliveOnly {
+			provider, err = tx.gateProvider(ctx, s, r)
+			if err != nil {
+				return err
+			}
 		}
 		if l.WorkerID != "" {
 			loss, err := tx.loseLease(ctx, l, r.Now)
@@ -954,13 +981,16 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 			out.Loss = &loss
 		}
 		if _, err := tx.exec(ctx, `UPDATE session_leases SET epoch = epoch + 1, holder_worker_id = ?, holder_boot_id = ?,
-			holder_conn_id = ?, acquired_at = ?, expires_at = ?, provider_id = ? WHERE session_id = ?`,
-			r.WorkerID, r.BootID, r.ConnID, r.Now, r.ExpiresAt, provider, r.SessionID); err != nil {
+			holder_conn_id = ?, acquired_at = ?, expires_at = ?, provider_id = ?, keepalive_only = ?,
+            work_epoch = CASE WHEN ? THEN work_epoch ELSE epoch + 1 END WHERE session_id = ?`,
+			r.WorkerID, r.BootID, r.ConnID, r.Now, r.ExpiresAt, provider, r.KeepaliveOnly, r.KeepaliveOnly, r.SessionID); err != nil {
 			return err
 		}
-		if _, err := tx.exec(ctx, `UPDATE sessions SET state = CASE state WHEN 'queued' THEN 'idle' ELSE state END,
-			updated_at = ? WHERE session_id = ?`, r.Now, r.SessionID); err != nil {
-			return err
+		if !r.KeepaliveOnly {
+			if _, err := tx.exec(ctx, `UPDATE sessions SET state = CASE state WHEN 'queued' THEN 'idle' ELSE state END,
+                updated_at = ? WHERE session_id = ?`, r.Now, r.SessionID); err != nil {
+				return err
+			}
 		}
 		if out.Lease, err = tx.getLease(ctx, r.SessionID); err != nil {
 			return err
@@ -996,6 +1026,12 @@ func (o *ops) gateProvider(ctx context.Context, s store.Session, r store.LeaseRe
 	if err != nil {
 		return "", err
 	}
+	if r.KeepaliveOnly {
+		if s.Cache.ProviderID != id {
+			return "", store.ErrProviderUnavailable
+		}
+		return id, nil
+	}
 	if !p.Offers(s.Model) {
 		return "", fmt.Errorf("%w: provider %q", store.ErrModelNotOffered, id)
 	}
@@ -1003,7 +1039,7 @@ func (o *ops) gateProvider(ctx context.Context, s store.Session, r store.LeaseRe
 		return id, nil
 	}
 	held, err := o.count(ctx, `SELECT COUNT(*) FROM session_leases WHERE provider_id = ? AND holder_worker_id IS NOT NULL
-		AND expires_at > ? AND session_id <> ?`, id, r.Now, s.ID)
+		AND keepalive_only = 0 AND expires_at > ? AND session_id <> ?`, id, r.Now, s.ID)
 	if err != nil {
 		return "", err
 	}
@@ -1142,7 +1178,7 @@ func (o *ops) ReleaseLease(ctx context.Context, f store.Fence) (store.LeaseLoss,
 		var releasedWorker, releasedBoot string
 		if err := tx.q.QueryRow(ctx, `SELECT `+leaseCols+`, released_worker_id, released_boot_id FROM session_leases
 			WHERE session_id = ?`, f.SessionID).Scan(&l.SessionID, &l.Epoch, nullStr{&l.WorkerID}, nullStr{&l.BootID},
-			nullStr{&l.ConnID}, nullInt{&l.AcquiredAt}, nullInt{&l.ExpiresAt}, nullStr{&l.ProviderID}, nullStr{&releasedWorker}, nullStr{&releasedBoot}); err != nil {
+			nullStr{&l.ConnID}, nullInt{&l.AcquiredAt}, nullInt{&l.ExpiresAt}, nullStr{&l.ProviderID}, &l.KeepaliveOnly, nullStr{&releasedWorker}, nullStr{&releasedBoot}); err != nil {
 			return mapErr(err)
 		}
 		if l.WorkerID == "" && l.Epoch == f.Epoch && releasedWorker == f.WorkerID && releasedBoot == f.BootID {
@@ -1441,7 +1477,7 @@ func (o *ops) listIdleLeases(ctx context.Context, column, id string, now int64, 
 	rows, err := o.q.QueryContext(ctx, `SELECT l.session_id, l.epoch, l.holder_worker_id, l.holder_boot_id, l.holder_conn_id,
 		l.acquired_at, l.expires_at, l.provider_id, s.last_activity_at
 		FROM session_leases l JOIN sessions s ON s.session_id = l.session_id
-		WHERE `+column+` = ?1 AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?2 AND s.state = 'idle'
+		WHERE `+column+` = ?1 AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?2 AND l.keepalive_only = 0 AND s.state = 'idle'
 		AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id = l.session_id
 			AND (i.state = 'taken' OR (i.state = 'pending' AND i.deferred = 0)))
 		AND NOT EXISTS (SELECT 1 FROM session_approvals a WHERE a.session_id = l.session_id AND a.state = 'pending' AND a.kind = 'tool' AND a.expires_at > ?2)

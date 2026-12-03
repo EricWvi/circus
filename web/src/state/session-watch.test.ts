@@ -357,6 +357,27 @@ describe("the session watch", () => {
       expect(watch.get().transcript.worker).toEqual({ disconnectedAtUnixMs: 0, receivedAtMs: arrived + 1_000 })
     })
 
+    it("publishes each cache report alone, stamped with when it arrived, and counts it among the live arrivals", async () => {
+      const s = server()
+      const { watch } = start(s)
+      const cache = (state: string) =>
+        event(0, "cache", { keepalive: true, expires_at_unix_ms: "1763719190000", ttl: "1h", keepalive_state: state })
+      s.streams[0].send(keepalive)
+      await tick()
+      const published: string[] = []
+      const stop = watch.subscribe(() => published.push(watch.get().transcript.cache?.status.cache?.keepaliveState ?? ""))
+      s.streams[0].send(cache("scheduled"))
+      await tick()
+      const arrived = Date.now()
+      await vi.advanceTimersByTimeAsync(1_000)
+      s.streams[0].send(cache("running"))
+      await tick()
+      expect(published).toEqual(["scheduled", "running"])
+      expect(watch.get().transcript.cache?.receivedAtMs).toBe(arrived + 1_000)
+      expect(watch.liveArrivals()).toContain(arrived + 1_000)
+      stop()
+    })
+
     it("keeps the live values when the stream opens again, and asks for the session's read then", async () => {
       const s = server()
       const onReopen = vi.fn()

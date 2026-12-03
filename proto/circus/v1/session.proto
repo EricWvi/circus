@@ -228,6 +228,88 @@ message Session {
   // message, the first message after it, when the session page opens.
   // Sessions that existed before this field start read up to their last seq.
   uint64 read_seq = 22;
+  // The user's prompt-cache keepalive switch for this session
+  // (UpdateSession.keepalive). Off by default; archiving the session clears
+  // it.
+  bool keepalive = 23;
+  // The main thread's prompt cache as its worker last reported it, and the
+  // keepalive's state. Unset until a worker has reported the cache.
+  SessionCache cache = 24;
+}
+
+// SessionCache is what the control plane knows of a session's main-thread
+// prompt cache (subagents are never kept alive).
+//
+// Keepalive. While Session.keepalive is on, the cached prefix is stable
+// (WorkerUplink ReportCache.prefix_stable) and the cache has not expired,
+// the control plane has a worker re-read the prefix in a fork of the
+// session shortly before it expires: when 10 minutes are left on the 1-hour
+// tier, 2 minutes on the 5-minute tier. One attempt is one fork process
+// sending one request; it fails after 3 minutes (1-hour tier) or 45 seconds
+// (5-minute tier) and is retried while time is left, at least 30 seconds
+// (1-hour tier) or 10 seconds (5-minute tier) after a failed one and at
+// most 3 times per expiry, never two at once for a session. A successful attempt starts the cache's lifetime again. A
+// session with no running turn, or one waiting for an approval or an
+// answer, is kept alive; a running turn refreshes the cache itself.
+// Keepalive stops (STOPPED with a reason) at keepalive_until_unix_ms, when
+// the prefix no longer matches, when an attempt cannot be made in time, or
+// when no worker can run the session's provider; a real turn starts it
+// again (and a new limit), as does switching it off and on. A keepalive is
+// not activity: it does not mark the session unread, does not change
+// last_activity_at_unix_ms, idle release, auto-archive or cold storage,
+// and adds nothing to the conversation.
+message SessionCache {
+  // When the cached prefix expires: the start of the main thread's last
+  // request, or of the last successful keepalive, plus the TTL. 0 when
+  // unknown.
+  int64 expires_at_unix_ms = 1;
+  CacheTtl ttl = 2;
+  KeepaliveState keepalive_state = 3;
+  // With STOPPED.
+  KeepaliveStopReason stop_reason = 4;
+  // With SCHEDULED: when the next attempt starts; with RUNNING: when the
+  // running one started.
+  int64 next_keepalive_at_unix_ms = 5;
+  // While the switch is on: when keepalive ends (LIMIT): 20 hours on the
+  // 1-hour tier, 2 hours on the 5-minute tier, after the later of the last
+  // real turn's end and the switch being turned on.
+  int64 keepalive_until_unix_ms = 6;
+  // ReportCache.prefix_stable of the last report: with WAITING, false means
+  // waiting for the first resume, true that the cache had expired.
+  bool prefix_stable = 7;
+}
+
+enum CacheTtl {
+  // Unknown; treated as the 5-minute tier.
+  CACHE_TTL_UNSPECIFIED = 0;
+  CACHE_TTL_5M = 1;
+  CACHE_TTL_1H = 2;
+}
+
+enum KeepaliveState {
+  // The switch is off.
+  KEEPALIVE_STATE_UNSPECIFIED = 0;
+  // On, but waiting for a real turn: the prefix is not stable yet (the
+  // session has not been resumed once and its first reply did not start
+  // with thinking), or the cache had already expired.
+  KEEPALIVE_STATE_WAITING = 1;
+  KEEPALIVE_STATE_SCHEDULED = 2;
+  KEEPALIVE_STATE_RUNNING = 3;
+  KEEPALIVE_STATE_STOPPED = 4;
+}
+
+enum KeepaliveStopReason {
+  KEEPALIVE_STOP_REASON_UNSPECIFIED = 0;
+  // keepalive_until_unix_ms passed.
+  KEEPALIVE_STOP_REASON_LIMIT = 1;
+  // A fork read much less than the session's context, or wrote much of
+  // it: the cached prefix no longer matches; more attempts would pay full
+  // writes.
+  KEEPALIVE_STOP_REASON_PREFIX_CHANGED = 2;
+  // No attempt succeeded before the cache expired.
+  KEEPALIVE_STOP_REASON_MISSED = 3;
+  // No connected worker could run the session's provider in time.
+  KEEPALIVE_STOP_REASON_PROVIDER_UNAVAILABLE = 4;
 }
 
 // QueueReason says why a queued session cannot be leased now.
@@ -391,6 +473,22 @@ message SessionEvent {
     // SDK shape, skip what they do not know, and never rely on one CLI
     // version's details (which models fall back to which, wording).
     KIND_SDK_NOTICE = 25;
+    // Recorded by the control plane only, durable: one keepalive attempt
+    // ended. Never counts as activity or unread. payload_json:
+    // {"outcome":"ok"|"prefix_changed"|"failed"|"missed"|"canceled",
+    // "ttl":"5m"|"1h","input_tokens","cache_read_tokens",
+    // "cache_creation_tokens","context_tokens","duration_ms","message"};
+    // token counts are those of the fork's request (absent when it made
+    // none). Clients show these in developer mode.
+    KIND_KEEPALIVE = 26;
+    // Recorded by the control plane only, always ephemeral (seq 0):
+    // Session.keepalive or Session.cache changed. payload_json:
+    // {"keepalive":bool,"expires_at_unix_ms","ttl","keepalive_state",
+    // "stop_reason","next_keepalive_at_unix_ms","keepalive_until_unix_ms",
+    // "prefix_stable":bool}
+    // with int64 values as strings and the enum values' lower-case names
+    // without prefix (for example "5m", "scheduled", "prefix_changed").
+    KIND_CACHE = 27;
   }
   Kind kind = 3;
   // Opaque SDK message JSON; durable view payloads over 256 KiB are truncated.
@@ -490,6 +588,11 @@ message UpdateSessionRequest {
   optional string title = 2;
   reserved 3, 4, 5;
   reserved "provider_id", "model", "effort";
+  // Session.keepalive. Turning it on inside the keepalive window (and with
+  // a stable prefix) starts an attempt at once; on an expired cache it
+  // waits for the next real turn. FAILED_PRECONDITION for an archived
+  // session.
+  optional bool keepalive = 6;
   // The model and effort change with SendMessage.
 }
 

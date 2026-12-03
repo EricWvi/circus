@@ -24,8 +24,10 @@ type hints struct {
 	// bgtaskStop: Nudge BGTASK_STOP; served between turns (stopBgTasks).
 	bgtaskStop bool
 	// release: a ReleaseIdle for the held epoch arrived.
-	release   bool
-	interrupt uint64
+	release         bool
+	interrupt       uint64
+	keepalive       *pb.WorkerEvent_Keepalive
+	keepaliveCancel *pb.WorkerEvent_KeepaliveCancel
 }
 
 // A session goroutine owns the turn and transcript state. The worker mutex
@@ -37,15 +39,17 @@ type session struct {
 	cancel context.CancelCauseFunc
 	wake   chan struct{}
 
-	epoch   uint64
-	pending hints
-	offered bool
+	epoch                     uint64
+	pending                   hints
+	offered, offeredKeepalive bool
+	keepaliveOnly, promoting  bool
 	// releaseAsked: the hints just handled include a ReleaseIdle; serve
 	// releases the lease if the session is idle on that pass.
 	releaseAsked bool
 
 	deleting, releaseBlocked                bool
 	released                                bool
+	providerID                              string
 	turnRunning, storageFull                bool
 	sdkID, model, effort, device, cwd, root string
 	parent                                  string
@@ -143,11 +147,15 @@ func (s *session) run() error {
 	if s.w.opts.Acquired != nil {
 		s.w.opts.Acquired(s.id, lease.GetEpoch())
 	}
-	if err = releaseForState(lease.GetState()); err == nil {
-		err = s.launch()
+	runCLI := true
+	err = releaseForState(lease.GetState())
+	if err == nil && s.keepaliveOnly {
+		runCLI, err = s.serveKeepaliveOnly()
 	}
-	if err == nil {
-		err = s.serve(lease)
+	if err == nil && runCLI {
+		if err = s.launch(); err == nil {
+			err = s.serve(lease)
+		}
 	}
 	if errors.Is(err, errProvider) {
 		// No CLI starts without its provider: the session queues again.
@@ -185,6 +193,7 @@ func (s *session) launch() error {
 		return fmt.Errorf("launch env %s: unexpected reply", s.id)
 	}
 	if err == nil {
+		s.providerID = r.GetLaunchEnv().GetProviderId()
 		s.reportModels(r.GetLaunchEnv())
 	}
 	return err
@@ -369,6 +378,11 @@ func (s *session) serviceHints(t *turn) error {
 	s.pending = hints{}
 	s.w.mu.Unlock()
 	s.interrupt = max(s.interrupt, h.interrupt)
+	if h.keepalive != nil {
+		if err := s.answerKeepalive(h.keepalive, h.cancelKeepalive(h.keepalive) || h.inputs || h.jobs || h.releaseRequired || h.deleting); err != nil {
+			return err
+		}
+	}
 	if h.deleting {
 		return errDeleting
 	}
@@ -696,6 +710,9 @@ func (s *session) finishTurn(t *turn, workErr error) error {
 		if err != nil {
 			return err
 		}
+	}
+	if err := s.reportCache(t); err != nil {
+		return err
 	}
 	req := wc.Ended(s.id, s.epoch, s.localSeq, outcome, persisted)
 	report := req.GetReportTurn()

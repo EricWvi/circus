@@ -623,6 +623,24 @@ included; idle streams get a keepalive every 25 s (an ephemeral event of
 kind `KIND_UNSPECIFIED`). A stream ends after about an hour (±10 %), and within 30 s of
 its browser session being signed out or expiring. At most 32 streams per
 Web user and 256 in all.
+
+**Prompt-cache keepalive.** The composer shows the main thread's cache
+expiry whenever the worker has reported it. Enable **Keep the cache alive**
+in the cache details for an individual session. The switch starts off and
+archiving clears it. If the prefix is unstable or the cache already expired,
+keepalive waits for another turn. A session with a stable prefix can be kept
+alive while idle or waiting for an approval or an answer.
+
+Keepalive refreshes the cache before expiry with a short, separate model
+request under the same provider. The five-minute tier tries with two minutes
+remaining and runs for up to two hours after the last turn ended or the
+switch was enabled, whichever is later. The one-hour tier tries with ten
+minutes remaining and runs for up to twenty hours. A mismatch or missed
+refresh stops the attempts and the composer shows the reason. A new turn
+or switching off and back on resets the time limit. Failed attempts back off,
+with up to three attempts per cache lifetime. Keepalive requests can
+incur cache-read token charges. They appear in developer mode and leave
+conversation history, unread status and session activity unchanged.
 A user can have up to 10,000 sessions, including idle and archived sessions.
 See `docs/wire.md` section 7, "User-side API".
 

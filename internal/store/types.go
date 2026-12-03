@@ -965,8 +965,10 @@ type Session struct {
 	LocationIndex   uint32 // resolved project location at creation
 	Title           string
 	// LastActivityAt is the maximum of creation, stored durable event times
-	// (excluding workspace and ledger events), and accepted user input times. It never decreases.
+	// (excluding workspace, ledger and keepalive events), and accepted user input times. It never decreases.
 	LastActivityAt int64
+	Keepalive      bool
+	Cache          SessionCache
 	ArchivedAt     int64 // Unix milliseconds, zero while unarchived.
 	UnarchivedAt   int64 // Unix milliseconds of the last unarchive, zero if never.
 	Unread         bool
@@ -1112,13 +1114,14 @@ type SessionSettled struct {
 // Lease is a session's lease row. WorkerID, BootID, ConnID, AcquiredAt and
 // ExpiresAt are empty when nobody holds it; Epoch stays.
 type Lease struct {
-	SessionID  string
-	Epoch      int64
-	WorkerID   string
-	BootID     string
-	ConnID     string // the connection the lease is bound to
-	AcquiredAt int64
-	ExpiresAt  int64
+	KeepaliveOnly bool
+	SessionID     string
+	Epoch         int64
+	WorkerID      string
+	BootID        string
+	ConnID        string // the connection the lease is bound to
+	AcquiredAt    int64
+	ExpiresAt     int64
 	// ProviderID is the provider the lease was acquired under (the
 	// worker's provider for the session's agent then), empty when the
 	// lease has no holder.
@@ -1163,12 +1166,13 @@ type RestartCursor struct {
 
 // LeaseRequest asks AcquireLease for a session's lease.
 type LeaseRequest struct {
-	SessionID string
-	WorkerID  string
-	BootID    string
-	ConnID    string
-	Now       int64
-	ExpiresAt int64 // > Now
+	KeepaliveOnly bool
+	SessionID     string
+	WorkerID      string
+	BootID        string
+	ConnID        string
+	Now           int64
+	ExpiresAt     int64 // > Now
 	// Fresh: the worker holds no local state for the session, so even its
 	// own lease is taken anew with the next epoch.
 	Fresh bool
@@ -1728,8 +1732,10 @@ const (
 // session's queue reason and its lease holder's disconnect. A worker batch
 // with either is dropped as invalid like any other control-plane kind.
 const (
-	EventKindQueue  = "QUEUE"
-	EventKindWorker = "WORKER"
+	EventKindQueue     = "QUEUE"
+	EventKindWorker    = "WORKER"
+	EventKindCache     = "CACHE"
+	EventKindKeepalive = "KEEPALIVE"
 )
 
 // ControlPlaneOnlyKind reports whether only the control plane records events
@@ -1738,7 +1744,7 @@ func ControlPlaneOnlyKind(kind string) bool {
 	switch kind {
 	case EventKindTranscriptGapAccepted, EventKindTurnInterrupted, EventKindTurnStopped,
 		EventKindInputAccepted, EventKindApprovalPending, EventKindApprovalResolved, EventKindSessionState, EventKindWorkspace, EventKindLedger,
-		EventKindQueue, EventKindWorker:
+		EventKindQueue, EventKindWorker, EventKindCache, EventKindKeepalive:
 		return true
 	}
 	return false
@@ -1752,7 +1758,7 @@ const EventKindBgTaskOutput = "BGTASK_OUTPUT"
 // EphemeralOnlyKind reports kinds a worker may publish only as ephemeral
 // events: a worker batch storing one is dropped as invalid.
 func EphemeralOnlyKind(kind string) bool {
-	return kind == EventKindBgTaskOutput
+	return kind == EventKindBgTaskOutput || kind == EventKindCache
 }
 
 // EventPublish marks events a worker publishes: the fence of its

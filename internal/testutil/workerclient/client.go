@@ -565,6 +565,10 @@ func Op(session string, epoch uint64, op any) *circusv1.SessionRequest {
 		r.Op = &circusv1.SessionRequest_ConsumeGrant{ConsumeGrant: v}
 	case *circusv1.TranscriptRepaired:
 		r.Op = &circusv1.SessionRequest_TranscriptRepaired{TranscriptRepaired: v}
+	case *circusv1.ReportCache:
+		r.Op = &circusv1.SessionRequest_ReportCache{ReportCache: v}
+	case *circusv1.ReportKeepalive:
+		r.Op = &circusv1.SessionRequest_ReportKeepalive{ReportKeepalive: v}
 	case *circusv1.ReportTurn:
 		r.Op = &circusv1.SessionRequest_ReportTurn{ReportTurn: v}
 	default:

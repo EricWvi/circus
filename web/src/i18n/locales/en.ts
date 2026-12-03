@@ -951,6 +951,30 @@ export const en = {
       uncachedInput: "Uncached input",
       totalInput: "All input",
     },
+    // A keepalive attempt's line in developer mode.
+    keepaliveAttempt: {
+      label: "keepalive",
+      outcome: {
+        ok: "ok",
+        prefix_changed: "prefix changed",
+        failed: "failed",
+        missed: "missed",
+        canceled: "canceled",
+        unknown: "unknown outcome",
+      },
+      noRequest: "no request",
+      seconds: "{{seconds}}s",
+      outcomeLabel: "Outcome",
+      ttl: "Cache lifetime",
+      ttlValue: {
+        "5m": "5 minutes",
+        "1h": "1 hour",
+        unspecified: "Unknown",
+      },
+      context: "Session context",
+      duration: "Duration",
+      recorded: "Recorded",
+    },
     messageActions: {
       label: "Message actions",
       copy: "Copy",
@@ -997,6 +1021,45 @@ export const en = {
       // The model the CLI runs differs from the one it was last switched to.
       runningOther: "Running {{actual}}; {{selected}} was selected",
       usage: "Account usage",
+      // Right of the ring: the minutes until the prompt cache expires.
+      countdown: "{{minutes}}m",
+      countdownUnderMinute: "<1m",
+      // The ring's label with the countdown's.
+      ringAndCache: "{{ring}}, {{cache}}",
+      cacheLeft: "prompt cache expires in {{minutes}} min",
+      cacheLeftUnderMinute: "prompt cache expires in under a minute",
+      cacheExpired: "prompt cache expired",
+      cache: {
+        title: "Prompt cache",
+        expires: "Expires at {{time}}",
+        expired: "Expired at {{time}}",
+        ttl: {
+          "5m": "5-minute lifetime",
+          "1h": "1-hour lifetime",
+          unspecified: "lifetime unknown, counted as 5 minutes",
+        },
+      },
+      keepalive: {
+        label: "Keep the cache alive",
+        hint: "Shortly before the cache expires, a worker reads it once more, so the next message doesn't pay to write it again.",
+        archived: "Archived sessions are not kept alive",
+        scheduled: "Next keepalive at {{time}}",
+        scheduledUntimed: "Next keepalive scheduled",
+        running: "Keeping the cache alive since {{time}}",
+        runningUntimed: "Keeping the cache alive now",
+        waitingFirstResume: "Starts after the first resume",
+        waitingNextTurn: "Starts after the next turn",
+        stopped: {
+          limit: "Stopped: the keepalive reached its time limit.",
+          prefix_changed: "Stopped: the cached prefix changed.",
+          missed: "Stopped: no keepalive succeeded before the cache expired.",
+          provider_unavailable: "Stopped: no worker could run the session's provider in time.",
+          unspecified: "Stopped.",
+        },
+        restart: "The next turn starts it again, as does turning it off and on.",
+        until: "Ends at {{time}} at the latest",
+        failed: "Couldn't change the keepalive: {{message}}",
+      },
     },
     // The running turn's activity line, from the CLI's live notices.
     activity: {

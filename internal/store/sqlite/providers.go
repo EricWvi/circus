@@ -16,7 +16,7 @@ import (
 const providerQuery = `SELECT p.id, p.user_id, p.name, p.kind, p.credential, p.base_url, p.scheme, p.fable_model, p.opus_model,
 	p.sonnet_model, p.haiku_model, p.max_sessions, p.secrets, p.key_last4, p.env_names, p.env_last4, p.created_at, p.updated_at,
 	p.usage, p.resolved_models, p.resolved_at,
-	(SELECT COUNT(*) FROM session_leases l WHERE l.provider_id = p.id AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1)
+	(SELECT COUNT(*) FROM session_leases l WHERE l.provider_id = p.id AND l.holder_worker_id IS NOT NULL AND l.keepalive_only = 0 AND l.expires_at > ?1)
 	FROM providers p WHERE p.user_id = ?2`
 
 func scanProvider(s scanner) (store.Provider, error) {
@@ -135,7 +135,7 @@ func (o *ops) CountProviderLeases(ctx context.Context, providerID string, now in
 	if now == 0 {
 		return 0, invalid("CountProviderLeases needs a time")
 	}
-	return o.count(ctx, `SELECT COUNT(*) FROM session_leases WHERE provider_id = ? AND holder_worker_id IS NOT NULL AND expires_at > ?`,
+	return o.count(ctx, `SELECT COUNT(*) FROM session_leases WHERE provider_id = ? AND holder_worker_id IS NOT NULL AND keepalive_only = 0 AND expires_at > ?`,
 		providerID, now)
 }
 

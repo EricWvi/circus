@@ -33,6 +33,9 @@ import {
 
 import { createConnectionController, retryDelayMs, type Connection, type NextAttempt } from "./connection"
 
+/** Live values the view weighs against reads of the session by when they arrived. */
+const weighedLive: ReadonlySet<SessionEventKind> = new Set<SessionEventKind>(["queue", "worker", "cache"])
+
 export interface SessionWatchState {
   transcript: Transcript
   connection: Connection
@@ -194,6 +197,7 @@ export function createSessionWatch({
       transcript.workspace === state.transcript.workspace &&
       transcript.queue === state.transcript.queue &&
       transcript.worker === state.transcript.worker &&
+      transcript.cache === state.transcript.cache &&
       transcript.bgtasks === state.transcript.bgtasks &&
       transcript.context === state.transcript.context &&
       transcript.activity === state.transcript.activity
@@ -246,9 +250,10 @@ export function createSessionWatch({
     // In the background, text and thinking streaming live are left out:
     // the durable events bring them.
     if (!shown && event.seq === 0 && event.kind === "assistant") return
-    // Queue reasons and worker disconnect times are weighed against reads
-    // of the session by when they arrived (see `SessionDetails.readSentAtMs`).
-    pending.push(event.kind === "queue" || event.kind === "worker" ? { ...event, receivedAtMs: now } : event)
+    // Queue reasons, worker disconnect times and the cache are weighed
+    // against reads of the session by when they arrived (see
+    // `SessionDetails.readSentAtMs`).
+    pending.push(weighedLive.has(event.kind) ? { ...event, receivedAtMs: now } : event)
     flushTimer ??= setTimeout(flush, 0)
   }
 
@@ -393,7 +398,7 @@ export function createSessionWatch({
     serverOffsetMs: () => serverOffset,
     liveArrivals: () => {
       const out: number[] = []
-      for (const live of [transcript.queue, transcript.worker]) if (live) out.push(live.receivedAtMs)
+      for (const live of [transcript.queue, transcript.worker, transcript.cache]) if (live) out.push(live.receivedAtMs)
       for (const e of pending) if (e.receivedAtMs !== undefined) out.push(e.receivedAtMs)
       return out
     },

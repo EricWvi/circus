@@ -1,6 +1,9 @@
 import { createClient, type Transport } from "@connectrpc/connect"
 import {
   ApprovalKind as ProtoApprovalKind,
+  CacheTtl as ProtoCacheTtl,
+  KeepaliveState as ProtoKeepaliveState,
+  KeepaliveStopReason as ProtoKeepaliveStopReason,
   InputPriority as ProtoInputPriority,
   QueueReason as ProtoQueueReason,
   SessionEvent_Kind,
@@ -9,16 +12,21 @@ import {
   TurnOutcome as ProtoTurnOutcome,
   type Session as ProtoSession,
   type SessionApproval as ProtoApproval,
+  type SessionCache as ProtoSessionCache,
   type SessionEvent as ProtoEvent,
 } from "@circus/proto/circus/v1/session_pb"
 
 import type {
   ApprovalKind,
+  CacheTtl,
+  KeepaliveState,
+  KeepaliveStopReason,
   ListSessionsRequest,
   QueueReason,
   RawSessionEvent,
   SessionDetails,
   SessionEventKind,
+  SessionCache,
   SessionPage,
   SessionService,
   SessionSummary,
@@ -61,6 +69,41 @@ const queueReasons: Record<ProtoQueueReason, QueueReason> = {
   [ProtoQueueReason.STORAGE_FULL]: "storage_full",
   [ProtoQueueReason.WORKERS_FULL]: "workers_full",
   [ProtoQueueReason.RESTORING]: "restoring",
+}
+
+const cacheTtls: Record<ProtoCacheTtl, CacheTtl> = {
+  [ProtoCacheTtl.CACHE_TTL_UNSPECIFIED]: "unspecified",
+  [ProtoCacheTtl.CACHE_TTL_5M]: "5m",
+  [ProtoCacheTtl.CACHE_TTL_1H]: "1h",
+}
+
+const keepaliveStates: Record<ProtoKeepaliveState, KeepaliveState> = {
+  [ProtoKeepaliveState.UNSPECIFIED]: "unspecified",
+  [ProtoKeepaliveState.WAITING]: "waiting",
+  [ProtoKeepaliveState.SCHEDULED]: "scheduled",
+  [ProtoKeepaliveState.RUNNING]: "running",
+  [ProtoKeepaliveState.STOPPED]: "stopped",
+}
+
+const stopReasons: Record<ProtoKeepaliveStopReason, KeepaliveStopReason> = {
+  [ProtoKeepaliveStopReason.UNSPECIFIED]: "unspecified",
+  [ProtoKeepaliveStopReason.LIMIT]: "limit",
+  [ProtoKeepaliveStopReason.PREFIX_CHANGED]: "prefix_changed",
+  [ProtoKeepaliveStopReason.MISSED]: "missed",
+  [ProtoKeepaliveStopReason.PROVIDER_UNAVAILABLE]: "provider_unavailable",
+}
+
+/** Values this client doesn't know read as unspecified. */
+function toCache(cache: ProtoSessionCache): SessionCache {
+  return {
+    expiresAtUnixMs: Number(cache.expiresAtUnixMs),
+    ttl: cacheTtls[cache.ttl] ?? "unspecified",
+    keepaliveState: keepaliveStates[cache.keepaliveState] ?? "unspecified",
+    stopReason: stopReasons[cache.stopReason] ?? "unspecified",
+    nextKeepaliveAtUnixMs: Number(cache.nextKeepaliveAtUnixMs),
+    keepaliveUntilUnixMs: Number(cache.keepaliveUntilUnixMs),
+    prefixStable: cache.prefixStable,
+  }
 }
 
 /** The proto kind names, lower case without `KIND_`; a newer kind reads as unspecified. */
@@ -112,6 +155,8 @@ export function toDetails(session: ProtoSession | undefined, rpc: string): Sessi
     agent: agentKindOf(session.config.agent) ?? DEFAULT_AGENT,
     model: session.config.model,
     effort: sessionEffort(session.config.effort),
+    keepalive: session.keepalive,
+    cache: session.cache ? toCache(session.cache) : null,
   }
 }
 
@@ -231,6 +276,7 @@ export function createConnectSessions(transport: Transport): SessionService {
           await client.updateSession({
             sessionId: req.sessionId,
             title: req.title,
+            keepalive: req.keepalive,
           }),
           "UpdateSession",
         ),

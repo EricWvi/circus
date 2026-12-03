@@ -266,6 +266,43 @@ play what only the SDK's notices tell (`KIND_SDK_NOTICE`):
 - `declined`: refused without a model to switch to: an error row and the
   CLI's synthetic error (hidden).
 
+With each context report the mock also keeps the main thread's prompt
+cache as the control plane does (`src/api/mock/keepalive.ts`): it expires
+an hour after the report (the session's `Session.cache`, announced live
+as `KIND_CACHE`), and the composer counts the minutes down right of the
+ring, except while an attempt is scheduled or running. The ring's card
+has the keepalive switch (`UpdateSession` with `keepalive`, refused for an
+archived session; archiving clears it, announced live). With it on, an
+attempt starts 10 minutes before the expiry (2 on the 5-minute tier), at
+once inside that window, runs four seconds, is recorded as
+`KIND_KEEPALIVE` (developer mode lists it with the API requests, never as
+activity or unread) and starts the cache's lifetime again. A failed
+attempt is tried again 30 seconds later (10 on the 5-minute tier), at
+most three times per expiry and only while one can still time out before
+it; then the keepalive stops as missed. On an expired
+cache it waits for the next turn, and before the session's second turn
+(the mock's stand-in for "resumed once": the prefix isn't stable yet) for
+the first resume. Keepalive ends 20 hours (2 on the 5-minute tier) after
+the later of the last turn and the switch, and a turn starts a stopped one
+again. These words in a message play the cache:
+
+- `5m cache`: the session's CLI asks for the 5-minute tier from that reply
+  on, so its attempt comes 3 minutes after the reply;
+- `prefix changed`: the session's next attempt reads much less than its
+  context, so the keepalive stops (`prefix_changed`);
+- `keepalive fails`: the session's next three attempts fail, so the
+  keepalive retries twice and then stops (`missed`).
+
+`?mock=cache` adds sessions to circus whose cache and keepalive are in
+each state, for that page load, each named after what it shows: the
+minutes counting down (51 minutes on the 1-hour tier, 4 on the 5-minute
+one, under a minute, which expires as you watch), expired, and with the
+switch on: scheduled, running (it ends a few seconds after the session
+opens), waiting for the first resume, waiting for the next turn, and
+stopped for each reason (its limit, a changed prefix, missed, the
+provider unavailable). Those kept alive have recorded attempts with each
+outcome.
+
 A session started in a project's default location (an empty path) waits
 for that folder on its device (`src/api/mock/workspaces.ts`, in this tab's
 memory like the sessions): it is pending, preparing a second later, and

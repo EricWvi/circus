@@ -155,7 +155,8 @@ func (s *Service) listSession(sess store.Session) *circusv1.Session {
 		ViewTruncated: sess.ViewTruncated, PinnedWorkerId: sess.PinnedWorkerID, ProjectId: sess.ProjectID,
 		Title: sess.Title, LastActivityAtUnixMs: sess.LastActivityAt, PendingApprovalCount: sess.PendingApprovalCount,
 		ArchivedAtUnixMs: sess.ArchivedAt,
-		Unread:           sess.Unread, ReadSeq: uint64(sess.ReadSeq),
+		Keepalive:        sess.Keepalive, Cache: sessions.ProtoCache(sess.Cache),
+		Unread: sess.Unread, ReadSeq: uint64(sess.ReadSeq),
 		WorkerDisconnectedAtUnixMs: s.scheduler.WorkerDisconnectedAt(sess.ID),
 		LeaseProviderId:            sess.LeaseProviderID,
 	}
@@ -743,8 +744,16 @@ func (s *Service) SetSessionsArchived(ctx context.Context, req *connect.Request[
 	if err := sessionBatchArg(ids); err != nil {
 		return nil, err
 	}
-	if err := s.st.SetSessionsArchived(ctx, u.ID, ids, req.Msg.GetArchived(), s.now().UnixMilli()); err != nil {
+	at := s.now().UnixMilli()
+	archive := func(ctx context.Context, tx store.Ops) error {
+		return tx.SetSessionsArchived(ctx, u.ID, ids, req.Msg.GetArchived(), at)
+	}
+	err = sessions.ArchiveWithCacheEvents(ctx, s.st, s.bus, ids, at, archive)
+	if err != nil {
 		return nil, s.sessionError(ctx, "set sessions archived", err)
+	}
+	if s.wakeKeepalive != nil {
+		s.wakeKeepalive()
 	}
 	return connect.NewResponse(&circusv1.SetSessionsArchivedResponse{}), nil
 }
@@ -792,32 +801,51 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 	if err := sessionIDArg(m.GetSessionId()); err != nil {
 		return nil, err
 	}
-	if m.Title == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("set the title"))
+	if m.Title == nil && m.Keepalive == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("set the title or keepalive"))
 	}
-	title, problem := checkTitle(m.GetTitle())
-	if problem != "" {
-		return nil, invalidField("title", problem)
+	var title string
+	if m.Title != nil {
+		var problem string
+		title, problem = checkTitle(m.GetTitle())
+		if problem != "" {
+			return nil, invalidField("title", problem)
+		}
 	}
 	var out *circusv1.Session
+	var before, after store.Session
+	now := s.scheduler.Now().UnixMilli()
 	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		if _, err := ownSession(ctx, tx, u, m.GetSessionId(), s.now().UnixMilli()); err != nil {
-			return err
-		}
-		if err := tx.SetSessionTitle(ctx, m.GetSessionId(), title); err != nil {
-			return err
-		}
-		// Read back with the lease (lease_provider_id) judged on the
-		// scheduler's clock, as GetSession does.
-		sess, err := tx.GetSession(ctx, m.GetSessionId(), s.scheduler.Now().UnixMilli())
+		var err error
+		before, err = ownSession(ctx, tx, u, m.GetSessionId(), now)
 		if err != nil {
 			return err
 		}
-		out, err = s.fullSession(ctx, tx, sess)
+		after = before
+		if m.Keepalive != nil {
+			if before.ArchivedAt != 0 {
+				return connect.NewError(connect.CodeFailedPrecondition, errors.New("the session is archived"))
+			}
+			after, err = s.keepaliveTiming.SetKeepalive(ctx, tx, before, m.GetKeepalive(), now)
+			if err != nil {
+				return err
+			}
+		}
+		if m.Title != nil {
+			if err := tx.SetSessionTitle(ctx, m.GetSessionId(), title); err != nil {
+				return err
+			}
+			after.Title = title
+		}
+		out, err = s.fullSession(ctx, tx, after)
 		return err
 	})
 	if err != nil {
 		return nil, s.sessionError(ctx, "update session", err)
+	}
+	sessions.PublishCache(s.bus, before, after, now)
+	if m.Keepalive != nil && s.wakeKeepalive != nil {
+		s.wakeKeepalive()
 	}
 	return connect.NewResponse(out), nil
 }
@@ -1134,6 +1162,9 @@ func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circus
 func (s *Service) sessionDeleting(id string) {
 	s.bus.Deleted(id)
 	s.waker.Wake(id, circusv1.WorkerEvent_Nudge_REASON_RELEASE)
+	if s.wakeKeepalive != nil {
+		s.wakeKeepalive()
+	}
 }
 
 func (s *Service) RecoverSession(ctx context.Context, req *connect.Request[circusv1.RecoverSessionRequest]) (*connect.Response[circusv1.RecoverSessionResponse], error) {

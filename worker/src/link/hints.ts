@@ -5,6 +5,11 @@ import {
 import { ProtocolError } from "../wire/codec.js";
 
 export const MAX_HINTS = 256;
+
+const receipts = new WeakMap<WorkerEvent, number>();
+export function receivedAt(message: WorkerEvent): number {
+  return receipts.get(message) ?? performance.now();
+}
 export const validSessionId = (id: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(id);
 /** UpdateMachine.update_id: 1-128 bytes of [A-Za-z0-9_-]. */
 export const validUpdateId = (id: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(id);
@@ -32,6 +37,9 @@ export class HintQueue {
     if (event.case === undefined || !validSessionId(event.value.sessionId)) {
       throw new ProtocolError("invalid worker event");
     }
+    if ((event.case === "keepalive" || event.case === "keepaliveCancel") && !validSessionId(event.value.attemptId)) {
+      throw new ProtocolError("invalid Keepalive attempt id");
+    }
     const id = event.value.sessionId;
     // A Nudge means the session has work: a ReleaseIdle not yet consumed
     // is dropped, and one arriving while a Nudge waits is ignored.
@@ -39,8 +47,11 @@ export class HintQueue {
     if (event.case === "releaseIdle" && this.#events.has(`nudge/${id}`)) return;
     const key = event.case === "leaseRevoked"
       ? `${event.case}/${id}/${event.value.epoch}`
-      : `${event.case}/${id}`;
-    const previous = this.#events.get(key)?.event;
+      : event.case === "keepalive" || event.case === "keepaliveCancel"
+        ? `${event.case}/${id}/${event.value.epoch}/${event.value.attemptId}` : `${event.case}/${id}`;
+    const queued = this.#events.get(key);
+    if (event.case === "keepalive") receipts.set(message, receivedAt(queued ?? message));
+    const previous = queued?.event;
     if (!previous && this.#events.size >= MAX_HINTS) throw new Error("worker hint queue full");
     if (event.case === "nudge") {
       const earlier = previous?.case === "nudge" ? previous.value : undefined;

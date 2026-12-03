@@ -2,7 +2,10 @@ import { BinaryWriter, WireType } from "@bufbuild/protobuf/wire"
 import { Code, ConnectError, createRouterTransport, type ServiceImpl } from "@connectrpc/connect"
 import {
   ApprovalKind,
+  CacheTtl,
   InputPriority,
+  KeepaliveState,
+  KeepaliveStopReason,
   QueueReason,
   SessionEvent_Kind,
   SessionService,
@@ -78,6 +81,43 @@ describe("the Connect session client", () => {
       archivedAtUnixMs: 7_000,
       unread: true,
       readSeq: 41,
+      keepalive: false,
+      cache: null,
+    })
+  })
+
+  it("maps the keepalive switch and the cache, values it doesn't know as unspecified", async () => {
+    const cache = {
+      expiresAtUnixMs: 9_000n,
+      ttl: CacheTtl.CACHE_TTL_1H,
+      keepaliveState: KeepaliveState.STOPPED,
+      stopReason: KeepaliveStopReason.PROVIDER_UNAVAILABLE,
+      nextKeepaliveAtUnixMs: 8_000n,
+      keepaliveUntilUnixMs: 99_000n,
+      prefixStable: true,
+    }
+    let read = { ...protoSession, keepalive: true, cache, config: { defaultDevice: "box", cwds: [] } }
+    const client = sessions({ getSession: () => read })
+    expect(await client.getSession({ sessionId: "s1" })).toMatchObject({
+      keepalive: true,
+      cache: {
+        expiresAtUnixMs: 9_000,
+        ttl: "1h",
+        keepaliveState: "stopped",
+        stopReason: "provider_unavailable",
+        nextKeepaliveAtUnixMs: 8_000,
+        keepaliveUntilUnixMs: 99_000,
+        prefixStable: true,
+      },
+    })
+    read = {
+      ...read,
+      cache: { ...cache, ttl: 9 as CacheTtl, keepaliveState: 9 as KeepaliveState, stopReason: 9 as KeepaliveStopReason },
+    }
+    expect((await client.getSession({ sessionId: "s1" })).cache).toMatchObject({
+      ttl: "unspecified",
+      keepaliveState: "unspecified",
+      stopReason: "unspecified",
     })
   })
 
@@ -482,9 +522,11 @@ describe("the Connect session client", () => {
 
   it("renames a session, and reads a full view", async () => {
     let title = ""
+    let keepalive: boolean | undefined
     const client = sessions({
       updateSession: (req) => {
         title = req.title ?? ""
+        keepalive = req.keepalive
         return { ...protoSession, title: req.title, viewTruncated: true, config: { defaultDevice: "box", cwds: [] } }
       },
     })
@@ -493,7 +535,23 @@ describe("the Connect session client", () => {
       viewTruncated: true,
       cwd: "",
     })
-    expect(title).toBe("Renamed")
+    expect([title, keepalive]).toEqual(["Renamed", undefined])
+  })
+
+  it("turns the keepalive on and off, leaving the title as it is", async () => {
+    const sent: [string | undefined, boolean | undefined][] = []
+    const client = sessions({
+      updateSession: (req) => {
+        sent.push([req.title, req.keepalive])
+        return { ...protoSession, keepalive: req.keepalive ?? false, config: { defaultDevice: "box", cwds: [] } }
+      },
+    })
+    expect(await client.updateSession({ sessionId: "s1", keepalive: true })).toMatchObject({ keepalive: true })
+    expect(await client.updateSession({ sessionId: "s1", keepalive: false })).toMatchObject({ keepalive: false })
+    expect(sent).toEqual([
+      [undefined, true],
+      [undefined, false],
+    ])
   })
 
   it("maps a session's workspace, and retries it", async () => {

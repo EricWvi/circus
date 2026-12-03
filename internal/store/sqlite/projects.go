@@ -447,7 +447,7 @@ func (o *ops) MarkProjectDeleting(ctx context.Context, userID, projectID string,
 		if n == 0 {
 			return store.ErrNotFound
 		}
-		if _, err := tx.exec(ctx, `UPDATE sessions SET deleting = 1, deletion_deadline = ?
+		if _, err := tx.exec(ctx, `UPDATE sessions SET deleting = 1, deletion_deadline = ?, `+clearKeepalive+`
 			WHERE project_id = ? AND deleting = 0`, at+store.DeletingLeaseGraceMs, projectID); err != nil {
 			return err
 		}

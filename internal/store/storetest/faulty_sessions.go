@@ -300,3 +300,17 @@ func (o *faultyOps) TranscriptRepaired(ctx context.Context, f store.Fence) (v st
 func (o *faultyOps) SetSessionsRead(ctx context.Context, webUserID string, sessionIDs []string, read bool) error {
 	return o.write(ctx, func(x store.Ops) error { return x.SetSessionsRead(ctx, webUserID, sessionIDs, read) })
 }
+
+func (o *faultyOps) SaveSessionCache(ctx context.Context, id string, enabled bool, cache store.SessionCache) error {
+	return o.write(ctx, func(x store.Ops) error { return x.SaveSessionCache(ctx, id, enabled, cache) })
+}
+
+func (o *faultyOps) ListDueKeepalives(ctx context.Context, now int64, after store.KeepaliveCursor, limit int) (v []store.KeepaliveCursor, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.ListDueKeepalives(ctx, now, after, limit); return err })
+	return
+}
+
+func (o *faultyOps) KeepaliveHasInputs(ctx context.Context, id string) (v bool, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.KeepaliveHasInputs(ctx, id); return err })
+	return
+}

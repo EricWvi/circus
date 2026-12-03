@@ -16,7 +16,7 @@
 // before frame I/O and object/allocator/GC overhead. Frame bookkeeping is
 // capped at 65,536 TCP chunks, 64 WebSocket fragments and 16 pending pongs.
 //
-// State also includes 64 held leases, 256 coalesced hints, 64 listeners and
+// State also includes 64 regular and 64 keepalive-only leases, 256 coalesced hints, 64 readiness listeners and
 // one pending hint read. Request objects and delivered replies are owned by
 // callers. A transcript reply can be M on the wire (up to 2*M of strings),
 // so the runner needs its own budget for concurrent reads and writes.
@@ -44,6 +44,9 @@ export type { SessionReply, WorkerEvent };
 export type SessionOp = Exclude<SessionRequest["op"], { case: undefined }>;
 export type ResumeOutcome = SessionReply_Resumed_Outcome;
 export type LibraryOp = Exclude<LibraryRequest["op"], { case: undefined }>;
+
+const RESUME_BATCH = 64;
+export const MAX_KEEPALIVE_LEASES = RESUME_BATCH;
 
 /** A snapshot of the ready link. Transfers cannot resume on another connection. */
 export interface LibraryConnection {
@@ -123,6 +126,8 @@ const success = {
   consumeGrant: "grant",
   transcriptRepaired: "ok",
   getLaunchEnv: "launchEnv",
+  reportCache: "ok",
+  reportKeepalive: "ok",
 } as const satisfies Record<SessionOp["case"], SessionReply["result"]["case"]>;
 
 interface Operation {
@@ -476,8 +481,10 @@ export class WorkerLink {
   #opts: WorkerOptions;
   #dial?: DialOptions;
   #held = new Map<string, bigint>();
+  #keepaliveHeld = new Set<string>();
   #hints = new HintQueue();
   #listeners = new Set<(outcomes: ResumeOutcome[]) => void>();
+  #disconnectListeners = new Set<() => void>();
   #current?: Connection;
   #active?: Connection;
   #libraryReady = new Set<() => void>();
@@ -551,6 +558,11 @@ export class WorkerLink {
     }
     if (!this.#stop.signal.aborted) this.#listeners.add(listener);
     return () => { this.#listeners.delete(listener); };
+  }
+
+  onDisconnect(listener: () => void): () => void {
+    if (!this.#stop.signal.aborted) this.#disconnectListeners.add(listener);
+    return () => { this.#disconnectListeners.delete(listener); };
   }
 
   // Callers must pass a signal that bounds admission and reply time.
@@ -653,16 +665,28 @@ export class WorkerLink {
     return connection.report(report);
   }
 
-  setHeld(sessionId: string, epoch: bigint | null): void {
+  setHeld(sessionId: string, epoch: bigint | null, keepaliveOnly = false): void {
     if (!validSessionId(sessionId) || (epoch !== null && (epoch <= 0n || epoch > MAX_UINT64))) {
       throw new RangeError("invalid held session ID or epoch");
     }
     if (this.#stop.signal.aborted) return;
     if (epoch === null) {
       this.#held.delete(sessionId);
+      this.#keepaliveHeld.delete(sessionId);
       return;
     }
-    if (this.#held.size >= 64 && !this.#held.has(sessionId)) throw new RangeError("too many held leases");
+    if (keepaliveOnly) {
+      if (this.#keepaliveHeld.size >= MAX_KEEPALIVE_LEASES && !this.#keepaliveHeld.has(sessionId)) {
+        throw new RangeError("too many keepalive-only leases");
+      }
+      this.#keepaliveHeld.add(sessionId);
+    } else {
+      const alreadyRegular = this.#held.has(sessionId) && !this.#keepaliveHeld.has(sessionId);
+      if (this.#held.size - this.#keepaliveHeld.size >= RESUME_BATCH && !alreadyRegular) {
+        throw new RangeError("too many held leases");
+      }
+      this.#keepaliveHeld.delete(sessionId);
+    }
     this.#held.set(sessionId, epoch);
   }
 
@@ -685,7 +709,9 @@ export class WorkerLink {
     this.#stop.abort();
     this.#hints.close();
     this.#listeners.clear();
+    this.#disconnectListeners.clear();
     this.#held.clear();
+    this.#keepaliveHeld.clear();
     if (error !== undefined) this.#closed.reject(error);
     else this.#closed.resolve();
   }
@@ -703,7 +729,7 @@ export class WorkerLink {
           for (const wake of this.#libraryReady) wake();
           readyAt = performance.now();
           for (const outcome of resumed) {
-            if (!outcome.ok) this.#held.delete(outcome.sessionId);
+            if (!outcome.ok) this.setHeld(outcome.sessionId, null);
           }
           for (const listener of [...this.#listeners]) {
             if (this.#stop.signal.aborted) break;
@@ -726,6 +752,15 @@ export class WorkerLink {
       this.#active = undefined;
       this.#current = undefined;
       this.#hints.reset();
+      if (readyAt !== undefined) {
+        for (const listener of this.#disconnectListeners) {
+          try {
+            listener();
+          } catch (error) {
+            this.#opts.log.error("worker disconnect listener failed", { error: String(error).slice(0, 1024) });
+          }
+        }
+      }
     }
   }
 
@@ -770,28 +805,35 @@ export class WorkerLink {
     // processed Attach, since both messages are barriers handled inline.
     for (;;) {
       const leases = [...this.#held].map(([sessionId, epoch]) => ({ sessionId, epoch }));
-      const reply = await connection.request({
-        case: "resumeLeases", value: create(ResumeLeasesSchema, { leases }),
-      }, "resumed", signal);
-      if (reply.result.case === "rejected") {
-        const { code } = reply.result.value;
-        throw new Error(`worker ResumeLeases rejected (code ${SessionReply_Rejected_Code[code] ?? code})`);
-      }
-      if (reply.result.case !== "resumed" || reply.result.value.leases.length !== leases.length) {
-        throw new ProtocolError("worker lease resumption failed");
-      }
-      const expected = new Map(leases.map(({ sessionId, epoch }) => [sessionId, epoch]));
-      for (const outcome of reply.result.value.leases) {
-        const { sessionId, epoch, ok } = outcome;
-        const requested = expected.get(sessionId);
-        if (requested === undefined || (ok && epoch !== requested)) {
-          throw new ProtocolError("invalid lease resumption outcome");
+      const outcomes: ResumeOutcome[] = [];
+      // Keepalive-only leases have their own allowance. Each wire request
+      // still carries at most 64 leases.
+      for (let start = 0; start < Math.max(1, leases.length); start += RESUME_BATCH) {
+        const batch = leases.slice(start, start + RESUME_BATCH);
+        const reply = await connection.request({
+          case: "resumeLeases", value: create(ResumeLeasesSchema, { leases: batch }),
+        }, "resumed", signal);
+        if (reply.result.case === "rejected") {
+          const { code } = reply.result.value;
+          throw new Error(`worker ResumeLeases rejected (code ${SessionReply_Rejected_Code[code] ?? code})`);
         }
-        expected.delete(sessionId);
+        if (reply.result.case !== "resumed" || reply.result.value.leases.length !== batch.length) {
+          throw new ProtocolError("worker lease resumption failed");
+        }
+        const expected = new Map(batch.map(({ sessionId, epoch }) => [sessionId, epoch]));
+        for (const outcome of reply.result.value.leases) {
+          const { sessionId, epoch, ok } = outcome;
+          const requested = expected.get(sessionId);
+          if (requested === undefined || (ok && epoch !== requested)) {
+            throw new ProtocolError("invalid lease resumption outcome");
+          }
+          expected.delete(sessionId);
+        }
+        outcomes.push(...reply.result.value.leases);
       }
       if (this.#held.size === leases.length &&
         leases.every(({ sessionId, epoch }) => this.#held.get(sessionId) === epoch)) {
-        return reply.result.value.leases;
+        return outcomes;
       }
     }
   }

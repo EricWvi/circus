@@ -88,8 +88,14 @@ func isAbort(err error) bool { return errors.Is(err, errAbort) || errors.Is(err,
 
 // Options configures a fake worker. Zero durations select the defaults.
 type Options struct {
-	Name       string
-	Credential credfile.File
+	CacheTTL         pb.CacheTtl                // Defaults to the five-minute tier.
+	KeepaliveOutcome pb.ReportKeepalive_Outcome // Defaults to OK.
+	KeepaliveDelay   time.Duration              // Defaults to an immediate reply.
+	// KeepaliveStarted, when set, observes attempts before their reply.
+	// It must not block.
+	KeepaliveStarted func(*pb.WorkerEvent_Keepalive)
+	Name             string
+	Credential       credfile.File
 	// CredentialPath is required in listen mode. Listener can supply a
 	// prebound socket for a listen-mode fixture.
 	CredentialPath string
@@ -470,6 +476,20 @@ func (w *worker) hint(l *connection, event *pb.WorkerEvent) {
 		}
 		return
 	}
+	if cancel := event.GetKeepaliveCancel(); cancel != nil {
+		if s := w.sessions[cancel.GetSessionId()]; s != nil && (s.epoch == 0 || s.epoch == cancel.GetEpoch()) {
+			s.pending.keepaliveCancel = cancel
+			s.signal()
+		}
+		return
+	}
+	if a := event.GetKeepalive(); a != nil {
+		if s := w.sessions[a.GetSessionId()]; s != nil && (s.epoch == 0 || s.epoch == a.GetEpoch()) {
+			s.pending.keepalive = a
+			s.signal()
+		}
+		return
+	}
 	n := event.GetNudge()
 	id := n.GetSessionId()
 	offer := event.GetOffer()
@@ -484,8 +504,8 @@ func (w *worker) hint(l *connection, event *pb.WorkerEvent) {
 	}
 	s := w.sessions[id]
 	if s == nil {
-		if len(w.sessions) < int(w.opts.MaxSessions) {
-			w.startSession(id)
+		if offer.GetKeepalive() || w.hasSessionSlot() {
+			w.startSession(id, offer.GetKeepalive())
 		} else if offer != nil {
 			w.offers[id] = true
 		}
@@ -493,7 +513,7 @@ func (w *worker) hint(l *connection, event *pb.WorkerEvent) {
 	}
 	// A new offer can arrive before Release or Fenced reaches the actor.
 	if offer != nil && (s.epoch != 0 || s.ctx.Err() != nil) {
-		s.offered = true
+		s.offered, s.offeredKeepalive = true, offer.GetKeepalive()
 	}
 	if s.epoch == 0 || n == nil {
 		return
@@ -514,12 +534,23 @@ func (w *worker) hint(l *connection, event *pb.WorkerEvent) {
 	s.signal()
 }
 
-func (w *worker) startSession(id string) {
+// hasSessionSlot is called with the worker mutex held.
+func (w *worker) hasSessionSlot() bool {
+	count := 0
+	for _, s := range w.sessions {
+		if !s.keepaliveOnly || s.promoting {
+			count++
+		}
+	}
+	return count < int(w.opts.MaxSessions)
+}
+
+func (w *worker) startSession(id string, keepalive bool) {
 	delete(w.offers, id)
 	ctx, cancel := context.WithCancelCause(context.WithoutCancel(w.ctx))
 	s := &session{
 		w: w, id: id, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1),
-		seen: make(map[string]bool), silent: make(map[string]string),
+		seen: make(map[string]bool), silent: make(map[string]string), keepaliveOnly: keepalive,
 	}
 	w.sessions[id] = s
 	w.wg.Go(func() {
@@ -534,13 +565,18 @@ func (w *worker) startSession(id string) {
 		if w.link == nil || w.ctx.Err() != nil {
 			return
 		}
-		if s.offered {
-			w.startSession(id)
+		if s.offered && (s.offeredKeepalive || w.hasSessionSlot()) {
+			w.startSession(id, s.offeredKeepalive)
 			return
 		}
-		for id := range w.offers {
-			w.startSession(id)
-			break
+		if s.offered {
+			w.offers[id] = true
+		}
+		if w.hasSessionSlot() {
+			for id := range w.offers {
+				w.startSession(id, false)
+				break
+			}
 		}
 	})
 }

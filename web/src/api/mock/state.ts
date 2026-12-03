@@ -18,6 +18,7 @@ import {
   queueDemoSessions,
   sessions as seedSessionList,
   unreadDemoSessions,
+  cacheDemoSessions,
   workerDemoSessions,
   type SeedSession,
 } from "@/mock/data"
@@ -565,6 +566,14 @@ export function addWorkerDemo(state: MockState, now: number = Date.now()) {
 /** Adds an unread session whose unread part is taller than a screen (`?mock=unread`). */
 export function addUnreadDemo(state: MockState, now: number = Date.now()) {
   state.sessions.push(...seedSessions(state, now, unreadDemoSessions))
+}
+
+/**
+ * Adds sessions whose prompt cache and keepalive are in each state the
+ * composer and its card show (`?mock=cache`).
+ */
+export function addCacheDemo(state: MockState, now: number = Date.now()) {
+  state.sessions.push(...seedSessions(state, now, cacheDemoSessions))
 }
 
 /** Adds more sessions to circus than the sidebar shows for a project (`?mock=many`). */

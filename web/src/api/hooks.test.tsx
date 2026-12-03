@@ -10,6 +10,8 @@ import {
   answeredReport,
   setSessionsRead,
   useCreateSession,
+  useSession,
+  useSetSessionKeepalive,
   useSetWorkerAgent,
   useSetSessionsArchived,
   useSetWorkerGrant,
@@ -67,6 +69,48 @@ describe("session reads carry when their request was sent", () => {
     const cached = r.queryClient.getQueryData<SessionDetails>(queryKeys.session(sid))
     expect(sent).toHaveLength(1)
     expect(cached?.readSentAtMs).toBe(sent[0])
+  })
+})
+
+describe("keepalive changes", () => {
+  it("leave a read sent after the change in place when the change's answer lands later", async () => {
+    // The change is made at once; its answer waits until the test lets it go.
+    let release = () => {}
+    const wrapClient = (client: CircusClient): CircusClient => ({
+      ...client,
+      sessions: {
+        ...client.sessions,
+        updateSession: async (req) => {
+          const answer = await client.sessions.updateSession(req)
+          await new Promise<void>((resolve) => (release = resolve))
+          return answer
+        },
+      },
+    })
+    let change: ReturnType<typeof useSetSessionKeepalive> | undefined
+    function Probe() {
+      useSession(sid)
+      change = useSetSessionKeepalive()
+      return null
+    }
+    const r = await renderWithBackend(<Probe />, { wrapClient })
+    await advance(50)
+    const cached = () => r.queryClient.getQueryData<SessionDetails>(queryKeys.session(sid))
+    expect(cached()?.keepalive).toBe(false)
+    change!.mutate({ sessionId: sid, keepalive: true })
+    await advance(50)
+    // Another client turns it off again, and a read sent now lands first.
+    const off = r.backend.client.sessions.updateSession({ sessionId: sid, keepalive: false })
+    await advance(10)
+    await off
+    const read = r.queryClient.refetchQueries({ queryKey: queryKeys.session(sid) })
+    await advance(50)
+    await read
+    expect(cached()?.keepalive).toBe(false)
+    release()
+    await advance(50)
+    expect(change!.isSuccess).toBe(true)
+    expect(cached()?.keepalive).toBe(false)
   })
 })
 

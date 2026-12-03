@@ -68,7 +68,7 @@ export function usageOf(info: unknown): UsageWindow[] | undefined {
 const bytes = (s: string) => Buffer.byteLength(s, "utf8");
 
 /** A model id as the control plane takes one: 1 to 256 bytes, no whitespace or control characters. */
-const validModel = (m: unknown): m is string =>
+export const validModel = (m: unknown): m is string =>
   typeof m === "string" && m !== "" && bytes(m) <= MAX_MODEL_BYTES && !/[\s\p{Cc}]/u.test(m);
 
 /** A control, invisible or direction character a display name may not hold (store.IsForbiddenDisplayRune). */

@@ -6,7 +6,9 @@ import (
 	"context"
 	"os"
 	"strconv"
+	"strings"
 	"syscall"
+	"time"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/calls"
@@ -28,6 +30,23 @@ func (s faultSender) Deliver(ctx context.Context, target gateway.Target, m *circ
 // configureTestLimits lets process tests exercise the production quota checks
 // without storing hundreds of MiB of transcript entries.
 func configureTestLimits(cfg *Config) {
+	if v := os.Getenv("CIRCUS_E2E_KEEPALIVE_TIMING"); v != "" {
+		parts := strings.Split(v, ",")
+		if len(parts) != 4 {
+			panic("CIRCUS_E2E_KEEPALIVE_TIMING needs TTL, window, timeout and limit")
+		}
+		timing := &cfg.keepaliveTiming
+		for i, field := range []*time.Duration{&timing.TTL, &timing.Window, &timing.Timeout, &timing.Limit} {
+			d, err := time.ParseDuration(parts[i])
+			if err != nil || d < time.Millisecond {
+				panic("invalid CIRCUS_E2E_KEEPALIVE_TIMING duration")
+			}
+			*field = d
+		}
+		if timing.Timeout >= timing.Window || timing.Window >= timing.TTL {
+			panic("invalid CIRCUS_E2E_KEEPALIVE_TIMING window")
+		}
+	}
 	if v := os.Getenv("CIRCUS_E2E_SESSION_TRANSCRIPT_BYTES"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 1 {

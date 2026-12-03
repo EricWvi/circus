@@ -69,6 +69,7 @@ export class FakeLink implements LinkPort {
   readonly hintQueue = new Hints();
   readonly interceptors: Interceptor[] = [];
   #ready = new Set<(outcomes: ResumeOutcome[]) => void>();
+  #disconnect = new Set<() => void>();
 
   epoch = 0n;
   /** The Lease returned by AcquireLease, completed with the epoch. */
@@ -142,6 +143,15 @@ export class FakeLink implements LinkPort {
   onReady(listener: (outcomes: ResumeOutcome[]) => void): () => void {
     this.#ready.add(listener);
     return () => this.#ready.delete(listener);
+  }
+
+  onDisconnect(listener: () => void): () => void {
+    this.#disconnect.add(listener);
+    return () => this.#disconnect.delete(listener);
+  }
+
+  disconnect(): void {
+    for (const listener of this.#disconnect) listener();
   }
 
   hints(): AsyncIterable<WorkerEvent> {
@@ -302,6 +312,9 @@ export class FakeLink implements LinkPort {
       }
       case "transcriptRepaired":
         this.repaired++;
+        return ok();
+      case "reportCache":
+      case "reportKeepalive":
         return ok();
       case "getLaunchEnv":
         if (this.deleting) return rejected(Code.DELETING);

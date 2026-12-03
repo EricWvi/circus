@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { ModelProvider } from "@/api/types"
+import type { ModelProvider, SessionCache } from "@/api/types"
 import { i18n } from "@/i18n/i18n"
+import type { CacheStatus } from "@/lib/prompt-cache"
 import type { LiveContext } from "@/lib/session-events/sdk-notices"
+import { formatClock } from "@/lib/time"
+import { advance, renderWithBackend } from "@/test/render"
 
-import { ContextCard } from "./context-ring"
+import { CacheCard, ContextCard, ContextRing } from "./context-ring"
 
 const NOW = Date.parse("2026-11-17T12:00:00Z")
 const HOUR = 3_600_000
@@ -117,5 +120,283 @@ describe("the context card", () => {
     const shown = card()
     expect(shown.querySelector("[data-context-tokens]")?.textContent).toBe("435.7k / 1.0M tokens（44%）")
     expect(shown.querySelector("[data-context-compact-at]")?.textContent).toBe("约 97% 时自动压缩")
+  })
+})
+
+const SECOND = 1_000
+const MINUTE = 60 * SECOND
+
+const sessionCache = (fields: Partial<SessionCache> = {}): SessionCache => ({
+  expiresAtUnixMs: NOW + 51 * MINUTE + 30 * SECOND,
+  ttl: "1h",
+  keepaliveState: "unspecified",
+  stopReason: "unspecified",
+  nextKeepaliveAtUnixMs: 0,
+  keepaliveUntilUnixMs: 0,
+  prefixStable: true,
+  ...fields,
+})
+
+const cacheStatus = (fields: Partial<SessionCache> = {}, keepalive = false): CacheStatus => ({
+  keepalive,
+  cache: sessionCache(fields),
+})
+
+describe("the ring's countdown", () => {
+  const ringButton = () => document.querySelector<HTMLElement>("[data-context-ring]")!
+  const countdown = () => document.querySelector("[data-cache-countdown]")?.textContent ?? null
+  const expiredIcon = () => document.querySelector("[data-cache-expired]")
+  const ring = (cache: CacheStatus) => (
+    <ContextRing
+      sessionId="web-vite"
+      context={context()}
+      leaseProviderId=""
+      cache={cache}
+      archived={false}
+      serverNow={() => Date.now()}
+    />
+  )
+
+  it("shows the whole minutes left, each minute one less, then under a minute, then the expired icon", async () => {
+    await renderWithBackend(ring(cacheStatus()))
+    expect(countdown()).toBe("51m")
+    expect(ringButton().getAttribute("aria-label")).toBe("Context 44%, prompt cache expires in 51 min")
+    await advance(30 * SECOND)
+    expect(countdown()).toBe("51m")
+    await advance(1)
+    expect(countdown()).toBe("50m")
+    await advance(50 * MINUTE - 1)
+    expect(countdown()).toBe("1m")
+    await advance(1)
+    expect(countdown()).toBe("<1m")
+    expect(ringButton().getAttribute("aria-label")).toBe("Context 44%, prompt cache expires in under a minute")
+    expect(expiredIcon()).toBeNull()
+    // 1 ms left.
+    await advance(MINUTE - 2)
+    expect(countdown()).toBe("<1m")
+    await advance(1)
+    expect(countdown()).toBeNull()
+    expect(expiredIcon()).not.toBeNull()
+    expect(ringButton().getAttribute("aria-label")).toBe("Context 44%, prompt cache expired")
+  })
+
+  it("shows the expired icon at once for a cache that has expired, and nothing without a cache", async () => {
+    const { rerender } = await renderWithBackend(ring(cacheStatus({ expiresAtUnixMs: NOW - 20 * MINUTE })))
+    expect(expiredIcon()).not.toBeNull()
+    expect(countdown()).toBeNull()
+    rerender(ring({ keepalive: false, cache: null }))
+    await advance(0)
+    expect(expiredIcon()).toBeNull()
+    expect(countdown()).toBeNull()
+    expect(ringButton().getAttribute("aria-label")).toBe("Context 44%")
+  })
+
+  it("hides while an attempt is scheduled or running, and shows while waiting or once stopped", async () => {
+    const { rerender } = await renderWithBackend(ring(cacheStatus({ keepaliveState: "scheduled" }, true)))
+    expect(countdown()).toBeNull()
+    expect(ringButton().getAttribute("aria-label")).toBe("Context 44%")
+    rerender(ring(cacheStatus({ keepaliveState: "running", expiresAtUnixMs: NOW - MINUTE }, true)))
+    await advance(0)
+    expect([countdown(), expiredIcon()]).toEqual([null, null])
+    // Nothing keeps the cache while the keepalive waits.
+    rerender(ring(cacheStatus({ keepaliveState: "waiting", prefixStable: false }, true)))
+    await advance(0)
+    expect(countdown()).toBe("51m")
+    rerender(ring(cacheStatus({ keepaliveState: "waiting", expiresAtUnixMs: NOW - MINUTE }, true)))
+    await advance(0)
+    expect(expiredIcon()).not.toBeNull()
+    rerender(ring(cacheStatus({ keepaliveState: "stopped", stopReason: "missed" }, true)))
+    await advance(0)
+    expect(countdown()).toBe("51m")
+    rerender(ring(cacheStatus({ keepaliveState: "stopped", stopReason: "missed", expiresAtUnixMs: NOW - 1 }, true)))
+    await advance(0)
+    expect(expiredIcon()).not.toBeNull()
+  })
+
+  it("follows a new expiry at once, and counts on from it", async () => {
+    const { rerender } = await renderWithBackend(ring(cacheStatus({ expiresAtUnixMs: NOW + 30 * SECOND })))
+    expect(countdown()).toBe("<1m")
+    await advance(10 * SECOND)
+    // A turn wrote the cache again.
+    rerender(ring(cacheStatus({ expiresAtUnixMs: NOW + 10 * SECOND + 60 * MINUTE })))
+    await advance(0)
+    expect(countdown()).toBe("60m")
+    // The old expiry's timer doesn't end it.
+    await advance(20 * SECOND)
+    expect(countdown()).toBe("59m")
+    expect(expiredIcon()).toBeNull()
+  })
+
+  it("reads the clock again as soon as the keepalive stops after a while", async () => {
+    // Kept alive: nothing ticks until the expiry.
+    const { rerender } = await renderWithBackend(ring(cacheStatus({ keepaliveState: "scheduled" }, true)))
+    await advance(20 * MINUTE)
+    rerender(ring(cacheStatus({ keepaliveState: "stopped", stopReason: "missed" }, true)))
+    // At once, before any timer runs.
+    expect(countdown()).toBe("31m")
+  })
+
+  it("counts on the server's clock", async () => {
+    // The server is two minutes ahead of this browser.
+    await renderWithBackend(
+      <ContextRing
+        sessionId="web-vite"
+        context={context()}
+        leaseProviderId=""
+        cache={cacheStatus()}
+        archived={false}
+        serverNow={() => Date.now() + 2 * MINUTE}
+      />,
+    )
+    expect(countdown()).toBe("49m")
+  })
+
+  it("speaks Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await renderWithBackend(ring(cacheStatus()))
+    expect(countdown()).toBe("51 分钟")
+    expect(ringButton().getAttribute("aria-label")).toBe("上下文 44%，提示缓存 51 分钟后失效")
+    await advance(51 * MINUTE)
+    expect(countdown()).toBe("<1 分钟")
+  })
+})
+
+describe("the cache card", () => {
+  function cacheCard(status: CacheStatus, { archived = false, error = null as unknown } = {}) {
+    const changes: boolean[] = []
+    render(
+      <CacheCard status={status} now={NOW} archived={archived} error={error} onKeepaliveChange={(on) => changes.push(on)} />,
+    )
+    return { shown: document.querySelector<HTMLElement>("[data-cache-card]")!, changes }
+  }
+  const stateLine = () => document.querySelector<HTMLElement>("[data-keepalive-state]")
+  const checkbox = () => screen.getByRole("checkbox", { name: "Keep the cache alive" })
+
+  it("tells when the cache expires and its lifetime, and offers the switch off", () => {
+    const { shown, changes } = cacheCard(cacheStatus())
+    expect(shown.querySelector("[data-cache-expiry]")?.textContent).toBe(
+      `Expires at ${formatClock(NOW + 51 * MINUTE + 30 * SECOND, NOW)} · 1-hour lifetime`,
+    )
+    expect(checkbox().getAttribute("aria-checked")).toBe("false")
+    expect(shown.textContent).toContain("a worker reads it once more")
+    expect(stateLine()).toBeNull()
+    fireEvent.click(checkbox())
+    expect(changes).toEqual([true])
+  })
+
+  it("says when the cache expired, and that an unknown lifetime counts as 5 minutes", () => {
+    const { shown } = cacheCard(cacheStatus({ expiresAtUnixMs: NOW - 3 * MINUTE, ttl: "unspecified" }))
+    expect(shown.querySelector("[data-cache-expiry]")?.textContent).toBe(
+      `Expired at ${formatClock(NOW - 3 * MINUTE, NOW)} · lifetime unknown, counted as 5 minutes`,
+    )
+  })
+
+  it("has no expiry line before a worker reported the cache", () => {
+    const { shown } = cacheCard({ keepalive: true, cache: null })
+    expect(shown.querySelector("[data-cache-expiry]")).toBeNull()
+    expect(stateLine()?.textContent).toBe("Starts after the next turn")
+  })
+
+  it("tells when the next attempt starts and when keepalive ends at the latest", () => {
+    const { shown, changes } = cacheCard(
+      cacheStatus(
+        { keepaliveState: "scheduled", nextKeepaliveAtUnixMs: NOW + 41 * MINUTE, keepaliveUntilUnixMs: NOW + 20 * 60 * MINUTE },
+        true,
+      ),
+    )
+    expect(checkbox().getAttribute("aria-checked")).toBe("true")
+    expect(stateLine()?.textContent).toBe(`Next keepalive at ${formatClock(NOW + 41 * MINUTE, NOW)}`)
+    expect(shown.querySelector("[data-keepalive-until]")?.textContent).toBe(
+      `Ends at ${formatClock(NOW + 20 * 60 * MINUTE, NOW)} at the latest`,
+    )
+    expect(shown.textContent).not.toContain("a worker reads it once more")
+    fireEvent.click(checkbox())
+    expect(changes).toEqual([false])
+  })
+
+  it("tells when the running attempt started", () => {
+    cacheCard(cacheStatus({ keepaliveState: "running", nextKeepaliveAtUnixMs: NOW - 2 * SECOND }, true))
+    expect(stateLine()?.textContent).toBe(`Keeping the cache alive since ${formatClock(NOW - 2 * SECOND, NOW)}`)
+  })
+
+  it("leaves out a time it wasn't told, and still says when keepalive ends", () => {
+    const { shown } = cacheCard(cacheStatus({ keepaliveState: "running", keepaliveUntilUnixMs: NOW + 60 * MINUTE }, true))
+    expect(stateLine()?.textContent).toBe("Keeping the cache alive now")
+    expect(shown.querySelector("[data-keepalive-until]")).not.toBeNull()
+    cleanup()
+    const scheduled = cacheCard(cacheStatus({ keepaliveState: "scheduled", keepaliveUntilUnixMs: NOW + 60 * MINUTE }, true))
+    expect(stateLine()?.textContent).toBe("Next keepalive scheduled")
+    expect(scheduled.shown.querySelector("[data-keepalive-until]")?.textContent).toBe(
+      `Ends at ${formatClock(NOW + 60 * MINUTE, NOW)} at the latest`,
+    )
+    expect(scheduled.shown.textContent).not.toContain("1970")
+  })
+
+  it("waits for the first resume while the prefix isn't stable, else for the next turn", () => {
+    cacheCard(cacheStatus({ keepaliveState: "waiting", prefixStable: false, expiresAtUnixMs: NOW - MINUTE }, true))
+    expect(stateLine()?.textContent).toBe("Starts after the first resume")
+    cleanup()
+    cacheCard(cacheStatus({ keepaliveState: "waiting", prefixStable: true }, true))
+    expect(stateLine()?.textContent).toBe("Starts after the next turn")
+  })
+
+  it("puts the keepalive's lines in a live region that is there before they change", () => {
+    const { shown } = cacheCard(cacheStatus())
+    const region = shown.querySelector("[aria-live=polite]")
+    expect(region?.hasAttribute("data-keepalive-status")).toBe(true)
+    cleanup()
+    cacheCard(cacheStatus({ keepaliveState: "scheduled", nextKeepaliveAtUnixMs: NOW + MINUTE }, true))
+    expect(stateLine()?.closest("[aria-live=polite]")).not.toBeNull()
+  })
+
+  it("says why the keepalive stopped and how it starts again, the switch still on", () => {
+    const reasons = {
+      limit: "Stopped: the keepalive reached its time limit.",
+      prefix_changed: "Stopped: the cached prefix changed.",
+      missed: "Stopped: no keepalive succeeded before the cache expired.",
+      provider_unavailable: "Stopped: no worker could run the session's provider in time.",
+      unspecified: "Stopped.",
+    }
+    for (const [reason, text] of Object.entries(reasons)) {
+      const { shown } = cacheCard(
+        cacheStatus(
+          { keepaliveState: "stopped", stopReason: reason as SessionCache["stopReason"], keepaliveUntilUnixMs: NOW },
+          true,
+        ),
+      )
+      expect(stateLine()?.textContent).toBe(text)
+      expect(checkbox().getAttribute("aria-checked")).toBe("true")
+      expect(shown.textContent).toContain("The next turn starts it again, as does turning it off and on.")
+      expect(shown.querySelector("[data-keepalive-until]")).toBeNull()
+      cleanup()
+    }
+  })
+
+  it("disables the switch of an archived session, saying why", () => {
+    const { shown, changes } = cacheCard(cacheStatus(), { archived: true })
+    expect(checkbox().hasAttribute("disabled")).toBe(true)
+    expect(shown.querySelector("[data-keepalive-archived]")?.textContent).toBe("Archived sessions are not kept alive")
+    fireEvent.click(checkbox())
+    expect(changes).toEqual([])
+  })
+
+  it("says why the last change failed", () => {
+    cacheCard(cacheStatus(), { error: new Error("boom") })
+    expect(screen.getByRole("alert").textContent).toContain("Couldn't change the keepalive:")
+  })
+
+  it("speaks Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    const { shown } = cacheCard(
+      cacheStatus({ keepaliveState: "scheduled", nextKeepaliveAtUnixMs: NOW + 41 * MINUTE, ttl: "5m" }, true),
+    )
+    expect(screen.getByRole("checkbox", { name: "缓存保活" })).toBeTruthy()
+    expect(stateLine()?.textContent).toBe(`下次保活：${formatClock(NOW + 41 * MINUTE, NOW, "zh-CN")}`)
+    expect(shown.querySelector("[data-cache-expiry]")?.textContent).toBe(
+      `${formatClock(NOW + 51 * MINUTE + 30 * SECOND, NOW, "zh-CN")} 失效 · 有效期 5 分钟`,
+    )
+    cleanup()
+    cacheCard(cacheStatus({ keepaliveState: "waiting", prefixStable: false }, true))
+    expect(stateLine()?.textContent).toBe("第一次恢复后开始")
   })
 })

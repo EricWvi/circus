@@ -3,6 +3,7 @@ package coldstorage
 import (
 	"context"
 
+	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/store"
 )
 
@@ -49,7 +50,7 @@ func (m *Manager) autoArchiveUser(ctx context.Context, userID string, now int64,
 			}
 		}
 		if len(ids) > 0 {
-			if err := m.st.AutoArchiveSessions(ctx, userID, now, ids); err != nil {
+			if err := m.archiveSessions(ctx, userID, now, ids); err != nil {
 				return err
 			}
 		}
@@ -59,4 +60,16 @@ func (m *Manager) autoArchiveUser(ctx context.Context, userID string, now int64,
 		after = &rows[len(rows)-1]
 	}
 	return ctx.Err()
+}
+
+func (m *Manager) archiveSessions(ctx context.Context, userID string, now int64, ids []string) error {
+	archive := func(ctx context.Context, tx store.Ops) error { return tx.AutoArchiveSessions(ctx, userID, now, ids) }
+	if m.archiveBus == nil {
+		return archive(ctx, m.st)
+	}
+	err := sessions.ArchiveWithCacheEvents(ctx, m.st, m.archiveBus, ids, now, archive)
+	if err == nil && m.wakeKeepalive != nil {
+		m.wakeKeepalive()
+	}
+	return err
 }

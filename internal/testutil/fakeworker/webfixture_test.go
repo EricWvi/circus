@@ -53,7 +53,7 @@ const webFixture = "../../../web/src/lib/session-events/fake-worker.fixture.json
 // is regenerated with -update (and the Web tests run against it).
 //
 // Ids are numbered; timestamps, durations and usage keep only their JSON
-// type; keepalives are left out. Each scenario runs in a session of its own.
+// type; watch heartbeats and cache metadata are left out. Each scenario runs in a session of its own.
 func TestWebEventFixture(t *testing.T) {
 	if testing.Short() {
 		t.Skip("records live sessions for about a minute")
@@ -670,7 +670,7 @@ func normalize(t *testing.T, events []*pb.SessionEvent) []fixtureEvent {
 	ids := map[string]string{}
 	out := []fixtureEvent{}
 	for _, e := range events {
-		if e.GetKind() == pb.SessionEvent_KIND_UNSPECIFIED && e.GetPayloadJson() == "" {
+		if (e.GetKind() == pb.SessionEvent_KIND_UNSPECIFIED && e.GetPayloadJson() == "") || e.GetKind() == pb.SessionEvent_KIND_CACHE {
 			continue
 		}
 		if e.GetKind() == pb.SessionEvent_KIND_WORKER && e.GetPayloadJson() != `{"disconnected_at_unix_ms":"0"}` {

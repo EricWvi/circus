@@ -13,11 +13,11 @@ import (
 
 const coldCols = `sessions.session_id, user_id, transcript_pack, storage_stage,
 	last_activity_at, transcript_bytes, last_event_seq, restore_delay, cold_daily_retry_at,
-	(SELECT l.epoch FROM session_leases l WHERE l.session_id = sessions.session_id)`
+	(SELECT l.work_epoch FROM session_leases l WHERE l.session_id = sessions.session_id)`
 
 const coldIdle = `deleting = 0 AND state NOT IN ('running', 'queued') AND cold_corrupt = 0
 	AND NOT EXISTS (SELECT 1 FROM session_leases l WHERE l.session_id = sessions.session_id
-		AND l.holder_worker_id IS NOT NULL)
+		AND l.holder_worker_id IS NOT NULL AND l.keepalive_only = 0)
 	AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id = sessions.session_id AND i.state = 'taken')`
 
 func scanCold(row scanner) (store.ColdSession, error) {

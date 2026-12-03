@@ -49,6 +49,7 @@ import { listedTasks } from "@/lib/session-events/bgtasks"
 import { withOutbox } from "@/lib/session-events/outbox"
 import { groupOpen, itemOpen, previewOpened, setGroupOpen, setItemOpen } from "@/lib/session-events/tool-cards"
 import { requestLines } from "@/lib/session-events/api-requests"
+import { keepaliveLines } from "@/lib/session-events/keepalives"
 import { conversationRows } from "@/lib/session-events/tool-groups"
 import { firstSeqOf } from "@/lib/session-events/transcript"
 import { unreadLineRow } from "@/lib/unread-line"
@@ -59,6 +60,7 @@ import { interruptedTurnInput, latestInterruptId } from "@/lib/turns"
 import { sessionDraftKey } from "@/state/composer-drafts"
 import { useOutbox, useOutboxMessages } from "@/state/outbox-context"
 import { currentWorkerDisconnectedAt } from "@/lib/worker-link"
+import { currentCacheStatus } from "@/lib/prompt-cache"
 import { currentWorkspace, workspaceBlocks, workspaceEventText } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
 import { stopBgTask, useBgTaskStops } from "@/state/bgtask-stops"
@@ -74,7 +76,7 @@ import { ContextRing } from "./context-ring"
 import { EventItem, TurnErrorRow } from "./event-list"
 import { KeepPlaceOnRegroup } from "./keep-place"
 import { AlwaysShowMessageActions, CONVERSATION_COLUMN } from "./message-actions"
-import { RequestUsageLine } from "./request-usage"
+import { KeepaliveAttemptLine, RequestUsageLine } from "./request-usage"
 import type { DeleteSessionTarget } from "./delete-session-dialog"
 import { SessionMenu } from "./session-menu"
 import { CONVERSATION_GAP, ScrollToUnreadLine, UnreadLine } from "./unread-line"
@@ -255,6 +257,15 @@ export function SessionView({
   // Developer mode: message times always, and each API request's cache use.
   const developerMode = useCurrentUser().user?.developerMode ?? false
   const lines = useMemo(() => (developerMode ? requestLines(rows) : null), [developerMode, rows])
+  // And each keepalive attempt, after the row it followed.
+  const keepalives = useMemo(
+    () => (developerMode ? keepaliveLines(rows, transcript.keepalives) : null),
+    [developerMode, rows, transcript.keepalives],
+  )
+  const keepaliveRows = (at: number) =>
+    (keepalives?.get(at) ?? []).map((attempt) => (
+      <KeepaliveAttemptLine key={`keepalive:${attempt.seq}`} attempt={attempt} className={at < 0 ? undefined : "-mt-4"} />
+    ))
   // A pending approval or question is what the user has to act on, whatever runs.
   const state =
     busy && session.state !== "awaiting_approval" ? "running" : waitingFor(session.state, events, lapsed)
@@ -301,6 +312,12 @@ export function SessionView({
     providerData !== undefined &&
     !providerData.some((p) => p.providerId === session.leaseProviderId)
   const context = transcript.context
+  // The keepalive switch and the cache: the stream's when newer than the read.
+  const cacheStatus = currentCacheStatus(
+    { keepalive: session.keepalive, cache: session.cache },
+    session.readSentAtMs,
+    transcript.cache,
+  )
   const runningOther =
     context && runsOtherModel(context, providerList)
       ? t("session.context.runningOther", {
@@ -511,11 +528,17 @@ export function SessionView({
                     rows.flatMap((row, index) => {
                       // Each request's line right under the row it ends in,
                       // as rows of their own: the row's element stays as it is.
-                      const after = (lines?.get(index) ?? []).map((line) => (
-                        <RequestUsageLine key={`request:${line.id}`} line={line} className="-mt-4" />
-                      ))
+                      const after = [
+                        ...(lines?.get(index) ?? []).map((line) => (
+                          <RequestUsageLine key={`request:${line.id}`} line={line} className="-mt-4" />
+                        )),
+                        ...keepaliveRows(index),
+                      ]
                       // The unread line before its message, as a row of its own too.
-                      const before = unreadAt?.index === index ? [<UnreadLine key="unread-line" />] : []
+                      const before = [
+                        ...(index === 0 ? keepaliveRows(-1) : []),
+                        ...(unreadAt?.index === index ? [<UnreadLine key="unread-line" />] : []),
+                      ]
                       if (row.kind === "tool_group") {
                         return [
                           ...before,
@@ -655,6 +678,9 @@ export function SessionView({
                       context={context}
                       runningOther={runningOther}
                       leaseProviderId={session.leaseProviderId}
+                      cache={cacheStatus}
+                      archived={session.archivedAtUnixMs > 0}
+                      serverNow={watch.serverNow}
                     />
                   )
                 }

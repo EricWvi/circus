@@ -62,7 +62,8 @@ type holder struct {
 	conn, worker, boot string
 	epoch              int64
 	// provider is the provider the lease was acquired under.
-	provider string
+	provider      string
+	keepaliveOnly bool
 }
 
 // entry is the in-memory state of one tracked session: the lease binding
@@ -75,14 +76,16 @@ type entry struct {
 	// and agent, which never change; set when the session is offered
 	// (Attach checks them before it moves an Offer) or gets a queue reason
 	// (reclaim counts a waiter only where it may run).
-	local    bool
-	pin      string
-	agent    store.AgentKind
-	holder   holder // zero when no live lease is known
-	bound    *Conn  // the live connection named by holder.conn, if any
-	boundCtx context.Context
-	endBound context.CancelFunc
-	offered  *Conn
+	local          bool
+	pin            string
+	agent          store.AgentKind
+	holder         holder // zero when no live lease is known
+	boundCounted   bool
+	bound          *Conn // the live connection named by holder.conn, if any
+	boundCtx       context.Context
+	endBound       context.CancelFunc
+	offered        *Conn
+	offerKeepalive bool
 	// offeredAt is when the Offer was made (Unix ms).
 	offeredAt int64
 	reasons   reasonSet
@@ -519,24 +522,27 @@ func (s *Service) UpdateMachine(workerID string, u *circusv1.UpdateMachine) bool
 }
 
 func (s *Service) setBound(e *entry, c *Conn) {
-	if e.bound == c {
+	counted := c != nil && !e.holder.keepaliveOnly
+	if e.bound == c && e.boundCounted == counted {
 		return
 	}
 	if old := e.bound; old != nil {
-		if e.endBound != nil {
+		if e.endBound != nil && old != c {
 			e.endBound()
 			e.boundCtx, e.endBound = nil, nil
 		}
-		old.leases--
-		s.freed(old, 1)
-		// An Offer can still reserve the freed slot. Recheck WORKERS_FULL
-		// when held leases alone no longer fill the connection.
-		if old.leases == old.max-1 && s.attached(old) {
-			s.wantReclaim(old.userID)
+		if e.boundCounted {
+			old.leases--
+			s.freed(old, 1)
+			// An Offer can still reserve the freed slot. Recheck WORKERS_FULL
+			// when held leases alone no longer fill the connection.
+			if old.leases == old.max-1 && s.attached(old) {
+				s.wantReclaim(old.userID)
+			}
 		}
 	}
-	e.bound = c
-	if c != nil {
+	e.bound, e.boundCounted = c, counted
+	if counted {
 		c.leases++
 		if c.leases == c.max {
 			s.wantReclaim(c.userID)
@@ -547,20 +553,28 @@ func (s *Service) setBound(e *entry, c *Conn) {
 // setOffer moves session id's Offer to c (nil withdraws it) for cause, a
 // short word for the debug log; s.mu held.
 func (s *Service) setOffer(id string, e *entry, c *Conn, cause string) {
-	if e.offered == c {
+	s.moveOffer(id, e, c, false, cause)
+}
+
+func (s *Service) moveOffer(id string, e *entry, c *Conn, keepalive bool, cause string) {
+	if e.offered == c && e.offerKeepalive == keepalive {
 		return
 	}
 	dbg := s.dbg
 	if o := e.offered; o != nil {
-		o.offers--
-		s.freed(o, 1)
+		if !e.offerKeepalive {
+			o.offers--
+			s.freed(o, 1)
+		}
 		if dbg {
 			s.offerLog("offer withdrawn", id, o, cause)
 		}
 	}
-	e.offered = c
+	e.offered, e.offerKeepalive = c, keepalive
 	if c != nil {
-		c.offers++
+		if !keepalive {
+			c.offers++
+		}
 		e.offeredAt = s.nowMs()
 		if dbg {
 			s.offerLog("offer queued", id, c, cause)
@@ -590,7 +604,7 @@ func (s *Service) freed(c *Conn, n int) {
 // dropped for cause, see unbind): the old connection gets LeaseRevoked
 // unless revokeOld is false.
 func (s *Service) bind(id string, e *entry, l store.Lease, c *Conn, revokeOld bool, cause string) {
-	h := holder{conn: l.ConnID, worker: l.WorkerID, boot: l.BootID, epoch: l.Epoch, provider: l.ProviderID}
+	h := holder{conn: l.ConnID, worker: l.WorkerID, boot: l.BootID, epoch: l.Epoch, provider: l.ProviderID, keepaliveOnly: l.KeepaliveOnly}
 	old := e.holder
 	if old != (holder{}) && (old.epoch != h.epoch || old.worker != h.worker || old.boot != h.boot) {
 		s.unbind(id, e, revokeOld, cause)
@@ -939,6 +953,9 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 		return
 	}
 	if e != nil {
+		if e.offerKeepalive && st.Session.Keepalive && st.Session.Cache.State == store.CacheScheduled {
+			return
+		}
 		s.setOffer(id, e, nil, "not_queued")
 		s.clearQueue(id, e)
 		e.refused = nil
@@ -1318,7 +1335,7 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 	}
 	now := s.nowMs()
 	runs := func(c *Conn) bool { r, _ := s.workerReason(c.workerID, sess, g, e); return r == 0 }
-	if e != nil && e.offered != nil && !e.offered.closed && !s.stale(e.offered) && e.offered.attached && now < e.offeredAt+ScheduleInterval.Milliseconds() &&
+	if e != nil && e.offered != nil && !e.offerKeepalive && !e.offered.closed && !s.stale(e.offered) && e.offered.attached && now < e.offeredAt+ScheduleInterval.Milliseconds() &&
 		runs(e.offered) {
 		s.clearQueue(id, e)
 		return
@@ -1362,7 +1379,7 @@ func (s *Service) candidate(c *Conn, sess store.Session, e *entry) bool {
 		return false
 	}
 	load := c.leases + c.offers
-	if e != nil && e.offered == c {
+	if e != nil && e.offered == c && !e.offerKeepalive {
 		load--
 	}
 	return load < c.max
@@ -1373,7 +1390,7 @@ func (s *Service) candidate(c *Conn, sess store.Session, e *entry) bool {
 // take it; s.mu held.
 func (s *Service) offerable(sess store.Session) bool {
 	e := s.entries[sess.ID]
-	if e != nil && e.offered != nil && !e.offered.closed && !s.stale(e.offered) && e.offered.attached &&
+	if e != nil && e.offered != nil && !e.offerKeepalive && !e.offered.closed && !s.stale(e.offered) && e.offered.attached &&
 		s.nowMs() < e.offeredAt+ScheduleInterval.Milliseconds() {
 		return false
 	}

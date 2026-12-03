@@ -81,6 +81,8 @@ const outboundStringLimits = new Map<string, number>(Object.entries({
   "AppendTranscript.subpath": 1024,
   "TranscriptEntry.uuid": 128,
   "ReportTurn.usage_json": 4096,
+  "ReportKeepalive.attempt_id": 128,
+  "ReportKeepalive.message": 1024,
   "ProviderUsage.Window.name": 64,
   "ResolvedModel.value": 256,
   "ResolvedModel.model_id": 256,

@@ -89,7 +89,8 @@ type Events interface {
 
 // Config supplies the service's dependencies.
 type Config struct {
-	Store store.Store
+	KeepaliveTiming KeepaliveTiming
+	Store           store.Store
 	// Bus receives committed durable sequence numbers and live events.
 	Bus Events
 	// InstanceID prefixes connection ids, so an id never repeats across
@@ -160,13 +161,15 @@ type Service struct {
 	// dbg is whether the debug records collected under s.mu are wanted:
 	// the logger's level as of New (the server's level is fixed at start),
 	// so no handler method runs under s.mu.
-	dbg     bool
-	conns   map[string]*Conn
-	entries map[string]*entry
-	wakes   map[string]reasonSet
-	rescan  map[string]struct{} // users whose queued sessions to offer
-	gen     uint64              // Wake generation, see entry.gen
-	kick    chan struct{}
+	dbg           bool
+	conns         map[string]*Conn
+	entries       map[string]*entry
+	wakes         map[string]reasonSet
+	rescan        map[string]struct{} // users whose queued sessions to offer
+	gen           uint64              // Wake generation, see entry.gen
+	kick          chan struct{}
+	keepaliveWake chan struct{}
+	keepaliveMu   sync.Mutex // Orders persisted attempt changes and their queued commands.
 	// userScans are users whose queued sessions to evaluate
 	// (ProvidersChanged), at most MaxWakeQueue.
 	userScans map[string]struct{}
@@ -270,27 +273,28 @@ func New(cfg Config) (*Service, error) {
 	}
 	return &Service{
 		cfg: cfg, clk: cfg.Clock, log: cfg.Logger, quota: q, maxUserBytes: cfg.UserStorageQuotaBytes,
-		dbg:          cfg.Logger.Enabled(context.Background(), slog.LevelDebug),
-		nonce:        uuid.NewString()[:8],
-		reads:        make(chan struct{}, ReadConcurrency),
-		deleting:     make(chan struct{}, 1),
-		jobStops:     make(chan struct{}, 4),
-		conns:        make(map[string]*Conn),
-		entries:      make(map[string]*entry),
-		reports:      newReportWriter(),
-		wakes:        make(map[string]reasonSet),
-		rescan:       make(map[string]struct{}),
-		userScans:    make(map[string]struct{}),
-		reclaims:     make(map[string]struct{}),
-		idlePage:     store.MaxPageSize,
-		staleReads:   make(map[string]int),
-		parked:       make(map[string]reasonSet),
-		boots:        make(map[string]bootRec),
-		agents:       make(map[string]agentView),
-		agentRetries: make(map[string]bool),
-		provCache:    make(map[string]provRead),
-		maxTracked:   MaxTracked,
-		kick:         make(chan struct{}, 1),
+		dbg:           cfg.Logger.Enabled(context.Background(), slog.LevelDebug),
+		nonce:         uuid.NewString()[:8],
+		reads:         make(chan struct{}, ReadConcurrency),
+		deleting:      make(chan struct{}, 1),
+		jobStops:      make(chan struct{}, 4),
+		conns:         make(map[string]*Conn),
+		entries:       make(map[string]*entry),
+		reports:       newReportWriter(),
+		wakes:         make(map[string]reasonSet),
+		rescan:        make(map[string]struct{}),
+		userScans:     make(map[string]struct{}),
+		reclaims:      make(map[string]struct{}),
+		idlePage:      store.MaxPageSize,
+		staleReads:    make(map[string]int),
+		parked:        make(map[string]reasonSet),
+		boots:         make(map[string]bootRec),
+		agents:        make(map[string]agentView),
+		agentRetries:  make(map[string]bool),
+		provCache:     make(map[string]provRead),
+		maxTracked:    MaxTracked,
+		kick:          make(chan struct{}, 1),
+		keepaliveWake: make(chan struct{}, 1),
 	}, nil
 }
 
@@ -332,7 +336,8 @@ func (s *Service) Start(ctx context.Context) error {
 	s.unlock()
 	now := s.clk.Now()
 	alarm := clock.Until(s.clk, now.Add(SweepInterval))
-	s.loops.Add(3)
+	s.loops.Add(4)
+	go s.runKeepalives(bg)
 	go s.schedule(bg)
 	go s.upkeep(bg, now, alarm)
 	go s.writeReports(bg)
@@ -695,9 +700,12 @@ type recentAcquire struct {
 // hint is what is owed for one session on one connection. Nudge reasons
 // and the interrupt level are read from the session's entry when sent.
 type hint struct {
-	offer, nudge bool
-	revoke       int64 // a LeaseRevoked for this epoch, or 0
-	release      int64 // a ReleaseIdle for this epoch, or 0
+	offer, nudge         bool
+	keepalive            *circusv1.WorkerEvent_Keepalive
+	keepaliveLatestStart int64
+	keepaliveCancel      *circusv1.WorkerEvent_KeepaliveCancel
+	revoke               int64 // a LeaseRevoked for this epoch, or 0
+	release              int64 // a ReleaseIdle for this epoch, or 0
 }
 
 // ID returns the connection's opaque id (it never appears on the wire).
@@ -858,7 +866,7 @@ func (c *Conn) Attach(ctx context.Context, a *circusv1.Attach, send func(context
 		if e.user == c.userID && (len(e.workers) != 0 || e.queue == circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE) {
 			s.queueWake(id, 0)
 		}
-		if o := e.offered; o != nil && o != c && o.workerID == c.workerID && o.bootID == c.bootID && c.leases+c.offers < c.max && c.runs(e.local, e.pin) {
+		if o := e.offered; o != nil && !e.offerKeepalive && o != c && o.workerID == c.workerID && o.bootID == c.bootID && c.leases+c.offers < c.max && c.runs(e.local, e.pin) {
 			s.setOffer(id, e, c, "moved")
 			c.queue(id, func(h *hint) { h.offer = true })
 		}
@@ -999,11 +1007,21 @@ func (s *Service) hintEvents(c *Conn, id string, h *hint) []*circusv1.WorkerEven
 		out = append(out, &circusv1.WorkerEvent{Event: &circusv1.WorkerEvent_LeaseRevoked_{LeaseRevoked: &circusv1.WorkerEvent_LeaseRevoked{SessionId: id, Epoch: uint64(h.revoke)}}})
 	}
 	e := s.entries[id]
+	if e != nil && h.offer && e.offered == c {
+		out = append(out, &circusv1.WorkerEvent{Event: &circusv1.WorkerEvent_Offer_{Offer: &circusv1.WorkerEvent_Offer{SessionId: id, Keepalive: e.offerKeepalive}}})
+	}
+	if a := h.keepalive; a != nil && e != nil && e.bound == c && uint64(e.holder.epoch) == a.Epoch &&
+		h.keepaliveCancel.GetAttemptId() != a.AttemptId {
+		if remaining := h.keepaliveLatestStart - s.nowMs(); remaining >= 0 {
+			a.StartWithinMs = remaining
+			out = append(out, &circusv1.WorkerEvent{Event: &circusv1.WorkerEvent_Keepalive_{Keepalive: a}})
+		}
+	}
+	if cancel := h.keepaliveCancel; cancel != nil {
+		out = append(out, &circusv1.WorkerEvent{Event: &circusv1.WorkerEvent_KeepaliveCancel_{KeepaliveCancel: cancel}})
+	}
 	if e == nil {
 		return out
-	}
-	if h.offer && e.offered == c {
-		out = append(out, &circusv1.WorkerEvent{Event: &circusv1.WorkerEvent_Offer_{Offer: &circusv1.WorkerEvent_Offer{SessionId: id}}})
 	}
 	rs := e.reasons
 	if e.held {

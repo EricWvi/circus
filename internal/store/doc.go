@@ -28,7 +28,7 @@
 // enforces. The sessions table stores archived_at and unarchived_at as Unix
 // milliseconds, with zero for an unarchived session or one that has never
 // been unarchived, respectively. SetSessionsArchived checks project ownership
-// for the whole batch and changes only the archive timestamps. An explicit
+// for the whole batch and updates the archive timestamps and clears keepalive when archiving. An explicit
 // SessionFilter.Archived selects one archive state for Web lists. Internal
 // scans can include both. The sessions table also stores unread and read_seq.
 // Turn closure, approval or question creation, and transitions to broken mark
@@ -36,7 +36,17 @@
 // under the same ownership rules and updates the durable read position without
 // moving activity or archive timestamps. See SessionOps for the session rules.
 //
-// ColdStorageOps supports per-user auto-archive in bounded batches. It checks
+// KeepaliveOps persists cache expiry and tier, the provider and prefix,
+// scheduling state and its next check, and the in-flight attempt's ID,
+// epoch, connection and occupancy deadline. Scheduler passes read a
+// bounded page by check time. Fenced reports update cache state and append
+// their durable KEEPALIVE record in one transaction. CACHE snapshots are
+// live only. Neither moves last_activity_at or the unread marker. A
+// keepalive-only lease is omitted from capacity counts and cold-storage
+// idleness until it takes inputs, which checks provider capacity in the
+// same transaction.
+//
+// // ColdStorageOps supports per-user auto-archive in bounded batches. It checks
 // the current database eligibility again when setting archived_at. The daily
 // job checks the in-memory watchers between reading and updating candidates.
 // ColdStorageOps also moves idle transcripts into reference-counted Library objects.

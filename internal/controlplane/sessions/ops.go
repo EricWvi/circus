@@ -88,6 +88,10 @@ func (c *Conn) Handle(ctx context.Context, rid uint64, req *circusv1.SessionRequ
 		return c.consumeGrant(ctx, f, op.ConsumeGrant), nil
 	case *circusv1.SessionRequest_TranscriptRepaired:
 		return c.repaired(ctx, f), nil
+	case *circusv1.SessionRequest_ReportCache:
+		return c.reportCache(ctx, f, op.ReportCache), nil
+	case *circusv1.SessionRequest_ReportKeepalive:
+		return c.reportKeepalive(ctx, f, op.ReportKeepalive), nil
 	case *circusv1.SessionRequest_GetLaunchEnv:
 		return nil, plain(func(ctx context.Context) *circusv1.SessionReply { return c.launchEnv(ctx, c.fence(id, epoch)) })
 	}
@@ -138,6 +142,7 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 	}
 	e.reserved++
 	offered, localOnly := e.offered == c, c.localOnly
+	keepaliveOnly := offered && e.offerKeepalive
 	// The provider epoch the acquisition starts from, for a refusal: a
 	// provider event after it makes the refusal stale (refuse).
 	epoch0 := s.provEpoch
@@ -183,7 +188,11 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 			return nil
 		}
 		req := store.LeaseRequest{SessionID: id, WorkerID: c.workerID, BootID: c.bootID, ConnID: c.id,
-			Now: now, ExpiresAt: now + LeaseLifetime.Milliseconds(), Fresh: fresh}
+			Now: now, ExpiresAt: now + LeaseLifetime.Milliseconds(), Fresh: fresh, KeepaliveOnly: keepaliveOnly}
+		if !own && keepaliveOnly && now > s.cfg.KeepaliveTiming.tier(sess.Cache.TTL).latestStart(sess.Cache) {
+			notOffered = true
+			return nil
+		}
 		if sess.Deleting || sess.State == store.SessionReadOnly {
 			res, err = tx.AcquireLease(ctx, req)
 			return err
@@ -202,7 +211,7 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 		// agent (chosen, offering the model, under its cap); whether its
 		// secrets open is only known here, in the same transaction.
 		// The store releases a broken session's lease on fresh acquisition.
-		if a, _ := agents.Get(sess.Agent); a.ProviderID != "" && (fresh || !own) && sess.Refusal() == nil {
+		if a, _ := agents.Get(sess.Agent); a.ProviderID != "" && (fresh || !own) && !(own && l.KeepaliveOnly) && sess.Refusal() == nil {
 			p, err := tx.GetProvider(ctx, sess.UserID, a.ProviderID, now)
 			if err != nil && !errors.Is(err, store.ErrNotFound) {
 				return err
@@ -212,7 +221,7 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 				return nil
 			}
 		}
-		if !own && sess.Refusal() == nil {
+		if !keepaliveOnly && !own && sess.Refusal() == nil {
 			usage, err := tx.GetStorageUsage(ctx, sess.UserID, now)
 			if err != nil {
 				return err
@@ -384,6 +393,7 @@ func (s *Service) delivered(id string, tok, g uint64) {
 		s.wantReclaim(e.user)
 	}
 	s.nudge(id, e)
+	keepaliveOnly := e.holder.keepaliveOnly
 	key := store.LeaseKey{SessionID: id, Epoch: e.holder.epoch, WorkerID: e.holder.worker, BootID: e.holder.boot, ConnID: e.holder.conn}
 	s.unlock()
 	// Extend now: the lease may have skipped an extension round while its
@@ -396,6 +406,14 @@ func (s *Service) delivered(id string, tok, g uint64) {
 		s.mu.Lock()
 		s.queueWake(id, 0)
 		s.unlock()
+	} else if keepaliveOnly {
+		ctx, cancel := storeCtx(context.Background())
+		defer cancel()
+		// The worker has the lease reply now. Check immediately rather
+		// than waiting for the retry timer of the outstanding offer.
+		if err := s.checkKeepalive(ctx, id, true); err != nil && !errors.Is(err, store.ErrNotFound) {
+			s.WakeKeepalive()
+		}
 	}
 }
 
@@ -521,6 +539,8 @@ func (c *Conn) launchEnv(ctx context.Context, f store.Fence) *circusv1.SessionRe
 			return nil
 		}
 		p, err = tx.GetProvider(ctx, sess.UserID, l.ProviderID, f.Now)
+		attempt := sess.Cache.Attempt
+		fork := attempt.ID != "" && attempt.ConnID == f.ConnID && attempt.Epoch == f.Epoch
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			// Not reachable either: a provider with a live lease is not
@@ -529,10 +549,10 @@ func (c *Conn) launchEnv(ctx context.Context, f store.Fence) *circusv1.SessionRe
 			return nil
 		case err != nil:
 			return err
-		case !p.Offers(sess.Model):
+		case !fork && !p.Offers(sess.Model):
 			unavailable = "the lease's provider does not offer the session's model"
 		}
-		return nil
+		return err
 	})
 	switch {
 	case err != nil:
@@ -668,8 +688,10 @@ func (c *Conn) append(ctx context.Context, f store.Fence, r *circusv1.AppendTran
 func (c *Conn) take(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 	g := c.s.generation()
 	var inputs []store.Input
+	var promoted bool
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		if _, err := tx.CheckFence(ctx, f); err != nil {
+		lease, err := tx.CheckFence(ctx, f)
+		if err != nil {
 			return err
 		}
 		sess, err := tx.GetSessionIncludingDeleting(ctx, f.SessionID, f.Now)
@@ -686,10 +708,17 @@ func (c *Conn) take(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 			}
 		}
 		inputs, err = tx.TakeInputs(ctx, f)
+		promoted = err == nil && len(inputs) != 0 && lease.KeepaliveOnly
 		return err
 	})
+	if errors.Is(err, store.ErrProviderFull) {
+		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_FULL, "the lease's provider is at its session limit")
+	}
 	if err != nil {
 		return c.failed(ctx, f, "take", err)
+	}
+	if promoted {
+		c.s.countPromotedLease(f)
 	}
 	c.s.clearReasons(f.SessionID, f.Epoch, reasonInput|reasonApproval, g)
 	if c.s.debug(ctx) {
@@ -741,13 +770,33 @@ func (c *Conn) report(ctx context.Context, f store.Fence, r *circusv1.ReportTurn
 			return err
 		}
 		rep, err = tx.ReportTurn(ctx, f, tr)
-		return err
+		if err != nil || rep.Duplicate {
+			return err
+		}
+		cache := &rep.Session.Cache
+		stored := *cache
+		if tr.Phase == store.TurnStarted {
+			cache.Attempt.Obsolete = cache.Attempt.ID != ""
+		} else if rep.Session.Keepalive && rep.Turn.TurnNo == rep.Session.TurnCount {
+			c.s.cfg.KeepaliveTiming.tier(cache.TTL).reset(cache, f.Now)
+			if cache.Attempt.ID != "" {
+				cache.CheckAt = f.Now
+			}
+		}
+		if *cache == stored {
+			return nil
+		}
+		return tx.SaveSessionCache(ctx, f.SessionID, rep.Session.Keepalive, *cache)
 	})
 	if err != nil {
 		return c.failed(ctx, f, "report", err)
 	}
 	if rep.Session.LastEventSeq > before.LastEventSeq {
 		c.s.cfg.Bus.Durable(f.SessionID, uint64(rep.Session.LastEventSeq))
+	}
+	PublishCache(c.s.cfg.Bus, before, rep.Session, f.Now)
+	if rep.Session.Keepalive {
+		c.s.WakeKeepalive()
 	}
 	c.s.updateInterrupt(f.SessionID, f.Epoch, rep.Session.InterruptTurnNo)
 	if tr.Phase == store.TurnEnded {

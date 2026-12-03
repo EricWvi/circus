@@ -622,6 +622,29 @@ export function useRenameSession() {
   })
 }
 
+/**
+ * Turns the session's prompt-cache keepalive on or off. The answer is the
+ * session as the change left it, which the session's cache takes unless a
+ * read sent after the change landed first (by `sessionReadSentAt`: the
+ * cache may keep an earlier, equal read with its older send time); it is
+ * weighed against the stream's live values as a read sent with the change.
+ */
+export function useSetSessionKeepalive() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (req: { sessionId: string; keepalive: boolean }) => {
+      const readSentAtMs = Date.now()
+      const session = await client.sessions.updateSession(req)
+      return { ...session, readSentAtMs }
+    },
+    onSuccess: (session) => {
+      if (sessionReadSentAt(session.sessionId) > session.readSentAtMs) return
+      queryClient.setQueryData<SessionDetails>(queryKeys.session(session.sessionId), session)
+    },
+  })
+}
+
 /** Stops the running turn. */
 export function useInterrupt() {
   const client = useClient()

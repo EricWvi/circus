@@ -70,3 +70,20 @@ test("the worker clears an earlier stop when it starts, and a failure that is re
   expect(await run()).toBe(1);
   expect(existsSync(stop)).toBe(false);
 });
+
+
+test("worker startup removes abandoned keepalive directories from its state directory", async () => {
+  credential();
+  const runtime = join(dir, "runtime");
+  mkdirSync(runtime);
+  process.env.XDG_RUNTIME_DIR = runtime;
+  const state = stateDirectory();
+  mkdirSync(state, { mode: 0o700 });
+  const abandoned = join(state, "keepalive-stale");
+  mkdirSync(abandoned);
+  writeFileSync(join(abandoned, "transcript"), "private");
+  // Fail after cleanup and before opening a connection.
+  process.env.CIRCUS_NPM_REGISTRY = "invalid";
+  expect(await run()).toBe(process.platform === "darwin" ? 0 : 78);
+  expect(existsSync(abandoned)).toBe(false);
+});

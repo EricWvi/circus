@@ -27,6 +27,8 @@ const MAX_SUBPATHS = 1024;
 export const MAX_GAP_PARENTS = 64;
 
 export interface StoreEvents {
+  /** Main-thread entries as the CLI hands them to the mirror. */
+  mainEntries?(entries: SessionStoreEntry[], loaded?: boolean): void;
   /** The lease is gone (Fenced). */
   fenced(error: FencedError): void;
   /** The session must release its lease. */
@@ -173,6 +175,7 @@ export class TranscriptStore implements SessionStore {
       return Promise.reject(error);
     }
     const subpath = key.subpath ?? "";
+    if (!subpath) this.events.mainEntries?.(entries);
     // Encode now: the SDK may reuse its objects after the call returns.
     const jsons = entries.map((entry) => JSON.stringify(entry));
     const uuids = entries.map((entry) => typeof entry.uuid === "string" ? entry.uuid : "");
@@ -304,12 +307,8 @@ export class TranscriptStore implements SessionStore {
       const entries: SessionStoreEntry[] = [];
       const ids = new Set<string>();
       const parents = new Set<string>();
-      let afterSeq = 0n;
-      for (;;) {
-        const page = await this.ops.call({
-          case: "loadTranscript", value: create(LoadTranscriptSchema, { subpath, afterSeq, maxBytes: PAGE_BYTES }),
-        });
-        for (const entry of page.entries) {
+      for await (const page of transcriptPages(this.ops, subpath)) {
+        for (const entry of page) {
           const value = JSON.parse(entry.json) as SessionStoreEntry;
           entries.push(value);
           if (entry.uuid) ids.add(entry.uuid);
@@ -317,12 +316,10 @@ export class TranscriptStore implements SessionStore {
           const parent = (value as { parentUuid?: unknown }).parentUuid;
           if (typeof parent === "string" && parent) parents.add(parent);
         }
-        if (page.done) break;
-        if (page.nextSeq <= afterSeq) throw new Error(`transcript ${JSON.stringify(subpath)} did not advance`);
-        afterSeq = page.nextSeq;
       }
       const unknown = [...parents].filter((parent) => !ids.has(parent));
       if (unknown.length) this.events.gap(subpath, unknown.slice(0, MAX_GAP_PARENTS));
+      if (!subpath && entries.length) this.events.mainEntries?.(entries, true);
       return entries.length ? entries : null;
     } finally {
       release();
@@ -333,5 +330,19 @@ export class TranscriptStore implements SessionStore {
     this.#check(key);
     const reply = await this.ops.call({ case: "listTranscriptKeys", value: create(ListTranscriptKeysSchema) });
     return reply.subpaths.filter((subpath) => subpath !== "");
+  }
+}
+
+/** Streams bounded pages from the control plane, without involving the SDK store. */
+export async function* transcriptPages(ops: SessionOps, subpath: string) {
+  let afterSeq = 0n;
+  for (;;) {
+    const page = await ops.call({
+      case: "loadTranscript", value: create(LoadTranscriptSchema, { subpath, afterSeq, maxBytes: PAGE_BYTES }),
+    });
+    yield page.entries;
+    if (page.done) return;
+    if (page.nextSeq <= afterSeq) throw new Error(`transcript ${JSON.stringify(subpath)} did not advance`);
+    afterSeq = page.nextSeq;
   }
 }

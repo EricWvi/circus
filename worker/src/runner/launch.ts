@@ -1,4 +1,4 @@
-import type { EffortLevel } from "@anthropic-ai/claude-agent-sdk";
+import type { EffortLevel, Options } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionReply_LaunchEnv } from "@circus/proto/circus/v1/worker_link_pb";
 
 // The environment of a Claude Code CLI, which always starts with the lease's
@@ -85,6 +85,10 @@ export interface LaunchPlan {
   /** Returned variables not applied: reserved names, or "(invalid)" for a malformed one; never values. */
   skipped: string[];
 }
+
+/** The prefix-affecting launch settings that can be kept without credentials or live SDK objects. */
+export type LaunchOptions = Pick<Options, "cwd" | "settingSources" | "systemPrompt" | "allowedTools" |
+  "permissionMode" | "allowDangerouslySkipPermissions" | "model" | "effort" | "disallowedTools" | "pathToClaudeCodeExecutable">;
 
 /** Builds the CLI environment from the worker's environment and a GetLaunchEnv reply. */
 export function launchPlan(reply: SessionReply_LaunchEnv, base: NodeJS.ProcessEnv): LaunchPlan {

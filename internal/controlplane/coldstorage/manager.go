@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/objstore"
 	"github.com/EricWvi/circus/internal/store"
 )
@@ -52,11 +53,18 @@ type Manager struct {
 	wake          chan struct{}
 	changed       func(string)
 	freed         func(string)
+	archiveBus    sessions.Events
+	wakeKeepalive func()
 }
 
 func New(st store.Store, objects Objects, cfg Config, now func() time.Time, log *slog.Logger, changed, freed func(string)) *Manager {
 	return &Manager{st: st, objects: objects, transferStall: time.Minute, cfg: cfg.Defaults(), now: now, log: log,
 		wake: make(chan struct{}, 1), changed: changed, freed: freed}
+}
+
+// SetArchiveCacheEvents connects cache switch events before the daily scan starts.
+func (m *Manager) SetArchiveCacheEvents(bus sessions.Events, wake func()) {
+	m.archiveBus, m.wakeKeepalive = bus, wake
 }
 
 func (m *Manager) WakeRestores() {

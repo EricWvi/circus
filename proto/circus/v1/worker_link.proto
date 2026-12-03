@@ -298,9 +298,93 @@ message WorkerEvent {
     // Sent only on a connection whose Hello.features lists
     // "machine_update"; see UpdateMachine.
     UpdateMachine update_machine = 6;
+    // One keepalive attempt for a session this connection holds.
+    Keepalive keepalive = 7;
+    // Withdraws a Keepalive not yet reported.
+    KeepaliveCancel keepalive_cancel = 8;
   }
   message Offer {
     string session_id = 1;
+    // The session has no pending input and is offered only so that a
+    // keepalive can run (SessionCache): sent only to workers whose chosen
+    // provider is the one of the session's cached prefix
+    // (ReportCache.provider_id). The worker acquires the lease as usual
+    // but starts no CLI: it waits for the Keepalive event, runs it and then
+    // releases with REASON_IDLE, unless inputs arrive (Nudge INPUT), in
+    // which case it cancels the attempt and runs the session as usual.
+    // While no CLI has started, such a lease does not count toward the
+    // provider's or the worker's max_sessions. A lease admitted under such
+    // an offer stays keepalive-only across a fresh AcquireLease until it
+    // takes inputs. TakeInputs on it is admitted only if the provider has
+    // room (Rejected PROVIDER_FULL otherwise) and the worker checks its own
+    // max_sessions first; when either is full the worker releases with
+    // REASON_IDLE and the session queues as usual.
+    bool keepalive = 2;
+  }
+  // Keepalive asks the holder of the session's lease at epoch to make one
+  // keepalive attempt (SessionCache). The worker queues attempts across
+  // its sessions earliest start_within_ms first and runs at most 2 at a
+  // time. One attempt:
+  //   - a new Claude Code process, never the session's running CLI: resume
+  //     the session's transcript (loaded with LoadTranscript into a private
+  //     config directory that otherwise shows the CLI the same user-level
+  //     configuration as the session's CLI gets: CLAUDE.md, agents, skills,
+  //     commands, plugins, output styles, settings, plus copies of the
+  //     worker's own CLI feature and policy caches) with forkSession,
+  //     persistSession off and no session store, so nothing reaches the
+  //     session's transcript; model (below), not the session's current
+  //     selection; the same CLI, cwd, disallowed tools, setting sources,
+  //     permission mode and tool callbacks as the session's CLI, and its
+  //     provider environment (GetLaunchEnv); no MCP servers; no retries
+  //     and a request timeout of timeout_ms (CLAUDE_CODE_MAX_RETRIES=0 and
+  //     API_TIMEOUT_MS in both the environment and the highest-precedence
+  //     settings layer the CLI offers, so no other setting source can
+  //     re-enable retries) and all hooks disabled the same way; prompt "."
+  //     with maxTurns 1, partial messages on;
+  //   - the process runs under the same parent-death supervision as the
+  //     session's CLI (it dies with the worker), and its process group is
+  //     recorded in its directory: the start-up sweep kills recorded groups
+  //     before it removes directories;
+  //   - the first stream event (message_start) carries the request's usage:
+  //     the outcome is decided then and the process group is killed at
+  //     once (the cache is refreshed by then); it is also killed at
+  //     timeout_ms;
+  //   - only after the whole process group has exited and its directory is
+  //     removed does the worker send ReportKeepalive, once per attempt_id,
+  //     retried until answered while the connection lasts.
+  // If the attempt cannot start within start_within_ms (the queue is full)
+  // it reports MISSED without starting. Inputs for the session, losing the
+  // lease or the connection kill a running attempt (CANCELED where a report
+  // can still be sent); so does KeepaliveCancel. The control plane counts an
+  // attempt as running until its report, or until start_within_ms +
+  // timeout_ms + 30 seconds after it sent it, whichever comes first;
+  // nothing else ends it early (not a lost lease, connection or restart),
+  // so a fork that could still be running is never joined by another one
+  // for the session, on any worker.
+  message Keepalive {
+    string session_id = 1;
+    uint64 epoch = 2;
+    // 1-128 bytes, charset [A-Za-z0-9_-]; unique per session.
+    string attempt_id = 3;
+    // Start no later than this many milliseconds after receipt.
+    int64 start_within_ms = 4;
+    // 180000 on the 1-hour tier, 45000 on the 5-minute tier.
+    int64 timeout_ms = 5;
+    // The main thread's context size (ReportCache.context_tokens): the
+    // attempt is PREFIX_CHANGED when its request read less than 95 % of it
+    // or wrote more than 1024 tokens.
+    uint64 context_tokens = 6;
+    // The model of the cached prefix (ReportCache.model); the fork runs it.
+    string model = 7;
+  }
+  // KeepaliveCancel withdraws one attempt: the switch went off, or the
+  // session was archived or is being deleted. A queued attempt is dropped,
+  // a running one killed; either reports CANCELED. Unknown or reported
+  // attempts are ignored.
+  message KeepaliveCancel {
+    string session_id = 1;
+    uint64 epoch = 2;
+    string attempt_id = 3;
   }
   // After each successful ResumeLeases outcome the control plane re-sends the
   // session's pending reasons. INPUT and APPROVAL: TakeInputs. JOB:
@@ -442,6 +526,8 @@ message SessionRequest {
     ConsumeGrant consume_grant = 21;
     TranscriptRepaired transcript_repaired = 22;
     GetLaunchEnv get_launch_env = 23;
+    ReportCache report_cache = 24;
+    ReportKeepalive report_keepalive = 25;
   }
 }
 
@@ -890,6 +976,64 @@ message TranscriptRepaired {}
 // provider at max_sessions does not refuse it: the lease already counts.
 // The reply holds secrets: the worker never logs it or publishes it.
 message GetLaunchEnv {}
+
+// ReportCache tells the control plane about the main thread's prompt cache
+// (subagents excluded), answered Ok. The worker sends it after a main-thread
+// request's first stream event (message_start), at most once every 10
+// seconds during a turn, and always when a turn ends or is interrupted.
+// Times are ages, never worker clock readings: the control plane subtracts
+// them from its receipt time. A report whose request started before the
+// cache's current start (a successful keepalive included) does not move the
+// expiry back, and an UNSPECIFIED ttl keeps the tier last known for the
+// session.
+message ReportCache {
+  // How long ago the request started: the worker takes the time of the
+  // main thread's last SDK message before that request (no later than the
+  // request's real start).
+  int64 request_started_ms_ago = 1;
+  // The tier the main CLI asked for (its transcript entries'
+  // promptCacheRequested, or its launch settings); UNSPECIFIED when unknown.
+  CacheTtl ttl = 2;
+  // input + cache read + cache creation tokens of that request.
+  uint64 context_tokens = 3;
+  // A fork reads the whole prefix: the session has been resumed at least
+  // once since it started, or its first reply started with thinking.
+  bool prefix_stable = 4;
+  // The provider that ran the request (the lease's).
+  string provider_id = 5;
+  // The model that ran the request (message_start's model).
+  string model = 6;
+}
+
+// ReportKeepalive ends one Keepalive attempt, answered Ok (also for an
+// unknown or already reported attempt_id). Sent only after the attempt's
+// process has exited.
+message ReportKeepalive {
+  string attempt_id = 1;
+  Outcome outcome = 2;
+  // How long ago the attempt's process started (OK: the control plane
+  // starts the cache's lifetime again from then).
+  int64 started_ms_ago = 3;
+  int64 duration_ms = 4;
+  // The fork's request usage from message_start; zero when it made none.
+  uint64 input_tokens = 5;
+  uint64 cache_read_tokens = 6;
+  uint64 cache_creation_tokens = 7;
+  // At most 1024 bytes, diagnostic (shown in developer mode).
+  string message = 8;
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_OK = 1;
+    OUTCOME_PREFIX_CHANGED = 2;
+    // An error result, no message_start before timeout_ms, or the process
+    // failing to start.
+    OUTCOME_FAILED = 3;
+    // Could not start within start_within_ms.
+    OUTCOME_MISSED = 4;
+    // Killed for inputs of the session.
+    OUTCOME_CANCELED = 5;
+  }
+}
 
 
 message ResumeLeases {

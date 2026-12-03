@@ -116,6 +116,7 @@ type Config struct {
 	WorkerConnections int
 	// Zero uses the store defaults. The session override is a test hook.
 	MaxSessionTranscriptBytes, UserStorageQuotaBytes int64
+	keepaliveTiming                                  sessions.KeepaliveTiming
 	// LatestRelease reads the latest circus release's version
 	// (selfupdate.Release.Latest), at start and every 6 hours, for Web
 	// machine updates. Nil never knows one: no update is offered.
@@ -391,13 +392,14 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 		return nil, errors.Join(err, s.Shutdown(cleanup))
 	}
 	s.webAuth.Register(s.mux)
+	s.cold.SetArchiveCacheEvents(s.bus, s.sessions.WakeKeepalive)
 	// The bus and the session service (the scheduler) were built with the
 	// call plane; the worker link and SessionService share them. Watch
 	// streams end when the listener has closed, so in-flight requests can
 	// finish; the session service closes with the call plane.
 	s.hooks = append(s.hooks, shutdownHook{"session watchers", func(context.Context) error { s.bus.Close(); return nil }})
 	web, err := webapi.New(webapi.Config{Store: st, Interceptor: s.webAuth.Interceptor(), Online: s.onlineDevices, Now: now, Logger: s.logger,
-		Bus: s.bus, StopJobs: s.router.StopSessionJobs, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
+		Bus: s.bus, KeepaliveTiming: cfg.keepaliveTiming, WakeKeepalive: s.sessions.WakeKeepalive, StopJobs: s.router.StopSessionJobs, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
 		PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Workspaces: s.workspaces, Ledger: ledgerManager,
 		Workers: s.authn, Snapshots: s.snapshots, LedgerWrites: s.ledgerSlots, Updates: s.updates, Dialer: s.dialer})
 	if err != nil {

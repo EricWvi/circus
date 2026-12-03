@@ -245,8 +245,8 @@ describe("mock sessions", () => {
     const { client } = mock()
     const sent = await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "please approve this" })
     const all = await watchUntil(client, "web-vite", has("result"), sent.eventSeq - 1)
-    // The context reports have tests of their own.
-    const events = all.filter((e) => e.kind !== "unspecified" && e.kind !== "context")
+    // The context and cache reports have tests of their own.
+    const events = all.filter((e) => e.kind !== "unspecified" && e.kind !== "context" && e.kind !== "cache")
     const label = (e: RawSessionEvent) => {
       const p = JSON.parse(e.payloadJson || "null")
       return e.ephemeral ? `${e.kind}:${p.event.type}` : e.kind

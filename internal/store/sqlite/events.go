@@ -21,7 +21,7 @@ func checkEvents(events []store.EventInput, worker bool) error {
 		if worker && store.ControlPlaneOnlyKind(e.Kind) {
 			return invalid("event kind %s is recorded by the control plane only", e.Kind)
 		}
-		if worker && store.EphemeralOnlyKind(e.Kind) {
+		if store.EphemeralOnlyKind(e.Kind) {
 			return invalid("event kind %s is ephemeral only", e.Kind)
 		}
 		if err := store.CheckOptionalID("event format", e.Format); err != nil {
@@ -153,7 +153,7 @@ func (o *ops) storeEvents(ctx context.Context, sessionID string, events []store.
 		viewBytes += int64(len(payload))
 		count++
 		seqs[i] = lastSeq
-		if e.Kind != store.EventKindWorkspace && e.Kind != store.EventKindLedger {
+		if e.Kind != store.EventKindWorkspace && e.Kind != store.EventKindLedger && e.Kind != store.EventKindKeepalive {
 			lastActivity = max(lastActivity, e.At)
 		}
 	}

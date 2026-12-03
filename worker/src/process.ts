@@ -1,7 +1,8 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import {
   closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeSync,
 } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { SpawnOptions, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
@@ -72,6 +73,7 @@ export function findExecGuard(env: NodeJS.ProcessEnv = process.env): Promise<str
 }
 
 interface Stat {
+  state: string;
   pgrp: number;
   session: number;
   start: string;
@@ -87,7 +89,7 @@ function readStat(pid: number): Stat | undefined {
   }
   const fields = text.slice(text.lastIndexOf(")") + 2).split(" ");
   // fields[0] is field 3 (state): pgrp is field 5, session 6, starttime 22.
-  return { pgrp: Number(fields[2]), session: Number(fields[3]), start: fields[19] };
+  return { state: fields[0], pgrp: Number(fields[2]), session: Number(fields[3]), start: fields[19] };
 }
 
 interface CliRecord {
@@ -162,6 +164,22 @@ export function resumeDirectory(env: SpawnOptions["env"], own = process.env.CLAU
   }
 }
 
+/** Removes only the SDK directory identified at spawn. */
+export function removeResumeDirectory(resume?: ResumeDir): boolean {
+  const dir = typeof resume === "object" && resume ? resume.dir : undefined;
+  if (!resume || !dir || !isAbsolute(dir) || !RESUME_NAME.test(basename(dir))) return false;
+  try {
+    const info = lstatSync(dir, { bigint: true });
+    if (!info.isDirectory() || Number(info.uid) !== process.getuid?.() ||
+        String(info.dev) !== resume.dev || String(info.ino) !== resume.ino) return false;
+    rmSync(dir, { recursive: true, force: true, maxRetries: 2 });
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -218,13 +236,7 @@ export class CliProcesses implements CliProcessesPort {
 
   spawn(sessionId: string, options: SpawnOptions): ChildProcess {
     if (this.#live.has(sessionId)) throw new Error(`session ${sessionId} already has a CLI process`);
-    const [command, args] = this.guard
-      ? [this.guard, ["internal", "exec-guard", "--parent", String(process.pid), "--", options.command, ...options.args]]
-      : [options.command, options.args];
-    const child = spawn(command, args, {
-      cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], detached: true,
-      signal: options.signal, killSignal: "SIGTERM",
-    });
+    const child = spawnCli(options, this.guard);
     let tail = "";
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk: string) => {
@@ -408,19 +420,13 @@ export class CliProcesses implements CliProcessesPort {
   }
 
   #removeResumeDir(record: CliRecord): void {
-    const resume = record.resumeDir;
-    const dir = typeof resume === "object" && resume ? resume.dir : undefined;
-    if (!dir || !isAbsolute(dir) || !RESUME_NAME.test(basename(dir))) return;
     if (record.boot === this.#boot && this.#running(record)) return;
     try {
-      const info = lstatSync(dir, { bigint: true });
-      if (!info.isDirectory() || Number(info.uid) !== process.getuid?.()) return;
-      // Only the directory recorded at spawn, not another one now at that path.
-      if (String(info.dev) !== resume!.dev || String(info.ino) !== resume!.ino) return;
-      rmSync(dir, { recursive: true, force: true, maxRetries: 2 });
-      this.log.info("removed a leftover Claude Code resume directory", { session_id: record.sessionId });
+      if (removeResumeDirectory(record.resumeDir)) {
+        this.log.info("removed a leftover Claude Code resume directory", { session_id: record.sessionId });
+      }
     } catch {
-      // Gone already.
+      // Main CLI cleanup is best effort.
     }
   }
 
@@ -431,15 +437,7 @@ export class CliProcesses implements CliProcessesPort {
 
   #record(record: CliRecord): void {
     const path = this.#path(record.sessionId, record.pid);
-    const temp = `${path}.${process.pid}.tmp`;
-    const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC, 0o600);
-    try {
-      writeSync(fd, JSON.stringify(record));
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    renameSync(temp, path);
+    writeProcessRecord(path, record);
   }
 
   #killLeftovers(record: CliRecord): void {
@@ -471,4 +469,167 @@ export class CliProcesses implements CliProcessesPort {
     }
     if (victims.length) this.log.warn("killed leftover Claude Code processes", { session_id: record.sessionId, count: victims.length });
   }
+}
+
+function spawnCli(options: SpawnOptions, guard?: string) {
+  const [command, args] = guard
+    ? [guard, ["internal", "exec-guard", "--parent", String(process.pid), "--", options.command, ...options.args]]
+    : [options.command, options.args];
+  return spawn(command, args, {
+    cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], detached: true,
+    signal: options.signal, killSignal: "SIGTERM",
+  });
+}
+
+function writeProcessRecord(path: string, record: object): void {
+  const temp = `${path}.${process.pid}.tmp`;
+  const fd = openSync(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC, 0o600);
+  try {
+    writeSync(fd, JSON.stringify(record));
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(temp, path);
+}
+
+interface ForkRecord {
+  /** Supervisor PID, also its process-group ID. */
+  pid: number;
+  start: string;
+  boot: string;
+  guarded: boolean;
+  resumeDir?: ResumeDir;
+  worker: { pid: number; start: string };
+}
+
+const FORK_RECORD = "process.json";
+const FORK_GROUP = "cli.pid";
+
+function processStart(pid: number): string {
+  if (process.platform === "linux") return readStat(pid)?.start ?? "";
+  try {
+    return execFileSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8" }).trim();
+  } catch {
+    return "";
+  }
+}
+
+function forkGroups(dir: string, record: ForkRecord): number[] {
+  if (process.platform !== "darwin" || !record.guarded) return [record.pid];
+  // On Darwin exec-guard creates a separate process group for its command.
+  try {
+    const pid = Number(readFileSync(join(dir, FORK_GROUP), "utf8"));
+    if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error("invalid keepalive CLI process group");
+    return [record.pid, pid];
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return [record.pid]; // The guard never reached the command.
+  }
+}
+
+function forkMembers(dir: string, record: ForkRecord): number[] {
+  if (record.boot !== bootId()) return [];
+  const leader = processStart(record.pid);
+  if (leader && record.start && leader !== record.start) return []; // Reused PID.
+  const groups = forkGroups(dir, record);
+  if (process.platform !== "linux") {
+    const table = execFileSync("/bin/ps", ["-axo", "pid=,pgid=,state="], { encoding: "utf8" });
+    return table.trim().split("\n").flatMap((line) => {
+      const [pid, group, state] = line.trim().split(/\s+/);
+      return groups.includes(Number(group)) && state && !state.startsWith("Z") ? [Number(pid)] : [];
+    });
+  }
+  return readdirSync("/proc").flatMap((name) => {
+    if (!/^\d+$/.test(name)) return [];
+    const stat = readStat(Number(name));
+    return stat && stat.state !== "Z" && stat.state !== "X" &&
+      (stat.session === record.pid || stat.pgrp === record.pid) &&
+      (!record.start || BigInt(stat.start) >= BigInt(record.start)) ? [Number(name)] : [];
+  });
+}
+
+async function clearForkGroup(dir: string, record: ForkRecord): Promise<void> {
+  const guardDeadline = performance.now() + (record.guarded ? GUARD_EXIT_WAIT_MS : 0);
+  const killDeadline = guardDeadline + KILL_WAIT_MS;
+  for (;;) {
+    const members = forkMembers(dir, record);
+    if (!members.length) return;
+    const guardAlive = record.guarded && members.includes(record.pid);
+    const now = performance.now();
+    if (now >= killDeadline) throw new Error("keepalive process group did not exit");
+    if (!guardAlive || now >= guardDeadline) {
+      for (const pid of members) killQuietly(pid, "SIGKILL");
+    }
+    await delay(25);
+  }
+}
+
+export interface KeepaliveChild {
+  child: ReturnType<typeof spawnCli>;
+  recordError?: unknown;
+  stop(): void;
+  confirmExit(): Promise<void>;
+}
+
+export type KeepaliveSpawner = (dir: string, options: SpawnOptions) => KeepaliveChild;
+
+export function spawnKeepalive(dir: string, options: SpawnOptions, guard?: string): KeepaliveChild {
+  const original = options;
+  if (guard && process.platform === "darwin") {
+    options = {
+      ...options, command: "/bin/sh", args: [
+        "-c", 'umask 077; printf "%s\n" "$$" > "$1" || exit 126; shift; exec "$@"',
+        "circus-keepalive", join(dir, FORK_GROUP), original.command, ...original.args,
+      ],
+    };
+  }
+  const child = spawnCli(options, guard);
+  const exited = new Promise<void>((done) => {
+    child.once("exit", () => done());
+    if (child.pid === undefined) child.once("close", () => done());
+  });
+  child.stderr.resume();
+  const pid = child.pid;
+  const record = pid === undefined ? undefined : {
+    pid, start: processStart(pid), boot: bootId(), guarded: !!guard, resumeDir: resumeDirectory(options.env),
+    worker: { pid: process.pid, start: processStart(process.pid) },
+  };
+  const stop = () => {
+    if (pid !== undefined && child.exitCode === null && child.signalCode === null) {
+      killQuietly(guard ? pid : -pid, guard ? "SIGUSR1" : "SIGKILL");
+    }
+  };
+  const confirmExit = async () => {
+    if (record) await clearForkGroup(dir, record);
+    await exited;
+  };
+  try {
+    if (record) writeProcessRecord(join(dir, FORK_RECORD), record);
+  } catch (error) {
+    // Preserve the child handle so the caller can still wait for cleanup.
+    stop();
+    return { child, stop, confirmExit, recordError: error };
+  }
+  return { child, stop, confirmExit };
+}
+
+/** Returns false when the directory belongs to another live worker. */
+export async function sweepKeepaliveProcess(dir: string, owner?: number): Promise<boolean> {
+  let record: ForkRecord;
+  try {
+    record = JSON.parse(readFileSync(join(dir, FORK_RECORD), "utf8")) as ForkRecord;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return !owner || owner === process.pid || !pidAlive(owner);
+  }
+  if (record.boot !== bootId()) {
+    removeResumeDirectory(record.resumeDir);
+    return true;
+  }
+  if (pidAlive(record.worker.pid) && (!record.worker.start || processStart(record.worker.pid) === record.worker.start)) return false;
+  if (record.guarded && forkMembers(dir, record).includes(record.pid)) killQuietly(record.pid, "SIGUSR1");
+  await clearForkGroup(dir, record);
+  removeResumeDirectory(record.resumeDir);
+  return true;
 }

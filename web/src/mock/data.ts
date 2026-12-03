@@ -1,4 +1,4 @@
-import type { Effort, Location } from "@/api/types"
+import type { Effort, KeepaliveState, KeepaliveStopReason, Location } from "@/api/types"
 
 /** Demo data of the mock backend (`api/mock`). */
 
@@ -66,6 +66,25 @@ export interface SeedSession {
    * after that. Read through its last event when missing.
    */
   readThroughTurn?: number
+  /** Its prompt cache and keepalive, as the control plane last knew them; none when missing. */
+  cache?: SeedCache
+}
+
+/** A seeded session's prompt cache and keepalive. Times are seconds from the page load. */
+export interface SeedCache {
+  /** When the cache expires: negative when it has already. */
+  expiresIn: number
+  /** The tier; 1 hour when missing. */
+  ttl?: "5m" | "1h"
+  keepalive?: boolean
+  state?: KeepaliveState
+  stopReason?: KeepaliveStopReason
+  /** The next attempt (scheduled), or the running one's start (negative). */
+  nextIn?: number
+  /** A fork would read the whole prefix; true when missing. */
+  prefixStable?: boolean
+  /** The keepalive attempts recorded before, oldest first, a few minutes apart. */
+  attempts?: ("ok" | "prefix_changed" | "failed" | "missed" | "canceled")[]
 }
 
 export const projects: SeedProject[] = [
@@ -327,4 +346,75 @@ export const archivedSessions: SeedSession[] = Array.from({ length: 120 }, (_, i
   minutesAgo: 60 * (72 + 5 * i),
   device: "palace-builder",
   ending: "idle" as const,
+}))
+
+/**
+ * Sessions with a prompt cache in each state the composer shows, and the
+ * keepalive in each of its states (the mock's `?mock=cache` mode): every
+ * one in circus on devbox, its first message saying what it shows. Those
+ * kept alive were last active long before their cache's lifetime.
+ */
+export const cacheDemoSessions: SeedSession[] = (
+  [
+    ["cache-counting", "Cache demo: 51 minutes left, keepalive off", 8, { expiresIn: 51 * 60 + 30 }],
+    ["cache-short", "Cache demo: 5-minute tier, keepalive off", 0, { expiresIn: 4 * 60 + 10, ttl: "5m" }],
+    ["cache-last-minute", "Cache demo: expires in under a minute", 59, { expiresIn: 45 }],
+    ["cache-expired", "Cache demo: expired", 80, { expiresIn: -20 * 60 }],
+    [
+      "cache-scheduled",
+      "Keepalive demo: scheduled",
+      130,
+      { expiresIn: 48 * 60, keepalive: true, state: "scheduled", nextIn: 38 * 60, attempts: ["ok", "ok"] },
+    ],
+    [
+      "cache-running",
+      "Keepalive demo: running",
+      110,
+      { expiresIn: 9 * 60, keepalive: true, state: "running", nextIn: -1, attempts: ["ok"] },
+    ],
+    [
+      "cache-first-resume",
+      "Keepalive demo: waiting for the first resume",
+      20,
+      { expiresIn: 40 * 60, keepalive: true, state: "waiting", prefixStable: false },
+    ],
+    [
+      "cache-next-turn",
+      "Keepalive demo: waiting for the next turn",
+      65,
+      { expiresIn: -5 * 60, keepalive: true, state: "waiting" },
+    ],
+    [
+      "cache-limit",
+      "Keepalive demo: stopped at its limit",
+      20 * 60 + 30,
+      { expiresIn: 30 * 60, keepalive: true, state: "stopped", stopReason: "limit", attempts: ["ok", "ok", "ok"] },
+    ],
+    [
+      "cache-prefix",
+      "Keepalive demo: stopped, prefix changed",
+      55,
+      { expiresIn: 55 * 60, keepalive: true, state: "stopped", stopReason: "prefix_changed", attempts: ["ok", "prefix_changed"] },
+    ],
+    [
+      "cache-missed",
+      "Keepalive demo: stopped, missed",
+      125,
+      { expiresIn: -3 * 60, keepalive: true, state: "stopped", stopReason: "missed", attempts: ["failed", "canceled", "missed"] },
+    ],
+    [
+      "cache-provider",
+      "Keepalive demo: stopped, provider unavailable",
+      61,
+      { expiresIn: -60, keepalive: true, state: "stopped", stopReason: "provider_unavailable" },
+    ],
+  ] as const
+).map(([id, title, minutesAgo, cache]) => ({
+  id,
+  projectId: "circus",
+  title,
+  minutesAgo,
+  device: "devbox",
+  ending: "idle" as const,
+  cache: { ...cache, attempts: "attempts" in cache ? [...cache.attempts] : undefined },
 }))

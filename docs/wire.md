@@ -1654,8 +1654,8 @@ interrupt) while the lease is held.
 
 #### Hints
 
-WorkerEvent hints (every WorkerEvent except UpdateMachine, a one-shot
-command; see "Machine updates") are level-triggered: they may be coalesced
+WorkerEvent hints are level-triggered. UpdateMachine, Keepalive and
+KeepaliveCancel are one-shot commands. Level-triggered hints may be coalesced
 or repeated, carry no authoritative state, and never replace the fence. The control plane
 keeps each session's pending reasons until the holder acts on them
 (TakeInputs clears INPUT and APPROVAL; GetSessionState including jobs clears
@@ -1830,6 +1830,53 @@ next.
 | RequestApproval | approval | TOOL: merge pending requests by (session, tool, device, match_key); reply includes approval_id and deduplicated. `match_key` is the SHA-256, in 64 lowercase hex digits, of the bash command verbatim or of the write/edit path; display, reason and tool_use_id do not change it. QUESTION: merge by tool_use_id; a new one supersedes the session's pending question (an `APPROVAL_RESOLVED` `superseded` event each). |
 | ConsumeGrant | grant | Atomically find and consume one matching unexpired grant for `tool_use_id`. Repeating with the same tool_use_id and the same (tool, device, match_key) while that grant would still be unexpired replays `allowed = true` without consuming another; the same tool_use_id with another key gets `allowed = false`. Only allowed=true permits a hook to allow. |
 | TranscriptRepaired | ok | BROKEN → IDLE, or QUEUED with pending work; never touches the gap mark `transcript_gap_turn_no`. Idempotent; ok without change in any other state. |
+
+#### Prompt-cache keepalive
+
+`ReportCache` and `ReportKeepalive` are fenced SessionRequest operations
+with `ok` replies. The control plane subtracts the reported ages from
+its receipt time. A cache report records the main thread's request start,
+context tokens, TTL tier, prefix stability, model and the lease provider.
+An unknown TTL retains the last known tier, or uses five-minute scheduling
+until there is a known tier. An older report leaves a newer cache sample
+or refresh in place. The cache is tracked with the switch on
+or off.
+
+The scheduler uses the stored expiry and switch. With a stable prefix,
+an idle session or a session waiting for an approval or answer can get a
+`WorkerEvent.Keepalive` at the current epoch. An unleased session gets an
+`Offer{keepalive: true}` only on a worker whose chosen provider matches the
+cache report. The offer and the resulting lease are exempt from worker and provider slot
+counts until `TakeInputs` delivers work, including across a fresh acquisition.
+The worker checks its local capacity before taking inputs. The store checks
+provider capacity atomically with taking them. On refusal the worker releases
+the lease with `REASON_IDLE` and the pending input returns to normal
+scheduling. `GetLaunchEnv` does not change the lease kind. The worker releases
+a keepalive-only lease with `REASON_IDLE` when no real work follows the fork.
+
+A `Keepalive` contains a per-session attempt ID, epoch, latest start age,
+timeout, cached model and main-thread context size. Workers run the fork
+as specified in `worker_link.proto` and cancel it for new input, a lost
+binding or a matching `KeepaliveCancel`. Switching off, archiving and
+deletion send this cancellation. The worker retries the report after
+process exit and cleanup until the link answers or ends. The control plane
+reserves one attempt until its report commits or its start budget, timeout
+and 30-second exit grace pass. Lease changes and restarts preserve the
+reservation. Unknown or already-reported IDs are acknowledged without
+applying an outcome. A successful attempt resets the expiry from the
+fork's start. Attempts are capped at three per expiry, with at least 10
+seconds after a failure on the five-minute tier and 30 seconds on the
+one-hour tier. Retries must fit their full timeout before expiry. An explicit enable late in the window can try
+immediately while the cache is still valid. A new turn resets the limit.
+
+`UpdateSession.keepalive` changes the per-session switch and returns
+`FAILED_PRECONDITION` on archived sessions. Manual and automatic archiving
+clear the switch. `KIND_CACHE` is a sequence-zero, ephemeral snapshot of
+the switch and cache, including the latest prefix stability flag. Integer times are decimal strings and enum values
+are lower-case names without their prefix. `KIND_KEEPALIVE` is a durable
+control-plane record per attempt report, with outcome, TTL, token counts
+when available, expected context size, duration and diagnostic message.
+Neither event changes activity or unread state.
 
 #### Transcript append and event retries
 
@@ -2622,10 +2669,11 @@ transaction of the change, with JSON payloads:
 | ResolveApproval of a pending approval | `KIND_APPROVAL_RESOLVED` (boundary) | `{"approval_id","state":"approved"\|"denied"\|"expired"}`; expired when it expired before the resolution (the call then answers FAILED_PRECONDITION). A QUESTION approval records `{"approval_id","kind":"question","state":"answered","answers":[{"question","selected","other"}],"input_id"}`, where `input_id` is the `KIND_ANSWER` input written in the same transaction (the worker pushes it with that uuid, so the answer's `USER` view event has `uuid` = `input_id`), or `{"approval_id","kind":"question","state":"dismissed"}`. Answering a question that is no longer pending and was not answered (dismissed, superseded, or expired on becoming read-only) answers FAILED_PRECONDITION and records nothing; repeating an answer or a dismissal, or dismissing an answered question, is an idempotent no-op |
 | RequestApproval of a QUESTION that supersedes pending ones | `KIND_APPROVAL_RESOLVED` (boundary), one per superseded approval, before the new one's `APPROVAL_PENDING` | `{"approval_id","kind":"question","state":"superseded"}` |
 | Workspace preparation changed state | `KIND_WORKSPACE` (boundary) | `{"state","waiting","device","path","repo_url","background","action","error","error_detail"}`. Changes limited to the waiting reason or background flag are ephemeral. Each event timestamp equals the workspace version reported by `WorkspaceStatus.updated_at_unix_ms`. |
+| ReportKeepalive | `KIND_KEEPALIVE` | `{"outcome","ttl","input_tokens","cache_read_tokens","cache_creation_tokens","context_tokens","duration_ms","message"}`. Fork usage is omitted when the report has none. |
 | AppendTranscript reaches the session storage limit | `KIND_SESSION_STATE` (boundary) | `{"state":"read_only","reason":"transcript_full"}`. The pending question it expires first gets an `APPROVAL_RESOLVED` event with `{"approval_id","kind":"question","state":"expired"}`. |
 
 These kinds (with `TURN_INTERRUPTED`, `TURN_STOPPED` and
-`TRANSCRIPT_GAP_ACCEPTED`, and the live-only `KIND_QUEUE` and `KIND_WORKER`
+`TRANSCRIPT_GAP_ACCEPTED`, and the live-only `KIND_QUEUE`, `KIND_WORKER` and `KIND_CACHE`
 announcements) are recorded by the control plane only: a worker event batch
 with any of them, durable or ephemeral, is dropped as INVALID. A worker
 publishes `KIND_USER` for the SDK's user messages. `KIND_BGTASK_OUTPUT` is
@@ -2678,8 +2726,8 @@ last_activity_at_unix_ms and pending_approval_count. Those reads and
 UpdateSession return `archived_at_unix_ms`, which is zero while unarchived,
 and the session's `unread` and `read_seq`.
 Last activity starts at creation and never moves backwards. Every stored
-durable event except KIND_WORKSPACE and every newly
-accepted user-kind input sets it to max(current, its timestamp). This includes control-plane
+durable event other than KIND_WORKSPACE, KIND_LEDGER or KIND_KEEPALIVE
+and every newly accepted user-kind input sets it to max(current, its timestamp). This includes control-plane
 boundaries and retained events with dropped payloads; ephemeral or dropped
 events, approval inputs and duplicate input submissions do not move it.
 A ListSessions traversal is not a snapshot. Sessions remaining in the filter
@@ -2780,7 +2828,7 @@ A missing, foreign, or deleting session makes the batch return NOT_FOUND.
 Repeating the requested state preserves the timestamps. Archiving sets
 `archived_at`, and unarchiving clears it and records `unarchived_at` for
 internal use. The RPC leaves last activity and session state as they were.
-Archive changes emit no live event, so clients refetch the session and lists.
+Clients refetch session and list archive state. A cleared keepalive switch also emits a live `KIND_CACHE` snapshot.
 
 SetSessionsRead uses the same batch size, distinct ID and ownership rules.
 It works in every session state. Marking read clears `unread` and moves
@@ -2798,13 +2846,13 @@ catch-up run. It sets `archived_at` on eligible sessions older than the
 user's setting, measured from the later of last activity and last unarchive.
 It skips already-archived, deleting, running, queued, and unread sessions,
 along with sessions with pending approvals or open WatchSession streams.
-Auto-archive emits no live event.
+Archiving emits a live `KIND_CACHE` snapshot when it clears the switch.
 
 SendMessage unarchives when it inserts a new input. ResolveApproval
 unarchives when it approves or denies a pending tool approval or answers
 or dismisses a pending question. Both do so in the same transaction as
 the user action. Repeats, refusals, and background activity preserve the
-archive state. Archived sessions remain eligible for scheduling.
+archive state. Archived sessions remain eligible for real turns.
 
 DeleteSession requires `discard_ledger_changes` if Ledger changes are
 unmerged, collection is due, or a READY snapshot has a running turn or a

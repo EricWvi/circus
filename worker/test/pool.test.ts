@@ -324,3 +324,35 @@ describe("SessionPool", () => {
     await running;
   });
 });
+
+
+test("keepalive-only leases use a regular slot only when promoted by inputs", async () => {
+  const link = new FakeLink("/");
+  const held = new Map<string, { runner: StubRunner; promote: () => boolean }>();
+  const pool = new SessionPool({
+    link, maxSessions: 1, processes: new FakeProcesses(), log: captureLogger(),
+    runner: { query: () => { throw new Error("unused"); }, agentExecutable: () => undefined },
+    createRunner(lease, id, deps) {
+      const runner = new StubRunner(lease, id);
+      held.set(id, { runner, promote: deps.promote! });
+      return runner;
+    },
+  });
+  const offer = (sessionId: string, keepalive = false) =>
+    pool.hint(create(WorkerEventSchema, { event: { case: "offer", value: { sessionId, keepalive } } }));
+  try {
+    offer("normal");
+    await waitFor(() => held.has("normal"), "regular lease");
+    offer("keepalive", true);
+    await waitFor(() => held.has("keepalive"), "keepalive lease at regular capacity");
+    expect(held.get("keepalive")!.promote()).toBe(false);
+    held.get("normal")!.runner.end("released");
+    await waitFor(() => !pool.has("normal"), "regular slot released");
+    expect(held.get("keepalive")!.promote()).toBe(true);
+    offer("waiting");
+    expect(held.has("waiting")).toBe(false);
+    expect(link.calls.filter(({ op }) => op.case === "acquireLease").map(({ sessionId }) => sessionId)).toEqual(["normal", "keepalive"]);
+    held.get("keepalive")!.runner.end("released");
+    await waitFor(() => held.has("waiting"), "regular offer after promoted lease released");
+  } finally { await pool.shutdown(2_000); }
+});

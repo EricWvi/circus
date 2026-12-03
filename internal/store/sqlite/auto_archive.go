@@ -57,7 +57,7 @@ func (o *ops) AutoArchiveSessions(ctx context.Context, userID string, now int64,
 	if len(ids) == 0 || len(ids) > store.MaxSessionBatch {
 		return invalid("auto-archive batch needs 1..%d session ids", store.MaxSessionBatch)
 	}
-	_, err := o.exec(ctx, `UPDATE sessions SET archived_at = ?2`+autoArchiveScope+`
+	_, err := o.exec(ctx, `UPDATE sessions SET archived_at = ?2, `+clearKeepalive+autoArchiveScope+`
 		AND session_id IN (`+placeholders(len(ids))+`)`, append([]any{userID, now}, anys(ids)...)...)
 	return err
 }

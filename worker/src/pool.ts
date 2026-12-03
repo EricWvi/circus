@@ -1,12 +1,13 @@
 import { create } from "@bufbuild/protobuf";
 import {
   AcquireLeaseSchema, ReleaseLeaseSchema, ReleaseLease_Reason, SessionReply_Rejected_Code as Code,
-  type SessionReply_Lease,
+  type SessionReply_Lease, type WorkerEvent_Keepalive,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import type { WorkerEvent_AgentsWanted as AgentsWanted } from "@circus/proto/circus/v1/worker_link_pb";
 import type { UpdateMachine } from "@circus/proto/circus/v1/link_pb";
-import { LinkLostError, type ResumeOutcome, type WorkerEvent } from "./link/index.js";
+import { LinkLostError, MAX_KEEPALIVE_LEASES, type ResumeOutcome, type WorkerEvent } from "./link/index.js";
+import { receivedAt } from "./link/hints.js";
 import type { Logger } from "./log.js";
 import type { CliProcessesPort } from "./process.js";
 import { Semaphore, sleep, type LinkPort } from "./runner/ops.js";
@@ -25,6 +26,9 @@ export interface Runner {
   release(deleting?: boolean): void;
   lose(reason: string): void;
   shutdown(): void;
+  keepalive?(request: WorkerEvent_Keepalive, received: number): void;
+  linkLost?(): void;
+  cancelKeepalive?(attemptId: string): void;
 }
 
 type WorkerEvent_Nudge = Extract<WorkerEvent["event"], { case: "nudge" }>["value"];
@@ -36,7 +40,7 @@ export interface PoolOptions {
   maxSessions: number;
   log: Logger;
   processes: CliProcessesPort;
-  runner: Omit<RunnerDeps, "link" | "ready" | "slots" | "loadSlots" | "log" | "processes">;
+  runner: Omit<RunnerDeps, "link" | "ready" | "slots" | "loadSlots" | "log" | "processes" | "keepaliveReportSlots" | "keepaliveConnection">;
   createRunner?: RunnerFactory;
   /** AgentsWanted from the control plane. */
   agentsWanted?: (wanted: AgentsWanted) => void;
@@ -82,12 +86,17 @@ export class SessionPool {
   readonly #log: Logger;
   readonly #slots = new Semaphore(SESSION_OP_SLOTS);
   readonly #loadSlots = new Semaphore(1);
+  readonly #keepaliveReportSlots = new Semaphore(4);
+  #keepaliveConnection = new AbortController();
   readonly #runners = new Map<string, Runner>();
   /** The agent each held session runs (its lease's SessionConfig.agent). */
   readonly #agents = new Map<string, AgentKind>();
-  readonly #acquiring = new Set<string>();
-  readonly #offers = new Map<string, number>();
-  readonly #reoffered = new Set<string>();
+  readonly #acquiring = new Map<string, boolean>();
+  readonly #keepaliveOnly = new Set<string>();
+  readonly #earlyNudges = new Map<string, WorkerEvent_Nudge>();
+  readonly #earlyKeepalives = new Map<string, { request: WorkerEvent_Keepalive; received: number; canceled?: boolean }>();
+  readonly #offers = new Map<string, { at: number; keepalive: boolean }>();
+  readonly #reoffered = new Map<string, boolean>();
   readonly #backoff = new Map<string, { until: number; delay: number }>();
   /** Sessions refused as PROVIDER_UNAVAILABLE: until when their Offers wait. */
   readonly #unavailable = new Map<string, number>();
@@ -99,10 +108,36 @@ export class SessionPool {
     this.#opts = opts;
     this.#log = opts.log;
     opts.link.onReady((outcomes) => this.#ready(outcomes));
+    opts.link.onDisconnect?.(() => {
+      this.#keepaliveConnection.abort();
+      this.#keepaliveConnection = new AbortController();
+      this.#earlyKeepalives.clear();
+      this.#earlyNudges.clear();
+      for (const runner of this.#runners.values()) runner.linkLost?.();
+    });
   }
 
   get held(): number {
     return this.#runners.size + this.#acquiring.size;
+  }
+
+  #hasCapacity(keepalive: boolean): boolean {
+    const regular = this.#regularHeld();
+    return keepalive ? this.held - regular < MAX_KEEPALIVE_LEASES : regular < this.#opts.maxSessions;
+  }
+
+  #regularHeld(): number {
+    let count = this.#runners.size - this.#keepaliveOnly.size;
+    for (const keepalive of this.#acquiring.values()) if (!keepalive) count++;
+    return count;
+  }
+
+  #promote(id: string): boolean {
+    const runner = this.#runners.get(id);
+    if (!runner || runner.ending || this.#regularHeld() >= this.#opts.maxSessions) return false;
+    this.#opts.link.setHeld(id, runner.epoch);
+    this.#keepaliveOnly.delete(id);
+    return true;
   }
 
   /** Whether a held session runs this agent. */
@@ -146,6 +181,28 @@ export class SessionPool {
       if (runner && runner.epoch === event.value.epoch) runner.lose("lease revoked");
       return;
     }
+    if (event.case === "keepalive") {
+      if (this.#stopping) return;
+      const request = event.value;
+      const received = receivedAt(message);
+      const runner = this.#runners.get(request.sessionId);
+      if (runner?.epoch === request.epoch && !runner.ending) runner.keepalive?.(request, received);
+      else if (this.#acquiring.has(request.sessionId)) {
+        const earlier = this.#earlyKeepalives.get(request.sessionId);
+        if (earlier?.request.attemptId !== request.attemptId || earlier.request.epoch !== request.epoch) {
+          this.#earlyKeepalives.set(request.sessionId, { request, received });
+        }
+      }
+      return;
+    }
+    if (event.case === "keepaliveCancel") {
+      const { sessionId, epoch, attemptId } = event.value;
+      const runner = this.#runners.get(sessionId);
+      if (runner?.epoch === epoch) runner.cancelKeepalive?.(attemptId);
+      const early = this.#earlyKeepalives.get(sessionId);
+      if (early?.request.epoch === epoch && early.request.attemptId === attemptId) early.canceled = true;
+      return;
+    }
     if (event.case === "releaseIdle") {
       // Only for the lease held at that epoch: never one acquired since,
       // nor a session being acquired, released or not held.
@@ -155,11 +212,23 @@ export class SessionPool {
     }
     if (event.case !== "offer" && event.case !== "nudge") return;
     const id = event.value.sessionId;
-    // An AcquireLease in flight: the session counts as held; ignore the hint.
-    if (this.#acquiring.has(id)) return;
+    const keepalive = event.case === "offer" && event.value.keepalive;
+    // A keepalive offer may race an INPUT nudge while the lease is acquired.
+    if (this.#acquiring.has(id)) {
+      if (this.#acquiring.get(id) && event.case === "nudge") {
+        const previous = this.#earlyNudges.get(id);
+        const { interruptTurnNo, reasons } = event.value;
+        this.#earlyNudges.set(id, {
+          ...event.value,
+          reasons: [...new Set([...(previous?.reasons ?? []), ...reasons])],
+          interruptTurnNo: previous && previous.interruptTurnNo > interruptTurnNo ? previous.interruptTurnNo : interruptTurnNo,
+        });
+      }
+      return;
+    }
     const runner = this.#runners.get(id);
     if (runner) {
-      if (runner.ending) this.#reoffered.add(id);
+      if (runner.ending) this.#reoffered.set(id, (this.#reoffered.get(id) ?? true) && keepalive);
       else if (event.case === "nudge") runner.nudge(event.value.reasons, event.value.interruptTurnNo);
       return;
     }
@@ -168,19 +237,19 @@ export class SessionPool {
     if (backoff && backoff.until > performance.now()) return;
     if (this.#waiting(id, performance.now())) {
       // Admitted when the wait ends (#admit), not dropped.
-      if (event.case === "offer") this.#queueOffer(id);
+      if (event.case === "offer") this.#queueOffer(id, keepalive);
       return;
     }
-    if (this.held < this.#opts.maxSessions) {
-      void this.#acquire(id);
+    if (this.#hasCapacity(keepalive)) {
+      void this.#acquire(id, keepalive);
     } else if (event.case === "offer") {
-      this.#queueOffer(id);
+      this.#queueOffer(id, keepalive);
     }
   }
 
-  #queueOffer(id: string): void {
+  #queueOffer(id: string, keepalive: boolean): void {
     this.#offers.delete(id);
-    this.#offers.set(id, performance.now());
+    this.#offers.set(id, { at: performance.now(), keepalive });
     if (this.#offers.size > MAX_WAITING_OFFERS) this.#offers.delete(this.#offers.keys().next().value!);
   }
 
@@ -223,15 +292,15 @@ export class SessionPool {
     for (const wake of [...this.#readyWaiters]) wake();
   }
 
-  #acquire(id: string): Promise<void> {
-    const acquiring = this.#acquireRun(id);
+  #acquire(id: string, keepalive = false): Promise<void> {
+    const acquiring = this.#acquireRun(id, keepalive);
     this.#ended.add(acquiring);
     void acquiring.finally(() => this.#ended.delete(acquiring));
     return acquiring;
   }
 
-  async #acquireRun(id: string): Promise<void> {
-    this.#acquiring.add(id);
+  async #acquireRun(id: string, keepalive: boolean): Promise<void> {
+    this.#acquiring.set(id, keepalive);
     this.#offers.delete(id);
     let lease: SessionReply_Lease | undefined;
     try {
@@ -241,19 +310,25 @@ export class SessionPool {
     } finally {
       this.#acquiring.delete(id);
     }
+    const earlyKeepalive = this.#earlyKeepalives.get(id);
+    const earlyNudge = this.#earlyNudges.get(id);
+    this.#earlyKeepalives.delete(id);
+    this.#earlyNudges.delete(id);
     if (!lease) {
       this.#admit();
       return;
     }
     const deps: RunnerDeps = {
       ...this.#opts.runner, link: this.#opts.link, ready: this.waitReady, slots: this.#slots, loadSlots: this.#loadSlots,
-      log: this.#log, processes: this.#opts.processes,
+      log: this.#log, processes: this.#opts.processes, keepaliveOnly: keepalive, promote: () => this.#promote(id),
+      keepaliveReportSlots: this.#keepaliveReportSlots, keepaliveConnection: () => this.#keepaliveConnection.signal,
     };
     const runner = (this.#opts.createRunner ?? ((l, s, d) => new SessionRunner(l, s, d)))(lease, id, deps);
     this.#runners.set(id, runner);
+    if (keepalive) this.#keepaliveOnly.add(id);
     this.#agents.set(id, lease.config?.agent ?? AgentKind.UNSPECIFIED);
     this.#opts.sessionsChanged?.();
-    this.#opts.link.setHeld(id, lease.epoch);
+    this.#opts.link.setHeld(id, lease.epoch, keepalive);
     this.#log.info("session lease acquired", { session_id: id, epoch: Number(lease.epoch), reattached: lease.reattached });
     const ended = runner.start().then(
       (end) => this.#end(id, runner, end),
@@ -264,6 +339,13 @@ export class SessionPool {
     this.#ended.add(ended);
     void ended.finally(() => this.#ended.delete(ended));
     if (this.#stopping) runner.shutdown();
+    else {
+      if (earlyNudge) runner.nudge(earlyNudge.reasons, earlyNudge.interruptTurnNo);
+      if (earlyKeepalive?.request.epoch === lease.epoch) {
+        runner.keepalive?.(earlyKeepalive.request, earlyKeepalive.received);
+        if (earlyKeepalive.canceled) runner.cancelKeepalive?.(earlyKeepalive.request.attemptId);
+      }
+    }
   }
 
   /**
@@ -339,6 +421,7 @@ export class SessionPool {
   #end(id: string, runner: Runner, end: RunnerEnd): void {
     if (this.#runners.get(id) !== runner) return;
     this.#runners.delete(id);
+    this.#keepaliveOnly.delete(id);
     this.#agents.delete(id);
     this.#opts.sessionsChanged?.();
     this.#opts.link.setHeld(id, null);
@@ -355,9 +438,9 @@ export class SessionPool {
     } else if (end === "released") {
       this.#backoff.delete(id);
     }
-    if (this.#reoffered.delete(id) && !this.#stopping && this.held < this.#opts.maxSessions) {
-      void this.#acquire(id);
-    }
+    const keepalive = this.#reoffered.get(id);
+    this.#reoffered.delete(id);
+    if (keepalive !== undefined && !this.#stopping) this.#queueOffer(id, keepalive);
     this.#admit();
   }
 
@@ -383,14 +466,17 @@ export class SessionPool {
   #admit(): void {
     if (this.#stopping) return;
     const now = performance.now();
-    for (const [id, at] of this.#offers) {
-      if (this.held >= this.#opts.maxSessions) return;
+    for (const [id, { at, keepalive }] of this.#offers) {
       if (now - at <= OFFER_MS && this.#waiting(id, now)) continue; // admitted when its wait ends
+      if (now - at > OFFER_MS || this.has(id)) {
+        this.#offers.delete(id);
+        continue;
+      }
+      if (!this.#hasCapacity(keepalive)) continue;
       this.#offers.delete(id);
-      if (now - at > OFFER_MS || this.has(id)) continue;
       const backoff = this.#backoff.get(id);
       if (backoff && backoff.until > now) continue;
-      void this.#acquire(id);
+      void this.#acquire(id, keepalive);
     }
   }
 }

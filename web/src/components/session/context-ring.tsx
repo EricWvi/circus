@@ -1,16 +1,30 @@
 import { useQueryClient } from "@tanstack/react-query"
+import type { TFunction } from "i18next"
+import { TimerOffIcon } from "lucide-react"
+import { useEffect, useId, useReducer, useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import { useModelProviders } from "@/api/hooks"
+import { errorMessage } from "@/api/errors"
+import { useModelProviders, useSetSessionKeepalive } from "@/api/hooks"
 import { queryKeys } from "@/api/query-client"
 import type { ModelProvider } from "@/api/types"
 import { ProviderUsageBars } from "@/components/model-providers/provider-usage"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { compactAtPercent, contextPercent, contextTone, formatTokens } from "@/lib/context-usage"
 import { modelIdName } from "@/lib/models"
+import {
+  cacheCountdown,
+  countdownChangesInMs,
+  keepaliveLine,
+  keptAlive,
+  type CacheStatus,
+  type Countdown,
+} from "@/lib/prompt-cache"
 import { USAGE_WINDOWS, type UsageTone } from "@/lib/provider-usage"
 import type { LiveContext } from "@/lib/session-events/sdk-notices"
+import { formatClock } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
 /** The ring's and the bar's colours, those of the provider usage bars. */
@@ -26,15 +40,21 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS
 /**
  * The session's context in the composer, right of the model button: a
  * small ring filled as far as the context is, amber from 80 % and red from
- * 95 %. It opens a card with the model the CLI runs, the context in tokens
- * and the account's usage. Opening it reads the session and the providers
- * again: which provider the session's lease uses isn't pushed live.
+ * 95 %, and right of it the whole minutes until the prompt cache expires
+ * (`<1m` under a minute; an icon once it has), unless the keepalive keeps
+ * it. It opens a card with the model the CLI runs, the context in tokens,
+ * the account's usage and the cache with its keepalive switch. Opening it
+ * reads the session and the providers again: which provider the session's
+ * lease uses isn't pushed live.
  */
 export function ContextRing({
   sessionId,
   context,
   runningOther,
   leaseProviderId,
+  cache,
+  archived,
+  serverNow,
 }: {
   sessionId: string
   context: LiveContext
@@ -42,18 +62,33 @@ export function ContextRing({
   runningOther?: string
   /** The provider of the session's lease; empty while it has none. */
   leaseProviderId: string
+  /** The keepalive switch and the cache, the latest of the session's read and its stream. */
+  cache: CacheStatus
+  /** Archived sessions are not kept alive: the switch is disabled. */
+  archived: boolean
+  /** The server's clock, which the cache's times are on. */
+  serverNow: () => number
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const providers = useModelProviders()
   const { triggerRef, onOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
+  const keepalive = useKeepaliveSwitch(sessionId)
+  // The switch as asked, until the server answers.
+  const status = keepalive.asked === null ? cache : { ...cache, keepalive: keepalive.asked }
+  const now = useCountdownClock(status, serverNow)
+  const countdown = cacheCountdown(status, now)
   const percent = contextPercent(context)
-  const label = t("session.context.ring", { percent })
+  const ring = t("session.context.ring", { percent })
+  const cacheText = countdownLabel(countdown, t)
+  const label = cacheText === null ? ring : t("session.context.ringAndCache", { ring, cache: cacheText })
   return (
     <Popover
       onOpenChange={(open) => {
         onOpenChange(open)
         if (!open) return
+        // A failure from before is past: the card shows the session as it is now.
+        keepalive.clearError()
         void queryClient.invalidateQueries({ queryKey: queryKeys.session(sessionId) })
         void queryClient.invalidateQueries({ queryKey: queryKeys.modelProviders })
       }}
@@ -66,16 +101,22 @@ export function ContextRing({
           title={label}
           data-context-ring
           data-tone={contextTone(percent)}
-          className="flex size-8 shrink-0 items-center justify-center rounded-md outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 dark:hover:bg-muted/50"
+          className={cn(
+            "flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-md outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 dark:hover:bg-muted/50",
+            countdown.kind !== "none" && "px-1.5",
+          )}
         >
           <Ring percent={percent} />
+          <CountdownMark countdown={countdown} />
         </button>
       </PopoverTrigger>
       <PopoverContent
         align="start"
         side="top"
-        // Wide enough for a usage window's line, which doesn't wrap.
-        className="w-[23rem] max-w-[calc(100vw-2rem)] gap-3 p-3"
+        // Wide enough for a usage window's line, which doesn't wrap; clear
+        // of the screen's edges, scrolling when taller than the room above.
+        collisionPadding={16}
+        className="max-h-(--radix-popover-content-available-height) w-[23rem] max-w-[calc(100vw-2rem)] gap-3 overflow-y-auto p-3"
         onCloseAutoFocus={onCloseAutoFocus}
         aria-label={t("session.context.cardLabel")}
       >
@@ -85,8 +126,99 @@ export function ContextRing({
           leaseProviderId={leaseProviderId}
           providers={providers.data ?? []}
         />
+        <CacheCard
+          status={status}
+          now={now}
+          archived={archived}
+          error={keepalive.error}
+          onKeepaliveChange={(on) => keepalive.set(on, status.keepalive)}
+        />
       </PopoverContent>
     </Popover>
+  )
+}
+
+/**
+ * The keepalive switch as the user changes it: the value asked for shows
+ * at once (`asked`) and gives way to the session once the server answered;
+ * a change that fails goes back to the session's, with the error, until
+ * the next change or the card opens again. Only the latest change counts:
+ * a mutation's own callbacks run for its latest call only.
+ */
+function useKeepaliveSwitch(sessionId: string) {
+  const mutation = useSetSessionKeepalive()
+  const [asked, setAsked] = useState<boolean | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const set = (on: boolean, shown: boolean) => {
+    if (on === shown) return
+    setError(null)
+    setAsked(on)
+    mutation.mutate(
+      { sessionId, keepalive: on },
+      {
+        onSuccess: () => setAsked(null),
+        onError: (e) => {
+          setAsked(null)
+          setError(e)
+        },
+      },
+    )
+  }
+  return { asked, error, set, clearError: () => setError(null) }
+}
+
+/** The server's time as last read, for `key`, and when it was read (this browser's clock). */
+interface Clock {
+  key: string
+  now: number
+  readAtMs: number
+}
+
+/**
+ * The server's time for the countdown and the card: read again when the
+ * cache or the switch changes, when what the countdown shows does (each
+ * minute, and at the expiry), and at the expiry while the keepalive keeps
+ * the cache (the card's lines change then).
+ */
+function useCountdownClock(status: CacheStatus, serverNow: () => number): number {
+  const expiresAt = status.cache?.expiresAtUnixMs ?? 0
+  const key = `${expiresAt} ${keptAlive(status)}`
+  const read = (): Clock => ({ key, now: serverNow(), readAtMs: Date.now() })
+  const [clock, tick] = useReducer(read, undefined, read)
+  if (clock.key !== key) tick()
+  const delay = countdownChangesInMs(status, clock.now) ?? (expiresAt > clock.now ? expiresAt - clock.now : null)
+  const due = delay === null ? null : clock.readAtMs + delay
+  useEffect(() => {
+    if (due === null) return
+    const timer = window.setTimeout(tick, Math.max(0, due - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [due])
+  return clock.now
+}
+
+type T = TFunction
+
+/** What the countdown says, for the ring's label; null when it shows nothing. */
+function countdownLabel(countdown: Countdown, t: T): string | null {
+  if (countdown.kind === "none") return null
+  if (countdown.kind === "expired") return t("session.context.cacheExpired")
+  if (countdown.minutes === 0) return t("session.context.cacheLeftUnderMinute")
+  return t("session.context.cacheLeft", { minutes: countdown.minutes })
+}
+
+/** Right of the ring: the minutes left, or the expired icon. */
+function CountdownMark({ countdown }: { countdown: Countdown }) {
+  const { t } = useTranslation()
+  if (countdown.kind === "expired") {
+    return <TimerOffIcon aria-hidden data-cache-expired className="size-3.5 text-muted-foreground" />
+  }
+  if (countdown.kind !== "minutes") return null
+  return (
+    <span aria-hidden data-cache-countdown className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+      {countdown.minutes === 0
+        ? t("session.context.countdownUnderMinute")
+        : t("session.context.countdown", { minutes: countdown.minutes })}
+    </span>
   )
 }
 
@@ -176,4 +308,108 @@ export function ContextCard({
       )}
     </div>
   )
+}
+
+/**
+ * The prompt cache in the ring's card: when it expires (or did) and its
+ * lifetime, once a worker reported it; the keepalive switch; and while the
+ * switch is on, where the keepalive is: when the next attempt starts, what
+ * it waits for, or why it stopped (with how it starts again), and when it
+ * ends at the latest. `now` is the server's clock.
+ */
+export function CacheCard({
+  status,
+  now,
+  archived,
+  error,
+  onKeepaliveChange,
+}: {
+  status: CacheStatus
+  now: number
+  archived: boolean
+  /** The last change of the switch failed with it; null otherwise. */
+  error: unknown
+  onKeepaliveChange: (on: boolean) => void
+}) {
+  const { t } = useTranslation()
+  const id = useId()
+  const cache = status.cache
+  const expiresAt = cache?.expiresAtUnixMs ?? 0
+  const line = keepaliveLine(status)
+  const until = status.keepalive && cache?.keepaliveState !== "stopped" ? (cache?.keepaliveUntilUnixMs ?? 0) : 0
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5 text-xs" data-cache-card>
+      <p className="font-medium text-muted-foreground">{t("session.context.cache.title")}</p>
+      {expiresAt > 0 && (
+        <p className="tabular-nums" data-cache-expiry>
+          {t(expiresAt > now ? "session.context.cache.expires" : "session.context.cache.expired", {
+            time: formatClock(expiresAt, now),
+          })}
+          {" · "}
+          {t(`session.context.cache.ttl.${cache!.ttl}`)}
+        </p>
+      )}
+      <div className="flex items-center gap-2 py-0.5">
+        <Checkbox
+          id={id}
+          checked={status.keepalive}
+          disabled={archived}
+          onCheckedChange={(checked) => onKeepaliveChange(checked === true)}
+          data-keepalive-switch
+        />
+        <label htmlFor={id} className={cn("text-sm", archived && "text-muted-foreground")}>
+          {t("session.context.keepalive.label")}
+        </label>
+      </div>
+      {archived ? (
+        <p className="text-muted-foreground" data-keepalive-archived>
+          {t("session.context.keepalive.archived")}
+        </p>
+      ) : (
+        !status.keepalive && <p className="text-pretty text-muted-foreground">{t("session.context.keepalive.hint")}</p>
+      )}
+      {/* Always there, so what a change of the switch led to is announced. */}
+      <div aria-live="polite" className="flex flex-col gap-1.5 empty:hidden" data-keepalive-status>
+        {line && (
+          <p
+            className={cn("text-pretty", line.kind === "stopped" && "text-amber-700 dark:text-amber-400")}
+            data-keepalive-state={line.kind}
+          >
+            {keepaliveText(line, now, t)}
+          </p>
+        )}
+        {line?.kind === "stopped" && <p className="text-pretty text-muted-foreground">{t("session.context.keepalive.restart")}</p>}
+        {until > 0 && (
+          <p className="text-muted-foreground" data-keepalive-until>
+            {t("session.context.keepalive.until", { time: formatClock(until, now) })}
+          </p>
+        )}
+      </div>
+      {error !== null && (
+        <p role="alert" className="text-pretty text-destructive">
+          {t("session.context.keepalive.failed", { message: errorMessage(error) })}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function keepaliveText(line: NonNullable<ReturnType<typeof keepaliveLine>>, now: number, t: T): string {
+  switch (line.kind) {
+    // Never a time of 1970.
+    case "scheduled":
+      return line.atUnixMs > 0
+        ? t("session.context.keepalive.scheduled", { time: formatClock(line.atUnixMs, now) })
+        : t("session.context.keepalive.scheduledUntimed")
+    case "running":
+      return line.sinceUnixMs > 0
+        ? t("session.context.keepalive.running", { time: formatClock(line.sinceUnixMs, now) })
+        : t("session.context.keepalive.runningUntimed")
+    case "waiting_first_resume":
+      return t("session.context.keepalive.waitingFirstResume")
+    case "waiting_next_turn":
+      return t("session.context.keepalive.waitingNextTurn")
+    case "stopped":
+      return t(`session.context.keepalive.stopped.${line.reason}`)
+  }
 }

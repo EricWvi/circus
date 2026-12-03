@@ -9,6 +9,7 @@ import { parsePersisted, serialize, STORAGE_KEY } from "./persist"
 import {
   addAgentsDemo,
   addArchivedDemo,
+  addCacheDemo,
   addListenDemo,
   addManySessionsDemo,
   addQueueDemo,
@@ -53,7 +54,8 @@ function save(state: MockState) {
  * back: their leases end a minute later), `?mock=many` more sessions in
  * circus than the sidebar shows, `?mock=archived` 120 archived sessions in
  * palace, `?mock=unread` an unread session whose unread part is taller than
- * a screen, and `?mock=agents` workers with
+ * a screen, `?mock=cache` sessions with a prompt cache and keepalive in
+ * each state (see `keepalive.ts`), and `?mock=agents` workers with
  * Claude Code in every state an agent can be in (see `agents.ts` for the
  * simulated installs and uninstalls); `?mock=noagents` takes Claude Code
  * off every worker; `?mock=listen` adds an offline machine in listen mode
@@ -95,6 +97,7 @@ export function startMockBackend(): MockBackend {
   if (modes.has("many")) addManySessionsDemo(state)
   if (modes.has("archived")) addArchivedDemo(state)
   if (modes.has("unread")) addUnreadDemo(state)
+  if (modes.has("cache")) addCacheDemo(state)
 
   if (state.setupToken !== null && !state.users.some((u) => u.role === "super")) {
     const link = new URL(`/setup?token=${encodeURIComponent(state.setupToken)}`, url.origin)

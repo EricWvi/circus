@@ -752,12 +752,61 @@ export interface SessionDetails extends SessionSummary {
   /** The reasoning effort the CLI starts with; empty for the CLI's default. */
   effort: Effort
   /**
+   * The user's prompt-cache keepalive switch (`updateSession` with
+   * `keepalive`); off by default, cleared by archiving. Also announced live
+   * (KIND_CACHE).
+   */
+  keepalive: boolean
+  /**
+   * The main thread's prompt cache as its worker last reported it, and the
+   * keepalive's state; null until a worker reported the cache. Also
+   * announced live (KIND_CACHE).
+   */
+  cache: SessionCache | null
+  /**
    * Client only: when the request that read this session was sent (this
    * browser's clock). A live value the stream announced at or after it is
    * newer than the read's; one announced before it is in the read already
    * or outdated by it. Unset for a session not read by this client.
    */
   readSentAtMs?: number
+}
+
+/** A prompt cache's lifetime tier; `unspecified` (unknown) counts as 5 minutes. */
+export type CacheTtl = "unspecified" | "5m" | "1h"
+
+/**
+ * Where the session's keepalive is: `unspecified` while the switch is off;
+ * `waiting` for a real turn (the prefix isn't stable yet, or the cache had
+ * expired); `scheduled` for `nextKeepaliveAtUnixMs`; `running` since then;
+ * `stopped` for `stopReason`.
+ */
+export type KeepaliveState = "unspecified" | "waiting" | "scheduled" | "running" | "stopped"
+
+/** Why the keepalive stopped; a reason this client doesn't know reads as `unspecified`. */
+export type KeepaliveStopReason = "unspecified" | "limit" | "prefix_changed" | "missed" | "provider_unavailable"
+
+/**
+ * What the control plane knows of a session's main-thread prompt cache
+ * (`Session.cache`), times on the server's clock.
+ */
+export interface SessionCache {
+  /** When the cached prefix expires; 0 when unknown. */
+  expiresAtUnixMs: number
+  ttl: CacheTtl
+  keepaliveState: KeepaliveState
+  /** With `stopped`. */
+  stopReason: KeepaliveStopReason
+  /** With `scheduled`: when the next attempt starts; with `running`: when the running one started. */
+  nextKeepaliveAtUnixMs: number
+  /** While the switch is on: when keepalive ends for its limit. */
+  keepaliveUntilUnixMs: number
+  /**
+   * A fork would read the whole prefix (the last report's): with
+   * `waiting`, false means waiting for the first resume, true that the
+   * cache had expired.
+   */
+  prefixStable: boolean
 }
 
 /** The control plane's kinds of session events, by their proto names without `KIND_`. */
@@ -788,6 +837,8 @@ export type SessionEventKind =
   | "bgtask_output"
   | "context"
   | "sdk_notice"
+  | "keepalive"
+  | "cache"
 
 /**
  * A session event as the control plane streams it. Durable events have
@@ -805,7 +856,7 @@ export interface RawSessionEvent {
   truncated: boolean
   /**
    * Client only: when this browser received a live event, by its clock
-   * (set by the session watch for KIND_QUEUE and KIND_WORKER events).
+   * (set by the session watch for KIND_QUEUE, KIND_WORKER and KIND_CACHE events).
    */
   receivedAtMs?: number
 }
@@ -950,9 +1001,12 @@ export interface SessionService {
   deleteSession(req: { sessionId: string; discardLedgerChanges?: boolean }): Promise<void>
   /**
    * Changes the session's title: trimmed, 1 to 200 characters and at most
-   * 1024 bytes (`checkSessionTitle`), else `invalid_argument`.
+   * 1024 bytes (`checkSessionTitle`), else `invalid_argument`; and its
+   * keepalive switch (`failed_precondition` for an archived session).
+   * Turning the switch on inside the keepalive window starts an attempt at
+   * once; on an expired cache it waits for the next real turn.
    */
-  updateSession(req: { sessionId: string; title?: string }): Promise<SessionDetails>
+  updateSession(req: { sessionId: string; title?: string; keepalive?: boolean }): Promise<SessionDetails>
   /**
    * Starts a failed workspace of the session over (it becomes pending);
    * any other state comes back unchanged. `failed_precondition` for a

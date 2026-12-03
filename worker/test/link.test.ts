@@ -767,7 +767,7 @@ describe("WorkerLink reconnect", () => {
   });
 });
 
-it("caps the held lease table at 64 sessions", async () => {
+it("caps the regular held lease table at 64 sessions", async () => {
   const link = new WorkerLink(workerOptions("http://127.0.0.1"));
   for (let i = 0; i < 64; i++) link.setHeld("s" + i, 1n);
   expect(() => link.setHeld("s64", 1n)).toThrow("too many held leases");
@@ -775,6 +775,27 @@ it("caps the held lease table at 64 sessions", async () => {
   link.setHeld("s0", null);
   link.setHeld("s64", 1n);
   await link.close();
+});
+
+it("resumes keepalive-only leases even with 64 regular leases held", async () => {
+  const server = await serve();
+  const link = server.link();
+  try {
+    const regular = Array.from({ length: 64 }, (_, i) => ({ sessionId: "s" + i, epoch: 1n }));
+    for (const { sessionId, epoch } of regular) link.setHeld(sessionId, epoch);
+    const keepalive = { sessionId: "keepalive", epoch: 2n };
+    link.setHeld(keepalive.sessionId, keepalive.epoch, true);
+    const attached = ready(link);
+    link.start();
+    const peer = await server.peers.take();
+    const first = await beforeResume(peer);
+    expect(first.payload).toMatchObject({ case: "resumeLeases", value: { leases: regular } });
+    peer.resume(first, regular.map((lease) => ({ ...lease, ok: true })));
+    const second = await peer.receive();
+    expect(second.payload).toMatchObject({ case: "resumeLeases", value: { leases: [keepalive] } });
+    peer.resume(second, [{ ...keepalive, ok: true }]);
+    expect(await attached).toHaveLength(65);
+  } finally { await server.close(); }
 });
 
 it("checks the literal loopback host and rejects credential-bearing or redirected base URLs", () => {

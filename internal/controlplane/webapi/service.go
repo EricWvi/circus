@@ -100,7 +100,9 @@ type Config struct {
 	Waker sessions.Waker
 	// Scheduler reports queue reasons and hears of provider changes;
 	// optional (nil: no queue reasons, no provider re-evaluation).
-	Scheduler Scheduler
+	Scheduler       Scheduler
+	KeepaliveTiming sessions.KeepaliveTiming
+	WakeKeepalive   func()
 	// OnlineWorkers reports which of a user's workers have a live worker
 	// link; optional (nil: every worker offline).
 	OnlineWorkers OnlineFunc
@@ -139,33 +141,35 @@ type Config struct {
 // Service implements ProjectService, MachineService, SessionService,
 // ProviderService and LedgerService, and serves LedgerChangesetService.
 type Service struct {
-	st            store.Store
-	publicURL     string
-	version       string
-	interceptor   connect.Interceptor
-	online        OnlineFunc
-	now           func() time.Time
-	logger        *slog.Logger
-	bus           *sessions.Bus
-	waker         sessions.Waker
-	stopJobs      func(context.Context, string, string) error
-	scheduler     Scheduler
-	onlineWorkers OnlineFunc
-	secrets       *providers.Box
-	workspaces    *workspaces.Manager
-	ledger        *ledger.Manager
-	snapshots     *ledgersnaps.Manager
-	writes        *ledgerslots.Slots
-	workers       *auth.Authenticator
-	keepalive     time.Duration
-	recheck       time.Duration
-	maxLifetime   time.Duration
-	writeTimeout  time.Duration
-	query         QueryFunc
-	updates       *updates.Manager
-	dialer        *machinedial.Manager
-	deviceQueryMu sync.Mutex
-	deviceQueries map[string]int
+	st              store.Store
+	publicURL       string
+	version         string
+	interceptor     connect.Interceptor
+	online          OnlineFunc
+	now             func() time.Time
+	logger          *slog.Logger
+	bus             *sessions.Bus
+	waker           sessions.Waker
+	stopJobs        func(context.Context, string, string) error
+	scheduler       Scheduler
+	keepaliveTiming sessions.KeepaliveTiming
+	wakeKeepalive   func()
+	onlineWorkers   OnlineFunc
+	secrets         *providers.Box
+	workspaces      *workspaces.Manager
+	ledger          *ledger.Manager
+	snapshots       *ledgersnaps.Manager
+	writes          *ledgerslots.Slots
+	workers         *auth.Authenticator
+	keepalive       time.Duration
+	recheck         time.Duration
+	maxLifetime     time.Duration
+	writeTimeout    time.Duration
+	query           QueryFunc
+	updates         *updates.Manager
+	dialer          *machinedial.Manager
+	deviceQueryMu   sync.Mutex
+	deviceQueries   map[string]int
 }
 
 var (
@@ -184,6 +188,7 @@ func New(cfg Config) (*Service, error) {
 	}
 	s := &Service{st: cfg.Store, interceptor: cfg.Interceptor, online: cfg.Online, now: cfg.Now, logger: cfg.Logger,
 		publicURL: strings.TrimRight(cfg.PublicURL, "/"), version: cfg.Version,
+		keepaliveTiming: cfg.KeepaliveTiming, wakeKeepalive: cfg.WakeKeepalive,
 		bus: cfg.Bus, waker: cfg.Waker, stopJobs: cfg.StopJobs, scheduler: cfg.Scheduler, onlineWorkers: cfg.OnlineWorkers, secrets: cfg.Secrets, keepalive: cfg.WatchKeepalive, recheck: cfg.WatchRecheck,
 		maxLifetime: cfg.WatchMaxLifetime, writeTimeout: cfg.WatchWriteTimeout,
 		query: cfg.Query, workspaces: cfg.Workspaces, ledger: cfg.Ledger, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,

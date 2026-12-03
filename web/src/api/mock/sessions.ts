@@ -11,9 +11,9 @@
 // upload" asks to upload a file to the Library (the agent's
 // `mcp__circus__library_upload` tool), which, once approved, creates the
 // item for the session. After each reply it
-// reports the context's usage, and a few words play what only the SDK's
-// notices tell: compaction, API retries, rate limits and refusals (see
-// web/README.md, "Mock sessions").
+// reports the context's usage and the prompt cache (`keepalive.ts`), and a
+// few words play what only the SDK's notices tell: compaction, API
+// retries, rate limits and refusals (see web/README.md, "Mock sessions").
 
 import { nanoid } from "nanoid"
 
@@ -38,6 +38,13 @@ import { NARRATION_SIGNATURES } from "@/lib/session-events/signature-fixtures"
 import { titleFromMessage } from "@/lib/title"
 import type { SeedSession } from "@/mock/data"
 
+import {
+  attemptPayload,
+  clearKeepalive,
+  createMockKeepalive,
+  KEEPALIVE_LIMIT_MS,
+  type MockCacheFields,
+} from "./keepalive"
 import { ledgerStatusOf, type MockSessionLedger } from "./session-ledger"
 import { workspaceStatus, type MockWorkspace } from "./workspaces"
 
@@ -66,7 +73,7 @@ export interface MockQuestionInput {
   }[]
 }
 
-export interface MockSession {
+export interface MockSession extends MockCacheFields {
   sessionId: string
   projectId: string
   title: string
@@ -184,6 +191,8 @@ export interface MockSessionTiming {
   bgTickMs?: number
   /** Between the API retries a message asks for; a second when unset. */
   retryMs?: number
+  /** How long a keepalive attempt takes; four seconds when unset. */
+  keepaliveMs?: number
 }
 
 export const defaultSessionTiming: MockSessionTiming = { stepMs: 400, chunkMs: 120 }
@@ -587,7 +596,8 @@ export class Recorder {
       truncated: false,
     }
     s.events.push(event)
-    s.lastActivityAtUnixMs = Math.max(s.lastActivityAtUnixMs, event.tsUnixMs)
+    // A keepalive is no activity.
+    if (kind !== "keepalive") s.lastActivityAtUnixMs = Math.max(s.lastActivityAtUnixMs, event.tsUnixMs)
     // In the same step as the event, as the server sets it in the event's transaction.
     if (UNREAD_KINDS.has(kind)) s.unread = true
     this.emit(event)
@@ -1093,6 +1103,45 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number): M
       }
       break
   }
+  if (seed.cache) {
+    // The context its last turn reported, and its keepalive attempts since,
+    // a few minutes apart up to a few minutes ago.
+    const c = seed.cache
+    const tier = c.ttl ?? "1h"
+    const used = 48_200
+    clock = at
+    r.durable("context", {
+      model,
+      selected_model: session.model,
+      used_tokens: used,
+      max_tokens: CONTEXT_WINDOW,
+      compact_at_tokens: COMPACT_AT,
+    })
+    const attempts = c.attempts ?? []
+    attempts.forEach((outcome, i) => {
+      clock = loadedAt - (attempts.length - i) * 7 * MINUTE
+      r.durable("keepalive", attemptPayload(outcome, tier, used, 3_800 + 300 * i))
+    })
+    Object.assign(session, {
+      contextTokens: used,
+      keepalive: c.keepalive ?? false,
+      cacheTtl: tier,
+      cache: {
+        prefixStable: c.prefixStable ?? true,
+        expiresAtUnixMs: loadedAt + c.expiresIn * 1_000,
+        ttl: tier,
+        keepaliveState: c.state ?? "unspecified",
+        stopReason: c.stopReason ?? "unspecified",
+        nextKeepaliveAtUnixMs: c.nextIn === undefined ? 0 : loadedAt + c.nextIn * 1_000,
+        // Stopped at its limit a few minutes ago.
+        keepaliveUntilUnixMs: !c.keepalive
+          ? 0
+          : c.stopReason === "limit"
+            ? loadedAt - 5 * MINUTE
+            : at + KEEPALIVE_LIMIT_MS[tier],
+      },
+    })
+  }
   session.lastActivityAtUnixMs = at
   // Read through its last event, as the server's migration leaves every
   // session; or unread, read through the seed's turns.
@@ -1156,8 +1205,10 @@ export function summaryOf(s: MockSession, leaseProviderOf: LeaseProviderOf = rec
  */
 export function setArchived(s: MockSession, archived: boolean, now: number) {
   if (archived === (s.archivedAtUnixMs !== undefined)) return
-  if (archived) s.archivedAtUnixMs = now
-  else {
+  if (archived) {
+    s.archivedAtUnixMs = now
+    clearKeepalive(s)
+  } else {
     delete s.archivedAtUnixMs
     s.unarchivedAtUnixMs = now
   }
@@ -1171,6 +1222,9 @@ export const detailsOf = (s: MockSession, leaseProviderOf?: LeaseProviderOf): Se
   agent: "claude_code",
   model: s.model ?? "opus",
   effort: s.effort ?? "",
+  keepalive: s.keepalive ?? false,
+  // A copy: the mock changes its own in place.
+  cache: s.cache ? { ...s.cache } : null,
 })
 
 /** What the session service needs from the rest of the mock backend. */
@@ -1226,6 +1280,8 @@ export interface MockSessionRuntime {
   wake(s: MockSession): void
   /** The session's lease ended without its holder: an open turn ends as interrupted. */
   leaseLost(s: MockSession): void
+  /** The session was archived (`setArchived`): its cleared keepalive stops and is announced. */
+  archived(s: MockSession): void
   /**
    * The session is deleted: whatever it runs stops at once, without a
    * trace (its rows go with it), and its open streams end as not found.
@@ -1262,6 +1318,18 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       () => runningModel(s),
     )
 
+  /** The session's prompt cache and keepalive (`keepalive.ts`). */
+  const keepalive = createMockKeepalive<MockSession>({
+    now: host.now,
+    record: (s, kind, payload, durable) => {
+      const r = recorder(s)
+      if (durable) r.durable(kind, payload)
+      else r.ephemeral(kind, payload)
+    },
+    turnRuns: (s) => turns.has(s.sessionId),
+    attemptMs: host.timing.keepaliveMs ?? 4_000,
+  })
+
   /** The model the session's CLI runs: the one it switched to, else its own as its provider resolves it. */
   const runningModel = (s: MockSession) => s.fallbackModel ?? host.resolveModel?.(s) ?? s.model ?? "opus"
 
@@ -1282,6 +1350,8 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     const r = recorder(s)
     if (durable) r.durable("context", payload)
     else r.ephemeral("context", payload)
+    // The worker reports the cache after each request too, and at the turn's end.
+    keepalive.reported(s, durable)
   }
 
   /** Runs the steps one after another, `stepMs` apart (a step may ask for longer). */
@@ -1595,6 +1665,11 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       r.durable("user", syntheticUser([textBlock(REFUSAL_NOTE)], { refused_message_id: "msg_mock_refusal" }))
     }
     const contextAsked = /\bcontext (\d+)\b/i.exec(input.text)
+    // The session's CLI asks for the 5-minute tier from now on; its next
+    // keepalive finds the prefix changed, or its next three fail.
+    if (/\b5m cache\b/i.test(input.text)) s.cacheTtl = "5m"
+    if (/\bprefix changed\b/i.test(input.text)) s.keepaliveOutcomes = ["prefix_changed"]
+    if (/\bkeepalive fails\b/i.test(input.text)) s.keepaliveOutcomes = ["failed", "failed", "failed"]
     const start = () => {
       r.turnStarted()
       const note = input.approval ? "approval_retry" : input.answer ? "question_answer" : undefined
@@ -1944,6 +2019,8 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       r.durable("turn_interrupted", { turn_no: String(s.turns), outcome: "interrupted" })
     }
     s.lastTurnOutcome = outcome
+    // The worker reports the cache when a turn is interrupted too.
+    if (s.contextTokens !== undefined) keepalive.reported(s, true)
   }
 
   /**
@@ -1978,8 +2055,10 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
   async function* watchSession({ sessionId, afterSeq, signal }: { sessionId: string; afterSeq: number; signal: AbortSignal }) {
     await host.delay()
     const s = host.own(sessionId)
-    // Tasks seeded as running write again once the session is watched.
+    // Tasks seeded as running write again once the session is watched; a
+    // seeded keepalive goes on.
     for (const task of s.bgtasks ?? []) runTask(s, task)
+    keepalive.arm(s)
     // A keepalive first, as the server opens every stream.
     const queue: RawSessionEvent[] = [
       { seq: 0, tsUnixMs: host.now(), kind: "unspecified", payloadJson: "", ephemeral: true, truncated: false },
@@ -2157,13 +2236,17 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       recorder(s).durable("transcript_gap_accepted", null)
       startNext(s)
     },
-    updateSession: async ({ sessionId, title }) => {
+    updateSession: async ({ sessionId, title, keepalive: on }) => {
       await host.delay()
       const s = host.own(sessionId)
-      if (title === undefined) throw new ApiError("invalid_argument", "Nothing to change.", "session_id")
-      const checked = checkSessionTitle(title)
-      if (!checked.ok) throw new ApiError("invalid_argument", checked.problem, "title")
-      s.title = checked.value
+      if (title === undefined && on === undefined) throw new ApiError("invalid_argument", "Nothing to change.", "session_id")
+      const checked = title === undefined ? null : checkSessionTitle(title)
+      if (checked && !checked.ok) throw new ApiError("invalid_argument", checked.problem, "title")
+      if (on !== undefined && s.archivedAtUnixMs !== undefined) {
+        throw new ApiError("failed_precondition", "The session is archived.", "keepalive")
+      }
+      if (checked?.ok) s.title = checked.value
+      if (on !== undefined) keepalive.setSwitch(s, on)
       return detailsOf(s, host.leaseProviderOf)
     },
   }
@@ -2176,7 +2259,9 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       else r.ephemeral(kind, payload, tsUnixMs)
     },
     wake: startNext,
+    archived: (s) => keepalive.cleared(s),
     remove(s) {
+      keepalive.forget(s)
       const turn = turns.get(s.sessionId)
       if (turn) for (const timer of turn.timers) clearTimeout(timer)
       turns.delete(s.sessionId)

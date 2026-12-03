@@ -8,8 +8,9 @@ export interface LinkPort {
   session(sessionId: string, epoch: bigint, op: SessionOp, signal?: AbortSignal): Promise<SessionReply>;
   /** Sends a one-way ProviderReport now; false (dropped) when the link cannot take it now. */
   report(report: ProviderReport): boolean;
-  setHeld(sessionId: string, epoch: bigint | null): void;
+  setHeld(sessionId: string, epoch: bigint | null, keepaliveOnly?: boolean): void;
   onReady(listener: (resumed: ResumeOutcome[]) => void): () => void;
+  onDisconnect?(listener: () => void): () => void;
   hints(): AsyncIterable<WorkerEvent>;
 }
 
@@ -32,6 +33,8 @@ const expected = {
   consumeGrant: "grant",
   transcriptRepaired: "ok",
   getLaunchEnv: "launchEnv",
+  reportCache: "ok",
+  reportKeepalive: "ok",
 } as const satisfies Expected;
 
 export type ReplyOf<C extends SessionOp["case"]> = ReplyValues[(typeof expected)[C]];
@@ -140,9 +143,13 @@ export function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export interface CallOptions {
+export interface CallOptions<Op extends SessionOp = SessionOp> {
   /** Total time for transient failures; unlimited (until the lease ends) when absent. */
   budgetMs?: number;
+  /** Rebuilds age fields just before each send. */
+  refresh?: () => Op;
+  /** Connection-scoped operations end when their original connection is lost. */
+  retryLinkLoss?: boolean;
 }
 
 /**
@@ -163,7 +170,7 @@ export class SessionOps {
   ) {}
 
   async call<C extends SessionOp["case"]>(
-    op: Extract<SessionOp, { case: C }>, options: CallOptions = {},
+    op: Extract<SessionOp, { case: C }>, options: CallOptions<Extract<SessionOp, { case: C }>> = {},
   ): Promise<ReplyOf<C>> {
     const deadline = options.budgetMs === undefined ? Infinity : performance.now() + options.budgetMs;
     let backoff = MIN_BACKOFF_MS;
@@ -199,10 +206,10 @@ export class SessionOps {
       const attempt = AbortSignal.any([this.signal, AbortSignal.timeout(Math.max(1, Math.ceil(Math.min(ATTEMPT_TIMEOUT_MS, deadline - performance.now()))))]);
       let reply: SessionReply;
       try {
-        reply = await this.link.session(this.sessionId, this.epoch, op, attempt);
+        reply = await this.link.session(this.sessionId, this.epoch, options.refresh?.() ?? op, attempt);
       } catch (error) {
         this.signal.throwIfAborted();
-        if (error instanceof LinkLostError) {
+        if (error instanceof LinkLostError && options.retryLinkLoss !== false) {
           await transient(true);
           continue;
         }

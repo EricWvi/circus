@@ -12,8 +12,8 @@ import {
   PatchSessionState_BackgroundTaskSchema, ReleaseLeaseSchema, ReleaseLease_Reason, ReportTurnSchema,
   ProviderReportSchema, ReportTurn_PersistedSchema, ReportTurn_Phase, RequestApprovalSchema, SessionReply_Inputs_Input_Kind as InputKind,
   SessionReply_Rejected_Code as RejectCode,
-  TakeInputsSchema, TranscriptRepairedSchema, WorkerEvent_Nudge_Reason as Reason,
-  type PatchSessionState_BackgroundTask, type ReportTurn_Persisted, type SessionReply_Inputs_Input, type SessionReply_Lease,
+  ReportKeepaliveSchema, TakeInputsSchema, TranscriptRepairedSchema, WorkerEvent_Nudge_Reason as Reason,
+  type PatchSessionState_BackgroundTask, type ReportTurn_Persisted, type SessionReply_Inputs_Input, type SessionReply_Lease, type WorkerEvent_Keepalive,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import type { LibraryLink } from "../link/index.js";
@@ -39,7 +39,9 @@ import {
 import {
   BrokenError, FencedError, RejectedError, SessionOps, ReleaseRequiredError, type LinkPort, type ReadyWaiter, Semaphore,
 } from "./ops.js";
-import { isEffortLevel, launchPlan } from "./launch.js";
+import { isEffortLevel, launchPlan, type LaunchOptions } from "./launch.js";
+import { CacheReporter } from "./cache.js";
+import { elapsedMs, type AttemptResult, type Keepalives } from "./keepalive.js";
 import { ledgerNoteKinds, ledgerPrompt } from "./ledger.js";
 import { modelsOf, offeredModels, usageOf, type Resolved, type UsageWindow } from "./provider-state.js";
 import { PushQueue } from "./push.js";
@@ -58,6 +60,13 @@ export interface RunnerDeps {
   log: Logger;
   query: QueryFactory;
   libraryLink?: LibraryLink;
+  keepalives?: Pick<Keepalives, "run" | "rememberLaunch" | "lastLaunch" | "rememberTtl" | "lastTtl">;
+  keepaliveOnly?: boolean;
+  /** Report acknowledgements have their own slots and can outlive a released lease. */
+  keepaliveReportSlots?: Semaphore;
+  keepaliveConnection?: () => AbortSignal;
+  /** Reserves a regular session slot before an input promotes a keepalive-only lease. */
+  promote?: () => boolean;
   processes: CliProcessesPort;
   /**
    * The agent's executable when it is installed at this worker's version
@@ -96,8 +105,9 @@ export type RunnerEnd = "released" | "failed" | "lost";
 // Real turns and user actions reset the idle timer. An INPUT re-sent after
 // a control-plane restart also resets it, even if there is no input to take.
 //
-// A future cache keepalive request must leave the idle timer unchanged.
+// Cache keepalive requests leave the idle timer unchanged.
 const IDLE_MS = 60 * 60_000;
+const RECENT_KEEPALIVE_REPORTS = 256;
 /**
  * How long a ReleaseIdle refused while the session was busy stays
  * wanted: the control plane's ReleaseIdleTimeout, after which it counts
@@ -208,6 +218,8 @@ interface Generation {
   rateLimit?: string;
   contextMessages: Set<string>;
   selectedModel: string;
+  /** The explicit model last applied through the launch option or setModel. */
+  requestedModel: string;
   effort?: string;
   // After a switch only a main response started under this selection can supply an estimate.
   responseSinceSwitch?: string;
@@ -272,6 +284,12 @@ export class SessionRunner {
   readonly #log: Logger;
   readonly #publisher: EventPublisher;
   readonly #store: TranscriptStore;
+  readonly #cache: CacheReporter;
+  #lastLaunch?: LaunchOptions;
+  #keepaliveOnly: boolean;
+  #promoting = false;
+  readonly #reportedAttempts = new Set<string>();
+  readonly #attempts = new Map<string, { cancel: AbortController; report: AbortController; cleaned: Promise<void>; cleaning: boolean }>();
   readonly #claudeSessionId: string;
   readonly #idleMs: number;
   readonly #taskHoldMs: number;
@@ -371,6 +389,7 @@ export class SessionRunner {
 
   constructor(lease: SessionReply_Lease, sessionId: string, readonly deps: RunnerDeps) {
     this.sessionId = sessionId;
+    this.#keepaliveOnly = deps.keepaliveOnly ?? false;
     this.#config = lease.config;
     this.#device = lease.config?.defaultDevice ?? "";
     this.#gapAtLease = lease.transcriptGapTurnNo;
@@ -386,8 +405,19 @@ export class SessionRunner {
     this.#abortGraceMs = deps.abortGraceMs ?? ABORT_GRACE_MS;
     this.#releaseWantedMs = deps.releaseWantedMs ?? RELEASE_WANTED_MS;
     this.ops = new SessionOps(deps.link, sessionId, lease.epoch, this.#abort.signal, deps.ready, deps.slots);
+    this.#cache = new CacheReporter(async (value) => {
+      try {
+        const { result } = await deps.link.session(this.sessionId, this.epoch, { case: "reportCache", value },
+          AbortSignal.any([this.#abort.signal, AbortSignal.timeout(2_000)]));
+        if (result.case === "fenced") this.lose("fenced on cache report");
+      } catch {
+        // The next observation or turn boundary reports the current estimate.
+      }
+    }, deps.keepalives?.lastTtl(lease.claudeSessionId),
+    (ttl) => deps.keepalives?.rememberTtl(lease.claudeSessionId, ttl));
     this.#publisher = new EventPublisher(this.ops, deps.log, (error) => this.#fatal(error));
     this.#store = new TranscriptStore(this.ops, lease.claudeSessionId, {
+      mainEntries: (entries, loaded) => this.#cache.transcript(entries, loaded),
       fenced: () => this.lose("fenced on append"),
       releaseRequired: (error) => this.release(error.code === RejectCode.DELETING),
       gap: (subpath, unknown) => {
@@ -399,7 +429,12 @@ export class SessionRunner {
 
   /** Starts serving the lease; resolves like done. */
   start(): Promise<RunnerEnd> {
-    void this.#begin().catch((error: unknown) => this.#fatal(error));
+    if (this.#keepaliveOnly) {
+      const state = this.#initial?.state;
+      if (state?.readOnly || state?.deleting) this.release(state.deleting);
+    } else {
+      void this.#begin().catch((error: unknown) => this.#fatal(error));
+    }
     return this.done;
   }
 
@@ -412,16 +447,130 @@ export class SessionRunner {
     return this.#releasing;
   }
 
+  keepalive(request: WorkerEvent_Keepalive, received: number): void {
+    const attempts = this.deps.keepalives;
+    const id = request.attemptId;
+    if (!attempts || this.#ending || this.#stopping || this.#attempts.has(id) || this.#reportedAttempts.has(id)) return;
+    const cancel = new AbortController();
+    const report = new AbortController();
+    const connection = this.deps.keepaliveConnection?.();
+    if (this.#inputsBusy || this.#promoting) cancel.abort();
+    const attemptWork = attempts.run(request, received, cancel.signal, async (signal) => {
+      const ops = new SessionOps(this.deps.link, this.sessionId, this.epoch, signal, this.deps.ready, this.deps.slots);
+      const reply = await ops.call({ case: "getLaunchEnv", value: create(GetLaunchEnvSchema) }).catch((error: unknown) => {
+        if (error instanceof FencedError) this.lose("fenced preparing keepalive");
+        throw error;
+      });
+      const { env } = launchPlan(reply, this.deps.env ?? process.env);
+      const launch = this.#lastLaunch ?? attempts.lastLaunch(this.#claudeSessionId)
+        ?? this.#launchOptions(this.deps.agentExecutable(AgentKind.CLAUDE_CODE));
+      if (!launch.cwd || !launch.pathToClaudeCodeExecutable || !this.#hasTranscript) {
+        throw new Error("session has no launch options or transcript");
+      }
+      return {
+        ops, claudeSessionId: this.#claudeSessionId, loadSlots: this.deps.loadSlots,
+        options: {
+          ...launch, env,
+          // Keep the callback and tool surface of the main CLI. A fork has
+          // no approvals or other effects on the real session.
+          canUseTool: async () => ({ behavior: "deny", message: "Keepalive does not run tools." }),
+        },
+      };
+    });
+    const signal = connection ? AbortSignal.any([connection, report.signal]) : report.signal;
+    const state = { cancel, report, cleaning: true, cleaned: attemptWork.then((result) => {
+      void this.#reportKeepalive(id, result, signal).finally(() => this.#attempts.delete(id));
+    }, () => {
+      this.#attempts.delete(id);
+      this.#log.warn("keepalive cleanup could not be confirmed", { session_id: this.sessionId, attempt_id: id });
+    }) };
+    this.#attempts.set(id, state);
+    void state.cleaned.then(() => {
+      state.cleaning = false;
+      if (this.#keepaliveOnly && !this.#promoting && !this.#ending &&
+          ![...this.#attempts.values()].some((attempt) => attempt.cleaning)) {
+        this.#finish({ release: ReleaseLease_Reason.IDLE });
+      }
+    });
+  }
+
+  async #reportKeepalive(id: string, { started, ...result }: AttemptResult, signal: AbortSignal): Promise<void> {
+    const slots = this.deps.keepaliveReportSlots ?? this.deps.slots;
+    const ops = new SessionOps(this.deps.link, this.sessionId, this.epoch, signal, this.deps.ready, slots);
+    const payload = () => ({
+      case: "reportKeepalive" as const,
+      value: create(ReportKeepaliveSchema, {
+        ...result, attemptId: id, startedMsAgo: started === undefined ? 0n : elapsedMs(started),
+      }),
+    });
+    try {
+      await ops.call(payload(), { refresh: payload, retryLinkLoss: false });
+      this.#reportedAttempts.add(id);
+      if (this.#reportedAttempts.size > RECENT_KEEPALIVE_REPORTS) {
+        this.#reportedAttempts.delete(this.#reportedAttempts.keys().next().value!);
+      }
+    } catch (error) {
+      if (error instanceof FencedError) {
+        if (!this.#ending) this.lose("fenced on keepalive report");
+      } else if (!signal.aborted) {
+        this.#log.warn("keepalive attempt could not be reported", { session_id: this.sessionId, attempt_id: id });
+      }
+    }
+  }
+
+  cancelKeepalive(attemptId: string): void {
+    this.#attempts.get(attemptId)?.cancel.abort();
+  }
+
+  linkLost(): void {
+    void this.#cancelKeepalives(true);
+    if (this.#keepaliveOnly && !this.#promoting) this.#finish({ release: ReleaseLease_Reason.IDLE });
+  }
+
+  #cancelKeepalives(dropReports = false): Promise<unknown> {
+    for (const { cancel, report } of this.#attempts.values()) {
+      if (dropReports) report.abort();
+      cancel.abort();
+    }
+    return Promise.all([...this.#attempts.values()].map(({ cleaned }) => cleaned));
+  }
+
+  #promote(): void {
+    if (this.#promoting) return;
+    this.#promoting = true;
+    void (async () => {
+      await this.#cancelKeepalives();
+      if (this.#ending) return;
+      if (this.deps.promote?.() === false) {
+        this.#finish({ release: ReleaseLease_Reason.IDLE });
+        return;
+      }
+      await this.#begin();
+    })().catch((error: unknown) => this.#fatal(error));
+  }
+
   /** A Nudge for this session. */
   nudge(reasons: readonly Reason[], interruptTurnNo: bigint): void {
     if (this.#ending) return;
     if (interruptTurnNo > this.#interruptLevel) this.#interruptLevel = interruptTurnNo;
     if (reasons.includes(Reason.RELEASE)) {
+      if (this.#keepaliveOnly) {
+        this.release();
+        return;
+      }
       if (!this.#checkingRelease) void this.#releaseOnNudge();
       return;
     }
+    const inputs = reasons.includes(Reason.INPUT) || reasons.includes(Reason.APPROVAL);
+    if (this.#keepaliveOnly) {
+      if (inputs) this.#promote();
+      return;
+    }
     void this.#checkInterrupt();
-    if (reasons.includes(Reason.INPUT) || reasons.includes(Reason.APPROVAL)) this.#kickInputs();
+    if (inputs) {
+      void this.#cancelKeepalives();
+      this.#kickInputs();
+    }
     // Pending until the holder reads the section, as JOB below.
     if (reasons.includes(Reason.BGTASK_STOP)) this.#kickStops();
     // The control plane keeps JOB pending until the holder reads the jobs
@@ -502,7 +651,7 @@ export class SessionRunner {
 
   /** What keeps the session from a requested release, "" when nothing does (for #releasable and the log). */
   #keeps(): string {
-    if (this.#busy()) return "busy";
+    if (this.#busy() || this.#promoting) return "busy";
     if (this.#settling) return "turn_ending";
     if (this.#broken) return "broken";
     if (this.#backgroundRunning()) return "background_task";
@@ -548,6 +697,7 @@ export class SessionRunner {
   shutdown(): void {
     if (this.#stopping) return;
     this.#stopping = true;
+    void this.#cancelKeepalives();
     // A graceful end in progress closes the CLI at once (the pool's deadline).
     this.#cutShort.resolve();
     if (!this.#turn) {
@@ -676,7 +826,10 @@ export class SessionRunner {
   }
 
   #finish(how: { lost: true } | { release: ReleaseLease_Reason }): void {
-    if ("lost" in how) this.#abort.abort(new LeaseLost("session lease lost"));
+    if ("lost" in how) {
+      this.#abort.abort(new LeaseLost("session lease lost"));
+      void this.#cancelKeepalives(true);
+    }
     if (this.#ending) {
       // Already ending (an idle release's graceful end): a stop or an
       // error closes the CLI at once and gives its reason to the release.
@@ -696,6 +849,7 @@ export class SessionRunner {
 
   async #close(how: { lost: true } | { release: ReleaseLease_Reason }): Promise<RunnerEnd> {
     this.#clearIdle();
+    const keepalives = this.#cancelKeepalives("lost" in how);
     // An idle release lets the CLI finish on its own: it still writes
     // after its last result (last-prompt, cost-state), as it exits. Only
     // when the CLI holds nothing to run (no input pushed and unanswered,
@@ -719,6 +873,8 @@ export class SessionRunner {
     }
     // What is still unacknowledged can no longer be repaired by this worker.
     this.#store.dispose();
+    this.#cache.close();
+    await keepalives;
     if ("lost" in how || this.#abort.signal.aborted) {
       this.#publisher.close();
       return "lost";
@@ -807,7 +963,6 @@ export class SessionRunner {
       model: model.slice(0, 128), effort: effort.slice(0, 32),
     });
     const prompt = new PushQueue();
-    const mode = (this.#config?.permissionMode || "auto") as PermissionMode;
     const published = new PublishedToolUses(undefined, this.deps.publishWaitMs);
     const libraryAbort = new AbortController();
     const library = new LibraryTools(this.deps.libraryLink, this.sessionId, this.epoch,
@@ -825,20 +980,10 @@ export class SessionRunner {
         ? this.#authorizeUpload(library, published, input, toolUseID, agentID ?? "", signal).then((decision) =>
           decision.behavior === "allow" ? { behavior: "allow", updatedInput: input } : decision)
         : this.#canUseTool(published, tool, input, toolUseID, agentID ?? "", decisionReason, signal);
+    const launch = this.#launchOptions(executable);
     const options: Options = {
-      cwd: this.#cwd,
-      settingSources: ["user", "project", "local"],
-      systemPrompt: { type: "preset", preset: "claude_code", append: this.#ledgerPath
-        ? ledgerPrompt(this.#ledgerPath) + "\n\n" + libraryPrompt : libraryPrompt },
+      ...launch,
       mcpServers: { circus: library.server },
-      allowedTools: READ_TOOLS,
-      permissionMode: mode,
-      ...(mode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
-      // The session's model, one its provider offers (a model id or an alias
-      // the provider's variables map); always set, so no settings file picks it.
-      model,
-      // An empty effort leaves it to the CLI (an unknown one too, see isEffortLevel).
-      ...(isEffortLevel(effort) ? { effort } : {}),
       includePartialMessages: true,
       ...(this.#hasTranscript ? { resume: this.#claudeSessionId } : { sessionId: this.#claudeSessionId }),
       sessionStore: this.#store,
@@ -850,19 +995,19 @@ export class SessionRunner {
       // With canUseTool, a call the permission mode asks about reaches the
       // worker instead of being denied, and AskUserQuestion is available.
       canUseTool,
-      disallowedTools: DISALLOWED_TOOLS,
-      // The installed Claude Code: the SDK never looks for its own.
-      pathToClaudeCodeExecutable: executable,
       spawnClaudeCodeProcess: this.deps.processes.spawner(this.sessionId),
       env: plan.env,
     };
     const query = this.deps.query({ prompt, options });
+    this.#lastLaunch = launch;
+    this.deps.keepalives?.rememberLaunch(this.#claudeSessionId, launch);
+    this.#cache.launch(plan.providerId, plan.env.CLAUDE_CODE_PROMPT_CACHE_TTL, options.resume !== undefined);
     const poller = new TaskOutputPoller(
       (taskId) => readTaskOutput(query, taskId),
       (taskId, toolUseId, output) => this.#publisher.add(Kind.BGTASK_OUTPUT, bgtaskOutputPayload(taskId, toolUseId, output), true),
       this.#log, this.sessionId, this.deps.taskOutputIntervalMs);
     const gen: Generation = {
-      query, prompt, libraryAbort, library, closing: false, cli: ++this.#cli, selectedModel: model, effort: isEffortLevel(effort) ? effort : "", modelEchoes: new Map(), inputTail: Promise.resolve(), selectionRevision: { model: 0, effort: 0 }, published, poller,
+      query, prompt, libraryAbort, library, closing: false, cli: ++this.#cli, selectedModel: model, requestedModel: model, effort: isEffortLevel(effort) ? effort : "", modelEchoes: new Map(), inputTail: Promise.resolve(), selectionRevision: { model: 0, effort: 0 }, published, poller,
       contextMessages: new Set(), contextIssued: 0, contextPublished: 0, contextWindowTicket: 0, contextReads: 0,
       offered,
     };
@@ -872,6 +1017,24 @@ export class SessionRunner {
     gen.done = this.#consume(gen);
     this.#reportModels(gen);
     return gen;
+  }
+
+  #launchOptions(executable: string | undefined): LaunchOptions {
+    const mode = (this.#config?.permissionMode || "auto") as PermissionMode;
+    const effort = this.#config?.effort ?? "";
+    return {
+      cwd: this.#cwd || this.#config?.cwds.find((entry) => entry.device === this.#device)?.cwd,
+      settingSources: ["user", "project", "local"],
+      systemPrompt: { type: "preset", preset: "claude_code", append: this.#ledgerPath
+        ? ledgerPrompt(this.#ledgerPath) + "\n\n" + libraryPrompt : libraryPrompt },
+      allowedTools: READ_TOOLS,
+      permissionMode: mode,
+      ...(mode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
+      model: this.#config?.model ?? "",
+      ...(isEffortLevel(effort) ? { effort } : {}),
+      disallowedTools: DISALLOWED_TOOLS,
+      pathToClaudeCodeExecutable: executable,
+    };
   }
 
   // ---- What the CLI learns about the provider ----
@@ -1037,6 +1200,7 @@ export class SessionRunner {
   }
 
   async #onMessage(gen: Generation, message: SDKMessage & Record<string, unknown>): Promise<void> {
+    this.#cache.message(message, gen.requestedModel);
     if (gen.modelEchoes.size && message.type === "user" && message.parent_tool_use_id === null
       && message.isReplay === true && typeof message.message.content === "string") {
       const display = /^<local-command-stdout>Set model to (`+)(.*?)\1<\/local-command-stdout>$/.exec(message.message.content)?.[2]?.trim();
@@ -1319,6 +1483,7 @@ export class SessionRunner {
   async #startTurn(claimed: readonly string[] = []): Promise<void> {
     // A graceful end: the CLI started a turn after all; leaving the loop
     // ends the wait, and the query is closed at once.
+    void this.#cancelKeepalives();
     if (this.#exiting || this.#releaseRequired) throw new LeaseLost("the CLI is ending; no turn starts");
     // The SDK announces each input it takes (command_lifecycle "started")
     // before the system/init of the turn that takes it.
@@ -1437,6 +1602,7 @@ export class SessionRunner {
     this.#turn = undefined;
     this.#settling = true;
     try {
+      await this.#cache.endTurn();
       await this.#settle(turn, outcome, usage);
     } finally {
       this.#settling = false;
@@ -1523,6 +1689,7 @@ export class SessionRunner {
   async #interrupt(): Promise<void> {
     const gen = this.#gen;
     if (!gen) return;
+    void this.#cache.flush();
     gen.library.interrupt();
     try {
       await withTimeout(gen.query.interrupt(), this.#abortGraceMs);
@@ -1712,6 +1879,10 @@ export class SessionRunner {
           await this.#takeInputs();
         } while (this.#inputsAgain && !this.#ending);
       } catch (error) {
+        if (this.#promoting && error instanceof RejectedError && error.code === RejectCode.PROVIDER_FULL) {
+          this.#finish({ release: ReleaseLease_Reason.IDLE });
+          return;
+        }
         if (error instanceof ReleaseRequiredError && error.code === RejectCode.STORAGE_FULL) {
           // STARTED can commit before its reply reaches the runner.
           await this.#turn?.started.catch(() => {});
@@ -1745,7 +1916,15 @@ export class SessionRunner {
     if (this.#repair) return;
     const reply = await this.ops.call({ case: "takeInputs", value: create(TakeInputsSchema) });
     const inputs = reply.inputs.filter((input) => !this.#pushed.has(input.inputId));
-    if (!inputs.length || this.#ending || this.#repair) return;
+    if (!inputs.length) {
+      if (this.#promoting && !this.#inputsAgain) this.#finish({ release: ReleaseLease_Reason.IDLE });
+      return;
+    }
+    this.#promoting = false;
+    this.#keepaliveOnly = false;
+    if (this.#ending || this.#repair) return;
+    await this.#cancelKeepalives();
+    if (this.#ending) return;
     if (inputs.some((input) => input.kind === InputKind.APPROVAL)) await this.#refreshGrants();
     // The next input replaces a query whose login failed (its background tasks are told lost).
     await this.#replaceAfterAuth(false);
@@ -1833,7 +2012,10 @@ export class SessionRunner {
       if (gen.closing || this.#ending) return;
       gen.setterPending = true;
       const request = Promise.resolve().then(apply).then(() => {
-        if (gen.selectionRevision[field] === revision) track(value);
+        if (gen.selectionRevision[field] === revision) {
+          if (field === "model") gen.requestedModel = value;
+          track(value);
+        }
       }, error => {
         rejected?.();
         // A late rejection confirms the previous setting if no input superseded it.

@@ -82,6 +82,7 @@ export const groups = {
     "TestProviderChangesAndLeases",
     "TestServerCrashAfterDispatchCommitLosesCall",
     "TestServerCrashWithRunningToolRecoversResult",
+    "TestSessionKeepalive",
     "TestSessionRead",
     "TestWorkerRestartWhileHalfOpen",
   ],

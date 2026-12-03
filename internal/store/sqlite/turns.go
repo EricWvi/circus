@@ -206,6 +206,12 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 			return out, err
 		}
 		out.Created = true
+		if !in.Deferred {
+			if _, err := o.exec(ctx, `UPDATE sessions SET keepalive_attempt_obsolete = 1
+                WHERE session_id = ? AND keepalive_attempt_id <> ''`, in.SessionID); err != nil {
+				return out, err
+			}
+		}
 		// The user's answers are the user's activity too.
 		if in.Kind == store.InputUser || in.Kind == store.InputAnswer {
 			if _, err := o.exec(ctx, `UPDATE sessions SET last_activity_at = max(last_activity_at, ?),
@@ -295,8 +301,15 @@ func (o *ops) SetInputEventSeq(ctx context.Context, sessionID, inputID string, s
 }
 
 func (o *ops) TakeInputs(ctx context.Context, f store.Fence) ([]store.Input, error) {
+	if err := checkFence(f); err != nil {
+		return nil, err
+	}
 	var out []store.Input
-	err := o.fenced(ctx, f, func(tx *ops) error {
+	err := o.unit(ctx, func(tx *ops) error {
+		lease, err := tx.fence(ctx, f)
+		if err != nil {
+			return err
+		}
 		s, err := tx.getSession(ctx, f.SessionID, f.Now)
 		if err != nil {
 			return err
@@ -327,9 +340,23 @@ func (o *ops) TakeInputs(ctx context.Context, f store.Fence) ([]store.Input, err
 			return mapErr(err)
 		}
 		out, err = collect(rows, scanInput)
+		if err != nil || len(out) == 0 || !lease.KeepaliveOnly {
+			return err
+		}
+		p, err := tx.GetProvider(ctx, s.UserID, lease.ProviderID, f.Now)
+		if err != nil {
+			return err
+		}
+		if p.MaxSessions > 0 && p.LeasedSessions >= p.MaxSessions {
+			return store.ErrProviderFull
+		}
+		_, err = tx.exec(ctx, `UPDATE session_leases SET keepalive_only = 0, work_epoch = epoch WHERE session_id = ?`, f.SessionID)
 		return err
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // Turns.
@@ -520,7 +547,7 @@ func (o *ops) endTurn(ctx context.Context, f store.Fence, r store.TurnReport) er
 			return err
 		}
 	}
-	_, err := o.exec(ctx, `UPDATE sessions SET last_turn_outcome = ?, updated_at = ?, unread = 1,
+	_, err := o.exec(ctx, `UPDATE sessions SET last_turn_outcome = ?, updated_at = ?, unread = 1, cache_turn_ended_at = ?2,
 		input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cache_read_tokens = cache_read_tokens + ?,
 		cache_create_tokens = cache_create_tokens + ?, cost_micro_usd = cost_micro_usd + ?, duration_ms = duration_ms + ?,
 		state = CASE WHEN state = 'running' AND NOT EXISTS (
@@ -552,7 +579,9 @@ func (o *ops) interruptOpenTurns(ctx context.Context, sessionID string, at int64
 		}
 	}
 	if len(turns) > 0 {
-		if _, err := o.exec(ctx, `UPDATE sessions SET unread = 1 WHERE session_id = ?`, sessionID); err != nil {
+		if _, err := o.exec(ctx, `UPDATE sessions SET unread = 1, cache_turn_ended_at = ?1,
+            keepalive_check_at = CASE WHEN keepalive THEN ?1 ELSE keepalive_check_at END
+            WHERE session_id = ?2`, at, sessionID); err != nil {
 			return 0, err
 		}
 		// An interrupted turn may have changed the ledger snapshot too.
