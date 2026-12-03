@@ -251,6 +251,9 @@ func crashScript(f fixture) []crashStep {
 			return s.PatchSessionRecords(ctx, crashFence, store.RecordsPatch{ReturnedCallIDs: []string{"c2"}, AwaitingCallIDs: []string{"c2"}})
 		}},
 		{"title", 1, func(ctx context.Context, s store.Store) error { return s.SetSessionTitle(ctx, "s1", "Title") }},
+		{"archive", 2, tx(func(ctx context.Context, tx store.Ops) error {
+			return tx.SetSessionsArchived(ctx, "u1", []string{"s1"}, true, t0+11)
+		})},
 		{"successor", 1, func(ctx context.Context, s store.Store) error {
 			_, err := s.ReportTurn(ctx, crashFence, store.TurnReport{LocalSeq: 2, Phase: store.TurnStarted, Origin: store.TurnFromInput, At: t0 + 12})
 			return err
@@ -269,6 +272,9 @@ func crashScript(f fixture) []crashStep {
 			in := newInput("s1", 2)
 			in.Effort = ptr("high")
 			return errOf(s.SubmitInput(ctx, in))
+		}},
+		{"unarchive", 1, func(ctx context.Context, s store.Store) error {
+			return s.SetSessionsArchived(ctx, "u1", []string{"s1"}, false, t0+15)
 		}},
 		{"another provider", 1, func(ctx context.Context, s store.Store) error {
 			return errOf(s.CreateProvider(ctx, newProvider("p2", "u1", "Spare")))

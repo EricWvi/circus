@@ -12,6 +12,9 @@ const DeletingLeaseGraceMs int64 = 2 * 60 * 1000
 // wakes on the same boot. A tombstone is a small row, so it is kept long.
 const DeletedSessionRetentionMs int64 = 30 * 24 * 60 * 60 * 1000
 
+// MaxSessionArchiveBatch bounds the number of sessions in one archive request.
+const MaxSessionArchiveBatch = 1000
+
 // SessionOps is every session operation. It is embedded in Ops, so the
 // Store and the tx given to Store.Tx both implement it, and a session write
 // can share one transaction with call writes (the call router's admission
@@ -215,6 +218,7 @@ const DeletedSessionRetentionMs int64 = 30 * 24 * 60 * 60 * 1000
 //	StopBackgroundTask          RequestBgTaskStop
 //	RecoverSession              RecoverSession
 //	DeleteSession               MarkSessionDeleting, then DeleteSession in the lease sweep
+//	SetSessionsArchived         SetSessionsArchived
 //
 // Event kinds are the SessionEvent.Kind names without the KIND_ prefix,
 // such as "TURN_STARTED" and EventKindTranscriptGapAccepted.
@@ -273,6 +277,12 @@ type SessionOps interface {
 	// MaxSessionTitleBytes. Character validation is the service's job.
 	// ErrNotFound if absent. It does not move LastActivityAt.
 	SetSessionTitle(ctx context.Context, sessionID, title string) error
+	// SetSessionsArchived changes the archive status of 1..MaxSessionArchiveBatch
+	// distinct sessions in one transaction. Every session must be visible and
+	// belong to a project of webUserID, else ErrNotFound and no changes.
+	// A real archive sets ArchivedAt to at. A real unarchive clears ArchivedAt
+	// and sets UnarchivedAt to at. No other fields change.
+	SetSessionsArchived(ctx context.Context, webUserID string, sessionIDs []string, archived bool, at int64) error
 	// MarkSessionDeleting hides the session and expires its pending questions.
 	MarkSessionDeleting(ctx context.Context, sessionID string, at int64) error
 	// ListDeletingSessions pages the deletion queue by ascending session ID.

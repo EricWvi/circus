@@ -9,7 +9,7 @@
 //
 //   - Times are int64 Unix milliseconds supplied by the caller, and
 //     durations (the timer lease) are int64 milliseconds; the store has no
-//     clock. Zero means "not set" and is stored as NULL.
+//     clock. Zero means "not set" and is usually stored as NULL.
 //   - IDs are opaque strings chosen by the caller (UUIDv7 for rows the control
 //     plane creates, daemon-chosen ids for calls and jobs). The only value the
 //     store generates is a timer claim token.
@@ -25,8 +25,12 @@
 // Sessions (SessionOps) add leases with a monotonic epoch, bound to one
 // connection: every worker operation carries a Fence checked in its own
 // transaction, and every session table and string has a bound the store
-// enforces. The rules are on
-// SessionOps.
+// enforces. The sessions table stores archived_at and unarchived_at as Unix
+// milliseconds, with zero for an unarchived session or one that has never
+// been unarchived, respectively. SetSessionsArchived checks project ownership
+// for the whole batch and changes only the archive timestamps. An explicit
+// SessionFilter.Archived selects one archive state for Web lists. Internal
+// scans can include both. See SessionOps for the session rules.
 //
 // Identities are per machine × role: a device (daemon role) and
 // a worker are separate identities in tables of the same shape, both linked to

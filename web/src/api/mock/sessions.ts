@@ -14,6 +14,7 @@
 import { nanoid } from "nanoid"
 
 import { ApiError } from "@/api/errors"
+import { checkSessionTitle } from "@/api/validation"
 import type {
   ApprovalAnswer,
   Effort,
@@ -111,6 +112,10 @@ export interface MockSession {
   contextTokens?: number
   /** The model the CLI switched to after a refusal; missing while it runs the session's own. */
   fallbackModel?: string
+  /** When it was archived; missing while it is not. */
+  archivedAtUnixMs?: number
+  /** When it was last unarchived (the server keeps it without showing it); missing before. */
+  unarchivedAtUnixMs?: number
 }
 
 /** What a mock background task runs; see `BG_SCRIPTS`. */
@@ -1053,6 +1058,21 @@ export function summaryOf(s: MockSession, leaseProviderOf: LeaseProviderOf = rec
     workerDisconnectedAtUnixMs: s.workerDisconnectedAtUnixMs ?? 0,
     ...(s.ledger ? { ledger: ledgerStatusOf(s.ledger) } : {}),
     leaseProviderId: s.leased ? (leaseProviderOf(s) ?? "") : "",
+    archivedAtUnixMs: s.archivedAtUnixMs ?? 0,
+  }
+}
+
+/**
+ * Archives or unarchives a session, as SetSessionsArchived does: one
+ * already as asked is left alone (it keeps its archive time), and nothing
+ * else of it changes.
+ */
+export function setArchived(s: MockSession, archived: boolean, now: number) {
+  if (archived === (s.archivedAtUnixMs !== undefined)) return
+  if (archived) s.archivedAtUnixMs = now
+  else {
+    delete s.archivedAtUnixMs
+    s.unarchivedAtUnixMs = now
   }
 }
 
@@ -1100,8 +1120,11 @@ type Live = (event: RawSessionEvent) => void
 
 /** What the rest of the mock backend can do to sessions. */
 export interface MockSessionRuntime {
-  /** The session RPCs besides listing, creating and retrying a workspace, which need the projects. */
-  service: Omit<SessionService, "listSessions" | "createSession" | "retryWorkspace" | "deleteSession">
+  /** The session RPCs besides listing, archiving, creating and retrying a workspace, which need the projects. */
+  service: Omit<
+    SessionService,
+    "listSessions" | "listSessionsPage" | "setSessionsArchived" | "createSession" | "retryWorkspace" | "deleteSession"
+  >
   /** Records an event as the control plane does: durable, or live only, at `tsUnixMs`. */
   record(s: MockSession, kind: SessionEventKind, payload: object, durable: boolean, tsUnixMs: number): void
   /** Starts the next turn if one waits and the session can run it. */
@@ -1885,6 +1908,8 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       if (s.state === "read_only") throw new ApiError("failed_precondition", "The session is read-only.")
       if (s.queue.length >= 32) throw new ApiError("resource_exhausted", "Too many messages wait for delivery.")
       if (model !== undefined || effort !== undefined) host.setModel?.(s, { model, effort })
+      // Taken: an archived session comes back to the list with it.
+      setArchived(s, false, host.now())
       const inputId = recorder(s).input(text, clientMsgId)
       s.queue.push({ inputId, text, approval: false })
       if (s.state === "idle") s.state = "queued"
@@ -1961,12 +1986,14 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       if (s.state === "read_only") throw new ApiError("failed_precondition", "The session is read-only.")
       if (approval.question) {
         if (!approve) {
+          setArchived(s, false, host.now())
           approval.state = "dismissed"
           recorder(s).durable("approval_resolved", { approval_id: approvalId, kind: "question", state: "dismissed" })
           return
         }
         const invalid = invalidAnswers(approval.question, answers)
         if (invalid) throw new ApiError("invalid_argument", invalid, "answers")
+        setArchived(s, false, host.now())
         approval.state = "answered"
         // The answer input is pushed to the model under its id, which the event names.
         const inputId = nanoid()
@@ -1977,6 +2004,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         return
       }
       if (answers.length > 0) throw new ApiError("invalid_argument", "A tool approval takes no answers.", "answers")
+      setArchived(s, false, host.now())
       approval.state = approve ? "approved" : "denied"
       recorder(s).durable("approval_resolved", { approval_id: approvalId, state: approval.state })
       if (approve) {
@@ -1995,10 +2023,10 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     updateSession: async ({ sessionId, title }) => {
       await host.delay()
       const s = host.own(sessionId)
-      const trimmed = title?.trim()
-      if (trimmed === undefined) throw new ApiError("invalid_argument", "Nothing to change.", "session_id")
-      if (trimmed === "" || [...trimmed].length > 200) throw new ApiError("invalid_argument", "Invalid title.", "title")
-      s.title = trimmed
+      if (title === undefined) throw new ApiError("invalid_argument", "Nothing to change.", "session_id")
+      const checked = checkSessionTitle(title)
+      if (!checked.ok) throw new ApiError("invalid_argument", checked.problem, "title")
+      s.title = checked.value
       return detailsOf(s, host.leaseProviderOf)
     },
   }

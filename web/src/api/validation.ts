@@ -124,6 +124,23 @@ export function checkProjectName(raw: string): Checked {
   return accept(name)
 }
 
+/** Session titles, in characters (code points) and in bytes. */
+export const SESSION_TITLE_MAX = 200
+export const SESSION_TITLE_MAX_BYTES = 1024
+
+/** Checks a session title as UpdateSession does; the value is the trimmed title. */
+export function checkSessionTitle(raw: string): Checked {
+  const title = raw.trim()
+  if (title === "") return refuse(i18n.t("validation.sessionTitleRequired"))
+  if ([...title].length > SESSION_TITLE_MAX) {
+    return refuse(i18n.t("validation.sessionTitleTooLong", { max: SESSION_TITLE_MAX }))
+  }
+  if (new TextEncoder().encode(title).length > SESSION_TITLE_MAX_BYTES) {
+    return refuse(i18n.t("validation.sessionTitleTooManyBytes", { max: SESSION_TITLE_MAX_BYTES }))
+  }
+  return accept(title)
+}
+
 /** Why a project name is refused, or null. */
 export function validateProjectName(name: string): string | null {
   const checked = checkProjectName(name)

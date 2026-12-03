@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
 import { errorMessage, isPreconditionFailure } from "@/api/errors"
@@ -79,23 +79,66 @@ export function DeleteSessionDialog({
       },
     )
 
-  const error = deleteSession.error
   return (
-    <Dialog open={open} onOpenChange={change}>
+    <DeleteConfirmDialog
+      open={open}
+      onOpenChange={change}
+      onCloseAutoFocus={onCloseAutoFocus}
+      pending={pending}
+      ledgerWarning={discard}
+      title={t(`session.delete.${discard ? "ledgerTitle" : running ? "runningTitle" : "title"}`)}
+      body={t(`session.delete.${discard ? (running ? "ledgerRunningBody" : "ledgerBody") : running ? "runningBody" : "body"}`)}
+      error={deleteSession.error}
+      confirmLabel={discard ? t("session.delete.discardAndDelete") : t("session.delete.confirm")}
+      onConfirm={confirm}
+    />
+  )
+}
+
+/**
+ * The confirmation a delete asks for: what goes, Cancel and a destructive
+ * button. While the delete is under way it can't be called off, so the
+ * dialog stays until it is answered; a failure shows in it.
+ */
+export function DeleteConfirmDialog({
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
+  pending,
+  ledgerWarning = false,
+  title,
+  body,
+  error = null,
+  confirmLabel,
+  onConfirm,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onCloseAutoFocus?: (event: Event) => void
+  pending: boolean
+  /** It warns that Ledger changes are discarded. */
+  ledgerWarning?: boolean
+  title: string
+  body: ReactNode
+  error?: unknown
+  confirmLabel: string
+  onConfirm: () => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <Dialog open={open} onOpenChange={(next) => (next || !pending) && onOpenChange(next)}>
       <DialogContent
         showCloseButton={false}
         onCloseAutoFocus={onCloseAutoFocus}
         onEscapeKeyDown={(event) => pending && event.preventDefault()}
         onInteractOutside={(event) => pending && event.preventDefault()}
-        data-ledger-warning={discard || undefined}
+        data-ledger-warning={ledgerWarning || undefined}
       >
         <DialogHeader>
-          <DialogTitle>{t(`session.delete.${discard ? "ledgerTitle" : running ? "runningTitle" : "title"}`)}</DialogTitle>
-          <DialogDescription>
-            {t(`session.delete.${discard ? (running ? "ledgerRunningBody" : "ledgerBody") : running ? "runningBody" : "body"}`)}
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{body}</DialogDescription>
         </DialogHeader>
-        {error !== null && (
+        {error !== null && error !== undefined && (
           <p role="alert" className="text-sm text-destructive">
             {errorMessage(error)}
           </p>
@@ -110,10 +153,10 @@ export function DeleteSessionDialog({
             variant="destructive"
             // A unary call: it needs no stream, and a failure shows here.
             disabled={pending}
-            onClick={confirm}
+            onClick={onConfirm}
           >
             {pending && <Spinner aria-hidden />}
-            {discard ? t("session.delete.discardAndDelete") : t("session.delete.confirm")}
+            {confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

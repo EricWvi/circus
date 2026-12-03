@@ -14,10 +14,12 @@ import {
 
 import type {
   ApprovalKind,
+  ListSessionsRequest,
   QueueReason,
   RawSessionEvent,
   SessionDetails,
   SessionEventKind,
+  SessionPage,
   SessionService,
   SessionSummary,
 } from "@/api/types"
@@ -90,6 +92,7 @@ export function toSummary(session: ProtoSession): SessionSummary {
     workerDisconnectedAtUnixMs: Number(session.workerDisconnectedAtUnixMs),
     ...(session.ledger ? { ledger: toSessionLedgerStatus(session.ledger) } : {}),
     leaseProviderId: session.leaseProviderId,
+    archivedAtUnixMs: Number(session.archivedAtUnixMs),
   }
 }
 
@@ -140,24 +143,36 @@ const toApproval = (a: ProtoApproval) => ({
   inputJson: a.inputJson,
 })
 
-/** A user has at most 1000 sessions, which one page can hold. */
-const PAGE_SIZE = 1000
+/** The largest page the server sends; a whole list takes up to ten (a user has at most 10,000 sessions). */
+const MAX_PAGE_SIZE = 1000
 
 /** The session service of a real control plane, over Connect. */
 export function createConnectSessions(transport: Transport): SessionService {
   const client = createClient(SessionServiceDesc, transport)
+  const page = async (req: ListSessionsRequest & { pageSize?: number; pageToken?: string }): Promise<SessionPage> => {
+    const res = await client.listSessions({
+      projectId: req.projectId,
+      archived: req.archived ?? false,
+      pageSize: req.pageSize ?? 0,
+      pageToken: req.pageToken ?? "",
+    })
+    return { sessions: res.sessions.map(toSummary), nextPageToken: res.nextPageToken }
+  }
   return {
     listSessions: (req) =>
       call(async () => {
         const out: SessionSummary[] = []
         let pageToken = ""
         do {
-          const res = await client.listSessions({ projectId: req.projectId, pageSize: PAGE_SIZE, pageToken })
-          out.push(...res.sessions.map(toSummary))
+          const res = await page({ ...req, pageSize: MAX_PAGE_SIZE, pageToken })
+          out.push(...res.sessions)
           pageToken = res.nextPageToken
         } while (pageToken !== "")
         return out
       }),
+    listSessionsPage: (req) => call(() => page(req)),
+    setSessionsArchived: (req) =>
+      call(async () => void (await client.setSessionsArchived({ sessionIds: req.sessionIds, archived: req.archived }))),
     createSession: (req) =>
       call(async () => {
         const res = await client.createSession({

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { normalizeEmail, validateEmail, validatePassword } from "./validation"
+import { checkSessionTitle, normalizeEmail, validateEmail, validatePassword } from "./validation"
 
 describe("normalizeEmail", () => {
   it("trims and lower-cases", () => {
@@ -46,5 +46,19 @@ describe("validatePassword", () => {
     // 24 three-byte characters are 72 bytes; one more is too many.
     expect(validatePassword("語".repeat(24))).toBeNull()
     expect(validatePassword("語".repeat(25))).toMatch(/too long/)
+  })
+})
+
+describe("checkSessionTitle", () => {
+  it("trims, and takes 1 to 200 characters counted as code points", () => {
+    expect(checkSessionTitle("  Fix the build \n")).toEqual({ ok: true, value: "Fix the build" })
+    expect(checkSessionTitle("x".repeat(200))).toEqual({ ok: true, value: "x".repeat(200) })
+    expect(checkSessionTitle("😀".repeat(200))).toMatchObject({ ok: true })
+  })
+
+  it("refuses an empty title and one over 200 characters, saying why", () => {
+    expect(checkSessionTitle(" \t ")).toEqual({ ok: false, problem: "Enter a title." })
+    expect(checkSessionTitle("x".repeat(201))).toEqual({ ok: false, problem: "Titles are at most 200 characters." })
+    expect(checkSessionTitle("😀".repeat(201))).toMatchObject({ ok: false })
   })
 })

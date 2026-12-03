@@ -965,6 +965,8 @@ type Session struct {
 	// LastActivityAt is the maximum of creation, stored durable event times
 	// (excluding workspace and ledger events), and accepted user input times. It never decreases.
 	LastActivityAt int64
+	ArchivedAt     int64 // Unix milliseconds, zero while unarchived.
+	UnarchivedAt   int64 // Unix milliseconds of the last unarchive, zero if never.
 	// PendingApprovalCount excludes approvals expired at the read's supplied now.
 	PendingApprovalCount uint32
 	// LeaseProviderID, filled by reads, is the provider of the session's
@@ -1081,6 +1083,8 @@ type SessionFilter struct {
 	Runnable  bool // skip sessions blocked on workspace or ledger snapshot preparation
 	UserID    string
 	ProjectID string
+	// Archived selects one archive state. Nil includes both for internal callers.
+	Archived *bool
 	// IncludeDeleting is for the internal project deletion path.
 	IncludeDeleting bool
 	// WebUserID selects the sessions of the projects this Web user owns

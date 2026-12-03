@@ -66,6 +66,9 @@ const (
 	// SessionServiceDeleteSessionProcedure is the fully-qualified name of the SessionService's
 	// DeleteSession RPC.
 	SessionServiceDeleteSessionProcedure = "/circus.v1.SessionService/DeleteSession"
+	// SessionServiceSetSessionsArchivedProcedure is the fully-qualified name of the SessionService's
+	// SetSessionsArchived RPC.
+	SessionServiceSetSessionsArchivedProcedure = "/circus.v1.SessionService/SetSessionsArchived"
 	// SessionServiceRecoverSessionProcedure is the fully-qualified name of the SessionService's
 	// RecoverSession RPC.
 	SessionServiceRecoverSessionProcedure = "/circus.v1.SessionService/RecoverSession"
@@ -93,6 +96,7 @@ type SessionServiceClient interface {
 	Interrupt(context.Context, *connect.Request[v1.InterruptRequest]) (*connect.Response[v1.InterruptResponse], error)
 	StopBackgroundTask(context.Context, *connect.Request[v1.StopBackgroundTaskRequest]) (*connect.Response[v1.StopBackgroundTaskResponse], error)
 	DeleteSession(context.Context, *connect.Request[v1.DeleteSessionRequest]) (*connect.Response[v1.DeleteSessionResponse], error)
+	SetSessionsArchived(context.Context, *connect.Request[v1.SetSessionsArchivedRequest]) (*connect.Response[v1.SetSessionsArchivedResponse], error)
 	RecoverSession(context.Context, *connect.Request[v1.RecoverSessionRequest]) (*connect.Response[v1.RecoverSessionResponse], error)
 	RetryWorkspace(context.Context, *connect.Request[v1.RetryWorkspaceRequest]) (*connect.Response[v1.RetryWorkspaceResponse], error)
 }
@@ -174,6 +178,12 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(sessionServiceMethods.ByName("DeleteSession")),
 			connect.WithClientOptions(opts...),
 		),
+		setSessionsArchived: connect.NewClient[v1.SetSessionsArchivedRequest, v1.SetSessionsArchivedResponse](
+			httpClient,
+			baseURL+SessionServiceSetSessionsArchivedProcedure,
+			connect.WithSchema(sessionServiceMethods.ByName("SetSessionsArchived")),
+			connect.WithClientOptions(opts...),
+		),
 		recoverSession: connect.NewClient[v1.RecoverSessionRequest, v1.RecoverSessionResponse](
 			httpClient,
 			baseURL+SessionServiceRecoverSessionProcedure,
@@ -191,19 +201,20 @@ func NewSessionServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 
 // sessionServiceClient implements SessionServiceClient.
 type sessionServiceClient struct {
-	createSession      *connect.Client[v1.CreateSessionRequest, v1.CreateSessionResponse]
-	sendMessage        *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
-	watchSession       *connect.Client[v1.WatchSessionRequest, v1.SessionEvent]
-	listSessions       *connect.Client[v1.ListSessionsRequest, v1.ListSessionsResponse]
-	getSession         *connect.Client[v1.GetSessionRequest, v1.Session]
-	updateSession      *connect.Client[v1.UpdateSessionRequest, v1.Session]
-	listApprovals      *connect.Client[v1.ListApprovalsRequest, v1.ListApprovalsResponse]
-	resolveApproval    *connect.Client[v1.ResolveApprovalRequest, v1.ResolveApprovalResponse]
-	interrupt          *connect.Client[v1.InterruptRequest, v1.InterruptResponse]
-	stopBackgroundTask *connect.Client[v1.StopBackgroundTaskRequest, v1.StopBackgroundTaskResponse]
-	deleteSession      *connect.Client[v1.DeleteSessionRequest, v1.DeleteSessionResponse]
-	recoverSession     *connect.Client[v1.RecoverSessionRequest, v1.RecoverSessionResponse]
-	retryWorkspace     *connect.Client[v1.RetryWorkspaceRequest, v1.RetryWorkspaceResponse]
+	createSession       *connect.Client[v1.CreateSessionRequest, v1.CreateSessionResponse]
+	sendMessage         *connect.Client[v1.SendMessageRequest, v1.SendMessageResponse]
+	watchSession        *connect.Client[v1.WatchSessionRequest, v1.SessionEvent]
+	listSessions        *connect.Client[v1.ListSessionsRequest, v1.ListSessionsResponse]
+	getSession          *connect.Client[v1.GetSessionRequest, v1.Session]
+	updateSession       *connect.Client[v1.UpdateSessionRequest, v1.Session]
+	listApprovals       *connect.Client[v1.ListApprovalsRequest, v1.ListApprovalsResponse]
+	resolveApproval     *connect.Client[v1.ResolveApprovalRequest, v1.ResolveApprovalResponse]
+	interrupt           *connect.Client[v1.InterruptRequest, v1.InterruptResponse]
+	stopBackgroundTask  *connect.Client[v1.StopBackgroundTaskRequest, v1.StopBackgroundTaskResponse]
+	deleteSession       *connect.Client[v1.DeleteSessionRequest, v1.DeleteSessionResponse]
+	setSessionsArchived *connect.Client[v1.SetSessionsArchivedRequest, v1.SetSessionsArchivedResponse]
+	recoverSession      *connect.Client[v1.RecoverSessionRequest, v1.RecoverSessionResponse]
+	retryWorkspace      *connect.Client[v1.RetryWorkspaceRequest, v1.RetryWorkspaceResponse]
 }
 
 // CreateSession calls circus.v1.SessionService.CreateSession.
@@ -261,6 +272,11 @@ func (c *sessionServiceClient) DeleteSession(ctx context.Context, req *connect.R
 	return c.deleteSession.CallUnary(ctx, req)
 }
 
+// SetSessionsArchived calls circus.v1.SessionService.SetSessionsArchived.
+func (c *sessionServiceClient) SetSessionsArchived(ctx context.Context, req *connect.Request[v1.SetSessionsArchivedRequest]) (*connect.Response[v1.SetSessionsArchivedResponse], error) {
+	return c.setSessionsArchived.CallUnary(ctx, req)
+}
+
 // RecoverSession calls circus.v1.SessionService.RecoverSession.
 func (c *sessionServiceClient) RecoverSession(ctx context.Context, req *connect.Request[v1.RecoverSessionRequest]) (*connect.Response[v1.RecoverSessionResponse], error) {
 	return c.recoverSession.CallUnary(ctx, req)
@@ -290,6 +306,7 @@ type SessionServiceHandler interface {
 	Interrupt(context.Context, *connect.Request[v1.InterruptRequest]) (*connect.Response[v1.InterruptResponse], error)
 	StopBackgroundTask(context.Context, *connect.Request[v1.StopBackgroundTaskRequest]) (*connect.Response[v1.StopBackgroundTaskResponse], error)
 	DeleteSession(context.Context, *connect.Request[v1.DeleteSessionRequest]) (*connect.Response[v1.DeleteSessionResponse], error)
+	SetSessionsArchived(context.Context, *connect.Request[v1.SetSessionsArchivedRequest]) (*connect.Response[v1.SetSessionsArchivedResponse], error)
 	RecoverSession(context.Context, *connect.Request[v1.RecoverSessionRequest]) (*connect.Response[v1.RecoverSessionResponse], error)
 	RetryWorkspace(context.Context, *connect.Request[v1.RetryWorkspaceRequest]) (*connect.Response[v1.RetryWorkspaceResponse], error)
 }
@@ -367,6 +384,12 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 		connect.WithSchema(sessionServiceMethods.ByName("DeleteSession")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sessionServiceSetSessionsArchivedHandler := connect.NewUnaryHandler(
+		SessionServiceSetSessionsArchivedProcedure,
+		svc.SetSessionsArchived,
+		connect.WithSchema(sessionServiceMethods.ByName("SetSessionsArchived")),
+		connect.WithHandlerOptions(opts...),
+	)
 	sessionServiceRecoverSessionHandler := connect.NewUnaryHandler(
 		SessionServiceRecoverSessionProcedure,
 		svc.RecoverSession,
@@ -403,6 +426,8 @@ func NewSessionServiceHandler(svc SessionServiceHandler, opts ...connect.Handler
 			sessionServiceStopBackgroundTaskHandler.ServeHTTP(w, r)
 		case SessionServiceDeleteSessionProcedure:
 			sessionServiceDeleteSessionHandler.ServeHTTP(w, r)
+		case SessionServiceSetSessionsArchivedProcedure:
+			sessionServiceSetSessionsArchivedHandler.ServeHTTP(w, r)
 		case SessionServiceRecoverSessionProcedure:
 			sessionServiceRecoverSessionHandler.ServeHTTP(w, r)
 		case SessionServiceRetryWorkspaceProcedure:
@@ -458,6 +483,10 @@ func (UnimplementedSessionServiceHandler) StopBackgroundTask(context.Context, *c
 
 func (UnimplementedSessionServiceHandler) DeleteSession(context.Context, *connect.Request[v1.DeleteSessionRequest]) (*connect.Response[v1.DeleteSessionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.SessionService.DeleteSession is not implemented"))
+}
+
+func (UnimplementedSessionServiceHandler) SetSessionsArchived(context.Context, *connect.Request[v1.SetSessionsArchivedRequest]) (*connect.Response[v1.SetSessionsArchivedResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.SessionService.SetSessionsArchived is not implemented"))
 }
 
 func (UnimplementedSessionServiceHandler) RecoverSession(context.Context, *connect.Request[v1.RecoverSessionRequest]) (*connect.Response[v1.RecoverSessionResponse], error) {

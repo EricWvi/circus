@@ -284,6 +284,10 @@ func (o *faultyOps) SetSessionTitle(ctx context.Context, sessionID, title string
 	return o.write(ctx, func(x store.Ops) error { return x.SetSessionTitle(ctx, sessionID, title) })
 }
 
+func (o *faultyOps) SetSessionsArchived(ctx context.Context, webUserID string, sessionIDs []string, archived bool, at int64) error {
+	return o.write(ctx, func(x store.Ops) error { return x.SetSessionsArchived(ctx, webUserID, sessionIDs, archived, at) })
+}
+
 func (o *faultyOps) DeleteSession(ctx context.Context, sessionID string, now int64) error {
 	return o.write(ctx, func(x store.Ops) error { return x.DeleteSession(ctx, sessionID, now) })
 }

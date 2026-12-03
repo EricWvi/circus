@@ -581,8 +581,11 @@ Web UI with the same cookie and Origin rules. A session belongs to the Web
 user who owns its project. Only workers of that user serve its sessions,
 and session quotas apply per user. Every call resolves the session through a
 project of the caller and answers `NOT_FOUND` for anything else, and
-`ListSessions` without a project lists only the caller's projects'
-sessions. `CreateSession` starts in a project location (`location_index`,
+`ListSessions` without a project spans the caller's projects. It lists
+unarchived sessions by default and archived sessions with `archived=true`.
+`SetSessionsArchived` archives or unarchives up to 1,000 sessions at once.
+Archived sessions can still run, be opened, renamed, and deleted.
+`CreateSession` starts in a project location (`location_index`,
 or the project's last used one, which it then records) on a device of the
 caller that is not revoked (`FAILED_PRECONDITION` otherwise); the server
 fills `default_device` and the working directory (the location's path, or
@@ -591,10 +594,11 @@ mode (`config.local`, which clients may not set): a session whose worker
 shares the device's machine (the `pinned_worker_id` given, or else the
 caller's live worker on that machine) is local and pinned to that worker,
 which then runs Claude Code's built-in tools on the machine directly.
-`SendMessage` records the
-message as a durable `KIND_INPUT_ACCEPTED` view event and returns its seq; a repeated
-`client_msg_id` returns the same input and seq. `WatchSession` replays the
-durable events after `after_seq`, then follows live events, ephemeral ones
+`SendMessage` records the message as a durable `KIND_INPUT_ACCEPTED` view
+event and returns its seq. A repeated `client_msg_id` returns the same input
+and seq. A new message or an approval resolution that takes effect also
+unarchives the session. `WatchSession` replays the durable events after
+`after_seq`, then follows live events, ephemeral ones
 included; idle streams get a keepalive every 25 s (an ephemeral event of
 kind `KIND_UNSPECIFIED`). A stream ends after about an hour (±10 %), and within 30 s of
 its browser session being signed out or expiring. At most 32 streams per

@@ -78,10 +78,15 @@ func TestQuestionApprovals(t *testing.T) {
 	wantCalls(t, "nothing woken", h.waker.take())
 
 	// The user's own text is quoted so that it cannot break the format.
+	if err := super.setArchived(t, true, id); err != nil {
+		t.Fatal(err)
+	}
+	answeredAt := h.clock.Add(1)
 	tricky := "and \"keyboard\" shortcuts\\\nnew line\x01"
 	if err := resolve("q1", true, color, answer("Which features?", tricky, "Dark mode", "Export")); err != nil {
 		t.Fatal(err)
 	}
+	h.checkArchiveTimes(t, id, 0, answeredAt)
 	wantCalls(t, "answering wakes", h.waker.take(), id+":INPUT")
 	// Resolving again changes nothing, whatever it asks.
 	if err := resolve("q1", true, color, features); err != nil {
@@ -103,9 +108,14 @@ func TestQuestionApprovals(t *testing.T) {
 
 	// Dismissing writes no input and wakes nothing.
 	h.requestQuestion(t, fence, "q2")
+	if err := super.setArchived(t, true, id); err != nil {
+		t.Fatal(err)
+	}
+	dismissedAt := h.clock.Add(1)
 	if err := resolve("q2", false); err != nil {
 		t.Fatal(err)
 	}
+	h.checkArchiveTimes(t, id, 0, dismissedAt)
 	wantCalls(t, "dismissing wakes nothing", h.waker.take())
 	inputs, err = h.st.TakeInputs(ctx, store.Fence{SessionID: id, Epoch: fence.Epoch, WorkerID: "w1", BootID: "boot", ConnID: "conn", Now: h.clock.Load()})
 	// Only the answers, taken and not yet persisted, are open.
@@ -115,6 +125,10 @@ func TestQuestionApprovals(t *testing.T) {
 	// A question no longer pending and not answered takes no answers: they
 	// would reach nobody. Dismissing it again, or dismissing a question
 	// replaced by a newer one, is a no-op.
+	archivedAt := h.clock.Add(1)
+	if err := super.setArchived(t, true, id); err != nil {
+		t.Fatal(err)
+	}
 	wantCode(t, resolve("q2", true, color, features), connect.CodeFailedPrecondition)
 	if err := resolve("q2", false); err != nil {
 		t.Fatal(err)
@@ -125,6 +139,7 @@ func TestQuestionApprovals(t *testing.T) {
 	if err := resolve("q4", false); err != nil {
 		t.Fatal(err)
 	}
+	h.checkArchiveTimes(t, id, archivedAt, dismissedAt)
 	wantCalls(t, "refusals wake nothing", h.waker.take())
 	var resolved []string
 	for _, e := range h.events(t, id) {

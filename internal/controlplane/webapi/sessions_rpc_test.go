@@ -23,6 +23,10 @@ func TestSendMessage(t *testing.T) {
 	ctx := t.Context()
 	_, sess := sessionSetup(t, h, super)
 	id := sess.SessionId
+	if err := super.setArchived(t, true, id); err != nil {
+		t.Fatal(err)
+	}
+	sentAt := h.clock.Add(1000)
 
 	first, err := super.send(t, id, "m1", "  Fix the build\nthen more")
 	if err != nil {
@@ -31,6 +35,7 @@ func TestSendMessage(t *testing.T) {
 	if first.InputId == "" || first.EventSeq != 1 {
 		t.Fatalf("first = %v", first)
 	}
+	h.checkArchiveTimes(t, id, 0, sentAt)
 	wantCalls(t, "wakes", h.waker.take(), id+":INPUT")
 	got := super.getSession(t, id)
 	if got.Title != "Fix the build" || got.State != circusv1.Session_STATE_QUEUED || got.LastActivityAtUnixMs != h.clock.Load() {
@@ -47,6 +52,10 @@ func TestSendMessage(t *testing.T) {
 
 	// A repeat answers the same input and event, records nothing, wakes nobody.
 	h.clock.Add(1000)
+	rearchivedAt := h.clock.Load()
+	if err := super.setArchived(t, true, id); err != nil {
+		t.Fatal(err)
+	}
 	again, err := super.send(t, id, "m1", "  Fix the build\nthen more")
 	if err != nil || again.InputId != first.InputId || again.EventSeq != first.EventSeq {
 		t.Fatalf("repeat = %v, %v", again, err)
@@ -54,6 +63,7 @@ func TestSendMessage(t *testing.T) {
 	if len(h.events(t, id)) != 1 || super.getSession(t, id).LastActivityAtUnixMs != h.clock.Load()-1000 {
 		t.Fatal("repeat recorded something")
 	}
+	h.checkArchiveTimes(t, id, rearchivedAt, sentAt)
 	wantCalls(t, "wakes after repeat", h.waker.take())
 	_, err = super.send(t, id, "m1", "other text")
 	wantField(t, err, connect.CodeAlreadyExists, "client_msg_id")
@@ -85,6 +95,8 @@ func TestSendMessage(t *testing.T) {
 	}
 	now("n1", circusv1.InputPriority_INPUT_PRIORITY_NOW)
 	now("n2", circusv1.InputPriority_INPUT_PRIORITY_NORMAL)
+	unarchivedAt := h.clock.Load()
+	h.checkArchiveTimes(t, id, 0, unarchivedAt)
 	wantCalls(t, "running wakes", h.waker.take(), id+":INPUT,INTERRUPT", id+":INPUT")
 	if s, _ := h.st.GetSession(ctx, id, h.clock.Load()); s.InterruptTurnNo != 0 {
 		t.Fatalf("NOW raised the interrupt level: %d", s.InterruptTurnNo)
@@ -102,11 +114,16 @@ func TestSendMessage(t *testing.T) {
 	// Read-only refuses both new messages and retries.
 	h.makeReadOnly(t, id)
 	h.waker.take()
+	archivedAt := h.clock.Add(1000)
+	if err := super.setArchived(t, true, id); err != nil {
+		t.Fatal(err)
+	}
 	_, err = super.send(t, id, "late", "too late")
 	wantCode(t, err, connect.CodeFailedPrecondition)
 	_, err = super.send(t, id, "m1", "  Fix the build\nthen more")
 	wantCode(t, err, connect.CodeFailedPrecondition)
 	wantCalls(t, "read-only wakes nothing", h.waker.take())
+	h.checkArchiveTimes(t, id, archivedAt, unarchivedAt)
 }
 
 func TestSendMessageFullView(t *testing.T) {
@@ -279,24 +296,41 @@ func TestApprovals(t *testing.T) {
 		_, err := super.sessions.ResolveApproval(ctx, connect.NewRequest(&circusv1.ResolveApprovalRequest{ApprovalId: approvalID, Approve: approve}))
 		return err
 	}
+	archive := func() int64 {
+		t.Helper()
+		at := h.clock.Add(1)
+		if err := super.setArchived(t, true, id); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	archive()
+	approvedAt := h.clock.Add(1)
 	if err := resolve("ap1", true); err != nil {
 		t.Fatal(err)
 	}
+	h.checkArchiveTimes(t, id, 0, approvedAt)
 	wantCalls(t, "approve wakes", h.waker.take(), id+":APPROVAL")
+	archivedAt := archive()
 	if err := resolve("ap1", true); err != nil {
 		t.Fatal(err)
 	}
 	if err := resolve("ap1", false); err != nil {
 		t.Fatal(err)
 	}
+	h.checkArchiveTimes(t, id, archivedAt, approvedAt)
 	wantCalls(t, "repeat wakes", h.waker.take())
+	deniedAt := h.clock.Add(1)
 	if err := resolve("ap2", false); err != nil {
 		t.Fatal(err)
 	}
+	h.checkArchiveTimes(t, id, 0, deniedAt)
 	// An approval that expired before the resolution: no effect, and the
 	// client is told so; the expiry is still recorded, once.
+	archivedAt = archive()
 	wantCode(t, resolve("ap3", true), connect.CodeFailedPrecondition)
 	wantCode(t, resolve("ap3", false), connect.CodeFailedPrecondition)
+	h.checkArchiveTimes(t, id, archivedAt, deniedAt)
 	wantCalls(t, "deny and expired wakes", h.waker.take())
 	var states []string
 	for _, e := range h.events(t, id) {

@@ -140,6 +140,7 @@ func Run(t *testing.T, b Backend) {
 		{"SessionLocal", testSessionLocal},
 		{"MachineWorker", testMachineWorker},
 		{"SessionLists", testSessionLists},
+		{"SessionArchive", testSessionArchive},
 		{"SessionCallsAndJobsByOwner", testSessionCallsAndJobsByOwner},
 		{"SessionActivity", testSessionActivity},
 		{"SessionPagingActivity", testSessionPagingActivity},

@@ -4,6 +4,7 @@ import { BookOpenIcon, ChevronRightIcon, MonitorSmartphoneIcon, PlusIcon, Search
 import { useTranslation } from "react-i18next"
 
 import { useCurrentUser, useDevices, useProjects, useSessionList } from "@/api/hooks"
+import type { SessionSummary } from "@/api/types"
 import { Brand } from "@/components/brand"
 import { useOpenNewProject } from "@/components/projects/new-project-context"
 import { StatusDot, WorkspaceMark } from "@/components/status-dot"
@@ -34,6 +35,21 @@ import { buildTree, ledgerPath, projectPath, sessionPath, type ProjectNode } fro
 import { cn } from "@/lib/utils"
 
 import { UserMenu } from "./user-menu"
+
+/** The most sessions a project shows in the sidebar; its page lists them all. */
+export const SIDEBAR_SESSIONS = 10
+
+/**
+ * A project's sessions in the sidebar: the latest `SIDEBAR_SESSIONS`, and
+ * after them the open session when it is not among them (and not
+ * archived, so in `sessions`), so the sidebar still shows where the user is.
+ */
+function shownSessions(sessions: SessionSummary[], activeSessionId: string | undefined): SessionSummary[] {
+  const shown = sessions.slice(0, SIDEBAR_SESSIONS)
+  if (activeSessionId === undefined || shown.some((s) => s.sessionId === activeSessionId)) return shown
+  const active = sessions.find((s) => s.sessionId === activeSessionId)
+  return active ? [...shown, active] : shown
+}
 
 // Hover is half the strength of the selected state.
 const rowStates =
@@ -236,7 +252,7 @@ function ProjectGroup({
             {sessions.length === 0 && (
               <li className="px-2 py-1 text-xs text-muted-foreground">{t("sidebar.noActiveSessions")}</li>
             )}
-            {sessions.map((session) => (
+            {shownSessions(sessions, activeSessionId).map((session) => (
               <SidebarMenuSubItem key={session.sessionId}>
                 <SidebarMenuSubButton
                   asChild
@@ -261,6 +277,15 @@ function ProjectGroup({
                 </SidebarMenuSubButton>
               </SidebarMenuSubItem>
             ))}
+            {sessions.length > SIDEBAR_SESSIONS && (
+              <SidebarMenuSubItem>
+                <SidebarMenuSubButton asChild className={`h-8 text-muted-foreground ${rowStates}`}>
+                  <Link to={projectPath(project.projectId)} onClick={() => isMobile && setOpenMobile(false)}>
+                    <span className="min-w-0 flex-1 truncate">{t("sidebar.allSessions", { n: sessions.length })}</span>
+                  </Link>
+                </SidebarMenuSubButton>
+              </SidebarMenuSubItem>
+            )}
           </SidebarMenuSub>
         </CollapsibleContent>
       </SidebarMenuItem>

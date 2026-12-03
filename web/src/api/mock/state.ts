@@ -12,6 +12,8 @@ import type {
   WorkerAgent,
 } from "@/api/types"
 import {
+  archivedSessions,
+  manySessions,
   projects as seedProjects,
   queueDemoSessions,
   sessions as seedSessionList,
@@ -552,6 +554,21 @@ export function addListenDemo(state: MockState, now: number = Date.now()) {
  */
 export function addWorkerDemo(state: MockState, now: number = Date.now()) {
   state.sessions.push(...seedSessions(state, now, workerDemoSessions))
+}
+
+/** Adds more sessions to circus than the sidebar shows for a project (`?mock=many`). */
+export function addManySessionsDemo(state: MockState, now: number = Date.now()) {
+  state.sessions.push(...seedSessions(state, now, manySessions))
+}
+
+/**
+ * Adds 120 archived sessions to palace (`?mock=archived`), each archived a
+ * day after its last activity.
+ */
+export function addArchivedDemo(state: MockState, now: number = Date.now()) {
+  const added = seedSessions(state, now, archivedSessions)
+  for (const s of added) s.archivedAtUnixMs = s.lastActivityAtUnixMs + DAY
+  state.sessions.push(...added)
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>

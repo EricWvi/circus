@@ -23,6 +23,8 @@ export const queryKeys = {
   modelProviders: ["model-providers"] as const,
   sessions: (projectId?: string) => ["sessions", projectId ?? "all"] as const,
   allSessions: ["sessions"] as const,
+  /** A project's archived sessions, page by page (an infinite query: see `useArchivedSessions`). */
+  archivedSessions: (projectId: string) => ["sessions", projectId, "archived"] as const,
   session: (sessionId: string) => ["session", sessionId] as const,
   /**
    * A session's ledger snapshot, and (under it) its changed files' diffs,

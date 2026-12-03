@@ -78,7 +78,7 @@ afterEach(async () => {
 })
 
 describe("the session menu", () => {
-  it("offers only Delete, usable whatever the session does", async () => {
+  it("offers Rename, Archive and Delete, usable whatever the session does, and no Stop", async () => {
     // Idle, idle with a background task, running, broken and read-only.
     for (const [path, running] of [
       ["/p/toolbox/s/golangci-v2", false],
@@ -92,8 +92,8 @@ describe("the session menu", () => {
       await renderSession(path, { state })
       await openMenu()
       const items = screen.getAllByRole("menuitem")
-      expect(items.map((item) => item.textContent)).toEqual(["Delete session"])
-      expect(items[0].getAttribute("aria-disabled")).toBeNull()
+      expect(items.map((item) => item.textContent)).toEqual(["Rename", "Archive", "Delete session"])
+      for (const item of items) expect(item.getAttribute("aria-disabled")).toBeNull()
       expect(screen.queryByText(/stop session/i)).toBeNull()
       cleanup()
     }

@@ -8,17 +8,13 @@ import { projectPath } from "@/lib/tree"
 const SESSION_ROUTE = "/p/:projectId/s/:sessionId"
 
 /**
- * Deletes a session of `projectId`, then goes to the project while the
- * deleted session's page still shows. Held by the session's page, not by a
- * dialog: once the server has the session deleting, its stream ends and
- * the menu and the broken card go, the dialog with them, before the
- * delete is answered.
+ * What to do once a session of `projectId` is deleted: go to the project
+ * when that session's page is the one showing. When the user went
+ * elsewhere while the delete was under way, the page that started it is
+ * gone and they stay where they are.
  */
-export function useSessionDelete(projectId: string) {
+export function useLeaveDeletedSession(projectId: string): (deletedSessionId: string) => void {
   const navigate = useNavigate()
-  // Where the page is now. When the user went elsewhere while the delete
-  // was under way, this page is gone (it shows one session) and they stay
-  // where they are.
   const location = useLocation()
   const here = useRef<string | null>(location.pathname)
   useEffect(() => {
@@ -27,12 +23,22 @@ export function useSessionDelete(projectId: string) {
       here.current = null
     }
   }, [location.pathname])
-  return useDeleteSession({
-    onDeleted: (deleted) => {
-      const match = here.current === null ? null : matchPath(SESSION_ROUTE, here.current)
-      if (match?.params.sessionId === deleted) void navigate(projectPath(projectId))
-    },
-  })
+  return (deleted) => {
+    const match = here.current === null ? null : matchPath(SESSION_ROUTE, here.current)
+    if (match?.params.sessionId === deleted) void navigate(projectPath(projectId))
+  }
+}
+
+/**
+ * Deletes a session of `projectId`, then goes to the project while the
+ * deleted session's page still shows. Held by the session's page, not by a
+ * dialog: once the server has the session deleting, its stream ends and
+ * the menu and the broken card go, the dialog with them, before the
+ * delete is answered.
+ */
+export function useSessionDelete(projectId: string) {
+  const leave = useLeaveDeletedSession(projectId)
+  return useDeleteSession({ onDeleted: leave })
 }
 
 /** A session page's delete. */

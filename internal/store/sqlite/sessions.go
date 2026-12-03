@@ -63,7 +63,7 @@ const sessionCols = `session_id, user_id, claude_session_id, state, default_devi
 	(SELECT COUNT(*) FROM session_approvals a WHERE a.session_id = sessions.session_id
 		AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?1)),
 	COALESCE((SELECT l.provider_id FROM session_leases l WHERE l.session_id = sessions.session_id
-		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''), initial_model, initial_effort`
+		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''), initial_model, initial_effort, archived_at, unarchived_at`
 
 func scanSession(s scanner) (store.Session, error) {
 	var x store.Session
@@ -76,7 +76,7 @@ func scanSession(s scanner) (store.Session, error) {
 		&x.TranscriptBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches,
 		&x.CreatedAt, &x.UpdatedAt, &x.Deleting, nullInt{&x.DeletionDeadline},
 		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.PinDerived, &x.Effort, &x.Agent, &x.WorkspaceBlocked, &x.PendingApprovalCount,
-		&x.LeaseProviderID, &x.InitialModel, &x.InitialEffort)
+		&x.LeaseProviderID, &x.InitialModel, &x.InitialEffort, &x.ArchivedAt, &x.UnarchivedAt)
 	x.State = store.SessionState(state)
 	x.LastTurnOutcome = store.TurnOutcome(outcome)
 	x.ViewTruncated = truncated != 0
@@ -261,6 +261,46 @@ func (o *ops) SetSessionTitle(ctx context.Context, sessionID, title string) erro
 	return err
 }
 
+func (o *ops) SetSessionsArchived(ctx context.Context, webUserID string, sessionIDs []string, archived bool, at int64) error {
+	if err := store.CheckID("web user id", webUserID); err != nil {
+		return err
+	}
+	if len(sessionIDs) == 0 || len(sessionIDs) > store.MaxSessionArchiveBatch {
+		return invalid("archive batch needs 1..%d session ids", store.MaxSessionArchiveBatch)
+	}
+	if at == 0 {
+		return invalid("SetSessionsArchived needs a time")
+	}
+	seen := make(map[string]struct{}, len(sessionIDs))
+	for _, id := range sessionIDs {
+		if err := store.CheckID("session id", id); err != nil {
+			return err
+		}
+		if _, exists := seen[id]; exists {
+			return invalid("archive batch contains duplicate session ids")
+		}
+		seen[id] = struct{}{}
+	}
+	scope := ` WHERE session_id IN (` + placeholders(len(sessionIDs)) + `) AND deleting = 0
+		AND project_id IN (SELECT id FROM projects WHERE user_id = ? AND deleting = 0)`
+	args := append(anys(sessionIDs), webUserID)
+	return o.atomic(ctx, func(tx *ops) error {
+		var count int
+		if err := tx.q.QueryRow(ctx, `SELECT COUNT(*) FROM sessions`+scope, args...).Scan(&count); err != nil {
+			return mapErr(err)
+		}
+		if count != len(sessionIDs) {
+			return store.ErrNotFound
+		}
+		update, condition := "archived_at = ?", "archived_at = 0"
+		if !archived {
+			update, condition = "archived_at = 0, unarchived_at = ?", "archived_at <> 0"
+		}
+		_, err := tx.exec(ctx, `UPDATE sessions SET `+update+scope+" AND "+condition, append([]any{at}, args...)...)
+		return err
+	})
+}
+
 func (o *ops) ListSessions(ctx context.Context, f store.SessionFilter) ([]store.Session, error) {
 	if err := store.CheckLimit(f.Limit); err != nil {
 		return nil, err
@@ -277,9 +317,33 @@ func (o *ops) ListSessions(ctx context.Context, f store.SessionFilter) ([]store.
 	if f.Now == 0 {
 		return nil, invalid("ListSessions needs a time")
 	}
+	if len(f.States) > 5 {
+		return nil, invalid("too many session states")
+	}
+	for _, st := range f.States {
+		if !st.Valid() {
+			return nil, invalid("unknown session state %q", st)
+		}
+	}
+	query, args := listSessionsQuery(f)
+	rows, err := o.q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return collect(rows, scanSession)
+}
+
+func listSessionsQuery(f store.SessionFilter) (string, []any) {
 	var where []string
 	if !f.IncludeDeleting {
 		where = append(where, "deleting = 0")
+	}
+	if f.Archived != nil {
+		if *f.Archived {
+			where = append(where, "archived_at <> 0")
+		} else {
+			where = append(where, "archived_at = 0")
+		}
 	}
 	args := []any{f.Now}
 	if f.UserID != "" {
@@ -289,7 +353,11 @@ func (o *ops) ListSessions(ctx context.Context, f store.SessionFilter) ([]store.
 		where, args = append(where, "project_id = ?"), append(args, f.ProjectID)
 	}
 	if f.WebUserID != "" {
-		where, args = append(where, "project_id IN (SELECT id FROM projects WHERE user_id = ?)"), append(args, f.WebUserID)
+		// Session creation stores the project owner's ID on the session.
+		// Use it for the user-wide keyset scan and confirm project ownership.
+		where = append(where, `user_id = ? AND EXISTS (SELECT 1 FROM projects p
+			WHERE p.id = sessions.project_id AND p.user_id = sessions.user_id)`)
+		args = append(args, f.WebUserID)
 	}
 	if f.Runnable {
 		where = append(where, "NOT "+workspaceBlocked)
@@ -302,26 +370,14 @@ func (o *ops) ListSessions(ctx context.Context, f store.SessionFilter) ([]store.
 		where = append(where, "(last_activity_at, session_id) "+compare+" (?, ?)")
 		args = append(args, f.After.LastActivityAt, f.After.ID)
 	}
-	if len(f.States) > 5 {
-		return nil, invalid("too many session states")
-	}
 	if len(f.States) > 0 {
-		for _, st := range f.States {
-			if !st.Valid() {
-				return nil, invalid("unknown session state %q", st)
-			}
-		}
 		where, args = append(where, "state IN ("+placeholders(len(f.States))+")"), append(args, anys(f.States)...)
 	}
 	q := `SELECT ` + sessionCols + ` FROM sessions`
 	if len(where) != 0 {
 		q += ` WHERE ` + strings.Join(where, " AND ")
 	}
-	rows, err := o.q.QueryContext(ctx, q+` ORDER BY last_activity_at `+order+`, session_id `+order+` LIMIT ?`, append(args, f.Limit)...)
-	if err != nil {
-		return nil, mapErr(err)
-	}
-	return collect(rows, scanSession)
+	return q + ` ORDER BY last_activity_at ` + order + `, session_id ` + order + ` LIMIT ?`, append(args, f.Limit)
 }
 
 func (o *ops) ListSessionCwds(ctx context.Context, sessionID string) ([]store.SessionCwd, error) {

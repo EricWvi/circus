@@ -79,6 +79,7 @@ export const groups = {
     "TestServerCrashAfterDispatchCommitLosesCall",
     "TestServerCrashLosesAcceptedCallThenResubmits",
     "TestServerCrashWithRunningToolRecoversResult",
+    "TestSessionArchive",
     "TestSessionTurn",
     "TestSessionWithoutLedger",
     "TestTypeScriptWorkerLink",

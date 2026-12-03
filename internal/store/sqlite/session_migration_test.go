@@ -175,7 +175,8 @@ func TestSessionProjectMigration(t *testing.T) {
 			indexes = append(indexes, entry.Name)
 		}
 	}
-	if want := []string{"sessions_deleting", "sessions_keyset", "sessions_project_client_request_id", "sessions_project_keyset", "sessions_queued", "sessions_user_keyset"}; !reflect.DeepEqual(indexes, want) {
+	if want := []string{"sessions_deleting", "sessions_keyset", "sessions_project_client_request_id", "sessions_project_keyset",
+		"sessions_project_unarchived_keyset", "sessions_queued", "sessions_user_keyset", "sessions_user_unarchived_keyset"}; !reflect.DeepEqual(indexes, want) {
 		t.Fatalf("session indexes = %v, want %v", indexes, want)
 	}
 	for _, table := range dependents {
@@ -470,7 +471,7 @@ func TestSessionRemovalMigration(t *testing.T) {
 	} {
 		s, err := d.GetSession(ctx, id, 2)
 		must(err)
-		if s.State != want || s.Deleting {
+		if s.State != want || s.Deleting || s.ArchivedAt != 0 || s.UnarchivedAt != 0 {
 			t.Errorf("%s migrated to %+v, want %s", id, s, want)
 		}
 	}

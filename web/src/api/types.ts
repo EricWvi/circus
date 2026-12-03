@@ -656,6 +656,26 @@ export interface SessionSummary {
   ledger?: SessionLedgerStatus
   /** The provider of the session's current lease; empty while no lease is held. Not announced live. */
   leaseProviderId: string
+  /**
+   * When the session was archived; 0 while it is not. Archived sessions are
+   * listed apart (`listSessions` with `archived`) and are otherwise like any
+   * other. Not announced live: read again after archiving or unarchiving.
+   */
+  archivedAtUnixMs: number
+}
+
+/** One page of a session list. */
+export interface SessionPage {
+  sessions: SessionSummary[]
+  /** Empty on the last page. */
+  nextPageToken: string
+}
+
+/** Which sessions a list holds; see `SessionService.listSessions`. */
+export interface ListSessionsRequest {
+  projectId?: string
+  /** Only archived sessions; otherwise only the ones that are not archived. */
+  archived?: boolean
 }
 
 /**
@@ -807,8 +827,25 @@ export interface CreateSessionRequest {
 }
 
 export interface SessionService {
-  /** Newest activity first; includes read-only sessions. */
-  listSessions(req: { projectId?: string }): Promise<SessionSummary[]>
+  /**
+   * Every page of the list: newest activity first (then by session id,
+   * descending); includes read-only sessions. Without `archived`, only the
+   * sessions that are not archived.
+   */
+  listSessions(req: ListSessionsRequest): Promise<SessionSummary[]>
+  /**
+   * One page of the same list. `pageSize` defaults to 100 (at most 1000); a
+   * page token is valid only for the `archived` value it was issued with.
+   */
+  listSessionsPage(req: ListSessionsRequest & { pageSize?: number; pageToken?: string }): Promise<SessionPage>
+  /**
+   * Archives (or unarchives) 1 to 1000 distinct sessions in one go. If any
+   * is not the user's or is being deleted, nothing changes and the call
+   * fails with `not_found`. A session already in the asked state keeps its
+   * archive time; nothing else of a session changes. Sending a message to
+   * an archived session, or resolving one of its approvals, unarchives it.
+   */
+  setSessionsArchived(req: { sessionIds: string[]; archived: boolean }): Promise<void>
   /**
    * Also makes `locationIndex` the project's `lastUsedLocation`.
    * `clientRequestId` makes retries safe: repeating it in the same project
@@ -869,7 +906,10 @@ export interface SessionService {
    * `discardLedgerChanges` is set.
    */
   deleteSession(req: { sessionId: string; discardLedgerChanges?: boolean }): Promise<void>
-  /** Changes the session's title. */
+  /**
+   * Changes the session's title: trimmed, 1 to 200 characters and at most
+   * 1024 bytes (`checkSessionTitle`), else `invalid_argument`.
+   */
   updateSession(req: { sessionId: string; title?: string }): Promise<SessionDetails>
   /**
    * Starts a failed workspace of the session over (it becomes pending);

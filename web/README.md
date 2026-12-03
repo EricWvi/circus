@@ -176,7 +176,21 @@ view. Stopping the turn and continuing a broken session work as on the
 server, and so does deleting a session, in any state: it is gone at once
 (a running turn and its background tasks stop with it, an open stream
 ends as not found), and deleting it again fails with `not_found`.
-Deleting a project deletes its sessions the same way. For anything more
+Deleting a project deletes its sessions the same way.
+
+Archiving works as on the server: from a project page's list (one row's
+menu, or several rows selected) or a session's menu, a session moves to
+the project's Archived section, which reads 50 at a time; sending it a
+message, or resolving one of its approvals, brings it back. Two switches
+add sessions for these lists, for that page load: `?mock=many` adds 14 to
+circus, more than the sidebar shows for one project (it shows ten and
+links to the rest), and `?mock=archived` adds 120 archived ones to palace,
+for paging the Archived section. `Which Vite version does web use?` and
+`Spike: QUIC transport for the worker link` hold Ledger changes that
+aren't merged, so deleting them, alone or with others, asks to discard
+those changes first; in a session started in the mock (in a project
+whose Ledger is on), a message containing "ledger" makes such changes.
+For anything more
 (reconnects, a lost worker, broken transcripts on demand), run against the
 control plane with the scripted worker below.
 

@@ -30,6 +30,7 @@ service SessionService {
   rpc Interrupt(InterruptRequest) returns (InterruptResponse);
   rpc StopBackgroundTask(StopBackgroundTaskRequest) returns (StopBackgroundTaskResponse);
   rpc DeleteSession(DeleteSessionRequest) returns (DeleteSessionResponse);
+  rpc SetSessionsArchived(SetSessionsArchivedRequest) returns (SetSessionsArchivedResponse);
   rpc RecoverSession(RecoverSessionRequest) returns (RecoverSessionResponse);
   rpc RetryWorkspace(RetryWorkspaceRequest) returns (RetryWorkspaceResponse);
 }
@@ -199,6 +200,13 @@ message Session {
   // held. Not announced live: read it with GetSession (or ListSessions)
   // when it is needed.
   string lease_provider_id = 19;
+  // Nonzero while the session is archived: when it was archived. Archiving
+  // only moves the session out of the default session list (ListSessions
+  // without archived set); an archived session is read, run, renamed and
+  // deleted as any other. It is unarchived by SetSessionsArchived, by
+  // SendMessage and by ResolveApproval on it; turns started by background
+  // jobs or other agent activity leave it archived.
+  int64 archived_at_unix_ms = 20;
 }
 
 // QueueReason says why a queued session cannot be leased now.
@@ -392,7 +400,9 @@ message CreateSessionResponse {
 // At most 32 inputs per session may remain unpersisted, each at most 256 KiB.
 // Repeating (session_id, client_msg_id) returns the same input_id and event_seq
 // without inserting another input. Clients must retain identical content.
-// A read-only session refuses new messages (FAILED_PRECONDITION). A broken
+// A read-only session refuses new messages (FAILED_PRECONDITION). Sending
+// to an archived session unarchives it in the same transaction (a repeated
+// client_msg_id changes nothing). A broken
 // session accepts them, but they are not delivered until its transcript is
 // repaired.
 message SendMessageRequest {
@@ -433,9 +443,12 @@ message ListSessionsRequest {
   string page_token = 2;
   // Optional filter.
   string project_id = 3;
+  // False lists the sessions that are not archived; true lists only the
+  // archived ones. A page token belongs to the value it was issued with.
+  bool archived = 4;
 }
 message ListSessionsResponse {
-  // At most 1000, without config; a user may have at most 1000 sessions.
+  // At most 1000, without config; a user may have at most 10000 sessions.
   repeated Session sessions = 1;
   string next_page_token = 2;
 }
@@ -524,6 +537,8 @@ message ListApprovalsResponse {
 // question that was dismissed, superseded by a newer one or expired because the
 // session became read-only
 // is FAILED_PRECONDITION, as is any resolution of an expired approval.
+// A resolution that changes the approval unarchives an archived session in
+// the same transaction; an idempotent repeat or a no-op does not.
 message ResolveApprovalRequest {
   string approval_id = 1;
   bool approve = 2;
@@ -579,6 +594,18 @@ message DeleteSessionRequest {
   bool discard_ledger_changes = 2;
 }
 message DeleteSessionResponse {}
+
+// SetSessionsArchived archives (archived=true) or unarchives the sessions
+// in one transaction. 1 to 1000 distinct ids. Every id must name a session
+// of the caller that is not being deleted, else the whole call is NOT_FOUND
+// and nothing changes. A session already in the requested state is left
+// as it is (its archived_at_unix_ms is kept). Unarchiving records when it
+// happened (not exposed), and does not change last_activity_at.
+message SetSessionsArchivedRequest {
+  repeated string session_ids = 1;
+  bool archived = 2;
+}
+message SetSessionsArchivedResponse {}
 // RecoverSession accepts a gap in a broken session's transcript. Allowed only
 // while the session is BROKEN (else FAILED_PRECONDITION); accept_transcript_gap
 // must be true (else INVALID_ARGUMENT). It first revokes any held lease

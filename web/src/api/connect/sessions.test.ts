@@ -50,6 +50,7 @@ describe("the Connect session client", () => {
         ...protoSession,
         config: { defaultDevice: "box", cwds: [{ device: "other", cwd: "/o" }, { device: "box", cwd: "/src" }] },
         leaseProviderId: "prov-1",
+        archivedAtUnixMs: 7_000n,
       }),
     })
     expect(await client.getSession({ sessionId: "s1" })).toEqual({
@@ -72,6 +73,7 @@ describe("the Connect session client", () => {
       queueReason: "unspecified",
       workerDisconnectedAtUnixMs: 0,
       leaseProviderId: "prov-1",
+      archivedAtUnixMs: 7_000,
     })
   })
 
@@ -274,6 +276,65 @@ describe("the Connect session client", () => {
     expect(list.map((s) => [s.sessionId, s.state])).toEqual([
       ["s1", "interrupted"],
       ["s2", "awaiting_approval"],
+    ])
+  })
+
+  it("lists the archived sessions or the others, following pages with the same flag", async () => {
+    const seen: [boolean, string, number][] = []
+    const client = sessions({
+      listSessions: (req) => {
+        seen.push([req.archived, req.pageToken, req.pageSize])
+        return req.pageToken === ""
+          ? { sessions: [{ ...protoSession, archivedAtUnixMs: req.archived ? 5n : 0n }], nextPageToken: "next" }
+          : { sessions: [{ ...protoSession, sessionId: "s2" }], nextPageToken: "" }
+      },
+    })
+    const archived = await client.listSessions({ projectId: "p1", archived: true })
+    expect(archived.map((s) => [s.sessionId, s.archivedAtUnixMs])).toEqual([
+      ["s1", 5],
+      ["s2", 0],
+    ])
+    await client.listSessions({})
+    expect(seen).toEqual([
+      [true, "", 1000],
+      [true, "next", 1000],
+      [false, "", 1000],
+      [false, "next", 1000],
+    ])
+  })
+
+  it("reads one page at a time, with the size and token asked for", async () => {
+    let asked: { projectId: string; archived: boolean; pageSize: number; pageToken: string } | null = null
+    const client = sessions({
+      listSessions: (req) => {
+        asked = { projectId: req.projectId, archived: req.archived, pageSize: req.pageSize, pageToken: req.pageToken }
+        return { sessions: [protoSession], nextPageToken: "more" }
+      },
+    })
+    const page = await client.listSessionsPage({ projectId: "p1", archived: true, pageSize: 50, pageToken: "t1" })
+    expect(asked).toEqual({ projectId: "p1", archived: true, pageSize: 50, pageToken: "t1" })
+    expect(page.sessions.map((s) => s.sessionId)).toEqual(["s1"])
+    expect(page.nextPageToken).toBe("more")
+  })
+
+  it("archives and unarchives sessions in one call, and reports a missing one as not_found", async () => {
+    const calls: [string[], boolean][] = []
+    const client = sessions({
+      setSessionsArchived: (req) => {
+        calls.push([req.sessionIds, req.archived])
+        if (req.sessionIds.includes("gone")) throw new ConnectError("session not found", Code.NotFound)
+        return {}
+      },
+    })
+    await client.setSessionsArchived({ sessionIds: ["s1", "s2"], archived: true })
+    await client.setSessionsArchived({ sessionIds: ["s1"], archived: false })
+    const error = await client.setSessionsArchived({ sessionIds: ["s1", "gone"], archived: true }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).code).toBe("not_found")
+    expect(calls).toEqual([
+      [["s1", "s2"], true],
+      [["s1"], false],
+      [["s1", "gone"], true],
     ])
   })
 

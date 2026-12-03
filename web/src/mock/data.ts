@@ -258,3 +258,45 @@ export const workerDemoSessions: SeedSession[] = [
     workerDisconnectedSecondsAgo: 0,
   },
 ]
+
+/** Topics the bulk demo sessions are named after (`manySessions`, `archivedSessions`). */
+const BULK_TOPICS = [
+  "Tidy the config loader",
+  "Bump the Go toolchain",
+  "Trace the slow login",
+  "Write the release notes",
+  "Shorten the CI cache keys",
+  "Split the worker package",
+  "Add retries to the uploader",
+  "Rename the device flags",
+  "Profile the event list",
+  "Clean up stale branches",
+  "Document the backup steps",
+  "Check the TLS settings",
+]
+
+/**
+ * More sessions than the sidebar shows for one project: 14 idle ones in
+ * circus, an hour apart from a day ago (the mock's `?mock=many` mode).
+ */
+export const manySessions: SeedSession[] = Array.from({ length: 14 }, (_, i) => ({
+  id: `many-${i + 1}`,
+  projectId: "circus",
+  title: `${BULK_TOPICS[i % BULK_TOPICS.length]} (${i + 1})`,
+  minutesAgo: 60 * (24 + i),
+  device: "devbox",
+  ending: "idle" as const,
+}))
+
+/**
+ * Archived sessions enough for several pages: 120 idle ones in palace, a
+ * few hours apart from three days ago (the mock's `?mock=archived` mode).
+ */
+export const archivedSessions: SeedSession[] = Array.from({ length: 120 }, (_, i) => ({
+  id: `archived-${i + 1}`,
+  projectId: "palace",
+  title: `${BULK_TOPICS[i % BULK_TOPICS.length]} #${i + 1}`,
+  minutesAgo: 60 * (72 + 5 * i),
+  device: "palace-builder",
+  ending: "idle" as const,
+}))

@@ -9,12 +9,15 @@ import type {
   Effort,
   EnrollRole,
   CreateSessionRequest,
+  ListSessionsRequest,
   Location,
   LoginMethods,
   ModelProviderInput,
   Project,
   ProviderVersion,
   QueueReason,
+  SessionPage,
+  SessionSummary,
   User,
   Worker,
 } from "@/api/types"
@@ -57,6 +60,7 @@ import {
   createMockSessionRuntime,
   defaultSessionTiming,
   detailsOf,
+  setArchived,
   summaryOf,
   type MockSession,
   type MockSessionTiming,
@@ -194,6 +198,42 @@ export function createMockBackend({
     return async (...args: Args): Promise<Res> => {
       const res = await handler(...structuredClone(args))
       return res === undefined ? res : structuredClone(res)
+    }
+  }
+
+  /**
+   * A page of the signed-in user's sessions, archived or not, newest
+   * activity first (then by session id, descending). The page token names
+   * the last session of the page before and the list it belongs to.
+   */
+  function listPage(req: ListSessionsRequest & { pageSize?: number; pageToken?: string }): SessionPage {
+    const owner = currentUser()
+    // Unknown projects are not_found.
+    if (req.projectId !== undefined && req.projectId !== "") ownedProject(owner, req.projectId)
+    const archived = req.archived === true
+    const size = req.pageSize === undefined || req.pageSize <= 0 ? 100 : Math.min(req.pageSize, 1000)
+    let after: { at: number; id: string } | null = null
+    if (req.pageToken) {
+      const m = /^(archived|active):(\d+):(.+)$/.exec(req.pageToken)
+      if (!m || (m[1] === "archived") !== archived) throw invalid("Invalid page token.", "page_token")
+      after = { at: Number(m[2]), id: m[3]! }
+    }
+    const owned = new Set(state.projects.filter((p) => p.owner === owner).map((p) => p.projectId))
+    const listed = state.sessions
+      .filter(
+        (s) =>
+          owned.has(s.projectId) &&
+          (!req.projectId || s.projectId === req.projectId) &&
+          (s.archivedAtUnixMs !== undefined) === archived,
+      )
+      .sort((a, b) => b.lastActivityAtUnixMs - a.lastActivityAtUnixMs || (a.sessionId < b.sessionId ? 1 : -1))
+      .filter((s) => !after || s.lastActivityAtUnixMs < after.at || (s.lastActivityAtUnixMs === after.at && s.sessionId < after.id))
+    const page = listed.slice(0, size)
+    const last = page.at(-1)
+    return {
+      sessions: page.map((s) => summaryOf(s, leaseProviderOf)),
+      nextPageToken:
+        listed.length > size && last ? `${archived ? "archived" : "active"}:${last.lastActivityAtUnixMs}:${last.sessionId}` : "",
     }
   }
 
@@ -927,15 +967,26 @@ export function createMockBackend({
     },
 
     sessions: {
-      listSessions: call((req: { projectId?: string }) => {
-        const owner = currentUser()
-        // Unknown projects are not_found.
-        if (req.projectId !== undefined) ownedProject(owner, req.projectId)
-        const owned = new Set(state.projects.filter((p) => p.owner === owner).map((p) => p.projectId))
-        return state.sessions
-          .filter((s) => owned.has(s.projectId) && (req.projectId === undefined || s.projectId === req.projectId))
-          .map((s) => summaryOf(s, leaseProviderOf))
-          .sort((a, b) => b.lastActivityAtUnixMs - a.lastActivityAtUnixMs)
+      listSessions: call((req: ListSessionsRequest) => {
+        const out: SessionSummary[] = []
+        let pageToken = ""
+        do {
+          const page = listPage({ ...req, pageSize: 1000, pageToken })
+          out.push(...page.sessions)
+          pageToken = page.nextPageToken
+        } while (pageToken !== "")
+        return out
+      }),
+      listSessionsPage: call(listPage),
+      // All or nothing, in every state; a session already as asked keeps its time.
+      setSessionsArchived: call(({ sessionIds, archived }: { sessionIds: string[]; archived: boolean }) => {
+        if (sessionIds.length === 0 || sessionIds.length > 1000) {
+          throw invalid("session_ids must hold 1 to 1000 sessions.", "session_ids")
+        }
+        if (new Set(sessionIds).size !== sessionIds.length) throw invalid("session_ids repeats a session.", "session_ids")
+        if (sessionIds.some((id) => id === "")) throw invalid("A session id is empty.", "session_ids")
+        const sessions = sessionIds.map(ownSession)
+        for (const s of sessions) setArchived(s, archived, now())
       }),
 
       createSession: callAsync(async (req: CreateSessionRequest) => {

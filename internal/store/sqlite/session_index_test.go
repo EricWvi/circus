@@ -64,3 +64,40 @@ func TestSessionClientRequestIDIndex(t *testing.T) {
 		t.Fatalf("client request key lookup plan: %q", detail)
 	}
 }
+
+func TestUnarchivedSessionListPlan(t *testing.T) {
+	d := openAt(t, t.TempDir(), Options{})
+	defer d.Close()
+	ctx := t.Context()
+	for _, tc := range []struct {
+		name, project, webUser, index string
+	}{
+		{"project", "p", "", "sessions_project_unarchived_keyset (project_id=?"},
+		{"user", "", "u", "sessions_user_unarchived_keyset (user_id=?"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, after := range []*store.SessionCursor{nil, {LastActivityAt: 1, ID: "s"}} {
+				query, args := listSessionsQuery(store.SessionFilter{
+					ProjectID: tc.project, WebUserID: tc.webUser, Archived: new(false), After: after, Now: 1, Limit: 10,
+				})
+				rows, err := d.sqldb.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, args...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				plan, err := collect(rows, func(r scanner) (string, error) {
+					var id, parent, unused int
+					var detail string
+					err := r.Scan(&id, &parent, &unused, &detail)
+					return detail, err
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				detail := strings.Join(plan, "\n")
+				if !strings.Contains(detail, "SEARCH sessions USING INDEX "+tc.index) || strings.Contains(detail, "TEMP B-TREE") {
+					t.Fatalf("after %+v: query plan:\n%s", after, detail)
+				}
+			}
+		})
+	}
+}

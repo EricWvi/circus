@@ -154,6 +154,7 @@ func (s *Service) listSession(sess store.Session) *circusv1.Session {
 		TurnCount: uint64(max(sess.TurnCount, 0)), CreatedAtUnixMs: sess.CreatedAt,
 		ViewTruncated: sess.ViewTruncated, PinnedWorkerId: sess.PinnedWorkerID, ProjectId: sess.ProjectID,
 		Title: sess.Title, LastActivityAtUnixMs: sess.LastActivityAt, PendingApprovalCount: sess.PendingApprovalCount,
+		ArchivedAtUnixMs:           sess.ArchivedAt,
 		WorkerDisconnectedAtUnixMs: s.scheduler.WorkerDisconnectedAt(sess.ID),
 		LeaseProviderId:            sess.LeaseProviderID,
 	}
@@ -541,10 +542,10 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		// Judge the lease after acquiring the write lock.
 		now := s.scheduler.Now().UnixMilli()
-		if _, err := ownSession(ctx, tx, u, m.GetSessionId(), now); err != nil {
+		sess, err := ownSession(ctx, tx, u, m.GetSessionId(), now)
+		if err != nil {
 			return err
 		}
-		var err error
 		res, err = tx.SubmitInput(ctx, store.Input{
 			InputID: inputID, SessionID: m.GetSessionId(), ClientMsgID: m.GetClientMsgId(), Kind: store.InputUser,
 			Text: m.GetText(), Priority: priority, CreatedAt: now, Model: m.Model, Effort: m.Effort,
@@ -555,6 +556,11 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 		if !res.Created {
 			seq = res.Input.EventSeq
 			return nil
+		}
+		if sess.ArchivedAt != 0 {
+			if err := tx.SetSessionsArchived(ctx, u.ID, []string{sess.ID}, false, now); err != nil {
+				return err
+			}
 		}
 		// The user's message enters the view with the input, so every
 		// watcher sees it at once; its seq is the reply's event_seq.
@@ -631,7 +637,7 @@ func (s *Service) ListSessions(ctx context.Context, req *connect.Request[circusv
 		return nil, invalidField("page_size", "page size is larger than 1000")
 	}
 	// Leases (lease_provider_id) are judged on the scheduler's clock.
-	filter := store.SessionFilter{Now: s.scheduler.Now().UnixMilli()}
+	filter := store.SessionFilter{Now: s.scheduler.Now().UnixMilli(), Archived: new(m.GetArchived())}
 	if m.GetPageToken() != "" {
 		var ok bool
 		if filter.After, ok = decodeCursor(m.GetPageToken()); !ok {
@@ -721,6 +727,33 @@ func (s *Service) GetSession(ctx context.Context, req *connect.Request[circusv1.
 		return nil, s.sessionError(ctx, "get session", err)
 	}
 	return connect.NewResponse(out), nil
+}
+
+func (s *Service) SetSessionsArchived(ctx context.Context, req *connect.Request[circusv1.SetSessionsArchivedRequest]) (*connect.Response[circusv1.SetSessionsArchivedResponse], error) {
+	u, err := user(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := req.Msg.GetSessionIds()
+	if len(ids) == 0 || len(ids) > store.MaxSessionArchiveBatch {
+		return nil, invalidField("session_ids", fmt.Sprintf("provide 1 to %d session ids", store.MaxSessionArchiveBatch))
+	}
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if _, exists := seen[id]; exists {
+			return nil, invalidField("session_ids", "session ids must be distinct")
+		}
+		seen[id] = struct{}{}
+	}
+	for _, id := range ids {
+		if err := sessionIDArg(id); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.st.SetSessionsArchived(ctx, u.ID, ids, req.Msg.GetArchived(), s.now().UnixMilli()); err != nil {
+		return nil, s.sessionError(ctx, "set sessions archived", err)
+	}
+	return connect.NewResponse(&circusv1.SetSessionsArchivedResponse{}), nil
 }
 
 func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circusv1.UpdateSessionRequest]) (*connect.Response[circusv1.Session], error) {
@@ -885,7 +918,8 @@ func (s *Service) ResolveApproval(ctx context.Context, req *connect.Request[circ
 		if err != nil {
 			return err
 		}
-		if _, err := ownSession(ctx, tx, u, a.SessionID, at); err != nil {
+		sess, err := ownSession(ctx, tx, u, a.SessionID, at)
+		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return connect.NewError(connect.CodeNotFound, errApprovalNotFound)
 			}
@@ -912,6 +946,11 @@ func (s *Service) ResolveApproval(ctx context.Context, req *connect.Request[circ
 		res, err = tx.ResolveApproval(ctx, r)
 		if err != nil {
 			return err
+		}
+		if res.Changed && sess.ArchivedAt != 0 {
+			if err := tx.SetSessionsArchived(ctx, u.ID, []string{sess.ID}, false, at); err != nil {
+				return err
+			}
 		}
 		if a.State != store.ApprovalPending {
 			// Already resolved: idempotent, nothing recorded; but answers

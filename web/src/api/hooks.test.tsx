@@ -6,9 +6,11 @@ import type { MutationState } from "@tanstack/react-query"
 
 import {
   AGENT_ANSWER_WAIT_MS,
+  ArchiveStopped,
   answeredReport,
   useCreateSession,
   useSetWorkerAgent,
+  useSetSessionsArchived,
   useSetWorkerGrant,
   useWorkers,
   type WorkerAgentRequest,
@@ -230,5 +232,42 @@ describe("the answer a worker hasn't acted on", () => {
     const now = 100_000
     expect(answeredReport([change("success", 1, now - AGENT_ANSWER_WAIT_MS + 1)], "claude_code", now)).toBe(1)
     expect(answeredReport([change("success", 1, now - AGENT_ANSWER_WAIT_MS)], "claude_code", now)).toBeUndefined()
+  })
+})
+
+describe("archiving many sessions", () => {
+  it("sends a thousand at a time, one call after another, and stops at a refused chunk", async () => {
+    const calls: { size: number; first: string; at: number }[] = []
+    let running = 0
+    let setArchived: ReturnType<typeof useSetSessionsArchived> | undefined
+    function Probe() {
+      setArchived = useSetSessionsArchived()
+      return null
+    }
+    await renderWithBackend(<Probe />, {
+      wrapClient: (client) => ({
+        ...client,
+        sessions: {
+          ...client.sessions,
+          setSessionsArchived: async (req) => {
+            running++
+            calls.push({ size: req.sessionIds.length, first: req.sessionIds[0]!, at: running })
+            await new Promise((resolve) => setTimeout(resolve, 10))
+            running--
+            if (calls.length === 2) throw new Error("refused")
+          },
+        },
+      }),
+    })
+    const ids = Array.from({ length: 2500 }, (_, i) => `s${i}`)
+    let outcome: unknown = null
+    void setArchived!.mutateAsync({ sessionIds: ids, archived: true }).catch((e: unknown) => (outcome = e))
+    await advance(100)
+    expect(calls).toEqual([
+      { size: 1000, first: "s0", at: 1 },
+      { size: 1000, first: "s1000", at: 1 },
+    ])
+    expect(outcome).toBeInstanceOf(ArchiveStopped)
+    expect((outcome as ArchiveStopped).changed).toEqual(ids.slice(0, 1000))
   })
 })

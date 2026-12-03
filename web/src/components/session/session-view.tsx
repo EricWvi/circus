@@ -1,4 +1,4 @@
-import { FileWarningIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
+import { ArchiveIcon, FileWarningIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -15,9 +15,11 @@ import {
   useInterrupt,
   useModelProviders,
   useRecoverSession,
+  useRenameSession,
   useResolveApproval,
   useRetryWorkspace,
   useSessionLedgerFollows,
+  useSetSessionsArchived,
   useStopBackgroundTask,
 } from "@/api/hooks"
 import type { Project, QueueReason, SessionDetails, WorkspaceStatus } from "@/api/types"
@@ -70,6 +72,9 @@ import { AlwaysShowMessageActions, CONVERSATION_COLUMN } from "./message-actions
 import { RequestUsageLine } from "./request-usage"
 import type { DeleteSessionTarget } from "./delete-session-dialog"
 import { SessionMenu } from "./session-menu"
+import { useTitleEditor } from "@/hooks/use-title-editor"
+
+import { TitleInput } from "./title-editor"
 import { BrokenCard, GoneNotice, ReadOnlyNotice, WorkerDisconnectedNotice } from "./session-notices"
 import { SessionPrompt } from "./session-prompt"
 import { ModelPanel, ModelsLoadFailed } from "./model-panel"
@@ -101,6 +106,8 @@ export function SessionView({ project, session }: { project: Project; session: S
   const interrupt = useInterrupt()
   const removeSession = useSessionDelete(project.projectId)
   const recover = useRecoverSession()
+  const rename = useRenameSession()
+  const setArchived = useSetSessionsArchived()
   const resolveApproval = useResolveApproval()
   const retryWorkspace = useRetryWorkspace()
   // While the session holds a lease, only what its provider offers: its CLI switches in place.
@@ -139,6 +146,19 @@ export function SessionView({ project, session }: { project: Project; session: S
     setActionError(null)
     mutation.mutateAsync(req).catch(setActionError)
   }
+  const menuTrigger = useRef<HTMLDivElement>(null)
+  const titleEditor = useTitleEditor({
+    title: session.title,
+    save: (title) => {
+      setActionError(null)
+      return rename.mutateAsync({ sessionId, title }).catch((error: unknown) => {
+        setActionError(error)
+        throw error
+      })
+    },
+    // Back to the menu Rename came from.
+    onDone: () => menuTrigger.current?.querySelector("button")?.focus({ preventScroll: true }),
+  })
 
   useSessionLedgerFollows(sessionId, session.ledger?.updatedAtUnixMs ?? 0)
 
@@ -355,7 +375,14 @@ export function SessionView({ project, session }: { project: Project; session: S
                   </span>
                 )}
                 {!watch.gone && (
-                  <SessionMenu target={deleteTarget} />
+                  <div ref={menuTrigger} className="flex shrink-0">
+                    <SessionMenu
+                      target={deleteTarget}
+                      archived={session.archivedAtUnixMs > 0}
+                      onRename={titleEditor.start}
+                      onArchive={(archive) => act(setArchived, { sessionIds: [sessionId], archived: archive })}
+                    />
+                  </div>
                 )}
               </>
             }
@@ -369,7 +396,17 @@ export function SessionView({ project, session }: { project: Project; session: S
             <span className="hidden text-muted-foreground @2xl:inline" aria-hidden>
               /
             </span>
-            <h1 className="min-w-0 truncate font-medium">{sessionTitle(session.title)}</h1>
+            {titleEditor.editing ? (
+              <TitleInput {...titleEditor.inputProps} className="max-w-xl font-medium" />
+            ) : (
+              <h1
+                className="min-w-0 truncate font-medium"
+                onDoubleClick={() => !watch.gone && titleEditor.start()}
+              >
+                {sessionTitle(session.title)}
+              </h1>
+            )}
+            {session.archivedAtUnixMs > 0 && <ArchivedMark />}
             {waitsForFolder && session.state !== "broken" ? (
               <WorkspaceBadge workspace={workspace} />
             ) : (
@@ -660,6 +697,21 @@ class QuestionResolveError extends Error {
   constructor(readonly error: unknown) {
     super("question resolve failed")
   }
+}
+
+/** Beside an archived session's title. */
+function ArchivedMark() {
+  const { t } = useTranslation()
+  return (
+    <span
+      title={t("session.archivedMark")}
+      data-archived-mark
+      className="inline-flex h-6 shrink-0 items-center gap-1.5 border px-1.5 text-xs whitespace-nowrap text-muted-foreground sm:px-2"
+    >
+      <ArchiveIcon className="size-3.5" aria-hidden />
+      <span className="max-sm:sr-only">{t("session.archivedMark")}</span>
+    </span>
+  )
 }
 
 /** Why a session action failed, by the server's answer. */

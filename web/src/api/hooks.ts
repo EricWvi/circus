@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  type InfiniteData,
   replaceEqualDeep,
   useInfiniteQuery,
   useIsFetching,
@@ -39,6 +40,7 @@ import type {
   ProjectService,
   SessionDetails,
   SessionLedger,
+  SessionPage,
   SessionSummary,
   User,
   Worker,
@@ -108,6 +110,7 @@ export function useLedgerEnabled(projectId: string): boolean | undefined {
 /** How often session lists and the open session refetch while the tab is visible. */
 export const SESSIONS_LIVE_INTERVAL_MS = 5_000
 
+/** The sessions that are not archived, all of them (of one project or of every one), polled. */
 export function useSessionList(projectId?: string) {
   const client = useClient()
   return useQuery({
@@ -115,6 +118,68 @@ export function useSessionList(projectId?: string) {
     queryFn: () => client.sessions.listSessions({ projectId }),
     refetchInterval: SESSIONS_LIVE_INTERVAL_MS,
   })
+}
+
+/** How many archived sessions a page of the archived list holds. */
+export const ARCHIVED_PAGE_SIZE = 50
+
+/**
+ * A project's archived sessions, a page at a time (`fetchNextPage` loads
+ * the next). Read only while `enabled` (the archived section is open) and
+ * not polled: the user's own changes refetch it (`invalidateSessionLists`).
+ */
+export function useArchivedSessions(projectId: string, { enabled }: { enabled: boolean }) {
+  const client = useClient()
+  return useInfiniteQuery({
+    queryKey: queryKeys.archivedSessions(projectId),
+    queryFn: ({ pageParam }) =>
+      client.sessions.listSessionsPage({ projectId, archived: true, pageSize: ARCHIVED_PAGE_SIZE, pageToken: pageParam }),
+    initialPageParam: "",
+    getNextPageParam: (last: SessionPage) => last.nextPageToken || undefined,
+    enabled,
+  })
+}
+
+/** The sessions of an archived list's pages, each once (one may move between pages as it is read). */
+export function archivedPageSessions(data: InfiniteData<SessionPage> | undefined): SessionSummary[] | undefined {
+  if (!data) return undefined
+  const seen = new Set<string>()
+  return data.pages.flatMap((page) => page.sessions.filter((s) => !seen.has(s.sessionId) && seen.add(s.sessionId)))
+}
+
+const isInfiniteSessions = (data: unknown): data is InfiniteData<SessionPage> =>
+  typeof data === "object" && data !== null && "pages" in data
+
+/**
+ * Changes every cached session list, plain (`useSessionList`) or paged
+ * (`useArchivedSessions`), with `edit`, which gets and returns sessions.
+ * `which` picks the lists: the archived ones, the others, or both.
+ */
+export function editCachedSessionLists(
+  queryClient: QueryClient,
+  edit: (sessions: SessionSummary[]) => SessionSummary[],
+  which: "archived" | "unarchived" | "all" = "all",
+) {
+  for (const [key, data] of queryClient.getQueriesData<SessionSummary[] | InfiniteData<SessionPage>>({
+    queryKey: queryKeys.allSessions,
+  })) {
+    if (data === undefined) continue
+    const paged = isInfiniteSessions(data)
+    if (which === (paged ? "unarchived" : "archived")) continue
+    queryClient.setQueryData(
+      key,
+      paged ? { ...data, pages: data.pages.map((p) => ({ ...p, sessions: edit(p.sessions) })) } : edit(data),
+    )
+  }
+}
+
+/** Every session the cached lists hold, archived or not. */
+function cachedSessionSummaries(queryClient: QueryClient): SessionSummary[] {
+  return queryClient
+    .getQueriesData<SessionSummary[] | InfiniteData<SessionPage>>({ queryKey: queryKeys.allSessions })
+    .flatMap(([, data]) =>
+      data === undefined ? [] : isInfiniteSessions(data) ? data.pages.flatMap((p) => p.sessions) : data,
+    )
 }
 
 type LiveArrivals = () => readonly number[]
@@ -395,16 +460,105 @@ export function useDeleteSession({ onDeleted }: { onDeleted?: (sessionId: string
       }
     },
     onSuccess: (_data, { sessionId }) => {
-      void queryClient.cancelQueries({ queryKey: queryKeys.session(sessionId) })
-      queryClient.removeQueries({ queryKey: queryKeys.session(sessionId) })
-      queryClient.removeQueries({ queryKey: queryKeys.sessionLedger(sessionId) })
-      queryClient.setQueriesData<SessionSummary[]>({ queryKey: queryKeys.allSessions }, (list) =>
-        list?.filter((s) => s.sessionId !== sessionId),
-      )
-      void queryClient.invalidateQueries({ queryKey: queryKeys.allSessions })
+      forgetDeletedSessions(queryClient, [sessionId])
       onDeleted?.(sessionId)
     },
     onError: (_error, { sessionId }) => invalidateSessionLedger(queryClient, sessionId),
+  })
+}
+
+/**
+ * Drops deleted sessions from the cache, so nothing refetches them and no
+ * list shows them, then refetches the lists.
+ */
+export function forgetDeletedSessions(queryClient: QueryClient, sessionIds: readonly string[]) {
+  const gone = new Set(sessionIds)
+  for (const sessionId of gone) {
+    void queryClient.cancelQueries({ queryKey: queryKeys.session(sessionId) })
+    queryClient.removeQueries({ queryKey: queryKeys.session(sessionId) })
+    queryClient.removeQueries({ queryKey: queryKeys.sessionLedger(sessionId) })
+  }
+  editCachedSessionLists(queryClient, (list) => list.filter((s) => !gone.has(s.sessionId)))
+  void queryClient.invalidateQueries({ queryKey: queryKeys.allSessions })
+}
+
+/** The most sessions one SetSessionsArchived call takes. */
+export const ARCHIVE_CHUNK = 1000
+
+/**
+ * A bulk archive or unarchive stopped at a chunk the server refused:
+ * `changed` holds the sessions of the chunks before it, `cause` the
+ * refusal.
+ */
+export class ArchiveStopped extends Error {
+  constructor(
+    readonly changed: string[],
+    override readonly cause: unknown,
+  ) {
+    super("archiving stopped at a refused chunk")
+  }
+}
+
+/**
+ * Archives or unarchives sessions, `ARCHIVE_CHUNK` at a time, one call
+ * after another (each all or nothing); the first refused chunk stops it
+ * with `ArchiveStopped`. The sessions changed leave the lists they were
+ * in at once; then those lists and the sessions are read again (the
+ * server doesn't announce it).
+ */
+export function useSetSessionsArchived() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  const moved = (sessionIds: readonly string[], archived: boolean) => {
+    const gone = new Set(sessionIds)
+    editCachedSessionLists(
+      queryClient,
+      (list) => list.filter((s) => !gone.has(s.sessionId)),
+      archived ? "unarchived" : "archived",
+    )
+  }
+  return useMutation({
+    mutationFn: async ({ sessionIds, archived }: { sessionIds: string[]; archived: boolean }) => {
+      const changed: string[] = []
+      for (let i = 0; i < sessionIds.length; i += ARCHIVE_CHUNK) {
+        const chunk = sessionIds.slice(i, i + ARCHIVE_CHUNK)
+        try {
+          await client.sessions.setSessionsArchived({ sessionIds: chunk, archived })
+        } catch (error) {
+          if (changed.length === 0) throw error
+          throw new ArchiveStopped(changed, error)
+        }
+        changed.push(...chunk)
+      }
+    },
+    onSuccess: (_data, { sessionIds, archived }) => moved(sessionIds, archived),
+    onError: (error, { archived }) => {
+      if (error instanceof ArchiveStopped) moved(error.changed, archived)
+    },
+    onSettled: (_data, _error, { sessionIds }) => {
+      for (const sessionId of sessionIds) invalidateSessionRead(queryClient, sessionId)
+      invalidateSessionLists(queryClient)
+    },
+  })
+}
+
+/**
+ * Renames a session (`title` checked with `checkSessionTitle` first). The
+ * new title shows at once wherever the session is cached; then the
+ * session and the lists are read again.
+ */
+export function useRenameSession() {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (req: { sessionId: string; title: string }) => client.sessions.updateSession(req),
+    onSuccess: ({ title }, { sessionId }) => {
+      queryClient.setQueryData<SessionDetails>(queryKeys.session(sessionId), (s) => s && { ...s, title })
+      editCachedSessionLists(queryClient, (list) =>
+        list.map((s) => (s.sessionId === sessionId ? { ...s, title } : s)),
+      )
+    },
+    onSettled: (_data, _error, { sessionId }) => invalidateSession(queryClient, sessionId),
   })
 }
 
@@ -1280,15 +1434,14 @@ export function useDeleteProject() {
       // renders next (the landing page) never picks them, and nothing of
       // theirs is refetched: the server has them gone already.
       const gone = new Set<string>()
-      for (const [, list] of queryClient.getQueriesData<SessionSummary[]>({ queryKey: queryKeys.allSessions })) {
-        for (const s of list ?? []) if (s.projectId === projectId) gone.add(s.sessionId)
-      }
+      for (const s of cachedSessionSummaries(queryClient)) if (s.projectId === projectId) gone.add(s.sessionId)
       for (const sessionId of gone) {
         void queryClient.cancelQueries({ queryKey: queryKeys.session(sessionId) })
         queryClient.removeQueries({ queryKey: queryKeys.session(sessionId) })
         queryClient.removeQueries({ queryKey: queryKeys.sessionLedger(sessionId) })
       }
       queryClient.removeQueries({ queryKey: queryKeys.sessions(projectId), exact: true })
+      queryClient.removeQueries({ queryKey: queryKeys.archivedSessions(projectId), exact: true })
       queryClient.removeQueries({ queryKey: queryKeys.ledgerAll(projectId) })
       queryClient.setQueryData<Project[]>(queryKeys.projects, (list) =>
         list?.filter((p) => p.projectId !== projectId),

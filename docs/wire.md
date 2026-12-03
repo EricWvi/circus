@@ -2551,11 +2551,15 @@ client_msg_id), retaining identical content, and returns input_id/event_seq.
 A read-only session refuses SendMessage. A broken one accepts but does not
 deliver until repaired. ListSessions is paged (default 100, maximum 1000),
 optionally filtered by project_id, and ordered by last_activity_at descending,
-then session_id descending, with an exclusive keyset cursor. It leaves
-`config` unset; GetSession returns it. A Web user has at most 10,000
-sessions. Both reads return project_id, title, last_activity_at_unix_ms and
-pending_approval_count. Last activity starts at creation and never moves
-backwards: every stored durable event except KIND_WORKSPACE and every newly
+then session_id descending, with an exclusive keyset cursor. The default
+list includes unarchived sessions. Set `archived=true` to list archived
+sessions and use each page token with the archive filter that issued it.
+ListSessions leaves `config` unset. GetSession returns it. A Web user has
+at most 10,000 sessions. Both reads return project_id, title,
+last_activity_at_unix_ms and pending_approval_count. Those reads and
+UpdateSession return `archived_at_unix_ms`, which is zero while unarchived.
+Last activity starts at creation and never moves backwards. Every stored
+durable event except KIND_WORKSPACE and every newly
 accepted user-kind input sets it to max(current, its timestamp). This includes control-plane
 boundaries and retained events with dropped payloads; ephemeral or dropped
 events, approval inputs and duplicate input submissions do not move it.
@@ -2650,6 +2654,20 @@ turn boundaries are stored and Session.view_truncated is set. Interrupt
 raises the interrupt level as above. StopBackgroundTask asks the holder to
 stop one running background task and returns NOT_FOUND if the task is
 absent. RecoverSession accepts a broken session's transcript gap.
+
+SetSessionsArchived accepts 1 to 1000 distinct session IDs. It checks
+ownership through the projects and applies the whole batch atomically.
+A missing, foreign, or deleting session makes the batch return NOT_FOUND.
+Repeating the requested state preserves the timestamps. Archiving sets
+`archived_at`, and unarchiving clears it and records `unarchived_at` for
+internal use. The RPC leaves last activity and session state as they were.
+Archive changes emit no live event, so clients refetch the session and lists.
+
+SendMessage unarchives when it inserts a new input. ResolveApproval
+unarchives when it approves or denies a pending tool approval or answers
+or dismisses a pending question. Both do so in the same transaction as
+the user action. Repeats, refusals, and background activity preserve the
+archive state. Archived sessions remain eligible for scheduling.
 
 DeleteSession requires `discard_ledger_changes` if Ledger changes are
 unmerged, collection is due, or a READY snapshot has a running turn or a

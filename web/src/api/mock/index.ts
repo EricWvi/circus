@@ -6,7 +6,18 @@ import { createMockBackend, type MockBackend } from "./backend"
 import { stressLedgers } from "@/mock/ledger"
 
 import { parsePersisted, serialize, STORAGE_KEY } from "./persist"
-import { addAgentsDemo, addListenDemo, addQueueDemo, addWorkerDemo, freshState, removeAgents, seedState, type MockState } from "./state"
+import {
+  addAgentsDemo,
+  addArchivedDemo,
+  addListenDemo,
+  addManySessionsDemo,
+  addQueueDemo,
+  addWorkerDemo,
+  freshState,
+  removeAgents,
+  seedState,
+  type MockState,
+} from "./state"
 
 export type { MockBackend } from "./backend"
 
@@ -38,7 +49,9 @@ function save(state: MockState) {
  * and one to `web-vite`'s Ledger changes;
  * `?mock=queue` adds sessions that wait for each reason a session can, and
  * `?mock=worker` sessions whose worker lost its connection (it doesn't come
- * back: their leases end a minute later), and `?mock=agents` workers with
+ * back: their leases end a minute later), `?mock=many` more sessions in
+ * circus than the sidebar shows, `?mock=archived` 120 archived sessions in
+ * palace, and `?mock=agents` workers with
  * Claude Code in every state an agent can be in (see `agents.ts` for the
  * simulated installs and uninstalls); `?mock=noagents` takes Claude Code
  * off every worker; `?mock=listen` adds an offline machine in listen mode
@@ -75,6 +88,8 @@ export function startMockBackend(): MockBackend {
   if (modes.has("noagents")) removeAgents(state)
   if (modes.has("agents")) addAgentsDemo(state)
   if (modes.has("listen")) addListenDemo(state)
+  if (modes.has("many")) addManySessionsDemo(state)
+  if (modes.has("archived")) addArchivedDemo(state)
 
   if (state.setupToken !== null && !state.users.some((u) => u.role === "super")) {
     const link = new URL(`/setup?token=${encodeURIComponent(state.setupToken)}`, url.origin)

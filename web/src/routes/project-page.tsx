@@ -7,13 +7,13 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from "react-route
 import { isApiError } from "@/api/errors"
 import { useCreateSession, useDevices, useProjects, useSessionList, useWorkers } from "@/api/hooks"
 import { queryKeys } from "@/api/query-client"
-import type { Device, Location, Project, ProjectLocation, SessionSummary } from "@/api/types"
+import type { Device, Location, Project, ProjectLocation } from "@/api/types"
 import { InfoTip } from "@/components/info-tip"
 import { PageHeader } from "@/components/page-header"
+import { ProjectSessions } from "@/components/projects/project-sessions"
 import { ModelPanel, ModelsLoadFailed } from "@/components/session/model-panel"
 import { NewSessionPermissionPicker } from "@/components/session/permission-mode"
 import { SessionPrompt } from "@/components/session/session-prompt"
-import { StatusDot, WorkspaceMark } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import {
@@ -30,9 +30,6 @@ import { locationDirectory, pickLocation, projectErrorMessage } from "@/lib/loca
 import { DEFAULT_PERMISSION_MODE, type PermissionMode } from "@/lib/permission-mode"
 import { localWorker, runsAgent } from "@/lib/agents"
 import { effectiveModel } from "@/lib/models"
-import { queueReasonText } from "@/lib/queue-reason"
-import { formatRelative } from "@/lib/time"
-import { sessionTitle } from "@/lib/title"
 import { ledgerPath, newSessionLocation, projectSettingsPath, sessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 import { projectDraftKey } from "@/state/composer-drafts"
@@ -175,7 +172,7 @@ function ProjectHome({ project }: { project: Project }) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <section className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pt-6 pb-8">
           <h2 className="px-2 text-xs font-medium text-muted-foreground">{t("projects.sessions")}</h2>
-          <SessionList sessions={sessions.data} failed={sessions.isError && !sessions.data} />
+          <ProjectSessions project={project} sessions={sessions.data} failed={sessions.isError && !sessions.data} />
         </section>
       </div>
 
@@ -419,44 +416,5 @@ function LocationPicker({
         ))}
       </SelectContent>
     </Select>
-  )
-}
-
-function SessionList({ sessions, failed }: { sessions: SessionSummary[] | undefined; failed: boolean }) {
-  const { t } = useTranslation()
-  /** The state, and why a queued session waits. */
-  const stateTitle = (s: SessionSummary) => {
-    const state = t(`status.${s.state}`)
-    if (s.state !== "queued" || s.queueReason === "unspecified") return state
-    return t("session.queue.stateWithReason", { state, reason: queueReasonText(s.queueReason) })
-  }
-  const note = (text: string) => <p className="px-2 text-sm text-muted-foreground">{text}</p>
-  if (failed) return note(t("projects.sessionsLoadFailed"))
-  if (!sessions) return null
-  if (sessions.length === 0) return note(t("projects.noSessions"))
-  const sorted = [...sessions].sort((a, b) => b.lastActivityAtUnixMs - a.lastActivityAtUnixMs)
-  return (
-    <ul className="flex flex-col">
-      {sorted.map((s) => (
-        <li key={s.sessionId}>
-          <Link
-            to={sessionPath(s)}
-            className="flex min-w-0 items-center gap-3 rounded-md px-2 py-2 text-sm outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50"
-          >
-            <span className="flex w-3 justify-center" title={stateTitle(s)}>
-              <StatusDot state={s.state} />
-            </span>
-            <span className="min-w-0 flex-1 truncate">{sessionTitle(s.title)}</span>
-            <WorkspaceMark workspace={s.workspace} state={s.state} />
-            <time
-              dateTime={new Date(s.lastActivityAtUnixMs).toISOString()}
-              className="w-14 shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums"
-            >
-              {formatRelative(s.lastActivityAtUnixMs)}
-            </time>
-          </Link>
-        </li>
-      ))}
-    </ul>
   )
 }
