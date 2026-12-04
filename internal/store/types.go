@@ -1133,6 +1133,7 @@ type Lease struct {
 type IdleLease struct {
 	Lease
 	LastActivityAt int64
+	KeepaliveHold  bool
 }
 
 // Live reports whether the lease has a holder and has not expired at now.

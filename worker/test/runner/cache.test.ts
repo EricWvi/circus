@@ -10,12 +10,16 @@ import { fixture, type Step } from "./replay.js";
 const partial = (event: object, parent: string | null = null): Step => ({
   t: "msg", m: { type: "stream_event", session_id: "$SESSION", uuid: crypto.randomUUID(), parent_tool_use_id: parent, event },
 });
-const start = (id: string, read: number, parent?: string, model = "test"): Step => partial({
+const start = (id: string, read: number, parent?: string, model = "test", creation: object = { cache_creation_input_tokens: 31 }): Step => partial({
   type: "message_start",
   message: {
-    id, model, usage: { input_tokens: 7, cache_creation_input_tokens: 31, cache_read_input_tokens: read },
+    id, model, usage: { input_tokens: 7, cache_read_input_tokens: read, ...creation },
   },
 }, parent);
+const cacheWrite = (fiveMinutes: number, oneHour: number) => ({
+  cache_creation_input_tokens: fiveMinutes + oneHour,
+  cache_creation: { ephemeral_5m_input_tokens: fiveMinutes, ephemeral_1h_input_tokens: oneHour },
+});
 const block = (type: "thinking" | "text", parent?: string): Step => partial({
   type: "content_block_start", index: 0, content_block: { type },
 }, parent);
@@ -37,6 +41,47 @@ function setup(steps: Step[], resumed = false, ttl?: string) {
     h, reports: () => h.link.calls.flatMap(({ op }) => op.case === "reportCache" ? [op.value] : []),
   };
 }
+
+async function expectTiers(steps: Step[], requested: string, expected: CacheTtl[]): Promise<void> {
+  const { h, reports } = setup(steps, false, requested);
+  try {
+    await h.start();
+    await waitFor(() => h.link.reports.some((r) => r.phase === ReportTurn_Phase.ENDED), "turn ended");
+    expect(reports().map(({ ttl }) => ttl)).toEqual(expected);
+  } finally {
+    h.runner.shutdown();
+    await h.done;
+    rmSync(h.cwd, { recursive: true, force: true });
+  }
+}
+
+test("a one-hour write takes priority in a mixed creation split", async () => {
+  await expectTiers([
+    start("mixed", 10_000, undefined, "test", cacheWrite(11, 20)),
+  ], "5m", [CacheTtl.CACHE_TTL_1H, CacheTtl.CACHE_TTL_1H]);
+});
+
+test("a five-minute write takes priority over a one-hour request", async () => {
+  await expectTiers([
+    start("short-write", 10_000, undefined, "test", cacheWrite(31, 0)),
+    { t: "append", entries: [{ type: "assistant", uuid: "write", message: { id: "short-write" }, promptCacheRequested: "1h" }] },
+  ], "1h", [CacheTtl.CACHE_TTL_5M, CacheTtl.CACHE_TTL_5M]);
+});
+
+test("a read-only request retains the last written tier", async () => {
+  await expectTiers([
+    start("short-write", 10_000, undefined, "test", cacheWrite(31, 0)),
+    start("read-only", 20_000, undefined, "test", cacheWrite(0, 0)),
+    { t: "append", entries: [{ type: "assistant", uuid: "read", message: { id: "read-only" }, promptCacheRequested: "1h" }] },
+  ], "1h", [CacheTtl.CACHE_TTL_5M, CacheTtl.CACHE_TTL_5M]);
+});
+
+test("a read-only request without a known write falls back to the transcript's requested tier", async () => {
+  await expectTiers([
+    start("first-read", 10_000, undefined, "test", cacheWrite(0, 0)),
+    { t: "append", entries: [{ type: "assistant", uuid: "requested", message: { id: "first-read" }, promptCacheRequested: "1h" }] },
+  ], "5m", [CacheTtl.CACHE_TTL_5M, CacheTtl.CACHE_TTL_1H]);
+});
 
 test("cache reports use the previous main message, throttle request updates and flush on turn end", async () => {
   vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });

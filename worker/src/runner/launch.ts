@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import type { EffortLevel, Options } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionReply_LaunchEnv } from "@circus/proto/circus/v1/worker_link_pb";
 
@@ -91,7 +92,7 @@ export type LaunchOptions = Pick<Options, "cwd" | "settingSources" | "systemProm
   "permissionMode" | "allowDangerouslySkipPermissions" | "model" | "effort" | "disallowedTools" | "pathToClaudeCodeExecutable">;
 
 /** Builds the CLI environment from the worker's environment and a GetLaunchEnv reply. */
-export function launchPlan(reply: SessionReply_LaunchEnv, base: NodeJS.ProcessEnv): LaunchPlan {
+export function launchPlan(reply: SessionReply_LaunchEnv, base: NodeJS.ProcessEnv, cwd = process.cwd()): LaunchPlan {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(base)) {
     if (value !== undefined && !isCleared(name)) env[name] = value;
@@ -104,6 +105,7 @@ export function launchPlan(reply: SessionReply_LaunchEnv, base: NodeJS.ProcessEn
     }
     env[name] = value;
   }
+  if (env.CLAUDE_CONFIG_DIR !== undefined) env.CLAUDE_CONFIG_DIR = resolve(cwd, env.CLAUDE_CONFIG_DIR);
   env[MANAGED_BY_HOST] = "1";
   return { env, providerId: reply.providerId, skipped };
 }

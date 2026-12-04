@@ -10,7 +10,8 @@ import { PushQueue } from "./push.js";
 import { transcriptPages } from "./store.js";
 import type { Semaphore, SessionOps } from "./ops.js";
 import { managedSettingsConflict } from "./managed-settings.js";
-import { removeResumeDirectory, resumeDirectory, sweepKeepaliveProcess, type KeepaliveChild, type KeepaliveSpawner, type ResumeDir } from "../process.js";
+import { prepareResumeLaunch, removeResumeDirectory, resumeDirectory, sweepKeepaliveProcess, type KeepaliveChild, type KeepaliveSpawner, type ResumeDir } from "../process.js";
+import { createLogger, type Logger } from "../log.js";
 
 const DIR_PREFIX = "keepalive-";
 const MAX_RUNNING = 2;
@@ -69,6 +70,7 @@ export class Keepalives {
   constructor(
     readonly root: string, readonly query: QueryFactory, readonly spawn: KeepaliveSpawner,
     readonly policyConflict: (env: NodeJS.ProcessEnv) => string | undefined = managedSettingsConflict,
+    readonly log: Pick<Logger, "warn"> = createLogger("warn"),
   ) {}
 
   rememberLaunch(id: string, launch: LaunchOptions): void {
@@ -81,6 +83,7 @@ export class Keepalives {
     return record?.launch;
   }
 
+  /** Carries the last observed cache write tier across leases on this worker. */
   rememberTtl(id: string, ttl: CacheTtl): void {
     this.#remember(id, { ...this.#sessions.get(id), ttl });
   }
@@ -210,7 +213,8 @@ export class Keepalives {
               finish({ outcome: Outcome.FAILED, message: conflict });
               throw new Error("managed settings conflict");
             }
-            fork = this.spawn(dir!, spawnOptions);
+            const launch = prepareResumeLaunch(spawnOptions, resume, options.env ?? process.env, this.log);
+            fork = this.spawn(dir!, launch, resume);
             fork.child.once("error", () => finish(failed));
             if (fork.recordError) throw fork.recordError;
             if (fork.child.pid !== undefined) started = performance.now();

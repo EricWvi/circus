@@ -16,6 +16,6 @@ const code = `
 const fork = spawnKeepalive(dir, {
   command: process.execPath, args: ["-e", code],
   cwd: dir, env: { ...process.env, CLAUDE_CONFIG_DIR: resumeDir }, signal: new AbortController().signal,
-}, guard || undefined);
+}, undefined, guard || undefined);
 if (fork.recordError) throw fork.recordError;
 fork.child.stdout.pipe(process.stdout);

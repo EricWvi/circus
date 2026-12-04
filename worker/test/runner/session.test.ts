@@ -202,11 +202,12 @@ describe("release, idle and lease loss", () => {
     const h = withInput(new Harness([script.slice(0, cut)]));
     await h.start();
     await waitFor(() => ended(h).length === 1 && h.link.bgtasks.size === 1, "background task after ENDED");
+    const reads = h.link.ops("getState").length;
     h.link.deleting = true;
     h.runner.nudge([Reason.RELEASE], 0n);
     expect(await h.done).toBe("released");
     expect(h.link.durable().filter((e) => e.kind === Kind.BGTASK_ENDED)).toEqual([]);
-    expect(h.link.ops("getState")).toHaveLength(1);
+    expect(h.link.ops("getState").slice(reads)).toMatchObject([{ sections: [GetSessionState_Section.NONE] }]);
     expect(h.link.released).toEqual([ReleaseLease_Reason.RELEASED]);
   });
 
@@ -233,6 +234,167 @@ describe("release, idle and lease loss", () => {
     expect(ended(h)).toHaveLength(1);
     expect(h.link.released).toEqual([ReleaseLease_Reason.IDLE]);
     expect(h.query.closed).toBe(true);
+  });
+
+  test("keepalive suspends an armed idle timer and clearing it starts a full idle period", async () => {
+    vi.useFakeTimers();
+    const h = withInput(new Harness([steps("text")], { deps: { idleMs: 100 } }));
+    try {
+      await h.start();
+      await vi.advanceTimersByTimeAsync(60);
+      expect(ended(h)).toHaveLength(1);
+      h.link.keepaliveHold = true;
+      h.runner.nudge([Reason.KEEPALIVE], 0n);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(h.link.released).toEqual([]);
+      expect(h.query.closed).toBe(false);
+      h.runner.nudge([Reason.INPUT], 0n);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(h.query.closed).toBe(false);
+
+      h.link.keepaliveHold = false;
+      h.runner.nudge([Reason.KEEPALIVE], 0n);
+      await vi.advanceTimersByTimeAsync(99);
+      expect(h.link.released).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(h.runner.ending).toBe(true);
+      expect(await h.done).toBe("released");
+      expect(h.link.released).toEqual([ReleaseLease_Reason.IDLE]);
+    } finally {
+      h.runner.shutdown();
+      await h.done;
+      vi.useRealTimers();
+    }
+  });
+
+  test("lease start and a KEEPALIVE nudge read the scalar session state", async () => {
+    vi.useFakeTimers();
+    const h = new Harness([]);
+    h.link.keepaliveHold = true;
+    try {
+      await h.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.runner.keepaliveHold).toBe(true);
+      expect(h.link.ops("getState")).toMatchObject([{ sections: [GetSessionState_Section.NONE] }]);
+      h.link.keepaliveHold = false;
+      h.runner.nudge([Reason.KEEPALIVE], 0n);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.runner.keepaliveHold).toBe(false);
+      expect(h.link.ops("getState")).toMatchObject([
+        { sections: [GetSessionState_Section.NONE] },
+        { sections: [GetSessionState_Section.NONE] },
+      ]);
+    } finally {
+      h.runner.shutdown();
+      await h.done;
+      vi.useRealTimers();
+    }
+  });
+
+  test("idle expiry waits for a connected hold read that can still suspend it", async () => {
+    vi.useFakeTimers();
+    const h = withInput(new Harness([steps("text")], { deps: { idleMs: 100 } }));
+    const state = Promise.withResolvers<void>();
+    try {
+      await h.start();
+      await vi.advanceTimersByTimeAsync(60);
+      h.link.interceptors.push(async ({ op }) => {
+        if (op.case === "getState") await state.promise;
+      });
+      h.link.keepaliveHold = true;
+      h.runner.nudge([Reason.KEEPALIVE], 0n);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(h.link.ops("getState")).toHaveLength(2);
+      expect(h.runner.ending).toBe(false);
+      state.resolve();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(h.runner.keepaliveHold).toBe(true);
+      expect(h.query.closed).toBe(false);
+    } finally {
+      state.resolve();
+      h.runner.shutdown();
+      await h.done;
+      vi.useRealTimers();
+    }
+  });
+
+  test("idle expiry releases when the pending state read returns no hold", async () => {
+    vi.useFakeTimers();
+    const h = withInput(new Harness([steps("text")], { deps: { idleMs: 100 } }));
+    const state = Promise.withResolvers<void>();
+    try {
+      await h.start();
+      await vi.advanceTimersByTimeAsync(60);
+      h.link.interceptors.push(async ({ op }) => {
+        if (op.case === "getState") await state.promise;
+      });
+      h.runner.nudge([Reason.KEEPALIVE], 0n);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(h.runner.ending).toBe(false);
+      state.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.query.closed).toBe(true);
+      expect(await h.done).toBe("released");
+    } finally {
+      state.resolve();
+      h.runner.shutdown();
+      await h.done;
+      vi.useRealTimers();
+    }
+  });
+
+  test("an expired idle timer proceeds on disconnect while a hold read is pending", async () => {
+    vi.useFakeTimers();
+    const h = withInput(new Harness([steps("text")], { deps: { idleMs: 100 } }));
+    const state = Promise.withResolvers<void>();
+    try {
+      await h.start();
+      await vi.advanceTimersByTimeAsync(60);
+      h.link.interceptors.push(async ({ op }) => {
+        if (op.case === "getState") await state.promise;
+      });
+      h.link.keepaliveHold = true;
+      h.runner.nudge([Reason.KEEPALIVE], 0n);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(h.runner.ending).toBe(false);
+      h.runner.linkLost();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.query.closed).toBe(true);
+      expect(await h.done).toBe("released");
+    } finally {
+      state.resolve();
+      h.runner.shutdown();
+      await h.done;
+      vi.useRealTimers();
+    }
+  });
+
+  test("a held idle CLI starts its idle period on disconnect and refreshes the hold on reconnect", async () => {
+    vi.useFakeTimers();
+    const h = withInput(new Harness([steps("text")], { deps: { idleMs: 100 } }));
+    h.link.keepaliveHold = true;
+    try {
+      await h.start();
+      await vi.advanceTimersByTimeAsync(150);
+      expect(h.runner.keepaliveHold).toBe(true);
+      h.runner.linkLost();
+      await vi.advanceTimersByTimeAsync(60);
+      h.runner.linkResumed();
+      await vi.advanceTimersByTimeAsync(60);
+      expect(h.link.ops("getState")).toHaveLength(2);
+      expect(h.query.closed).toBe(false);
+      h.runner.linkLost();
+      await vi.advanceTimersByTimeAsync(99);
+      expect(h.query.closed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(h.query.closed).toBe(true);
+      expect(await h.done).toBe("released");
+      expect(h.link.released).toEqual([ReleaseLease_Reason.IDLE]);
+    } finally {
+      h.runner.shutdown();
+      await h.done;
+      vi.useRealTimers();
+    }
   });
 
   test("the runner's default idle timeout is one hour", async () => {
@@ -263,11 +425,37 @@ describe("release, idle and lease loss", () => {
     expect(h.log.lines.some((l) => l.message.includes("background tasks still running"))).toBe(true);
   });
 
-  test("ReleaseIdle releases an idle session as the idle timer does", async () => {
+  test("a task past its hold limit still gets the restarted idle period", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const script = steps("cli-turn");
+    const cut = script.findIndex((s) => s.t === "msg" && s.m.type === "system" && s.m.subtype === "task_updated");
+    const h = withInput(new Harness([script.slice(0, cut)], { deps: { idleMs: 100, taskHoldMs: 500 } }));
+    h.link.keepaliveHold = true;
+    try {
+      await h.start();
+      await vi.advanceTimersByTimeAsync(600);
+      expect(ended(h)).toHaveLength(1);
+      expect(h.link.bgtasks.size).toBe(1);
+      expect(h.link.released).toEqual([]);
+      h.link.keepaliveHold = false;
+      h.runner.nudge([Reason.KEEPALIVE], 0n);
+      await vi.advanceTimersByTimeAsync(99);
+      expect(h.link.released).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(h.runner.ending).toBe(true);
+      expect(await h.done).toBe("released");
+    } finally {
+      h.runner.shutdown();
+      await h.done;
+      vi.useRealTimers();
+    }
+  });
+
+  test("ReleaseIdle releases an idle session with a keepalive hold", async () => {
     const h = withInput(new Harness([steps("text")]));
+    h.link.keepaliveHold = true;
     await h.start();
-    await waitFor(() => ended(h).length === 1, "ENDED");
-    await waitFor(() => h.runner.releaseIdle(), "the request honoured");
+    await waitFor(() => ended(h).length === 1 && h.runner.keepaliveHold && h.runner.releaseIdle(), "release starts for an idle CLI with a keepalive hold");
     expect(await h.done).toBe("released");
     expect(h.link.released).toEqual([ReleaseLease_Reason.IDLE]);
     expect(h.query.closed).toBe(true);

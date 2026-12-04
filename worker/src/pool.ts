@@ -7,7 +7,7 @@ import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import type { WorkerEvent_AgentsWanted as AgentsWanted } from "@circus/proto/circus/v1/worker_link_pb";
 import type { UpdateMachine } from "@circus/proto/circus/v1/link_pb";
 import { LinkLostError, MAX_KEEPALIVE_LEASES, type ResumeOutcome, type WorkerEvent } from "./link/index.js";
-import { receivedAt } from "./link/hints.js";
+import { isKeepaliveHoldNudge, receivedAt } from "./link/hints.js";
 import type { Logger } from "./log.js";
 import type { CliProcessesPort } from "./process.js";
 import { Semaphore, sleep, type LinkPort } from "./runner/ops.js";
@@ -20,6 +20,7 @@ export interface Runner {
   /** ReleaseLease is in flight. */
   readonly releasing: boolean;
   start(): Promise<RunnerEnd>;
+  linkResumed(): void;
   nudge(reasons: WorkerEvent_Nudge["reasons"], interruptTurnNo: bigint): void;
   /** ReleaseIdle: release as the idle timer would if idle; reports whether it did. */
   releaseIdle(): boolean;
@@ -213,6 +214,7 @@ export class SessionPool {
     if (event.case !== "offer" && event.case !== "nudge") return;
     const id = event.value.sessionId;
     const keepalive = event.case === "offer" && event.value.keepalive;
+    const holdChanged = event.case === "nudge" && isKeepaliveHoldNudge(event.value.reasons);
     // A keepalive offer may race an INPUT nudge while the lease is acquired.
     if (this.#acquiring.has(id)) {
       if (this.#acquiring.get(id) && event.case === "nudge") {
@@ -228,11 +230,12 @@ export class SessionPool {
     }
     const runner = this.#runners.get(id);
     if (runner) {
-      if (runner.ending) this.#reoffered.set(id, (this.#reoffered.get(id) ?? true) && keepalive);
-      else if (event.case === "nudge") runner.nudge(event.value.reasons, event.value.interruptTurnNo);
+      if (runner.ending) {
+        if (!holdChanged) this.#reoffered.set(id, (this.#reoffered.get(id) ?? true) && keepalive);
+      } else if (event.case === "nudge") runner.nudge(event.value.reasons, event.value.interruptTurnNo);
       return;
     }
-    if (this.#stopping) return;
+    if (this.#stopping || holdChanged) return;
     const backoff = this.#backoff.get(id);
     if (backoff && backoff.until > performance.now()) return;
     if (this.#waiting(id, performance.now())) {
@@ -288,6 +291,7 @@ export class SessionPool {
       // Any outcome that is not ok is a lost lease, whatever its epoch.
       if (!outcome.ok) runner.lose("lease not resumed");
       else if (outcome.readOnly || outcome.deleting) runner.release(outcome.deleting);
+      else runner.linkResumed();
     }
     for (const wake of [...this.#readyWaiters]) wake();
   }

@@ -154,9 +154,12 @@ func wireKeepaliveStop(stop string) circusv1.KeepaliveStopReason {
 	return circusv1.KeepaliveStopReason_KEEPALIVE_STOP_REASON_UNSPECIFIED
 }
 
-// PublishCache announces a committed change; the live event is a full
-// snapshot so clients need no merge with previous live events.
-func PublishCache(bus Events, before, after store.Session, now int64) {
+// PublishCache announces a committed change to the holder and browser
+// watchers. The browser event carries a full snapshot.
+func PublishCache(bus Events, waker Waker, before, after store.Session, now int64) {
+	if before.KeepaliveHold() != after.KeepaliveHold() {
+		waker.Wake(after.ID, circusv1.WorkerEvent_Nudge_REASON_KEEPALIVE)
+	}
 	a, b := before.Cache, after.Cache
 	if before.Keepalive == after.Keepalive && a.ExpiresAt == b.ExpiresAt && a.TTL == b.TTL && a.State == b.State &&
 		a.StopReason == b.StopReason && a.NextAt == b.NextAt && a.Until == b.Until &&
@@ -239,7 +242,7 @@ func (c *Conn) reportCache(ctx context.Context, f store.Fence, r *circusv1.Repor
 	if err != nil {
 		return c.failed(ctx, f, "report cache", err)
 	}
-	PublishCache(c.s.cfg.Bus, before, after, f.Now)
+	PublishCache(c.s.cfg.Bus, c.s, before, after, f.Now)
 	if after.Keepalive && before.Cache != after.Cache {
 		c.s.WakeKeepalive()
 	}
@@ -324,7 +327,7 @@ func (c *Conn) reportKeepalive(ctx context.Context, f store.Fence, r *circusv1.R
 	if seq != 0 {
 		c.s.cfg.Bus.Durable(f.SessionID, uint64(seq))
 	}
-	PublishCache(c.s.cfg.Bus, before, after, f.Now)
+	PublishCache(c.s.cfg.Bus, c.s, before, after, f.Now)
 	return ok(repeated)
 }
 
@@ -448,7 +451,7 @@ func (s *Service) checkKeepalive(ctx context.Context, id string, leaseDelivered 
 	if err != nil {
 		return err
 	}
-	PublishCache(s.cfg.Bus, before, after, now)
+	PublishCache(s.cfg.Bus, s, before, after, now)
 	s.dispatchKeepalive(after, action, now)
 	return nil
 }
@@ -665,7 +668,7 @@ func (s *Service) countPromotedLease(f store.Fence) {
 
 // ArchiveWithCacheEvents publishes switch changes from manual or automatic
 // archiving. Authorization and archive eligibility remain in the write.
-func ArchiveWithCacheEvents(ctx context.Context, st store.Store, bus Events, ids []string, now int64, archive func(context.Context, store.Ops) error) error {
+func ArchiveWithCacheEvents(ctx context.Context, st store.Store, bus Events, waker Waker, ids []string, now int64, archive func(context.Context, store.Ops) error) error {
 	var changes [][2]store.Session
 	err := st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		for _, id := range ids {
@@ -694,7 +697,7 @@ func ArchiveWithCacheEvents(ctx context.Context, st store.Store, bus Events, ids
 	})
 	if err == nil {
 		for _, change := range changes {
-			PublishCache(bus, change[0], change[1], now)
+			PublishCache(bus, waker, change[0], change[1], now)
 		}
 	}
 	return err

@@ -393,9 +393,13 @@ Node.js's own TLS settings `NODE_EXTRA_CA_CERTS` and `NODE_USE_SYSTEM_CA`;
 A worker holds up to 16 sessions by default (`CIRCUS_WORKER_MAX_SESSIONS`,
 1–64), with one CLI process per held session. An idle session keeps its
 lease for up to 3600 seconds by default (`CIRCUS_WORKER_IDLE_SECONDS`,
-1–86400). When a queued session needs a worker or provider slot, the
-control plane can ask for an idle lease back sooner. The released session
-can resume on its next input.
+1–86400). While connected, the worker suspends that timer and keeps the
+CLI when keepalive is on and has not stopped. A suspended timer restarts
+for the full interval when the hold clears or the worker disconnects.
+When a queued session needs a worker or provider slot, the control plane
+can ask for an idle lease back sooner. It tries eligible leases it has yet
+to ask before retrying unanswered requests, preferring leases without a
+hold at each step. The released session can resume on its next input.
 The proxy variables are stored in the service file as set, credentials in
 their URLs included; the file is readable by the user only, and nothing else
 secret is written. Rerun `circus worker install` to change any of it. It

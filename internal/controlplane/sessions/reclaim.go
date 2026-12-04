@@ -184,18 +184,25 @@ func (s *Service) reclaim(ctx context.Context, user string) {
 		}
 	}
 
-	// Store order is least recent activity first. Put leases that did
-	// not answer an earlier request last, so they cannot starve others.
-	choices := make([]store.IdleLease, 0, len(leases))
-	for _, again := range []bool{false, true} {
-		for _, l := range leases {
-			e := s.entries[l.SessionID]
-			if s.askable(e, l, now) && (e.askedAt != 0) == again {
-				choices = append(choices, l)
-			}
+	// Try every unasked lease before retrying an unanswered request.
+	// Within each pair, prefer no keepalive hold and preserve store order.
+	var choices [4][]store.IdleLease
+	available := 0
+	for _, l := range leases {
+		e := s.entries[l.SessionID]
+		if !s.askable(e, l, now) {
+			continue
 		}
+		priority := 0
+		if e.askedAt != 0 {
+			priority += 2
+		}
+		if l.KeepaliveHold {
+			priority++
+		}
+		choices[priority] = append(choices[priority], l)
+		available++
 	}
-	available := len(choices)
 	for _, w := range waiters {
 		if available == 0 {
 			break
@@ -205,10 +212,13 @@ func (s *Service) reclaim(ctx context.Context, user string) {
 		if _, pending := s.wakes[w.id]; pending || claimed[w.id] {
 			continue
 		}
-		if c := s.askIdle(w, choices, now); c != nil {
-			asking[c] = true
-			claimed[w.id] = true
-			available--
+		for _, group := range choices {
+			if c := s.askIdle(w, group, now); c != nil {
+				asking[c] = true
+				claimed[w.id] = true
+				available--
+				break
+			}
 		}
 	}
 	for _, w := range waiters {

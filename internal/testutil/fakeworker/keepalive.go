@@ -2,6 +2,7 @@ package fakeworker
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
@@ -20,11 +21,29 @@ func (s *session) reportCache(t *turn) error {
 	return err
 }
 
+// A hold refresh belongs to the live binding. A fresh read is queued
+// after reconnect, so an idle session can keep timing out while offline.
+func (s *session) refreshKeepaliveHold(link *connection) error {
+	if link == nil {
+		return nil
+	}
+	r, err := s.requestOn(s.ctx, wc.State(s.id, s.epoch, pb.GetSessionState_SECTION_NONE), link)
+	if errors.Is(err, errLink) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	state := r.GetState().GetState()
+	s.interrupt = max(s.interrupt, state.GetInterruptTurnNo())
+	return releaseForState(state)
+}
+
 // serveKeepaliveOnly waits for a fork or real work without launching a CLI.
 func (s *session) serveKeepaliveOnly() (bool, error) {
 	for {
 		s.w.mu.Lock()
-		h := s.pending
+		h, link := s.pending, s.w.link
 		s.pending = hints{}
 		s.w.mu.Unlock()
 		if h.keepalive != nil {
@@ -34,6 +53,11 @@ func (s *session) serveKeepaliveOnly() (bool, error) {
 		}
 		if h.releaseRequired {
 			return false, errReleaseRequired
+		}
+		if h.keepaliveChanged {
+			if err := s.refreshKeepaliveHold(link); err != nil {
+				return false, err
+			}
 		}
 		promoted, hasSlot, err := s.takeKeepaliveInputs()
 		if rejected(err, pb.SessionReply_Rejected_CODE_PROVIDER_FULL) {

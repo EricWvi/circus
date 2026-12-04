@@ -442,6 +442,7 @@ func (s *session) callOnce(id string, cancelCall bool) (*pb.CallUpdate, error) {
 			if !s.isCurrent(l) {
 				continue
 			}
+			s.observeKeepaliveHold(r.GetState().GetState())
 		}
 
 		u, err := callOp(s.opCtx(), l, id, cancelCall)

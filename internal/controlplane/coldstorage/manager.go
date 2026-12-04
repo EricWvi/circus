@@ -54,6 +54,7 @@ type Manager struct {
 	changed       func(string)
 	freed         func(string)
 	archiveBus    sessions.Events
+	archiveWaker  sessions.Waker
 	wakeKeepalive func()
 }
 
@@ -63,8 +64,8 @@ func New(st store.Store, objects Objects, cfg Config, now func() time.Time, log 
 }
 
 // SetArchiveCacheEvents connects cache switch events before the daily scan starts.
-func (m *Manager) SetArchiveCacheEvents(bus sessions.Events, wake func()) {
-	m.archiveBus, m.wakeKeepalive = bus, wake
+func (m *Manager) SetArchiveCacheEvents(bus sessions.Events, waker sessions.Waker, wake func()) {
+	m.archiveBus, m.archiveWaker, m.wakeKeepalive = bus, waker, wake
 }
 
 func (m *Manager) WakeRestores() {

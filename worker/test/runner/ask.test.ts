@@ -166,7 +166,8 @@ describe("AskUserQuestion", () => {
     h.link.addInput({ inputId: INPUT1, text: "go" });
     await h.start();
     await waitFor(() => ended(h).length === 1, "the first turn");
-    const refreshes = h.link.ops("getState").length;
+    const grantReads = () => h.link.ops("getState").filter((op) => op.sections.includes(GetSessionState_Section.GRANTS)).length;
+    const refreshes = grantReads();
     h.link.addInput({ inputId: INPUT2, text, kind: InputKind.ANSWER });
     h.runner.nudge([Reason.INPUT], 0n);
     await waitFor(() => ended(h).length === 2, "the answered turn");
@@ -175,8 +176,7 @@ describe("AskUserQuestion", () => {
     const event = h.link.durable().find((e) => e.kind === Kind.USER && e.payload.uuid === INPUT2)!.payload;
     expect(event).toMatchObject({ circus_note: "question_answer", message: { content: text } });
     expect(event.isSynthetic).toBeUndefined();
-    expect(h.link.ops("getState").filter((op) => (op as { sections: number[] }).sections.includes(GetSessionState_Section.GRANTS)).length)
-      .toBe(refreshes);
+    expect(grantReads()).toBe(refreshes);
     await finish(h);
   });
 });

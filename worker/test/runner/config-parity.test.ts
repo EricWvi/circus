@@ -1,0 +1,195 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join, resolve } from "node:path";
+import { query, type Options, type SessionStore, type SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
+import { create } from "@bufbuild/protobuf";
+import {
+  ReportKeepalive_Outcome, WorkerEvent_KeepaliveSchema,
+} from "@circus/proto/circus/v1/worker_link_pb";
+import { expect, test, vi } from "vitest";
+import { CliProcesses, spawnKeepalive } from "../../src/process.js";
+import { Keepalives } from "../../src/runner/keepalive.js";
+import { Semaphore, SessionOps } from "../../src/runner/ops.js";
+import { PushQueue } from "../../src/runner/push.js";
+import { FakeLink, reply } from "./fake-link.js";
+import { captureLogger } from "./harness.js";
+
+type MessageBody = { model: string; tools?: object[]; system: Array<{ text?: string }>; messages: Array<{ role: string; content: unknown }> };
+
+const instruction = "Preserve the magnolia instruction.";
+const memory = "Remember the Alder release checklist.";
+
+function userConfig(config: string, project: string): string {
+  const projectKey = project.replace(/[^a-zA-Z0-9]/g, "-");
+  const projectMemory = join(config, "projects", projectKey, "memory");
+  const market = join(config, "marketplace");
+  const plugin = join(market, "parity-addon");
+  const pluginId = "parity-addon@parity-market";
+  for (const path of [
+    projectMemory, join(config, "skills", "worker-skill"), join(config, "agents"), join(config, "hooks"),
+    join(config, "plugins"), join(market, ".claude-plugin"), join(plugin, ".claude-plugin"), join(plugin, "skills", "plugin-skill"),
+  ]) mkdirSync(path, { recursive: true });
+  writeFileSync(join(config, "CLAUDE.md"), "# User instructions\n\n" + instruction + "\n");
+  writeFileSync(join(config, "skills", "worker-skill", "SKILL.md"), "---\nname: worker-skill\ndescription: Summarize parity.\n---\nSummarize the fixture.\n");
+  writeFileSync(join(config, "agents", "worker-agent.md"), "---\nname: worker-agent\ndescription: Review parity.\n---\nReview the fixture.\n");
+  writeFileSync(join(projectMemory, "MEMORY.md"), memory + "\n");
+  writeFileSync(join(market, ".claude-plugin", "marketplace.json"), JSON.stringify({
+    name: "parity-market", owner: { name: "Parity fixture" }, plugins: [{ name: "parity-addon", source: "./parity-addon" }],
+  }));
+  writeFileSync(join(plugin, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "parity-addon", version: "1.0.0" }));
+  writeFileSync(join(plugin, "skills", "plugin-skill", "SKILL.md"), "---\nname: plugin-skill\ndescription: Review a plugin.\n---\nReview the plugin fixture.\n");
+  writeFileSync(join(config, "plugins", "installed_plugins.json"), JSON.stringify({
+    version: 2, plugins: { [pluginId]: [{ scope: "user", installPath: plugin, version: "1.0.0" }] },
+  }));
+  writeFileSync(join(config, "plugins", "known_marketplaces.json"), JSON.stringify({
+    "parity-market": { source: { source: "directory", path: market }, installLocation: market },
+  }));
+  writeFileSync(join(config, "settings.json"), JSON.stringify({
+    enabledPlugins: { [pluginId]: true },
+    hooks: { SessionStart: [{ hooks: [{ type: "command", command: 'sh "$CLAUDE_CONFIG_DIR/hooks/start.sh"' }] }] },
+  }));
+  writeFileSync(join(config, "hooks", "start.sh"), [
+    'if test -f "$CLAUDE_CONFIG_DIR/hook-runs"; then',
+    `  printf 'saved on resume\\n' > "$CLAUDE_CONFIG_DIR/projects/${projectKey}/memory/resumed.md"`,
+    "fi",
+    'printf "start\\n" >> "$CLAUDE_CONFIG_DIR/hook-runs"',
+  ].join("\n"));
+  return projectMemory;
+}
+
+function fakeMessages(requests: MessageBody[]) {
+  let seq = 0;
+  return createServer(async (req, res) => {
+    if (req.method !== "POST" || req.url?.split("?")[0] !== "/v1/messages") {
+      req.resume();
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end(JSON.stringify({ type: "error", error: { type: "not_found_error", message: "Local fixture" } }));
+      return;
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as MessageBody;
+    if (body.tools?.length) requests.push(body);
+    const usage = { input_tokens: 2, output_tokens: 1, cache_read_input_tokens: 10_000, cache_creation_input_tokens: 31 };
+    res.writeHead(200, { "content-type": "text/event-stream", "request-id": "req-parity-" + ++seq });
+    const event = (type: string, fields = {}) => res.write("event: " + type + "\ndata: " + JSON.stringify({ type, ...fields }) + "\n\n");
+    event("message_start", { message: {
+      id: "msg-parity-" + seq, type: "message", role: "assistant", model: body.model,
+      content: [], stop_reason: null, stop_sequence: null, usage,
+    } });
+    event("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
+    event("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Ready." } });
+    event("content_block_stop", { index: 0 });
+    event("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 2 } });
+    event("message_stop");
+    res.end();
+  });
+}
+
+function withoutBreakpoints(body: unknown): unknown {
+  return JSON.parse(JSON.stringify(body, (key, value) => key === "cache_control" ? undefined : value));
+}
+
+test("fresh, resumed and forked CLIs send the same user configuration to Messages", async () => {
+  const temp = resolve(import.meta.dirname, "../../../.tmp");
+  mkdirSync(temp, { recursive: true });
+  const root = mkdtempSync(join(temp, "config-parity-"));
+  vi.stubEnv("TMPDIR", root);
+  const requests: MessageBody[] = [];
+  const server = fakeMessages(requests);
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (typeof address !== "object" || !address) throw new Error("local Messages server did not start");
+    const baseUrl = "http://127.0.0.1:" + address.port;
+    const cwd = join(root, "project");
+    const config = join(root, "config");
+    const home = join(root, "home");
+    const attempts = join(root, "attempts");
+    for (const dir of [cwd, home, attempts]) mkdirSync(dir);
+    execFileSync("git", ["init", "--quiet"], { cwd });
+    const projectMemory = userConfig(config, cwd);
+    const env = {
+      HOME: home, PATH: process.env.PATH, TMPDIR: root, CLAUDE_CONFIG_DIR: config,
+      ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_API_KEY: "local-fixture-only",
+      HTTP_PROXY: baseUrl, HTTPS_PROXY: baseUrl, ALL_PROXY: baseUrl, NO_PROXY: "127.0.0.1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+    };
+    const options: Options = {
+      cwd, env, model: "claude-haiku-5-5", permissionMode: "default", settingSources: ["user", "project", "local"],
+      systemPrompt: { type: "preset", preset: "claude_code" },
+      canUseTool: async () => ({ behavior: "deny", message: "Fixture tools are never invoked." }),
+    };
+    const id = randomUUID();
+    const entries: SessionStoreEntry[] = [];
+    const store: SessionStore = {
+      async load(key) { return key.sessionId === id && !key.subpath ? entries.slice() : null; },
+      async append(key, batch) { if (key.sessionId === id && !key.subpath) entries.push(...batch); },
+      async listSubkeys() { return []; },
+    };
+    const processes = new CliProcesses(root, undefined, captureLogger());
+    for (const resumed of [false, true]) {
+      const prompt = new PushQueue();
+      prompt.push({ type: "user", session_id: id, parent_tool_use_id: null, message: {
+        role: "user", content: resumed ? "Reply after resume." : "Reply on a fresh session.",
+      } });
+      const cli = query({ prompt, options: {
+        ...options, ...(resumed ? { resume: id } : { sessionId: id }),
+        sessionStore: store, sessionStoreFlush: "eager",
+        spawnClaudeCodeProcess: processes.spawner(id, env),
+      } });
+      try {
+        for await (const message of cli) {
+          if (message.type === "system" && message.subtype === "init") {
+            expect(message.skills).toEqual(expect.arrayContaining(["worker-skill", "parity-addon:plugin-skill"]));
+            expect(message.agents).toContain("worker-agent");
+          }
+          if (message.type === "result") {
+            prompt.end();
+            expect(message.is_error).toBe(false);
+          }
+        }
+      } finally {
+        cli.close();
+        await processes.confirmExit(id);
+        processes.cleanup(id);
+      }
+      expect(entries.some((entry) => JSON.stringify(entry).includes(resumed ? "Reply after resume." : "Reply on a fresh session."))).toBe(true);
+    }
+    expect(readFileSync(join(projectMemory, "resumed.md"), "utf8")).toBe("saved on resume\n");
+    const link = new FakeLink(cwd);
+    link.epoch = 1n;
+    link.interceptors.push(({ op }) => op.case === "loadTranscript" ? reply({
+      case: "transcriptPage", value: { done: true, entries: entries.map((entry) => ({ json: JSON.stringify(entry) })) },
+    }) : undefined);
+    const forks = new Keepalives(attempts, query, spawnKeepalive);
+    const report = await forks.run(create(WorkerEvent_KeepaliveSchema, {
+      sessionId: link.sessionId, attemptId: "parity", model: options.model!, contextTokens: 10_000n, startWithinMs: 3_000n, timeoutMs: 2_000n,
+    }), performance.now(), new AbortController().signal, async (signal) => ({
+      claudeSessionId: id, ops: new SessionOps(link, link.sessionId, 1n, signal, async () => {}, new Semaphore(1)), options,
+    }));
+    expect(report.outcome).toBe(ReportKeepalive_Outcome.OK);
+    expect(readFileSync(join(config, "hook-runs"), "utf8")).toBe("start\nstart\n");
+    expect(requests).toHaveLength(3);
+    const [fresh, resumed, fork] = requests;
+    const system = (body: MessageBody) => body.system.filter((block) => !block.text?.startsWith("x-anthropic-billing-header:"));
+    expect(JSON.stringify(fresh)).toContain(memory);
+    for (const body of [resumed, fork]) {
+      expect(body.tools).toEqual(fresh.tools);
+      expect(system(body)).toEqual(system(fresh));
+      expect(withoutBreakpoints(body.messages[0])).toEqual(withoutBreakpoints(fresh.messages[0]));
+    }
+    for (const body of requests) {
+      expect(JSON.stringify(body.messages).split(instruction)).toHaveLength(2);
+    }
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 10_000);

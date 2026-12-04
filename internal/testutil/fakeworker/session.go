@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/clock"
 	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
 	"github.com/EricWvi/circus/internal/wire"
 	"github.com/google/uuid"
@@ -20,7 +21,7 @@ import (
 type input = pb.SessionReply_Inputs_Input
 
 type hints struct {
-	inputs, jobs, releaseRequired, deleting bool
+	inputs, jobs, releaseRequired, deleting, keepaliveChanged bool
 	// bgtaskStop: Nudge BGTASK_STOP; served between turns (stopBgTasks).
 	bgtaskStop bool
 	// release: a ReleaseIdle for the held epoch arrived.
@@ -28,6 +29,7 @@ type hints struct {
 	interrupt       uint64
 	keepalive       *pb.WorkerEvent_Keepalive
 	keepaliveCancel *pb.WorkerEvent_KeepaliveCancel
+	disconnectedAt  time.Time
 }
 
 // A session goroutine owns the turn and transcript state. The worker mutex
@@ -45,7 +47,9 @@ type session struct {
 	keepaliveOnly, promoting  bool
 	// releaseAsked: the hints just handled include a ReleaseIdle; serve
 	// releases the lease if the session is idle on that pass.
-	releaseAsked bool
+	releaseAsked  bool
+	keepaliveHold bool
+	idleUntil     time.Time
 
 	deleting, releaseBlocked                bool
 	released                                bool
@@ -147,6 +151,7 @@ func (s *session) run() error {
 	if s.w.opts.Acquired != nil {
 		s.w.opts.Acquired(s.id, lease.GetEpoch())
 	}
+	s.keepaliveHold = lease.GetState().GetKeepaliveHold()
 	runCLI := true
 	err = releaseForState(lease.GetState())
 	if err == nil && s.keepaliveOnly {
@@ -266,7 +271,7 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 		s.usedTokens = s.totalUsage.Context
 	}
 	s.totalUsage.Selection = selection
-	idleUntil := s.w.opts.Clock.Now().Add(s.w.opts.IdleRelease)
+	s.resetIdleClock()
 	for {
 		if err := s.serviceHints(nil); err != nil {
 			return err
@@ -283,7 +288,7 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 			if err := s.runTurn(); err != nil {
 				return err
 			}
-			idleUntil = s.w.opts.Clock.Now().Add(s.w.opts.IdleRelease)
+			s.resetIdleClock()
 			continue
 		}
 		// A request taken here with work to run, or during a turn (by the
@@ -293,7 +298,7 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 		// A running background task keeps the session, as the real
 		// worker's do.
 		if s.running() {
-			idleUntil = s.w.opts.Clock.Now().Add(s.w.opts.IdleRelease)
+			s.resetIdleClock()
 		}
 		if s.releaseAsked {
 			s.releaseAsked = false
@@ -302,23 +307,45 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 				return nil
 			}
 		}
-		delay := idleUntil.Sub(s.w.opts.Clock.Now())
-		if delay <= 0 {
-			return nil
+		now := s.w.opts.Clock.Now()
+		var next time.Time
+		if !s.keepaliveHold {
+			if !s.idleUntil.After(now) {
+				return nil
+			}
+			next = s.idleUntil
 		}
 		if len(s.owed) != 0 && !s.broken {
-			delay = min(delay, time.Second)
+			poll := now.Add(time.Second)
+			if next.IsZero() || poll.Before(next) {
+				next = poll
+			}
 		}
-		if s.running() && !s.broken {
-			delay = max(min(delay, s.nextPoll.Sub(s.w.opts.Clock.Now())), 0)
+		if s.running() && !s.broken && (next.IsZero() || s.nextPoll.Before(next)) {
+			next = s.nextPoll
+		}
+		var alarm <-chan time.Time
+		if !next.IsZero() {
+			alarm = clock.Until(s.w.opts.Clock, next)
 		}
 		select {
 		case <-s.wake:
-		case <-s.w.opts.Clock.After(delay):
+		case <-alarm:
 		case <-s.ctx.Done():
 			return context.Cause(s.ctx)
 		}
 	}
+}
+
+func (s *session) resetIdleClock() {
+	s.idleUntil = s.w.opts.Clock.Now().Add(s.w.opts.IdleRelease)
+}
+
+func (s *session) observeKeepaliveHold(state *pb.SessionState) {
+	if s.keepaliveHold && !state.GetKeepaliveHold() {
+		s.resetIdleClock()
+	}
+	s.keepaliveHold = state.GetKeepaliveHold()
 }
 
 func (s *session) takeInputs() error {
@@ -374,9 +401,13 @@ func (s *session) serviceHints(t *turn) error {
 		return context.Cause(s.ctx)
 	}
 	s.w.mu.Lock()
-	h := s.pending
+	h, link := s.pending, s.w.link
 	s.pending = hints{}
 	s.w.mu.Unlock()
+	if s.keepaliveHold && !h.disconnectedAt.IsZero() {
+		s.keepaliveHold = false
+		s.idleUntil = h.disconnectedAt.Add(s.w.opts.IdleRelease)
+	}
 	s.interrupt = max(s.interrupt, h.interrupt)
 	if h.keepalive != nil {
 		if err := s.answerKeepalive(h.keepalive, h.cancelKeepalive(h.keepalive) || h.inputs || h.jobs || h.releaseRequired || h.deleting); err != nil {
@@ -408,6 +439,10 @@ func (s *session) serviceHints(t *turn) error {
 		}
 		s.interrupt = max(s.interrupt, state.GetInterruptTurnNo())
 		s.setJobs(state.GetJobs())
+	} else if h.keepaliveChanged {
+		if err := s.refreshKeepaliveHold(link); err != nil {
+			return err
+		}
 	}
 	if t != nil {
 		if t.no <= s.interrupt {

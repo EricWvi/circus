@@ -1,6 +1,6 @@
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import {
-  closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeSync,
+  closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeSync,
 } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { homedir, tmpdir } from "node:os";
@@ -164,6 +164,67 @@ export function resumeDirectory(env: SpawnOptions["env"], own = process.env.CLAU
   }
 }
 
+function linkConfigEntries(source: string, target: string, log: Pick<Logger, "warn">): void {
+  let names: string[];
+  try {
+    names = readdirSync(source);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT") log.warn("could not read user config directory for resume", { path: source, code: code ?? "unknown" });
+    return;
+  }
+  for (const name of names) {
+    const from = join(source, name);
+    const to = join(target, name);
+    try {
+      const staged = lstatSync(to, { throwIfNoEntry: false });
+      if (!staged) symlinkSync(from, to);
+      // Merge through SDK-created directories such as projects/<key>, leaving
+      // their transcript and any SDK-generated files at the same paths.
+      else if (staged.isDirectory() && statSync(from).isDirectory()) linkConfigEntries(from, to, log);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "EEXIST") log.warn("could not link user config entry for resume", { path: from, code: code ?? "unknown" });
+    }
+  }
+}
+
+/** Use the normal config identity with the SDK's private transcript and mirror paths. */
+export function prepareResumeLaunch(
+  options: SpawnOptions, resume: ResumeDir, env: NodeJS.ProcessEnv, log: Pick<Logger, "warn">,
+): SpawnOptions {
+  const source = env.CLAUDE_CONFIG_DIR ?? join(env.HOME ?? homedir(), ".claude");
+  const args = [...options.args];
+  const resumeArg = args.findIndex((arg) => arg.startsWith("--resume="));
+  const id = args[resumeArg]?.slice("--resume=".length);
+  let transcript: string | undefined;
+  if (id && /^[a-f0-9-]+$/i.test(id)) {
+    // Find the SDK's transcript before exposing any of the user's projects.
+    const projects = join(resume.dir, "projects");
+    try {
+      for (const project of readdirSync(projects, { withFileTypes: true })) {
+        if (!project.isDirectory()) continue;
+        const path = join(projects, project.name, id + ".jsonl");
+        if (lstatSync(path, { throwIfNoEntry: false })?.isFile()) {
+          transcript = path;
+          break;
+        }
+      }
+    } catch (error) {
+      log.warn("could not inspect the SDK resume transcript", { code: (error as NodeJS.ErrnoException).code ?? "unknown" });
+    }
+    if (!transcript) log.warn("could not find the SDK resume transcript");
+  }
+  linkConfigEntries(source, resume.dir, log);
+  if (!transcript) return options;
+  // Claude treats a new CLAUDE.md path as a new instruction even when the
+  // file is a symlink. --resume also accepts the SDK's local JSONL path,
+  // which keeps writes and mirror frames rooted there under the same ID.
+  args[resumeArg] = "--resume=" + transcript;
+  // Leave the SDK's environment object alone so its mirror uses the staging path.
+  return { ...options, args, env: { ...options.env, CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR } };
+}
+
 /** Removes only the SDK directory identified at spawn. */
 export function removeResumeDirectory(resume?: ResumeDir): boolean {
   const dir = typeof resume === "object" && resume ? resume.dir : undefined;
@@ -199,7 +260,7 @@ function killQuietly(pid: number, signal: NodeJS.Signals): void {
 
 export interface CliProcessesPort {
   /** The spawnClaudeCodeProcess function for one session. */
-  spawner(sessionId: string): (options: SpawnOptions) => SpawnedProcess;
+  spawner(sessionId: string, env?: NodeJS.ProcessEnv): (options: SpawnOptions) => SpawnedProcess;
   /** Waits for exit, requesting teardown after a grace period. */
   confirmExit(sessionId: string): Promise<void>;
   /** Kills what is left of the session's recorded CLI and forgets it. */
@@ -226,17 +287,19 @@ export class CliProcesses implements CliProcessesPort {
     this.#self = self ?? { pid: process.pid, start: linux ? readStat(process.pid)?.start ?? "" : "" };
   }
 
-  spawner(sessionId: string): (options: SpawnOptions) => SpawnedProcess {
+  spawner(sessionId: string, env = process.env): (options: SpawnOptions) => SpawnedProcess {
     return (options) => {
-      const child = this.spawn(sessionId, options);
+      const child = this.spawn(sessionId, options, env);
       if (!child.stdin || !child.stdout) throw new Error("Claude Code process has no stdio pipes");
       return child as ChildProcess & SpawnedProcess;
     };
   }
 
-  spawn(sessionId: string, options: SpawnOptions): ChildProcess {
+  spawn(sessionId: string, options: SpawnOptions, env = process.env): ChildProcess {
     if (this.#live.has(sessionId)) throw new Error(`session ${sessionId} already has a CLI process`);
-    const child = spawnCli(options, this.guard);
+    const resumeDir = resumeDirectory(options.env, env.CLAUDE_CONFIG_DIR);
+    const launch = resumeDir ? prepareResumeLaunch(options, resumeDir, env, this.log) : options;
+    const child = spawnCli(launch, this.guard);
     let tail = "";
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk: string) => {
@@ -286,7 +349,7 @@ export class CliProcesses implements CliProcessesPort {
       const record: CliRecord = {
         sessionId, pid: child.pid, start: this.linux ? readStat(child.pid)?.start ?? "" : "", boot: this.#boot,
         ...(this.guard ? { guarded: true } : {}),
-        worker: this.#self, resumeDir: resumeDirectory(options.env),
+        worker: this.#self, resumeDir,
       };
       this.#record(record);
       void exited.then(() => {
@@ -572,9 +635,9 @@ export interface KeepaliveChild {
   confirmExit(): Promise<void>;
 }
 
-export type KeepaliveSpawner = (dir: string, options: SpawnOptions) => KeepaliveChild;
+export type KeepaliveSpawner = (dir: string, options: SpawnOptions, resume: ResumeDir) => KeepaliveChild;
 
-export function spawnKeepalive(dir: string, options: SpawnOptions, guard?: string): KeepaliveChild {
+export function spawnKeepalive(dir: string, options: SpawnOptions, resume = resumeDirectory(options.env), guard?: string): KeepaliveChild {
   const original = options;
   if (guard && process.platform === "darwin") {
     options = {
@@ -592,7 +655,7 @@ export function spawnKeepalive(dir: string, options: SpawnOptions, guard?: strin
   child.stderr.resume();
   const pid = child.pid;
   const record = pid === undefined ? undefined : {
-    pid, start: processStart(pid), boot: bootId(), guarded: !!guard, resumeDir: resumeDirectory(options.env),
+    pid, start: processStart(pid), boot: bootId(), guarded: !!guard, resumeDir: resume,
     worker: { pid: process.pid, start: processStart(process.pid) },
   };
   const stop = () => {

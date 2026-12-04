@@ -22,8 +22,8 @@ const run = promisify(execFile);
 
 // Keep each single race pass at about 220 s or less locally. Measure one
 // group at a time with `-v` after the one-minute load average falls below 4.
-// The measured passes took 178.3 s (part-1), 176.1 s (part-2), 177.1 s
-// (part-3), 156.0 s (part-4), and 174.1 s (part-5). Add new tests to the
+// The measured passes took 181.5 s (part-1), 176.8 s (part-2), 177.8 s
+// (part-3), 206.3 s (part-4), and 196.1 s (part-5). Add new tests to the
 // group with the most room.
 export const groups = {
   "part-1": [
@@ -92,6 +92,8 @@ export const groups = {
     "TestClaudeAskUserQuestion",
     "TestClaudeProviderConflictingConfig",
     "TestGracefulShutdown",
+    "TestKeepaliveIdleRelease",
+    "TestKeepaliveProviderPressure",
     "TestLibraryWorkerAccess",
     "TestRevocationEndsDaemon",
     "TestSessionRemoval",

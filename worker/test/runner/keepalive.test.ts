@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ChildProcess } from "node:child_process";
@@ -152,7 +152,8 @@ test("a keepalive-only lease runs one isolated fork and reports before releasing
   const h = setup([{ read: 9_500, write: 1_024 }]);
   try {
     await h.offer();
-    expect(h.link.calls.map(({ op }) => op.case)).toEqual(["acquireLease"]);
+    await waitFor(() => h.link.ops("getState").length === 1, "initial state read");
+    expect(h.link.calls.map(({ op }) => op.case)).toEqual(["acquireLease", "getState"]);
     h.dispatch("success");
     const cli = await h.running();
     h.dispatch("success"); // A repeated event cannot start or report another fork.
@@ -185,7 +186,7 @@ test("a keepalive-only lease runs one isolated fork and reports before releasing
     expect(h.reports()[0].startedMsAgo).toBeGreaterThanOrEqual(h.reports()[0].durationMs);
     expect(h.cleanupAtReport).toEqual([{ dirs: [], signal: "SIGKILL" }]);
     expect(h.link.calls.map(({ op }) => op.case)).toEqual([
-      "acquireLease", "getLaunchEnv", "loadTranscript", "loadTranscript", "listTranscriptKeys", "reportKeepalive", "releaseLease",
+      "acquireLease", "getState", "getLaunchEnv", "loadTranscript", "loadTranscript", "listTranscriptKeys", "reportKeepalive", "releaseLease",
     ]);
     expect(h.link.released).toEqual([ReleaseLease_Reason.IDLE]);
   } finally { await h.pool.shutdown(2_000); }
@@ -540,10 +541,18 @@ test("completed IDs retain recent deduplication within a bounded window", async 
   } finally { await h.pool.shutdown(2_000); }
 });
 
-test("the SDK resume adapter selects configuration without copying other user resources", async () => {
-  const h = setup([{}]);
+test("the SDK resume directory links user configuration before the keepalive fork starts", async () => {
+  const linked: Record<string, string> = {};
   const assets = ["CLAUDE.md", "agents/check.md", "skills/check/SKILL.md", "commands/check.md",
-    "plugins/installed_plugins.json", "output-styles/compact.md"];
+    "plugins/installed_plugins.json", "output-styles/compact.md", "rules/check.md", "hooks/start.sh", "additional-user-input.json"];
+  const names = assets.map((asset) => asset.split("/")[0]);
+  const h = setup([{}], {}, (dir, options, resume) => {
+    for (const name of names) {
+      const path = join(resume.dir, name);
+      if (existsSync(path)) linked[name] = readlinkSync(path);
+    }
+    return spawnKeepalive(dir, options, resume);
+  });
   for (const asset of assets) {
     mkdirSync(join(h.cfg, asset, ".."), { recursive: true });
     writeFileSync(join(h.cfg, asset), asset);
@@ -555,7 +564,8 @@ test("the SDK resume adapter selects configuration without copying other user re
     const isolated = cli.spawnConfig!;
     expect(cli.options.env!.CLAUDE_CONFIG_DIR).toBe(h.cfg);
     expect(isolated).not.toBe(h.cfg);
-    for (const asset of assets) expect(existsSync(join(isolated, asset))).toBe(false);
+    expect(linked).toEqual(Object.fromEntries(names.map((name) => [name, join(h.cfg, name)])));
+    for (const asset of assets) expect(readFileSync(join(isolated, asset), "utf8")).toBe(asset);
     expect(readFileSync(join(isolated, "settings.json"), "utf8")).toBe("{}");
     writeFileSync(cli.go, "");
     await waitFor(() => h.pool.held === 0, "fork released");
@@ -681,7 +691,7 @@ test.each([true, false])("idle release outruns the report acknowledgement (keepa
 });
 
 
-test("a resumed main CLI uses the SDK config directory without an overlay", async () => {
+test("a resumed main runner passes the SDK spawn options to its process launcher", async () => {
   const dir = mkdtempSync(join(testRoot, "main-cli-config-"));
   roots.push(dir);
   const source = join(dir, "user");

@@ -219,6 +219,8 @@
 // ReleaseIdleTimeout and is invalidated when the lease ends, starts a
 // turn or moves connections, or when its connection closes or detaches.
 // Requests that time out go behind leases that have never been asked.
+// Among unasked leases and again among retries, reclaim prefers leases
+// without a keepalive hold.
 //
 // An evaluation that finds a waiter, a turn or background task ending,
 // a pending action clearing, and the fallback can all trigger reclaim.

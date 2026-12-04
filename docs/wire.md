@@ -1411,11 +1411,13 @@ always offers the four aliases.
   A provider wait can reclaim a lease acquired under that provider if a
   live attached worker has room to run the waiting session with it. A worker
   capacity wait can reclaim a lease on an eligible worker connection.
-  The control plane asks for the least recently active idle lease, one
-  outstanding request per waiting session across both limits. It prefers
-  a lease that frees both slots when both limits block the session. If
-  all workers using the full provider already hold all their slots, the
-  session waits for a lease that frees both.
+  The control plane asks for one idle lease per waiting session across
+  both limits. It tries leases it has yet to ask before retrying leases
+  whose request timed out. Within each of those groups it prefers leases
+  without `keepalive_hold`. Within the same priority it prefers leases
+  that free both slots, then least recent activity. If all workers using
+  the full provider already hold all their slots, the session waits for a
+  lease that frees both.
   Requests count for up to 30 seconds. A closed or detached connection,
   a resumed lease on another connection or a new turn ends the request.
   The lease must be bound to a live attached connection of the current
@@ -1659,13 +1661,14 @@ KeepaliveCancel are one-shot commands. Level-triggered hints may be coalesced
 or repeated, carry no authoritative state, and never replace the fence. The control plane
 keeps each session's pending reasons until the holder acts on them
 (TakeInputs clears INPUT and APPROVAL; GetSessionState including jobs clears
-JOB; ReportTurn ENDED clears INTERRUPT; a delivered Lease reply clears JOB,
-INTERRUPT and RELEASE, whose state it carries. Otherwise RELEASE stays
-pending until the lease ends). A lease's first resumption after a control-plane restart adds INPUT
-and JOB, and INTERRUPT when the running turn is at or below the stored
-interrupt level, since earlier hints may be lost. Every Nudge carries the
-session's stored interrupt level (also after a resumption). The control
-plane re-sends:
+JOB; every GetSessionState clears KEEPALIVE; ReportTurn ENDED clears INTERRUPT;
+a delivered Lease reply clears JOB, INTERRUPT, RELEASE and KEEPALIVE, whose
+state it carries. Otherwise RELEASE stays pending until the lease ends).
+A lease's first resumption after a control-plane restart adds INPUT, JOB
+and KEEPALIVE, plus INTERRUPT when the running turn is at or below the
+stored interrupt level. Each Nudge carries the session's stored interrupt
+level and up to six reasons. The control plane splits a longer list across
+multiple Nudges. It re-sends:
 - after `Attach`, every Offer still pending for this worker on the
   attaching connection: an Offer held by another connection of the same
   worker and boot moves to it;
@@ -1711,14 +1714,15 @@ reason withdraws an Offer the session no longer needs.
 | Nudge INTERRUPT | Interrupt the current turn only if its `turn_no` ≤ `Nudge.interrupt_turn_no`. If STARTED has not been answered yet, wait for its `turn_no`, then compare. |
 | Nudge RELEASE | Interrupt the running turn, close the query, flush what is needed, and send ReleaseLease with `REASON_RELEASED`. |
 | Nudge BGTASK_STOP | GetSessionState with `SECTION_BGTASK_STOPS` (Stopping a background task, below). |
+| Nudge KEEPALIVE | GetSessionState for `keepalive_hold`. `SECTION_NONE` suffices. |
 | LeaseRevoked for the held epoch | The fencing procedure above. |
-| ReleaseIdle for the held epoch | If the session is idle (no turn running or starting, no turn end being reported, no input being taken or pushed and not yet answered, no background task running or ended and not yet told to the model, in the CLI or only in the worker's notes, no transcript repair, no transcript append unacknowledged), release exactly as the idle timer does: end the CLI's input and let it exit by itself (closed after a grace; meanwhile no turn starts and every tool use is denied), confirm its exit, store what it wrote as it exited (within the same grace), flush, ReleaseLease with `REASON_IDLE`. A session busy only for a moment (a turn end being reported, an append in flight) is released once that is over, unless a turn starts first or 30 seconds pass. Otherwise keep it: no answer. A Nudge for the session queued before the request is consumed drops it. |
+| ReleaseIdle for the held epoch | If the session is idle (no turn running or starting, no turn end being reported, no input being taken or pushed and not yet answered, no background task running or ended and not yet told to the model, in the CLI or only in the worker's notes, no transcript repair, no transcript append unacknowledged), release even with `keepalive_hold` set. End the CLI's input and let it exit by itself (closed after a grace; meanwhile no turn starts and every tool use is denied), confirm its exit, store what it wrote as it exited (within the same grace), flush, ReleaseLease with `REASON_IDLE`. A session busy only for a moment (a turn end being reported, an append in flight) is released once that is over, unless a turn starts first or 30 seconds pass. Otherwise keep it: no answer. A Nudge for pending work queued before the request is consumed drops it. A KEEPALIVE-only Nudge can be handled alongside the request. |
 | ReleaseIdle for another epoch, a session being acquired or released, or one not held | Ignore it. |
 
 **Interrupt is a level keyed to a turn.** `Interrupt` raises the session's
 `interrupt_turn_no` to the running turn's `turn_no`; with no running turn it
 changes nothing. The value is in every Nudge and in every SessionState,
-whatever sections were requested; `SECTION_NONE` returns only those.
+whatever sections were requested, including `SECTION_NONE`.
 A repeated or late hint never interrupts a later turn, and a lost one is
 re-sent after ResumeLeases.
 
@@ -1825,7 +1829,7 @@ next.
 | TakeInputs | inputs | Atomically take pending input; return all taken in this epoch and not yet persisted, at most 32, each text at most 256 KiB. |
 | ReportTurn | turn | STARTED and ENDED return the same assigned turn_no. Rules below. |
 | PatchSessionState | ok | Idempotent upserts/marks. Cwd by (agent_id, device), files by (device, path), CLI tasks by task_id. Empty sha256 forgets a file. Mark returned calls as soon as MCP returns, handed jobs when delivered to the SDK; `persisted` and `awaiting_call_ids` below. |
-| GetSessionState | state | Empty sections = all; otherwise at most five distinct sections (cwds, files, jobs, calls, grants, bgtask stops), or `SECTION_NONE` alone for no data. `read_only`, `deleting` and `interrupt_turn_no` always. `SECTION_JOBS` acknowledges Nudge JOB, `SECTION_BGTASK_STOPS` (`bgtask_stop_ids`) Nudge BGTASK_STOP. Metadata only; use CallQuery for call output. |
+| GetSessionState | state | Empty sections = all; otherwise at most five distinct sections (cwds, files, jobs, calls, grants, bgtask stops), or `SECTION_NONE` alone for only `read_only`, `deleting`, `interrupt_turn_no` and `keepalive_hold`. These four fields are always returned. Every read acknowledges Nudge KEEPALIVE. `SECTION_JOBS` acknowledges Nudge JOB, `SECTION_BGTASK_STOPS` (`bgtask_stop_ids`) Nudge BGTASK_STOP. Metadata only; use CallQuery for call output. |
 | PublishEvents | ok | At most 128 per batch, normally every 100 ms; shared SessionEvent.Kind with json and ephemeral. `batch_seq` per epoch, retry rules as AppendTranscript. |
 | RequestApproval | approval | TOOL: merge pending requests by (session, tool, device, match_key); reply includes approval_id and deduplicated. `match_key` is the SHA-256, in 64 lowercase hex digits, of the bash command verbatim or of the write/edit path; display, reason and tool_use_id do not change it. QUESTION: merge by tool_use_id; a new one supersedes the session's pending question (an `APPROVAL_RESOLVED` `superseded` event each). |
 | ConsumeGrant | grant | Atomically find and consume one matching unexpired grant for `tool_use_id`. Repeating with the same tool_use_id and the same (tool, device, match_key) while that grant would still be unexpired replays `allowed = true` without consuming another; the same tool_use_id with another key gets `allowed = false`. Only allowed=true permits a hook to allow. |
@@ -2497,10 +2501,15 @@ lease; RUNNING means a CLI turn is active; READ_ONLY means the session
 transcript reached a limit; BROKEN means transcript mirroring is incomplete. STARTED increments turn_count;
 ENDED returns to IDLE (or QUEUED when work remains without a lease). Lease
 loss during a turn records INTERRUPTED, emits TURN_INTERRUPTED and returns
-to IDLE/QUEUED. Idle CLI subagents prevent idle release; otherwise release
-after five idle minutes with no pending pushes (subagents may hold at most
-two hours), or at once on a ReleaseIdle when idle (running subagents keep
-the lease then). Either idle release, when the CLI holds nothing to run
+to IDLE/QUEUED. Idle CLI subagents prevent idle release. Otherwise the worker
+releases after the configured idle interval with no pending pushes (subagents
+may hold at most two hours), or at once on a ReleaseIdle when idle (running
+subagents keep the lease then). `keepalive_hold` is set while the keepalive
+switch is on and the cache state is WAITING, SCHEDULED or RUNNING. The hold
+suspends the idle timer while connected. A suspended timer restarts for
+the full interval when the hold clears or the worker disconnects. The
+worker reads the current hold again on successful resume.
+Either idle release, when the CLI holds nothing to run
 (no input pushed and unanswered, no background task or undelivered task
 notice), ends the CLI's input and lets it exit by itself, bounded by a
 grace, so what it writes after its last result (`last-prompt`,

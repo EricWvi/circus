@@ -17,15 +17,116 @@ import (
 func setKeepalive(t *testing.T, f *fixture, id string, enabled bool) {
 	t.Helper()
 	now := ms(f)
+	var before, after store.Session
 	must(t, f.st.Tx(t.Context(), func(ctx context.Context, tx store.Ops) error {
-		sess, err := tx.GetSession(ctx, id, now)
+		var err error
+		before, err = tx.GetSession(ctx, id, now)
 		if err != nil {
 			return err
 		}
-		_, err = f.cfg.KeepaliveTiming.SetKeepalive(ctx, tx, sess, enabled, now)
+		after, err = f.cfg.KeepaliveTiming.SetKeepalive(ctx, tx, before, enabled, now)
 		return err
 	}))
+	sessions.PublishCache(f.bus, f.svc, before, after, now)
 	f.svc.WakeKeepalive()
+}
+
+func TestKeepaliveHoldNudges(t *testing.T) {
+	const reason = pb.WorkerEvent_Nudge_REASON_KEEPALIVE
+	const limit = 10 * time.Second
+	f := newFixture(t, func(cfg *sessions.Config) {
+		cfg.KeepaliveTiming = sessions.KeepaliveTiming{TTL: time.Minute, Window: 20 * time.Second, Timeout: 4 * time.Second, Limit: limit}
+	})
+	c, ev, epoch := held(t, f)
+	acceptInitialInput(t, c, epoch)
+	state := func(want bool) {
+		t.Helper()
+		got := call(t, c, wc.State("s1", epoch, pb.GetSessionState_SECTION_NONE)).GetState().GetState()
+		if got == nil || got.GetKeepaliveHold() != want {
+			t.Fatalf("session state %v, want keepalive hold %t", got, want)
+		}
+	}
+	state(false)
+	setKeepalive(t, f, "s1", true)
+	nudge(t, ev, "s1", reason)
+
+	// The pending hint follows the lease to its new connection until read.
+	c = f.dial(0, "boot-a")
+	ev = f.attach(c, 1)
+	if !call2resume(t, c, "s1", epoch) {
+		t.Fatal("resume")
+	}
+	nudge(t, ev, "s1", reason)
+	state(true)
+	f.settle()
+	c = f.dial(0, "boot-a")
+	ev = f.attach(c, 1)
+	if !call2resume(t, c, "s1", epoch) {
+		t.Fatal("resume after reading state")
+	}
+	f.svc.Wake("s1", pb.WorkerEvent_Nudge_REASON_INPUT)
+	if n := nudge(t, ev, "s1", pb.WorkerEvent_Nudge_REASON_INPUT); hasReason(n, reason) {
+		t.Fatalf("state read did not acknowledge keepalive: %v", n)
+	}
+	call(t, c, wc.TakeInputs("s1", epoch))
+	setKeepalive(t, f, "s1", false)
+	nudge(t, ev, "s1", reason)
+	state(false)
+	setKeepalive(t, f, "s1", true)
+	nudge(t, ev, "s1", reason)
+	state(true)
+
+	// WAITING eventually reaches its limit even without a cache report.
+	f.clk.Advance(limit)
+	f.svc.WakeKeepalive()
+	f.settle()
+	nudge(t, ev, "s1", reason)
+	state(false)
+	if got := f.get("s1"); !got.Keepalive || got.Cache.State != store.CacheStopped {
+		t.Fatalf("expected stopped keepalive with switch on: %+v", got.Cache)
+	}
+	f.input("s1", "restart", store.InputNormal)
+	turn(t, c, "s1", epoch, 2)
+	nudge(t, ev, "s1", reason)
+	state(true)
+
+	ids := []string{"s1"}
+	must(t, sessions.ArchiveWithCacheEvents(t.Context(), f.st, f.bus, f.svc, ids, ms(f), func(ctx context.Context, tx store.Ops) error {
+		return tx.SetSessionsArchived(ctx, f.user.ID, ids, true, ms(f))
+	}))
+	nudge(t, ev, "s1", reason)
+	state(false)
+}
+
+func TestResumeNudgesKeepaliveAfterRestart(t *testing.T) {
+	const reason = pb.WorkerEvent_Nudge_REASON_KEEPALIVE
+	f := newFixture(t)
+	c, ev, epoch := held(t, f)
+	acceptInitialInput(t, c, epoch)
+	setKeepalive(t, f, "s1", true)
+	nudge(t, ev, "s1", reason)
+	if state := call(t, c, wc.State("s1", epoch)).GetState().GetState(); !state.GetKeepaliveHold() {
+		t.Fatalf("expected hold before disabling keepalive: %v", state)
+	}
+	setKeepalive(t, f, "s1", false)
+	nudge(t, ev, "s1", reason)
+
+	// The worker has not read the cleared hold. Restart loses the pending
+	// reasons, so the first resume must raise KEEPALIVE from scratch.
+	f.restart()
+	<-c.Done()
+	c = f.dial(0, "boot-a")
+	ev = f.attach(c, 1)
+	if !call2resume(t, c, "s1", epoch) {
+		t.Fatal("resume after restart refused")
+	}
+	if n := firstNudge(t, ev, "s1"); !hasReason(n, reason) {
+		t.Fatalf("first nudge after restart lacks KEEPALIVE: %v", n)
+	}
+	state := call(t, c, wc.State("s1", epoch)).GetState().GetState()
+	if state == nil || state.GetKeepaliveHold() {
+		t.Fatalf("expected cleared hold after resume: %v", state)
+	}
 }
 
 func nextKeepalive(t *testing.T, ev wc.Events) *pb.WorkerEvent_Keepalive {
@@ -352,7 +453,7 @@ func TestKeepaliveColdAndAutoArchiveEligibility(t *testing.T) {
 		t.Fatalf("keepalive altered auto-archive eligibility: %+v", candidates)
 	}
 	ids := []string{"s1"}
-	must(t, sessions.ArchiveWithCacheEvents(t.Context(), f.st, f.bus, ids, archiveAt, func(ctx context.Context, tx store.Ops) error {
+	must(t, sessions.ArchiveWithCacheEvents(t.Context(), f.st, f.bus, f.svc, ids, archiveAt, func(ctx context.Context, tx store.Ops) error {
 		return tx.AutoArchiveSessions(ctx, f.user.ID, archiveAt, ids)
 	}))
 	after := f.get("s1")

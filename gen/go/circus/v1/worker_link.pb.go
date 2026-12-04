@@ -243,6 +243,8 @@ const (
 	// The user asked to stop background tasks: GetSessionState with
 	// SECTION_BGTASK_STOPS.
 	WorkerEvent_Nudge_REASON_BGTASK_STOP WorkerEvent_Nudge_Reason = 6
+	// SessionState.keepalive_hold changed: GetSessionState.
+	WorkerEvent_Nudge_REASON_KEEPALIVE WorkerEvent_Nudge_Reason = 7
 )
 
 // Enum value maps for WorkerEvent_Nudge_Reason.
@@ -255,6 +257,7 @@ var (
 		4: "REASON_RELEASE",
 		5: "REASON_APPROVAL",
 		6: "REASON_BGTASK_STOP",
+		7: "REASON_KEEPALIVE",
 	}
 	WorkerEvent_Nudge_Reason_value = map[string]int32{
 		"REASON_UNSPECIFIED": 0,
@@ -264,6 +267,7 @@ var (
 		"REASON_RELEASE":     4,
 		"REASON_APPROVAL":    5,
 		"REASON_BGTASK_STOP": 6,
+		"REASON_KEEPALIVE":   7,
 	}
 )
 
@@ -3125,7 +3129,15 @@ type SessionState struct {
 	BgtaskStopIds []string `protobuf:"bytes,8,rep,name=bgtask_stop_ids,json=bgtaskStopIds,proto3" json:"bgtask_stop_ids,omitempty"`
 	// The session is being deleted; the holder interrupts its turn and
 	// releases without waiting for anything else.
-	Deleting      bool `protobuf:"varint,9,opt,name=deleting,proto3" json:"deleting,omitempty"`
+	Deleting bool `protobuf:"varint,9,opt,name=deleting,proto3" json:"deleting,omitempty"`
+	// The session's keepalive is on and not STOPPED (SessionCache): the user
+	// means to come back to it, so the holder keeps its CLI. It does not
+	// release the session for idleness (the idle timer is suspended while
+	// this is set and restarts from the moment it clears), and when it must
+	// free a slot for another session (its max_sessions is full) it picks a
+	// session without keepalive_hold first, one with it only when no other
+	// idle session is left. Nudge KEEPALIVE says it changed.
+	KeepaliveHold bool `protobuf:"varint,10,opt,name=keepalive_hold,json=keepaliveHold,proto3" json:"keepalive_hold,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3219,6 +3231,13 @@ func (x *SessionState) GetBgtaskStopIds() []string {
 func (x *SessionState) GetDeleting() bool {
 	if x != nil {
 		return x.Deleting
+	}
+	return false
+}
+
+func (x *SessionState) GetKeepaliveHold() bool {
+	if x != nil {
+		return x.KeepaliveHold
 	}
 	return false
 }
@@ -5514,7 +5533,10 @@ func (x *WorkerEvent_LeaseRevoked) GetEpoch() uint64 {
 // ReleaseIdle asks the holder of the session's lease at epoch to give it
 // back now if the session is idle, because a session that this lease's
 // provider would run waits as PROVIDER_FULL and a connection of a worker
-// that may run it is live. The control plane sends it only for a lease bound to
+// that may run it is live. Among idle leases it asks one whose session
+// has no keepalive_hold first, and one with it only when no other idle
+// lease of that provider is left (the holder then releases it as any
+// idle session). The control plane sends it only for a lease bound to
 // this connection whose session it finds idle (state IDLE; no input
 // pending or taken; no pending TOOL approval, a pending question not
 // counting; no ended job whose notice is not yet persisted; no
@@ -8339,7 +8361,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\rAutoModeCheck\x12\x1f\n" +
 	"\x1bAUTO_MODE_CHECK_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19AUTO_MODE_CHECK_AVAILABLE\x10\x01\x12\x1f\n" +
-	"\x1bAUTO_MODE_CHECK_UNAVAILABLE\x10\x02J\x04\b\x03\x10\x04R\x0eclaude_version\"\xcc\f\n" +
+	"\x1bAUTO_MODE_CHECK_UNAVAILABLE\x10\x02J\x04\b\x03\x10\x04R\x0eclaude_version\"\xe2\f\n" +
 	"\vWorkerEvent\x124\n" +
 	"\x05offer\x18\x01 \x01(\v2\x1c.circus.v1.WorkerEvent.OfferH\x00R\x05offer\x124\n" +
 	"\x05nudge\x18\x02 \x01(\v2\x1c.circus.v1.WorkerEvent.NudgeH\x00R\x05nudge\x12J\n" +
@@ -8369,12 +8391,12 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\x12\x1d\n" +
 	"\n" +
-	"attempt_id\x18\x03 \x01(\tR\tattemptId\x1a\xb1\x02\n" +
+	"attempt_id\x18\x03 \x01(\tR\tattemptId\x1a\xc7\x02\n" +
 	"\x05Nudge\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12A\n" +
 	"\areasons\x18\x02 \x03(\x0e2#.circus.v1.WorkerEvent.Nudge.ReasonB\x02\x10\x00R\areasons\x12*\n" +
-	"\x11interrupt_turn_no\x18\x03 \x01(\x04R\x0finterruptTurnNo\"\x99\x01\n" +
+	"\x11interrupt_turn_no\x18\x03 \x01(\x04R\x0finterruptTurnNo\"\xaf\x01\n" +
 	"\x06Reason\x12\x16\n" +
 	"\x12REASON_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fREASON_INPUT\x10\x01\x12\x0e\n" +
@@ -8383,7 +8405,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x10REASON_INTERRUPT\x10\x03\x12\x12\n" +
 	"\x0eREASON_RELEASE\x10\x04\x12\x13\n" +
 	"\x0fREASON_APPROVAL\x10\x05\x12\x16\n" +
-	"\x12REASON_BGTASK_STOP\x10\x06\x1aC\n" +
+	"\x12REASON_BGTASK_STOP\x10\x06\x12\x14\n" +
+	"\x10REASON_KEEPALIVE\x10\a\x1aC\n" +
 	"\fLeaseRevoked\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +
@@ -8508,7 +8531,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\rSECTION_CALLS\x10\x04\x12\x12\n" +
 	"\x0eSECTION_GRANTS\x10\x05\x12\x10\n" +
 	"\fSECTION_NONE\x10\x06\x12\x18\n" +
-	"\x14SECTION_BGTASK_STOPS\x10\a\"\xa9\t\n" +
+	"\x14SECTION_BGTASK_STOPS\x10\a\"\xd0\t\n" +
 	"\fSessionState\x124\n" +
 	"\x04cwds\x18\x01 \x03(\v2 .circus.v1.PatchSessionState.CwdR\x04cwds\x12=\n" +
 	"\x05files\x18\x02 \x03(\v2'.circus.v1.PatchSessionState.FileRecordR\x05files\x12/\n" +
@@ -8518,7 +8541,9 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\tread_only\x18\x06 \x01(\bR\breadOnly\x12*\n" +
 	"\x11interrupt_turn_no\x18\a \x01(\x04R\x0finterruptTurnNo\x12&\n" +
 	"\x0fbgtask_stop_ids\x18\b \x03(\tR\rbgtaskStopIds\x12\x1a\n" +
-	"\bdeleting\x18\t \x01(\bR\bdeleting\x1a\xa4\x02\n" +
+	"\bdeleting\x18\t \x01(\bR\bdeleting\x12%\n" +
+	"\x0ekeepalive_hold\x18\n" +
+	" \x01(\bR\rkeepaliveHold\x1a\xa4\x02\n" +
 	"\x03Job\x12#\n" +
 	"\x03key\x18\x01 \x01(\v2\x11.circus.v1.JobKeyR\x03key\x12\x17\n" +
 	"\acall_id\x18\x02 \x01(\tR\x06callId\x12\x1e\n" +

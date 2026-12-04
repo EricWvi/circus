@@ -345,7 +345,10 @@ const maxBgTaskStops = 64
 // buildState reads the selected sections of the fenced session's state.
 // The read-only and deleting flags and the interrupt level come from sess.
 func buildState(ctx context.Context, tx store.Ops, d *devices, f store.Fence, sess store.Session, recs store.RecordSections) (*circusv1.SessionState, error) {
-	st := &circusv1.SessionState{ReadOnly: sess.State == store.SessionReadOnly, Deleting: sess.Deleting, InterruptTurnNo: uint64(max(sess.InterruptTurnNo, 0))}
+	st := &circusv1.SessionState{
+		ReadOnly: sess.State == store.SessionReadOnly, Deleting: sess.Deleting,
+		InterruptTurnNo: uint64(max(sess.InterruptTurnNo, 0)), KeepaliveHold: sess.KeepaliveHold(),
+	}
 	var after *store.RecordsCursor
 	for recs != 0 {
 		page, err := tx.GetSessionRecords(ctx, f, store.RecordsRequest{Sections: recs, MaxBytes: store.MaxTranscriptPageBytes, After: after})

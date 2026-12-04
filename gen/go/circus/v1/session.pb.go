@@ -1234,8 +1234,10 @@ func (x *Session) GetCache() *SessionCache {
 // when no worker can run the session's provider; a real turn starts it
 // again (and a new limit), as does switching it off and on. A keepalive is
 // not activity: it does not mark the session unread, does not change
-// last_activity_at_unix_ms, idle release, auto-archive or cold storage,
-// and adds nothing to the conversation.
+// last_activity_at_unix_ms, auto-archive or cold storage, and adds nothing
+// to the conversation. While keepalive is on and not STOPPED, the session's
+// CLI is not released for idleness (its worker keeps it; capacity pressure
+// frees sessions without keepalive first).
 type SessionCache struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// When the cached prefix expires: the start of the main thread's last

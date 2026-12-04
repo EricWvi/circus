@@ -91,16 +91,24 @@ func TestBgTaskStopReason(t *testing.T) {
 	nudge(t, ev4, "s1", reasonBgtaskStop)
 }
 
-// TestNudgeCarriesEveryReason: with all six reasons pending, one Nudge
-// carries them all.
+// TestNudgeCarriesEveryReason: all pending reasons reach the holder even
+// when they exceed the per-frame cap.
 func TestNudgeCarriesEveryReason(t *testing.T) {
 	f := newFixture(t)
 	_, ev, _ := held(t, f)
 	all := []circusv1.WorkerEvent_Nudge_Reason{circusv1.WorkerEvent_Nudge_REASON_INPUT, circusv1.WorkerEvent_Nudge_REASON_JOB,
-		circusv1.WorkerEvent_Nudge_REASON_INTERRUPT, circusv1.WorkerEvent_Nudge_REASON_APPROVAL, circusv1.WorkerEvent_Nudge_REASON_RELEASE, reasonBgtaskStop}
+		circusv1.WorkerEvent_Nudge_REASON_INTERRUPT, circusv1.WorkerEvent_Nudge_REASON_APPROVAL, circusv1.WorkerEvent_Nudge_REASON_RELEASE,
+		reasonBgtaskStop, circusv1.WorkerEvent_Nudge_REASON_KEEPALIVE}
 	f.svc.Wake("s1", all...)
-	if n := nudge(t, ev, "s1", all...); len(n.GetReasons()) != 6 {
-		t.Fatalf("nudge %v", n)
+	seen := make(map[circusv1.WorkerEvent_Nudge_Reason]bool)
+	for len(seen) < len(all) {
+		n := firstNudge(t, ev, "s1")
+		for _, reason := range n.GetReasons() {
+			if !slices.Contains(all, reason) {
+				t.Fatalf("unexpected nudge reason: %v", reason)
+			}
+			seen[reason] = true
+		}
 	}
 }
 

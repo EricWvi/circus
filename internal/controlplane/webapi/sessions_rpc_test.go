@@ -396,6 +396,36 @@ func TestInterruptAndDelete(t *testing.T) {
 	}
 }
 
+func TestKeepaliveHoldDeletion(t *testing.T) {
+	for _, scope := range []string{"session", "project"} {
+		t.Run(scope, func(t *testing.T) {
+			h, owner := newHarness(t)
+			ctx := t.Context()
+			project, sess := sessionSetup(t, h, owner)
+			id := sess.GetSessionId()
+			h.lease(t, id)
+			_, err := owner.sessions.UpdateSession(ctx, connect.NewRequest(&circusv1.UpdateSessionRequest{SessionId: id, Keepalive: proto.Bool(true)}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantCalls(t, "enable keepalive", h.waker.take(), id+":KEEPALIVE")
+			if scope == "session" {
+				_, err = owner.sessions.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: id}))
+			} else {
+				_, err = owner.projects.DeleteProject(ctx, connect.NewRequest(&circusv1.DeleteProjectRequest{ProjectId: project.GetProjectId()}))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantCalls(t, "delete with keepalive held", h.waker.take(), id+":RELEASE,KEEPALIVE")
+			deleted, err := h.st.GetSessionIncludingDeleting(ctx, id, h.clock.Load())
+			if err != nil || !deleted.Deleting || deleted.KeepaliveHold() {
+				t.Fatalf("expected deleting session with hold cleared: %+v, %v", deleted, err)
+			}
+		})
+	}
+}
+
 // TestStopBackgroundTask: a stop request needs a recorded, running task of
 // the user's own session, is idempotent and nudges the holder each time.
 func TestStopBackgroundTask(t *testing.T) {

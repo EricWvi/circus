@@ -1475,7 +1475,7 @@ func (o *ops) listIdleLeases(ctx context.Context, column, id string, now int64, 
 		cursor, args = " AND (s.last_activity_at, l.session_id) > (?4, ?5)", append(args, after.LastActivityAt, after.ID)
 	}
 	rows, err := o.q.QueryContext(ctx, `SELECT l.session_id, l.epoch, l.holder_worker_id, l.holder_boot_id, l.holder_conn_id,
-		l.acquired_at, l.expires_at, l.provider_id, s.last_activity_at
+		l.acquired_at, l.expires_at, l.provider_id, s.last_activity_at, (s.keepalive AND s.keepalive_state <> 'stopped')
 		FROM session_leases l JOIN sessions s ON s.session_id = l.session_id
 		WHERE `+column+` = ?1 AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?2 AND l.keepalive_only = 0 AND s.state = 'idle'
 		AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id = l.session_id
@@ -1494,7 +1494,7 @@ func (o *ops) listIdleLeases(ctx context.Context, column, id string, now int64, 
 	return collect(rows, func(sc scanner) (store.IdleLease, error) {
 		var x store.IdleLease
 		err := sc.Scan(&x.SessionID, &x.Epoch, nullStr{&x.WorkerID}, nullStr{&x.BootID}, nullStr{&x.ConnID},
-			nullInt{&x.AcquiredAt}, nullInt{&x.ExpiresAt}, nullStr{&x.ProviderID}, &x.LastActivityAt)
+			nullInt{&x.AcquiredAt}, nullInt{&x.ExpiresAt}, nullStr{&x.ProviderID}, &x.LastActivityAt, &x.KeepaliveHold)
 		return x, mapErr(err)
 	})
 }

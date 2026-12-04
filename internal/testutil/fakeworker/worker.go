@@ -395,6 +395,21 @@ func (w *worker) setLink(l *connection) {
 	w.link = l
 	if l == nil {
 		clear(w.offers)
+		now := w.opts.Clock.Now()
+		for _, s := range w.sessions {
+			if s.pending.disconnectedAt.IsZero() {
+				s.pending.disconnectedAt = now
+			}
+			s.pending.release = false
+			s.signal()
+		}
+	} else {
+		for _, s := range w.sessions {
+			if s.epoch != 0 && s.ctx.Err() == nil {
+				s.pending.keepaliveChanged = true
+				s.signal()
+			}
+		}
 	}
 	close(w.changed)
 	w.changed = make(chan struct{})
@@ -507,6 +522,8 @@ func (w *worker) hint(l *connection, event *pb.WorkerEvent) {
 		if offer.GetKeepalive() || w.hasSessionSlot() {
 			w.startSession(id, offer.GetKeepalive())
 		} else if offer != nil {
+			// An Offer waits for capacity. Only ReleaseIdle requests
+			// the eviction of another idle session.
 			w.offers[id] = true
 		}
 		return
@@ -529,6 +546,8 @@ func (w *worker) hint(l *connection, event *pb.WorkerEvent) {
 			s.pending.releaseRequired = true
 		case pb.WorkerEvent_Nudge_REASON_BGTASK_STOP:
 			s.pending.bgtaskStop = true
+		case pb.WorkerEvent_Nudge_REASON_KEEPALIVE:
+			s.pending.keepaliveChanged = true
 		}
 	}
 	s.signal()
@@ -618,10 +637,28 @@ func (s *session) request(req *pb.SessionRequest) (*pb.SessionReply, error) {
 }
 
 func (s *session) requestWith(ctx context.Context, req *pb.SessionRequest) (*pb.SessionReply, error) {
+	return s.requestOn(ctx, req, nil)
+}
+
+// requestOn with a binding keeps the operation on that connection.
+func (s *session) requestOn(ctx context.Context, req *pb.SessionRequest, binding *connection) (*pb.SessionReply, error) {
 	for {
-		l, err := s.w.connection(ctx)
-		if err != nil {
-			return nil, err
+		l := binding
+		if l == nil {
+			var err error
+			l, err = s.w.connection(ctx)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			if !s.isCurrent(l) {
+				return nil, errLink
+			}
+			select {
+			case <-l.c.Done():
+				return nil, errLink
+			default:
+			}
 		}
 		attempt, cancel := context.WithTimeout(ctx, opTimeout)
 		r, err := sessionOp(attempt, l, req)
@@ -655,6 +692,9 @@ func (s *session) requestWith(ctx context.Context, req *pb.SessionRequest) (*pb.
 			continue
 		}
 		if err := replyError(r); !rejected(err, pb.SessionReply_Rejected_CODE_STORE_UNAVAILABLE) {
+			if state := r.GetState().GetState(); state != nil {
+				s.observeKeepaliveHold(state)
+			}
 			return r, err
 		}
 		if !s.w.sleep(ctx, retryDelay) {

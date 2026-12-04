@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { MessageInitShape } from "@bufbuild/protobuf";
 import { create } from "@bufbuild/protobuf";
 import {
-  ReleaseLease_Reason, ReportTurn_Phase, SessionReply_Inputs_Input_Kind as InputKind, SessionReply_LaunchEnvSchema,
+  GetSessionState_Section, ReleaseLease_Reason, ReportTurn_Phase, SessionReply_Inputs_Input_Kind as InputKind, SessionReply_LaunchEnvSchema,
   SessionReply_Rejected_Code as Code,
   WorkerEvent_Nudge_Reason as Reason,
 } from "@circus/proto/circus/v1/worker_link_pb";
@@ -70,6 +70,13 @@ function launches(h: Harness, replies: LaunchInit[]): number[] {
 }
 
 describe("launch plan", () => {
+  test("resolves a relative Claude config directory against the session working directory", () => {
+    const plan = launchPlan(create(SessionReply_LaunchEnvSchema, provider("provider-key")), {
+      ...inherited, CLAUDE_CONFIG_DIR: "../user-config",
+    }, "/sessions/project");
+    expect(plan.env.CLAUDE_CONFIG_DIR).toBe("/sessions/user-config");
+  });
+
   test("a provider's variables replace every inherited credential and endpoint variable", () => {
     const plan = launchPlan(create(SessionReply_LaunchEnvSchema, provider("provider-key", [{ name: "MY_FLAG", value: "on" }])), inherited);
     expect(plan.env).toEqual({
@@ -396,7 +403,7 @@ describe("launch environment", () => {
     let repairing = false;
     let launchesDuringRepair = 0;
     h.link.interceptors.push(async (call) => {
-      if (call.op.case === "getState") {
+      if (call.op.case === "getState" && call.op.value.sections.includes(GetSessionState_Section.GRANTS)) {
         stateAsked++;
         await stateHeld.promise;
       }

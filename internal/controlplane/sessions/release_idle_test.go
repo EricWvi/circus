@@ -253,6 +253,55 @@ func TestReleaseIdleAsManyAsNeeded(t *testing.T) {
 	}
 }
 
+func TestReleaseIdleTriesUnaskedHoldBeforeRetry(t *testing.T) {
+	box := newBox(t, testKey)
+	f := newFixture(t, withSecrets(box))
+	sessions.DisableUpkeep(f.svc)
+	f.provider(box, "prov", 2, 0)
+	c := f.dial(0, "b0")
+	ev := f.attach(c, 8)
+
+	held := f.heldIdle(c, ev, "held")
+	setKeepalive(t, f, "held", true)
+	nudge(t, ev, "held", circusv1.WorkerEvent_Nudge_REASON_KEEPALIVE)
+	call(t, c, wc.State("held", held, circusv1.GetSessionState_SECTION_NONE))
+	f.clk.Advance(time.Second)
+	plain := f.heldIdle(c, ev, "plain")
+	advance := func(d time.Duration) {
+		f.clk.Advance(d)
+		sessions.Extend(f.svc, t.Context())
+	}
+
+	// At 30 s the provider is full. The plain lease looks idle to the
+	// store, but its worker ignores the request while it has local work.
+	advance(29 * time.Second)
+	f.session("waiter", -1)
+	f.input("waiter", "1", store.InputNormal)
+	f.waitReason("waiter", circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL)
+	if r := f.releaseIdle(c, ev); r.GetSessionId() != "plain" || r.GetEpoch() != plain {
+		t.Fatalf("release request at 30 s = %v, want plain", r)
+	}
+
+	// At 60 s the first request has timed out. The held lease is idle
+	// on the worker as well, so it can make room for the waiter.
+	advance(sessions.ReleaseIdleTimeout)
+	sessions.Fallback(f.svc, t.Context())
+	if r := f.releaseIdle(c, ev); r.GetSessionId() != "held" || r.GetEpoch() != held {
+		t.Fatalf("release request at 60 s = %v, want held", r)
+	}
+	wantOk(t, call(t, c, wc.Release("held", held, circusv1.ReleaseLease_REASON_IDLE)), false)
+	offerTo(t, ev, "waiter")
+	acquire(t, c, "waiter")
+
+	// At 90 s the waiter has its slot and the plain lease is still held.
+	advance(sessions.ReleaseIdleTimeout)
+	sessions.Fallback(f.svc, t.Context())
+	f.noReleaseIdle(c, ev)
+	if l := f.lease("plain"); !l.Live(ms(f)) || uint64(l.Epoch) != plain {
+		t.Fatalf("plain lease at 90 s = %+v", l)
+	}
+}
+
 // TestReleaseIdleNotForOtherProviders: leases of other providers are
 // never asked back.
 func TestReleaseIdleNotForOtherProviders(t *testing.T) {

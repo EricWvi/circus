@@ -26,7 +26,8 @@ function tier(value: unknown): CacheTtl {
 export class CacheReporter {
   #lastMessageAt = 0;
   #providerId = "";
-  #knownTtl = CacheTtl.CACHE_TTL_UNSPECIFIED;
+  #requestedTtl = CacheTtl.CACHE_TTL_UNSPECIFIED;
+  #writtenTtl?: CacheTtl;
   #sample?: Sample;
   #prefixStable = false;
   #firstBlockSeen = false;
@@ -37,15 +38,15 @@ export class CacheReporter {
 
   constructor(
     readonly send: (report: ReportCache) => Promise<void>,
-    knownTtl = CacheTtl.CACHE_TTL_UNSPECIFIED,
-    readonly rememberTtl?: (ttl: CacheTtl) => void,
+    writtenTtl?: CacheTtl,
+    readonly rememberWrittenTtl?: (ttl: CacheTtl) => void,
   ) {
-    this.#knownTtl = knownTtl;
+    this.#writtenTtl = writtenTtl;
   }
 
   launch(providerId: string, ttl: string | undefined, resumed: boolean): void {
     this.#providerId = providerId;
-    if (this.#knownTtl === CacheTtl.CACHE_TTL_UNSPECIFIED) this.#remember(tier(ttl));
+    if (this.#requestedTtl === CacheTtl.CACHE_TTL_UNSPECIFIED) this.#requestedTtl = tier(ttl);
     this.#lastMessageAt = performance.now();
     this.#prefixStable ||= resumed;
   }
@@ -66,9 +67,18 @@ export class CacheReporter {
       }
       const tokens = [usage.input_tokens, usage.cache_read_input_tokens ?? 0, usage.cache_creation_input_tokens ?? 0];
       if (!tokens.every((count) => Number.isSafeInteger(count) && count >= 0)) return;
+      if (tokens[2] > 0) {
+        let writtenTtl: CacheTtl | undefined;
+        if ((usage.cache_creation?.ephemeral_1h_input_tokens ?? 0) > 0) writtenTtl = CacheTtl.CACHE_TTL_1H;
+        else if ((usage.cache_creation?.ephemeral_5m_input_tokens ?? 0) > 0) writtenTtl = CacheTtl.CACHE_TTL_5M;
+        if (writtenTtl !== undefined && writtenTtl !== this.#writtenTtl) {
+          this.#writtenTtl = writtenTtl;
+          this.rememberWrittenTtl?.(writtenTtl);
+        }
+      }
       this.#sample = {
         id: event.message.id, started: previous, contextTokens: tokens.reduce((sum, count) => sum + BigInt(count), 0n),
-        providerId: this.#providerId, model: requestedModel, ttl: this.#knownTtl,
+        providerId: this.#providerId, model: requestedModel, ttl: this.#writtenTtl ?? this.#requestedTtl,
       };
       this.#schedule();
     } else if (event.type === "content_block_start" && event.index === 0 && !this.#firstBlockSeen && this.#sample) {
@@ -81,6 +91,7 @@ export class CacheReporter {
   }
 
   transcript(entries: SessionStoreEntry[], loaded = false): void {
+    if (this.#writtenTtl !== undefined) return;
     const sample = this.#sample;
     if (!sample && !loaded) return;
     for (let i = entries.length - 1; i >= 0; i--) {
@@ -90,19 +101,13 @@ export class CacheReporter {
       if (type !== "assistant" || isSidechain || (!loaded && message?.id !== sample?.id)) continue;
       const ttl = tier(promptCacheRequested);
       if (ttl === CacheTtl.CACHE_TTL_UNSPECIFIED) continue;
-      this.#remember(ttl);
+      this.#requestedTtl = ttl;
       if (!loaded && sample && ttl !== sample.ttl) {
         sample.ttl = ttl;
         this.#schedule();
       }
       return;
     }
-  }
-
-  #remember(ttl: CacheTtl): void {
-    if (ttl === CacheTtl.CACHE_TTL_UNSPECIFIED || ttl === this.#knownTtl) return;
-    this.#knownTtl = ttl;
-    this.rememberTtl?.(ttl);
   }
 
   /** Reports the latest sample even if the previous report was within 10 s. */

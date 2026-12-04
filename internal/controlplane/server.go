@@ -392,7 +392,7 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 		return nil, errors.Join(err, s.Shutdown(cleanup))
 	}
 	s.webAuth.Register(s.mux)
-	s.cold.SetArchiveCacheEvents(s.bus, s.sessions.WakeKeepalive)
+	s.cold.SetArchiveCacheEvents(s.bus, s.sessions, s.sessions.WakeKeepalive)
 	// The bus and the session service (the scheduler) were built with the
 	// call plane; the worker link and SessionService share them. Watch
 	// streams end when the listener has closed, so in-flight requests can

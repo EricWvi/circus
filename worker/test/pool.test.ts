@@ -14,6 +14,7 @@ import { FakeProcesses, captureLogger, waitFor } from "./runner/harness.js";
 class StubRunner implements Runner {
   ending = false;
   releasing = false;
+  holdRefreshes = 0;
   nudges: Array<[Reason[], bigint]> = [];
   lost?: string;
   released = false;
@@ -22,6 +23,7 @@ class StubRunner implements Runner {
   constructor(readonly lease: SessionReply_Lease, readonly sessionId: string) {}
   get epoch() { return this.lease.epoch; }
   start() { return this.#end.promise; }
+  linkResumed() { this.holdRefreshes++; }
   nudge(reasons: Reason[], level: bigint) { this.nudges.push([reasons, level]); }
   releaseRequests = 0;
   releaseIdle() { this.releaseRequests++; return true; }
@@ -127,6 +129,21 @@ describe("SessionPool", () => {
     expect(runners[2].sessionId).toBe("c");
     expect(link.held.has("a")).toBe(false);
     expect(processes.cleaned).toEqual(["a"]);
+  });
+
+  test("a full worker waits for ReleaseIdle before freeing a slot", async () => {
+    const { runners, hint, offer, acquires } = setup(1);
+    offer("idle");
+    await waitFor(() => runners.length === 1, "idle runner");
+    const [idle] = runners;
+    offer("waiting");
+    expect(idle.releaseRequests).toBe(0);
+    expect(acquires()).toHaveLength(1);
+    hint({ case: "releaseIdle", value: { sessionId: "idle", epoch: idle.epoch } });
+    expect(idle.releaseRequests).toBe(1);
+    idle.end("released");
+    await waitFor(() => runners.length === 2, "waiting runner");
+    expect(runners[1].sessionId).toBe("waiting");
   });
 
   test("a refused acquisition holds nothing", async () => {
@@ -265,6 +282,7 @@ describe("SessionPool", () => {
     expect(runners[1].released).toBe(true);
     expect(runners[2].lost).toBeUndefined();
     expect(runners[2].released).toBe(false);
+    expect(runners.map((runner) => runner.holdRefreshes)).toEqual([0, 0, 1]);
     void create(ResumeLeases_HeldSchema);
   });
 

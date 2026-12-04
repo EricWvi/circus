@@ -13,6 +13,7 @@ import (
 	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/testutil/wait"
+	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
 )
 
 func releaseIdleEvent(epoch uint64) *pb.WorkerEvent {
@@ -109,6 +110,103 @@ func TestReleaseIdleRequests(t *testing.T) {
 	defer f.mu.Unlock()
 	if f.releases[0] != pb.ReleaseLease_REASON_IDLE {
 		t.Fatalf("released with %v", f.releases[0])
+	}
+}
+
+func TestReleaseIdleSurvivesKeepaliveNudge(t *testing.T) {
+	l := &connection{}
+	s := &session{epoch: 1, wake: make(chan struct{}, 1)}
+	w := &worker{ctx: t.Context(), opts: Options{MaxSessions: 1}, link: l,
+		sessions: map[string]*session{linkSessionID: s}, offers: make(map[string]bool)}
+
+	// A full worker queues the Offer and waits for the control plane to
+	// ask for an idle lease.
+	w.hint(l, &pb.WorkerEvent{Event: &pb.WorkerEvent_Offer_{Offer: &pb.WorkerEvent_Offer{SessionId: "waiter"}}})
+	if !w.offers["waiter"] || s.pending.release {
+		t.Fatalf("Offer should queue without releasing the held lease: offers %v, hints %+v", w.offers, s.pending)
+	}
+	w.hint(l, releaseIdleEvent(1))
+	w.hint(l, &pb.WorkerEvent{Event: &pb.WorkerEvent_Nudge_{Nudge: &pb.WorkerEvent_Nudge{
+		SessionId: linkSessionID, Reasons: []pb.WorkerEvent_Nudge_Reason{pb.WorkerEvent_Nudge_REASON_KEEPALIVE},
+	}}})
+	if !s.pending.release || !s.pending.keepaliveChanged {
+		t.Fatalf("expected both ReleaseIdle and KEEPALIVE pending: %+v", s.pending)
+	}
+}
+
+// idleClock reports when the session starts checking idleness and when it
+// sets a deadline. The fake clock controls when the deadline expires.
+type idleClock struct {
+	*clock.Fake
+	checked chan struct{}
+	armed   chan time.Time
+}
+
+func (c idleClock) Now() time.Time {
+	select {
+	case c.checked <- struct{}{}:
+	default:
+	}
+	return c.Fake.Now()
+}
+
+func (c idleClock) Until(at time.Time) <-chan time.Time {
+	alarm := c.Fake.Until(at)
+	c.armed <- at
+	return alarm
+}
+
+func TestKeepaliveIdleClockDuringDisconnect(t *testing.T) {
+	const idle = time.Minute
+	clk := idleClock{Fake: clock.New(), checked: make(chan struct{}, 1), armed: make(chan time.Time, 8)}
+	f := &fakeLink{}
+	server := httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(server.Close)
+	ctx, cancel := context.WithCancel(t.Context())
+	c, err := wc.Dial(ctx, wc.Options{URL: server.URL, PrincipalID: linkWorkerID, Token: "token"})
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	l := &connection{c: c, ops: make(chan struct{}, 1)}
+	w := &worker{ctx: ctx, opts: Options{Clock: clk, IdleRelease: idle}, link: l, changed: make(chan struct{}),
+		log: slog.New(slog.DiscardHandler), sessions: make(map[string]*session)}
+	s := &session{w: w, id: linkSessionID, epoch: 1, ctx: ctx, keepaliveHold: true, wake: make(chan struct{}, 1)}
+	w.sessions[s.id] = s
+	done := make(chan struct{})
+	var serveErr error
+	go func() {
+		serveErr = s.serve(&pb.SessionReply_Lease{})
+		close(done)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		// The actor returns from serve when it closes the local CLI. Its
+		// caller can report the release only once the link returns.
+		wait.Recv(t, done)
+		if serveErr != nil && !errors.Is(serveErr, context.Canceled) {
+			t.Error(serveErr)
+		}
+	})
+	wait.Recv(t, clk.checked)
+	clk.Advance(2 * idle)
+	disconnectedAt := clk.Fake.Now()
+	if !w.disrupt(l, blip) {
+		t.Fatal("disconnect failed")
+	}
+	if got, want := wait.Recv(t, clk.armed), disconnectedAt.Add(idle); !got.Equal(want) {
+		t.Fatalf("idle deadline = %v, want %v", got, want)
+	}
+	select {
+	case <-done:
+		t.Fatalf("idle session exited before the disconnected deadline: %v", serveErr)
+	default:
+	}
+	clk.Advance(idle)
+	wait.Recv(t, done)
+	if serveErr != nil {
+		t.Fatal(serveErr)
 	}
 }
 

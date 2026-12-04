@@ -76,10 +76,10 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
     link, maxSessions: config.maxSessions, log, processes,
     runner: {
       query, libraryLink: link, idleMs: config.idleMs, agentExecutable: (kind) => agents.executable(kind),
-      keepalives: new Keepalives(dir, query, (attemptDir, options) => {
+      keepalives: new Keepalives(dir, query, (attemptDir, options, resume) => {
         if (!guard) throw new Error("keepalive requires circus internal exec-guard");
-        return spawnKeepalive(attemptDir, options, guard);
-      }),
+        return spawnKeepalive(attemptDir, options, resume, guard);
+      }, undefined, log),
     },
     agentsWanted: (wanted) => agents.want(wanted),
     updateMachine: (update) => {

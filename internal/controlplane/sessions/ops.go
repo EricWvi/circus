@@ -368,7 +368,8 @@ func (c *Conn) Unwatched(rid uint64) {
 
 // delivered runs once the Lease reply of epoch is with the link: the reasons
 // the reply carried as of generation g (JOB in state.jobs, INTERRUPT in the
-// interrupt level, RELEASE in read_only or deleting) are cleared, INPUT and APPROVAL stay
+// interrupt level, RELEASE in read_only or deleting, KEEPALIVE in
+// keepalive_hold) are cleared, INPUT and APPROVAL stay
 // until TakeInputs, whatever is still pending is nudged (after the reply),
 // and the lease is extended from now on.
 func (s *Service) delivered(id string, tok, g uint64) {
@@ -384,7 +385,7 @@ func (s *Service) delivered(id string, tok, g uint64) {
 		s.unlock()
 		return
 	}
-	for _, v := range []reasonSet{reasonJob, reasonInterrupt, reasonRelease} {
+	for _, v := range []reasonSet{reasonJob, reasonInterrupt, reasonRelease, reasonKeepalive} {
 		if e.reasons&v != 0 && e.gen[bit(v)] <= g {
 			e.reasons &^= v
 		}
@@ -794,7 +795,7 @@ func (c *Conn) report(ctx context.Context, f store.Fence, r *circusv1.ReportTurn
 	if rep.Session.LastEventSeq > before.LastEventSeq {
 		c.s.cfg.Bus.Durable(f.SessionID, uint64(rep.Session.LastEventSeq))
 	}
-	PublishCache(c.s.cfg.Bus, before, rep.Session, f.Now)
+	PublishCache(c.s.cfg.Bus, c.s, before, rep.Session, f.Now)
 	if rep.Session.Keepalive {
 		c.s.WakeKeepalive()
 	}
@@ -908,6 +909,7 @@ func (c *Conn) getState(ctx context.Context, f store.Fence, r *circusv1.GetSessi
 		return c.failed(ctx, f, "state", err)
 	}
 	c.s.updateInterrupt(f.SessionID, f.Epoch, level)
+	c.s.clearReasons(f.SessionID, f.Epoch, reasonKeepalive, g)
 	if recs&store.RecordJobs != 0 {
 		c.s.clearReasons(f.SessionID, f.Epoch, reasonJob, g)
 	}
@@ -1276,7 +1278,7 @@ func (c *Conn) resume(ctx context.Context, r *circusv1.ResumeLeases, sum *resume
 				// acquired before a restart): hints sent before may be
 				// lost, so ask the holder to look, and to interrupt an
 				// open turn at or below the interrupt level.
-				s.addReasons(e, reasonInput|reasonJob)
+				s.addReasons(e, reasonInput|reasonJob|reasonKeepalive)
 				if sess.State == store.SessionRunning && sess.InterruptTurnNo > 0 && sess.InterruptTurnNo >= sess.TurnCount {
 					s.addReasons(e, reasonInterrupt)
 				}

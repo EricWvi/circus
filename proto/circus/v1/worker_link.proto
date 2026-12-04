@@ -411,6 +411,8 @@ message WorkerEvent {
       // The user asked to stop background tasks: GetSessionState with
       // SECTION_BGTASK_STOPS.
       REASON_BGTASK_STOP = 6;
+      // SessionState.keepalive_hold changed: GetSessionState.
+      REASON_KEEPALIVE = 7;
     }
   }
   message LeaseRevoked {
@@ -420,7 +422,10 @@ message WorkerEvent {
   // ReleaseIdle asks the holder of the session's lease at epoch to give it
   // back now if the session is idle, because a session that this lease's
   // provider would run waits as PROVIDER_FULL and a connection of a worker
-  // that may run it is live. The control plane sends it only for a lease bound to
+  // that may run it is live. Among idle leases it asks one whose session
+  // has no keepalive_hold first, and one with it only when no other idle
+  // lease of that provider is left (the holder then releases it as any
+  // idle session). The control plane sends it only for a lease bound to
   // this connection whose session it finds idle (state IDLE; no input
   // pending or taken; no pending TOOL approval, a pending question not
   // counting; no ended job whose notice is not yet persisted; no
@@ -800,6 +805,14 @@ message SessionState {
   // The session is being deleted; the holder interrupts its turn and
   // releases without waiting for anything else.
   bool deleting = 9;
+  // The session's keepalive is on and not STOPPED (SessionCache): the user
+  // means to come back to it, so the holder keeps its CLI. It does not
+  // release the session for idleness (the idle timer is suspended while
+  // this is set and restarts from the moment it clears), and when it must
+  // free a slot for another session (its max_sessions is full) it picks a
+  // session without keepalive_hold first, one with it only when no other
+  // idle session is left. Nudge KEEPALIVE says it changed.
+  bool keepalive_hold = 10;
   message Job {
     JobKey key = 1;
     // At most 128 bytes each: call_id, tool_use_id and device.

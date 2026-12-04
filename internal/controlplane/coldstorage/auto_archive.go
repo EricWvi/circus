@@ -67,7 +67,7 @@ func (m *Manager) archiveSessions(ctx context.Context, userID string, now int64,
 	if m.archiveBus == nil {
 		return archive(ctx, m.st)
 	}
-	err := sessions.ArchiveWithCacheEvents(ctx, m.st, m.archiveBus, ids, now, archive)
+	err := sessions.ArchiveWithCacheEvents(ctx, m.st, m.archiveBus, m.archiveWaker, ids, now, archive)
 	if err == nil && m.wakeKeepalive != nil {
 		m.wakeKeepalive()
 	}

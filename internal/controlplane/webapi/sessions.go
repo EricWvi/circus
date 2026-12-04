@@ -748,7 +748,7 @@ func (s *Service) SetSessionsArchived(ctx context.Context, req *connect.Request[
 	archive := func(ctx context.Context, tx store.Ops) error {
 		return tx.SetSessionsArchived(ctx, u.ID, ids, req.Msg.GetArchived(), at)
 	}
-	err = sessions.ArchiveWithCacheEvents(ctx, s.st, s.bus, ids, at, archive)
+	err = sessions.ArchiveWithCacheEvents(ctx, s.st, s.bus, s.waker, ids, at, archive)
 	if err != nil {
 		return nil, s.sessionError(ctx, "set sessions archived", err)
 	}
@@ -843,7 +843,7 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 	if err != nil {
 		return nil, s.sessionError(ctx, "update session", err)
 	}
-	sessions.PublishCache(s.bus, before, after, now)
+	sessions.PublishCache(s.bus, s.waker, before, after, now)
 	if m.Keepalive != nil && s.wakeKeepalive != nil {
 		s.wakeKeepalive()
 	}
@@ -1128,6 +1128,7 @@ func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circus
 		return nil, s.sessionError(ctx, "delete session", err)
 	}
 	discard := req.Msg.GetDiscardLedgerChanges()
+	var held bool
 	mark := func(ctx context.Context) error {
 		return s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 			now := s.now().UnixMilli()
@@ -1136,6 +1137,11 @@ func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circus
 					return err
 				}
 			}
+			before, err := tx.GetSession(ctx, id, now)
+			if err != nil {
+				return err
+			}
+			held = before.KeepaliveHold()
 			return tx.MarkSessionDeleting(ctx, id, now)
 		})
 	}
@@ -1154,14 +1160,18 @@ func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circus
 	case err != nil:
 		return nil, s.sessionError(ctx, "delete session", err)
 	}
-	s.sessionDeleting(id)
+	s.sessionDeleting(id, held)
 	s.logger.LogAttrs(ctx, slog.LevelInfo, "session marked deleting", slog.String("session_id", id))
 	return connect.NewResponse(&circusv1.DeleteSessionResponse{}), nil
 }
 
-func (s *Service) sessionDeleting(id string) {
+func (s *Service) sessionDeleting(id string, held bool) {
 	s.bus.Deleted(id)
-	s.waker.Wake(id, circusv1.WorkerEvent_Nudge_REASON_RELEASE)
+	reasons := []circusv1.WorkerEvent_Nudge_Reason{circusv1.WorkerEvent_Nudge_REASON_RELEASE}
+	if held {
+		reasons = append(reasons, circusv1.WorkerEvent_Nudge_REASON_KEEPALIVE)
+	}
+	s.waker.Wake(id, reasons...)
 	if s.wakeKeepalive != nil {
 		s.wakeKeepalive()
 	}

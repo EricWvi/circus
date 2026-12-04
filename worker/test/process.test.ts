@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { lstatSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, existsSync, chmodSync } from "node:fs";
+import { lstatSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -314,6 +314,74 @@ describe.skipIf(!linux)("CLI processes", () => {
     writeFileSync(join(dir, ".credentials.json"), "{}");
     return dir;
   };
+
+  test("the main resume directory links user entries without copying their contents", async () => {
+    const base = mkdtempSync(join(tmpdir(), "circus-resume-config-"));
+    const source = join(base, "config");
+    const resume = resumeDir();
+    const processes = new CliProcesses(base, undefined, captureLogger());
+    const entries = ["agents", "skills", "commands", "plugins", "output-styles", "rules", "hooks"];
+    try {
+      for (const name of entries) mkdirSync(join(source, name, "nested"), { recursive: true });
+      mkdirSync(join(source, "projects", "project", "memory"), { recursive: true });
+      mkdirSync(join(resume, "projects", "project"), { recursive: true });
+      writeFileSync(join(resume, "projects", "project", "session.jsonl"), "SDK transcript");
+      writeFileSync(join(source, "projects", "project", "session.jsonl"), "local transcript");
+      writeFileSync(join(source, "CLAUDE.md"), "Keep replies brief.");
+      writeFileSync(join(source, "skills", "nested", "SKILL.md"), "User skill.");
+      writeFileSync(join(source, "unrelated.json"), "{}");
+      const env = { ...process.env, CLAUDE_CONFIG_DIR: source };
+      const script = "const fs = require('node:fs'); const config = process.env.CLAUDE_CONFIG_DIR; " +
+        "console.log(fs.readFileSync(config + '/skills/nested/SKILL.md', 'utf8'));";
+      const child = processes.spawner("resumed", env)({
+        command: process.execPath, args: ["-e", script], env: { ...env, CLAUDE_CONFIG_DIR: resume },
+        signal: new AbortController().signal,
+      });
+      for (const name of ["CLAUDE.md", "unrelated.json", ...entries]) {
+        expect(existsSync(join(resume, name))).toBe(true);
+        expect(readlinkSync(join(resume, name))).toBe(join(source, name));
+      }
+      expect(readlinkSync(join(resume, "projects", "project", "memory"))).toBe(join(source, "projects", "project", "memory"));
+      expect(readFileSync(join(resume, "projects", "project", "session.jsonl"), "utf8")).toBe("SDK transcript");
+      expect(String((await once(child.stdout, "data"))[0]).trim()).toBe("User skill.");
+    } finally {
+      await processes.confirmExit("resumed");
+      processes.cleanup("resumed");
+      rmSync(base, { recursive: true, force: true });
+      rmSync(resume, { recursive: true, force: true });
+    }
+  });
+
+  test("a config link failure is logged and the CLI still starts", async () => {
+    const base = mkdtempSync(join(tmpdir(), "circus-resume-config-"));
+    const source = join(base, "config");
+    const resume = resumeDir();
+    const log = captureLogger();
+    const processes = new CliProcesses(base, undefined, log);
+    try {
+      mkdirSync(source);
+      symlinkSync("projects", join(source, "projects"));
+      mkdirSync(join(resume, "projects"));
+      writeFileSync(join(source, "another.json"), "user config");
+      const env = { ...process.env, CLAUDE_CONFIG_DIR: source };
+      const child = processes.spawner("s", env)({
+        command: process.execPath, args: ["-e", "process.exit(0)"], env: { ...env, CLAUDE_CONFIG_DIR: resume },
+        signal: new AbortController().signal,
+      }) as unknown as ChildProcess;
+      await processes.confirmExit("s");
+      expect(child.exitCode).toBe(0);
+      expect(log.lines).toContainEqual({
+        level: "warn", message: "could not link user config entry for resume",
+        fields: { path: join(source, "projects"), code: "ELOOP" },
+      });
+      expect(readlinkSync(join(resume, "another.json"))).toBe(join(source, "another.json"));
+    } finally {
+      await processes.confirmExit("s");
+      processes.cleanup("s");
+      rmSync(base, { recursive: true, force: true });
+      rmSync(resume, { recursive: true, force: true });
+    }
+  });
 
   test("startup cleanup lets a dead worker's live guard finish teardown", async () => {
     const dir = mkdtempSync(join(tmpdir(), "circus-cli-"));

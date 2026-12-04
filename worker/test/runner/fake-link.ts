@@ -98,6 +98,7 @@ export class FakeLink implements LinkPort {
   connected = true;
   readOnly = false;
   deleting = false;
+  keepaliveHold = false;
   /** Background tasks recorded (bgtasks_started) and not ended. */
   bgtasks = new Set<string>();
   /** Recorded tasks the user asked to stop (StopBackgroundTask). */
@@ -274,7 +275,7 @@ export class FakeLink implements LinkPort {
           value: {
             state: create(SessionStateSchema, {
               readOnly: this.readOnly, deleting: this.deleting, grants: this.grants.map((g) => create(SessionState_GrantSchema, g)),
-              bgtaskStopIds: [...this.bgtaskStops],
+              bgtaskStopIds: [...this.bgtaskStops], keepaliveHold: this.keepaliveHold,
             }),
           },
         });

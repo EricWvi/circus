@@ -164,6 +164,89 @@ func TestSessionKeepalive(t *testing.T) {
 	})
 }
 
+func TestKeepaliveIdleRelease(t *testing.T) {
+	const idle = 1500 * time.Millisecond
+	h := newHarness(t)
+	api, project := browserSessionAPI(t, h)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		done <- fakeworker.Run(ctx, fakeworker.Options{
+			Credential: h.worker, MaxSessions: 2, IdleRelease: idle, StreamDelay: 5 * time.Millisecond,
+			Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		if err := testwait.Recv(t, done); !errors.Is(err, context.Canceled) {
+			t.Errorf("fake worker exited: %v", err)
+		}
+	})
+
+	held := openFakeSession(t, api, project)
+	testSwitchKeepalive(t, held, true)
+	held.send("keep the CLI", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	held.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	original := testKeepaliveLease(t, h, held)
+	if !original.Live(time.Now().UnixMilli()) || original.KeepaliveOnly {
+		t.Fatalf("keepalive session after its turn: %+v", original)
+	}
+
+	plain := openFakeSession(t, api, project)
+	plain.send("release the CLI", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	plain.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	testwait.For(t, func() bool { return testKeepaliveLease(t, h, plain).WorkerID == "" })
+	if l := testKeepaliveLease(t, h, held); l.WorkerID != original.WorkerID || l.Epoch != original.Epoch {
+		t.Fatalf("keepalive session lost its lease after the idle interval: %+v", l)
+	}
+
+	offAt := time.Now()
+	testSwitchKeepalive(t, held, false)
+	testwait.For(t, func() bool { return testKeepaliveLease(t, h, held).WorkerID == "" })
+	if elapsed := time.Since(offAt); elapsed < idle {
+		t.Fatalf("lease released %v after switching off keepalive, want at least %v", elapsed, idle)
+	}
+}
+
+func TestKeepaliveProviderPressure(t *testing.T) {
+	w := newProviderWorld(t)
+	capped := apiProvider("capped", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, "sk-fake-capped")
+	capped.MaxSessions = 2
+	w.provider(t, capped, "alpha")
+	w.run(t, "alpha", time.Hour)
+
+	held := w.session(t, "sonnet", "")
+	testSwitchKeepalive(t, held, true)
+	held.send("oldest idle session", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	held.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	plain := w.session(t, "sonnet", "")
+	plain.send("newer idle session", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	plain.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	heldLease, plainLease := testKeepaliveLease(t, w.h, held), testKeepaliveLease(t, w.h, plain)
+	if heldLease.WorkerID == "" || heldLease.ProviderID == "" || plainLease.WorkerID != heldLease.WorkerID || plainLease.ProviderID != heldLease.ProviderID {
+		t.Fatalf("expected two idle leases on the capped provider: %+v, %+v", heldLease, plainLease)
+	}
+
+	third := w.session(t, "sonnet", "")
+	testSwitchKeepalive(t, third, true)
+	third.send("needs the provider slot", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	third.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	if l := testKeepaliveLease(t, w.h, plain); l.WorkerID != "" || l.Epoch != plainLease.Epoch {
+		t.Fatalf("the idle lease without keepalive was not released: %+v", l)
+	}
+	if l := testKeepaliveLease(t, w.h, held); l.WorkerID != heldLease.WorkerID || l.Epoch != heldLease.Epoch {
+		t.Fatalf("keepalive lease was released first: %+v", l)
+	}
+
+	// Once both idle leases are held, capacity pressure can still free one.
+	fourth := w.session(t, "sonnet", "")
+	fourth.send("needs a slot even while both leases are held", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	fourth.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	if l := testKeepaliveLease(t, w.h, held); l.WorkerID != "" || l.Epoch != heldLease.Epoch {
+		t.Fatalf("oldest keepalive lease was not released under pressure: %+v", l)
+	}
+}
+
 func testKeepaliveSession(t *testing.T, s *sessionBrowser) *pb.Session {
 	t.Helper()
 	r, err := s.api.GetSession(s.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: s.id}))

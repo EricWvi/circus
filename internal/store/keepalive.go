@@ -23,6 +23,12 @@ type SessionCache struct {
 	Attempt                    KeepaliveAttempt
 }
 
+// KeepaliveHold reports whether keepalive protects the session's CLI from
+// idle release.
+func (s Session) KeepaliveHold() bool {
+	return s.Keepalive && s.Cache.State != CacheStopped
+}
+
 // KeepaliveAttempt remains reserved until its report commits or its
 // deadline passes. An obsolete attempt can still be recorded.
 type KeepaliveAttempt struct {

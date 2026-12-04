@@ -246,12 +246,16 @@ func (s *Service) DeleteProject(ctx context.Context, req *connect.Request[circus
 		defer unpause()
 	}
 	var ids []string
+	held := make(map[string]bool)
 	err = s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		if _, err := tx.GetProject(ctx, u.ID, id); err != nil {
 			return err
 		}
 		if err := s.visitProjectSessions(ctx, tx, id, func(sess store.Session) error {
 			ids = append(ids, sess.ID)
+			if sess.KeepaliveHold() {
+				held[sess.ID] = true
+			}
 			return nil
 		}); err != nil {
 			return err
@@ -262,7 +266,7 @@ func (s *Service) DeleteProject(ctx context.Context, req *connect.Request[circus
 		return nil, s.deleteProjectError(ctx, err)
 	}
 	for _, id := range ids {
-		s.sessionDeleting(id)
+		s.sessionDeleting(id, held[id])
 	}
 	// Ask devices to stop the sessions' jobs before they remove directories.
 	ctx = context.WithoutCancel(ctx)

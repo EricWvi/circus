@@ -381,6 +381,13 @@ export class SessionRunner {
   /** The release reason of a stop or error that cut a graceful end short. */
   #lateReason?: ReleaseLease_Reason;
   #idleTimer?: ReturnType<typeof setTimeout>;
+  #idleExpired = false;
+  /** A full idle period after the hold clears, even if a task's hold limit has elapsed. */
+  #idleNotBefore = 0;
+  #keepaliveHold: boolean;
+  #linkConnected = true;
+  #holdRefresh?: Promise<void>;
+  #holdRefreshAgain = false;
   #ending?: Promise<void>;
   #end = Promise.withResolvers<RunnerEnd>();
 
@@ -390,6 +397,7 @@ export class SessionRunner {
   constructor(lease: SessionReply_Lease, sessionId: string, readonly deps: RunnerDeps) {
     this.sessionId = sessionId;
     this.#keepaliveOnly = deps.keepaliveOnly ?? false;
+    this.#keepaliveHold = lease.state?.keepaliveHold ?? false;
     this.#config = lease.config;
     this.#device = lease.config?.defaultDevice ?? "";
     this.#gapAtLease = lease.transcriptGapTurnNo;
@@ -435,7 +443,12 @@ export class SessionRunner {
     } else {
       void this.#begin().catch((error: unknown) => this.#fatal(error));
     }
+    this.#refreshKeepaliveHold();
     return this.done;
+  }
+
+  get keepaliveHold(): boolean {
+    return this.#keepaliveHold;
   }
 
   get ending(): boolean {
@@ -461,12 +474,12 @@ export class SessionRunner {
         if (error instanceof FencedError) this.lose("fenced preparing keepalive");
         throw error;
       });
-      const { env } = launchPlan(reply, this.deps.env ?? process.env);
       const launch = this.#lastLaunch ?? attempts.lastLaunch(this.#claudeSessionId)
         ?? this.#launchOptions(this.deps.agentExecutable(AgentKind.CLAUDE_CODE));
       if (!launch.cwd || !launch.pathToClaudeCodeExecutable || !this.#hasTranscript) {
         throw new Error("session has no launch options or transcript");
       }
+      const { env } = launchPlan(reply, this.deps.env ?? process.env, launch.cwd);
       return {
         ops, claudeSessionId: this.#claudeSessionId, loadSlots: this.deps.loadSlots,
         options: {
@@ -523,8 +536,16 @@ export class SessionRunner {
   }
 
   linkLost(): void {
+    this.#linkConnected = false;
     void this.#cancelKeepalives(true);
     if (this.#keepaliveOnly && !this.#promoting) this.#finish({ release: ReleaseLease_Reason.IDLE });
+    else if (this.#keepaliveHold) this.#setKeepaliveHold(false);
+    else this.#releaseExpiredIdle();
+  }
+
+  linkResumed(): void {
+    this.#linkConnected = true;
+    this.#refreshKeepaliveHold();
   }
 
   #cancelKeepalives(dropReports = false): Promise<unknown> {
@@ -562,6 +583,7 @@ export class SessionRunner {
       return;
     }
     const inputs = reasons.includes(Reason.INPUT) || reasons.includes(Reason.APPROVAL);
+    if (reasons.includes(Reason.KEEPALIVE)) this.#refreshKeepaliveHold();
     if (this.#keepaliveOnly) {
       if (inputs) this.#promote();
       return;
@@ -578,6 +600,42 @@ export class SessionRunner {
     // earlier hints may be lost (a resumption after its restart, a
     // transcript repair).
     if (reasons.includes(Reason.JOB)) void this.#readJobs().catch((error: unknown) => this.#fatal(error));
+  }
+
+  /** Read the scalar state at lease start, after reconnect, and on a KEEPALIVE nudge. */
+  #refreshKeepaliveHold(): void {
+    if (this.#ending || !this.#linkConnected) return;
+    this.#holdRefreshAgain = true;
+    this.#holdRefresh ??= this.#readKeepaliveHold().catch((error: unknown) => this.#fatal(error)).finally(() => {
+      this.#holdRefresh = undefined;
+      if (this.#holdRefreshAgain) this.#refreshKeepaliveHold();
+      this.#releaseExpiredIdle();
+    });
+  }
+
+  async #readKeepaliveHold(): Promise<void> {
+    do {
+      this.#holdRefreshAgain = false;
+      const { state } = await this.ops.call({
+        case: "getState", value: create(GetSessionStateSchema, { sections: [GetSessionState_Section.NONE] }),
+      });
+      if (this.#ending) return;
+      if (state?.readOnly || state?.deleting) {
+        this.release(state.deleting);
+        return;
+      }
+      if (state && this.#linkConnected && !this.#holdRefreshAgain) this.#setKeepaliveHold(state.keepaliveHold);
+    } while (this.#linkConnected && this.#holdRefreshAgain);
+  }
+
+  #setKeepaliveHold(held: boolean): void {
+    if (held === this.#keepaliveHold) return;
+    this.#keepaliveHold = held;
+    if (held) this.#clearIdle();
+    else if (!this.#keepaliveOnly) {
+      this.#idleNotBefore = performance.now() + this.#idleMs;
+      this.#armIdle();
+    }
   }
 
   async #releaseOnNudge(): Promise<void> {
@@ -663,14 +721,16 @@ export class SessionRunner {
 
   /** A deferred ReleaseIdle, at a moment the session may have turned idle. */
   #retryRelease(): void {
-    if (!this.#releaseWantedAt || this.#ending) return;
-    if (performance.now() - this.#releaseWantedAt > this.#releaseWantedMs) {
-      this.#releaseWantedAt = 0;
-      return;
+    if (this.#ending) return;
+    if (this.#releaseWantedAt) {
+      if (performance.now() - this.#releaseWantedAt > this.#releaseWantedMs) {
+        this.#releaseWantedAt = 0;
+      } else if (this.#releasable()) {
+        this.#releaseWantedAt = 0;
+        this.#idleRelease(true);
+        return;
+      }
     }
-    if (!this.#releasable()) return;
-    this.#releaseWantedAt = 0;
-    this.#idleRelease(true);
   }
 
   /** Interrupt the turn, close the query and give back the lease. */
@@ -937,7 +997,7 @@ export class SessionRunner {
     const executable = this.#claudeExecutable();
     if (!executable) return undefined;
     // The reply holds secrets: only the provider id and counts are logged.
-    const plan = launchPlan(reply, this.deps.env ?? process.env);
+    const plan = launchPlan(reply, this.deps.env ?? process.env, this.#cwd);
     if (plan.skipped.length) {
       this.#log.warn("launch environment variables not applied", {
         session_id: this.sessionId, provider_id: plan.providerId.slice(0, 128), names: plan.skipped.slice(0, 16).join(","),
@@ -995,7 +1055,7 @@ export class SessionRunner {
       // With canUseTool, a call the permission mode asks about reaches the
       // worker instead of being denied, and AskUserQuestion is available.
       canUseTool,
-      spawnClaudeCodeProcess: this.deps.processes.spawner(this.sessionId),
+      spawnClaudeCodeProcess: this.deps.processes.spawner(this.sessionId, plan.env),
       env: plan.env,
     };
     const query = this.deps.query({ prompt, options });
@@ -2674,6 +2734,7 @@ export class SessionRunner {
   #clearIdle(): void {
     if (this.#idleTimer) clearTimeout(this.#idleTimer);
     this.#idleTimer = undefined;
+    this.#idleExpired = false;
   }
 
   #busy(): boolean {
@@ -2684,22 +2745,31 @@ export class SessionRunner {
   #armIdle(): void {
     this.#clearIdle();
     this.#retryRelease();
-    if (this.#ending || this.#busy()) return;
+    if (this.#ending || this.#busy() || this.#keepaliveHold) return;
     const running = [...this.#tasks.values()].filter((task) => task.backgrounded);
+    const now = performance.now();
     const delay = running.length
-      ? Math.max(0, Math.min(...running.map((task) => task.startedAt)) + this.#taskHoldMs - performance.now())
+      ? Math.max(0, this.#idleNotBefore - now, Math.min(...running.map((task) => task.startedAt)) + this.#taskHoldMs - now)
       : this.#idleMs;
     this.#idleTimer = setTimeout(() => {
       this.#idleTimer = undefined;
-      if (this.#ending || this.#busy()) return;
-      const left = [...this.#tasks.values()].filter((task) => task.backgrounded);
-      if (left.length && Math.min(...left.map((task) => task.startedAt)) + this.#taskHoldMs > performance.now()) {
-        this.#armIdle();
-        return;
-      }
-      if (left.length) this.#log.warn("releasing with background tasks still running; they will count as lost", { session_id: this.sessionId, tasks: left.length });
-      this.#idleRelease(false);
+      this.#idleExpired = true;
+      this.#releaseExpiredIdle();
     }, delay);
+  }
+
+  #releaseExpiredIdle(): void {
+    // An in-flight state read can still suspend the timer while the link is up.
+    if (!this.#idleExpired || (this.#linkConnected && this.#holdRefresh)) return;
+    this.#idleExpired = false;
+    if (this.#ending || this.#busy()) return;
+    const left = [...this.#tasks.values()].filter((task) => task.backgrounded);
+    if (left.length && Math.min(...left.map((task) => task.startedAt)) + this.#taskHoldMs > performance.now()) {
+      this.#armIdle();
+      return;
+    }
+    if (left.length) this.#log.warn("releasing with background tasks still running; they will count as lost", { session_id: this.sessionId, tasks: left.length });
+    this.#idleRelease(false);
   }
 
   /** The idle release, by the idle timer or on the control plane's request. */

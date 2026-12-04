@@ -14,6 +14,10 @@ export const validSessionId = (id: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.
 /** UpdateMachine.update_id: 1-128 bytes of [A-Za-z0-9_-]. */
 export const validUpdateId = (id: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(id);
 
+export function isKeepaliveHoldNudge(reasons: readonly Reason[]): boolean {
+  return reasons.length === 1 && reasons[0] === Reason.KEEPALIVE;
+}
+
 export class HintQueue {
   #events = new Map<string, WorkerEvent>();
   #waiting?: ReturnType<typeof Promise.withResolvers<IteratorResult<WorkerEvent>>>;
@@ -41,10 +45,10 @@ export class HintQueue {
       throw new ProtocolError("invalid Keepalive attempt id");
     }
     const id = event.value.sessionId;
-    // A Nudge means the session has work: a ReleaseIdle not yet consumed
-    // is dropped, and one arriving while a Nudge waits is ignored.
-    if (event.case === "nudge") this.#events.delete(`releaseIdle/${id}`);
-    if (event.case === "releaseIdle" && this.#events.has(`nudge/${id}`)) return;
+    // Work nudges take precedence over a ReleaseIdle that has not been consumed.
+    if (event.case === "nudge" && !isKeepaliveHoldNudge(event.value.reasons)) this.#events.delete(`releaseIdle/${id}`);
+    const nudge = this.#events.get(`nudge/${id}`)?.event;
+    if (event.case === "releaseIdle" && nudge?.case === "nudge" && !isKeepaliveHoldNudge(nudge.value.reasons)) return;
     const key = event.case === "leaseRevoked"
       ? `${event.case}/${id}/${event.value.epoch}`
       : event.case === "keepalive" || event.case === "keepaliveCancel"
@@ -56,7 +60,7 @@ export class HintQueue {
     if (event.case === "nudge") {
       const earlier = previous?.case === "nudge" ? previous.value : undefined;
       const reasons = [...new Set([...(earlier?.reasons ?? []), ...event.value.reasons])]
-        .filter((reason) => reason >= Reason.INPUT && reason <= Reason.APPROVAL);
+        .filter((reason) => reason >= Reason.INPUT && reason <= Reason.KEEPALIVE);
       const before = earlier?.interruptTurnNo ?? 0n;
       const after = event.value.interruptTurnNo;
       message = create(WorkerEventSchema, {

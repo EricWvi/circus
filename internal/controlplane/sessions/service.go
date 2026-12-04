@@ -1028,8 +1028,11 @@ func (s *Service) hintEvents(c *Conn, id string, h *hint) []*circusv1.WorkerEven
 		rs &^= turnReasons
 	}
 	if h.nudge && e.bound == c && rs != 0 {
-		out = append(out, &circusv1.WorkerEvent{Event: &circusv1.WorkerEvent_Nudge_{Nudge: &circusv1.WorkerEvent_Nudge{
-			SessionId: id, Reasons: rs.list(), InterruptTurnNo: uint64(e.interrupt)}}})
+		// The wire allows at most six reasons per frame.
+		for reasons := range slices.Chunk(rs.list(), 6) {
+			out = append(out, &circusv1.WorkerEvent{Event: &circusv1.WorkerEvent_Nudge_{Nudge: &circusv1.WorkerEvent_Nudge{
+				SessionId: id, Reasons: reasons, InterruptTurnNo: uint64(e.interrupt)}}})
+		}
 	}
 	// A reason raised since the request was queued (an input, a job's end,
 	// a stop) means the session has work: the request is dropped.
