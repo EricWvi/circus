@@ -1,6 +1,8 @@
 // Package credfile reads and writes the local credential file that `circus
-// join` creates and other commands read: `circus daemon`, `circus call` and
-// `circus doctor` (the M3 worker will read worker.json the same way).
+// join` creates and other commands read: `circus daemon`, `circus call`,
+// `circus ledger`, `circus doctor` and the worker service commands. The
+// TypeScript worker reads worker.json in the same format
+// (worker/src/config.ts).
 //
 // One file per machine-role principal: daemon.json and
 // worker.json under $CIRCUS_HOME/config when CIRCUS_HOME is set, otherwise

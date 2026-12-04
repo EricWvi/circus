@@ -33,8 +33,8 @@ and --ca-file FILE. Updates are JSON lines on stderr; tool text goes to stdout.
 Cwd is empty unless --cwd is given: relative file paths then use the daemon's
 start folder; bash requires --cwd. --wait follows a submission past Unknown until terminal or interrupt.
 Closing never cancels a call. The server bounds worker-credential connections
-(workers and CLIs; 8 by default, 4 per credential, and the CLI uses the
-worker credential); HTTP 503 means a cap is full, the server could not check
+(workers and CLIs; 32 by default, 16 per Web user and 4 per credential, and
+the CLI uses the worker credential); HTTP 503 means a cap is full, the server could not check
 the credential, or it is shutting down. cancel prints the server's single
 reply, the call's state read after the cancellation was recorded, and prints
 unknown call id when the ID does not exist; a call that had already finished

@@ -27,7 +27,8 @@ import { DevicesPage } from "./devices-page"
 const NOW = Date.parse("2026-11-17T12:00:00Z")
 const DAY = 86_400_000
 
-async function renderDevices(state: MockState) {
+/** `skew`: how far the mock server's clock is ahead of this browser's. */
+async function renderDevices(state: MockState, skew = 0) {
   const router = createMemoryRouter(
     [
       {
@@ -42,7 +43,10 @@ async function renderDevices(state: MockState) {
     ],
     { initialEntries: ["/devices"] },
   )
-  const result = await renderWithBackend(<RouterProvider router={router} />, { state })
+  const result = await renderWithBackend(<RouterProvider router={router} />, {
+    state,
+    options: { now: () => Date.now() + skew },
+  })
   await advance(50)
   return { ...result, router }
 }
@@ -136,6 +140,19 @@ describe("the machine list", () => {
     expect(within(win).queryByText("eric-win")).toBeNull()
     expect(within(win).getByText("v0.1.0")).toBeTruthy()
     expect(within(win).getByText("Last seen 2d ago")).toBeTruthy()
+  })
+
+  it.each([
+    ["ahead of", -10 * 60_000],
+    ["behind", 10 * 60_000],
+  ])("tells when a machine was last seen by the server's clock, this browser's running 10 minutes %s it", async (_, skew) => {
+    const state = seedState(NOW + skew)
+    const seen = NOW + skew - 2 * 60_000
+    state.devices.find((d) => d.name === "eric-win")!.lastSeenUnixMs = seen
+    state.workers.find((w) => w.name === "eric-win")!.lastSeenUnixMs = seen
+    await renderDevices(state, skew)
+    expect(within(deviceRow("eric-win")).getByText("Last seen 2m ago")).toBeTruthy()
+    expect(within(workerRow("eric-win")).getByText("Last seen 2m ago")).toBeTruthy()
   })
 
   it("lines up the role labels of a card with both kinds of rows, as wide as the longer label", async () => {

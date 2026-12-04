@@ -289,7 +289,7 @@ export class SessionRunner {
   #keepaliveOnly: boolean;
   #promoting = false;
   readonly #reportedAttempts = new Set<string>();
-  readonly #attempts = new Map<string, { cancel: AbortController; report: AbortController; cleaned: Promise<void>; cleaning: boolean }>();
+  readonly #attempts = new Map<string, { cancel: AbortController; report: AbortController; cleaned: Promise<void> }>();
   readonly #claudeSessionId: string;
   readonly #idleMs: number;
   readonly #taskHoldMs: number;
@@ -357,8 +357,6 @@ export class SessionRunner {
   #grants = new Map<string, true>();
   /** Uploads need both the displayed request we made and a fresh grant on an approval input. */
   #uploadRequests = new Map<string, { display: string; expires: number; granted: boolean; confirmed: boolean }>();
-  /** The permission hook and canUseTool can both run for the same upload. */
-  #uploadPreparationRetries = new Map<string, Promise<string | undefined> | undefined>();
   #seenUploadGrants = new Map<string, bigint>();
   /**
    * Tool uses a grant allowed. An ask rule still sends such a call to
@@ -491,20 +489,20 @@ export class SessionRunner {
       };
     });
     const signal = connection ? AbortSignal.any([connection, report.signal]) : report.signal;
-    const state = { cancel, report, cleaning: true, cleaned: attemptWork.then((result) => {
-      void this.#reportKeepalive(id, result, signal).finally(() => this.#attempts.delete(id));
-    }, () => {
+    const endAttempt = () => {
       this.#attempts.delete(id);
-      this.#log.warn("keepalive cleanup could not be confirmed", { session_id: this.sessionId, attempt_id: id });
-    }) };
-    this.#attempts.set(id, state);
-    void state.cleaned.then(() => {
-      state.cleaning = false;
-      if (this.#keepaliveOnly && !this.#promoting && !this.#ending &&
-          ![...this.#attempts.values()].some((attempt) => attempt.cleaning)) {
+      // Only the keepalive-only lease's own release waits for the report.
+      if (this.#keepaliveOnly && !this.#promoting && !this.#ending && this.#attempts.size === 0) {
         this.#finish({ release: ReleaseLease_Reason.IDLE });
       }
+    };
+    const cleaned = attemptWork.then((result) => {
+      void this.#reportKeepalive(id, result, signal).finally(endAttempt);
+    }, () => {
+      this.#log.warn("keepalive cleanup could not be confirmed", { session_id: this.sessionId, attempt_id: id });
+      endAttempt();
     });
+    this.#attempts.set(id, { cancel, report, cleaned });
   }
 
   async #reportKeepalive(id: string, { started, ...result }: AttemptResult, signal: AbortSignal): Promise<void> {
@@ -2344,21 +2342,11 @@ export class SessionRunner {
 
   async #authorizeUpload(library: LibraryTools, published: PublishedToolUses, input: unknown, toolUseId: string, agentId: string,
     signal: AbortSignal): Promise<{ behavior: "allow" | "deny"; message: string }> {
-    let notice: string | undefined;
-    const deny = (message: string) => ({ behavior: "deny" as const, message: notice ? `${message}\n\n${notice}` : message });
+    const deny = (message: string) => ({ behavior: "deny" as const, message });
     if (this.#ending || library.signal.aborted) return deny(denials.ending);
     signal = library.callSignal(signal);
     let plan;
     try {
-      let retry = this.#uploadPreparationRetries.get(toolUseId);
-      if (!this.#uploadPreparationRetries.has(toolUseId)) {
-        retry = this.#retryLibraryPreparation(signal);
-        this.#uploadPreparationRetries.set(toolUseId, retry);
-        if (this.#uploadPreparationRetries.size > MAX_TRACKED) {
-          this.#uploadPreparationRetries.delete(this.#uploadPreparationRetries.keys().next().value!);
-        }
-      }
-      notice = await retry;
       signal.throwIfAborted();
       plan = await library.prepare(input, signal);
     } catch (error) {
@@ -2372,7 +2360,7 @@ export class SessionRunner {
     if (await this.#consumeGrant(subject, toolUseId, signal)) {
       if (signal.aborted || library.signal.aborted || this.#ending) return deny(denials.ending);
       try {
-        library.permit(input, plan, notice);
+        library.permit(input, plan);
       } catch (error) {
         this.#granted.delete(toolUseId);
         return deny(errorText(error));

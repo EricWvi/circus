@@ -49,7 +49,7 @@ export const libraryPrompt = [
 ].join("\n");
 
 export class LibraryTools {
-  readonly #permits = new Map<string, { plan: UploadPlan; expires: number; preparationNotice?: string }>();
+  readonly #permits = new Map<string, { plan: UploadPlan; expires: number }>();
   readonly #listPages = new Map<string, { scope: string; lines: string[]; next: string }>();
   #calls = new AbortController();
   readonly server;
@@ -75,10 +75,9 @@ export class LibraryTools {
       name: "circus",
       tools: [
         tool("library_list", "List this user's top-level Library items or the entries of one folder directory.", listFields,
-          (input, extra) => call(extra, (client) => this.#list(client, input)), { annotations: { readOnlyHint: true } }),
+          (input, extra) => call(extra, (client) => this.#list(client, input), false), { annotations: { readOnlyHint: true } }),
         tool("library_read", "Download an immutable Library item or file to the main working directory, with inline text or image content when possible.",
           readFields, (input, extra) => call(extra, (client) => readLibrary(client, input)), { annotations: { readOnlyHint: true } }),
-        // Upload preparation starts in the permission hook, before scanning.
         tool("library_upload", "With the user's approval, upload a local file or folder as a new Library item.", uploadFields,
           (input, extra) => call(extra, (client) => this.#upload(client, input), false),
           { annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } }),
@@ -114,7 +113,7 @@ export class LibraryTools {
   }
 
   /** A successful permission check gives the MCP handler a one-use upload plan. */
-  permit(input: unknown, plan: UploadPlan, preparationNotice?: string) {
+  permit(input: unknown, plan: UploadPlan) {
     const now = performance.now();
     for (const [key, permit] of this.#permits) {
       if (permit.expires <= now) this.#permits.delete(key);
@@ -122,7 +121,7 @@ export class LibraryTools {
     const key = this.#key(uploadInput.parse(input));
     if (this.#permits.has(key)) throw new Error("This Library upload is already approved and waiting to run.");
     if (this.#permits.size >= 32) throw new Error("Too many approved Library calls are waiting to run.");
-    this.#permits.set(key, { plan, expires: now + PERMIT_MS, preparationNotice });
+    this.#permits.set(key, { plan, expires: now + PERMIT_MS });
   }
 
   #key({ path, name }: UploadInput): string {
@@ -135,10 +134,8 @@ export class LibraryTools {
     this.#permits.delete(key);
     if (!permit || permit.expires <= performance.now()) throw new Error("Library upload requires the user's one-time approval.");
     const { name, fingerprint } = permit.plan;
-    return withPreparationNotice(permit.preparationNotice, async () => {
-      const item = await client.uploadFromDevice(input.path, name, fingerprint);
-      return text(`Created a new Library item ${libraryLink(libraryId(item.itemId), libraryName(item.name))}.`);
-    });
+    const item = await client.uploadFromDevice(input.path, name, fingerprint);
+    return text(`Created a new Library item ${libraryLink(libraryId(item.itemId), libraryName(item.name))}.`);
   }
 
   async #list(client: LibraryClient, input: z.infer<z.ZodObject<typeof listFields>>): Promise<CallToolResult> {

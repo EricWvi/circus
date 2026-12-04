@@ -78,7 +78,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
       query, libraryLink: link, idleMs: config.idleMs, agentExecutable: (kind) => agents.executable(kind),
       keepalives: new Keepalives(dir, query, (attemptDir, options, resume) => {
         if (!guard) throw new Error("keepalive requires circus internal exec-guard");
-        return spawnKeepalive(attemptDir, options, resume, guard);
+        return spawnKeepalive(attemptDir, options, resume, guard, log);
       }, undefined, log),
     },
     agentsWanted: (wanted) => agents.want(wanted),

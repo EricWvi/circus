@@ -52,8 +52,6 @@ export function useSessionWatch(sessionId: string): SessionWatchState & {
    */
   lossNoticed: boolean
   retryNow: () => void
-  /** The server's clock now, as far as the stream shows it. */
-  serverNow: () => number
 } {
   const client = useClient()
   const queryClient = useQueryClient()
@@ -109,6 +107,5 @@ export function useSessionWatch(sessionId: string): SessionWatchState & {
     ...state,
     lossNoticed: lostAt !== null && noticedLoss === lostAt,
     retryNow: watch.retryNow,
-    serverNow: () => Date.now() - watch.serverOffsetMs(),
   }
 }

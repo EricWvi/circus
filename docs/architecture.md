@@ -1,0 +1,390 @@
+# Architecture
+
+Read this page first. It names the components, says what runs where and
+who trusts whom, follows one session from the browser to the user's
+machine and back, and then points to the code, the package docs and the
+wire protocol of each subsystem. Terms in **bold** are defined in
+[glossary.md](glossary.md).
+
+## Components
+
+circus has three programs and a Web UI:
+
+- The **control plane** (`circus server`, Go, `internal/controlplane`) is
+  the only server. It holds all durable state in SQLite, serves the Web UI
+  and its APIs, accepts the links of daemons and workers, routes tool calls
+  between them, and schedules sessions onto workers.
+- The **device daemon** (`circus daemon`, Go, `internal/daemon`) runs on a
+  user's machine. It executes **device calls** (Bash, Read, Write, Edit,
+  background jobs, directory listings), prepares project workspaces, moves
+  Library files, and keeps ledger snapshots. It keeps no conversation
+  state.
+- The **worker** (TypeScript, `worker/`) runs the agent of each session:
+  today Claude Code, through the Claude Agent SDK. It leases sessions from
+  the control plane, runs one Claude Code CLI per held session, mirrors
+  the transcript to the control plane and publishes view events.
+- The **Web UI** (React, `web/`) is how the user works: projects,
+  sessions, devices and workers, model providers, the Library and the
+  Ledger. It talks only to the control plane.
+
+A **machine** enrolls once per role with `circus join`: as a **device**
+(daemon role), as a **worker**, or both. Each role is a separate identity
+with its own credential.
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    W[Web UI]
+  end
+  subgraph Server["Control plane host"]
+    CP["control plane<br/>circus server"]
+    DB[(SQLite)]
+    OBJ[(Library objects<br/>local dir or S3)]
+    GIT[(Ledger<br/>Git repositories)]
+    CP --- DB
+    CP --- OBJ
+    CP --- GIT
+  end
+  subgraph Machine["User's machine"]
+    D["device daemon<br/>circus daemon"]
+    WK["worker<br/>Node.js"]
+    CC["Claude Code CLI"]
+    FS[(project files)]
+    WK --> CC
+    CC --> FS
+    D --> FS
+  end
+  MP[(Model provider API)]
+  W -- "Connect RPC, WatchSession<br/>cookie session" --> CP
+  D -- "/v1/link/daemon<br/>WebSocket, bearer token" --> CP
+  WK -- "/v1/link/worker<br/>WebSocket, bearer token" --> CP
+  CC -- "provider credential<br/>from GetLaunchEnv" --> MP
+```
+
+Machines normally dial the control plane. In listen mode the control plane
+dials the machine instead (`internal/controlplane/machinedial`,
+`internal/machinelistener`); the link is the same once established
+([getting-started.md](getting-started.md#listen-mode)).
+
+### What runs where
+
+| Runs on | Program | Holds |
+| --- | --- | --- |
+| Server | `circus server` | users, browser sessions, machine identities and credential hashes, projects, sessions (leases, inputs, transcripts, view events, approvals, grants), call metadata, provider secrets (encrypted), Library objects, Ledger repositories |
+| User's machine | `circus daemon` | its credential; running calls and recent results in memory; background jobs; workspaces under `~/circus/projects/`; Library copies under `<cwd>/.circus/`; ledger snapshots under the state directory |
+| User's machine | worker and its Claude Code CLIs | its credential; installed Claude Code under `<data>/agents/`; one CLI per held session, whose transcript it mirrors to the control plane |
+| Browser | Web UI | nothing durable but a few preferences in `localStorage` |
+
+### Local mode
+
+The protocol lets a worker run anywhere and execute each tool on the
+session's device through the daemon link (a `SubmitCall`, below). The
+worker attaches with `local_only`: it runs only **local**
+sessions, pinned to it because it shares a machine with the session's
+device, and Claude Code runs its built-in tools directly on that machine.
+The daemon on the same machine still prepares the workspace, moves
+Library files, keeps the ledger snapshot and serves the path picker. The
+remote path is used by `circus call`, by the scripted test worker
+(`internal/testutil/fakeworker`) and by the control plane's own device
+calls. See [wire.md, "Local mode"](wire.md#local-mode).
+
+## Trust boundaries
+
+- The **control plane** is trusted by everything else. It authenticates
+  every browser request (cookie session) and every machine link (bearer
+  token), and checks that each object a request names belongs to the
+  caller's Web user.
+- A **device daemon** executes whatever device calls the control plane
+  sends it for its user, with that user's local permissions. It does no
+  authorization of its own beyond fingerprint checks of approved Library
+  uploads.
+- A **worker** credential can drive the sessions of its user that the
+  control plane offers it, and submit device calls to any device of the
+  same user (that is what `circus call` does with it). It cannot reach
+  another user's devices or sessions.
+- The **model provider** receives the conversation; its credential is
+  stored encrypted on the control plane and handed to the worker per CLI
+  start.
+- Identity fields a machine reports (machine id, host name, OS) are never
+  used for authorization.
+
+[security.md](security.md) has the details: credentials, revocation,
+approvals and grants, transport and secrets at rest.
+
+## A session, end to end
+
+A **session** is one Claude Code conversation in a project location. Its
+**turns** run on a worker that holds the session's **lease**.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Web UI
+  participant CP as Control plane
+  participant WK as Worker
+  participant CLI as Claude Code CLI
+  participant D as Device daemon
+  B->>CP: SendMessage (records KIND_INPUT_ACCEPTED)
+  B->>CP: WatchSession (durable events, then live ones)
+  CP-->>WK: Offer (Attach stream)
+  WK->>CP: AcquireLease
+  CP-->>WK: Lease (epoch, config, state)
+  WK->>CP: GetLaunchEnv
+  CP-->>WK: provider environment
+  WK->>CLI: start or resume the CLI
+  WK->>CP: TakeInputs
+  WK->>CP: ReportTurn STARTED
+  CLI->>CLI: model request to the provider
+  alt local session (the worker today)
+    CLI->>CLI: run the tool on this machine
+  else remote session
+    WK->>CP: SubmitCall (session, epoch, tool_use_id)
+    CP->>D: DispatchCall on the daemon link
+    D-->>CP: DeviceResult
+    CP-->>WK: CallUpdate result
+  end
+  WK->>CP: AppendTranscript, PublishEvents
+  CP-->>B: view events
+  WK->>CP: ReportTurn ENDED
+  CP-->>B: turn ended
+```
+
+1. **Input.** `SessionService.SendMessage` records the message as a
+   durable input and wakes the scheduler. The browser follows the session
+   with `WatchSession`, which replays durable events after a sequence
+   number and then streams live ones.
+2. **Scheduling.** A session with pending work and no live lease is
+   offered (**Offer**) to its pinned worker, or else to one of its user's
+   attached workers with room. The worker acquires the **lease**, which
+   carries a new **epoch**. Every later session operation names that
+   epoch and passes the **fence**.
+3. **Launch.** Before each CLI start the worker asks for the launch
+   environment (`GetLaunchEnv`): the lease provider's credential and
+   variables, which replace any of the machine's own. The CLI starts, or
+   resumes from the transcript the control plane holds.
+4. **Turn.** The worker takes the inputs (`TakeInputs`), pushes them to the
+   CLI and reports the turn. Tool calls run locally (local mode) or as
+   device calls on the daemon link. A tool the permission mode denies
+   becomes an **approval** the user resolves in the Web UI; approving
+   creates a **grant** and an input that retries the call.
+5. **Results.** The worker mirrors every transcript entry
+   (`AppendTranscript`) and publishes view events (`PublishEvents`), which
+   the control plane stores and fans out to watchers. `ReportTurn ENDED`
+   closes the turn.
+6. **Idle.** An idle session keeps its lease (and its CLI) for up to an
+   hour by default, then the worker releases it; the next input starts a
+   new lease that resumes the CLI from the stored transcript. Hints
+   (**Nudge**, `ReleaseIdle`, `LeaseRevoked`) tell the holder that
+   something changed; they never replace the fence.
+
+## Subsystems
+
+Each subsystem lists its code, its package documentation and its part of
+the wire protocol.
+
+### Links and the wire protocol
+
+Daemons and workers each hold one authenticated binary WebSocket to the
+control plane carrying bounded Protobuf envelopes: a raw Hello/Welcome
+handshake, framing and fragmentation, ordering keys, heartbeats and decode
+limits. Code: `internal/wire` ([doc.go](../internal/wire/doc.go)),
+`internal/controlplane/gateway` (daemon links),
+`internal/controlplane/workerlink` (worker links), `internal/daemon/link`,
+`worker/src/wire` and `worker/src/link`. Protocol:
+[wire.md](wire.md), sections 1–5.
+
+### Calls and at-most-once dispatch
+
+A **call** is one device call, named by a **call id** chosen by its
+submitter. The router keeps metadata only (no request content or output
+in the store) and dispatches each call at most once: device replies are
+fenced by the daemon's dispatch **boot**, a resubmission with the same id
+attaches to the existing call, and a call whose outcome cannot be known is
+reported `unknown` or `lost`, never run twice. Code:
+`internal/controlplane/calls` ([DESIGN.md](../internal/controlplane/calls/DESIGN.md)),
+`internal/daemon` ([doc.go](../internal/daemon/doc.go)),
+`internal/daemon/bashtool`, `internal/daemon/fstools`,
+`internal/daemon/jobs`. Protocol:
+[wire.md section 6](wire.md#6-ordering-as-observed-by-the-peer) and the
+call operations of [section 7](wire.md#7-worker-link-operations).
+
+### Sessions and leases
+
+The session service on the worker link serves every session operation in
+one store transaction, checks the fence (session, epoch, worker, boot,
+connection) atomically with each write, binds each lease to the connection
+that acquired or last resumed it, extends live leases and expires
+abandoned ones (a lease lives 60 seconds and is extended every 20 while
+its connection lives). A new worker process has a new boot; its first
+connection releases every lease of the worker's older boots. Code:
+`internal/controlplane/sessions` ([doc.go](../internal/controlplane/sessions/doc.go)),
+the user-facing half in `internal/controlplane/webapi`
+([doc.go](../internal/controlplane/webapi/doc.go)),
+`internal/store` ([doc.go](../internal/store/doc.go)) and
+`worker/src/runner`. Protocol:
+[wire.md, "Session processing contract"](wire.md#session-processing-contract)
+and ["Fencing and leases"](wire.md#fencing-and-leases).
+
+### Scheduling
+
+Sessions are offered to the pinned worker or to the user's least loaded
+attached worker that has the session's agent installed and a provider that
+offers its model and has room. A session that cannot be offered records a
+queue reason the Web UI shows (worker offline, agent not installed, no
+provider, model unavailable, provider secrets unreadable, provider full,
+workers full). When capacity is short the control plane asks for idle
+leases back (`ReleaseIdle`). Code: `internal/controlplane/sessions`
+("Scheduling" and "Providers and queue reasons" in
+[doc.go](../internal/controlplane/sessions/doc.go)),
+`internal/controlplane/providers`. Protocol:
+[wire.md, "Hints"](wire.md#hints) and
+["Providers and the launch environment"](wire.md#providers-and-the-launch-environment).
+
+### Prompt-cache keepalive
+
+The worker reports the main thread's prompt cache after each request
+(age, TTL tier, context size, prefix stability). With the session's switch
+on, the control plane schedules a refresh shortly before the cache
+expires, for idle sessions and those waiting for an approval or answer,
+within a time limit that depends on the tier (the numbers are in
+[operations.md](operations.md#prompt-cache-keepalive)). An attempt is a
+one-shot forked CLI that sends one request and is killed once the cache
+read is seen; keepalives are not activity. Code: `internal/store/keepalive.go`, `internal/controlplane/sessions`,
+`worker/src/runner/keepalive.ts` and `cache.ts`. Protocol:
+[wire.md, "Prompt-cache keepalive"](wire.md#prompt-cache-keepalive).
+User-facing behavior: [operations.md](operations.md#prompt-cache-keepalive).
+
+### The Library
+
+Each user's uploaded files and folder snapshots, stored as
+reference-counted objects (local directory or S3) with metadata in SQLite.
+Browsers upload and download over HTTP; in a conversation, files travel
+as `circus://library/<item_id>` links and the agent gets list, read and
+upload tools from an in-process MCP server in the worker. File content
+moves between the Library and the session's device over the daemon link;
+uploads from the device need the user's approval. Code:
+`internal/controlplane/webapi` (`library*.go`), `internal/objstore`,
+`internal/daemon/workspace/library`, `worker/src/library`. Protocol:
+[wire.md, "Library transfers on the daemon link"](wire.md#library-transfers-on-the-daemon-link),
+["Library on the worker link"](wire.md#library-on-the-worker-link) and
+["Library"](wire.md#library). Operations:
+[operations.md](operations.md#library-storage).
+
+### Workspaces
+
+A project location without a path uses the project's **workspace**, a
+default directory on the device that the wire protocol defines. The
+control plane prepares it with a device call before the session's first
+turn and removes it when the project is deleted. Code:
+`internal/controlplane/workspaces`, `internal/daemon/workspace`
+([doc.go](../internal/daemon/workspace/doc.go)). Protocol:
+[wire.md, "Workspace preparation"](wire.md#workspace-preparation).
+
+### The Ledger
+
+A project's decisions, kept in a Git repository per project. Each session
+gets a copy on its device (a ledger snapshot); its changes are collected
+after every turn into a **changeset**, which the owner or an integrator
+merges into the main line. See [ledger.md](ledger.md). Code:
+`internal/ledger`, `internal/ledger/snapshot`,
+`internal/controlplane/ledgersnaps`, `internal/controlplane/ledgerslots`,
+`internal/daemon/ledgersnap`. Protocol:
+[wire.md, "Session ledger snapshots"](wire.md#session-ledger-snapshots).
+
+### Storage and cold storage
+
+The store keeps metadata only: call contents and tool output never reach
+it. SQLite runs in WAL mode with `synchronous=FULL`; durable timers live in
+the same database and run under leases. A daily job auto-archives idle
+sessions, packs old transcripts into compressed Library objects and later
+clears their tool output. Code: `internal/store`
+([doc.go](../internal/store/doc.go)), `internal/store/sqlite`,
+`internal/controlplane/timers`, `internal/controlplane/coldstorage`,
+`internal/objstore`. Operations:
+[operations.md](operations.md#session-cold-storage).
+
+### Updates
+
+`circus update` installs the latest CLI release after verifying its
+SHA-256, moves an installed worker service to the matching worker package
+and restarts the services. The control plane can start the same update
+from the Web UI by sending `UpdateMachine` to an online, installed role of
+the machine. Code: `internal/selfupdate`, `internal/workerservice`,
+`internal/userservice`, `internal/controlplane/updates`. Protocol:
+[wire.md, "Machine updates"](wire.md#machine-updates). Operations:
+[devices.md](devices.md#updating).
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `proto/circus/v1/` | Protobuf messages and services: device calls, links, enrollment, daemon and worker links, sessions, projects, machines, Library, Ledger |
+| `buf.yaml`, `buf.gen.yaml` | Protocol checks and local code generation |
+| `gen/go/circus/v1/` | Generated Go messages and Connect services |
+| `gen/ts/` | Generated TypeScript workspace package `@circus/proto` |
+| `docs/` | This documentation and the wire protocol ([wire.md](wire.md)) |
+| `cmd/circus/` | The circus CLI: `server`, `join`, `daemon`, `worker`, `doctor`, `call`, `ledger`, `update`, `version`, and `internal` helpers (`exec-guard`, `worker-rejected`) |
+| `cmd/circus-fakeworker/` | Development command (build tag `dev`) running the scripted worker for the Web UI |
+| `internal/controlplane/` | circus server: enrollment, auth, HTTP, TLS, health, timers, call-path composition |
+| `internal/controlplane/calls/` | Metadata-only routing with boot-fenced at-most-once dispatch |
+| `internal/controlplane/coldstorage/` | Daily session maintenance: auto-archive, transcript packing and clearing |
+| `internal/controlplane/gateway/` | Authenticated daemon links, their shared wire budget and registry |
+| `internal/controlplane/ledgerslots/` | Bounds the ledger's memory-heavy operations, in total and per user |
+| `internal/controlplane/ledgersnaps/` | Sessions' ledger snapshots: preparation, collection, rebase |
+| `internal/controlplane/machinedial/` | The control plane's outbound links to listen-mode machines |
+| `internal/controlplane/providers/` | Sealing model provider secrets and building the CLI's launch environment |
+| `internal/controlplane/questions/` | Validation of the model's AskUserQuestion input and the user's answers |
+| `internal/controlplane/sessions/` | Session service on the worker link: operations, leases, scheduling, event bus |
+| `internal/controlplane/timers/` | Lease-based runner for durable control-plane timers |
+| `internal/controlplane/updates/` | Machine updates started from the Web UI |
+| `internal/controlplane/webapi/` | Connect services of the Web UI (projects, machines, sessions, Library, Ledger) and Library HTTP transfers |
+| `internal/controlplane/workerlink/` | The worker/CLI side of the call path at `/v1/link/worker` |
+| `internal/controlplane/workspaces/` | Preparation of project default directories through device calls |
+| `internal/daemon/` | Device daemon: tool registry, call dispatcher, background-job wiring |
+| `internal/daemon/bashtool/` | Bash and TaskStop tools: snapshots, output caps, process groups |
+| `internal/daemon/dirlist/` | Directory browsing for the Web UI's path picker |
+| `internal/daemon/fstools/` | Native-compatible Read, Write and Edit tools |
+| `internal/daemon/jobs/` | Background job lifecycle, ownership, events and retention |
+| `internal/daemon/ledgersnap/` | Device calls of session ledger snapshots |
+| `internal/daemon/link/` | The daemon's single outbound control-plane connection |
+| `internal/daemon/toolcontext/` | Execution timer signal shared by dispatcher and tools |
+| `internal/daemon/workspace/` | Workspace preparation and removal on the device |
+| `internal/daemon/workspace/library/` | Library transfers on the session's device |
+| `internal/daemonlock/` | One daemon process per state directory |
+| `internal/ledger/` | Ledger decisions as Git snapshots and their SQLite index |
+| `internal/ledger/snapshot/` | Plain-directory copies of a ledger and change detection |
+| `internal/auth/` | Machine credentials, password and OIDC human login, setup tokens and browser sessions |
+| `internal/config/` | Strict server YAML configuration and OIDC secret override |
+| `internal/circushome/` | `CIRCUS_HOME` resolution of the CLI's local directories |
+| `internal/credfile/` | Local credential files written by `circus join` |
+| `internal/machineid/` | Machine identity reported at enrollment |
+| `internal/machinelistener/` | The machine side of listen-mode links |
+| `internal/identifier/` | Wire grammar for call, session and agent IDs |
+| `internal/loopback/` | The shared loopback-only plaintext rule and HTTP client |
+| `internal/execguard/` | `circus internal exec-guard`, the supervisor of each Claude Code CLI |
+| `internal/gitenv/` | Isolation of Git commands from the caller's repository context |
+| `internal/objstore/` | Library object storage on local disk or S3 |
+| `internal/selfupdate/` | Verified CLI self-update and worker package downloads |
+| `internal/userservice/` | Per-user systemd and launchd services for the device daemon and the worker |
+| `internal/workerservice/` | Worker release packages (download, verify, unpack) and the worker service built on them |
+| `internal/workerclient/` | Single authenticated worker connection used by `circus call` |
+| `internal/wire/` | Bounded protobuf transport over authenticated binary WebSocket, its scheduling table and the raw Hello handshake |
+| `internal/wire/wiretest/` | Bounded in-memory duplex Conn with directional faults |
+| `internal/store/` | Control-plane domain types and the Store interface |
+| `internal/store/sqlite/` | SQLite store backend (WAL, synchronous=FULL, embedded migrations) |
+| `internal/store/sqlite/sqlitetest/` | Fresh migrated SQLite databases for tests |
+| `internal/store/storetest/` | Store contract suite, fault injection and crash-restart harness |
+| `internal/clock/` | Shared clocks and a manually advanced fake |
+| `internal/textutil/` | UTF-8 decoding and UTF-16LE conversion helpers |
+| `internal/testutil/` | Test helpers: `fakeworker` (scripted worker), `fakemodel` (fake Messages API), `workerclient`, `leakcheck`, `fakerelease`, `npmstub`, `providertest`, `dbtemplate`, `diskimage`, `paritypath`, `wait` |
+| `web/` | The Web UI (React, Vite); see [web/README.md](../web/README.md) |
+| `worker/` | The TypeScript worker; see [worker/README.md](../worker/README.md) |
+| `scripts/` | Release manifest and e2e race grouping scripts |
+| `tests/e2e/` | Process end-to-end tests: real server, daemon, worker and CLI binaries |
+| `tests/parity/` | Captured native tool-behavior fixtures, the capture harness and behavior notes |
+| `tools/mutate/` | Mutation testing driver |
+| `tools/proxycases/` | Generates the proxy-selection cases the worker's tests compare with |
+| `go.mod`, `go.sum` | Go module and pinned generator tool |
+| `package.json`, `package-lock.json` | npm workspace and pinned Node dependencies |
+| `Taskfile.yml` | Generation, lint, test, race, e2e, fuzz, seeds, build and drift checks ([Task](https://taskfile.dev)) |
+| `.github/workflows/` | `ci.yml` (checks on every push and pull request), `nightly.yml` (router seed sweep and e2e race groups) and `release.yml` (the release build on a `v*` tag); see [development.md](development.md#testing-tiers) |

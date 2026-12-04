@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next"
 import type { ProviderUsage } from "@/api/types"
 import { useSeconds } from "@/hooks/use-seconds"
 import { usageWindows, type UsageTone, type UsageWindowView } from "@/lib/provider-usage"
+import { serverNow } from "@/lib/server-clock"
 import { formatClock, formatDateTime, formatTimeAgo, formatTimeUntil } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -37,7 +38,7 @@ export function ProviderUsageBars({
   stacked?: boolean
 }) {
   const { t } = useTranslation()
-  const now = useSeconds(usage !== undefined, Date.now, 30_000)
+  const now = useSeconds(usage !== undefined, serverNow, 30_000)
   const windows = usageWindows(usage, now)
   if (!usage || windows.length === 0) return null
   const reported = t("providers.usage.reportedAt", { ago: formatTimeAgo(usage.observedAtUnixMs, now) })

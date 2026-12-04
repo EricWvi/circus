@@ -23,6 +23,7 @@ import {
   type Countdown,
 } from "@/lib/prompt-cache"
 import { USAGE_WINDOWS, type UsageTone } from "@/lib/provider-usage"
+import { serverNow as estimatedServerNow, useServerClock } from "@/lib/server-clock"
 import type { LiveContext } from "@/lib/session-events/sdk-notices"
 import { formatClock } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -54,7 +55,7 @@ export function ContextRing({
   leaseProviderId,
   cache,
   archived,
-  serverNow,
+  serverNow = estimatedServerNow,
 }: {
   sessionId: string
   context: LiveContext
@@ -66,8 +67,8 @@ export function ContextRing({
   cache: CacheStatus
   /** Archived sessions are not kept alive: the switch is disabled. */
   archived: boolean
-  /** The server's clock, which the cache's times are on. */
-  serverNow: () => number
+  /** The server's clock, which the cache's times are on (tests set it). */
+  serverNow?: () => number
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -167,7 +168,10 @@ function useKeepaliveSwitch(sessionId: string) {
   return { asked, error, set, clearError: () => setError(null) }
 }
 
-/** The server's time as last read, for `key`, and when it was read (this browser's clock). */
+/**
+ * The server's time as last read, for `key`, and when it was read (this
+ * browser's clock: the next read is a local timer).
+ */
 interface Clock {
   key: string
   now: number
@@ -177,12 +181,14 @@ interface Clock {
 /**
  * The server's time for the countdown and the card: read again when the
  * cache or the switch changes, when what the countdown shows does (each
- * minute, and at the expiry), and at the expiry while the keepalive keeps
- * the cache (the card's lines change then).
+ * minute, and at the expiry), at the expiry while the keepalive keeps
+ * the cache (the card's lines change then), and when the estimate of the
+ * server's clock moves.
  */
 function useCountdownClock(status: CacheStatus, serverNow: () => number): number {
   const expiresAt = status.cache?.expiresAtUnixMs ?? 0
-  const key = `${expiresAt} ${keptAlive(status)}`
+  const clockVersion = useServerClock()
+  const key = `${expiresAt} ${keptAlive(status)} ${clockVersion}`
   const read = (): Clock => ({ key, now: serverNow(), readAtMs: Date.now() })
   const [clock, tick] = useReducer(read, undefined, read)
   if (clock.key !== key) tick()

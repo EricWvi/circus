@@ -238,16 +238,17 @@ export type Session = Message<"circus.v1.Session"> & {
   queueReason: QueueReason;
 
   /**
-   * Nonzero while the worker holding the session's lease is disconnected:
-   * the time the last connection of the boot that holds the lease closed,
-   * until that lease is bound to a live connection again (the worker
-   * reconnected and resumed it) or ends. The lease stays valid until it
-   * expires, 40 to 60 seconds after the disconnect, so the worker can
-   * reconnect and keep its turn; if it does not, the lease expires and a
-   * running turn is interrupted. Zero when the holder is connected, when no
-   * lease is held, and when unknown. Kept by the control plane in memory,
-   * not stored: after a control-plane start it is zero until a holder
-   * disconnects again. Changes are announced live with KIND_WORKER events.
+   * Nonzero from the close time of the last connection of the lease holder's
+   * boot. The worker can resume the lease until it expires, 40 to 60 seconds
+   * after the disconnect. The mark clears when the lease is bound to an
+   * attached connection or ends. If a new boot ends the lease, the mark
+   * remains until the current boot attaches or another attached worker
+   * takes the session. The fallback also clears a mark kept across a boot
+   * change once at least 90 seconds have elapsed since the disconnect and
+   * the worker has no registered link. Revoking, deleting, or replacing the
+   * worker identity clears its mark. Zero means no disconnect is tracked.
+   * The control plane keeps this value in memory and announces changes with
+   * live KIND_WORKER events.
    *
    * @generated from field: int64 worker_disconnected_at_unix_ms = 17;
    */
@@ -706,10 +707,9 @@ export enum SessionEvent_Kind {
   QUEUE = 20,
 
   /**
-   * Recorded by the control plane only, always ephemeral (seq 0): the
-   * session's worker_disconnected_at_unix_ms changed. payload_json:
-   * {"disconnected_at_unix_ms":"<int64>"}, "0" when the holder reconnected
-   * or the lease ended.
+   * The control plane sends this ephemeral event (seq 0) when the
+   * session's worker_disconnected_at_unix_ms changes. Its payload_json
+   * is {"disconnected_at_unix_ms":"<int64>"} with "0" when the mark clears.
    *
    * @generated from enum value: KIND_WORKER = 21;
    */

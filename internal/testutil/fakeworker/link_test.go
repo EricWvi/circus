@@ -63,9 +63,15 @@ type fakeLink struct {
 // stops the worker.
 func (f *fakeLink) run(t *testing.T) {
 	t.Helper()
+	f.runWhile(t, nil)
+}
+
+func (f *fakeLink) runWhile(t *testing.T, during func()) {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(f.serve))
 	defer server.Close()
 	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	done := make(chan error, 1)
 	go func() {
 		done <- Run(ctx, Options{
@@ -80,6 +86,9 @@ func (f *fakeLink) run(t *testing.T) {
 			f.mu.Unlock()
 		}
 	}()
+	if during != nil {
+		during()
+	}
 	wait.For(t, func() bool {
 		f.mu.Lock()
 		defer f.mu.Unlock()

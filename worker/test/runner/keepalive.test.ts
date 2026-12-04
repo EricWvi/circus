@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ChildProcess } from "node:child_process";
 import { query, type Options, type SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
@@ -14,7 +14,7 @@ import { Semaphore, SessionOps } from "../../src/runner/ops.js";
 import { managedSettingsConflict } from "../../src/runner/managed-settings.js";
 import type { QueryFactory, RunnerDeps } from "../../src/runner/runner.js";
 import { SessionPool } from "../../src/pool.js";
-import { spawnKeepalive, type KeepaliveSpawner } from "../../src/process.js";
+import { findExecGuard, spawnKeepalive, type KeepaliveSpawner } from "../../src/process.js";
 import { FakeLink, ok, rejected, reply } from "./fake-link.js";
 import { CLAUDE_EXECUTABLE, Harness, FakeProcesses, captureLogger, waitFor } from "./harness.js";
 import { Replay, fixture } from "./replay.js";
@@ -27,7 +27,7 @@ const transcript = [
 const files = [".claude.json", "policy-limits.json", "remote-settings.json", "settings.json"];
 
 type Cli = ReturnType<typeof standIn>["children"][number];
-type Launch = { read?: number; write?: number; error?: boolean; descendant?: boolean; latePolicy?: object };
+type Launch = { read?: number; write?: number; error?: boolean; descendant?: boolean; peerFiles?: "match" | "mismatch" | "untrusted"; latePolicy?: object };
 const roots: string[] = [];
 const testRoot = resolve(import.meta.dirname, "../../../.tmp");
 mkdirSync(testRoot, { recursive: true });
@@ -72,8 +72,8 @@ function standIn(root: string, strategies: Launch[]) {
           cli.child = options.spawnClaudeCodeProcess!({
             ...spawnOptions, command: process.execPath, args: [fakeCli, cli.ready, cli.go, JSON.stringify({
               usage: { input_tokens: 5, cache_read_input_tokens: strategy.read ?? 10_000, cache_creation_input_tokens: strategy.write ?? 32 },
-              error: strategy.error, descendant: strategy.descendant,
-            })],
+              error: strategy.error, descendant: strategy.descendant, peerFiles: strategy.peerFiles,
+            }), ...(strategy.peerFiles ? spawnOptions.args : [])],
           }) as unknown as ChildProcess;
           return cli.child as ReturnType<NonNullable<Options["spawnClaudeCodeProcess"]>>;
         },
@@ -190,6 +190,93 @@ test("a keepalive-only lease runs one isolated fork and reports before releasing
     ]);
     expect(h.link.released).toEqual([ReleaseLease_Reason.IDLE]);
   } finally { await h.pool.shutdown(2_000); }
+});
+
+test.for(["direct", "guarded", "mismatched registry", "SDK-signaled", "runtime socket", "no registry",
+  "different process start", "oversized registry", "recorded socket", "invalid socket parent"] as const)("a killed %s fork removes only its peer files", async (mode, context) => {
+  const guarded = mode === "guarded" || mode === "different process start";
+  if (mode === "different process start" && process.platform !== "linux") context.skip();
+  const guard = guarded ? await findExecGuard() : undefined;
+  if (guarded && !guard) context.skip();
+  const runtime = mkdtempSync(join(testRoot, "xdg-"));
+  roots.push(runtime);
+  const peerFiles = mode === "mismatched registry" ? "mismatch" : mode === "invalid socket parent" ? "untrusted" : "match";
+  const h = setup([{ peerFiles }], {},
+    (dir, options, resume) => spawnKeepalive(dir, { ...options, env: {
+      ...options.env, XDG_RUNTIME_DIR: ["runtime socket", "no registry", "recorded socket", "invalid socket parent"].includes(mode) ? runtime : "",
+      CLAUDE_CODE_TMPDIR: "",
+    } }, resume, guard));
+  const sessions = join(h.cfg, "sessions");
+  let socket: string | undefined;
+  try {
+    await h.offer();
+    h.dispatch("peer-files");
+    const cli = await h.running();
+    const [registry] = readdirSync(sessions).filter((name) => name.endsWith(".json"));
+    expect(registry).toMatch(/^\d+\.json$/);
+    const pid = Number(registry.split(".")[0]);
+    if (guard) expect(pid).not.toBe(cli.child?.pid);
+    else expect(pid).toBe(cli.child?.pid);
+    const key = join(sessions, `${pid}.abc.key`);
+    socket = JSON.parse(readFileSync(cli.ready, "utf8")).socket as string;
+    const registryPath = join(sessions, registry);
+    const entry = JSON.parse(readFileSync(registryPath, "utf8"));
+    if (mode === "runtime socket" || mode === "no registry") expect(socket).toBe(join(runtime, "cc-socks", `${pid}.sock`));
+    if (mode === "no registry") rmSync(registryPath);
+    if (mode === "different process start") writeFileSync(registryPath, JSON.stringify({ ...entry, procStart: "1" }));
+    if (mode === "oversized registry") writeFileSync(registryPath, JSON.stringify({ ...entry, padding: "x".repeat(64 << 10) }));
+    if (mode === "recorded socket") {
+      // A valid registry path takes precedence over the launch environment.
+      const recorded = mkdtempSync(join(testRoot, "recorded-"));
+      roots.push(recorded);
+      const path = join(recorded, "cc-socks", `${pid}.sock`);
+      renameSync(dirname(socket), dirname(path));
+      socket = path;
+      writeFileSync(registryPath, JSON.stringify({ ...entry, messagingSocketPath: path }));
+    }
+    if (mode === "invalid socket parent") expect(socket).toBe(join(runtime, "other", `${pid}.sock`));
+    expect(existsSync(key)).toBe(true);
+    expect(existsSync(socket)).toBe(true);
+    const unrelated = [`${process.pid}.json`, `${process.pid}.abc.key`, `${pid}.key`].map((name) => join(sessions, name));
+    for (const path of unrelated) writeFileSync(path, JSON.stringify({ pid: process.pid }));
+    if (mode === "SDK-signaled") cli.child!.kill("SIGTERM");
+    else writeFileSync(cli.go, "");
+    await waitFor(() => h.pool.held === 0, "release after peer-file cleanup");
+    expect(h.reports()).toEqual([expect.objectContaining({ outcome: mode === "SDK-signaled" ? Outcome.FAILED : Outcome.OK })]);
+    const registryKept = ["mismatched registry", "different process start", "oversized registry"].includes(mode);
+    expect(existsSync(registryPath)).toBe(registryKept);
+    expect(existsSync(key)).toBe(false);
+    expect(existsSync(socket)).toBe(registryKept || mode === "invalid socket parent");
+    expect(existsSync(join(h.cfg, "plugins", "store", "fixture.json.lock"))).toBe(true);
+    for (const path of unrelated) expect(existsSync(path)).toBe(true);
+  } finally {
+    await h.pool.shutdown(2_000);
+    if (socket) rmSync(socket, { force: true });
+  }
+});
+
+test("an empty guarded CLI pid file does not prevent teardown or reporting", async (context) => {
+  const guard = await findExecGuard();
+  if (!guard) return context.skip();
+  let pidFile: string | undefined;
+  const h = setup([{}], {}, (dir, options, resume) => {
+    const fork = spawnKeepalive(dir, options, resume, guard);
+    pidFile = join(dir, `cli-${fork.child.pid}.pid`);
+    return fork;
+  });
+  try {
+    await h.offer();
+    h.dispatch("empty-pid-file");
+    const cli = await h.running();
+    writeFileSync(pidFile!, "");
+    writeFileSync(cli.go, "");
+    await waitFor(() => h.pool.held === 0, "release after fork exit");
+    expect(h.reports()).toEqual([expect.objectContaining({ outcome: Outcome.OK })]);
+    expect(readdirSync(h.attempts)).toEqual([]);
+    expect(existsSync(cli.spawnConfig!)).toBe(false);
+  } finally {
+    await h.pool.shutdown(2_000);
+  }
 });
 
 test.each([
@@ -497,6 +584,34 @@ test("PROVIDER_FULL during keepalive promotion gives back the lease idle", async
   } finally { await h.pool.shutdown(2_000); }
 });
 
+test("a keepalive-only lease releases after its retried report is acknowledged", async () => {
+  const h = setup([{}]);
+  const ack = Promise.withResolvers<void>();
+  let reports = 0;
+  h.link.interceptors.push(async ({ op }) => {
+    if (op.case !== "reportKeepalive") return;
+    if (++reports === 1) return rejected(Code.STORE_UNAVAILABLE);
+    await ack.promise;
+    return h.link.released.length ? reply({ case: "fenced", value: { epoch: h.link.epoch } }) : ok();
+  });
+  try {
+    await h.offer();
+    h.dispatch("retry-before-release");
+    const cli = await h.running();
+    writeFileSync(cli.go, "");
+    await waitFor(() => reports === 2, "report retried");
+    expect(h.link.released).toEqual([]);
+    ack.resolve();
+    await waitFor(() => h.pool.held === 0, "idle release after report acknowledgment");
+    expect(h.link.calls.filter(({ op }) => op.case === "reportKeepalive" || op.case === "releaseLease")
+      .map(({ op }) => op.case)).toEqual(["reportKeepalive", "reportKeepalive", "releaseLease"]);
+    expect(h.link.released).toEqual([ReleaseLease_Reason.IDLE]);
+  } finally {
+    ack.resolve();
+    await h.pool.shutdown(2_000);
+  }
+});
+
 test("a completed fork retries its report with a fresh age until acknowledged", async () => {
   const h = setup([{}]);
   try {
@@ -654,7 +769,7 @@ test("a running session can take input while its cleaned fork report awaits ackn
   }
 });
 
-test.each([true, false])("idle release outruns the report acknowledgement (keepalive-only %s)", async (keepaliveOnly) => {
+test("a regular lease can be released idle while a keepalive report awaits acknowledgment", async () => {
   const h = setup([{}]);
   const ack = Promise.withResolvers<void>();
   let reportSignal: AbortSignal | undefined;
@@ -666,17 +781,13 @@ test.each([true, false])("idle release outruns the report acknowledgement (keepa
     }
   });
   try {
-    await h.offer(keepaliveOnly);
-    if (!keepaliveOnly) {
-      await waitFor(() => h.link.calls.some(({ op }) => op.case === "takeInputs"), "regular runner");
-    }
+    await h.offer(false);
+    await waitFor(() => h.link.calls.some(({ op }) => op.case === "takeInputs"), "regular runner");
     h.dispatch("idle-before-ack");
     const cli = await h.running();
     writeFileSync(cli.go, "");
     await waitFor(() => h.reports().length === 1, "report sent");
-    if (!keepaliveOnly) {
-      h.hint({ case: "releaseIdle", value: { sessionId: h.link.sessionId, epoch: h.link.epoch } });
-    }
+    h.hint({ case: "releaseIdle", value: { sessionId: h.link.sessionId, epoch: h.link.epoch } });
     await waitFor(() => h.pool.held === 0, "idle release before report ack", 2_000);
     expect(h.link.released).toEqual([ReleaseLease_Reason.IDLE]);
     expect(cli.child?.signalCode).toBe("SIGKILL");

@@ -71,8 +71,8 @@ func TestSessionLogs(t *testing.T) {
 	logs.want(t, "turn ended", "session_id", "s1", "epoch", kv(epoch), "turn_no", "1", "origin", "input",
 		"outcome", "completed", "transcript_incomplete", "false")
 
-	// The holder's only connection closes: the lease is marked; resuming
-	// it on a new connection clears the mark.
+	// The holder's only connection closes and the lease is marked.
+	// The new connection resumes the lease and clears the mark at Attach.
 	f.clk.Advance(time.Second)
 	at := f.drop(c, 0)
 	f.released()
@@ -83,10 +83,12 @@ func TestSessionLogs(t *testing.T) {
 		t.Fatal("resume")
 	}
 	logs.want(t, "leases resumed", "worker_id", w, "boot_id", boot, "result", "ok", "resumed", "1", "fenced", "0", "not_found", "0")
-	logs.want(t, "worker disconnect cleared", "session_id", "s1", "worker_id", w, "boot_id", boot)
+	ev2 := f.attach(c2, 2)
 
 	// A fresh acquisition by the live holder replaces its own lease.
 	epoch2 := acquire(t, c2, "s1")
+	logs.want(t, "worker disconnect cleared", "session_id", "s1",
+		"disconnected_worker_id", w, "disconnected_boot_id", boot, "takeover_worker_id", w, "takeover_boot_id", boot)
 	logs.want(t, "lease ended", "session_id", "s1", "worker_id", w, "boot_id", boot, "epoch", kv(epoch), "reason", "taken_over",
 		"interrupted", "false")
 	logs.want(t, "lease acquired", "session_id", "s1", "epoch", kv(epoch2))
@@ -97,7 +99,6 @@ func TestSessionLogs(t *testing.T) {
 	logs.want(t, "lease ended", "session_id", "s1", "epoch", kv(epoch2), "reason", "released")
 
 	// A lease whose holder is gone expires, with its open turn.
-	ev2 := f.attach(c2, 2)
 	f.input("s1", "again", store.InputNormal)
 	offerTo(t, ev2, "s1")
 	epoch3 := acquire(t, c2, "s1")

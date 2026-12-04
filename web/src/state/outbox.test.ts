@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { ApiError } from "@/api/errors"
 import type { SessionService } from "@/api/types"
+import { observeServerTime } from "@/lib/server-clock"
 import { withOutbox } from "@/lib/session-events/outbox"
 import type { SessionEvent } from "@/lib/types"
 
@@ -35,6 +36,19 @@ describe("the outbox", () => {
     await done
     expect(outbox.messages("s1")).toMatchObject([{ delivery: "accepted" }])
     expect(sent).toEqual(["s1"])
+  })
+
+  it("times a message by the server's clock, which runs 10 minutes behind this browser's", () => {
+    const behind = 10 * 60_000
+    const at = Date.now()
+    observeServerTime(at - behind, at, at)
+    const outbox = createOutbox(server())
+    void outbox.send("s1", "hello")
+    const [message] = outbox.messages("s1")
+    // Within the moment the test takes, and nowhere near this browser's time.
+    const sentAt = Date.parse(message.at)
+    expect(sentAt).toBeGreaterThanOrEqual(at - behind)
+    expect(sentAt).toBeLessThan(at - behind + 1_000)
   })
 
   it("keeps a failed message and retries it with the same id and text, once at a time", async () => {

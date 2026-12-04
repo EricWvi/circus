@@ -3,7 +3,7 @@
 // only, like the sessions. A scripted progression stands in for the
 // control plane and the daemon: pending, preparing after a second, ready a
 // couple of seconds later. The repository URL picks other outcomes (see
-// the Web README's mock section):
+// web/docs/mock.md, "Sessions"):
 //
 // - "offline": waits for the device to come online for a few seconds first.
 // - "outdated": waits for circus to be updated on the device, for good.

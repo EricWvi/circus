@@ -279,7 +279,7 @@ export type Worker = Message<"circus.v1.Worker"> & {
   name: string;
 
   /**
-   * A worker link is connected now.
+   * The worker has a live, attached connection of its current boot.
    *
    * @generated from field: bool online = 3;
    */

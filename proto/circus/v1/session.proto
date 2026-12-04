@@ -177,16 +177,17 @@ message Session {
   // UNSPECIFIED until the scheduler next evaluates the session. Changes
   // are announced live with KIND_QUEUE events.
   QueueReason queue_reason = 16;
-  // Nonzero while the worker holding the session's lease is disconnected:
-  // the time the last connection of the boot that holds the lease closed,
-  // until that lease is bound to a live connection again (the worker
-  // reconnected and resumed it) or ends. The lease stays valid until it
-  // expires, 40 to 60 seconds after the disconnect, so the worker can
-  // reconnect and keep its turn; if it does not, the lease expires and a
-  // running turn is interrupted. Zero when the holder is connected, when no
-  // lease is held, and when unknown. Kept by the control plane in memory,
-  // not stored: after a control-plane start it is zero until a holder
-  // disconnects again. Changes are announced live with KIND_WORKER events.
+  // Nonzero from the close time of the last connection of the lease holder's
+  // boot. The worker can resume the lease until it expires, 40 to 60 seconds
+  // after the disconnect. The mark clears when the lease is bound to an
+  // attached connection or ends. If a new boot ends the lease, the mark
+  // remains until the current boot attaches or another attached worker
+  // takes the session. The fallback also clears a mark kept across a boot
+  // change once at least 90 seconds have elapsed since the disconnect and
+  // the worker has no registered link. Revoking, deleting, or replacing the
+  // worker identity clears its mark. Zero means no disconnect is tracked.
+  // The control plane keeps this value in memory and announces changes with
+  // live KIND_WORKER events.
   int64 worker_disconnected_at_unix_ms = 17;
   // The session's ledger snapshot (LedgerService.GetSessionLedger has its
   // changes). Unset for a session created before snapshots existed. While
@@ -428,10 +429,9 @@ message SessionEvent {
     // {"queue_reason":"<lower-case name without prefix>"}, for example
     // {"queue_reason":"provider_full"}; "unspecified" when it cleared.
     KIND_QUEUE = 20;
-    // Recorded by the control plane only, always ephemeral (seq 0): the
-    // session's worker_disconnected_at_unix_ms changed. payload_json:
-    // {"disconnected_at_unix_ms":"<int64>"}, "0" when the holder reconnected
-    // or the lease ended.
+    // The control plane sends this ephemeral event (seq 0) when the
+    // session's worker_disconnected_at_unix_ms changes. Its payload_json
+    // is {"disconnected_at_unix_ms":"<int64>"} with "0" when the mark clears.
     KIND_WORKER = 21;
     // Recorded by the control plane only: the session's ledger snapshot
     // changed (SessionLedgerStatus.updated_at_unix_ms is ts_unix_ms).

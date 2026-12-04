@@ -11,6 +11,7 @@ import { cacheStatusFromPayload, type LiveCache } from "@/lib/prompt-cache"
 import { workerDisconnectedAtFromPayload, type LiveWorkerLink } from "@/lib/worker-link"
 import { workspaceFromPayload, type LiveWorkspace } from "@/lib/workspace"
 import { ASK_USER_QUESTION, parseAnswers, parseQuestions } from "@/lib/questions"
+import { serverNow } from "@/lib/server-clock"
 
 import { settleEvents, type SettleReason } from "../settle"
 import type {
@@ -396,10 +397,10 @@ export function applyEvents(transcript: Transcript, batch: readonly RawSessionEv
   return t.build()
 }
 
-/** An ISO 8601 time; one out of range (the server's clock, a bad value) reads as now. */
+/** An ISO 8601 time; one out of range (the server's clock, a bad value) reads as the server's now. */
 function isoTime(unixMs: number): string {
   const date = new Date(unixMs)
-  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString()
+  return Number.isNaN(date.getTime()) ? new Date(serverNow()).toISOString() : date.toISOString()
 }
 
 /**

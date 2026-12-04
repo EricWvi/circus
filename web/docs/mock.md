@@ -1,0 +1,387 @@
+# The Web UI's API mock
+
+By default (`VITE_CIRCUS_BACKEND=mock`, see
+[README.md](../README.md#backends)) the Web UI runs against an in-browser
+mock of the control plane (`src/api/mock/`, demo data in `src/mock/`). It
+refuses what the server refuses and emits the same raw session events, so
+the pages run the same code as against a server. This page is the
+reference of its demo data, its URL parameters and the words in messages,
+names and URLs that make it play specific behavior.
+
+The demo accounts are `eric@example.com` (super user) and
+`dev@example.com`, both with password `circus`. Projects, devices and
+accounts persist in `localStorage`; sessions, workers, providers, ledgers
+and the Library live in the tab's memory.
+
+## URL parameters
+
+`?mock=<mode>` modes combine with commas (`?mock=reset,nooidc`); the
+parameter is removed from the address once read (`src/api/mock/index.ts`).
+`fresh` and `reset` replace the stored state; every other mode lasts until
+the next page load.
+
+| Parameter | Effect |
+| --- | --- |
+| `?mock=fresh` | An uninitialized server; the setup link is printed in the browser console |
+| `?mock=reset` | Restores the demo data |
+| `?mock=nooidc` | Hides the OIDC button |
+| `?mock=queue` | Sessions that wait, one for each queue reason but a missing agent ([Sessions](#sessions), [Workers and agents](#workers-and-agents)) |
+| `?mock=worker` | Sessions whose worker lost its connection, one running a turn and one idle; the worker does not come back, so their leases end a minute later |
+| `?mock=agents` | Workers with Claude Code in every state an agent can be in ([Workers and agents](#workers-and-agents)) |
+| `?mock=noagents` | Takes Claude Code off every worker |
+| `?mock=listen` | Adds `lab-nas`, an offline machine in listen mode ([Listen mode](#listen-mode)) |
+| `?mock=release` | Makes the server a release (`v0.2.0`) instead of a development build, for the setup commands |
+| `?mock=many` | 14 more sessions in `circus`, more than the sidebar shows ([Sessions](#sessions)) |
+| `?mock=archived` | 120 archived sessions in `palace` ([Sessions](#sessions)) |
+| `?mock=unread` | An unread session whose unread part is taller than a screen ([Sessions](#sessions)) |
+| `?mock=cache` | Sessions with the prompt cache and keepalive in each state ([Sessions](#sessions)) |
+| `?mock=stress` | Ledger decisions at the size limits ([Ledgers](#ledgers)) |
+| `?mock=storagehigh`, `?mock=storagefull` | The demo owner's storage past 80 % or past the quota ([Library](#library)) |
+| `?mockClockSkew=<seconds>` | Puts the mock server's clock that far ahead of this browser's (negative: behind), read once at load; the mock's timestamps and the server time every call reports (the real server's `Circus-Server-Time` header) come from it, so relative times, countdowns and approval expiry can be checked against a browser clock that is off. Combines with `?mock=`. Times saved by an earlier load keep the clock they were made with. |
+
+The demo owner's machines also show each state of a machine update
+(offered, running and failed; `src/api/mock/machine-updates.ts`).
+
+## Folder picker
+
+The folder picker of a location's path browses a fake folder tree, the same
+on every mock device (`src/api/mock/directories.ts`): a home folder with
+projects, git repositories, hidden, linked and unreadable folders, an empty
+one and `many-folders` (more than a listing keeps). Folders under `/mnt`
+misbehave: `slow` answers after two seconds, `stale-nfs` times out,
+`busy`, `unreachable` and `hung` fail the request as a busy, unreachable
+(or too old) and silent device. Offline devices fail as offline.
+Its git repositories have origin URLs for reading a project's repository
+URL from a location's folder: `~/src/palace` has no origin and
+`~/src/toolbox` answers after 1.5 seconds.
+
+## Listen mode
+
+palace-builder's device is in listen mode (the server dials it at
+`http://palace-builder.lan:28286`); `?mock=listen` adds `lab-nas`, an
+offline machine in listen mode whose device can't be reached and whose
+worker refuses the token. `?mock=release` makes the server a release
+(`v0.2.0`) instead of a development build, for the setup commands.
+The mock dials nothing (`src/api/mock/listen.ts`): in the add device
+dialog's "Server connects to the device" and in an address edited on
+`/devices`, a word in the host decides what the dial meets, the first one
+found counting:
+
+| Host contains | Problem |
+| --- | --- |
+| `refused`, `unreachable` | unreachable |
+| `timeout` | no answer, after three seconds |
+| `tls` | TLS failed |
+| `rejected` | token refused |
+| `busy` | held by another server |
+| `nginx` | not circus at this address |
+| `paired` | already paired |
+| `taken` | name taken |
+| `handshake` | handshake failed |
+| `nolink` | pairs and joins, but its first link fails, so it stays offline |
+
+A pairing token containing `wrong` is refused too, and a name one of your
+devices (or workers) already has is taken. Anything else pairs and joins
+under the name given, else the host's first label, connected; the roles
+joined with one pairing token share a machine. For both roles each
+address is dialed on its own, so a device at `box.lan` and a worker at
+`refused.lan` pair the device only, and a retry pairs the worker. Edited
+addresses are dialed at once: one without a problem word brings the
+identity online.
+
+## Workers and agents
+
+Workers live in the tab's memory. The demo workers all have Claude Code
+installed (the offline `eric-win` as it last reported). Installs and
+uninstalls asked for on `/devices` play out as a worker would do them
+(`src/api/mock/agents.ts`): an online worker downloads with progress reports
+once a second and then has it installed, or uninstalls it in a couple of
+seconds; an offline one keeps the wish. The mock refuses what the server
+refuses: an install on a worker that never reported its agents, or that
+reported without Claude Code (`fresh-worker` and `legacy-runner` in
+`?mock=agents`, whose rows offer no Install), and an uninstall while the
+worker holds a session's lease (`devbox` in `?mock=queue`). A session waits
+with the reason `agent_not_installed` while no online worker that may run
+it has Claude Code installed; one in a location on a device whose machine
+has a worker runs only on that worker.
+
+Providers live in the tab's memory too, each with its computed `models`
+(per alias, the model id it maps the alias to, else the alias; an OAuth
+token provider always offers the four aliases) and the workers that use
+it. Claude Code runs with "Claude Max", an OAuth token, on `cloud-runner`,
+with "Anthropic" on `eric-mbp` and with "Team proxy" on `devbox`;
+`eric-win` has no provider yet, so its chip says so and a session in a
+location on it has no model to choose. "Claude Max" comes with the usage
+a CLI reported (the five-hour window at 41 %, the weekly one at 80 % with
+a warning, the weekly Opus one past its reset, so unknown, and a window the
+UI doesn't name) and with what its aliases resolve to (Fable 5.2, Opus
+5.5, Sonnet 5.5, Haiku 5.5), which every model choice shows. Each reply of
+a session leased with it moves its usage up a little. "Legacy key", whose secrets can't be read, is used by no
+worker until `?mock=queue` gives it to `eric-mbp`. Choosing a worker's
+provider on `/devices` applies to the next session it takes; deleting a
+provider that a worker uses, or that a session holds a lease with, is
+refused. A session waits with `no_provider` while no worker that may run it
+has a provider, and with `model_unavailable` while none of their providers
+offers its model.
+
+## Sessions
+
+Sessions live in `src/api/mock/sessions.ts`, and each page load
+starts with the demo sessions of the demo projects that still exist. One of
+them waits for an approval (`Fix flaky auth token refresh tests`), one was
+interrupted (`Rewrite the dotfiles installer in Go`), one is broken
+(`Migrate thumbnailer to libvips`), one is read-only because its last
+reply went over the session's transcript cap (`Spike: QUIC transport for
+the worker link`), in one the user stopped a running Bash call (`Add a health check endpoint`), and one has
+background Bash tasks (`Speed up the end-to-end suite`): one completed,
+one failed, one the user stopped, one was lost with its worker and a dev
+server still runs. The stop's and the loss's notes are in those tasks' end
+rows. As after a reload, the dev server's output preview (from the session
+header's background task list) waits for output until the session is
+watched and the mock's worker publishes it again, every two seconds. Every message gets a
+short scripted reply: streamed text, a Bash call and more text. A message
+containing "approve" asks for approval to run its Bash call instead, and
+runs it once approved. A message containing "run the tests" runs a Bash
+call whose output is long enough to scroll in its card. A message
+containing "look around" makes several calls (Bash and Read, some lines
+too wide for their card) with thinking between them, in two groups once
+the turn ends; the text before its last call comes as a narration summary
+(a thinking block whose signature says so), which streams as thinking and
+then shows as text. A message containing "background" starts two background
+Bash tasks, as Claude Code does with `run_in_background`: the end-to-end
+suite, whose output grows every two seconds for about thirty seconds and
+which then completes (exit code 0), and `go vet`, which fails after about
+six seconds (exit code 1). Their live output is published every two
+seconds, as the worker does. When a task ends while no turn runs, Claude
+Code starts a turn for its notification with a short reply. Stopping a
+task (its card's Stop, its output preview's, or the list behind the
+session header's background task count) ends it as stopped with `[killed]` at the end of its output,
+then that turn starts with the note that the user stopped it; stopping a
+task that no longer runs fails with `not_found`. A message
+containing "401" fails its turn the way Claude Code does when the provider
+rejects the key: its own "Failed to authenticate" text and an error result. A new session needs a model
+some provider of the user offers, and takes an effort. Each message
+carries the composer's model and effort and they become the session's;
+the session's CLI switches in place, its replies and context reports
+naming the new model from the next reply on. While the session holds a
+lease, a model its provider doesn't offer is refused with
+`failed_precondition`, as on the server. A new session
+keeps the permission mode it was created with (`auto` when none); the mock
+accepts any mode, as the control plane does. The session's composer shows
+it, without a way to change it, as the start mode: Claude can leave it
+during the session (after a plan is approved, say), and no event tells the
+view. Stopping the turn and continuing a broken session work as on the
+server, and so does deleting a session, in any state: it is gone at once
+(a running turn and its background tasks stop with it, an open stream
+ends as not found), and deleting it again fails with `not_found`.
+Deleting a project deletes its sessions the same way.
+
+Archiving works as on the server: from a project page's list (one row's
+menu, or several rows selected) or a session's menu, a session moves to
+the project's Archived section, which reads 50 at a time; sending it a
+message, or resolving one of its approvals, brings it back. Two switches
+add sessions for these lists, for that page load: `?mock=many` adds 14 to
+circus, more than the sidebar shows for one project (it shows ten and
+links to the rest), and `?mock=archived` adds 120 archived ones to palace,
+for paging the Archived section. `Which Vite version does web use?` and
+`Spike: QUIC transport for the worker link` hold Ledger changes that
+aren't merged, so deleting them, alone or with others, asks to discard
+those changes first; in a session started in the mock (in a project
+whose Ledger is on), a message containing "ledger" makes such changes.
+
+Unread sessions work as on the server: a turn that ends (with any outcome)
+and a new approval or question make a session unread, and the user's own
+messages and answers don't; the session page marks the session read while
+it is visible. Lists show unread sessions in bold with a dot before the
+time, and a project page's row menu, its selection bar and a session's
+menu mark them read or unread (marking the open session unread goes to the
+project's page). Three demo sessions start unread, read up to the end of
+an earlier turn, so their page opens with the unread line above the first
+message after it: `Fix flaky auth token refresh tests` (above the approval
+card), `Migrate thumbnailer to libvips` (above the broken turn's error)
+and `Speed up the end-to-end suite` (above Claude's report of `go vet`,
+past the task's end row). Each page load starts them unread again.
+`?mock=unread` adds `Write up the worker protocol` to circus, unread with
+four long replies below its line, so its page opens scrolled to the line
+rather than at the end. The mock keeps each user's auto-archive setting
+(14 days at first) but archives nothing by it.
+
+For anything more
+(reconnects, a lost worker, broken transcripts on demand), run against the
+control plane with the scripted worker
+([control-plane.md](control-plane.md)).
+
+These words in a message play what the session's storage does:
+
+- `history full` (or `transcript full`): the reply goes over the
+  session's transcript cap, so the session becomes read-only for good:
+  its pending questions expire, the worker closes its CLI (running
+  background tasks end with the reason `session_released`) and releases
+  it, and the turn ends interrupted;
+- `storage full`: the message waits, queued as when the user's storage
+  (sessions and Library together) is full, until a session or a Library
+  item is deleted;
+- `workers full`: the message waits, queued as when every worker that may
+  run the session is full, until another session's turn ends or a session
+  is deleted.
+
+These words play the agent's Library tools:
+
+- `library links`: a reply that links Library files as the agent does
+  (`circus://library/...`): a file, an image, an SVG, a file of a folder,
+  a folder, an item deleted since and a circus link that isn't the
+  Library's (shown as text);
+- `library upload`: the agent asks to upload a report from the session's
+  `.circus/local/` to the Library (the `mcp__circus__library_upload`
+  approval card); approved, the item is created for the session (its row
+  on `/library` names the session) and the reply links it; denied, the
+  turn stays as it ended.
+
+After every reply the mock reports the context as the worker does
+(`KIND_CONTEXT`): live after each response and recorded at the turn's end,
+growing from about 15k tokens of a 1,000,000-token window, with auto
+compaction at 967,000. The composer's ring shows it; its card shows the
+usage of the session's provider when that is the Claude subscription
+(`Claude Max`, an OAuth token), as for sessions on `palace-builder`, which
+the subscription's `cloud-runner` worker takes. These words in a message
+play what only the SDK's notices tell (`KIND_SDK_NOTICE`):
+
+- `context 85` or `context 96` (any number): the context is at that
+  percent after the reply (the ring turns amber from 80, red from 95);
+- `compact`: a manual compaction as the CLI does it for a typed `/compact`
+  (a few seconds of "Compacting context…" before the turn starts, then the
+  boundary, the summary and the CLI's answer, all in one row);
+- `retry`: three API retries a second apart (529, overloaded), then the
+  reply;
+- `ratelimit`: the five-hour limit is reached: the rate limit card, the
+  CLI's synthetic error (hidden) and a failed result;
+- `ratewarn`: a warning that the five-hour window is at 90 %, then the
+  reply;
+- `refusal`: the safeguards stop the response; the CLI's line, its note to
+  the model, then the reply;
+- `fallback`: as `refusal`, then the retry is refused too: the CLI takes
+  that response back and switches to `claude-opus-4-8` for the rest of the
+  session (the model button gets its mark);
+- `declined`: refused without a model to switch to: an error row and the
+  CLI's synthetic error (hidden).
+
+With each context report the mock also keeps the main thread's prompt
+cache as the control plane does (`src/api/mock/keepalive.ts`): it expires
+an hour after the report (the session's `Session.cache`, announced live
+as `KIND_CACHE`), and the composer counts the minutes down right of the
+ring, except while an attempt is scheduled or running. The ring's card
+has the keepalive switch (`UpdateSession` with `keepalive`, refused for an
+archived session; archiving clears it, announced live). With it on,
+attempts follow the server's timing, retries and limits
+([docs/operations.md](../../docs/operations.md#prompt-cache-keepalive)):
+an attempt starts at once when enabled inside its window, runs four
+seconds, is recorded as
+`KIND_KEEPALIVE` (developer mode lists it with the API requests, never as
+activity or unread) and starts the cache's lifetime again. After three
+failed attempts for one expiry the keepalive stops as missed. On an expired
+cache it waits for the next turn, and before the session's second turn
+(the mock's stand-in for "resumed once": the prefix isn't stable yet) for
+the first resume. A turn starts a stopped keepalive again. These words in a
+message play the cache:
+
+- `5m cache`: the session's CLI asks for the 5-minute tier from that reply
+  on, so its attempt comes 3 minutes after the reply;
+- `prefix changed`: the session's next attempt reads much less than its
+  context, so the keepalive stops (`prefix_changed`);
+- `keepalive fails`: the session's next three attempts fail, so the
+  keepalive retries twice and then stops (`missed`).
+
+`?mock=cache` adds sessions to circus whose cache and keepalive are in
+each state, for that page load, each named after what it shows: the
+minutes counting down (51 minutes on the 1-hour tier, 4 on the 5-minute
+one, under a minute, which expires as you watch), expired, and with the
+switch on: scheduled, running (it ends a few seconds after the session
+opens), waiting for the first resume, waiting for the next turn, and
+stopped for each reason (its limit, a changed prefix, missed, the
+provider unavailable). Those kept alive have recorded attempts with each
+outcome.
+
+A session started in a project's default location (an empty path) waits
+for that folder on its device (`src/api/mock/workspaces.ts`, in this tab's
+memory like the sessions): it is pending, preparing a second later, and
+ready (cloned, or created without a repository URL) a couple of seconds
+after that; then the session's messages get their replies. The project's
+repository URL picks other outcomes: one containing `offline` first waits
+for the device for a few seconds, `outdated` waits for circus to be updated
+for good, `slow` clones for half a minute (in the background after a few
+seconds), and `not-empty`, `mismatch`, `clone-fails` and `no-space` fail
+the first attempt that way (Retry then succeeds). With `remove-fails`,
+deleting the folder along with the project fails. An offline device
+(`eric-win`) waits until it is online; a Windows device that is online
+fails as unsupported.
+
+A message that mentions "question" makes the agent ask `AskUserQuestion`
+questions. In a project whose Ledger is on, a message that mentions
+"ledger" or "decision" makes the agent add a new decision to the session's
+Ledger snapshot, and one that mentions "discard" discards the session's
+open Ledger changes as an integrator would (`src/api/mock/backend.ts`,
+`session-ledger.ts`).
+
+## Ledgers
+
+Ledgers live in the tab's memory too (`src/api/mock/ledger.ts`, demo data in
+`src/mock/ledger.ts`), rebuilt on every page load. `circus` has sixteen
+decisions in a few directories (one nested), with history: one decision
+edited many times (its history pages), one moved, one retitled, some with a
+code commit. Its bodies use lists, tables, code, links (absolute, relative
+and `mailto:`), raw HTML, an image, and references to existing and missing
+decisions and to `palace#D1`. `palace` has two decisions and `toolbox` none.
+`?mock=stress` adds two decisions to `palace` for that page load: `Layout
+torture` (long words, inline code, headings, links, deep lists and quotes,
+footnotes) and `Large body` (about 250 KiB with some 25,000 references).
+
+## Library
+
+The Library (`/library`) lives in the tab's memory too
+(`src/api/mock/library.ts`), rebuilt on every page load, and only in this
+tab. The demo owner starts with ten files and two folders:
+`project-archive` holds 301 files in nested directories (`docs/design/diagrams`,
+`src/components/ui`, 150 icons under `assets/icons`, which page), and
+`design-mockups` six. `thumbnail.py` was uploaded by the agent of
+`Migrate thumbnailer to libvips` and `benchmarks.csv` by a session deleted
+since, which the item list says. The usage counts the items, the transcripts of the
+user's sessions (a size each session stands for, plus what it records here;
+the read-only one is at its 256 MiB cap) and the folder uploads not yet
+committed, against a 20 GiB quota. Uploads take fake time, about 6 MiB a
+second and at least two and a half seconds each, with progress as they go;
+the mock keeps sizes, not contents, so a download is a short text file.
+The mock refuses what the server refuses, naming the reason as the server
+does (an ErrorInfo over Connect, the `Circus-Error-Reason` header over HTTP):
+past the quota, a fifth upload request or a fifth open folder upload at
+once, the 10000th item, a name or path against the rules. A folder upload
+not committed expires 24 hours after it is created, or an hour after its
+last file upload; leaving the page (or signing out) aborts this tab's
+open ones at once. Words in a file's name (or in the last segment of a
+folder file's path) play a failure:
+
+- `fail`: the upload fails once part of the way through, with the server's
+  message; Retry then succeeds;
+- `busy`: refused as too many uploads at once, twice, so the client's own
+  retry is refused too; Retry then succeeds;
+- `diskfull`: refused as the server's disk being full, every time;
+- `overloaded`: refused once as the server being busy (503); Retry then
+  succeeds.
+
+Previews (the session page's right panel) are typed from the content as
+the server types them (`src/api/mock/library-content.ts`): an uploaded file
+keeps what was sent; a demo file's content is made up from its name.
+`notes.md` is Markdown with raw HTML (a script, an image with `onerror`)
+and an external image, none of which may run or load; `build.log` is over
+1 MiB, so its preview is cut; `screenshot 2026-11-30.png` and the
+archive's PNGs are a small picture; `logo.svg` (and the archive's
+`docs/design/diagrams/overview.svg`) is an SVG with a script, an `onload`
+handler, a `foreignObject` and external loads, which must show only as a
+picture; `thumbnail.py`, `.ts` and `.json` files are code;
+`quarterly-report.pdf`, the `.gz`, `.parquet`, `.fig` and font files have
+no preview (415).
+
+`?mock=storagehigh` fills the demo owner's storage past 80 % and
+`?mock=storagefull` past the quota, each with a `vm-backups` folder of large
+files, for that page load. Over the quota, uploads are refused and every
+session's next turn waits as storage full until an item, an upload or a
+session is deleted and the usage is under the quota again.

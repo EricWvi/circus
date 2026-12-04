@@ -80,18 +80,22 @@
 // live connection (those bound to the closing connection, and those left
 // unbound by an earlier connection of the boot) is marked with the close
 // time on its entry, announced by an ephemeral KIND_WORKER event. The mark
-// clears, announced the same way ("0"), when the lease is bound to a live
-// connection again (ResumeLeases, AcquireLease, an evaluation that finds it
-// bound to one) and when it ends for any reason (unbind: release, expiry,
-// revocation, a boot change, a takeover, release of a read-only or deleting session); a
-// later close of the boot's last connection moves it. A lease this process
-// has seen no connection of its holder's boot close for (after a restart,
-// before the boot reconnects) is not marked: unknown reads 0, and
-// a restarted control plane cannot tell a worker about to reconnect from
-// one that is gone. A marked lease is unbound, and unbound leases were
-// never extended, so it expires 40 to 60 seconds (LeaseLifetime minus up
-// to one ExtendInterval) after the mark and the sweep ends it within one
-// SweepInterval more; the fallback evaluates a lease still marked
+// clears, announced the same way ("0"), when the lease is bound to an
+// attached connection again (a lease resumed before Attach clears at
+// Attach) or ends. If a new boot ends the lease at Connect, the mark stays
+// until the worker's current boot attaches or another attached worker takes
+// the session. Its turn interruption is announced at Connect. Revocation,
+// deletion or replacement clears marks for that worker identity. Fallback
+// clears a mark kept across a boot change after LeaseLifetime + ScheduleInterval
+// if the worker has no registered link. A later close of the boot's last
+// connection moves the mark for its unbound leases.
+// A lease this process has seen no connection of its holder's boot close
+// for (after a restart, before the boot reconnects) is not marked: unknown
+// reads 0, and a restarted control plane cannot tell a worker about to
+// reconnect from one that is gone. An unbound lease was never extended,
+// so it expires 40 to 60 seconds (LeaseLifetime minus up to one
+// ExtendInterval) after the mark and the sweep ends it within one
+// SweepInterval more. The fallback evaluates an unbound lease still marked
 // LeaseLifetime + ScheduleInterval after its mark (at most
 // MaxReasonRechecks per pass), so one that ended unseen clears too.
 //

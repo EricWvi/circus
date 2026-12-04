@@ -1,6 +1,7 @@
 import { afterEach } from "vitest"
 
 import { initI18n } from "@/i18n/i18n"
+import { resetServerClock } from "@/lib/server-clock"
 import { DRAFTS_STORAGE_KEY } from "@/state/composer-drafts"
 import { sessionWatches } from "@/state/session-watch-cache"
 
@@ -16,6 +17,9 @@ initI18n("en")
 // The tab's kept session watches (working ones stream on after their page
 // leaves) don't outlive a test. Runs after the test's own cleanup.
 afterEach(() => sessionWatches.clear())
+
+// A test's server clock samples don't move the next test's clock.
+afterEach(resetServerClock)
 
 // Composer drafts kept in a test don't come back in the next one.
 afterEach(() => {

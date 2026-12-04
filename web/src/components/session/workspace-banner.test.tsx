@@ -18,7 +18,16 @@ const READY = "/home/eric/circus/projects/fresh"
 /** Starts a session in the project's first default location and opens its page. */
 async function openNewSession(
   state: MockState,
-  { wrapClient, locationIndex = 0 }: { wrapClient?: (client: CircusClient) => CircusClient; locationIndex?: number } = {},
+  {
+    wrapClient,
+    locationIndex = 0,
+    skew = 0,
+  }: {
+    wrapClient?: (client: CircusClient) => CircusClient
+    locationIndex?: number
+    /** How far the mock server's clock is ahead of this browser's. */
+    skew?: number
+  } = {},
 ) {
   const page = (
     <SidebarProvider>
@@ -32,7 +41,11 @@ async function openNewSession(
     ],
     { initialEntries: ["/"] },
   )
-  const result = await renderWithBackend(<RouterProvider router={router} />, { state, wrapClient })
+  const result = await renderWithBackend(<RouterProvider router={router} />, {
+    state,
+    wrapClient,
+    options: { now: () => Date.now() + skew },
+  })
   const created = result.backend.client.sessions.createSession({ model: "opus",
     projectId: "fresh",
     locationIndex,
@@ -122,9 +135,10 @@ const wsEvent = (seq: number, ts: number, payload: object): RawSessionEvent => (
 async function openScripted(
   stream: ReturnType<typeof scriptedStream>,
   fetched: () => Partial<WorkspaceStatus> | undefined,
-  { onRead = () => {} }: { onRead?: () => void } = {},
+  { onRead = () => {}, skew = 0 }: { onRead?: () => void; skew?: number } = {},
 ) {
   return openNewSession(withDefaultProject(""), {
+    skew,
     wrapClient: withSessions((mock) => ({
       watchSession: stream.watchSession,
       getSession: async (req) => {
@@ -304,26 +318,21 @@ describe("the workspace banner", () => {
     expect(announced()).toBe(`Created ${READY}`)
   })
 
-  it("counts the time on the server's clock", async () => {
+  it("counts the time on the server's clock, this browser's running a minute ahead", async () => {
     const stream = scriptedStream()
-    // The browser's clock runs a minute ahead of the server's.
-    const skew = 60_000
-    await openScripted(stream, () => ({ state: "pending", updatedAtUnixMs: 1 }))
-    const serverNow = Date.now() - skew
-    stream.push({ seq: 0, tsUnixMs: serverNow, kind: "unspecified", payloadJson: "", ephemeral: true, truncated: false })
-    stream.push(wsEvent(1, serverNow, { state: "preparing" }))
+    const skew = -60_000
+    await openScripted(stream, () => ({ state: "pending", updatedAtUnixMs: 1 }), { skew })
+    stream.push(wsEvent(1, Date.now() + skew, { state: "preparing" }))
     await advance(2_000)
     expect(banner()?.textContent).toBe(`Creating ${FOLDER} (2s)`)
   })
 
-  it("learns the server's clock from a recorded change sent as it happens", async () => {
+  it("counts the time on the server's clock, this browser's running two minutes behind", async () => {
     const stream = scriptedStream()
     const skew = 120_000
-    await openScripted(stream, () => ({ state: "pending", updatedAtUnixMs: 1 }))
-    // No live event says the server's time; the preparing change, recorded
-    // and sent after the replay, does.
+    await openScripted(stream, () => ({ state: "pending", updatedAtUnixMs: 1 }), { skew })
     await advance(1_000)
-    stream.push(wsEvent(1, Date.now() - skew, { state: "preparing" }))
+    stream.push(wsEvent(1, Date.now() + skew, { state: "preparing" }))
     await advance(10)
     expect(banner()?.textContent).toBe(`Creating ${FOLDER} (0s)`)
     await advance(3_000)

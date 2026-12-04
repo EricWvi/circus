@@ -258,8 +258,8 @@ func (c compactGate) After(d time.Duration) <-chan time.Time {
 func TestManualCompactFinishesBeforeNow(t *testing.T) {
 	c := compactGate{RecordingClock{clock.New()}, make(chan struct{}), make(chan time.Time, 1)}
 	f := &fakeLink{inputs: []*input{userInput("compact", "/fake compact")}, clock: c, hints: make(chan *pb.WorkerEvent, 1), ended: 2}
-	go func() {
-		<-c.started
+	f.runWhile(t, func() {
+		wait.Recv(t, c.started)
 		now := userInput("next", "new")
 		now.Priority = pb.InputPriority_INPUT_PRIORITY_NOW
 		f.mu.Lock()
@@ -268,8 +268,7 @@ func TestManualCompactFinishesBeforeNow(t *testing.T) {
 		f.hints <- inputNudge()
 		wait.For(t, func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.inputs) == 0 })
 		c.resume <- c.Now()
-	}()
-	f.run(t)
+	})
 	var sequence []string
 	for _, e := range f.events {
 		switch e.Kind {
@@ -286,6 +285,33 @@ func TestManualCompactFinishesBeforeNow(t *testing.T) {
 	}
 	if !slices.Equal(sequence, []string{"success", "boundary", "result", "result"}) {
 		t.Fatal(sequence)
+	}
+}
+
+func TestInterruptedManualCompactStops(t *testing.T) {
+	c := compactGate{RecordingClock{clock.New()}, make(chan struct{}), make(chan time.Time, 1)}
+	f := &fakeLink{inputs: []*input{userInput("compact", "/fake compact")}, clock: c, hints: make(chan *pb.WorkerEvent, 1)}
+	f.runWhile(t, func() {
+		wait.Recv(t, c.started)
+		f.mu.Lock()
+		turn := f.turns
+		f.mu.Unlock()
+		if turn != 1 {
+			t.Fatalf("compaction must have a running turn to interrupt, got turn %d", turn)
+		}
+		f.hints <- &pb.WorkerEvent{Event: &pb.WorkerEvent_Nudge_{Nudge: &pb.WorkerEvent_Nudge{
+			SessionId: linkSessionID, Reasons: []pb.WorkerEvent_Nudge_Reason{pb.WorkerEvent_Nudge_REASON_INTERRUPT}, InterruptTurnNo: turn,
+		}}}
+	})
+	report := f.reports[len(f.reports)-1]
+	if report.GetOutcome() != pb.TurnOutcome_TURN_OUTCOME_STOPPED {
+		t.Fatalf("compaction ended as %v, want STOPPED", report.GetOutcome())
+	}
+	for _, e := range f.events {
+		if e.GetKind() == pb.SessionEvent_KIND_SDK_NOTICE && (strings.Contains(e.GetJson(), `"compact_result":"success"`) ||
+			strings.Contains(e.GetJson(), `"subtype":"compact_boundary"`)) {
+			t.Fatalf("interrupted compaction published success: %s", e.GetJson())
+		}
 	}
 }
 

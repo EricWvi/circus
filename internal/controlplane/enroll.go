@@ -88,6 +88,9 @@ func (e *enrollService) Enroll(ctx context.Context, req *connect.Request[circusv
 		Name:            en.Identity.Name,
 	}
 	if r := en.Replaced; r.ID != "" {
+		if r.Kind == store.KindWorker {
+			e.s.sessions.WorkerRevoked(r.ID)
+		}
 		e.s.dialer.Stop(r.Kind, r.ID)
 		log.InfoContext(ctx, "enrollment replaced identity", "kind", r.Kind, "replaced_principal_id", r.ID,
 			"replaced_name", r.Name, "user_id", r.UserID, "revoked_credentials", en.ReplacedCredentials, "principal_id", en.Identity.ID)
@@ -98,17 +101,12 @@ func (e *enrollService) Enroll(ctx context.Context, req *connect.Request[circusv
 	return connect.NewResponse(resp), nil
 }
 
-// identityOnline reports whether a device or worker is connected now (for
-// the identity a rejoin replaces), by
-// what the Web API lists as online: a ready daemon link in the registry
-// (onlineDevices) or a worker connection with a boot id
-// (sessions.Service.OnlineWorkers).
+// identityOnline checks whether a rejoin would replace a connected identity.
 func (s *Server) identityOnline(ctx context.Context, kind store.PrincipalKind, userID, id string) (bool, error) {
-	online := s.onlineDevices
 	if kind == store.KindWorker {
-		online = s.sessions.OnlineWorkers
+		return s.sessions.WorkerLinkConnected(userID, id), nil
 	}
-	ids, err := online(ctx, userID)
+	ids, err := s.onlineDevices(ctx, userID)
 	if err != nil {
 		return false, err
 	}

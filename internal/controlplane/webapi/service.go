@@ -103,9 +103,11 @@ type Config struct {
 	Scheduler       Scheduler
 	KeepaliveTiming sessions.KeepaliveTiming
 	WakeKeepalive   func()
-	// OnlineWorkers reports which of a user's workers have a live worker
-	// link; optional (nil: every worker offline).
+	// OnlineWorkers reports which of a user's workers have an attached
+	// connection of their current boot. Optional (nil: every worker offline).
 	OnlineWorkers OnlineFunc
+	// RejoinOnline checks for links that would be displaced by a rejoin.
+	RejoinOnline auth.OnlineFunc
 	// Secrets seals and opens provider secrets. Without it providers
 	// cannot be created and every provider reads as unreadable.
 	Secrets    *providers.Box
@@ -155,6 +157,7 @@ type Service struct {
 	keepaliveTiming sessions.KeepaliveTiming
 	wakeKeepalive   func()
 	onlineWorkers   OnlineFunc
+	rejoinOnline    auth.OnlineFunc
 	secrets         *providers.Box
 	workspaces      *workspaces.Manager
 	ledger          *ledger.Manager
@@ -192,7 +195,7 @@ func New(cfg Config) (*Service, error) {
 		bus: cfg.Bus, waker: cfg.Waker, stopJobs: cfg.StopJobs, scheduler: cfg.Scheduler, onlineWorkers: cfg.OnlineWorkers, secrets: cfg.Secrets, keepalive: cfg.WatchKeepalive, recheck: cfg.WatchRecheck,
 		maxLifetime: cfg.WatchMaxLifetime, writeTimeout: cfg.WatchWriteTimeout,
 		query: cfg.Query, workspaces: cfg.Workspaces, ledger: cfg.Ledger, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,
-		workers: cfg.Workers, updates: cfg.Updates, dialer: cfg.Dialer, deviceQueries: make(map[string]int)}
+		workers: cfg.Workers, updates: cfg.Updates, dialer: cfg.Dialer, rejoinOnline: cfg.RejoinOnline, deviceQueries: make(map[string]int)}
 	if s.writes == nil {
 		s.writes = ledgerslots.New(ledgerslots.Writes, ledgerslots.WritesPerUser, ledgerslots.MaxWaiters)
 	}

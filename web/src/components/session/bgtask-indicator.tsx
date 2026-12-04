@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useSeconds } from "@/hooks/use-seconds"
+import { serverNow as estimatedServerNow } from "@/lib/server-clock"
 import { taskName, type BgTask } from "@/lib/session-events/bgtasks"
 import { cn } from "@/lib/utils"
 import { formatElapsed } from "@/lib/workspace"
@@ -20,12 +21,12 @@ import { taskStateText, useOpenTaskPreview } from "./bgtask-state"
  */
 export function BgTaskIndicator({
   tasks,
-  serverNow,
+  serverNow = estimatedServerNow,
 }: {
   /** The session's background tasks, as listed. */
   tasks: readonly BgTask[]
-  /** The server's clock now, which the tasks' start times are in. */
-  serverNow: () => number
+  /** The server's clock now, which the tasks' start times are in (tests set it). */
+  serverNow?: () => number
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)

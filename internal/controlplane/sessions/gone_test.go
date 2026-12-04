@@ -3,15 +3,17 @@ package sessions_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/EricWvi/circus/internal/store/storetest"
+	"log/slog"
 	"strconv"
 	"sync"
 	"testing"
 	"time"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/store/storetest"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
 )
@@ -100,7 +102,7 @@ func running(t *testing.T, f *fixture) (*wc.Client, wc.Events, uint64) {
 
 // TestGoneMarkedAndResumed: when the holder's only connection closes, its
 // lease is marked at the close time; resuming it on a new connection of the
-// same boot clears the mark, and the turn goes on.
+// same boot clears the mark at Attach, and the turn goes on.
 func TestGoneMarkedAndResumed(t *testing.T) {
 	f := newFixture(t)
 	sessions.DisableFallback(f.svc)
@@ -117,6 +119,8 @@ func TestGoneMarkedAndResumed(t *testing.T) {
 	if !call2resume(t, c2, "s1", epoch) {
 		t.Fatal("resume")
 	}
+	f.wantGone("s1", at)
+	f.attach(c2, 1)
 	f.wantGone("s1", at, 0)
 	if s := f.get("s1"); s.State != store.SessionRunning {
 		t.Fatalf("turn lost: %+v", s)
@@ -127,7 +131,7 @@ func TestGoneMarkedAndResumed(t *testing.T) {
 }
 
 // TestGoneAcquireClears: an AcquireLease of a lease the boot already
-// holds (idempotent) binds it again and clears the mark.
+// holds (idempotent) binds it again. The mark clears at Attach.
 func TestGoneAcquireClears(t *testing.T) {
 	f := newFixture(t)
 	sessions.DisableFallback(f.svc)
@@ -138,6 +142,8 @@ func TestGoneAcquireClears(t *testing.T) {
 	if r.GetLease().GetEpoch() != epoch || !r.GetLease().GetReattached() {
 		t.Fatalf("reacquired %v, want epoch %d reattached", r, epoch)
 	}
+	f.wantGone("s1", at)
+	f.attach(c2, 1)
 	f.wantGone("s1", at, 0)
 	f.stillBound("s1")
 }
@@ -202,18 +208,68 @@ func TestGoneClearedAfterReadOnly(t *testing.T) {
 	f.wantGone("s1", at, 0)
 }
 
-// TestGoneClearedByBootChange: a new boot of the worker releases the old
-// boot's leases at its connect, which clears their marks.
-func TestGoneClearedByBootChange(t *testing.T) {
-	f := newFixture(t)
+func TestGoneClearedAtNewBootAttach(t *testing.T) {
+	logs := newCapture(slog.LevelInfo)
+	f := newFixture(t, withLogger(logs))
+	sessions.DisableFallback(f.svc)
+	c, _, _ := running(t, f)
+	at := f.drop(c, 0)
+	c2 := f.redial("boot-b", 1)
+	f.wantGone("s1", at)
+	s := f.get("s1")
+	if f.lease("s1").WorkerID != "" || s.LastTurnOutcome != store.TurnInterrupted ||
+		s.LastEventSeq == 0 || f.bus.seq("s1") != uint64(s.LastEventSeq) {
+		t.Fatal("the handshake did not release the old lease and announce its interruption")
+	}
+	f.input("s1", "go again", store.InputNormal)
+	wait.For(t, func() bool { return f.reason("s1") == circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE })
+	f.wantGone("s1", at)
+
+	ev := f.attach(c2, 1)
+	f.wantGone("s1", at, 0)
+	offerTo(t, ev, "s1")
+	acquire(t, c2, "s1") // Same connection: Attach has finished logging.
+	w := f.workers[0].Identity.ID
+	logs.want(t, "worker disconnect cleared", "session_id", "s1",
+		"disconnected_worker_id", w, "disconnected_boot_id", f.boot("boot-a"),
+		"takeover_worker_id", w, "takeover_boot_id", f.boot("boot-b"))
+}
+
+func TestGoneLogNamesTakingOverWorker(t *testing.T) {
+	logs := newCapture(slog.LevelInfo)
+	f := newFixture(t, withLogger(logs))
 	sessions.DisableFallback(f.svc)
 	c, _, _ := running(t, f)
 	at := f.drop(c, 0)
 	f.redial("boot-b", 1)
+	f.wantGone("s1", at)
+	other := f.dial(1, "other")
+	offerTo(t, f.attach(other, 1), "s1")
+	acquire(t, other, "s1")
 	f.wantGone("s1", at, 0)
-	if f.lease("s1").WorkerID != "" {
-		t.Fatal("the old boot still holds s1")
+	logs.want(t, "worker disconnect cleared", "session_id", "s1",
+		"disconnected_worker_id", f.workers[0].Identity.ID, "disconnected_boot_id", f.boot("boot-a"),
+		"takeover_worker_id", f.workers[1].Identity.ID, "takeover_boot_id", f.boot("other"))
+}
+
+func TestOnlineWorkersDuringBootChange(t *testing.T) {
+	f := newFixture(t)
+	c := f.redial("boot-a", 1)
+	online := func(want bool) {
+		t.Helper()
+		got, err := f.svc.OnlineWorkers(t.Context(), f.user.ID)
+		must(t, err)
+		if got[f.workers[0].Identity.ID] != want {
+			t.Fatalf("online workers = %v, want worker online = %t", got, want)
+		}
 	}
+	f.attach(c, 1)
+	online(true)
+
+	c2 := f.redial("boot-b", 2) // The old boot's attached connection is still registered.
+	online(false)
+	f.attach(c2, 1)
+	online(true)
 }
 
 // TestGoneNeverMarkedNeverCleared: leases that end while their holder is
@@ -288,6 +344,47 @@ func TestGoneStaleMarkRechecked(t *testing.T) {
 	sessions.Fallback(f.svc, t.Context())
 	f.settle()
 	f.wantGone("s1", at, 0)
+}
+
+func TestGoneRechecksUnattachedBoot(t *testing.T) {
+	f := newFixture(t)
+	c, _, epoch := held(t, f)
+	turn(t, c, "s1", epoch, 1)
+	at := f.drop(c, 0)
+	c2 := f.redial("boot-b", 1)
+	f.wantGone("s1", at)
+	f.drop(c2, 0)
+	f.clk.Advance(sessions.LeaseLifetime + sessions.ScheduleInterval - time.Millisecond)
+	sessions.Fallback(f.svc, t.Context())
+	f.wantGone("s1", at)
+	c2 = f.redial("boot-b", 1)
+	f.clk.Advance(time.Millisecond)
+	sessions.Fallback(f.svc, t.Context())
+	f.wantGone("s1", at) // A registered link can still attach.
+	f.drop(c2, 0)
+	sessions.Fallback(f.svc, t.Context())
+	f.wantGone("s1", at, 0)
+	if sessions.Has(f.svc, "s1") {
+		t.Fatal("the cleared mark was the only state keeping the session tracked")
+	}
+}
+
+func TestGoneRechecksRevokedWorkerBeforeTimeout(t *testing.T) {
+	f := newFixture(t)
+	c, _, epoch := held(t, f)
+	turn(t, c, "s1", epoch, 1)
+	at := f.drop(c, 0)
+	f.redial("boot-b", 1)
+	f.wantGone("s1", at)
+	// The server CLI revokes through the store and cannot notify this service.
+	w := f.workers[0].Identity
+	_, _, err := auth.RevokeByName(t.Context(), f.st, w.Kind, w.UserID, w.Name, f.clk.Now())
+	must(t, err)
+	sessions.Fallback(f.svc, t.Context())
+	f.wantGone("s1", at, 0)
+	if sessions.Has(f.svc, "s1") {
+		t.Fatal("the revoked worker kept the session tracked")
+	}
 }
 
 // afterStore pauses right after a store write committed, before the
@@ -396,9 +493,11 @@ func TestGoneRaceSweep(t *testing.T) {
 
 // TestGoneRaceBootChange: the old boot's last connection closes while a
 // new boot's connect has released the old boot's leases in the store but
-// not yet in memory: the lease is marked, then cleared by the release.
+// not yet in memory. Even if the scheduler sees the release first, the
+// mark stays until the new boot attaches.
 func TestGoneRaceBootChange(t *testing.T) {
 	a := newAfterStore()
+	defer close(a.resume)
 	f := newFixture(t, withAfter(a))
 	sessions.DisableFallback(f.svc)
 	c, _, _ := running(t, f)
@@ -416,10 +515,62 @@ func TestGoneRaceBootChange(t *testing.T) {
 	wait.Recv(t, a.entered)
 	at := f.drop(c, 0)
 	f.wantGone("s1", at)
+	f.svc.Wake("s1")
+	f.settle()
+	f.wantGone("s1", at)
 	a.resume <- struct{}{}
-	wait.Recv(t, dialed)
+	c2 := wait.Recv(t, dialed)
 	wait.For(t, func() bool { return connections(f) == 1 })
+	f.wantGone("s1", at)
+	f.attach(c2, 1)
 	f.wantGone("s1", at, 0)
+}
+
+func TestGoneRaceNewerBootAlreadyAttached(t *testing.T) {
+	for _, wake := range []bool{false, true} {
+		name := "late handshake"
+		if wake {
+			name = "evaluation before late handshake"
+		}
+		t.Run(name, func(t *testing.T) {
+			a := newAfterStore()
+			defer close(a.resume)
+			f := newFixture(t, withAfter(a))
+			sessions.DisableFallback(f.svc)
+			c, _, epoch := held(t, f)
+			turn(t, c, "s1", epoch, 1)
+			at := f.drop(c, 0)
+			a.mu.Lock()
+			a.release = true
+			a.mu.Unlock()
+			dialed := make(chan *wc.Client, 1)
+			go func() {
+				c2, err := f.tryDial(0, "boot-b")
+				if err != nil {
+					t.Errorf("dial boot-b: %v", err)
+				}
+				dialed <- c2
+			}()
+			wait.Recv(t, a.entered)
+			c3 := f.redial("boot-c", 1)
+			f.attach(c3, 1)
+			f.wantGone("s1", at)
+			if wake {
+				f.svc.Wake("s1")
+				f.settle()
+				f.wantGone("s1", at, 0)
+			}
+			a.resume <- struct{}{}
+			wait.Recv(t, dialed)
+			wait.For(t, func() bool { return connections(f) == 2 })
+			f.wantGone("s1", at, 0)
+			f.svc.Wake("s1")
+			f.settle()
+			if sessions.Has(f.svc, "s1") {
+				t.Fatal("the stale handshake left a disconnect mark behind")
+			}
+		})
+	}
 }
 
 // TestGoneRaceReconnect: a new connection of the boot registered before
@@ -500,6 +651,8 @@ func TestGoneRaceEvaluation(t *testing.T) {
 		}
 		p.resume <- struct{}{}
 		f.settle()
+		f.wantGone("s1", at)
+		f.attach(c2, 1)
 		f.wantGone("s1", at, 0)
 		f.stillBound("s1")
 	})

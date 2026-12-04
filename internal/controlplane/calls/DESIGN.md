@@ -363,9 +363,10 @@ headroom. For 100 sockets the wire portion at 256/640 MiB is approximately
 MaxConnections is not configurable: the server fixes it at 100 daemon sockets
 (the gateway default; the registry also holds at most 100 devices) and 2
 worker-link sockets. Operators configure the daemon-link pools
-(`--send-pool-bytes`, `--receive-pool-bytes`), `--max-message-bytes` and
-GOMEMLIMIT; size GOMEMLIMIT against the deployment's full budget, including
-the worker link's own pools and the router budgets (README, Memory).
+(`send_pool_bytes`, `receive_pool_bytes`), `max_message_bytes` (server
+configuration keys) and GOMEMLIMIT; size GOMEMLIMIT against the
+deployment's full budget, including the worker link's own pools and the
+router budgets ([docs/operations.md, "Memory"](../../../docs/operations.md#memory)).
 
 A live slow consumer can retain default MaxReceiveBytes = 136 MiB in wire's
 unread queue. After Receive, a hook's borrowed value is outside that pool and

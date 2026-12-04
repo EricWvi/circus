@@ -36,9 +36,11 @@ type Scheduler interface {
 	// QueueReason is why a queued session is not running yet.
 	QueueReason(sessionID string) circusv1.QueueReason
 	// WorkerDisconnectedAt is when the worker holding the session's lease
-	// lost its last connection (Unix ms), 0 while it is connected, without
-	// a lease, or unknown.
+	// lost its last connection (Unix ms). A boot change keeps the mark
+	// while the session waits for Attach. Zero means no disconnect is tracked.
 	WorkerDisconnectedAt(sessionID string) int64
+	// WorkerRevoked drops disconnect marks after an identity is removed.
+	WorkerRevoked(workerID string)
 	// Now is the scheduler's clock. Session reads judge leases on it
 	// (Session.lease_provider_id), so the Web API and the scheduler agree
 	// on which lease is live.
@@ -61,6 +63,7 @@ type noScheduler struct{ now func() time.Time }
 func (n noScheduler) Now() time.Time                                  { return n.now() }
 func (noScheduler) QueueReason(string) circusv1.QueueReason           { return 0 }
 func (noScheduler) WorkerDisconnectedAt(string) int64                 { return 0 }
+func (noScheduler) WorkerRevoked(string)                              {}
 func (noScheduler) StorageChanged(string)                             {}
 func (noScheduler) ProvidersChanged(string)                           {}
 func (noScheduler) RefreshWorkerAgents(context.Context, string) error { return nil }

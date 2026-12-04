@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -220,8 +221,7 @@ var webScenarios = []scenario{
 	{"interrupt_tool", func(s *liveSession) {
 		s.send("/fake bash sleep 20")
 		s.await(func(e []*pb.SessionEvent) bool { return has(e, kindAssist, `"tool_use"`) })
-		// Give the call time to reach the device; its result reads the same either way.
-		time.Sleep(500 * time.Millisecond)
+		s.awaitCallRunning()
 		s.call(func(ctx context.Context) error {
 			_, err := s.api.Interrupt(ctx, connect.NewRequest(&pb.InterruptRequest{SessionId: s.id}))
 			return err
@@ -304,6 +304,7 @@ func textDelta(events []*pb.SessionEvent) bool {
 // the fake worker, all in this process.
 type stack struct {
 	api     circusv1connect.SessionServiceClient
+	store   store.Store
 	project string
 	// work is the project's directory on the device, where Bash runs.
 	work string
@@ -324,6 +325,7 @@ func startStack(t *testing.T) *stack {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	env.store = st
 	logs := &syncBuffer{}
 	srv, err := controlplane.New(ctx, st, controlplane.Config{
 		Listen: "127.0.0.1:0", DevInsecure: true, LogOutput: logs,
@@ -509,6 +511,7 @@ func (env *stack) record(t *testing.T, sc scenario) recording {
 	}
 	s := &liveSession{t: t, env: env, api: env.api, ctx: ctx, id: created.Msg.GetSession().GetSessionId(), more: make(chan struct{}, 1)}
 	watchCtx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
 	stream, err := env.api.WatchSession(watchCtx, connect.NewRequest(&pb.WatchSessionRequest{SessionId: s.id}))
 	if err != nil {
 		t.Fatal(err)
@@ -529,25 +532,20 @@ func (env *stack) record(t *testing.T, sc scenario) recording {
 	// The stream opens with a keepalive.
 	s.await(func(e []*pb.SessionEvent) bool { return len(e) > 0 })
 	sc.run(s)
-	// Settled: the session no longer runs and nothing more arrives for a while.
 	var last *pb.Session
-	for {
+	s.awaitCondition("session settled", func() bool {
 		last = s.session()
-		if last.GetState() != pb.Session_STATE_RUNNING && last.GetState() != pb.Session_STATE_QUEUED {
-			s.mu.Lock()
-			n := len(s.events)
-			s.mu.Unlock()
-			time.Sleep(500 * time.Millisecond)
-			s.mu.Lock()
-			quiet := len(s.events) == n
-			s.mu.Unlock()
-			if quiet {
-				break
-			}
-			continue
-		}
-		time.Sleep(100 * time.Millisecond)
+		return last.GetState() != pb.Session_STATE_RUNNING && last.GetState() != pb.Session_STATE_QUEUED
+	})
+	// The settled session's durable cursor includes the result, context
+	// and any terminal boundary. Wait for the watch to deliver through it.
+	row, err := env.store.GetSession(ctx, s.id, time.Now().Add(time.Duration(env.skew.Load())).UnixMilli())
+	if err != nil {
+		t.Fatal(err)
 	}
+	s.await(func(events []*pb.SessionEvent) bool {
+		return slices.ContainsFunc(events, func(e *pb.SessionEvent) bool { return e.GetSeq() == uint64(row.LastEventSeq) })
+	})
 	stopWatch()
 	<-done
 	_ = stream.Close()
@@ -627,15 +625,40 @@ func (s *liveSession) session() *pb.Session {
 func (s *liveSession) awaitWorker() {
 	s.t.Helper()
 	s.env.probe(s.ctx, s.t)
+	s.await(func(events []*pb.SessionEvent) bool {
+		return slices.ContainsFunc(events, func(e *pb.SessionEvent) bool {
+			return e.GetKind() == pb.SessionEvent_KIND_WORKER && e.GetPayloadJson() == `{"disconnected_at_unix_ms":"0"}`
+		})
+	})
+}
+
+func (s *liveSession) awaitCallRunning() {
+	s.t.Helper()
+	s.awaitCondition("daemon accepted the tool call", func() bool {
+		calls, err := s.env.store.ListCalls(s.ctx, store.CallFilter{
+			SessionID: s.id, States: []store.CallState{store.CallRunning}, Limit: 1,
+		})
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		return len(calls) != 0
+	})
 }
 
 func (s *liveSession) awaitState(state pb.Session_State) {
 	s.t.Helper()
-	for s.session().GetState() != state {
+	s.awaitCondition(state.String(), func() bool { return s.session().GetState() == state })
+}
+
+func (s *liveSession) awaitCondition(description string, done func() bool) {
+	s.t.Helper()
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for !done() {
 		select {
 		case <-s.ctx.Done():
-			s.t.Fatalf("session never became %v", state)
-		case <-time.After(50 * time.Millisecond):
+			s.t.Fatalf("condition did not become true: %s", description)
+		case <-tick.C:
 		}
 	}
 }
@@ -653,9 +676,11 @@ func (s *liveSession) await(done func([]*pb.SessionEvent) bool) {
 		case <-s.more:
 		case <-s.ctx.Done():
 			var kinds []string
+			s.mu.Lock()
 			for _, e := range s.events {
 				kinds = append(kinds, fmt.Sprintf("%s:%.120s", e.GetKind(), e.GetPayloadJson()))
 			}
+			s.mu.Unlock()
 			s.t.Fatalf("stream did not get there; events:\n%s", strings.Join(kinds, "\n"))
 		}
 	}

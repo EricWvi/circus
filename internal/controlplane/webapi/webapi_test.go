@@ -216,6 +216,8 @@ func (r *recordingScheduler) QueueReason(id string) circusv1.QueueReason {
 	return r.reasons[id]
 }
 
+func (r *recordingScheduler) WorkerRevoked(string) {}
+
 func (r *recordingScheduler) WorkerDisconnectedAt(id string) int64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()

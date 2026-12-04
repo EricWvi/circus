@@ -1,5 +1,9 @@
 import { currentLanguage, i18n } from "@/i18n/i18n"
 
+import { serverNow } from "./server-clock"
+
+// The times are the server's; `now` defaults to its clock (`serverNow`).
+
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
@@ -27,7 +31,7 @@ function relativeFormat(language: string, options: Intl.RelativeTimeFormatOption
  */
 export function formatRelative(
   unixMs: number,
-  now: number = Date.now(),
+  now: number = serverNow(),
   language: string = currentLanguage(),
 ): string {
   const diff = Math.max(0, now - unixMs)
@@ -45,7 +49,7 @@ export function formatRelative(
  */
 export function formatTimeAgo(
   unixMs: number,
-  now: number = Date.now(),
+  now: number = serverNow(),
   language: string = currentLanguage(),
 ): string {
   const diff = Math.max(0, now - unixMs)
@@ -68,7 +72,7 @@ export function formatDateTime(unixMs: number, language: string = currentLanguag
  */
 export function formatTimeUntil(
   unixMs: number,
-  now: number = Date.now(),
+  now: number = serverNow(),
   language: string = currentLanguage(),
 ): string {
   const minutes = Math.max(1, Math.ceil((unixMs - now) / MINUTE))
@@ -90,7 +94,7 @@ function spaceDigits(text: string): string {
  * A time of day for a status line: "14:05" today, with the date before it
  * on another day ("Nov 20, 14:05"; in Chinese 11 月 20 日 14:05).
  */
-export function formatClock(unixMs: number, now: number = Date.now(), language: string = currentLanguage()): string {
+export function formatClock(unixMs: number, now: number = serverNow(), language: string = currentLanguage()): string {
   const sameDay = new Date(unixMs).toDateString() === new Date(now).toDateString()
   const options: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
   if (!sameDay) Object.assign(options, { month: "short", day: "numeric" })
@@ -122,7 +126,7 @@ function dateTimeFormat(language: string, fields: "time" | "date" | "year" | "fu
  */
 export function formatMessageTime(
   unixMs: number,
-  now: number = Date.now(),
+  now: number = serverNow(),
   language: string = currentLanguage(),
 ): string {
   const at = new Date(unixMs)

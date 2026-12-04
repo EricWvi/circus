@@ -20,7 +20,8 @@ const libraryStall = 60 * time.Second
 type LibraryStep func(ctx context.Context, request *pb.LibraryTransferRequest, frameBytes int, progress func()) *pb.LibraryTransferReply
 
 // LibraryRunner owns transfers on one daemon connection generation.
-type LibraryRunner func(context.Context, *pb.LibraryTransfer, LibraryStep) (*pb.LibraryTransferResult, error)
+// It calls closeRead after joining the steps, before waiting for device cleanup.
+type LibraryRunner func(ctx context.Context, order *pb.LibraryTransfer, step LibraryStep, closeRead func()) (*pb.LibraryTransferResult, error)
 
 type libraryTransfer struct {
 	order                *pb.LibraryTransfer
@@ -92,7 +93,7 @@ func (h *handler) DeviceLibrary(ctx context.Context, userID, deviceID string) (L
 	return library.run, nil
 }
 
-func (p *libraryPeer) run(ctx context.Context, order *pb.LibraryTransfer, step LibraryStep) (*pb.LibraryTransferResult, error) {
+func (p *libraryPeer) run(ctx context.Context, order *pb.LibraryTransfer, step LibraryStep, closeRead func()) (*pb.LibraryTransferResult, error) {
 	work, cancel := context.WithCancel(ctx)
 	defer cancel()
 	t := &libraryTransfer{order: order, step: step, ctx: work, cancel: cancel,
@@ -124,6 +125,7 @@ func (p *libraryPeer) run(ctx context.Context, order *pb.LibraryTransfer, step L
 	}
 	draining := p.finish(t)
 	t.work.Wait()
+	closeRead()
 	if draining && context.Cause(ctx) == ErrLibraryCanceled {
 		select {
 		case <-t.result:
@@ -288,8 +290,15 @@ func (p *libraryPeer) request(id uint64, transferID string, req *pb.LibraryTrans
 		return p.reply(id, transferID, pending, endedTransferReply())
 	}
 	t.markProgress()
-	if req == nil || p.slots >= wire.LibraryOperations || t.busy {
+	skipped := req == nil
+	if p.slots >= wire.LibraryOperations || t.busy || skipped && t.order.GetUpload() == nil {
 		return p.reply(id, transferID, pending, transferRefusal(pb.LibraryTransferReply_Rejected_CODE_LIMIT))
+	}
+	if skipped {
+		// The receive budget dropped the payload. Refresh the upload through
+		// the normal progress step while leaving the refused data for retry.
+		req = &pb.LibraryTransferRequest{RequestId: id, TransferId: transferID,
+			Op: &pb.LibraryTransferRequest_Progress_{Progress: &pb.LibraryTransferRequest_Progress{}}}
 	}
 	p.slots++
 	t.busy = true
@@ -297,6 +306,9 @@ func (p *libraryPeer) request(id uint64, transferID string, req *pb.LibraryTrans
 	t.work.Add(1)
 	p.work.Go(func() {
 		r := t.step(t.ctx, req, p.frame, t.markProgress)
+		if skipped && r.GetOk() != nil {
+			r = transferRefusal(pb.LibraryTransferReply_Rejected_CODE_LIMIT)
+		}
 		t.work.Done()
 		p.mu.Lock()
 		var err error

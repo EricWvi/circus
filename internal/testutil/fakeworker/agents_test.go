@@ -30,8 +30,10 @@ import (
 // reports NOT_INSTALLED at its target; it installs on the user's wish and
 // uninstalls when the wish goes, reporting each state.
 func TestFakeWorkerAgents(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), wait.Timeout)
-	defer cancel()
+	// Setup is bounded by the test's own timeout, not by wait.Timeout: on a
+	// loaded runner under the race detector, opening the store and the
+	// first requests can take seconds. Each state below waits on its own.
+	ctx := t.Context()
 	dbPath := filepath.Join(t.TempDir(), "circus.db")
 	sqlitetest.Seed(t, dbPath)
 	st, err := sqlite.Open(ctx, dbPath, sqlite.Options{})
@@ -40,9 +42,8 @@ func TestFakeWorkerAgents(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	logs := &syncBuffer{}
-	// The whole test runs within wait.Timeout; the production bcrypt cost
-	// alone (the dummy hash at New, the user's at Setup) takes most of it
-	// under the race detector, and all of it on a loaded runner.
+	// The production bcrypt cost (the dummy hash at New, the user's at
+	// Setup) takes seconds under the race detector.
 	srv, err := controlplane.New(ctx, st, controlplane.Config{Listen: "127.0.0.1:0", DevInsecure: true, LogOutput: logs,
 		BcryptCost: bcrypt.MinCost})
 	if err != nil {

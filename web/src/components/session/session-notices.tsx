@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useSeconds } from "@/hooks/use-seconds"
+import { serverClockKnown, serverNow, useServerClock } from "@/lib/server-clock"
 import { workerDisconnectedText } from "@/lib/worker-link"
 
 import { DeleteSessionDialog, type DeleteSessionTarget } from "./delete-session-dialog"
@@ -158,27 +159,23 @@ export function BrokenCard({
  * The worker holding the session lost its connection to the server. Its
  * lease lasts 40 to 60 seconds more, so it can come back and carry on;
  * with a turn running, the turn is interrupted if it doesn't. The time is
- * the server's: `serverNow` is its clock, which the stream tells
- * (`clockKnown`); until it has, the notice says no time rather than one
- * this browser's clock may get wrong.
+ * the server's (`serverNow`); until a response has told its clock, the
+ * notice says no time rather than one this browser's clock may get wrong.
  */
 export function WorkerDisconnectedNotice({
   disconnectedAtUnixMs,
   turnRunning,
-  serverNow,
-  clockKnown,
 }: {
   disconnectedAtUnixMs: number
   turnRunning: boolean
-  serverNow: () => number
-  clockKnown: boolean
 }) {
   // Subscribes the notice to language changes.
   useTranslation()
-  // Re-renders every 15 seconds; each render reads the clock as it is
-  // then, so the time is right at once when the stream tells the clock.
+  // Re-renders every 15 seconds, and when the server's clock becomes known
+  // or moves; each render reads the clock as it is then.
+  useServerClock()
   useSeconds(true, serverNow, 15_000)
-  const now = clockKnown ? serverNow() : null
+  const now = serverClockKnown() ? serverNow() : null
   return (
     <div role="status" data-worker-disconnected className="flex gap-2 border px-3 py-2 text-sm text-muted-foreground">
       <UnplugIcon className="mt-0.5 size-4 shrink-0" aria-hidden />

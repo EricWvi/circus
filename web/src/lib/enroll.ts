@@ -73,22 +73,6 @@ export async function detectArchitecture(nav: HighEntropyHints | undefined): Pro
 export const isReleaseVersion = (version: string) =>
   /^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)
 
-const MINUTE = 60_000
-
-/** How long the server's links last (`auth.DefaultEnrollTTL`). */
-export const ENROLL_LINK_TTL_MS = 60 * MINUTE
-
-/**
- * When a link received at `now` expires by this browser's clock. The
- * server's expiry is in its own clock; if that puts it in the past or
- * further away than a link lasts, the clocks disagree, and the link is
- * taken to last its usual time from now.
- */
-export function localDeadline(expiresUnixMs: number, now: number): number {
-  const left = expiresUnixMs - now
-  return left > 0 && left <= ENROLL_LINK_TTL_MS + MINUTE ? expiresUnixMs : now + ENROLL_LINK_TTL_MS
-}
-
 const RELEASES = "https://github.com/EricWvi/circus/releases/download"
 
 /** Quotes a string for a POSIX shell. */

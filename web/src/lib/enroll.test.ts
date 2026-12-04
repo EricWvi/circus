@@ -5,12 +5,10 @@ import { ApiError } from "@/api/errors"
 import {
   detectArchitecture,
   detectPlatform,
-  ENROLL_LINK_TTL_MS,
   enrollCommand,
   enrollLinkErrorMessage,
   isReleaseVersion,
   joinedWith,
-  localDeadline,
 } from "./enroll"
 
 const UA = {
@@ -174,27 +172,6 @@ it("adds --force to a rejoin link's join", () => {
   expect(enrollCommand({ link, role: "daemon", serverVersion: "v0.2.0", platform: "linux-amd64", force: true })).toContain(
     "~/.local/bin/circus join --force &&",
   )
-})
-
-describe("localDeadline", () => {
-  const now = Date.parse("2026-11-17T12:00:00Z")
-  const MINUTE = 60_000
-
-  it.each([
-    ["an hour away", ENROLL_LINK_TTL_MS, now + ENROLL_LINK_TTL_MS],
-    ["less than an hour away", 59 * MINUTE + 1, now + 59 * MINUTE + 1],
-    ["a minute beyond an hour away", ENROLL_LINK_TTL_MS + MINUTE, now + ENROLL_LINK_TTL_MS + MINUTE],
-  ])("trusts the server's expiry %s", (_, left, deadline) => {
-    expect(localDeadline(now + left, now)).toBe(deadline)
-  })
-
-  it.each([
-    ["further away than a link lasts", ENROLL_LINK_TTL_MS + MINUTE + 1],
-    ["in the past", -30 * MINUTE],
-    ["now", 0],
-  ])("counts an hour from now when the server's expiry is %s", (_, left) => {
-    expect(localDeadline(now + left, now)).toBe(now + ENROLL_LINK_TTL_MS)
-  })
 })
 
 describe("enrollLinkErrorMessage", () => {

@@ -402,14 +402,5 @@ describe("the session watch", () => {
       await tick()
       expect(watch.get().transcript.worker?.disconnectedAtUnixMs).toBe(1_763_719_200_000)
     })
-
-    it("knows the server's clock once a live event told it", async () => {
-      const s = server()
-      const { watch } = start(s)
-      expect(watch.get().clockKnown).toBe(false)
-      s.streams[0].send(keepalive)
-      await tick()
-      expect(watch.get().clockKnown).toBe(true)
-    })
   })
 })

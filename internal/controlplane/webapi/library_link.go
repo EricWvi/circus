@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
@@ -253,18 +254,25 @@ func (l *Library) readLibraryRange(ctx context.Context, obj store.LibraryObject,
 		return errLibraryDownloadLimit
 	}
 	defer l.downloads.release(obj.UserID)
-	ctx, cancel := context.WithTimeout(ctx, l.downloadStall)
-	defer cancel()
-	body, err := l.openLibraryRange(ctx, obj, offset)
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	timer := time.AfterFunc(l.downloadStall, func() { cancel(context.DeadlineExceeded) })
+	defer timer.Stop()
+	progress := func() {
+		if timer.Stop() {
+			timer.Reset(l.downloadStall)
+		}
+	}
+	body, err := l.openLibraryRange(ctx, obj, offset, progress)
 	if err != nil {
 		return err
 	}
 	defer body.Close()
-	_, err = io.ReadFull(libraryContextReader{ctx, body}, data)
+	_, err = io.ReadFull(libraryProgressReader{libraryContextReader{ctx, body}, progress}, data)
 	return err
 }
 
-func (l *Library) openLibraryRange(ctx context.Context, obj store.LibraryObject, offset int64) (io.ReadCloser, error) {
+func (l *Library) openLibraryRange(ctx context.Context, obj store.LibraryObject, offset int64, progress func()) (io.ReadCloser, error) {
 	body, err := l.openLibraryObject(ctx, obj)
 	if err != nil || offset == 0 {
 		return body, err
@@ -272,7 +280,7 @@ func (l *Library) openLibraryRange(ctx context.Context, obj store.LibraryObject,
 	if seeker, ok := body.(io.Seeker); ok {
 		_, err = seeker.Seek(offset, io.SeekStart)
 	} else {
-		_, err = io.CopyN(io.Discard, libraryContextReader{ctx, body}, offset)
+		_, err = io.CopyN(io.Discard, libraryProgressReader{libraryContextReader{ctx, body}, progress}, offset)
 	}
 	if err != nil {
 		_ = body.Close()

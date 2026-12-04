@@ -3,7 +3,7 @@
 #   task web:dev:server
 # and start the Web UI in server mode next to it:
 #   task web:dev BACKEND=server
-# See web/README.md.
+# See web/docs/control-plane.md.
 
 # Vite proxies the control plane's routes to this address.
 listen: "127.0.0.1:8443"

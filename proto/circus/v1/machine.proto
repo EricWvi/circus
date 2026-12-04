@@ -211,7 +211,7 @@ message Worker {
   string worker_id = 1;
   // Unique among the user's workers.
   string name = 2;
-  // A worker link is connected now.
+  // The worker has a live, attached connection of its current boot.
   bool online = 3;
   // As Device.last_seen_unix_ms.
   int64 last_seen_unix_ms = 4;

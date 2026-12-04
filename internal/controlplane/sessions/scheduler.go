@@ -65,6 +65,10 @@ type holder struct {
 	keepaliveOnly bool
 }
 
+type workerBoot struct {
+	worker, boot string
+}
+
 // entry is the in-memory state of one tracked session: the lease binding
 // this process knows of, an outstanding Offer, and the pending Nudge
 // reasons (level-triggered: each stays pending until the holder has acted
@@ -144,11 +148,11 @@ type entry struct {
 	derivedAt int64
 	// gone is when the last connection of the holder's boot closed while
 	// this lease was bound to none of the holder's live connections (Unix
-	// ms): the session's worker_disconnected_at. 0 while the holder is
-	// connected, without a holder, and when unknown (a lease this process
-	// has not seen a connection of its holder's boot close for). Only a
-	// lease's binding (bind) and its end (unbind) clear it.
-	gone int64
+	// ms): the session's worker_disconnected_at. The disconnected boot
+	// stays attributed to the mark even after the lease ends.
+	gone            int64
+	goneFrom        workerBoot
+	goneAwaitAttach bool
 	// changedAt is s.leaseGen when the lease was last bound to a live
 	// connection or forgotten (unbind), so an evaluation can tell that its
 	// read predates either (a resumption moves a lease without a new
@@ -279,7 +283,7 @@ func (s *Service) room(n int) bool {
 		if len(s.entries)+n <= s.maxTracked {
 			break
 		}
-		if (e.queue != 0 || len(e.workers) != 0 || len(e.refused) != 0) && e.holder == (holder{}) && e.offered == nil && e.bound == nil && e.reserved == 0 {
+		if (e.queue != 0 || len(e.workers) != 0 || len(e.refused) != 0) && e.holder == (holder{}) && e.offered == nil && e.bound == nil && e.reserved == 0 && e.gone == 0 {
 			// Dropped silently: the reason did not go away, the table only
 			// forgets it, so no event says it cleared.
 			delete(s.entries, id)
@@ -310,7 +314,7 @@ func (s *Service) unreserve(id string) {
 
 // forget drops e when it holds nothing; s.mu held.
 func (s *Service) forget(id string, e *entry) {
-	if e.holder == (holder{}) && e.offered == nil && e.bound == nil && e.reserved == 0 && e.queue == 0 && len(e.workers) == 0 && len(e.refused) == 0 {
+	if e.holder == (holder{}) && e.offered == nil && e.bound == nil && e.reserved == 0 && e.gone == 0 && e.queue == 0 && len(e.workers) == 0 && len(e.refused) == 0 {
 		delete(s.entries, id)
 	}
 }
@@ -341,29 +345,65 @@ func (s *Service) clearQueue(id string, e *entry) {
 	}
 }
 
-// setGone records session id's worker_disconnected_at and announces a
-// change with an ephemeral KIND_WORKER event; s.mu held, so the events of
-// one session go out in order. Setting 0 on an entry never marked sends
-// nothing.
-func (s *Service) setGone(id string, e *entry, at int64) {
-	if e.gone == at {
+// markGone records the disconnect and announces it; s.mu held.
+func (s *Service) markGone(id string, e *entry, at int64) {
+	from := workerBoot{worker: e.holder.worker, boot: e.holder.boot}
+	if e.gone == at && e.goneFrom == from {
 		return
 	}
-	e.gone = at
+	e.gone, e.goneFrom, e.goneAwaitAttach = at, from, false
+	s.publishGone(id, at)
+	s.later(slog.LevelInfo, "worker disconnect marked", slog.String("session_id", id), slog.String("worker_id", from.worker),
+		slog.String("boot_id", from.boot), slog.Int64("disconnected_at_unix_ms", at))
+}
+
+// clearGone announces a cleared disconnect mark. takeover is the attached
+// connection that made the session usable again, if there is one; s.mu held.
+func (s *Service) clearGone(id string, e *entry, takeover *Conn) {
+	if e.gone == 0 {
+		return
+	}
+	from := e.goneFrom
+	e.gone, e.goneFrom, e.goneAwaitAttach = 0, workerBoot{}, false
+	s.publishGone(id, 0)
+	attrs := []slog.Attr{slog.String("session_id", id), slog.String("disconnected_worker_id", from.worker),
+		slog.String("disconnected_boot_id", from.boot)}
+	if takeover != nil {
+		attrs = append(attrs, slog.String("takeover_worker_id", takeover.workerID), slog.String("takeover_boot_id", takeover.bootID))
+	}
+	s.later(slog.LevelInfo, "worker disconnect cleared", attrs...)
+}
+
+func (s *Service) publishGone(id string, at int64) {
 	s.cfg.Bus.Ephemeral(id, &circusv1.SessionEvent{TsUnixMs: s.nowMs(), Kind: circusv1.SessionEvent_KIND_WORKER,
 		PayloadJson: `{"disconnected_at_unix_ms":"` + strconv.FormatInt(at, 10) + `"}`, Ephemeral: true})
-	if at != 0 {
-		s.later(slog.LevelInfo, "worker disconnect marked", slog.String("session_id", id), slog.String("worker_id", e.holder.worker),
-			slog.String("boot_id", e.holder.boot), slog.Int64("disconnected_at_unix_ms", at))
+}
+
+// bootChangedGone keeps the mark across lease loss until the current boot
+// attaches, unless it already attached while the release was in flight;
+// s.mu held.
+func (s *Service) bootChangedGone(id string, e *entry) {
+	if c := s.attachedWorker(e.goneFrom.worker); c != nil {
+		s.clearGone(id, e, c)
 	} else {
-		s.later(slog.LevelInfo, "worker disconnect cleared", slog.String("session_id", id), slog.String("worker_id", e.holder.worker),
-			slog.String("boot_id", e.holder.boot))
+		e.goneAwaitAttach = true
+	}
+}
+
+// WorkerRevoked clears disconnect marks for an identity the store removed.
+func (s *Service) WorkerRevoked(workerID string) {
+	s.mu.Lock()
+	defer s.unlock()
+	for id, e := range s.entries {
+		if e.goneFrom.worker == workerID && e.gone != 0 {
+			s.clearGone(id, e, nil)
+			s.forget(id, e)
+		}
 	}
 }
 
 // WorkerDisconnectedAt returns when the worker holding session id's lease
-// lost its last connection (Unix ms), or 0 while it is connected, when no
-// lease is held, or when that is unknown.
+// lost its last connection (Unix ms). Zero means no disconnect is tracked.
 func (s *Service) WorkerDisconnectedAt(id string) int64 {
 	s.mu.Lock()
 	defer s.unlock()
@@ -465,18 +505,37 @@ func (s *Service) scanUsers(users ...string) {
 	s.signal()
 }
 
-// OnlineWorkers reports which of the user's workers have a worker process
-// connected now (a link with a boot id), for ListWorkers.
+// OnlineWorkers reports which of the user's workers have an attached
+// connection of their current boot, for ListWorkers.
 func (s *Service) OnlineWorkers(_ context.Context, userID string) (map[string]bool, error) {
 	s.mu.Lock()
 	defer s.unlock()
 	out := make(map[string]bool)
 	for _, c := range s.conns {
-		if !c.closed && c.bootID != "" && c.userID == userID {
+		if c.userID == userID && s.attached(c) {
 			out[c.workerID] = true
 		}
 	}
 	return out, nil
+}
+
+// WorkerLinkConnected reports whether the worker still has a registered
+// link. Rejoining an identity must wait for its links to close, including
+// links that cannot take work.
+func (s *Service) WorkerLinkConnected(userID, workerID string) bool {
+	s.mu.Lock()
+	defer s.unlock()
+	return s.workerLinkConnected(userID, workerID)
+}
+
+// workerLinkConnected is WorkerLinkConnected with s.mu held.
+func (s *Service) workerLinkConnected(userID, workerID string) bool {
+	for _, c := range s.conns {
+		if c.userID == userID && c.workerID == workerID && !c.closed && c.bootID != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // updateConn is a connection of worker workerID that takes UpdateMachine:
@@ -604,6 +663,9 @@ func (s *Service) freed(c *Conn, n int) {
 // unless revokeOld is false.
 func (s *Service) bind(id string, e *entry, l store.Lease, c *Conn, revokeOld bool, cause string) {
 	h := holder{conn: l.ConnID, worker: l.WorkerID, boot: l.BootID, epoch: l.Epoch, provider: l.ProviderID, keepaliveOnly: l.KeepaliveOnly}
+	if s.attached(c) {
+		s.clearGone(id, e, c)
+	}
 	old := e.holder
 	if old != (holder{}) && (old.epoch != h.epoch || old.worker != h.worker || old.boot != h.boot) {
 		s.unbind(id, e, revokeOld, cause)
@@ -620,8 +682,6 @@ func (s *Service) bind(id string, e *entry, l store.Lease, c *Conn, revokeOld bo
 	if c != nil {
 		s.leaseGen++
 		e.changedAt = s.leaseGen
-		// Bound to a live connection: the holder is connected again.
-		s.setGone(id, e, 0)
 	}
 	s.setOffer(id, e, nil, "bound")
 	s.clearQueue(id, e)
@@ -647,7 +707,14 @@ func (s *Service) unbind(id string, e *entry, revoke bool, cause string) {
 		}
 	}
 	s.setBound(e, nil)
-	s.setGone(id, e, 0)
+	if e.gone != 0 && !e.goneAwaitAttach {
+		// A store read can see a boot-change release before lost applies it.
+		if cause == "no_live_lease" && s.boots[e.holder.worker].boot != e.holder.boot {
+			s.bootChangedGone(id, e)
+		} else {
+			s.clearGone(id, e, nil)
+		}
+	}
 	s.leaseGen++
 	e.changedAt = s.leaseGen
 	s.providerFreed(e.holder.provider)
@@ -705,6 +772,9 @@ func (s *Service) lost(l store.LeaseLoss, initiator *Conn, mayOffer bool, reason
 	e := s.entries[id]
 	switch {
 	case e != nil && e.holder.epoch == l.Released.Epoch && e.holder.worker == l.Released.WorkerID:
+		if reason == endBootChanged && e.gone != 0 {
+			s.bootChangedGone(id, e)
+		}
 		s.unbind(id, e, revoke, "")
 	case revoke:
 		if c := s.liveConn(l.Released.ConnID, l.Released.WorkerID); c != nil {
@@ -712,12 +782,9 @@ func (s *Service) lost(l store.LeaseLoss, initiator *Conn, mayOffer bool, reason
 			c.queue(id, func(h *hint) { h.revoke = epoch })
 		}
 	}
-	// Announced after unbind cleared a disconnect mark (KIND_WORKER): the
-	// two are published in that order, which keeps the order a watcher
-	// sees stable against its next writes (best effort: a catch-up in
-	// between may still deliver the stored boundary first). Paths that end
-	// a lease in a write of their own (RecoverSession) announce the boundary before the Wake that clears
-	// the mark; clients must not rely on either order.
+	// A boot change announces the interruption now and clears the worker
+	// disconnect mark at Attach. Other loss paths may clear the mark
+	// before announcing the stored interruption.
 	if l.Interrupted && l.Session.LastEventSeq > 0 {
 		s.cfg.Bus.Durable(id, uint64(l.Session.LastEventSeq))
 	}
@@ -844,6 +911,7 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 		s.mu.Lock()
 		delete(s.staleReads, id)
 		if e := s.entries[id]; e != nil {
+			s.clearGone(id, e, nil)
 			s.unbind(id, e, true, "session_gone")
 			s.setOffer(id, e, nil, "session_gone")
 			e.queue, e.workers, e.refused = 0, nil, nil // the session is gone; nobody watches it
@@ -1140,12 +1208,16 @@ func (s *Service) refuse(e *entry, worker, model string, epoch uint64, rev int64
 // connected reports whether worker has a live, attached connection of its
 // current boot; s.mu held.
 func (s *Service) connected(worker string) bool {
+	return s.attachedWorker(worker) != nil
+}
+
+func (s *Service) attachedWorker(worker string) *Conn {
 	for _, c := range s.conns {
-		if c.workerID == worker && !c.closed && c.attached && !s.stale(c) {
-			return true
+		if c.workerID == worker && s.attached(c) {
+			return c
 		}
 	}
-	return false
+	return nil
 }
 
 // refusal returns the reason of worker's refusal of sess on e while it
@@ -1454,6 +1526,7 @@ func (s *Service) rescanUser(ctx context.Context, user string) {
 // including Offers not taken within ScheduleInterval, and expires
 // approvals and grants.
 func (s *Service) fallback(ctx context.Context) {
+	var goneWorkers map[string]struct{}
 	s.mu.Lock()
 	if !s.noFallback {
 		// Offers not taken within ScheduleInterval are withdrawn, so the
@@ -1479,8 +1552,21 @@ func (s *Service) fallback(ctx context.Context) {
 			// after that ended unseen (its Wake dropped past
 			// MaxWakeQueue) and is derived again, so the mark clears.
 			if e.gone != 0 && now >= e.gone+goneRecheck.Milliseconds() && goneChecks < MaxReasonRechecks {
-				goneChecks++
-				s.queueWake(id, 0)
+				switch {
+				case !e.goneAwaitAttach:
+					goneChecks++
+					s.queueWake(id, 0)
+				case !s.workerLinkConnected(e.user, e.goneFrom.worker):
+					goneChecks++
+					s.clearGone(id, e, nil)
+					s.forget(id, e)
+				}
+			}
+			if e.gone != 0 && len(goneWorkers) < MaxReasonRechecks {
+				if goneWorkers == nil {
+					goneWorkers = make(map[string]struct{})
+				}
+				goneWorkers[e.goneFrom.worker] = struct{}{}
 			}
 			// Revisit requests that timed out and leases that became
 			// idle without an event.
@@ -1500,6 +1586,21 @@ func (s *Service) fallback(ctx context.Context) {
 		s.signal()
 	}
 	s.unlock()
+	if len(goneWorkers) != 0 {
+		// The server CLI can revoke directly in the store. Check marked
+		// identities outside the scheduler lock with one bounded read budget.
+		tctx, cancel := storeCtx(ctx)
+		for workerID := range goneWorkers {
+			if tctx.Err() != nil {
+				break
+			}
+			worker, err := s.cfg.Store.GetIdentity(tctx, store.KindWorker, workerID)
+			if errors.Is(err, store.ErrNotFound) || err == nil && worker.DeletedAt != 0 {
+				s.WorkerRevoked(workerID)
+			}
+		}
+		cancel()
+	}
 	for ctx.Err() == nil {
 		tctx, cancel := storeCtx(ctx)
 		expired, err := s.cfg.Store.ExpireApprovals(tctx, s.nowMs(), store.MaxPageSize)

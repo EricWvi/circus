@@ -1384,8 +1384,9 @@ A provider offers, per alias fable, opus, sonnet and haiku, its configured
 model id or else the alias name (`Provider.models`); an OAuth token provider
 always offers the four aliases.
 
-- **Scheduling.** A session is offered only to a worker whose agent is
-  installed and whose provider for it offers the session's model, can be
+- **Scheduling.** A worker is online when it has a live, attached
+  connection of its current boot. A session is offered only to an online
+  worker whose agent is installed and whose provider for it offers the session's model, can be
   decrypted and has fewer than its `max_sessions` sessions holding leases
   across the control plane; a local session stays pinned to its worker.
   AcquireLease checks the worker's provider, the model and the cap again in
@@ -1573,18 +1574,24 @@ from a broken network, so a lease outlives its holder's connection for the
 rest of its lifetime: it is no longer extended, so it expires 40 to 60
 seconds after the disconnect (its last extension was at most 20 seconds
 before), and is released within 5 seconds more. A worker that reconnects
-and resumes it within that window keeps its turn. Users are told instead:
-when the last connection of a
-worker boot closes, every session whose lease that boot holds without a
-live connection gets `Session.worker_disconnected_at_unix_ms` set to the
-close time, announced by an ephemeral `KIND_WORKER` event
-(`{"disconnected_at_unix_ms":"<int64>"}`). It returns to 0, announced with
-`"0"`, when the lease is bound to a live connection again (ResumeLeases, an
-idempotent AcquireLease; a boot that reconnected but has not resumed the
-lease yet keeps the mark) and when the lease ends for any reason (expiry,
-release, revocation, a new boot); a turn still running at expiry ends
-interrupted. The value lives in the control plane's memory only: after a
-control-plane start it reads 0 until a holder's connection closes again.
+and resumes it within that window keeps its turn. When the last connection
+of a worker boot closes, each session whose lease it holds without a live
+connection gets `Session.worker_disconnected_at_unix_ms` set to the close
+time. An ephemeral `KIND_WORKER` event announces the change with
+`{"disconnected_at_unix_ms":"<int64>"}`.
+
+The mark clears when the lease is bound to an attached connection again
+or ends. A lease resumed before Attach stays marked until Attach. When a
+new boot releases the lease at handshake, the turn interruption is announced
+then and the mark stays until the current boot attaches or another attached
+worker takes over. If the current boot already attached while the release
+was in flight, the mark clears as the release is applied. The control plane
+also clears the mark when the worker identity is revoked, deleted or
+replaced. For a mark kept across a boot change, the fallback clears it once
+at least `LeaseLifetime + ScheduleInterval` has elapsed since the disconnect
+and the worker has no registered link. Each clear announces `"0"`. The value
+is kept in memory and reads 0 after a control-plane restart until another
+holder disconnects.
 
 **AcquireLease is idempotent for the holder.**
 - If this worker and boot already hold the unexpired lease and `fresh` is
@@ -2590,7 +2597,9 @@ two transfer operations in flight. The classes have separate slots. A slot stays
 occupied until its reply is written or the link closes. The handler works
 off the reader and replies `LIMIT` when either class or the receive budget
 is full. A bounded Library send reserve leaves room for ordinary session
-and call traffic.
+and call traffic. On the downlink, the scheduler interleaves one Library
+frame after eight ordinary business frames while both classes have
+eligible work.
 
 #### User-side API
 

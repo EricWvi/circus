@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Spinner } from "@/components/ui/spinner"
 import { useSeconds } from "@/hooks/use-seconds"
+import { serverNow as estimatedServerNow } from "@/lib/server-clock"
 import { cn } from "@/lib/utils"
 import {
   formatElapsed,
@@ -22,8 +23,6 @@ import {
 } from "@/lib/workspace"
 
 import { NoteText } from "./note-disclosure"
-
-const localClock = () => Date.now()
 
 /**
  * Says why the session hasn't started working while its folder isn't
@@ -36,12 +35,13 @@ export function WorkspaceBanner({
   retryDisabledReason,
   retrying,
   onRetry,
-  serverNow = localClock,
+  serverNow = estimatedServerNow,
 }: {
   workspace: WorkspaceStatus
   /**
    * The server's clock, which the attempt's start is on; read when the
-   * time it took is shown. The session page announces the states itself.
+   * time it took is shown (tests set it). The session page announces the
+   * states itself.
    */
   serverNow?: () => number
   /** Why Retry can't be used right now; null when it can. */

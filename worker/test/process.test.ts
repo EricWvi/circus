@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { lstatSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, type ChildProcess } from "node:child_process";
 import { describe, expect, test, vi } from "vitest";
@@ -79,7 +79,9 @@ describe.skipIf(!linux)("CLI processes", () => {
     child.stdin!.write("ping\n");
     const echoed = await new Promise<string>((resolve) => child.stdout!.once("data", (d) => resolve(String(d))));
     expect(echoed).toBe("ping\n");
-    expect(readFileSync(log, "utf8")).toBe(`internal exec-guard --parent ${process.pid} -- ${process.execPath} -e process.stdin.pipe(process.stdout)\n`);
+    const args = readFileSync(log, "utf8");
+    expect(args.startsWith(`internal exec-guard --parent ${process.pid} -- /bin/sh -c `)).toBe(true);
+    expect(args.endsWith(`circus-cli ${join(dir, `cli-${process.pid}-`)} ${process.execPath} -e process.stdin.pipe(process.stdout)\n`)).toBe(true);
     expect(readFileSync(`/proc/${child.pid}/cmdline`, "utf8").split("\0")).toContain(standin);
     const file = join(dir, `s1.${process.pid}.${child.pid}.cli.json`);
     const record = JSON.parse(readFileSync(file, "utf8"));
@@ -92,6 +94,46 @@ describe.skipIf(!linux)("CLI processes", () => {
     expect(JSON.parse(readFileSync(file, "utf8")).exited).toMatch(/^\d+$/);
     processes.cleanup("s1");
     expect(existsSync(file)).toBe(false);
+  });
+
+  test.for(["direct", "guarded", "external signal"] as const)("main CLI peer files after %s termination", async (mode, context) => {
+    const guard = mode === "guarded" ? await findExecGuard() : undefined;
+    if (mode === "guarded" && !guard) context.skip();
+    const temp = resolve(import.meta.dirname, "../../.tmp");
+    mkdirSync(temp, { recursive: true });
+    const dir = mkdtempSync(join(temp, "main-cli-peer-files-"));
+    const processes = new CliProcesses(dir, guard, captureLogger(), true, 50);
+    const ready = join(dir, "ready");
+    const child = processes.spawn("main", {
+      command: process.execPath,
+      args: [fileURLToPath(new URL("./fixtures/keepalive-cli.mjs", import.meta.url)),
+        ready, join(dir, "go"), JSON.stringify({ peerFiles: "match" })],
+      env: { ...process.env, CLAUDE_CONFIG_DIR: dir }, signal: new AbortController().signal,
+    });
+    let socket: string | undefined;
+    try {
+      child.stdin!.write(JSON.stringify({ type: "user", message: { content: "." } }) + "\n");
+      await waitFor(() => existsSync(ready), "main CLI registered its peer files");
+      const sessions = join(dir, "sessions");
+      const [registry] = readdirSync(sessions).filter((name) => name.endsWith(".json"));
+      const pid: number = JSON.parse(readFileSync(join(sessions, registry), "utf8")).pid;
+      socket = JSON.parse(readFileSync(ready, "utf8")).socket as string;
+      const files = [join(sessions, registry), join(sessions, `${pid}.abc.key`), socket];
+      for (const file of files) expect(existsSync(file)).toBe(true);
+      if (mode === "external signal") {
+        const exited = once(child, "exit");
+        process.kill(pid, "SIGKILL");
+        await exited;
+      } else {
+        await processes.confirmExit("main");
+      }
+      for (const file of files) expect(existsSync(file)).toBe(mode === "external signal");
+    } finally {
+      await processes.confirmExit("main");
+      processes.cleanup("main");
+      if (socket) rmSync(socket, { force: true });
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test.each(["exit", "stall"])("a guard that will %s receives SIGUSR1 before any group kill", async (mode) => {

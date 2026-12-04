@@ -343,6 +343,9 @@ func (s *Service) deleteIdentity(ctx context.Context, kind store.PrincipalKind, 
 	if err != nil {
 		return s.internal(ctx, "delete "+auth.AdminNoun(kind), err)
 	}
+	if kind == store.KindWorker {
+		s.scheduler.WorkerRevoked(id)
+	}
 	if s.dialer != nil && ident.DialAddress != "" {
 		s.dialer.Stop(kind, id)
 		s.dialer.Revoke(ident)

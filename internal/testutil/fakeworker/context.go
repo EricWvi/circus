@@ -30,11 +30,12 @@ func (s *session) notice(subtype string, fields object, ephemeral bool) {
 	s.events = append(s.events, &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_SDK_NOTICE, Ephemeral: ephemeral, Json: jsonString(fields)})
 }
 
-func (s *session) compactStatus(t *turn) error {
+func (s *session) startCompact() error {
 	s.notice("status", object{"status": "compacting"}, true)
-	if err := s.flush(); err != nil {
-		return err
-	}
+	return s.flush()
+}
+
+func (s *session) finishCompact(t *turn) error {
 	clk := s.w.opts.NoticeClock
 	if err := s.waitTimer(t, clk.After(2*time.Second)); err != nil {
 		return err
@@ -50,7 +51,10 @@ func (s *session) compact(t *turn, auto bool) error {
 		if err := s.stream(t, "Starting the reply.", s.w.opts.StreamDelay, plainText); err != nil {
 			return err
 		}
-		if err := s.compactStatus(t); err != nil {
+		if err := s.startCompact(); err != nil {
+			return err
+		}
+		if err := s.finishCompact(t); err != nil {
 			return err
 		}
 	}

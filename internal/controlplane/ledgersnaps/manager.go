@@ -19,7 +19,7 @@
 // and rebases fit within that allowance. At maxInFlight this is about
 // 16 * 67 MiB = 1,072 MiB. The queues hold only ids and their bookkeeping
 // (under 2 MiB). Engine work is charged separately to the shared ledger
-// write slots. The README details these bounds.
+// write slots. docs/ledger.md ("Memory") details these bounds.
 package ledgersnaps
 
 import (

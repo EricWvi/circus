@@ -401,7 +401,7 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 	web, err := webapi.New(webapi.Config{Store: st, Interceptor: s.webAuth.Interceptor(), Online: s.onlineDevices, Now: now, Logger: s.logger,
 		Bus: s.bus, KeepaliveTiming: cfg.keepaliveTiming, WakeKeepalive: s.sessions.WakeKeepalive, StopJobs: s.router.StopSessionJobs, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
 		PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Workspaces: s.workspaces, Ledger: ledgerManager,
-		Workers: s.authn, Snapshots: s.snapshots, LedgerWrites: s.ledgerSlots, Updates: s.updates, Dialer: s.dialer})
+		Workers: s.authn, Snapshots: s.snapshots, LedgerWrites: s.ledgerSlots, Updates: s.updates, Dialer: s.dialer, RejoinOnline: s.identityOnline})
 	if err != nil {
 		libraryOwned = true // Shutdown releases the backend.
 		cleanup, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
@@ -530,7 +530,7 @@ func (s *Server) Start() error {
 	}
 	s.ln = ln
 	s.httpSrv = &http.Server{
-		Handler:           s.accessLog(s.mux),
+		Handler:           s.accessLog(withServerTime(s.now, s.mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(s.logger.Handler(), slog.LevelWarn),

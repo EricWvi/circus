@@ -17,7 +17,6 @@ import { useEffect, useRef } from "react"
 import { useShowNotice } from "@/components/notice-context"
 import { i18n } from "@/i18n/i18n"
 import { agentBusy, agentOf } from "@/lib/agents"
-import { localDeadline } from "@/lib/enroll"
 import { sessionWatches } from "@/state/session-watch-cache"
 
 import { useClient } from "./context"
@@ -804,7 +803,8 @@ export const AGENT_ANSWER_WAIT_MS = 30_000
  * The report (its `reportedAtUnixMs`) that the latest successful change of
  * the worker's agent was answered with, if it was made less than
  * AGENT_ANSWER_WAIT_MS before `now`; undefined otherwise. While the list
- * shows the same report, the worker hasn't acted on it.
+ * shows the same report, the worker hasn't acted on it. `now` is this
+ * browser's clock, as the change's `submittedAt` is.
  */
 export function answeredReportAt(
   queryClient: QueryClient,
@@ -1187,12 +1187,6 @@ export function useDirectory(req: { device: string; path: string; includeHidden:
 }
 
 /**
- * Issues an enrollment link. The link is a secret that works once: the
- * result lives only as long as the component that asked for it (no cache
- * time), so nothing keeps it after the dialog closes. `deadlineUnixMs` is
- * when it expires by this browser's clock (see `localDeadline`).
- */
-/**
  * What a link is issued for: the role, the name the paste command joins
  * under (empty for the machine's host name; kept here only, the link does
  * not carry it), and for a rejoin the identity it replaces.
@@ -1203,13 +1197,17 @@ export interface EnrollLinkRequest {
   replaceId?: string
 }
 
+/**
+ * Issues an enrollment link. The link is a secret that works once: the
+ * result lives only as long as the component that asked for it (no cache
+ * time), so nothing keeps it after the dialog closes. It expires at
+ * `expiresUnixMs` by the server's clock (`serverNow`).
+ */
 export function useCreateEnrollLink() {
   const client = useClient()
   return useMutation({
-    mutationFn: async ({ role, replaceId }: EnrollLinkRequest): Promise<EnrollLink & { deadlineUnixMs: number }> => {
-      const link = await client.machines.createEnrollLink(replaceId ? { role, replaceId } : { role })
-      return { ...link, deadlineUnixMs: localDeadline(link.expiresUnixMs, Date.now()) }
-    },
+    mutationFn: ({ role, replaceId }: EnrollLinkRequest): Promise<EnrollLink> =>
+      client.machines.createEnrollLink(replaceId ? { role, replaceId } : { role }),
     gcTime: 0,
   })
 }

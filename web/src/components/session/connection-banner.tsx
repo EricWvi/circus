@@ -55,7 +55,8 @@ export function ConnectionBanner({
   } else if (visible && connection.kind === "reconnecting") {
     const attempting = connection.nextRetryAt === null
     // Read at render, so the countdown is right on the render that brings a
-    // new deadline; the tick above re-renders it.
+    // new deadline; the tick above re-renders it. This browser's clock: the
+    // retry is scheduled on it.
     // oxlint-disable-next-line react/purity -- a countdown is a function of the clock at render
     const now = Date.now()
     const seconds = attempting ? 0 : Math.max(0, Math.ceil((connection.nextRetryAt! - now) / 1000))

@@ -70,6 +70,7 @@ import {
 import { dialProblemMessage } from "@/lib/dial-problems"
 import { i18n } from "@/i18n/i18n"
 import { lastInputWasKeyboard } from "@/lib/input-modality"
+import { serverNow, useServerClock } from "@/lib/server-clock"
 import { formatTimeUntil } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
@@ -368,7 +369,7 @@ function DialAdd({ shared }: { shared: Shared }) {
     const online = (roleJoined === "worker" ? workers.data : devices.data)?.find((d) => d.name === joinedName)?.online ?? false
     // The worker command of a both-role link lasts as long as its link: once
     // it expires, `expire` forgets the link and the guidance asks for a new one.
-    const expiring = create.data && bothPending ? create.data.deadlineUnixMs : null
+    const expiring = create.data && bothPending ? create.data.expiresUnixMs : null
     return (
       <>
         {expiring !== null && <ExpiryWatch deadlineUnixMs={expiring} onExpired={expire} />}
@@ -422,7 +423,7 @@ function DialAdd({ shared }: { shared: Shared }) {
         <LinkPanel
           key={link.link}
           link={link}
-          deadlineUnixMs={link.deadlineUnixMs}
+          deadlineUnixMs={link.expiresUnixMs}
           role={issued.role}
           name={issued.name}
           rejoinName={rejoin?.name}
@@ -972,22 +973,29 @@ const PlatformChoice = memo(function PlatformChoice({
 const MINUTE = 60_000
 
 /**
- * Now, as of the last time the remaining time crossed a whole minute: the
- * expiry phrase changes exactly then, and once more at the deadline. Timers
- * stop while a computer sleeps, so the clock also catches up whenever the
- * page becomes visible or focused again.
+ * The server's time now, as of the last time the remaining time crossed a
+ * whole minute: the expiry phrase changes exactly then, and once more at
+ * the deadline. Timers stop while a computer sleeps, so the clock also
+ * catches up whenever the page becomes visible or focused again, and when
+ * the estimate of the server's clock moves.
  */
 function useExpiryClock(deadlineUnixMs: number): number {
-  const [now, setNow] = useState(Date.now)
+  const [now, setNow] = useState(serverNow)
+  const clockVersion = useServerClock()
+  const [clockSeen, setClockSeen] = useState(clockVersion)
+  if (clockSeen !== clockVersion) {
+    setClockSeen(clockVersion)
+    setNow(serverNow())
+  }
   useEffect(() => {
     let id = 0
     const schedule = () => {
-      const remaining = deadlineUnixMs - Date.now()
+      const remaining = deadlineUnixMs - serverNow()
       if (remaining > 0) id = window.setTimeout(tick, remaining % MINUTE || MINUTE)
     }
     const tick = () => {
       window.clearTimeout(id)
-      setNow(Date.now())
+      setNow(serverNow())
       schedule()
     }
     schedule()
@@ -998,7 +1006,9 @@ function useExpiryClock(deadlineUnixMs: number): number {
       document.removeEventListener("visibilitychange", tick)
       window.removeEventListener("focus", tick)
     }
-  }, [deadlineUnixMs])
+    // The timer counts down the server's clock: scheduled again when its estimate moves.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, [deadlineUnixMs, clockVersion])
   return now
 }
 
@@ -1033,7 +1043,7 @@ const LinkPanel = memo(function LinkPanel({
   onExpired,
 }: {
   link: EnrollLink
-  /** When the link expires by this browser's clock. */
+  /** When the link expires, by the server's clock. */
   deadlineUnixMs: number
   role: EnrollRole
   /** The name to join under; empty for the host name (or a rejoin's target's). */

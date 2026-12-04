@@ -27,12 +27,14 @@ type ListDevices = () => Promise<Device[]>
  * The devices page on the demo data. `issue` answers createEnrollLink in
  * place of the mock (which answers as a development build); the roles it
  * was asked for are in `requested`. `listDevices` wraps the mock's list.
+ * The mock server's clock is `skew` ahead of this browser's.
  */
 async function renderPage({
   state = seedState(NOW),
   issue,
   listDevices,
-}: { state?: MockState; issue?: Issue; listDevices?: (real: ListDevices) => ListDevices } = {}) {
+  skew = 0,
+}: { state?: MockState; issue?: Issue; listDevices?: (real: ListDevices) => ListDevices; skew?: number } = {}) {
   const requested: EnrollRole[] = []
   const replaced: (string | undefined)[] = []
   const router = createMemoryRouter(
@@ -60,7 +62,11 @@ async function renderPage({
       },
     },
   })
-  const result = await renderWithBackend(<RouterProvider router={router} />, { state, wrapClient })
+  const result = await renderWithBackend(<RouterProvider router={router} />, {
+    state,
+    wrapClient,
+    options: { now: () => Date.now() + skew },
+  })
   await advance(50)
   return { ...result, requested, replaced }
 }
@@ -68,12 +74,15 @@ async function renderPage({
 /** When the last link was issued, by the client's clock. */
 let issuedAt = 0
 
-/** A release server whose links expire `ttl` from now by the client's clock. */
+/**
+ * A release server whose links expire `ttl` from now by the client's clock,
+ * which its own is `skew` ahead of.
+ */
 const release =
-  (version = "v0.3.0", ttl = HOUR): Issue =>
+  (version = "v0.3.0", ttl = HOUR, skew = 0): Issue =>
   () => {
     issuedAt = Date.now()
-    return Promise.resolve({ link: LINK, expiresUnixMs: issuedAt + ttl, serverVersion: version })
+    return Promise.resolve({ link: LINK, expiresUnixMs: issuedAt + skew + ttl, serverVersion: version })
   }
 
 /** Runs the clock to `ms` after the last link was issued. */
@@ -374,8 +383,8 @@ describe("the add device dialog", () => {
     it.each([
       ["the server's clock is ahead", 3 * HOUR],
       ["the browser's clock is ahead", -30 * MINUTE],
-    ])("lasts an hour from now when %s", async (_, ttl) => {
-      await renderPage({ issue: release("v0.3.0", ttl) })
+    ])("lasts its hour on the server's clock when %s", async (_, skew) => {
+      await renderPage({ issue: release("v0.3.0", HOUR, skew), skew })
       await openDialog()
       await generate()
       expect(command()).not.toBeNull()

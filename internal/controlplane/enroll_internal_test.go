@@ -24,12 +24,10 @@ import (
 	"github.com/EricWvi/circus/internal/wire"
 )
 
-// A rejoin link replaces its identity only while that identity is offline
-// by the links that list it online (onlineDevices and the worker
-// connections): a ready daemon link or a worker connection refuses it; once
-// the link closes, the rejoin replaces the identity, reports it in the
-// response, logs it and cuts its credential. A plain join under a taken
-// name is refused, pointing to a rejoin, whatever the machine reports.
+// A ready daemon link or a registered worker link prevents rejoining an
+// identity. Once the link closes, rejoining replaces the identity, reports
+// it in the response, logs it and cuts its credential. A plain join under
+// a taken name is refused, pointing to a rejoin, whatever the machine reports.
 func TestEnrollRejoinFollowsLinks(t *testing.T) {
 	ctx := t.Context()
 	db, err := sqlite.Open(ctx, sqlitetest.Path(t), sqlite.Options{})

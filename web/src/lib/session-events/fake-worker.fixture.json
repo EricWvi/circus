@@ -6837,15 +6837,6 @@
     }
    },
    {
-    "seq": 0,
-    "kind": "KIND_WORKER",
-    "ephemeral": true,
-    "truncated": false,
-    "payload": {
-     "disconnected_at_unix_ms": "0"
-    }
-   },
-   {
     "seq": 4,
     "kind": "KIND_TURN_INTERRUPTED",
     "ephemeral": false,
@@ -6853,6 +6844,15 @@
     "payload": {
      "outcome": "interrupted",
      "turn_no": "1"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_WORKER",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "disconnected_at_unix_ms": "0"
     }
    }
   ]
@@ -7009,15 +7009,6 @@
     }
    },
    {
-    "seq": 0,
-    "kind": "KIND_WORKER",
-    "ephemeral": true,
-    "truncated": false,
-    "payload": {
-     "disconnected_at_unix_ms": "0"
-    }
-   },
-   {
     "seq": 4,
     "kind": "KIND_TURN_INTERRUPTED",
     "ephemeral": false,
@@ -7025,6 +7016,15 @@
     "payload": {
      "outcome": "interrupted",
      "turn_no": "1"
+    }
+   },
+   {
+    "seq": 0,
+    "kind": "KIND_WORKER",
+    "ephemeral": true,
+    "truncated": false,
+    "payload": {
+     "disconnected_at_unix_ms": "0"
     }
    },
    {

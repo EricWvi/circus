@@ -168,7 +168,8 @@ the SDK and of Claude Code between the two versions.
    `SDK_MESSAGES` (layer 2) and fix other type errors.
 4. Read the surface diff (layer 1) and the changelogs; note what is new
    and what the worker should use.
-5. Update the version references: `worker/README.md`, the recordings in
+5. Update the version references: `worker/README.md`, the measured
+   behavior in `worker/DESIGN.md`, the recordings in
    `worker/test/fixtures/sdk/` (re-recorded), and tests that name the
    versions (`git grep` the old SDK and Claude Code versions).
 6. `npm -w @circus/worker test`, then the CI gate: `task lint test

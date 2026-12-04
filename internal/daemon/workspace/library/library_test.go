@@ -128,6 +128,52 @@ func errorCode(t *testing.T, result *pb.LibraryTransferResult, want pb.LibraryDe
 	}
 }
 
+func TestUploadWorksWithBlockedLibraryWorkspace(t *testing.T) {
+	d := newTestDevice(t, wire.DefaultMaxFragmentBytes)
+	cwd := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(cwd, ".circus"), []byte("owned by another tool"), 0600))
+	must(t, os.WriteFile(filepath.Join(cwd, "result.txt"), []byte("result"), 0600))
+
+	scan := &pb.LibraryTransfer{TransferId: "scan", SessionId: "session", Cwd: cwd,
+		Op: &pb.LibraryTransfer_Scan_{Scan: &pb.LibraryTransfer_Scan{Path: "result.txt"}}}
+	d.Start(scan)
+	scanned := d.exchange(func(r *pb.LibraryTransferRequest) *pb.LibraryTransferReply {
+		t.Fatalf("unexpected scan request %v", r)
+		return nil
+	}).GetScanned()
+	if scanned.GetFingerprint() == "" {
+		t.Fatal("scan could not plan the upload with .circus blocked")
+	}
+	d.Start(&pb.LibraryTransfer{TransferId: "upload", SessionId: "session", Cwd: cwd,
+		Op: &pb.LibraryTransfer_Upload_{Upload: &pb.LibraryTransfer_Upload{
+			Path: "result.txt", Name: "result.txt", Fingerprint: scanned.GetFingerprint()}}})
+	result := d.exchange(func(r *pb.LibraryTransferRequest) *pb.LibraryTransferReply {
+		if write := r.GetWriteChunk(); write != nil && string(write.GetData()) != "result" {
+			t.Fatalf("upload wrote %q", write.GetData())
+		}
+		if r.GetCommitUpload() != nil {
+			return &pb.LibraryTransferReply{Result: &pb.LibraryTransferReply_Item{
+				Item: &pb.LibraryItem{ItemId: "lib_result"}}}
+		}
+		return okReply()
+	})
+	if result.GetUploaded() == nil {
+		t.Fatalf("upload with .circus blocked = %v", result)
+	}
+	d.Start(fileOrder(cwd))
+	result = d.exchange(func(r *pb.LibraryTransferRequest) *pb.LibraryTransferReply {
+		reply := chunkReply(r, "result")
+		if r.GetReadChunk() == nil || len(reply.GetChunk().GetData()) != 0 {
+			t.Fatalf("download requested content with .circus blocked: %v", r)
+		}
+		return reply
+	})
+	errorCode(t, result, pb.LibraryDeviceError_CODE_IO)
+	if !strings.Contains(result.GetError().GetMessage(), ".circus") {
+		t.Fatalf("download error = %v", result.GetError())
+	}
+}
+
 func TestDownloadCacheAndWorkspace(t *testing.T) {
 	d := newTestDevice(t, wire.DefaultMaxFragmentBytes)
 	cwd := t.TempDir()

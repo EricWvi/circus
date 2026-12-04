@@ -10,6 +10,7 @@ import { LibraryItemSchema } from "@circus/proto/circus/v1/library_pb"
 import { ApiError, type ErrorCode } from "./errors"
 import { reportIfUnauthenticated } from "./unauthenticated"
 import { toLibraryItem } from "./connect/library-item"
+import { observingServerTime } from "./connect/server-time"
 import type { LibraryDownload, LibraryItem, LibraryPreview, LibraryPreviewTarget, UploadBody } from "./types"
 
 // Why a request was refused, as the control plane names it: the reason of a
@@ -145,7 +146,8 @@ export async function readPreviewResponse(res: Response): Promise<LibraryPreview
 export async function fetchPreview({ signal, ...target }: LibraryPreviewTarget & { signal?: AbortSignal }): Promise<LibraryPreview> {
   let res: Response
   try {
-    res = await fetch(libraryPreviewPath(target), { credentials: "include", signal })
+    // Never from the HTTP cache: a cached response's server time is stale.
+    res = await observingServerTime(fetch)(libraryPreviewPath(target), { credentials: "include", cache: "no-store", signal })
   } catch (error) {
     if (signal?.aborted) throw new ApiError("canceled", "The preview was canceled.")
     throw new ApiError("unavailable", "Can't reach the server.", undefined, { cause: error })

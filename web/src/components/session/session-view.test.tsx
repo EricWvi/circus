@@ -10,6 +10,7 @@ import { addQueueDemo, addWorkerDemo, seedState, type MockState } from "@/api/mo
 import type { CircusClient, RawSessionEvent, SessionDetails, SessionService } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
+import { observeServerTime } from "@/lib/server-clock"
 import { SessionPage } from "@/routes/session-page"
 import { HEALTHY_STREAM_MS } from "@/state/session-watch"
 import { resetBgTaskStops, STOP_WAIT_MS, NOT_RUNNING_MS } from "@/state/bgtask-stops"
@@ -26,7 +27,17 @@ async function renderSession(
     state = seedState(),
     wrapClient,
     onCommit,
-  }: { state?: MockState; wrapClient?: (client: CircusClient) => CircusClient; onCommit?: () => void } = {},
+    skew = 0,
+    serverTime = true,
+  }: {
+    state?: MockState
+    wrapClient?: (client: CircusClient) => CircusClient
+    onCommit?: () => void
+    /** How far the mock server's clock is ahead of this browser's. */
+    skew?: number
+    /** Whether the mock's calls tell the server's clock. */
+    serverTime?: boolean
+  } = {},
 ) {
   const page = (
     <SidebarProvider>
@@ -43,7 +54,12 @@ async function renderSession(
     ],
     { initialEntries: [path] },
   )
-  const result = await renderWithBackend(<RouterProvider router={router} />, { state, wrapClient })
+  const result = await renderWithBackend(<RouterProvider router={router} />, {
+    state,
+    wrapClient,
+    serverTime,
+    options: { now: () => Date.now() + skew },
+  })
   await advance(50)
   return { ...result, router }
 }
@@ -442,7 +458,8 @@ describe("recorded questions", () => {
   })
 
   /** A tool approval and then a question pending together, the approval requested at `approvalAtMs`. */
-  async function renderBoth(approvalAtMs: number, resolveApproval?: SessionService["resolveApproval"]) {
+  /** `skew`: how far the mock server's clock (which `approvalAtMs` is on) is ahead of this browser's. */
+  async function renderBoth(approvalAtMs: number, resolveApproval?: SessionService["resolveApproval"], skew = 0) {
     const approve = fakeWorkerEvents("approve", approvalAtMs)
     const tool = approve.slice(0, approve.findIndex((e) => e.kind === "approval_pending") + 1)
     const offset = tool.at(-1)!.seq
@@ -453,6 +470,7 @@ describe("recorded questions", () => {
       .map((e) => (e.seq > 0 ? { ...e, seq: e.seq + offset } : e))
     const events = [...tool, ...question]
     await renderSession("/p/circus/s/web-vite", {
+      skew,
       wrapClient: withSessions((mock) => ({
         watchSession: ({ signal }) => replayStream(events, signal),
         getSession: async (req) => ({ ...(await mock.getSession(req)), ...waiting, pendingApprovalCount: 2 }),
@@ -525,6 +543,18 @@ describe("recorded questions", () => {
 
   it("says it needs an answer once the tool approval beside the question lapsed", async () => {
     await renderBoth(Date.now() - 16 * 60_000)
+    expect(screen.getByText("Needs an answer")).toBeTruthy()
+  })
+
+  it("keeps a tool approval just requested by the server's clock, this browser's running 20 minutes ahead", async () => {
+    const skew = -20 * 60_000
+    await renderBoth(Date.now() + skew, undefined, skew)
+    expect(screen.getByText("Needs approval")).toBeTruthy()
+  })
+
+  it("lets a tool approval lapse by the server's clock, this browser's running 20 minutes behind", async () => {
+    const skew = 20 * 60_000
+    await renderBoth(Date.now() + skew - 16 * 60_000, undefined, skew)
     expect(screen.getByText("Needs an answer")).toBeTruthy()
   })
 })
@@ -1823,33 +1853,27 @@ describe("a disconnected worker", () => {
   describe("with this browser's clock ten minutes ahead of the server's", () => {
     const skew = -10 * 60_000 // the server's time is this browser's plus skew
 
-    it("tells the time by a live event's clock", async () => {
+    it("tells the time by the server's clock", async () => {
       const state = seedState()
       const { control, watchSession } = scriptedStream()
-      await renderSession(`/p/toolbox/s/${sid}`, { state, wrapClient: withSessions(() => ({ watchSession })) })
-      const serverNow = Date.now() + skew
-      act(() => control.push({ ...workerEvent(serverNow - 5_000), tsUnixMs: serverNow }))
+      await renderSession(`/p/toolbox/s/${sid}`, { state, skew, wrapClient: withSessions(() => ({ watchSession })) })
+      act(() => control.push(workerEvent(Date.now() + skew - 5_000)))
       await advance(10)
       expect(notice()?.textContent).toBe(idle)
     })
 
-    it("says no time until the stream told the server's clock, then the right one", async () => {
+    it("says no time until a response told the server's clock, then the right one", async () => {
       const state = seedState()
       const at = Date.now() + skew - 5_000
-      const watchSession: SessionService["watchSession"] = async function* () {
-        await new Promise((resolve) => setTimeout(resolve, 200))
-        yield { seq: 0, tsUnixMs: Date.now() + skew, kind: "unspecified", payloadJson: "", ephemeral: true, truncated: false }
-        await new Promise<never>(() => {})
-      }
       await renderSession(`/p/toolbox/s/${sid}`, {
         state,
+        serverTime: false,
         wrapClient: withSessions((mock) => ({
-          watchSession,
           getSession: async (req) => ({ ...(await mock.getSession(req)), workerDisconnectedAtUnixMs: at }),
         })),
       })
       expect(notice()?.textContent).toBe("The worker disconnected; waiting for it to reconnect.")
-      await advance(1_000)
+      act(() => observeServerTime(Date.now() + skew, Date.now() - 20, Date.now()))
       expect(notice()?.textContent).toBe(idle)
       await advance(15_000)
       expect(notice()?.textContent).toBe(idle)

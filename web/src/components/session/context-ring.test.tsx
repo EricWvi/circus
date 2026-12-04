@@ -251,6 +251,15 @@ describe("the ring's countdown", () => {
     expect(countdown()).toBe("49m")
   })
 
+  it("counts on the server's clock its responses tell by default", async () => {
+    // The server is five minutes behind this browser.
+    await renderWithBackend(
+      <ContextRing sessionId="web-vite" context={context()} leaseProviderId="" cache={cacheStatus()} archived={false} />,
+      { options: { now: () => Date.now() - 5 * MINUTE } },
+    )
+    expect(countdown()).toBe("56m")
+  })
+
   it("speaks Chinese", async () => {
     await i18n.changeLanguage("zh-CN")
     await renderWithBackend(ring(cacheStatus()))

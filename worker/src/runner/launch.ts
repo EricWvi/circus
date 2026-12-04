@@ -13,7 +13,8 @@ import type { SessionReply_LaunchEnv } from "@circus/proto/circus/v1/worker_link
 // CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST=1: with it, Claude Code ignores the
 // provider, credential and model-alias variables (and apiKeyHelper) of every
 // settings file, including the user's ~/.claude/settings.json, which would
-// otherwise override the process environment (worker/README.md, "Providers").
+// otherwise override the process environment (worker/DESIGN.md, "Providers
+// and the launch environment").
 // Nothing here is ever logged: values are secrets, and callers log only the
 // provider id and counts.
 

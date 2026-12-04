@@ -52,8 +52,9 @@ export function showsTurnFailure(
 export const APPROVAL_LIFETIME_MS = 10 * 60_000
 
 /**
- * How far the browser's clock may be off the server's before it alone
- * decides that an approval expired.
+ * How far the clock `now` is read from (the server's, as this browser
+ * estimates it) may be off the one that stamped the request before it
+ * alone decides that an approval expired.
  */
 export const CLOCK_SKEW_MS = 5 * 60_000
 
@@ -61,7 +62,7 @@ export const CLOCK_SKEW_MS = 5 * 60_000
  * Whether an approval can no longer be decided because it is no longer
  * pending. The server's answer first: the session, read after the request
  * (its last activity, by the server's clock, is not older), counts no
- * pending approval. Otherwise the browser's clock, only once well past the
+ * pending approval. Otherwise `now` (`serverNow`), only once well past the
  * request's lifetime, so a clock running ahead doesn't end it early.
  */
 export function approvalLapsed(

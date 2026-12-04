@@ -2,14 +2,20 @@ package webapi
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/controlplane/gateway"
 	"github.com/EricWvi/circus/internal/objstore"
+	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/testutil/wait"
 	"github.com/EricWvi/circus/internal/wire"
 	"google.golang.org/protobuf/encoding/protojson"
 )
@@ -17,6 +23,163 @@ import (
 type countedLibraryReads struct {
 	objstore.Store
 	opens atomic.Int32
+}
+
+func TestLibraryReadKeepsMakingProgressAcrossLargeOffset(t *testing.T) {
+	for _, path := range []string{"worker preview", "daemon download"} {
+		t.Run(path, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const offset = 2 << 20
+				const tail = "tail"
+				objects := &libraryReadStore{open: func(ctx context.Context, _ string) (io.ReadCloser, error) {
+					var skipped int
+					return io.NopCloser(libraryReadFunc(func(p []byte) (int, error) {
+						if skipped == offset {
+							return copy(p, tail), io.EOF
+						}
+						n := min(len(p), offset-skipped)
+						select {
+						case <-ctx.Done():
+							return 0, context.Cause(ctx)
+						case <-time.After(time.Duration(n) * 40 * time.Microsecond):
+							clear(p[:n])
+							skipped += n
+							return n, nil
+						}
+					})), nil
+				}}
+				lib := NewLibrary(LibraryConfig{Objects: objects})
+				obj := store.LibraryObject{LibraryObjectKey: store.LibraryObjectKey{UserID: libraryTestUser, SHA256: strings.Repeat("a", 64)},
+					Size: offset + int64(len(tail)), Encoding: store.LibraryRaw}
+				start := time.Now()
+				data := make([]byte, len(tail))
+				if path == "worker preview" {
+					libraryMust(t, lib.readLibraryRange(t.Context(), obj, offset, data))
+				} else {
+					transfer := &libraryDeviceTransfer{library: lib, user: libraryTestUser}
+					defer transfer.close()
+					last := start
+					libraryMust(t, transfer.read(t.Context(), obj, offset, data, func() {
+						if time.Since(last) >= libraryDownloadStall {
+							t.Fatalf("daemon read went %s without reporting progress", time.Since(last))
+						}
+						last = time.Now()
+					}))
+					if time.Since(last) >= libraryDownloadStall {
+						t.Fatalf("daemon read ended %s after its last progress report", time.Since(last))
+					}
+				}
+				if string(data) != tail || time.Since(start) <= libraryDownloadStall {
+					t.Fatalf("read %q at offset %d in %s", data, offset, time.Since(start))
+				}
+			})
+		})
+	}
+}
+
+func TestLibraryReadStallsAfterProgressAndReleasesSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*libraryDownloadStall)
+		defer cancel()
+		var lastProgress time.Time
+		closed := make(chan struct{})
+		objects := &libraryReadStore{open: func(ctx context.Context, _ string) (io.ReadCloser, error) {
+			return libraryReadBody{Reader: libraryReadFunc(func(p []byte) (int, error) {
+				if lastProgress.IsZero() {
+					time.Sleep(libraryDownloadStall / 2)
+					lastProgress = time.Now()
+					return copy(p, "x"), nil
+				}
+				<-ctx.Done()
+				return 0, context.Cause(ctx)
+			}), closed: closed}, nil
+		}}
+		lib := NewLibrary(LibraryConfig{Objects: objects})
+		obj := store.LibraryObject{LibraryObjectKey: store.LibraryObjectKey{UserID: libraryTestUser, SHA256: strings.Repeat("a", 64)},
+			Size: 2, Encoding: store.LibraryRaw}
+		data := make([]byte, obj.Size)
+		err := lib.readLibraryRange(ctx, obj, 0, data)
+		if !errors.Is(err, context.DeadlineExceeded) || data[0] != 'x' {
+			t.Fatalf("read returned %q and %v, want partial data and a stall", data, err)
+		}
+		if elapsed := time.Since(lastProgress); elapsed != libraryDownloadStall {
+			t.Fatalf("read stalled after %s without progress, want %s", elapsed, libraryDownloadStall)
+		}
+		select {
+		case <-closed:
+		default:
+			t.Fatal("stalled read left the object stream open")
+		}
+		lib.downloads.mu.Lock()
+		held := lib.downloads.byUser[libraryTestUser]
+		lib.downloads.mu.Unlock()
+		if held != 0 {
+			t.Fatalf("stalled read holds %d download slots", held)
+		}
+	})
+}
+
+func TestLibraryCanceledDeviceReadReleasesBrowserSlotBeforeDeviceAck(t *testing.T) {
+	const content = "file contents"
+	objects := &libraryReadStore{open: func(context.Context, string) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader(content)), nil
+	}}
+	f := newLibraryFixture(t, objects, 1<<20, nil)
+	seedLibraryRead(t, f, int64(len(content)))
+	fence := libraryTestFence(t, f)
+	for range maxLibraryDownloadsPerUser - 1 {
+		if !f.library.downloads.take(libraryTestUser) {
+			t.Fatal("could not occupy a download slot")
+		}
+		defer f.library.downloads.release(libraryTestUser)
+	}
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	read := make(chan *pb.LibraryTransferReply, 1)
+	closed := make(chan struct{})
+	ack := make(chan struct{})
+	f.library.SetDeviceLibrary(func(context.Context, string, string) (gateway.LibraryRunner, error) {
+		return func(ctx context.Context, _ *pb.LibraryTransfer, step gateway.LibraryStep, closeRead func()) (*pb.LibraryTransferResult, error) {
+			read <- step(ctx, &pb.LibraryTransferRequest{Op: &pb.LibraryTransferRequest_ReadChunk_{
+				ReadChunk: &pb.LibraryTransferRequest_ReadChunk{Length: 4},
+			}}, wire.DefaultMaxFragmentBytes, func() {})
+			<-ctx.Done()
+			closeRead()
+			close(closed)
+			<-ack
+			return nil, ctx.Err()
+		}, nil
+	})
+	result := make(chan *pb.LibraryReply, 1)
+	go func() {
+		defer close(result)
+		req := &pb.LibraryRequest{SessionId: fence.SessionID, Epoch: uint64(fence.Epoch), Op: &pb.LibraryRequest_DownloadToDevice_{
+			DownloadToDevice: &pb.LibraryRequest_DownloadToDevice{ItemId: "lib_file"},
+		}}
+		result <- f.library.LinkLibrary(ctx, t.Context(), libraryTestUser, fence, req, wire.DefaultMaxFragmentBytes)
+	}()
+	defer func() {
+		cancel(gateway.ErrLibraryCanceled)
+		close(ack)
+		wait.Recv(t, result)
+	}()
+	if r := wait.Recv(t, read); string(r.GetChunk().GetData()) != content[:4] {
+		t.Fatalf("partial device read = %v", r)
+	}
+	const url = "/v1/library/items/lib_file"
+	f.request(t, http.MethodGet, url, nil, http.StatusTooManyRequests)
+	cancel(gateway.ErrLibraryCanceled)
+	wait.Recv(t, closed)
+	f.now.Add(3 * time.Second.Milliseconds())
+	data, _ := f.request(t, http.MethodGet, url, nil, http.StatusOK)
+	if string(data) != content {
+		t.Fatalf("browser download = %q", data)
+	}
+	select {
+	case reply := <-result:
+		t.Fatalf("worker replied before the device ack: %v", reply)
+	default:
+	}
 }
 
 func (s *countedLibraryReads) Get(ctx context.Context, key string) (io.ReadCloser, error) {

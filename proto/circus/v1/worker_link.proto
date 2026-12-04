@@ -1295,8 +1295,9 @@ message SessionReply {
 // at most 4 short (device checks included) and at most 2 transfer
 // operations in flight per connection, counted separately, and queues the
 // rest itself (one FIFO per class); the control plane answers Rejected
-// LIMIT at once past either cap (the worker retries after a short delay). Up to four Library frames may precede a
-// session reply on the downlink, including a frame already being written.
+// LIMIT at once past either cap (the worker retries after a short delay).
+// On the downlink, the scheduler interleaves one Library frame after eight
+// ordinary business frames while both classes have eligible work.
 // Heartbeats have their own scheduling priority. The control plane serves
 // Library requests off the link's read loop (a slow store, object read or
 // device never stalls other traffic) and frees an operation's slot only

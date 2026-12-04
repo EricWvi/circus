@@ -44,6 +44,7 @@ import { useMenuFocus } from "@/hooks/use-menu-focus"
 import { useReturnFocus } from "@/hooks/use-return-focus"
 import { i18n } from "@/i18n/i18n"
 import { groupMachines, type Machine } from "@/lib/machines"
+import { serverTimeOf } from "@/lib/server-clock"
 import { formatDateTime, formatTimeAgo } from "@/lib/time"
 import { projectPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
@@ -254,8 +255,8 @@ const MachinesSection = memo(function MachinesSection({
             onAction={onAction}
             // Relative times count from the last fetch, so each refetch
             // (every few seconds) also moves "last seen" along.
-            devicesAt={devices.dataUpdatedAt}
-            workersAt={workers.dataUpdatedAt}
+            devicesAt={serverTimeOf(devices.dataUpdatedAt)}
+            workersAt={serverTimeOf(workers.dataUpdatedAt)}
           />
         ))}
       </ul>
@@ -275,7 +276,7 @@ const MachinesSection = memo(function MachinesSection({
 /**
  * A machine's card: its name, platform and update, then a row for each of
  * its roles. `devicesAt` and `workersAt` are when each list was fetched,
- * which relative times count from.
+ * by the server's clock, which relative times count from.
  */
 function MachineCard({
   machine,

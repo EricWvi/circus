@@ -111,6 +111,37 @@ test("Library list pages and percent-encodes each folder link segment", async (t
   ]);
 });
 
+test("Library list and approved upload work when the device cannot prepare .circus", async (t) => {
+  const record = item("lib_ready", "ready.txt", 5);
+  const blocked = { case: "deviceFailed", value: { code: DeviceCode.IO, message: 'prepare "/device/work/.circus": not a private directory' } } as const;
+  const { link, requests } = fakeLibrary((op) => {
+    if (op.case === "listItems") return { case: "items", value: { items: [record] } };
+    if (op.case === "scanDeviceUpload") return scanned();
+    if (op.case === "uploadFromDevice" || op.case === "getItem") return { case: "item", value: record };
+    if (op.case === "downloadToDevice") return blocked;
+    throw new Error(`Unexpected ${op.case}`);
+  });
+  const preparation = vi.fn(async () => "The device could not prepare the Library workspace.");
+  const tools = new LibraryTools(link, sessionId, 1n, new AbortController().signal, preparation);
+  const call = await connectTools(t, tools.server);
+  const list = await call("library_list");
+  expect(list.isError).toBeUndefined();
+  expect(callText(list)).toContain("[ready.txt](circus://library/lib_ready)");
+  const input = { path: "result.txt" };
+  tools.permit(input, await tools.prepare(input));
+  const upload = await call("library_upload", input);
+  expect(upload.isError).toBeUndefined();
+  expect(callText(upload)).toBe("Created a new Library item [ready.txt](circus://library/lib_ready).");
+  expect(preparation).not.toHaveBeenCalled();
+
+  const read = await call("library_read", { item_id: record.itemId });
+  expect(read.isError).toBe(true);
+  expect(callText(read)).toContain(".circus");
+  expect(callText(read)).toContain("The device could not prepare the Library workspace.");
+  expect(preparation).toHaveBeenCalledTimes(1);
+  expect(requests.map((op) => op.case)).toEqual(["listItems", "scanDeviceUpload", "uploadFromDevice", "getItem", "downloadToDevice"]);
+});
+
 test("Library read downloads the text to the device and applies the range only to inline lines", async (t) => {
   const data = Buffer.from("first\r\nsecond\r\nthird\n");
   const { call, requests } = await setup(t, reading("lib_example", "text.txt", data));
@@ -474,6 +505,11 @@ for (const outcome of ["uploaded", "changed", "denied", "new fingerprint", "prep
     const approval = h.link.approvals[0];
     expect(approval).toBeDefined();
     expect(JSON.parse(approval.display)).toEqual({ path: uploadPath, kind: "folder", files: 1, bytes: 5, name: "new.txt" });
+    expect(approval.reason).toBe("Library uploads require one-time user approval.");
+    expect(requests.map((op) => op.case)).toEqual(["prepareDevice", "scanDeviceUpload"]);
+    expect(hooks).toContainEqual({ hookSpecificOutput: {
+      hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.not.stringContaining("could not prepare"),
+    } });
     if (outcome === "new fingerprint") scanFingerprint = "b".repeat(64);
     if (outcome !== "denied") h.link.grant(UPLOAD_TOOL, approval.matchKey, approval.device);
     h.link.addInput({ inputId: approvalId, kind: InputKind.APPROVAL, text: outcome === "denied" ? "Upload denied." : "Upload approved." });
@@ -488,12 +524,12 @@ for (const outcome of ["uploaded", "changed", "denied", "new fingerprint", "prep
       expect(h.link.approvals[1].display).toBe(approval.display);
       expect(h.link.approvals[1].matchKey).toBe(hash(approval.display + "\n" + scanFingerprint));
     } else {
-      expect(hooks).toContainEqual(expect.objectContaining({ hookSpecificOutput: expect.objectContaining({ permissionDecision: "allow" }) }));
+      expect(hooks).toContainEqual({ hookSpecificOutput: {
+        hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "The user approved this upload once.",
+      } });
       expect(h.query.canUseResults).toEqual([{ behavior: "allow", updatedInput: uploadInput }]);
       expect(h.link.ops("consumeGrant")).toMatchObject([{ tool: UPLOAD_TOOL, toolUseId: "toolu_retry" }]);
-      expect(requests.map((op) => op.case)).toEqual(outcome === "preparation failed"
-        ? ["prepareDevice", "prepareDevice", "scanDeviceUpload", "prepareDevice", "scanDeviceUpload", "scanDeviceUpload", "uploadFromDevice"]
-        : ["prepareDevice", "scanDeviceUpload", "scanDeviceUpload", "scanDeviceUpload", "uploadFromDevice"]);
+      expect(requests.map((op) => op.case)).toEqual(["prepareDevice", "scanDeviceUpload", "scanDeviceUpload", "scanDeviceUpload", "uploadFromDevice"]);
       expect(requests.at(-1)).toMatchObject({
         case: "uploadFromDevice", value: { path: uploadInput.path, name: uploadInput.name, fingerprint },
       });
@@ -503,14 +539,8 @@ for (const outcome of ["uploaded", "changed", "denied", "new fingerprint", "prep
         expect(result?.isError).toBe(true);
         expect(result && callText(result)).toMatch(/result\.txt.*changed since the user approved it/);
       } else {
-        const uploaded = "Created a new Library item [new.txt](circus://library/lib_retry).";
         expect(result?.isError).toBeUndefined();
-        if (outcome === "preparation failed") {
-          expect(hooks[1]).toMatchObject({ hookSpecificOutput: { permissionDecisionReason: expect.stringContaining("could not prepare") } });
-          expect(result && callText(result)).toMatch(/could not prepare the Library workspace.*device is unavailable/);
-          expect(callText(repeated!)).not.toContain("could not prepare");
-          expect(result?.content[0]).toEqual({ type: "text", text: uploaded });
-        } else expect(result && callText(result)).toBe(uploaded);
+        expect(result?.content).toEqual([{ type: "text", text: "Created a new Library item [new.txt](circus://library/lib_retry)." }]);
       }
     }
   });
@@ -604,12 +634,13 @@ test("Library prepares the device once per lease before the first turn without w
   preparation.resolve(ok);
 });
 
-for (const recovers of [true, false]) test(`Library retries preparation once before a tool and ${recovers ? "clears the old failure" : "reports the new failure"}`, async (t) => {
+for (const recovers of [true, false]) test(`Library retries preparation before a read and ${recovers ? "clears the old failure" : "reports the new failure"}`, async (t) => {
   let prepares = 0;
   const retry = Promise.withResolvers<Reply>();
   t.onTestFinished(() => retry.resolve(ok));
+  const read = reading("lib_ready", "ready.txt", Buffer.from("ready"));
   const { link, requests } = fakeLibrary((op) => {
-    if (op.case !== "prepareDevice") return { case: "items", value: { items: [item("lib_ready", "ready.txt", 5)] } };
+    if (op.case !== "prepareDevice") return read(op);
     prepares++;
     if (prepares === 1) return { case: "rejected", value: { code: Code.DEVICE_UNAVAILABLE } };
     return prepares === 2 ? retry.promise : ok;
@@ -626,7 +657,8 @@ for (const recovers of [true, false]) test(`Library retries preparation once bef
   const server = h.query.options.mcpServers?.circus;
   if (server?.type !== "sdk") throw new Error("The runner did not register the Library SDK server");
   const call = await connectTools(t, server);
-  const firstCall = call("library_list");
+  const readItem = () => call("library_read", { item_id: "lib_ready" });
+  const firstCall = readItem();
   await waitFor(() => prepares === 2, "preparation retry");
   expect(requests.map((op) => op.case)).toEqual(["prepareDevice", "prepareDevice"]);
   retry.resolve(recovers ? ok : { case: "rejected", value: { code: Code.LIMIT } });
@@ -636,14 +668,15 @@ for (const recovers of [true, false]) test(`Library retries preparation once bef
   expect(callText(first)).not.toContain("device is unavailable");
   if (recovers) expect(callText(first)).not.toContain("could not prepare");
   else expect(callText(first)).toMatch(/could not prepare the Library workspace.*Library is busy/);
-  expect(requests.map((op) => op.case)).toEqual(["prepareDevice", "prepareDevice", "listItems"]);
+  const readSteps = ["getItem", "downloadToDevice", "readChunk"];
+  expect(requests.map((op) => op.case)).toEqual(["prepareDevice", "prepareDevice", ...readSteps]);
 
-  const following = await call("library_list");
+  const following = await readItem();
   expect(following.isError).toBeUndefined();
   expect(callText(following)).not.toContain("could not prepare");
-  expect(callText(await call("library_list"))).not.toContain("could not prepare");
-  expect(requests.slice(3).map((op) => op.case)).toEqual(recovers
-    ? ["listItems", "listItems"] : ["prepareDevice", "listItems", "listItems"]);
+  expect(callText(await readItem())).not.toContain("could not prepare");
+  expect(requests.slice(2 + readSteps.length).map((op) => op.case)).toEqual(recovers
+    ? [...readSteps, ...readSteps] : ["prepareDevice", ...readSteps, ...readSteps]);
 });
 
 test("Library upload surfaces the user's upload limit without retrying", async (t) => {

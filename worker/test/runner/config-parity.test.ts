@@ -17,10 +17,13 @@ import { PushQueue } from "../../src/runner/push.js";
 import { FakeLink, reply } from "./fake-link.js";
 import { captureLogger } from "./harness.js";
 
-type MessageBody = { model: string; tools?: object[]; system: Array<{ text?: string }>; messages: Array<{ role: string; content: unknown }> };
+type MessageBody = { model: string; tools?: Array<{ name: string }>; system: Array<{ text?: string }>; messages: Array<{ role: string; content: unknown }> };
 
 const instruction = "Preserve the magnolia instruction.";
 const memory = "Remember the Alder release checklist.";
+const resumePrompt = "Reply after resume using the worker agent.";
+const agentPrompt = "Report the subagent fixture result.";
+const agentReply = "The subagent fixture is ready.";
 
 function userConfig(config: string, project: string): string {
   const projectKey = project.replace(/[^a-zA-Z0-9]/g, "-");
@@ -62,6 +65,7 @@ function userConfig(config: string, project: string): string {
 
 function fakeMessages(requests: MessageBody[]) {
   let seq = 0;
+  let assignedAgent = false;
   return createServer(async (req, res) => {
     if (req.method !== "POST" || req.url?.split("?")[0] !== "/v1/messages") {
       req.resume();
@@ -72,7 +76,11 @@ function fakeMessages(requests: MessageBody[]) {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as MessageBody;
-    if (body.tools?.length) requests.push(body);
+    const last = JSON.stringify(body.messages.findLast(({ role }) => role === "user") ?? {});
+    const useAgent = !assignedAgent && last.includes(resumePrompt) && body.tools?.some((tool) => tool.name === "Agent");
+    const subagent = last.includes(agentPrompt);
+    if (useAgent) assignedAgent = true;
+    if (body.tools?.length && !subagent && !last.includes("toolu_parity_agent")) requests.push(body);
     const usage = { input_tokens: 2, output_tokens: 1, cache_read_input_tokens: 10_000, cache_creation_input_tokens: 31 };
     res.writeHead(200, { "content-type": "text/event-stream", "request-id": "req-parity-" + ++seq });
     const event = (type: string, fields = {}) => res.write("event: " + type + "\ndata: " + JSON.stringify({ type, ...fields }) + "\n\n");
@@ -80,10 +88,17 @@ function fakeMessages(requests: MessageBody[]) {
       id: "msg-parity-" + seq, type: "message", role: "assistant", model: body.model,
       content: [], stop_reason: null, stop_sequence: null, usage,
     } });
-    event("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-    event("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Ready." } });
+    if (useAgent) {
+      event("content_block_start", { index: 0, content_block: { type: "tool_use", id: "toolu_parity_agent", name: "Agent", input: {} } });
+      event("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({
+        description: "Run parity agent", subagent_type: "worker-agent", prompt: agentPrompt,
+      }) } });
+    } else {
+      event("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
+      event("content_block_delta", { index: 0, delta: { type: "text_delta", text: subagent ? agentReply : "Ready." } });
+    }
     event("content_block_stop", { index: 0 });
-    event("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 2 } });
+    event("message_delta", { delta: { stop_reason: useAgent ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 2 } });
     event("message_stop");
     res.end();
   });
@@ -122,20 +137,29 @@ test("fresh, resumed and forked CLIs send the same user configuration to Message
     const options: Options = {
       cwd, env, model: "claude-haiku-5-5", permissionMode: "default", settingSources: ["user", "project", "local"],
       systemPrompt: { type: "preset", preset: "claude_code" },
-      canUseTool: async () => ({ behavior: "deny", message: "Fixture tools are never invoked." }),
+      canUseTool: async (tool, input) => tool === "Agent"
+        ? { behavior: "allow", updatedInput: input }
+        : { behavior: "deny", message: "Only the fixture agent can run." },
     };
     const id = randomUUID();
-    const entries: SessionStoreEntry[] = [];
+    const transcripts = new Map<string, SessionStoreEntry[]>([["", []]]);
+    const subpaths = () => [...transcripts.keys()].filter(Boolean);
     const store: SessionStore = {
-      async load(key) { return key.sessionId === id && !key.subpath ? entries.slice() : null; },
-      async append(key, batch) { if (key.sessionId === id && !key.subpath) entries.push(...batch); },
-      async listSubkeys() { return []; },
+      async load(key) { return key.sessionId === id ? transcripts.get(key.subpath ?? "")?.slice() ?? null : null; },
+      async append(key, batch) {
+        expect(key.sessionId).toBe(id);
+        const subpath = key.subpath ?? "";
+        const entries = transcripts.get(subpath) ?? [];
+        entries.push(...batch);
+        transcripts.set(subpath, entries);
+      },
+      async listSubkeys() { return subpaths(); },
     };
     const processes = new CliProcesses(root, undefined, captureLogger());
     for (const resumed of [false, true]) {
       const prompt = new PushQueue();
       prompt.push({ type: "user", session_id: id, parent_tool_use_id: null, message: {
-        role: "user", content: resumed ? "Reply after resume." : "Reply on a fresh session.",
+        role: "user", content: resumed ? resumePrompt : "Reply on a fresh session.",
       } });
       const cli = query({ prompt, options: {
         ...options, ...(resumed ? { resume: id } : { sessionId: id }),
@@ -158,14 +182,24 @@ test("fresh, resumed and forked CLIs send the same user configuration to Message
         await processes.confirmExit(id);
         processes.cleanup(id);
       }
-      expect(entries.some((entry) => JSON.stringify(entry).includes(resumed ? "Reply after resume." : "Reply on a fresh session."))).toBe(true);
+      expect(transcripts.get("")!.some((entry) => JSON.stringify(entry).includes(resumed ? resumePrompt : "Reply on a fresh session."))).toBe(true);
     }
     expect(readFileSync(join(projectMemory, "resumed.md"), "utf8")).toBe("saved on resume\n");
+    expect(subpaths()).toEqual([expect.stringMatching(/^subagents\/agent-[a-f0-9]+$/)]);
+    const [agentPath] = subpaths();
+    expect(JSON.stringify(transcripts.get(agentPath))).toContain(agentPrompt);
+    expect(JSON.stringify(transcripts.get(agentPath))).toContain(agentReply);
+
     const link = new FakeLink(cwd);
     link.epoch = 1n;
-    link.interceptors.push(({ op }) => op.case === "loadTranscript" ? reply({
-      case: "transcriptPage", value: { done: true, entries: entries.map((entry) => ({ json: JSON.stringify(entry) })) },
-    }) : undefined);
+    link.interceptors.push(({ op }) => {
+      if (op.case === "listTranscriptKeys") return reply({
+        case: "transcriptKeys", value: { subpaths: subpaths() },
+      });
+      if (op.case === "loadTranscript") return reply({
+        case: "transcriptPage", value: { done: true, entries: transcripts.get(op.value.subpath)!.map((entry) => ({ json: JSON.stringify(entry) })) },
+      });
+    });
     const forks = new Keepalives(attempts, query, spawnKeepalive);
     const report = await forks.run(create(WorkerEvent_KeepaliveSchema, {
       sessionId: link.sessionId, attemptId: "parity", model: options.model!, contextTokens: 10_000n, startWithinMs: 3_000n, timeoutMs: 2_000n,
@@ -173,6 +207,7 @@ test("fresh, resumed and forked CLIs send the same user configuration to Message
       claudeSessionId: id, ops: new SessionOps(link, link.sessionId, 1n, signal, async () => {}, new Semaphore(1)), options,
     }));
     expect(report.outcome).toBe(ReportKeepalive_Outcome.OK);
+    expect(link.ops("loadTranscript").map(({ subpath }) => subpath)).toContain(agentPath);
     expect(readFileSync(join(config, "hook-runs"), "utf8")).toBe("start\nstart\n");
     expect(requests).toHaveLength(3);
     const [fresh, resumed, fork] = requests;

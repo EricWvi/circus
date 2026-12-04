@@ -41,11 +41,6 @@ export interface SessionWatchState {
   connection: Connection
   /** The session no longer exists. */
   gone: boolean
-  /**
-   * A live event has told the server's clock (`serverOffsetMs`); before
-   * that, the server's time is this browser's.
-   */
-  clockKnown: boolean
   /** The stream showed the session became read-only (for good). */
   readOnly: boolean
 }
@@ -70,12 +65,6 @@ export interface SessionWatch {
   setShown(shown: boolean): void
   /** The browser's own network state. */
   setOnline(online: boolean): void
-  /**
-   * How far the browser's clock is ahead of the server's, as the latest
-   * live event (a keepalive at least) showed it, network delay included; 0
-   * before any.
-   */
-  serverOffsetMs(): number
   /**
    * When the live values that reads are weighed against (queue reasons,
    * worker disconnect times) arrived, this browser's clock: the applied
@@ -106,9 +95,6 @@ export const boundaryKinds: ReadonlySet<SessionEventKind> = new Set<SessionEvent
  * snapshot's collection is announced live only.
  */
 export const liveBoundaryKinds: ReadonlySet<SessionEventKind> = new Set<SessionEventKind>(["ledger"])
-
-/** A durable event that arrives this long after the one before it was sent as it was recorded, not replayed. */
-export const LIVE_GAP_MS = 500
 
 /** A stream that served at least this long ended normally rather than failing to stay open. */
 export const HEALTHY_STREAM_MS = 10_000
@@ -176,15 +162,11 @@ export function createSessionWatch({
   /** A stream has opened before. */
   let openedBefore = false
   let pending: RawSessionEvent[] = []
-  let serverOffset = 0
-  let clockKnown = false
-  /** When the last event arrived, by this browser's clock; 0 before any. */
-  let lastReceivedAt = 0
   let flushTimer: ReturnType<typeof setTimeout> | null = null
   const listeners = new Set<() => void>()
 
   const controller = createConnectionController({ attempt: () => attempt(), online })
-  let state: SessionWatchState = { transcript, connection: controller.get(), gone, clockKnown, readOnly }
+  let state: SessionWatchState = { transcript, connection: controller.get(), gone, readOnly }
 
   const publish = () => {
     const connection = controller.get()
@@ -201,9 +183,9 @@ export function createSessionWatch({
       transcript.bgtasks === state.transcript.bgtasks &&
       transcript.context === state.transcript.context &&
       transcript.activity === state.transcript.activity
-    const same = sameView && connection === state.connection && gone === state.gone && clockKnown === state.clockKnown
+    const same = sameView && connection === state.connection && gone === state.gone
     if (same && readOnly === state.readOnly) return
-    state = { transcript, connection, gone, clockKnown, readOnly }
+    state = { transcript, connection, gone, readOnly }
     for (const listener of listeners) listener()
   }
   controller.subscribe(publish)
@@ -236,17 +218,9 @@ export function createSessionWatch({
   }
 
   const receive = (event: RawSessionEvent) => {
-    // Events sent as they happen tell the server's clock: live ones, and
-    // durable ones after the replay. A replay comes as one burst; a durable
-    // event after a pause is sent as it is recorded.
+    // The browser's own clock: arrivals are ordered against when reads
+    // of the session were sent (`readSentAtMs`), also the browser's.
     const now = Date.now()
-    const sentNow = event.seq === 0 || (lastReceivedAt > 0 && now - lastReceivedAt >= LIVE_GAP_MS)
-    if (sentNow && event.tsUnixMs > 0) {
-      serverOffset = now - event.tsUnixMs
-      // The flush queued below publishes the change.
-      clockKnown = true
-    }
-    lastReceivedAt = now
     // In the background, text and thinking streaming live are left out:
     // the durable events bring them.
     if (!shown && event.seq === 0 && event.kind === "assistant") return
@@ -286,8 +260,6 @@ export function createSessionWatch({
     const abort = new AbortController()
     stream = abort
     const afterSeq = transcript.lastSeq
-    // A new stream starts with its replay.
-    lastReceivedAt = 0
     // Live queue reasons and worker disconnect times aren't replayed. The
     // last ones stay: whatever the session's cached read says is older. The
     // read `onReopen` asks for replaces them once it lands.
@@ -395,7 +367,6 @@ export function createSessionWatch({
       transcript = withoutStreaming(transcript, { streamClosed: false })
       publish()
     },
-    serverOffsetMs: () => serverOffset,
     liveArrivals: () => {
       const out: number[] = []
       for (const live of [transcript.queue, transcript.worker, transcript.cache]) if (live) out.push(live.receivedAtMs)

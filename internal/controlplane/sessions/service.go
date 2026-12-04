@@ -49,10 +49,9 @@ const (
 	// bounds those evaluations per fallback pass.
 	ReasonRecheck     = 5 * time.Minute
 	MaxReasonRechecks = 256
-	// goneRecheck is how long after its holder disconnected a lease still
-	// marked disconnected is evaluated again by the fallback (also at most
-	// MaxReasonRechecks per pass): by then the sweep has released it unless
-	// it ended unseen.
+	// goneRecheck is when fallback revisits a disconnect mark. A lease
+	// should have expired by then, and a mark kept across a boot change
+	// clears if the worker has no registered link.
 	goneRecheck = LeaseLifetime + ScheduleInterval
 	// MaxStaleRetries bounds how many times in a row an evaluation whose
 	// store read turned out stale is repeated at once; past it the session
@@ -520,12 +519,8 @@ func (s *Service) Connect(ctx context.Context, info ConnInfo) (*Conn, error) {
 			return nil, err
 		}
 	}
-	// The release's records are written once the connection and its boot
-	// are registered and stale Offers withdrawn (deferred before the
-	// unlock, so it runs after it): until then an Offer could still go to
-	// the old boot. A handler that panics, here or in the unlock's writes,
-	// would leave a registered connection nobody holds: it is closed, as
-	// its link would close it, and the panic goes on with its value.
+	// Write the release records once the connection is registered. If
+	// registration panics, close the connection as its link would.
 	registered := false
 	defer func() {
 		p := recover()
@@ -551,21 +546,6 @@ func (s *Service) Connect(ctx context.Context, info ConnInfo) (*Conn, error) {
 	}
 	s.conns[c.id] = c
 	registered = true
-	if c.bootID != "" {
-		// The current boot follows the store's order of boot transactions,
-		// not the order of registration: a connection whose transaction
-		// committed before another's never takes over in memory.
-		if rec, ok := s.boots[c.workerID]; !ok || c.bootSeq > rec.seq {
-			s.boots[c.workerID] = bootRec{boot: c.bootID, seq: c.bootSeq}
-		}
-		// Offers held by connections now stale go elsewhere.
-		for id, e := range s.entries {
-			if e.offered != nil && s.stale(e.offered) {
-				s.setOffer(id, e, nil, "stale_boot")
-				s.queueWake(id, 0)
-			}
-		}
-	}
 	return c, nil
 }
 
@@ -588,6 +568,7 @@ func (s *Service) changeBoot(ctx context.Context, c *Conn) ([]logRec, error) {
 		return nil, fmt.Errorf("%w: not a UUIDv7", ErrBoot)
 	}
 	now := s.nowMs()
+	var bootSeq uint64
 	tctx, cancel := storeCtx(ctx)
 	err := s.cfg.Store.Tx(tctx, func(ctx context.Context, tx store.Ops) error {
 		if err := s.checkOrder(ctx, tx, c.workerID, b); err != nil {
@@ -600,7 +581,7 @@ func (s *Service) changeBoot(ctx context.Context, c *Conn) ([]logRec, error) {
 		// commit order.
 		s.mu.Lock()
 		s.bootSeq++
-		c.bootSeq = s.bootSeq
+		bootSeq = s.bootSeq
 		s.unlock()
 		return nil
 	})
@@ -608,6 +589,19 @@ func (s *Service) changeBoot(ctx context.Context, c *Conn) ([]logRec, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sessions: record worker boot: %w", err)
 	}
+	// Publish the current boot before releasing the old boot's leases,
+	// so an evaluation racing a committed release can keep its mark.
+	s.mu.Lock()
+	if rec, ok := s.boots[c.workerID]; !ok || bootSeq > rec.seq {
+		s.boots[c.workerID] = bootRec{boot: c.bootID, seq: bootSeq}
+		for id, e := range s.entries {
+			if e.offered != nil && s.stale(e.offered) {
+				s.setOffer(id, e, nil, "stale_boot")
+				s.queueWake(id, 0)
+			}
+		}
+	}
+	s.unlock()
 	// Every connect of a boot releases what other boots still hold, not
 	// only a boot change: a release that failed on an earlier connect (the
 	// connection was closed then) is completed by the next one. It is one
@@ -660,7 +654,6 @@ type Conn struct {
 	s                         *Service
 	id                        string
 	seq                       uint64
-	bootSeq                   uint64
 	workerID, bootID, userID  string
 	fail                      func(string)
 	sending                   context.CancelFunc
@@ -731,8 +724,9 @@ func (c *Conn) BoundLeaseContext(sessionID string, epoch uint64) context.Context
 // and expire unless the worker resumes them on a new connection; Offers
 // made to it go to another connection. When it was the last connection of
 // its worker's boot, every lease that boot holds without a live connection
-// is marked disconnected (worker_disconnected_at, KIND_WORKER) until it is
-// bound again or ends.
+// is marked disconnected (worker_disconnected_at, KIND_WORKER) until it
+// is bound to an attached connection or ends. If a new boot ends it,
+// the mark stays until that worker attaches.
 func (c *Conn) Close() {
 	s := c.s
 	s.mu.Lock()
@@ -778,7 +772,7 @@ func (c *Conn) Close() {
 			if e.gone != at {
 				marked++
 			}
-			s.setGone(id, e, at)
+			s.markGone(id, e, at)
 		}
 	}
 	c.outbox, c.queued = nil, nil
@@ -862,7 +856,12 @@ func (c *Conn) Attach(ctx context.Context, a *circusv1.Attach, send func(context
 	// re-queued for them. Offers held by another connection of this worker
 	// and boot (the one the worker reconnected from) move here: the worker
 	// ignores its abandoned connection.
+	usable := s.attached(c)
 	for id, e := range s.entries {
+		if usable && e.gone != 0 && (e.bound == c || e.goneAwaitAttach && e.goneFrom.worker == c.workerID) {
+			s.clearGone(id, e, c)
+			s.forget(id, e)
+		}
 		if e.user == c.userID && (len(e.workers) != 0 || e.queue == circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE) {
 			s.queueWake(id, 0)
 		}

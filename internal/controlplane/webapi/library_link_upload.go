@@ -142,15 +142,15 @@ func (l *Library) linkWriteChunk(ctx context.Context, f store.Fence, u *linkUplo
 	if file == nil || offset != file.written || len(data) == 0 || len(data) > libraryChunkBytes || int64(len(data)) > file.size-file.written {
 		return fmt.Errorf("%w: undeclared path, wrong offset or chunk size", store.ErrInvalid)
 	}
-	if !l.uploads.take(u.meta.UserID) {
-		return store.ErrLimit
-	}
-	defer l.uploads.release(u.meta.UserID)
 	if err := l.libraryLinkTx(ctx, f, u.meta.UserID, func(ctx context.Context, tx store.Ops, now int64) error {
 		return tx.TouchLibraryLinkUpload(ctx, u.meta, nil, false, now)
 	}); err != nil {
 		return err
 	}
+	if !l.uploads.take(u.meta.UserID) {
+		return store.ErrLimit
+	}
+	defer l.uploads.release(u.meta.UserID)
 	reservation, err := l.disk.admit(int64(len(data)))
 	if err != nil {
 		return err

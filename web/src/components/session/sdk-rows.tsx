@@ -6,6 +6,7 @@ import { useSeconds } from "@/hooks/use-seconds"
 import { formatTokens } from "@/lib/context-usage"
 import { modelIdName } from "@/lib/models"
 import { USAGE_WINDOWS, type UsageWindowName } from "@/lib/provider-usage"
+import { serverNow } from "@/lib/server-clock"
 import { formatClock, formatDateTime } from "@/lib/time"
 import type { CliNoticeEvent, CompactionEvent, ModelRefusalEvent, ModelSwitchEvent, RateLimitEvent } from "@/lib/types"
 
@@ -61,7 +62,7 @@ const isNamedWindow = (name: string): name is UsageWindowName => (USAGE_WINDOWS 
 export function RateLimitRow({ event }: { event: RateLimitEvent }) {
   const { t } = useTranslation()
   // Read again every minute: the date shows once the reset isn't today.
-  const now = useSeconds(event.status === "rejected", Date.now, 60_000)
+  const now = useSeconds(event.status === "rejected", serverNow, 60_000)
   const named = isNamedWindow(event.window) ? event.window : null
   const window = named ? t(`session.rateLimit.window.${named}`) : ""
   if (event.status === "rejected") {

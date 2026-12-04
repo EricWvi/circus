@@ -61,7 +61,7 @@ const (
 	// (ledgerslots), which sessions' collections share. A user's share is
 	// smaller than the whole, so one user's clients that stop sending or
 	// reading cannot keep other users out; it takes the clients of two
-	// users to hold every request slot. See the README's ledger section.
+	// users to hold every request slot. See docs/ledger.md ("Changesets").
 	maxChangesetRequests        = 4
 	maxChangesetRequestsPerUser = 2
 	changesetRequestTimeout     = time.Minute

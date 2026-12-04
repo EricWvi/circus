@@ -9,13 +9,31 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
+	"time"
 )
 
 const (
 	webIndex         = "index.html"
 	webBackendMarker = `<meta name="circus-backend" content="server">`
 )
+
+// ServerTimeHeader carries the server's clock, in Unix milliseconds, on
+// every response, so the browser can compare server timestamps with its own
+// clock corrected by the offset.
+const ServerTimeHeader = "Circus-Server-Time"
+
+// withServerTime sets ServerTimeHeader from now before next writes. It
+// wraps the whole mux: the Web API is mounted on it by several services
+// (auth, the Web services, the Library's RPCs and HTTP transfers), and the
+// header costs nothing on the other routes.
+func withServerTime(now func() time.Time, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(ServerTimeHeader, strconv.FormatInt(now().UnixMilli(), 10))
+		next.ServeHTTP(w, r)
+	})
+}
 
 type webHandler struct {
 	ui    fs.FS

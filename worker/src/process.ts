@@ -1,9 +1,10 @@
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import {
-  closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeSync,
+  closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeSync, type Stats,
 } from "node:fs";
+import { lstat, open, opendir } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
-import { homedir, tmpdir } from "node:os";
+import { constants as osConstants, homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { SpawnOptions, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
 import type { Logger } from "./log.js";
@@ -250,11 +251,144 @@ function pidAlive(pid: number): boolean {
   }
 }
 
-function killQuietly(pid: number, signal: NodeJS.Signals): void {
+function killQuietly(pid: number, signal: NodeJS.Signals): boolean {
   try {
-    process.kill(pid, signal);
+    return process.kill(pid, signal);
   } catch {
-    // Gone already.
+    return false; // Gone already.
+  }
+}
+
+interface CliIdentity {
+  pid: number;
+  start: string;
+}
+
+const MAX_REGISTRY_BYTES = 64 << 10;
+
+async function readPeerRegistry(path: string, { pid, start }: CliIdentity) {
+  try {
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const info = await file.stat();
+      if (!info.isFile() || info.size > MAX_REGISTRY_BYTES) return null;
+      // Read one extra byte to detect growth after stat.
+      const buffer = Buffer.alloc(MAX_REGISTRY_BYTES + 1);
+      let size = 0;
+      while (size < buffer.length) {
+        const { bytesRead } = await file.read(buffer, size, buffer.length - size, size);
+        if (!bytesRead) break;
+        size += bytesRead;
+      }
+      if (size > MAX_REGISTRY_BYTES) return null;
+      const entry = JSON.parse(buffer.toString("utf8", 0, size)) as { pid?: unknown; procStart?: unknown; messagingSocketPath?: unknown } | null;
+      const registryStart = entry?.procStart;
+      if (entry?.pid !== pid || (start && registryStart != null && registryStart !== "" && String(registryStart) !== start)) return null;
+      return { info, socket: entry.messagingSocketPath };
+    } finally {
+      await file.close();
+    }
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : null;
+  }
+}
+
+function cliSocketPath(options: SpawnOptions, cwd: string, uid: number, name: string): string {
+  const env = options.env;
+  // POSIX os.tmpdir() in the child uses its own launch environment.
+  const base = env.XDG_RUNTIME_DIR || env.CLAUDE_CODE_TMPDIR || env.TMPDIR || env.TMP || env.TEMP || "/tmp";
+  const path = join(base, "cc-socks", name);
+  return Buffer.byteLength(path) <= 103 ? resolve(cwd, path) : join("/tmp", `cc-socks-${uid}`, name);
+}
+
+async function removePeerFiles(cli: CliIdentity, options: SpawnOptions): Promise<void> {
+  const { pid } = cli;
+  if (pidAlive(pid)) return;
+  const cwd = options.cwd ?? process.cwd();
+  const config = resolve(cwd, options.env.CLAUDE_CONFIG_DIR || join(options.env.HOME ?? homedir(), ".claude"));
+  const sessions = join(config, "sessions");
+  const registryPath = join(sessions, `${pid}.json`);
+  const remove = async (path: string, matches: (info: Stats) => boolean, expected?: Stats) => {
+    try {
+      const info = expected ?? await lstat(path);
+      if (!matches(info)) return;
+      const current = await lstat(path);
+      // The process may have been reaped before this callback ran.
+      if (info.dev === current.dev && info.ino === current.ino && !pidAlive(pid)) unlinkSync(path);
+    } catch {
+      // The CLI may have removed it already, or the directory may be inaccessible.
+    }
+  };
+  const registry = await readPeerRegistry(registryPath, cli);
+  if (registry) await remove(registryPath, (info) => info.isFile(), registry.info);
+
+  const uid = process.getuid?.();
+  // Derive the path only when there is no registry file. A verified
+  // registry names the socket it actually opened.
+  if (uid !== undefined && registry !== null) {
+    const name = `${pid}.sock`;
+    const socket = registry?.socket;
+    const path = registry === undefined ? cliSocketPath(options, cwd, uid, name)
+      : typeof socket === "string" && socket ? resolve(cwd, socket) : undefined;
+    if (path && basename(path) === name) {
+      const parent = dirname(path);
+      if (basename(parent) === "cc-socks" || basename(parent) === `cc-socks-${uid}`) {
+        const info = await lstat(parent).catch(() => undefined);
+        if (info?.isDirectory() && info.uid === uid) await remove(path, (entry) => entry.isSocket());
+      }
+    }
+  }
+
+  const prefix = `${pid}.`;
+  try {
+    for await (const { name } of await opendir(sessions)) {
+      if (name.startsWith(prefix) && name.endsWith(".key") && name.length > prefix.length + ".key".length) {
+        await remove(join(sessions, name), (info) => info.isFile());
+      }
+    }
+  } catch {
+    // Some launches never register a session.
+  }
+}
+
+function signalNumber(signal: NodeJS.Signals | number): number {
+  return typeof signal === "number" ? signal : osConstants.signals[signal];
+}
+
+function trackChildSignals(child: ChildProcess, guarded: boolean, onKill?: () => void): Set<number> {
+  const signals = new Set<number>();
+  const kill = child.kill.bind(child);
+  child.kill = (signal: NodeJS.Signals | number = "SIGTERM") => {
+    onKill?.();
+    const sent = kill(signal);
+    if (sent) {
+      const number = signalNumber(signal);
+      signals.add(guarded && number === osConstants.signals.SIGUSR1 ? osConstants.signals.SIGKILL : number);
+    }
+    return sent;
+  };
+  return signals;
+}
+
+/** A guard reports its command's signal as 128 plus the signal number. */
+function signaledByWorker(child: ChildProcess, signals: Set<number>, guarded: boolean): boolean {
+  if (child.signalCode) return signals.has(signalNumber(child.signalCode));
+  return guarded && child.exitCode !== null && signals.has(child.exitCode - 128);
+}
+
+function guardedPidPath(prefix: string, guardPid: number): string {
+  return `${prefix}${guardPid}.pid`;
+}
+
+function guardedCli(prefix: string, guardPid: number): CliIdentity | undefined {
+  try {
+    const record = /^(\d+) (\d*)\n$/.exec(readFileSync(guardedPidPath(prefix, guardPid), "utf8"));
+    const pid = Number(record?.[1]);
+    if (record && Number.isSafeInteger(pid) && pid > 1) return { pid, start: record[2] };
+    throw new Error("invalid guarded CLI pid file");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return undefined; // The guard never reached the command.
   }
 }
 
@@ -268,7 +402,7 @@ export interface CliProcessesPort {
 }
 
 export class CliProcesses implements CliProcessesPort {
-  #live = new Map<string, { child: ChildProcess; exited: Promise<void>; stopped: { byWorker: boolean } }>();
+  #live = new Map<string, { child: ChildProcess; exited: Promise<void>; cleaned: Promise<void>; stopped: { byWorker: boolean }; signals: Set<number> }>();
   /** Exits whose stderr tail waits for stderr to end; flush() logs them at once. */
   #pendingReports = new Set<() => void>();
   readonly #boot: string;
@@ -299,7 +433,8 @@ export class CliProcesses implements CliProcessesPort {
     if (this.#live.has(sessionId)) throw new Error(`session ${sessionId} already has a CLI process`);
     const resumeDir = resumeDirectory(options.env, env.CLAUDE_CONFIG_DIR);
     const launch = resumeDir ? prepareResumeLaunch(options, resumeDir, env, this.log) : options;
-    const child = spawnCli(launch, this.guard);
+    const pidPrefix = join(this.dir, `cli-${this.#self.pid}-`);
+    const child = spawnCli(launch, this.guard, pidPrefix);
     let tail = "";
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (chunk: string) => {
@@ -310,11 +445,7 @@ export class CliProcesses implements CliProcessesPort {
     // tearing down at exit, the spawn's abort signal (Node kills through
     // child.kill), or confirmExit's escalation. Its exit is then expected.
     const stopped = { byWorker: false };
-    const kill = child.kill.bind(child);
-    child.kill = (signal?: NodeJS.Signals | number) => {
-      stopped.byWorker = true;
-      return kill(signal);
-    };
+    const signals = trackChildSignals(child, !!this.guard, () => { stopped.byWorker = true; });
     // "exit" can come before the last stderr chunk is read: the tail is
     // complete once stderr ends, which a descendant holding it open can delay.
     const stderrEnded = new Promise<void>((done) => {
@@ -323,6 +454,8 @@ export class CliProcesses implements CliProcessesPort {
       child.stderr.once("close", done);
       child.stderr.once("error", () => done());
     });
+    const pid = child.pid;
+    const start = pid !== undefined && this.linux ? readStat(pid)?.start ?? "" : "";
     const exited = new Promise<void>((done) => child.once("exit", (code, signal) => {
       done();
       let logged = false;
@@ -345,9 +478,9 @@ export class CliProcesses implements CliProcessesPort {
       this.#pendingReports.add(report);
       void stderrEnded.then(report);
     }));
-    if (child.pid !== undefined) {
+    if (pid !== undefined) {
       const record: CliRecord = {
-        sessionId, pid: child.pid, start: this.linux ? readStat(child.pid)?.start ?? "" : "", boot: this.#boot,
+        sessionId, pid, start, boot: this.#boot,
         ...(this.guard ? { guarded: true } : {}),
         worker: this.#self, resumeDir,
       };
@@ -360,8 +493,18 @@ export class CliProcesses implements CliProcessesPort {
           // The record stays without its exit time.
         }
       });
-      this.#live.set(sessionId, { child, exited, stopped });
-      void exited.then(() => {
+      const cleaned = exited.then(async () => {
+        try {
+          if (signaledByWorker(child, signals, !!this.guard)) {
+            const cli = this.guard ? guardedCli(pidPrefix, pid) : { pid, start };
+            if (cli) await removePeerFiles(cli, launch);
+          }
+        } catch (error) {
+          this.log.warn("could not clean up Claude Code peer files", { session_id: sessionId, error: String(error) });
+        }
+      });
+      this.#live.set(sessionId, { child, exited, cleaned, stopped, signals });
+      void cleaned.then(() => {
         if (this.#live.get(sessionId)?.child === child) this.#live.delete(sessionId);
       });
     }
@@ -379,13 +522,17 @@ export class CliProcesses implements CliProcessesPort {
   async confirmExit(sessionId: string): Promise<void> {
     const live = this.#live.get(sessionId);
     if (!live) return;
-    const wait = (ms: number) => new Promise<boolean>((done) => {
-      const timer = setTimeout(() => done(false), ms);
-      void live.exited.then(() => {
-        clearTimeout(timer);
-        done(true);
+    const wait = async (ms: number) => {
+      const exited = await new Promise<boolean>((done) => {
+        const timer = setTimeout(() => done(false), ms);
+        void live.exited.then(() => {
+          clearTimeout(timer);
+          done(true);
+        });
       });
-    });
+      if (exited) await live.cleaned;
+      return exited;
+    };
     if (await wait(this.graceMs)) return;
     const pid = live.child.pid;
     if (pid === undefined) return;
@@ -393,7 +540,7 @@ export class CliProcesses implements CliProcessesPort {
     if (this.guard) {
       this.log.warn("exec-guard did not exit; requesting process tree teardown", fields);
       live.stopped.byWorker = true;
-      killQuietly(pid, "SIGUSR1");
+      if (killQuietly(pid, "SIGUSR1")) live.signals.add(osConstants.signals.SIGKILL);
       if (await wait(GUARD_EXIT_WAIT_MS)) {
         this.log.info("exec-guard exited after SIGUSR1", fields);
         return;
@@ -402,7 +549,7 @@ export class CliProcesses implements CliProcessesPort {
     this.log.warn(this.guard ? "exec-guard did not exit; killing its process group"
       : "Claude Code did not exit; killing its process group", fields);
     live.stopped.byWorker = true;
-    killQuietly(-pid, "SIGKILL");
+    if (killQuietly(-pid, "SIGKILL")) live.signals.add(osConstants.signals.SIGKILL);
     if (!(await wait(KILL_WAIT_MS))) {
       this.log.error(this.guard ? "exec-guard survived SIGKILL" : "Claude Code survived SIGKILL", { session_id: sessionId });
     } else if (this.guard) {
@@ -474,6 +621,10 @@ export class CliProcesses implements CliProcessesPort {
         if (this.#running(record)) return;
       }
       this.#removeResumeDir(record);
+      if (record.guarded && Number.isSafeInteger(record.worker.pid) && Number.isSafeInteger(record.pid)) {
+        const prefix = join(this.dir, `cli-${record.worker.pid}-`);
+        try { unlinkSync(guardedPidPath(prefix, record.pid)); } catch { /* Already gone. */ }
+      }
     }
     try {
       unlinkSync(path);
@@ -534,9 +685,16 @@ export class CliProcesses implements CliProcessesPort {
   }
 }
 
-function spawnCli(options: SpawnOptions, guard?: string) {
+function spawnCli(options: SpawnOptions, guard: string | undefined, pidPrefix: string) {
+  // The guard's PID is different from its command's. Record the latter
+  // and its Linux start time before exec. After the parenthesized command
+  // in /proc stat, starttime is the twentieth field.
   const [command, args] = guard
-    ? [guard, ["internal", "exec-guard", "--parent", String(process.pid), "--", options.command, ...options.args]]
+    ? [guard, ["internal", "exec-guard", "--parent", String(process.pid), "--", "/bin/sh", "-c",
+      '(umask 077; pid_file="$1$PPID.pid"; start=; ' +
+      'if [ -r "/proc/$$/stat" ] && IFS= read -r stat < "/proc/$$/stat"; then set -- ${stat##*) }; start=${20}; fi; ' +
+      'printf "%s %s\\n" "$$" "$start" > "$pid_file") || exit 126; shift; exec "$@"',
+      "circus-cli", pidPrefix, options.command, ...options.args]]
     : [options.command, options.args];
   return spawn(command, args, {
     cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], detached: true,
@@ -567,7 +725,7 @@ interface ForkRecord {
 }
 
 const FORK_RECORD = "process.json";
-const FORK_GROUP = "cli.pid";
+const forkPidPrefix = (dir: string) => join(dir, "cli-");
 
 function processStart(pid: number): string {
   if (process.platform === "linux") return readStat(pid)?.start ?? "";
@@ -582,12 +740,11 @@ function forkGroups(dir: string, record: ForkRecord): number[] {
   if (process.platform !== "darwin" || !record.guarded) return [record.pid];
   // On Darwin exec-guard creates a separate process group for its command.
   try {
-    const pid = Number(readFileSync(join(dir, FORK_GROUP), "utf8"));
-    if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error("invalid keepalive CLI process group");
-    return [record.pid, pid];
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    return [record.pid]; // The guard never reached the command.
+    const cli = guardedCli(forkPidPrefix(dir), record.pid);
+    return cli ? [record.pid, cli.pid] : [record.pid];
+  } catch {
+    // The guard owns teardown even if its command did not finish writing the pid file.
+    return [record.pid];
   }
 }
 
@@ -637,17 +794,9 @@ export interface KeepaliveChild {
 
 export type KeepaliveSpawner = (dir: string, options: SpawnOptions, resume: ResumeDir) => KeepaliveChild;
 
-export function spawnKeepalive(dir: string, options: SpawnOptions, resume = resumeDirectory(options.env), guard?: string): KeepaliveChild {
-  const original = options;
-  if (guard && process.platform === "darwin") {
-    options = {
-      ...options, command: "/bin/sh", args: [
-        "-c", 'umask 077; printf "%s\n" "$$" > "$1" || exit 126; shift; exec "$@"',
-        "circus-keepalive", join(dir, FORK_GROUP), original.command, ...original.args,
-      ],
-    };
-  }
-  const child = spawnCli(options, guard);
+export function spawnKeepalive(dir: string, options: SpawnOptions, resume = resumeDirectory(options.env), guard?: string, log?: Logger): KeepaliveChild {
+  const pidPrefix = forkPidPrefix(dir);
+  const child = spawnCli(options, guard, pidPrefix);
   const exited = new Promise<void>((done) => {
     child.once("exit", () => done());
     if (child.pid === undefined) child.once("close", () => done());
@@ -658,14 +807,25 @@ export function spawnKeepalive(dir: string, options: SpawnOptions, resume = resu
     pid, start: processStart(pid), boot: bootId(), guarded: !!guard, resumeDir: resume,
     worker: { pid: process.pid, start: processStart(process.pid) },
   };
+  const signals = trackChildSignals(child, !!guard);
   const stop = () => {
-    if (pid !== undefined && child.exitCode === null && child.signalCode === null) {
-      killQuietly(guard ? pid : -pid, guard ? "SIGUSR1" : "SIGKILL");
+    if (pid !== undefined && child.exitCode === null && child.signalCode === null &&
+        killQuietly(guard ? pid : -pid, guard ? "SIGUSR1" : "SIGKILL")) {
+      signals.add(osConstants.signals.SIGKILL);
     }
   };
   const confirmExit = async () => {
     if (record) await clearForkGroup(dir, record);
     await exited;
+    try {
+      if (record && signaledByWorker(child, signals, !!guard)) {
+        const cli = guard ? guardedCli(pidPrefix, record.pid)
+          : { pid: record.pid, start: process.platform === "linux" ? record.start : "" };
+        if (cli) await removePeerFiles(cli, options);
+      }
+    } catch (error) {
+      log?.warn("could not clean up Claude Code peer files", { error: String(error) });
+    }
   };
   try {
     if (record) writeProcessRecord(join(dir, FORK_RECORD), record);

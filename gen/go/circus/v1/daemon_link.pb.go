@@ -2001,9 +2001,11 @@ func (x *GitRemoteResult) GetError() GitRemoteError {
 //   - The daemon keeps at most one request in flight per transfer. The
 //     control plane serves them off the link's read loop and allows at
 //     most 4 in flight per connection: past that it answers Rejected LIMIT
-//     at once, and also when its receive budget for upload chunks is full
-//     (the daemon retries after a short delay). A request's slot is freed
-//     only once its reply has been written.
+//     at once. It also answers LIMIT when its receive budget for upload
+//     chunks is full; for an upload that refusal first refreshes the
+//     upload's activity like Progress, in a request slot (the daemon
+//     retries after a short delay). A request's slot is freed only once
+//     its reply has been written.
 //   - The control plane runs at most 2 downloads or uploads and at most 4
 //     checks (Scan, Prepare) per daemon at a time and queues the rest, one
 //     FIFO per class, so a queued download never holds up a check; a daemon

@@ -5,6 +5,7 @@
 import { createMockBackend, type MockBackend } from "./backend"
 import { stressLedgers } from "@/mock/ledger"
 
+import { mockClockSkewMs, withMockServerTime } from "./clock"
 import { parsePersisted, serialize, STORAGE_KEY } from "./persist"
 import {
   addAgentsDemo,
@@ -67,7 +68,10 @@ function save(state: MockState) {
  * the Library and the words that make uploads fail). The demo owner's machines show each state of a
  * machine update (see `machine-updates.ts`): offered, running and failed.
  * Modes combine with commas (`?mock=reset,nooidc`); the query parameter is
- * removed afterwards. Sessions live in this tab's memory only. A message
+ * removed afterwards. `?mockClockSkew=<seconds>` (negative: behind) puts the
+ * mock server's clock that far ahead of this browser's, for its timestamps
+ * and the server time each call reports; it is read once at startup.
+ * Sessions live in this tab's memory only. A message
  * that mentions a "ledger" or "decision" makes the agent add a new
  * decision to the session's Ledger snapshot, and one that mentions a
  * "discard" discards its open changes as an integrator would (see
@@ -78,26 +82,28 @@ export function startMockBackend(): MockBackend {
   const url = new URL(window.location.href)
   const mock = url.searchParams.get("mock")
   const modes = new Set(mock?.split(",") ?? [])
+  const skewMs = mockClockSkewMs(url.search)
+  const now = () => Date.now() + skewMs
   const mode = modes.has("fresh") ? "fresh" : modes.has("reset") ? "reset" : null
   let state: MockState
   if (mode === "fresh") state = freshState()
-  else if (mode === "reset") state = seedState()
-  else state = load() ?? seedState()
+  else if (mode === "reset") state = seedState(now())
+  else state = load() ?? seedState(now())
 
   if (mock !== null) {
     url.searchParams.delete("mock")
     window.history.replaceState(window.history.state, "", url)
   }
   save(state)
-  if (modes.has("queue")) addQueueDemo(state)
-  if (modes.has("worker")) addWorkerDemo(state)
+  if (modes.has("queue")) addQueueDemo(state, now())
+  if (modes.has("worker")) addWorkerDemo(state, now())
   if (modes.has("noagents")) removeAgents(state)
-  if (modes.has("agents")) addAgentsDemo(state)
-  if (modes.has("listen")) addListenDemo(state)
-  if (modes.has("many")) addManySessionsDemo(state)
-  if (modes.has("archived")) addArchivedDemo(state)
-  if (modes.has("unread")) addUnreadDemo(state)
-  if (modes.has("cache")) addCacheDemo(state)
+  if (modes.has("agents")) addAgentsDemo(state, now())
+  if (modes.has("listen")) addListenDemo(state, now())
+  if (modes.has("many")) addManySessionsDemo(state, now())
+  if (modes.has("archived")) addArchivedDemo(state, now())
+  if (modes.has("unread")) addUnreadDemo(state, now())
+  if (modes.has("cache")) addCacheDemo(state, now())
 
   if (state.setupToken !== null && !state.users.some((u) => u.role === "super")) {
     const link = new URL(`/setup?token=${encodeURIComponent(state.setupToken)}`, url.origin)
@@ -108,10 +114,11 @@ export function startMockBackend(): MockBackend {
     state,
     onChange: save,
     note: (message) => console.info(message),
+    now,
     oidc: !modes.has("nooidc"),
     updatesDemo: true,
     ...(modes.has("release") ? { serverVersion: "v0.2.0" } : {}),
-    ...(modes.has("stress") ? { ledgers: stressLedgers(), largeSnapshotChange: true } : {}),
+    ...(modes.has("stress") ? { ledgers: stressLedgers(now()), largeSnapshotChange: true } : {}),
     ...(modes.has("storagefull") ? { storageFill: "full" as const } : modes.has("storagehigh") ? { storageFill: "high" as const } : {}),
   })
 
@@ -123,5 +130,5 @@ export function startMockBackend(): MockBackend {
     if (next) backend.adopt(next)
   })
 
-  return backend
+  return { ...backend, client: withMockServerTime(backend.client, now) }
 }

@@ -448,7 +448,7 @@ func (s *session) serviceHints(t *turn) error {
 		if t.no <= s.interrupt {
 			return errAbort
 		}
-		if s.nowInput() >= 0 {
+		if !t.manualCompact && s.nowInput() >= 0 {
 			return errNow
 		}
 	}
@@ -524,7 +524,7 @@ func (s *session) runTurn() error {
 	}
 	manual := s.manualCompactInput(in)
 	if manual {
-		if err := s.compactStatus(nil); err != nil {
+		if err := s.startCompact(); err != nil {
 			return err
 		}
 	}
@@ -537,11 +537,19 @@ func (s *session) runTurn() error {
 	if t.no == 0 {
 		return fmt.Errorf("STARTED: %v", r)
 	}
-	// TURN_STARTED is a worker-published boundary on the current wire.
-	s.queue(pb.SessionEvent_KIND_TURN_STARTED, turnStartedPayload(t.no, originText))
 	s.turnRunning = true
 	defer func() { s.turnRunning = false }()
-	if err := s.finishTurn(t, s.workTurn(t, in)); err != nil {
+	var compactErr error
+	if manual {
+		// Manual compaction emits its status before the CLI turn's events,
+		// but needs a turn number while it runs so Interrupt can target it.
+		compactErr = s.finishCompact(t)
+		if compactErr != nil && !isAbort(compactErr) {
+			return compactErr
+		}
+	}
+	s.queue(pb.SessionEvent_KIND_TURN_STARTED, turnStartedPayload(t.no, originText))
+	if err := s.finishTurn(t, s.workTurn(t, in, compactErr)); err != nil {
 		return err
 	}
 	if s.storageFull {
@@ -550,7 +558,7 @@ func (s *session) runTurn() error {
 	return nil
 }
 
-func (s *session) workTurn(t *turn, in *input) error {
+func (s *session) workTurn(t *turn, in *input, compactErr error) error {
 	if s.gap != 0 {
 		if err := s.record(sdkUser(s.sdkID, uuid.NewString(), historyMissingText, noteHistoryMissing)); err != nil {
 			return err
@@ -591,6 +599,9 @@ func (s *session) workTurn(t *turn, in *input) error {
 		// A successful pre-turn compaction owns its turn. Record the boundary
 		// before processing a NOW input received during its preparation.
 		if t.manualCompact {
+			if compactErr != nil {
+				return compactErr
+			}
 			return s.script(t, in)
 		}
 		if err := s.serviceHints(t); err != nil {

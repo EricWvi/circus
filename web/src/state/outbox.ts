@@ -9,6 +9,7 @@
 import { isApiError } from "@/api/errors"
 import type { Effort, InputPriority, SessionService } from "@/api/types"
 import type { ModelChoice } from "@/lib/models"
+import { serverNow } from "@/lib/server-clock"
 import type { SendFailure } from "@/lib/types"
 import { randomUuid } from "@/lib/uuid"
 
@@ -67,12 +68,13 @@ export function createOutbox(
   {
     onSending = () => {},
     onSent = () => {},
-    now = Date.now,
+    now = serverNow,
   }: {
     /** A message (new or sent again) is on its way to the session. */
     onSending?: (sessionId: string) => void
     /** A message reached the server (the session's title and activity moved). */
     onSent?: (sessionId: string) => void
+    /** The clock a message's time is on: the server's, as the messages it accepted show theirs. */
     now?: () => number
   } = {},
 ): Outbox {

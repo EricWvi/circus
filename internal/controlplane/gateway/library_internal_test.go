@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
@@ -62,7 +63,7 @@ func startTestTransfer(p libraryTestPeer, ctx context.Context, id string, scan b
 		order.Op = &pb.LibraryTransfer_Scan_{Scan: &pb.LibraryTransfer_Scan{Path: "project"}}
 	}
 	done := make(chan error, 1)
-	go func() { _, err := p.run(ctx, order, work); done <- err }()
+	go func() { _, err := p.run(ctx, order, work, func() {}); done <- err }()
 	return done
 }
 
@@ -191,26 +192,89 @@ func TestLibraryDaemonLinkCloseStopsWork(t *testing.T) {
 }
 
 func TestLibraryDaemonExplicitCancelWaitsForCleanup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := testLibraryPeer(t)
+		ctx, cancel := context.WithCancelCause(p.ctx)
+		defer cancel(nil)
+		order := &pb.LibraryTransfer{SessionId: "session", TransferId: "download", Cwd: "/home",
+			Op: &pb.LibraryTransfer_Download_{Download: &pb.LibraryTransfer_Download{ItemId: "lib_item"}}}
+		started, canceled := make(chan struct{}), make(chan struct{})
+		release := make(chan struct{}, 1)
+		defer close(release)
+		step := func(ctx context.Context, _ *pb.LibraryTransferRequest, _ int, _ func()) *pb.LibraryTransferReply {
+			close(started)
+			<-ctx.Done()
+			close(canceled)
+			<-release
+			return endedTransferReply()
+		}
+		closed := make(chan struct{})
+		done := make(chan error, 1)
+		go func() {
+			_, err := p.run(ctx, order, step, func() { close(closed) })
+			done <- err
+		}()
+		_ = p.receive(t)
+		mustLibrary(t, p.request(1, "download", &pb.LibraryTransferRequest{Op: &pb.LibraryTransferRequest_ReadChunk_{
+			ReadChunk: &pb.LibraryTransferRequest_ReadChunk{Length: 1},
+		}}))
+		wait.Recv(t, started)
+		cancel(ErrLibraryCanceled)
+		if got := p.receive(t).GetCancelLibraryTransfer().GetTransferId(); got != "download" {
+			t.Fatalf("canceled %q", got)
+		}
+		wait.Recv(t, canceled)
+		synctest.Wait()
+		select {
+		case <-closed:
+			t.Fatal("reader closed while the canceled step was still running")
+		default:
+		}
+		release <- struct{}{}
+		wait.Recv(t, closed)
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("worker got %v before device confirmed cleanup", err)
+		default:
+		}
+		p.result(&pb.LibraryTransferResult{TransferId: "download"})
+		if err := wait.Recv(t, done); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancel returned %v", err)
+		}
+	})
+}
+
+func TestLibraryReceiveRefusalRefreshesUpload(t *testing.T) {
 	p := testLibraryPeer(t)
-	ctx, cancel := context.WithCancelCause(p.ctx)
-	defer cancel(nil)
-	done := startTestTransfer(p, ctx, "download", false, nil)
+	order := &pb.LibraryTransfer{SessionId: "session", TransferId: "upload", Cwd: "/home",
+		Op: &pb.LibraryTransfer_Upload_{Upload: &pb.LibraryTransfer_Upload{Path: "result.txt"}}}
+	progress := make(chan *pb.LibraryTransferRequest, 1)
+	step := func(_ context.Context, req *pb.LibraryTransferRequest, _ int, _ func()) *pb.LibraryTransferReply {
+		progress <- req
+		return &pb.LibraryTransferReply{Result: &pb.LibraryTransferReply_Ok_{Ok: &pb.LibraryTransferReply_Ok{}}}
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.run(p.ctx, order, step, func() {})
+		done <- err
+	}()
 	_ = p.receive(t)
-	cancel(ErrLibraryCanceled)
-	if got := p.receive(t).GetCancelLibraryTransfer().GetTransferId(); got != "download" {
-		t.Fatalf("canceled %q", got)
+	mustLibrary(t, p.request(1, "upload", nil))
+	r := p.receive(t).GetLibraryTransferReply()
+	if r.GetRequestId() != 1 || r.GetRejected().GetCode() != pb.LibraryTransferReply_Rejected_CODE_LIMIT {
+		t.Fatalf("receive refusal = %v", r)
 	}
-	ctxWait, stop := context.WithTimeout(p.ctx, 30*time.Millisecond)
-	defer stop()
 	select {
-	case err := <-done:
-		t.Fatalf("worker got %v before device confirmed cleanup", err)
-	case <-ctxWait.Done():
+	case req := <-progress:
+		if req.GetProgress() == nil {
+			t.Fatalf("step for refused request = %v", req)
+		}
+	default:
+		t.Fatal("receive refusal did not refresh upload activity")
 	}
-	p.result(&pb.LibraryTransferResult{TransferId: "download"})
-	if err := wait.Recv(t, done); !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancel returned %v", err)
-	}
+	p.result(&pb.LibraryTransferResult{TransferId: "upload"})
+	mustLibrary(t, wait.Recv(t, done))
 }
 
 func TestLibraryDaemonStallSendsCancelAndReleasesLink(t *testing.T) {

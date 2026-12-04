@@ -9,6 +9,7 @@ import { onTestFinished, vi } from "vitest"
 
 import { ClientContext } from "@/api/context"
 import { createMockBackend, type MockBackendOptions } from "@/api/mock/backend"
+import { withMockServerTime } from "@/api/mock/clock"
 import type { MockSessionTiming } from "@/api/mock/sessions"
 import { SEED_OWNER_ID, seedState, type MockState } from "@/api/mock/state"
 import { createQueryClient, followUnauthenticated } from "@/api/query-client"
@@ -32,7 +33,9 @@ export async function advance(ms: number) {
  * Renders `ui` inside the providers a signed-in page has, backed by a mock
  * server holding `state` (the demo seed by default), signed in as its owner.
  * `wrapClient` stands between the pages and the mock, to make calls fail;
- * `options` sets more of the mock's options.
+ * `options` sets more of the mock's options. Every call of the mock tells
+ * the server's clock (its `now`), as the server's responses do, unless
+ * `serverTime` is false.
  */
 export async function renderWithBackend(
   ui: ReactNode,
@@ -40,10 +43,12 @@ export async function renderWithBackend(
     state = seedState(),
     wrapClient = (client) => client,
     options = {},
+    serverTime = true,
   }: {
     state?: MockState
     wrapClient?: (client: CircusClient) => CircusClient
     options?: Partial<Omit<MockBackendOptions, "state">>
+    serverTime?: boolean
   } = {},
 ) {
   // Signed in as the demo data's owner (the mock's cookie), without a call
@@ -53,7 +58,7 @@ export async function renderWithBackend(
   const queryClient = createQueryClient()
   // As ApiProvider does; the test's cleanup unmounts the tree, not this.
   onTestFinished(followUnauthenticated(queryClient))
-  const client = wrapClient(backend.client)
+  const client = wrapClient(serverTime ? withMockServerTime(backend.client, options.now ?? Date.now) : backend.client)
   const wrap = (children: ReactNode) => (
     <ClientContext.Provider value={client}>
       <QueryClientProvider client={queryClient}>

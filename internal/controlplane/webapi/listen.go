@@ -79,7 +79,7 @@ func (s *Service) ConnectMachine(ctx context.Context, req *connect.Request[pb.Co
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("listen mode is unavailable"))
 	}
 	if replace != "" {
-		if _, err := auth.CheckReplacement(ctx, s.st, roles[0].kind, u.ID, replace, "", s.identityOnline); err != nil {
+		if _, err := auth.CheckReplacement(ctx, s.st, roles[0].kind, u.ID, replace, "", s.rejoinOnline); err != nil {
 			return nil, s.listenEnrollError(ctx, err)
 		}
 	} else {
@@ -126,7 +126,7 @@ func (s *Service) connectRole(ctx context.Context, userID string, r listenRole, 
 	}
 	en, err := auth.EnrollListening(attempt, s.st, auth.EnrollRequest{
 		Kind: r.kind, Name: msg.GetName(), Hostname: facts.GetHostname(), MachineID: facts.GetMachineId(),
-		OS: facts.GetOs(), Arch: facts.GetArch(), ClientVersion: facts.GetClientVersion(), Online: s.identityOnline,
+		OS: facts.GetOs(), Arch: facts.GetArch(), ClientVersion: facts.GetClientVersion(), Online: s.rejoinOnline,
 	}, userID, msg.GetReplaceId(), credentials, r.address, sealed, s.now())
 	switch {
 	case errors.Is(err, auth.ErrNameTaken):
@@ -139,6 +139,9 @@ func (s *Service) connectRole(ctx context.Context, userID string, r listenRole, 
 		return nil, s.listenEnrollError(ctx, err)
 	}
 	if old := en.Replaced; old.ID != "" {
+		if old.Kind == store.KindWorker {
+			s.scheduler.WorkerRevoked(old.ID)
+		}
 		s.dialer.Stop(old.Kind, old.ID)
 	}
 
@@ -163,15 +166,6 @@ func (s *Service) connectRole(ctx context.Context, userID string, r listenRole, 
 		out.Problem, out.Detail = pb.DialProblem_DIAL_PROBLEM_TIMEOUT, attempt.Err().Error()
 	}
 	return out, nil
-}
-
-func (s *Service) identityOnline(ctx context.Context, kind store.PrincipalKind, userID, id string) (bool, error) {
-	online := s.online
-	if kind == store.KindWorker {
-		online = s.onlineWorkers
-	}
-	ids, err := online(ctx, userID)
-	return ids[id], err
 }
 
 func (s *Service) listenEnrollError(ctx context.Context, err error) error {

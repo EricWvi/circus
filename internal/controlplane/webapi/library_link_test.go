@@ -353,12 +353,42 @@ func TestLibraryUploadProgressRenewsReservation(t *testing.T) {
 	upload := link.upload("wup_progress")
 	t.Cleanup(upload.close)
 	transferOK(t, upload.begin(t.Context(), pb.LibraryItem_KIND_FILE, 1, 1))
-	link.f.now.Add(45 * time.Second.Milliseconds())
-	transferOK(t, upload.step(t.Context(), &pb.LibraryTransferRequest{
-		Op: &pb.LibraryTransferRequest_Progress_{Progress: &pb.LibraryTransferRequest_Progress{}},
-	}, wire.DefaultMaxFragmentBytes, nil))
-	link.f.now.Add(45 * time.Second.Milliseconds())
+	for range 3 {
+		link.f.now.Add(store.LibraryLinkUploadIdle.Milliseconds() / 2)
+		transferOK(t, upload.step(t.Context(), &pb.LibraryTransferRequest{
+			Op: &pb.LibraryTransferRequest_Progress_{Progress: &pb.LibraryTransferRequest_Progress{}},
+		}, wire.DefaultMaxFragmentBytes, nil))
+		libraryMust(t, link.f.library.ReapLinkUploads(t.Context(), false))
+	}
 	transferOK(t, upload.write(t.Context(), "", 0, "x"))
+	if item := upload.commit(t.Context()).GetItem(); item.GetSizeBytes() != 1 {
+		t.Fatalf("item after progress = %v", item)
+	}
+}
+
+func TestLibraryRefusedChunkRenewsReservation(t *testing.T) {
+	link := newTestLibraryLink(t, 100)
+	lib, ctx := link.f.library, t.Context()
+	upload := link.upload("wup_limit_retry")
+	t.Cleanup(upload.close)
+	transferOK(t, upload.begin(ctx, pb.LibraryItem_KIND_FILE, 1, 1))
+	func() {
+		for range store.MaxLibraryUploads {
+			if !lib.uploads.take(libraryTestUser) {
+				t.Fatal("could not occupy an upload slot")
+			}
+			defer lib.uploads.release(libraryTestUser)
+		}
+		for range 3 {
+			link.f.now.Add(store.LibraryLinkUploadIdle.Milliseconds() / 2)
+			libraryMust(t, lib.ReapLinkUploads(ctx, false))
+			transferCode(t, upload.write(ctx, "", 0, "x"), pb.LibraryTransferReply_Rejected_CODE_LIMIT)
+		}
+	}()
+	transferOK(t, upload.write(ctx, "", 0, "x"))
+	if item := upload.commit(ctx).GetItem(); item.GetSizeBytes() != 1 {
+		t.Fatalf("item after retry = %v", item)
+	}
 }
 
 func TestLibraryCommittedItemWinsOverLateCancellation(t *testing.T) {
@@ -375,7 +405,8 @@ func TestLibraryCommittedItemWinsOverLateCancellation(t *testing.T) {
 				if user != libraryTestUser || device != string(store.KindDevice) {
 					t.Fatalf("routed to %q/%q", user, device)
 				}
-				return func(ctx context.Context, order *pb.LibraryTransfer, step gateway.LibraryStep) (*pb.LibraryTransferResult, error) {
+				return func(ctx context.Context, order *pb.LibraryTransfer, step gateway.LibraryStep, closeRead func()) (*pb.LibraryTransferResult, error) {
+					defer closeRead()
 					transferOK(t, step(ctx, &pb.LibraryTransferRequest{
 						Op: &pb.LibraryTransferRequest_BeginUpload_{BeginUpload: &pb.LibraryTransferRequest_BeginUpload{
 							Kind: pb.LibraryItem_KIND_FILE, FileCount: 1, TotalBytes: 1}},

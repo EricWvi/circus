@@ -108,7 +108,7 @@ func (l *Library) transferLibrary(ctx context.Context, user string, f store.Fenc
 		order.Op = &pb.LibraryTransfer_Upload_{Upload: &pb.LibraryTransfer_Upload{Path: req.GetPath(), Name: req.GetName(), Fingerprint: req.GetFingerprint()}}
 	}
 	work := &libraryDeviceTransfer{library: l, fence: f, user: user, order: order}
-	result, err := run(ctx, order, work.step)
+	result, err := run(ctx, order, work.step, work.closeReader)
 	work.close()
 	// A successful commit is the upload's point of completion even if
 	// cancellation races with the device reporting that it received the item.
@@ -178,7 +178,7 @@ func (t *libraryDeviceTransfer) step(ctx context.Context, req *pb.LibraryTransfe
 		}
 		reply = &pb.LibraryTransferReply{Result: &pb.LibraryTransferReply_Ok_{Ok: &pb.LibraryTransferReply_Ok{}}}
 	case t.order.GetDownload() != nil:
-		reply, err = t.downloadStep(ctx, req, frame)
+		reply, err = t.downloadStep(ctx, req, frame, progress)
 	case t.order.GetUpload() != nil:
 		reply, err = t.uploadStep(ctx, req, progress)
 	default:
@@ -241,7 +241,7 @@ func (t *libraryDeviceTransfer) uploadStep(ctx context.Context, req *pb.LibraryT
 	return &pb.LibraryTransferReply{Result: &pb.LibraryTransferReply_Ok_{Ok: &pb.LibraryTransferReply_Ok{}}}, err
 }
 
-func (t *libraryDeviceTransfer) downloadStep(ctx context.Context, req *pb.LibraryTransferRequest, frame int) (*pb.LibraryTransferReply, error) {
+func (t *libraryDeviceTransfer) downloadStep(ctx context.Context, req *pb.LibraryTransferRequest, frame int, progress func()) (*pb.LibraryTransferReply, error) {
 	id := t.order.GetDownload().GetItemId()
 	switch op := req.GetOp().(type) {
 	case *pb.LibraryTransferRequest_ListFolder_:
@@ -255,7 +255,10 @@ func (t *libraryDeviceTransfer) downloadStep(ctx context.Context, req *pb.Librar
 			Entries: entries.GetEntries(), NextPageToken: entries.GetNextPageToken()}}}, nil
 	case *pb.LibraryTransferRequest_ReadChunk_:
 		r := op.ReadChunk
-		chunk, err := t.library.libraryChunk(ctx, t.user, id, r.GetPath(), r.GetOffset(), r.GetLength(), frame, t.read)
+		chunk, err := t.library.libraryChunk(ctx, t.user, id, r.GetPath(), r.GetOffset(), r.GetLength(), frame,
+			func(ctx context.Context, obj store.LibraryObject, offset int64, data []byte) error {
+				return t.read(ctx, obj, offset, data, progress)
+			})
 		if err != nil {
 			return nil, err
 		}
@@ -283,7 +286,7 @@ func (t *libraryDeviceTransfer) closeReader() {
 
 // The daemon requests a file in order. Retain its object stream only for
 // the lifetime of this transfer and close it as soon as the file is done.
-func (t *libraryDeviceTransfer) read(ctx context.Context, obj store.LibraryObject, offset int64, data []byte) error {
+func (t *libraryDeviceTransfer) read(ctx context.Context, obj store.LibraryObject, offset int64, data []byte, progress func()) error {
 	l := t.library
 	if t.reader != nil && (t.reader.key != obj.LibraryObjectKey || t.reader.position != offset) {
 		t.closeReader()
@@ -292,7 +295,7 @@ func (t *libraryDeviceTransfer) read(ctx context.Context, obj store.LibraryObjec
 		if !l.downloads.take(t.user) {
 			return errLibraryDownloadLimit
 		}
-		body, err := l.openLibraryRange(ctx, obj, offset)
+		body, err := l.openLibraryRange(ctx, obj, offset, progress)
 		if err != nil {
 			l.downloads.release(t.user)
 			return err
@@ -302,7 +305,7 @@ func (t *libraryDeviceTransfer) read(ctx context.Context, obj store.LibraryObjec
 		l.pinsMu.Unlock()
 		t.reader = &deviceLibraryRead{key: obj.LibraryObjectKey, body: body, position: offset}
 	}
-	n, err := io.ReadFull(libraryContextReader{ctx, t.reader.body}, data)
+	n, err := io.ReadFull(libraryProgressReader{libraryContextReader{ctx, t.reader.body}, progress}, data)
 	t.reader.position += int64(n)
 	if err != nil || t.reader.position == obj.Size {
 		t.closeReader()

@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { serverNow } from "@/lib/server-clock"
+
 import { ApiError } from "./errors"
 import {
   abandonFolderUpload,
   DISK_FULL,
+  fetchPreview,
   FILE_TOO_LARGE,
   type HttpError,
   libraryDownloadPath,
@@ -173,6 +176,22 @@ describe("uploading a file", () => {
     const done = uploadFolderFile({ uploadId: "up_1", path: "x", body: blob(3) })
     xhr().answer(204)
     await expect(done).resolves.toBeUndefined()
+  })
+})
+
+describe("a preview", () => {
+  it("tells the server's clock", async () => {
+    const at = Date.now() + 4 * 60_000
+    const fetch = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response("hi", { headers: { "content-type": "text/plain", "Circus-Server-Time": String(at) } }),
+    )
+    vi.stubGlobal("fetch", fetch)
+    await fetchPreview({ itemId: "lib_1" }).catch(() => {})
+    // Never from the HTTP cache, whose copy would carry a stale time.
+    expect(fetch.mock.calls[0]?.[1]?.cache).toBe("no-store")
+    // The round trip took a moment at most.
+    expect(Math.abs(serverNow() - at)).toBeLessThan(1_000)
   })
 })
 

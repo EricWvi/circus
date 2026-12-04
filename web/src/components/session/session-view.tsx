@@ -53,6 +53,7 @@ import { keepaliveLines } from "@/lib/session-events/keepalives"
 import { conversationRows } from "@/lib/session-events/tool-groups"
 import { firstSeqOf } from "@/lib/session-events/transcript"
 import { unreadLineRow } from "@/lib/unread-line"
+import { serverNow } from "@/lib/server-clock"
 import { approvalLapsed, showsTurnFailure, turnRunning } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
 import { newSessionState, projectPath } from "@/lib/tree"
@@ -415,8 +416,6 @@ export function SessionView({
       <WorkerDisconnectedNotice
         disconnectedAtUnixMs={workerDisconnectedAt}
         turnRunning={busy}
-        serverNow={watch.serverNow}
-        clockKnown={watch.clockKnown}
       />
     )
   }
@@ -431,7 +430,7 @@ export function SessionView({
           <PageHeader
             actions={
               <>
-                <BgTaskIndicator tasks={listed} serverNow={watch.serverNow} />
+                <BgTaskIndicator tasks={listed} />
                 {/* The session's repository state will sit beside its Ledger. */}
                 <LedgerButton ref={ledgerButton} status={session.ledger} onOpen={() => openLedger(true)} />
                 <DeviceMark device={session.device} offline={deviceOffline} className="hidden @4xl:inline-flex" />
@@ -498,7 +497,6 @@ export function SessionView({
           {waitsForFolder && (
             <WorkspaceBanner
               workspace={workspace}
-              serverNow={watch.serverNow}
               retryDisabledReason={disconnected}
               retrying={retryWorkspace.isPending}
               onRetry={() => {
@@ -680,7 +678,6 @@ export function SessionView({
                       leaseProviderId={session.leaseProviderId}
                       cache={cacheStatus}
                       archived={session.archivedAtUnixMs > 0}
-                      serverNow={watch.serverNow}
                     />
                   )
                 }
@@ -765,9 +762,9 @@ function waitingFor(
   return questions && !tools ? "awaiting_answer" : state
 }
 
-/** The time, read again every `intervalMs` while that is set. */
+/** The server's time, read again every `intervalMs` while that is set. */
 function useNow(intervalMs: number | null): number {
-  const [now, tick] = useReducer(() => Date.now(), 0, () => Date.now())
+  const [now, tick] = useReducer(() => serverNow(), 0, () => serverNow())
   useEffect(() => {
     if (intervalMs === null) return
     tick()
