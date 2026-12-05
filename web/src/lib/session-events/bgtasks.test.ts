@@ -130,6 +130,23 @@ describe("background tasks", () => {
     expect(call(run([toolResult(3, "toolu_1")], t)).backgroundTaskId).toBe("b1")
   })
 
+  it("merges a recovered device call into the visible background tasks by tool use ID", () => {
+    const original = raw(1, "assistant", {
+      type: "assistant",
+      uuid: "before-takeover",
+      message: { id: "m1", content: [{ type: "tool_use", id: "toolu_read", name: "mcp__device__read", input: { file_path: "/project/file" } }] },
+    })
+    const recovered = started(2, "recovered-call", "toolu_read", { description: "read call on box" })
+    const restored = run([recovered], run([original]))
+    const virtual = task(restored, "recovered-call")
+    expect(virtual).toMatchObject({ status: "running", description: "read call on box" })
+    expect(listedTasks(restored.bgtasks)).toEqual([virtual])
+    expect(call(restored, "toolu_read").backgroundTaskId).toBe("recovered-call")
+    expect(taskOf(restored.bgtasks, call(restored, "toolu_read"))).toBe(virtual)
+    const completed = run([ended(3, "recovered-call", "toolu_read", { summary: "read call on box finished.", output_file: "" })], restored)
+    expect(task(completed, "recovered-call")).toMatchObject({ status: "completed", ended: true })
+  })
+
   it("links the call by its result when the start names no tool use", () => {
     const t = run([bashUse(1, "toolu_1"), started(2, "b1", undefined), toolResult(3, "toolu_1", "b1")])
     expect(call(t).backgroundTaskId).toBe("b1")

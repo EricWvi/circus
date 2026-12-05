@@ -148,7 +148,7 @@ func Run(t *testing.T, b Backend) {
 		{"SessionCreateIdempotent", testSessionCreateIdempotent},
 		{"SessionCreateConcurrent", testSessionCreateConcurrent},
 		{"SessionLocal", testSessionLocal},
-		{"MachineWorker", testMachineWorker},
+		{"MachineWorkers", testMachineWorkers},
 		{"SessionLists", testSessionLists},
 		{"SessionArchive", testSessionArchive},
 		{"SessionRead", testSessionRead},

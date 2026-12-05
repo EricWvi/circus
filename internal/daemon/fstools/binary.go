@@ -26,17 +26,11 @@ func init() {
 		mp3 wav ogg flac aac m4a wma aiff opus
 		mp4 mov avi mkv webm wmv flv m4v mpeg mpg
 		bmp ico tiff tif heic heif avif psd ai eps sketch fig xd blend 3ds max
-		doc docx docm xls xlsx xlsm xlsb ppt pptx pptm odt ods odp epub numbers
+		doc docx docm xls xlsx xlsm xlsb ppt pptx pptm odt ods odp epub numbers pdf
 		ttf otf woff woff2 eot
 		db sqlite sqlite3 mdb idx lockb
 		npy npz parquet feather pickle
 		swf fla`) {
-		binaryExtensions[ext] = true
-	}
-	// Deviation: native renders these as images or PDF documents. The daemon
-	// returns only text, so it refuses them like other binary formats instead of
-	// reading their bytes as text.
-	for _, ext := range strings.Fields(`png jpg jpeg gif webp pdf`) {
 		binaryExtensions[ext] = true
 	}
 }

@@ -497,7 +497,8 @@ type SessionOps interface {
 	// f.SessionID (ErrNotFound otherwise) and is not counted against
 	// maxActive. Checks: f (*FencedError); the session is writable (ErrReadOnly, ErrDeleting, ErrBroken); the session has fewer than
 	// maxActive other calls in a non-terminal state and fewer than
-	// MaxUnpersistedSessionCalls other calls not yet persisted
+	// MaxUnpersistedSessionCalls other model calls not yet persisted (unless
+	// unmetered, for project context and output samples)
 	// (ErrTooManyCalls), so recovery lists at most MaxRecoveryCalls. It
 	// writes nothing. The router then creates or transitions the call with
 	// SessionID = f.SessionID and the tool_use_id.
@@ -509,7 +510,7 @@ type SessionOps interface {
 	// holder of a broken session runs no CLI); ErrTooManyCalls →
 	// OVERLOADED. The cap is a backstop: the worker queues device calls
 	// locally at DefaultMaxActiveSessionCalls per session.
-	AdmitSessionCall(ctx context.Context, f Fence, callID string, maxActive int) error
+	AdmitSessionCall(ctx context.Context, f Fence, callID string, maxActive int, unmetered bool) error
 
 	// Transcript.
 

@@ -68,7 +68,7 @@ func (w idleWaiter) matches(e *entry) bool {
 // providerForWaiter returns the provider that could run a waiting session
 // on c once there is capacity, or an empty string.
 func (s *Service) providerForWaiter(e *entry, c *Conn) string {
-	if c.userID != e.user || !s.attached(c) || !c.runs(e.local, e.pin) || !s.runsAgent(c.workerID, e.agent) {
+	if c.userID != e.user || !s.attached(c) || !c.runs(e.pin) || !s.runsAgent(c.workerID, e.agent) {
 		return ""
 	}
 	return s.agentProvider(c.workerID, e.agent)

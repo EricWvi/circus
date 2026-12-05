@@ -914,6 +914,7 @@ export const en = {
       provider_secrets_unreadable:
         "The key or token and the variable values of the provider that would run this session can't be read. Enter them again.",
       worker_offline: "The worker that runs this session is offline.",
+      device_offline: "Device offline",
       agent_not_installed: "No online worker that can run this session has Claude Code installed.",
       no_provider: "No online worker that can run this session has a provider chosen for Claude Code.",
       model_unavailable: "No worker's provider offers {{model}}.",
@@ -1239,6 +1240,12 @@ export const en = {
       cutOff: "Interrupted before the tool finished. It may have run in part.",
       toldClaude: "Told Claude: the call was stopped",
       noResult: "The turn ended without a result for this call.",
+      // Under a command's output: the shell moved to another folder.
+      workingDirectory: "Working directory is now {{path}}",
+      // An image a Read call got, when its file has no name to describe it.
+      image: "Image",
+      // In place of an image the session's events couldn't hold.
+      imageOmitted: "Image too large to preview",
       // A turn's tool calls between two pieces of its text, once it ended.
       group_one: "Ran {{count}} tool call",
       group_other: "Ran {{count}} tool calls",

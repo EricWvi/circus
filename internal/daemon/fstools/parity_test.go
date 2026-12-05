@@ -39,9 +39,13 @@ type fixtureInput struct {
 }
 
 type fixture struct {
-	Case  string `json:"case"`
+	Case string `json:"case"`
+	Meta struct {
+		TokenSuffix *bool `json:"token_suffix"`
+	} `json:"meta"`
 	Setup struct {
 		Files     map[string]json.RawMessage `json:"files"`
+		Sparse    map[string]int64           `json:"sparse"`
 		Dirs      []string                   `json:"dirs"`
 		Symlinks  map[string]string          `json:"symlinks"`
 		Hardlinks map[string]string          `json:"hardlinks"`
@@ -446,14 +450,15 @@ func (w *simulatedWorker) call(t *testing.T, tool string, input fixtureInput) *c
 	if result.GetCallId() != call.CallId || len(result.GetOutput().GetContent()) != 1 {
 		t.Fatalf("invalid result envelope: %v", result)
 	}
-	if _, ok := result.Output.Content[0].Block.(*circusv1.ContentBlock_Text); !ok {
-		t.Fatalf("expected one text block: %v", result)
+	image := result.Output.Content[0].GetImage() != nil
+	if _, ok := result.Output.Content[0].Block.(*circusv1.ContentBlock_Text); !ok && !(tool == "Read" && image && result.GetRead() != nil && !result.Output.IsError) {
+		t.Fatalf("expected one text block or a successful image Read: %v", result)
 	}
 	if !result.Output.IsError {
 		key := filepath.Clean(path)
 		switch {
 		case result.GetRead() != nil:
-			if !w.trackMutations || fullRead(input.Offset, input.Limit, result.GetRead().TotalLines) {
+			if image || !w.trackMutations || fullRead(input.Offset, input.Limit, result.GetRead().TotalLines) {
 				w.reads[key] = result.GetRead().Sha256
 			} else {
 				delete(w.reads, key)
@@ -498,6 +503,29 @@ func compareText(t *testing.T, label, want, got string) {
 		return
 	}
 	t.Errorf("%s differs at byte %d\nexpected: %q\n     got: %q", label, i, want, got)
+}
+
+func compareNativeImage(t *testing.T, step int, raw json.RawMessage, block *circusv1.ContentBlock) {
+	t.Helper()
+	var want []struct {
+		Type   string `json:"type"`
+		Source struct {
+			Type      string `json:"type"`
+			MediaType string `json:"media_type"`
+			Data      []byte `json:"data"`
+		} `json:"source"`
+	}
+	if err := json.Unmarshal(raw, &want); err != nil || len(want) != 1 || want[0].Type != "image" || want[0].Source.Type != "base64" {
+		t.Fatalf("step %d has invalid native image content: %v", step, err)
+	}
+	image := block.GetImage()
+	if image == nil {
+		t.Fatalf("step %d expected an image block, got %v", step, block)
+	}
+	compareText(t, fmt.Sprintf("step %d image media type", step), want[0].Source.MediaType, image.MediaType)
+	if !bytes.Equal(want[0].Source.Data, image.Data) {
+		t.Errorf("step %d image bytes: expected %d bytes, got %d different bytes", step, len(want[0].Source.Data), len(image.Data))
+	}
 }
 
 func TestNativeParity(t *testing.T) {
@@ -548,6 +576,11 @@ func TestNativeParity(t *testing.T) {
 				}
 				for name, raw := range f.Setup.Files {
 					putFile(t, filepath.Join(cwd, name), fixtureBytes(t, raw))
+				}
+				for name, size := range f.Setup.Sparse {
+					if err := os.Truncate(filepath.Join(cwd, name), size); err != nil {
+						t.Fatal(err)
+					}
 				}
 				if f.Setup.Generate != nil {
 					generateFile(t, cwd, *f.Setup.Generate)
@@ -620,7 +653,15 @@ func TestNativeParity(t *testing.T) {
 					if r.Output.IsError != step.Result.IsError {
 						t.Errorf("step %d is_error: expected %v, got %v", i+1, step.Result.IsError, r.Output.IsError)
 					}
-					got := r.Output.Content[0].GetText()
+					block := r.Output.Content[0]
+					if bytes.HasPrefix(bytes.TrimSpace(step.Result.Content), []byte("[")) {
+						compareNativeImage(t, i+1, step.Result.Content, block)
+						continue
+					}
+					if _, ok := block.Block.(*circusv1.ContentBlock_Text); !ok {
+						t.Fatalf("step %d expected a text block, got %T", i+1, block.Block)
+					}
+					got := block.GetText()
 					if isDigest(step.Result.Content) {
 						compareDigest(t, fmt.Sprintf("step %d body", i+1), step.Result.Content, strings.NewReader(got+capturedTokenSuffix))
 					} else {
@@ -628,11 +669,13 @@ func TestNativeParity(t *testing.T) {
 						if err := json.Unmarshal(step.Result.Content, &captured); err != nil {
 							t.Fatalf("step %d has invalid result content: %v", i+1, err)
 						}
-						if !tokenSuffix.MatchString(captured) {
-							t.Fatalf("step %d has no exact CLI token suffix", i+1)
+						if f.Meta.TokenSuffix == nil || *f.Meta.TokenSuffix {
+							if !tokenSuffix.MatchString(captured) {
+								t.Fatalf("step %d has no exact CLI token suffix", i+1)
+							}
+							captured = tokenSuffix.ReplaceAllString(captured, "")
 						}
-						want := tokenSuffix.ReplaceAllString(captured, "")
-						compareText(t, fmt.Sprintf("step %d body", i+1), want, got)
+						compareText(t, fmt.Sprintf("step %d body", i+1), captured, got)
 					}
 				}
 				seen := make(map[string]bool)

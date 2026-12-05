@@ -65,11 +65,11 @@ const (
 
 // IsMainConversation is the default routing: a Messages request of a
 // Claude Code session (it names its session in x-claude-code-session-id)
-// that offers the built-in tools (Bash among them) and is not a
-// subagent's. It does not depend on the wording of the main system prompt;
+// that offers Bash (native or on a remote device) and is not a subagent's.
+// It does not depend on the wording of the main system prompt;
 // tests that need more route by their own markers (Options.IsMain).
 func IsMainConversation(r *Request) bool {
-	return r.Path == "/v1/messages" && r.HasTool("Bash") && r.Headers["x-claude-code-session-id"] != "" &&
+	return r.Path == "/v1/messages" && (r.HasTool("Bash") || r.HasTool("mcp__device__bash")) && r.Headers["x-claude-code-session-id"] != "" &&
 		!strings.Contains(r.System, "You are an agent for Claude Code")
 }
 

@@ -19,6 +19,7 @@ import {
   sessions as seedSessionList,
   unreadDemoSessions,
   cacheDemoSessions,
+  remoteDemoSessions,
   workerDemoSessions,
   type SeedSession,
 } from "@/mock/data"
@@ -256,7 +257,11 @@ export function mockAgent(reportedAtUnixMs: number, fields: Partial<WorkerAgent>
  * is pinned to: the one on that device's machine; none when no worker
  * shares it.
  */
-export function machineWorker(state: MockState, owner: string | undefined, device: string): MockWorker | undefined {
+export function machineWorker(
+  state: Pick<MockState, "devices" | "workers">,
+  owner: string | undefined,
+  device: string,
+): MockWorker | undefined {
   const machine = state.devices.find((d) => d.owner === owner && d.name === device)?.machineKey
   return machine === undefined ? undefined : state.workers.find((w) => w.owner === owner && w.machineKey === machine)
 }
@@ -486,7 +491,7 @@ export function seedProviders(now: number = Date.now()): MockProvider[] {
  * has at a location on the session's device.
  */
 export function seedSessions(
-  state: Pick<MockState, "projects">,
+  state: Pick<MockState, "projects" | "devices" | "workers">,
   now: number = Date.now(),
   seeds: readonly SeedSession[] = seedSessionList,
 ): MockSession[] {
@@ -494,7 +499,9 @@ export function seedSessions(
     const project = state.projects.find((p) => p.projectId === seed.projectId && p.owner === SEED_OWNER_ID)
     const location = project?.locations.find((l) => l.device === seed.device)
     if (!location) return []
-    return [seedSession(seed, location.path, now)]
+    // As if the machine's worker offered its model when it was created.
+    const local = !seed.remote && machineWorker(state, SEED_OWNER_ID, seed.device) !== undefined
+    return [seedSession(seed, location.path, now, local)]
   })
 }
 
@@ -574,6 +581,11 @@ export function addUnreadDemo(state: MockState, now: number = Date.now()) {
  */
 export function addCacheDemo(state: MockState, now: number = Date.now()) {
   state.sessions.push(...seedSessions(state, now, cacheDemoSessions))
+}
+
+/** Adds a remote-mode session, whose tools ran on the device (`?mock=remote`). */
+export function addRemoteDemo(state: MockState, now: number = Date.now()) {
+  state.sessions.push(...seedSessions(state, now, remoteDemoSessions))
 }
 
 /** Adds more sessions to circus than the sidebar shows for a project (`?mock=many`). */

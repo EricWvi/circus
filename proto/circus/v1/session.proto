@@ -43,7 +43,11 @@ message SessionConfig {
   // User-unique device name (at most 128 bytes) used when a tool does not
   // name a device.
   string default_device = 1;
-  // Initial main-thread working directories, at most 256, one per device.
+  // Initial main-thread working directories, at most 256, one per device:
+  // the session's start directories (its location's path, or the project
+  // workspace), never the current directory after a cd. In remote mode the
+  // default device's entry is the start folder (BashRequest.working_dirs[0]);
+  // the current directory comes from the session state's cwds.
   repeated Cwd cwds = 2;
   // Required at CreateSession, 1 to 256 bytes without whitespace or
   // control characters (as Provider.ApiEndpoint's model ids): one of the
@@ -61,9 +65,14 @@ message SessionConfig {
   // Local mode: the session is pinned to a worker on the same machine as
   // default_device, and the worker runs Claude Code's built-in tools there
   // directly, in cwds' entry for default_device, instead of calling the
-  // device. Set by the control plane when it creates the session (a worker
-  // of the session's user shares the device's machine) and never changed;
-  // CreateSession refuses it set by the client.
+  // device. Set by the control plane when it creates the session and never
+  // changed; CreateSession refuses it set by the client. It is set when a
+  // worker of the session's user shares the device's machine and offers the
+  // session's model through one of its providers at that moment; otherwise
+  // the session is remote mode: unpinned (unless the client pinned a worker),
+  // offered to any worker of the user by the usual scheduling, and its
+  // file and shell tools run on default_device through device calls, with
+  // cwds' entry for default_device as the daemon's working directory.
   bool local = 5;
   // The agent that runs the session; CreateSession sets UNSPECIFIED to
   // AGENT_KIND_CLAUDE_CODE (the only agent so far). Never changes. Only a
@@ -352,6 +361,11 @@ enum QueueReason {
   // Reading the session (its view, GetSession, WatchSession) never
   // restores it; pending work does.
   QUEUE_REASON_RESTORING = 11;
+  // A remote-mode session (SessionConfig.local false) whose default_device
+  // has no attached daemon connection: it is not offered to any worker until
+  // the device connects again, which schedules it at once. A local session
+  // never gets it (its worker shares the device's machine).
+  QUEUE_REASON_DEVICE_OFFLINE = 12;
 }
 
 // SessionEvent is the user-facing view, not the authoritative transcript.

@@ -608,27 +608,70 @@ func testRepairOutsideBroken(t *testing.T, b Backend) {
 }
 
 // testUnpersistedCallCap: admission refuses a session's call past
-// MaxUnpersistedSessionCalls calls not yet persisted.
+// MaxUnpersistedSessionCalls model calls not yet persisted. Project context
+// still uses an active slot but has no model result to recover or persist.
 func testUnpersistedCallCap(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
 	f := seed(t, s)
 	createSession(t, s, f, "s1")
 	fence := acquire(t, s, "s1", "w1", "b1", t0)
+	projectContext := newCall("context", f)
+	projectContext.Tool, projectContext.ToolUseID = "project_context", "circus-context-1"
+	must(t, s.AdmitSessionCall(ctx, fence, projectContext.CallID, 1, true))
+	createIn(t, s, projectContext, store.CallRunning)
+	mustIs(t, s.AdmitSessionCall(ctx, fence, "next", 1, false), store.ErrTooManyCalls)
+	mustIs(t, s.AdmitSessionCall(ctx, fence, "next-context", 1, true), store.ErrTooManyCalls)
+	changed, err := s.TransitionCall(ctx, projectContext.CallID, store.CallExpect{States: []store.CallState{store.CallRunning}}, store.CallCompleted, store.CallPatch{})
+	must(t, err)
+	mustEqual(t, "context completed", changed, true)
+	next := acquire(t, s, "s1", "w1", "b2", t0+ttl)
+	mustEqual(t, "new lease epoch", next.Epoch, fence.Epoch+1)
+	fence = next
+	rec, err := s.GetRecovery(ctx, fence)
+	must(t, err)
+	mustEqual(t, "recovery call count", len(rec.Calls), 0)
+	page, err := s.ListCalls(ctx, store.CallFilter{SessionID: "s1", Recovery: true, Limit: 1})
+	must(t, err)
+	mustEqual(t, "paged recovery call count", len(page), 0)
+	mustEqual(t, "context still queryable", getCall(t, s, projectContext.CallID).State, store.CallCompleted)
+	sample := newCall("output-read", f)
+	sample.Tool, sample.ToolUseID = "bash", "circus-output-sample"
+	createIn(t, s, sample, store.CallRunning)
+	pruned, err := s.PruneOutputCalls(ctx, t0+ttl, 1)
+	must(t, err)
+	mustEqual(t, "running sample retained", pruned, 0)
+	_, err = s.TransitionCall(ctx, sample.CallID, store.CallExpect{States: []store.CallState{store.CallRunning}},
+		store.CallCompleted, store.CallPatch{FinishedAt: t0 + ttl})
+	must(t, err)
+	rec, err = s.GetRecovery(ctx, fence)
+	must(t, err)
+	mustEqual(t, "settled sample excluded from recovery", len(rec.Calls), 0)
+	// Admission still has room for the last model call at the same boundary.
 	must(t, s.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		for i := range store.MaxUnpersistedSessionCalls - 1 {
 			sessionCall(t, tx, f, fmt.Sprint("c", i), "s1", store.CallCompleted)
 		}
 		return nil
 	}))
-	must(t, s.AdmitSessionCall(ctx, fence, "next", store.DefaultMaxActiveSessionCalls))
+	must(t, s.AdmitSessionCall(ctx, fence, "next", store.DefaultMaxActiveSessionCalls, false))
 	sessionCall(t, s, f, "last", "s1", store.CallCompleted)
-	mustIs(t, s.AdmitSessionCall(ctx, fence, "next", store.DefaultMaxActiveSessionCalls), store.ErrTooManyCalls)
+	mustIs(t, s.AdmitSessionCall(ctx, fence, "next", store.DefaultMaxActiveSessionCalls, false), store.ErrTooManyCalls)
+	must(t, s.AdmitSessionCall(ctx, fence, "next-context", store.DefaultMaxActiveSessionCalls, true))
+	pruned, err = s.PruneOutputCalls(ctx, t0+ttl-1, 1)
+	must(t, err)
+	mustEqual(t, "sample within its reconnect window retained", pruned, 0)
+	pruned, err = s.PruneOutputCalls(ctx, t0+ttl, 1)
+	must(t, err)
+	mustEqual(t, "settled output sample pruned", pruned, 1)
+	_, err = s.GetCall(ctx, sample.CallID)
+	mustIs(t, err, store.ErrNotFound)
+	mustEqual(t, "model call still exists", getCall(t, s, "c0").State, store.CallCompleted)
 	// An existing call does not count against itself.
-	must(t, s.AdmitSessionCall(ctx, fence, "last", store.DefaultMaxActiveSessionCalls))
+	must(t, s.AdmitSessionCall(ctx, fence, "last", store.DefaultMaxActiveSessionCalls, false))
 	// Persisting one makes room.
 	report(t, s, fence, store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, Persisted: store.TurnPersisted{CallIDs: []string{"c0"}}})
-	must(t, s.AdmitSessionCall(ctx, fence, "next", store.DefaultMaxActiveSessionCalls))
+	must(t, s.AdmitSessionCall(ctx, fence, "next", store.DefaultMaxActiveSessionCalls, false))
 }
 
 // testTranscriptFullInTx: a charge cap's refusal stops the session, and the

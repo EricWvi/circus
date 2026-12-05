@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, type ChildProcess } from "node:child_process";
 import { describe, expect, test, vi } from "vitest";
-import { CliProcesses, ensureStateDirectory, findExecGuard, resumeDirectory, stateDirectory } from "../src/process.js";
+import { CliProcesses, ensureStateDirectory, findExecGuard, makeCliDirectory, resumeDirectory, stateDirectory } from "../src/process.js";
 import { captureLogger, waitFor } from "./runner/harness.js";
 
 const standin = fileURLToPath(new URL("./fixtures/exec-guard-standin.sh", import.meta.url));
@@ -589,4 +589,25 @@ describe.skipIf(!linux)("CLI processes", () => {
       killQuietly(member);
     }
   });
+});
+
+test("worker startup removes orphaned CLI directories and preserves live owners", () => {
+  const base = resolve(import.meta.dirname, "../../.tmp");
+  mkdirSync(base, { recursive: true });
+  const root = mkdtempSync(join(base, "cli-directories-"));
+  try {
+    const active = [makeCliDirectory(root, "remote"), makeCliDirectory(root, "preset")];
+    const orphaned = [
+      "remote-2147483647-unknown-a123bc",
+      `preset-${process.pid}-0000000000000000-a123bc`,
+      "remote-abc123",
+      "preset-abc123",
+    ];
+    for (const name of orphaned) mkdirSync(join(root, name));
+    mkdirSync(join(root, "other-abc123"));
+    symlinkSync(active[0], join(root, "remote-link12"));
+    new CliProcesses(root, undefined, captureLogger()).cleanupAll();
+    expect(readdirSync(root).sort()).toEqual([...active.map((path) => path.slice(root.length + 1)), "other-abc123", "remote-link12"].sort());
+    for (const dir of active) expect(readdirSync(dir)).toEqual([]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

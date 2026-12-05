@@ -39,7 +39,7 @@ func TestFailedRenameCleansUpTemporaryFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeFile(context.Background(), target, []byte("replacement"), before); err == nil {
+	if err := localFiles.writeFile(context.Background(), target, []byte("replacement"), before); err == nil {
 		t.Fatal("expected rename over directory to fail")
 	}
 	entries, err := os.ReadDir(dir)

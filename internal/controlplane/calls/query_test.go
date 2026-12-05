@@ -98,7 +98,7 @@ func TestDeferredQueryForReplacedBootFails(t *testing.T) {
 	go func() { _, err := f.router.Query(f.ctx, "u", "call"); answers <- err }()
 	eventually(t, func() bool { return f.router.Stats().QueryWaiters == 1 })
 	l := f.open("other")
-	if err := waitAnswer(t, answers); !errors.Is(err, calls.ErrDeviceOffline) {
+	if err := waitAnswer(t, answers); !errors.Is(err, calls.ErrResultUnavailable) {
 		t.Fatal(err)
 	}
 	f.finishSync(l)
@@ -108,17 +108,21 @@ func TestDeferredQueryForReplacedBootFails(t *testing.T) {
 }
 
 // Query of a call dispatched to a boot the device no longer runs asks nobody:
-// a completed call reports ErrDeviceOffline at once.
+// a completed call reports ErrResultUnavailable at once.
 func TestQueryOfOldBootCallAsksNobody(t *testing.T) {
 	f := setup(t)
 	completedCall(t, f, "boot")
 	l := f.connect("other")
 	answers := make(chan error, 1)
 	go func() { _, err := f.router.Query(f.ctx, "u", "call"); answers <- err }()
-	if err := waitAnswer(t, answers); !errors.Is(err, calls.ErrDeviceOffline) {
+	if err := waitAnswer(t, answers); !errors.Is(err, calls.ErrResultUnavailable) {
 		t.Fatal(err)
 	}
 	if m, ok := tryReceive(t, f.ctx, l, 50*time.Millisecond); ok {
 		t.Fatalf("query sent to another boot: %v", m)
+	}
+	f.disconnect(l)
+	if _, err := f.router.Query(f.ctx, "u", "call"); !errors.Is(err, calls.ErrResultUnavailable) {
+		t.Fatalf("query after the replacement boot disconnected: %v", err)
 	}
 }

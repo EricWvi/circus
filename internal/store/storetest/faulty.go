@@ -281,8 +281,8 @@ func (o *faultyOps) SetDialProblem(ctx context.Context, kind store.PrincipalKind
 	return o.write(ctx, func(s store.Ops) error { return s.SetDialProblem(ctx, kind, id, address, problem, detail) })
 }
 
-func (o *faultyOps) MachineWorker(ctx context.Context, userID, machineID string) (v store.Identity, err error) {
-	err = o.read(ctx, func(s store.Ops) error { v, err = s.MachineWorker(ctx, userID, machineID); return err })
+func (o *faultyOps) ListMachineWorkers(ctx context.Context, userID, machineID string) (v []store.Identity, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.ListMachineWorkers(ctx, userID, machineID); return err })
 	return v, err
 }
 
@@ -364,6 +364,11 @@ func (o *faultyOps) GetCall(ctx context.Context, callID string) (c store.Call, e
 func (o *faultyOps) ListCalls(ctx context.Context, f store.CallFilter) (v []store.Call, err error) {
 	err = o.read(ctx, func(s store.Ops) error { v, err = s.ListCalls(ctx, f); return err })
 	return v, err
+}
+
+func (o *faultyOps) PruneOutputCalls(ctx context.Context, before int64, limit int) (n int, err error) {
+	err = o.write(ctx, func(s store.Ops) error { n, err = s.PruneOutputCalls(ctx, before, limit); return err })
+	return
 }
 
 func (o *faultyOps) TransitionCall(ctx context.Context, callID string, expect store.CallExpect, to store.CallState, patch store.CallPatch) (ok bool, err error) {

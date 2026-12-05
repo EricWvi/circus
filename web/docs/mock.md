@@ -35,6 +35,7 @@ the next page load.
 | `?mock=archived` | 120 archived sessions in `palace` ([Sessions](#sessions)) |
 | `?mock=unread` | An unread session whose unread part is taller than a screen ([Sessions](#sessions)) |
 | `?mock=cache` | Sessions with the prompt cache and keepalive in each state ([Sessions](#sessions)) |
+| `?mock=remote` | A remote-mode session, whose file and shell tools ran on the device ([Remote mode](#remote-mode)) |
 | `?mock=stress` | Ledger decisions at the size limits ([Ledgers](#ledgers)) |
 | `?mock=storagehigh`, `?mock=storagefull` | The demo owner's storage past 80 % or past the quota ([Library](#library)) |
 | `?mockClockSkew=<seconds>` | Puts the mock server's clock that far ahead of this browser's (negative: behind), read once at load; the mock's timestamps and the server time every call reports (the real server's `Circus-Server-Time` header) come from it, so relative times, countdowns and approval expiry can be checked against a browser clock that is off. Combines with `?mock=`. Times saved by an earlier load keep the clock they were made with. |
@@ -102,8 +103,12 @@ reported without Claude Code (`fresh-worker` and `legacy-runner` in
 `?mock=agents`, whose rows offer no Install), and an uninstall while the
 worker holds a session's lease (`devbox` in `?mock=queue`). A session waits
 with the reason `agent_not_installed` while no online worker that may run
-it has Claude Code installed; one in a location on a device whose machine
-has a worker runs only on that worker.
+it has Claude Code installed. A session created in a location on a device
+whose machine has a worker runs only on that worker (local mode) when the
+worker's provider offered its model then; otherwise, and on a machine
+without a worker, any worker may take it (remote mode). The session's
+details say which (`local`), and a session in local mode chooses only
+among its machine worker's models.
 
 Providers live in the tab's memory too, each with its computed `models`
 (per alias, the model id it maps the alias to, else the alias; an OAuth
@@ -111,7 +116,10 @@ token provider always offers the four aliases) and the workers that use
 it. Claude Code runs with "Claude Max", an OAuth token, on `cloud-runner`,
 with "Anthropic" on `eric-mbp` and with "Team proxy" on `devbox`;
 `eric-win` has no provider yet, so its chip says so and a session in a
-location on it has no model to choose. "Claude Max" comes with the usage
+location on it chooses among the other workers' models and runs in remote
+mode. A new session lists the models of every worker with Claude Code
+installed and a provider chosen, those of its device's machine worker
+first. "Claude Max" comes with the usage
 a CLI reported (the five-hour window at 41 %, the weekly one at 80 % with
 a warning, the weekly Opus one past its reset, so unknown, and a window the
 UI doesn't name) and with what its aliases resolve to (Fable 5.2, Opus
@@ -225,6 +233,13 @@ These words in a message play what the session's storage does:
   run the session is full, until another session's turn ends or a session
   is deleted.
 
+A message containing "large image" reads a screenshot on the device that
+is too large for a session event, so its result carries the worker's
+`circus_image_omitted` block in place of the image (the card says the
+image is too large to preview), then reads a Library image
+(`mcp__circus__library_read`: the copy's note and the image, in the
+generic card).
+
 These words play the agent's Library tools:
 
 - `library links`: a reply that links Library files as the agent does
@@ -321,6 +336,26 @@ questions. In a project whose Ledger is on, a message that mentions
 Ledger snapshot, and one that mentions "discard" discards the session's
 open Ledger changes as an integrator would (`src/api/mock/backend.ts`,
 `session-ledger.ts`).
+
+## Remote mode
+
+In remote mode Claude Code runs on a worker and its file and shell tools
+run on the user's device, as the `device` MCP server's tools
+(`mcp__device__bash`, `_read`, `_write`, `_edit` and `_task_stop`) with the
+native tools' inputs. The model calls them by the MCP name or by the
+native name aliased to it, approvals always name the MCP tool, and their
+results are MCP content blocks instead of the native tools' records.
+`?mock=remote` adds `Remote demo: tidy up the screenshot importer` to
+circus, on `eric-mbp`, in remote mode although that machine has a worker
+(seeded sessions on such a machine are otherwise in local mode), for that
+page load (`src/api/mock/sessions.ts`,
+the `device` ending). Its second turn makes, by both names: a bash call
+with a `cd` (its result carries Claude Code's `# Environment update`
+block), a Read of a text file, a Read of an image (an image block and the
+note naming where the worker saved it), an edit, a write and a bash call
+that fails (a plain string result with `is_error`). Its third turn asks to
+approve a `git push` of `mcp__device__bash`; approved, the retry runs as
+`mcp__device__bash` too. The Web shows all of them as the native tools.
 
 ## Ledgers
 

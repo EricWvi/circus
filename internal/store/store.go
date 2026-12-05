@@ -97,11 +97,10 @@ type Ops interface {
 	SetDialAddress(ctx context.Context, kind PrincipalKind, id, address string) error
 	// SetDialProblem records a dial outcome only while the identity still uses address.
 	SetDialProblem(ctx context.Context, kind PrincipalKind, id, address string, problem int32, detail string) error
-	// MachineWorker returns the user's live worker on machine machineID
-	// that holds an unrevoked credential, the most recently connected one
-	// when there are several (a worker never connected counts as oldest;
-	// ties go to the smallest id), or ErrNotFound.
-	MachineWorker(ctx context.Context, userID, machineID string) (Identity, error)
+	// ListMachineWorkers returns the user's live workers on machineID with
+	// an unrevoked credential, most recently connected first (workers that
+	// never connected count as oldest), then by id in ascending order.
+	ListMachineWorkers(ctx context.Context, userID, machineID string) ([]Identity, error)
 	// CountLiveIdentities counts the user's non-deleted identities of this kind.
 	CountLiveIdentities(ctx context.Context, kind PrincipalKind, userID string) (int, error)
 	// ListIdentitySummaries returns live identities of this kind and their
@@ -174,6 +173,9 @@ type Ops interface {
 	// With SessionID and NotPersisted it lists a session's recovery
 	// candidates.
 	ListCalls(ctx context.Context, f CallFilter) ([]Call, error)
+	// PruneOutputCalls removes a bounded batch of settled background output
+	// samples, after their reconnect window has passed.
+	PruneOutputCalls(ctx context.Context, before int64, limit int) (int, error)
 	// TransitionCall moves the call to state to and applies patch, only if
 	// the call matches expect (see CallExpect). Otherwise it returns false
 	// and changes nothing. Of concurrent transitions out of the same state

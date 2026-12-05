@@ -9,7 +9,7 @@ import { createMockBackend } from "./backend"
 import { LIBRARY_UPLOAD_TOOL } from "@/lib/library-upload"
 
 import { answerText, LIBRARY_LINKS_REPLY, MOCK_QUESTIONS } from "./sessions"
-import { addWorkerDemo, SEED_OWNER_ID, seedState, type MockState } from "./state"
+import { addRemoteDemo, addWorkerDemo, SEED_OWNER_ID, seedState, type MockState } from "./state"
 
 function mock(state: MockState = seedState()) {
   state.cookie = SEED_OWNER_ID
@@ -696,5 +696,64 @@ describe("the mock's typed /compact", () => {
     }
     const order = events.map(label).filter((l) => l.startsWith("status:") || l === "turn_started" || l.startsWith("compact_boundary"))
     expect(order.slice(0, 3)).toEqual(["status:compacting", "status:null", "turn_started"])
+  })
+})
+
+describe("a message asking for a large image", () => {
+  it("reads one the worker left out of the event, then a Library image with the copy's note", async () => {
+    const { client } = mock()
+    await client.sessions.sendMessage({ sessionId: "web-vite", clientMsgId: "c", text: "show me the large image" })
+    const events = await watchUntil(client, "web-vite", has("result", 2))
+    const calls = view(events).events.filter((e) => e.kind === "tool_call")
+    expect(calls).toEqual([
+      expect.objectContaining({
+        tool: "Read",
+        status: "completed",
+        output: "",
+        images: [{ mediaType: "image/png", omittedBytes: 1_843_200 }],
+      }),
+      expect.objectContaining({
+        tool: "mcp__circus__library_read",
+        status: "completed",
+        output: expect.stringContaining("Library copy is available"),
+        images: [expect.objectContaining({ mediaType: "image/png", data: expect.any(String) })],
+      }),
+    ])
+  })
+})
+
+describe("the remote demo", () => {
+  it("records device calls by both names, and retries the approved device bash as one", async () => {
+    const state = seedState()
+    addRemoteDemo(state)
+    const { client } = mock(state)
+    // Remote mode, though eric-mbp's machine has a worker.
+    expect((await client.sessions.getSession({ sessionId: "remote-importer" })).local).toBe(false)
+    expect((await client.sessions.getSession({ sessionId: "fix-auth-refresh" })).local).toBe(true)
+    const history = await watchUntil(client, "remote-importer", has("approval_pending"))
+    const raw = history.filter((e) => e.kind === "assistant").map((e) => JSON.parse(e.payloadJson).message.content[0])
+    const names = raw.filter((b) => b.type === "tool_use").map((b) => b.name)
+    expect(names).toEqual(["mcp__device__bash", "Read", "mcp__device__read", "mcp__device__edit", "Write", "mcp__device__bash", "mcp__device__bash"])
+    const calls = view(history).events.filter((e) => e.kind === "tool_call")
+    expect(calls.map((c) => c.tool)).toEqual(["Bash", "Read", "Read", "Edit", "Write", "Bash", "Bash"])
+    expect(calls[0]).toMatchObject({ environmentUpdate: expect.stringContaining("tools/importer (was ") })
+    expect(calls[2]).toMatchObject({ output: "", images: [expect.objectContaining({ mediaType: "image/png" })] })
+    expect(calls[5]).toMatchObject({ status: "error" })
+    expect(calls[6]).toMatchObject({ status: "awaiting_approval" })
+
+    const [approval] = await client.sessions.listApprovals({ sessionId: "remote-importer" })
+    expect(approval).toMatchObject({ tool: "mcp__device__bash", display: "git push -u origin tidy-importer" })
+    await client.sessions.resolveApproval({ approvalId: approval!.approvalId, approve: true })
+    const events = await watchUntil(client, "remote-importer", has("result", 4))
+    const retry = events
+      .filter((e) => e.kind === "assistant" && !e.ephemeral)
+      .map((e) => JSON.parse(e.payloadJson).message.content[0])
+      .findLast((b) => b.type === "tool_use")
+    expect(retry).toMatchObject({ name: "mcp__device__bash", input: { command: "git push -u origin tidy-importer" } })
+    expect(view(events).events.filter((e) => e.kind === "tool_call").at(-1)).toMatchObject({
+      tool: "Bash",
+      status: "completed",
+      output: "branch 'fix' set up to track 'origin/fix'.",
+    })
   })
 })

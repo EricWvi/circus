@@ -38,6 +38,54 @@ describe("TaskOutputPoller", () => {
     return { p, published, log };
   }
 
+  test("device reads back off on unchanged size up to thirty seconds", async () => {
+    vi.useFakeTimers();
+    const read = vi.fn(async () => out("unchanged"));
+    const publish = vi.fn();
+    const p = new TaskOutputPoller(read, publish, captureLogger(), "s", 2_000, () => true, {
+      maxIntervalMs: 30_000, transient: () => true,
+    });
+    p.add("job", "toolu");
+    for (const [index, interval] of [2_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000].entries()) {
+      await vi.advanceTimersByTimeAsync(interval - 1);
+      expect(read).toHaveBeenCalledTimes(index);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(read).toHaveBeenCalledTimes(index + 1);
+    }
+    expect(publish).toHaveBeenCalledExactlyOnceWith("job", "toolu", out("unchanged"));
+    p.close();
+  });
+
+  test("device reads retry offline and timeout, resume promptly, and retire missing files", async () => {
+    vi.useFakeTimers();
+    const missing = new Error("missing file");
+    const read = vi.fn(async () => out("new"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new DOMException("read expired", "TimeoutError"))
+      .mockResolvedValueOnce(out("after reconnect"))
+      .mockRejectedValueOnce(missing);
+    const publish = vi.fn();
+    const p = new TaskOutputPoller(read, publish, captureLogger(), "s", 2_000, () => true, {
+      maxIntervalMs: 30_000, transient: (error) => error !== missing,
+    });
+    p.add("job", "toolu");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(read).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(read).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(read).toHaveBeenCalledTimes(2);
+    p.resume();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(publish).toHaveBeenCalledExactlyOnceWith("job", "toolu", out("after reconnect"));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(p.polled).toEqual([]);
+    p.resume();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(read).toHaveBeenCalledTimes(4);
+    p.close();
+  });
+
   test("reads about every interval and publishes only a change of total_bytes or output", async () => {
     vi.useFakeTimers();
     let current = out("");
@@ -753,7 +801,7 @@ describe("stopping background tasks", () => {
     const ends = h.link.calls.flatMap((c, i) => c.op.case === "patchState" && c.op.value.bgtasksEnded.includes("task-1") ? [i] : []);
     expect(ends).toHaveLength(1);
     const endedAt = h.link.indexOf((c) => c.op.case === "reportTurn" && c.op.value.phase === ReportTurn_Phase.ENDED);
-    expect(ends[0]).toBeGreaterThan(endedAt);
+    expect(ends[0]).toBeLessThan(endedAt);
     expect(h.link.durable().some((e) => e.payload.circus_note === "lost_bgtask")).toBe(true);
     expect(h.link.durable().some((e) => e.payload.circus_note === "bgtask_stopped")).toBe(false);
     h.runner.shutdown();
@@ -793,8 +841,9 @@ describe("notes and notices across query closes and settling", () => {
     expect(h.link.ops("patchState").some((p) => p.bgtasksEnded.includes("lost-1"))).toBe(false);
     allowFlush.resolve();
     await waitFor(() => h.link.ops("patchState").some((p) => p.bgtasksEnded.includes("lost-1")), "ended by the notice");
+    await waitFor(() => ended(h).length === 1, "the turn was persisted");
     const endAt = h.link.indexOf((c) => c.op.case === "patchState" && c.op.value.bgtasksEnded.includes("lost-1"));
-    expect(endAt).toBeGreaterThan(h.link.indexOf((c) => c.op.case === "reportTurn" && c.op.value.phase === ReportTurn_Phase.ENDED));
+    expect(endAt).toBeLessThan(h.link.indexOf((c) => c.op.case === "reportTurn" && c.op.value.phase === ReportTurn_Phase.ENDED));
     h.runner.shutdown();
     await h.done;
   });

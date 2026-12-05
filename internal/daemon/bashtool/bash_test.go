@@ -123,15 +123,19 @@ func TestTimeoutKillsProcessGroup(t *testing.T) {
 	w := newWorker(t)
 	// Prime the snapshot so the deadline measures execution, not shell startup.
 	w.bashCall(t, "true", false, 0)
+	w.cwd = filepath.Join(w.start, "sub")
+	if err := os.Mkdir(w.cwd, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	// Waiting for the explicit child in the TERM trap avoids Bash wait reentry
 	// errors and reaps it, so ESRCH proves the sleep is gone
 	// even on hosts whose PID 1 does not promptly reap adopted zombies.
 	command := `sleep 0; trap 'wait "$child" 2>/dev/null; exit 143' TERM; sleep 30 & child=$!; echo $child > child.pid; wait "$child"`
 	r := w.bashCall(t, command, false, 600)
-	if !r.GetBash().TimedOut || r.GetBash().ExitCode != 143 || !r.Output.IsError {
+	if !r.GetBash().TimedOut || r.GetBash().ExitCode != 143 || r.GetBash().Cwd != w.cwd || !r.Output.IsError {
 		t.Fatal(r)
 	}
-	pidData, err := os.ReadFile(filepath.Join(w.start, "child.pid"))
+	pidData, err := os.ReadFile(filepath.Join(w.cwd, "child.pid"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,13 +152,17 @@ func TestCancelPreservesOutput(t *testing.T) {
 	t.Parallel()
 	w := newWorker(t)
 	w.bashCall(t, "true", false, 0)
+	w.cwd = filepath.Join(w.start, "sub")
+	if err := os.Mkdir(w.cwd, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	// Exit directly in the TERM trap: reentering a no-argument wait from a
 	// suspended wait can loop in Bash 5.3 when the child is already reaped.
-	call := &circusv1.DeviceCall{CallId: "cancel", SessionId: "fixture-session", Tool: &circusv1.DeviceCall_Bash{Bash: &circusv1.BashRequest{Command: `trap 'exit' TERM; echo before; sleep 30 & echo ready > ready; wait`, Cwd: w.start}}}
+	call := &circusv1.DeviceCall{CallId: "cancel", SessionId: "fixture-session", Tool: &circusv1.DeviceCall_Bash{Bash: &circusv1.BashRequest{Command: `trap 'exit' TERM; echo before; sleep 30 & echo ready > ready; wait`, Cwd: w.cwd, WorkingDirs: []string{w.start}}}}
 	if _, err := w.d.Submit(call); err != nil {
 		t.Fatal(err)
 	}
-	waitFile(t, filepath.Join(w.start, "ready"))
+	waitFile(t, filepath.Join(w.cwd, "ready"))
 	if !w.d.Cancel(call.CallId) {
 		t.Fatal("cancel did not find running call")
 	}
@@ -165,7 +173,7 @@ func TestCancelPreservesOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := status.Result
-	if !r.GetBash().Interrupted || !r.Output.IsError || r.Output.Content[0].GetText() != "before\nCommand was interrupted" {
+	if !r.GetBash().Interrupted || r.GetBash().Cwd != w.cwd || !r.Output.IsError || r.Output.Content[0].GetText() != "before\nCommand was interrupted" {
 		t.Fatal(r)
 	}
 }

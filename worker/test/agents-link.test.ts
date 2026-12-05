@@ -18,7 +18,7 @@ describe("agents on the worker link", () => {
     current = status(AgentStatus_State.NOT_INSTALLED);
     link = new WorkerLink({
       ...workerOptions(server.url),
-      attach: { maxSessions: 64, sdkVersion: "", localOnly: true, agents: () => [current] },
+      attach: { maxSessions: 64, sdkVersion: "", agents: () => [current] },
     });
   });
   afterEach(async () => {

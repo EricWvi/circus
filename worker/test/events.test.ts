@@ -195,3 +195,81 @@ describe("the fake worker's SDK shapes are a subset of the real SDK's", () => {
     }
   });
 });
+
+describe("tool results in the view", () => {
+  function result<T extends Record<string, unknown>>(content: unknown, metadata: T) {
+    return { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_image", content }] }, ...metadata };
+  }
+
+  const image = (bytes: number) => ({
+    type: "image", source: { type: "base64", media_type: "image/png", data: Buffer.alloc(bytes).toString("base64") },
+  });
+
+  test("drops duplicate copies of any MCP output in either SDK field", () => {
+    const blocks = [image(110 << 10), { type: "text", text: "An image" }];
+    const message = result(blocks, { tool_use_result: structuredClone(blocks), toolUseResult: structuredClone(blocks) });
+    const view = JSON.parse(sdkEvent(message)!.json);
+    expect(view.tool_use_result).toBeUndefined();
+    expect(view.toolUseResult).toBeUndefined();
+    expect(view.message.content[0].content).toEqual(blocks);
+    expect(message.tool_use_result).toEqual(blocks);
+    const text = result("same text", { toolUseResult: "same text", tool_use_result: "other text" });
+    expect(JSON.parse(sdkEvent(text)!.json)).toEqual(result("same text", { tool_use_result: "other text" }));
+  });
+
+  test("drops only the native Read metadata base64 and keeps small images", () => {
+    const block = image(110 << 10);
+    const file = { base64: block.source.data, type: "image/png", originalSize: 110 << 10 };
+    const message = result([block], { toolUseResult: { type: "image", file } });
+    const view = JSON.parse(sdkEvent(message)!.json);
+    expect(view.toolUseResult).toEqual({ type: "image", file: { type: "image/png", originalSize: 110 << 10 } });
+    expect(view.message.content[0].content).toEqual([block]);
+    expect(message.toolUseResult.file.base64).toBe(block.source.data);
+  });
+
+  test("omits the largest image when the combined view exceeds the payload limit", () => {
+    const large = image((185 << 10) + 1);
+    const small = image(25 << 10);
+    const message = result([large, small], { tool_use_result: [large, small] });
+    const event = sdkEvent(message)!;
+    expect(Buffer.byteLength(event.json)).toBeLessThanOrEqual(256 << 10);
+    expect(JSON.parse(event.json).message.content[0].content).toEqual([
+      { type: "circus_image_omitted", media_type: "image/png", bytes: (185 << 10) + 1 }, small,
+    ]);
+    expect(message.message.content[0].content).toEqual([large, small]);
+  });
+});
+
+test("view size counts every reference to a repeated image", () => {
+  const block = (bytes: number) => ({
+    type: "image", source: { type: "base64", media_type: "image/png", data: Buffer.alloc(bytes).toString("base64") },
+  });
+  const repeated = block(110 << 10);
+  const keep = block(85 << 10);
+  const content = [repeated, repeated, keep];
+  const message = { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_image", content }] } };
+  const omitted = { type: "circus_image_omitted", media_type: "image/png", bytes: 110 << 10 };
+  const json = sdkEvent(message)!.json;
+  expect(Buffer.byteLength(json)).toBeLessThanOrEqual(256 << 10);
+  expect(JSON.parse(json).message.content[0].content).toEqual([omitted, omitted, keep]);
+  expect(message.message.content[0].content).toEqual(content);
+});
+
+test("view keeps a multibyte event at exactly 256 KiB and omits its image one byte over", () => {
+  const picture = { type: "image", source: { type: "base64", media_type: "image/png", data: Buffer.alloc(100 << 10).toString("base64") } };
+  const caption = { type: "text", text: "" };
+  const message = { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_image", content: [picture, caption] }] } };
+  const bytes = 256 << 10;
+  const padding = bytes - Buffer.byteLength(JSON.stringify(message));
+  caption.text = "a".repeat(padding - 3) + "界";
+  const exact = sdkEvent(message)!.json;
+  expect(Buffer.byteLength(exact)).toBe(bytes);
+  expect(JSON.parse(exact).message.content[0].content[0]).toEqual(picture);
+  caption.text = "a".repeat(padding - 3) + "🐈";
+  expect(Buffer.byteLength(JSON.stringify(message))).toBe(bytes + 1);
+  const over = sdkEvent(message)!.json;
+  expect(Buffer.byteLength(over)).toBeLessThan(bytes);
+  expect(JSON.parse(over).message.content[0].content).toEqual([
+    { type: "circus_image_omitted", media_type: "image/png", bytes: 100 << 10 }, caption,
+  ]);
+});

@@ -1,7 +1,6 @@
 package storetest
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/EricWvi/circus/internal/store"
@@ -86,9 +85,9 @@ func testSessionLocal(t *testing.T, b Backend) {
 	mustEqual(t, "listed local", local, map[string]bool{"derived": true, "requested": true, "remote": false})
 }
 
-// testMachineWorker: the user's live worker with an unrevoked credential on
+// testMachineWorkers: the user's live workers with an unrevoked credential on
 // the machine, the most recently connected first, ties by id.
-func testMachineWorker(t *testing.T, b Backend) {
+func testMachineWorkers(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	ctx := t.Context()
 	must(t, s.CreateUser(ctx, store.User{ID: "u1", Name: "one", CreatedAt: t0}))
@@ -105,38 +104,39 @@ func testMachineWorker(t *testing.T, b Backend) {
 				TokenHash: hash(id), CreatedAt: t0}))
 		}
 	}
-	find := func(user, machine string) string {
+	check := func(label, user, machine string, want ...string) {
 		t.Helper()
-		w, err := s.MachineWorker(ctx, user, machine)
-		if errors.Is(err, store.ErrNotFound) {
-			return ""
-		}
+		workers, err := s.ListMachineWorkers(ctx, user, machine)
 		must(t, err)
-		return w.ID
+		var ids []string
+		for _, worker := range workers {
+			ids = append(ids, worker.ID)
+		}
+		mustEqual(t, label, ids, want)
 	}
-	mustIs(t, errOf(s.MachineWorker(ctx, "", "m1")), store.ErrInvalid)
-	mustIs(t, errOf(s.MachineWorker(ctx, "u1", "")), store.ErrInvalid)
-	mustEqual(t, "none", find("u1", "m1"), "")
+	mustIs(t, errOf(s.ListMachineWorkers(ctx, "", "m1")), store.ErrInvalid)
+	mustIs(t, errOf(s.ListMachineWorkers(ctx, "u1", "")), store.ErrInvalid)
+	check("none", "u1", "m1")
 
 	add("never", "u1", "m1", 0, true)
-	mustEqual(t, "a worker never connected", find("u1", "m1"), "never")
+	check("a worker never connected", "u1", "m1", "never")
 	add("b", "u1", "m1", t0+10, true)
 	add("a", "u1", "m1", t0+10, true)
 	add("old", "u1", "m1", t0+5, true)
-	mustEqual(t, "most recent, ties by id", find("u1", "m1"), "a")
+	check("most recent, ties by id", "u1", "m1", "a", "b", "old", "never")
 	add("newest-no-credential", "u1", "m1", t0+20, false)
 	add("other-machine", "u1", "m2", t0+30, true)
 	add("other-user", "u2", "m1", t0+30, true)
-	mustEqual(t, "credential, machine and user count", find("u1", "m1"), "a")
-	mustEqual(t, "other user", find("u2", "m1"), "other-user")
+	check("credential, machine and user count", "u1", "m1", "a", "b", "old", "never")
+	check("other user", "u2", "m1", "other-user")
 
 	_, err := s.RevokeCredentials(ctx, store.KindWorker, "a", t0+40)
 	must(t, err)
-	mustEqual(t, "revoked", find("u1", "m1"), "b")
+	check("revoked", "u1", "m1", "b", "old", "never")
 	_, err = s.DeleteIdentity(ctx, store.KindWorker, "b", t0+40)
 	must(t, err)
-	mustEqual(t, "deleted", find("u1", "m1"), "old")
+	check("deleted", "u1", "m1", "old", "never")
 	// A worker with a revoked and a live credential still counts.
 	must(t, s.CreateCredential(ctx, store.Credential{ID: "cred-a2", Kind: store.KindWorker, PrincipalID: "a", TokenHash: hash("a2"), CreatedAt: t0}))
-	mustEqual(t, "a live credential again", find("u1", "m1"), "a")
+	check("a live credential again", "u1", "m1", "a", "old", "never")
 }

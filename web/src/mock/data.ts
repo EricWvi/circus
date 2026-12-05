@@ -35,6 +35,7 @@ export type SeedEnding =
   | "running"
   | "bgtasks"
   | "long"
+  | "device"
 
 export interface SeedSession {
   id: string
@@ -66,6 +67,12 @@ export interface SeedSession {
    * after that. Read through its last event when missing.
    */
   readThroughTurn?: number
+  /**
+   * Created in remote mode although its device's machine has a worker (that
+   * worker didn't offer its model then); local mode on such a machine when
+   * missing.
+   */
+  remote?: boolean
   /** Its prompt cache and keepalive, as the control plane last knew them; none when missing. */
   cache?: SeedCache
 }
@@ -347,6 +354,24 @@ export const archivedSessions: SeedSession[] = Array.from({ length: 120 }, (_, i
   device: "palace-builder",
   ending: "idle" as const,
 }))
+
+/**
+ * A remote-mode session (the mock's `?mock=remote` mode): its file and
+ * shell tools ran on the device, by their MCP names and by the native
+ * names aliased to them, and a push waits for approval.
+ */
+export const remoteDemoSessions: SeedSession[] = [
+  {
+    id: "remote-importer",
+    projectId: "circus",
+    title: "Remote demo: tidy up the screenshot importer",
+    minutesAgo: 4,
+    device: "eric-mbp",
+    ending: "device",
+    followUp: "Tidy up tools/importer and run its tests",
+    remote: true,
+  },
+]
 
 /**
  * Sessions with a prompt cache in each state the composer shows, and the

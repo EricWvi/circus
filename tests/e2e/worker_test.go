@@ -26,6 +26,7 @@ import (
 func TestTypeScriptWorkerLink(t *testing.T) {
 	buildWorker(t)
 	h := newHarness(t)
+	h.reportInstalledWorker()
 
 	api, project := browserSessionAPI(t, h)
 	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)

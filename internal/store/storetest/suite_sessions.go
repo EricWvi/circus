@@ -313,7 +313,7 @@ var fencedMethods = []fencedMethod{
 		return err
 	}},
 	{"AdmitSessionCall", func(ctx context.Context, ops store.Ops, f store.Fence) error {
-		return ops.AdmitSessionCall(ctx, f, "c-new", store.DefaultMaxActiveSessionCalls)
+		return ops.AdmitSessionCall(ctx, f, "c-new", store.DefaultMaxActiveSessionCalls, false)
 	}},
 	{"AppendTranscript", func(ctx context.Context, ops store.Ops, f store.Fence) error {
 		_, err := ops.AppendTranscript(ctx, f, store.TranscriptBatch{BatchSeq: 2, Entries: []store.TranscriptEntry{entry("e9", `{"n":9}`)}}, quota)

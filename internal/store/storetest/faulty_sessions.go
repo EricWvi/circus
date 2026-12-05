@@ -153,8 +153,8 @@ func (o *faultyOps) CheckFence(ctx context.Context, f store.Fence) (v store.Leas
 	return v, err
 }
 
-func (o *faultyOps) AdmitSessionCall(ctx context.Context, f store.Fence, callID string, maxActive int) error {
-	return o.read(ctx, func(x store.Ops) error { return x.AdmitSessionCall(ctx, f, callID, maxActive) })
+func (o *faultyOps) AdmitSessionCall(ctx context.Context, f store.Fence, callID string, maxActive int, unmetered bool) error {
+	return o.read(ctx, func(x store.Ops) error { return x.AdmitSessionCall(ctx, f, callID, maxActive, unmetered) })
 }
 
 func (o *faultyOps) AppendTranscript(ctx context.Context, f store.Fence, b store.TranscriptBatch, q store.TranscriptQuota) (v store.TranscriptAppended, err error) {

@@ -27,14 +27,19 @@ func (*Write) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.Dev
 	if err != nil {
 		return nil, err
 	}
+	target, err := targetFile(path, r.GetPath(), r.GetAllowedRoot(), true)
+	if err != nil {
+		return output(err.Error(), true), nil
+	}
+	defer target.close()
 	unlock := lockPath(path)
 	defer unlock()
-	if rejection, err := symlinkRejection(path); err != nil {
+	if rejection, err := target.files.symlinkRejection(target.name, path); err != nil {
 		return toolError(err.Error()), nil
 	} else if rejection != nil {
 		return rejection, nil
 	}
-	data, info, err := load(path)
+	data, info, err := target.files.load(target.name, path)
 	created := os.IsNotExist(err)
 	if err != nil && !created {
 		// Inferred: uncaptured Write filesystem errors use tool-use-error with OS text.
@@ -55,7 +60,7 @@ func (*Write) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.Dev
 		return toolError(modifiedError), nil
 	}
 	content := writeContent(decoded, stripForWrite(r.GetPath(), r.GetContent()))
-	if err := writeFile(ctx, path, content, info); err != nil {
+	if err := target.files.writeFile(ctx, target.name, content, info); err != nil {
 		return toolError(err.Error()), nil
 	}
 	body := fmt.Sprintf("The file %s has been updated successfully.%s", r.GetPath(), currentContext)

@@ -48,9 +48,7 @@ func TestSessionFlowThroughServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := setup.Msg.GetUser()
-	if err := h.st.CreateIdentity(ctx, store.Identity{Kind: store.KindDevice, ID: "d1", UserID: owner.GetUserId(), Name: "box", MachineID: "m1", OS: "linux", CreatedAt: time.Now().UnixMilli()}); err != nil {
-		t.Fatal(err)
-	}
+	daemon := h.enrollBox(t, ctx, owner.GetUserId(), time.Now())
 	enrollToken, _, err := auth.CreateEnrollToken(ctx, h.st, owner.GetUserId(), store.KindWorker, time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -143,6 +141,11 @@ func TestSessionFlowThroughServer(t *testing.T) {
 	if e := nextEvent(circusv1.SessionEvent_KIND_INPUT_ACCEPTED); e.GetSeq() != sent.Msg.EventSeq || !strings.Contains(e.GetPayloadJson(), `"text":"hello"`) {
 		t.Fatalf("input event %v", e)
 	}
+	wait.For(t, func() bool {
+		res, err := api.GetSession(ctx, connect.NewRequest(&circusv1.GetSessionRequest{SessionId: id}))
+		return err == nil && res.Msg.GetQueueReason() == circusv1.QueueReason_QUEUE_REASON_DEVICE_OFFLINE
+	})
+	h.attachTestDaemon(t, ctx, daemon.Identity.ID, daemon.Token)
 	hint(func(e *circusv1.WorkerEvent) bool { return e.GetOffer().GetSessionId() == id })
 	lease := session(wc.Acquire(id, true)).GetLease()
 	if lease.GetEpoch() != 1 || lease.GetConfig().GetDefaultDevice() != "box" {

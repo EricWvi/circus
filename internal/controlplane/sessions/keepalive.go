@@ -598,7 +598,7 @@ func (s *Service) planDueKeepalive(ctx context.Context, tx store.Ops, sess store
 func (s *Service) keepaliveWorker(sess store.Session) *Conn {
 	var best *Conn
 	for _, c := range s.conns {
-		if s.attached(c) && c.userID == sess.UserID && c.runs(sess.Local, sess.PinnedWorkerID) &&
+		if s.attached(c) && c.userID == sess.UserID && c.runs(sess.PinnedWorkerID) &&
 			s.runsAgent(c.workerID, sess.Agent) && s.agentProvider(c.workerID, sess.Agent) == sess.Cache.ProviderID &&
 			(best == nil || c.seq > best.seq) {
 			best = c
@@ -638,7 +638,7 @@ func (s *Service) dispatchKeepalive(sess store.Session, action keepaliveDispatch
 		if e.offered == c && now < e.offeredAt+ScheduleInterval.Milliseconds() {
 			return
 		}
-		e.local, e.pin, e.agent = sess.Local, sess.PinnedWorkerID, sess.Agent
+		e.pin, e.agent = sess.PinnedWorkerID, sess.Agent
 		s.moveOffer(id, e, c, true, "keepalive")
 		e.offeredAt = now
 		c.queue(id, func(h *hint) { h.offer = true })

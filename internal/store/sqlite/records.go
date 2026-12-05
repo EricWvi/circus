@@ -187,7 +187,9 @@ func (o *ops) PatchSessionRecords(ctx context.Context, f store.Fence, p store.Re
 
 		for _, b := range p.BgTasksStarted {
 			if _, err := tx.exec(ctx, `INSERT INTO session_bgtasks (session_id, task_id, tool_use_id, kind, description,
-				epoch, started_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+				epoch, started_at) VALUES (?,?,?,?,?,?,?)
+				ON CONFLICT (session_id, task_id) DO UPDATE SET epoch = excluded.epoch
+				WHERE session_bgtasks.epoch < excluded.epoch`,
 				sid, b.TaskID, nstr(b.ToolUseID), b.Kind, nstr(b.Description), f.Epoch, now); err != nil {
 				return err
 			}

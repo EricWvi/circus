@@ -14,6 +14,8 @@ type localWorker struct {
 	id, machine string
 	// connectedAt is the last connection (0: never connected).
 	connectedAt int64
+	installed   bool
+	provider    bool // the provider offering testModel
 	deleted     bool
 	revoked     bool
 	other       bool // a worker of another user
@@ -40,10 +42,18 @@ func (h *harness) addWorker(t *testing.T, w localWorker) {
 	if err := h.st.CreateCredential(ctx, store.Credential{ID: "cred-" + w.id, Kind: store.KindWorker, PrincipalID: w.id, TokenHash: []byte("hash-" + w.id), CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
+	boot := "boot-" + w.id
+	if w.installed {
+		h.reportAgents(t, w.id, claudeStatus(store.AgentInstalled, "2.0", "2.0"))
+		boot = "boot"
+	}
 	if w.connectedAt != 0 {
-		if _, err := h.st.SetConnected(ctx, store.KindWorker, w.id, "boot-"+w.id, w.connectedAt); err != nil {
+		if _, err := h.st.SetConnected(ctx, store.KindWorker, w.id, boot, w.connectedAt); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if w.provider {
+		h.leaseProvider(t, w.id)
 	}
 	if w.revoked {
 		if _, err := h.st.RevokeCredentials(ctx, store.KindWorker, w.id, now); err != nil {
@@ -57,36 +67,48 @@ func (h *harness) addWorker(t *testing.T, w localWorker) {
 	}
 }
 
-// TestCreateSessionLocalMode: CreateSession makes a session local exactly
-// when its worker shares the device's machine; without a requested worker
-// it picks the user's live worker on that machine.
+// TestCreateSessionLocalMode covers explicit pins and model-aware placement
+// on the device's machine.
 func TestCreateSessionLocalMode(t *testing.T) {
 	// The device d1 is on machine m-d1.
 	const here, elsewhere = "m-d1", "m-far"
 	for _, tc := range []struct {
-		name    string
-		workers []localWorker
-		pin     string
-		local   bool // the client sets config.local
-		field   string
-		code    connect.Code
-		wantPin string
-		want    bool
+		name          string
+		workers       []localWorker
+		pin           string
+		model         string
+		otherProvider string // worker using a provider without testModel
+		local         bool   // the client sets config.local
+		field         string
+		code          connect.Code
+		wantPin       string
+		want          bool
 	}{
 		{name: "no worker"},
-		{name: "worker on the same machine", workers: []localWorker{{id: "w1", machine: here}}, wantPin: "w1", want: true},
+		{name: "same machine without a provider", workers: []localWorker{{id: "w1", machine: here, installed: true}}},
+		{name: "same machine without the model", workers: []localWorker{{id: "w1", machine: here, installed: true, provider: true}}, model: "other-model"},
+		{name: "same machine with the model", workers: []localWorker{{id: "w1", machine: here, installed: true, provider: true}}, wantPin: "w1", want: true},
+		{name: "same machine without an installed agent", workers: []localWorker{{id: "w1", machine: here, provider: true}}},
 		{name: "worker on another machine", workers: []localWorker{{id: "w1", machine: elsewhere}}},
 		{name: "deleted worker", workers: []localWorker{{id: "w1", machine: here, deleted: true}}},
-		{name: "revoked worker", workers: []localWorker{{id: "w1", machine: here, revoked: true}}},
+		{name: "revoked worker", workers: []localWorker{{id: "w1", machine: here, installed: true, provider: true, revoked: true}}},
 		{name: "worker of another user", workers: []localWorker{{id: "w1", machine: here, other: true}}},
 		{name: "several candidates", workers: []localWorker{
 			{id: "w-never", machine: here},
-			{id: "w-old", machine: here, connectedAt: 100},
-			{id: "w-b", machine: here, connectedAt: 200},
-			{id: "w-a", machine: here, connectedAt: 200},
+			{id: "w-old", machine: here, connectedAt: 100, installed: true, provider: true},
+			{id: "w-b", machine: here, connectedAt: 200, installed: true, provider: true},
+			{id: "w-a", machine: here, connectedAt: 200, installed: true, provider: true},
 			{id: "w-far", machine: elsewhere, connectedAt: 300},
 			{id: "w-gone", machine: here, connectedAt: 300, deleted: true},
 		}, wantPin: "w-a", want: true},
+		{name: "only the older worker offers the model", workers: []localWorker{
+			{id: "w-old", machine: here, connectedAt: 100, installed: true, provider: true},
+			{id: "w-new", machine: here, connectedAt: 200, installed: true},
+		}, otherProvider: "w-new", wantPin: "w-old", want: true},
+		{name: "only the older worker runs the agent", workers: []localWorker{
+			{id: "w-old", machine: here, connectedAt: 100, installed: true, provider: true},
+			{id: "w-new", machine: here, connectedAt: 200, provider: true},
+		}, wantPin: "w-old", want: true},
 		{name: "explicit pin on the machine", workers: []localWorker{{id: "w1", machine: here}, {id: "w2", machine: here, connectedAt: 500}},
 			pin: "w1", wantPin: "w1", want: true},
 		{name: "explicit pin off the machine", workers: []localWorker{{id: "w1", machine: here}, {id: "w2", machine: elsewhere}},
@@ -102,8 +124,12 @@ func TestCreateSessionLocalMode(t *testing.T) {
 			for _, w := range tc.workers {
 				h.addWorker(t, w)
 			}
+			if tc.otherProvider != "" {
+				provider := super.mustProvider(t, fakeProvider("Different model"))
+				super.mustChoose(t, tc.otherProvider, provider.GetProviderId())
+			}
 			p := super.mustCreate(t, "Project", loc("box", "/work"))
-			req := &circusv1.CreateSessionRequest{ProjectId: p.ProjectId, ClientRequestId: "key", Config: &circusv1.SessionConfig{Local: tc.local}}
+			req := &circusv1.CreateSessionRequest{ProjectId: p.ProjectId, ClientRequestId: "key", Config: &circusv1.SessionConfig{Local: tc.local, Model: tc.model}}
 			if tc.pin != "" {
 				req.PinnedWorkerId = new(tc.pin)
 			}
@@ -141,7 +167,7 @@ func TestCreateSessionLocalRepeat(t *testing.T) {
 
 	// A worker appears on the machine: the repeat still returns the
 	// remote session; a new request gets a local one.
-	h.addWorker(t, localWorker{id: "w1", machine: "m-d1"})
+	h.addWorker(t, localWorker{id: "w1", machine: "m-d1", installed: true, provider: true})
 	again, err := super.createSession(t, remote)
 	if err != nil || !proto.Equal(again, first) {
 		t.Fatalf("repeat after a worker appeared = %v, %v, want %v", again, err, first)

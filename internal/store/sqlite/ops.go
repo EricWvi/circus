@@ -296,15 +296,19 @@ func (o *ops) ListIdentities(ctx context.Context, kind store.PrincipalKind, user
 	return collect(rows, func(s scanner) (store.Identity, error) { return scanIdentity(s, kind) })
 }
 
-func (o *ops) MachineWorker(ctx context.Context, userID, machineID string) (store.Identity, error) {
+func (o *ops) ListMachineWorkers(ctx context.Context, userID, machineID string) ([]store.Identity, error) {
 	if userID == "" || machineID == "" {
-		return store.Identity{}, invalid("MachineWorker needs a user id and a machine id")
+		return nil, invalid("ListMachineWorkers needs a user id and a machine id")
 	}
-	return scanIdentity(o.q.QueryRow(ctx, `SELECT `+selectIdentityCols(store.KindWorker)+` FROM workers w
+	rows, err := o.q.QueryContext(ctx, `SELECT `+selectIdentityCols(store.KindWorker)+` FROM workers w
 		WHERE user_id = ? AND machine_id = ? AND deleted_at IS NULL
 			AND EXISTS (SELECT 1 FROM credentials c WHERE c.principal_kind = 'worker'
 				AND c.principal_id = w.id AND c.revoked_at IS NULL)
-		ORDER BY COALESCE(last_connected_at, 0) DESC, id LIMIT 1`, userID, machineID), store.KindWorker)
+		ORDER BY COALESCE(last_connected_at, 0) DESC, id`, userID, machineID)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return collect(rows, func(s scanner) (store.Identity, error) { return scanIdentity(s, store.KindWorker) })
 }
 
 func (o *ops) CountLiveIdentities(ctx context.Context, kind store.PrincipalKind, userID string) (int, error) {
@@ -596,6 +600,23 @@ func (o *ops) GetCall(ctx context.Context, callID string) (store.Call, error) {
 	return scanCall(o.q.QueryRow(ctx, `SELECT `+callCols+` FROM calls WHERE call_id = ?`, callID))
 }
 
+// Project context never enters the transcript. An interrupted call has no
+// completion to recover unless TaskStop cancelled an already recovered call
+// whose completion notice is owed.
+const outputSampleFilter = `tool = 'bash' AND tool_use_id IS NOT NULL AND tool_use_id GLOB 'circus-output-*'`
+
+const modelCallFilter = `tool <> 'project_context' AND NOT (` + outputSampleFilter + `) AND (cancel_requested_at IS NULL OR notice_owed = 1)`
+
+func (o *ops) PruneOutputCalls(ctx context.Context, before int64, limit int) (int, error) {
+	if err := store.CheckLimit(limit); err != nil {
+		return 0, err
+	}
+	return o.exec(ctx, `DELETE FROM calls WHERE call_id IN (
+		SELECT call_id FROM calls WHERE `+outputSampleFilter+` AND finished_at <= ?
+		AND state IN ('completed', 'offline', 'cancelled', 'rejected', 'lost')
+		ORDER BY finished_at, call_id LIMIT ?)`, before, limit)
+}
+
 func (o *ops) ListCalls(ctx context.Context, f store.CallFilter) ([]store.Call, error) {
 	if err := store.CheckLimit(f.Limit); err != nil {
 		return nil, err
@@ -621,7 +642,7 @@ func (o *ops) ListCalls(ctx context.Context, f store.CallFilter) ([]store.Call, 
 		where = append(where, "persisted_at IS NULL")
 	}
 	if f.Recovery {
-		where = append(where, "(persisted_at IS NULL OR notice_owed = 1)")
+		where = append(where, modelCallFilter, "(persisted_at IS NULL OR notice_owed = 1)")
 	}
 	if len(f.States) > 9 {
 		return nil, invalid("too many call states")

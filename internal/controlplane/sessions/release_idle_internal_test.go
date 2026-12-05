@@ -107,7 +107,6 @@ func TestProviderForWaiter(t *testing.T) {
 		{"another user", func(_ *Service, e *entry, _ *Conn) { e.user = "u2" }, "p", false},
 		{"pinned elsewhere", func(_ *Service, e *entry, _ *Conn) { e.pin = "w2" }, "p", false},
 		{"pinned here", func(_ *Service, e *entry, _ *Conn) { e.pin = "w1" }, "p", true},
-		{"local-only connection, session not local", func(_ *Service, _ *entry, c *Conn) { c.localOnly = true }, "p", false},
 		{"agent not installed", func(s *Service, _ *entry, _ *Conn) { s.agents["w1"] = agentView{} }, "p", false},
 		{"agent not wanted", func(s *Service, _ *entry, _ *Conn) { s.agents["w1"].agents.Agents[0].Wanted = false }, "p", false},
 	}

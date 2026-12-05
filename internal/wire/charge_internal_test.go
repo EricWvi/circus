@@ -145,6 +145,7 @@ func TestRepeatedLimitsMatchWireDoc(t *testing.T) {
 		"circus.v1.JobSnapshot.jobs":                        4096,
 		"circus.v1.ListDirectoryResult.entries":             1000,
 		"circus.v1.ToolOutput.content":                      128,
+		"circus.v1.ProjectContextResult.files":              8185,
 		"circus.v1.BashRequest.working_dirs":                256,
 		"circus.v1.CallUpdate.DeviceOffline.online_devices": 256,
 		"circus.v1.WorkerEvent.Nudge.reasons":               6,

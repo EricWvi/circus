@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { create } from "@bufbuild/protobuf";
 import { SessionEvent_Kind as Kind } from "@circus/proto/circus/v1/session_pb";
 import { PublishEventsSchema, PublishEvents_EventSchema, type PublishEvents_Event } from "@circus/proto/circus/v1/worker_link_pb";
@@ -13,7 +14,7 @@ export { Kind };
 
 /** circus_note kinds of messages the worker writes for the model (docs/wire.md). */
 export type NoteKind = "approval_retry" | "user_interrupt" | "previous_turn_interrupted" | "lost_bgtask" | "history_missing" |
-  "bgtask_stopped";
+  "bgtask_stopped" | "job_notice" | "call_notice" | "recovered_call";
 
 /** circus_note of the user's answers to a question (a KIND_ANSWER input), pushed as an ordinary user message. */
 export const QUESTION_ANSWER_NOTE = "question_answer";
@@ -86,10 +87,8 @@ export function isInterruptAnnotation(message: Record<string, unknown>): boolean
 /**
  * The view event an SDK message is forwarded as (its view in SDK_MESSAGES),
  * or undefined for messages the view does not show (system/init, system/thinking_tokens,
- * lifecycle, ...). The payload is the SDK message JSON unchanged, except
- * that the CLI's annotation of a user's interrupt is marked as the
- * user_interrupt note the fake worker publishes (not when the worker
- * interrupted the turn itself).
+ * lifecycle, ...). The view gets a compact copy of the message. User
+ * interrupts from the CLI are marked with the user_interrupt note.
  */
 export function sdkEvent(
   message: Record<string, unknown>, options: { interruptNote?: boolean } = {},
@@ -99,7 +98,68 @@ export function sdkEvent(
   if (!view) return undefined;
   const note = message.type === "user" && (options.interruptNote ?? true) && isInterruptAnnotation(message);
   const payload = note ? { ...message, isSynthetic: true, circus_note: "user_interrupt" } : message;
-  return { kind: view.kind, json: JSON.stringify(payload), ephemeral: view.ephemeral === true };
+  return { kind: view.kind, json: viewMessageJson(payload), ephemeral: view.ephemeral === true };
+}
+
+// Matches store.MaxEventPayloadBytes on the control plane.
+export const VIEW_EVENT_BYTES = 256 << 10;
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" ? value as Record<string, unknown> : undefined;
+}
+
+function deduplicateToolResult(message: Record<string, unknown>): Record<string, unknown> {
+  const blocks = record(message.message)?.content;
+  if (!Array.isArray(blocks)) return message;
+  const results = blocks.filter((block: unknown) => record(block)?.type === "tool_result");
+  if (!results.length) return message;
+  let view = message;
+  for (const field of ["tool_use_result", "toolUseResult"]) {
+    const value = message[field];
+    if (value === undefined) continue;
+    if (results.some((block) => isDeepStrictEqual(block.content, value))) {
+      if (view === message) view = { ...message };
+      delete view[field];
+    } else {
+      const metadata = record(value);
+      const file = record(metadata?.file);
+      if (metadata?.type === "image" && typeof file?.base64 === "string") {
+        const { base64: _data, ...rest } = file;
+        if (view === message) view = { ...message };
+        view[field] = { ...metadata, file: rest };
+      }
+    }
+  }
+  return view;
+}
+
+function viewMessageJson(message: Record<string, unknown>): string {
+  const view = deduplicateToolResult(message);
+  const images = new Map<object, { data: string; mediaType: string; count: number }>();
+  const json = JSON.stringify(view, (_key, value: unknown) => {
+    const image = record(value);
+    if (image?.type !== "image") return value;
+    const source = record(image.source);
+    const data = source?.type === "base64" ? source.data : image.data;
+    const mediaType = source?.type === "base64" ? source.media_type : image.mimeType;
+    if (typeof data === "string" && typeof mediaType === "string") {
+      const seen = images.get(image);
+      if (seen) seen.count++;
+      else images.set(image, { data, mediaType, count: 1 });
+    }
+    return value;
+  });
+  let size = Buffer.byteLength(json);
+  if (size <= VIEW_EVENT_BYTES || images.size === 0) return json;
+  const omitted = new Map<object, { type: string; media_type: string; bytes: number }>();
+  const largest = [...images].sort(([, a], [, b]) => b.data.length * b.count - a.data.length * a.count);
+  for (const [image, { data, mediaType, count }] of largest) {
+    const marker = { type: "circus_image_omitted", media_type: mediaType, bytes: Buffer.byteLength(data, "base64") };
+    size -= count * (Buffer.byteLength(JSON.stringify(image)) - Buffer.byteLength(JSON.stringify(marker)));
+    omitted.set(image, marker);
+    if (size <= VIEW_EVENT_BYTES) break;
+  }
+  return JSON.stringify(view, (_key, value) => omitted.get(value) ?? value);
 }
 
 export const MAX_BATCH_EVENTS = 128;

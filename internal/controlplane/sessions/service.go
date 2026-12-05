@@ -111,6 +111,9 @@ type Config struct {
 	// Online reports which of the user's devices have a live daemon link,
 	// for ListDevices. Optional: nil reports every device offline.
 	Online func(ctx context.Context, userID string) (map[string]bool, error)
+	// DeviceAttached reports a ready daemon link for scheduling remote sessions.
+	// A nil callback leaves device admission to the caller.
+	DeviceAttached func(deviceID string) bool
 	// MaxMessageBytes is the link's message limit M; zero means 64 MiB. A
 	// single transcript entry may be at most M - 64 KiB, so it fits a page
 	// reply with its envelope.
@@ -661,10 +664,6 @@ type Conn struct {
 	kick                      chan struct{}
 	send                      func(context.Context, *circusv1.WorkerEvent) error
 	closed, attached, wasOnce bool
-	// localOnly: the worker said at Attach that this connection runs only
-	// local sessions pinned to it (Attach.local_only). Until Attach it is
-	// false; nothing is offered before Attach anyway.
-	localOnly bool
 	// agentsDue: the worker's AgentsWanted is owed on this connection; the
 	// sender builds it from the worker's current agents.
 	agentsDue bool
@@ -847,7 +846,7 @@ func (c *Conn) Attach(ctx context.Context, a *circusv1.Attach, send func(context
 		stop()
 		return fmt.Errorf("%w: at most one Attach per connection", ErrAttach)
 	}
-	c.wasOnce, c.attached, c.max, c.send, c.localOnly = true, true, int(a.GetMaxSessions()), send, a.GetLocalOnly()
+	c.wasOnce, c.attached, c.max, c.send = true, true, int(a.GetMaxSessions()), send
 	// Every Attach gets the worker's wishes first.
 	c.sendAgentsWanted()
 	c.sending, c.senderDone = stop, make(chan struct{})
@@ -865,19 +864,19 @@ func (c *Conn) Attach(ctx context.Context, a *circusv1.Attach, send func(context
 		if e.user == c.userID && (len(e.workers) != 0 || e.queue == circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE) {
 			s.queueWake(id, 0)
 		}
-		if o := e.offered; o != nil && !e.offerKeepalive && o != c && o.workerID == c.workerID && o.bootID == c.bootID && c.leases+c.offers < c.max && c.runs(e.local, e.pin) {
+		if o := e.offered; o != nil && !e.offerKeepalive && o != c && o.workerID == c.workerID && o.bootID == c.bootID && c.leases+c.offers < c.max && c.runs(e.pin) {
 			s.setOffer(id, e, c, "moved")
 			c.queue(id, func(h *hint) { h.offer = true })
 		}
 	}
 	s.rescan[c.userID] = struct{}{}
 	s.signal()
-	maxSessions, localOnly := c.max, c.localOnly
+	maxSessions := c.max
 	recs := s.unlockKeep()
 	go c.run(sctx)
 	s.write(ctx, recs)
 	s.log.InfoContext(ctx, "worker attached", "worker_id", c.workerID, "boot_id", c.bootID, "conn_id", c.id, "max_sessions", maxSessions,
-		"local_only", localOnly, "sdk_version", a.GetSdkVersion(),
+		"sdk_version", a.GetSdkVersion(),
 		"auto_mode_check", a.GetAutoModeCheck().String(), "agents", reportSummary(report))
 	if s.debug(ctx) {
 		s.log.LogAttrs(ctx, slog.LevelDebug, "worker account", slog.String("worker_id", c.workerID), slog.String("conn_id", c.id),
@@ -886,13 +885,9 @@ func (c *Conn) Attach(ctx context.Context, a *circusv1.Attach, send func(context
 	return nil
 }
 
-// runs reports whether connection c may run a session that is local or
-// not and pinned to worker pin ("" for none): a pinned session runs only on
-// its worker, and a local-only connection runs only local sessions; s.mu
-// held. Local and the pin never change, so the answer for a session never
-// does either.
-func (c *Conn) runs(local bool, pin string) bool {
-	return (pin == "" || pin == c.workerID) && (!c.localOnly || local)
+// runs reports whether the session's pin allows this worker to run it.
+func (c *Conn) runs(pin string) bool {
+	return pin == "" || pin == c.workerID
 }
 
 // queue adds a hint for session id; s.mu held. Before Attach the hint

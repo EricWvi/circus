@@ -115,30 +115,35 @@ export function runsOtherModel(
 }
 
 /**
- * The workers that could run a session in a location on `device`: the
- * worker on the device's machine alone when there is one (the session is
- * pinned to it, in local mode); otherwise every worker with the agent
- * installed and a provider chosen for it.
+ * The workers that could run a session in a location on `device`: every
+ * worker with the agent installed and a provider chosen for it, the one on
+ * the device's machine first. The control plane places the session on that
+ * worker when it offers the session's model (local mode), else on any
+ * other worker of the user (remote mode).
  */
 export function eligibleWorkers<W extends Pick<Worker, "localDevices" | "agents">>(
   workers: readonly W[],
   device: string,
   agent: AgentKind = DEFAULT_AGENT,
 ): W[] {
-  const local = localWorker([...workers], device)
-  if (local) return [local]
-  return workers.filter((w) => {
+  const eligible = workers.filter((w) => {
     const entry = agentOf(w, agent)
     return entry?.state === "installed" && entry.providerId !== ""
   })
+  const local = localWorker(eligible, device)
+  return local ? [local, ...eligible.filter((w) => w !== local)] : eligible
 }
 
 /**
  * The models a session in a location on `device` can choose: those of the
- * providers the eligible workers' agent uses, distinct, in the order of
- * the user's provider list (each provider's in its own order). A session
- * holding a lease (`leaseProviderId`) chooses only among its lease's
- * provider's: its CLI switches in place.
+ * providers the eligible workers' agent uses, distinct. The device's
+ * machine worker's come first, as its provider lists them, so a new
+ * session's default is one it runs locally; then the other workers', in
+ * the order of the user's provider list (each provider's in its own
+ * order). A session holding a lease (`leaseProviderId`) chooses only among
+ * its lease's provider's: its CLI switches in place. A session in local
+ * mode (`local`) only among its machine worker's, whatever that worker
+ * has installed: no other worker runs it.
  */
 export function availableModels(
   workers: readonly Pick<Worker, "localDevices" | "agents">[],
@@ -146,16 +151,27 @@ export function availableModels(
   device: string,
   agent: AgentKind = DEFAULT_AGENT,
   leaseProviderId = "",
+  local = false,
 ): string[] {
-  const used = new Set(
-    leaseProviderId !== ""
-      ? [leaseProviderId]
-      : eligibleWorkers(workers, device, agent).map((w) => agentOf(w, agent)?.providerId ?? ""),
-  )
+  const providerOf = (w: Pick<Worker, "agents">) => agentOf(w, agent)?.providerId ?? ""
+  let groups: Set<string>[]
+  if (leaseProviderId !== "") groups = [new Set([leaseProviderId])]
+  else if (local) {
+    const pinned = localWorker([...workers], device)
+    groups = [new Set(pinned ? [providerOf(pinned)] : [])]
+  } else {
+    const eligible = eligibleWorkers(workers, device, agent)
+    const own = eligible[0] && localWorker([eligible[0]], device)
+    groups = own
+      ? [new Set([providerOf(own)]), new Set(eligible.slice(1).map(providerOf))]
+      : [new Set(eligible.map(providerOf))]
+  }
   const models: string[] = []
-  for (const p of providers) {
-    if (!used.has(p.providerId)) continue
-    for (const m of p.models) if (!models.includes(m)) models.push(m)
+  for (const used of groups) {
+    for (const p of providers) {
+      if (!used.has(p.providerId)) continue
+      for (const m of p.models) if (!models.includes(m)) models.push(m)
+    }
   }
   return models
 }

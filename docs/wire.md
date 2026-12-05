@@ -451,6 +451,7 @@ Further size rules:
 | `LibraryTransferRequest.DeclareFiles.files` | 1000 |
 | `LibraryReply.Items.items`, `LibraryReply.Entries.entries`, `ListFolderEntriesResponse.entries` | 100, 200 and 200 respectively |
 | `ToolOutput.content` elements | 128 |
+| `ProjectContextResult.files` | 8185 (8192 nodes minus the seven nodes in a replay acknowledgment with environment and output) |
 | `BashRequest.working_dirs` elements | 256 |
 | `CallUpdate.DeviceOffline.online_devices` elements | 256 |
 | `WorkerEvent.Nudge.reasons` | 6, unpacked enums |
@@ -1236,7 +1237,7 @@ the ID lives only on the worker envelope.
 | `SubmitCall{device, call, session_epoch, tool_use_id}` | Submit a `DeviceCall` to the user's device named `device` (1-128 bytes). `call.call_id` and `call.session_id`: 1-128 bytes of `[A-Za-z0-9_-]`; `agent_id`: empty or the same grammar; exactly one tool. | A stream of `CallUpdate`s: zero or more nonterminal updates, then one terminal update (unless the link closes or the operation is unwatched first). | At its terminal update, or at Unwatch. |
 | `CallQuery{call_id}` | Read the call's current state. | Exactly one `CallUpdate` (may be nonterminal, e.g. `unknown`, or `rejected NOT_FOUND`). | At that reply (or Unwatch). |
 | `CancelCall{call_id}` | Cancel before dispatch; after dispatch record the intent (the daemon's result wins). The intent is recorded in receive order, so it cannot overtake an earlier Submit of the same call. | Exactly one `CallUpdate`: the call's state read after the intent was recorded (the call may have finished in between). `cancelled`: cancelled before dispatch. `dispatched` or `unknown`: intent recorded, the daemon's result decides. A terminal outcome (`result`, `lost`, ...): the call had already finished; `unknown` with reason `DEVICE_OFFLINE` when it finished but its result cannot be read now. `rejected NOT_FOUND`: no such call for this user; `rejected INVALID`: invalid id. | At that reply (or Unwatch). The intent stays recorded either way. |
-| `Attach` | Advertise 1..64 session capacity, SDK/account/check metadata, `local_only` and the state of every agent the worker supports (`agents`, at most 16, one per kind); at most once per connection, even after Unwatch. `local_only`: this connection runs only local-mode sessions pinned to its worker (Scheduling below). | WorkerEvent stream: first AgentsWanted (the user's wishes for the worker's agents, complete, each with the count of the user's install requests, `attempt`; sent again whenever they change; a worker retries a FAILED install only for a greater attempt), then Offer, Nudge, LeaseRevoked, ReleaseIdle and UpdateMachine (only on a connection whose Hello listed `machine_update`; see "Machine updates"), starting with every Offer still pending for this worker. Hints (every event except UpdateMachine) are level-triggered, may repeat or coalesce, and carry no authoritative state; UpdateMachine is a one-shot command, sent once and never repeated. Account is recorded only. | Unwatch or disconnect. |
+| `Attach` | Advertise 1..64 session capacity, SDK/account/check metadata and the state of every agent the worker supports (`agents`, at most 16, one per kind); at most once per connection, even after Unwatch. | WorkerEvent stream: first AgentsWanted (the user's wishes for the worker's agents, complete, each with the count of the user's install requests, `attempt`; sent again whenever they change; a worker retries a FAILED install only for a greater attempt), then Offer, Nudge, LeaseRevoked, ReleaseIdle and UpdateMachine (only on a connection whose Hello listed `machine_update`; see "Machine updates"), starting with every Offer still pending for this worker. Hints (every event except UpdateMachine) are level-triggered, may repeat or coalesce, and carry no authoritative state; UpdateMachine is a one-shot command, sent once and never repeated. Account is recorded only. | Unwatch or disconnect. |
 | `SessionRequest{session_id, epoch, op}` | One of the session operations below; Data with key `session/<session_id>`. | Exactly one SessionReply, success, Fenced or Rejected. | At that reply (or Unwatch). |
 | `LibraryRequest{session_id, epoch, op}` | A Library operation for the leased session with key `library/<session_id>`. | Exactly one LibraryReply. | At that reply or Unwatch. |
 | `ResumeLeases{leases}` | Reattach up to 64 (session_id, epoch) leases on the same worker boot before expiry, rebinding each to this connection. | One SessionReply.resumed, one outcome per requested lease, with retained epoch (and `read_only` or `deleting`) on success or current epoch when fenced. | At that reply (or Unwatch). |
@@ -1270,7 +1271,7 @@ Semantics:
   identity; `session_epoch` is not, because every submission passes the
   lease check on its own (session contract below).
 - **Per-session call caps:** a session has at most 16 non-terminal calls and
-  at most 1024 calls not yet persisted. A submission beyond either gets
+  at most 1024 model calls not yet persisted. A submission beyond either gets
   `rejected OVERLOADED`: terminal for this submission, nothing is recorded,
   and the same `call_id` may be submitted again later.
 - **Per-connection operation cap: 64** (`workerlink.maxOperations`). Every
@@ -1528,7 +1529,7 @@ The **fence** is (session, epoch, worker, boot, connection): an unexpired
 lease at that epoch, held by this connection's worker and boot, and bound to
 this connection. The check and any mutation MUST occur atomically. A
 mismatch returns `Fenced{epoch}` with the current epoch and no mutation.
-A SubmitCall MUST carry a nonzero `session_epoch` and the model's opaque
+A session SubmitCall MUST carry a nonzero `session_epoch` and an opaque
 `tool_use_id` (1-128 UTF-8 bytes), and passes the same fence for
 `call.session_id`. Otherwise `rejected SESSION_FENCED` is terminal: this
 submission was neither recorded nor executed (a call recorded by an earlier
@@ -1539,6 +1540,12 @@ are terminal and unrecorded. A
 neither field (the call CLI's) is not a session call: it is routed as
 before, unless `call.session_id` names an existing session, which gives
 `SESSION_FENCED`.
+
+`project_context` uses the same session admission as `read`. The worker
+supplies an opaque correlation ID as `tool_use_id`. The call needs no approval
+and produces no session-view event or model-visible output blocks. It counts
+toward the active call limit and is excluded from model recovery and the
+unpersisted call limit.
 
 **Connection binding.** A lease is bound to the connection that acquired or
 last resumed it. ResumeLeases and an idempotent AcquireLease rebind it to the
@@ -1688,25 +1695,8 @@ worker's newest boot) that is not full (leases plus Offers below
 `max_sessions`) and has the fewest leases and Offers; with none it stays
 queued until a connection attaches or frees capacity. A pinned session,
 local or not, waits while its worker has no such connection; it is never
-offered to another worker. A connection attached with `local_only` is
-offered only local sessions pinned to its worker (`SessionConfig.local`,
-below); every other session goes to the worker's other connections or
-waits. The same rules hold for every way to a lease: AcquireLease (with an
-Offer, or for a lease this boot already holds, fresh or reattaching) and
-ResumeLeases on a `local_only` connection refuse a session that is not
-local (`NOT_OFFERED`, or a resume outcome not ok with the current epoch;
-the lease stays bound where it was), and an Offer moved at Attach from
-another connection of the same boot moves only to a connection that may
-run the session. The store refuses a lease of a pinned session to any
-other worker. `local_only` takes effect at Attach: session operations a
-connection sends before its Attach, ResumeLeases and AcquireLease
-included, are not filtered by it (such a connection can still resume or
-reattach a lease its boot holds of a session that is not local). A
-local-only worker therefore sends Attach first on every connection, as
-the reconnect order above requires. It treats every resume outcome that
-is not ok as a lost lease, whatever the epoch it carries: a refused
-non-local session reports the worker's own epoch while the lease stays
-bound to the connection that held it. An Offer stays
+offered to another worker. Every worker can run local and remote sessions.
+The store refuses a lease of a pinned session to any other worker. An Offer stays
 reserved for its connection for 30 seconds; then the fallback scan (every 30
 seconds) offers it again, possibly elsewhere. An AcquireLease refused for any
 reason withdraws an Offer the session no longer needs.
@@ -2067,7 +2057,7 @@ persisted, lists the call in `Persisted.late_call_ids`, which clears the
 mark.
 
 Caps of the stored state: 256 cwds, 4096 file records (the oldest evicted),
-1024 job notices, 1024 calls not yet persisted plus 16 with a notice owed,
+1024 job notices, 1024 model calls not yet persisted plus 16 with a notice owed,
 64 live CLI background tasks, 32 grants. Full call results remain available
 through CallQuery; SessionState never embeds their output.
 
@@ -2475,7 +2465,7 @@ Recovery lists every item not yet acknowledged, whichever epoch produced it.
 It is never computed relative to `epoch - 1`, so a reattachment, or an
 acquisition after an intermediate epoch that did nothing, returns the same
 items.
-- `calls`: every call not yet persisted and every call with `notice_owed`
+- `calls`: every model call not yet persisted and every model call with `notice_owed`
   (at most 1040), with `returned`, `outcome`, `rejected_code` and
   `exit_code`. For a call not returned, query it and inject its full
   terminal result (or a running-task notice); for a returned call inject
@@ -2621,14 +2611,15 @@ plane decides it. model and permission_mode may be supplied.
 
 Local mode is decided once the location's device is resolved. With a
 pinned_worker_id, the session is local exactly when that worker's machine
-is the device's machine. Without one, if the caller has a live worker
-(not deleted, with an unrevoked credential) on the device's machine, the
-session is local and pinned to it; with several, the one connected most
-recently (a worker never connected counts as oldest; ties go to the
-smallest id). Otherwise the session is neither local nor pinned. Local
-mode and the pin are stored with the session and never change; responses
-with config (GetSession, CreateSession and the writes) return
-config.local, and pinned_worker_id is the pin, derived or requested.
+is the device's machine. Without one, the control plane checks the caller's
+live workers with an unrevoked credential on the device's machine, in order
+of most recent connection (a worker that never connected counts as oldest,
+and ties go to the smallest id). The session is local and pinned to the first
+worker whose agent is wanted and installed at its target version and whose
+provider offers the model. Without a match, the session is remote and unpinned.
+Local mode and the pin are stored with the session and never change. Responses
+with config (GetSession, CreateSession and the writes) return config.local,
+and pinned_worker_id is the pin, derived or requested.
 
 Authorization: a session belongs to the Web user who owns its project.
 Every call resolves the session (for ResolveApproval, the approval's

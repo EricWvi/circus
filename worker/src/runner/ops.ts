@@ -42,8 +42,8 @@ export type ReplyOf<C extends SessionOp["case"]> = ReplyValues[(typeof expected)
 /** The lease is gone: Fenced on the current connection. */
 export class FencedError extends Error {
   override name = "FencedError";
-  constructor(readonly epoch: bigint) {
-    super(`session lease fenced (current epoch ${epoch})`);
+  constructor(readonly epoch?: bigint) {
+    super(epoch === undefined ? "session lease fenced" : `session lease fenced (current epoch ${epoch})`);
   }
 }
 

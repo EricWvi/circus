@@ -514,14 +514,16 @@ describe("the model of a new session", () => {
 
   beforeEach(() => window.localStorage.clear())
 
-  it("offers the models of the location's own worker, starting with the first, and sends the one chosen with its effort", async () => {
+  it("offers the models of the location's own worker first, then the other workers', starting with the first, and sends the one chosen with its effort", async () => {
     const creates: CreateReq[] = []
     const state = onMbp()
     const before = new Set(state.sessions.map((s) => s.sessionId))
     await renderProject("circus", state, recording(creates))
     expect(trigger().textContent).toBe("Fable 5.2")
     await open()
-    expect(models()).toEqual(["fable", "opus", "sonnet", "haiku"])
+    // eric-mbp's Anthropic, then what the other workers' providers add
+    // (the team proxy's, on devbox), for a session in remote mode.
+    expect(models()).toEqual(["fable", "opus", "sonnet", "haiku", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
     // Aliases read as what the subscription's CLI resolved them to, the model id under the name.
     expect(document.querySelector('[data-model="opus"]')!.textContent).toBe("Opus 5.5claude-opus-5-5")
     expect(document.querySelector('[data-model="opus"] [title]')!.getAttribute("title")).toBe("claude-opus-5-5")
@@ -550,7 +552,8 @@ describe("the model of a new session", () => {
     await renderProject("circus", onMbp())
     expect(trigger().textContent).toBe("Opus 5.5 · Max")
     cleanup()
-    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ model: "proxy-sonnet-medium", effort: "low" }))
+    // Offered by no worker's provider.
+    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ model: "claude-retired-1", effort: "low" }))
     await renderProject("circus", onMbp())
     expect(trigger().textContent).toBe("Fable 5.2 · Low")
     cleanup()
@@ -569,11 +572,22 @@ describe("the model of a new session", () => {
     expect(models()).toEqual(["fable", "opus", "sonnet", "haiku", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
   })
 
+  it("offers the other workers' models where the location's own worker has no provider", async () => {
+    // toolbox starts on eric-win, whose worker has no provider: the session runs in remote mode.
+    const state = seedState()
+    state.projects.find((p) => p.projectId === "toolbox")!.lastUsedLocation = 0
+    await renderProject("toolbox", state)
+    expect(trigger().textContent).toBe("Fable 5.2")
+    await open()
+    expect(models()).toEqual(["fable", "opus", "sonnet", "haiku", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
+  })
+
   it("says there is no model where no worker can run a session with a provider, and can't start one", async () => {
-    // toolbox starts on eric-win, whose worker has no provider.
+    // toolbox starts on eric-win; no worker has a provider chosen.
     const creates: CreateReq[] = []
     const state = seedState()
     state.projects.find((p) => p.projectId === "toolbox")!.lastUsedLocation = 0
+    for (const w of state.workers) for (const a of w.agents) a.providerId = ""
     await renderProject("toolbox", state, recording(creates))
     expect(trigger().textContent).toBe("No model")
     await open()
@@ -636,12 +650,12 @@ describe("the model of a new session", () => {
     expect(screen.getByRole("alert").textContent).toBe("That model is no longer offered. Choose another.")
     await advance(1_000)
     await open()
-    expect(models()).toEqual(["fable", "opus", "claude-sonnet-x", "haiku"])
+    expect(models()).toEqual(["fable", "opus", "claude-sonnet-x", "haiku", "proxy-fable-max", "proxy-sonnet-medium", "proxy-haiku-small"])
     expect(trigger().textContent).toBe("Fable")
   })
 
   it("stores the model it fell back to when only the effort is chosen", async () => {
-    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ model: "proxy-sonnet-medium", effort: "" }))
+    window.localStorage.setItem("circus.modelSelection", JSON.stringify({ model: "claude-retired-1", effort: "" }))
     await renderProject("circus", onMbp())
     expect(trigger().textContent).toBe("Fable 5.2")
     await pick('[data-effort="max"]')

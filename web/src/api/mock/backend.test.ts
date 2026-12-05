@@ -797,19 +797,23 @@ describe("model providers", () => {
     const state = asOwner(seedState())
     const legacy = state.providers.find((p) => p.providerId === "provider-legacy")!
     legacy.maxSessions = 1
-    // A worker on palace-builder's machine, which its sessions are pinned to.
-    state.workers.push({
+    // A worker on palace-builder's machine, which offers the session's
+    // model when it is created, so the session runs there (local mode);
+    // then its agent changes.
+    const local = {
       ...state.workers[0],
       workerId: "worker-palace-builder",
       name: "palace-builder",
       machineKey: seedMachine("palace-builder"),
-      agents: [mockAgent(Date.now(), agent)],
-    })
+      agents: [mockAgent(Date.now(), { providerId: "provider-anthropic" })],
+    }
+    state.workers.push(local)
     const { client } = backend(state)
     // Another session holds the legacy provider's one lease.
     Object.assign(state.sessions.find((s) => s.sessionId === "web-vite")!, { leased: true, leaseProviderId: "provider-legacy" })
     const session = await client.sessions.createSession({ projectId: "palace", locationIndex: 0, clientRequestId: "k", model: "sonnet" })
     expect(session.device).toBe("palace-builder")
+    local.agents = [mockAgent(Date.now(), agent)]
     state.sessions.find((s) => s.sessionId === session.sessionId)!.model = model
     await client.sessions.sendMessage({ sessionId: session.sessionId, clientMsgId: "m1", text: "hi" })
     await vi.waitFor(async () =>
@@ -817,12 +821,30 @@ describe("model providers", () => {
     )
   })
 
-  it("queue a session whose pinned worker has no provider", async () => {
+  it("run a session in remote mode when its machine's worker doesn't offer its model", async () => {
     const state = asOwner(seedState())
     const { client } = backend(state)
+    // eric-win's worker has no provider: another worker whose provider offers opus takes it.
     state.workers.find((w) => w.workerId === "worker-eric-win")!.online = true
     const session = await client.sessions.createSession({ projectId: "toolbox", locationIndex: 0, clientRequestId: "k", model: "opus" })
     expect(session.device).toBe("eric-win")
+    expect(state.sessions.find((s) => s.sessionId === session.sessionId)?.local).toBeUndefined()
+    await client.sessions.sendMessage({ sessionId: session.sessionId, clientMsgId: "m1", text: "hi" })
+    await vi.waitFor(async () => expect((await client.sessions.getSession({ sessionId: session.sessionId })).state).toBe("running"))
+    const s = state.sessions.find((x) => x.sessionId === session.sessionId)!
+    expect(s.leased).toBe(true)
+    expect(s.leaseProviderId).toBeTruthy()
+  })
+
+  it("keep a session in local mode on its machine's worker, which offered its model, whatever that worker offers later", async () => {
+    const state = asOwner(seedState())
+    const { client } = backend(state)
+    const win = state.workers.find((w) => w.workerId === "worker-eric-win")!
+    win.online = true
+    win.agents = [mockAgent(Date.now(), { providerId: "provider-anthropic" })]
+    const session = await client.sessions.createSession({ projectId: "toolbox", locationIndex: 0, clientRequestId: "k", model: "opus" })
+    expect(state.sessions.find((s) => s.sessionId === session.sessionId)?.local).toBe(true)
+    win.agents = [mockAgent(Date.now(), { providerId: "" })]
     await client.sessions.sendMessage({ sessionId: session.sessionId, clientMsgId: "m1", text: "hi" })
     await vi.waitFor(async () =>
       expect((await client.sessions.getSession({ sessionId: session.sessionId })).queueReason).toBe("no_provider"),

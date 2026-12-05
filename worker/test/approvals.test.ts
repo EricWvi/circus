@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { PUBLISH_WAIT_MS, PublishedToolUses, approvalReason, approvalSubject, canonicalJson } from "../src/runner/approvals.js";
 
+import { nativeDeviceTool } from "../src/runner/device.js";
+
 const sha = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 const key = (tool: string, input: unknown) => approvalSubject(tool, input, "/work/project")?.matchKey;
 
@@ -126,4 +128,16 @@ describe("published tool uses", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(await waiting).toBe("published");
   });
+});
+
+test.each([
+  ["Bash", "bash", { command: "pwd", description: "Print the directory" }],
+  ["Read", "read", { file_path: "a.txt" }],
+  ["Write", "write", { file_path: "a.txt", content: "new" }],
+  ["Edit", "edit", { file_path: "a.txt", old_string: "a", new_string: "b" }],
+  ["TaskStop", "task_stop", { task_id: "job-123" }],
+])("uses the same grant subject for %s and its device alias", (native, alias, input) => {
+  const subject = approvalSubject(native, input, "/device/working");
+  expect(subject?.tool).toBe(native);
+  expect(approvalSubject(nativeDeviceTool(`mcp__device__${alias}`), input, "/device/working")).toEqual(subject);
 });

@@ -257,7 +257,7 @@ func TestWebMachineOwnership(t *testing.T) {
 		}
 		return res.Msg
 	}
-	enroll(admin, daemonRole, circusv1.Role_ROLE_DAEMON, "desk", "linux")
+	adminDevice := enroll(admin, daemonRole, circusv1.Role_ROLE_DAEMON, "desk", "linux")
 	enroll(admin, daemonRole, circusv1.Role_ROLE_DAEMON, "admin-only", "linux")
 	bobDevice := enroll(bob, daemonRole, circusv1.Role_ROLE_DAEMON, "desk", "windows")
 	enroll(bob, daemonRole, circusv1.Role_ROLE_DAEMON, "bob-only", "windows")
@@ -279,6 +279,9 @@ func TestWebMachineOwnership(t *testing.T) {
 				t.Fatalf("device = %v, want %s (%s)", d, tc.names[i], tc.os)
 			}
 		}
+	}
+	for _, device := range []*circusv1.EnrollResponse{adminDevice, bobDevice} {
+		h.attachTestDaemon(t, ctx, device.GetPrincipalId(), device.GetLongTermToken())
 	}
 
 	// Use explicit locations so this test exercises owner-based scheduling
@@ -410,7 +413,7 @@ func TestWebMachineOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	fence := store.Fence{SessionID: adminSessionID, Epoch: lease.Lease.Epoch, WorkerID: adminWorker.GetPrincipalId(), BootID: "boot", ConnID: "conn", Now: now}
-	if err := h.st.AdmitSessionCall(ctx, fence, "next", 1); err != nil {
+	if err := h.st.AdmitSessionCall(ctx, fence, "next", 1, false); err != nil {
 		t.Fatalf("foreign rows blocked admission: %v", err)
 	}
 	if _, err := adminAPI.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: adminSessionID})); err != nil {

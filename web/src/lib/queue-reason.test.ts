@@ -97,6 +97,19 @@ describe("queue reasons", () => {
     }
   })
 
+  it("shows the offline device reason from the live stream in both languages", async () => {
+    const t = applyEvents(emptyTranscript, [queueEvent(1, "device_offline")])
+    const reason = currentQueueReason("unspecified", 0, t.queue)
+    expect(reason).toBe("device_offline")
+    expect(queueReasonText(reason)).toBe("Device offline")
+    await i18n.changeLanguage("zh-CN")
+    try {
+      expect(queueReasonText(reason)).toBe("设备离线")
+    } finally {
+      await i18n.changeLanguage("en")
+    }
+  })
+
   it("send the user where the reason can be fixed", () => {
     expect(queueReasonFix("no_provider")).toBe("devices")
     expect(queueReasonFix("agent_not_installed")).toBe("devices")

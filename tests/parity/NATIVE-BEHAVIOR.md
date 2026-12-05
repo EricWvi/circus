@@ -642,9 +642,9 @@ Shell cwd was reset to {{CWD}}
 ```
 
 **Inferred:** the permitted working-directory boundary controls cwd persistence.
-Failure and multiple-working-directory boundaries are described by the tool
-but not exercised in this list. The listed cases test cwd, not persistence of
-shell variables, functions or aliases between commands.
+After `cd sub`, a failing `false` command returns `Exit code 1` and the next
+`pwd` still returns `{{CWD}}/sub`. The cases exercise a single working-directory
+boundary.
 
 ### Large output
 
@@ -2267,8 +2267,11 @@ These differences were found and are not matched yet; each has a minimal probe.
 
 ### Intended deviations
 
-- The daemon has no image or PDF reader, so it refuses `png`, `jpg`, `jpeg`,
-  `gif`, `webp` and `pdf` as binary instead of rendering them.
+- Read forwards the original bytes of PNG, JPEG, GIF and WebP images. Claude
+  Code handles image decoding, resizing and re-encoding after delivery. The
+  daemon checks the native 128 MiB limit before inspecting the signature. It
+  caps valid images at the lower of 20 MiB and the link's message limit minus
+  64 KiB for the envelope. It refuses PDF as binary.
 - The interactive snapshot collector keeps the user's interactive `~/.bashrc`
   branches (see Profile sourcing). Login files run with an empty `PS1`, as in
   native's noninteractive collector, so every section gated on a non-empty

@@ -51,7 +51,7 @@ describe("the Connect session client", () => {
     const client = sessions({
       getSession: () => ({
         ...protoSession,
-        config: { defaultDevice: "box", cwds: [{ device: "other", cwd: "/o" }, { device: "box", cwd: "/src" }] },
+        config: { defaultDevice: "box", cwds: [{ device: "other", cwd: "/o" }, { device: "box", cwd: "/src" }], local: true },
         leaseProviderId: "prov-1",
         archivedAtUnixMs: 7_000n,
         unread: true,
@@ -75,6 +75,7 @@ describe("the Connect session client", () => {
       agent: "claude_code",
       model: "",
       effort: "",
+      local: true,
       queueReason: "unspecified",
       workerDisconnectedAtUnixMs: 0,
       leaseProviderId: "prov-1",
@@ -249,6 +250,7 @@ describe("the Connect session client", () => {
           { ...queued, sessionId: "s4", queueReason: QueueReason.AGENT_NOT_INSTALLED },
           { ...queued, sessionId: "s5", queueReason: QueueReason.NO_PROVIDER },
           { ...queued, sessionId: "s6", queueReason: QueueReason.MODEL_UNAVAILABLE },
+          { ...queued, sessionId: "s7", queueReason: QueueReason.DEVICE_OFFLINE },
         ],
         nextPageToken: "",
       }),
@@ -261,6 +263,7 @@ describe("the Connect session client", () => {
       "agent_not_installed",
       "no_provider",
       "model_unavailable",
+      "device_offline",
     ])
   })
 

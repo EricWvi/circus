@@ -1,0 +1,482 @@
+import { once } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { join, resolve } from "node:path";
+import type { AddressInfo } from "node:net";
+import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
+import { create } from "@bufbuild/protobuf";
+import { JobEvent_State } from "@circus/proto/circus/v1/device_pb";
+import { SessionEvent_Kind, TurnOrigin } from "@circus/proto/circus/v1/session_pb";
+import { CallUpdateSchema, GetSessionState_Section, SessionReply_Inputs_Input_Kind as InputKind, PatchSessionState_CwdSchema, SessionState_GrantSchema, ReportTurn_Phase,
+  SessionState_JobSchema, WorkerEvent_Nudge_Reason as Reason, type SubmitCall } from "@circus/proto/circus/v1/worker_link_pb";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { expect, test, vi } from "vitest";
+import { platformKey } from "../../src/agents/install.js";
+import { SessionPool } from "../../src/pool.js";
+import { CliProcesses } from "../../src/process.js";
+import { approvalSubject } from "../../src/runner/approvals.js";
+import { deviceAliases } from "../../src/runner/device.js";
+import { remotePresetTools } from "../../src/runner/remote-launch.js";
+import nativeTools from "../../src/runner/native-device-tools.json" with { type: "json" };
+import { attach, hello, serve } from "../peer.js";
+import { FakeLink, reply } from "./fake-link.js";
+import { captureLogger, Harness, waitFor } from "./harness.js";
+import { fixture } from "./replay.js";
+import { contextReply, withDeviceContext } from "./remote-fixtures.js";
+
+const worktreeTmp = resolve(import.meta.dirname, "../../../.tmp");
+const executable = resolve(import.meta.dirname, `../../../node_modules/@anthropic-ai/claude-agent-sdk-${platformKey()}/claude`);
+function scratch() {
+  mkdirSync(worktreeTmp, { recursive: true });
+  return mkdtempSync(join(worktreeTmp, "remote-test-"));
+}
+
+async function connectDevice(options: Options) {
+  const connection = options.mcpServers!.device;
+  if (!("instance" in connection)) throw new Error("device MCP server is not in process");
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "1" });
+  await connection.instance.connect(serverTransport);
+  await client.connect(clientTransport);
+  return client;
+}
+
+function recordFileCalls(calls: SubmitCall[]) {
+  return async (submit: SubmitCall) => {
+    calls.push(submit);
+    const callId = submit.call!.callId;
+    return create(CallUpdateSchema, { callId, update: { case: "result", value: { callId, output: {
+      content: [{ block: { case: "text", value: "Device output" } }],
+    } } } });
+  };
+}
+
+test.each([true, false])("launches local=%s with the expected permissions, cwd, and tool options", async (local) => {
+  const root = scratch();
+  const tools = vi.fn(async () => ["TaskStop", "Agent"]);
+  const h = new Harness([fixture("text").steps], {
+    lease: ({ config, state }) => {
+      config!.local = local;
+      if (!local) config!.cwds[0].cwd = "/only-present-on-device";
+      else {
+        const cwd = join(config!.cwds[0].cwd, "restored");
+        mkdirSync(cwd);
+        state!.cwds.push(create(PatchSessionState_CwdSchema, { device: config!.defaultDevice, cwd }));
+      }
+    },
+    deps: { remote: { root, tools, link: withDeviceContext({ deviceCall: async () => { throw new Error("unexpected call"); } }) } },
+  });
+  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "Remote options" });
+  await h.start();
+  try {
+    await waitFor(() => h.query !== undefined, "query options");
+    const options = h.query.options;
+    const cwd = options.cwd!;
+    if (local) {
+      expect(tools).not.toHaveBeenCalled();
+      expect(cwd).toBe(join(h.cwd, "restored"));
+      expect(options.settingSources).toEqual(["user", "project", "local"]);
+      expect(Object.keys(options.mcpServers!)).toEqual(["circus"]);
+      expect(options.tools).toBeUndefined();
+      expect(options.toolAliases).toBeUndefined();
+      expect(options.strictMcpConfig).toBeUndefined();
+    } else {
+      expect(tools).toHaveBeenCalledOnce();
+      expect(cwd.startsWith(join(root, "remote-"))).toBe(true);
+      expect(readdirSync(cwd)).toEqual([]);
+      expect(options).toMatchObject({
+        settingSources: [], tools: ["TaskStop", "Agent"], toolAliases: deviceAliases, strictMcpConfig: true,
+        env: {
+          CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+          CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: "0",
+        },
+      });
+      expect(Object.keys(options.mcpServers!)).toEqual(["circus", "device"]);
+    }
+    expect(options.systemPrompt).toMatchObject({ type: "preset", append: expect.stringContaining("Library") });
+  } finally {
+    h.runner.shutdown();
+    await h.done;
+    expect(readdirSync(root)).toEqual([]);
+    rmSync(root, { recursive: true, force: true });
+    rmSync(h.cwd, { recursive: true, force: true });
+  }
+});
+
+test("approves a remote file tool under its native name and resolves relative paths on the calling agent's cwd", async () => {
+  const root = scratch();
+  const cwd = "/project/current";
+  const first = { file_path: "draft.txt", content: "one" };
+  const second = { ...first, content: "two" };
+  const subject = approvalSubject("Write", first, cwd)!;
+  const read = { file_path: "inside.txt" };
+  const readSubject = approvalSubject("Read", read, cwd)!;
+  const readGrant = { tool: readSubject.tool, matchKey: readSubject.matchKey, device: "box", expiresAtUnixMs: BigInt(Date.now() + 60_000) };
+  const calls: SubmitCall[] = [];
+  const h = new Harness([fixture("text").steps], {
+    lease: ({ config, state }) => {
+      config!.local = false;
+      config!.permissionMode = "default";
+      config!.cwds[0].cwd = "/project";
+      state!.grants.push(create(SessionState_GrantSchema, readGrant));
+      state!.cwds.push(
+        create(PatchSessionState_CwdSchema, { device: "box", cwd }),
+        create(PatchSessionState_CwdSchema, { device: "box", agentId: "subagent", cwd: "/old/subagent" }),
+      );
+    },
+    deps: { remote: { root, tools: async () => ["TaskStop"], link: withDeviceContext({ deviceCall: recordFileCalls(calls) }) } },
+  });
+  h.link.grants.push(readGrant);
+  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "Remote approvals" });
+  await h.start();
+  let client: Client | undefined;
+  try {
+    await waitFor(() => h.query !== undefined, "remote permission callback");
+    client = await connectDevice(h.query.options);
+    const canUse = h.query.options.canUseTool!;
+    const signal = new AbortController().signal;
+    const call = { agentID: "subagent", signal, requestId: "request-1", toolUseID: "toolu_approval" };
+    expect(await canUse(deviceAliases.Write, first, call)).toMatchObject({ behavior: "deny" });
+    expect(h.link.approvals).toMatchObject([{ ...subject, device: "box", agentId: "subagent", toolUseId: "toolu_approval" }]);
+
+    const grant = { tool: subject.tool, matchKey: subject.matchKey, device: "box", expiresAtUnixMs: BigInt(Date.now() + 15_000) };
+    h.link.grants.push(grant);
+    h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.APPROVAL, text: "Approved the write." });
+    // The approval input refreshes the lease's grant cache.
+    h.runner.nudge([Reason.APPROVAL], 0n);
+    await waitFor(() => h.link.calls.some(({ op }) => op.case === "getState" &&
+      op.value.sections.includes(GetSessionState_Section.GRANTS)), "grant refresh");
+    const preToolUse = h.query.options.hooks!.PreToolUse![0].hooks[0];
+    expect(await preToolUse({
+      hook_event_name: "PreToolUse", session_id: h.link.claudeSessionId, transcript_path: "", cwd: h.query.options.cwd!,
+      agent_type: "Explore", agent_id: "subagent", tool_name: deviceAliases.Write, tool_input: second, tool_use_id: "toolu_denied",
+    }, "toolu_denied", { signal })).toEqual({});
+    expect(h.link.ops("consumeGrant")).toEqual([]);
+    expect(await canUse(deviceAliases.Write, second, { ...call, toolUseID: "toolu_retry" })).toMatchObject({ behavior: "allow" });
+    expect(h.link.consumed.get("toolu_retry")).toBe(`Write\nbox\n${subject.matchKey}`);
+    await client.callTool({ name: "write", arguments: second, _meta: { "claudecode/toolUseId": "toolu_retry" } });
+    expect(await preToolUse({
+      hook_event_name: "PreToolUse", session_id: h.link.claudeSessionId, transcript_path: "", cwd: h.query.options.cwd!,
+      tool_name: deviceAliases.Read, tool_input: read, tool_use_id: "toolu_granted_read",
+    }, "toolu_granted_read", { signal })).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "allow", permissionDecisionReason: "The user approved this call once." },
+    });
+    expect(h.link.consumed.get("toolu_granted_read")).toBe(`Read\nbox\n${readSubject.matchKey}`);
+    await client.callTool({ name: "read", arguments: read, _meta: { "claudecode/toolUseId": "toolu_granted_read" } });
+    expect(calls.map(({ call }) => call?.tool)).toMatchObject([
+      { case: "write", value: { allowedRoot: "" } }, { case: "read", value: { allowedRoot: "" } },
+    ]);
+  } finally {
+    await client?.close();
+    h.runner.shutdown();
+    await h.done;
+    rmSync(root, { recursive: true, force: true });
+    rmSync(h.cwd, { recursive: true, force: true });
+  }
+});
+
+test.each(["default", "acceptEdits", "auto", "dontAsk", "bypassPermissions"])("remote %s scopes lexical file permissions to the start folder", async (mode) => {
+  const root = scratch();
+  const calls: SubmitCall[] = [];
+  const h = new Harness([fixture("text").steps], {
+    lease: ({ config, state }) => {
+      config!.local = false;
+      config!.permissionMode = mode;
+      config!.cwds[0].cwd = "/project";
+      state!.cwds.push(create(PatchSessionState_CwdSchema, { device: "box", cwd: "/project/sub" }));
+    },
+    deps: { remote: { root, tools: async () => ["TaskStop"], link: withDeviceContext({ deviceCall: recordFileCalls(calls) }) } },
+  });
+  h.link.addInput({ inputId: crypto.randomUUID(), kind: InputKind.USER, text: "Remote permissions" });
+  await h.start();
+  let client: Client | undefined;
+  try {
+    await waitFor(() => h.query !== undefined, "remote permission callback");
+    client = await connectDevice(h.query.options);
+    const signal = new AbortController().signal;
+    const hook = h.query.options.hooks!.PreToolUse![0].hooks[0];
+    const canUse = h.query.options.canUseTool!;
+    const cases = [
+      [deviceAliases.Read, { file_path: "../read.txt" }, ["default", "acceptEdits", "auto"].includes(mode)],
+      [deviceAliases.Read, { file_path: "/project-sibling/read.txt" }, false],
+      [deviceAliases.Read, { file_path: "../../escape.txt" }, false],
+      [deviceAliases.Write, { file_path: "write.txt", content: "data" }, mode === "acceptEdits"],
+      [deviceAliases.Edit, { file_path: "../edit.txt", old_string: "old", new_string: "new" }, mode === "acceptEdits"],
+      [deviceAliases.Edit, { file_path: "../../edit.txt", old_string: "old", new_string: "new" }, false],
+      [deviceAliases.Bash, { command: "pwd" }, false],
+    ] as const;
+    for (const [tool, input, allowed] of cases) {
+      const id = crypto.randomUUID();
+      const name = tool.slice("mcp__device__".length);
+      const hookResult = await hook({
+        hook_event_name: "PreToolUse", session_id: h.link.claudeSessionId, transcript_path: "", cwd: h.query.options.cwd!,
+        tool_use_id: id, tool_name: tool, tool_input: input,
+      }, id, { signal });
+      if (allowed) expect(hookResult).toMatchObject({ hookSpecificOutput: { permissionDecision: "allow" } });
+      else expect(hookResult).toEqual({});
+      if (allowed || (mode === "bypassPermissions" && name !== "bash")) {
+        await client.callTool({ name, arguments: input, _meta: { "claudecode/toolUseId": id } });
+        expect(calls.at(-1)?.call?.tool).toMatchObject({ case: name, value: { allowedRoot: allowed ? "/project" : "" } });
+      }
+      if (mode === "bypassPermissions") continue;
+      const callbackId = crypto.randomUUID();
+      const result = await canUse(tool, input, { signal, toolUseID: callbackId, requestId: callbackId, agentID: "subagent" });
+      expect(result?.behavior).toBe(allowed ? "allow" : "deny");
+      if (allowed) {
+        await client.callTool({ name, arguments: input, _meta: { "claudecode/toolUseId": callbackId } });
+        expect(calls.at(-1)?.call?.tool).toMatchObject({ case: name, value: { allowedRoot: "/project" } });
+      }
+    }
+    expect(h.link.approvals).toHaveLength(mode === "bypassPermissions" ? 0 : cases.filter(([, , allowed]) => !allowed).length);
+  } finally {
+    await client?.close();
+    h.runner.shutdown();
+    await h.done;
+    rmSync(root, { recursive: true, force: true });
+    rmSync(h.cwd, { recursive: true, force: true });
+  }
+});
+
+interface ModelRequest {
+  model: string;
+  tools?: Array<{ name: string; description?: string; input_schema: unknown }>;
+  messages?: Array<{ role: string; content: unknown }>;
+}
+
+function fakeModel(requests: ModelRequest[], agentRequests: ModelRequest[]) {
+  let seq = 0;
+  let toolsIssued = 0;
+  let agentToolsIssued = 0;
+  return createServer(async (req, res) => {
+    if (req.method !== "POST" || req.url?.split("?")[0] !== "/v1/messages") {
+      req.resume();
+      res.writeHead(404).end();
+      return;
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as ModelRequest;
+    const firstUser = JSON.stringify(body.messages?.find(({ role }) => role === "user")?.content ?? "");
+    const main = body.tools?.some(({ name }) => name === deviceAliases.Bash) &&
+      firstUser.includes("Remote device integration");
+    const agent = !main && firstUser.includes("Explore the read-only device");
+    if (main) requests.push(body);
+    if (agent) agentRequests.push(body);
+    const mainSteps = [
+      [{ id: "toolu_device_bash", name: "Bash", input: { command: "cd lib", description: "Enter lib" } }],
+      [{ id: "toolu_device_read", name: "mcp__device__read", input: { file_path: "hello.txt", limit: 5 } }],
+      [{ id: "toolu_device_agent", name: "Agent", input: {
+        description: "Explore device", subagent_type: "Explore", prompt: "Explore the read-only device.", run_in_background: false,
+      } }],
+      [{ id: "toolu_device_job", name: "Bash", input: { command: "echo job", description: "Print job output", run_in_background: true } }],
+    ];
+    const agentSteps = [[
+      { id: "toolu_agent_write", name: "Write", input: { file_path: "do-not-write", content: "deny" } },
+      { id: "toolu_agent_bash", name: "mcp__device__bash", input: { command: "pwd", description: "Report the directory" } },
+    ]];
+    const invocations = (main ? mainSteps[toolsIssued++] : agent ? agentSteps[agentToolsIssued++] : undefined) ?? [];
+
+    res.writeHead(200, { "content-type": "text/event-stream", "request-id": "req-remote-" + ++seq });
+    const event = (type: string, fields = {}) => res.write("event: " + type + "\ndata: " + JSON.stringify({ type, ...fields }) + "\n\n");
+    event("message_start", { message: {
+      id: "msg-remote-" + seq, type: "message", role: "assistant", model: body.model,
+      content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 2, output_tokens: 1 },
+    } });
+    for (const [index, invocation] of invocations.entries()) {
+      event("content_block_start", { index, content_block: { type: "tool_use", id: invocation.id, name: invocation.name, input: {} } });
+      event("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(invocation.input) } });
+      event("content_block_stop", { index });
+    }
+    if (!invocations.length) {
+      event("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
+      event("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Ready." } });
+      event("content_block_stop", { index: 0 });
+    }
+    event("message_delta", { delta: { stop_reason: invocations.length ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 2 } });
+    event("message_stop");
+    res.end();
+  });
+}
+
+test.skipIf(!existsSync(executable))("remote lease runs the real SDK against a peer with device tools", async () => {
+  const root = scratch();
+  const home = join(root, "home");
+  mkdirSync(home);
+  const server = await serve();
+  const messages: ModelRequest[] = [];
+  const agentMessages: ModelRequest[] = [];
+  const model = fakeModel(messages, agentMessages);
+  model.listen(0, "127.0.0.1");
+  await once(model, "listening");
+  const env = {
+    HOME: home, PATH: process.env.PATH, TMPDIR: root, CLAUDE_CONFIG_DIR: join(home, ".claude"),
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+  };
+  const options: Options[] = [];
+  const sdk = vi.fn<typeof query>((args) => {
+    options.push(args.options!);
+    return query(args);
+  });
+  const log = captureLogger();
+  const processes = new CliProcesses(root, undefined, log);
+  const preset = remotePresetTools(sdk, processes, root, env);
+  const link = server.link(log);
+  const session = new FakeLink("/project-on-the-device");
+  const { config, state } = session.lease;
+  config!.local = false;
+  config!.model = "claude-haiku-5-5";
+  config!.permissionMode = "default";
+  for (const command of ["cd lib", "pwd", "echo job"]) {
+    const grant = {
+      ...approvalSubject("Bash", { command }, "/project-on-the-device")!, device: "box", expiresAtUnixMs: BigInt(Date.now() + 60_000),
+    };
+    session.grants.push(grant);
+    state!.grants.push(create(SessionState_GrantSchema, grant));
+  }
+  state!.cwds.push(create(PatchSessionState_CwdSchema, {
+    device: "box", cwd: "/project-on-the-device/restored",
+  }));
+  const inputId = crypto.randomUUID();
+  session.addInput({ inputId, kind: InputKind.USER, text: "Remote device integration" });
+  session.launchEnv = () => reply({ case: "launchEnv", value: {
+    providerId: "local-model", env: [
+      { name: "ANTHROPIC_API_KEY", value: "test" },
+      { name: "ANTHROPIC_BASE_URL", value: `http://127.0.0.1:${(model.address() as AddressInfo).port}` },
+    ],
+  } });
+  const pool = new SessionPool({
+    link, processes, log, maxSessions: 1,
+    runner: { query: sdk, env, remote: { link, root, tools: preset }, agentExecutable: () => executable },
+  });
+  const poolDone = pool.run();
+  link.start();
+  const peer = await server.peers.take();
+  await hello(peer);
+  peer.welcome();
+  const attached = await attach(peer);
+  peer.resume(await peer.receive(), []);
+  const calls: SubmitCall[] = [];
+  const job = create(SessionState_JobSchema, {
+    key: { deviceId: "device", bootId: "boot", jobId: "123456789abc" }, device: "box", toolUseId: "toolu_device_job",
+    description: "Print job output", outputPath: "/device/jobs/job.output", state: JobEvent_State.RUNNING,
+  });
+  session.interceptors.push(({ op }) => {
+    if (op.case === "getState" && op.value.sections.includes(GetSessionState_Section.JOBS)) {
+      return reply({ case: "state", value: { state: { jobs: [job] } } });
+    }
+  });
+  const serving = (async () => {
+    for (;;) {
+      const request = await peer.receive();
+      const { payload, requestId } = request;
+      if (payload.case === "session") {
+        const { sessionId, epoch, op } = payload.value;
+        if (op.case === undefined) throw new Error("missing session operation");
+        peer.send({ case: "sessionReply", value: await session.session(sessionId, epoch, op) }, requestId);
+        if (op.case === "releaseLease") return;
+      } else if (payload.case === "submitCall") {
+        calls.push(payload.value);
+        const callId = payload.value.call!.callId;
+        if (payload.value.call!.tool.case === "projectContext") {
+          peer.send({ case: "callUpdate", value: contextReply(payload.value, [{
+            scope: 2, path: "/project-on-the-device/CLAUDE.md", content: "Use the device instructions.",
+          }]) }, requestId);
+          continue;
+        }
+        if (payload.value.toolUseId === job.toolUseId) {
+          job.callId = callId;
+          peer.send({ case: "callUpdate", value: { callId, update: { case: "result", value: {
+            callId, output: { content: [{ block: { case: "text", value: "Command running in background with ID: 123456789abc." } }] },
+            detail: { case: "bash", value: { jobId: job.key!.jobId, outputPath: job.outputPath } },
+          } } } }, requestId);
+          continue;
+        }
+        if (payload.value.toolUseId.startsWith("circus-output-")) {
+          const jobOutput = Buffer.from("job\n\n[exited with code 0]\n");
+          peer.send({ case: "callUpdate", value: { callId, update: { case: "result", value: {
+            callId, output: { content: [{ block: { case: "text", value: `${jobOutput.length}\n${jobOutput.toString("base64")}` } }] },
+          } } } }, requestId);
+          continue;
+        }
+        const output = payload.value.call!.tool.case === "bash"
+          ? { content: [{ block: { case: "text" as const, value: "Shell output from the device" } }] }
+          : { content: [{ block: { case: "text" as const, value: "Read output from the device" } }] };
+        peer.send({ case: "callUpdate", value: { callId, update: { case: "dispatched", value: {} } } }, requestId);
+        peer.send({ case: "callUpdate", value: { callId, update: { case: "result", value: {
+          callId, output, detail: payload.value.call!.tool.case === "bash"
+            ? { case: "bash", value: { cwd: payload.value.call!.agentId ? "/project-on-the-device/restored/lib/other" : "/project-on-the-device/restored/lib" } }
+            : { case: "read", value: { sha256: "e".repeat(64) } },
+        } } } }, requestId);
+      }
+    }
+  })();
+  void serving.catch(() => {});
+  try {
+    peer.send({ case: "workerEvent", value: { event: { case: "offer", value: { sessionId: session.sessionId } } } }, attached.requestId);
+    await Promise.race([serving, waitFor(() => session.reports.some((report) => report.phase === ReportTurn_Phase.ENDED), "remote SDK turn", 7000)]);
+    const context = calls.shift()!;
+    expect(context).toMatchObject({
+      device: "box", toolUseId: `circus-context-${session.epoch}`, sessionEpoch: session.epoch,
+      call: { tool: { case: "projectContext", value: { cwd: "/project-on-the-device" } } },
+    });
+    expect(calls.map(({ device, toolUseId, sessionEpoch, call }) => ({ device, toolUseId, sessionEpoch, tool: call?.tool }))).toMatchObject([
+      { device: "box", toolUseId: "toolu_device_bash", sessionEpoch: session.epoch, tool: { case: "bash", value: {
+        cwd: "/project-on-the-device/restored", workingDirs: ["/project-on-the-device"], command: "cd lib",
+      } } },
+      { device: "box", toolUseId: "toolu_device_read", sessionEpoch: session.epoch, tool: { case: "read", value: {
+        cwd: "/project-on-the-device/restored/lib", path: "hello.txt", limit: 5,
+      } } },
+      { device: "box", toolUseId: "toolu_agent_bash", sessionEpoch: session.epoch, tool: { case: "bash", value: {
+        cwd: "/project-on-the-device/restored/lib", command: "pwd",
+      } } },
+      { device: "box", toolUseId: "toolu_device_job", sessionEpoch: session.epoch, tool: { case: "bash", value: {
+        cwd: "/project-on-the-device/restored/lib", command: "echo job", runInBackground: true,
+      } } },
+    ]);
+    expect(calls[2].call?.agentId).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(session.ops("patchState").flatMap(({ cwds }) => cwds)).toMatchObject([
+      { agentId: "", device: "box", cwd: "/project-on-the-device/restored/lib" },
+    ]);
+    expect(agentMessages).toHaveLength(2);
+    expect(JSON.stringify(agentMessages[0])).toContain("SubagentStart hook additional context: # Device");
+    expect(JSON.stringify(agentMessages[0])).toContain("Use the device instructions.");
+    expect(JSON.stringify(agentMessages[1].messages)).toContain("This agent is read-only");
+    expect(session.reports.find((r) => r.phase === ReportTurn_Phase.ENDED)?.persisted?.callIds).toEqual(calls.map(({ call }) => call!.callId));
+    expect(messages).toHaveLength(5);
+    expect(session.approvals).toEqual([]);
+    for (const native of nativeTools) {
+      const tool = messages[0].tools?.find(({ name }) => name === deviceAliases[native.name]);
+      // Claude Code normalizes ellipses in an MCP description before it sends
+      // the model request. The MCP listing itself must match the native text.
+      expect(tool?.description, native.name).toBe(native.description.replaceAll("…", "..."));
+      expect(tool?.input_schema, native.name).toEqual(native.input_schema);
+    }
+    expect(JSON.stringify(messages[1].messages)).toContain("Shell output from the device");
+    expect(JSON.stringify(messages[1].messages)).toContain("# Environment update");
+    expect(JSON.stringify(messages[2].messages)).toContain("Read output from the device");
+    expect(options).toHaveLength(2);
+    expect(await preset(executable)).toEqual(options[1].tools);
+    expect(options).toHaveLength(2);
+    job.state = JobEvent_State.EXITED;
+    peer.send({ case: "workerEvent", value: { event: { case: "nudge", value: {
+      sessionId: session.sessionId, reasons: [Reason.JOB],
+    } } } }, attached.requestId);
+    await Promise.race([serving, waitFor(() => session.reports.some((report) =>
+      report.phase === ReportTurn_Phase.ENDED && report.localSeq === 2n), "real SDK notification turn")]);
+    expect(session.reports.find((r) => r.phase === ReportTurn_Phase.STARTED && r.localSeq === 2n)?.origin).toBe(TurnOrigin.NOTIFICATION);
+    expect(session.reports.find((r) => r.phase === ReportTurn_Phase.ENDED && r.localSeq === 2n)?.persisted?.jobs).toEqual([job.key]);
+    expect(session.events.find(({ kind }) => kind === SessionEvent_Kind.BGTASK_ENDED)?.payload).toMatchObject({
+      task_id: job.key!.jobId, status: "completed", circus_output: { output: "job\n\n[exited with code 0]\n" },
+    });
+    expect(JSON.stringify(messages.at(-1)?.messages)).toContain("<task-notification>");
+  } finally {
+    await pool.shutdown(7000);
+    await server.close();
+    await poolDone;
+    model.closeAllConnections();
+    await new Promise<void>((done) => model.close(() => done()));
+    expect(existsSync(options[1]?.cwd ?? "")).toBe(false);
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 15_000);

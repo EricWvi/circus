@@ -79,9 +79,9 @@ dials the machine instead (`internal/controlplane/machinedial`,
 
 The protocol lets a worker run anywhere and execute each tool on the
 session's device through the daemon link (a `SubmitCall`, below). The
-worker attaches with `local_only`: it runs only **local**
-sessions, pinned to it because it shares a machine with the session's
-device, and Claude Code runs its built-in tools directly on that machine.
+Claude Code runner currently supports **local** sessions. Those sessions
+are pinned to a worker on the device's machine, where Claude Code runs its
+built-in tools directly.
 The daemon on the same machine still prepares the workspace, moves
 Library files, keeps the ledger snapshot and serves the path picker. The
 remote path is used by `circus call`, by the scripted test worker

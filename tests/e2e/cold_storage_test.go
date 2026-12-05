@@ -55,7 +55,7 @@ type coldHarness struct {
 	loaded map[string][]string
 }
 
-func newColdHarness(t *testing.T, daemon bool) *coldHarness {
+func newColdHarness(t *testing.T) *coldHarness {
 	t.Helper()
 	c := &coldHarness{backend: s3mem.New(), loaded: make(map[string][]string)}
 	must(t, c.backend.CreateBucket(coldBucket))
@@ -93,7 +93,7 @@ func newColdHarness(t *testing.T, daemon bool) *coldHarness {
 	t.Cleanup(s3.Close)
 	creds := filepath.Join(t.TempDir(), "s3-credentials.json")
 	must(t, os.WriteFile(creds, []byte(`{"access_key_id":"test-id","secret_access_key":"test-secret"}`), 0o600))
-	c.harness = newHarnessWithConfig(t, daemon, nil, fmt.Sprintf(`cold_storage: {pack_after: 1ms, clear_after: 10s}
+	c.harness = newHarnessWithConfig(t, true, nil, fmt.Sprintf(`cold_storage: {pack_after: 1ms, clear_after: 10s}
 storage:
   backend: s3
   s3: {endpoint: %q, credentials_file: %q, bucket: %q, region: us-east-1, path_style: true}
@@ -239,7 +239,7 @@ func (c *coldHarness) restoring(s *sessionBrowser) {
 
 func TestSessionColdStorage(t *testing.T) {
 	t.Run("recheck activity, pack and restore", func(t *testing.T) {
-		c := newColdHarness(t, false)
+		c := newColdHarness(t)
 		s := c.session()
 		s.send("before packing", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 		c.idle(s)
@@ -297,7 +297,7 @@ func TestSessionColdStorage(t *testing.T) {
 	})
 
 	t.Run("clear tool results in the view and resumed transcript", func(t *testing.T) {
-		c := newColdHarness(t, true)
+		c := newColdHarness(t)
 		s := c.session()
 		w := s.watch(0)
 		s.send("/fake bash printf 'PRIVATE_%s' TOOL_OUTPUT; head -c 4096 /dev/zero | tr '\\000' x", pb.InputPriority_INPUT_PRIORITY_NORMAL)
@@ -368,7 +368,7 @@ func TestSessionColdStorage(t *testing.T) {
 	})
 
 	t.Run("bounded restore queue and large pack", func(t *testing.T) {
-		c := newColdHarness(t, false)
+		c := newColdHarness(t)
 		sessions := make([]*sessionBrowser, 5)
 		history := make([][]string, len(sessions))
 		for i := range sessions {
@@ -423,7 +423,7 @@ func TestSessionColdStorage(t *testing.T) {
 	})
 
 	t.Run("corruption and deletion", func(t *testing.T) {
-		c := newColdHarness(t, false)
+		c := newColdHarness(t)
 		s := c.session()
 		s.send("history before corruption", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 		c.idle(s)

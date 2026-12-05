@@ -20,7 +20,7 @@ and one input that retries the call. Code: `RequestApproval` in
 "Rejections and field caps", "User-side API".
 
 **Attach.** The worker-link operation that opens a worker's hint stream:
-it advertises capacity (`max_sessions`), SDK version, `local_only` and
+it advertises capacity (`max_sessions`), SDK version and
 agent states, at most once per connection. Offers, Nudges and other hints
 arrive on its stream. Wire: section 7.
 
@@ -167,8 +167,7 @@ share one stored object. Code: `internal/controlplane/webapi`
 **Local mode, local session.** A session pinned to a worker on the same
 machine as its default device; Claude Code runs its built-in tools there
 directly instead of sending device calls. The control plane decides it at
-creation (`SessionConfig.local`). The worker runs only local sessions
-(`local_only`). Wire: "Local mode".
+creation (`SessionConfig.local`). Wire: "Local mode".
 
 **Location.** A place a project's sessions run: a device and an absolute
 path, or no path for the device's default directory (the *workspace*). A

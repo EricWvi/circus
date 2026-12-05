@@ -75,6 +75,10 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 		RemoveProject: s.removeDeletingProject,
 		ColdQueued:    s.cold.WakeRestores,
 		Online:        s.onlineDevices, MaxMessageBytes: c.MaxMessageBytes, Secrets: s.secrets,
+		DeviceAttached: func(deviceID string) bool {
+			conn, ok, err := registry.Lookup(context.Background(), deviceID)
+			return err == nil && ok && conn.Ready
+		},
 		LedgerDue: func(ctx context.Context, sessionID string) {
 			if snapshots != nil {
 				snapshots.Due(ctx, sessionID)
@@ -95,12 +99,13 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 	metadata := helloMetadata{st: s.st, updates: s.updates, logger: s.logger}
 	opts := wire.Options{Clock: clk, MaxMessageBytes: c.MaxMessageBytes, HeartbeatInterval: c.HeartbeatInterval, HeartbeatTimeout: c.HeartbeatTimeout}
 	online := func(userID, deviceID string) {
+		svc.DeviceLinksChanged(userID)
 		s.workspaces.DeviceOnline(userID, deviceID)
 		if snapshots != nil {
 			snapshots.DeviceOnline(userID, deviceID)
 		}
 	}
-	g, err = gateway.New(gateway.Config{InstanceID: s.instanceID, Clock: clk, Auth: s.authn, MetadataStore: metadata, Registry: registry, Hooks: workspaceHooks{Hooks: r, online: online}, Logger: s.logger, LinkOptions: opts, SendPoolBytes: c.SendPoolBytes, ReceivePoolBytes: c.ReceivePoolBytes,
+	g, err = gateway.New(gateway.Config{InstanceID: s.instanceID, Clock: clk, Auth: s.authn, MetadataStore: metadata, Registry: registry, Hooks: daemonHooks{Hooks: r, online: online, changed: svc.DeviceLinksChanged}, Logger: s.logger, LinkOptions: opts, SendPoolBytes: c.SendPoolBytes, ReceivePoolBytes: c.ReceivePoolBytes,
 		UpdateFailed: func(ctx context.Context, deviceID string, f *circusv1.UpdateFailed) error {
 			return s.updateFailed(ctx, store.KindDevice, deviceID, f)
 		}})
@@ -232,17 +237,24 @@ func (s *Server) updateFailed(ctx context.Context, kind store.PrincipalKind, id 
 	return err
 }
 
-type workspaceHooks struct {
+type daemonHooks struct {
 	gateway.Hooks
-	online func(userID, deviceID string)
+	online  func(userID, deviceID string)
+	changed func(userID string)
 }
 
-func (h workspaceHooks) OnConnected(ctx context.Context, conn gateway.Connection) error {
+func (h daemonHooks) OnConnected(ctx context.Context, conn gateway.Connection) error {
 	if err := h.Hooks.OnConnected(ctx, conn); err != nil {
 		return err
 	}
 	h.online(conn.UserID, conn.Target.DeviceID)
 	return nil
+}
+
+func (h daemonHooks) OnDisconnected(ctx context.Context, conn gateway.Connection) error {
+	err := h.Hooks.OnDisconnected(ctx, conn)
+	h.changed(conn.UserID)
+	return err
 }
 
 type shutdownWorker interface {

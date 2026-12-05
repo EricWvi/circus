@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.330",
+    "sdk_version": "0.3.330",
+    "source": "sdk-probe/remote/fixtures/native-read/fake.png.json",
+    "token_suffix": false
+  },
+  "case": "read-image-fake",
+  "setup": {
+    "files": {
+      "fake.png": "this is plain text with a png extension\n"
+    },
+    "dirs": []
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/fake.png"
+      },
+      "result": {
+        "is_error": true,
+        "content": "File has an image extension but its content is not a valid PNG/JPEG/GIF/WebP. Detected: unrecognized bytes (hex: 74 68 69 73 20 69 73 20). This usually means a download saved an error/login page instead of the image. Use `file \"{{CWD}}/fake.png\"` to confirm, or read it as text with Bash (e.g. `head -c 500`)."
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "fake.png": "this is plain text with a png extension\n"
+  }
+}

@@ -316,7 +316,12 @@ func (p Provider) Models() []string {
 }
 
 // Offers reports whether model is one of the provider's Models.
-func (p Provider) Offers(model string) bool { return model != "" && slices.Contains(p.Models(), model) }
+func (p Provider) Offers(model string) bool { return OffersModel(p.Models(), model) }
+
+// OffersModel reports whether a provider's model list includes model.
+func OffersModel(models []string, model string) bool {
+	return model != "" && slices.Contains(models, model)
+}
 
 // ProviderOps stores providers. A provider is deleted outright, and only
 // while no worker's agent uses it and no live lease was acquired under it.

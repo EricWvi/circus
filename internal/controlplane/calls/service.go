@@ -116,7 +116,7 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 		}
 		admit = func(ctx context.Context, tx store.Ops) error {
 			f := store.Fence{SessionID: call.SessionId, Epoch: int64(a.Epoch), WorkerID: a.WorkerID, BootID: a.BootID, ConnID: a.ConnID, Now: r.config.Clock.Now().UnixMilli()}
-			err := tx.AdmitSessionCall(ctx, f, id, MaxActiveSessionCalls)
+			err := tx.AdmitSessionCall(ctx, f, id, MaxActiveSessionCalls, tool == "project_context" || store.IsOutputSample(tool, a.ToolUseID))
 			if code, ok := admissionCode(err); ok {
 				return refusal{code}
 			}
@@ -258,7 +258,8 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 	if !online && device.CurrentBootID != "" {
 		offlineAt = r.offlineSince(device)
 	}
-	waiting := online || (device.CurrentBootID != "" && now < offlineAt+r.config.GracePeriod.Milliseconds())
+	waiting := online || (tool != "project_context" && !store.IsOutputSample(tool, a.ToolUseID) &&
+		device.CurrentBootID != "" && now < offlineAt+r.config.GracePeriod.Milliseconds())
 	if waiting && (len(r.pending) >= r.config.Pending.MaxCalls || r.users[user].pendingCalls >= r.config.Pending.MaxCalls/2 || cost+scratch > r.pendingBytesAvailable(user)) {
 		return r.once(ctx, user, rejected(id, circusv1.CallUpdate_Rejected_CODE_OVERLOADED))
 	}
@@ -558,13 +559,21 @@ func (r *router) queryLocked(op *operation, user, id string) (*circusv1.CallUpda
 // unreachable answers when the daemon cannot be asked now: a completed call
 // reports the transient ErrDeviceOffline, others their durable state.
 func (r *router) unreachable(ctx context.Context, c store.Call, cause error) (*circusv1.CallUpdate, *charge, error) {
-	if c.State == store.CallCompleted {
-		return nil, nil, errors.Join(ErrDeviceOffline, cause)
+	if c.State != store.CallCompleted {
+		if current, err := r.config.Store.GetCall(ctx, c.CallID); err == nil {
+			c = current
+		}
 	}
-	if current, err := r.config.Store.GetCall(ctx, c.CallID); err == nil {
-		c = current
-	}
 	if c.State == store.CallCompleted {
+		if route, online, err := r.config.Registry.Lookup(ctx, c.DeviceID); err == nil && online &&
+			route.Target.BootID != c.DispatchedBootID {
+			return nil, nil, ErrResultUnavailable
+		}
+		device, err := r.config.Store.GetIdentity(ctx, store.KindDevice, c.DeviceID)
+		if errors.Is(err, store.ErrNotFound) ||
+			(err == nil && device.CurrentBootID != "" && device.CurrentBootID != c.DispatchedBootID) {
+			return nil, nil, ErrResultUnavailable
+		}
 		return nil, nil, errors.Join(ErrDeviceOffline, cause)
 	}
 	return r.update(ctx, c), nil, nil
@@ -589,6 +598,9 @@ func (r *router) query(op *operation, c store.Call) (*circusv1.CallUpdate, *char
 		return nil, nil, err
 	}
 	if !online || route.Target.BootID != c.DispatchedBootID {
+		if online && c.State == store.CallCompleted {
+			return nil, nil, ErrResultUnavailable
+		}
 		return r.unreachable(op.ctx, c, nil)
 	}
 	if r.subscriptionFull(c.UserID) {

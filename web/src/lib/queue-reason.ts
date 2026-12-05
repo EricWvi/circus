@@ -9,6 +9,7 @@ const REASONS: ReadonlySet<QueueReason> = new Set<QueueReason>([
   "provider_full",
   "provider_secrets_unreadable",
   "worker_offline",
+  "device_offline",
   "agent_not_installed",
   "no_provider",
   "model_unavailable",
@@ -64,6 +65,7 @@ export function queueReasonText(reason: QueueReason, model?: string): string {
     case "provider_full":
     case "provider_secrets_unreadable":
     case "worker_offline":
+    case "device_offline":
     case "agent_not_installed":
     case "no_provider":
     case "storage_full":

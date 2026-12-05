@@ -46,18 +46,59 @@ const providers = [
 ]
 
 describe("the models a session can choose", () => {
-  it("are those of the worker on the location's machine alone, whatever it has installed", () => {
+  it("are those of the worker on the location's machine first, then the other workers', for remote mode", () => {
     const workers = [
-      worker("devbox", "proxy", { localDevices: ["devbox"], agents: [agent({ providerId: "proxy", state: "not_installed" })] }),
       worker("cloud", "anthropic"),
+      worker("devbox", "proxy", { localDevices: ["devbox"] }),
+      worker("old", "legacy"),
     ]
-    expect(eligibleWorkers(workers, "devbox").map((w) => w.workerId)).toEqual(["w-devbox"])
-    expect(availableModels(workers, providers, "devbox")).toEqual(["proxy-fable", "opus", "proxy-sonnet", "proxy-haiku"])
+    expect(eligibleWorkers(workers, "devbox").map((w) => w.workerId)).toEqual(["w-devbox", "w-cloud", "w-old"])
+    // The proxy's own order first (the default is its first), then the
+    // rest in the providers' order, each model once.
+    expect(availableModels(workers, providers, "devbox")).toEqual([
+      "proxy-fable",
+      "opus",
+      "proxy-sonnet",
+      "proxy-haiku",
+      "fable",
+      "sonnet",
+      "haiku",
+      "legacy-opus",
+    ])
   })
 
-  it("are none when the location's own worker has no provider, even if others do", () => {
-    const workers = [worker("win", "", { localDevices: ["win"] }), worker("cloud", "anthropic")]
-    expect(availableModels(workers, providers, "win")).toEqual([])
+  it("are the other workers' when the location's own worker has no provider or lacks the agent", () => {
+    const others = [worker("cloud", "anthropic")]
+    expect(availableModels([worker("win", "", { localDevices: ["win"] }), ...others], providers, "win")).toEqual([
+      "fable",
+      "opus",
+      "sonnet",
+      "haiku",
+    ])
+    const notInstalled = worker("devbox", "proxy", {
+      localDevices: ["devbox"],
+      agents: [agent({ providerId: "proxy", state: "not_installed" })],
+    })
+    expect(eligibleWorkers([notInstalled, ...others], "devbox").map((w) => w.workerId)).toEqual(["w-cloud"])
+    expect(availableModels([notInstalled, ...others], providers, "devbox")).toEqual(["fable", "opus", "sonnet", "haiku"])
+  })
+
+  it("are only those of the machine's worker for a session in local mode, whatever it has installed", () => {
+    const local = worker("devbox", "proxy", { localDevices: ["devbox"], agents: [agent({ providerId: "proxy", state: "outdated" })] })
+    const workers = [worker("cloud", "anthropic"), local]
+    expect(availableModels(workers, providers, "devbox", "claude_code", "", true)).toEqual([
+      "proxy-fable",
+      "opus",
+      "proxy-sonnet",
+      "proxy-haiku",
+    ])
+    // Its worker lost its provider (or left): nothing to choose.
+    expect(availableModels([worker("cloud", "anthropic"), worker("devbox", "", { localDevices: ["devbox"] })], providers, "devbox", "claude_code", "", true)).toEqual([])
+    expect(availableModels([worker("cloud", "anthropic")], providers, "devbox", "claude_code", "", true)).toEqual([])
+  })
+
+  it("are none when no worker has the agent installed and a provider", () => {
+    expect(availableModels([worker("win", "", { localDevices: ["win"] }), worker("other", "")], providers, "win")).toEqual([])
   })
 
   it("are those of every worker with the agent installed and a provider, distinct, in the providers' order", () => {

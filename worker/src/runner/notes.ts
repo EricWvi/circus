@@ -30,6 +30,20 @@ export const lostTaskSummary = (taskId: string) =>
 
 export const systemReminder = (text: string) => `<system-reminder>\n${text}\n</system-reminder>`;
 
+export function taskNotification(taskId: string, toolUseId: string, status: string | undefined, summary: string,
+  { outputFile, result }: { outputFile?: string; result?: string } = {}): string {
+  return [
+    "<task-notification>",
+    `<task-id>${taskId}</task-id>`,
+    ...(toolUseId ? [`<tool-use-id>${toolUseId}</tool-use-id>`] : []),
+    ...(outputFile ? [`<output-file>${outputFile}</output-file>`] : []),
+    ...(status ? [`<status>${status}</status>`] : []),
+    `<summary>${summary}</summary>`,
+    ...(result ? [`<result>${result}</result>`] : []),
+    "</task-notification>",
+  ].join("\n");
+}
+
 /** A background task that ended while idle, whose notice the closed CLI never delivered. */
 export function undeliveredTaskText(taskId: string, toolUseId: string, status: string, summary: string): string {
   return [

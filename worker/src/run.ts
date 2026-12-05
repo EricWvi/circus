@@ -11,6 +11,7 @@ import { CREDENTIAL_GONE, removeRevoked, SERVICE_FLAG, type RunningCredential } 
 import { clearStop, recordStop, stopReason } from "./stop.js";
 import { createLogger } from "./log.js";
 import { SessionPool } from "./pool.js";
+import { remotePresetTools } from "./runner/remote-launch.js";
 import { Keepalives, sweepKeepalives } from "./runner/keepalive.js";
 import { CliProcesses, ensureStateDirectory, findExecGuard, spawnKeepalive, stateDirectory } from "./process.js";
 import { helloFeatures, Updater } from "./update.js";
@@ -69,13 +70,13 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
     bootId: bootID(), clientVersion: version, log,
     features,
     // The account and auto-mode fields are not reported.
-    attach: { maxSessions: config.maxSessions, sdkVersion: sdkVersion(), localOnly: true, agents: () => agents.forAttach() },
+    attach: { maxSessions: config.maxSessions, sdkVersion: sdkVersion(), agents: () => agents.forAttach() },
   };
   const link = new WorkerLink(config.credential ? linkOptions : { ...config, ...linkOptions });
   const pool = new SessionPool({
     link, maxSessions: config.maxSessions, log, processes,
     runner: {
-      query, libraryLink: link, idleMs: config.idleMs, agentExecutable: (kind) => agents.executable(kind),
+      query, libraryLink: link, remote: { link, root: dir, tools: remotePresetTools(query, processes, dir) }, idleMs: config.idleMs, agentExecutable: (kind) => agents.executable(kind),
       keepalives: new Keepalives(dir, query, (attemptDir, options, resume) => {
         if (!guard) throw new Error("keepalive requires circus internal exec-guard");
         return spawnKeepalive(attemptDir, options, resume, guard, log);

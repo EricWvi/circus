@@ -889,6 +889,7 @@ export const zhCN = {
       provider_full: "能运行此会话的工作节点所用提供方的会话数都已达上限，其中有会话结束后此会话才会开始。",
       provider_secrets_unreadable: "无法读取将运行此会话的提供方的密钥或令牌以及变量值，请重新输入。",
       worker_offline: "运行此会话的工作节点不在线。",
+      device_offline: "设备离线",
       agent_not_installed: "能运行此会话的在线工作节点都没有安装 Claude Code。",
       no_provider: "能运行此会话的在线工作节点都没有为 Claude Code 选提供方。",
       model_unavailable: "工作节点的提供方都不提供 {{model}}。",
@@ -1197,6 +1198,9 @@ export const zhCN = {
       cutOff: "工具结束前被中断，可能已部分执行。",
       toldClaude: "已告知 Claude：调用已被停止",
       noResult: "这一轮结束时没有收到这次调用的结果。",
+      workingDirectory: "工作目录已切换到 {{path}}",
+      image: "图片",
+      imageOmitted: "图片过大，无法预览",
       group_one: "执行了 {{count}} 次工具调用",
       group_other: "执行了 {{count}} 次工具调用",
       single: {

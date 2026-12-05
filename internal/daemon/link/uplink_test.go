@@ -3,6 +3,8 @@ package link_test
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -16,6 +18,87 @@ import (
 	"github.com/EricWvi/circus/internal/wire/wiretest"
 	"google.golang.org/protobuf/proto"
 )
+
+func TestDefaultReadUsesWelcomeLimitAndProjectContextDispatches(t *testing.T) {
+	base, err := filepath.Abs(filepath.Join("..", "..", "..", ".tmp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp(base, "daemon-link-context-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Setenv("HOME", dir)
+	if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("project instructions"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "image.png")
+	const payloadLimit = (1 << 20) - (64 << 10) // The harness Welcome offers 1 MiB.
+	if err := os.WriteFile(path, []byte("\x89PNG\r\n\x1a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := start(t, func(o *daemonlink.Options) {
+		o.Tools = nil // Exercise the production registry.
+		o.Wire.MaxMessageBytes = 4 << 20
+	}, nil)
+	l, _, hello := h.handshake(t)
+	run := func(dc *circusv1.DeviceCall) *circusv1.DeviceResult {
+		t.Helper()
+		dispatch(t, l, hello.BootId, dc)
+		for {
+			m := receive(t, l)
+			if a := m.GetCallAck(); a.GetCallId() == dc.CallId && a.GetRejection() != nil {
+				t.Fatalf("dispatch rejected: %v", a)
+			}
+			if r := m.GetResult(); r.GetCallId() == dc.CallId {
+				return r
+			}
+		}
+	}
+
+	for _, test := range []struct {
+		id   string
+		size int64
+	}{
+		{"at-limit", payloadLimit},
+		{"above-limit", payloadLimit + 1},
+	} {
+		if err := os.Truncate(path, test.size); err != nil {
+			t.Fatal(err)
+		}
+		dc := call(test.id)
+		dc.GetRead().Path = path
+		r := run(dc)
+		if r.GetFault() != nil || len(r.GetOutput().GetContent()) != 1 {
+			t.Fatalf("invalid Read result: %v", r.GetFault())
+		}
+		block := r.Output.Content[0]
+		if test.size == payloadLimit {
+			if r.Output.IsError || len(block.GetImage().GetData()) != payloadLimit {
+				t.Fatal("the image at the payload limit was not delivered")
+			}
+		} else if !r.Output.IsError || !strings.Contains(block.GetText(), "the limit is 960KB") {
+			t.Fatalf("expected the negotiated-limit error: %v", r)
+		}
+	}
+	r := run(&circusv1.DeviceCall{
+		CallId: "context", SessionId: "session",
+		Tool: &circusv1.DeviceCall_ProjectContext{ProjectContext: &circusv1.ProjectContextRequest{Cwd: dir}},
+	})
+	files := r.GetProjectContext().GetFiles()
+	if r.GetFault() != nil || r.GetOutput().GetIsError() || len(r.GetOutput().GetContent()) != 0 ||
+		len(files) != 1 || files[0].GetScope() != circusv1.ProjectContextResult_ContextFile_SCOPE_PROJECT || files[0].GetContent() != "project instructions" {
+		t.Fatalf("unexpected project_context result: %v", r)
+	}
+}
 
 // A result no idle link can accept becomes a fixed-fault placeholder in every
 // uplink view, so neither delivery nor a later resync disconnects in a loop.

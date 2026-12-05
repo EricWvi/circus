@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import {
-  closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeSync, type Stats,
+  closeSync, constants, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeSync, type Stats,
 } from "node:fs";
 import { lstat, open, opendir } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
@@ -584,15 +585,20 @@ export class CliProcesses implements CliProcessesPort {
 
   /** Kills leftovers of the recorded CLIs of workers no longer running (on worker start). */
   cleanupAll(): void {
+    let otherWorker = false;
     for (const [name, record] of this.#records()) {
       const { worker } = record;
       const mine = worker.pid === this.#self.pid && worker.start === this.#self.start;
       // Without start times (no /proc) a live pid counts as that worker running.
       const alive = worker.start === "" ? pidAlive(worker.pid)
         : record.boot === this.#boot && readStat(worker.pid)?.start === worker.start;
-      if (mine || alive) continue; // Another live worker's CLI, or one of ours.
+      if (mine || alive) {
+        otherWorker ||= !mine;
+        continue;
+      }
       this.#cleanupFile(join(this.dir, name), record);
     }
+    sweepCliDirectories(this.dir, otherWorker);
   }
 
   /** One record per CLI: a restarted query's CLI does not replace its predecessor's. */
@@ -733,6 +739,33 @@ function processStart(pid: number): string {
     return execFileSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], { encoding: "utf8" }).trim();
   } catch {
     return "";
+  }
+}
+
+function workerBirth(pid: number): string {
+  const start = processStart(pid);
+  return start ? createHash("sha256").update(bootId()).update("\0").update(start).digest("hex").slice(0, 16) : "unknown";
+}
+
+/** Ownership is in the directory name so the CLI's working directory stays empty. */
+export function makeCliDirectory(root: string, kind: "remote" | "preset"): string {
+  return mkdtempSync(join(root, `${kind}-${process.pid}-${workerBirth(process.pid)}-`));
+}
+
+function sweepCliDirectories(root: string, otherWorker: boolean): void {
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const owner = /^(?:remote|preset)-(\d+)-([a-f0-9]{16}|unknown)-[a-zA-Z0-9]{6}$/.exec(entry.name);
+    if (owner) {
+      const pid = Number(owner[1]);
+      const birth = workerBirth(pid);
+      if (pidAlive(pid) && (owner[2] === "unknown" || birth === "unknown" || owner[2] === birth)) continue;
+    } else if (otherWorker || !/^(?:remote|preset)-[a-zA-Z0-9]{6}$/.test(entry.name)) {
+      // Earlier directories had no owner in their names. Leave them alone
+      // while another worker in this state directory still has a live CLI.
+      continue;
+    }
+    rmSync(join(root, entry.name), { recursive: true, force: true });
   }
 }
 

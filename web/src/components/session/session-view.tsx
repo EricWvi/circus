@@ -131,7 +131,7 @@ export function SessionView({
   const resolveApproval = useResolveApproval()
   const retryWorkspace = useRetryWorkspace()
   // While the session holds a lease, only what its provider offers: its CLI switches in place.
-  const available = useAvailableModels(session.device, session.agent, session.leaseProviderId)
+  const available = useAvailableModels(session.device, session.agent, session.leaseProviderId, session.local)
   const models = available.models
   const [modelOpen, setModelOpen] = useState(false)
   const queryClient = useQueryClient()

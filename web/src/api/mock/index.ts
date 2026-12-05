@@ -11,6 +11,7 @@ import {
   addAgentsDemo,
   addArchivedDemo,
   addCacheDemo,
+  addRemoteDemo,
   addListenDemo,
   addManySessionsDemo,
   addQueueDemo,
@@ -104,6 +105,7 @@ export function startMockBackend(): MockBackend {
   if (modes.has("archived")) addArchivedDemo(state, now())
   if (modes.has("unread")) addUnreadDemo(state, now())
   if (modes.has("cache")) addCacheDemo(state, now())
+  if (modes.has("remote")) addRemoteDemo(state, now())
 
   if (state.setupToken !== null && !state.users.some((u) => u.role === "super")) {
     const link = new URL(`/setup?token=${encodeURIComponent(state.setupToken)}`, url.origin)

@@ -394,6 +394,11 @@ const (
 	// Reading the session (its view, GetSession, WatchSession) never
 	// restores it; pending work does.
 	QueueReason_QUEUE_REASON_RESTORING QueueReason = 11
+	// A remote-mode session (SessionConfig.local false) whose default_device
+	// has no attached daemon connection: it is not offered to any worker until
+	// the device connects again, which schedules it at once. A local session
+	// never gets it (its worker shares the device's machine).
+	QueueReason_QUEUE_REASON_DEVICE_OFFLINE QueueReason = 12
 )
 
 // Enum value maps for QueueReason.
@@ -409,6 +414,7 @@ var (
 		9:  "QUEUE_REASON_STORAGE_FULL",
 		10: "QUEUE_REASON_WORKERS_FULL",
 		11: "QUEUE_REASON_RESTORING",
+		12: "QUEUE_REASON_DEVICE_OFFLINE",
 	}
 	QueueReason_value = map[string]int32{
 		"QUEUE_REASON_UNSPECIFIED":                 0,
@@ -421,6 +427,7 @@ var (
 		"QUEUE_REASON_STORAGE_FULL":                9,
 		"QUEUE_REASON_WORKERS_FULL":                10,
 		"QUEUE_REASON_RESTORING":                   11,
+		"QUEUE_REASON_DEVICE_OFFLINE":              12,
 	}
 )
 
@@ -815,7 +822,11 @@ type SessionConfig struct {
 	// User-unique device name (at most 128 bytes) used when a tool does not
 	// name a device.
 	DefaultDevice string `protobuf:"bytes,1,opt,name=default_device,json=defaultDevice,proto3" json:"default_device,omitempty"`
-	// Initial main-thread working directories, at most 256, one per device.
+	// Initial main-thread working directories, at most 256, one per device:
+	// the session's start directories (its location's path, or the project
+	// workspace), never the current directory after a cd. In remote mode the
+	// default device's entry is the start folder (BashRequest.working_dirs[0]);
+	// the current directory comes from the session state's cwds.
 	Cwds []*SessionConfig_Cwd `protobuf:"bytes,2,rep,name=cwds,proto3" json:"cwds,omitempty"`
 	// Required at CreateSession, 1 to 256 bytes without whitespace or
 	// control characters (as Provider.ApiEndpoint's model ids): one of the
@@ -833,9 +844,14 @@ type SessionConfig struct {
 	// Local mode: the session is pinned to a worker on the same machine as
 	// default_device, and the worker runs Claude Code's built-in tools there
 	// directly, in cwds' entry for default_device, instead of calling the
-	// device. Set by the control plane when it creates the session (a worker
-	// of the session's user shares the device's machine) and never changed;
-	// CreateSession refuses it set by the client.
+	// device. Set by the control plane when it creates the session and never
+	// changed; CreateSession refuses it set by the client. It is set when a
+	// worker of the session's user shares the device's machine and offers the
+	// session's model through one of its providers at that moment; otherwise
+	// the session is remote mode: unpinned (unless the client pinned a worker),
+	// offered to any worker of the user by the usual scheduling, and its
+	// file and shell tools run on default_device through device calls, with
+	// cwds' entry for default_device as the daemon's working directory.
 	Local bool `protobuf:"varint,5,opt,name=local,proto3" json:"local,omitempty"`
 	// The agent that runs the session; CreateSession sets UNSPECIFIED to
 	// AGENT_KIND_CLAUDE_CODE (the only agent so far). Never changes. Only a
@@ -3413,7 +3429,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x1bKEEPALIVE_STOP_REASON_LIMIT\x10\x01\x12(\n" +
 	"$KEEPALIVE_STOP_REASON_PREFIX_CHANGED\x10\x02\x12 \n" +
 	"\x1cKEEPALIVE_STOP_REASON_MISSED\x10\x03\x12.\n" +
-	"*KEEPALIVE_STOP_REASON_PROVIDER_UNAVAILABLE\x10\x04*\xa8\x03\n" +
+	"*KEEPALIVE_STOP_REASON_PROVIDER_UNAVAILABLE\x10\x04*\xc9\x03\n" +
 	"\vQueueReason\x12\x1c\n" +
 	"\x18QUEUE_REASON_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aQUEUE_REASON_PROVIDER_FULL\x10\x01\x12,\n" +
@@ -3425,7 +3441,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x19QUEUE_REASON_STORAGE_FULL\x10\t\x12\x1d\n" +
 	"\x19QUEUE_REASON_WORKERS_FULL\x10\n" +
 	"\x12\x1a\n" +
-	"\x16QUEUE_REASON_RESTORING\x10\v\"\x04\b\x02\x10\x02\"\x04\b\x03\x10\x03*\x1fQUEUE_REASON_NO_ASSIGNED_WORKER*\x1dQUEUE_REASON_PROVIDER_DELETED*y\n" +
+	"\x16QUEUE_REASON_RESTORING\x10\v\x12\x1f\n" +
+	"\x1bQUEUE_REASON_DEVICE_OFFLINE\x10\f\"\x04\b\x02\x10\x02\"\x04\b\x03\x10\x03*\x1fQUEUE_REASON_NO_ASSIGNED_WORKER*\x1dQUEUE_REASON_PROVIDER_DELETED*y\n" +
 	"\fApprovalKind\x12\x1d\n" +
 	"\x19APPROVAL_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12APPROVAL_KIND_TOOL\x10\x01\x12\x1a\n" +

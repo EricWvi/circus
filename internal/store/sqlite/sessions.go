@@ -1098,7 +1098,7 @@ func (o *ops) GetRecovery(ctx context.Context, f store.Fence) (store.Recovery, e
 			return err
 		}
 		rows, err = tx.q.QueryContext(ctx, `SELECT `+callCols+` FROM calls
-			WHERE session_id = ? AND user_id = ? AND (persisted_at IS NULL OR notice_owed = 1)
+			WHERE session_id = ? AND user_id = ? AND `+modelCallFilter+` AND (persisted_at IS NULL OR notice_owed = 1)
 			ORDER BY submitted_at, call_id LIMIT ?`, f.SessionID, s.UserID, store.MaxRecoveryCalls+1)
 		if err != nil {
 			return mapErr(err)
@@ -1567,7 +1567,7 @@ func (o *ops) CheckFence(ctx context.Context, f store.Fence) (store.Lease, error
 	return o.fence(ctx, f)
 }
 
-func (o *ops) AdmitSessionCall(ctx context.Context, f store.Fence, callID string, maxActive int) error {
+func (o *ops) AdmitSessionCall(ctx context.Context, f store.Fence, callID string, maxActive int, unmetered bool) error {
 	if err := store.CheckID("call id", callID); err != nil {
 		return err
 	}
@@ -1598,8 +1598,12 @@ func (o *ops) AdmitSessionCall(ctx context.Context, f store.Fence, callID string
 		if active >= maxActive {
 			return fmt.Errorf("%w: %d of %d", store.ErrTooManyCalls, active, maxActive)
 		}
+		if unmetered {
+			return nil
+		}
 		var unpersisted int
-		if err := tx.q.QueryRow(ctx, `SELECT COUNT(*) FROM calls WHERE session_id = ? AND user_id = ? AND call_id <> ? AND persisted_at IS NULL`,
+		if err := tx.q.QueryRow(ctx, `SELECT COUNT(*) FROM calls
+			WHERE session_id = ? AND user_id = ? AND call_id <> ? AND persisted_at IS NULL AND `+modelCallFilter,
 			f.SessionID, s.UserID, callID).Scan(&unpersisted); err != nil {
 			return mapErr(err)
 		}

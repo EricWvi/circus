@@ -86,11 +86,26 @@ export interface MockSession extends MockCacheFields {
   /** Durable events, in seq order. */
   events: RawSessionEvent[]
   approvals: MockApproval[]
-  /** Inputs not yet taken by a turn; `answer`: the answers to a question. */
-  queue: { inputId: string; text: string; approval: boolean; answer?: boolean; upload?: UploadDisplay }[]
+  /** Inputs not yet taken by a turn; `answer`: the answers to a question; `approval`: an approved call's retry. */
+  queue: {
+    inputId: string
+    text: string
+    approval: boolean
+    answer?: boolean
+    upload?: UploadDisplay
+    /** An approved call of the device's bash (remote mode), which runs as one. */
+    device?: boolean
+  }[]
   turns: number
   /** The request that created the session, for retries of it; forgotten with the session. */
   created?: { clientRequestId: string; locationIndex: number; model: string; effort: string; permissionMode: string }
+  /**
+   * Local mode, set when the session is created (as the server sets
+   * SessionConfig.local): its device's machine has a worker that offered
+   * its model then, and only that worker runs it. Without it the session
+   * is in remote mode, and any worker of the owner may take it.
+   */
+  local?: true
   /** Created in a default location: its folder, which holds turns until ready. */
   workspace?: MockWorkspace
   /** The session's model; missing for "opus". */
@@ -421,7 +436,7 @@ function invalidAnswers(input: MockQuestionInput, answers: readonly ApprovalAnsw
   return null
 }
 /** A tool's result: its text, Claude Code's own record of it and how the call was let run (or why not). */
-const toolResult = (uuid: string, id: string, content: string, isError: boolean, useResult: unknown, meta: object) => ({
+const toolResult = (uuid: string, id: string, content: unknown, isError: boolean, useResult: unknown, meta: object) => ({
   ...userMessage(uuid, [{ type: "tool_result", tool_use_id: id, content, is_error: isError }]),
   tool_use_result: useResult,
   tool_result_meta: [{ id, ...meta }],
@@ -432,6 +447,29 @@ const bashResult = (id: string, output: string, approved: boolean) =>
       ? { decision: "accept", reason_type: "hook", source: "hook" }
       : { decision: "accept", reason_type: "classifier", source: "config" },
   })
+/**
+ * Remote mode: the file and shell tools run on the user's device, as the
+ * `device` MCP server's tools (`mcp__device__bash`, `_read`, `_write`,
+ * `_edit`, `_task_stop`), which the native names are aliased to.
+ */
+const DEVICE_BASH = "mcp__device__bash"
+/**
+ * An MCP tool's result (a device tool's, the Library's) as Claude Code
+ * records it: content blocks, which are also its own record; an error is
+ * a plain string.
+ */
+const mcpResult = (id: string, content: object[] | string, approved = false) =>
+  toolResult(nanoid(), id, content, typeof content === "string", typeof content === "string" ? `Error: ${content}` : content, {
+    permission_decision: approved
+      ? { decision: "accept", reason_type: "hook", source: "hook" }
+      : { decision: "accept", reason_type: "classifier", source: "config" },
+  })
+/** The note Claude Code adds to a device command's result after a `cd`. */
+const environmentUpdate = (to: string, from: string) =>
+  textBlock(`# Environment update\n - Primary working directory: ${to} (was ${from})`)
+/** A small screenshot-like PNG, 320×180, for a device Read of an image. */
+const SAMPLE_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAMAAADSOgUjAAAAFVBMVEX29O8mMkjoXUr0tEBUoHj////Izdf0+VByAAACAUlEQVR42u3cS24DIRBAwSTd5P5HjhSvsojy6RnTQL0Vq7FU1khgAy+vKvWCACBAgABVBnx79DmOR5/jfEQKIECAAAUQoHkgQAEECHAbQEmSJEmSTu/94r4+fawfQIAAAQIECBAgQIAAAQL8tvjaMoD39k+9ToYLAMb3Aaz5dRDsDhg/BbDmN12wNWD8LoA1v7mCjQEjVhDsO5GOWEKwLWDEGoIANwWMWESwKWDEKoIAtwSMWEawJWDEOoIAAQK8yO8ywfw5gDW/PwDO+DFhLmAuDxgxUzAB3s8HsOoHsOgHsOgHsMYHsOrXeyI9BTABlgATYAUwE2AFMAGWABNgCTABVgAzAVYAc0fA0d8PYNEPYI2vO+Bo79f8P5GnACbAEmBuDXj73pjMzQFHc7/DAfMAwNHbbwHA2/ZIZwKsAOazATc7J5IHAY7GfmsAXn5WLvMwwNHWbxXAS88L55GAo6ffQoAX3ZmQeS7gaOi3FuAo3xuTxwOO0s1FCfBp+/4AtjupNPneGIAAAQIECBAgQICTAE2kWwMeEECAAAECBAgQIECAAAH6etoFECBAgAABAgS4KeC9nwfQSgQgQIAAAQIECBAgwCNXIgCPfiUAAgQIECBAgABlKTe7t/8FECBAgAABAgQIECBAgAC3AzwngAABAgQIECBAgAABSpIkSU/tAzRxGA+ZrM9hAAAAAElFTkSuQmCC"
 const denialResult = (id: string) =>
   toolResult(nanoid(), id, DENIAL, true, `Error: ${DENIAL}`, {
     non_execution_kind: "automode-blocked",
@@ -634,6 +672,22 @@ export class Recorder {
     else this.durable("assistant", assistantMessage(messageId, toolUse(block.toolId, block.command), false, userMessageId))
   }
 }
+
+/** The device file a remote-mode demo session reads. */
+const IMPORTER_SOURCE = [
+  "package importer",
+  "",
+  'import "os"',
+  "",
+  "// Import copies the screenshot at path into the library.",
+  "func Import(path string) error {",
+  "\tdata, err := os.ReadFile(path)",
+  "\tif err != nil {",
+  "\t\treturn nil",
+  "\t}",
+  "\treturn save(data)",
+  "}",
+]
 
 /** A test run long enough to scroll in its tool card. */
 const TEST_RUN_OUTPUT = [
@@ -905,7 +959,8 @@ const SEED_MODEL_IDS: Record<string, string> = {
 }
 
 /** A seeded session with a short history that ends as `seed.ending` says. */
-export function seedSession(seed: SeedSession, cwd: string, loadedAt: number): MockSession {
+/** `local`: the session runs in local mode (see `MockSession.local`). */
+export function seedSession(seed: SeedSession, cwd: string, loadedAt: number, local = false): MockSession {
   const at = loadedAt - seed.minutesAgo * MINUTE
   const session: MockSession = {
     sessionId: seed.id,
@@ -923,6 +978,7 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number): M
     turns: 0,
     model: seed.model ?? "opus",
     effort: seed.effort ?? "",
+    ...(local ? { local: true as const } : {}),
     ...(seed.leased ? { leased: true } : {}),
     ...(seed.workerDisconnectedSecondsAgo !== undefined
       ? { workerDisconnectedAtUnixMs: loadedAt - seed.workerDisconnectedSecondsAgo * 1_000 }
@@ -1096,6 +1152,63 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number): M
       session.lastTurnOutcome = "completed"
       break
     }
+    case "device": {
+      // Remote mode: the calls run on the device, some by their MCP name,
+      // some by the native name aliased to it; then a push that waits for
+      // the user's approval, which always names the MCP tool.
+      const dir = `${cwd}/tools/importer`
+      const text = seed.followUp ?? "Go on"
+      const inputId = r.input(text)
+      r.turnStarted()
+      r.durable("user", userMessage(inputId, text))
+      r.response({ text: "I'll look at the importer on your device first." }, inputId)
+      const call = (name: string, input: object, content: object[] | string) => {
+        const toolId = `toolu_${nanoid()}`
+        r.durable("assistant", assistantMessage(`msg_${nanoid()}`, { type: "tool_use", id: toolId, name, input }))
+        r.durable("user", mcpResult(toolId, content))
+      }
+      call(DEVICE_BASH, { command: "cd tools/importer && ls", description: "List the importer's files" }, [
+        textBlock("README.md\nimport.go\nimport_test.go\nsample.png"),
+        environmentUpdate(dir, cwd),
+      ])
+      call("Read", { file_path: `${dir}/import.go` }, [textBlock(IMPORTER_SOURCE.map((line, i) => `${i + 1}\t${line}`).join("\n"))])
+      call("mcp__device__read", { file_path: `${dir}/sample.png` }, [
+        { type: "image", source: { type: "base64", media_type: "image/png", data: SAMPLE_PNG } },
+        textBlock(`[Image: source: /home/circus/.claude/projects/-tmp-circus-cli/${session.sessionId}/tool-results/mcp-device-blob-3f9c2a.png]`),
+      ])
+      call(
+        "mcp__device__edit",
+        { file_path: `${dir}/import.go`, old_string: "\tif err != nil {\n\t\treturn nil\n\t}", new_string: "\tif err != nil {\n\t\treturn fmt.Errorf(\"read %s: %w\", path, err)\n\t}" },
+        [textBlock(`The file ${dir}/import.go has been updated successfully.`)],
+      )
+      call("Write", { file_path: `${dir}/README.md`, content: "# Screenshot importer\n\nCopies new screenshots into the photo library.\n" }, [
+        textBlock(`The file ${dir}/README.md has been updated successfully.`),
+      ])
+      call(
+        DEVICE_BASH,
+        { command: "go test ./...", description: "Run the importer's tests" },
+        "Exit code 1\n--- FAIL: TestImportMissingFile (0.00s)\n    import_test.go:21: want an error for a missing file, got nil\nFAIL\nFAIL\tcircus/tools/importer\t0.004s",
+      )
+      r.text("The test ran against the build from before my edit; the error it wants for a missing file is returned now.")
+      r.durable("result", result("The importer is tidied up.", inputId))
+      const push = "Commit it and push the branch"
+      const pushInput = r.input(push)
+      r.turnStarted()
+      r.durable("user", userMessage(pushInput, push))
+      const toolId = `toolu_${nanoid()}`
+      const command = "git push -u origin tidy-importer"
+      r.durable("assistant", assistantMessage(`msg_${nanoid()}`, { type: "tool_use", id: toolId, name: DEVICE_BASH, input: { command } }, false, pushInput))
+      r.durable("permission_denied", { ...permissionDenied(toolId), tool_name: DEVICE_BASH })
+      const approvalId = nanoid()
+      session.approvals.push({ approvalId, toolUseId: toolId, command, state: "pending", createdAtUnixMs: clock, tool: DEVICE_BASH })
+      r.durable("approval_pending", { approval_id: approvalId, tool: DEVICE_BASH, kind: "tool", device: seed.device, tool_use_id: toolId, display: command, reason: APPROVAL_REASON })
+      r.durable("user", denialResult(toolId))
+      r.text("I need your approval to push the branch.")
+      r.durable("result", result("I need your approval to push the branch.", pushInput))
+      session.state = "idle"
+      session.lastTurnOutcome = "completed"
+      break
+    }
     case "long":
       for (const [i, topic] of LONG_TOPICS.entries()) {
         clock = at - (LONG_TOPICS.length - i) * MINUTE
@@ -1222,6 +1335,7 @@ export const detailsOf = (s: MockSession, leaseProviderOf?: LeaseProviderOf): Se
   agent: "claude_code",
   model: s.model ?? "opus",
   effort: s.effort ?? "",
+  local: s.local === true,
   keepalive: s.keepalive ?? false,
   // A copy: the mock changes its own in place.
   cache: s.cache ? { ...s.cache } : null,
@@ -1511,32 +1625,33 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
   }
 
   /** A streamed Bash tool use (its command, or its whole input), whose durable block comes before its content_block_stop. */
-  function streamToolUse(r: Recorder, turn: Turn, toolId: string, command: string | object) {
+  function streamToolUse(r: Recorder, turn: Turn, toolId: string, command: string | object, name = "Bash") {
     const messageId = `msg_${nanoid()}`
     const startedBy = begin(r, turn, messageId)
     const input = JSON.stringify(typeof command === "string" ? { command } : command)
     const half = Math.floor(input.length / 2)
-    r.ephemeral("assistant", streamEvent(messageId, { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: toolId, name: "Bash", input: {} } }))
+    r.ephemeral("assistant", streamEvent(messageId, { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: toolId, name, input: {} } }))
     for (const partial of [input.slice(0, half), input.slice(half)]) {
       r.ephemeral("assistant", streamEvent(messageId, { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: partial } }))
     }
-    r.durable("assistant", assistantMessage(messageId, toolUse(toolId, command), false, startedBy))
+    r.durable("assistant", assistantMessage(messageId, { ...toolUse(toolId, command), name }, false, startedBy))
     r.ephemeral("assistant", streamEvent(messageId, { type: "content_block_stop", index: 0 }))
     r.ephemeral("assistant", messageDelta(messageId, "tool_use"))
     r.ephemeral("assistant", streamEvent(messageId, { type: "message_stop" }))
   }
 
-  function toolSteps(s: MockSession, turn: () => Turn | undefined, command: string, output: string, approved: boolean) {
+  /** A streamed Bash call and its result; `device`: the device's bash of remote mode, by its MCP name. */
+  function toolSteps(s: MockSession, turn: () => Turn | undefined, command: string, output: string, approved: boolean, device = false) {
     const r = recorder(s)
     const toolId = `toolu_${nanoid()}`
     return [
       () => {
-        streamToolUse(r, turn()!, toolId, command)
+        streamToolUse(r, turn()!, toolId, command, device ? DEVICE_BASH : "Bash")
         turn()!.tool = toolId
         return host.timing.stepMs * 2
       },
       () => {
-        r.durable("user", bashResult(toolId, output, approved))
+        r.durable("user", device ? mcpResult(toolId, [textBlock(output)], approved) : bashResult(toolId, output, approved))
         turn()!.tool = null
       },
     ]
@@ -1569,6 +1684,23 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
             permission_decision: { decision: "accept", reason_type: "classifier", source: "config" },
           }),
         )
+        turn()!.tool = null
+      },
+    ]
+  }
+
+  /** A recorded call whose result is MCP content blocks, as a device tool's or the Library's. */
+  function contentSteps(s: MockSession, turn: () => Turn | undefined, name: string, input: object, content: object[]) {
+    const r = recorder(s)
+    const toolId = `toolu_${nanoid()}`
+    return [
+      () => {
+        r.durable("assistant", assistantMessage(`msg_${nanoid()}`, { type: "tool_use", id: toolId, name, input }))
+        turn()!.tool = toolId
+        return host.timing.stepMs * 2
+      },
+      () => {
+        r.durable("user", mcpResult(toolId, content))
         turn()!.tool = null
       },
     ]
@@ -1717,7 +1849,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       const command = input.text
       steps = [
         start,
-        ...toolSteps(s, current, command, "branch 'fix' set up to track 'origin/fix'.", true),
+        ...toolSteps(s, current, command, "branch 'fix' set up to track 'origin/fix'.", true, input.device),
         ...streamSteps(s, current, "Pushed. The branch is on the remote now."),
         finish("Pushed."),
       ]
@@ -1778,6 +1910,29 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         ...backgroundSteps(s, current, "vet"),
         ...streamSteps(s, current, "Both run in the background; I'll report back when they finish."),
         finish("Both run in the background."),
+      ]
+    } else if (/\blarge image\b/i.test(input.text)) {
+      // A screenshot read on the device too large for a session event,
+      // which the worker records without it; then a Library image, which
+      // comes back with the copy's note.
+      const shot = `${s.cwd}/docs/screenshots/dashboard-4k.png`
+      steps = [
+        start,
+        ...streamSteps(s, current, "Let me look at the dashboard screenshot and the one in your Library."),
+        ...contentSteps(s, current, "mcp__device__read", { file_path: shot }, [
+          { type: "circus_image_omitted", media_type: "image/png", bytes: 1_843_200 },
+          textBlock(`[Image: source: /home/circus/.claude/projects/-tmp-circus-cli/${s.sessionId}/tool-results/mcp-device-blob-7d01e4.png, original 3840x2160, displayed at 2000x1125. Multiply coordinates by 1.92 to map to original image.]`),
+        ]),
+        ...contentSteps(s, current, "mcp__circus__library_read", { item_id: "lib_screenshot" }, [
+          textBlock(
+            `Library copy is available at "${s.cwd}/.circus/library/screenshot 2026-11-30.png" (880640 bytes). It is a read-only copy of ` +
+              "[screenshot 2026-11-30.png](circus://library/lib_screenshot) (Library item lib_screenshot). Do not modify it. " +
+              'You can use Bash or other tools to work with the copy. Write outputs under ".circus/local/".',
+          ),
+          { type: "image", source: { type: "base64", media_type: "image/png", data: SAMPLE_PNG } },
+        ]),
+        ...streamSteps(s, current, "Both show the same layout: the sidebar on the left and the chart above the table."),
+        finish("Both screenshots show the same layout."),
       ]
     } else if (/\blibrary links\b/i.test(input.text)) {
       steps = [start, ...streamSteps(s, current, LIBRARY_LINKS_REPLY), finish("Here is what I found in your Library.")]
@@ -2224,7 +2379,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       recorder(s).durable("approval_resolved", { approval_id: approvalId, state: approval.state })
       if (approve) {
         const upload = approval.tool === LIBRARY_UPLOAD_TOOL && approval.display ? (JSON.parse(approval.display) as UploadDisplay) : undefined
-        s.queue.push({ inputId: nanoid(), text: approval.command, approval: true, upload })
+        s.queue.push({ inputId: nanoid(), text: approval.command, approval: true, upload, device: approval.tool === DEVICE_BASH })
         startNext(s)
       }
     },

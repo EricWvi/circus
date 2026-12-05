@@ -373,8 +373,9 @@ func TestClaudeProviderModelChange(t *testing.T) {
 	s.startProviderWorker()
 	one := s.use(s.providerSpec("one", "one", pb.Provider_ApiEndpoint_SCHEME_X_API_KEY, providerKey))
 	// The provider maps the opus alias to a model id: it does not offer
-	// "opus" itself.
-	sess := s.openConfig(&pb.SessionConfig{Model: "opus"})
+	// "opus" itself. Without a same-machine worker offering the requested
+	// model, placement leaves the session remote and unpinned.
+	sess := s.openPlaced(&pb.SessionConfig{Model: "opus"}, "")
 	w := sess.watch(0)
 	logOnFailure(t, w)
 	w.expect(pb.SessionEvent_KIND_UNSPECIFIED)

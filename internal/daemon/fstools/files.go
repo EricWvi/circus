@@ -109,8 +109,8 @@ func lockPath(path string) func() {
 }
 
 // symlinkRejection uses Lstat so dangling links are refused as well.
-func symlinkRejection(path string) (*circusv1.DeviceResult, error) {
-	info, err := os.Lstat(path)
+func (fs fileOps) symlinkRejection(name, path string) (*circusv1.DeviceResult, error) {
+	info, err := fs.lstat(name)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -120,7 +120,7 @@ func symlinkRejection(path string) (*circusv1.DeviceResult, error) {
 	if info.Mode()&os.ModeSymlink == 0 {
 		return nil, nil
 	}
-	target, err := os.Readlink(path)
+	target, err := fs.readlink(name)
 	if err != nil {
 		return nil, err
 	}
@@ -156,8 +156,8 @@ func specialFileKind(mode os.FileMode) string {
 // inspectFile stats a path before opening it and admits regular files,
 // directories and character devices. Stat deliberately follows symlinks for
 // Read compatibility. Edit and Write reject character devices in load.
-func inspectFile(path string) (os.FileInfo, error) {
-	info, err := os.Stat(path)
+func (fs fileOps) inspectFile(path string) (os.FileInfo, error) {
+	info, err := fs.stat(path)
 	if err != nil {
 		return nil, err
 	}
@@ -174,10 +174,10 @@ func directoryError(path string) error {
 // makeParentDirectories creates missing directories with native's explicit
 // 0755 mode, independent of the process umask. Existing directories are left
 // unchanged.
-func makeParentDirectories(dir string) error {
+func (fs fileOps) makeParentDirectories(dir string) error {
 	var missing []string
 	for current := dir; ; current = filepath.Dir(current) {
-		info, err := os.Stat(current)
+		info, err := fs.stat(current)
 		if err == nil {
 			if !info.IsDir() {
 				return fmt.Errorf("mkdir %s: not a directory", current)
@@ -195,11 +195,11 @@ func makeParentDirectories(dir string) error {
 	}
 	for i := len(missing) - 1; i >= 0; i-- {
 		path := missing[i]
-		if err := os.Mkdir(path, 0o755); err != nil {
+		if err := fs.mkdir(path, 0o755); err != nil {
 			if !os.IsExist(err) {
 				return err
 			}
-			info, statErr := os.Stat(path)
+			info, statErr := fs.stat(path)
 			if statErr != nil {
 				return statErr
 			}
@@ -208,7 +208,7 @@ func makeParentDirectories(dir string) error {
 			}
 			continue
 		}
-		if err := os.Chmod(path, 0o755); err != nil {
+		if err := fs.chmodDir(path, 0o755); err != nil {
 			return err
 		}
 	}
@@ -218,18 +218,19 @@ func makeParentDirectories(dir string) error {
 // writeFile replaces the directory entry with a synced temporary sibling,
 // breaking hard links while preserving existing permission bits. Temporary
 // content is written only after its final mode has been applied.
-func writeFile(ctx context.Context, path string, data []byte, info os.FileInfo) error {
+func (fs fileOps) writeFile(ctx context.Context, path string, data []byte, info os.FileInfo) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := makeParentDirectories(filepath.Dir(path)); err != nil {
+	if err := fs.makeParentDirectories(filepath.Dir(path)); err != nil {
 		return err
 	}
 	var f *os.File
+	var name string
 	for {
-		name := filepath.Join(filepath.Dir(path), ".circus-write-"+rand.Text())
+		name = filepath.Join(filepath.Dir(path), ".circus-write-"+rand.Text())
 		var err error
-		f, err = os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		f, err = fs.openFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if os.IsExist(err) {
 			continue
 		}
@@ -238,7 +239,7 @@ func writeFile(ctx context.Context, path string, data []byte, info os.FileInfo) 
 		}
 		break
 	}
-	defer os.Remove(f.Name())
+	defer fs.remove(name)
 	defer f.Close()
 	mode := os.FileMode(0o644)
 	if info != nil {
@@ -259,12 +260,12 @@ func writeFile(ctx context.Context, path string, data []byte, info os.FileInfo) 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	return fs.rename(name, path)
 }
 
 // load reads the whole file for Edit or Write, with a hard allocation limit.
-func load(path string) ([]byte, os.FileInfo, error) {
-	info, err := inspectFile(path)
+func (fs fileOps) load(name, path string) ([]byte, os.FileInfo, error) {
+	info, err := fs.inspectFile(name)
 	if err != nil {
 		return nil, info, err
 	}
@@ -277,7 +278,7 @@ func load(path string) ([]byte, os.FileInfo, error) {
 	if info.Size() > wholeFileSizeLimitBytes {
 		return nil, info, fmt.Errorf("%s", wholeFileSizeError)
 	}
-	f, err := os.Open(path)
+	f, err := fs.openFile(name, os.O_RDONLY, 0)
 	if err != nil {
 		return nil, info, err
 	}

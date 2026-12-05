@@ -59,6 +59,8 @@ interface Polled {
   last?: TaskOutput;
   /** The read of this task in flight, poll or final: a task never has two. */
   reading?: Promise<TaskOutput>;
+  next?: number;
+  delay?: number;
 }
 
 /**
@@ -89,6 +91,8 @@ export class TaskOutputPoller {
     readonly log: Logger,
     readonly sessionId: string,
     readonly intervalMs = TASK_OUTPUT_INTERVAL_MS,
+    readonly canPoll: () => boolean = () => true,
+    readonly retry?: { maxIntervalMs: number; transient: (error: unknown) => boolean },
   ) {}
 
   /** The task ids being polled, for tests. */
@@ -98,7 +102,19 @@ export class TaskOutputPoller {
 
   add(taskId: string, toolUseId: string): void {
     if (this.#closed || this.#tasks.has(taskId)) return;
-    this.#tasks.set(taskId, { toolUseId, polled: true });
+    this.#tasks.set(taskId, { toolUseId, polled: true, next: performance.now() + this.intervalMs });
+    if (this.retry) this.#disarm();
+    this.#arm();
+  }
+
+  /** Wake device reads after a link reconnect. A missing file stays retired. */
+  resume(): void {
+    if (!this.retry) return;
+    for (const task of this.#tasks.values()) {
+      task.delay = this.intervalMs;
+      task.next = performance.now();
+    }
+    this.#disarm();
     this.#arm();
   }
 
@@ -125,7 +141,7 @@ export class TaskOutputPoller {
     const task = this.#tasks.get(taskId);
     if (!task) return undefined;
     task.polled = false;
-    const allowed = this.#allowance(budgetMs);
+    const allowed = this.retry ? budgetMs : this.#allowance(budgetMs);
     if (this.#closed || allowed <= 0) return task.last;
     const begun = performance.now();
     const deadline = begun + allowed;
@@ -136,7 +152,7 @@ export class TaskOutputPoller {
         if (answer === "late") return this.#late(taskId, task);
         if (answer) task.last = answer;
       }
-      const answer = await this.#within(this.#readOnce(taskId, task), deadline);
+      const answer = await this.#within(this.#readOnce(taskId, task), this.retry ? performance.now() + budgetMs : deadline);
       if (answer === "late") return this.#late(taskId, task);
       if (answer && !this.#closed) task.last = answer;
       return answer ?? task.last;
@@ -186,10 +202,13 @@ export class TaskOutputPoller {
 
   #arm(): void {
     if (this.#timer || this.#polling || this.#closed || !this.polled.length) return;
+    const delay = this.retry && this.canPoll()
+      ? Math.max(0, Math.min(...[...this.#tasks.values()].filter((task) => task.polled).map((task) => task.next ?? 0)) - performance.now())
+      : this.intervalMs;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       void this.#round();
-    }, this.intervalMs);
+    }, delay);
     this.#timer.unref?.();
   }
 
@@ -202,13 +221,18 @@ export class TaskOutputPoller {
     this.#polling = true;
     try {
       for (const [taskId, task] of [...this.#tasks]) {
-        if (this.#closed) return;
+        if (this.#closed || !this.canPoll()) return;
         if (this.#tasks.get(taskId) !== task || !task.polled) continue;
+        if (this.retry && (task.next ?? 0) > performance.now()) continue;
         let output: TaskOutput;
         try {
           output = await this.#readOnce(taskId, task);
         } catch (error) {
           if (this.#tasks.get(taskId) !== task || !task.polled) continue;
+          if (this.retry?.transient(error)) {
+            this.#scheduleNext(task, true);
+            continue;
+          }
           task.polled = false;
           this.log.warn("background task output refused; no longer polled", {
             session_id: this.sessionId, task_id: taskId.slice(0, 128), error: String(error).slice(0, 512),
@@ -217,6 +241,7 @@ export class TaskOutputPoller {
         }
         // Ended or closed while the read was out: its end carries the output.
         if (this.#closed || this.#tasks.get(taskId) !== task || !task.polled) continue;
+        if (this.retry) this.#scheduleNext(task, task.last?.total_bytes === output.total_bytes);
         if (task.last && task.last.total_bytes === output.total_bytes && task.last.output === output.output) continue;
         task.last = output;
         this.publish(taskId, task.toolUseId, output);
@@ -225,5 +250,10 @@ export class TaskOutputPoller {
       this.#polling = false;
       this.#arm();
     }
+  }
+
+  #scheduleNext(task: Polled, backoff: boolean): void {
+    task.delay = backoff ? Math.min((task.delay ?? this.intervalMs) * 2, this.retry!.maxIntervalMs) : this.intervalMs;
+    task.next = performance.now() + task.delay;
   }
 }

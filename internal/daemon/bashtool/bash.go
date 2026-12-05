@@ -89,9 +89,12 @@ func component(s string) string {
 	return base64.RawURLEncoding.EncodeToString([]byte(s))
 }
 
+// CommandShell is the shell used to run Bash tool commands.
+const CommandShell = "/bin/bash"
+
 func command(request *circusv1.BashRequest, snapshot, cwdFile string, env []string) *exec.Cmd {
 	wrapper := "source " + quote(snapshot) + " 2>/dev/null || true && shopt -u extglob 2>/dev/null || true && { \\builtin unalias -- 'which'; \\builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && { \\builtin unalias -- 'unsetenv'; \\builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && eval " + quote(request.Command) + " < /dev/null && pwd -P >| " + quote(cwdFile)
-	cmd := exec.Command("/bin/bash", "-c", wrapper)
+	cmd := exec.Command(CommandShell, "-c", wrapper)
 	cmd.Dir, cmd.Env = request.Cwd, env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return cmd
@@ -137,7 +140,7 @@ func (b *Bash) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.De
 		err = ctx.Err()
 	}
 	if err != nil {
-		detail := &circusv1.BashResult{Cwd: startFolder(req), ExitCode: 143}
+		detail := &circusv1.BashResult{Cwd: req.Cwd, ExitCode: 143}
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			detail.TimedOut = true
 			return result("Exit code 143\nCommand timed out after "+timeoutText(duration), true, detail), nil
@@ -241,7 +244,7 @@ waitForeground:
 	if outcome.signal != 0 && !outcome.terminationRequested && !timedOut && !interrupted {
 		outcome.code = signalStatus(outcome.signal)
 	}
-	detail := &circusv1.BashResult{ExitCode: int32(outcome.code), Cwd: startFolder(req), TimedOut: timedOut, Interrupted: interrupted}
+	detail := &circusv1.BashResult{ExitCode: int32(outcome.code), Cwd: req.Cwd, TimedOut: timedOut, Interrupted: interrupted}
 	body, err := b.outputs.formatOutput(out, detail)
 	if err != nil {
 		return nil, err
@@ -259,6 +262,7 @@ waitForeground:
 			if allowedCwd(next, req) {
 				detail.Cwd = next
 			} else {
+				detail.Cwd = startFolder(req)
 				trailer = "Shell cwd was reset to " + detail.Cwd
 			}
 		}

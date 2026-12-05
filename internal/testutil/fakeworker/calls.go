@@ -39,9 +39,12 @@ func (s *session) newToolCall(command, arg string) toolCall {
 			input["run_in_background"] = true
 		}
 		call.Tool = &pb.DeviceCall_Bash{Bash: &pb.BashRequest{
-			Command: arg, Cwd: s.cwd, WorkingDirs: []string{s.root},
+			Command: arg, Cwd: s.cwd,
 			RunInBackground: background, Description: description,
 		}}
+		if s.root != "" {
+			call.GetBash().WorkingDirs = []string{s.root}
+		}
 	}
 	return toolCall{call: call, id: "toolu_" + uuid.NewString(), name: name, input: input}
 }

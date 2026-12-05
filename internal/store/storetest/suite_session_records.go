@@ -407,18 +407,18 @@ func testSessionAdmit(t *testing.T, b Backend) {
 	}
 	sessionCall(t, s, f, "done", "s1", store.CallCompleted)
 	sessionCall(t, s, f, "elsewhere", "s2", store.CallAccepted)
-	must(t, s.AdmitSessionCall(ctx, fence, "new", maxActive))
+	must(t, s.AdmitSessionCall(ctx, fence, "new", maxActive, false))
 	sessionCall(t, s, f, "last", "s1", store.CallAccepted)
-	mustIs(t, s.AdmitSessionCall(ctx, fence, "new", maxActive), store.ErrTooManyCalls)
+	mustIs(t, s.AdmitSessionCall(ctx, fence, "new", maxActive, false), store.ErrTooManyCalls)
 	// Attaching to an existing call does not count it against itself; a
 	// call of another session is not this session's.
-	must(t, s.AdmitSessionCall(ctx, fence, "last", maxActive))
-	mustIs(t, s.AdmitSessionCall(ctx, fence, "elsewhere", maxActive), store.ErrNotFound)
+	must(t, s.AdmitSessionCall(ctx, fence, "last", maxActive, false))
+	mustIs(t, s.AdmitSessionCall(ctx, fence, "elsewhere", maxActive, false), store.ErrNotFound)
 	// unknown is not terminal: it still counts.
 	if !transition(t, s, "c0", expect(store.CallRunning), store.CallUnknown, store.CallPatch{}) {
 		t.Fatal("c0 to unknown")
 	}
-	mustIs(t, s.AdmitSessionCall(ctx, fence, "new", maxActive), store.ErrTooManyCalls)
+	mustIs(t, s.AdmitSessionCall(ctx, fence, "new", maxActive, false), store.ErrTooManyCalls)
 	if !transition(t, s, "last", expect(store.CallAccepted), store.CallCancelled, store.CallPatch{FinishedAt: t0 + 1}) {
 		t.Fatal("cancel last")
 	}
@@ -427,7 +427,7 @@ func testSessionAdmit(t *testing.T, b Backend) {
 	sessionCall(t, s, f, "lostc", "s1", store.CallLost)
 	resubmit := func(fe store.Fence) error {
 		return s.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-			if err := tx.AdmitSessionCall(ctx, fe, "lostc", maxActive); err != nil {
+			if err := tx.AdmitSessionCall(ctx, fe, "lostc", maxActive, false); err != nil {
 				return err
 			}
 			if !transition(t, tx, "lostc", store.CallExpect{States: []store.CallState{store.CallLost}, Undispatched: true},
@@ -446,15 +446,15 @@ func testSessionAdmit(t *testing.T, b Backend) {
 
 	// Broken and read-only sessions admit nothing.
 	report(t, s, fence, store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, TranscriptIncomplete: true})
-	mustIs(t, s.AdmitSessionCall(ctx, fence, "new", 100), store.ErrBroken)
+	mustIs(t, s.AdmitSessionCall(ctx, fence, "new", 100, false), store.ErrBroken)
 	sess, repaired, err := s.TranscriptRepaired(ctx, fence)
 	must(t, err)
 	mustEqual(t, "repaired", sess.State, store.SessionIdle)
 	mustEqual(t, "repaired reported", repaired, true)
-	must(t, s.AdmitSessionCall(ctx, fence, "new", 100))
+	must(t, s.AdmitSessionCall(ctx, fence, "new", 100, false))
 	err = MakeReadOnly(ctx, s, "s1", t0+3)
 	must(t, err)
-	mustIs(t, s.AdmitSessionCall(ctx, fence, "new", 100), store.ErrReadOnly)
+	mustIs(t, s.AdmitSessionCall(ctx, fence, "new", 100, false), store.ErrReadOnly)
 }
 
 // testSessionDelete: each precondition alone, the chunked delete of a
@@ -607,9 +607,9 @@ func testSessionCallsAndJobsByOwner(t *testing.T, b Backend) {
 		}
 		return nil
 	}))
-	must(t, s.AdmitSessionCall(ctx, fence, "next", 1))
-	must(t, s.AdmitSessionCall(ctx, fence, "next", store.MaxUnpersistedSessionCalls+1))
-	mustIs(t, s.AdmitSessionCall(ctx, fence, "other-0", store.MaxUnpersistedSessionCalls+1), store.ErrNotFound)
+	must(t, s.AdmitSessionCall(ctx, fence, "next", 1, false))
+	must(t, s.AdmitSessionCall(ctx, fence, "next", store.MaxUnpersistedSessionCalls+1, false))
+	mustIs(t, s.AdmitSessionCall(ctx, fence, "other-0", store.MaxUnpersistedSessionCalls+1, false), store.ErrNotFound)
 	mustIs(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Jobs: []store.SessionJob{{CallID: "other-0", JobID: "foreign"}}}), store.ErrNotFound)
 	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{ReturnedCallIDs: []string{"other-0"}, AwaitingCallIDs: []string{"other-0"}}))
 	row, err := s.GetCall(ctx, "other-0")

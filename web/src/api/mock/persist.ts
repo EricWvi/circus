@@ -17,7 +17,8 @@ export function parsePersisted(raw: string | null): MockState | null {
     const { version, state } = persisted as { version?: unknown; state?: unknown }
     if (version !== VERSION || !isMockState(state)) return null
     const loaded = state as Omit<MockState, "sessions" | "providers" | "workers">
-    return { ...loaded, sessions: seedSessions(loaded), providers: seedProviders(), workers: seedWorkers() }
+    const workers = seedWorkers()
+    return { ...loaded, sessions: seedSessions({ ...loaded, workers }), providers: seedProviders(), workers }
   } catch {
     return null
   }

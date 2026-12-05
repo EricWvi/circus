@@ -12,6 +12,26 @@ import (
 	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
 )
 
+func TestLeaseCwdSeparatesStartAndCurrent(t *testing.T) {
+	f := newFixture(t)
+	f.session("s1", -1)
+	c := f.dial(0, "boot-a")
+	events := f.attach(c, 2)
+	f.input("s1", "hello", store.InputNormal)
+	offerTo(t, events, "s1")
+	epoch := acquire(t, c, "s1")
+	wantOk(t, call(t, c, wc.Patch("s1", epoch, &circusv1.PatchSessionState{
+		Cwds: []*circusv1.PatchSessionState_Cwd{{Device: "desk", Cwd: "/work/sub"}},
+	})), false)
+	lease := call(t, c, wc.Acquire("s1", false)).GetLease()
+	if got := lease.GetConfig().GetCwds()[0].GetCwd(); got != "/work" {
+		t.Fatalf("start cwd = %q", got)
+	}
+	if got := lease.GetState().GetCwds()[0].GetCwd(); got != "/work/sub" {
+		t.Fatalf("current cwd = %q", got)
+	}
+}
+
 // TestTurnLifecycle: Offer → AcquireLease → TakeInputs → STARTED → events →
 // ENDED COMPLETED → idle → release.
 func TestTurnLifecycle(t *testing.T) {

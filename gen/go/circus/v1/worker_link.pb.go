@@ -1733,9 +1733,6 @@ type Attach struct {
 	SdkVersion    string               `protobuf:"bytes,2,opt,name=sdk_version,json=sdkVersion,proto3" json:"sdk_version,omitempty"`
 	Account       *Attach_Account      `protobuf:"bytes,4,opt,name=account,proto3" json:"account,omitempty"`
 	AutoModeCheck Attach_AutoModeCheck `protobuf:"varint,5,opt,name=auto_mode_check,json=autoModeCheck,proto3,enum=circus.v1.Attach_AutoModeCheck" json:"auto_mode_check,omitempty"`
-	// The worker runs only local-mode sessions (SessionConfig.local) pinned to
-	// it; the control plane never offers it any other session.
-	LocalOnly bool `protobuf:"varint,6,opt,name=local_only,json=localOnly,proto3" json:"local_only,omitempty"`
 	// Every agent this worker build supports, with its state on this
 	// machine; at most 16, one per AgentKind. Later changes go in
 	// ReportAgents.
@@ -1800,13 +1797,6 @@ func (x *Attach) GetAutoModeCheck() Attach_AutoModeCheck {
 		return x.AutoModeCheck
 	}
 	return Attach_AUTO_MODE_CHECK_UNSPECIFIED
-}
-
-func (x *Attach) GetLocalOnly() bool {
-	if x != nil {
-		return x.LocalOnly
-	}
-	return false
 }
 
 func (x *Attach) GetAgents() []*AgentStatus {
@@ -8345,15 +8335,13 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x15CODE_SESSION_DELETING\x10\n" +
 	"\x1a\v\n" +
 	"\tCancelledB\b\n" +
-	"\x06update\"\x93\x04\n" +
+	"\x06update\"\x86\x04\n" +
 	"\x06Attach\x12!\n" +
 	"\fmax_sessions\x18\x01 \x01(\rR\vmaxSessions\x12\x1f\n" +
 	"\vsdk_version\x18\x02 \x01(\tR\n" +
 	"sdkVersion\x123\n" +
 	"\aaccount\x18\x04 \x01(\v2\x19.circus.v1.Attach.AccountR\aaccount\x12G\n" +
-	"\x0fauto_mode_check\x18\x05 \x01(\x0e2\x1f.circus.v1.Attach.AutoModeCheckR\rautoModeCheck\x12\x1d\n" +
-	"\n" +
-	"local_only\x18\x06 \x01(\bR\tlocalOnly\x12.\n" +
+	"\x0fauto_mode_check\x18\x05 \x01(\x0e2\x1f.circus.v1.Attach.AutoModeCheckR\rautoModeCheck\x12.\n" +
 	"\x06agents\x18\a \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\x1ap\n" +
 	"\aAccount\x12\x14\n" +
 	"\x05email\x18\x01 \x01(\tR\x05email\x12\"\n" +
@@ -8362,7 +8350,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\rAutoModeCheck\x12\x1f\n" +
 	"\x1bAUTO_MODE_CHECK_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19AUTO_MODE_CHECK_AVAILABLE\x10\x01\x12\x1f\n" +
-	"\x1bAUTO_MODE_CHECK_UNAVAILABLE\x10\x02J\x04\b\x03\x10\x04R\x0eclaude_version\"\xe2\f\n" +
+	"\x1bAUTO_MODE_CHECK_UNAVAILABLE\x10\x02J\x04\b\x03\x10\x04J\x04\b\x06\x10\aR\x0eclaude_versionR\n" +
+	"local_only\"\xe2\f\n" +
 	"\vWorkerEvent\x124\n" +
 	"\x05offer\x18\x01 \x01(\v2\x1c.circus.v1.WorkerEvent.OfferH\x00R\x05offer\x124\n" +
 	"\x05nudge\x18\x02 \x01(\v2\x1c.circus.v1.WorkerEvent.NudgeH\x00R\x05nudge\x12J\n" +

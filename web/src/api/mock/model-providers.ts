@@ -285,15 +285,24 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
       if (!offered(owner, model)) throw invalid("No provider offers this model.", field)
     },
     /**
+     * Whether a new session with `model` in a location on `device` runs in
+     * local mode: the worker of the device's machine offers the model
+     * through its agent's provider.
+     */
+    runsLocally(owner: string, device: string, model: string): boolean {
+      const worker = machineWorker(state, owner, device)
+      const provider = worker && find(owner, workerProvider(worker))
+      return provider !== undefined && providerModels(provider).includes(model)
+    },
+    /**
      * Why the session can't be leased now (`unspecified` when it can), and
-     * the worker that may take it then. A session in a device's location
-     * runs on the worker of that device's machine, if there is one;
-     * otherwise on any of the owner's workers whose agent's provider
-     * offers its model.
+     * the worker that may take it then. A session in local mode runs on
+     * the worker of its device's machine; one in remote mode on any of the
+     * owner's workers whose agent's provider offers its model.
      */
     schedule(s: MockSession): { reason: QueueReason; worker?: MockWorker } {
       const owner = host.ownerOf(s) ?? ""
-      const pinned = machineWorker(state, owner, s.device)
+      const pinned = s.local ? machineWorker(state, owner, s.device) : undefined
       let candidates: MockWorker[] = pinned ? [pinned] : state.workers.filter((w) => w.owner === owner)
       const narrow = (keep: (w: MockWorker) => boolean, reason: QueueReason) => {
         candidates = candidates.filter(keep)

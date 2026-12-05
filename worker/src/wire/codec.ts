@@ -28,6 +28,8 @@ const repeatedLimits = new Map<string, number>(Object.entries({
   "LibraryReply.Items.items": 100,
   "CallUpdate.DeviceOffline.online_devices": 256,
   "ToolOutput.content": 128,
+  "BashRequest.working_dirs": 256,
+  "ProjectContextResult.files": MAX_NODES - 7,
   "WorkerEvent.Nudge.reasons": 6,
   "SessionConfig.cwds": 256,
   "AppendTranscript.entries": MAX_NODES - 3,
@@ -76,6 +78,13 @@ const outboundStringLimits = new Map<string, number>(Object.entries({
   "AgentStatus.target_version": 64,
   "AgentStatus.error": 1024,
   "SessionRequest.session_id": 128,
+  "SubmitCall.device": 128,
+  "SubmitCall.tool_use_id": 128,
+  "DeviceCall.call_id": 128,
+  "DeviceCall.session_id": 128,
+  "DeviceCall.agent_id": 128,
+  "CallQuery.call_id": 128,
+  "CancelCall.call_id": 128,
   "ResumeLeases.Held.session_id": 128,
   "LoadTranscript.subpath": 1024,
   "AppendTranscript.subpath": 1024,
@@ -432,6 +441,8 @@ export function measureUplink(message: WorkerUplink, maxBytes: number, fragmentB
     const op = payload.value.op;
     requireWire(op.case !== undefined, "missing session operation");
     if (op.case === "appendTranscript" || op.case === "publishEvents") limit = maxBytes;
+  } else if (payload.case === "submitCall") {
+    limit = maxBytes;
   } else if (payload.case === "library") {
     requireWire(payload.value.op.case !== undefined, "missing Library operation");
     limit = Math.min(maxBytes, fragmentBytes, LIBRARY_FRAME_BYTES);

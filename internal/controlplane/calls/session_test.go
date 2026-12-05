@@ -1,16 +1,20 @@
 package calls_test
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/calls"
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/testutil/providertest"
+	"google.golang.org/protobuf/proto"
 )
 
 // TestJobEndedHook: a job of a session that ends, by event, by snapshot or
@@ -143,6 +147,113 @@ func TestSessionAdmission(t *testing.T) {
 	if !f.router.Healthy() {
 		t.Fatal("a refusal marked the store unhealthy")
 	}
+
+	t.Run("project context", func(t *testing.T) {
+		l := f.connect("boot")
+		call := sessionCall("context")
+		call.Tool = &circusv1.DeviceCall_ProjectContext{ProjectContext: &circusv1.ProjectContextRequest{Cwd: "/work"}}
+		s, err := f.router.SubmitSession(f.ctx, "u", "desk", call, stale)
+		must(t, err)
+		u, err := s.Next(f.ctx)
+		s.Close()
+		must(t, err)
+		if u.GetRejected().GetCode() != circusv1.CallUpdate_Rejected_CODE_SESSION_FENCED {
+			t.Fatalf("project context under a stale lease = %v", u)
+		}
+
+		s, err = f.router.SubmitSession(f.ctx, "u", "desk", call, good)
+		must(t, err)
+		defer s.Close()
+		if got := receive(t, f.ctx, l).GetDispatchCall().GetCall(); !proto.Equal(got, call) {
+			t.Fatalf("dispatch = %v, want %v", got, call)
+		}
+		result := &circusv1.DeviceResult{CallId: call.CallId, Output: &circusv1.ToolOutput{},
+			Detail: &circusv1.DeviceResult_ProjectContext{ProjectContext: &circusv1.ProjectContextResult{
+				Environment: &circusv1.ProjectContextResult_Environment{Platform: "linux"},
+			}}}
+		send(t, f.ctx, l, &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_Result{Result: result}})
+		if got := nextResult(t, f.ctx, s).GetResult(); !proto.Equal(got, result) {
+			t.Fatalf("project context result = %v, want %v", got, result)
+		}
+		row, err := f.db.GetCall(f.ctx, call.CallId)
+		must(t, err)
+		if row.Tool != "project_context" || row.State != store.CallCompleted {
+			t.Fatalf("project context call row = %+v", row)
+		}
+	})
+
+	t.Run("interrupted calls are not recovered unless a notice is owed", func(t *testing.T) {
+		fence := store.Fence{SessionID: "s", Epoch: r.Lease.Epoch, WorkerID: "w", BootID: "b", ConnID: "conn", Now: now}
+		for _, id := range []string{"interrupted", "owed"} {
+			must(t, f.db.CreateCall(f.ctx, store.Call{
+				CallID: id, UserID: "u", DeviceID: "d", SessionID: "s", Tool: "bash", ToolUseID: "use-" + id,
+				State: store.CallAccepted, RequestHash: make([]byte, 32), SubmittedAt: now,
+			}))
+			if id == "owed" {
+				must(t, f.db.PatchSessionRecords(f.ctx, fence, store.RecordsPatch{AwaitingCallIDs: []string{id}}))
+			}
+			must(t, f.router.Cancel(f.ctx, "u", id))
+		}
+		rec, err := f.db.GetRecovery(f.ctx, fence)
+		must(t, err)
+		rows, err := f.db.ListCalls(f.ctx, store.CallFilter{SessionID: "s", Recovery: true, Limit: 16})
+		must(t, err)
+		for _, recovered := range [][]store.Call{rec.Calls, rows} {
+			var seenOwed bool
+			for _, row := range recovered {
+				if row.CallID == "interrupted" {
+					t.Fatal("a user-interrupted call appeared in recovery")
+				}
+				seenOwed = seenOwed || row.CallID == "owed" && row.NoticeOwed
+			}
+			if !seenOwed {
+				t.Fatal("the cancelled virtual task still owes a completion notice")
+			}
+		}
+	})
+
+	t.Run("worker reads bypass the model call quota and report offline promptly", func(t *testing.T) {
+		must(t, f.db.Tx(f.ctx, func(ctx context.Context, tx store.Ops) error {
+			for i := range store.MaxUnpersistedSessionCalls {
+				err := tx.CreateCall(ctx, store.Call{CallID: fmt.Sprintf("quota-%d", i), UserID: "u", DeviceID: "d",
+					SessionID: "s", Tool: "bash", ToolUseID: "toolu_quota", State: store.CallOffline,
+					RequestHash: make([]byte, 32), SubmittedAt: now, FinishedAt: now})
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		}))
+		l := f.connect("boot")
+		f.disconnect(l)
+		if got := first("ordinary-over-quota", good).GetRejected().GetCode(); got != circusv1.CallUpdate_Rejected_CODE_OVERLOADED {
+			t.Fatalf("ordinary model call at quota: %v", got)
+		}
+		check := func(call *circusv1.DeviceCall, toolID string) {
+			t.Helper()
+			a := good
+			a.ToolUseID = toolID
+			stream, err := f.router.SubmitSession(f.ctx, "u", "desk", call, a)
+			must(t, err)
+			defer stream.Close()
+			u, err := stream.Next(f.ctx)
+			must(t, err)
+			if u.GetOffline() == nil {
+				t.Fatalf("worker read at quota during offline grace: %v", u)
+			}
+		}
+		read := sessionCall("context-at-quota")
+		read.Tool = &circusv1.DeviceCall_ProjectContext{ProjectContext: &circusv1.ProjectContextRequest{Cwd: "/work"}}
+		check(read, "circus-context-1")
+		check(sessionCall("sample-at-quota"), "circus-output-sample")
+		f.advance(time.Minute + time.Second)
+		eventually(t, func() bool {
+			_, err := f.db.GetCall(f.ctx, "sample-at-quota")
+			return errors.Is(err, store.ErrNotFound)
+		})
+		_, err := f.db.GetCall(f.ctx, "context-at-quota")
+		must(t, err)
+	})
 }
 
 // A non-session submit naming another user's session is refused before routing.

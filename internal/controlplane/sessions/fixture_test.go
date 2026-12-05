@@ -165,7 +165,7 @@ func newFixtureWith(t *testing.T, withProvider bool, opts ...option) *fixture {
 	}
 	f.device = enroll(store.KindDevice, "desk").Identity
 	f.workers = []auth.Enrollment{enroll(store.KindWorker, "w1"), enroll(store.KindWorker, "w2")}
-	_, err = st.CreateProject(ctx, store.Project{ID: "p1", UserID: f.user.ID, Name: "Project", CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli()})
+	_, err = st.CreateProject(ctx, store.Project{ID: "p1", UserID: f.user.ID, Name: "Project", Locations: []store.ProjectLocation{{DeviceID: f.device.ID, Path: "/work"}}, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli()})
 	must(t, err)
 
 	registry, err := gateway.NewRegistry(8)
@@ -292,12 +292,6 @@ func (f *fixture) dialWelcomed(i int, label string) (*workerclient.Client, error
 func (f *fixture) attach(c *workerclient.Client, max uint32) workerclient.Events {
 	f.t.Helper()
 	return f.attachWith(c, &circusv1.Attach{MaxSessions: max, SdkVersion: "sdk", Agents: workerclient.ClaudeInstalled()})
-}
-
-// attachLocal is attach of a local-only connection (Attach.local_only).
-func (f *fixture) attachLocal(c *workerclient.Client, max uint32) workerclient.Events {
-	f.t.Helper()
-	return f.attachWith(c, &circusv1.Attach{MaxSessions: max, SdkVersion: "sdk", LocalOnly: true, Agents: workerclient.ClaudeInstalled()})
 }
 
 // attachWith is attach with the given Attach.

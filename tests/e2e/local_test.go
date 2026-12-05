@@ -12,31 +12,36 @@ import (
 
 	"connectrpc.com/connect"
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/gen/go/circus/v1/circusv1connect"
 	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/testutil/fakeworker"
 	"github.com/EricWvi/circus/internal/testutil/providertest"
 	testwait "github.com/EricWvi/circus/internal/testutil/wait"
+	"github.com/EricWvi/circus/internal/testutil/workerclient"
 	"github.com/google/uuid"
 )
 
 // TestLocalMode: the worker `circus join --role both` enrolled shares the
 // daemon's machine, so a session created without a worker is local and
-// pinned to it; a session pinned to a worker on another machine is not
-// local. Each runs only on its own worker: the local one waits while its
-// worker is offline although another worker is attached.
+// pinned to it when its installed agent offers the model. A local session
+// waits for its pinned worker even when another worker offers the model.
 func TestLocalMode(t *testing.T) {
 	h := newHarness(t)
+	h.reportInstalledWorker()
 	api, project := browserSessionAPI(t, h)
 	ctx := testwait.Ctx(t)
+	browser := h.browser()
+	machines := circusv1connect.NewMachineServiceClient(browser, h.base)
+	providers := circusv1connect.NewProviderServiceClient(browser, h.base)
 
 	token, _, err := auth.CreateEnrollToken(ctx, h.st, h.user(), store.KindWorker, time.Hour, time.Now())
 	must(t, err)
 	e, err := auth.Enroll(ctx, h.st, auth.EnrollRequest{Token: token, Kind: store.KindWorker, Name: "far", MachineID: "another-machine", OS: "linux", Arch: "amd64"}, time.Now())
 	must(t, err)
 	far := credfile.File{ControlPlaneURL: h.base, Role: credfile.RoleWorker, PrincipalID: e.Identity.ID, Token: e.Token}
-	providertest.Choose(ctx, t, browserMachines(t, h), far.PrincipalID, h.providerID)
+	providertest.Choose(ctx, t, machines, far.PrincipalID, h.providerID)
 
 	create := func(pin string) *sessionBrowser {
 		t.Helper()
@@ -54,6 +59,20 @@ func TestLocalMode(t *testing.T) {
 		}
 		return s
 	}
+	spec := providertest.Spec("Different model", "sk-other")
+	spec.GetApi().SonnetModel = "other-model"
+	different, err := providers.CreateProvider(ctx, connect.NewRequest(&pb.CreateProviderRequest{Provider: spec}))
+	must(t, err)
+	providertest.Choose(ctx, t, machines, h.worker.PrincipalID, different.Msg.GetProvider().GetProviderId())
+	unpinned := create("")
+	if s := unpinned.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_UNSPECIFIED); s.GetConfig().GetLocal() || s.GetPinnedWorkerId() != "" {
+		t.Fatalf("session whose model is unavailable on the device's machine = %v", s)
+	}
+	requestedLocal := create(h.worker.PrincipalID)
+	if s := requestedLocal.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_UNSPECIFIED); !s.GetConfig().GetLocal() || s.GetPinnedWorkerId() != h.worker.PrincipalID {
+		t.Fatalf("session with an explicit pin on the device's machine = %v", s)
+	}
+	providertest.Choose(ctx, t, machines, h.worker.PrincipalID, h.providerID)
 	local := create("")
 	if s := local.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_UNSPECIFIED); !s.GetConfig().GetLocal() || s.GetPinnedWorkerId() != h.worker.PrincipalID {
 		t.Fatalf("session without a worker = %v, want local on %s", s, h.worker.PrincipalID)
@@ -82,7 +101,9 @@ func TestLocalMode(t *testing.T) {
 	// one waits for its own worker.
 	run(far)
 	local.send("hello local", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	unpinned.send("hello unpinned", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	remote.send("hello remote", pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	unpinned.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	remote.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
 	if s := local.state(pb.Session_STATE_QUEUED, pb.TurnOutcome_TURN_OUTCOME_UNSPECIFIED); s.GetTurnCount() != 0 {
 		t.Fatalf("local session ran elsewhere: %v", s)
@@ -90,4 +111,23 @@ func TestLocalMode(t *testing.T) {
 
 	run(h.worker)
 	local.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+}
+
+// reportInstalledWorker records an installed agent before a test that
+// creates sessions while the worker is offline.
+func (h *harness) reportInstalledWorker() {
+	h.t.Helper()
+	ctx := testwait.Ctx(h.t)
+	c, err := workerclient.Dial(ctx, workerclient.Options{
+		URL: h.base, Token: h.worker.Token, PrincipalID: h.worker.PrincipalID, BootID: uuid.Must(uuid.NewV7()).String(),
+	})
+	must(h.t, err)
+	defer c.Close()
+	ev, err := c.Attach(ctx, &pb.Attach{MaxSessions: 1, Agents: workerclient.ClaudeInstalled()})
+	must(h.t, err)
+	e, err := ev.NextEvent(ctx)
+	must(h.t, err)
+	if e.GetAgentsWanted() == nil {
+		h.t.Fatalf("worker Attach = %v, want AgentsWanted", e)
+	}
 }

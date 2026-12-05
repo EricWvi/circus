@@ -253,7 +253,7 @@ var stateRules = []stateRule{
 		return err
 	}},
 	{"AdmitSessionCall", func(ctx context.Context, s store.Store, f store.Fence) error {
-		return s.AdmitSessionCall(ctx, f, "c-new", store.DefaultMaxActiveSessionCalls)
+		return s.AdmitSessionCall(ctx, f, "c-new", store.DefaultMaxActiveSessionCalls, false)
 	}},
 	{"AcquireLease by another worker", func(ctx context.Context, s store.Store, f store.Fence) error {
 		_, err := s.AcquireLease(ctx, leaseReq("s1", "w2", "b9", "b9-c", f.Now+ttl))
@@ -601,7 +601,7 @@ func testStringCaps(t *testing.T, b Backend) {
 			return err
 		}},
 		{"admitted call id", id, func(v string) error {
-			return s.AdmitSessionCall(ctx, fence, v, 100)
+			return s.AdmitSessionCall(ctx, fence, v, 100, false)
 		}},
 		// Last: it rebinds the lease away from fence's connection.
 		{"connection id", id, func(v string) error {

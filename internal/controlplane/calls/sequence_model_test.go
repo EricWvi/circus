@@ -708,14 +708,16 @@ func (m *seqModel) checkQuery(c *seqCall, final bool, u *circusv1.CallUpdate, er
 	}
 }
 
-// checkUnavailable permits ErrResultUnavailable for a completed call only
-// once the daemon's 30-minute result retention has passed.
+// A completed call's result is unavailable when its boot stopped or its
+// retention expired.
 func (m *seqModel) checkUnavailable(c *seqCall, row *store.Call) {
+	if m.bootDead(row.DispatchedBootID) {
+		return
+	}
 	e := m.exec(c, 0)
 	if e == nil || !e.finished || m.w.clock.Now().Sub(e.doneAt) < seqResultRetention {
 		m.w.fail("call %s: result unavailable before its retention expired (exec %v)", c.id, e != nil)
 	}
-	_ = row
 }
 
 func describe(u *circusv1.CallUpdate) string {

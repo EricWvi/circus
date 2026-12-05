@@ -121,12 +121,9 @@
 // if it may run the session. AcquireLease needs a current Offer to the
 // connection unless this worker and boot hold the lease.
 //
-// A local session (Session.Local) is always pinned. A connection attached
-// with local_only runs only local sessions pinned to its worker: Offers
-// (offer, Attach's move) skip it for any other session, and its
-// AcquireLease and ResumeLeases refuse one in the transaction that would
-// bind the lease. The store refuses a pinned session's lease to another
-// worker.
+// Every worker can run local and remote sessions. A local session
+// (Session.Local) is always pinned. The store refuses a pinned session's
+// lease to another worker.
 //
 // # Providers and queue reasons
 //

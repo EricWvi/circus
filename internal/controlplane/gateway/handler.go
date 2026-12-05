@@ -417,6 +417,8 @@ func (h *handler) Deliver(ctx context.Context, t Target, m *circusv1.DaemonDownl
 			feature = wire.FeaturePrepareWorkspace
 		case *circusv1.DeviceCall_RemoveWorkspace:
 			feature = wire.FeatureRemoveWorkspace
+		case *circusv1.DeviceCall_ProjectContext:
+			// Project context uses ordinary session call dispatch.
 		}
 		if _, ok := p.features[feature]; feature != "" && !ok {
 			h.mu.Unlock()

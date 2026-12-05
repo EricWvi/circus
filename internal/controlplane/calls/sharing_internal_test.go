@@ -168,6 +168,10 @@ type queryRowStore struct {
 
 func (s *queryRowStore) GetCall(context.Context, string) (store.Call, error) { return s.row, nil }
 
+func (s *queryRowStore) GetIdentity(context.Context, store.PrincipalKind, string) (store.Identity, error) {
+	return store.Identity{CurrentBootID: s.row.DispatchedBootID}, nil
+}
+
 func TestQueryCompletedBeforeRelock(t *testing.T) {
 	for _, method := range []string{"query", "query_once"} {
 		for _, failure := range []string{"disconnect", "unapplied"} {

@@ -12,6 +12,7 @@ import { workerDisconnectedAtFromPayload, type LiveWorkerLink } from "@/lib/work
 import { workspaceFromPayload, type LiveWorkspace } from "@/lib/workspace"
 import { ASK_USER_QUESTION, parseAnswers, parseQuestions } from "@/lib/questions"
 import { serverNow } from "@/lib/server-clock"
+import { nativeToolName } from "@/lib/tool-names"
 
 import { settleEvents, type SettleReason } from "../settle"
 import type {
@@ -47,6 +48,7 @@ import {
 import { apiRequestOf } from "./api-requests"
 import { keepaliveAttemptOf, type KeepaliveAttempt } from "./keepalives"
 import { isNarration } from "./narration"
+import { toolResultContent } from "./tool-result"
 
 export interface Transcript {
   /** The highest durable seq applied; the next stream starts after it. */
@@ -941,6 +943,8 @@ class Builder {
         ...call,
         status: "running",
         output: undefined,
+        images: undefined,
+        environmentUpdate: undefined,
         error: undefined,
         interruption: undefined,
         agentText: undefined,
@@ -1293,10 +1297,23 @@ class Builder {
     // The permission system's rejection is for the agent; the approval says it.
     if (this.internal.denied.has(id)) return
     const text = contentText(block.content)
-    const call: ToolCallEvent = { ...event, interruption: undefined, agentText: undefined }
+    const call: ToolCallEvent = {
+      ...event,
+      interruption: undefined,
+      agentText: undefined,
+      images: undefined,
+      environmentUpdate: undefined,
+    }
     if (taskId && !call.backgroundTaskId && !this.bgtasks.ignored.has(taskId)) call.backgroundTaskId = taskId
     let next: ToolCallEvent
-    if (block.is_error !== true) next = { ...call, status: "completed", output: text, error: undefined }
+    if (block.is_error !== true) {
+      // A device tool's result is content blocks where the native tool's
+      // is a string; the text is the same, the rest is not output.
+      const result = toolResultContent(block.content)
+      next = { ...call, status: "completed", output: result.text, error: undefined }
+      if (result.images.length > 0) next.images = result.images
+      if (result.environmentUpdate) next.environmentUpdate = result.environmentUpdate
+    }
     else if (stopped.has(toolUseId)) {
       // The rejection text is for the agent; the card says it was stopped
       // and keeps the text for anyone who wants to read what Claude was told.
@@ -1416,7 +1433,7 @@ class Builder {
             }
             // A tool call whose approval came first: the card had only the request's display.
             if (existing.kind === "tool_call" && (isObject(block.input) || request)) {
-              const input = isObject(block.input) ? { tool: str(block.name) || existing.tool, input: block.input } : {}
+              const input = isObject(block.input) ? { tool: nativeToolName(str(block.name)) || existing.tool, input: block.input } : {}
               this.put({ ...existing, ...input, ...fromRequest })
             }
             break
@@ -1429,7 +1446,7 @@ class Builder {
             kind: "tool_call",
             id,
             at,
-            tool: str(block.name),
+            tool: nativeToolName(str(block.name)),
             input: isObject(block.input) ? block.input : {},
             status: "running",
             ...fromRequest,
@@ -1478,7 +1495,7 @@ class Builder {
         kind: "tool_call",
         id,
         at: event.at,
-        tool: str(p.tool),
+        tool: nativeToolName(str(p.tool)),
         input: { questions: event.questions },
         status: "awaiting_approval",
         approval,
@@ -1490,7 +1507,7 @@ class Builder {
       kind: "tool_call",
       id,
       at,
-      tool: str(p.tool),
+      tool: nativeToolName(str(p.tool)),
       input: { command: approval.display },
       status: "awaiting_approval",
       approval,

@@ -1,0 +1,35 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.330",
+    "sdk_version": "0.3.330",
+    "source": "sdk-probe/remote/fixtures/native-read/img.bmp.json",
+    "token_suffix": false
+  },
+  "case": "read-image-bmp",
+  "setup": {
+    "files": {
+      "img.bmp": {
+        "base64": "Qk2WAAAAAAAAADYAAAAoAAAACAAAAAQAAAABABgAAAAAAGAAAADEDgAAxA4AAAAAAAAAAAAAgIAAgIAAfn4AfX0AfX0Afn4AgIAAgIAAgIAAf38AkZEjoaFBpKRHmJgxf38AgIAAgIAAgIABnZ07o6NHoqJEkJAff38AgIAAgIAAgIAAfn4AfX0AfX0Af38AgIAAgIAA"
+      }
+    },
+    "dirs": []
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/img.bmp"
+      },
+      "result": {
+        "is_error": true,
+        "content": "<tool_use_error>This tool cannot read binary files. The file appears to be a binary .bmp file. Use a skill for this file type if one is available, or a shell command or script that can read the format.</tool_use_error>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "img.bmp": {
+      "base64": "Qk2WAAAAAAAAADYAAAAoAAAACAAAAAQAAAABABgAAAAAAGAAAADEDgAAxA4AAAAAAAAAAAAAgIAAgIAAfn4AfX0AfX0Afn4AgIAAgIAAgIAAf38AkZEjoaFBpKRHmJgxf38AgIAAgIAAgIABnZ07o6NHoqJEkJAff38AgIAAgIAAgIAAfn4AfX0AfX0Af38AgIAAgIAA"
+    }
+  }
+}

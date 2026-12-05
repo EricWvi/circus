@@ -46,6 +46,9 @@ const (
 	MaxLedgerSnapshotFiles = 4096
 	MaxDecodeNodes         = 8192
 	MaxDecodeFields        = 65536
+	// Leave room for a replayed DeviceResult inside CallAck and its
+	// enclosing messages, empty ToolOutput and environment.
+	MaxProjectContextFiles = MaxDecodeNodes - 7
 	// MaxTranscriptBatchBytes bounds the encoded entries of one
 	// AppendTranscript batch, unless the batch is a single larger entry.
 	MaxTranscriptBatchBytes = 8 << 20

@@ -48,6 +48,9 @@ message DeviceCall {
     CollectLedgerRequest collect_ledger = 18;
     RebaseLedgerRequest rebase_ledger = 19;
     RemoveLedgerRequest remove_ledger = 20;
+    // Remote-mode session context: the device's environment and its
+    // CLAUDE.md files, read when a lease starts.
+    ProjectContextRequest project_context = 21;
   }
 }
 
@@ -81,6 +84,8 @@ message DeviceResult {
     CollectLedgerResult collect_ledger = 18;
     RebaseLedgerResult rebase_ledger = 19;
     RemoveLedgerResult remove_ledger = 20;
+    // Remote-mode session context.
+    ProjectContextResult project_context = 21;
   }
 }
 
@@ -123,16 +128,21 @@ message ContentBlock {
   oneof block {
     // Text content presented to the model.
     string text = 1;
-    // Reserved for image reads; not produced yet.
+    // An image a read returned (see ReadRequest); the only block of its
+    // output.
     ImageBlock image = 2;
   }
 }
 
 // ImageBlock holds encoded image content.
 message ImageBlock {
-  // MIME media type of the encoded image.
+  // MIME media type detected from the content (not the extension): one of
+  // image/png, image/jpeg, image/gif and image/webp.
   string media_type = 1;
-  // Encoded image bytes.
+  // The file's original bytes, unchanged: the daemon never resizes or
+  // re-encodes. The worker hands them to Claude Code as an MCP image block,
+  // and Claude Code applies its native limits itself (longest side 2000 px,
+  // re-encoding above 512000 bytes, the dimension note).
   bytes data = 2;
 }
 
@@ -173,19 +183,42 @@ message BashResult {
 }
 
 // ReadRequest asks the daemon to read a file.
+//
+// Images follow native Read (fixtures under tests/parity/fixtures/native/Read):
+// a file whose extension is png, jpg, jpeg, gif or webp and whose content is
+// one of PNG, JPEG, GIF or WebP is returned as one ImageBlock with its original
+// bytes; offset and limit are ignored. SVG is read as text. Other binary files
+// (BMP and the like) are refused with native's binary-file error, an image
+// extension over content of another kind with native's "not a valid
+// PNG/JPEG/GIF/WebP" error, and a file over 128 MB with native's "too large to
+// read as an image" error. An image whose result would not fit in one message
+// of the daemon link (its negotiated max_message_bytes minus 64 KiB), or that
+// is larger than 20 MiB, is refused with the same "too large" wording naming
+// the smaller of the two limits, so the model can make a smaller copy; the
+// daemon never resizes. Order: the 128 MB check, then the content check, then
+// this limit. Errors are output.is_error text, as
+// native.
 message ReadRequest {
   // Path of the file to read.
   string path = 1;
   // Starting line; absent starts at 1, while explicit zero starts at the first line numbered 0.
   optional uint32 offset = 2;
-  // Maximum lines to return; zero means no line-count limit. A read with offset
-  // unset and limit zero of a file larger than 256 KiB fails; set offset or a
-  // positive limit to read portions of it.
+  // Maximum lines to return; zero means no line-count limit. A read with limit
+  // zero of a file larger than 256 KiB fails, with or without offset (as
+  // native); set a positive limit to read portions of it.
   uint32 limit = 3;
   // Session working directory on the device; relative paths resolve against it
   // and it appears in some native error texts. Empty falls back to the daemon
   // process's working directory.
   string cwd = 4;
+  // Set by the worker only for a call it auto-allowed because the path is
+  // lexically inside this directory (the session's start folder). The daemon
+  // then requires the resolved real path (symlinks followed; for a new file,
+  // its nearest existing parent) to be inside the resolved real root, and
+  // otherwise refuses with an error naming the real path and saying it is
+  // outside the working directory, so a retry with that path goes through
+  // the approval the worker asks for paths outside it. Empty: no check.
+  string allowed_root = 5;
 }
 
 // ReadResult records metadata for the whole file that was read.
@@ -194,8 +227,84 @@ message ReadResult {
   string sha256 = 1;
   // File modification time in milliseconds since the Unix epoch.
   int64 mtime_unix_ms = 2;
-  // Total number of lines in the file.
+  // Total number of lines in the file; zero for an image.
   uint32 total_lines = 3;
+}
+
+// ProjectContextRequest asks for what a remote-mode session's prompt needs
+// from the device. The worker submits it as a session call when a lease
+// starts, before the CLI launches, with tool_use_id "circus-context-<epoch>";
+// it has no model-visible output.
+message ProjectContextRequest {
+  // The session's start directory on the device (absolute); its CLAUDE.md
+  // is the project's. It must be an existing directory: otherwise the result
+  // is an is_error text naming it (the worker shows it as the session's
+  // error and releases the lease), and no files are returned.
+  string cwd = 1;
+}
+
+// ProjectContextResult carries the device environment and its CLAUDE.md
+// files, in the shape Claude Code's own memory loader produces: each file is
+// its own entry (the top file keeps its "@path" tokens as written; every
+// import follows as a separate entry), so the worker can print each under a
+// "Contents of <path>" header as the native CLI does. output carries no
+// blocks.
+message ProjectContextResult {
+  // Values in the form Claude Code's own environment section uses.
+  message Environment {
+    // Node's process.platform names: linux, darwin, win32.
+    string platform = 1;
+    // Node's process.arch names: x64, arm64.
+    string arch = 2;
+    // Kernel name and release as Claude Code's own environment section
+    // shows them (os.type() and os.release()), e.g. "Linux 6.8.0-45-generic"
+    // or "Darwin 24.1.0".
+    string os_version = 3;
+    string hostname = 4;
+    // Basename of the shell the bash tool runs commands with, e.g. zsh.
+    string shell = 5;
+    // The user's home directory on the device.
+    string home = 6;
+  }
+  // One memory file. Imports follow Claude Code's rules: an "@path" token in
+  // Markdown text (not in code spans, code blocks or HTML comments), a
+  // "#fragment" stripped, relative to the importing file's real directory,
+  // "~/" for the home directory, or absolute; only text file extensions
+  // native accepts; at most 5 files along a chain; each file at most once
+  // across both trees. HTML comments are stripped from content and a leading
+  // UTF-8 BOM is dropped. Imports from the user file are unrestricted;
+  // the project file itself and its imports (at any depth) are read only
+  // when the resolved real path is inside cwd (native does this for
+  // imports without an approval for external includes; circus also
+  // confines a symlinked top file, so a cloned repository cannot point it
+  // at another file on the device). /proc, /sys and /dev are never read. A missing,
+  // refused or unreadable import produces no entry; a top file that exists
+  // but cannot be read produces an entry with error set.
+  message ContextFile {
+    enum Scope {
+      SCOPE_UNSPECIFIED = 0;
+      // ~/.claude/CLAUDE.md and its imports.
+      SCOPE_USER = 1;
+      // <cwd>/CLAUDE.md and its imports.
+      SCOPE_PROJECT = 2;
+    }
+    Scope scope = 1;
+    // Absolute path of the file.
+    string path = 2;
+    // Absolute path of the file that imported it; empty for a top file.
+    string imported_by = 3;
+    // Content after comment stripping, valid UTF-8.
+    string content = 4;
+    // Set when the entry was cut at a line boundary by the total budget.
+    bool truncated = 5;
+    // Set when a top file exists but cannot be read; content is then empty.
+    string error = 6;
+  }
+  Environment environment = 1;
+  // Depth-first, user tree first, each top file before its imports. The
+  // contents of all entries together are at most 256 KiB; entries past the
+  // budget are omitted and the last kept one is marked truncated.
+  repeated ContextFile files = 2;
 }
 
 // WriteRequest asks the daemon to create or overwrite a file.
@@ -210,6 +319,14 @@ message WriteRequest {
   // and it appears in some native error texts. Empty falls back to the daemon
   // process's working directory.
   string cwd = 4;
+  // Set by the worker only for a call it auto-allowed because the path is
+  // lexically inside this directory (the session's start folder). The daemon
+  // then requires the resolved real path (symlinks followed; for a new file,
+  // its nearest existing parent) to be inside the resolved real root, and
+  // otherwise refuses with an error naming the real path and saying it is
+  // outside the working directory, so a retry with that path goes through
+  // the approval the worker asks for paths outside it. Empty: no check.
+  string allowed_root = 5;
 }
 
 // WriteResult records the written file's hash and creation status.
@@ -237,6 +354,14 @@ message EditRequest {
   // and it appears in some native error texts. Empty falls back to the daemon
   // process's working directory.
   string cwd = 6;
+  // Set by the worker only for a call it auto-allowed because the path is
+  // lexically inside this directory (the session's start folder). The daemon
+  // then requires the resolved real path (symlinks followed; for a new file,
+  // its nearest existing parent) to be inside the resolved real root, and
+  // otherwise refuses with an error naming the real path and saying it is
+  // outside the working directory, so a retry with that path goes through
+  // the approval the worker asks for paths outside it. Empty: no check.
+  string allowed_root = 7;
 }
 
 // EditResult records the edited file's hash and intervening modification status.

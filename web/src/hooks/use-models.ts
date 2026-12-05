@@ -16,15 +16,17 @@ export interface AvailableModels {
 
 /**
  * The models a session in a location on `device` can choose; only those
- * of its lease's provider while it holds one (`leaseProviderId`).
+ * of its lease's provider while it holds one (`leaseProviderId`), and of
+ * its machine's worker in local mode (`local`). A new session (neither)
+ * chooses among every worker's.
  */
-export function useAvailableModels(device: string, agent?: AgentKind, leaseProviderId?: string): AvailableModels {
+export function useAvailableModels(device: string, agent?: AgentKind, leaseProviderId?: string, local?: boolean): AvailableModels {
   const workers = useWorkers()
   const providers = useModelProviders()
   const workersFailed = workers.isError && !workers.data
   const providersFailed = providers.isError && !providers.data
   return {
-    models: workers.data && providers.data ? availableModels(workers.data, providers.data, device, agent, leaseProviderId) : undefined,
+    models: workers.data && providers.data ? availableModels(workers.data, providers.data, device, agent, leaseProviderId, local) : undefined,
     failed: workersFailed || providersFailed,
     retry: () => {
       if (workersFailed) void workers.refetch()

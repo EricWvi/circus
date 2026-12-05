@@ -238,7 +238,7 @@ func crashScript(f fixture) []crashStep {
 			if _, err := tx.ReportTurn(ctx, crashFence, store.TurnReport{LocalSeq: 1, Phase: store.TurnStarted, Origin: store.TurnFromInput, At: t0 + 11}); err != nil {
 				return err
 			}
-			if err := tx.AdmitSessionCall(ctx, crashFence, sessionCallRow.CallID, store.DefaultMaxActiveSessionCalls); err != nil {
+			if err := tx.AdmitSessionCall(ctx, crashFence, sessionCallRow.CallID, store.DefaultMaxActiveSessionCalls, false); err != nil {
 				return err
 			}
 			return tx.CreateCall(ctx, sessionCallRow)

@@ -435,8 +435,9 @@ export interface Worker {
   /** The worker's client version. */
   version: string
   /**
-   * Names of the user's devices on the same machine: sessions in their
-   * locations run in local mode on this worker.
+   * Names of the user's devices on the same machine: a session in one of
+   * their locations runs in local mode on this worker when the worker
+   * offers its model when it is created, else in remote mode.
    */
   localDevices: string[]
   /** As `Device.machineKey`. */
@@ -720,6 +721,8 @@ export type QueueReason =
   | "provider_secrets_unreadable"
   /** The session's worker (or every worker) is offline. */
   | "worker_offline"
+  /** A remote session's device has no attached daemon. */
+  | "device_offline"
   /** A worker that may run it is online, but none has the session's agent installed. */
   | "agent_not_installed"
   /** Workers with the agent are online, but none has chosen a provider for it. */
@@ -751,6 +754,13 @@ export interface SessionDetails extends SessionSummary {
   model: string
   /** The reasoning effort the CLI starts with; empty for the CLI's default. */
   effort: Effort
+  /**
+   * Local mode, set when the session was created: the worker on the
+   * device's machine offered its model, so only that worker runs it, with
+   * Claude Code's own tools. Otherwise remote mode: any worker of the user
+   * runs it, its tools calling the device.
+   */
+  local: boolean
   /**
    * The user's prompt-cache keepalive switch (`updateSession` with
    * `keepalive`); off by default, cleared by archiving. Also announced live

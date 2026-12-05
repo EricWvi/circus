@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"container/list"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -42,7 +43,9 @@ type Options struct {
 	DefaultTimeout time.Duration
 	MaxTimeout     time.Duration
 	ResultTTL      time.Duration
-	TombstoneTTL   time.Duration
+	// ResultByteLimit bounds retained results by encoded size. The default is 256 MiB.
+	ResultByteLimit int
+	TombstoneTTL    time.Duration
 	// MaxDispatchAge rejects an unseen daemon-link call older than this duration.
 	MaxDispatchAge time.Duration
 	Clock          Clock
@@ -68,6 +71,8 @@ type callRecord struct {
 	cancelOnce      sync.Once
 	done            chan struct{}
 	result          *circusv1.DeviceResult
+	retained        *list.Element
+	resultBytes     int
 	completed       time.Time
 	hash            [sha256.Size]byte
 }
@@ -78,6 +83,8 @@ type Dispatcher struct {
 	opts           Options
 	tools          map[string]Tool
 	calls          map[string]*callRecord
+	retained       list.List // oldest completion first
+	retainedBytes  int
 	closed         bool
 	stopSweep      chan struct{}
 	stopped        chan struct{}
@@ -99,6 +106,9 @@ func NewDispatcher(opts Options) (*Dispatcher, error) {
 	}
 	if opts.ResultTTL <= 0 {
 		opts.ResultTTL = 30 * time.Minute
+	}
+	if opts.ResultByteLimit <= 0 {
+		opts.ResultByteLimit = 256 << 20
 	}
 	if opts.TombstoneTTL <= 0 {
 		opts.TombstoneTTL = DefaultTombstoneTTL
@@ -163,11 +173,35 @@ func (d *Dispatcher) expireLocked() {
 		}
 		age := now.Sub(call.completed)
 		if age >= d.opts.ResultTTL {
-			call.result = nil
+			d.dropResultLocked(call)
 		}
 		if call.result == nil && age >= d.opts.TombstoneTTL {
 			delete(d.calls, id)
 		}
+	}
+}
+
+// Results expire by age or when the replay byte budget fills. Eviction keeps
+// the call's tombstone, so a duplicate dispatch can never re-execute it early.
+func (d *Dispatcher) retainResultLocked(call *callRecord, result *circusv1.DeviceResult) {
+	size := proto.Size(result)
+	if size > d.opts.ResultByteLimit {
+		return
+	}
+	for size > d.opts.ResultByteLimit-d.retainedBytes {
+		d.dropResultLocked(d.retained.Front().Value.(*callRecord))
+	}
+	call.result = result
+	call.resultBytes = size
+	call.retained = d.retained.PushBack(call)
+	d.retainedBytes += size
+}
+
+func (d *Dispatcher) dropResultLocked(call *callRecord) {
+	if call.retained != nil {
+		d.retained.Remove(call.retained)
+		d.retainedBytes -= call.resultBytes
+		call.result, call.retained, call.resultBytes = nil, nil, 0
 	}
 }
 
@@ -229,7 +263,7 @@ func (d *Dispatcher) SubmitDispatch(call *circusv1.DeviceCall, dispatchAge time.
 			if existing.hash != hash {
 				return nil, ErrCallMismatch
 			}
-			if existing.cancel == nil && now.Sub(existing.completed) >= d.opts.ResultTTL {
+			if existing.cancel == nil && (existing.result == nil || now.Sub(existing.completed) >= d.opts.ResultTTL) {
 				return nil, ErrCallExpired
 			}
 			return d.status(call.CallId, existing, now), nil
@@ -247,10 +281,14 @@ func (d *Dispatcher) SubmitDispatch(call *circusv1.DeviceCall, dispatchAge time.
 	if d.closed {
 		return nil, ErrShutdown
 	}
+	if old := d.calls[call.CallId]; old != nil {
+		d.dropResultLocked(old)
+	}
 	if d.tools[string(field.Name())] == nil {
 		notify := faultResult(fmt.Sprintf("tool %q is not available on this device", field.Name()), circusv1.DaemonFault_CODE_TOOL_UNAVAILABLE)
 		notify.CallId = call.CallId
-		r := &callRecord{result: notify, completed: now, done: make(chan struct{}), hash: hash}
+		r := &callRecord{completed: now, done: make(chan struct{}), hash: hash}
+		d.retainResultLocked(r, notify)
 		close(r.done)
 		d.calls[call.CallId] = r
 		d.queueResultLocked(notify)
@@ -430,8 +468,8 @@ func (d *Dispatcher) complete(id string, r *callRecord, result *circusv1.DeviceR
 	d.mu.Lock()
 	r.cancel(context.Canceled)
 	r.cancel = nil
-	r.result = result
 	r.completed = d.opts.Clock.Now()
+	d.retainResultLocked(r, result)
 	close(r.done)
 	d.queueResultLocked(result)
 	d.mu.Unlock()
@@ -489,7 +527,7 @@ func (d *Dispatcher) deliverResults() {
 	}
 }
 
-// Query returns a snapshot, reporting lost for unknown or expired results.
+// Query returns a snapshot, reporting lost for unknown, expired or evicted results.
 func (d *Dispatcher) Query(callID string) *circusv1.CallStatus {
 	d.mu.Lock()
 	defer d.mu.Unlock()

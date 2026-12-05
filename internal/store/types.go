@@ -370,6 +370,11 @@ type Call struct {
 	NoticeOwed bool
 }
 
+// IsOutputSample identifies a worker's read-only sample of a background job.
+func IsOutputSample(tool, toolUseID string) bool {
+	return tool == "bash" && strings.HasPrefix(toolUseID, "circus-output-")
+}
+
 // CallOutcome is what a worker can tell the model about a call, mapped
 // from its state by CallState.Outcome.
 type CallOutcome string
@@ -600,8 +605,8 @@ type CallFilter struct {
 	// NotPersisted selects calls whose PersistedAt is zero; use it with
 	// SessionID.
 	NotPersisted bool
-	// Recovery selects a session's recovery candidates: PersistedAt zero or
-	// NoticeOwed set; use it with SessionID.
+	// Recovery selects a session's model calls with PersistedAt zero or
+	// NoticeOwed set. It excludes project context. Use it with SessionID.
 	Recovery bool
 }
 
@@ -816,7 +821,7 @@ const (
 	// MaxTranscriptEntryBytes bounds TranscriptQuota.MaxEntryBytes: the
 	// link's message limit M, which one entry may fill.
 	MaxTranscriptEntryBytes = 64 << 20
-	// MaxUnpersistedSessionCalls bounds a session's calls not yet
+	// MaxUnpersistedSessionCalls bounds a session's model calls not yet
 	// persisted (AdmitSessionCall, ErrTooManyCalls).
 	MaxUnpersistedSessionCalls = 1024
 	// MaxRecoveryCalls bounds Recovery.Calls: every unpersisted call plus

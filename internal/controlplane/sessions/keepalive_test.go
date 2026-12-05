@@ -326,6 +326,36 @@ func TestKeepaliveWaitingAndApproval(t *testing.T) {
 	}
 }
 
+func TestRemoteKeepaliveWithOfflineDevice(t *testing.T) {
+	var online atomic.Bool
+	online.Store(true)
+	f := newFixture(t, func(cfg *sessions.Config) {
+		cfg.DeviceAttached = func(string) bool { return online.Load() }
+	})
+	c, ev, epoch := held(t, f)
+	acceptInitialInput(t, c, epoch)
+	wantOk(t, call(t, c, wc.Op("s1", epoch, cacheReport(3*time.Minute))), false)
+	wantOk(t, call(t, c, wc.Release("s1", epoch, pb.ReleaseLease_REASON_IDLE)), false)
+	online.Store(false)
+	f.svc.DeviceLinksChanged(f.user.ID)
+	setKeepalive(t, f, "s1", true)
+	for {
+		if offer := next(t, ev).GetOffer(); offer != nil {
+			if offer.GetSessionId() != "s1" || !offer.GetKeepalive() {
+				t.Fatalf("want a keepalive offer for the offline session, got %v", offer)
+			}
+			break
+		}
+	}
+	newEpoch := acquire(t, c, "s1")
+	if newEpoch <= epoch || !f.lease("s1").KeepaliveOnly {
+		t.Fatalf("want a new keepalive-only lease, got %+v", f.lease("s1"))
+	}
+	if attempt := nextKeepalive(t, ev); attempt.GetEpoch() != newEpoch {
+		t.Fatalf("keepalive attempt = %v, want epoch %d", attempt, newEpoch)
+	}
+}
+
 func TestKeepaliveInputAdmission(t *testing.T) {
 	f := newBareFixture(t)
 	f.provider(f.cfg.Secrets, baseProvider, 1, 0, 1)

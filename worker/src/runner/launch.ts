@@ -90,7 +90,8 @@ export interface LaunchPlan {
 
 /** The prefix-affecting launch settings that can be kept without credentials or live SDK objects. */
 export type LaunchOptions = Pick<Options, "cwd" | "settingSources" | "systemPrompt" | "allowedTools" |
-  "permissionMode" | "allowDangerouslySkipPermissions" | "model" | "effort" | "disallowedTools" | "pathToClaudeCodeExecutable">;
+  "permissionMode" | "allowDangerouslySkipPermissions" | "model" | "effort" | "disallowedTools" | "pathToClaudeCodeExecutable" |
+  "tools" | "toolAliases" | "strictMcpConfig">;
 
 /** Builds the CLI environment from the worker's environment and a GetLaunchEnv reply. */
 export function launchPlan(reply: SessionReply_LaunchEnv, base: NodeJS.ProcessEnv, cwd = process.cwd()): LaunchPlan {

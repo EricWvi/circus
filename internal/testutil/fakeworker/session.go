@@ -249,8 +249,15 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	s.ledgerPath = lease.GetLedgerPath()
 	for _, dir := range lease.GetConfig().GetCwds() {
 		if dir.GetDevice() == s.device {
+			s.root = dir.GetCwd()
+			break
+		}
+	}
+	s.cwd = s.root
+	for _, dir := range lease.GetState().GetCwds() {
+		if dir.GetDevice() == s.device && dir.GetAgentId() == "" {
 			s.cwd = dir.GetCwd()
-			s.root = s.cwd
+			break
 		}
 	}
 	s.interrupt = lease.GetState().GetInterruptTurnNo()

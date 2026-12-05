@@ -150,13 +150,37 @@ export interface ReasoningEvent extends EventBase {
   request?: ApiRequest
 }
 
+/**
+ * An image of a tool result: as the API carries it, or, when it was too
+ * large for a session event, the worker's note of it in its place.
+ */
+export type ToolImage =
+  | {
+      /** One of image/png, image/jpeg, image/gif and image/webp. */
+      mediaType: string
+      /** Base64. */
+      data: string
+    }
+  | {
+      mediaType: string
+      /** The image's decoded size; the event doesn't carry the image. */
+      omittedBytes: number
+    }
+
 export interface ToolCallEvent extends EventBase {
   kind: "tool_call"
-  /** Claude Code tool name, e.g. Bash, Read, Edit. */
+  /** Claude Code tool name, e.g. Bash, Read, Edit; a device tool by its native name (`nativeToolName`). */
   tool: string
   input: Record<string, unknown>
   status: ToolCallStatus
   output?: string
+  /** The images the result carried (a Read of an image file), in order; any tool's card draws them. */
+  images?: ToolImage[]
+  /**
+   * Claude Code's environment update that came with the result (after a
+   * `cd`, the new working directory), without its heading; not the output.
+   */
+  environmentUpdate?: string
   error?: string
   /** Set while `status` is `interrupted`. */
   interruption?: ToolInterruption

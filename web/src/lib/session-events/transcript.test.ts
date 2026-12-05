@@ -1312,3 +1312,141 @@ describe("approvals that outlast their turn", () => {
     expect(run(raw("tool")).approvalsAfterTurn.size).toBe(0)
   })
 })
+
+describe("device tools (remote mode)", () => {
+  const base = { tsUnixMs: Date.parse("2026-12-05T10:00:00Z"), ephemeral: false, truncated: false }
+  const event = (seq: number, kind: SessionEventKind, payload: object): RawSessionEvent => ({
+    ...base,
+    seq,
+    kind,
+    payloadJson: JSON.stringify(payload),
+  })
+  const call = (seq: number, id: string, name: string, input: object) =>
+    event(seq, "assistant", {
+      type: "assistant",
+      uuid: `a${seq}`,
+      parent_tool_use_id: null,
+      message: { id: `m${seq}`, role: "assistant", content: [{ type: "tool_use", id, name, input }] },
+    })
+  const result = (seq: number, id: string, content: unknown, isError = false) =>
+    event(seq, "user", {
+      type: "user",
+      uuid: `u${seq}`,
+      parent_tool_use_id: null,
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content, is_error: isError }] },
+      tool_use_result: content,
+    })
+  const started = event(1, "turn_started", { turn_no: "1", origin: "input" })
+
+  it("shows a call by either name as the native tool, with the output of its content blocks", () => {
+    const t = run([
+      started,
+      call(2, "t1", "mcp__device__bash", { command: "cd web && ls" }),
+      result(3, "t1", [
+        { type: "text", text: "index.html\nsrc" },
+        { type: "text", text: "# Environment update\n - Primary working directory: /u/x/web (was /u/x)" },
+      ]),
+      call(4, "t2", "Read", { file_path: "/u/x/web/a.png" }),
+      result(5, "t2", [
+        { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } },
+        { type: "text", text: "[Image: source: /home/circus/.claude/projects/p/s/tool-results/mcp-device-blob-1.png]" },
+      ]),
+      call(6, "t3", "mcp__device__edit", { file_path: "/u/x/web/a.ts", old_string: "a", new_string: "b" }),
+      result(7, "t3", "File has not been read yet. Read it first before writing to it.", true),
+      call(8, "t4", "mcp__device__task_stop", { task_id: "b1" }),
+    ])
+    const [bash, read, edit, stop] = tools(t)
+    expect(bash).toMatchObject({
+      tool: "Bash",
+      status: "completed",
+      output: "index.html\nsrc",
+      environmentUpdate: "- Primary working directory: /u/x/web (was /u/x)",
+    })
+    expect(read).toMatchObject({ tool: "Read", status: "completed", output: "", images: [{ mediaType: "image/png", data: "AAAA" }] })
+    expect(read.environmentUpdate).toBeUndefined()
+    expect(edit).toMatchObject({ tool: "Edit", status: "error", error: "File has not been read yet. Read it first before writing to it." })
+    expect(stop).toMatchObject({ tool: "TaskStop", status: "running" })
+  })
+
+  it("asks for an approval of the MCP name as for the native tool", () => {
+    const t = run([
+      started,
+      call(2, "t1", "Bash", { command: "git push" }),
+      event(3, "permission_denied", { type: "system", subtype: "permission_denied", tool_name: "mcp__device__bash", tool_use_id: "t1" }),
+      event(4, "approval_pending", {
+        approval_id: "ap1",
+        tool: "mcp__device__bash",
+        kind: "tool",
+        device: "eric-mbp",
+        tool_use_id: "t1",
+        display: "git push",
+        reason: "Pushing needs your approval",
+      }),
+    ])
+    expect(tools(t)).toEqual([
+      expect.objectContaining({ tool: "Bash", status: "awaiting_approval", approval: expect.objectContaining({ display: "git push" }) }),
+    ])
+  })
+
+  it("names a call known only from its approval by the native tool", () => {
+    const t = run([
+      started,
+      event(2, "approval_pending", { approval_id: "ap1", tool: "mcp__device__bash", kind: "tool", device: "d", tool_use_id: "t9", display: "rm -rf build", reason: "" }),
+    ])
+    expect(tools(t)).toEqual([expect.objectContaining({ tool: "Bash", input: { command: "rm -rf build" }, status: "awaiting_approval" })])
+  })
+
+  it("drops the images of an earlier result for a later one without them", () => {
+    const withImage = run([
+      started,
+      call(2, "t1", "mcp__device__read", { file_path: "/a.png" }),
+      result(3, "t1", [{ type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }]),
+    ])
+    expect(tools(withImage)[0].images).toHaveLength(1)
+    const later = run([result(4, "t1", [{ type: "text", text: "     1\thello" }])], withImage)
+    expect(tools(later)[0]).toMatchObject({ output: "     1\thello" })
+    expect(tools(later)[0].images).toBeUndefined()
+  })
+
+  it("names a call whose approval came first by the native tool once its MCP-named tool use arrives", () => {
+    const t = run([
+      started,
+      event(2, "approval_pending", { approval_id: "ap1", tool: "mcp__device__bash", kind: "tool", device: "d", tool_use_id: "t1", display: "git push", reason: "" }),
+      call(3, "t1", "mcp__device__bash", { command: "git push", description: "Push the branch" }),
+    ])
+    expect(tools(t)).toEqual([
+      expect.objectContaining({ tool: "Bash", input: { command: "git push", description: "Push the branch" }, status: "awaiting_approval" }),
+    ])
+  })
+
+  it("takes back a result with its images and environment update", () => {
+    const t = run([
+      started,
+      call(2, "t1", "mcp__device__read", { file_path: "/a.png" }),
+      result(3, "t1", [
+        { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } },
+        { type: "text", text: "# Environment update\n - Primary working directory: /b (was /a)" },
+      ]),
+      event(4, "sdk_notice", { type: "system", subtype: "informational", content: "taken back", retracted_message_uuids: ["u3"] }),
+    ])
+    const [read] = tools(t)
+    expect(read).toMatchObject({ tool: "Read", status: "running", output: undefined })
+    expect(read.images).toBeUndefined()
+    expect(read.environmentUpdate).toBeUndefined()
+  })
+
+  it("completes a call whose image the worker left out of the event, keeping its place among the images", () => {
+    const t = run([
+      started,
+      call(2, "t1", "mcp__device__read", { file_path: "/big.png" }),
+      result(3, "t1", [
+        { type: "circus_image_omitted", media_type: "image/png", bytes: 1843200 },
+        { type: "text", text: "[Image: source: /home/circus/.claude/projects/p/s/tool-results/mcp-device-blob-2.png]" },
+      ]),
+      { ...event(4, "result", { type: "result", subtype: "success", is_error: false, result: "" }) },
+    ])
+    expect(tools(t)).toEqual([
+      expect.objectContaining({ tool: "Read", status: "completed", output: "", images: [{ mediaType: "image/png", omittedBytes: 1843200 }] }),
+    ])
+  })
+})

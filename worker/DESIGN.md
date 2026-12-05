@@ -8,12 +8,12 @@ the contract with the control plane is [docs/wire.md section
 
 ## Runtime
 
-The worker attaches with `local_only`, acquires the sessions the control
-plane offers it (up to `CIRCUS_WORKER_MAX_SESSIONS`) and drives each with
-the Claude Agent SDK and Claude Code's own tools in the session's working
-directory. Its settings, credential lookup, graceful shutdown, terminal
-stops (exit status, stop file, the `Circus-Auth` markers) and the cleanup
-after a revoked credential are described once, in
+The worker attaches and acquires the sessions the control plane offers it
+(up to `CIRCUS_WORKER_MAX_SESSIONS`). The runner currently handles local
+sessions with the Claude Agent SDK and Claude Code's own tools in the
+session's working directory. Its settings, credential lookup, graceful
+shutdown, terminal stops (exit status, stop file, the `Circus-Auth` markers)
+and cleanup after a revoked credential are described in
 [docs/devices.md](../docs/devices.md#worker-service) ("Settings" and
 "Terminal stops and the stop file") and
 [docs/devices.md](../docs/devices.md#deleting-and-revoking); the code is

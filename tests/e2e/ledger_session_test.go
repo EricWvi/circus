@@ -320,8 +320,10 @@ func edit(path, old, new string) map[string]string {
 }
 
 func TestSessionWithoutLedger(t *testing.T) {
-	// Leave the daemon offline so a session waiting for a snapshot cannot run.
+	// Keep the daemon offline so a session waiting for a snapshot cannot run.
+	// Report the same-machine worker before creation so the session is local.
 	h := newHarnessWithDaemon(t, false)
+	h.reportInstalledWorker()
 	ctx := testwait.Ctx(t)
 	browser := h.browser()
 	projects := circusv1connect.NewProjectServiceClient(browser, h.base)
@@ -333,8 +335,11 @@ func TestSessionWithoutLedger(t *testing.T) {
 	must(t, err)
 	id := project.Msg.GetProject().GetProjectId()
 
-	startScriptedWorker(t, h, nil)
 	s := openFakeSession(t, sessions, id)
+	if created := s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_UNSPECIFIED); !created.GetConfig().GetLocal() {
+		t.Fatalf("expected a local session with the device offline: %v", created)
+	}
+	startScriptedWorker(t, h, nil)
 	watch := s.watch(0)
 	s.send("/fake ledger-path", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	watch.until(durableContains(pb.SessionEvent_KIND_ASSISTANT, "ledger path: none"))

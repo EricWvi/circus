@@ -1,5 +1,5 @@
 // The request admission budget B is min(negotiated M, 32 MiB). It is charged
-// before allocation and covers serialized session/resume requests plus their
+// before allocation and covers serialized session/resume/device requests plus their
 // possible Unwatch frames. At most 64 grants (including flushing cancellations)
 // and 63 open or waiting one-shot operations coexist with the Attach stream.
 // Waiters reference caller-owned messages. Attach adds at most 64 KiB.
@@ -23,12 +23,13 @@
 import { create } from "@bufbuild/protobuf";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  AttachSchema, LibraryReply_Rejected_Code, LibraryRequestSchema, LibraryRequest_CancelTransferSchema,
-  GetSessionState_Section, ReportAgentsSchema, ResumeLeasesSchema, SessionReply_Rejected_Code, SessionRequestSchema,
+  AttachSchema, CallUpdate_Rejected_Code, LibraryReply_Rejected_Code, LibraryRequestSchema, LibraryRequest_CancelTransferSchema,
+  GetSessionStateSchema, GetSessionState_Section, ReportAgentsSchema, ResumeLeasesSchema, SessionReply_Rejected_Code, SessionRequestSchema,
   UnwatchSchema, WorkerUplinkSchema,
   type Attach, type LibraryReply, type LibraryRequest, type SessionReply, type SessionReply_Resumed_Outcome, type SessionRequest,
-  type ProviderReport, type WorkerEvent, type WorkerUplink,
+  type CallUpdate, type SubmitCall, type ProviderReport, type WorkerEvent, type WorkerUplink,
 } from "@circus/proto/circus/v1/worker_link_pb";
+import { CallQuerySchema, CancelCallSchema } from "@circus/proto/circus/v1/device_pb";
 import { UpdateFailedSchema } from "@circus/proto/circus/v1/link_pb";
 import { readBoundedFile } from "../config.js";
 import type { AgentStatus } from "@circus/proto/circus/v1/agent_pb";
@@ -88,7 +89,6 @@ interface WorkerOptions {
     maxSessions: number;
     sdkVersion: string;
     account?: { email: string; organization: string; subscriptionType: string };
-    localOnly: boolean;
     /** The agents' states, read for each connection's Attach. */
     agents?: () => AgentStatus[];
   };
@@ -102,6 +102,26 @@ export class LinkLostError extends Error {
 export class LibraryRequestNotSentError extends LinkLostError {}
 
 const MAX_OPERATIONS = 64;
+const MAX_CALL_OPERATIONS = 48;
+const CALL_REPLY_MS = 30_000;
+export interface DeviceCallInterrupt {
+  readonly user: AbortSignal;
+  readonly lifetime: AbortSignal;
+}
+
+function terminalCall({ update }: CallUpdate): boolean {
+  switch (update.case) {
+    case "result":
+    case "offline":
+    case "lost":
+    case "cancelled": return true;
+    case "rejected": return update.value.code !== CallUpdate_Rejected_Code.NOT_FOUND;
+    default: return false;
+  }
+}
+
+type CallPayload = Extract<WorkerUplink["payload"], { case: "submitCall" | "callQuery" | "cancelCall" }>;
+
 const FIRST_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 10_000;
 const STABLE_LINK_MS = 60_000;
@@ -131,9 +151,9 @@ const success = {
 } as const satisfies Record<SessionOp["case"], SessionReply["result"]["case"]>;
 
 interface Operation {
-  result: SessionReply["result"]["case"];
   acquire?: string;
-  resolve: (reply: SessionReply) => void;
+  sessionReply?: (reply: SessionReply) => void;
+  callUpdate?: (reply: CallUpdate) => boolean;
   reject: (error: unknown) => void;
   removeAbort?: () => void;
   sent?: boolean;
@@ -173,6 +193,8 @@ class Connection {
   #libraryShortWaiters: LibraryOperation[] = [];
   #libraryTransferWaiters: LibraryOperation[] = [];
   #libraryTransfers = 0;
+  #callOperations = 0;
+  #slotWaiters = new Set<() => void>();
   #libraryUnwatches = 0;
   #acquiring = new Set<string>();
   #admission?: SendAdmission;
@@ -216,20 +238,22 @@ class Connection {
             }
             break;
           }
-          const reply = payload.value;
-          const kind = reply.result.case;
-          if (kind !== op.result && kind !== "fenced" && kind !== "rejected") {
-            throw new ProtocolError("unexpected session reply");
-          }
+          if (!op.sessionReply) throw new ProtocolError("session reply for a call operation");
+          op.sessionReply(payload.value);
           this.#finish(requestId, op);
-          op.resolve(reply);
           break;
         }
-        case "callUpdate":
-          if (this.#ops.get(requestId)?.sent || this.#libraryOps.has(requestId) || (requestId !== 0n && requestId === this.#attachId)) {
-            throw new ProtocolError("call update for a worker operation");
+        case "callUpdate": {
+          if (this.#libraryOps.has(requestId) || (requestId !== 0n && requestId === this.#attachId)) {
+            throw new ProtocolError("call update for a non-call operation");
+          }
+          const op = this.#ops.get(requestId);
+          if (op?.sent) {
+            if (!op.callUpdate) throw new ProtocolError("call update for a session operation");
+            if (op.callUpdate(payload.value)) this.#finish(requestId, op);
           }
           break;
+        }
         default:
           throw new ProtocolError("unexpected worker downlink after Welcome");
       }
@@ -268,21 +292,96 @@ class Connection {
     }));
   }
 
-  request(
+  async request(
     payload: WorkerUplink["payload"], result: SessionReply["result"]["case"],
     signal?: AbortSignal, acquire?: string,
   ): Promise<SessionReply> {
+    // The session pool admits more short requests when no device calls
+    // are active. Queue that excess while calls use part of the table.
+    const waiting = signal ? AbortSignal.any([signal, this.wire.ending]) : this.wire.ending;
+    while (this.wire.active && this.#callOperations && this.#operationsFull()) await this.#waitForSlot(waiting);
+    const pending = Promise.withResolvers<SessionReply>();
+    this.#request(payload, {
+      acquire, reject: pending.reject,
+      sessionReply: (reply) => {
+        const kind = reply.result.case;
+        if (kind !== result && kind !== "fenced" && kind !== "rejected") {
+          throw new ProtocolError("unexpected session reply");
+        }
+        pending.resolve(reply);
+      },
+    }, signal);
+    return pending.promise;
+  }
+
+  async call(payload: CallPayload, callId: string, signal: AbortSignal,
+    hooks?: { sent?: () => void; beforeSend?: () => void }): Promise<CallUpdate> {
+    const waiting = AbortSignal.any([signal, this.wire.ending]);
+    // Leave a call slot for cancellation even if other sessions fill the link.
+    const limit = payload.case === "cancelCall" ? MAX_CALL_OPERATIONS : MAX_CALL_OPERATIONS - 1;
+    while (this.wire.active && (this.#callOperations >= limit || this.#operationsFull())) {
+      await this.#waitForSlot(waiting);
+    }
+    if (!this.wire.active) throw new LinkLostError("worker link is disconnected");
+    signal.throwIfAborted();
+    const pending = Promise.withResolvers<CallUpdate>();
+    this.#callOperations++;
+    try {
+      this.#request(payload, {
+        reject: pending.reject,
+        callUpdate: (reply) => {
+          if (reply.callId !== callId || reply.update.case === undefined ||
+            (reply.update.case === "result" && reply.update.value.callId !== callId)) {
+            throw new ProtocolError("invalid call update");
+          }
+          if (payload.case === "submitCall" && !terminalCall(reply)) return false;
+          pending.resolve(reply);
+          return true;
+        },
+      }, signal, hooks);
+      return await pending.promise;
+    } finally {
+      this.#callOperations--;
+      this.#wakeSlots();
+    }
+  }
+
+  #operationsFull(): boolean {
+    return this.#ops.size + this.#libraryOps.size + this.#libraryUnwatches >= MAX_OPERATIONS - 1;
+  }
+
+  #wakeSlots(): void {
+    for (const wake of this.#slotWaiters) wake();
+  }
+
+  #waitForSlot(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
+    return new Promise((resolve, reject) => {
+      const wake = () => {
+        this.#slotWaiters.delete(wake);
+        signal.removeEventListener("abort", abort);
+        resolve();
+      };
+      const abort = () => {
+        this.#slotWaiters.delete(wake);
+        reject(this.wire.active ? signal.reason : new LinkLostError("worker link is disconnected"));
+      };
+      this.#slotWaiters.add(wake);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+  }
+
+  #request(payload: WorkerUplink["payload"], op: Operation, signal?: AbortSignal, hooks?: { sent?: () => void; beforeSend?: () => void }): void {
     signal?.throwIfAborted();
     if (!this.wire.active) throw new LinkLostError("worker link is disconnected");
-    if (this.#ops.size + this.#libraryOps.size + this.#libraryUnwatches >= MAX_OPERATIONS - 1) throw new RangeError("worker operation slots exhausted (63 plus Attach)");
+    if (this.#operationsFull()) throw new RangeError("worker operation slots exhausted (63 plus Attach)");
+    const acquire = op.acquire;
     if (acquire && this.#acquiring.has(acquire)) throw new Error("AcquireLease already in flight for session");
     const requestId = this.#id();
     const message = create(WorkerUplinkSchema, { requestId, payload });
     const bytes = this.wire.measure(message);
     this.#admission ??= new SendAdmission(Math.min(this.wire.messageBytes, MAX_SEND_BYTES), MAX_OPERATIONS);
     const admission = this.#admission.take(bytes, UNWATCH_BYTES, signal);
-    const pending = Promise.withResolvers<SessionReply>();
-    const op: Operation = { result, acquire, resolve: pending.resolve, reject: pending.reject };
     this.#ops.set(requestId, op);
     if (acquire) this.#acquiring.add(acquire);
     if (signal) {
@@ -316,16 +415,18 @@ class Connection {
         if (written) permit.release();
       };
       try {
+        hooks?.beforeSend?.();
         this.wire.send(message, bytes, () => {
           written = true;
           if (retired) permit.release();
           else permit.written();
         });
         op.sent = true;
+        hooks?.sent?.();
       } catch (error) {
         written = true;
         this.#finish(requestId, op);
-        op.reject(error);
+        op.reject(this.wire.active ? error : new LinkLostError("worker link is disconnected", { cause: error }));
       }
     };
     void admission.then(send, (error: unknown) => {
@@ -333,7 +434,6 @@ class Connection {
       this.#finish(requestId, op);
       op.reject(error);
     });
-    return pending.promise;
   }
 
   get frameBytes(): number {
@@ -368,7 +468,8 @@ class Connection {
   }
 
   #drainLibrary(): void {
-    while (this.wire.active && this.#ops.size + this.#libraryOps.size + this.#libraryUnwatches < MAX_OPERATIONS - 1) {
+    this.#wakeSlots();
+    while (this.wire.active && !this.#operationsFull()) {
       const short = this.#libraryOps.size - this.#libraryTransfers + this.#libraryUnwatches;
       const op = (short < MAX_LIBRARY_SHORT_REQUESTS ? this.#libraryShortWaiters.shift() : undefined) ??
         (this.#libraryTransfers < MAX_LIBRARY_TRANSFERS ? this.#libraryTransferWaiters.shift() : undefined);
@@ -487,7 +588,7 @@ export class WorkerLink {
   #disconnectListeners = new Set<() => void>();
   #current?: Connection;
   #active?: Connection;
-  #libraryReady = new Set<() => void>();
+  #readyWaiters = new Set<() => void>();
   #stop = new AbortController();
   #closed = Promise.withResolvers<void>();
   #started = false;
@@ -594,28 +695,134 @@ export class WorkerLink {
       acquire ? sessionId : undefined);
   }
 
-  async libraryConnection(signal: AbortSignal): Promise<LibraryConnection> {
-    signal = AbortSignal.any([signal, this.#stop.signal]);
+  async #readyConnection(signal: AbortSignal): Promise<Connection> {
     for (;;) {
       signal.throwIfAborted();
       const connection = this.#active;
-      if (connection?.wire.active) return {
-        frameBytes: connection.frameBytes,
-        request: (id, epoch, op, caller, timing) => connection.library(id, epoch, op, caller, timing),
-      };
+      if (connection?.wire.active) return connection;
       await new Promise<void>((resolve, reject) => {
         const wake = () => {
-          this.#libraryReady.delete(wake);
+          this.#readyWaiters.delete(wake);
           signal.removeEventListener("abort", abort);
           resolve();
         };
         const abort = () => {
-          this.#libraryReady.delete(wake);
+          this.#readyWaiters.delete(wake);
           reject(signal.reason);
         };
-        this.#libraryReady.add(wake);
+        this.#readyWaiters.add(wake);
         signal.addEventListener("abort", abort, { once: true });
       });
+    }
+  }
+
+  async libraryConnection(signal: AbortSignal): Promise<LibraryConnection> {
+    const connection = await this.#readyConnection(AbortSignal.any([signal, this.#stop.signal]));
+    return {
+      frameBytes: connection.frameBytes,
+      request: (id, epoch, op, caller, timing) => connection.library(id, epoch, op, caller, timing),
+    };
+  }
+
+  /** Waits for a terminal device result, rejoining the same call after reconnect. */
+  async deviceCall(value: SubmitCall, caller: AbortSignal, interrupt?: DeviceCallInterrupt): Promise<CallUpdate> {
+    const callId = value.call?.callId;
+    if (!callId || !validSessionId(callId)) throw new RangeError("invalid device call ID");
+    const sessionId = value.call!.sessionId;
+    const submit = { case: "submitCall", value } as const;
+    const query = { case: "callQuery", value: create(CallQuerySchema, { callId }) } as const;
+    let attempted = false;
+    const follow = async (signal: AbortSignal, cancelled = false): Promise<CallUpdate> => {
+      for (;;) {
+        const connection = await this.#readyConnection(signal);
+        try {
+          if (attempted) {
+            const timeout = AbortSignal.timeout(CALL_REPLY_MS);
+            const update = await connection.call(query, callId, AbortSignal.any([signal, timeout]));
+            if (terminalCall(update) || (cancelled && update.update.case === "rejected")) return update;
+          }
+          // An identical Submit watches the original call or creates it if
+          // the first connection closed before the control plane received it.
+          return await connection.call(submit, callId, signal, { sent: () => { attempted = true; } });
+        } catch (error) {
+          signal.throwIfAborted();
+          if (error instanceof LinkLostError) continue;
+          if (error instanceof DOMException && error.name === "TimeoutError") continue;
+          throw error;
+        }
+      }
+    };
+    try {
+      return await follow(AbortSignal.any([caller, this.#stop.signal]));
+    } catch (error) {
+      if (attempted && caller.aborted && interrupt?.user.aborted && !interrupt.lifetime.aborted) {
+        const pending = await this.#cancelDeviceCall(sessionId, value.sessionEpoch, callId, interrupt.lifetime);
+        if (pending) {
+          // The device still owes a result. Keep the session's call slot
+          // until the daemon settles the call or the lease closes, even
+          // though the SDK has already abandoned the interrupted request.
+          const lifetime = AbortSignal.any([interrupt.lifetime, this.#stop.signal]);
+          await follow(lifetime, true).catch(() => {});
+        }
+      }
+      throw error;
+    }
+  }
+
+  async queryDeviceCall(callId: string, caller: AbortSignal): Promise<CallUpdate> {
+    const signal = AbortSignal.any([caller, this.#stop.signal, AbortSignal.timeout(CALL_REPLY_MS)]);
+    const query = { case: "callQuery", value: create(CallQuerySchema, { callId }) } as const;
+    for (;;) {
+      const connection = await this.#readyConnection(signal);
+      try {
+        return await connection.call(query, callId, signal);
+      } catch (error) {
+        if (!(error instanceof LinkLostError)) throw error;
+      }
+    }
+  }
+
+  async cancelDeviceCall(sessionId: string, epoch: bigint, callId: string, caller: AbortSignal): Promise<CallUpdate> {
+    const update = await this.#recordDeviceCancel(sessionId, epoch, callId, caller);
+    if (!update) throw new Error("The device call could not be cancelled.");
+    return update;
+  }
+
+  /** Returns true if cancellation was recorded but the call is still live. */
+  async #cancelDeviceCall(sessionId: string, epoch: bigint, callId: string, lifetime: AbortSignal): Promise<boolean> {
+    try {
+      const state = (await this.#recordDeviceCancel(sessionId, epoch, callId, lifetime))?.update.case;
+      return state === "dispatched" || state === "unknown" || state === "accepted";
+    } catch (error) {
+      if (!lifetime.aborted && !this.#stop.signal.aborted && this.#held.get(sessionId) === epoch) {
+        this.#opts.log.warn("device call cancellation failed", { call_id: callId, error: String(error).slice(0, 512) });
+      }
+      return false;
+    }
+  }
+
+  async #recordDeviceCancel(sessionId: string, epoch: bigint, callId: string, lifetime: AbortSignal): Promise<CallUpdate | undefined> {
+    const signal = AbortSignal.any([lifetime, this.#stop.signal, AbortSignal.timeout(CALL_REPLY_MS)]);
+    const payload = { case: "cancelCall", value: create(CancelCallSchema, { callId }) } as const;
+    const state = create(SessionRequestSchema, {
+      sessionId, epoch, op: { case: "getState", value: create(GetSessionStateSchema, { sections: [GetSessionState_Section.NONE] }) },
+    });
+    const stillHeld = () => this.#held.get(sessionId) === epoch;
+    while (stillHeld()) {
+      const connection = await this.#readyConnection(signal);
+      if (!stillHeld()) return;
+      try {
+        // CancelCall has no fence of its own. Confirm this epoch on the
+        // connection that will carry the cancellation.
+        const { result } = await connection.request({ case: "session", value: state }, "state", signal);
+        if (result.case !== "state" || result.value.state?.readOnly || result.value.state?.deleting || !stillHeld()) return;
+        return await connection.call(payload, callId, signal, { beforeSend: () => {
+          signal.throwIfAborted();
+          if (!stillHeld() || this.#active !== connection) throw new LinkLostError("device call lease is no longer held");
+        } });
+      } catch (error) {
+        if (!(error instanceof LinkLostError)) throw error;
+      }
     }
   }
 
@@ -726,7 +933,7 @@ export class WorkerLink {
         const resumed = await this.#resume(connection);
         if (connection.wire.active && !this.#stop.signal.aborted) {
           this.#active = connection;
-          for (const wake of this.#libraryReady) wake();
+          for (const wake of this.#readyWaiters) wake();
           readyAt = performance.now();
           for (const outcome of resumed) {
             if (!outcome.ok) this.setHeld(outcome.sessionId, null);

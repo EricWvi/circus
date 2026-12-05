@@ -56,6 +56,7 @@ export const cases = [
   c('bash-stderr', 'Write stdout and stderr.', {}, [bash('echo out; echo err >&2')]),
   c('bash-stderr-and-fail', 'Write stderr and exit one.', {}, [bash('echo err >&2; exit 1')]),
   c('bash-cd-persists', 'Change into a project subdirectory, then inspect cwd.', {}, [bash('cd sub'), bash('pwd')], ['sub']),
+  c('bash-cd-then-failure', 'Keep the shell working directory after a command fails.', {}, [bash('cd sub'), bash('false'), bash('pwd')], ['sub']),
   c('bash-cd-outside', 'Change outside the project, then inspect cwd.', {}, [bash('cd /'), bash('pwd')]),
   c('bash-timeout', 'Sleep five seconds with a one-second timeout.', {}, [bash('sleep 5', { timeout: 1000 })]),
   c('bash-large-output', 'Produce 100000 numbered lines.', {}, [bash('seq 1 100000')]),

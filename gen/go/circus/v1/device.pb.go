@@ -308,6 +308,57 @@ func (DaemonFault_Code) EnumDescriptor() ([]byte, []int) {
 	return file_circus_v1_device_proto_rawDescGZIP(), []int{2, 0}
 }
 
+type ProjectContextResult_ContextFile_Scope int32
+
+const (
+	ProjectContextResult_ContextFile_SCOPE_UNSPECIFIED ProjectContextResult_ContextFile_Scope = 0
+	// ~/.claude/CLAUDE.md and its imports.
+	ProjectContextResult_ContextFile_SCOPE_USER ProjectContextResult_ContextFile_Scope = 1
+	// <cwd>/CLAUDE.md and its imports.
+	ProjectContextResult_ContextFile_SCOPE_PROJECT ProjectContextResult_ContextFile_Scope = 2
+)
+
+// Enum value maps for ProjectContextResult_ContextFile_Scope.
+var (
+	ProjectContextResult_ContextFile_Scope_name = map[int32]string{
+		0: "SCOPE_UNSPECIFIED",
+		1: "SCOPE_USER",
+		2: "SCOPE_PROJECT",
+	}
+	ProjectContextResult_ContextFile_Scope_value = map[string]int32{
+		"SCOPE_UNSPECIFIED": 0,
+		"SCOPE_USER":        1,
+		"SCOPE_PROJECT":     2,
+	}
+)
+
+func (x ProjectContextResult_ContextFile_Scope) Enum() *ProjectContextResult_ContextFile_Scope {
+	p := new(ProjectContextResult_ContextFile_Scope)
+	*p = x
+	return p
+}
+
+func (x ProjectContextResult_ContextFile_Scope) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ProjectContextResult_ContextFile_Scope) Descriptor() protoreflect.EnumDescriptor {
+	return file_circus_v1_device_proto_enumTypes[3].Descriptor()
+}
+
+func (ProjectContextResult_ContextFile_Scope) Type() protoreflect.EnumType {
+	return &file_circus_v1_device_proto_enumTypes[3]
+}
+
+func (x ProjectContextResult_ContextFile_Scope) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ProjectContextResult_ContextFile_Scope.Descriptor instead.
+func (ProjectContextResult_ContextFile_Scope) EnumDescriptor() ([]byte, []int) {
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{11, 1, 0}
+}
+
 // State identifies the call's lifecycle stage.
 type CallStatus_State int32
 
@@ -349,11 +400,11 @@ func (x CallStatus_State) String() string {
 }
 
 func (CallStatus_State) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[3].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[4].Descriptor()
 }
 
 func (CallStatus_State) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[3]
+	return &file_circus_v1_device_proto_enumTypes[4]
 }
 
 func (x CallStatus_State) Number() protoreflect.EnumNumber {
@@ -362,7 +413,7 @@ func (x CallStatus_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CallStatus_State.Descriptor instead.
 func (CallStatus_State) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{17, 0}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{19, 0}
 }
 
 // State identifies the background job's lifecycle stage.
@@ -410,11 +461,11 @@ func (x JobEvent_State) String() string {
 }
 
 func (JobEvent_State) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[4].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[5].Descriptor()
 }
 
 func (JobEvent_State) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[4]
+	return &file_circus_v1_device_proto_enumTypes[5]
 }
 
 func (x JobEvent_State) Number() protoreflect.EnumNumber {
@@ -423,7 +474,7 @@ func (x JobEvent_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use JobEvent_State.Descriptor instead.
 func (JobEvent_State) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{19, 0}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{21, 0}
 }
 
 // Outcome of the call.
@@ -469,11 +520,11 @@ func (x PrepareWorkspaceResult_Outcome) String() string {
 }
 
 func (PrepareWorkspaceResult_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[5].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[6].Descriptor()
 }
 
 func (PrepareWorkspaceResult_Outcome) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[5]
+	return &file_circus_v1_device_proto_enumTypes[6]
 }
 
 func (x PrepareWorkspaceResult_Outcome) Number() protoreflect.EnumNumber {
@@ -482,7 +533,7 @@ func (x PrepareWorkspaceResult_Outcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PrepareWorkspaceResult_Outcome.Descriptor instead.
 func (PrepareWorkspaceResult_Outcome) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{21, 0}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{23, 0}
 }
 
 // What a READY preparation did.
@@ -530,11 +581,11 @@ func (x PrepareWorkspaceResult_Action) String() string {
 }
 
 func (PrepareWorkspaceResult_Action) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[6].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[7].Descriptor()
 }
 
 func (PrepareWorkspaceResult_Action) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[6]
+	return &file_circus_v1_device_proto_enumTypes[7]
 }
 
 func (x PrepareWorkspaceResult_Action) Number() protoreflect.EnumNumber {
@@ -543,7 +594,7 @@ func (x PrepareWorkspaceResult_Action) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PrepareWorkspaceResult_Action.Descriptor instead.
 func (PrepareWorkspaceResult_Action) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{21, 1}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{23, 1}
 }
 
 // Outcome of the call.
@@ -587,11 +638,11 @@ func (x RemoveWorkspaceResult_Outcome) String() string {
 }
 
 func (RemoveWorkspaceResult_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[7].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[8].Descriptor()
 }
 
 func (RemoveWorkspaceResult_Outcome) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[7]
+	return &file_circus_v1_device_proto_enumTypes[8]
 }
 
 func (x RemoveWorkspaceResult_Outcome) Number() protoreflect.EnumNumber {
@@ -600,7 +651,7 @@ func (x RemoveWorkspaceResult_Outcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RemoveWorkspaceResult_Outcome.Descriptor instead.
 func (RemoveWorkspaceResult_Outcome) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{23, 0}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{25, 0}
 }
 
 type PrepareLedgerResult_Outcome int32
@@ -641,11 +692,11 @@ func (x PrepareLedgerResult_Outcome) String() string {
 }
 
 func (PrepareLedgerResult_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[8].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[9].Descriptor()
 }
 
 func (PrepareLedgerResult_Outcome) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[8]
+	return &file_circus_v1_device_proto_enumTypes[9]
 }
 
 func (x PrepareLedgerResult_Outcome) Number() protoreflect.EnumNumber {
@@ -654,7 +705,7 @@ func (x PrepareLedgerResult_Outcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PrepareLedgerResult_Outcome.Descriptor instead.
 func (PrepareLedgerResult_Outcome) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{26, 0}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{28, 0}
 }
 
 type CollectLedgerResult_Outcome int32
@@ -690,11 +741,11 @@ func (x CollectLedgerResult_Outcome) String() string {
 }
 
 func (CollectLedgerResult_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[9].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[10].Descriptor()
 }
 
 func (CollectLedgerResult_Outcome) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[9]
+	return &file_circus_v1_device_proto_enumTypes[10]
 }
 
 func (x CollectLedgerResult_Outcome) Number() protoreflect.EnumNumber {
@@ -703,7 +754,7 @@ func (x CollectLedgerResult_Outcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CollectLedgerResult_Outcome.Descriptor instead.
 func (CollectLedgerResult_Outcome) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{28, 0}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{30, 0}
 }
 
 type RebaseLedgerResult_Outcome int32
@@ -739,11 +790,11 @@ func (x RebaseLedgerResult_Outcome) String() string {
 }
 
 func (RebaseLedgerResult_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[10].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[11].Descriptor()
 }
 
 func (RebaseLedgerResult_Outcome) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[10]
+	return &file_circus_v1_device_proto_enumTypes[11]
 }
 
 func (x RebaseLedgerResult_Outcome) Number() protoreflect.EnumNumber {
@@ -752,7 +803,7 @@ func (x RebaseLedgerResult_Outcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RebaseLedgerResult_Outcome.Descriptor instead.
 func (RebaseLedgerResult_Outcome) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{30, 0}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{32, 0}
 }
 
 type RemoveLedgerResult_Outcome int32
@@ -791,11 +842,11 @@ func (x RemoveLedgerResult_Outcome) String() string {
 }
 
 func (RemoveLedgerResult_Outcome) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_device_proto_enumTypes[11].Descriptor()
+	return file_circus_v1_device_proto_enumTypes[12].Descriptor()
 }
 
 func (RemoveLedgerResult_Outcome) Type() protoreflect.EnumType {
-	return &file_circus_v1_device_proto_enumTypes[11]
+	return &file_circus_v1_device_proto_enumTypes[12]
 }
 
 func (x RemoveLedgerResult_Outcome) Number() protoreflect.EnumNumber {
@@ -804,7 +855,7 @@ func (x RemoveLedgerResult_Outcome) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RemoveLedgerResult_Outcome.Descriptor instead.
 func (RemoveLedgerResult_Outcome) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{32, 0}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{34, 0}
 }
 
 // DeviceCall is one tool invocation from the worker to a device daemon.
@@ -843,6 +894,7 @@ type DeviceCall struct {
 	//	*DeviceCall_CollectLedger
 	//	*DeviceCall_RebaseLedger
 	//	*DeviceCall_RemoveLedger
+	//	*DeviceCall_ProjectContext
 	Tool          isDeviceCall_Tool `protobuf_oneof:"tool"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1012,6 +1064,15 @@ func (x *DeviceCall) GetRemoveLedger() *RemoveLedgerRequest {
 	return nil
 }
 
+func (x *DeviceCall) GetProjectContext() *ProjectContextRequest {
+	if x != nil {
+		if x, ok := x.Tool.(*DeviceCall_ProjectContext); ok {
+			return x.ProjectContext
+		}
+	}
+	return nil
+}
+
 type isDeviceCall_Tool interface {
 	isDeviceCall_Tool()
 }
@@ -1068,6 +1129,12 @@ type DeviceCall_RemoveLedger struct {
 	RemoveLedger *RemoveLedgerRequest `protobuf:"bytes,20,opt,name=remove_ledger,json=removeLedger,proto3,oneof"`
 }
 
+type DeviceCall_ProjectContext struct {
+	// Remote-mode session context: the device's environment and its
+	// CLAUDE.md files, read when a lease starts.
+	ProjectContext *ProjectContextRequest `protobuf:"bytes,21,opt,name=project_context,json=projectContext,proto3,oneof"`
+}
+
 func (*DeviceCall_Bash) isDeviceCall_Tool() {}
 
 func (*DeviceCall_Read) isDeviceCall_Tool() {}
@@ -1089,6 +1156,8 @@ func (*DeviceCall_CollectLedger) isDeviceCall_Tool() {}
 func (*DeviceCall_RebaseLedger) isDeviceCall_Tool() {}
 
 func (*DeviceCall_RemoveLedger) isDeviceCall_Tool() {}
+
+func (*DeviceCall_ProjectContext) isDeviceCall_Tool() {}
 
 // DeviceResult is the final result of a DeviceCall.
 type DeviceResult struct {
@@ -1115,6 +1184,7 @@ type DeviceResult struct {
 	//	*DeviceResult_CollectLedger
 	//	*DeviceResult_RebaseLedger
 	//	*DeviceResult_RemoveLedger
+	//	*DeviceResult_ProjectContext
 	Detail        isDeviceResult_Detail `protobuf_oneof:"detail"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1277,6 +1347,15 @@ func (x *DeviceResult) GetRemoveLedger() *RemoveLedgerResult {
 	return nil
 }
 
+func (x *DeviceResult) GetProjectContext() *ProjectContextResult {
+	if x != nil {
+		if x, ok := x.Detail.(*DeviceResult_ProjectContext); ok {
+			return x.ProjectContext
+		}
+	}
+	return nil
+}
+
 type isDeviceResult_Detail interface {
 	isDeviceResult_Detail()
 }
@@ -1333,6 +1412,11 @@ type DeviceResult_RemoveLedger struct {
 	RemoveLedger *RemoveLedgerResult `protobuf:"bytes,20,opt,name=remove_ledger,json=removeLedger,proto3,oneof"`
 }
 
+type DeviceResult_ProjectContext struct {
+	// Remote-mode session context.
+	ProjectContext *ProjectContextResult `protobuf:"bytes,21,opt,name=project_context,json=projectContext,proto3,oneof"`
+}
+
 func (*DeviceResult_Bash) isDeviceResult_Detail() {}
 
 func (*DeviceResult_Read) isDeviceResult_Detail() {}
@@ -1354,6 +1438,8 @@ func (*DeviceResult_CollectLedger) isDeviceResult_Detail() {}
 func (*DeviceResult_RebaseLedger) isDeviceResult_Detail() {}
 
 func (*DeviceResult_RemoveLedger) isDeviceResult_Detail() {}
+
+func (*DeviceResult_ProjectContext) isDeviceResult_Detail() {}
 
 // DaemonFault distinguishes daemon failures from ordinary tool errors.
 type DaemonFault struct {
@@ -1544,7 +1630,8 @@ type ContentBlock_Text struct {
 }
 
 type ContentBlock_Image struct {
-	// Reserved for image reads; not produced yet.
+	// An image a read returned (see ReadRequest); the only block of its
+	// output.
 	Image *ImageBlock `protobuf:"bytes,2,opt,name=image,proto3,oneof"`
 }
 
@@ -1555,9 +1642,13 @@ func (*ContentBlock_Image) isContentBlock_Block() {}
 // ImageBlock holds encoded image content.
 type ImageBlock struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// MIME media type of the encoded image.
+	// MIME media type detected from the content (not the extension): one of
+	// image/png, image/jpeg, image/gif and image/webp.
 	MediaType string `protobuf:"bytes,1,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"`
-	// Encoded image bytes.
+	// The file's original bytes, unchanged: the daemon never resizes or
+	// re-encodes. The worker hands them to Claude Code as an MCP image block,
+	// and Claude Code applies its native limits itself (longest side 2000 px,
+	// re-encoding above 512000 bytes, the dimension note).
 	Data          []byte `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1794,20 +1885,43 @@ func (x *BashResult) GetJobId() string {
 }
 
 // ReadRequest asks the daemon to read a file.
+//
+// Images follow native Read (fixtures under tests/parity/fixtures/native/Read):
+// a file whose extension is png, jpg, jpeg, gif or webp and whose content is
+// one of PNG, JPEG, GIF or WebP is returned as one ImageBlock with its original
+// bytes; offset and limit are ignored. SVG is read as text. Other binary files
+// (BMP and the like) are refused with native's binary-file error, an image
+// extension over content of another kind with native's "not a valid
+// PNG/JPEG/GIF/WebP" error, and a file over 128 MB with native's "too large to
+// read as an image" error. An image whose result would not fit in one message
+// of the daemon link (its negotiated max_message_bytes minus 64 KiB), or that
+// is larger than 20 MiB, is refused with the same "too large" wording naming
+// the smaller of the two limits, so the model can make a smaller copy; the
+// daemon never resizes. Order: the 128 MB check, then the content check, then
+// this limit. Errors are output.is_error text, as
+// native.
 type ReadRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Path of the file to read.
 	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	// Starting line; absent starts at 1, while explicit zero starts at the first line numbered 0.
 	Offset *uint32 `protobuf:"varint,2,opt,name=offset,proto3,oneof" json:"offset,omitempty"`
-	// Maximum lines to return; zero means no line-count limit. A read with offset
-	// unset and limit zero of a file larger than 256 KiB fails; set offset or a
-	// positive limit to read portions of it.
+	// Maximum lines to return; zero means no line-count limit. A read with limit
+	// zero of a file larger than 256 KiB fails, with or without offset (as
+	// native); set a positive limit to read portions of it.
 	Limit uint32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
 	// Session working directory on the device; relative paths resolve against it
 	// and it appears in some native error texts. Empty falls back to the daemon
 	// process's working directory.
-	Cwd           string `protobuf:"bytes,4,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	Cwd string `protobuf:"bytes,4,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	// Set by the worker only for a call it auto-allowed because the path is
+	// lexically inside this directory (the session's start folder). The daemon
+	// then requires the resolved real path (symlinks followed; for a new file,
+	// its nearest existing parent) to be inside the resolved real root, and
+	// otherwise refuses with an error naming the real path and saying it is
+	// outside the working directory, so a retry with that path goes through
+	// the approval the worker asks for paths outside it. Empty: no check.
+	AllowedRoot   string `protobuf:"bytes,5,opt,name=allowed_root,json=allowedRoot,proto3" json:"allowed_root,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1870,6 +1984,13 @@ func (x *ReadRequest) GetCwd() string {
 	return ""
 }
 
+func (x *ReadRequest) GetAllowedRoot() string {
+	if x != nil {
+		return x.AllowedRoot
+	}
+	return ""
+}
+
 // ReadResult records metadata for the whole file that was read.
 type ReadResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1877,7 +1998,7 @@ type ReadResult struct {
 	Sha256 string `protobuf:"bytes,1,opt,name=sha256,proto3" json:"sha256,omitempty"`
 	// File modification time in milliseconds since the Unix epoch.
 	MtimeUnixMs int64 `protobuf:"varint,2,opt,name=mtime_unix_ms,json=mtimeUnixMs,proto3" json:"mtime_unix_ms,omitempty"`
-	// Total number of lines in the file.
+	// Total number of lines in the file; zero for an image.
 	TotalLines    uint32 `protobuf:"varint,3,opt,name=total_lines,json=totalLines,proto3" json:"total_lines,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1934,6 +2055,119 @@ func (x *ReadResult) GetTotalLines() uint32 {
 	return 0
 }
 
+// ProjectContextRequest asks for what a remote-mode session's prompt needs
+// from the device. The worker submits it as a session call when a lease
+// starts, before the CLI launches, with tool_use_id "circus-context-<epoch>";
+// it has no model-visible output.
+type ProjectContextRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The session's start directory on the device (absolute); its CLAUDE.md
+	// is the project's. It must be an existing directory: otherwise the result
+	// is an is_error text naming it (the worker shows it as the session's
+	// error and releases the lease), and no files are returned.
+	Cwd           string `protobuf:"bytes,1,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectContextRequest) Reset() {
+	*x = ProjectContextRequest{}
+	mi := &file_circus_v1_device_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectContextRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectContextRequest) ProtoMessage() {}
+
+func (x *ProjectContextRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_device_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectContextRequest.ProtoReflect.Descriptor instead.
+func (*ProjectContextRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ProjectContextRequest) GetCwd() string {
+	if x != nil {
+		return x.Cwd
+	}
+	return ""
+}
+
+// ProjectContextResult carries the device environment and its CLAUDE.md
+// files, in the shape Claude Code's own memory loader produces: each file is
+// its own entry (the top file keeps its "@path" tokens as written; every
+// import follows as a separate entry), so the worker can print each under a
+// "Contents of <path>" header as the native CLI does. output carries no
+// blocks.
+type ProjectContextResult struct {
+	state       protoimpl.MessageState            `protogen:"open.v1"`
+	Environment *ProjectContextResult_Environment `protobuf:"bytes,1,opt,name=environment,proto3" json:"environment,omitempty"`
+	// Depth-first, user tree first, each top file before its imports. The
+	// contents of all entries together are at most 256 KiB; entries past the
+	// budget are omitted and the last kept one is marked truncated.
+	Files         []*ProjectContextResult_ContextFile `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectContextResult) Reset() {
+	*x = ProjectContextResult{}
+	mi := &file_circus_v1_device_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectContextResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectContextResult) ProtoMessage() {}
+
+func (x *ProjectContextResult) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_device_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectContextResult.ProtoReflect.Descriptor instead.
+func (*ProjectContextResult) Descriptor() ([]byte, []int) {
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ProjectContextResult) GetEnvironment() *ProjectContextResult_Environment {
+	if x != nil {
+		return x.Environment
+	}
+	return nil
+}
+
+func (x *ProjectContextResult) GetFiles() []*ProjectContextResult_ContextFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
 // WriteRequest asks the daemon to create or overwrite a file.
 type WriteRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1946,14 +2180,22 @@ type WriteRequest struct {
 	// Session working directory on the device; relative paths resolve against it
 	// and it appears in some native error texts. Empty falls back to the daemon
 	// process's working directory.
-	Cwd           string `protobuf:"bytes,4,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	Cwd string `protobuf:"bytes,4,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	// Set by the worker only for a call it auto-allowed because the path is
+	// lexically inside this directory (the session's start folder). The daemon
+	// then requires the resolved real path (symlinks followed; for a new file,
+	// its nearest existing parent) to be inside the resolved real root, and
+	// otherwise refuses with an error naming the real path and saying it is
+	// outside the working directory, so a retry with that path goes through
+	// the approval the worker asks for paths outside it. Empty: no check.
+	AllowedRoot   string `protobuf:"bytes,5,opt,name=allowed_root,json=allowedRoot,proto3" json:"allowed_root,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WriteRequest) Reset() {
 	*x = WriteRequest{}
-	mi := &file_circus_v1_device_proto_msgTypes[10]
+	mi := &file_circus_v1_device_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1965,7 +2207,7 @@ func (x *WriteRequest) String() string {
 func (*WriteRequest) ProtoMessage() {}
 
 func (x *WriteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[10]
+	mi := &file_circus_v1_device_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1978,7 +2220,7 @@ func (x *WriteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteRequest.ProtoReflect.Descriptor instead.
 func (*WriteRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{10}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *WriteRequest) GetPath() string {
@@ -2009,6 +2251,13 @@ func (x *WriteRequest) GetCwd() string {
 	return ""
 }
 
+func (x *WriteRequest) GetAllowedRoot() string {
+	if x != nil {
+		return x.AllowedRoot
+	}
+	return ""
+}
+
 // WriteResult records the written file's hash and creation status.
 type WriteResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2022,7 +2271,7 @@ type WriteResult struct {
 
 func (x *WriteResult) Reset() {
 	*x = WriteResult{}
-	mi := &file_circus_v1_device_proto_msgTypes[11]
+	mi := &file_circus_v1_device_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2034,7 +2283,7 @@ func (x *WriteResult) String() string {
 func (*WriteResult) ProtoMessage() {}
 
 func (x *WriteResult) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[11]
+	mi := &file_circus_v1_device_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2047,7 +2296,7 @@ func (x *WriteResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteResult.ProtoReflect.Descriptor instead.
 func (*WriteResult) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{11}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *WriteResult) GetSha256() string {
@@ -2081,14 +2330,22 @@ type EditRequest struct {
 	// Session working directory on the device; relative paths resolve against it
 	// and it appears in some native error texts. Empty falls back to the daemon
 	// process's working directory.
-	Cwd           string `protobuf:"bytes,6,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	Cwd string `protobuf:"bytes,6,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	// Set by the worker only for a call it auto-allowed because the path is
+	// lexically inside this directory (the session's start folder). The daemon
+	// then requires the resolved real path (symlinks followed; for a new file,
+	// its nearest existing parent) to be inside the resolved real root, and
+	// otherwise refuses with an error naming the real path and saying it is
+	// outside the working directory, so a retry with that path goes through
+	// the approval the worker asks for paths outside it. Empty: no check.
+	AllowedRoot   string `protobuf:"bytes,7,opt,name=allowed_root,json=allowedRoot,proto3" json:"allowed_root,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EditRequest) Reset() {
 	*x = EditRequest{}
-	mi := &file_circus_v1_device_proto_msgTypes[12]
+	mi := &file_circus_v1_device_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2100,7 +2357,7 @@ func (x *EditRequest) String() string {
 func (*EditRequest) ProtoMessage() {}
 
 func (x *EditRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[12]
+	mi := &file_circus_v1_device_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2113,7 +2370,7 @@ func (x *EditRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EditRequest.ProtoReflect.Descriptor instead.
 func (*EditRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{12}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *EditRequest) GetPath() string {
@@ -2158,6 +2415,13 @@ func (x *EditRequest) GetCwd() string {
 	return ""
 }
 
+func (x *EditRequest) GetAllowedRoot() string {
+	if x != nil {
+		return x.AllowedRoot
+	}
+	return ""
+}
+
 // EditResult records the edited file's hash and intervening modification status.
 type EditResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2173,7 +2437,7 @@ type EditResult struct {
 
 func (x *EditResult) Reset() {
 	*x = EditResult{}
-	mi := &file_circus_v1_device_proto_msgTypes[13]
+	mi := &file_circus_v1_device_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2185,7 +2449,7 @@ func (x *EditResult) String() string {
 func (*EditResult) ProtoMessage() {}
 
 func (x *EditResult) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[13]
+	mi := &file_circus_v1_device_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2198,7 +2462,7 @@ func (x *EditResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EditResult.ProtoReflect.Descriptor instead.
 func (*EditResult) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{13}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *EditResult) GetSha256() string {
@@ -2233,7 +2497,7 @@ type TaskStopRequest struct {
 
 func (x *TaskStopRequest) Reset() {
 	*x = TaskStopRequest{}
-	mi := &file_circus_v1_device_proto_msgTypes[14]
+	mi := &file_circus_v1_device_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2245,7 +2509,7 @@ func (x *TaskStopRequest) String() string {
 func (*TaskStopRequest) ProtoMessage() {}
 
 func (x *TaskStopRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[14]
+	mi := &file_circus_v1_device_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2258,7 +2522,7 @@ func (x *TaskStopRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskStopRequest.ProtoReflect.Descriptor instead.
 func (*TaskStopRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{14}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *TaskStopRequest) GetJobId() string {
@@ -2277,7 +2541,7 @@ type TaskStopResult struct {
 
 func (x *TaskStopResult) Reset() {
 	*x = TaskStopResult{}
-	mi := &file_circus_v1_device_proto_msgTypes[15]
+	mi := &file_circus_v1_device_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2289,7 +2553,7 @@ func (x *TaskStopResult) String() string {
 func (*TaskStopResult) ProtoMessage() {}
 
 func (x *TaskStopResult) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[15]
+	mi := &file_circus_v1_device_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2302,7 +2566,7 @@ func (x *TaskStopResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskStopResult.ProtoReflect.Descriptor instead.
 func (*TaskStopResult) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{15}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{17}
 }
 
 // CallQuery retrieves lifecycle state; completed results are kept by call_id for a TTL.
@@ -2316,7 +2580,7 @@ type CallQuery struct {
 
 func (x *CallQuery) Reset() {
 	*x = CallQuery{}
-	mi := &file_circus_v1_device_proto_msgTypes[16]
+	mi := &file_circus_v1_device_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2328,7 +2592,7 @@ func (x *CallQuery) String() string {
 func (*CallQuery) ProtoMessage() {}
 
 func (x *CallQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[16]
+	mi := &file_circus_v1_device_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2341,7 +2605,7 @@ func (x *CallQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallQuery.ProtoReflect.Descriptor instead.
 func (*CallQuery) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{16}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CallQuery) GetCallId() string {
@@ -2366,7 +2630,7 @@ type CallStatus struct {
 
 func (x *CallStatus) Reset() {
 	*x = CallStatus{}
-	mi := &file_circus_v1_device_proto_msgTypes[17]
+	mi := &file_circus_v1_device_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2378,7 +2642,7 @@ func (x *CallStatus) String() string {
 func (*CallStatus) ProtoMessage() {}
 
 func (x *CallStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[17]
+	mi := &file_circus_v1_device_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2391,7 +2655,7 @@ func (x *CallStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallStatus.ProtoReflect.Descriptor instead.
 func (*CallStatus) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{17}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CallStatus) GetCallId() string {
@@ -2427,7 +2691,7 @@ type CancelCall struct {
 
 func (x *CancelCall) Reset() {
 	*x = CancelCall{}
-	mi := &file_circus_v1_device_proto_msgTypes[18]
+	mi := &file_circus_v1_device_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2439,7 +2703,7 @@ func (x *CancelCall) String() string {
 func (*CancelCall) ProtoMessage() {}
 
 func (x *CancelCall) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[18]
+	mi := &file_circus_v1_device_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2452,7 +2716,7 @@ func (x *CancelCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelCall.ProtoReflect.Descriptor instead.
 func (*CancelCall) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{18}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *CancelCall) GetCallId() string {
@@ -2496,7 +2760,7 @@ type JobEvent struct {
 
 func (x *JobEvent) Reset() {
 	*x = JobEvent{}
-	mi := &file_circus_v1_device_proto_msgTypes[19]
+	mi := &file_circus_v1_device_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2508,7 +2772,7 @@ func (x *JobEvent) String() string {
 func (*JobEvent) ProtoMessage() {}
 
 func (x *JobEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[19]
+	mi := &file_circus_v1_device_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2521,7 +2785,7 @@ func (x *JobEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobEvent.ProtoReflect.Descriptor instead.
 func (*JobEvent) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{19}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *JobEvent) GetJobId() string {
@@ -2621,7 +2885,7 @@ type PrepareWorkspaceRequest struct {
 
 func (x *PrepareWorkspaceRequest) Reset() {
 	*x = PrepareWorkspaceRequest{}
-	mi := &file_circus_v1_device_proto_msgTypes[20]
+	mi := &file_circus_v1_device_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2633,7 +2897,7 @@ func (x *PrepareWorkspaceRequest) String() string {
 func (*PrepareWorkspaceRequest) ProtoMessage() {}
 
 func (x *PrepareWorkspaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[20]
+	mi := &file_circus_v1_device_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2646,7 +2910,7 @@ func (x *PrepareWorkspaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareWorkspaceRequest.ProtoReflect.Descriptor instead.
 func (*PrepareWorkspaceRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{20}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *PrepareWorkspaceRequest) GetPath() string {
@@ -2696,7 +2960,7 @@ type PrepareWorkspaceResult struct {
 
 func (x *PrepareWorkspaceResult) Reset() {
 	*x = PrepareWorkspaceResult{}
-	mi := &file_circus_v1_device_proto_msgTypes[21]
+	mi := &file_circus_v1_device_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2708,7 +2972,7 @@ func (x *PrepareWorkspaceResult) String() string {
 func (*PrepareWorkspaceResult) ProtoMessage() {}
 
 func (x *PrepareWorkspaceResult) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[21]
+	mi := &file_circus_v1_device_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2721,7 +2985,7 @@ func (x *PrepareWorkspaceResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareWorkspaceResult.ProtoReflect.Descriptor instead.
 func (*PrepareWorkspaceResult) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{21}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PrepareWorkspaceResult) GetOutcome() PrepareWorkspaceResult_Outcome {
@@ -2786,7 +3050,7 @@ type RemoveWorkspaceRequest struct {
 
 func (x *RemoveWorkspaceRequest) Reset() {
 	*x = RemoveWorkspaceRequest{}
-	mi := &file_circus_v1_device_proto_msgTypes[22]
+	mi := &file_circus_v1_device_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2798,7 +3062,7 @@ func (x *RemoveWorkspaceRequest) String() string {
 func (*RemoveWorkspaceRequest) ProtoMessage() {}
 
 func (x *RemoveWorkspaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[22]
+	mi := &file_circus_v1_device_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2811,7 +3075,7 @@ func (x *RemoveWorkspaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveWorkspaceRequest.ProtoReflect.Descriptor instead.
 func (*RemoveWorkspaceRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{22}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *RemoveWorkspaceRequest) GetPath() string {
@@ -2839,7 +3103,7 @@ type RemoveWorkspaceResult struct {
 
 func (x *RemoveWorkspaceResult) Reset() {
 	*x = RemoveWorkspaceResult{}
-	mi := &file_circus_v1_device_proto_msgTypes[23]
+	mi := &file_circus_v1_device_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2851,7 +3115,7 @@ func (x *RemoveWorkspaceResult) String() string {
 func (*RemoveWorkspaceResult) ProtoMessage() {}
 
 func (x *RemoveWorkspaceResult) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[23]
+	mi := &file_circus_v1_device_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2864,7 +3128,7 @@ func (x *RemoveWorkspaceResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveWorkspaceResult.ProtoReflect.Descriptor instead.
 func (*RemoveWorkspaceResult) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{23}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *RemoveWorkspaceResult) GetOutcome() RemoveWorkspaceResult_Outcome {
@@ -2908,7 +3172,7 @@ type SnapshotFile struct {
 
 func (x *SnapshotFile) Reset() {
 	*x = SnapshotFile{}
-	mi := &file_circus_v1_device_proto_msgTypes[24]
+	mi := &file_circus_v1_device_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2920,7 +3184,7 @@ func (x *SnapshotFile) String() string {
 func (*SnapshotFile) ProtoMessage() {}
 
 func (x *SnapshotFile) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[24]
+	mi := &file_circus_v1_device_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2933,7 +3197,7 @@ func (x *SnapshotFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SnapshotFile.ProtoReflect.Descriptor instead.
 func (*SnapshotFile) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{24}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SnapshotFile) GetPath() string {
@@ -2979,7 +3243,7 @@ type PrepareLedgerRequest struct {
 
 func (x *PrepareLedgerRequest) Reset() {
 	*x = PrepareLedgerRequest{}
-	mi := &file_circus_v1_device_proto_msgTypes[25]
+	mi := &file_circus_v1_device_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2991,7 +3255,7 @@ func (x *PrepareLedgerRequest) String() string {
 func (*PrepareLedgerRequest) ProtoMessage() {}
 
 func (x *PrepareLedgerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[25]
+	mi := &file_circus_v1_device_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3004,7 +3268,7 @@ func (x *PrepareLedgerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareLedgerRequest.ProtoReflect.Descriptor instead.
 func (*PrepareLedgerRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{25}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *PrepareLedgerRequest) GetSnapshotId() string {
@@ -3071,7 +3335,7 @@ type PrepareLedgerResult struct {
 
 func (x *PrepareLedgerResult) Reset() {
 	*x = PrepareLedgerResult{}
-	mi := &file_circus_v1_device_proto_msgTypes[26]
+	mi := &file_circus_v1_device_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3083,7 +3347,7 @@ func (x *PrepareLedgerResult) String() string {
 func (*PrepareLedgerResult) ProtoMessage() {}
 
 func (x *PrepareLedgerResult) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[26]
+	mi := &file_circus_v1_device_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3096,7 +3360,7 @@ func (x *PrepareLedgerResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepareLedgerResult.ProtoReflect.Descriptor instead.
 func (*PrepareLedgerResult) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{26}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *PrepareLedgerResult) GetOutcome() PrepareLedgerResult_Outcome {
@@ -3142,7 +3406,7 @@ type CollectLedgerRequest struct {
 
 func (x *CollectLedgerRequest) Reset() {
 	*x = CollectLedgerRequest{}
-	mi := &file_circus_v1_device_proto_msgTypes[27]
+	mi := &file_circus_v1_device_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3154,7 +3418,7 @@ func (x *CollectLedgerRequest) String() string {
 func (*CollectLedgerRequest) ProtoMessage() {}
 
 func (x *CollectLedgerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[27]
+	mi := &file_circus_v1_device_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3167,7 +3431,7 @@ func (x *CollectLedgerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectLedgerRequest.ProtoReflect.Descriptor instead.
 func (*CollectLedgerRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{27}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *CollectLedgerRequest) GetSnapshotId() string {
@@ -3213,7 +3477,7 @@ type CollectLedgerResult struct {
 
 func (x *CollectLedgerResult) Reset() {
 	*x = CollectLedgerResult{}
-	mi := &file_circus_v1_device_proto_msgTypes[28]
+	mi := &file_circus_v1_device_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3225,7 +3489,7 @@ func (x *CollectLedgerResult) String() string {
 func (*CollectLedgerResult) ProtoMessage() {}
 
 func (x *CollectLedgerResult) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[28]
+	mi := &file_circus_v1_device_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3238,7 +3502,7 @@ func (x *CollectLedgerResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectLedgerResult.ProtoReflect.Descriptor instead.
 func (*CollectLedgerResult) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{28}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *CollectLedgerResult) GetOutcome() CollectLedgerResult_Outcome {
@@ -3331,7 +3595,7 @@ type RebaseLedgerRequest struct {
 
 func (x *RebaseLedgerRequest) Reset() {
 	*x = RebaseLedgerRequest{}
-	mi := &file_circus_v1_device_proto_msgTypes[29]
+	mi := &file_circus_v1_device_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3343,7 +3607,7 @@ func (x *RebaseLedgerRequest) String() string {
 func (*RebaseLedgerRequest) ProtoMessage() {}
 
 func (x *RebaseLedgerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[29]
+	mi := &file_circus_v1_device_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3356,7 +3620,7 @@ func (x *RebaseLedgerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RebaseLedgerRequest.ProtoReflect.Descriptor instead.
 func (*RebaseLedgerRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{29}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RebaseLedgerRequest) GetSnapshotId() string {
@@ -3403,7 +3667,7 @@ type RebaseLedgerResult struct {
 
 func (x *RebaseLedgerResult) Reset() {
 	*x = RebaseLedgerResult{}
-	mi := &file_circus_v1_device_proto_msgTypes[30]
+	mi := &file_circus_v1_device_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3415,7 +3679,7 @@ func (x *RebaseLedgerResult) String() string {
 func (*RebaseLedgerResult) ProtoMessage() {}
 
 func (x *RebaseLedgerResult) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[30]
+	mi := &file_circus_v1_device_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3428,7 +3692,7 @@ func (x *RebaseLedgerResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RebaseLedgerResult.ProtoReflect.Descriptor instead.
 func (*RebaseLedgerResult) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{30}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RebaseLedgerResult) GetOutcome() RebaseLedgerResult_Outcome {
@@ -3471,7 +3735,7 @@ type RemoveLedgerRequest struct {
 
 func (x *RemoveLedgerRequest) Reset() {
 	*x = RemoveLedgerRequest{}
-	mi := &file_circus_v1_device_proto_msgTypes[31]
+	mi := &file_circus_v1_device_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3483,7 +3747,7 @@ func (x *RemoveLedgerRequest) String() string {
 func (*RemoveLedgerRequest) ProtoMessage() {}
 
 func (x *RemoveLedgerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[31]
+	mi := &file_circus_v1_device_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3496,7 +3760,7 @@ func (x *RemoveLedgerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveLedgerRequest.ProtoReflect.Descriptor instead.
 func (*RemoveLedgerRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{31}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RemoveLedgerRequest) GetSnapshotId() string {
@@ -3517,7 +3781,7 @@ type RemoveLedgerResult struct {
 
 func (x *RemoveLedgerResult) Reset() {
 	*x = RemoveLedgerResult{}
-	mi := &file_circus_v1_device_proto_msgTypes[32]
+	mi := &file_circus_v1_device_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3529,7 +3793,7 @@ func (x *RemoveLedgerResult) String() string {
 func (*RemoveLedgerResult) ProtoMessage() {}
 
 func (x *RemoveLedgerResult) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[32]
+	mi := &file_circus_v1_device_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3542,7 +3806,7 @@ func (x *RemoveLedgerResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveLedgerResult.ProtoReflect.Descriptor instead.
 func (*RemoveLedgerResult) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{32}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RemoveLedgerResult) GetOutcome() RemoveLedgerResult_Outcome {
@@ -3566,6 +3830,201 @@ func (x *RemoveLedgerResult) GetErrorDetail() string {
 	return ""
 }
 
+// Values in the form Claude Code's own environment section uses.
+type ProjectContextResult_Environment struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Node's process.platform names: linux, darwin, win32.
+	Platform string `protobuf:"bytes,1,opt,name=platform,proto3" json:"platform,omitempty"`
+	// Node's process.arch names: x64, arm64.
+	Arch string `protobuf:"bytes,2,opt,name=arch,proto3" json:"arch,omitempty"`
+	// Kernel name and release as Claude Code's own environment section
+	// shows them (os.type() and os.release()), e.g. "Linux 6.8.0-45-generic"
+	// or "Darwin 24.1.0".
+	OsVersion string `protobuf:"bytes,3,opt,name=os_version,json=osVersion,proto3" json:"os_version,omitempty"`
+	Hostname  string `protobuf:"bytes,4,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	// Basename of the shell the bash tool runs commands with, e.g. zsh.
+	Shell string `protobuf:"bytes,5,opt,name=shell,proto3" json:"shell,omitempty"`
+	// The user's home directory on the device.
+	Home          string `protobuf:"bytes,6,opt,name=home,proto3" json:"home,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectContextResult_Environment) Reset() {
+	*x = ProjectContextResult_Environment{}
+	mi := &file_circus_v1_device_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectContextResult_Environment) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectContextResult_Environment) ProtoMessage() {}
+
+func (x *ProjectContextResult_Environment) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_device_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectContextResult_Environment.ProtoReflect.Descriptor instead.
+func (*ProjectContextResult_Environment) Descriptor() ([]byte, []int) {
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{11, 0}
+}
+
+func (x *ProjectContextResult_Environment) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
+func (x *ProjectContextResult_Environment) GetArch() string {
+	if x != nil {
+		return x.Arch
+	}
+	return ""
+}
+
+func (x *ProjectContextResult_Environment) GetOsVersion() string {
+	if x != nil {
+		return x.OsVersion
+	}
+	return ""
+}
+
+func (x *ProjectContextResult_Environment) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *ProjectContextResult_Environment) GetShell() string {
+	if x != nil {
+		return x.Shell
+	}
+	return ""
+}
+
+func (x *ProjectContextResult_Environment) GetHome() string {
+	if x != nil {
+		return x.Home
+	}
+	return ""
+}
+
+// One memory file. Imports follow Claude Code's rules: an "@path" token in
+// Markdown text (not in code spans, code blocks or HTML comments), a
+// "#fragment" stripped, relative to the importing file's real directory,
+// "~/" for the home directory, or absolute; only text file extensions
+// native accepts; at most 5 files along a chain; each file at most once
+// across both trees. HTML comments are stripped from content and a leading
+// UTF-8 BOM is dropped. Imports from the user file are unrestricted;
+// the project file itself and its imports (at any depth) are read only
+// when the resolved real path is inside cwd (native does this for
+// imports without an approval for external includes; circus also
+// confines a symlinked top file, so a cloned repository cannot point it
+// at another file on the device). /proc, /sys and /dev are never read. A missing,
+// refused or unreadable import produces no entry; a top file that exists
+// but cannot be read produces an entry with error set.
+type ProjectContextResult_ContextFile struct {
+	state protoimpl.MessageState                 `protogen:"open.v1"`
+	Scope ProjectContextResult_ContextFile_Scope `protobuf:"varint,1,opt,name=scope,proto3,enum=circus.v1.ProjectContextResult_ContextFile_Scope" json:"scope,omitempty"`
+	// Absolute path of the file.
+	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	// Absolute path of the file that imported it; empty for a top file.
+	ImportedBy string `protobuf:"bytes,3,opt,name=imported_by,json=importedBy,proto3" json:"imported_by,omitempty"`
+	// Content after comment stripping, valid UTF-8.
+	Content string `protobuf:"bytes,4,opt,name=content,proto3" json:"content,omitempty"`
+	// Set when the entry was cut at a line boundary by the total budget.
+	Truncated bool `protobuf:"varint,5,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	// Set when a top file exists but cannot be read; content is then empty.
+	Error         string `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectContextResult_ContextFile) Reset() {
+	*x = ProjectContextResult_ContextFile{}
+	mi := &file_circus_v1_device_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectContextResult_ContextFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectContextResult_ContextFile) ProtoMessage() {}
+
+func (x *ProjectContextResult_ContextFile) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_device_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectContextResult_ContextFile.ProtoReflect.Descriptor instead.
+func (*ProjectContextResult_ContextFile) Descriptor() ([]byte, []int) {
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{11, 1}
+}
+
+func (x *ProjectContextResult_ContextFile) GetScope() ProjectContextResult_ContextFile_Scope {
+	if x != nil {
+		return x.Scope
+	}
+	return ProjectContextResult_ContextFile_SCOPE_UNSPECIFIED
+}
+
+func (x *ProjectContextResult_ContextFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ProjectContextResult_ContextFile) GetImportedBy() string {
+	if x != nil {
+		return x.ImportedBy
+	}
+	return ""
+}
+
+func (x *ProjectContextResult_ContextFile) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *ProjectContextResult_ContextFile) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+func (x *ProjectContextResult_ContextFile) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 type CollectLedgerRequest_KnownChange struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Path  string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
@@ -3580,7 +4039,7 @@ type CollectLedgerRequest_KnownChange struct {
 
 func (x *CollectLedgerRequest_KnownChange) Reset() {
 	*x = CollectLedgerRequest_KnownChange{}
-	mi := &file_circus_v1_device_proto_msgTypes[33]
+	mi := &file_circus_v1_device_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3592,7 +4051,7 @@ func (x *CollectLedgerRequest_KnownChange) String() string {
 func (*CollectLedgerRequest_KnownChange) ProtoMessage() {}
 
 func (x *CollectLedgerRequest_KnownChange) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[33]
+	mi := &file_circus_v1_device_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3605,7 +4064,7 @@ func (x *CollectLedgerRequest_KnownChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectLedgerRequest_KnownChange.ProtoReflect.Descriptor instead.
 func (*CollectLedgerRequest_KnownChange) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{27, 0}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{29, 0}
 }
 
 func (x *CollectLedgerRequest_KnownChange) GetPath() string {
@@ -3676,7 +4135,7 @@ type CollectLedgerResult_Change struct {
 
 func (x *CollectLedgerResult_Change) Reset() {
 	*x = CollectLedgerResult_Change{}
-	mi := &file_circus_v1_device_proto_msgTypes[34]
+	mi := &file_circus_v1_device_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3688,7 +4147,7 @@ func (x *CollectLedgerResult_Change) String() string {
 func (*CollectLedgerResult_Change) ProtoMessage() {}
 
 func (x *CollectLedgerResult_Change) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[34]
+	mi := &file_circus_v1_device_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3701,7 +4160,7 @@ func (x *CollectLedgerResult_Change) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectLedgerResult_Change.ProtoReflect.Descriptor instead.
 func (*CollectLedgerResult_Change) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{28, 0}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{30, 0}
 }
 
 func (x *CollectLedgerResult_Change) GetPath() string {
@@ -3795,7 +4254,7 @@ type CollectLedgerResult_Problem struct {
 
 func (x *CollectLedgerResult_Problem) Reset() {
 	*x = CollectLedgerResult_Problem{}
-	mi := &file_circus_v1_device_proto_msgTypes[35]
+	mi := &file_circus_v1_device_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3807,7 +4266,7 @@ func (x *CollectLedgerResult_Problem) String() string {
 func (*CollectLedgerResult_Problem) ProtoMessage() {}
 
 func (x *CollectLedgerResult_Problem) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[35]
+	mi := &file_circus_v1_device_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3820,7 +4279,7 @@ func (x *CollectLedgerResult_Problem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CollectLedgerResult_Problem.ProtoReflect.Descriptor instead.
 func (*CollectLedgerResult_Problem) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{28, 1}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{30, 1}
 }
 
 func (x *CollectLedgerResult_Problem) GetPath() string {
@@ -3854,7 +4313,7 @@ type RebaseLedgerRequest_Edit struct {
 
 func (x *RebaseLedgerRequest_Edit) Reset() {
 	*x = RebaseLedgerRequest_Edit{}
-	mi := &file_circus_v1_device_proto_msgTypes[36]
+	mi := &file_circus_v1_device_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3866,7 +4325,7 @@ func (x *RebaseLedgerRequest_Edit) String() string {
 func (*RebaseLedgerRequest_Edit) ProtoMessage() {}
 
 func (x *RebaseLedgerRequest_Edit) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[36]
+	mi := &file_circus_v1_device_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3879,7 +4338,7 @@ func (x *RebaseLedgerRequest_Edit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RebaseLedgerRequest_Edit.ProtoReflect.Descriptor instead.
 func (*RebaseLedgerRequest_Edit) Descriptor() ([]byte, []int) {
-	return file_circus_v1_device_proto_rawDescGZIP(), []int{29, 0}
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{31, 0}
 }
 
 func (x *RebaseLedgerRequest_Edit) GetPath() string {
@@ -3941,7 +4400,7 @@ var File_circus_v1_device_proto protoreflect.FileDescriptor
 
 const file_circus_v1_device_proto_rawDesc = "" +
 	"\n" +
-	"\x16circus/v1/device.proto\x12\tcircus.v1\"\xc1\x06\n" +
+	"\x16circus/v1/device.proto\x12\tcircus.v1\"\x8e\a\n" +
 	"\n" +
 	"DeviceCall\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x1d\n" +
@@ -3961,8 +4420,9 @@ const file_circus_v1_device_proto_rawDesc = "" +
 	"\x0eprepare_ledger\x18\x11 \x01(\v2\x1f.circus.v1.PrepareLedgerRequestH\x00R\rprepareLedger\x12H\n" +
 	"\x0ecollect_ledger\x18\x12 \x01(\v2\x1f.circus.v1.CollectLedgerRequestH\x00R\rcollectLedger\x12E\n" +
 	"\rrebase_ledger\x18\x13 \x01(\v2\x1e.circus.v1.RebaseLedgerRequestH\x00R\frebaseLedger\x12E\n" +
-	"\rremove_ledger\x18\x14 \x01(\v2\x1e.circus.v1.RemoveLedgerRequestH\x00R\fremoveLedgerB\x06\n" +
-	"\x04tool\"\xbe\x06\n" +
+	"\rremove_ledger\x18\x14 \x01(\v2\x1e.circus.v1.RemoveLedgerRequestH\x00R\fremoveLedger\x12K\n" +
+	"\x0fproject_context\x18\x15 \x01(\v2 .circus.v1.ProjectContextRequestH\x00R\x0eprojectContextB\x06\n" +
+	"\x04tool\"\x8a\a\n" +
 	"\fDeviceResult\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12-\n" +
 	"\x06output\x18\x02 \x01(\v2\x15.circus.v1.ToolOutputR\x06output\x12,\n" +
@@ -3978,7 +4438,8 @@ const file_circus_v1_device_proto_rawDesc = "" +
 	"\x0eprepare_ledger\x18\x11 \x01(\v2\x1e.circus.v1.PrepareLedgerResultH\x00R\rprepareLedger\x12G\n" +
 	"\x0ecollect_ledger\x18\x12 \x01(\v2\x1e.circus.v1.CollectLedgerResultH\x00R\rcollectLedger\x12D\n" +
 	"\rrebase_ledger\x18\x13 \x01(\v2\x1d.circus.v1.RebaseLedgerResultH\x00R\frebaseLedger\x12D\n" +
-	"\rremove_ledger\x18\x14 \x01(\v2\x1d.circus.v1.RemoveLedgerResultH\x00R\fremoveLedgerB\b\n" +
+	"\rremove_ledger\x18\x14 \x01(\v2\x1d.circus.v1.RemoveLedgerResultH\x00R\fremoveLedger\x12J\n" +
+	"\x0fproject_context\x18\x15 \x01(\v2\x1f.circus.v1.ProjectContextResultH\x00R\x0eprojectContextB\b\n" +
 	"\x06detail\"\x98\x02\n" +
 	"\vDaemonFault\x12/\n" +
 	"\x04code\x18\x01 \x01(\x0e2\x1b.circus.v1.DaemonFault.CodeR\x04code\x12\x18\n" +
@@ -4020,28 +4481,56 @@ const file_circus_v1_device_proto_rawDesc = "" +
 	"\x10output_truncated\x18\x05 \x01(\bR\x0foutputTruncated\x12\x1f\n" +
 	"\voutput_path\x18\x06 \x01(\tR\n" +
 	"outputPath\x12\x15\n" +
-	"\x06job_id\x18\a \x01(\tR\x05jobId\"q\n" +
+	"\x06job_id\x18\a \x01(\tR\x05jobId\"\x94\x01\n" +
 	"\vReadRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1b\n" +
 	"\x06offset\x18\x02 \x01(\rH\x00R\x06offset\x88\x01\x01\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\rR\x05limit\x12\x10\n" +
-	"\x03cwd\x18\x04 \x01(\tR\x03cwdB\t\n" +
+	"\x03cwd\x18\x04 \x01(\tR\x03cwd\x12!\n" +
+	"\fallowed_root\x18\x05 \x01(\tR\vallowedRootB\t\n" +
 	"\a_offset\"i\n" +
 	"\n" +
 	"ReadResult\x12\x16\n" +
 	"\x06sha256\x18\x01 \x01(\tR\x06sha256\x12\"\n" +
 	"\rmtime_unix_ms\x18\x02 \x01(\x03R\vmtimeUnixMs\x12\x1f\n" +
 	"\vtotal_lines\x18\x03 \x01(\rR\n" +
-	"totalLines\"\x90\x01\n" +
+	"totalLines\")\n" +
+	"\x15ProjectContextRequest\x12\x10\n" +
+	"\x03cwd\x18\x01 \x01(\tR\x03cwd\"\xec\x04\n" +
+	"\x14ProjectContextResult\x12M\n" +
+	"\venvironment\x18\x01 \x01(\v2+.circus.v1.ProjectContextResult.EnvironmentR\venvironment\x12A\n" +
+	"\x05files\x18\x02 \x03(\v2+.circus.v1.ProjectContextResult.ContextFileR\x05files\x1a\xa2\x01\n" +
+	"\vEnvironment\x12\x1a\n" +
+	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x12\n" +
+	"\x04arch\x18\x02 \x01(\tR\x04arch\x12\x1d\n" +
+	"\n" +
+	"os_version\x18\x03 \x01(\tR\tosVersion\x12\x1a\n" +
+	"\bhostname\x18\x04 \x01(\tR\bhostname\x12\x14\n" +
+	"\x05shell\x18\x05 \x01(\tR\x05shell\x12\x12\n" +
+	"\x04home\x18\x06 \x01(\tR\x04home\x1a\x9c\x02\n" +
+	"\vContextFile\x12G\n" +
+	"\x05scope\x18\x01 \x01(\x0e21.circus.v1.ProjectContextResult.ContextFile.ScopeR\x05scope\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1f\n" +
+	"\vimported_by\x18\x03 \x01(\tR\n" +
+	"importedBy\x12\x18\n" +
+	"\acontent\x18\x04 \x01(\tR\acontent\x12\x1c\n" +
+	"\ttruncated\x18\x05 \x01(\bR\ttruncated\x12\x14\n" +
+	"\x05error\x18\x06 \x01(\tR\x05error\"A\n" +
+	"\x05Scope\x12\x15\n" +
+	"\x11SCOPE_UNSPECIFIED\x10\x00\x12\x0e\n" +
+	"\n" +
+	"SCOPE_USER\x10\x01\x12\x11\n" +
+	"\rSCOPE_PROJECT\x10\x02\"\xb3\x01\n" +
 	"\fWriteRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\tR\acontent\x12,\n" +
 	"\x0fexpected_sha256\x18\x03 \x01(\tH\x00R\x0eexpectedSha256\x88\x01\x01\x12\x10\n" +
-	"\x03cwd\x18\x04 \x01(\tR\x03cwdB\x12\n" +
+	"\x03cwd\x18\x04 \x01(\tR\x03cwd\x12!\n" +
+	"\fallowed_root\x18\x05 \x01(\tR\vallowedRootB\x12\n" +
 	"\x10_expected_sha256\"?\n" +
 	"\vWriteResult\x12\x16\n" +
 	"\x06sha256\x18\x01 \x01(\tR\x06sha256\x12\x18\n" +
-	"\acreated\x18\x02 \x01(\bR\acreated\"\xd4\x01\n" +
+	"\acreated\x18\x02 \x01(\bR\acreated\"\xf7\x01\n" +
 	"\vEditRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
@@ -4051,7 +4540,8 @@ const file_circus_v1_device_proto_rawDesc = "" +
 	"\vreplace_all\x18\x04 \x01(\bR\n" +
 	"replaceAll\x12,\n" +
 	"\x0fexpected_sha256\x18\x05 \x01(\tH\x00R\x0eexpectedSha256\x88\x01\x01\x12\x10\n" +
-	"\x03cwd\x18\x06 \x01(\tR\x03cwdB\x12\n" +
+	"\x03cwd\x18\x06 \x01(\tR\x03cwd\x12!\n" +
+	"\fallowed_root\x18\a \x01(\tR\vallowedRootB\x12\n" +
 	"\x10_expected_sha256\"n\n" +
 	"\n" +
 	"EditResult\x12\x16\n" +
@@ -4268,114 +4758,124 @@ func file_circus_v1_device_proto_rawDescGZIP() []byte {
 	return file_circus_v1_device_proto_rawDescData
 }
 
-var file_circus_v1_device_proto_enumTypes = make([]protoimpl.EnumInfo, 12)
-var file_circus_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
+var file_circus_v1_device_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
+var file_circus_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_circus_v1_device_proto_goTypes = []any{
-	(WorkspaceError)(0),                      // 0: circus.v1.WorkspaceError
-	(LedgerSnapshotError)(0),                 // 1: circus.v1.LedgerSnapshotError
-	(DaemonFault_Code)(0),                    // 2: circus.v1.DaemonFault.Code
-	(CallStatus_State)(0),                    // 3: circus.v1.CallStatus.State
-	(JobEvent_State)(0),                      // 4: circus.v1.JobEvent.State
-	(PrepareWorkspaceResult_Outcome)(0),      // 5: circus.v1.PrepareWorkspaceResult.Outcome
-	(PrepareWorkspaceResult_Action)(0),       // 6: circus.v1.PrepareWorkspaceResult.Action
-	(RemoveWorkspaceResult_Outcome)(0),       // 7: circus.v1.RemoveWorkspaceResult.Outcome
-	(PrepareLedgerResult_Outcome)(0),         // 8: circus.v1.PrepareLedgerResult.Outcome
-	(CollectLedgerResult_Outcome)(0),         // 9: circus.v1.CollectLedgerResult.Outcome
-	(RebaseLedgerResult_Outcome)(0),          // 10: circus.v1.RebaseLedgerResult.Outcome
-	(RemoveLedgerResult_Outcome)(0),          // 11: circus.v1.RemoveLedgerResult.Outcome
-	(*DeviceCall)(nil),                       // 12: circus.v1.DeviceCall
-	(*DeviceResult)(nil),                     // 13: circus.v1.DeviceResult
-	(*DaemonFault)(nil),                      // 14: circus.v1.DaemonFault
-	(*ToolOutput)(nil),                       // 15: circus.v1.ToolOutput
-	(*ContentBlock)(nil),                     // 16: circus.v1.ContentBlock
-	(*ImageBlock)(nil),                       // 17: circus.v1.ImageBlock
-	(*BashRequest)(nil),                      // 18: circus.v1.BashRequest
-	(*BashResult)(nil),                       // 19: circus.v1.BashResult
-	(*ReadRequest)(nil),                      // 20: circus.v1.ReadRequest
-	(*ReadResult)(nil),                       // 21: circus.v1.ReadResult
-	(*WriteRequest)(nil),                     // 22: circus.v1.WriteRequest
-	(*WriteResult)(nil),                      // 23: circus.v1.WriteResult
-	(*EditRequest)(nil),                      // 24: circus.v1.EditRequest
-	(*EditResult)(nil),                       // 25: circus.v1.EditResult
-	(*TaskStopRequest)(nil),                  // 26: circus.v1.TaskStopRequest
-	(*TaskStopResult)(nil),                   // 27: circus.v1.TaskStopResult
-	(*CallQuery)(nil),                        // 28: circus.v1.CallQuery
-	(*CallStatus)(nil),                       // 29: circus.v1.CallStatus
-	(*CancelCall)(nil),                       // 30: circus.v1.CancelCall
-	(*JobEvent)(nil),                         // 31: circus.v1.JobEvent
-	(*PrepareWorkspaceRequest)(nil),          // 32: circus.v1.PrepareWorkspaceRequest
-	(*PrepareWorkspaceResult)(nil),           // 33: circus.v1.PrepareWorkspaceResult
-	(*RemoveWorkspaceRequest)(nil),           // 34: circus.v1.RemoveWorkspaceRequest
-	(*RemoveWorkspaceResult)(nil),            // 35: circus.v1.RemoveWorkspaceResult
-	(*SnapshotFile)(nil),                     // 36: circus.v1.SnapshotFile
-	(*PrepareLedgerRequest)(nil),             // 37: circus.v1.PrepareLedgerRequest
-	(*PrepareLedgerResult)(nil),              // 38: circus.v1.PrepareLedgerResult
-	(*CollectLedgerRequest)(nil),             // 39: circus.v1.CollectLedgerRequest
-	(*CollectLedgerResult)(nil),              // 40: circus.v1.CollectLedgerResult
-	(*RebaseLedgerRequest)(nil),              // 41: circus.v1.RebaseLedgerRequest
-	(*RebaseLedgerResult)(nil),               // 42: circus.v1.RebaseLedgerResult
-	(*RemoveLedgerRequest)(nil),              // 43: circus.v1.RemoveLedgerRequest
-	(*RemoveLedgerResult)(nil),               // 44: circus.v1.RemoveLedgerResult
-	(*CollectLedgerRequest_KnownChange)(nil), // 45: circus.v1.CollectLedgerRequest.KnownChange
-	(*CollectLedgerResult_Change)(nil),       // 46: circus.v1.CollectLedgerResult.Change
-	(*CollectLedgerResult_Problem)(nil),      // 47: circus.v1.CollectLedgerResult.Problem
-	(*RebaseLedgerRequest_Edit)(nil),         // 48: circus.v1.RebaseLedgerRequest.Edit
+	(WorkspaceError)(0),                         // 0: circus.v1.WorkspaceError
+	(LedgerSnapshotError)(0),                    // 1: circus.v1.LedgerSnapshotError
+	(DaemonFault_Code)(0),                       // 2: circus.v1.DaemonFault.Code
+	(ProjectContextResult_ContextFile_Scope)(0), // 3: circus.v1.ProjectContextResult.ContextFile.Scope
+	(CallStatus_State)(0),                       // 4: circus.v1.CallStatus.State
+	(JobEvent_State)(0),                         // 5: circus.v1.JobEvent.State
+	(PrepareWorkspaceResult_Outcome)(0),         // 6: circus.v1.PrepareWorkspaceResult.Outcome
+	(PrepareWorkspaceResult_Action)(0),          // 7: circus.v1.PrepareWorkspaceResult.Action
+	(RemoveWorkspaceResult_Outcome)(0),          // 8: circus.v1.RemoveWorkspaceResult.Outcome
+	(PrepareLedgerResult_Outcome)(0),            // 9: circus.v1.PrepareLedgerResult.Outcome
+	(CollectLedgerResult_Outcome)(0),            // 10: circus.v1.CollectLedgerResult.Outcome
+	(RebaseLedgerResult_Outcome)(0),             // 11: circus.v1.RebaseLedgerResult.Outcome
+	(RemoveLedgerResult_Outcome)(0),             // 12: circus.v1.RemoveLedgerResult.Outcome
+	(*DeviceCall)(nil),                          // 13: circus.v1.DeviceCall
+	(*DeviceResult)(nil),                        // 14: circus.v1.DeviceResult
+	(*DaemonFault)(nil),                         // 15: circus.v1.DaemonFault
+	(*ToolOutput)(nil),                          // 16: circus.v1.ToolOutput
+	(*ContentBlock)(nil),                        // 17: circus.v1.ContentBlock
+	(*ImageBlock)(nil),                          // 18: circus.v1.ImageBlock
+	(*BashRequest)(nil),                         // 19: circus.v1.BashRequest
+	(*BashResult)(nil),                          // 20: circus.v1.BashResult
+	(*ReadRequest)(nil),                         // 21: circus.v1.ReadRequest
+	(*ReadResult)(nil),                          // 22: circus.v1.ReadResult
+	(*ProjectContextRequest)(nil),               // 23: circus.v1.ProjectContextRequest
+	(*ProjectContextResult)(nil),                // 24: circus.v1.ProjectContextResult
+	(*WriteRequest)(nil),                        // 25: circus.v1.WriteRequest
+	(*WriteResult)(nil),                         // 26: circus.v1.WriteResult
+	(*EditRequest)(nil),                         // 27: circus.v1.EditRequest
+	(*EditResult)(nil),                          // 28: circus.v1.EditResult
+	(*TaskStopRequest)(nil),                     // 29: circus.v1.TaskStopRequest
+	(*TaskStopResult)(nil),                      // 30: circus.v1.TaskStopResult
+	(*CallQuery)(nil),                           // 31: circus.v1.CallQuery
+	(*CallStatus)(nil),                          // 32: circus.v1.CallStatus
+	(*CancelCall)(nil),                          // 33: circus.v1.CancelCall
+	(*JobEvent)(nil),                            // 34: circus.v1.JobEvent
+	(*PrepareWorkspaceRequest)(nil),             // 35: circus.v1.PrepareWorkspaceRequest
+	(*PrepareWorkspaceResult)(nil),              // 36: circus.v1.PrepareWorkspaceResult
+	(*RemoveWorkspaceRequest)(nil),              // 37: circus.v1.RemoveWorkspaceRequest
+	(*RemoveWorkspaceResult)(nil),               // 38: circus.v1.RemoveWorkspaceResult
+	(*SnapshotFile)(nil),                        // 39: circus.v1.SnapshotFile
+	(*PrepareLedgerRequest)(nil),                // 40: circus.v1.PrepareLedgerRequest
+	(*PrepareLedgerResult)(nil),                 // 41: circus.v1.PrepareLedgerResult
+	(*CollectLedgerRequest)(nil),                // 42: circus.v1.CollectLedgerRequest
+	(*CollectLedgerResult)(nil),                 // 43: circus.v1.CollectLedgerResult
+	(*RebaseLedgerRequest)(nil),                 // 44: circus.v1.RebaseLedgerRequest
+	(*RebaseLedgerResult)(nil),                  // 45: circus.v1.RebaseLedgerResult
+	(*RemoveLedgerRequest)(nil),                 // 46: circus.v1.RemoveLedgerRequest
+	(*RemoveLedgerResult)(nil),                  // 47: circus.v1.RemoveLedgerResult
+	(*ProjectContextResult_Environment)(nil),    // 48: circus.v1.ProjectContextResult.Environment
+	(*ProjectContextResult_ContextFile)(nil),    // 49: circus.v1.ProjectContextResult.ContextFile
+	(*CollectLedgerRequest_KnownChange)(nil),    // 50: circus.v1.CollectLedgerRequest.KnownChange
+	(*CollectLedgerResult_Change)(nil),          // 51: circus.v1.CollectLedgerResult.Change
+	(*CollectLedgerResult_Problem)(nil),         // 52: circus.v1.CollectLedgerResult.Problem
+	(*RebaseLedgerRequest_Edit)(nil),            // 53: circus.v1.RebaseLedgerRequest.Edit
 }
 var file_circus_v1_device_proto_depIdxs = []int32{
-	18, // 0: circus.v1.DeviceCall.bash:type_name -> circus.v1.BashRequest
-	20, // 1: circus.v1.DeviceCall.read:type_name -> circus.v1.ReadRequest
-	22, // 2: circus.v1.DeviceCall.write:type_name -> circus.v1.WriteRequest
-	24, // 3: circus.v1.DeviceCall.edit:type_name -> circus.v1.EditRequest
-	26, // 4: circus.v1.DeviceCall.task_stop:type_name -> circus.v1.TaskStopRequest
-	32, // 5: circus.v1.DeviceCall.prepare_workspace:type_name -> circus.v1.PrepareWorkspaceRequest
-	34, // 6: circus.v1.DeviceCall.remove_workspace:type_name -> circus.v1.RemoveWorkspaceRequest
-	37, // 7: circus.v1.DeviceCall.prepare_ledger:type_name -> circus.v1.PrepareLedgerRequest
-	39, // 8: circus.v1.DeviceCall.collect_ledger:type_name -> circus.v1.CollectLedgerRequest
-	41, // 9: circus.v1.DeviceCall.rebase_ledger:type_name -> circus.v1.RebaseLedgerRequest
-	43, // 10: circus.v1.DeviceCall.remove_ledger:type_name -> circus.v1.RemoveLedgerRequest
-	15, // 11: circus.v1.DeviceResult.output:type_name -> circus.v1.ToolOutput
-	14, // 12: circus.v1.DeviceResult.fault:type_name -> circus.v1.DaemonFault
-	19, // 13: circus.v1.DeviceResult.bash:type_name -> circus.v1.BashResult
-	21, // 14: circus.v1.DeviceResult.read:type_name -> circus.v1.ReadResult
-	23, // 15: circus.v1.DeviceResult.write:type_name -> circus.v1.WriteResult
-	25, // 16: circus.v1.DeviceResult.edit:type_name -> circus.v1.EditResult
-	27, // 17: circus.v1.DeviceResult.task_stop:type_name -> circus.v1.TaskStopResult
-	33, // 18: circus.v1.DeviceResult.prepare_workspace:type_name -> circus.v1.PrepareWorkspaceResult
-	35, // 19: circus.v1.DeviceResult.remove_workspace:type_name -> circus.v1.RemoveWorkspaceResult
-	38, // 20: circus.v1.DeviceResult.prepare_ledger:type_name -> circus.v1.PrepareLedgerResult
-	40, // 21: circus.v1.DeviceResult.collect_ledger:type_name -> circus.v1.CollectLedgerResult
-	42, // 22: circus.v1.DeviceResult.rebase_ledger:type_name -> circus.v1.RebaseLedgerResult
-	44, // 23: circus.v1.DeviceResult.remove_ledger:type_name -> circus.v1.RemoveLedgerResult
-	2,  // 24: circus.v1.DaemonFault.code:type_name -> circus.v1.DaemonFault.Code
-	16, // 25: circus.v1.ToolOutput.content:type_name -> circus.v1.ContentBlock
-	17, // 26: circus.v1.ContentBlock.image:type_name -> circus.v1.ImageBlock
-	3,  // 27: circus.v1.CallStatus.state:type_name -> circus.v1.CallStatus.State
-	13, // 28: circus.v1.CallStatus.result:type_name -> circus.v1.DeviceResult
-	4,  // 29: circus.v1.JobEvent.state:type_name -> circus.v1.JobEvent.State
-	5,  // 30: circus.v1.PrepareWorkspaceResult.outcome:type_name -> circus.v1.PrepareWorkspaceResult.Outcome
-	6,  // 31: circus.v1.PrepareWorkspaceResult.action:type_name -> circus.v1.PrepareWorkspaceResult.Action
-	0,  // 32: circus.v1.PrepareWorkspaceResult.error:type_name -> circus.v1.WorkspaceError
-	7,  // 33: circus.v1.RemoveWorkspaceResult.outcome:type_name -> circus.v1.RemoveWorkspaceResult.Outcome
-	0,  // 34: circus.v1.RemoveWorkspaceResult.error:type_name -> circus.v1.WorkspaceError
-	36, // 35: circus.v1.PrepareLedgerRequest.files:type_name -> circus.v1.SnapshotFile
-	8,  // 36: circus.v1.PrepareLedgerResult.outcome:type_name -> circus.v1.PrepareLedgerResult.Outcome
-	1,  // 37: circus.v1.PrepareLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
-	45, // 38: circus.v1.CollectLedgerRequest.known:type_name -> circus.v1.CollectLedgerRequest.KnownChange
-	9,  // 39: circus.v1.CollectLedgerResult.outcome:type_name -> circus.v1.CollectLedgerResult.Outcome
-	46, // 40: circus.v1.CollectLedgerResult.changes:type_name -> circus.v1.CollectLedgerResult.Change
-	47, // 41: circus.v1.CollectLedgerResult.problems:type_name -> circus.v1.CollectLedgerResult.Problem
-	1,  // 42: circus.v1.CollectLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
-	48, // 43: circus.v1.RebaseLedgerRequest.edits:type_name -> circus.v1.RebaseLedgerRequest.Edit
-	45, // 44: circus.v1.RebaseLedgerRequest.known:type_name -> circus.v1.CollectLedgerRequest.KnownChange
-	10, // 45: circus.v1.RebaseLedgerResult.outcome:type_name -> circus.v1.RebaseLedgerResult.Outcome
-	1,  // 46: circus.v1.RebaseLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
-	11, // 47: circus.v1.RemoveLedgerResult.outcome:type_name -> circus.v1.RemoveLedgerResult.Outcome
-	1,  // 48: circus.v1.RemoveLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
-	49, // [49:49] is the sub-list for method output_type
-	49, // [49:49] is the sub-list for method input_type
-	49, // [49:49] is the sub-list for extension type_name
-	49, // [49:49] is the sub-list for extension extendee
-	0,  // [0:49] is the sub-list for field type_name
+	19, // 0: circus.v1.DeviceCall.bash:type_name -> circus.v1.BashRequest
+	21, // 1: circus.v1.DeviceCall.read:type_name -> circus.v1.ReadRequest
+	25, // 2: circus.v1.DeviceCall.write:type_name -> circus.v1.WriteRequest
+	27, // 3: circus.v1.DeviceCall.edit:type_name -> circus.v1.EditRequest
+	29, // 4: circus.v1.DeviceCall.task_stop:type_name -> circus.v1.TaskStopRequest
+	35, // 5: circus.v1.DeviceCall.prepare_workspace:type_name -> circus.v1.PrepareWorkspaceRequest
+	37, // 6: circus.v1.DeviceCall.remove_workspace:type_name -> circus.v1.RemoveWorkspaceRequest
+	40, // 7: circus.v1.DeviceCall.prepare_ledger:type_name -> circus.v1.PrepareLedgerRequest
+	42, // 8: circus.v1.DeviceCall.collect_ledger:type_name -> circus.v1.CollectLedgerRequest
+	44, // 9: circus.v1.DeviceCall.rebase_ledger:type_name -> circus.v1.RebaseLedgerRequest
+	46, // 10: circus.v1.DeviceCall.remove_ledger:type_name -> circus.v1.RemoveLedgerRequest
+	23, // 11: circus.v1.DeviceCall.project_context:type_name -> circus.v1.ProjectContextRequest
+	16, // 12: circus.v1.DeviceResult.output:type_name -> circus.v1.ToolOutput
+	15, // 13: circus.v1.DeviceResult.fault:type_name -> circus.v1.DaemonFault
+	20, // 14: circus.v1.DeviceResult.bash:type_name -> circus.v1.BashResult
+	22, // 15: circus.v1.DeviceResult.read:type_name -> circus.v1.ReadResult
+	26, // 16: circus.v1.DeviceResult.write:type_name -> circus.v1.WriteResult
+	28, // 17: circus.v1.DeviceResult.edit:type_name -> circus.v1.EditResult
+	30, // 18: circus.v1.DeviceResult.task_stop:type_name -> circus.v1.TaskStopResult
+	36, // 19: circus.v1.DeviceResult.prepare_workspace:type_name -> circus.v1.PrepareWorkspaceResult
+	38, // 20: circus.v1.DeviceResult.remove_workspace:type_name -> circus.v1.RemoveWorkspaceResult
+	41, // 21: circus.v1.DeviceResult.prepare_ledger:type_name -> circus.v1.PrepareLedgerResult
+	43, // 22: circus.v1.DeviceResult.collect_ledger:type_name -> circus.v1.CollectLedgerResult
+	45, // 23: circus.v1.DeviceResult.rebase_ledger:type_name -> circus.v1.RebaseLedgerResult
+	47, // 24: circus.v1.DeviceResult.remove_ledger:type_name -> circus.v1.RemoveLedgerResult
+	24, // 25: circus.v1.DeviceResult.project_context:type_name -> circus.v1.ProjectContextResult
+	2,  // 26: circus.v1.DaemonFault.code:type_name -> circus.v1.DaemonFault.Code
+	17, // 27: circus.v1.ToolOutput.content:type_name -> circus.v1.ContentBlock
+	18, // 28: circus.v1.ContentBlock.image:type_name -> circus.v1.ImageBlock
+	48, // 29: circus.v1.ProjectContextResult.environment:type_name -> circus.v1.ProjectContextResult.Environment
+	49, // 30: circus.v1.ProjectContextResult.files:type_name -> circus.v1.ProjectContextResult.ContextFile
+	4,  // 31: circus.v1.CallStatus.state:type_name -> circus.v1.CallStatus.State
+	14, // 32: circus.v1.CallStatus.result:type_name -> circus.v1.DeviceResult
+	5,  // 33: circus.v1.JobEvent.state:type_name -> circus.v1.JobEvent.State
+	6,  // 34: circus.v1.PrepareWorkspaceResult.outcome:type_name -> circus.v1.PrepareWorkspaceResult.Outcome
+	7,  // 35: circus.v1.PrepareWorkspaceResult.action:type_name -> circus.v1.PrepareWorkspaceResult.Action
+	0,  // 36: circus.v1.PrepareWorkspaceResult.error:type_name -> circus.v1.WorkspaceError
+	8,  // 37: circus.v1.RemoveWorkspaceResult.outcome:type_name -> circus.v1.RemoveWorkspaceResult.Outcome
+	0,  // 38: circus.v1.RemoveWorkspaceResult.error:type_name -> circus.v1.WorkspaceError
+	39, // 39: circus.v1.PrepareLedgerRequest.files:type_name -> circus.v1.SnapshotFile
+	9,  // 40: circus.v1.PrepareLedgerResult.outcome:type_name -> circus.v1.PrepareLedgerResult.Outcome
+	1,  // 41: circus.v1.PrepareLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
+	50, // 42: circus.v1.CollectLedgerRequest.known:type_name -> circus.v1.CollectLedgerRequest.KnownChange
+	10, // 43: circus.v1.CollectLedgerResult.outcome:type_name -> circus.v1.CollectLedgerResult.Outcome
+	51, // 44: circus.v1.CollectLedgerResult.changes:type_name -> circus.v1.CollectLedgerResult.Change
+	52, // 45: circus.v1.CollectLedgerResult.problems:type_name -> circus.v1.CollectLedgerResult.Problem
+	1,  // 46: circus.v1.CollectLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
+	53, // 47: circus.v1.RebaseLedgerRequest.edits:type_name -> circus.v1.RebaseLedgerRequest.Edit
+	50, // 48: circus.v1.RebaseLedgerRequest.known:type_name -> circus.v1.CollectLedgerRequest.KnownChange
+	11, // 49: circus.v1.RebaseLedgerResult.outcome:type_name -> circus.v1.RebaseLedgerResult.Outcome
+	1,  // 50: circus.v1.RebaseLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
+	12, // 51: circus.v1.RemoveLedgerResult.outcome:type_name -> circus.v1.RemoveLedgerResult.Outcome
+	1,  // 52: circus.v1.RemoveLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
+	3,  // 53: circus.v1.ProjectContextResult.ContextFile.scope:type_name -> circus.v1.ProjectContextResult.ContextFile.Scope
+	54, // [54:54] is the sub-list for method output_type
+	54, // [54:54] is the sub-list for method input_type
+	54, // [54:54] is the sub-list for extension type_name
+	54, // [54:54] is the sub-list for extension extendee
+	0,  // [0:54] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_device_proto_init() }
@@ -4395,6 +4895,7 @@ func file_circus_v1_device_proto_init() {
 		(*DeviceCall_CollectLedger)(nil),
 		(*DeviceCall_RebaseLedger)(nil),
 		(*DeviceCall_RemoveLedger)(nil),
+		(*DeviceCall_ProjectContext)(nil),
 	}
 	file_circus_v1_device_proto_msgTypes[1].OneofWrappers = []any{
 		(*DeviceResult_Bash)(nil),
@@ -4408,24 +4909,25 @@ func file_circus_v1_device_proto_init() {
 		(*DeviceResult_CollectLedger)(nil),
 		(*DeviceResult_RebaseLedger)(nil),
 		(*DeviceResult_RemoveLedger)(nil),
+		(*DeviceResult_ProjectContext)(nil),
 	}
 	file_circus_v1_device_proto_msgTypes[4].OneofWrappers = []any{
 		(*ContentBlock_Text)(nil),
 		(*ContentBlock_Image)(nil),
 	}
 	file_circus_v1_device_proto_msgTypes[8].OneofWrappers = []any{}
-	file_circus_v1_device_proto_msgTypes[10].OneofWrappers = []any{}
 	file_circus_v1_device_proto_msgTypes[12].OneofWrappers = []any{}
-	file_circus_v1_device_proto_msgTypes[33].OneofWrappers = []any{
+	file_circus_v1_device_proto_msgTypes[14].OneofWrappers = []any{}
+	file_circus_v1_device_proto_msgTypes[37].OneofWrappers = []any{
 		(*CollectLedgerRequest_KnownChange_Sha256)(nil),
 		(*CollectLedgerRequest_KnownChange_Deleted)(nil),
 	}
-	file_circus_v1_device_proto_msgTypes[34].OneofWrappers = []any{
+	file_circus_v1_device_proto_msgTypes[38].OneofWrappers = []any{
 		(*CollectLedgerResult_Change_Content)(nil),
 		(*CollectLedgerResult_Change_Deleted)(nil),
 		(*CollectLedgerResult_Change_Known)(nil),
 	}
-	file_circus_v1_device_proto_msgTypes[36].OneofWrappers = []any{
+	file_circus_v1_device_proto_msgTypes[40].OneofWrappers = []any{
 		(*RebaseLedgerRequest_Edit_Content)(nil),
 		(*RebaseLedgerRequest_Edit_Deleted)(nil),
 	}
@@ -4434,8 +4936,8 @@ func file_circus_v1_device_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_device_proto_rawDesc), len(file_circus_v1_device_proto_rawDesc)),
-			NumEnums:      12,
-			NumMessages:   37,
+			NumEnums:      13,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

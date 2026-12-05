@@ -4,11 +4,14 @@ import { fileURLToPath } from "node:url";
 import type { ChildProcess } from "node:child_process";
 import { query, type Options, type SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { ProjectContextResult_ContextFile_Scope as Scope } from "@circus/proto/circus/v1/device_pb";
 import {
-  ReportKeepalive_Outcome as Outcome, ReleaseLease_Reason, SessionReply_Rejected_Code as Code, TranscriptEntrySchema, WorkerEventSchema,
-  WorkerEvent_KeepaliveSchema, WorkerEvent_Nudge_Reason as Reason,
+  PatchSessionState_CwdSchema, ReportKeepalive_Outcome as Outcome, ReleaseLease_Reason, SessionReply_Rejected_Code as Code, TranscriptEntrySchema, WorkerEventSchema,
+  WorkerEvent_KeepaliveSchema, WorkerEvent_Nudge_Reason as Reason, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { afterEach, expect, test, vi } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Keepalives, sweepKeepalives } from "../../src/runner/keepalive.js";
 import { Semaphore, SessionOps } from "../../src/runner/ops.js";
 import { managedSettingsConflict } from "../../src/runner/managed-settings.js";
@@ -18,6 +21,7 @@ import { findExecGuard, spawnKeepalive, type KeepaliveSpawner } from "../../src/
 import { FakeLink, ok, rejected, reply } from "./fake-link.js";
 import { CLAUDE_EXECUTABLE, Harness, FakeProcesses, captureLogger, waitFor } from "./harness.js";
 import { Replay, fixture } from "./replay.js";
+import { contextReply, withDeviceContext } from "./remote-fixtures.js";
 
 const fakeCli = fileURLToPath(new URL("../fixtures/keepalive-cli.mjs", import.meta.url));
 const transcript = [
@@ -27,7 +31,7 @@ const transcript = [
 const files = [".claude.json", "policy-limits.json", "remote-settings.json", "settings.json"];
 
 type Cli = ReturnType<typeof standIn>["children"][number];
-type Launch = { read?: number; write?: number; error?: boolean; descendant?: boolean; peerFiles?: "match" | "mismatch" | "untrusted"; latePolicy?: object };
+type Launch = { read?: number; write?: number; error?: boolean; descendant?: boolean; peerFiles?: "match" | "mismatch" | "untrusted"; latePolicy?: object; deviceMcp?: boolean };
 const roots: string[] = [];
 const testRoot = resolve(import.meta.dirname, "../../../.tmp");
 mkdirSync(testRoot, { recursive: true });
@@ -72,7 +76,7 @@ function standIn(root: string, strategies: Launch[]) {
           cli.child = options.spawnClaudeCodeProcess!({
             ...spawnOptions, command: process.execPath, args: [fakeCli, cli.ready, cli.go, JSON.stringify({
               usage: { input_tokens: 5, cache_read_input_tokens: strategy.read ?? 10_000, cache_creation_input_tokens: strategy.write ?? 32 },
-              error: strategy.error, descendant: strategy.descendant, peerFiles: strategy.peerFiles,
+              error: strategy.error, descendant: strategy.descendant, peerFiles: strategy.peerFiles, deviceMcp: strategy.deviceMcp,
             }), ...(strategy.peerFiles ? spawnOptions.args : [])],
           }) as unknown as ChildProcess;
           return cli.child as ReturnType<NonNullable<Options["spawnClaudeCodeProcess"]>>;
@@ -150,6 +154,9 @@ function setup(strategies: Launch[], runner: Partial<RunnerDeps> = {}, spawn: Ke
 
 test("a keepalive-only lease runs one isolated fork and reports before releasing idle", async () => {
   const h = setup([{ read: 9_500, write: 1_024 }]);
+  const cwd = join(h.link.lease.config!.cwds[0].cwd, "current");
+  mkdirSync(cwd);
+  h.link.lease.state!.cwds.push(create(PatchSessionState_CwdSchema, { device: h.link.lease.config!.defaultDevice, cwd }));
   try {
     await h.offer();
     await waitFor(() => h.link.ops("getState").length === 1, "initial state read");
@@ -160,7 +167,7 @@ test("a keepalive-only lease runs one isolated fork and reports before releasing
     expect(cli.args).toContain("--strict-mcp-config");
     expect(JSON.parse(readFileSync(cli.ready, "utf8")).prompt).toBe(".");
     expect(cli.options).toMatchObject({
-      resume: h.link.claudeSessionId, forkSession: true, maxTurns: 1, includePartialMessages: true,
+      cwd, resume: h.link.claudeSessionId, forkSession: true, maxTurns: 1, includePartialMessages: true,
       strictMcpConfig: true, model: "cache-model", permissionMode: "auto", settingSources: ["user", "project", "local"],
       pathToClaudeCodeExecutable: CLAUDE_EXECUTABLE, canUseTool: expect.any(Function),
       env: { CLAUDE_CODE_OAUTH_TOKEN: "fake-provider-token", CLAUDE_CODE_MAX_RETRIES: "0", API_TIMEOUT_MS: "2000", CLAUDE_CODE_PROMPT_CACHE_TTL: "5m" },
@@ -503,6 +510,82 @@ test("a keepalive-only lease reuses the last main CLI launch from a released lea
     expect(cli.options.model).toBe("cache-model");
     writeFileSync(cli.go, "");
     await waitFor(() => h.pool.held === 0, "fork released");
+  } finally { await h.pool.shutdown(2_000); }
+});
+
+test("the remote keepalive fork reproduces the main CLI prefix and cannot submit device calls", async () => {
+  const root = mkdtempSync(join(testRoot, "worker-ka-remote-"));
+  roots.push(root);
+  const link = withDeviceContext({ deviceCall: async () => { throw new Error("unexpected device tool call"); } });
+  const submit = vi.fn(async (call: SubmitCall, _signal: AbortSignal) => contextReply(call, [
+    { scope: Scope.PROJECT, path: "/remote/project/CLAUDE.md", content: "Run checks from the device." },
+  ]));
+  const h = setup([{ deviceMcp: true }], {
+    remote: { root, tools: async () => ["TaskStop", "Agent"], link: { ...link, deviceCall: submit } },
+  });
+  h.link.lease.config!.local = false;
+  h.link.lease.config!.cwds[0].cwd = "/remote/project";
+  h.link.lease.ledgerPath = "/remote/ledger";
+  const clients: Client[] = [];
+  const connect = async (options: Options) => {
+    const server = options.mcpServers!.device;
+    if (!("instance" in server)) throw new Error("device MCP server must be in process");
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test", version: "1" });
+    clients.push(client);
+    await server.instance.connect(serverTransport);
+    await client.connect(clientTransport);
+    return client;
+  };
+  try {
+    h.link.addInput({ inputId: "00000000-0000-4000-8000-000000000001", text: "real turn" });
+    await h.offer(false);
+    await waitFor(() => h.link.reports.length >= 2, "the remote turn ended");
+    const main = h.replay.instances[0].options;
+    const listing = await (await connect(main)).listTools();
+    h.hint({ case: "releaseIdle", value: { sessionId: h.link.sessionId, epoch: h.link.epoch } });
+    await waitFor(() => h.pool.held === 0, "main remote CLI released");
+    expect(existsSync(main.cwd!)).toBe(false);
+    await h.offer();
+    h.dispatch("remote");
+    const cli = await h.running();
+    const fork = cli.options;
+    const prefix = ({ cwd, tools, toolAliases, settingSources, strictMcpConfig, systemPrompt }: Options) =>
+      ({ cwd, tools, toolAliases, settingSources, strictMcpConfig, systemPrompt });
+    expect(prefix(fork)).toEqual(prefix(main));
+    expect(fork.systemPrompt).toMatchObject({ append: expect.stringContaining("Run checks from the device.") });
+    const { TMPDIR: _tmp, CLAUDE_CODE_MAX_RETRIES: _retries, API_TIMEOUT_MS: _timeout, ...forkEnv } = fork.env!;
+    const { TMPDIR: _mainTmp, CLAUDE_CODE_MAX_RETRIES: _mainRetries, API_TIMEOUT_MS: _mainTimeout, ...mainEnv } = main.env!;
+    expect(forkEnv).toEqual(mainEnv);
+    const deviceResult = cli.ready + ".device";
+    await waitFor(() => existsSync(deviceResult), "fork MCP replies");
+    expect(JSON.parse(readFileSync(deviceResult, "utf8"))).toEqual({
+      listing, tool: { isError: true, content: [{ type: "text", text: "Keepalive does not run tools." }] },
+    });
+    expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ toolUseId: "circus-context-1" }), expect.any(AbortSignal));
+    writeFileSync(cli.go, "");
+    await waitFor(() => h.pool.held === 0, "remote fork released");
+    expect(h.reports().at(-1)?.outcome).toBe(Outcome.OK);
+    expect(existsSync(main.cwd!)).toBe(false);
+  } finally {
+    await Promise.all(clients.map((client) => client.close()));
+    await h.pool.shutdown(2_000);
+  }
+});
+
+test("remote keepalive without a remembered prefix reports failure without calling the device", async () => {
+  const submit = vi.fn(async () => { throw new Error("unexpected device call"); });
+  const h = setup([], {
+    remote: { root: testRoot, tools: async () => ["TaskStop"], link: { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit } },
+  });
+  h.link.lease.config!.local = false;
+  try {
+    await h.offer();
+    h.dispatch("remote-prefix-missing");
+    await waitFor(() => h.pool.held === 0, "the remote keepalive lease was released");
+    expect(h.reports()).toEqual([expect.objectContaining({ outcome: Outcome.FAILED })]);
+    expect(h.children).toEqual([]);
+    expect(submit).not.toHaveBeenCalled();
   } finally { await h.pool.shutdown(2_000); }
 });
 

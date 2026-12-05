@@ -30,14 +30,19 @@ func (*Edit) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.Devi
 	if err != nil {
 		return nil, err
 	}
+	target, err := targetFile(path, r.GetPath(), r.GetAllowedRoot(), true)
+	if err != nil {
+		return output(err.Error(), true), nil
+	}
+	defer target.close()
 	unlock := lockPath(path)
 	defer unlock()
-	if rejection, err := symlinkRejection(path); err != nil {
+	if rejection, err := target.files.symlinkRejection(target.name, path); err != nil {
 		return toolError(err.Error()), nil
 	} else if rejection != nil {
 		return rejection, nil
 	}
-	data, info, err := load(path)
+	data, info, err := target.files.load(target.name, path)
 	created := os.IsNotExist(err)
 	if created && r.GetOldString() != "" {
 		return toolError(missing(cwd)), nil
@@ -117,7 +122,7 @@ func (*Edit) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.Devi
 		content = strings.ReplaceAll(strings.ReplaceAll(content, "\r\n", "\n"), "\n", eol)
 	}
 	raw := decoded.Encode(content)
-	if err := writeFile(ctx, path, raw, info); err != nil {
+	if err := target.files.writeFile(ctx, target.name, raw, info); err != nil {
 		return toolError(err.Error()), nil
 	}
 	body := fmt.Sprintf("The file %s has been updated successfully.", r.GetPath())

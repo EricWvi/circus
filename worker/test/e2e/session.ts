@@ -21,7 +21,7 @@ const link = new WorkerLink({
   // Claude Code installed at this script's own version: the control plane
   // offers sessions only to a worker with the session's agent installed.
   attach: {
-    maxSessions: 1, sdkVersion: "e2e", localOnly: true,
+    maxSessions: 1, sdkVersion: "e2e",
     agents: () => [create(AgentStatusSchema, {
       agent: AgentKind.CLAUDE_CODE, state: AgentStatus_State.INSTALLED, installedVersion: "e2e", targetVersion: "e2e",
     })],

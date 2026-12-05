@@ -678,13 +678,13 @@ describe("release, idle and lease loss", () => {
     expect(h.link.released).toEqual([ReleaseLease_Reason.RELEASED]);
   });
 
-  test("a lease that is not local is released with ERROR and an error event", async () => {
+  test("a remote lease without a device runtime is released with ERROR", async () => {
     const h = withInput(new Harness([steps("text")], { lease: (lease) => { lease.config!.local = false; } }));
     await h.start();
     expect(await h.done).toBe("failed");
     expect(h.link.released).toEqual([ReleaseLease_Reason.ERROR]);
     expect(h.link.durable().map((e) => e.kind)).toEqual([Kind.ERROR]);
-    expect(h.log.lines.some((l) => l.level === "error" && l.message.includes("not local"))).toBe(true);
+    expect(h.link.durable()[0].payload.message).toContain("Device tools are unavailable.");
     expect(h.replay.instances).toHaveLength(0);
   });
 
@@ -753,7 +753,7 @@ describe("recovery", () => {
     expect(ended(h)[0].persisted).toMatchObject({ inputIds: [INPUT1], gapNoticeTurnNo: 3n });
     const patchAt = h.link.indexOf((c) => c.op.case === "patchState" && c.op.value.bgtasksEnded.includes("task-1"));
     const endedAt = h.link.indexOf((c) => c.op.case === "reportTurn" && c.op.value.phase === ReportTurn_Phase.ENDED);
-    expect(patchAt).toBeGreaterThan(endedAt);
+    expect(patchAt).toBeLessThan(endedAt);
     h.runner.shutdown();
     await h.done;
   });
@@ -1122,10 +1122,10 @@ describe("mirror_error between turns", () => {
     const content = h.replay.instances[1].pushed[0].message.content as Array<{ text: string }>;
     expect(content[0].text).toContain(`<task-id>${taskId}</task-id>`);
     expect(content[0].text).toContain("<status>completed</status>");
-    // The record ends once the turn that told the model is persisted.
+    // The record ends before the persisted mark for the turn that told the model.
     await waitFor(() => h.link.ops("patchState").some((p) => p.bgtasksEnded.includes(taskId)), "the record ended");
     expect(h.link.indexOf((c) => c.op.case === "patchState" && c.op.value.bgtasksEnded.includes(taskId)))
-      .toBeGreaterThan(h.link.indexOf((c) => c.op.case === "reportTurn" && c.op.value.phase === ReportTurn_Phase.ENDED && c.op.value.localSeq === 2n));
+      .toBeLessThan(h.link.indexOf((c) => c.op.case === "reportTurn" && c.op.value.phase === ReportTurn_Phase.ENDED && c.op.value.localSeq === 2n));
     h.runner.shutdown();
     await h.done;
   });

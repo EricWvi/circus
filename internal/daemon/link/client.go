@@ -72,6 +72,7 @@ import (
 	"github.com/EricWvi/circus/internal/daemon"
 	"github.com/EricWvi/circus/internal/daemon/bashtool"
 	"github.com/EricWvi/circus/internal/daemon/dirlist"
+	"github.com/EricWvi/circus/internal/daemon/fstools"
 	"github.com/EricWvi/circus/internal/daemon/jobs"
 	"github.com/EricWvi/circus/internal/daemon/workspace/library"
 	"github.com/EricWvi/circus/internal/identifier"
@@ -173,19 +174,21 @@ var errCallbackOverflow = errors.New("daemon link: notification queue overflow")
 // Client owns a Dispatcher, job manager and at most one active link.
 // Run must be called exactly once. Construct one Client per process start.
 type Client struct {
-	opts        Options
-	bootID      string
-	dispatcher  *daemon.Dispatcher
-	jobs        *jobs.Manager
-	http        *http.Client
-	endpoint    string
-	machineID   string
-	hostname    string
-	mu          sync.Mutex // guards stats and gitQueries; never held while calling other components
-	stats       Stats
-	running     atomic.Bool
-	stopping    atomic.Bool
-	live        atomic.Pointer[connection]
+	opts       Options
+	bootID     string
+	dispatcher *daemon.Dispatcher
+	jobs       *jobs.Manager
+	http       *http.Client
+	endpoint   string
+	machineID  string
+	hostname   string
+	mu         sync.Mutex // guards stats and gitQueries; never held while calling other components
+	stats      Stats
+	running    atomic.Bool
+	stopping   atomic.Bool
+	live       atomic.Pointer[connection]
+	// The last accepted Welcome also applies while calls survive a disconnect.
+	maxUplink   atomic.Int64
 	querySlots  chan struct{}
 	queryCtx    context.Context
 	stopQueries context.CancelFunc
@@ -292,7 +295,9 @@ func New(o Options) (*Client, error) {
 	if o.Tools != nil {
 		d.Tools = o.Tools(c.jobs)
 	} else if d.Tools == nil {
-		d.Tools = daemon.DefaultTools(c.jobs, bashtool.Options{})
+		d.Tools = daemon.DefaultToolsWithRead(c.jobs, bashtool.Options{}, &fstools.Read{
+			MaxMessageBytes: func() int { return int(c.maxUplink.Load()) },
+		})
 	}
 	c.features = helloFeatures(d.Tools)
 	if o.Service {
@@ -559,6 +564,7 @@ func (c *Client) accept(handshake context.Context, raw wire.Conn, principalID st
 	c.stats.Connections++
 	c.stats.RetryDelay = 0
 	c.mu.Unlock()
+	c.maxUplink.Store(int64(a.maxUplink))
 	c.live.Store(a)
 	return a, nil
 }

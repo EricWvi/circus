@@ -11,8 +11,9 @@ import {
   ToolOutput,
 } from "@/components/ai-elements/tool"
 import { taskOf, type BgTask } from "@/lib/session-events/bgtasks"
+import { workingDirectoryChange } from "@/lib/session-events/tool-result"
 import { NO_RESULT_TOOL_ERROR } from "@/lib/settle"
-import type { ToolCallEvent } from "@/lib/types"
+import type { ToolCallEvent, ToolImage } from "@/lib/types"
 
 import { BgTaskBadge, StopTaskButton } from "./bgtask"
 import { useBgTasks } from "./bgtask-context"
@@ -72,6 +73,60 @@ function Section({ label, action, children }: { label: string; action?: ReactNod
   )
 }
 
+/**
+ * Claude Code's environment update after a command (the shell's new
+ * working directory): a quiet line under the output, not part of it.
+ */
+function EnvironmentUpdate({ text }: { text?: string }) {
+  const { t } = useTranslation()
+  if (!text) return null
+  const change = workingDirectoryChange(text)
+  return (
+    <p className="text-xs break-all whitespace-pre-wrap text-muted-foreground" data-environment-update>
+      {change ? t("session.tool.workingDirectory", { path: change.path }) : text}
+    </p>
+  )
+}
+
+/**
+ * The images a call got, each whole within the card; one the worker left
+ * out of the session's events (too large) as a quiet line in its place.
+ */
+function ToolImages({ images, path }: { images?: readonly ToolImage[]; path: string }) {
+  const { t } = useTranslation()
+  if (!images?.length) return null
+  const name = path.split(/[\\/]/).filter(Boolean).at(-1) ?? ""
+  return (
+    <div className="flex flex-wrap gap-2" data-tool-images>
+      {images.map((image, i) =>
+        "data" in image ? (
+          <img
+            key={i}
+            src={`data:${image.mediaType};base64,${image.data}`}
+            alt={name || t("session.tool.image")}
+            title={path || undefined}
+            className="max-h-80 max-w-full rounded-md border bg-muted/30 object-contain"
+          />
+        ) : (
+          <p key={i} className="basis-full text-xs text-muted-foreground" data-image-omitted>
+            {t("session.tool.imageOmitted")}
+          </p>
+        ),
+      )}
+    </div>
+  )
+}
+
+/**
+ * A call known only from its approval: its tool use never reached the
+ * view (too large to keep), so its input is the approval's display alone.
+ */
+const knownFromApproval = (event: ToolCallEvent) =>
+  event.approval !== undefined &&
+  Object.keys(event.input).length === 1 &&
+  typeof event.input.command === "string" &&
+  event.input.command === event.approval.display
+
 function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask; onPreview?: () => void }) {
   const { t } = useTranslation()
   const { tool, input, output, error } = event
@@ -87,8 +142,13 @@ function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask;
   const errorBlock = error ? (
     <ToolOutput output={undefined} errorText={error} className="[&>div]:p-3" />
   ) : null
+  // Any tool may return images (the Library's read of an image item does);
+  // Read shows them in place of the file's text, the others after their output.
+  const images = <ToolImages images={event.images} path={str(input.file_path)} />
 
-  switch (tool) {
+  // Without its own input, a Read, Edit or Write card has nothing to show
+  // of its own: the generic card shows what the approval asked.
+  switch (tool !== "Bash" && knownFromApproval(event) ? "" : tool) {
     case "Bash":
       if (task) {
         // The output is the result Claude got at once ("Command running in
@@ -118,6 +178,8 @@ function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask;
                 <StopTaskButton task={task} />
               </div>
             )}
+            {images}
+            <EnvironmentUpdate text={event.environmentUpdate} />
             {task.status === "lost" && <p className="text-xs text-muted-foreground">{t("session.bgtask.lost")}</p>}
             {task.withSession && (
               <p className="text-xs text-muted-foreground">{t("session.bgtask.withSessionReleased")}</p>
@@ -146,13 +208,16 @@ function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask;
               />
             </Section>
           )}
+          {images}
+          <EnvironmentUpdate text={event.environmentUpdate} />
           {errorBlock}
         </>
       )
     case "Read":
       return (
         <>
-          {output !== undefined && (
+          {images}
+          {output !== undefined && !(event.images?.length && output === "") && (
             <CodeBlock
               code={stripLineNumbers(output)}
               language={languageFor(str(input.file_path))}
@@ -169,6 +234,7 @@ function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask;
       return (
         <>
           <CodeBlock code={toDiff(str(input.old_string), str(input.new_string))} language="diff" />
+          {images}
           {errorBlock}
         </>
       )
@@ -177,6 +243,7 @@ function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask;
         <>
           <ToolInput input={input} />
           <ToolOutput output={output} errorText={error} preview={preview("output", t("session.tool.result"))} />
+          {images}
         </>
       )
   }

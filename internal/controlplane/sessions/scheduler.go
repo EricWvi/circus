@@ -75,11 +75,9 @@ type workerBoot struct {
 // on it, and every pending reason is re-sent after Attach and ResumeLeases).
 type entry struct {
 	user string
-	// local, pin and agent are the session's local mode, pinned worker
-	// and agent, which never change; set when the session is offered
-	// (Attach checks them before it moves an Offer) or gets a queue reason
-	// (reclaim counts a waiter only where it may run).
-	local          bool
+	// pin and agent are immutable session attributes, recorded when the
+	// session gets an Offer or queue reason. Attach uses the pin to move
+	// an Offer, and reclaim uses both to match waiters to workers.
 	pin            string
 	agent          store.AgentKind
 	holder         holder // zero when no live lease is known
@@ -485,6 +483,17 @@ func (s *Service) StorageChanged(userID string) {
 	s.mu.Lock()
 	defer s.unlock()
 	s.scanUsers(userID)
+}
+
+// DeviceLinksChanged rechecks queued work when a daemon attaches or detaches.
+func (s *Service) DeviceLinksChanged(userID string) {
+	s.mu.Lock()
+	defer s.unlock()
+	s.scanUsers(userID)
+}
+
+func (s *Service) deviceAvailable(sess store.Session) bool {
+	return sess.Local || s.cfg.DeviceAttached == nil || s.cfg.DeviceAttached(sess.DefaultDeviceID)
 }
 
 // scanUsers queues a full evaluation of the queued sessions of the users;
@@ -1005,19 +1014,28 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 	if e != nil && e.holder != (holder{}) {
 		s.unbind(id, e, true, "no_live_lease")
 	}
-	if !st.Session.Deleting && st.Session.State == store.SessionQueued && st.Session.StorageStage.Cold() {
-		if e != nil {
-			s.setOffer(id, e, nil, "restoring")
-		}
-		s.queued(id, e, st.Session, circusv1.QueueReason_QUEUE_REASON_RESTORING, nil, nil, g)
-		if s.cfg.ColdQueued != nil {
+	if !st.Session.Deleting && st.Session.State == store.SessionQueued {
+		cold := st.Session.StorageStage.Cold()
+		if cold && s.cfg.ColdQueued != nil {
 			s.cfg.ColdQueued()
 		}
-		return
-	}
-	if !st.Session.Deleting && st.Session.State == store.SessionQueued && (g.storageFull || !st.Session.WorkspaceBlocked) {
-		s.offer(id, st.Session, g)
-		return
+		switch {
+		case !s.deviceAvailable(st.Session):
+			if e != nil {
+				s.setOffer(id, e, nil, "device_offline")
+			}
+			s.queued(id, e, st.Session, circusv1.QueueReason_QUEUE_REASON_DEVICE_OFFLINE, nil, nil, g)
+			return
+		case cold:
+			if e != nil {
+				s.setOffer(id, e, nil, "restoring")
+			}
+			s.queued(id, e, st.Session, circusv1.QueueReason_QUEUE_REASON_RESTORING, nil, nil, g)
+			return
+		case g.storageFull || !st.Session.WorkspaceBlocked:
+			s.offer(id, st.Session, g)
+			return
+		}
 	}
 	if e != nil {
 		if e.offerKeepalive && st.Session.Keepalive && st.Session.Cache.State == store.CacheScheduled {
@@ -1260,9 +1278,9 @@ var reasonRank = map[circusv1.QueueReason]int{
 	circusv1.QueueReason_QUEUE_REASON_UNSPECIFIED:                 6,
 }
 
-// workerReason returns why the worker of a live connection that may run
-// sess (its pin and local mode) cannot run it behind g: its agent is not
-// installed, it chose no provider for the agent (or one g does not know),
+// workerReason checks a live connection's worker after the session's pin
+// has been checked. It returns why the worker cannot run sess behind g:
+// its agent is not installed, it chose no provider (or one g does not know),
 // its provider does not offer the session's model, cannot be decrypted or
 // is full, or it refused the session for its provider and nothing that
 // could change that moved since (refusal); UNSPECIFIED when it can
@@ -1277,7 +1295,7 @@ func (s *Service) workerReason(worker string, sess store.Session, g gate, e *ent
 	switch {
 	case !ok:
 		return circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER, ""
-	case sess.Model == "" || !slices.Contains(p.models, sess.Model):
+	case !store.OffersModel(p.models, sess.Model):
 		return circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE, id
 	case p.unreadable:
 		return circusv1.QueueReason_QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE, id
@@ -1288,8 +1306,8 @@ func (s *Service) workerReason(worker string, sess store.Session, g gate, e *ent
 }
 
 // queueReason returns why no connection can take sess behind g, by a fixed
-// precedence: WORKER_OFFLINE when no live connection may run it (its pin
-// and local mode), else the reason of the worker that got furthest
+// precedence: WORKER_OFFLINE when the session's pin allows no live
+// connection, else the reason of the worker that got furthest
 // through workerReason's checks (AGENT_NOT_INSTALLED, NO_PROVIDER,
 // MODEL_UNAVAILABLE, PROVIDER_SECRETS_UNREADABLE, PROVIDER_FULL), so a
 // reason says what every worker online lacks at least. With PROVIDER_FULL
@@ -1302,7 +1320,7 @@ func (s *Service) queueReason(sess store.Session, g gate, e *entry) (circusv1.Qu
 	var full []string
 	var workers []*Conn
 	for _, c := range s.conns {
-		if !s.attached(c) || c.userID != sess.UserID || !c.runs(sess.Local, sess.PinnedWorkerID) {
+		if !s.attached(c) || c.userID != sess.UserID || !c.runs(sess.PinnedWorkerID) {
 			continue
 		}
 		r, p := s.workerReason(c.workerID, sess, g, e)
@@ -1344,7 +1362,7 @@ func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.Que
 		s.entries[id] = e
 	}
 	// For reclaim, which counts only waiters some connection may run.
-	e.local, e.pin, e.agent = sess.Local, sess.PinnedWorkerID, sess.Agent
+	e.pin, e.agent = sess.PinnedWorkerID, sess.Agent
 	e.workers = workers
 	if len(workers) == 0 || e.queue != circusv1.QueueReason_QUEUE_REASON_WORKERS_FULL {
 		s.setQueue(id, e, r, full)
@@ -1389,8 +1407,7 @@ func (s *Service) scanUser(ctx context.Context, user string) {
 
 // offer offers a queued session without a live lease to its pinned worker,
 // else to the user's attached, non-full connection with the fewest leases
-// whose worker may run it (a local-only connection takes only local
-// sessions pinned to its worker; the worker needs the session's agent and
+// whose worker may run it (the worker needs the session's agent and
 // a provider for it that offers the session's model, can be decrypted
 // and is not full); with none it stays queued, with its queue reason,
 // until a connection attaches, frees capacity or the providers change. An
@@ -1434,7 +1451,7 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 			return
 		}
 	}
-	e.local, e.pin, e.agent = sess.Local, sess.PinnedWorkerID, sess.Agent
+	e.pin, e.agent = sess.PinnedWorkerID, sess.Agent
 	s.clearQueue(id, e)
 	s.setOffer(id, e, best, "offered")
 	e.offeredAt = now
@@ -1445,7 +1462,7 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 // entry, if tracked, is e): among others, its worker runs the session's
 // agent; s.mu held.
 func (s *Service) candidate(c *Conn, sess store.Session, e *entry) bool {
-	if !s.attached(c) || c.userID != sess.UserID || !c.runs(sess.Local, sess.PinnedWorkerID) ||
+	if !s.attached(c) || c.userID != sess.UserID || !c.runs(sess.PinnedWorkerID) ||
 		!s.runsAgent(c.workerID, sess.Agent) {
 		return false
 	}

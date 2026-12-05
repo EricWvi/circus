@@ -190,9 +190,10 @@ export const runsAgent = (worker: Pick<Worker, "agents">, agent: AgentKind = DEF
   agentOf(worker, agent)?.state === "installed"
 
 /**
- * The worker a session in a location on `device` is pinned to: the one on
- * the device's machine (the session runs in local mode); none when no
- * worker shares that machine, and any worker may take the session.
+ * The worker on the machine of `device`; none when no worker shares that
+ * machine. A session in a location on `device` runs on it (local mode)
+ * when it offers the session's model, else on any other worker of the
+ * user (remote mode).
  */
 export const localWorker = <W extends Pick<Worker, "localDevices">>(workers: W[], device: string): W | undefined =>
   workers.find((w) => w.localDevices.includes(device))

@@ -1,0 +1,31 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.330",
+    "sdk_version": "0.3.330",
+    "source": "Claude Code 2.1.330 follow-up probe on a small variant of the original fixture",
+    "token_suffix": false
+  },
+  "case": "read-image-svg",
+  "setup": {
+    "files": {
+      "vector-one-line.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"200\"><rect width=\"400\" height=\"200\" fill=\"orange\"/><text x=\"200\" y=\"120\" font-size=\"60\" text-anchor=\"middle\" fill=\"black\">MANGO</text></svg>"
+    },
+    "dirs": []
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/vector-one-line.svg"
+      },
+      "result": {
+        "is_error": false,
+        "content": "1\t<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"200\"><rect width=\"400\" height=\"200\" fill=\"orange\"/><text x=\"200\" y=\"120\" font-size=\"60\" text-anchor=\"middle\" fill=\"black\">MANGO</text></svg>"
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "vector-one-line.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"200\"><rect width=\"400\" height=\"200\" fill=\"orange\"/><text x=\"200\" y=\"120\" font-size=\"60\" text-anchor=\"middle\" fill=\"black\">MANGO</text></svg>"
+  }
+}

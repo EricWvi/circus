@@ -141,7 +141,7 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 		s.entries[id] = e
 	}
 	e.reserved++
-	offered, localOnly := e.offered == c, c.localOnly
+	offered := e.offered == c
 	keepaliveOnly := offered && e.offerKeepalive
 	// The provider epoch the acquisition starts from, for a refusal: a
 	// provider event after it makes the refusal stale (refuse).
@@ -158,7 +158,7 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 	}()
 	now := s.nowMs()
 	var res store.LeaseAcquired
-	notOffered, notLocal, unreadable, noAgent := false, false, false, false
+	notOffered, unreadable, noAgent := false, false, false
 	// agents is what the transaction read of the worker's agents, applied
 	// when it refused for them: the view that offered may be behind.
 	var agents store.WorkerAgents
@@ -171,19 +171,12 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 			return err
 		}
 		model = sess.Model
-		// The store enforces the pin; a local-only connection also takes
-		// only local sessions, whatever the path (an Offer, or a lease its
-		// boot already holds).
-		if localOnly && !sess.Local {
-			notLocal = true
-			return nil
-		}
 		l, err := tx.GetLease(ctx, id)
 		if err != nil {
 			return err
 		}
 		own := l.Live(now) && l.WorkerID == c.workerID && l.BootID == c.bootID
-		if !offered && !own {
+		if !own && (!offered || (!keepaliveOnly && !s.deviceAvailable(sess))) {
 			notOffered = true
 			return nil
 		}
@@ -259,7 +252,7 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 		// here, and the session gets its reason.
 		s.applyAgents(c.workerID, agents)
 	}
-	if err != nil || notOffered || notLocal || unreadable || noAgent || res.Released {
+	if err != nil || notOffered || unreadable || noAgent || res.Released {
 		// Re-derive the session: an Offer to a session that is no longer
 		// queued is withdrawn, one that still is stays. One the provider
 		// refused, or made to a worker without the session's agent, is
@@ -289,8 +282,6 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_FULL, "this worker's provider is at its session limit"), nil
 	case notOffered:
 		return rejected(circusv1.SessionReply_Rejected_CODE_NOT_OFFERED, "no current offer to this connection"), nil
-	case notLocal:
-		return rejected(circusv1.SessionReply_Rejected_CODE_NOT_OFFERED, "not a local session; this connection runs only local sessions"), nil
 	case noAgent:
 		return rejected(circusv1.SessionReply_Rejected_CODE_NOT_OFFERED, "the session's agent is not installed on this worker, or no longer wanted"), nil
 	case errors.Is(err, store.ErrBroken), errors.Is(err, store.ErrLeaseHeld):
@@ -431,6 +422,60 @@ func (s *Service) abandon(id string, tok uint64, unwatched bool) {
 	}
 }
 
+// leaseStartDirs resolves project locations independently of the mutable shell cwds.
+// The session's selected location takes precedence when its device has several.
+func leaseStartDirs(ctx context.Context, tx store.Ops, d *devices, sess store.Session) ([]*circusv1.SessionConfig_Cwd, error) {
+	project, err := tx.GetProject(ctx, sess.UserID, sess.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	var starts []*circusv1.SessionConfig_Cwd
+	seen := make(map[string]bool, len(project.Locations))
+	appendLocation := func(location store.ProjectLocation) error {
+		if seen[location.DeviceID] {
+			return nil
+		}
+		name, err := d.name(ctx, location.DeviceID)
+		if err != nil {
+			return err
+		}
+		cwd := location.Path
+		if cwd == "" {
+			cwd = store.DefaultWorkspacePath(project.ID)
+			if w := location.Workspace; w != nil && w.State == store.WorkspaceReady {
+				cwd = w.Path
+			}
+		}
+		starts = append(starts, &circusv1.SessionConfig_Cwd{Device: name, Cwd: cwd})
+		seen[location.DeviceID] = true
+		return nil
+	}
+
+	switch {
+	case sess.Workspace:
+		w, err := tx.GetWorkspace(ctx, sess.ProjectID, sess.DefaultDeviceID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return nil, err
+		}
+		if err := appendLocation(store.ProjectLocation{DeviceID: sess.DefaultDeviceID, Workspace: &w}); err != nil {
+			return nil, err
+		}
+	case int(sess.LocationIndex) < len(project.Locations):
+		location := project.Locations[sess.LocationIndex]
+		if location.DeviceID == sess.DefaultDeviceID {
+			if err := appendLocation(location); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, location := range project.Locations {
+		if err := appendLocation(location); err != nil {
+			return nil, err
+		}
+	}
+	return starts, nil
+}
+
 // leaseReply reads the Lease reply of an acquired lease in one transaction.
 func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattached bool) (*circusv1.SessionReply, error) {
 	f := c.fence(id, epoch)
@@ -472,10 +517,8 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 		}
 		lease.Config = &circusv1.SessionConfig{DefaultDevice: def, Model: sess.Model, Effort: sess.Effort, PermissionMode: sess.PermissionMode,
 			Local: sess.Local, Agent: AgentKindProto(sess.Agent)}
-		for _, cw := range lease.State.Cwds {
-			if cw.AgentId == "" {
-				lease.Config.Cwds = append(lease.Config.Cwds, &circusv1.SessionConfig_Cwd{Device: cw.Device, Cwd: cw.Cwd})
-			}
+		if lease.Config.Cwds, err = leaseStartDirs(ctx, tx, d, sess); err != nil {
+			return err
 		}
 		lease.ClaudeSessionId = sess.ClaudeSessionID
 		lease.TranscriptGapTurnNo = uint64(max(sess.TranscriptGapTurnNo, 0))
@@ -1193,56 +1236,19 @@ func (c *Conn) resume(ctx context.Context, r *circusv1.ResumeLeases, sum *resume
 		}
 		s.unlock()
 	}()
-	s.mu.Lock()
-	localOnly := c.localOnly
-	s.unlock()
 	now := s.nowMs()
-	res := make([]store.LeaseResumed, len(keys))
+	var res []store.LeaseResumed
 	sessions := make([]store.Session, len(keys))
 	if len(keys) > 0 {
 		err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
-			// A local-only connection resumes only local sessions: any
-			// other is refused (not ok, with the current epoch) and stays
-			// bound where it was, so it expires unless resumed elsewhere.
-			resume, idx := keys, make([]int, 0, len(keys))
-			if localOnly {
-				resume = nil
-				for j, k := range keys {
-					sess, err := tx.GetSessionIncludingDeleting(ctx, k.SessionID, now)
-					if errors.Is(err, store.ErrNotFound) {
-						res[j] = store.LeaseResumed{SessionID: k.SessionID, Err: err}
-						continue
-					}
-					if err != nil {
-						return err
-					}
-					if !sess.Local {
-						l, err := tx.GetLease(ctx, k.SessionID)
-						if err != nil {
-							return err
-						}
-						res[j] = store.LeaseResumed{SessionID: k.SessionID, Err: &store.FencedError{Epoch: l.Epoch}}
-						continue
-					}
-					resume, idx = append(resume, k), append(idx, j)
-				}
-			} else {
-				for j := range keys {
-					idx = append(idx, j)
-				}
-			}
-			if len(resume) == 0 {
-				return nil
-			}
-			got, err := tx.ResumeLeases(ctx, c.workerID, c.bootID, c.id, resume, now, now+LeaseLifetime.Milliseconds())
+			var err error
+			res, err = tx.ResumeLeases(ctx, c.workerID, c.bootID, c.id, keys, now, now+LeaseLifetime.Milliseconds())
 			if err != nil {
 				return err
 			}
-			for i, lr := range got {
-				j := idx[i]
-				res[j] = lr
+			for i, lr := range res {
 				if lr.Err == nil {
-					if sessions[j], err = tx.GetSessionIncludingDeleting(ctx, lr.SessionID, now); err != nil {
+					if sessions[i], err = tx.GetSessionIncludingDeleting(ctx, lr.SessionID, now); err != nil {
 						return err
 					}
 				}

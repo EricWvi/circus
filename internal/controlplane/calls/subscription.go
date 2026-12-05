@@ -39,6 +39,8 @@ func toolName(c *circusv1.DeviceCall) string {
 		return "bash"
 	case *circusv1.DeviceCall_Read:
 		return "read"
+	case *circusv1.DeviceCall_ProjectContext:
+		return "project_context"
 	case *circusv1.DeviceCall_Write:
 		return "write"
 	case *circusv1.DeviceCall_Edit:
@@ -72,6 +74,8 @@ func ledgerSnapshotID(c *circusv1.DeviceCall) (string, bool) {
 		return t.RebaseLedger.GetSnapshotId(), true
 	case *circusv1.DeviceCall_RemoveLedger:
 		return t.RemoveLedger.GetSnapshotId(), true
+	case *circusv1.DeviceCall_ProjectContext:
+		return "", false
 	}
 	return "", false
 }

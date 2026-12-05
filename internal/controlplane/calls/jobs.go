@@ -170,7 +170,7 @@ func registerLostCallJob(ctx context.Context, tx store.Ops, j store.Job, outputP
 // for the job with id jobID (a late result's). It reports whether one that
 // already ended was registered, which the caller wakes the session for.
 func registerJobsOfLostCall(ctx context.Context, tx store.Ops, c store.Call, jobID, outputPath string) (bool, error) {
-	if c.State != store.CallLost || c.ToolUseID == "" || c.DispatchedBootID == "" {
+	if c.State != store.CallLost || c.ToolUseID == "" || c.DispatchedBootID == "" || store.IsOutputSample(c.Tool, c.ToolUseID) {
 		return false, nil
 	}
 	jobs, err := tx.ListJobs(ctx, store.JobFilter{DeviceID: c.DeviceID, BootID: c.DispatchedBootID, CallID: c.CallID, Limit: maxLostCallJobs})
@@ -198,7 +198,8 @@ func registerJobsOfLostCall(ctx context.Context, tx store.Ops, c store.Call, job
 // the call's: the same user, session, device, dispatch boot and call.
 // Refusals are handled by registerJob. A repeat updates the row.
 func registerLostJob(ctx context.Context, tx store.Ops, c store.Call, j store.Job, outputPath string) (bool, error) {
-	if c.State != store.CallLost || c.ToolUseID == "" || c.CallID != j.CallID || c.UserID != j.UserID || c.SessionID != j.SessionID ||
+	if c.State != store.CallLost || c.ToolUseID == "" || store.IsOutputSample(c.Tool, c.ToolUseID) ||
+		c.CallID != j.CallID || c.UserID != j.UserID || c.SessionID != j.SessionID ||
 		c.DeviceID != j.DeviceID || c.DispatchedBootID != j.BootID {
 		return false, nil
 	}

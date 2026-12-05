@@ -456,6 +456,8 @@ func (r *router) probeStore() {
 func (r *router) sweep() {
 	defer close(r.done)
 	interval := min(r.config.SubscriberStall, time.Second)
+	const outputPruneInterval = time.Minute
+	nextOutputPrune := r.config.Clock.Now().Add(outputPruneInterval)
 	alarm := r.config.Clock.After(interval)
 	for {
 		select {
@@ -465,6 +467,19 @@ func (r *router) sweep() {
 		}
 		if !r.Healthy() {
 			r.probeStore()
+		}
+		if now := r.config.Clock.Now(); !now.Before(nextOutputPrune) {
+			nextOutputPrune = now.Add(outputPruneInterval)
+			ctx, cancel := context.WithTimeout(r.ctx, healthProbeTimeout)
+			// A sample can still be queried or reattached briefly after its result.
+			n, err := r.config.Store.PruneOutputCalls(ctx, now.Add(-outputPruneInterval).UnixMilli(), store.MaxPageSize)
+			cancel()
+			if n == store.MaxPageSize {
+				nextOutputPrune = now
+			}
+			if err != nil && r.ctx.Err() == nil {
+				slog.Warn("pruning background output calls failed", "error", err)
+			}
 		}
 		r.mu.Lock()
 		observe, since := r.config.lockObserver, time.Time{}

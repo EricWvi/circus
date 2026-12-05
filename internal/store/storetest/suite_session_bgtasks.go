@@ -42,7 +42,7 @@ func testBgTaskStops(t *testing.T, b Backend) {
 	mustIs(t, err, store.ErrInvalid)
 
 	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{BgTasksStarted: []store.BgTask{
-		{TaskID: "t1", Kind: "local_bash"}, {TaskID: "t2", Kind: "local_bash"}, {TaskID: "t3", Kind: "local_agent"},
+		{TaskID: "t1", Kind: "local_bash"}, {TaskID: "t2", Kind: "local_bash"}, {TaskID: "t3", Kind: "local_bash"},
 	}}))
 	mustEqual(t, "no request yet", resumed(t0+1), false)
 	changed, err := s.RequestBgTaskStop(ctx, "s1", "t1", t0+2)
@@ -88,11 +88,22 @@ func testBgTaskStops(t *testing.T, b Backend) {
 			mustEqual(t, "lost t3 requested", task.StopRequestedAt, t0+4)
 		}
 	}
+	// The device job survived the holder. Re-register it without clearing
+	// the stop request that arrived before the takeover.
+	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{BgTasksStarted: []store.BgTask{{TaskID: "t3", Kind: "local_bash"}}}))
+	mustEqual(t, "restored job keeps the request", stops()["t3"], t0+4)
+	changed, err = s.RequestBgTaskStop(ctx, "s1", "t3", t0+10)
+	must(t, err)
+	mustEqual(t, "accepted duplicate stop on the new epoch", changed, false)
+	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{BgTasksStarted: []store.BgTask{{TaskID: "t2", Kind: "local_bash"}}}))
+	changed, err = s.RequestBgTaskStop(ctx, "s1", "t2", t0+10)
+	must(t, err)
+	mustEqual(t, "accepted new stop after takeover", changed, true)
 	report(t, s, at(fence, t0+11), store.TurnReport{LocalSeq: 1, Phase: store.TurnStarted})
 	report(t, s, at(fence, t0+12), store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, Persisted: store.TurnPersisted{BgTaskIDs: []string{"t3"}}})
 	_, err = s.RequestBgTaskStop(ctx, "s1", "t3", t0+13)
 	mustIs(t, err, store.ErrNotFound)
-	mustEqual(t, "t3 gone", stops(), map[string]int64{"t2": 0})
+	mustEqual(t, "t3 gone", stops(), map[string]int64{"t2": t0 + 10})
 
 	// A task of a read-only session does not run, whatever its lease.
 	must(t, s.PatchSessionRecords(ctx, at(fence, t0+13), store.RecordsPatch{BgTasksStarted: []store.BgTask{{TaskID: "t4", Kind: "local_bash"}}}))

@@ -98,6 +98,15 @@ describe("the card of a call that started a background task", () => {
     expect(screen.getByRole("button", { name: "Stop background task Run the end-to-end suite" })).toBeTruthy()
   })
 
+  it("shows the working directory a device bash moved to under its output", () => {
+    withTasks(
+      view(tasksOf(bgTask())),
+      <ToolCall event={call({ environmentUpdate: "- Primary working directory: /u/x/web (was /u/x)" })} />,
+    )
+    expect(outputText()).toBe(RESULT)
+    expect(document.querySelector("[data-environment-update]")?.textContent).toBe("Working directory is now /u/x/web")
+  })
+
   it("shows no output while the result hasn't come, nor that it waits for one, but keeps Stop", () => {
     withTasks(view(tasksOf(bgTask({ output: null }))), <ToolCall event={call({ status: "running", output: undefined })} />)
     expect(document.querySelector('[data-code-block="tool:toolu_1:output"]')).toBeNull()

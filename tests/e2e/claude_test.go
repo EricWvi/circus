@@ -988,12 +988,12 @@ func TestClaudeMissingDirectory(t *testing.T) {
 	s := newClaudeStack(t, fakemodel.Options{Main: func(r *fakemodel.Request) *fakemodel.Response {
 		return &fakemodel.Response{Status: 400, ErrorType: "invalid_request_error", Error: "no model call expected"}
 	}})
+	s.startWorker()
 	sess := s.open("")
 	w := sess.watch(0)
 	logOnFailure(t, w)
 	w.expect(pb.SessionEvent_KIND_UNSPECIFIED)
 	must(t, os.Remove(s.dir))
-	s.startWorker()
 	sess.send("nowhere to run", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	events := durableUntil(t, w, func(e *pb.SessionEvent) bool { return e.GetKind() == pb.SessionEvent_KIND_ERROR })
 	if got := strings.Join(kinds(events), " "); got != "INPUT_ACCEPTED ERROR" ||

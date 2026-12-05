@@ -34,8 +34,12 @@ const streamContextCheckLines = 4096
 const streamContextCheckFragments = 4096
 const streamReadBufferSize = 4096
 
-// Read is a stateless file-reading tool.
-type Read struct{}
+// Read is a file-reading tool.
+type Read struct {
+	// MaxMessageBytes returns the link's current message limit. A nil
+	// function or a zero limit means no link limit applies.
+	MaxMessageBytes func() int
+}
 
 // NewRead returns a stateless Read tool.
 func NewRead() *Read { return &Read{} }
@@ -55,8 +59,8 @@ func readFailure(path, cwd string, err error) *circusv1.DeviceResult {
 	return output(err.Error(), true)
 }
 
-// Run reads file text and returns metadata for the whole file.
-func (*Read) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.DeviceResult, error) {
+// Run reads file text or an image and returns metadata for the whole file.
+func (reader *Read) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.DeviceResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -65,12 +69,20 @@ func (*Read) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.Devi
 	if err != nil {
 		return nil, err
 	}
-	info, err := inspectFile(path)
+	target, err := targetFile(path, r.GetPath(), r.GetAllowedRoot(), false)
+	if err != nil {
+		return output(err.Error(), true), nil
+	}
+	defer target.close()
+	info, err := target.files.inspectFile(target.name)
 	if err != nil {
 		return readFailure(path, cwd, err), nil
 	}
 	if info.IsDir() {
 		return readFailure(path, cwd, directoryError(path)), nil
+	}
+	if imageExtension(path) {
+		return reader.readImage(ctx, target, path, cwd, info)
 	}
 	// Inferred: the extension check follows the existence and directory checks
 	// and precedes the size guard.
@@ -83,7 +95,7 @@ func (*Read) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1.Devi
 	if guarded && info.Size() > nativeReadSizeLimitBytes {
 		return output(readSizeError(info.Size()), true), nil
 	}
-	f, err := os.Open(path)
+	f, err := target.files.openFile(target.name, os.O_RDONLY, 0)
 	if err != nil {
 		return readFailure(path, cwd, err), nil
 	}

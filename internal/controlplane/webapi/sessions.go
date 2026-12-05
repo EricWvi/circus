@@ -161,9 +161,12 @@ func (s *Service) listSession(sess store.Session) *circusv1.Session {
 		LeaseProviderId:            sess.LeaseProviderID,
 	}
 	if sess.State == store.SessionQueued {
-		if sess.StorageStage.Cold() {
+		reason := s.scheduler.QueueReason(sess.ID)
+		if reason == circusv1.QueueReason_QUEUE_REASON_DEVICE_OFFLINE {
+			out.QueueReason = reason
+		} else if sess.StorageStage.Cold() {
 			out.QueueReason = circusv1.QueueReason_QUEUE_REASON_RESTORING
-		} else if reason := s.scheduler.QueueReason(sess.ID); reason != circusv1.QueueReason_QUEUE_REASON_RESTORING {
+		} else if reason != circusv1.QueueReason_QUEUE_REASON_RESTORING {
 			out.QueueReason = reason
 		}
 	}
@@ -347,7 +350,8 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		if err != nil || device.DeletedAt != 0 || device.UserID != u.ID {
 			return fieldError(connect.CodeFailedPrecondition, "location_index", "the location's device is not one of your devices")
 		}
-		pin, local, derived, err := placeSession(ctx, tx, u.ID, m.GetPinnedWorkerId(), device)
+		agent := sessionAgent(cfg)
+		pin, local, derived, err := placeSession(ctx, tx, u.ID, m.GetPinnedWorkerId(), device, agent, cfg.GetModel(), now)
 		if err != nil {
 			return err
 		}
@@ -378,7 +382,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 			ID: id, UserID: u.ID, ProjectID: p.ID, ClaudeSessionID: uuid.NewString(), State: store.SessionIdle,
 			ClientRequestID: m.GetClientRequestId(), LocationIndex: uint32(index), Workspace: l.Path == "",
 			DefaultDeviceID: l.DeviceID, Model: cfg.GetModel(), Effort: cfg.GetEffort(), PermissionMode: cfg.GetPermissionMode(),
-			PinnedWorkerID: pin, PinDerived: derived, Local: local, Agent: sessionAgent(cfg),
+			PinnedWorkerID: pin, PinDerived: derived, Local: local, Agent: agent,
 			CreatedAt: now, UpdatedAt: now, LastActivityAt: now,
 		}
 		cwds := []store.SessionCwd{{DeviceID: l.DeviceID, Cwd: cwd, UpdatedAt: now}}
@@ -457,10 +461,12 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 // worker it is pinned to and whether it is local (that worker shares the
 // device's machine). A requested worker must be a live worker of the user;
 // the session is local exactly when it is on the device's machine.
-// Without one, the user's live worker on that machine with an unrevoked
-// credential (MachineWorker) makes the session local and pinned to it
-// (derived); with none the session is neither.
-func placeSession(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity) (pin string, local, derived bool, err error) {
+// Without a request, placement checks the user's live workers with an
+// unrevoked credential on the device's machine, newest connection first
+// with ties by id. The first worker whose agent runs and whose provider
+// offers the model gets a derived local pin. With no match the session
+// is remote and unpinned.
+func placeSession(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity, agent store.AgentKind, model string, now int64) (pin string, local, derived bool, err error) {
 	if requested != "" {
 		worker, err := tx.GetIdentity(ctx, store.KindWorker, requested)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -474,14 +480,30 @@ func placeSession(ctx context.Context, tx store.Ops, userID, requested string, d
 	if device.MachineID == "" {
 		return "", false, false, nil
 	}
-	worker, err := tx.MachineWorker(ctx, userID, device.MachineID)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		return "", false, false, nil
-	case err != nil:
+	workers, err := tx.ListMachineWorkers(ctx, userID, device.MachineID)
+	if err != nil {
 		return "", false, false, err
 	}
-	return worker.ID, true, true, nil
+	for _, worker := range workers {
+		agents, err := tx.ListWorkerAgents(ctx, worker.ID)
+		if err != nil {
+			return "", false, false, err
+		}
+		a, ok := agents.Get(agent)
+		if !ok || !a.Runs() || a.ProviderID == "" {
+			continue
+		}
+		provider, err := tx.GetProvider(ctx, userID, a.ProviderID, now)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			continue
+		case err != nil:
+			return "", false, false, err
+		case provider.Offers(model):
+			return worker.ID, true, true, nil
+		}
+	}
+	return "", false, false, nil
 }
 
 func storePriority(p circusv1.InputPriority) (store.InputPriority, bool) {

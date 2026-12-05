@@ -296,7 +296,7 @@ func (r *router) complete(ctx context.Context, c store.Call, v *circusv1.DeviceR
 		exit := b.ExitCode
 		patch.ExitCode = &exit
 		patch.JobID = b.JobId
-		if b.JobId != "" && c.SessionID != "" && c.ToolUseID != "" {
+		if b.JobId != "" && c.SessionID != "" && c.ToolUseID != "" && !store.IsOutputSample(c.Tool, c.ToolUseID) {
 			job := store.SessionJob{CallID: c.CallID, JobID: b.JobId, ToolUseID: c.ToolUseID, OutputPath: b.OutputPath, CreatedAt: now}
 			if p := r.pending[c.CallID]; p != nil {
 				job.Description = truncate(p.call.GetBash().GetDescription(), store.MaxDescriptionBytes)

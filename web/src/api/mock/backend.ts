@@ -609,15 +609,15 @@ export function createMockBackend({
   }
 
   /**
-   * The worker that holds a leased session: the one on its device's
-   * machine, else (as the mock has no record of it) the first online one,
-   * by name, that runs sessions.
+   * The worker that holds a leased session: in local mode the one on its
+   * device's machine, else (as the mock has no record of it) the first
+   * online one, by name, that runs sessions.
    */
   function hostOf(s: MockSession): MockWorker | undefined {
     const owner = ownerOf(s)
     const workers = state.workers.filter((w) => w.owner === owner)
     return (
-      machineWorker(state, owner, s.device) ??
+      (s.local ? machineWorker(state, owner, s.device) : undefined) ??
       workers
         .filter((w) => w.online && runsSessions(w))
         .sort((a, b) => a.name.localeCompare(b.name))[0]
@@ -1158,6 +1158,8 @@ export function createMockBackend({
           model,
           effort: effort as Effort,
           permissionMode,
+          // Set once, as the server sets SessionConfig.local.
+          ...(providers.runsLocally(owner, location.device, model) ? { local: true as const } : {}),
           // Only a project with the Ledger on gives a new session one.
           ...(project.ledgerEnabled ? { ledger: readyLedger(sessionId, at) } : {}),
         }

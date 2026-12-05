@@ -1,0 +1,42 @@
+{
+  "meta": {
+    "claude_code_version": "2.1.330",
+    "sdk_version": "0.3.330",
+    "source": "sdk-probe/remote/fixtures/native-read/huge.png.json",
+    "token_suffix": false
+  },
+  "case": "read-image-too-large",
+  "setup": {
+    "files": {
+      "huge.png": {
+        "base64": "iVBORw0KGgo="
+      }
+    },
+    "dirs": [],
+    "sparse": {
+      "huge.png": 134217729
+    }
+  },
+  "steps": [
+    {
+      "tool": "Read",
+      "input": {
+        "file_path": "{{CWD}}/huge.png"
+      },
+      "result": {
+        "is_error": true,
+        "content": "File is too large to read as an image (the limit is 128MB): {{CWD}}/huge.png. If it is an image, resize it or export a smaller copy, then read that."
+      },
+      "attachments": []
+    }
+  ],
+  "files_after": {
+    "huge.png": {
+      "format": "sha256-bytes",
+      "length_bytes": 134217729,
+      "sha256": "e07227159472e2f3d467e8b0a2832a7597167e5a219f4a37528d53b351f9d1e6",
+      "head_base64": "iVBORw0KGgoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "tail_base64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    }
+  }
+}

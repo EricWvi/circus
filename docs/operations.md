@@ -151,10 +151,13 @@ or the project's last used one, which it then records) on a device of the
 caller that is not revoked (`FAILED_PRECONDITION` otherwise); the server
 fills `default_device` and the working directory (the location's path, or
 its default directory, not created yet). The server also decides local
-mode (`config.local`, which clients may not set): a session whose worker
-shares the device's machine (the `pinned_worker_id` given, or else the
-caller's live worker on that machine) is local and pinned to that worker,
-which then runs Claude Code's built-in tools on the machine directly.
+mode (`config.local`, which clients may not set). A requested worker makes
+the session local when it shares the device's machine. Without a requested
+worker, the server pins the session to the caller's first live worker on that
+machine with an unrevoked credential, a wanted agent installed at its target
+version, and a provider offering the model. The server checks workers by most
+recent connection, then by id. With no match, the session is remote and unpinned.
+In local mode, Claude Code runs its built-in tools directly on the machine.
 `SendMessage` records the message as a durable `KIND_INPUT_ACCEPTED` view
 event and returns its seq. A repeated `client_msg_id` returns the same input
 and seq. A new message or an approval resolution that takes effect also

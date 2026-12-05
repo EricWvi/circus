@@ -52,9 +52,8 @@ func TestLeaseProviderSharesTheClock(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := setup.Msg.GetUser().GetUserId()
-	if err := h.st.CreateIdentity(ctx, store.Identity{Kind: store.KindDevice, ID: "d1", UserID: owner, Name: "box", MachineID: "m1", OS: "linux", CreatedAt: ahead().UnixMilli()}); err != nil {
-		t.Fatal(err)
-	}
+	daemon := h.enrollBox(t, ctx, owner, ahead())
+	h.attachTestDaemon(t, ctx, daemon.Identity.ID, daemon.Token)
 	enrollToken, _, err := auth.CreateEnrollToken(ctx, h.st, owner, store.KindWorker, time.Hour, ahead())
 	if err != nil {
 		t.Fatal(err)

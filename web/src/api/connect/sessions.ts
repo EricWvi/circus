@@ -63,6 +63,7 @@ const queueReasons: Record<ProtoQueueReason, QueueReason> = {
   [ProtoQueueReason.PROVIDER_FULL]: "provider_full",
   [ProtoQueueReason.PROVIDER_SECRETS_UNREADABLE]: "provider_secrets_unreadable",
   [ProtoQueueReason.WORKER_OFFLINE]: "worker_offline",
+  [ProtoQueueReason.DEVICE_OFFLINE]: "device_offline",
   [ProtoQueueReason.AGENT_NOT_INSTALLED]: "agent_not_installed",
   [ProtoQueueReason.NO_PROVIDER]: "no_provider",
   [ProtoQueueReason.MODEL_UNAVAILABLE]: "model_unavailable",
@@ -155,6 +156,7 @@ export function toDetails(session: ProtoSession | undefined, rpc: string): Sessi
     agent: agentKindOf(session.config.agent) ?? DEFAULT_AGENT,
     model: session.config.model,
     effort: sessionEffort(session.config.effort),
+    local: session.config.local,
     keepalive: session.keepalive,
     cache: session.cache ? toCache(session.cache) : null,
   }

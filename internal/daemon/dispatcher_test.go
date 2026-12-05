@@ -15,6 +15,7 @@ import (
 	"github.com/EricWvi/circus/internal/daemon"
 	"github.com/EricWvi/circus/internal/testutil/leakcheck"
 	"github.com/EricWvi/circus/internal/testutil/wait"
+	"google.golang.org/protobuf/proto"
 )
 
 type fakeTool struct {
@@ -442,6 +443,45 @@ func TestDispatcherCancellationShutdownAndRetention(t *testing.T) {
 	}
 	if _, err := d.Submit(readCall("after-shutdown")); !errors.Is(err, daemon.ErrShutdown) {
 		t.Fatalf("submit after shutdown: %v", err)
+	}
+}
+
+func TestDispatcherRetainedResultByteBudget(t *testing.T) {
+	image := &circusv1.DeviceResult{
+		CallId: "one", Output: &circusv1.ToolOutput{Content: []*circusv1.ContentBlock{{
+			Block: &circusv1.ContentBlock_Image{Image: &circusv1.ImageBlock{
+				MediaType: "image/png", Data: make([]byte, 80),
+			}},
+		}}},
+	}
+	var executed atomic.Int32
+	d := newDispatcher(t, daemon.Options{
+		Clock:           clock.New(), // All completions share the same timestamp.
+		ResultByteLimit: 2 * proto.Size(image),
+		Tools: []daemon.Tool{fakeTool{"read", func(context.Context, *circusv1.DeviceCall) (*circusv1.DeviceResult, error) {
+			executed.Add(1)
+			return image, nil
+		}}},
+	})
+	for _, id := range []string{"one", "two", "six"} {
+		if _, err := d.Submit(readCall(id)); err != nil {
+			t.Fatal(err)
+		}
+		completed(t, d, id)
+	}
+	if s := d.Query("one"); s.State != circusv1.CallStatus_STATE_LOST || s.Result != nil {
+		t.Fatalf("eldest result should be lost: %v", s)
+	}
+	if s, err := d.Wait(t.Context(), "one"); err != nil || s.State != circusv1.CallStatus_STATE_LOST || s.Result != nil {
+		t.Fatalf("waiting for the evicted result should report lost: %v, %v", s, err)
+	}
+	for _, id := range []string{"two", "six"} {
+		if s := d.Query(id); s.State != circusv1.CallStatus_STATE_COMPLETED || len(s.Result.GetOutput().GetContent()[0].GetImage().GetData()) != 80 {
+			t.Fatalf("newer results should still be replayable: %v", s)
+		}
+	}
+	if _, err := d.Submit(readCall("one")); !errors.Is(err, daemon.ErrCallExpired) || executed.Load() != 3 {
+		t.Fatalf("eviction must preserve the tombstone, got %d executions and %v", executed.Load(), err)
 	}
 }
 
