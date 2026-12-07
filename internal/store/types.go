@@ -1103,6 +1103,9 @@ type SessionFilter struct {
 	Runnable        bool // skip sessions blocked on workspace or ledger snapshot preparation
 	UserID          string
 	ProjectID       string
+	// ParentSessionIDs selects children of any listed parent, up to
+	// MaxSessionBatch IDs. It must not be combined with ParentSessionID.
+	ParentSessionIDs []string
 	// Archived selects one archive state. Nil includes both for internal callers.
 	Archived *bool
 	// IncludeDeleting is for the internal project deletion path.

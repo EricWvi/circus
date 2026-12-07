@@ -670,48 +670,52 @@ func (s *Service) countPromotedLease(f store.Fence) {
 // archiving. Authorization and archive eligibility remain in the write.
 func ArchiveWithCacheEvents(ctx context.Context, st store.Store, bus Events, waker Waker, ids []string, now int64, archive func(context.Context, store.Ops) error) error {
 	var changes [][2]store.Session
-	var parents []store.Session
-	var archived, reschedule, resumeInputs []string
-	var interrupt []string
+	var reschedule, resumeInputs, interrupt []string
 	err := st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		for _, id := range ids {
-			sess, err := tx.GetSession(ctx, id, now)
-			if errors.Is(err, store.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			if sess.ParentSessionID == "" {
-				if sess.ArchivedAt == 0 {
-					parents = append(parents, sess)
-				} else {
-					archived = append(archived, id)
-				}
-			}
-			if sess.Keepalive {
-				changes = append(changes, [2]store.Session{sess, {}})
+		beforeRows, err := tx.GetSessions(ctx, ids, now)
+		if err != nil {
+			return err
+		}
+		beforeByID := make(map[string]store.Session, len(beforeRows))
+		var afterIDs []string
+		for _, sess := range beforeRows {
+			if sess.Keepalive || (waker != nil && sess.ParentSessionID == "") {
+				beforeByID[sess.ID] = sess
+				afterIDs = append(afterIDs, sess.ID)
 			}
 		}
 		if err := archive(ctx, tx); err != nil {
 			return err
 		}
-		for i := range changes {
-			after, err := tx.GetSession(ctx, changes[i][0].ID, now)
-			if err != nil {
-				return err
-			}
-			changes[i][1] = after
+		if len(afterIDs) == 0 {
+			return nil
 		}
-		if waker != nil {
-			for _, id := range archived {
-				main, err := tx.GetSession(ctx, id, now)
-				if err != nil {
-					return err
-				}
-				if main.ArchivedAt != 0 {
-					continue
-				}
+		afterRows, err := tx.GetSessions(ctx, afterIDs, now)
+		if err != nil {
+			return err
+		}
+		afterByID := make(map[string]store.Session, len(afterRows))
+		for _, sess := range afterRows {
+			afterByID[sess.ID] = sess
+		}
+		var parentIDs []string
+		for _, id := range ids {
+			before, ok := beforeByID[id]
+			if !ok {
+				continue
+			}
+			after, ok := afterByID[id]
+			if !ok {
+				return store.ErrNotFound
+			}
+			if before.Keepalive {
+				changes = append(changes, [2]store.Session{before, after})
+			}
+			if waker == nil || before.ParentSessionID != "" {
+				continue
+			}
+			switch {
+			case before.ArchivedAt != 0 && after.ArchivedAt == 0:
 				pending, err := tx.PendingSessionInputs(ctx, id)
 				if err != nil {
 					return err
@@ -719,35 +723,36 @@ func ArchiveWithCacheEvents(ctx context.Context, st store.Store, bus Events, wak
 				if pending {
 					resumeInputs = append(resumeInputs, id)
 				}
+			case before.ArchivedAt == 0 && after.ArchivedAt != 0:
+				if after.State != before.State {
+					reschedule = append(reschedule, id)
+				}
+				parentIDs = append(parentIDs, id)
 			}
-			for _, before := range parents {
-				main, err := tx.GetSession(ctx, before.ID, now)
-				if err != nil {
-					return err
-				}
-				if main.ArchivedAt == 0 {
-					continue
-				}
-				if main.State != before.State {
-					reschedule = append(reschedule, main.ID)
-				}
-				filter := store.SessionFilter{ParentSessionID: main.ID, States: []store.SessionState{store.SessionRunning},
-					Now: now, Limit: store.MaxPageSize}
-				for {
-					agents, err := tx.ListSessions(ctx, filter)
-					if err != nil {
-						return err
-					}
-					for _, agent := range agents {
-						interrupt = append(interrupt, agent.ID)
-					}
-					if len(agents) < filter.Limit {
-						break
-					}
-					last := agents[len(agents)-1]
-					filter.After = &store.SessionCursor{LastActivityAt: last.LastActivityAt, ID: last.ID}
-				}
+		}
+		if len(parentIDs) == 0 {
+			return nil
+		}
+		filter := store.SessionFilter{ParentSessionIDs: parentIDs, States: []store.SessionState{store.SessionRunning},
+			Now: now, Limit: store.MaxPageSize}
+		agentsByParent := make(map[string][]string)
+		for {
+			agents, err := tx.ListSessions(ctx, filter)
+			if err != nil {
+				return err
 			}
+			for _, agent := range agents {
+				agentsByParent[agent.ParentSessionID] = append(agentsByParent[agent.ParentSessionID], agent.ID)
+			}
+			if len(agents) < filter.Limit {
+				break
+			}
+			last := agents[len(agents)-1]
+			filter.After = &store.SessionCursor{LastActivityAt: last.LastActivityAt, ID: last.ID}
+		}
+		// Preserve request order across parents and listing order within each parent.
+		for _, id := range parentIDs {
+			interrupt = append(interrupt, agentsByParent[id]...)
 		}
 		return nil
 	})

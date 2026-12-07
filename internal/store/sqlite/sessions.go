@@ -279,6 +279,24 @@ func (o *ops) GetSession(ctx context.Context, sessionID string, now int64) (stor
 	return s, err
 }
 
+func (o *ops) GetSessions(ctx context.Context, sessionIDs []string, now int64) ([]store.Session, error) {
+	if now == 0 {
+		return nil, invalid("GetSessions needs a time")
+	}
+	if len(sessionIDs) == 0 || len(sessionIDs) > store.MaxSessionBatch {
+		return nil, invalid("session batch needs 1..%d session ids", store.MaxSessionBatch)
+	}
+	if err := store.CheckIDs("session id", sessionIDs); err != nil {
+		return nil, err
+	}
+	query := `SELECT ` + sessionCols + ` FROM sessions WHERE session_id IN (` + placeholders(len(sessionIDs)) + `) AND deleting = 0`
+	rows, err := o.q.QueryContext(ctx, query, append([]any{now}, anys(sessionIDs)...)...)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return collect(rows, scanSession)
+}
+
 func (o *ops) GetSessionIncludingDeleting(ctx context.Context, sessionID string, now int64) (store.Session, error) {
 	if now == 0 {
 		return store.Session{}, invalid("GetSession needs a time")
@@ -416,6 +434,12 @@ func (o *ops) ListSessions(ctx context.Context, f store.SessionFilter) ([]store.
 	if f.Now == 0 {
 		return nil, invalid("ListSessions needs a time")
 	}
+	if len(f.ParentSessionIDs) > store.MaxSessionBatch {
+		return nil, invalid("at most %d parent session ids", store.MaxSessionBatch)
+	}
+	if len(f.ParentSessionIDs) > 0 && f.ParentSessionID != "" {
+		return nil, invalid("cannot combine a parent session id with a list of parent session ids")
+	}
 	if len(f.States) > 5 {
 		return nil, invalid("too many session states")
 	}
@@ -450,6 +474,10 @@ func listSessionsQuery(f store.SessionFilter) (string, []any) {
 	}
 	if f.ParentSessionID != "" {
 		where, args = append(where, "parent_session_id = ?"), append(args, f.ParentSessionID)
+	}
+	if len(f.ParentSessionIDs) > 0 {
+		where = append(where, "parent_session_id IN ("+placeholders(len(f.ParentSessionIDs))+")")
+		args = append(args, anys(f.ParentSessionIDs)...)
 	}
 	if f.PreparingOnly {
 		where = append(where, `agent_preparing = 1 AND EXISTS (

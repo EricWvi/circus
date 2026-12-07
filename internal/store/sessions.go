@@ -12,7 +12,7 @@ const DeletingLeaseGraceMs int64 = 2 * 60 * 1000
 // wakes on the same boot. A tombstone is a small row, so it is kept long.
 const DeletedSessionRetentionMs int64 = 30 * 24 * 60 * 60 * 1000
 
-// MaxSessionBatch bounds batch updates of session archive and read status.
+// MaxSessionBatch bounds batch session reads, filters, and updates.
 const MaxSessionBatch = 1000
 
 // SessionOps is every session operation. It is embedded in Ops, so the
@@ -261,6 +261,11 @@ type SessionOps interface {
 	// Unix milliseconds; pending approvals count only when ExpiresAt > now,
 	// even before the expiry sweep runs, as with other expiry reads.
 	GetSession(ctx context.Context, sessionID string, now int64) (Session, error)
+	// GetSessions returns the visible sessions among sessionIDs in unspecified
+	// order. Missing and deleting sessions are omitted, and duplicates appear
+	// once. now has GetSession's expiry semantics. ErrInvalid if now is zero,
+	// the batch has fewer than 1 or more than MaxSessionBatch IDs, or an ID is invalid.
+	GetSessions(ctx context.Context, sessionIDs []string, now int64) ([]Session, error)
 	// ListSessions returns at most f.Limit sessions ordered by LastActivityAt
 	// and then ID, both descending by default or ascending with f.Oldest.
 	// f.Now has GetSession's expiry semantics. A traversal is not a snapshot.

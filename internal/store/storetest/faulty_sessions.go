@@ -29,6 +29,11 @@ func (o *faultyOps) GetSession(ctx context.Context, sessionID string, now int64)
 	return v, err
 }
 
+func (o *faultyOps) GetSessions(ctx context.Context, sessionIDs []string, now int64) (v []store.Session, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.GetSessions(ctx, sessionIDs, now); return err })
+	return v, err
+}
+
 func (o *faultyOps) ListSessions(ctx context.Context, f store.SessionFilter) (v []store.Session, err error) {
 	err = o.read(ctx, func(x store.Ops) error { v, err = x.ListSessions(ctx, f); return err })
 	return v, err
