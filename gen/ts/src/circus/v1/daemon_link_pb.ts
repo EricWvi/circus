@@ -16,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/daemon_link.proto.
  */
 export const file_circus_v1_daemon_link: GenFile = /*@__PURE__*/
-  fileDesc("ChtjaXJjdXMvdjEvZGFlbW9uX2xpbmsucHJvdG8SCWNpcmN1cy52MSLmBAoMRGFlbW9uVXBsaW5rEiEKBWhlbGxvGAEgASgLMhAuY2lyY3VzLnYxLkhlbGxvSAASKQoJaGVhcnRiZWF0GAIgASgLMhQuY2lyY3VzLnYxLkhlYXJ0YmVhdEgAEicKCGZyYWdtZW50GAMgASgLMhMuY2lyY3VzLnYxLkZyYWdtZW50SAASJgoIY2FsbF9hY2sYCiABKAsyEi5jaXJjdXMudjEuQ2FsbEFja0gAEikKBnJlc3VsdBgLIAEoCzIXLmNpcmN1cy52MS5EZXZpY2VSZXN1bHRIABIsCgtjYWxsX3N0YXR1cxgMIAEoCzIVLmNpcmN1cy52MS5DYWxsU3RhdHVzSAASKAoJam9iX2V2ZW50GA0gASgLMhMuY2lyY3VzLnYxLkpvYkV2ZW50SAASLgoMam9iX3NuYXBzaG90GA4gASgLMhYuY2lyY3VzLnYxLkpvYlNuYXBzaG90SAASOwoTZGV2aWNlX3F1ZXJ5X3Jlc3VsdBgPIAEoCzIcLmNpcmN1cy52MS5EZXZpY2VRdWVyeVJlc3VsdEgAEjAKDXVwZGF0ZV9mYWlsZWQYECABKAsyFy5jaXJjdXMudjEuVXBkYXRlRmFpbGVkSAASRQoYbGlicmFyeV90cmFuc2Zlcl9yZXF1ZXN0GBEgASgLMiEuY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcXVlc3RIABJDChdsaWJyYXJ5X3RyYW5zZmVyX3Jlc3VsdBgSIAEoCzIgLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXN1bHRIAEIJCgdwYXlsb2FkIvQFCg5EYWVtb25Eb3dubGluaxIlCgd3ZWxjb21lGAEgASgLMhIuY2lyY3VzLnYxLldlbGNvbWVIABIjCgZyZWplY3QYAiABKAsyES5jaXJjdXMudjEuUmVqZWN0SAASKQoJaGVhcnRiZWF0GAMgASgLMhQuY2lyY3VzLnYxLkhlYXJ0YmVhdEgAEicKCGZyYWdtZW50GAQgASgLMhMuY2lyY3VzLnYxLkZyYWdtZW50SAASJAoHZ29fYXdheRgFIAEoCzIRLmNpcmN1cy52MS5Hb0F3YXlIABIwCg1kaXNwYXRjaF9jYWxsGAogASgLMhcuY2lyY3VzLnYxLkRpc3BhdGNoQ2FsbEgAEiwKC2NhbmNlbF9jYWxsGAsgASgLMhUuY2lyY3VzLnYxLkNhbmNlbENhbGxIABIqCgpjYWxsX3F1ZXJ5GAwgASgLMhQuY2lyY3VzLnYxLkNhbGxRdWVyeUgAEigKCWxpc3Rfam9icxgNIAEoCzITLmNpcmN1cy52MS5MaXN0Sm9ic0gAEjcKEXN0b3Bfc2Vzc2lvbl9qb2JzGA4gASgLMhouY2lyY3VzLnYxLlN0b3BTZXNzaW9uSm9ic0gAEi4KDGRldmljZV9xdWVyeRgPIAEoCzIWLmNpcmN1cy52MS5EZXZpY2VRdWVyeUgAEjIKDnVwZGF0ZV9tYWNoaW5lGBAgASgLMhguY2lyY3VzLnYxLlVwZGF0ZU1hY2hpbmVIABI2ChBsaWJyYXJ5X3RyYW5zZmVyGBEgASgLMhouY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlckgAEkMKF2NhbmNlbF9saWJyYXJ5X3RyYW5zZmVyGBIgASgLMiAuY2lyY3VzLnYxLkNhbmNlbExpYnJhcnlUcmFuc2ZlckgAEkEKFmxpYnJhcnlfdHJhbnNmZXJfcmVwbHkYEyABKAsyHy5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVwbHlIAEIJCgdwYXlsb2FkImoKDERpc3BhdGNoQ2FsbBIjCgRjYWxsGAEgASgLMhUuY2lyY3VzLnYxLkRldmljZUNhbGwSFgoOdGFyZ2V0X2Jvb3RfaWQYAiABKAkSHQoVZGlzcGF0Y2hlZF9hdF91bml4X21zGAMgASgDInkKB0NhbGxBY2sSDwoHY2FsbF9pZBgBIAEoCRInCgZzdGF0dXMYAiABKAsyFS5jaXJjdXMudjEuQ2FsbFN0YXR1c0gAEikKCXJlamVjdGlvbhgDIAEoCzIULmNpcmN1cy52MS5SZWplY3Rpb25IAEIJCgdvdXRjb21lItABCglSZWplY3Rpb24SJwoEY29kZRgBIAEoDjIZLmNpcmN1cy52MS5SZWplY3Rpb24uQ29kZRIPCgdtZXNzYWdlGAIgASgJIogBCgRDb2RlEhQKEENPREVfVU5TUEVDSUZJRUQQABIWChJDT0RFX0JPT1RfTUlTTUFUQ0gQARIQCgxDT0RFX0lOVkFMSUQQAhIWChJDT0RFX0NBTExfTUlTTUFUQ0gQAxIQCgxDT0RFX0VYUElSRUQQBBIWChJDT0RFX1NIVVRUSU5HX0RPV04QBSIeCghMaXN0Sm9icxISCgpzZXNzaW9uX2lkGAEgASgJIlAKC0pvYlNuYXBzaG90EgsKA3NlcRgBIAEoBBIhCgRqb2JzGAIgAygLMhMuY2lyY3VzLnYxLkpvYkV2ZW50EhEKCXRydW5jYXRlZBgDIAEoCCIlCg9TdG9wU2Vzc2lvbkpvYnMSEgoKc2Vzc2lvbl9pZBgBIAEoCSKUAQoLRGV2aWNlUXVlcnkSEgoKcmVxdWVzdF9pZBgBIAEoCRI3Cg5saXN0X2RpcmVjdG9yeRgKIAEoCzIdLmNpcmN1cy52MS5MaXN0RGlyZWN0b3J5UXVlcnlIABIvCgpnaXRfcmVtb3RlGAsgASgLMhkuY2lyY3VzLnYxLkdpdFJlbW90ZVF1ZXJ5SABCBwoFcXVlcnkizAEKEURldmljZVF1ZXJ5UmVzdWx0EhIKCnJlcXVlc3RfaWQYASABKAkSLAoFZXJyb3IYAiABKAsyGy5jaXJjdXMudjEuRGV2aWNlUXVlcnlFcnJvckgAEjgKDmxpc3RfZGlyZWN0b3J5GAogASgLMh4uY2lyY3VzLnYxLkxpc3REaXJlY3RvcnlSZXN1bHRIABIwCgpnaXRfcmVtb3RlGAsgASgLMhouY2lyY3VzLnYxLkdpdFJlbW90ZVJlc3VsdEgAQgkKB291dGNvbWUiwAEKEERldmljZVF1ZXJ5RXJyb3ISLgoEY29kZRgBIAEoDjIgLmNpcmN1cy52MS5EZXZpY2VRdWVyeUVycm9yLkNvZGUSDwoHbWVzc2FnZRgCIAEoCSJrCgRDb2RlEhQKEENPREVfVU5TUEVDSUZJRUQQABIQCgxDT0RFX0lOVkFMSUQQARIUChBDT0RFX1VOU1VQUE9SVEVEEAISDQoJQ09ERV9CVVNZEAMSFgoSQ09ERV9TSFVUVElOR19ET1dOEAQiOgoSTGlzdERpcmVjdG9yeVF1ZXJ5EgwKBHBhdGgYASABKAkSFgoOaW5jbHVkZV9oaWRkZW4YAiABKAgiqgEKE0xpc3REaXJlY3RvcnlSZXN1bHQSDAoEcGF0aBgBIAEoCRIOCgZwYXJlbnQYAiABKAkSDAoEaG9tZRgDIAEoCRIqCgdlbnRyaWVzGAQgAygLMhkuY2lyY3VzLnYxLkRpcmVjdG9yeUVudHJ5EhEKCXRydW5jYXRlZBgFIAEoCBIoCgVlcnJvchgGIAEoDjIZLmNpcmN1cy52MS5EaXJlY3RvcnlFcnJvciJHCg5EaXJlY3RvcnlFbnRyeRIMCgRuYW1lGAEgASgJEhYKDmdpdF9yZXBvc2l0b3J5GAIgASgIEg8KB3N5bWxpbmsYAyABKAgiHgoOR2l0UmVtb3RlUXVlcnkSDAoEcGF0aBgBIAEoCSJICg9HaXRSZW1vdGVSZXN1bHQSCwoDdXJsGAEgASgJEigKBWVycm9yGAIgASgOMhkuY2lyY3VzLnYxLkdpdFJlbW90ZUVycm9yIuMDCg9MaWJyYXJ5VHJhbnNmZXISEwoLdHJhbnNmZXJfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRILCgNjd2QYAyABKAkSNwoIZG93bmxvYWQYCiABKAsyIy5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyLkRvd25sb2FkSAASLwoEc2NhbhgLIAEoCzIfLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXIuU2NhbkgAEjMKBnVwbG9hZBgMIAEoCzIhLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXIuVXBsb2FkSAASNQoHcHJlcGFyZRgNIAEoCzIiLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXIuUHJlcGFyZUgAGgkKB1ByZXBhcmUaYgoIRG93bmxvYWQSDwoHaXRlbV9pZBgBIAEoCRIpCgRraW5kGAIgASgOMhsuY2lyY3VzLnYxLkxpYnJhcnlJdGVtLktpbmQSDAoEbmFtZRgDIAEoCRIMCgRwYXRoGAQgASgJGhQKBFNjYW4SDAoEcGF0aBgBIAEoCRo5CgZVcGxvYWQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC2ZpbmdlcnByaW50GAMgASgJQgQKAm9wIiwKFUNhbmNlbExpYnJhcnlUcmFuc2ZlchITCgt0cmFuc2Zlcl9pZBgBIAEoCSKbBwoWTGlicmFyeVRyYW5zZmVyUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgEEhMKC3RyYW5zZmVyX2lkGAIgASgJEkMKC2xpc3RfZm9sZGVyGAogASgLMiwuY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcXVlc3QuTGlzdEZvbGRlckgAEkEKCnJlYWRfY2h1bmsYCyABKAsyKy5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVxdWVzdC5SZWFkQ2h1bmtIABJFCgxiZWdpbl91cGxvYWQYFCABKAsyLS5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVxdWVzdC5CZWdpblVwbG9hZEgAEkcKDWRlY2xhcmVfZmlsZXMYFSABKAsyLi5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVxdWVzdC5EZWNsYXJlRmlsZXNIABJDCgt3cml0ZV9jaHVuaxgWIAEoCzIsLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXF1ZXN0LldyaXRlQ2h1bmtIABJHCg1jb21taXRfdXBsb2FkGBcgASgLMi4uY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcXVlc3QuQ29tbWl0VXBsb2FkSAASPgoIcHJvZ3Jlc3MYHiABKAsyKi5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVxdWVzdC5Qcm9ncmVzc0gAGgoKCFByb2dyZXNzGi4KCkxpc3RGb2xkZXISDAoEcGF0aBgBIAEoCRISCgpwYWdlX3Rva2VuGAIgASgJGjkKCVJlYWRDaHVuaxIMCgRwYXRoGAEgASgJEg4KBm9mZnNldBgCIAEoAxIOCgZsZW5ndGgYAyABKA0aYQoLQmVnaW5VcGxvYWQSKQoEa2luZBgBIAEoDjIbLmNpcmN1cy52MS5MaWJyYXJ5SXRlbS5LaW5kEhIKCmZpbGVfY291bnQYAiABKA0SEwoLdG90YWxfYnl0ZXMYAyABKAMaSAoMRGVjbGFyZUZpbGVzEjgKBWZpbGVzGAEgAygLMikuY2lyY3VzLnYxLkNyZWF0ZUZvbGRlclVwbG9hZFJlcXVlc3QuRmlsZRo4CgpXcml0ZUNodW5rEgwKBHBhdGgYASABKAkSDgoGb2Zmc2V0GAIgASgDEgwKBGRhdGEYAyABKAwaDgoMQ29tbWl0VXBsb2FkQgQKAm9wIr4FChRMaWJyYXJ5VHJhbnNmZXJSZXBseRISCgpyZXF1ZXN0X2lkGAEgASgEEjwKCHJlamVjdGVkGAIgASgLMiguY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcGx5LlJlamVjdGVkSAASNgoFZW5kZWQYAyABKAsyJS5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVwbHkuRW5kZWRIABIwCgJvaxgEIAEoCzIiLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXBseS5Pa0gAEjcKB2VudHJpZXMYCiABKAsyJC5jaXJjdXMudjEuTGlzdEZvbGRlckVudHJpZXNSZXNwb25zZUgAEjYKBWNodW5rGAsgASgLMiUuY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcGx5LkNodW5rSAASJgoEaXRlbRgMIAEoCzIWLmNpcmN1cy52MS5MaWJyYXJ5SXRlbUgAGgQKAk9rGgcKBUVuZGVkGvwBCghSZWplY3RlZBI7CgRjb2RlGAEgASgOMi0uY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcGx5LlJlamVjdGVkLkNvZGUSDwoHbWVzc2FnZRgCIAEoCSKhAQoEQ29kZRIUChBDT0RFX1VOU1BFQ0lGSUVEEAASEAoMQ09ERV9JTlZBTElEEAESEgoOQ09ERV9OT1RfRk9VTkQQAhIUChBDT0RFX1VOQVZBSUxBQkxFEAMSDgoKQ09ERV9MSU1JVBAEEg4KCkNPREVfUVVPVEEQBRISCg5DT0RFX1RPT19MQVJHRRAGEhMKD0NPREVfVVNFUl9MSU1JVBAHGjkKBUNodW5rEgwKBGRhdGEYASABKAwSEgoKc2l6ZV9ieXRlcxgCIAEoAxIOCgZzaGEyNTYYAyABKAlCCAoGcmVzdWx0IuYEChVMaWJyYXJ5VHJhbnNmZXJSZXN1bHQSEwoLdHJhbnNmZXJfaWQYASABKAkSLgoFZXJyb3IYAiABKAsyHS5jaXJjdXMudjEuTGlicmFyeURldmljZUVycm9ySAASQQoKZG93bmxvYWRlZBgKIAEoCzIrLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXN1bHQuRG93bmxvYWRlZEgAEjsKB3NjYW5uZWQYCyABKAsyKC5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVzdWx0LlNjYW5uZWRIABI9Cgh1cGxvYWRlZBgMIAEoCzIpLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXN1bHQuVXBsb2FkZWRIABI9CghwcmVwYXJlZBgNIAEoCzIpLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXN1bHQuUHJlcGFyZWRIABofCghQcmVwYXJlZBITCgtkZXZpY2VfcGF0aBgBIAEoCRpJCgpEb3dubG9hZGVkEhMKC2RldmljZV9wYXRoGAEgASgJEhIKCmZpbGVfY291bnQYAiABKA0SEgoKc2l6ZV9ieXRlcxgDIAEoAxqGAQoHU2Nhbm5lZBITCgtkZXZpY2VfcGF0aBgBIAEoCRIpCgRraW5kGAIgASgOMhsuY2lyY3VzLnYxLkxpYnJhcnlJdGVtLktpbmQSEgoKZmlsZV9jb3VudBgDIAEoDRISCgpzaXplX2J5dGVzGAQgASgDEhMKC2ZpbmdlcnByaW50GAUgASgJGgoKCFVwbG9hZGVkQgkKB291dGNvbWUihQMKEkxpYnJhcnlEZXZpY2VFcnJvchIwCgRjb2RlGAEgASgOMiIuY2lyY3VzLnYxLkxpYnJhcnlEZXZpY2VFcnJvci5Db2RlEg8KB21lc3NhZ2UYAiABKAkiqwIKBENvZGUSFAoQQ09ERV9VTlNQRUNJRklFRBAAEhAKDENPREVfSU5WQUxJRBABEg0KCUNPREVfQlVTWRACEhYKEkNPREVfU0hVVFRJTkdfRE9XThADEhEKDUNPREVfQ0FOQ0VMRUQQBBIQCgxDT0RFX1JFRlVTRUQQBRISCg5DT0RFX05PVF9GT1VORBAGEhQKEENPREVfTk9UX1JFR1VMQVIQBxISCg5DT0RFX1RPT19MQVJHRRAIEhUKEUNPREVfSU5WQUxJRF9OQU1FEAkSEAoMQ09ERV9DSEFOR0VEEAoSEQoNQ09ERV9OT19TUEFDRRALEhYKEkNPREVfTkFNRV9DT05GTElDVBAMEhAKDENPREVfQ09SUlVQVBANEgsKB0NPREVfSU8QDirxAQoORGlyZWN0b3J5RXJyb3ISHwobRElSRUNUT1JZX0VSUk9SX1VOU1BFQ0lGSUVEEAASIAocRElSRUNUT1JZX0VSUk9SX0lOVkFMSURfUEFUSBABEh0KGURJUkVDVE9SWV9FUlJPUl9OT1RfRk9VTkQQAhIhCh1ESVJFQ1RPUllfRVJST1JfTk9UX0RJUkVDVE9SWRADEiUKIURJUkVDVE9SWV9FUlJPUl9QRVJNSVNTSU9OX0RFTklFRBAEEhsKF0RJUkVDVE9SWV9FUlJPUl9USU1FT1VUEAUSFgoSRElSRUNUT1JZX0VSUk9SX0lPEAYqmwIKDkdpdFJlbW90ZUVycm9yEiAKHEdJVF9SRU1PVEVfRVJST1JfVU5TUEVDSUZJRUQQABIhCh1HSVRfUkVNT1RFX0VSUk9SX0lOVkFMSURfUEFUSBABEh4KGkdJVF9SRU1PVEVfRVJST1JfTk9UX0ZPVU5EEAISIwofR0lUX1JFTU9URV9FUlJPUl9OT1RfUkVQT1NJVE9SWRADEh4KGkdJVF9SRU1PVEVfRVJST1JfTk9fT1JJR0lOEAQSJAogR0lUX1JFTU9URV9FUlJPUl9HSVRfVU5BVkFJTEFCTEUQBRIcChhHSVRfUkVNT1RFX0VSUk9SX1RJTUVPVVQQBhIbChdHSVRfUkVNT1RFX0VSUk9SX0ZBSUxFRBAHQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z", [file_circus_v1_device, file_circus_v1_library, file_circus_v1_link]);
+  fileDesc("ChtjaXJjdXMvdjEvZGFlbW9uX2xpbmsucHJvdG8SCWNpcmN1cy52MSKbBQoMRGFlbW9uVXBsaW5rEiEKBWhlbGxvGAEgASgLMhAuY2lyY3VzLnYxLkhlbGxvSAASKQoJaGVhcnRiZWF0GAIgASgLMhQuY2lyY3VzLnYxLkhlYXJ0YmVhdEgAEicKCGZyYWdtZW50GAMgASgLMhMuY2lyY3VzLnYxLkZyYWdtZW50SAASJgoIY2FsbF9hY2sYCiABKAsyEi5jaXJjdXMudjEuQ2FsbEFja0gAEikKBnJlc3VsdBgLIAEoCzIXLmNpcmN1cy52MS5EZXZpY2VSZXN1bHRIABIsCgtjYWxsX3N0YXR1cxgMIAEoCzIVLmNpcmN1cy52MS5DYWxsU3RhdHVzSAASKAoJam9iX2V2ZW50GA0gASgLMhMuY2lyY3VzLnYxLkpvYkV2ZW50SAASLgoMam9iX3NuYXBzaG90GA4gASgLMhYuY2lyY3VzLnYxLkpvYlNuYXBzaG90SAASOwoTZGV2aWNlX3F1ZXJ5X3Jlc3VsdBgPIAEoCzIcLmNpcmN1cy52MS5EZXZpY2VRdWVyeVJlc3VsdEgAEjAKDXVwZGF0ZV9mYWlsZWQYECABKAsyFy5jaXJjdXMudjEuVXBkYXRlRmFpbGVkSAASRQoYbGlicmFyeV90cmFuc2Zlcl9yZXF1ZXN0GBEgASgLMiEuY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcXVlc3RIABJDChdsaWJyYXJ5X3RyYW5zZmVyX3Jlc3VsdBgSIAEoCzIgLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXN1bHRIABIzCg9yYXdfZmlsZV9yZXN1bHQYEyABKAsyGC5jaXJjdXMudjEuUmF3RmlsZVJlc3VsdEgAQgkKB3BheWxvYWQiowYKDkRhZW1vbkRvd25saW5rEiUKB3dlbGNvbWUYASABKAsyEi5jaXJjdXMudjEuV2VsY29tZUgAEiMKBnJlamVjdBgCIAEoCzIRLmNpcmN1cy52MS5SZWplY3RIABIpCgloZWFydGJlYXQYAyABKAsyFC5jaXJjdXMudjEuSGVhcnRiZWF0SAASJwoIZnJhZ21lbnQYBCABKAsyEy5jaXJjdXMudjEuRnJhZ21lbnRIABIkCgdnb19hd2F5GAUgASgLMhEuY2lyY3VzLnYxLkdvQXdheUgAEjAKDWRpc3BhdGNoX2NhbGwYCiABKAsyFy5jaXJjdXMudjEuRGlzcGF0Y2hDYWxsSAASLAoLY2FuY2VsX2NhbGwYCyABKAsyFS5jaXJjdXMudjEuQ2FuY2VsQ2FsbEgAEioKCmNhbGxfcXVlcnkYDCABKAsyFC5jaXJjdXMudjEuQ2FsbFF1ZXJ5SAASKAoJbGlzdF9qb2JzGA0gASgLMhMuY2lyY3VzLnYxLkxpc3RKb2JzSAASNwoRc3RvcF9zZXNzaW9uX2pvYnMYDiABKAsyGi5jaXJjdXMudjEuU3RvcFNlc3Npb25Kb2JzSAASLgoMZGV2aWNlX3F1ZXJ5GA8gASgLMhYuY2lyY3VzLnYxLkRldmljZVF1ZXJ5SAASMgoOdXBkYXRlX21hY2hpbmUYECABKAsyGC5jaXJjdXMudjEuVXBkYXRlTWFjaGluZUgAEjYKEGxpYnJhcnlfdHJhbnNmZXIYESABKAsyGi5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVySAASQwoXY2FuY2VsX2xpYnJhcnlfdHJhbnNmZXIYEiABKAsyIC5jaXJjdXMudjEuQ2FuY2VsTGlicmFyeVRyYW5zZmVySAASQQoWbGlicmFyeV90cmFuc2Zlcl9yZXBseRgTIAEoCzIfLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXBseUgAEi0KCHJhd19maWxlGBQgASgLMhkuY2lyY3VzLnYxLlJhd0ZpbGVSZXF1ZXN0SABCCQoHcGF5bG9hZCJqCgxEaXNwYXRjaENhbGwSIwoEY2FsbBgBIAEoCzIVLmNpcmN1cy52MS5EZXZpY2VDYWxsEhYKDnRhcmdldF9ib290X2lkGAIgASgJEh0KFWRpc3BhdGNoZWRfYXRfdW5peF9tcxgDIAEoAyJ5CgdDYWxsQWNrEg8KB2NhbGxfaWQYASABKAkSJwoGc3RhdHVzGAIgASgLMhUuY2lyY3VzLnYxLkNhbGxTdGF0dXNIABIpCglyZWplY3Rpb24YAyABKAsyFC5jaXJjdXMudjEuUmVqZWN0aW9uSABCCQoHb3V0Y29tZSLQAQoJUmVqZWN0aW9uEicKBGNvZGUYASABKA4yGS5jaXJjdXMudjEuUmVqZWN0aW9uLkNvZGUSDwoHbWVzc2FnZRgCIAEoCSKIAQoEQ29kZRIUChBDT0RFX1VOU1BFQ0lGSUVEEAASFgoSQ09ERV9CT09UX01JU01BVENIEAESEAoMQ09ERV9JTlZBTElEEAISFgoSQ09ERV9DQUxMX01JU01BVENIEAMSEAoMQ09ERV9FWFBJUkVEEAQSFgoSQ09ERV9TSFVUVElOR19ET1dOEAUiHgoITGlzdEpvYnMSEgoKc2Vzc2lvbl9pZBgBIAEoCSJQCgtKb2JTbmFwc2hvdBILCgNzZXEYASABKAQSIQoEam9icxgCIAMoCzITLmNpcmN1cy52MS5Kb2JFdmVudBIRCgl0cnVuY2F0ZWQYAyABKAgiJQoPU3RvcFNlc3Npb25Kb2JzEhIKCnNlc3Npb25faWQYASABKAkilAEKC0RldmljZVF1ZXJ5EhIKCnJlcXVlc3RfaWQYASABKAkSNwoObGlzdF9kaXJlY3RvcnkYCiABKAsyHS5jaXJjdXMudjEuTGlzdERpcmVjdG9yeVF1ZXJ5SAASLwoKZ2l0X3JlbW90ZRgLIAEoCzIZLmNpcmN1cy52MS5HaXRSZW1vdGVRdWVyeUgAQgcKBXF1ZXJ5IswBChFEZXZpY2VRdWVyeVJlc3VsdBISCgpyZXF1ZXN0X2lkGAEgASgJEiwKBWVycm9yGAIgASgLMhsuY2lyY3VzLnYxLkRldmljZVF1ZXJ5RXJyb3JIABI4Cg5saXN0X2RpcmVjdG9yeRgKIAEoCzIeLmNpcmN1cy52MS5MaXN0RGlyZWN0b3J5UmVzdWx0SAASMAoKZ2l0X3JlbW90ZRgLIAEoCzIaLmNpcmN1cy52MS5HaXRSZW1vdGVSZXN1bHRIAEIJCgdvdXRjb21lIsABChBEZXZpY2VRdWVyeUVycm9yEi4KBGNvZGUYASABKA4yIC5jaXJjdXMudjEuRGV2aWNlUXVlcnlFcnJvci5Db2RlEg8KB21lc3NhZ2UYAiABKAkiawoEQ29kZRIUChBDT0RFX1VOU1BFQ0lGSUVEEAASEAoMQ09ERV9JTlZBTElEEAESFAoQQ09ERV9VTlNVUFBPUlRFRBACEg0KCUNPREVfQlVTWRADEhYKEkNPREVfU0hVVFRJTkdfRE9XThAEIuUBCg5SYXdGaWxlUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgJEgwKBHBhdGgYAiABKAkSFAoMYWxsb3dlZF9yb290GAMgASgJEhEKCW1heF9ieXRlcxgEIAEoDRIuCgRyZWFkGAogASgLMh4uY2lyY3VzLnYxLlJhd0ZpbGVSZXF1ZXN0LlJlYWRIABIwCgV3cml0ZRgLIAEoCzIfLmNpcmN1cy52MS5SYXdGaWxlUmVxdWVzdC5Xcml0ZUgAGgYKBFJlYWQaGAoFV3JpdGUSDwoHY29udGVudBgBIAEoDEIECgJvcCLeAwoNUmF3RmlsZVJlc3VsdBISCgpyZXF1ZXN0X2lkGAEgASgJEjMKB2ZhaWx1cmUYAiABKAsyIC5jaXJjdXMudjEuUmF3RmlsZVJlc3VsdC5GYWlsdXJlSAASEQoHY29udGVudBgKIAEoDEgAEjMKB3dyaXR0ZW4YCyABKAsyIC5jaXJjdXMudjEuUmF3RmlsZVJlc3VsdC5Xcml0dGVuSAAaHQoHV3JpdHRlbhISCgpieXRlX2NvdW50GAEgASgNGpECCgdGYWlsdXJlEjMKBGNvZGUYASABKA4yJS5jaXJjdXMudjEuUmF3RmlsZVJlc3VsdC5GYWlsdXJlLkNvZGUSDwoHbWVzc2FnZRgCIAEoCSK/AQoEQ29kZRIUChBDT0RFX1VOU1BFQ0lGSUVEEAASEAoMQ09ERV9JTlZBTElEEAESEgoOQ09ERV9OT1RfRk9VTkQQAhIUChBDT0RFX05PVF9SRUdVTEFSEAMSFQoRQ09ERV9PVVRTSURFX1JPT1QQBBISCg5DT0RFX1RPT19MQVJHRRAFEhEKDUNPREVfTk9UX1VURjgQBhIaChZDT0RFX1BFUk1JU1NJT05fREVOSUVEEAcSCwoHQ09ERV9JTxAIQgkKB291dGNvbWUiOgoSTGlzdERpcmVjdG9yeVF1ZXJ5EgwKBHBhdGgYASABKAkSFgoOaW5jbHVkZV9oaWRkZW4YAiABKAgiqgEKE0xpc3REaXJlY3RvcnlSZXN1bHQSDAoEcGF0aBgBIAEoCRIOCgZwYXJlbnQYAiABKAkSDAoEaG9tZRgDIAEoCRIqCgdlbnRyaWVzGAQgAygLMhkuY2lyY3VzLnYxLkRpcmVjdG9yeUVudHJ5EhEKCXRydW5jYXRlZBgFIAEoCBIoCgVlcnJvchgGIAEoDjIZLmNpcmN1cy52MS5EaXJlY3RvcnlFcnJvciJHCg5EaXJlY3RvcnlFbnRyeRIMCgRuYW1lGAEgASgJEhYKDmdpdF9yZXBvc2l0b3J5GAIgASgIEg8KB3N5bWxpbmsYAyABKAgiHgoOR2l0UmVtb3RlUXVlcnkSDAoEcGF0aBgBIAEoCSJICg9HaXRSZW1vdGVSZXN1bHQSCwoDdXJsGAEgASgJEigKBWVycm9yGAIgASgOMhkuY2lyY3VzLnYxLkdpdFJlbW90ZUVycm9yIuMDCg9MaWJyYXJ5VHJhbnNmZXISEwoLdHJhbnNmZXJfaWQYASABKAkSEgoKc2Vzc2lvbl9pZBgCIAEoCRILCgNjd2QYAyABKAkSNwoIZG93bmxvYWQYCiABKAsyIy5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyLkRvd25sb2FkSAASLwoEc2NhbhgLIAEoCzIfLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXIuU2NhbkgAEjMKBnVwbG9hZBgMIAEoCzIhLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXIuVXBsb2FkSAASNQoHcHJlcGFyZRgNIAEoCzIiLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXIuUHJlcGFyZUgAGgkKB1ByZXBhcmUaYgoIRG93bmxvYWQSDwoHaXRlbV9pZBgBIAEoCRIpCgRraW5kGAIgASgOMhsuY2lyY3VzLnYxLkxpYnJhcnlJdGVtLktpbmQSDAoEbmFtZRgDIAEoCRIMCgRwYXRoGAQgASgJGhQKBFNjYW4SDAoEcGF0aBgBIAEoCRo5CgZVcGxvYWQSDAoEcGF0aBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC2ZpbmdlcnByaW50GAMgASgJQgQKAm9wIiwKFUNhbmNlbExpYnJhcnlUcmFuc2ZlchITCgt0cmFuc2Zlcl9pZBgBIAEoCSKbBwoWTGlicmFyeVRyYW5zZmVyUmVxdWVzdBISCgpyZXF1ZXN0X2lkGAEgASgEEhMKC3RyYW5zZmVyX2lkGAIgASgJEkMKC2xpc3RfZm9sZGVyGAogASgLMiwuY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcXVlc3QuTGlzdEZvbGRlckgAEkEKCnJlYWRfY2h1bmsYCyABKAsyKy5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVxdWVzdC5SZWFkQ2h1bmtIABJFCgxiZWdpbl91cGxvYWQYFCABKAsyLS5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVxdWVzdC5CZWdpblVwbG9hZEgAEkcKDWRlY2xhcmVfZmlsZXMYFSABKAsyLi5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVxdWVzdC5EZWNsYXJlRmlsZXNIABJDCgt3cml0ZV9jaHVuaxgWIAEoCzIsLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXF1ZXN0LldyaXRlQ2h1bmtIABJHCg1jb21taXRfdXBsb2FkGBcgASgLMi4uY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcXVlc3QuQ29tbWl0VXBsb2FkSAASPgoIcHJvZ3Jlc3MYHiABKAsyKi5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVxdWVzdC5Qcm9ncmVzc0gAGgoKCFByb2dyZXNzGi4KCkxpc3RGb2xkZXISDAoEcGF0aBgBIAEoCRISCgpwYWdlX3Rva2VuGAIgASgJGjkKCVJlYWRDaHVuaxIMCgRwYXRoGAEgASgJEg4KBm9mZnNldBgCIAEoAxIOCgZsZW5ndGgYAyABKA0aYQoLQmVnaW5VcGxvYWQSKQoEa2luZBgBIAEoDjIbLmNpcmN1cy52MS5MaWJyYXJ5SXRlbS5LaW5kEhIKCmZpbGVfY291bnQYAiABKA0SEwoLdG90YWxfYnl0ZXMYAyABKAMaSAoMRGVjbGFyZUZpbGVzEjgKBWZpbGVzGAEgAygLMikuY2lyY3VzLnYxLkNyZWF0ZUZvbGRlclVwbG9hZFJlcXVlc3QuRmlsZRo4CgpXcml0ZUNodW5rEgwKBHBhdGgYASABKAkSDgoGb2Zmc2V0GAIgASgDEgwKBGRhdGEYAyABKAwaDgoMQ29tbWl0VXBsb2FkQgQKAm9wIr4FChRMaWJyYXJ5VHJhbnNmZXJSZXBseRISCgpyZXF1ZXN0X2lkGAEgASgEEjwKCHJlamVjdGVkGAIgASgLMiguY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcGx5LlJlamVjdGVkSAASNgoFZW5kZWQYAyABKAsyJS5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVwbHkuRW5kZWRIABIwCgJvaxgEIAEoCzIiLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXBseS5Pa0gAEjcKB2VudHJpZXMYCiABKAsyJC5jaXJjdXMudjEuTGlzdEZvbGRlckVudHJpZXNSZXNwb25zZUgAEjYKBWNodW5rGAsgASgLMiUuY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcGx5LkNodW5rSAASJgoEaXRlbRgMIAEoCzIWLmNpcmN1cy52MS5MaWJyYXJ5SXRlbUgAGgQKAk9rGgcKBUVuZGVkGvwBCghSZWplY3RlZBI7CgRjb2RlGAEgASgOMi0uY2lyY3VzLnYxLkxpYnJhcnlUcmFuc2ZlclJlcGx5LlJlamVjdGVkLkNvZGUSDwoHbWVzc2FnZRgCIAEoCSKhAQoEQ29kZRIUChBDT0RFX1VOU1BFQ0lGSUVEEAASEAoMQ09ERV9JTlZBTElEEAESEgoOQ09ERV9OT1RfRk9VTkQQAhIUChBDT0RFX1VOQVZBSUxBQkxFEAMSDgoKQ09ERV9MSU1JVBAEEg4KCkNPREVfUVVPVEEQBRISCg5DT0RFX1RPT19MQVJHRRAGEhMKD0NPREVfVVNFUl9MSU1JVBAHGjkKBUNodW5rEgwKBGRhdGEYASABKAwSEgoKc2l6ZV9ieXRlcxgCIAEoAxIOCgZzaGEyNTYYAyABKAlCCAoGcmVzdWx0IuYEChVMaWJyYXJ5VHJhbnNmZXJSZXN1bHQSEwoLdHJhbnNmZXJfaWQYASABKAkSLgoFZXJyb3IYAiABKAsyHS5jaXJjdXMudjEuTGlicmFyeURldmljZUVycm9ySAASQQoKZG93bmxvYWRlZBgKIAEoCzIrLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXN1bHQuRG93bmxvYWRlZEgAEjsKB3NjYW5uZWQYCyABKAsyKC5jaXJjdXMudjEuTGlicmFyeVRyYW5zZmVyUmVzdWx0LlNjYW5uZWRIABI9Cgh1cGxvYWRlZBgMIAEoCzIpLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXN1bHQuVXBsb2FkZWRIABI9CghwcmVwYXJlZBgNIAEoCzIpLmNpcmN1cy52MS5MaWJyYXJ5VHJhbnNmZXJSZXN1bHQuUHJlcGFyZWRIABofCghQcmVwYXJlZBITCgtkZXZpY2VfcGF0aBgBIAEoCRpJCgpEb3dubG9hZGVkEhMKC2RldmljZV9wYXRoGAEgASgJEhIKCmZpbGVfY291bnQYAiABKA0SEgoKc2l6ZV9ieXRlcxgDIAEoAxqGAQoHU2Nhbm5lZBITCgtkZXZpY2VfcGF0aBgBIAEoCRIpCgRraW5kGAIgASgOMhsuY2lyY3VzLnYxLkxpYnJhcnlJdGVtLktpbmQSEgoKZmlsZV9jb3VudBgDIAEoDRISCgpzaXplX2J5dGVzGAQgASgDEhMKC2ZpbmdlcnByaW50GAUgASgJGgoKCFVwbG9hZGVkQgkKB291dGNvbWUihQMKEkxpYnJhcnlEZXZpY2VFcnJvchIwCgRjb2RlGAEgASgOMiIuY2lyY3VzLnYxLkxpYnJhcnlEZXZpY2VFcnJvci5Db2RlEg8KB21lc3NhZ2UYAiABKAkiqwIKBENvZGUSFAoQQ09ERV9VTlNQRUNJRklFRBAAEhAKDENPREVfSU5WQUxJRBABEg0KCUNPREVfQlVTWRACEhYKEkNPREVfU0hVVFRJTkdfRE9XThADEhEKDUNPREVfQ0FOQ0VMRUQQBBIQCgxDT0RFX1JFRlVTRUQQBRISCg5DT0RFX05PVF9GT1VORBAGEhQKEENPREVfTk9UX1JFR1VMQVIQBxISCg5DT0RFX1RPT19MQVJHRRAIEhUKEUNPREVfSU5WQUxJRF9OQU1FEAkSEAoMQ09ERV9DSEFOR0VEEAoSEQoNQ09ERV9OT19TUEFDRRALEhYKEkNPREVfTkFNRV9DT05GTElDVBAMEhAKDENPREVfQ09SUlVQVBANEgsKB0NPREVfSU8QDirxAQoORGlyZWN0b3J5RXJyb3ISHwobRElSRUNUT1JZX0VSUk9SX1VOU1BFQ0lGSUVEEAASIAocRElSRUNUT1JZX0VSUk9SX0lOVkFMSURfUEFUSBABEh0KGURJUkVDVE9SWV9FUlJPUl9OT1RfRk9VTkQQAhIhCh1ESVJFQ1RPUllfRVJST1JfTk9UX0RJUkVDVE9SWRADEiUKIURJUkVDVE9SWV9FUlJPUl9QRVJNSVNTSU9OX0RFTklFRBAEEhsKF0RJUkVDVE9SWV9FUlJPUl9USU1FT1VUEAUSFgoSRElSRUNUT1JZX0VSUk9SX0lPEAYqmwIKDkdpdFJlbW90ZUVycm9yEiAKHEdJVF9SRU1PVEVfRVJST1JfVU5TUEVDSUZJRUQQABIhCh1HSVRfUkVNT1RFX0VSUk9SX0lOVkFMSURfUEFUSBABEh4KGkdJVF9SRU1PVEVfRVJST1JfTk9UX0ZPVU5EEAISIwofR0lUX1JFTU9URV9FUlJPUl9OT1RfUkVQT1NJVE9SWRADEh4KGkdJVF9SRU1PVEVfRVJST1JfTk9fT1JJR0lOEAQSJAogR0lUX1JFTU9URV9FUlJPUl9HSVRfVU5BVkFJTEFCTEUQBRIcChhHSVRfUkVNT1RFX0VSUk9SX1RJTUVPVVQQBhIbChdHSVRfUkVNT1RFX0VSUk9SX0ZBSUxFRBAHQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z", [file_circus_v1_device, file_circus_v1_library, file_circus_v1_link]);
 
 /**
  * DaemonUplink is one daemon-to-control-plane WSS binary message.
@@ -114,6 +114,12 @@ export type DaemonUplink = Message<"circus.v1.DaemonUplink"> & {
      */
     value: LibraryTransferResult;
     case: "libraryTransferResult";
+  } | {
+    /**
+     * @generated from field: circus.v1.RawFileResult raw_file_result = 19;
+     */
+    value: RawFileResult;
+    case: "rawFileResult";
   } | { case: undefined; value?: undefined };
 };
 
@@ -238,6 +244,12 @@ export type DaemonDownlink = Message<"circus.v1.DaemonDownlink"> & {
      */
     value: LibraryTransferReply;
     case: "libraryTransferReply";
+  } | {
+    /**
+     * @generated from field: circus.v1.RawFileRequest raw_file = 20;
+     */
+    value: RawFileRequest;
+    case: "rawFile";
   } | { case: undefined; value?: undefined };
 };
 
@@ -629,6 +641,277 @@ export const DeviceQueryError_CodeSchema: GenEnum<DeviceQueryError_Code> = /*@__
   enumDesc(file_circus_v1_daemon_link, 10, 0);
 
 /**
+ * RawFileRequest is a short control-plane order to the session's daemon.
+ * Like a LibraryTransfer.Scan, it uses a direct request and result on the
+ * daemon link. It carries one whole file and needs neither Library
+ * transfer steps nor a persisted DeviceCall. Each order gets exactly one
+ * RawFileResult with the same request_id on that link. Orders and results
+ * are ordinary business data. They add no barriers or ordering guarantees
+ * beyond those of the daemon link. The daemon serves them off the read loop.
+ * The caller fails the request on disconnect or after 60 seconds without a
+ * result, drops late results and never replays across reconnects. A dispatched
+ * write may have taken effect even when its result is lost or the lease ends.
+ *
+ * The path must be strictly inside allowed_root by path components. Apply
+ * the resolved-path confinement rule of ReadRequest.allowed_root and
+ * WriteRequest.allowed_root, including the nearest existing parent for a
+ * new file. Follow symlinks only within the resolved root and enforce the
+ * confinement through open, directory creation and rename, including
+ * against concurrent symlink replacement. An existing target must resolve
+ * to a regular file. In-root symlinks to regular files are allowed.
+ *
+ * The bytes read or supplied for a write must be valid UTF-8 and at most
+ * max_bytes. Reject oversized or invalid content in full. Content moves in
+ * one message, without file-level chunks.
+ *
+ * @generated from message circus.v1.RawFileRequest
+ */
+export type RawFileRequest = Message<"circus.v1.RawFileRequest"> & {
+  /**
+   * Required, 1 to 128 bytes matching [A-Za-z0-9_-]+. Unique for this link.
+   *
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * Both paths are required, absolute, lexically clean device paths, valid
+   * UTF-8, at most 4096 bytes each and without NUL. The root names an existing
+   * directory that the control plane takes from the session's configuration.
+   *
+   * @generated from field: string path = 2;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string allowed_root = 3;
+   */
+  allowedRoot: string;
+
+  /**
+   * Required, 1 to 262144 inclusive. Issue operations use 262144.
+   *
+   * @generated from field: uint32 max_bytes = 4;
+   */
+  maxBytes: number;
+
+  /**
+   * @generated from oneof circus.v1.RawFileRequest.op
+   */
+  op: {
+    /**
+     * @generated from field: circus.v1.RawFileRequest.Read read = 10;
+     */
+    value: RawFileRequest_Read;
+    case: "read";
+  } | {
+    /**
+     * @generated from field: circus.v1.RawFileRequest.Write write = 11;
+     */
+    value: RawFileRequest_Write;
+    case: "write";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message circus.v1.RawFileRequest.
+ * Use `create(RawFileRequestSchema)` to create a new message.
+ */
+export const RawFileRequestSchema: GenMessage<RawFileRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 11);
+
+/**
+ * @generated from message circus.v1.RawFileRequest.Read
+ */
+export type RawFileRequest_Read = Message<"circus.v1.RawFileRequest.Read"> & {
+};
+
+/**
+ * Describes the message circus.v1.RawFileRequest.Read.
+ * Use `create(RawFileRequest_ReadSchema)` to create a new message.
+ */
+export const RawFileRequest_ReadSchema: GenMessage<RawFileRequest_Read> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 11, 0);
+
+/**
+ * Write creates or replaces the file atomically by writing a temporary
+ * file in the resolved destination directory and renaming it in place.
+ * A symlink to an existing in-root regular file is left in place and
+ * its referent is replaced. A dangling symlink fails NOT_FOUND.
+ *
+ * Create missing parent directories only for paths under
+ * <allowed_root>/.circus/tmp/ whose resolved parents are also within
+ * that subtree. When a write creates <allowed_root>/.circus, or finds
+ * it without a .gitignore, write .circus/.gitignore containing "*" (as
+ * the Library workspace does); an existing .gitignore is left as it is.
+ * Refuse .circus/.gitignore itself as an output target. If any step
+ * fails, leave the output file unchanged and remove its temporary file.
+ * Created directories and the .gitignore may remain.
+ *
+ * @generated from message circus.v1.RawFileRequest.Write
+ */
+export type RawFileRequest_Write = Message<"circus.v1.RawFileRequest.Write"> & {
+  /**
+   * @generated from field: bytes content = 1;
+   */
+  content: Uint8Array;
+};
+
+/**
+ * Describes the message circus.v1.RawFileRequest.Write.
+ * Use `create(RawFileRequest_WriteSchema)` to create a new message.
+ */
+export const RawFileRequest_WriteSchema: GenMessage<RawFileRequest_Write> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 11, 1);
+
+/**
+ * @generated from message circus.v1.RawFileResult
+ */
+export type RawFileResult = Message<"circus.v1.RawFileResult"> & {
+  /**
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+
+  /**
+   * @generated from oneof circus.v1.RawFileResult.outcome
+   */
+  outcome: {
+    /**
+     * @generated from field: circus.v1.RawFileResult.Failure failure = 2;
+     */
+    value: RawFileResult_Failure;
+    case: "failure";
+  } | {
+    /**
+     * Whole file, including the empty file.
+     *
+     * @generated from field: bytes content = 10;
+     */
+    value: Uint8Array;
+    case: "content";
+  } | {
+    /**
+     * @generated from field: circus.v1.RawFileResult.Written written = 11;
+     */
+    value: RawFileResult_Written;
+    case: "written";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message circus.v1.RawFileResult.
+ * Use `create(RawFileResultSchema)` to create a new message.
+ */
+export const RawFileResultSchema: GenMessage<RawFileResult> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 12);
+
+/**
+ * @generated from message circus.v1.RawFileResult.Written
+ */
+export type RawFileResult_Written = Message<"circus.v1.RawFileResult.Written"> & {
+  /**
+   * @generated from field: uint32 byte_count = 1;
+   */
+  byteCount: number;
+};
+
+/**
+ * Describes the message circus.v1.RawFileResult.Written.
+ * Use `create(RawFileResult_WrittenSchema)` to create a new message.
+ */
+export const RawFileResult_WrittenSchema: GenMessage<RawFileResult_Written> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 12, 0);
+
+/**
+ * @generated from message circus.v1.RawFileResult.Failure
+ */
+export type RawFileResult_Failure = Message<"circus.v1.RawFileResult.Failure"> & {
+  /**
+   * @generated from field: circus.v1.RawFileResult.Failure.Code code = 1;
+   */
+  code: RawFileResult_Failure_Code;
+
+  /**
+   * At most 1024 UTF-8 bytes, naming the failed rule and path where applicable.
+   *
+   * @generated from field: string message = 2;
+   */
+  message: string;
+};
+
+/**
+ * Describes the message circus.v1.RawFileResult.Failure.
+ * Use `create(RawFileResult_FailureSchema)` to create a new message.
+ */
+export const RawFileResult_FailureSchema: GenMessage<RawFileResult_Failure> = /*@__PURE__*/
+  messageDesc(file_circus_v1_daemon_link, 12, 1);
+
+/**
+ * @generated from enum circus.v1.RawFileResult.Failure.Code
+ */
+export enum RawFileResult_Failure_Code {
+  /**
+   * @generated from enum value: CODE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Malformed request or a reserved output path.
+   *
+   * @generated from enum value: CODE_INVALID = 1;
+   */
+  INVALID = 1,
+
+  /**
+   * Missing root, read target, required parent directory or symlink referent.
+   *
+   * @generated from enum value: CODE_NOT_FOUND = 2;
+   */
+  NOT_FOUND = 2,
+
+  /**
+   * A target or required directory has the wrong filesystem type.
+   *
+   * @generated from enum value: CODE_NOT_REGULAR = 3;
+   */
+  NOT_REGULAR = 3,
+
+  /**
+   * A lexical or resolved path escapes the confinement root.
+   *
+   * @generated from enum value: CODE_OUTSIDE_ROOT = 4;
+   */
+  OUTSIDE_ROOT = 4,
+
+  /**
+   * @generated from enum value: CODE_TOO_LARGE = 5;
+   */
+  TOO_LARGE = 5,
+
+  /**
+   * @generated from enum value: CODE_NOT_UTF8 = 6;
+   */
+  NOT_UTF8 = 6,
+
+  /**
+   * @generated from enum value: CODE_PERMISSION_DENIED = 7;
+   */
+  PERMISSION_DENIED = 7,
+
+  /**
+   * @generated from enum value: CODE_IO = 8;
+   */
+  IO = 8,
+}
+
+/**
+ * Describes the enum circus.v1.RawFileResult.Failure.Code.
+ */
+export const RawFileResult_Failure_CodeSchema: GenEnum<RawFileResult_Failure_Code> = /*@__PURE__*/
+  enumDesc(file_circus_v1_daemon_link, 12, 1, 0);
+
+/**
  * ListDirectoryQuery lists the subdirectories of one directory on the device.
  *
  * @generated from message circus.v1.ListDirectoryQuery
@@ -656,7 +939,7 @@ export type ListDirectoryQuery = Message<"circus.v1.ListDirectoryQuery"> & {
  * Use `create(ListDirectoryQuerySchema)` to create a new message.
  */
 export const ListDirectoryQuerySchema: GenMessage<ListDirectoryQuery> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 11);
+  messageDesc(file_circus_v1_daemon_link, 13);
 
 /**
  * ListDirectoryResult is the outcome of one ListDirectoryQuery.
@@ -719,7 +1002,7 @@ export type ListDirectoryResult = Message<"circus.v1.ListDirectoryResult"> & {
  * Use `create(ListDirectoryResultSchema)` to create a new message.
  */
 export const ListDirectoryResultSchema: GenMessage<ListDirectoryResult> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 12);
+  messageDesc(file_circus_v1_daemon_link, 14);
 
 /**
  * @generated from message circus.v1.DirectoryEntry
@@ -754,7 +1037,7 @@ export type DirectoryEntry = Message<"circus.v1.DirectoryEntry"> & {
  * Use `create(DirectoryEntrySchema)` to create a new message.
  */
 export const DirectoryEntrySchema: GenMessage<DirectoryEntry> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 13);
+  messageDesc(file_circus_v1_daemon_link, 15);
 
 /**
  * GitRemoteQuery reads the fetch URL of the "origin" remote of the git
@@ -781,7 +1064,7 @@ export type GitRemoteQuery = Message<"circus.v1.GitRemoteQuery"> & {
  * Use `create(GitRemoteQuerySchema)` to create a new message.
  */
 export const GitRemoteQuerySchema: GenMessage<GitRemoteQuery> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 14);
+  messageDesc(file_circus_v1_daemon_link, 16);
 
 /**
  * GitRemoteResult is the outcome of one GitRemoteQuery.
@@ -812,7 +1095,7 @@ export type GitRemoteResult = Message<"circus.v1.GitRemoteResult"> & {
  * Use `create(GitRemoteResultSchema)` to create a new message.
  */
 export const GitRemoteResultSchema: GenMessage<GitRemoteResult> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 15);
+  messageDesc(file_circus_v1_daemon_link, 17);
 
 /**
  * LibraryTransfer asks the daemon to move Library content between the
@@ -924,7 +1207,7 @@ export type LibraryTransfer = Message<"circus.v1.LibraryTransfer"> & {
  * Use `create(LibraryTransferSchema)` to create a new message.
  */
 export const LibraryTransferSchema: GenMessage<LibraryTransfer> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 16);
+  messageDesc(file_circus_v1_daemon_link, 18);
 
 /**
  * Prepare makes .circus/ ready in cwd as the first step of Download
@@ -941,7 +1224,7 @@ export type LibraryTransfer_Prepare = Message<"circus.v1.LibraryTransfer.Prepare
  * Use `create(LibraryTransfer_PrepareSchema)` to create a new message.
  */
 export const LibraryTransfer_PrepareSchema: GenMessage<LibraryTransfer_Prepare> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 16, 0);
+  messageDesc(file_circus_v1_daemon_link, 18, 0);
 
 /**
  * Download writes a read-only copy under <cwd>/.circus/library/:
@@ -1005,7 +1288,7 @@ export type LibraryTransfer_Download = Message<"circus.v1.LibraryTransfer.Downlo
  * Use `create(LibraryTransfer_DownloadSchema)` to create a new message.
  */
 export const LibraryTransfer_DownloadSchema: GenMessage<LibraryTransfer_Download> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 16, 1);
+  messageDesc(file_circus_v1_daemon_link, 18, 1);
 
 /**
  * Scan walks path (absolute, or relative to cwd) as an upload would and
@@ -1035,7 +1318,7 @@ export type LibraryTransfer_Scan = Message<"circus.v1.LibraryTransfer.Scan"> & {
  * Use `create(LibraryTransfer_ScanSchema)` to create a new message.
  */
 export const LibraryTransfer_ScanSchema: GenMessage<LibraryTransfer_Scan> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 16, 2);
+  messageDesc(file_circus_v1_daemon_link, 18, 2);
 
 /**
  * Upload walks path as Scan does and fails CHANGED unless the walk's
@@ -1073,7 +1356,7 @@ export type LibraryTransfer_Upload = Message<"circus.v1.LibraryTransfer.Upload">
  * Use `create(LibraryTransfer_UploadSchema)` to create a new message.
  */
 export const LibraryTransfer_UploadSchema: GenMessage<LibraryTransfer_Upload> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 16, 3);
+  messageDesc(file_circus_v1_daemon_link, 18, 3);
 
 /**
  * CancelLibraryTransfer stops a transfer of this link. The daemon stops
@@ -1096,7 +1379,7 @@ export type CancelLibraryTransfer = Message<"circus.v1.CancelLibraryTransfer"> &
  * Use `create(CancelLibraryTransferSchema)` to create a new message.
  */
 export const CancelLibraryTransferSchema: GenMessage<CancelLibraryTransfer> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 17);
+  messageDesc(file_circus_v1_daemon_link, 19);
 
 /**
  * LibraryTransferRequest is one step of a running download or upload. The
@@ -1179,7 +1462,7 @@ export type LibraryTransferRequest = Message<"circus.v1.LibraryTransferRequest">
  * Use `create(LibraryTransferRequestSchema)` to create a new message.
  */
 export const LibraryTransferRequestSchema: GenMessage<LibraryTransferRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 18);
+  messageDesc(file_circus_v1_daemon_link, 20);
 
 /**
  * Keeps the transfer alive while the daemon works locally; answered Ok.
@@ -1195,7 +1478,7 @@ export type LibraryTransferRequest_Progress = Message<"circus.v1.LibraryTransfer
  * Use `create(LibraryTransferRequest_ProgressSchema)` to create a new message.
  */
 export const LibraryTransferRequest_ProgressSchema: GenMessage<LibraryTransferRequest_Progress> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 18, 0);
+  messageDesc(file_circus_v1_daemon_link, 20, 0);
 
 /**
  * One directory of the folder item, as ListFolderEntries.
@@ -1221,7 +1504,7 @@ export type LibraryTransferRequest_ListFolder = Message<"circus.v1.LibraryTransf
  * Use `create(LibraryTransferRequest_ListFolderSchema)` to create a new message.
  */
 export const LibraryTransferRequest_ListFolderSchema: GenMessage<LibraryTransferRequest_ListFolder> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 18, 1);
+  messageDesc(file_circus_v1_daemon_link, 20, 1);
 
 /**
  * Up to length bytes (1 to 196608) of the file item (path "") or of one
@@ -1251,7 +1534,7 @@ export type LibraryTransferRequest_ReadChunk = Message<"circus.v1.LibraryTransfe
  * Use `create(LibraryTransferRequest_ReadChunkSchema)` to create a new message.
  */
 export const LibraryTransferRequest_ReadChunkSchema: GenMessage<LibraryTransferRequest_ReadChunk> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 18, 2);
+  messageDesc(file_circus_v1_daemon_link, 20, 2);
 
 /**
  * Starts the upload: kind FILE (file_count 1; its one file has path ""
@@ -1285,7 +1568,7 @@ export type LibraryTransferRequest_BeginUpload = Message<"circus.v1.LibraryTrans
  * Use `create(LibraryTransferRequest_BeginUploadSchema)` to create a new message.
  */
 export const LibraryTransferRequest_BeginUploadSchema: GenMessage<LibraryTransferRequest_BeginUpload> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 18, 3);
+  messageDesc(file_circus_v1_daemon_link, 20, 3);
 
 /**
  * Declares more files of a FOLDER upload, at most 1000 per request.
@@ -1308,7 +1591,7 @@ export type LibraryTransferRequest_DeclareFiles = Message<"circus.v1.LibraryTran
  * Use `create(LibraryTransferRequest_DeclareFilesSchema)` to create a new message.
  */
 export const LibraryTransferRequest_DeclareFilesSchema: GenMessage<LibraryTransferRequest_DeclareFiles> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 18, 4);
+  messageDesc(file_circus_v1_daemon_link, 20, 4);
 
 /**
  * Appends data (1 to 196608 bytes) to one declared file at offset, which
@@ -1339,7 +1622,7 @@ export type LibraryTransferRequest_WriteChunk = Message<"circus.v1.LibraryTransf
  * Use `create(LibraryTransferRequest_WriteChunkSchema)` to create a new message.
  */
 export const LibraryTransferRequest_WriteChunkSchema: GenMessage<LibraryTransferRequest_WriteChunk> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 18, 5);
+  messageDesc(file_circus_v1_daemon_link, 20, 5);
 
 /**
  * Creates the item once every declared file is complete (Rejected
@@ -1357,7 +1640,7 @@ export type LibraryTransferRequest_CommitUpload = Message<"circus.v1.LibraryTran
  * Use `create(LibraryTransferRequest_CommitUploadSchema)` to create a new message.
  */
 export const LibraryTransferRequest_CommitUploadSchema: GenMessage<LibraryTransferRequest_CommitUpload> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 18, 6);
+  messageDesc(file_circus_v1_daemon_link, 20, 6);
 
 /**
  * @generated from message circus.v1.LibraryTransferReply
@@ -1422,7 +1705,7 @@ export type LibraryTransferReply = Message<"circus.v1.LibraryTransferReply"> & {
  * Use `create(LibraryTransferReplySchema)` to create a new message.
  */
 export const LibraryTransferReplySchema: GenMessage<LibraryTransferReply> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 19);
+  messageDesc(file_circus_v1_daemon_link, 21);
 
 /**
  * @generated from message circus.v1.LibraryTransferReply.Ok
@@ -1435,7 +1718,7 @@ export type LibraryTransferReply_Ok = Message<"circus.v1.LibraryTransferReply.Ok
  * Use `create(LibraryTransferReply_OkSchema)` to create a new message.
  */
 export const LibraryTransferReply_OkSchema: GenMessage<LibraryTransferReply_Ok> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 19, 0);
+  messageDesc(file_circus_v1_daemon_link, 21, 0);
 
 /**
  * @generated from message circus.v1.LibraryTransferReply.Ended
@@ -1448,7 +1731,7 @@ export type LibraryTransferReply_Ended = Message<"circus.v1.LibraryTransferReply
  * Use `create(LibraryTransferReply_EndedSchema)` to create a new message.
  */
 export const LibraryTransferReply_EndedSchema: GenMessage<LibraryTransferReply_Ended> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 19, 1);
+  messageDesc(file_circus_v1_daemon_link, 21, 1);
 
 /**
  * @generated from message circus.v1.LibraryTransferReply.Rejected
@@ -1472,7 +1755,7 @@ export type LibraryTransferReply_Rejected = Message<"circus.v1.LibraryTransferRe
  * Use `create(LibraryTransferReply_RejectedSchema)` to create a new message.
  */
 export const LibraryTransferReply_RejectedSchema: GenMessage<LibraryTransferReply_Rejected> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 19, 2);
+  messageDesc(file_circus_v1_daemon_link, 21, 2);
 
 /**
  * @generated from enum circus.v1.LibraryTransferReply.Rejected.Code
@@ -1538,7 +1821,7 @@ export enum LibraryTransferReply_Rejected_Code {
  * Describes the enum circus.v1.LibraryTransferReply.Rejected.Code.
  */
 export const LibraryTransferReply_Rejected_CodeSchema: GenEnum<LibraryTransferReply_Rejected_Code> = /*@__PURE__*/
-  enumDesc(file_circus_v1_daemon_link, 19, 2, 0);
+  enumDesc(file_circus_v1_daemon_link, 21, 2, 0);
 
 /**
  * @generated from message circus.v1.LibraryTransferReply.Chunk
@@ -1569,7 +1852,7 @@ export type LibraryTransferReply_Chunk = Message<"circus.v1.LibraryTransferReply
  * Use `create(LibraryTransferReply_ChunkSchema)` to create a new message.
  */
 export const LibraryTransferReply_ChunkSchema: GenMessage<LibraryTransferReply_Chunk> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 19, 3);
+  messageDesc(file_circus_v1_daemon_link, 21, 3);
 
 /**
  * LibraryTransferResult ends one LibraryTransfer.
@@ -1628,7 +1911,7 @@ export type LibraryTransferResult = Message<"circus.v1.LibraryTransferResult"> &
  * Use `create(LibraryTransferResultSchema)` to create a new message.
  */
 export const LibraryTransferResultSchema: GenMessage<LibraryTransferResult> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 20);
+  messageDesc(file_circus_v1_daemon_link, 22);
 
 /**
  * @generated from message circus.v1.LibraryTransferResult.Prepared
@@ -1647,7 +1930,7 @@ export type LibraryTransferResult_Prepared = Message<"circus.v1.LibraryTransferR
  * Use `create(LibraryTransferResult_PreparedSchema)` to create a new message.
  */
 export const LibraryTransferResult_PreparedSchema: GenMessage<LibraryTransferResult_Prepared> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 20, 0);
+  messageDesc(file_circus_v1_daemon_link, 22, 0);
 
 /**
  * @generated from message circus.v1.LibraryTransferResult.Downloaded
@@ -1677,7 +1960,7 @@ export type LibraryTransferResult_Downloaded = Message<"circus.v1.LibraryTransfe
  * Use `create(LibraryTransferResult_DownloadedSchema)` to create a new message.
  */
 export const LibraryTransferResult_DownloadedSchema: GenMessage<LibraryTransferResult_Downloaded> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 20, 1);
+  messageDesc(file_circus_v1_daemon_link, 22, 1);
 
 /**
  * @generated from message circus.v1.LibraryTransferResult.Scanned
@@ -1721,7 +2004,7 @@ export type LibraryTransferResult_Scanned = Message<"circus.v1.LibraryTransferRe
  * Use `create(LibraryTransferResult_ScannedSchema)` to create a new message.
  */
 export const LibraryTransferResult_ScannedSchema: GenMessage<LibraryTransferResult_Scanned> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 20, 2);
+  messageDesc(file_circus_v1_daemon_link, 22, 2);
 
 /**
  * @generated from message circus.v1.LibraryTransferResult.Uploaded
@@ -1734,7 +2017,7 @@ export type LibraryTransferResult_Uploaded = Message<"circus.v1.LibraryTransferR
  * Use `create(LibraryTransferResult_UploadedSchema)` to create a new message.
  */
 export const LibraryTransferResult_UploadedSchema: GenMessage<LibraryTransferResult_Uploaded> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 20, 3);
+  messageDesc(file_circus_v1_daemon_link, 22, 3);
 
 /**
  * LibraryDeviceError reports why the daemon did not complete a transfer.
@@ -1760,7 +2043,7 @@ export type LibraryDeviceError = Message<"circus.v1.LibraryDeviceError"> & {
  * Use `create(LibraryDeviceErrorSchema)` to create a new message.
  */
 export const LibraryDeviceErrorSchema: GenMessage<LibraryDeviceError> = /*@__PURE__*/
-  messageDesc(file_circus_v1_daemon_link, 21);
+  messageDesc(file_circus_v1_daemon_link, 23);
 
 /**
  * @generated from enum circus.v1.LibraryDeviceError.Code
@@ -1879,7 +2162,7 @@ export enum LibraryDeviceError_Code {
  * Describes the enum circus.v1.LibraryDeviceError.Code.
  */
 export const LibraryDeviceError_CodeSchema: GenEnum<LibraryDeviceError_Code> = /*@__PURE__*/
-  enumDesc(file_circus_v1_daemon_link, 21, 0);
+  enumDesc(file_circus_v1_daemon_link, 23, 0);
 
 /**
  * @generated from enum circus.v1.DirectoryError

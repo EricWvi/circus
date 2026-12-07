@@ -1,8 +1,10 @@
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
+import { resolve } from "node:path";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { SessionEvent_Kind as Kind, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
-  AgentReplySchema, ReportTurn_Phase as Phase, SessionReply_IdentitySchema, SessionReply_Inputs_Input_Kind as InputKind,
+  AgentReplySchema, CallUpdateSchema, IssueReplySchema, PatchSessionState_CwdSchema,
+  ReportTurn_Phase as Phase, SessionReply_IdentitySchema, SessionReply_Inputs_Input_Kind as InputKind,
   WorkerEvent_Nudge_Reason as Reason,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -33,6 +35,11 @@ test("the main prompt describes ownership, notifications, workspace isolation an
   expect(section).toContain("they share the project directory");
   expect(section).toContain("Set interrupt to stop that turn");
   expect(section).toContain("Removing its worktree and branch afterward is your job.");
+  expect(section).toContain("comments notify nobody");
+  expect(section).toContain("Use `issue_brief` to see your open issues");
+  expect(section).toContain("start its body with `## 总结` or `## Summary`");
+  expect(section).toContain("(the file holds only the body)");
+  expect(section).toContain("then use `issue_update` with `body_file`");
 });
 
 test("the agent prompt names its parent, its user and its Git worktree and branch", () => {
@@ -42,6 +49,8 @@ test("the agent prompt names its parent, its user and its Git worktree and branc
     'Your working directory is "/project/.circus/worktrees/swift-fox" on branch "agent/swift-fox".',
     "Every message comes from your main session. You cannot ask the user questions or talk to them directly.",
     "Ending a turn sends your final reply to your main session. End the turn to report results, ask your main session a question, or say what is blocking you.",
+    "Use `issue_comment` on the issue you work on to record deliverables, conclusions and review findings. Keep progress chatter in your turn replies.",
+    "Use `issue_updates` to see what changed since your last comment. Prefer `body_file` and `to_file` with files under `.circus/tmp/` for long text.",
   ].join("\n"));
 });
 
@@ -75,9 +84,9 @@ function startHarness(t: TestContext, opts: HarnessOptions) {
   return h;
 }
 
-async function connectCircus(t: TestContext, h: Harness): Promise<Client> {
-  const server = h.query.options.mcpServers!.circus;
-  if (!("instance" in server)) throw new Error("circus MCP server must be in process");
+async function connectCircus(t: TestContext, h: Harness, name = "circus"): Promise<Client> {
+  const server = h.query.options.mcpServers![name];
+  if (!("instance" in server)) throw new Error(`${name} MCP server must be in process`);
   const [consumer, provider] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "worker-test", version: "1" });
   await server.instance.connect(provider);
@@ -93,7 +102,10 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
       lease.identity = create(SessionReply_IdentitySchema, identity);
       lease.config!.permissionMode = isAgent ? "bypassPermissions" : "default";
     },
-    deps: { agentLink: { async agent() { throw new Error("unexpected agent request"); } } },
+    deps: {
+      agentLink: { async agent() { throw new Error("unexpected agent request"); } },
+      issueLink: { async issue() { throw new Error("unexpected issue request"); } },
+    },
   });
   h.link.addInput({ inputId, text: "hello" });
   await h.start();
@@ -106,6 +118,18 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
   const { tools } = await client.listTools();
   const names = tools.map((tool) => tool.name);
   expect(names).toContain("library_read");
+  const issues = ["issue_create", "issue_update", "issue_comment", "issue_close", "issue_reopen",
+    "issue_read", "issue_comments", "issue_updates", "issue_brief", "issue_search"];
+  expect(names.filter((name) => name.startsWith("issue_")).sort()).toEqual([...issues].sort());
+  expect(options.allowedTools).toEqual(expect.arrayContaining(issues.map((name) => `mcp__circus__${name}`)));
+  const mutationHook = options.hooks!.PreToolUse!.find((hook) => hook.matcher?.includes("mcp__circus__issue_comment"))!;
+  expect(options.hooks!.PreToolUse!.some((hook) => hook.matcher?.includes("mcp__device__write"))).toBe(false);
+  expect(await mutationHook.hooks[0]({
+    hook_event_name: "PreToolUse", session_id: "", cwd: h.cwd, transcript_path: "", agent_type: "Explore",
+    tool_name: "mcp__circus__issue_comment", tool_input: {}, tool_use_id: "comment",
+  }, "comment", { signal: new AbortController().signal })).toMatchObject({
+    hookSpecificOutput: { permissionDecision: "deny" },
+  });
   if (isAgent) {
     expect(names.filter((name) => name.startsWith("agent_") || name === "usage")).toEqual([]);
     expect(options.allowDangerouslySkipPermissions).toBe(true);
@@ -126,6 +150,110 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
     expect(options.systemPrompt).toMatchObject({ append: expect.stringContaining("Before uploading to the Library, ask the user for approval") });
     expect(options.systemPrompt).not.toMatchObject({ append: expect.stringContaining("tell your main session") });
   }
+});
+
+test("remote issue file paths use the latest main-thread device cwd", async (t) => {
+  const cwd = "/project/current";
+  const root = resolve(import.meta.dirname, "../../../.tmp");
+  mkdirSync(root, { recursive: true });
+  const paths: (string | undefined)[] = [];
+  const h = startHarness(t, {
+    lease: ({ config, state }) => {
+      config!.local = false;
+      config!.cwds[0].cwd = "/project";
+      state!.cwds.push(
+        create(PatchSessionState_CwdSchema, { device: config!.defaultDevice, cwd }),
+      );
+    },
+    deps: {
+      issueLink: { async issue(_id, _epoch, op) {
+        if (op.case !== "read") throw new Error("expected read");
+        paths.push(op.value.toPath);
+        return create(IssueReplySchema, { result: { case: "read", value: {
+          issue: { number: 12n, title: "Issue" }, written: { path: op.value.toPath, byteCount: 1 },
+        } } });
+      } },
+      remote: {
+        root,
+        tools: async () => ["Bash", "Agent"],
+        link: withDeviceContext({ async deviceCall({ call }) {
+          return create(CallUpdateSchema, { callId: call!.callId, update: { case: "result", value: {
+            callId: call!.callId, output: {}, detail: { case: "bash", value: { cwd: "/project/changed" } },
+          } } });
+        } }),
+      },
+    },
+  });
+  h.link.addInput({ inputId, text: "hello" });
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "turn to end");
+  const circus = await connectCircus(t, h);
+  const device = await connectCircus(t, h, "device");
+  await circus.callTool({ name: "issue_read", arguments: { issue: 12, to_file: "initial.md" } });
+  expect(await device.callTool({
+    name: "bash", arguments: { command: "cd ../changed" }, _meta: { "claudecode/toolUseId": "toolu_cd" },
+  })).toMatchObject({ isError: false });
+  const read = { issue: 12, to_file: "output.md" };
+  const signal = new AbortController().signal;
+  const hooks = h.query.options.hooks!.PreToolUse!;
+  const input = {
+    hook_event_name: "PreToolUse" as const, session_id: "", cwd: h.query.options.cwd!, transcript_path: "",
+    tool_name: "mcp__circus__issue_read", tool_input: read, tool_use_id: "read",
+  };
+  const issueHook = hooks.find((hook) => hook.matcher?.includes(input.tool_name))!;
+  expect(hooks.some((hook) => hook.matcher?.includes("mcp__device__write"))).toBe(true);
+  expect(await issueHook.hooks[0]({ ...input, agent_type: "Explore", agent_id: "explorer" }, "read", { signal }))
+    .toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+  expect(await hooks[0].hooks[0](input, "read", { signal })).toEqual({});
+  expect(await issueHook.hooks[0](input, "read", { signal })).toEqual({});
+  const exported = await circus.callTool({ name: "issue_read", arguments: read, _meta: { "claudecode/toolUseId": "read" } });
+  expect(JSON.stringify(exported.content)).toContain('Body written to \\"/project/changed/output.md\\" (1 byte).');
+  expect(paths).toEqual(["/project/current/initial.md", "/project/changed/output.md"]);
+});
+
+test("local issue file paths follow main-thread PreToolUse cwd reports and ignore subagent cwd", async (t) => {
+  const paths: (string | undefined)[] = [];
+  const h = startHarness(t, { deps: { issueLink: { async issue(_id, _epoch, op) {
+    if (op.case === "update") {
+      paths.push(op.value.bodyPath);
+      return create(IssueReplySchema, { result: { case: "ok", value: {} } });
+    }
+    if (op.case !== "read") throw new Error("expected read or update");
+    paths.push(op.value.toPath);
+    const result = op.value.toPath
+      ? { case: "read", value: { issue: { number: 12n, title: "Issue" }, written: { path: op.value.toPath, byteCount: 1 } } } as const
+      : { case: "read", value: { issue: { number: 12n, title: "Issue", body: "body" } } } as const;
+    return create(IssueReplySchema, { result });
+  } } } });
+  h.link.addInput({ inputId, text: "hello" });
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "turn to end");
+  const circus = await connectCircus(t, h);
+  const hooks = h.query.options.hooks!.PreToolUse!;
+  const issueHook = hooks.find((hook) => hook.matcher?.includes("mcp__circus__issue_read"))!.hooks[0];
+  const signal = new AbortController().signal;
+  const cwd = resolve(h.cwd, "sub");
+  const base = { hook_event_name: "PreToolUse" as const, session_id: "", transcript_path: "", tool_use_id: "report" };
+  await hooks[0].hooks[0]({ ...base, cwd, tool_name: "Bash", tool_input: { command: "pwd" } }, "report", { signal });
+
+  // Run the MCP calls separately from the reporting hook to verify that the
+  // recorded cwd survives subsequent subagent hook input.
+  const inline = {
+    ...base, cwd: resolve(h.cwd, "explorer"), agent_type: "Explore", agent_id: "explorer",
+    tool_use_id: "inline", tool_name: "mcp__circus__issue_read", tool_input: { issue: 12 },
+  };
+  expect(await hooks[0].hooks[0](inline, "inline", { signal })).toEqual({});
+  expect(await issueHook(inline, "inline", { signal })).toEqual({});
+  expect(await circus.callTool({ name: "issue_read", arguments: inline.tool_input })).toMatchObject({
+    content: [{ text: expect.stringContaining("body") }],
+  });
+  expect(await circus.callTool({
+    name: "issue_read", arguments: { issue: 12, to_file: "output.md" },
+  })).toMatchObject({ content: [{ text: expect.stringContaining("Body written") }] });
+  expect(await circus.callTool({
+    name: "issue_update", arguments: { issue: 12, body_file: "body.md" },
+  })).toMatchObject({ content: [{ text: "Updated #12." }] });
+  expect(paths).toEqual([undefined, resolve(cwd, "output.md"), resolve(cwd, "body.md")]);
 });
 
 test("a Fenced agent reply drops the runner's lease and aborts its other agent calls", async (t) => {

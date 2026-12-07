@@ -44,6 +44,7 @@ import { sessionPermissionMode } from "@/lib/permission-mode"
 import { seedLedgers } from "@/mock/ledger"
 
 import { listMockDirectory, readMockGitRemote } from "./directories"
+import { issueCommentsOf, issueDetailsOf, listIssuesOf, type MockIssues } from "./issues"
 import { decisionOf, historyOf, ledgerOf, type MockLedgers } from "./ledger"
 import {
   createMockLibrary,
@@ -146,6 +147,11 @@ export interface MockBackendOptions {
    * ledger.
    */
   ledgers?: MockLedgers
+  /**
+   * Every project's issues, by project id (none by default). In memory
+   * only, like the sessions.
+   */
+  issues?: MockIssues
   /** `web-vite`'s snapshot also adds a decision at the size limit (256 KiB), for large diffs. */
   largeSnapshotChange?: boolean
   /** The version the mock server reports, with its links and on its own (default "dev"). */
@@ -197,6 +203,7 @@ export function createMockBackend({
   note = () => {},
   oidc = true,
   ledgers = seedLedgers(now()),
+  issues = new Map(),
   largeSnapshotChange = false,
   serverVersion = "dev",
   uploadTiming = defaultUploadTiming,
@@ -448,6 +455,12 @@ export function createMockBackend({
     const project = ownedProject(currentUser(), projectId)
     if (!project.ledgerEnabled) throw new ApiError("failed_precondition", LEDGER_OFF)
     return ledgers.get(project.projectId) ?? []
+  }
+
+  /** The issues of one of the signed-in user's projects, with its id. */
+  function projectIssues(projectId: string) {
+    const project = ownedProject(currentUser(), projectId)
+    return { projectId: project.projectId, list: issues.get(project.projectId) ?? [] }
   }
 
   /** A session of the signed-in user's; not_found otherwise. */
@@ -1287,6 +1300,19 @@ export function createMockBackend({
         }
         return { changeset: merged.changeset, numbers: merged.numbers }
       }),
+    },
+    issues: {
+      listIssues: call((req: Parameters<CircusClient["issues"]["listIssues"]>[0]) => {
+        const { projectId, list } = projectIssues(req.projectId)
+        return listIssuesOf(projectId, list, req)
+      }),
+      getIssue: call(({ projectId, number }: { projectId: string; number: number }) => {
+        const { list } = projectIssues(projectId)
+        return issueDetailsOf(projectId, list, number)
+      }),
+      listIssueComments: call((req: Parameters<CircusClient["issues"]["listIssueComments"]>[0]) =>
+        issueCommentsOf(projectIssues(req.projectId).list, req),
+      ),
     },
   }
 

@@ -225,6 +225,14 @@ func (fs fileOps) writeFile(ctx context.Context, path string, data []byte, info 
 	if err := fs.makeParentDirectories(filepath.Dir(path)); err != nil {
 		return err
 	}
+	return fs.replaceFile(ctx, path, data, info)
+}
+
+// replaceFile requires the destination directory to exist.
+func (fs fileOps) replaceFile(ctx context.Context, path string, data []byte, info os.FileInfo) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	var f *os.File
 	var name string
 	for {

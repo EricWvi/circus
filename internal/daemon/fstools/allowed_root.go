@@ -34,21 +34,26 @@ func (p fileTarget) close() {
 	}
 }
 
-func outsideRoot(path, target, root string) error {
-	return fmt.Errorf("%s resolves to %s, which is outside the working directory %s. Use the real path; access outside the working directory needs the user's approval.", path, target, root)
+type outsideRootError struct {
+	path, target, root string
+}
+
+func (e *outsideRootError) Error() string {
+	return fmt.Sprintf("%s resolves to %s, which is outside the working directory %s. Use the real path; access outside the working directory needs the user's approval.", e.path, e.target, e.root)
 }
 
 // realPath resolves an existing path or its nearest existing parent. A
-// dangling link can be part of the missing suffix, so resolve its target too.
-func realPath(path string) (string, error) {
+// dangling link can be part of the missing suffix. Report it separately
+// while still resolving its referent for the confinement check.
+func realPath(path string) (resolved string, dangling bool, err error) {
 	var suffix string
 	for links := 0; ; {
 		resolved, err := filepath.EvalSymlinks(path)
 		if err == nil {
-			return filepath.Join(resolved, suffix), nil
+			return filepath.Join(resolved, suffix), links != 0, nil
 		}
 		if !os.IsNotExist(err) {
-			return "", err
+			return "", false, err
 		}
 		end := len(path)
 		for end > 0 && os.IsPathSeparator(path[end-1]) {
@@ -56,12 +61,12 @@ func realPath(path string) (string, error) {
 		}
 		parent, base := filepath.Split(path[:end])
 		if base == "" || base == ".." {
-			return "", err
+			return "", false, err
 		}
 		if target, err := os.Readlink(path[:end]); err == nil {
 			links++
 			if links > 255 {
-				return "", fmt.Errorf("too many symbolic links resolving %s", path)
+				return "", false, fmt.Errorf("too many symbolic links resolving %s", path)
 			}
 			if !filepath.IsAbs(target) {
 				// Keep dot segments until EvalSymlinks has followed the links
@@ -105,41 +110,62 @@ func targetFile(path, argument, allowedRoot string, writing bool) (fileTarget, e
 }
 
 func rootedTarget(root *os.Root, path, argument, allowedRoot string, writing bool) (fileTarget, error) {
-	realRoot, err := filepath.EvalSymlinks(allowedRoot)
+	realRoot, err := resolvedRoot(root, allowedRoot)
 	if err != nil {
 		return fileTarget{}, err
 	}
-	pinned, err := root.Stat(".")
+	name, _, err := confinedName(realRoot, path, argument, allowedRoot)
 	if err != nil {
 		return fileTarget{}, err
-	}
-	named, err := os.Lstat(realRoot)
-	if err != nil {
-		return fileTarget{}, err
-	}
-	if !os.SameFile(pinned, named) {
-		return fileTarget{}, fmt.Errorf("Working directory changed while resolving %s.", allowedRoot)
-	}
-	real, err := realPath(path)
-	if err != nil {
-		return fileTarget{}, err
-	}
-	name, inside := insideRoot(realRoot, real)
-	if !inside {
-		return fileTarget{}, outsideRoot(argument, real, allowedRoot)
 	}
 	if writing {
-		parent, err := realPath(filepath.Dir(path))
+		parent, _, err := realPath(filepath.Dir(path))
 		if err != nil {
 			return fileTarget{}, err
 		}
-		rel, inside := insideRoot(realRoot, filepath.Join(parent, filepath.Base(path)))
+		target := filepath.Join(parent, filepath.Base(path))
+		var inside bool
+		name, inside = insideRoot(realRoot, target)
 		if !inside {
-			return fileTarget{}, outsideRoot(argument, filepath.Join(parent, filepath.Base(path)), allowedRoot)
+			return fileTarget{}, &outsideRootError{argument, target, allowedRoot}
 		}
-		name = rel
 	}
-	return fileTarget{root: root, name: name, files: fileOps{
+	return fileTarget{root: root, name: name, files: rootedFiles(root)}, nil
+}
+
+func resolvedRoot(root *os.Root, allowedRoot string) (string, error) {
+	realRoot, err := filepath.EvalSymlinks(allowedRoot)
+	if err != nil {
+		return "", err
+	}
+	pinned, err := root.Stat(".")
+	if err != nil {
+		return "", err
+	}
+	named, err := os.Lstat(realRoot)
+	if err != nil {
+		return "", err
+	}
+	if !os.SameFile(pinned, named) {
+		return "", fmt.Errorf("Working directory changed while resolving %s.", allowedRoot)
+	}
+	return realRoot, nil
+}
+
+func confinedName(realRoot, path, argument, allowedRoot string) (string, bool, error) {
+	real, dangling, err := realPath(path)
+	if err != nil {
+		return "", false, err
+	}
+	name, inside := insideRoot(realRoot, real)
+	if !inside {
+		return "", false, &outsideRootError{argument, real, allowedRoot}
+	}
+	return name, dangling, nil
+}
+
+func rootedFiles(root *os.Root) fileOps {
+	return fileOps{
 		stat: root.Stat, lstat: root.Lstat, readlink: root.Readlink, openFile: root.OpenFile,
 		mkdir: root.Mkdir, remove: root.Remove, rename: root.Rename,
 		// Apply the mode through the opened directory. On Unix Root.Chmod
@@ -151,5 +177,5 @@ func rootedTarget(root *os.Root, path, argument, allowedRoot string, writing boo
 			}
 			return errors.Join(f.Chmod(mode), f.Close())
 		},
-	}}, nil
+	}
 }

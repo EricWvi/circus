@@ -135,7 +135,8 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 	}
 	s.agentLinks = webapi.NewAgentService(webapi.AgentConfig{Store: s.st, Clock: agentClock, Submit: workspaces.SubmitThrough(r),
 		Supports: g.Supports, Sessions: svc, Bus: bus, Logger: s.logger, KickLedger: kickLedger})
-	w, err := workerlink.New(workerlink.Config{Auth: s.authn, MetadataStore: metadata, Router: r, InstanceID: s.instanceID, Clock: clk, Wire: opts, Logger: s.logger, MaxConnections: c.WorkerConnections, Sessions: svc, Library: s.library.LinkLibrary, Agent: s.agentLinks.LinkAgent,
+	issues := webapi.IssueLink{Store: s.st, Clock: clk, Files: g, QueueReason: svc.QueueReason, Logger: s.logger}
+	w, err := workerlink.New(workerlink.Config{Auth: s.authn, MetadataStore: metadata, Router: r, InstanceID: s.instanceID, Clock: clk, Wire: opts, Logger: s.logger, MaxConnections: c.WorkerConnections, Sessions: svc, Library: s.library.LinkLibrary, Agent: s.agentLinks.LinkAgent, Issue: issues.LinkIssue,
 		UpdateFailed: func(ctx context.Context, workerID string, f *circusv1.UpdateFailed) error {
 			return s.updateFailed(ctx, store.KindWorker, workerID, f)
 		}})

@@ -33,11 +33,14 @@
 //     <= 64 KiB event in delivery;
 //   - reader: one reply at a time, a CallAck/CallStatus clone (<= 3M + 6 MiB +
 //     4 KiB) or a JobSnapshot (<= 8 MiB encoded, 4096 entries);
+//   - RawFile workers: at most eight per connection, each with one result
+//     containing up to 256 KiB of file content or a small failure;
 //   - wire: its send queue (MaxQueuedBytes, default 2M) within its documented
 //     per-endpoint bound (about 736 MiB at defaults, receive side included).
 //
 // M is the negotiated message limit (default 64 MiB). Excluding wire, that is
-// 136 MiB + 2 x (3M + 6 MiB + 4 KiB), about 532 MiB at defaults. These are
+// 136 MiB + 2 x (3M + 6 MiB + 4 KiB), plus up to 2 MiB of RawFile result
+// content and its envelopes per connection with active workers. These are
 // live-ownership bounds, not RSS; retained results and jobs (TTL-bounded, no
 // count cap), kernel/TLS buffers, runtime and GC garbage are excluded.
 //
@@ -119,6 +122,8 @@ type Options struct {
 	UpdateExecutable string
 	// UpdateTimeout bounds that command; zero means DefaultUpdateTimeout.
 	UpdateTimeout time.Duration
+
+	rawFileHandler func(context.Context, *circusv1.RawFileRequest) *circusv1.RawFileResult
 }
 
 // Stats reports connection lifecycle diagnostics; it retains no payloads.
@@ -157,6 +162,7 @@ type connection struct {
 	started         time.Time
 	welcomeMono     time.Time
 	welcomeServerMs int64
+	rawFileSlots    chan struct{}
 }
 
 // fail asks serve to close the connection. It never blocks, so it may run
@@ -168,6 +174,8 @@ func (a *connection) fail(err error) {
 // readerJoinTimeout bounds waiting for a reader after its Receive is cancelled.
 // Every reader branch is non-blocking, so this only covers scheduling latency.
 const readerJoinTimeout = time.Second
+
+const maxRawFileRequests = 8
 
 var errCallbackOverflow = errors.New("daemon link: notification queue overflow")
 
@@ -283,6 +291,9 @@ func New(o Options) (*Client, error) {
 		o.Dial = func(ctx context.Context, url string, options *websocket.DialOptions) (wire.Conn, *http.Response, error) {
 			return wire.DialWebSocket(ctx, url, options)
 		}
+	}
+	if o.rawFileHandler == nil {
+		o.rawFileHandler = fstools.RawFile
 	}
 	c := &Client{opts: o, bootID: id.String(), endpoint: endpoint, http: httpClient, machineID: machine, hostname: hostname,
 		querySlots: make(chan struct{}, maxDeviceQueries), directories: dirlist.New(o.DirectoryFS, o.Logger),
@@ -554,6 +565,7 @@ func (c *Client) accept(handshake context.Context, raw wire.Conn, principalID st
 		started:         welcomeMono,
 		welcomeMono:     welcomeMono,
 		welcomeServerMs: welcome.ServerTimeUnixMs,
+		rawFileSlots:    make(chan struct{}, maxRawFileRequests),
 	}
 	a.library = library.NewLink(a.ctx, options.MaxFragmentBytes, func(ctx context.Context, m *circusv1.DaemonUplink) error {
 		return l.Send(ctx, m)
@@ -619,6 +631,8 @@ func (c *Client) reader(a *connection) (time.Duration, error) {
 			c.send(a, &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_CallStatus{CallStatus: c.dispatcher.Query(p.CallQuery.GetCallId())}})
 		case *circusv1.DaemonDownlink_DeviceQuery:
 			c.deviceQuery(a, p.DeviceQuery)
+		case *circusv1.DaemonDownlink_RawFile:
+			c.rawFile(a, p.RawFile)
 		case *circusv1.DaemonDownlink_UpdateMachine:
 			c.updateMachine(p.UpdateMachine)
 		case *circusv1.DaemonDownlink_ListJobs:
@@ -646,6 +660,28 @@ func (c *Client) reader(a *connection) (time.Duration, error) {
 		}
 	}
 }
+
+func (c *Client) rawFile(a *connection, req *circusv1.RawFileRequest) {
+	reply := func(result *circusv1.RawFileResult) {
+		c.send(a, &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_RawFileResult{RawFileResult: result}})
+	}
+	select {
+	case a.rawFileSlots <- struct{}{}:
+		go func() {
+			defer func() { <-a.rawFileSlots }()
+			reply(c.opts.rawFileHandler(a.ctx, req))
+		}()
+	default:
+		reply(&circusv1.RawFileResult{
+			RequestId: req.GetRequestId(),
+			Outcome: &circusv1.RawFileResult_Failure_{Failure: &circusv1.RawFileResult_Failure{
+				Code:    circusv1.RawFileResult_Failure_CODE_IO,
+				Message: "The device is busy with other file requests. Retry this request.",
+			}},
+		})
+	}
+}
+
 func (c *Client) serve(ctx context.Context, a *connection) (time.Duration, error) {
 	type readResult struct {
 		delay time.Duration

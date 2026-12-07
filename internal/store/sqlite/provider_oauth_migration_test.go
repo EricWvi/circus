@@ -17,6 +17,7 @@ import (
 // without reports. The rebuilt scheme only takes x_api_key or bearer with
 // an endpoint and ” with a token.
 func TestProviderOAuthMigration(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), dbName)
 	raw, err := sql.Open("sqlite", path)

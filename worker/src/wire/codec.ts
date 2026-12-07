@@ -30,6 +30,22 @@ const repeatedLimits = new Map<string, number>(Object.entries({
   "AgentReply.Agents.agents": 1000,
   "AgentReply.Providers.providers": 64,
   "AgentReply.Providers.Entry.models": 16,
+  "IssueRequest.Create.depends_on": MAX_FIELDS - 2,
+  "IssueRequest.Update.add_depends_on": MAX_FIELDS - 2,
+  "IssueRequest.Update.remove_depends_on": MAX_FIELDS - 2,
+  "IssueRequest.Comments.comment_ids": MAX_FIELDS - 2,
+  "Issue.depends_on": 64,
+  "IssueReply.ReadResult.children": 1000,
+  "IssueReply.ReadResult.dependencies": 64,
+  "IssueReply.ReadResult.participants": MAX_NODES - 3,
+  "IssueReply.ReadResult.comments": 2000,
+  "IssueReply.CommentsResult.comments": 50,
+  "IssueReply.UpdatesResult.issues": MAX_NODES - 3,
+  "IssueReply.UpdatesResult.Entry.comments": 2000,
+  "IssueReply.BriefResult.issues": MAX_NODES - 3,
+  "IssueReply.BriefResult.Entry.open_dependencies": 64,
+  "IssueReply.BriefResult.Entry.participants": MAX_NODES - 4,
+  "IssueReply.SearchResult.hits": 50,
   "CallUpdate.DeviceOffline.online_devices": 256,
   "ToolOutput.content": 128,
   "BashRequest.working_dirs": 256,
@@ -245,8 +261,10 @@ class Scanner extends Budget {
 
   #message(desc: DescMessage, bytes: Uint8Array, depth: number, offset: number, repeated?: Map<DescField, number>): number {
     this.node(depth);
-    // The provider entry owns both its models and its usage windows.
-    if (desc.typeName === "circus.v1.AgentReply.Providers.Entry") repeated = new Map();
+    // These repeated field limits apply to each entry of the result.
+    if (desc.typeName === "circus.v1.AgentReply.Providers.Entry" ||
+      desc.typeName === "circus.v1.IssueReply.UpdatesResult.Entry" ||
+      desc.typeName === "circus.v1.IssueReply.BriefResult.Entry") repeated = new Map();
     let removed = 0;
     const fields = fieldsFor(desc);
     const cursor = new Cursor(bytes);
@@ -272,7 +290,9 @@ class Scanner extends Budget {
           case "call_update":
           case "submit_call":
           case "agent":
-          case "agent_reply": limit = this.maxBytes; break;
+          case "agent_reply":
+          case "issue":
+          case "issue_reply": limit = this.maxBytes; break;
         }
         requireWire(bytes.length <= limit, "payload size limit");
       }
@@ -403,14 +423,20 @@ function measure(message: ReflectMessage, budget: Budget, depth: number, max: nu
   let size = 0;
   for (const field of message.fields) {
     if (!message.isSet(field)) continue;
-    if (field.fieldKind === "map" || (field.fieldKind === "list" && field.packed)) {
-      throw new ProtocolError("unsupported uplink field encoding");
-    }
+    requireWire(field.fieldKind !== "map", "unsupported uplink field encoding");
     const list = field.fieldKind === "list" ? message.get(field) : undefined;
     budget.field(list?.size ?? 1, field);
     const values = list ?? [message.get(field)];
     const wire = knownWireType(field);
     const tagSize = varintSize(BigInt(field.number * 8 + wire));
+    if (field.fieldKind === "list" && field.packed) {
+      requireWire(field.scalar === ScalarType.UINT64, "unsupported uplink field encoding");
+      let length = 0;
+      for (const value of values) length += varintSize(BigInt(value as bigint));
+      size += tagSize + varintSize(BigInt(length)) + length;
+      requireWire(size <= max, "envelope size limit");
+      continue;
+    }
     const before = size;
     for (const value of values) {
       size += tagSize;
@@ -455,6 +481,9 @@ export function measureUplink(message: WorkerUplink, maxBytes: number, fragmentB
     limit = maxBytes;
   } else if (payload.case === "agent") {
     requireWire(payload.value.op.case !== undefined, "missing agent operation");
+    limit = maxBytes;
+  } else if (payload.case === "issue") {
+    requireWire(payload.value.op.case !== undefined, "missing issue operation");
     limit = maxBytes;
   } else if (payload.case === "library") {
     requireWire(payload.value.op.case !== undefined, "missing Library operation");

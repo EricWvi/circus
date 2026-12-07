@@ -332,8 +332,14 @@ func testProjectLimit(t *testing.T, b Backend) {
 	ctx := t.Context()
 	f := seedProjects(t, s)
 	must(t, s.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		for i := range store.MaxProjectsPerUser {
-			if _, err := tx.CreateProject(ctx, newProject(fmt.Sprintf("p%d", i), f.alice.ID, fmt.Sprintf("n%d", i), loc("alice-laptop", "/a"))); err != nil {
+		location := loc("alice-laptop", "/a")
+		first := 0
+		if b.LargeFixtures != nil {
+			first = store.MaxProjectsPerUser - 1
+			b.LargeFixtures.Projects(t, tx, f.alice, location, first)
+		}
+		for i := first; i < store.MaxProjectsPerUser; i++ {
+			if _, err := tx.CreateProject(ctx, newProject(fmt.Sprintf("p%d", i), f.alice.ID, fmt.Sprintf("n%d", i), location)); err != nil {
 				return err
 			}
 		}

@@ -41,7 +41,7 @@ the next page load.
 | `?mock=unread` | An unread session whose unread part is taller than a screen ([Sessions](#sessions)) |
 | `?mock=cache` | Sessions with the prompt cache and keepalive in each state ([Sessions](#sessions)) |
 | `?mock=remote` | A remote-mode session, whose file and shell tools ran on the device ([Remote mode](#remote-mode)) |
-| `?mock=team` | A main session with agents in every state, and the notes and agent tool calls between them ([Agents](#agents)) |
+| `?mock=team` | A main session with agents in every state, the notes and agent tool calls between them, and their issues ([Agents](#agents), [Issues](#issues)) |
 | `?mock=stress` | Ledger decisions at the size limits ([Ledgers](#ledgers)) |
 | `?mock=storagehigh`, `?mock=storagefull` | The demo owner's storage past 80 % or past the quota ([Library](#library)) |
 | `?mockClockSkew=<seconds>` | Puts the mock server's clock that far ahead of this browser's (negative: behind), read once at load; the mock's timestamps and the server time every call reports (the real server's `Circus-Server-Time` header) come from it, so relative times, countdowns and approval expiry can be checked against a browser clock that is off. Combines with `?mock=`. Times saved by an earlier load keep the clock they were made with. |
@@ -388,6 +388,27 @@ agent's completed turn would. An agent waits while preparing, and while
 no online worker uses its provider (or the provider's secrets can't be
 read) with `provider_unavailable`; otherwise it runs with its own
 provider.
+
+## Issues
+
+Issues live in the tab's memory; without `?mock=team` every project has
+none, so its issue list is empty. `?mock=team` gives circus the team's
+issues (`src/mock/issues.ts`, read by `src/api/mock/issues.ts` with the
+server's filters, order, page tokens and refusals), all opened by
+`brave-otter`, with the team's agents as participants (each links to its
+read-only session):
+
+| Issue | Type, priority | State | What it shows |
+| --- | --- | --- | --- |
+| #1 Review the worker protocol before v0.3 | task, P1 | open | The parent of #2 and #3 (one of two sub-issues closed); its body has references (`#2`, `#3`, `D3`, `D10`) and look-alikes that stay text (`#4` in code, a URL fragment, `&#6;`, `C#7`, a code block) |
+| #2 A worker that lost its lease can still write events | bug, P0 | open | Depends on #4; a long Markdown comment from `opus-12-review` (a table, a code block, lists) |
+| #3 Docs describe the current session states | task, P2 | closed | Its body starts with `## 总结`, as a closed issue's must |
+| #4 Flaky end-to-end specs | bug, P1 | open | 60 comments from `e2e-flaky`, more than a page holds (50), from three days ago |
+| #5 QUIC transport for the worker link | idea, P3 | open | Last updated two days ago |
+| #6 Benchmark the thumbnailer with libvips | task, P2 | open | No comments |
+
+`brave-otter`'s summary of its agents names #1 to #4, so the references
+in a chat message (links with a preview) show there too.
 
 ## Remote mode
 

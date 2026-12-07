@@ -65,7 +65,12 @@ func testSessionRecords(t *testing.T, b Backend) {
 	// Jobs: registered by the starting call, which must be the session's
 	// and dispatched; exactly the cap, then one more is refused.
 	must(t, s.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		for i := range store.MaxSessionJobs + 1 {
+		first := 0
+		if b.LargeFixtures != nil {
+			first = store.MaxSessionJobs - 1
+			b.LargeFixtures.SessionCalls(t, tx, fence, f.device, "c", first)
+		}
+		for i := first; i <= store.MaxSessionJobs; i++ {
 			sessionCall(t, tx, f, fmt.Sprint("c", i), "s1", store.CallCompleted)
 		}
 		return nil

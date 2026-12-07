@@ -12,6 +12,14 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { MessageLink } from "@/components/library/message-link";
+import {
+  IssueProjectContext,
+  IssueRefResolverContext,
+} from "@/components/issues/issue-context";
+import { IssueRefElement } from "@/components/issues/issue-ref";
+import { useIssueRefs } from "@/components/issues/use-issue-refs";
+import { RefPreviewLayer, refStyles } from "@/components/ledger/decision-ref";
+import { ISSUE_REF_TAG } from "@/lib/ledger-markdown";
 import { useStreamdownTranslations } from "@/i18n/streamdown";
 import { messageRehypePlugins } from "@/lib/message-markdown";
 import { useTranslation } from "react-i18next";
@@ -22,7 +30,7 @@ import { math } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
 import type { UIMessage } from "ai";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
+import type { ComponentProps, HTMLAttributes, ReactElement, ReactNode } from "react";
 import {
   createContext,
   memo,
@@ -329,8 +337,12 @@ export const MessageBranchPage = ({
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
 const streamdownPlugins = { cjk, code, math, mermaid };
-// Library references show as chips; other circus links as text.
-const messageComponents = { a: MessageLink };
+// Library references show as chips; other circus links as text; "#12"
+// links to an issue of the session's project (`IssueProjectContext`).
+const messageComponents = {
+  a: MessageLink,
+  [ISSUE_REF_TAG]: IssueRefElement,
+} as unknown as NonNullable<MessageResponseProps["components"]>;
 const rehypePlugins = messageRehypePlugins as unknown as NonNullable<
   MessageResponseProps["rehypePlugins"]
 >;
@@ -338,10 +350,12 @@ const rehypePlugins = messageRehypePlugins as unknown as NonNullable<
 export const MessageResponse = memo(
   ({ className, ...props }: MessageResponseProps) => {
     const translations = useStreamdownTranslations();
-    return (
+    const projectId = useContext(IssueProjectContext);
+    const markdown = (
       <Streamdown
         className={cn(
           "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+          projectId !== null && refStyles,
           className
         )}
         plugins={streamdownPlugins}
@@ -351,6 +365,9 @@ export const MessageResponse = memo(
         {...props}
       />
     );
+    // Outside a project (and its router) "#12" stays text.
+    if (projectId === null) return markdown;
+    return <IssueRefs projectId={projectId}>{markdown}</IssueRefs>;
   },
   (prevProps, nextProps) =>
     prevProps.children === nextProps.children &&
@@ -358,6 +375,22 @@ export const MessageResponse = memo(
 );
 
 MessageResponse.displayName = "MessageResponse";
+
+/** Around a message in a project: its "#12" are looked up, link and preview. */
+const IssueRefs = ({
+  projectId,
+  children,
+}: {
+  projectId: string;
+  children: ReactNode;
+}) => {
+  const issueRefs = useIssueRefs(projectId);
+  return (
+    <IssueRefResolverContext.Provider value={issueRefs}>
+      <RefPreviewLayer className="contents">{children}</RefPreviewLayer>
+    </IssueRefResolverContext.Provider>
+  );
+};
 
 export type MessageToolbarProps = ComponentProps<"div">;
 

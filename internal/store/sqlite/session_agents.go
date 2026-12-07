@@ -29,6 +29,11 @@ func (o *ops) GetAgentSession(ctx context.Context, parentID, name string, now in
 		WHERE parent_session_id = ? AND name = ? AND deleting = 0`, now, parentID, name))
 }
 
+func (o *ops) GetProjectAgentSession(ctx context.Context, project, name string, now int64) (store.Session, error) {
+	return scanSession(o.q.QueryRow(ctx, `SELECT `+sessionCols+` FROM sessions
+		WHERE project_id = ?2 AND name = ?3 AND parent_session_id IS NOT NULL AND deleting = 0`, now, project, name))
+}
+
 func (o *ops) SendAgentInput(ctx context.Context, agent store.Session, sender string, in store.Input, first bool) (store.InputSubmitted, error) {
 	if err := checkInput(in); err != nil {
 		return store.InputSubmitted{}, err

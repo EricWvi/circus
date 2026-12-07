@@ -47,6 +47,13 @@ export const queryKeys = {
   decision: (projectId: string, number: number, commit: string) =>
     ["ledger", projectId, "decision", number, commit] as const,
   decisionHistory: (projectId: string, number: number) => ["ledger", projectId, "history", number] as const,
+  /** Everything of one project's issues: the lists, issues and their comments. */
+  issuesAll: (projectId: string) => ["issues", projectId] as const,
+  /** A page-by-page list (an infinite query) for one filter. */
+  issueList: (projectId: string, filter: { state: string; type: string; priority: string }) =>
+    ["issues", projectId, "list", filter.state, filter.type, filter.priority] as const,
+  issue: (projectId: string, number: number) => ["issues", projectId, "issue", number] as const,
+  issueComments: (projectId: string, number: number) => ["issues", projectId, "comments", number] as const,
   /** Everything of the Library. */
   library: ["library"] as const,
   storageUsage: ["library", "usage"] as const,

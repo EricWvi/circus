@@ -58,6 +58,27 @@ export function parseDecisionSegment(segment: string | undefined): number | null
   return number <= MAX_DECISION_NUMBER ? number : null
 }
 
+/** A project's issue list; `search` keeps its filters ("?state=closed"). */
+export const issuesPath = (projectId: string, search = "") => `${projectPath(projectId)}/issues${search}`
+
+/** An issue's page. */
+export const issuePath = (projectId: string, number: number) => `${issuesPath(projectId)}/${number}`
+
+/** The highest issue number this client handles exactly. */
+export const MAX_ISSUE_NUMBER = Number.MAX_SAFE_INTEGER
+
+/**
+ * The number in an issue's path segment ("12"), or null when it isn't one.
+ * Leading zeros and surrounding spaces are accepted ("012" is 12); the
+ * page then moves to the canonical path.
+ */
+export function parseIssueSegment(segment: string | undefined): number | null {
+  const digits = /^[0-9]{1,16}$/.exec((segment ?? "").trim())?.[0]
+  if (digits === undefined) return null
+  const number = Number(digits)
+  return number >= 1 && number <= MAX_ISSUE_NUMBER ? number : null
+}
+
 /**
  * The navigation state that opens a project's page with a location chosen
  * for a new session (by value: the project's locations may have moved).

@@ -1085,6 +1085,7 @@ export interface CircusClient {
   machines: MachineService
   sessions: SessionService
   ledger: LedgerService
+  issues: IssueService
   modelProviders: ModelProviderService
   library: LibraryService
 }
@@ -1601,4 +1602,104 @@ export interface LedgerService {
     sessionId: string
     expectedChangesetId: string
   }): Promise<{ changeset: LedgerChangeset; numbers: Record<string, number> }>
+}
+
+/** An issue's kind. "unspecified" stands for a value this client doesn't know. */
+export type IssueType = "unspecified" | "task" | "bug" | "idea"
+/** An issue's priority, p0 the most urgent. "unspecified" as for `IssueType`. */
+export type IssuePriority = "unspecified" | "p0" | "p1" | "p2" | "p3"
+/** Which issues a list holds. */
+export type IssueStateFilter = "open" | "closed" | "all"
+
+/** An issue of a project, shown as #N. */
+export interface Issue {
+  projectId: string
+  number: number
+  /** One line. */
+  title: string
+  /** Untrusted Markdown; empty in a list (only `getIssue` returns it). */
+  body: string
+  type: IssueType
+  priority: IssuePriority
+  /** 0 for a root issue. */
+  parentNumber: number
+  /** Ascending. */
+  dependsOn: number[]
+  authorSessionId: string
+  authorSessionName: string
+  createdAtUnixMs: number
+  /** Set on creation, an edit, close or reopen, or a new comment. */
+  updatedAtUnixMs: number
+  /** 0 while open. */
+  closedAtUnixMs: number
+  /** Its direct children, and how many of them are closed. */
+  childrenTotal: number
+  childrenClosed: number
+}
+
+/** A related issue in the same project. */
+export interface IssueReference {
+  number: number
+  title: string
+  open: boolean
+}
+
+/** An agent that took part in an issue. */
+export interface IssueParticipant {
+  agentSessionId: string
+  agentSessionName: string
+  joinedAtUnixMs: number
+}
+
+/** A comment: immutable, by a main session or an agent. */
+export interface IssueComment {
+  /** 8 lowercase base32 characters, unique within the issue. */
+  id: string
+  issueNumber: number
+  authorSessionId: string
+  authorSessionName: string
+  /** Untrusted Markdown. */
+  body: string
+  createdAtUnixMs: number
+}
+
+/** One issue with what relates to it, read in one snapshot. */
+export interface IssueDetails {
+  issue: Issue
+  /** Absent for a root issue. */
+  parent?: IssueReference
+  /** Ascending by number. */
+  children: IssueReference[]
+  dependencies: IssueReference[]
+  /** In the order they joined. */
+  participants: IssueParticipant[]
+}
+
+/**
+ * Read-only access to a project's issues. An unknown or foreign project, or
+ * an unknown issue in it, is `not_found`.
+ */
+export interface IssueService {
+  /**
+   * Newest update first, then number descending, without bodies. `state`
+   * defaults to open; a missing `type` or `priority` doesn't filter.
+   * `pageSize` 1 to 100 (0 or missing: 50); `nextPageToken` is empty after
+   * the last page.
+   */
+  listIssues(req: {
+    projectId: string
+    state?: IssueStateFilter
+    type?: Exclude<IssueType, "unspecified">
+    priority?: Exclude<IssuePriority, "unspecified">
+    pageSize?: number
+    pageToken?: string
+  }): Promise<{ issues: Issue[]; nextPageToken: string }>
+  getIssue(req: { projectId: string; number: number }): Promise<IssueDetails>
+  /** Oldest first; paged like `listIssues`. */
+  listIssueComments(req: {
+    projectId: string
+    number: number
+    pageSize?: number
+    pageToken?: string
+  }): Promise<{ comments: IssueComment[]; nextPageToken: string }>
 }

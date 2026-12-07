@@ -7,6 +7,7 @@
 //          origin; in development the Vite server proxies it).
 
 import { createConnectAuth } from "./connect/auth"
+import { createConnectIssues } from "./connect/issues"
 import { createConnectLedger } from "./connect/ledger"
 import { createConnectLibrary } from "./connect/library"
 import { createConnectMachines } from "./connect/machines"
@@ -49,6 +50,7 @@ export function startBackend(): Backend {
       machines: createConnectMachines(transport),
       sessions: createConnectSessions(transport),
       ledger: createConnectLedger(transport),
+      issues: createConnectIssues(transport),
       modelProviders: createConnectModelProviders(transport),
       library: createConnectLibrary(transport),
     },

@@ -53,6 +53,9 @@ describe("catalogs", () => {
       "devices.add.expires": ["in"],
       "folders.startFailed": ["reason"],
       "ledger.updated": ["ago"],
+      "issues.updated": ["ago"],
+      "issues.opened": ["ago"],
+      "issues.closedAt": ["ago"],
       "providers.usage.resetsIn": ["when"],
     }
     const han = "[\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff]"

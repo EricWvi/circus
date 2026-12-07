@@ -606,3 +606,33 @@ func (s *Stream) AgentReply(ctx context.Context) (*circusv1.AgentReply, error) {
 	}
 	return d.GetAgentReply(), nil
 }
+
+// OpenIssue sends one issue operation with an independently watchable reply.
+func (c *Client) OpenIssue(ctx context.Context, req *circusv1.IssueRequest) (*Stream, error) {
+	return c.Open(ctx, &circusv1.WorkerUplink{Payload: &circusv1.WorkerUplink_Issue{Issue: req}})
+}
+
+// Issue sends an operation and waits for its IssueReply.
+func (c *Client) Issue(ctx context.Context, req *circusv1.IssueRequest) (*circusv1.IssueReply, error) {
+	s, err := c.OpenIssue(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return s.IssueReply(ctx)
+}
+
+// IssueReply waits for the terminal reply of an IssueRequest.
+func (s *Stream) IssueReply(ctx context.Context) (*circusv1.IssueReply, error) {
+	defer s.c.forget(s.ID)
+	d, err := s.Next(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			s.Abandon()
+		}
+		return nil, err
+	}
+	if d.GetIssueReply() == nil {
+		return nil, fmt.Errorf("workerclient: issue operation got %T", d.GetPayload())
+	}
+	return d.GetIssueReply(), nil
+}

@@ -1,0 +1,325 @@
+import { posix, win32 } from "node:path";
+import { tool } from "@anthropic-ai/claude-agent-sdk";
+import { create } from "@bufbuild/protobuf";
+import { QueueReason, Session_State } from "@circus/proto/circus/v1/session_pb";
+import {
+  IssueReply_Rejected_Code as Code,
+  IssueRequest_BriefSchema, IssueRequest_CloseSchema, IssueRequest_CommentSchema, IssueRequest_CommentsSchema,
+  IssueRequest_CreateSchema, IssueRequest_ReadSchema, IssueRequest_ReopenSchema, IssueRequest_SearchSchema,
+  IssueRequest_UpdateSchema, IssueRequest_UpdatesSchema,
+  type IssueReply, type IssueReply_BriefResult, type IssueReply_CommentPreview, type IssueReply_Participant,
+  type IssueReply_ReadResult, type IssueReply_Rejected, type IssueReply_UpdatesResult, type IssueReply_Written,
+} from "@circus/proto/circus/v1/worker_link_pb";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import { LinkLostError, type IssueLink, type IssueOp } from "./link/index.js";
+
+export const issueWriteTools = [
+  "issue_create", "issue_update", "issue_comment", "issue_close", "issue_reopen",
+].map((name) => `mcp__circus__${name}`);
+export const issueExportTools = ["mcp__circus__issue_read", "mcp__circus__issue_comments"];
+const otherIssueReadTools = [
+  "issue_updates", "issue_brief", "issue_search",
+].map((name) => `mcp__circus__${name}`);
+export const issueToolNames = [...issueWriteTools, ...issueExportTools, ...otherIssueReadTools];
+
+// The proto package exposes the issue enums through its worker-link types.
+type Issue = NonNullable<IssueReply_ReadResult["issue"]>;
+type IssueReference = IssueReply_ReadResult["children"][number];
+const types = { task: 1, bug: 2, idea: 3 } as const satisfies Record<string, Issue["type"]>;
+const priorities = { p0: 1, p1: 2, p2: 3, p3: 4 } as const satisfies Record<string, Issue["priority"]>;
+const issueType = z.enum(["task", "bug", "idea"], { error: "Use task, bug, or idea." });
+const issuePriority = z.enum(["p0", "p1", "p2", "p3"], { error: "Use p0, p1, p2, or p3." });
+const issueNumberCheck = { error: "Use a positive issue number, such as 12 or \"#12\".", abort: true };
+export const issueNumber = z.union([
+  z.int(issueNumberCheck).positive(issueNumberCheck),
+  z.string().regex(/^#[0-9]{1,20}$/, issueNumberCheck).refine((value) => {
+    const number = BigInt(value.slice(1));
+    return number > 0n && number <= (1n << 64n) - 1n;
+  }, issueNumberCheck),
+], issueNumberCheck);
+
+type IssueNumber = z.infer<typeof issueNumber>;
+export const parseIssueNumber = (value: IssueNumber): bigint => BigInt(typeof value === "string" ? value.slice(1) : value);
+const target = { issue: issueNumber.describe("Issue number, such as 12 or \"#12\".") };
+const dependencies = z.array(issueNumber).max(64).refine(
+  (values) => new Set(values.map(parseIssueNumber)).size === values.length, "Use distinct dependency numbers.",
+).optional();
+const title = z.string().refine(
+  (value) => value.isWellFormed() && value.length > 0 && Buffer.byteLength(value) <= 512 && !/[\r\n\v\f\u0085\u2028\u2029]/.test(value),
+  "Use a single line of valid UTF-8, 1 to 512 bytes.",
+);
+const body = z.string().refine((value) => value.isWellFormed() && Buffer.byteLength(value) <= (256 << 10),
+  "Use at most 256 KiB of valid UTF-8.").optional().describe("Inline Markdown. Use body_file for a file instead.");
+const file = z.string().refine((value) => value.length > 0 && value.isWellFormed() && !value.includes("\0"),
+  "Use a nonempty UTF-8 path without NUL.").optional();
+const bodyFile = file.describe("UTF-8 Markdown file, absolute or relative to the main working directory.");
+const toFile = file.describe("Write Markdown to this path, absolute or relative to the main working directory.");
+const commentIds = z.array(z.string().regex(/^[a-z2-7]{8}$/, "Use an 8-character lowercase base32 comment ID."))
+  .min(1).max(50).refine((ids) => new Set(ids).size === ids.length, "Use distinct comment IDs.")
+  .describe("One to 50 comment IDs, in the order to return them.");
+const query = z.string().refine((value) => value.isWellFormed() && value.length > 0 && Buffer.byteLength(value) <= 256,
+  "Use 1 to 256 bytes of valid UTF-8.");
+const readOnly = { annotations: { readOnlyHint: true } };
+
+function filePath(value: string | undefined, cwd: () => string): string | undefined {
+  if (value === undefined) return undefined;
+  const base = cwd();
+  const windows = /^[a-z]:[\\/]|^\\\\/i.test(base);
+  if (windows && /^[a-z]:(?![\\/])/i.test(value)) {
+    throw new Error("Use an absolute file path or a path relative to the main working directory.");
+  }
+  if (!windows && !posix.isAbsolute(base) && !posix.isAbsolute(value)) {
+    throw new Error("The session has no absolute working directory. Use an absolute file path.");
+  }
+  const path = windows ? win32.resolve(base, value) : posix.resolve(base, value);
+  if (Buffer.byteLength(path) > 4096) throw new Error("Use an absolute file path of at most 4096 UTF-8 bytes.");
+  return path;
+}
+
+function bodySource(body: string | undefined, file: string | undefined, cwd: () => string, required = true) {
+  if (body !== undefined && file !== undefined || required && body === undefined && file === undefined) {
+    throw new Error(required ? "Give exactly one of body or body_file." : "Give at most one of body or body_file.");
+  }
+  return { body, bodyPath: filePath(file, cwd) };
+}
+
+type Result = Exclude<IssueReply["result"], { case: undefined }>;
+type Results = { [R in Result as R["case"]]: R["value"] };
+type Success = Exclude<keyof Results, "fenced" | "rejected">;
+
+export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cwd: () => string,
+  callSignal: (signal?: AbortSignal) => AbortSignal, onFenced?: () => void) {
+  async function call<K extends Success>(extra: unknown, request: () => IssueOp, expected: K,
+    format: (reply: Results[K]) => string): Promise<CallToolResult> {
+    const cancellation = extra && typeof extra === "object" && "signal" in extra ? extra.signal : undefined;
+    const signal = callSignal(cancellation instanceof AbortSignal ? cancellation : undefined);
+    let text: string;
+    try {
+      signal.throwIfAborted();
+      const op = request();
+      const { result } = await link.issue(sessionId, epoch, op, signal);
+      if (result.case === "fenced") {
+        onFenced?.();
+        return failure("Issue access ended because the session lease was lost.");
+      }
+      signal.throwIfAborted();
+      if (result.case === "rejected") return failure(rejection(result.value));
+      if (result.case !== expected) throw new Error("The control plane returned an unexpected issue reply.");
+      text = format(result.value as Results[K]);
+    } catch (error) {
+      if (signal.aborted) return failure("Stopped waiting for the issue request. It may still finish.");
+      if (error instanceof DOMException && error.name === "TimeoutError") return failure("The worker is not connected to circus. Retry shortly.");
+      if (error instanceof LinkLostError) return failure("The connection closed before the issue request answered. Check the issue before retrying a change.");
+      return failure(error instanceof Error ? error.message : "The issue request failed.");
+    }
+    return { content: [{ type: "text", text }] };
+  }
+
+  return [
+    tool("issue_create", "Create an open issue in this project. Main sessions only.", {
+      title, body, body_file: bodyFile, type: issueType, priority: issuePriority,
+      parent: issueNumber.optional(), depends_on: dependencies,
+    }, (input, extra) => call(extra, () => ({
+      case: "create", value: create(IssueRequest_CreateSchema, {
+        title: input.title, ...bodySource(input.body, input.body_file, cwd),
+        type: types[input.type], priority: priorities[input.priority],
+        parentNumber: parseIssueNumber(input.parent ?? 0), dependsOn: input.depends_on?.map(parseIssueNumber),
+      }),
+    }), "created", ({ number }) => `Created #${number}.`)),
+    tool("issue_update", "Edit an issue. Omitted fields stay as they are. Main sessions only.", {
+      ...target, title: title.optional(), body, body_file: bodyFile, type: issueType.optional(), priority: issuePriority.optional(),
+      parent: z.union([issueNumber, z.literal(0)]).optional().describe("Parent issue number, or 0 to detach."),
+      add_depends_on: dependencies, remove_depends_on: dependencies,
+    }, (input, extra) => call(extra, () => {
+      const addDependsOn = input.add_depends_on?.map(parseIssueNumber);
+      const removeDependsOn = input.remove_depends_on?.map(parseIssueNumber);
+      const removed = new Set(removeDependsOn);
+      if (addDependsOn?.some((number) => removed.has(number))) {
+        throw new Error("Use disjoint add_depends_on and remove_depends_on lists.");
+      }
+      return {
+        case: "update", value: create(IssueRequest_UpdateSchema, {
+          number: parseIssueNumber(input.issue), title: input.title, ...bodySource(input.body, input.body_file, cwd, false),
+          type: input.type === undefined ? undefined : types[input.type],
+          priority: input.priority === undefined ? undefined : priorities[input.priority],
+          parentNumber: input.parent === undefined ? undefined : parseIssueNumber(input.parent),
+          addDependsOn, removeDependsOn,
+        }),
+      };
+    }, "ok", () => `Updated #${parseIssueNumber(input.issue)}.`)),
+    tool("issue_comment", "Add a comment without notifying anyone. An agent joins the issue on its first comment.", {
+      ...target, body, body_file: bodyFile,
+    }, (input, extra) => call(extra, () => {
+      if (input.body === "") throw new Error("Comment body must contain at least one byte.");
+      return {
+        case: "comment", value: create(IssueRequest_CommentSchema, {
+          number: parseIssueNumber(input.issue), ...bodySource(input.body, input.body_file, cwd),
+        }),
+      };
+    }, "commented", ({ commentId }) => `Added comment ${commentId} to #${parseIssueNumber(input.issue)}.`)),
+    tool("issue_close", "Close an issue after adding a summary and closing its direct children. Main sessions only.", target,
+      ({ issue }, extra) => call(extra, () => ({
+        case: "close", value: create(IssueRequest_CloseSchema, { number: parseIssueNumber(issue) }),
+      }), "ok", () => `Closed #${parseIssueNumber(issue)}.`)),
+    tool("issue_reopen", "Reopen a closed issue. Main sessions only.", target,
+      ({ issue }, extra) => call(extra, () => ({
+        case: "reopen", value: create(IssueRequest_ReopenSchema, { number: parseIssueNumber(issue) }),
+      }), "ok", () => `Reopened #${parseIssueNumber(issue)}.`)),
+    tool("issue_read", "Read an issue with its relations, participants and comment previews. With to_file, export only the verbatim body.",
+      { ...target, to_file: toFile.describe("Write only the issue body to this path, absolute or relative to the main working directory.") },
+      ({ issue, to_file }, extra) => {
+        const request = () => ({
+          case: "read", value: create(IssueRequest_ReadSchema, { number: parseIssueNumber(issue), toPath: filePath(to_file, cwd) }),
+        } as const);
+        return call(extra, request, "read", renderReadReply);
+      }),
+    tool("issue_comments", "Read full comments by ID.", { ...target, comment_ids: commentIds, to_file: toFile },
+      ({ issue, comment_ids, to_file }, extra) => {
+        const request = () => ({
+          case: "comments", value: create(IssueRequest_CommentsSchema, {
+            number: parseIssueNumber(issue), commentIds: comment_ids, toPath: filePath(to_file, cwd),
+          }),
+        } as const);
+        return to_file === undefined ? call(extra, request, "comments", ({ comments }) => comments.map((comment) =>
+          renderComment(comment.id, comment.authorSessionName, comment.body)).join("\n\n")) : call(extra, request, "written", renderWritten);
+      }),
+    tool("issue_updates", "See what changed in issues you joined since your last comment or registration. Agent sessions only.", {
+      issue: issueNumber.optional(),
+      page_token: z.string().optional().describe("Next page token from an earlier issue_updates result. Omit issue to page."),
+    }, ({ issue, page_token }, extra) => call(extra, () => {
+      if (issue !== undefined && page_token) throw new Error("Use page_token without an issue number.");
+      return {
+        case: "updates", value: create(IssueRequest_UpdatesSchema, {
+          number: issue === undefined ? undefined : parseIssueNumber(issue), pageToken: page_token,
+        }),
+      };
+    }, "updates", renderUpdates), readOnly),
+    tool("issue_brief", "Show your open issues as a tree and count comments since your last brief. Main sessions only.", {},
+      (_, extra) => call(extra, () => ({ case: "brief", value: create(IssueRequest_BriefSchema) }), "brief", renderBrief), readOnly),
+    tool("issue_search", "Search issue titles, bodies and comments for a literal substring.", {
+      query, include_closed: z.boolean().optional().describe("Include closed issues. Defaults to open issues only."),
+    }, (input, extra) => call(extra, () => ({
+      case: "search", value: create(IssueRequest_SearchSchema, { query: input.query, includeClosed: input.include_closed }),
+    }), "search", ({ hits }) => hits.map((hit) =>
+      `- ${reference(hit)} — ${oneLine(hit.snippet)}`).join("\n") || "No matching issues."), readOnly),
+  ];
+}
+
+function failure(text: string): CallToolResult {
+  return { content: [{ type: "text", text }], isError: true };
+}
+
+const rejectionText: Record<Code, string> = {
+  [Code.UNSPECIFIED]: "The issue request was rejected.",
+  [Code.INVALID]: "The issue request or file arguments are invalid.",
+  [Code.NOT_FOUND]: "The issue, relation target or comment was not found in this project.",
+  [Code.UNAVAILABLE]: "The issue store is unavailable. Retry shortly.",
+  [Code.LIMIT]: "An issue operation or data limit was reached.",
+  [Code.NOT_ALLOWED]: "This session cannot perform the requested issue operation.",
+  [Code.DEVICE_UNAVAILABLE]: "The session's default device is unavailable. Reconnect it and retry.",
+  [Code.CHILDREN_OPEN]: "Close the open direct children first.",
+  [Code.SUMMARY_MISSING]: "The issue body needs a summary heading.",
+  [Code.CYCLE]: "The change would create an issue relation cycle.",
+  [Code.DELETING]: "The calling session or project is being deleted.",
+};
+
+function rejection({ code, message }: IssueReply_Rejected): string {
+  const text = message || rejectionText[code] || rejectionText[Code.UNSPECIFIED];
+  if (code === Code.SUMMARY_MISSING) {
+    return `${text}\nUse issue_update so the first nonblank line is exactly \`## 总结\` or \`## Summary\`.`;
+  }
+  return text;
+}
+
+const oneLine = (text: string): string => text.replace(/[\r\n\v\f\u0085\u2028\u2029]+/g, " ").trim();
+const openState = (open: boolean): string => open ? "open" : "closed";
+const reference = (entry: Pick<IssueReference, "number" | "title" | "open">): string =>
+  `#${entry.number} ${entry.title} (${openState(entry.open)})`;
+function classification(type: Issue["type"], priority: Issue["priority"]): string {
+  const typeName = Object.entries(types).find(([, number]) => number === type)?.[0] ?? "unspecified";
+  const priorityName = Object.entries(priorities).find(([, number]) => number === priority)?.[0] ?? "unspecified";
+  return `${typeName}/${priorityName}`;
+}
+
+function participant({ participant, state, queueReason, preparing }: IssueReply_Participant): string {
+  const label = preparing ? "preparing" : (Session_State[state] ?? "unspecified").toLowerCase().replaceAll("_", " ");
+  const reason = state === Session_State.QUEUED && !preparing && queueReason
+    ? `, ${(QueueReason[queueReason] ?? "unknown reason").toLowerCase().replaceAll("_", " ")}` : "";
+  return `${participant?.agentSessionName ?? "(unknown agent)"} (${label}${reason})`;
+}
+
+function renderComment(id: string, author: string, body: string): string {
+  return `**${author}** (\`${id}\`)\n\n${body}`;
+}
+
+function renderPreview({ commentId, authorSessionName, text }: IssueReply_CommentPreview): string {
+  return renderComment(commentId, authorSessionName, text);
+}
+
+function renderRead({ issue, parent, children, dependencies, participants, comments }: IssueReply_ReadResult, bodyLocation?: string): string {
+  if (!issue) throw new Error("The control plane did not return the issue.");
+  const date = (ms: bigint): string => new Date(Number(ms)).toISOString();
+  const lines = [
+    `# #${issue.number} ${issue.title}`,
+    `${classification(issue.type, issue.priority)} · ${openState(issue.closedAtUnixMs === 0n)} · author: ${issue.authorSessionName}`,
+    `Created ${date(issue.createdAtUnixMs)} · updated ${date(issue.updatedAtUnixMs)}` +
+      (issue.closedAtUnixMs ? ` · closed ${date(issue.closedAtUnixMs)}` : ""),
+    `Parent: ${parent ? reference(parent) : "none"}`,
+    `Children (${issue.childrenClosed}/${issue.childrenTotal} closed): ${children.map(reference).join("; ") || "none"}`,
+    `Dependencies: ${dependencies.map(reference).join("; ") || "none"}`,
+    `Participants: ${participants.map(participant).join(", ") || "none"}`,
+  ];
+  return [lines.join("\n"), bodyLocation ?? issue.body, comments.length ? `## Comments\n\n${comments.map(renderPreview).join("\n\n")}` : ""]
+    .filter(Boolean).join("\n\n");
+}
+
+function renderUpdates({ issues, nextPageToken }: IssueReply_UpdatesResult): string {
+  const sections = issues.map(({ number, title, body, open, comments }) => {
+    const lines = [`## #${number}`];
+    if (title !== undefined) lines.push(`Title: ${title}`);
+    if (open !== undefined) lines.push(`State: ${openState(open)}`);
+    if (body !== undefined) lines.push(body ? `Body:\n\n${body}` : "Body cleared.");
+    if (comments.length) lines.push(`Comments:\n\n${comments.map(renderPreview).join("\n\n")}`);
+    return lines.join("\n\n");
+  });
+  if (!sections.length) sections.push("No issue updates.");
+  if (nextPageToken) sections.push(`Continue with issue_updates and page_token: \`${nextPageToken}\``);
+  return sections.join("\n\n");
+}
+
+function renderBrief({ issues, omittedIssues }: IssueReply_BriefResult): string {
+  const maxDepth = 8;
+  const depths = new Map<bigint, number>();
+  const lines = issues.map((entry) => {
+    const depth = entry.parentNumber ? (depths.get(entry.parentNumber) ?? -1) + 1 : 0;
+    depths.set(entry.number, depth);
+    const parent = depth > maxDepth ? ` (parent #${entry.parentNumber})` : "";
+    const parts = [
+      `#${entry.number} ${entry.title} (${classification(entry.type, entry.priority)})${parent}`,
+      `children ${entry.childrenClosed}/${entry.childrenTotal} closed`,
+    ];
+    if (entry.openDependencies.length) parts.push(`open dependencies: ${entry.openDependencies.map(reference).join("; ")}`);
+    if (entry.participants.length) parts.push(`agents: ${entry.participants.map(participant).join(", ")}`);
+    parts.push(`${entry.newCommentCount} new comments`);
+    if (entry.newestComment) {
+      const { authorSessionName, commentId, text } = entry.newestComment;
+      parts.push(`latest by ${authorSessionName} (\`${commentId}\`): ${oneLine(text)}`);
+    }
+    return `${"  ".repeat(Math.min(depth, maxDepth))}- ${parts.join(" · ")}`;
+  });
+  if (!lines.length && !omittedIssues) return "No open issues.";
+  if (omittedIssues) lines.push("", `${omittedIssues} issues omitted. Use issue_search or issue_read for the rest.`);
+  return lines.join("\n").trimEnd();
+}
+
+function renderWritten({ path, byteCount }: IssueReply_Written): string {
+  return `Wrote ${byteCount} ${byteCount === 1 ? "byte" : "bytes"} to ${JSON.stringify(path)}.`;
+}
+
+// With to_file the reply carries everything but the body, plus where the body went.
+function renderReadReply(read: IssueReply_ReadResult): string {
+  if (!read.written) return renderRead(read);
+  const { path, byteCount } = read.written;
+  return renderRead(read, `Body written to ${JSON.stringify(path)} (${byteCount} ${byteCount === 1 ? "byte" : "bytes"}).`);
+}

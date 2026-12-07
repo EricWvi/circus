@@ -359,6 +359,14 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		if lease == nil {
 			return &store.FencedError{Epoch: fence.Epoch}
 		}
+		if create.GetIssueNumber() != 0 {
+			if _, err := tx.GetIssue(ctx, parent.ProjectID, create.GetIssueNumber(), false); err != nil {
+				if errors.Is(err, store.ErrNotFound) {
+					return agentRejection{pb.AgentReply_Rejected_CODE_NOT_FOUND, fmt.Sprintf("issue #%d not found in this project", create.GetIssueNumber())}
+				}
+				return err
+			}
+		}
 		provider, err := tx.GetProvider(ctx, userID, create.GetProviderId(), now)
 		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrInvalid) ||
 			(err == nil && (provider.Kind != store.ProviderKind(parent.Agent) || !provider.Offers(create.GetModel()))) {
@@ -385,6 +393,11 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 			return err
 		}
 		child = created.Session
+		if create.GetIssueNumber() != 0 {
+			if err := tx.RegisterIssueParticipant(ctx, child.ProjectID, create.GetIssueNumber(), child.ID, now); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.SendAgentInput(ctx, child, parent.Name, input, true); err != nil {
 			return err
 		}

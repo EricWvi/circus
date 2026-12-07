@@ -21,7 +21,7 @@ type agentReadCursor struct {
 }
 
 func (a *AgentService) readAgent(ctx context.Context, tx store.Ops, parent store.Session, read *pb.AgentRequest_Read, now int64) (*pb.AgentReply, error) {
-	agent, err := findAgent(ctx, tx, parent, read.GetName(), now)
+	agent, err := tx.GetProjectAgentSession(ctx, parent.ProjectID, read.GetName(), now)
 	if err != nil {
 		return nil, err
 	}

@@ -72,6 +72,25 @@ var repeatedLimits = [...]struct {
 	{"circus.v1.CollectLedgerResult.reverted", MaxLedgerSnapshotFiles},
 	{"circus.v1.CollectLedgerResult.problems", 1024},
 	{"circus.v1.RebaseLedgerRequest.edits", MaxLedgerSnapshotFiles},
+
+	// Request list bounds leave the application room to return its own
+	// rejection for values above the business limits.
+	{"circus.v1.IssueRequest.Create.depends_on", MaxDecodeFields - 2},
+	{"circus.v1.IssueRequest.Update.add_depends_on", MaxDecodeFields - 2},
+	{"circus.v1.IssueRequest.Update.remove_depends_on", MaxDecodeFields - 2},
+	{"circus.v1.IssueRequest.Comments.comment_ids", MaxDecodeFields - 2},
+	{"circus.v1.Issue.depends_on", 64},
+	{"circus.v1.IssueReply.ReadResult.children", 1000},
+	{"circus.v1.IssueReply.ReadResult.dependencies", 64},
+	{"circus.v1.IssueReply.ReadResult.participants", MaxDecodeNodes - 3},
+	{"circus.v1.IssueReply.ReadResult.comments", 2000},
+	{"circus.v1.IssueReply.CommentsResult.comments", 50},
+	{"circus.v1.IssueReply.UpdatesResult.issues", MaxDecodeNodes - 3},
+	{"circus.v1.IssueReply.UpdatesResult.Entry.comments", 2000},
+	{"circus.v1.IssueReply.BriefResult.issues", MaxDecodeNodes - 3},
+	{"circus.v1.IssueReply.BriefResult.Entry.open_dependencies", 64},
+	{"circus.v1.IssueReply.BriefResult.Entry.participants", MaxDecodeNodes - 4},
+	{"circus.v1.IssueReply.SearchResult.hits", 50},
 	{"circus.v1.RebaseLedgerRequest.known", MaxLedgerSnapshotFiles},
 }
 

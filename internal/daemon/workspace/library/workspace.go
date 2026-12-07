@@ -16,6 +16,11 @@ import (
 
 const cacheDir = ".cache"
 
+const (
+	workspaceIgnore     = ".gitignore"
+	workspaceIgnoreData = "*"
+)
+
 func noFollow(root *os.Root, path string, flags int, mode os.FileMode) (*os.File, error) {
 	if flags&(os.O_CREATE|os.O_EXCL) == os.O_CREATE|os.O_EXCL {
 		return root.OpenFile(path, flags|unix.O_NONBLOCK, mode)
@@ -99,14 +104,37 @@ func prepareWorkspaceRoot(cwd string, requireIgnore bool) (*os.Root, error) {
 	if err != nil {
 		return nil, failure(pb.LibraryDeviceError_CODE_IO, "open %q: %v", filepath.Join(cwd, ".circus"), err)
 	}
-	if data, _ := smallRecord(circus, ".gitignore", 2); string(data) != "*" {
-		if err := atomicRecord(circus, ".", ".gitignore", []byte("*")); err != nil && requireIgnore {
+	if data, _ := smallRecord(circus, workspaceIgnore, 2); string(data) != workspaceIgnoreData {
+		if err := atomicRecord(circus, ".", workspaceIgnore, []byte(workspaceIgnoreData)); err != nil && requireIgnore {
 			_ = circus.Close()
 			return nil, err
 		}
 	}
 	_ = privateDirectory(circus, "local")
 	return circus, nil
+}
+
+// EnsureWorkspaceIgnore installs the workspace ignore file in an open .circus
+// directory. An existing entry, including a symlink, is preserved, except an
+// empty regular file (left by an earlier failed install), which is replaced.
+// A file this call created is removed when writing it fails.
+func EnsureWorkspaceIgnore(circus *os.Root) error {
+	f, err := noFollow(circus, workspaceIgnore, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) {
+		info, err := circus.Lstat(workspaceIgnore)
+		if err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+			return err
+		}
+		return atomicRecord(circus, ".", workspaceIgnore, []byte(workspaceIgnoreData))
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(workspaceIgnoreData)
+	if err = errors.Join(err, f.Close()); err != nil {
+		_ = circus.Remove(workspaceIgnore)
+	}
+	return err
 }
 
 func workspace(cwd string) (*os.Root, error) {

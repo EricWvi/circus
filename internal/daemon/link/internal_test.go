@@ -3,9 +3,15 @@ package link
 import (
 	"context"
 	"testing"
+
+	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 )
 
 func (c *Client) DeviceQuerySlotsInUseForTest() int { return len(c.querySlots) }
+
+func SetRawFileHandlerForTest(o *Options, handler func(context.Context, *pb.RawFileRequest) *pb.RawFileResult) {
+	o.rawFileHandler = handler
+}
 
 func TestFinishedWorkerWinsExpiredBudget(t *testing.T) {
 	done := make(chan struct{})

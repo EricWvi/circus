@@ -1,0 +1,171 @@
+syntax = "proto3";
+
+package circus.v1;
+
+option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
+
+// IssueService is the browser's read-only issue API. Every call requires a
+// browser session cookie (UNAUTHENTICATED without a valid one) and refuses an
+// Origin different from the server's public URL (PERMISSION_DENIED). The
+// caller must supply project_id and own the project. An unknown, deleting
+// or foreign project or an unknown issue in it is NOT_FOUND. Invalid input,
+// including invalid enum values or page tokens, is INVALID_ARGUMENT with a
+// google.rpc.BadRequest violation naming the field. A transient store failure
+// is UNAVAILABLE.
+service IssueService {
+  // Lists matching issues, newest update first, then number descending.
+  rpc ListIssues(ListIssuesRequest) returns (ListIssuesResponse);
+  // Reads one issue, its relations and participants in one snapshot.
+  rpc GetIssue(GetIssueRequest) returns (GetIssueResponse);
+  // Reads full comments in chronological order (oldest committed first).
+  rpc ListIssueComments(ListIssueCommentsRequest) returns (ListIssueCommentsResponse);
+}
+
+// An issue is kept in the project's store until the project is deleted.
+// Limits: 10000 issues per project, 2000 comments per issue, 64 direct
+// dependencies per issue and 1000 direct children per issue. Open and closed
+// issues both count. Parent and dependency edges are independent graphs over
+// the same project. Each must remain acyclic, including self edges. A write
+// that would create a cycle in either graph is refused in full as CYCLE.
+message Issue {
+  string project_id = 1;
+  // Displayed as #N. Assigned in increasing order starting at 1, unique in
+  // the project and never reused.
+  uint64 number = 2;
+  // Valid UTF-8, 1 to 512 bytes, with no CR, LF, vertical tab, form feed,
+  // NEL, Unicode line separator or Unicode paragraph separator.
+  string title = 3;
+  // Markdown, valid UTF-8, 0 to 256 KiB. Only the current body is kept.
+  // Render as untrusted input, without raw HTML.
+  string body = 4;
+  Type type = 5;
+  Priority priority = 6;
+  // 0 means no parent. The parent may be open or closed.
+  uint64 parent_number = 7;
+  // Distinct numbers in ascending order. Dependencies may be open or closed.
+  repeated uint64 depends_on = 8;
+  // Identity of the main session that created the issue. Kept after its
+  // session is deleted, as are the author fields of IssueComment.
+  string author_session_id = 9;
+  string author_session_name = 10;
+  // All timestamps are assigned by the control plane.
+  int64 created_at_unix_ms = 11;
+  // Set on creation, an effective Update, Close or Reopen, or a new comment.
+  // Changes to related issues, participation and read positions leave it as is.
+  int64 updated_at_unix_ms = 12;
+  // 0 means open. Reopen clears it.
+  int64 closed_at_unix_ms = 13;
+  // Read-only, derived from the direct children in the read's snapshot.
+  uint32 children_total = 14;
+  uint32 children_closed = 15;
+
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    TYPE_TASK = 1;
+    TYPE_BUG = 2;
+    TYPE_IDEA = 3;
+  }
+  enum Priority {
+    PRIORITY_UNSPECIFIED = 0;
+    PRIORITY_P0 = 1;
+    PRIORITY_P1 = 2;
+    PRIORITY_P2 = 3;
+    PRIORITY_P3 = 4;
+  }
+}
+
+// A comment is immutable and kept for the life of the issue. Comments never
+// send notifications, wake a session or enqueue a turn.
+message IssueComment {
+  // Exactly 8 lowercase base32 characters ([a-z2-7]), unique within the
+  // issue. On collision the control plane chooses another id before commit.
+  string id = 1;
+  uint64 issue_number = 2;
+  // A main session or agent session, as recorded at creation.
+  string author_session_id = 3;
+  string author_session_name = 4;
+  // Markdown, valid UTF-8, 1 to 256 KiB. Same rendering rules as Issue.body.
+  string body = 5;
+  int64 created_at_unix_ms = 6;
+}
+
+// Only agent sessions are registered. An agent joins once per issue, when
+// created with that issue or when its first comment commits, whichever is
+// first. It can join multiple issues. Membership survives shutdown and
+// archive and is removed with the agent session, including failed creation.
+message IssueParticipant {
+  string agent_session_id = 1;
+  string agent_session_name = 2;
+  int64 joined_at_unix_ms = 3;
+}
+
+// A summary of a related issue in the same project.
+message IssueReference {
+  uint64 number = 1;
+  string title = 2;
+  bool open = 3;
+}
+
+message ListIssuesRequest {
+  string project_id = 1;
+  // UNSPECIFIED selects OPEN.
+  State state = 2;
+  // UNSPECIFIED leaves the corresponding filter unset.
+  Issue.Type type = 3;
+  Issue.Priority priority = 4;
+  // 1 to 100. Zero selects 50.
+  uint32 page_size = 5;
+  // Opaque next_page_token from this list with the same project and effective
+  // filters. Empty starts at the newest. The cursor is exclusive and uses
+  // the last row's sort key. Pages see current data, so concurrent updates
+  // can move issues across the cursor.
+  string page_token = 6;
+
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_OPEN = 1;
+    STATE_CLOSED = 2;
+    STATE_ALL = 3;
+  }
+}
+
+message ListIssuesResponse {
+  // Issue metadata, with body omitted. GetIssue returns the body.
+  repeated Issue issues = 1;
+  // Empty at the end of the list.
+  string next_page_token = 2;
+}
+
+message GetIssueRequest {
+  string project_id = 1;
+  // Required, nonzero.
+  uint64 number = 2;
+}
+
+message GetIssueResponse {
+  Issue issue = 1;
+  // Absent for a root issue.
+  IssueReference parent = 2;
+  // Direct children and dependencies, each list in ascending number order.
+  repeated IssueReference children = 3;
+  repeated IssueReference dependencies = 4;
+  // In registration order.
+  repeated IssueParticipant participants = 5;
+}
+
+message ListIssueCommentsRequest {
+  string project_id = 1;
+  // Required, nonzero.
+  uint64 number = 2;
+  // 1 to 100. Zero selects 50.
+  uint32 page_size = 3;
+  // Opaque next_page_token for this project and issue. Empty starts at the
+  // oldest comment. Later pages start strictly after the last returned one.
+  string page_token = 4;
+}
+
+message ListIssueCommentsResponse {
+  repeated IssueComment comments = 1;
+  // Empty when no further comments are visible in this read.
+  string next_page_token = 2;
+}

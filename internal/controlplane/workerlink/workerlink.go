@@ -196,6 +196,7 @@ type Config struct {
 	Sessions *sessions.Service
 	// Library serves one fenced request. It runs in a bounded operation
 	// goroutine, outside the receive loop and session-read permits.
+	Issue   func(context.Context, string, store.Fence, *circusv1.IssueRequest, uint64, int) *circusv1.IssueReply
 	Agent   func(context.Context, context.Context, string, store.Fence, *circusv1.AgentRequest, *func(bool)) *circusv1.AgentReply
 	Library func(context.Context, context.Context, string, store.Fence, *circusv1.LibraryRequest, int) *circusv1.LibraryReply
 	// UpdateFailed receives a worker's UpdateFailed with a valid update_id,
@@ -1000,6 +1001,9 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			}
 		})
 	}
+	issueLimit := min(opts.MaxMessageBytes, max(opts.MaxFragmentBytes, opts.MaxInFlightBytes), opts.MaxQueuedBytes)
+	issueReplies := issueOperations{ctx: ctx, cancel: cancel, link: link, ops: ops, wg: &wg, session: sc,
+		principal: principal, boot: hello.GetBootId(), limit: issueLimit, handler: h, tails: make(map[string]chan struct{})}
 	for {
 		m, err := link.Receive(ctx)
 		if refusal, ok := err.(*wire.LibraryReceiveLimit); ok {
@@ -1119,6 +1123,14 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 				read(rid, op, fn)
 			} else {
 				answer(rid, op, r)
+			}
+		case *circusv1.WorkerUplink_Issue:
+			if sc == nil || h.cfg.Issue == nil {
+				protocolError("unexpected issue payload", rid)
+				return
+			}
+			if op, ok := admit(rid); ok {
+				issueReplies.reply(rid, op, v.Issue)
 			}
 		case *circusv1.WorkerUplink_Agent:
 			if sc == nil || h.cfg.Agent == nil {

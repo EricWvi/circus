@@ -56,6 +56,8 @@ func Run(t *testing.T, b Backend) {
 		{"SuperConcurrent", testSuperConcurrent},
 		{"WebSessions", testWebSessions},
 		{"Projects", testProjects},
+		{"Issues", testIssues},
+		{"IssueLimits", testIssueLimits},
 		{"ProjectLocations", testProjectLocations},
 		{"ProjectOptionalParts", testProjectOptionalParts},
 		{"ProjectForeignDevice", testProjectForeignDevice},

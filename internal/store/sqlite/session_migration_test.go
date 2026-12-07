@@ -14,6 +14,7 @@ import (
 )
 
 func TestSessionClientRequestIDMigration(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), dbName)
 	raw, err := sql.Open("sqlite", path)
@@ -72,6 +73,7 @@ func TestSessionClientRequestIDMigration(t *testing.T) {
 // TestSessionProjectMigration upgrades a populated pre-project-session schema
 // through Open, including the real migrator's transaction and foreign keys.
 func TestSessionProjectMigration(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), dbName)
 	raw, err := sql.Open("sqlite", path)
@@ -139,7 +141,7 @@ func TestSessionProjectMigration(t *testing.T) {
 	defer d.Close()
 	// Compare every table, index (including autoindexes) and trigger against
 	// a fresh database. Physical root pages depend on data and are excluded.
-	fresh := openAt(t, t.TempDir(), Options{})
+	fresh := openSeeded(t, t.TempDir(), Options{})
 	defer fresh.Close()
 	type definition struct {
 		Type, Name, Table string
@@ -176,7 +178,7 @@ func TestSessionProjectMigration(t *testing.T) {
 		}
 	}
 	if want := []string{"session_keepalive_due", "sessions_agent_preparing", "sessions_cold_candidates", "sessions_cold_pruning", "sessions_deleting", "sessions_keyset", "sessions_parent_activity",
-		"sessions_project_client_request_id", "sessions_project_keyset", "sessions_project_unarchived_keyset", "sessions_queued",
+		"sessions_project_agent_name", "sessions_project_client_request_id", "sessions_project_keyset", "sessions_project_unarchived_keyset", "sessions_queued",
 		"sessions_restore_due", "sessions_storage_page", "sessions_user_keyset", "sessions_user_unarchived_keyset"}; !reflect.DeepEqual(indexes, want) {
 		t.Fatalf("session indexes = %v, want %v", indexes, want)
 	}
@@ -248,6 +250,7 @@ func TestSessionProjectMigration(t *testing.T) {
 }
 
 func TestWorkspaceMigrationBackfillsDefaultCwds(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), dbName)
 	raw, err := sql.Open("sqlite", path)
@@ -302,6 +305,7 @@ func TestWorkspaceMigrationBackfillsDefaultCwds(t *testing.T) {
 // TestSessionLocalMigration: sessions stored before local mode existed are
 // remote, without a derived pin, and keep an explicit pin.
 func TestSessionLocalMigration(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), dbName)
 	raw, err := sql.Open("sqlite", path)
@@ -352,6 +356,7 @@ func TestSessionLocalMigration(t *testing.T) {
 // rebuild of session_inputs that adds note inputs: rows, their order and
 // their indexes stay, and none is a note.
 func TestSessionInputNoteMigration(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), dbName)
 	raw, err := sql.Open("sqlite", path)
@@ -413,6 +418,7 @@ func TestSessionInputNoteMigration(t *testing.T) {
 }
 
 func TestSessionRemovalMigration(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), dbName)
 	raw, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)")
@@ -497,6 +503,7 @@ func TestSessionRemovalMigration(t *testing.T) {
 }
 
 func TestSessionMigrationForeignKeysAreScoped(t *testing.T) {
+	t.Parallel()
 	ms, err := migrations()
 	if err != nil {
 		t.Fatal(err)

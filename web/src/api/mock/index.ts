@@ -3,6 +3,7 @@
 // through context.
 
 import { createMockBackend, type MockBackend } from "./backend"
+import { teamIssues } from "@/mock/issues"
 import { stressLedgers } from "@/mock/ledger"
 
 import { mockClockSkewMs, withMockServerTime } from "./clock"
@@ -58,7 +59,7 @@ function save(state: MockState) {
  * circus than the sidebar shows, `?mock=archived` 120 archived sessions in
  * palace, `?mock=unread` an unread session whose unread part is taller than
  * a screen, `?mock=team` a main session with agents in every state (see
- * `agent-team.ts`), `?mock=cache` sessions with a prompt cache and keepalive in
+ * `agent-team.ts`) and their issues in circus (see `src/mock/issues.ts`), `?mock=cache` sessions with a prompt cache and keepalive in
  * each state (see `keepalive.ts`), and `?mock=agents` workers with
  * Claude Code in every state an agent can be in (see `agents.ts` for the
  * simulated installs and uninstalls); `?mock=noagents` takes Claude Code
@@ -123,6 +124,7 @@ export function startMockBackend(): MockBackend {
     oidc: !modes.has("nooidc"),
     updatesDemo: true,
     ...(modes.has("release") ? { serverVersion: "v0.2.0" } : {}),
+    ...(modes.has("team") ? { issues: teamIssues(now()) } : {}),
     ...(modes.has("stress") ? { ledgers: stressLedgers(now()), largeSnapshotChange: true } : {}),
     ...(modes.has("storagefull") ? { storageFill: "full" as const } : modes.has("storagehigh") ? { storageFill: "high" as const } : {}),
   })

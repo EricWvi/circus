@@ -2,7 +2,8 @@ import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { agentTools } from "../agent-tools.js";
-import type { AgentLink, LibraryLink } from "../link/index.js";
+import { issueTools } from "../issue-tools.js";
+import type { AgentLink, IssueLink, LibraryLink } from "../link/index.js";
 import { LibraryClient } from "./client.js";
 import { LIBRARY_FOLDER, errorText, libraryId, libraryLink, libraryName, libraryPath } from "./contract.js";
 import { readLibrary } from "./read.js";
@@ -34,6 +35,11 @@ const uploadFields = {
 };
 const uploadInput = z.object(uploadFields);
 type UploadInput = z.infer<typeof uploadInput>;
+interface IssueToolsContext {
+  link: IssueLink;
+  cwd: () => string;
+  onFenced?: () => void;
+}
 const INLINE_LIST_BYTES = 20 << 10;
 const PERMIT_MS = 60_000;
 
@@ -70,7 +76,7 @@ export class LibraryTools {
 
   constructor(readonly link: LibraryLink | undefined, readonly sessionId: string, readonly epoch: bigint,
     readonly signal: AbortSignal, retryPreparation?: (signal: AbortSignal) => Promise<string | undefined> | undefined,
-    agentLink?: AgentLink, onAgentFenced?: () => void) {
+    agentLink?: AgentLink, onAgentFenced?: () => void, issues?: IssueToolsContext) {
     const call = async (extra: unknown, run: (client: LibraryClient) => Promise<CallToolResult>, prepare = true): Promise<CallToolResult> => {
       try {
         if (this.signal.aborted) throw new Error("The session is ending.");
@@ -97,6 +103,7 @@ export class LibraryTools {
           (input, extra) => call(extra, (client) => this.#upload(client, input), false),
           { annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } }),
         ...(agentLink ? agentTools(agentLink, sessionId, epoch, (signal) => this.callSignal(signal), onAgentFenced) : []),
+        ...(issues ? issueTools(issues.link, sessionId, epoch, issues.cwd, (signal) => this.callSignal(signal), issues.onFenced) : []),
       ],
     });
   }

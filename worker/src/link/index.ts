@@ -20,14 +20,15 @@
 // one pending hint read. Request objects and delivered replies are owned by
 // callers. A transcript reply can be M on the wire (up to 2*M of strings),
 // so the runner needs its own budget for concurrent reads and writes.
-// The agent FIFO retains at most 32 waiters and charges their serialized
-// request sizes against a separate 1 MiB budget.
+// The agent and issue FIFOs each retain at most 32 waiters and charge their
+// serialized request sizes against separate 1 MiB budgets.
 import { create } from "@bufbuild/protobuf";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   AgentRequestSchema, type AgentReply, type AgentRequest,
   AttachSchema, CallUpdate_Rejected_Code, LibraryReply_Rejected_Code, LibraryRequestSchema, LibraryRequest_CancelTransferSchema,
   GetSessionStateSchema, GetSessionState_Section, ReportAgentsSchema, ResumeLeasesSchema, SessionReply_Rejected_Code, SessionRequestSchema,
+  IssueRequestSchema, type IssueReply, type IssueRequest,
   UnwatchSchema, WorkerUplinkSchema,
   type Attach, type LibraryReply, type LibraryRequest, type SessionReply, type SessionReply_Resumed_Outcome, type SessionRequest,
   type CallUpdate, type SubmitCall, type ProviderReport, type WorkerEvent, type WorkerUplink,
@@ -49,9 +50,14 @@ export type SessionOp = Exclude<SessionRequest["op"], { case: undefined }>;
 export type ResumeOutcome = SessionReply_Resumed_Outcome;
 export type LibraryOp = Exclude<LibraryRequest["op"], { case: undefined }>;
 export type AgentOp = Exclude<AgentRequest["op"], { case: undefined }>;
+export type IssueOp = Exclude<IssueRequest["op"], { case: undefined }>;
 
 export interface AgentLink {
   agent(sessionId: string, epoch: bigint, op: AgentOp, signal: AbortSignal): Promise<AgentReply>;
+}
+
+export interface IssueLink {
+  issue(sessionId: string, epoch: bigint, op: IssueOp, signal: AbortSignal): Promise<IssueReply>;
 }
 
 const RESUME_BATCH = 64;
@@ -115,12 +121,18 @@ export class AgentOperationsBusyError extends Error {
   }
 }
 
+export class IssueOperationsBusyError extends Error {
+  constructor() {
+    super("Issue operations are busy; retry shortly.");
+  }
+}
+
 const MAX_OPERATIONS = 64;
 const MAX_CALL_OPERATIONS = 48;
-const MAX_AGENT_OPERATIONS = 4;
-const MAX_WAITING_AGENT_OPERATIONS = 32;
-const MAX_WAITING_AGENT_BYTES = 1 << 20;
-const AGENT_QUEUE_MS = 30_000;
+const MAX_TOOL_OPERATIONS = 4;
+const MAX_WAITING_TOOL_OPERATIONS = 32;
+const MAX_WAITING_TOOL_BYTES = 1 << 20;
+const TOOL_QUEUE_MS = 30_000;
 const CALL_REPLY_MS = 30_000;
 export interface DeviceCallInterrupt {
   readonly user: AbortSignal;
@@ -172,6 +184,8 @@ interface Operation {
   acquire?: string;
   sessionReply?: (reply: SessionReply) => void;
   agentReply?: (reply: AgentReply) => void;
+  issueReply?: (reply: IssueReply) => void;
+  abandon?: (reason: unknown) => void;
   callUpdate?: (reply: CallUpdate) => boolean;
   reject: (error: unknown) => void;
   removeAbort?: () => void;
@@ -179,9 +193,17 @@ interface Operation {
   retired?: () => void;
 }
 
-interface AgentWaiter {
+interface ToolWaiter {
   start: () => boolean;
   cancel: (reason: unknown) => void;
+}
+
+class ToolQueue {
+  operations = 0;
+  waitingBytes = 0;
+  readonly waiters = new Set<ToolWaiter>();
+
+  constructor(readonly BusyError: new () => Error) {}
 }
 
 interface LibraryOperation {
@@ -218,9 +240,8 @@ class Connection {
   #libraryTransferWaiters: LibraryOperation[] = [];
   #libraryTransfers = 0;
   #callOperations = 0;
-  #agentOperations = 0;
-  #agentWaiters = new Set<AgentWaiter>();
-  #agentWaitingBytes = 0;
+  #agentQueue = new ToolQueue(AgentOperationsBusyError);
+  #issueQueue = new ToolQueue(IssueOperationsBusyError);
   #slotWaiters = new Set<() => void>();
   #libraryUnwatches = 0;
   #acquiring = new Set<string>();
@@ -270,14 +291,16 @@ class Connection {
           this.#finish(requestId, op);
           break;
         }
-        case "agentReply": {
+        case "agentReply":
+        case "issueReply": {
           if (this.#libraryOps.has(requestId) || (requestId !== 0n && requestId === this.#attachId)) {
-            throw new ProtocolError("agent reply for a non-agent operation");
+            throw new ProtocolError(`unexpected ${payload.case} for a nonmatching operation`);
           }
           const op = this.#ops.get(requestId);
           if (!op?.sent) break;
-          if (!op.agentReply) throw new ProtocolError("agent reply for a non-agent operation");
-          op.agentReply(payload.value);
+          if (payload.case === "agentReply" && op.agentReply) op.agentReply(payload.value);
+          else if (payload.case === "issueReply" && op.issueReply) op.issueReply(payload.value);
+          else throw new ProtocolError(`unexpected ${payload.case} for a nonmatching operation`);
           this.#finish(requestId, op);
           break;
         }
@@ -388,33 +411,65 @@ class Connection {
     return this.#ops.size + this.#libraryOps.size + this.#libraryUnwatches >= MAX_OPERATIONS - 1;
   }
 
-  async agent(sessionId: string, epoch: bigint, op: AgentOp, signal: AbortSignal): Promise<AgentReply> {
+  agent(sessionId: string, epoch: bigint, op: AgentOp, signal: AbortSignal): Promise<AgentReply> {
+    return this.#toolRequest<AgentReply>(this.#agentQueue,
+      { case: "agent", value: create(AgentRequestSchema, { sessionId, epoch, op }) }, signal,
+      (agentReply) => ({ agentReply }));
+  }
+
+  issue(sessionId: string, epoch: bigint, op: IssueOp, signal: AbortSignal): Promise<IssueReply> {
+    // The ordinary send queue preserves receive order for issue/<sessionId>.
+    return this.#toolRequest<IssueReply>(this.#issueQueue,
+      { case: "issue", value: create(IssueRequestSchema, { sessionId, epoch, op }) }, signal,
+      (issueReply) => ({ issueReply }));
+  }
+
+  async #toolRequest<T>(queue: ToolQueue, payload: WorkerUplink["payload"], signal: AbortSignal,
+    handlers: (resolve: (reply: T) => void) => Pick<Operation, "agentReply" | "issueReply">): Promise<T> {
     signal.throwIfAborted();
     if (!this.wire.active) throw new LinkLostError("worker link is disconnected");
-    const message = this.#envelope({ case: "agent", value: create(AgentRequestSchema, { sessionId, epoch, op }) });
+    const message = this.#envelope(payload);
     const bytes = this.wire.measure(message);
-    if (!this.#agentWaiters.size && this.#agentSlotAvailable()) return this.#sendAgent(message, bytes, signal);
-    if (this.#agentWaiters.size >= MAX_WAITING_AGENT_OPERATIONS || bytes + this.#agentWaitingBytes > MAX_WAITING_AGENT_BYTES) {
-      throw new AgentOperationsBusyError();
+    const send = async (): Promise<T> => {
+      const pending = Promise.withResolvers<T>();
+      const abandoned = payload.case === "issue" ? Promise.withResolvers<never>() : undefined;
+      queue.operations++;
+      const release = () => {
+        queue.operations--;
+        this.#admitToolWaiter(queue);
+      };
+      try {
+        this.#request(message, { ...handlers(pending.resolve), reject: pending.reject, abandon: abandoned?.reject },
+          signal, undefined, bytes);
+      } catch (error) {
+        release();
+        throw error;
+      }
+      const reply = pending.promise.finally(release);
+      return abandoned ? Promise.race([reply, abandoned.promise]) : reply;
+    };
+    if (!queue.waiters.size && this.#toolSlotAvailable(queue)) return send();
+    if (queue.waiters.size >= MAX_WAITING_TOOL_OPERATIONS || bytes + queue.waitingBytes > MAX_WAITING_TOOL_BYTES) {
+      throw new queue.BusyError();
     }
 
-    const pending = Promise.withResolvers<AgentReply>();
-    const expires = performance.now() + AGENT_QUEUE_MS;
+    const pending = Promise.withResolvers<T>();
+    const expires = performance.now() + TOOL_QUEUE_MS;
     const abort = () => waiter.cancel(signal.reason);
     const remove = () => {
-      this.#agentWaiters.delete(waiter);
-      this.#agentWaitingBytes -= bytes;
+      queue.waiters.delete(waiter);
+      queue.waitingBytes -= bytes;
       signal.removeEventListener("abort", abort);
       clearTimeout(timer);
     };
-    const waiter: AgentWaiter = {
+    const waiter: ToolWaiter = {
       start: () => {
         if (signal.aborted || performance.now() >= expires) {
-          waiter.cancel(signal.aborted ? signal.reason : new AgentOperationsBusyError());
+          waiter.cancel(signal.aborted ? signal.reason : new queue.BusyError());
           return false;
         }
         remove();
-        void this.#sendAgent(message, bytes, signal).then(pending.resolve, pending.reject);
+        void send().then(pending.resolve, pending.reject);
         return true;
       },
       cancel: (reason) => {
@@ -422,35 +477,22 @@ class Connection {
         pending.reject(reason);
       },
     };
-    const timer = setTimeout(() => waiter.cancel(new AgentOperationsBusyError()), AGENT_QUEUE_MS);
+    const timer = setTimeout(() => waiter.cancel(new queue.BusyError()), TOOL_QUEUE_MS);
     timer.unref();
-    this.#agentWaiters.add(waiter);
-    this.#agentWaitingBytes += bytes;
+    queue.waiters.add(waiter);
+    queue.waitingBytes += bytes;
     signal.addEventListener("abort", abort, { once: true });
     return pending.promise;
   }
 
-  #agentSlotAvailable(): boolean {
-    return this.wire.active && this.#agentOperations < MAX_AGENT_OPERATIONS && !this.#operationsFull();
+  #toolSlotAvailable(queue: ToolQueue): boolean {
+    return this.wire.active && queue.operations < MAX_TOOL_OPERATIONS && !this.#operationsFull();
   }
 
-  #admitAgentWaiter(): void {
-    if (!this.#agentSlotAvailable()) return;
-    for (const waiter of this.#agentWaiters) {
+  #admitToolWaiter(queue: ToolQueue): void {
+    if (!this.#toolSlotAvailable(queue)) return;
+    for (const waiter of queue.waiters) {
       if (waiter.start()) break;
-    }
-  }
-
-  async #sendAgent(message: WorkerUplink, bytes: number, signal: AbortSignal): Promise<AgentReply> {
-    const pending = Promise.withResolvers<AgentReply>();
-    this.#agentOperations++;
-    try {
-      // The ordinary send queue puts Unwatch before the next admitted AgentRequest.
-      this.#request(message, { agentReply: pending.resolve, reject: pending.reject }, signal, undefined, bytes);
-      return await pending.promise;
-    } finally {
-      this.#agentOperations--;
-      this.#admitAgentWaiter();
     }
   }
 
@@ -496,6 +538,14 @@ class Connection {
     if (signal) {
       const abort = () => {
         if (!this.#ops.has(requestId)) return;
+        if (op.sent && op.abandon) {
+          // The peer holds the issue slot until it replies. Stop waiting
+          // locally and keep the operation registered to consume that reply.
+          op.removeAbort?.();
+          op.removeAbort = undefined;
+          op.abandon(signal.reason);
+          return;
+        }
         const unwatch = op.sent === true && this.wire.active;
         if (unwatch) {
           try {
@@ -601,7 +651,8 @@ class Connection {
         op.reject(error);
       }
     }
-    this.#admitAgentWaiter();
+    this.#admitToolWaiter(this.#agentQueue);
+    this.#admitToolWaiter(this.#issueQueue);
   }
 
   #cancelLibrary(op: LibraryOperation, reason: unknown): void {
@@ -673,7 +724,9 @@ class Connection {
   #lost(cause?: unknown): void {
     const error = new LinkLostError("worker link closed before the reply", { cause });
     const unsent = new LibraryRequestNotSentError("worker link closed before the request was sent", { cause });
-    for (const waiter of this.#agentWaiters) waiter.cancel(error);
+    for (const queue of [this.#agentQueue, this.#issueQueue]) {
+      for (const waiter of queue.waiters) waiter.cancel(error);
+    }
     this.#admission?.close(error);
     for (const op of [...this.#libraryOps.values(), ...this.#libraryShortWaiters.splice(0), ...this.#libraryTransferWaiters.splice(0)]) {
       op.cancelFrame?.();
@@ -840,6 +893,13 @@ export class WorkerLink {
     const ready = AbortSignal.any([signal, this.#stop.signal, AbortSignal.timeout(CALL_REPLY_MS)]);
     const connection = await this.#readyConnection(ready);
     return connection.agent(sessionId, epoch, op, signal);
+  }
+
+  async issue(sessionId: string, epoch: bigint, op: IssueOp, signal: AbortSignal): Promise<IssueReply> {
+    if (!validSessionId(sessionId) || epoch <= 0n || epoch > MAX_UINT64) throw new RangeError("invalid session ID or epoch");
+    const ready = AbortSignal.any([signal, this.#stop.signal, AbortSignal.timeout(CALL_REPLY_MS)]);
+    const connection = await this.#readyConnection(ready);
+    return connection.issue(sessionId, epoch, op, signal);
   }
 
   /** Waits for a terminal device result, rejoining the same call after reconnect. */

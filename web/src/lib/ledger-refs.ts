@@ -20,21 +20,21 @@ const LETTER_OR_DIGIT = /[\p{L}\p{N}\p{M}_]/u
  * reference: letters, digits and "_", except Chinese, Japanese and Korean
  * characters, which are written without spaces ("见D12").
  */
-const continuesWord = (ch: string | undefined) => ch !== undefined && LETTER_OR_DIGIT.test(ch) && !CJK.test(ch)
+export const continuesWord = (ch: string | undefined) => ch !== undefined && LETTER_OR_DIGIT.test(ch) && !CJK.test(ch)
 
 /** What may stand right before a project name: the start, a space, an opening mark or a CJK character. */
 const NAME_START = /[\s([{<"'“‘「『（【《,，、;；:：!！?？]/u
-const startsName = (ch: string | undefined) => ch === undefined || NAME_START.test(ch) || CJK.test(ch)
+export const startsName = (ch: string | undefined) => ch === undefined || NAME_START.test(ch) || CJK.test(ch)
 
 /** The character (code point) that ends right before `index`. */
-function charBefore(text: string, index: number): string | undefined {
+export function charBefore(text: string, index: number): string | undefined {
   if (index <= 0) return undefined
   const low = text.charCodeAt(index - 1)
   if (low >= 0xdc00 && low <= 0xdfff && index >= 2) return text.slice(index - 2, index)
   return text[index - 1]
 }
 
-function charAt(text: string, index: number): string | undefined {
+export function charAt(text: string, index: number): string | undefined {
   const cp = text.codePointAt(index)
   return cp === undefined ? undefined : String.fromCodePoint(cp)
 }

@@ -37,7 +37,7 @@ func walGone(t *testing.T, dir string) bool {
 // TempDir cleanup then removes them all).
 func TestCloseWaitsForConnectionInUse(t *testing.T) {
 	dir := t.TempDir()
-	d := openAt(t, dir, Options{})
+	d := openSeeded(t, dir, Options{})
 	rows, err := d.sqldb.QueryContext(t.Context(), "SELECT 1")
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestCloseWaitsForConnectionInUse(t *testing.T) {
 func TestCloseAfterCanceledTx(t *testing.T) {
 	for range 5 {
 		dir := t.TempDir()
-		d := openAt(t, dir, Options{})
+		d := openSeeded(t, dir, Options{})
 		ctx, cancel := context.WithCancel(t.Context())
 		err := d.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 			if _, err := tx.GetSuperUser(ctx); !errors.Is(err, store.ErrNotFound) {
@@ -94,7 +94,7 @@ func TestCloseAfterCanceledTx(t *testing.T) {
 // A connection never released makes Close give up after closeWait and say
 // so; connections requested after Close are refused.
 func TestCloseReportsConnectionStillOpen(t *testing.T) {
-	d := openAt(t, t.TempDir(), Options{})
+	d := openSeeded(t, t.TempDir(), Options{})
 	d.closeWait = 10 * time.Millisecond
 	rows, err := d.sqldb.QueryContext(t.Context(), "SELECT 1")
 	if err != nil {

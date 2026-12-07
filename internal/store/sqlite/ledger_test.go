@@ -189,7 +189,8 @@ func TestDeleteProjectWithLargeLedger(t *testing.T) {
 	}
 	rows := 200_000
 	if raceEnabled {
-		rows = 50_000
+		// Hundreds of commits still exercise chunking and interleaved reads.
+		rows = 256 * ledgerInstallRows
 	}
 	seedLedgerRows(t, d, "p", rows)
 

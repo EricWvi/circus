@@ -88,7 +88,7 @@ func payloadLimit(name protoreflect.Name, fragmentBytes, messageBytes int) int {
 		return min(fragmentBytes, DefaultMaxFragmentBytes)
 	}
 	switch name {
-	case "dispatch_call", "submit_call", "result", "call_status", "call_ack", "call_update", "session", "session_reply", "agent", "agent_reply":
+	case "dispatch_call", "submit_call", "result", "call_status", "call_ack", "call_update", "session", "session_reply", "agent", "agent_reply", "issue", "issue_reply", "raw_file", "raw_file_result":
 		return messageBytes
 	case "job_snapshot":
 		return MaxSnapshotBytes
@@ -162,6 +162,7 @@ func scan(k Kind, data []byte, maxBytes, fragmentBytes int) (decodeBudget, error
 }
 func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *decodeBudget, scopedWindows *int) error {
 	var providerModels, providerWindows int
+	var issueComments, issueDependencies, issueParticipants int
 	b.nodes++
 	if depth >= 32 || b.nodes > MaxDecodeNodes {
 		return protocol("message element limit")
@@ -230,9 +231,26 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 				if field.Kind() == protoreflect.EnumKind && typ != protowire.VarintType {
 					return protocol("packed repeated enum is not supported")
 				}
+				elements := 1
+				if field.IsPacked() && typ == protowire.BytesType {
+					if field.Kind() != protoreflect.Uint64Kind {
+						return protocol("unsupported packed repeated field: %s", field.FullName())
+					}
+					elements = packedUint64Count(data, MaxDecodeFields-b.fields+1)
+					if elements < 0 {
+						return protocol("malformed or oversized packed field: %s", field.FullName())
+					}
+					b.fields += max(0, elements-1)
+				}
 				if slot, limit := repeatedLimit(field.FullName()); slot >= 0 {
 					count := &b.repeated[slot]
 					switch field.FullName() {
+					case "circus.v1.IssueReply.UpdatesResult.Entry.comments":
+						count = &issueComments
+					case "circus.v1.IssueReply.BriefResult.Entry.open_dependencies":
+						count = &issueDependencies
+					case "circus.v1.IssueReply.BriefResult.Entry.participants":
+						count = &issueParticipants
 					case "circus.v1.AgentReply.Providers.Entry.models":
 						count = &providerModels
 					case "circus.v1.ProviderUsage.windows":
@@ -240,7 +258,7 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 							count = scopedWindows
 						}
 					}
-					(*count)++
+					*count += elements
 					if *count > limit {
 						return protocol("repeated field limit: %s", field.FullName())
 					}
@@ -275,6 +293,26 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 	}
 	return nil
 }
+
+// Count elements before protobuf allocates a slice for a packed uint64
+// field. The caller has already charged the tag as one field occurrence.
+func packedUint64Count(data []byte, limit int) int {
+	packed, n := protowire.ConsumeBytes(data)
+	if n < 0 {
+		return -1
+	}
+	count := 0
+	for len(packed) > 0 {
+		_, n := protowire.ConsumeVarint(packed)
+		count++
+		if n < 0 || count > limit {
+			return -1
+		}
+		packed = packed[n:]
+	}
+	return count
+}
+
 func agentFieldLimit(field protoreflect.FullName) int {
 	switch field {
 	case "circus.v1.AgentRequest.Create.prompt", "circus.v1.AgentRequest.Send.text":

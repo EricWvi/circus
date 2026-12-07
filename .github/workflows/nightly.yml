@@ -35,6 +35,19 @@ jobs:
       - name: seeds from ${{ matrix.first-seed }}
         run: task seeds CIRCUS_ROUTER_SEEDS=100 CIRCUS_ROUTER_FIRST_SEED=${{ matrix.first-seed }}
 
+  # The internal packages with the race detector on one CPU, which exposes
+  # scheduling orders the multi-CPU race job in CI rarely hits.
+  race-cpu1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: go test -race -cpu=1
+        run: go test -race -cpu=1 -count=1 ./internal/...
+
   # Run each e2e race group three times in separate jobs. Groups are
   # balanced by measured race time to fit go test's 10-minute timeout.
   # scripts/e2e-race-groups.mjs checks the matrix and test coverage.

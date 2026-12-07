@@ -12,7 +12,7 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
 import { advance, renderWithBackend } from "@/test/render"
 
-async function renderSidebar(state: MockState = seedState(), activeSessionId?: string) {
+async function renderSidebar(state: MockState = seedState(), activeSessionId?: string, issuesProjectId?: string) {
   const router = createMemoryRouter(
     [
       {
@@ -21,7 +21,7 @@ async function renderSidebar(state: MockState = seedState(), activeSessionId?: s
           <ThemeProvider>
             <NewProjectContext.Provider value={() => {}}>
               <SidebarProvider>
-                <SessionsSidebar activeSessionId={activeSessionId} />
+                <SessionsSidebar activeSessionId={activeSessionId} issuesProjectId={issuesProjectId} />
               </SidebarProvider>
             </NewProjectContext.Provider>
           </ThemeProvider>
@@ -60,6 +60,20 @@ describe("a project's Ledger link", () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.projects })
     await advance(50)
     expect(screen.getByRole("link", { name: "Ledger of palace" }).getAttribute("href")).toBe("/p/palace/ledger")
+  })
+})
+
+describe("a project's issues link", () => {
+  it("is there for every project, beside the Ledger's, and marks the open one", async () => {
+    const state = seedState()
+    state.projects.find((p) => p.projectId === "palace")!.ledgerEnabled = false
+    await renderSidebar(state, undefined, "palace")
+    const circus = screen.getByRole("link", { name: "Issues of circus" })
+    expect(circus.getAttribute("href")).toBe("/p/circus/issues")
+    expect(circus.getAttribute("aria-current")).toBeNull()
+    const palace = screen.getByRole("link", { name: "Issues of palace" })
+    expect(palace.getAttribute("href")).toBe("/p/palace/issues")
+    expect(palace.getAttribute("aria-current")).toBe("page")
   })
 })
 

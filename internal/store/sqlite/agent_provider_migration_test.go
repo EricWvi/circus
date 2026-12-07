@@ -16,6 +16,7 @@ import (
 // provider, drops the others with the assignment table, and keeps every
 // session.
 func TestAgentProviderMigration(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), dbName)
 	raw, err := sql.Open("sqlite", path)

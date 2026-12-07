@@ -8,6 +8,7 @@ import {
 } from "@circus/proto/circus/v1/worker_link_pb";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { issueNumber, parseIssueNumber } from "./issue-tools.js";
 import { AgentOperationsBusyError, LinkLostError, type AgentLink, type AgentOp } from "./link/index.js";
 import { AGENT_TEXT_BYTES } from "./wire/codec.js";
 
@@ -20,7 +21,7 @@ const descriptions = {
   agent_stop: "Interrupt an agent's running turn without sending a new instruction. The stopped turn sends an agent_stopped note, and you can send to the agent again.",
   agent_shutdown: "Permanently shut down an agent and drop its pending messages. A running turn ends without an agent_stopped note. Its history remains readable. " +
     "Its worktree and branch stay on disk. Remove them yourself after shutdown, once you have saved the work you need.",
-  agent_read: "Read a page from one turn of an agent's history, including messages, tool calls and results. Works after shutdown.",
+  agent_read: "Read one turn of any agent in this project, including other main sessions' agents and shut-down agents. Returns messages, tool calls and results in pages.",
   agent_list: "List your agents, newest first, including shut-down agents. Use this to recover their names and current status.",
   usage: "List provider IDs, available models, session capacity and reported usage windows. Use these to choose a provider and model for agent_create.",
 };
@@ -91,15 +92,25 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
       base: z.string().refine((value) => Buffer.byteLength(value) <= 256 && !value.startsWith("-") && !value.includes("\0"),
         "Use a commit-ish of up to 256 UTF-8 bytes without a leading hyphen or NUL.").optional()
         .describe("Git commit-ish for the worktree. Omit to start at HEAD of your worktree."),
-    }, ({ name, prompt, provider, model, effort, base }, extra) => call(extra, {
-      case: "create", value: create(AgentRequest_CreateSchema, { name, prompt, providerId: provider, model, effort, base }),
-    }, "created", ({ sessionId, agent, setupOutput }) => {
-      if (!agent) throw new Error("The control plane did not return the agent's workspace.");
-      const label = `Agent ${name} (${sessionId})`;
-      if (agent.preparing) return `${label} is still preparing. It starts its task when ready. If preparation fails, you get an agent_stopped note (setup_failed).`;
-      const workspace = agent.sharedDirectory ? `shared directory ${agent.path}` : `worktree ${agent.path} on branch ${agent.branch}`;
-      return `${label} created in ${workspace}.${setupOutput ? `\nSetup output tail:\n${setupOutput}` : ""}`;
-    })),
+      issue: issueNumber.optional().describe("Issue number, such as 12 or \"#12\". Registers the new agent as a participant."),
+    }, async ({ name, prompt, provider, model, effort, base, issue }, extra) => {
+      const number = issue === undefined ? 0n : parseIssueNumber(issue);
+      const firstMessage = number
+        ? `You are a participant of issue #${number}. Use issue_read and issue_updates to follow it.\n\n${prompt}`
+        : prompt;
+      if (Buffer.byteLength(firstMessage) > AGENT_TEXT_BYTES) {
+        return failed("Shorten the prompt so it fits in 256 KiB of UTF-8 with the issue introduction.");
+      }
+      return call(extra, { case: "create", value: create(AgentRequest_CreateSchema, {
+        name, prompt: firstMessage, providerId: provider, model, effort, base, issueNumber: number,
+      }) }, "created", ({ sessionId, agent, setupOutput }) => {
+        if (!agent) throw new Error("The control plane did not return the agent's workspace.");
+        const label = `Agent ${name} (${sessionId})`;
+        if (agent.preparing) return `${label} is still preparing. It starts its task when ready. If preparation fails, you get an agent_stopped note (setup_failed).`;
+        const workspace = agent.sharedDirectory ? `shared directory ${agent.path}` : `worktree ${agent.path} on branch ${agent.branch}`;
+        return `${label} created in ${workspace}.${setupOutput ? `\nSetup output tail:\n${setupOutput}` : ""}`;
+      });
+    }),
     tool("agent_send", descriptions.agent_send, {
       ...target,
       message: message.describe("Message for the agent."),
@@ -114,7 +125,7 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
       case: "shutdown", value: create(AgentRequest_ShutdownSchema, { name }),
     }, "ok", () => `${name} shut down.`)),
     tool("agent_read", descriptions.agent_read, {
-      ...target,
+      name: name.describe("Name of any agent in this project."),
       turn: z.number().int().nonnegative().optional().describe("1-based turn number. Omit or use 0 for the latest turn."),
       page_token: z.string().optional().describe("Next page token from the same turn. Use its returned turn number to continue reading."),
     }, ({ name, turn, page_token }, extra) => call(extra, {
@@ -177,6 +188,8 @@ export function identityPrompt(identity: SessionReply_Identity): string {
       workspace,
       "Every message comes from your main session. You cannot ask the user questions or talk to them directly.",
       "Ending a turn sends your final reply to your main session. End the turn to report results, ask your main session a question, or say what is blocking you.",
+      "Use `issue_comment` on the issue you work on to record deliverables, conclusions and review findings. Keep progress chatter in your turn replies.",
+      "Use `issue_updates` to see what changed since your last comment. Prefer `body_file` and `to_file` with files under `.circus/tmp/` for long text.",
     ].filter(Boolean).join("\n");
   }
   return [
@@ -191,5 +204,9 @@ export function identityPrompt(identity: SessionReply_Identity): string {
     "Use `mcp__circus__agent_send` for an adjustment during the current turn. Set interrupt to stop that turn and change direction. " +
       "Use `mcp__circus__agent_stop` to stop without a new instruction.",
     "Use `mcp__circus__agent_shutdown` when the agent is finished. Removing its worktree and branch afterward is your job.",
+    "Use issues to track tasks, progress, open questions, research and bugs. Record decisions in the Ledger. You are the author of issues you create, and comments notify nobody.",
+    "Pass `issue` to `agent_create` to register the agent as a participant. Use `issue_brief` to see your open issues.",
+    "Before closing an issue, read it in full, set its title to the outcome, and start its body with `## 总结` or `## Summary`.",
+    "For a long body, use `issue_read` with `to_file` under `.circus/tmp/` (the file holds only the body), edit it, then use `issue_update` with `body_file`.",
   ].join("\n");
 }

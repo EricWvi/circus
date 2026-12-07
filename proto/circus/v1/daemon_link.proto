@@ -35,6 +35,7 @@ message DaemonUplink {
     LibraryTransferRequest library_transfer_request = 17;
     // Ends one LibraryTransfer.
     LibraryTransferResult library_transfer_result = 18;
+    RawFileResult raw_file_result = 19;
   }
 }
 
@@ -68,6 +69,7 @@ message DaemonDownlink {
     CancelLibraryTransfer cancel_library_transfer = 18;
     // Answers one LibraryTransferRequest.
     LibraryTransferReply library_transfer_reply = 19;
+    RawFileRequest raw_file = 20;
   }
 }
 
@@ -180,6 +182,96 @@ message DeviceQueryError {
   }
   Code code = 1;
   string message = 2;
+}
+
+// RawFileRequest is a short control-plane order to the session's daemon.
+// Like a LibraryTransfer.Scan, it uses a direct request and result on the
+// daemon link. It carries one whole file and needs neither Library
+// transfer steps nor a persisted DeviceCall. Each order gets exactly one
+// RawFileResult with the same request_id on that link. Orders and results
+// are ordinary business data. They add no barriers or ordering guarantees
+// beyond those of the daemon link. The daemon serves them off the read loop.
+// The caller fails the request on disconnect or after 60 seconds without a
+// result, drops late results and never replays across reconnects. A dispatched
+// write may have taken effect even when its result is lost or the lease ends.
+//
+// The path must be strictly inside allowed_root by path components. Apply
+// the resolved-path confinement rule of ReadRequest.allowed_root and
+// WriteRequest.allowed_root, including the nearest existing parent for a
+// new file. Follow symlinks only within the resolved root and enforce the
+// confinement through open, directory creation and rename, including
+// against concurrent symlink replacement. An existing target must resolve
+// to a regular file. In-root symlinks to regular files are allowed.
+//
+// The bytes read or supplied for a write must be valid UTF-8 and at most
+// max_bytes. Reject oversized or invalid content in full. Content moves in
+// one message, without file-level chunks.
+message RawFileRequest {
+  // Required, 1 to 128 bytes matching [A-Za-z0-9_-]+. Unique for this link.
+  string request_id = 1;
+  // Both paths are required, absolute, lexically clean device paths, valid
+  // UTF-8, at most 4096 bytes each and without NUL. The root names an existing
+  // directory that the control plane takes from the session's configuration.
+  string path = 2;
+  string allowed_root = 3;
+  // Required, 1 to 262144 inclusive. Issue operations use 262144.
+  uint32 max_bytes = 4;
+  oneof op {
+    Read read = 10;
+    Write write = 11;
+  }
+
+  message Read {}
+
+  // Write creates or replaces the file atomically by writing a temporary
+  // file in the resolved destination directory and renaming it in place.
+  // A symlink to an existing in-root regular file is left in place and
+  // its referent is replaced. A dangling symlink fails NOT_FOUND.
+  //
+  // Create missing parent directories only for paths under
+  // <allowed_root>/.circus/tmp/ whose resolved parents are also within
+  // that subtree. When a write creates <allowed_root>/.circus, or finds
+  // it without a .gitignore, write .circus/.gitignore containing "*" (as
+  // the Library workspace does); an existing .gitignore is left as it is.
+  // Refuse .circus/.gitignore itself as an output target. If any step
+  // fails, leave the output file unchanged and remove its temporary file.
+  // Created directories and the .gitignore may remain.
+  message Write {
+    bytes content = 1;
+  }
+}
+
+message RawFileResult {
+  string request_id = 1;
+  oneof outcome {
+    Failure failure = 2;
+    // Whole file, including the empty file.
+    bytes content = 10;
+    Written written = 11;
+  }
+  message Written {
+    uint32 byte_count = 1;
+  }
+  message Failure {
+    Code code = 1;
+    // At most 1024 UTF-8 bytes, naming the failed rule and path where applicable.
+    string message = 2;
+    enum Code {
+      CODE_UNSPECIFIED = 0;
+      // Malformed request or a reserved output path.
+      CODE_INVALID = 1;
+      // Missing root, read target, required parent directory or symlink referent.
+      CODE_NOT_FOUND = 2;
+      // A target or required directory has the wrong filesystem type.
+      CODE_NOT_REGULAR = 3;
+      // A lexical or resolved path escapes the confinement root.
+      CODE_OUTSIDE_ROOT = 4;
+      CODE_TOO_LARGE = 5;
+      CODE_NOT_UTF8 = 6;
+      CODE_PERMISSION_DENIED = 7;
+      CODE_IO = 8;
+    }
+  }
 }
 
 // ListDirectoryQuery lists the subdirectories of one directory on the device.

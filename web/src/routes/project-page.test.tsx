@@ -82,6 +82,13 @@ describe("the Ledger link", () => {
   })
 })
 
+describe("the issues link", () => {
+  it("is there whether or not the project keeps a Ledger", async () => {
+    await renderProject("circus", withCircus((p) => (p.ledgerEnabled = false)))
+    expect(screen.getByRole("link", { name: "Issues" }).getAttribute("href")).toBe("/p/circus/issues")
+  })
+})
+
 describe("a project without a usable location", () => {
   it("can't start a session and links to the settings to add one", async () => {
     const { router } = await renderProject(

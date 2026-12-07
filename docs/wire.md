@@ -413,7 +413,7 @@ closing; other senders MUST NOT send what the scan would reject.
 
 | Payload | Max envelope bytes |
 | --- | --- |
-| dispatch_call, submit_call, result, call_status, call_ack, call_update, session, session_reply, agent, agent_reply | M |
+| dispatch_call, submit_call, result, call_status, call_ack, call_update, session, session_reply, agent, agent_reply, issue, issue_reply, raw_file, raw_file_result | M |
 | library, library_reply, library_transfer, cancel_library_transfer, library_transfer_request, library_transfer_reply, library_transfer_result | min(F, 256 KiB), always unfragmented |
 | job_snapshot | 8 MiB (`MaxSnapshotBytes`) |
 | device_query_result | 4 MiB (`MaxDirectoryResultBytes`) |
@@ -446,10 +446,18 @@ Further size rules:
 | --- | --- |
 | Message nesting depth, envelope included | 32 (`scanMessage`, `RecursionLimit`) |
 | Message nodes (envelope counts as one) | 8192 (`MaxDecodeNodes`) |
-| Field occurrences: every tag at every level, unknown fields included; a packed repeated field counts once | 65536 (`MaxDecodeFields`) |
+| Field occurrences: every tag at every level, unknown fields included; each packed uint64 element counts separately | 65536 (`MaxDecodeFields`) |
 | `JobSnapshot.jobs` elements | 4096 (`MaxSnapshotJobs`) |
 | `ListDirectoryResult.entries` elements | 1000 (`MaxDirectoryEntries`) |
 | `LibraryTransferRequest.DeclareFiles.files` | 1000 |
+| `IssueRequest.Create.depends_on`, `IssueRequest.Update.add_depends_on`, `IssueRequest.Update.remove_depends_on`, `IssueRequest.Comments.comment_ids` | 65534 each, subject to the envelope field budget. The issue handler enforces the smaller operation limits and returns a rejection. |
+| `Issue.depends_on`, `IssueReply.ReadResult.dependencies`, `IssueReply.BriefResult.Entry.open_dependencies` | 64 each, per issue |
+| `IssueReply.ReadResult.children` | 1000 |
+| `IssueReply.ReadResult.participants` | 8189, subject to the envelope node budget |
+| `IssueReply.ReadResult.comments`, `IssueReply.UpdatesResult.Entry.comments` | 2000 each, per issue |
+| `IssueReply.CommentsResult.comments`, `IssueReply.SearchResult.hits` | 50 each |
+| `IssueReply.UpdatesResult.issues`, `IssueReply.BriefResult.issues` | 8189 each, subject to the envelope node budget |
+| `IssueReply.BriefResult.Entry.participants` | 8188 per entry, subject to the envelope node budget |
 | `AgentReply.Agents.agents` | 1000 |
 | `AgentReply.Providers.providers`, `AgentReply.Providers.Entry.models` | 64 and 16 respectively |
 | `LibraryReply.Items.items`, `LibraryReply.Entries.entries`, `ListFolderEntriesResponse.entries` | 100, 200 and 200 respectively |
@@ -493,7 +501,8 @@ individual repeated fields remain below their caps.
 
 The repeated-field caps (`repeatedLimits`) generally count all elements of
 that field in the envelope. Agent usage replies count models and usage
-windows separately for each provider entry. A field reused as a message type keeps its
+windows separately for each provider entry. Issue feeds count comments,
+open dependencies and participants separately for each entry. A field reused as a message type keeps its
 cap wherever it appears: `PatchSessionState.persisted` uses the
 `ReportTurn.Persisted.*` caps. Also rejected: groups (wire types 3/4)
 anywhere, packed encoding of the new repeated enums, field number 0,

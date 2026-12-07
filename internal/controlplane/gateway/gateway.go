@@ -136,6 +136,8 @@ type Handler interface {
 	Deliver(ctx context.Context, t Target, m *circusv1.DaemonDownlink) error
 	// DeviceLibrary locates the Library runner of the user's current device link.
 	DeviceLibrary(context.Context, string, string) (LibraryRunner, error)
+	// RawFile sends a one-shot file order on the current device link.
+	RawFile(ctx context.Context, userID, deviceID string, req *circusv1.RawFileRequest) (*circusv1.RawFileResult, error)
 	// Supports reads the current live connection and its Hello features.
 	Supports(deviceID, feature string) (online, supported bool)
 	// Query sends an ephemeral device query on the current connection.

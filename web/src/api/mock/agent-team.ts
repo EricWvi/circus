@@ -105,6 +105,9 @@ const AGENTS: TeamAgent[] = [
   },
 ]
 
+/** The agents' session ids by name, for demo data that names them (the team's issues). */
+export const TEAM_AGENT_IDS: Readonly<Record<string, string>> = Object.fromEntries(AGENTS.map((a) => [a.name, a.id]))
+
 /** The setup failure the main session was told of: that agent was never created, so it has no page. */
 const SETUP_FAILED_NAME = "lint-fixer"
 const SETUP_FAILED_RESULT =
@@ -207,7 +210,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
     `The agent ${SETUP_FAILED_NAME} is still being prepared after 10 minutes; an agent_stopped note will say when it is ready or why it failed.`,
   )
   m.text(
-    "Five agents are on it: **opus-12-review** reviews the leases, **docs-sweep** updates the docs, **e2e-flaky** hunts flaky specs, **bench-libvips** benchmarks the thumbnailer and **spike-quic** tries QUIC. I'll report as they finish.",
+    "Five agents are on it: **opus-12-review** reviews the leases, **docs-sweep** updates the docs, **e2e-flaky** hunts flaky specs, **bench-libvips** benchmarks the thumbnailer and **spike-quic** tries QUIC. The review is #1, with the leases in #2 and the docs in #3; #4 tracks the flaky specs. I'll report as they finish.",
   )
   m.durable("result", result("Five agents are on it.", first))
 

@@ -10,6 +10,7 @@ import (
 )
 
 func TestSessionAgentsMigration(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), dbName)
 	raw, err := sql.Open("sqlite", path)

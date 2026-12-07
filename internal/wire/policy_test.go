@@ -12,9 +12,9 @@ import (
 )
 
 func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
-	// codec.go charges 256 bytes/node and 64 bytes/field. Packed scalars and
-	// maps require element-aware costs; update those constants/scan before adding
-	// either. Repeated-limit coverage is checked in TestRepeatedLimitsMatchSchema.
+	// codec.go charges 256 bytes/node and 64 bytes/field. Packed uint64
+	// values are each counted. Other packed kinds and maps need scanner
+	// support before being added. TestRepeatedLimitsMatchSchema checks the caps.
 	seen := map[protoreflect.FullName]bool{}
 	var walk func(protoreflect.MessageDescriptor)
 	walk = func(d protoreflect.MessageDescriptor) {
@@ -24,7 +24,7 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 		seen[d.FullName()] = true
 		for i := 0; i < d.Fields().Len(); i++ {
 			f := d.Fields().Get(i)
-			if f.IsMap() || f.IsPacked() {
+			if f.IsMap() || (f.IsPacked() && f.Kind() != protoreflect.Uint64Kind) {
 				t.Errorf("update scanner cost for %s", f.FullName())
 			}
 			if f.Message() != nil {
@@ -51,7 +51,7 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 			if id := holder.Descriptor().Fields().ByName("call_id"); id != nil {
 				holder.Set(id, protoreflect.ValueOfString(callID))
 			}
-			if id := body.Descriptor().Fields().ByName("session_id"); (f.Name() == "session" || f.Name() == "library") && id != nil {
+			if id := body.Descriptor().Fields().ByName("session_id"); (f.Name() == "session" || f.Name() == "library" || f.Name() == "issue") && id != nil {
 				body.Set(id, protoreflect.ValueOfString(callID))
 			}
 			if id := body.Descriptor().Fields().ByName("transfer_id"); id != nil {
@@ -82,6 +82,10 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 				if key != "session/"+callID {
 					t.Errorf("session ordering key for %s: %q", f.FullName(), key)
 				}
+			case "issue":
+				if key != "issue/"+callID {
+					t.Errorf("issue ordering key for %s: %q", f.FullName(), key)
+				}
 			case "library":
 				if key != "library/"+callID {
 					t.Errorf("Library ordering key for %s: %q", f.FullName(), key)
@@ -90,7 +94,7 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 				if key != "library/transfer-test" {
 					t.Errorf("Library transfer ordering key for %s: %q", f.FullName(), key)
 				}
-			case "attach", "resume_leases", "list_devices", "report_agents", "session_reply", "library_transfer_reply", "library_reply", "worker_event", "update_machine", "update_failed":
+			case "attach", "resume_leases", "list_devices", "report_agents", "session_reply", "issue_reply", "raw_file", "raw_file_result", "library_transfer_reply", "library_reply", "worker_event", "update_machine", "update_failed":
 				if key != "" {
 					t.Errorf("unexpected ordering key for %s: %q", f.FullName(), key)
 				}

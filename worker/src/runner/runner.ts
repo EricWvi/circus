@@ -18,7 +18,8 @@ import {
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import { agentToolNames, identityPrompt } from "../agent-tools.js";
-import type { AgentLink, LibraryLink } from "../link/index.js";
+import { issueToolNames } from "../issue-tools.js";
+import type { AgentLink, IssueLink, LibraryLink } from "../link/index.js";
 import { LibraryClient } from "../library/client.js";
 import { READ_TOOLS, UPLOAD_TOOL, errorText } from "../library/contract.js";
 import { agentLibraryPrompt, LibraryTools, libraryPrompt } from "../library/index.js";
@@ -49,8 +50,8 @@ import { modelsOf, offeredModels, usageOf, type Resolved, type UsageWindow } fro
 import { PushQueue } from "./push.js";
 import { RetainedBudget, TranscriptLostError, TranscriptStore } from "./store.js";
 import { isResult, triage } from "./triage.js";
-import { DeviceOfflineError, RemoteDevice, denyReadOnlyDeviceCall, deviceAliases, deviceOutput, isReadOnlyDeviceCall, keepaliveDeviceServer,
-  nativeDeviceTool, outputText, readOnlyDeviceMatcher, taskStopNotFound, taskStopResult, type RecoveryLink } from "./device.js";
+import { DeviceOfflineError, RemoteDevice, denyReadOnlyMutation, deviceAliases, deviceOutput, isReadOnlyMutation, keepaliveDeviceServer,
+  nativeDeviceTool, outputText, readOnlyDeviceMatcher, readOnlyIssueMatcher, taskStopNotFound, taskStopResult, type RecoveryLink } from "./device.js";
 import { devicePrompt, remoteEnvironment } from "./remote-launch.js";
 import { RemoteTasks, type RemoteNote } from "./remote-tasks.js";
 
@@ -67,6 +68,7 @@ export interface RunnerDeps {
   query: QueryFactory;
   libraryLink?: LibraryLink;
   agentLink?: AgentLink;
+  issueLink?: IssueLink;
   remote?: { link: RecoveryLink; root: string; tools: (executable: string) => Promise<string[]> };
   keepalives?: Pick<Keepalives, "run" | "rememberLaunch" | "lastLaunch" | "rememberTtl" | "lastTtl">;
   keepaliveOnly?: boolean;
@@ -320,6 +322,7 @@ export class SessionRunner {
   #initial?: Pick<SessionReply_Lease, "state" | "recovery">;
 
   #cwd: string;
+  #localCwd?: string;
   #startCwd: string;
   #remoteCwd?: string;
   #remotePrompt?: string;
@@ -521,12 +524,14 @@ export class SessionRunner {
       }
       const agentLink: AgentLink | undefined = !this.#isAgent && this.deps.agentLink
         ? { async agent() { throw new Error("Keepalive does not run agent tools."); } } : undefined;
+      const issueLink: IssueLink = { async issue() { throw new Error("Keepalive does not run issue tools."); } };
       return {
         ops, claudeSessionId: this.#claudeSessionId, loadSlots: this.deps.loadSlots,
         options: {
           ...launch, env,
           mcpServers: {
-            circus: new LibraryTools(undefined, this.sessionId, this.epoch, signal, undefined, agentLink).server,
+            circus: new LibraryTools(undefined, this.sessionId, this.epoch, signal, undefined, agentLink, undefined,
+              this.deps.issueLink ? { link: issueLink, cwd: () => this.#workingDirectory() } : undefined).server,
             ...(remote ? { device: keepaliveDeviceServer() } : {}),
           },
           // Keep the callback and tool surface of the main CLI. A fork has
@@ -1163,7 +1168,10 @@ export class SessionRunner {
     const libraryAbort = new AbortController();
     const library = new LibraryTools(this.deps.libraryLink, this.sessionId, this.epoch,
       AbortSignal.any([libraryAbort.signal, this.#abort.signal]), (signal) => this.#retryLibraryPreparation(signal),
-      this.#isAgent ? undefined : this.deps.agentLink, () => this.lose("fenced on agent request"));
+      this.#isAgent ? undefined : this.deps.agentLink, () => this.lose("fenced on agent request"),
+      this.deps.issueLink && {
+        link: this.deps.issueLink, cwd: () => this.#workingDirectory(), onFenced: () => this.lose("fenced on issue request"),
+      });
     const device = this.#deviceTools?.mount(AbortSignal.any([libraryAbort.signal, this.#abort.signal]),
       (toolUseId) => this.#toolUses.get(toolUseId)?.agentId, (error) => this.#fatal(error),
       (agentId) => this.#foregroundDeviceAgent(agentId), {
@@ -1181,8 +1189,8 @@ export class SessionRunner {
         },
       });
     const readOnlyHook: HookCallback = (input, toolUseId, options) => {
-      if (isReadOnlyDeviceCall(input)) this.#trackDenial(input.tool_use_id);
-      return denyReadOnlyDeviceCall(input, toolUseId, options);
+      if (isReadOnlyMutation(input)) this.#trackDenial(input.tool_use_id);
+      return denyReadOnlyMutation(input, toolUseId, options);
     };
     const hook: HookCallback = (input, _toolUseId, { signal }) => this.#preToolUse(input, signal, device);
     const uploadHook: HookCallback = async (input, _toolUseId, { signal }) => {
@@ -1212,6 +1220,7 @@ export class SessionRunner {
       })] }] } : {}), PreToolUse: [
         { hooks: [hook] },
         ...(device ? [{ matcher: readOnlyDeviceMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
+        ...(this.deps.issueLink ? [{ matcher: readOnlyIssueMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
         { matcher: UPLOAD_TOOL, hooks: [uploadHook], onFailure: "block" },
       ] },
       // With canUseTool, a call the permission mode asks about reaches the
@@ -1241,6 +1250,10 @@ export class SessionRunner {
     return gen;
   }
 
+  #workingDirectory(): string {
+    return this.#deviceTools?.cwd ?? this.#localCwd ?? this.#cwd;
+  }
+
   #launchOptions(executable: string | undefined, tools?: string[], remotePrompt?: string): LaunchOptions {
     const mode = (this.#config?.permissionMode || "auto") as PermissionMode;
     const effort = this.#config?.effort ?? "";
@@ -1252,7 +1265,11 @@ export class SessionRunner {
         remotePrompt, this.#identityPrompt,
       ].filter(Boolean).join("\n\n") },
       ...(tools ? { tools: [...tools], toolAliases: deviceAliases, strictMcpConfig: true } : {}),
-      allowedTools: !this.#isAgent && this.deps.agentLink ? [...READ_TOOLS, ...agentToolNames] : READ_TOOLS,
+      allowedTools: [
+        ...READ_TOOLS,
+        ...(!this.#isAgent && this.deps.agentLink ? agentToolNames : []),
+        ...(this.deps.issueLink ? issueToolNames : []),
+      ],
       permissionMode: mode,
       ...(mode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
       model: this.#config?.model ?? "",
@@ -2473,8 +2490,10 @@ export class SessionRunner {
   }
 
   async #preToolUse(input: Parameters<HookCallback>[0], signal: AbortSignal, device: Generation["device"]): Promise<HookJSONOutput> {
-    if (input.hook_event_name !== "PreToolUse" || input.tool_name === UPLOAD_TOOL) return {};
+    if (input.hook_event_name !== "PreToolUse") return {};
     const agentId = input.agent_id ?? "";
+    if (!device && !agentId && input.cwd) this.#localCwd = input.cwd;
+    if (input.tool_name === UPLOAD_TOOL) return {};
     this.#toolUses.remember(input.tool_use_id, { tool: input.tool_name, input: input.tool_input, agentId });
     // The session is ending (its CLI may still run while it closes, or
     // during a graceful end, which only an ending session starts): no tool
@@ -2482,7 +2501,7 @@ export class SessionRunner {
     if (this.#ending) {
       return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "The session is ending." } };
     }
-    if (device && isReadOnlyDeviceCall(input)) return {};
+    if ((device && isReadOnlyMutation(input, "device")) || (this.deps.issueLink && isReadOnlyMutation(input, "issue"))) return {};
     const subject = this.#approvalSubject(input.tool_name, input.tool_input);
     const granted = subject && await this.#consumeGrant(subject, input.tool_use_id, signal);
     if (granted) device?.allowGrant(input.tool_use_id);

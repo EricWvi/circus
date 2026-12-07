@@ -3,7 +3,7 @@ import { CallUpdate_Rejected_Code as Code, CallUpdateSchema, SessionStateSchema 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { expect, test, vi } from "vitest";
-import { RemoteDevice, denyReadOnlyDeviceCall } from "../../src/runner/device.js";
+import { RemoteDevice, denyReadOnlyMutation } from "../../src/runner/device.js";
 import nativeTools from "../../src/runner/native-device-tools.json" with { type: "json" };
 
 type Update = MessageInitShape<typeof CallUpdateSchema>["update"];
@@ -196,9 +196,20 @@ test("TaskStop forwards task IDs and maps routing outcomes to MCP errors", async
 test.each(["Explore", "Plan", "general-purpose", undefined])("read-only hook for %s checks agent type and mutation tools", async (agentType) => {
   const common = { hook_event_name: "PreToolUse" as const, session_id: "session", cwd: "/worker", transcript_path: "", agent_type: agentType,
     tool_input: {}, tool_use_id: "toolu_1" };
-  for (const tool_name of ["mcp__device__write", "mcp__device__edit", "mcp__device__read"]) {
-    const output = await denyReadOnlyDeviceCall({ ...common, tool_name }, "toolu_1", { signal: userSignal });
-    if (tool_name !== "mcp__device__read" && (agentType === "Explore" || agentType === "Plan")) {
+  const writes = ["mcp__device__write", "mcp__device__edit", "mcp__circus__issue_create", "mcp__circus__issue_update",
+    "mcp__circus__issue_comment", "mcp__circus__issue_close", "mcp__circus__issue_reopen"];
+  const reads = ["mcp__device__read", "mcp__circus__issue_read", "mcp__circus__issue_comments", "mcp__circus__issue_updates",
+    "mcp__circus__issue_brief", "mcp__circus__issue_search"];
+  for (const tool_name of [...writes, ...reads]) {
+    const output = await denyReadOnlyMutation({ ...common, tool_name }, "toolu_1", { signal: userSignal });
+    if (writes.includes(tool_name) && (agentType === "Explore" || agentType === "Plan")) {
+      expect(output).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("read-only") } });
+    } else expect(output).toEqual({});
+  }
+  for (const tool_name of ["mcp__circus__issue_read", "mcp__circus__issue_comments"]) {
+    const output = await denyReadOnlyMutation({ ...common, tool_name, tool_input: { to_file: "output.md" } }, "toolu_1",
+      { signal: userSignal });
+    if (agentType === "Explore" || agentType === "Plan") {
       expect(output).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("read-only") } });
     } else expect(output).toEqual({});
   }

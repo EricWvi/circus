@@ -389,10 +389,10 @@ func testCrashAtEveryWritePoint(t *testing.T, b Backend) {
 		total += st.points
 	}
 
-	// Close each restarted store and release its page cache before the next
-	// crash point.
+	// Each crash point has its own database and the reference snapshots are read-only.
 	for n := 1; n <= total; n++ {
 		t.Run(label("write-", n), func(t *testing.T) {
+			t.Parallel()
 			p := StartProcess(t, b, t.TempDir())
 			p.CrashAfterWrite(n)
 			crashedIn, end := -1, 0

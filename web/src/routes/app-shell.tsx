@@ -73,6 +73,7 @@ function Navigation({ sidebar, children }: { sidebar: SectionSidebar | undefined
   const projectHome = useMatch("/p/:projectId")?.params.projectId
   const projectSettings = useMatch("/p/:projectId/settings")?.params.projectId
   const projectLedger = useMatch("/p/:projectId/ledger/*")?.params.projectId
+  const projectIssues = useMatch("/p/:projectId/issues/*")?.params.projectId
   const section = sectionOf(pathname)
   const peek = usePeek(!isMobile && sidebar !== undefined && !open)
 
@@ -90,8 +91,9 @@ function Navigation({ sidebar, children }: { sidebar: SectionSidebar | undefined
   const sessions = (
     <SessionsSidebar
       activeSessionId={sessionId}
-      activeProjectId={projectHome ?? projectSettings ?? projectLedger}
+      activeProjectId={projectHome ?? projectSettings ?? projectLedger ?? projectIssues}
       ledgerProjectId={projectLedger}
+      issuesProjectId={projectIssues}
     />
   )
   const folder = sidebar?.kind === "folder" && (

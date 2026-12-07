@@ -4,6 +4,7 @@ import { AppShell } from "@/routes/app-shell"
 import { AuthGate } from "@/routes/auth-gate"
 import { DevicesPage } from "@/routes/devices-page"
 import { HomePage } from "@/routes/home-page"
+import { IssuesPage } from "@/routes/issues-page"
 import { LedgerPage } from "@/routes/ledger-page"
 import { LibraryFolderPage, LibraryPage } from "@/routes/library-page"
 import { LoginPage } from "@/routes/login-page"
@@ -30,6 +31,8 @@ export function createAppRouter() {
             { path: "/p/:projectId/settings", element: <ProjectSettingsPage /> },
             { path: "/p/:projectId/ledger", element: <LedgerPage /> },
             { path: "/p/:projectId/ledger/:decision", element: <LedgerPage /> },
+            { path: "/p/:projectId/issues", element: <IssuesPage /> },
+            { path: "/p/:projectId/issues/:issue", element: <IssuesPage /> },
             { path: "/p/:projectId/s/:sessionId", element: <SessionPage /> },
             { path: "/devices", element: <DevicesPage /> },
             { path: "/library", element: <LibraryPage tab="files" /> },

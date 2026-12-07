@@ -259,6 +259,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		connect.WithCompression("gzip", nil, nil))
 	mux.Handle(path, withStreamWriter(h, s.writeTimeout))
 	s.registerLedger(mux)
+	s.registerIssues(mux)
 	s.registerChangesets(mux)
 }
 

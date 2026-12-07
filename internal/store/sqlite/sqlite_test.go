@@ -4,11 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"flag"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +24,22 @@ import (
 	"github.com/EricWvi/circus/internal/testutil/wait"
 )
 
-func TestMain(m *testing.M) { os.Exit(leakcheck.Run(m, leakcheck.Config{})) }
+func TestMain(m *testing.M) {
+	flag.Parse()
+	// Concurrent SQL under the race detector gets slower when too many
+	// connections are active. Respect an explicit -parallel override.
+	const raceParallelism = 3
+	if raceEnabled && runtime.GOMAXPROCS(0) > raceParallelism {
+		parallelSet := false
+		flag.Visit(func(f *flag.Flag) { parallelSet = parallelSet || f.Name == "test.parallel" })
+		if !parallelSet {
+			if err := flag.Set("test.parallel", strconv.Itoa(raceParallelism)); err != nil {
+				panic(err)
+			}
+		}
+	}
+	os.Exit(leakcheck.Run(m, leakcheck.Config{}))
+}
 
 const dbName = "circus.db"
 
@@ -63,7 +81,8 @@ func openSeeded(t testing.TB, dir string, opts Options) *DB {
 // frames after the last commit). The shared-memory index is not part of it;
 // SQLite rebuilds it.
 var backend = storetest.Backend{
-	Open: func(t testing.TB, dir string) store.Store { return openSeeded(t, dir, Options{}) },
+	Open:          func(t testing.TB, dir string) store.Store { return openSeeded(t, dir, Options{}) },
+	LargeFixtures: raceFixtures(),
 	Image: func(t testing.TB, dir string) func() {
 		t.Helper()
 		files := map[string][]byte{}
@@ -98,6 +117,7 @@ func TestContract(t *testing.T) { storetest.Run(t, backend) }
 // TestSettings proves the pragmas are in effect on every connection the pool
 // opens, not only the first, and that the pool is a single writer.
 func TestSettings(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	d := openAt(t, dir, Options{BusyTimeout: 1234 * time.Millisecond})
 	defer d.Close()
@@ -142,7 +162,7 @@ func TestSettings(t *testing.T) {
 // released the same write succeeds.
 func TestBusy(t *testing.T) {
 	dir := t.TempDir()
-	holder := openAt(t, dir, Options{})
+	holder := openSeeded(t, dir, Options{})
 	defer holder.Close()
 	waiter := openAt(t, dir, Options{BusyTimeout: 50 * time.Millisecond})
 	defer waiter.Close()
@@ -189,6 +209,7 @@ func TestBusy(t *testing.T) {
 }
 
 func TestMigrations(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	ms, err := migrations()
 	if err != nil || len(ms) == 0 {
@@ -312,7 +333,7 @@ func TestSchemaGuards(t *testing.T) {
 // TestCheckSettingsBusyTimeout: Open refuses a connection whose busy_timeout
 // is not the configured one.
 func TestCheckSettingsBusyTimeout(t *testing.T) {
-	d := openAt(t, t.TempDir(), Options{BusyTimeout: 1234 * time.Millisecond})
+	d := openSeeded(t, t.TempDir(), Options{BusyTimeout: 1234 * time.Millisecond})
 	defer d.Close()
 	if err := d.checkSettings(t.Context(), 1234*time.Millisecond); err != nil {
 		t.Fatal(err)
@@ -327,6 +348,7 @@ func TestCheckSettingsBusyTimeout(t *testing.T) {
 }
 
 func TestMachineOwnershipMigrationRetiresLegacyIdentities(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), dbName)
 	raw, err := sql.Open("sqlite", path)
@@ -465,6 +487,7 @@ func migrateWithIdentities(t *testing.T, devices [][3]any) (*DB, error) {
 // The name key migration fills name_key for existing rows, deleted ones
 // included, so lookups ignore case at once.
 func TestIdentityNameKeyMigration(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	d, err := migrateWithIdentities(t, [][3]any{{"live", "Desk-1", 0}, {"gone", "desk-1", 5}})
 	if err != nil {
@@ -515,6 +538,7 @@ func TestIdentityNameKeyMigration(t *testing.T) {
 // their names: the migration fails, says which and how to fix it, and
 // leaves the schema as it was.
 func TestIdentityNameKeyMigrationRefusesCollisions(t *testing.T) {
+	t.Parallel()
 	d, err := migrateWithIdentities(t, [][3]any{{"a", "Box", 0}, {"b", "box", 0}, {"c", "BOX", 7}, {"d", "other", 0}})
 	if err == nil {
 		d.Close()

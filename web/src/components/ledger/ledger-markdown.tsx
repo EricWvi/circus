@@ -2,22 +2,34 @@
 // untrusted: raw HTML shows as text, only http, https and mailto links are
 // links (opening in a new tab), relative links are plain text and images
 // are never loaded, only linked. "D12" and "<project>#D12" become links to
-// those decisions (see `decision-ref.tsx`); footnotes link within the body.
+// those decisions (see `decision-ref.tsx`), "#12" to that issue of the
+// project (see `issues/issue-ref.tsx`); footnotes link within the body.
+// Issue bodies and comments render with it too.
 
 import { code } from "@streamdown/code"
 import { cjk } from "@streamdown/cjk"
 import { ImageIcon } from "lucide-react"
-import { memo, useMemo, type ComponentProps, type ReactNode } from "react"
+import { memo, useContext, useMemo, type ComponentProps, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { Streamdown, type Components } from "streamdown"
 
 import { useProjects } from "@/api/hooks"
+import { IssueProjectContext, IssueRefResolverContext } from "@/components/issues/issue-context"
+import { IssueRefElement } from "@/components/issues/issue-ref"
+import { useIssueRefs } from "@/components/issues/use-issue-refs"
 import { useStreamdownTranslations } from "@/i18n/streamdown"
-import { DECISION_REF_TAG, IMAGE_LINK_TAG, isFootnoteHref, ledgerRehypePlugins, safeHref } from "@/lib/ledger-markdown"
+import {
+  DECISION_REF_TAG,
+  IMAGE_LINK_TAG,
+  ISSUE_REF_TAG,
+  isFootnoteHref,
+  ledgerRehypePlugins,
+  safeHref,
+} from "@/lib/ledger-markdown"
 import { cn } from "@/lib/utils"
 
 import { DecisionRefTag as DecisionRef, RefPreviewLayer, refStyles } from "./decision-ref"
-import { RefResolverContext } from "./ledger-context"
+import { LedgerProjectContext, RefResolverContext } from "./ledger-context"
 import { useRefResolver } from "./use-ref-resolver"
 
 /** A property hast-util-to-jsx-runtime passed down, by its attribute name. */
@@ -84,6 +96,7 @@ function DecisionRefTag(props: Record<string, unknown> & { children?: ReactNode 
 const components = {
   a: SafeLink,
   [DECISION_REF_TAG]: DecisionRefTag,
+  [ISSUE_REF_TAG]: IssueRefElement,
   [IMAGE_LINK_TAG]: ImageLink,
 } as unknown as Components
 
@@ -103,7 +116,7 @@ const contain = [
   "[&_blockquote_blockquote_blockquote_blockquote]:my-0 [&_blockquote_blockquote_blockquote_blockquote]:border-l-0 [&_blockquote_blockquote_blockquote_blockquote]:pl-0",
 ].join(" ")
 
-/** A decision's body, rendered as untrusted Markdown. */
+/** A decision's or an issue's body, rendered as untrusted Markdown. */
 export const LedgerMarkdown = memo(function LedgerMarkdown({
   children,
   className,
@@ -115,6 +128,9 @@ export const LedgerMarkdown = memo(function LedgerMarkdown({
   const translations = useStreamdownTranslations()
   const projects = useProjects()
   const names = useMemo(() => projects.data?.map((p) => p.name) ?? [], [projects.data])
+  // "#12" is an issue of the project shown, as "D12" is its decision.
+  const ledgerProject = useContext(LedgerProjectContext)
+  const issueRefs = useIssueRefs(useContext(IssueProjectContext) ?? ledgerProject)
   const rehypePlugins = useMemo(() => ledgerRehypePlugins(names) as PluggableList, [names])
   const remarkRehypeOptions = useMemo(
     () => ({ footnoteLabel: t("ledger.footnotes"), footnoteBackLabel: t("ledger.footnoteBack") }),
@@ -124,30 +140,32 @@ export const LedgerMarkdown = memo(function LedgerMarkdown({
   const resolver = useRefResolver(children)
   return (
     <RefResolverContext.Provider value={resolver}>
-      <RefPreviewLayer>
-        <Streamdown
-          // Streamdown keeps its parse when only the options change: start
-          // over once the project names (which "<project>#D12" needs) are
-          // known, and when the language changes.
-          key={`${i18n.language}\n${names.join("\n")}`}
-          mode="static"
-          parseIncompleteMarkdown={false}
-          className={cn(
-            // Headings in a body stay below the decision's own title.
-            "size-full text-sm [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_h4]:text-sm [&_h5]:text-sm [&_h6]:text-sm [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
-            contain,
-            refStyles,
-            className,
-          )}
-          plugins={plugins}
-          rehypePlugins={rehypePlugins}
-          remarkRehypeOptions={remarkRehypeOptions}
-          components={components}
-          translations={translations}
-        >
-          {children}
-        </Streamdown>
-      </RefPreviewLayer>
+      <IssueRefResolverContext.Provider value={issueRefs}>
+        <RefPreviewLayer>
+          <Streamdown
+            // Streamdown keeps its parse when only the options change: start
+            // over once the project names (which "<project>#D12" needs) are
+            // known, and when the language changes.
+            key={`${i18n.language}\n${names.join("\n")}`}
+            mode="static"
+            parseIncompleteMarkdown={false}
+            className={cn(
+              // Headings in a body stay below the decision's own title.
+              "size-full text-sm [&_h1]:text-xl [&_h2]:text-lg [&_h3]:text-base [&_h4]:text-sm [&_h5]:text-sm [&_h6]:text-sm [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+              contain,
+              refStyles,
+              className,
+            )}
+            plugins={plugins}
+            rehypePlugins={rehypePlugins}
+            remarkRehypeOptions={remarkRehypeOptions}
+            components={components}
+            translations={translations}
+          >
+            {children}
+          </Streamdown>
+        </RefPreviewLayer>
+      </IssueRefResolverContext.Provider>
     </RefResolverContext.Provider>
   )
 })

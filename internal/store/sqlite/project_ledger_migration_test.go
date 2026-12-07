@@ -9,6 +9,7 @@ import (
 )
 
 func TestProjectLedgerMigration(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), dbName)
 	raw, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)")

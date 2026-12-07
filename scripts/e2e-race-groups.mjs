@@ -29,6 +29,7 @@ export const groups = {
   "part-1": [
     "TestCLITransportFailureIsUnknown",
     "TestCallValidationAndNotFound",
+    "TestClaudeLocalIssueFiles",
     "TestClaudeMergeAndNow",
     "TestClaudeProviderSchemes",
     "TestClaudeRemoteDefaultApprovals",
@@ -50,6 +51,7 @@ export const groups = {
     "TestClaudeWorkerKilled",
     "TestClientCancelWatchedCall",
     "TestFakeWorkerAgentsWithDaemon",
+    "TestFakeWorkerIssuesWithDaemon",
     "TestLedgerChangesets",
     "TestLocalMode",
     "TestProviderChoiceAndModel",
@@ -68,6 +70,7 @@ export const groups = {
     "TestClaudeProviderFullAfterRestart",
     "TestClaudeProviderResume",
     "TestClaudeRemoteBashCwd",
+    "TestClaudeRemoteIssueFiles",
     "TestClaudeRemoteRecovery",
     "TestFakeWorkerContextReplay",
     "TestFakeWorkerSessions",

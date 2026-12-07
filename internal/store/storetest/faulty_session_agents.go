@@ -6,6 +6,11 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
+func (o *faultyOps) GetProjectAgentSession(ctx context.Context, project, name string, now int64) (v store.Session, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.GetProjectAgentSession(ctx, project, name, now); return err })
+	return
+}
+
 func (o *faultyOps) GetAgentSession(ctx context.Context, parent, name string, now int64) (v store.Session, err error) {
 	err = o.read(ctx, func(x store.Ops) error { v, err = x.GetAgentSession(ctx, parent, name, now); return err })
 	return v, err

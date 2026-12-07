@@ -1,6 +1,6 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { Link } from "react-router"
-import { BookOpenIcon, ChevronRightIcon, PlusIcon } from "lucide-react"
+import { BookOpenIcon, ChevronRightIcon, CircleDotIcon, PlusIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { useProjects, useSessionList } from "@/api/hooks"
@@ -13,7 +13,6 @@ import {
   SidebarGroup,
   SidebarGroupLabel,
   SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSkeleton,
@@ -26,7 +25,7 @@ import { listStateLabel } from "@/lib/session-state"
 import { rollupState } from "@/lib/status"
 import { formatRelative } from "@/lib/time"
 import { sessionTitle } from "@/lib/title"
-import { buildTree, ledgerPath, projectPath, sessionPath, type ProjectNode } from "@/lib/tree"
+import { buildTree, issuesPath, ledgerPath, projectPath, sessionPath, type ProjectNode } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 import { SidebarTop } from "./sidebar-top"
@@ -57,12 +56,15 @@ export function SessionsSidebar({
   activeSessionId,
   activeProjectId,
   ledgerProjectId,
+  issuesProjectId,
 }: {
   activeSessionId?: string
-  /** The project whose own page (home, settings or ledger) is open. */
+  /** The project whose own page (home, settings, ledger or issues) is open. */
   activeProjectId?: string
   /** The project whose ledger is open. */
   ledgerProjectId?: string
+  /** The project whose issues are open. */
+  issuesProjectId?: string
 }) {
   const { t } = useTranslation()
   const openNewProject = useOpenNewProject()
@@ -88,6 +90,7 @@ export function SessionsSidebar({
                 activeSessionId={activeSessionId}
                 active={node.project.projectId === activeProjectId}
                 ledgerActive={node.project.projectId === ledgerProjectId}
+                issuesActive={node.project.projectId === issuesProjectId}
               />
             ))}
             {!tree && !loadFailed && (
@@ -124,11 +127,13 @@ function ProjectGroup({
   activeSessionId,
   active,
   ledgerActive,
+  issuesActive,
 }: {
   node: ProjectNode
   activeSessionId?: string
   active: boolean
   ledgerActive: boolean
+  issuesActive: boolean
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(true)
@@ -142,7 +147,7 @@ function ProjectGroup({
   return (
     <Collapsible asChild open={open} onOpenChange={setOpen} className="group/collapsible">
       <SidebarMenuItem>
-        <SidebarMenuButton asChild isActive={active} className={`pl-8 ${rowStates}`}>
+        <SidebarMenuButton asChild isActive={active} className={cn("pl-8", project.ledgerEnabled && "group-has-data-[sidebar=menu-action]/menu-item:pr-14", rowStates)}>
           <Link
             to={projectPath(project.projectId)}
             aria-current={active ? "page" : undefined}
@@ -161,28 +166,38 @@ function ProjectGroup({
             )}
           </Link>
         </SidebarMenuButton>
-        {/* The ledger, quietly: shown while the row is hovered or focused (always on touch screens), when the project keeps one. */}
-        {project.ledgerEnabled && (
-          <SidebarMenuAction
-            asChild
-            className={cn(
-              `top-1.5 right-1.5 text-muted-foreground hover:text-sidebar-foreground ${rowStates}`,
-              !ledgerActive &&
-                "md:opacity-0 md:peer-hover/menu-button:opacity-100 md:peer-focus-visible/menu-button:opacity-100 md:hover:opacity-100 md:focus-visible:opacity-100",
-              ledgerActive && "bg-sidebar-foreground/10 text-sidebar-foreground",
-            )}
+        {/*
+          The issues and the ledger (when the project keeps one), quietly:
+          shown while the row is hovered or focused (always on touch
+          screens, and while one of them is open).
+        */}
+        <div
+          className={cn(
+            "absolute top-1.5 right-1.5 flex items-center gap-1 group-data-[collapsible=icon]:hidden",
+            !ledgerActive &&
+              !issuesActive &&
+              "md:opacity-0 md:peer-hover/menu-button:opacity-100 md:peer-focus-visible/menu-button:opacity-100 md:focus-within:opacity-100 md:hover:opacity-100",
+          )}
+        >
+          <ProjectAction
+            to={issuesPath(project.projectId)}
+            label={t("issues.issuesOf", { name: project.name })}
+            title={t("issues.title")}
+            active={issuesActive}
           >
-            <Link
+            <CircleDotIcon />
+          </ProjectAction>
+          {project.ledgerEnabled && (
+            <ProjectAction
               to={ledgerPath(project.projectId)}
-              aria-label={t("ledger.ledgerOf", { name: project.name })}
+              label={t("ledger.ledgerOf", { name: project.name })}
               title={t("ledger.title")}
-              aria-current={ledgerActive ? "page" : undefined}
-              onClick={() => isMobile && setOpenMobile(false)}
+              active={ledgerActive}
             >
               <BookOpenIcon />
-            </Link>
-          </SidebarMenuAction>
-        )}
+            </ProjectAction>
+          )}
+        </div>
         <CollapsibleTrigger asChild>
           <button
             type="button"
@@ -247,5 +262,39 @@ function ProjectGroup({
         </CollapsibleContent>
       </SidebarMenuItem>
     </Collapsible>
+  )
+}
+
+/** A small link at the end of a project's row, styled as a sidebar row action. */
+function ProjectAction({
+  to,
+  label,
+  title,
+  active,
+  children,
+}: {
+  to: string
+  label: string
+  title: string
+  active: boolean
+  children: ReactNode
+}) {
+  const { isMobile, setOpenMobile } = useSidebar()
+  return (
+    <Link
+      to={to}
+      data-sidebar="menu-action"
+      aria-label={label}
+      title={title}
+      aria-current={active ? "page" : undefined}
+      onClick={() => isMobile && setOpenMobile(false)}
+      className={cn(
+        "relative flex aspect-square w-5 items-center justify-center rounded-md p-0 text-muted-foreground ring-sidebar-ring outline-hidden after:absolute after:-inset-1 hover:text-sidebar-foreground focus-visible:ring-2 md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
+        rowStates,
+        active && "bg-sidebar-foreground/10 text-sidebar-foreground",
+      )}
+    >
+      {children}
+    </Link>
   )
 }

@@ -32,6 +32,7 @@ type AgentPreparation struct {
 
 type SessionAgentOps interface {
 	AgentTurnRange(context.Context, string, int64) (int64, int64, TurnOutcome, error)
+	GetProjectAgentSession(context.Context, string, string, int64) (Session, error)
 	GetAgentSession(context.Context, string, string, int64) (Session, error)
 	SendAgentInput(context.Context, Session, string, Input, bool) (InputSubmitted, error)
 	ShutdownAgent(context.Context, Session, int64) (int64, error)

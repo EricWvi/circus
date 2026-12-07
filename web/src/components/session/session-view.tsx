@@ -34,6 +34,7 @@ import {
   ConversationEmptyState,
   ConversationScrollButton,
 } from "@/components/ai-elements/conversation"
+import { IssueProjectContext } from "@/components/issues/issue-context"
 import { CodePreviewProvider } from "@/components/ai-elements/code-preview"
 import { CodeScrollContext } from "@/components/ai-elements/code-preview-context"
 import { LibraryPanelLayout } from "@/components/library/library-panel"
@@ -488,6 +489,8 @@ export function SessionView({
   }
 
   return (
+    // "#12" in the messages is an issue of the session's project.
+    <IssueProjectContext.Provider value={project.projectId}>
     <AgentLinksContext.Provider value={agentLinks}>
     <BgTaskContext.Provider value={bgTaskView}>
       {/* Around the header too: its list of background tasks opens their output. */}
@@ -800,6 +803,7 @@ export function SessionView({
       </CodePreviewProvider>
     </BgTaskContext.Provider>
     </AgentLinksContext.Provider>
+    </IssueProjectContext.Provider>
   )
 }
 

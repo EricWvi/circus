@@ -50,6 +50,7 @@ type peer struct {
 	features      map[string]struct{}
 	queries       map[string]pendingQuery
 	queriesClosed bool
+	rawFiles      map[string]pendingRawFile
 	library       *libraryPeer
 }
 
@@ -336,6 +337,8 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 			err = h.config.Hooks.OnJobEvent(ctx, info, v.JobEvent)
 		case *circusv1.DaemonUplink_JobSnapshot:
 			err = h.config.Hooks.OnJobSnapshot(ctx, info, v.JobSnapshot)
+		case *circusv1.DaemonUplink_RawFileResult:
+			h.resolveRawFile(p, v.RawFileResult)
 		case *circusv1.DaemonUplink_DeviceQueryResult:
 			h.resolveQuery(p, v.DeviceQueryResult)
 		case *circusv1.DaemonUplink_UpdateFailed:

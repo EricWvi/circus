@@ -18,6 +18,21 @@ type Backend struct {
 	// Without Image, a crash is emulated by rolling back the open
 	// transaction and closing the store.
 	Image func(t testing.TB, dir string) (restore func())
+	// LargeFixtures can load rows in bulk before the contract exercises the
+	// last successful write and the first write past a limit.
+	LargeFixtures *LargeFixtures
+}
+
+// LargeFixtures prepares reachable store states for expensive contract cases.
+// Backends without a bulk loader build the same states through store.Ops.
+type LargeFixtures struct {
+	IssueChildrenAndComments func(t testing.TB, tx store.Ops, issue store.Issue, root uint64, author store.Session)
+	Issues                   func(t testing.TB, tx store.Ops, issue store.Issue, through uint64)
+	Projects                 func(t testing.TB, tx store.Ops, user store.User, location store.ProjectLocation, count int)
+	SessionCalls             func(t testing.TB, tx store.Ops, fence store.Fence, device store.Identity, prefix string, count int)
+	SessionHistory           func(t testing.TB, s store.Store, fence store.Fence, through int)
+	SessionJobs              func(t testing.TB, s store.Store, fence store.Fence, device store.Identity, count int)
+	TranscriptSubpaths       func(t testing.TB, tx store.Ops, fence store.Fence, userID string, count int)
 }
 
 // Process stands for one control plane process using the database in dir:

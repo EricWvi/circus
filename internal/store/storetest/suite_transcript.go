@@ -179,7 +179,12 @@ func testTranscriptCaps(t *testing.T, b Backend) {
 	createSession(t, s, f, "s4")
 	f4 := acquire(t, s, "s4", "w1", "b1", t0)
 	must(t, s.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		for i := range store.MaxTranscriptSubpaths {
+		first := 0
+		if b.LargeFixtures != nil {
+			first = store.MaxTranscriptSubpaths - 1
+			b.LargeFixtures.TranscriptSubpaths(t, tx, f4, f.user.ID, first)
+		}
+		for i := first; i < store.MaxTranscriptSubpaths; i++ {
 			if _, err := tx.AppendTranscript(ctx, f4, store.TranscriptBatch{Subpath: fmt.Sprint("p", i), BatchSeq: 1,
 				Entries: []store.TranscriptEntry{{JSON: []byte("{}")}}}, quota); err != nil {
 				return err
@@ -324,8 +329,13 @@ func testSessionTurns(t *testing.T, b Backend) {
 		[]any{int64(2), store.TurnFromCLI, store.SessionIdle})
 
 	// History: the newest KeptTurns turns and KeptInputs persisted inputs.
+	first := 3
+	if b.LargeFixtures != nil {
+		b.LargeFixtures.SessionHistory(t, s, fence, store.KeptTurns)
+		first = store.KeptTurns + 1
+	}
 	must(t, s.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		for n := 3; n <= store.KeptTurns+1; n++ {
+		for n := first; n <= store.KeptTurns+1; n++ {
 			in := newInput("s1", n)
 			if _, err := tx.SubmitInput(ctx, in); err != nil {
 				return err

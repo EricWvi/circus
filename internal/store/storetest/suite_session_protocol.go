@@ -821,13 +821,18 @@ func testRegisterSessionJob(t *testing.T, b Backend) {
 
 	// Exactly MaxSessionJobs rows; one more is refused with nothing
 	// written, and a repeat at the cap still updates.
+	first := 0
+	if b.LargeFixtures != nil {
+		first = store.MaxSessionJobs - 2
+		b.LargeFixtures.SessionJobs(t, s, fence, f.device, first)
+	}
 	must(t, s.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		for i := range store.MaxSessionJobs {
+		for i := first; i < store.MaxSessionJobs; i++ {
 			sessionCall(t, tx, f, fmt.Sprint("cap", i), "s1", store.CallCompleted)
 		}
 		return nil
 	}))
-	for i := range store.MaxSessionJobs - 1 {
+	for i := first; i < store.MaxSessionJobs-1; i++ {
 		ok, err := s.RegisterSessionJob(ctx, store.SessionJob{CallID: fmt.Sprint("cap", i), JobID: fmt.Sprint("k", i)})
 		must(t, err)
 		mustEqual(t, "under the cap", ok, true)

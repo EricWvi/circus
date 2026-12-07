@@ -201,6 +201,23 @@ func TestRepeatedLimitsMatchWireDoc(t *testing.T) {
 		"circus.v1.ProviderUsage.windows":                   16,
 
 		"circus.v1.LibraryTransferRequest.DeclareFiles.files": 1000,
+
+		"circus.v1.IssueRequest.Create.depends_on":                 65534,
+		"circus.v1.IssueRequest.Update.add_depends_on":             65534,
+		"circus.v1.IssueRequest.Update.remove_depends_on":          65534,
+		"circus.v1.IssueRequest.Comments.comment_ids":              65534,
+		"circus.v1.Issue.depends_on":                               64,
+		"circus.v1.IssueReply.ReadResult.children":                 1000,
+		"circus.v1.IssueReply.ReadResult.dependencies":             64,
+		"circus.v1.IssueReply.ReadResult.participants":             8189,
+		"circus.v1.IssueReply.ReadResult.comments":                 2000,
+		"circus.v1.IssueReply.CommentsResult.comments":             50,
+		"circus.v1.IssueReply.UpdatesResult.issues":                8189,
+		"circus.v1.IssueReply.UpdatesResult.Entry.comments":        2000,
+		"circus.v1.IssueReply.BriefResult.issues":                  8189,
+		"circus.v1.IssueReply.BriefResult.Entry.open_dependencies": 64,
+		"circus.v1.IssueReply.BriefResult.Entry.participants":      8188,
+		"circus.v1.IssueReply.SearchResult.hits":                   50,
 	}
 	got := map[protoreflect.FullName]int{}
 	for _, r := range repeatedLimits {
@@ -215,5 +232,26 @@ func TestRepeatedLimitsMatchWireDoc(t *testing.T) {
 		if _, ok := want[name]; !ok {
 			t.Errorf("%s: cap %d is not in wire.md", name, limit)
 		}
+	}
+}
+
+func TestBriefRelationLimitsApplyToEachEntry(t *testing.T) {
+	first := &circusv1.IssueReply_BriefResult_Entry{}
+	for i := range 64 {
+		first.OpenDependencies = append(first.OpenDependencies, &circusv1.IssueReference{Number: uint64(i + 1)})
+	}
+	result := &circusv1.IssueReply_BriefResult{Issues: []*circusv1.IssueReply_BriefResult_Entry{first, proto.CloneOf(first)}}
+	m := &circusv1.WorkerDownlink{RequestId: 1, Payload: &circusv1.WorkerDownlink_IssueReply{
+		IssueReply: &circusv1.IssueReply{Result: &circusv1.IssueReply_Brief{Brief: result}},
+	}}
+	raw, err := proto.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Decode(WorkerDownlink, raw, DefaultMaxMessageBytes); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Charge(m, DefaultMaxMessageBytes); err != nil {
+		t.Fatal(err)
 	}
 }

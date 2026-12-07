@@ -5,6 +5,7 @@ package circus.v1;
 import "circus/v1/agent.proto";
 import "circus/v1/daemon_link.proto";
 import "circus/v1/device.proto";
+import "circus/v1/issue.proto";
 import "circus/v1/library.proto";
 import "circus/v1/link.proto";
 import "circus/v1/provider.proto";
@@ -73,6 +74,9 @@ message WorkerUplink {
     // Opens one agent operation of a main session this worker holds,
     // answered by exactly one AgentReply (see AgentRequest).
     AgentRequest agent = 23;
+    // Opens one issue operation for a session this worker holds, answered
+    // by exactly one IssueReply (see IssueRequest).
+    IssueRequest issue = 24;
   }
   // Nonzero on every business payload except ProviderReport; 0 on Hello,
   // Heartbeat, Fragment and ProviderReport.
@@ -133,6 +137,7 @@ message WorkerDownlink {
     WorkerEvent worker_event = 13;
     LibraryReply library_reply = 14;
     AgentReply agent_reply = 15;
+    IssueReply issue_reply = 16;
   }
   // On business payloads: the request_id of the operation answered.
   // WorkerEvent carries the Attach request_id; transport payloads carry 0.
@@ -1530,14 +1535,15 @@ message LibraryReply {
   }
 }
 
-// AgentRequest is one operation of a main session's agent tools (D131), on
+// AgentRequest is one operation of a main session's agent tools, on
 // a session this worker holds: data with ordering key agent/<session_id>,
 // fenced like a LibraryRequest (a mismatch is Fenced). Only a main
 // session may send it (Rejected NOT_ALLOWED for an agent). Agents are named
-// within the main session's project; an operation naming an agent of
-// another main session, or none, is Rejected NOT_FOUND. Every operation
-// but Create is answered at once. The worker keeps at most 4 in flight per
-// connection (Rejected LIMIT past that).
+// within the main session's project. Read may name any agent in that project.
+// Send, Stop and Shutdown can name only the caller's own agents. A name
+// outside the operation's scope, or one with no agent, is Rejected NOT_FOUND.
+// Every operation but Create is answered at once. The worker keeps at most 4
+// in flight per connection (Rejected LIMIT past that).
 //
 // A user interrupt of the main session's turn Unwatches an open Create; it
 // never cancels the creation. Once Create can no longer answer (Unwatched,
@@ -1598,6 +1604,11 @@ message AgentRequest {
     string base = 6;
     // Reserved (AgentInfo.fast); must be false.
     bool fast = 7;
+    // 0 means no issue. Otherwise the issue must exist in this project (open
+    // or closed), else Rejected NOT_FOUND. Register the agent as a participant
+    // in the transaction that creates its session. Failed preparation removes
+    // the registration along with the session.
+    uint64 issue_number = 8;
   }
   // Sends the agent a message (1 byte to 256 KiB), in any state but
   // READ_ONLY (Rejected SHUT_DOWN, whose message says whether it was shut
@@ -1630,11 +1641,13 @@ message AgentRequest {
     string name = 1;
   }
   // Reads one turn of the agent's history as text, from its durable view
-  // events, shut down agents included: the messages it got, its assistant
-  // text, each tool call as one line (tool name and input, cut to 256
+  // events, shut down and archived agents included: the messages it got, its
+  // assistant text, each tool call as one line (tool name and input, cut to 256
   // bytes), each tool result cut to 1 KiB, and the turn's end. Pages of at
   // most 32 KiB.
   message Read {
+    // Agent's name in the caller's project, including agents of other main
+    // sessions.
     string name = 1;
     // 1-based turn number; 0 for the last turn.
     uint64 turn = 2;
@@ -1735,5 +1748,342 @@ message AgentReply {
       bool online = 6;
       ProviderUsage usage = 7;
     }
+  }
+}
+
+// IssueRequest is one operation of the issue tools for a session this worker
+// holds. Requests are Data with ordering key issue/<session_id>. The control
+// plane serves them in receive order for that session, off the link read
+// loop. There is no ordering across sessions or with other operation keys.
+// The worker keeps at most 4 issue operations in flight per connection,
+// within the shared WorkerUplink cap. The control plane answers Rejected
+// LIMIT for excess issue operations. An admitted operation holds its issue
+// slot until its reply is handed to the link.
+//
+// Every operation uses the caller's project and the SessionRequest lease fence
+// (session, epoch, worker, boot, connection). A mismatch is Fenced. A deleting
+// session or project is Rejected DELETING. Check the fence and deletion state
+// with the read snapshot or mutation and before device I/O. A write after
+// reading a body file must check again. Mutation checks and writes are atomic.
+// Unwatch stops reply delivery and does not cancel the operation.
+// There is no replay or deduplication after losing a reply.
+//
+// Create, Update, Close, Reopen and Brief are for main sessions. In this
+// phase any main session may change any issue in its project. Updates is for
+// agent sessions. Comment, Read, Comments and Search are for both. A read-only
+// subagent (such as Explore or Plan) may read but not write (create, update,
+// comment, close, reopen). The worker enforces this because the control plane
+// sees only the containing session.
+//
+// For file arguments, the worker resolves relative paths against the session's
+// current cwd and sends absolute, lexically cleaned paths. A path field, when
+// present, must be nonempty. In both local and remote modes, the control plane
+// uses RawFileRequest on the session's default_device, with the root from
+// trusted session state: the main session's start directory or the agent's
+// AgentInfo.path (its worktree, or the shared start directory for a non-git
+// project). See RawFileRequest for confinement, UTF-8, the 256 KiB content
+// limit and atomic output. Map RawFileResult.Failure to Rejected INVALID
+// and name the failed rule. Offline devices fail at once with Rejected
+// DEVICE_UNAVAILABLE and are never queued. Plain text operations need no device.
+message IssueRequest {
+  // Required, as in SessionRequest.
+  string session_id = 1;
+  // Required, nonzero.
+  uint64 epoch = 2;
+  oneof op {
+    Create create = 10;
+    Update update = 11;
+    Comment comment = 12;
+    Close close = 13;
+    Reopen reopen = 14;
+    Read read = 15;
+    Comments comments = 16;
+    Updates updates = 17;
+    Brief brief = 18;
+    Search search = 19;
+  }
+
+  // Creates an open issue. Exactly one of body and body_path is required.
+  // Use a present empty body to create an issue with no text. Type and
+  // priority must be recognized, nonzero values. A nonzero parent and all
+  // dependency numbers must exist in the project. Dependencies must be
+  // distinct and nonzero. See Issue for the field and graph limits.
+  message Create {
+    string title = 1;
+    optional string body = 2;
+    Issue.Type type = 3;
+    Issue.Priority priority = 4;
+    uint64 parent_number = 5;
+    repeated uint64 depends_on = 6;
+    optional string body_path = 7;
+  }
+
+  // Changes an open or closed issue. Absent fields leave values as they are.
+  // A present empty body clears it; a present 0 parent_number detaches it.
+  // A present body_path replaces the body and is exclusive with body. An
+  // all-unset patch or a patch with no effective change succeeds as a no-op.
+  // Title, type and priority use the same validation as Create when present.
+  message Update {
+    uint64 number = 1;
+    optional string title = 2;
+    optional string body = 3;
+    optional Issue.Type type = 4;
+    optional Issue.Priority priority = 5;
+    optional uint64 parent_number = 6;
+    // Each list has at most 64 distinct nonzero numbers. The lists must be
+    // disjoint. Adding an existing edge or removing an absent edge is a
+    // no-op. The final set is checked against the dependency cap and cycle
+    // rule. All named parents and dependencies must exist in this project.
+    repeated uint64 add_depends_on = 7;
+    repeated uint64 remove_depends_on = 8;
+    optional string body_path = 9;
+  }
+
+  // Appends to an open or closed issue. Exactly one of body or body_path is
+  // required. The resulting body follows IssueComment's size rules. An
+  // agent's first comment registers it in the same transaction.
+  message Comment {
+    uint64 number = 1;
+    optional string body = 2;
+    optional string body_path = 3;
+  }
+
+  // Checks first for open direct children (CHILDREN_OPEN), then for a
+  // summary heading (SUMMARY_MISSING). Split on LF or CRLF and skip leading
+  // lines containing only ASCII spaces or tabs, including empty lines.
+  // The first remaining line must be exactly "## 总结" or "## Summary".
+  // When the checks pass, an already closed issue is a successful no-op.
+  message Close {
+    uint64 number = 1;
+  }
+
+  // Reopens one issue, with no change to its parent, children or dependencies.
+  // Already open succeeds as a no-op. Close checks only at the time of the
+  // operation; reparenting or reopening a child can leave a closed parent
+  // with an open child.
+  message Reopen {
+    uint64 number = 1;
+  }
+
+  // Reads one issue, its relations, participants and all comment previews
+  // in one snapshot. With to_path, replace the destination with only the
+  // issue body, verbatim. An empty body writes an empty file. The body is
+  // already bounded by the 256 KiB file content limit. Reply with the normal
+  // ReadResult, leaving issue.body empty and setting written.
+  //
+  // For Comments, render labeled comments in reply order
+  // with their full bodies verbatim. Comment labels identify author and id.
+  // The output replaces the destination in full, or fails INVALID if it
+  // exceeds 256 KiB. Written replaces the normal Comments result.
+  message Read {
+    uint64 number = 1;
+    optional string to_path = 2;
+  }
+
+  // Reads 1 to 50 distinct comment ids of the issue in request order, with
+  // full bodies. A well-formed id missing from the issue fails the whole read
+  // as NOT_FOUND. See Read for file output.
+  message Comments {
+    uint64 number = 1;
+    repeated string comment_ids = 2;
+    optional string to_path = 3;
+  }
+
+  // Uses the caller's latest comment in each issue as an exclusive lower
+  // bound, or its registration if it has never commented there. Compare
+  // committed order, including when timestamps are equal. A read does not
+  // advance this bound. With number set, the issue must exist and the caller
+  // must participate (NOT_ALLOWED otherwise). Without it, list all the
+  // caller's issues with changes, in ascending number order.
+  message Updates {
+    optional uint64 number = 1;
+    // Only with number absent. An opaque cursor from an earlier page for this
+    // caller and project, continuing strictly after its last issue number.
+    // Each page uses current data and the caller's current bounds.
+    string page_token = 2;
+  }
+
+  // Reads the calling main session's own open issues (author_session_id).
+  // The result and comment high-water mark come from the same store snapshot.
+  // Count all comments committed after this main session's previous Brief
+  // through this snapshot, including its own. The first Brief counts all
+  // comments. On success advance the main session's mark to the snapshot's
+  // high-water mark, even when the reply omits issues or is lost on the link.
+  message Brief {}
+
+  // One hit per matching issue. Search title, body and comments for a
+  // case-insensitive literal substring (Unicode default case folding before
+  // SQL LIKE; escape %, _ and the escape character). Matches in the title
+  // come first, then updated_at_unix_ms descending and number descending.
+  // The result contains at most 50 hits.
+  message Search {
+    // Valid UTF-8, 1 to 256 bytes. Whitespace is part of the query.
+    string query = 1;
+    // False searches open issues only.
+    bool include_closed = 2;
+  }
+}
+
+// IssueReply ends one IssueRequest, correlated by the worker envelope's
+// request_id. Fenced or Rejected may replace any success. Issue payloads use
+// the link's normal logical-message and fragmentation limits. Use Rejected
+// LIMIT if a successful reply cannot fit even after any specified paging
+// or truncation.
+message IssueReply {
+  oneof result {
+    Ok ok = 1;
+    SessionReply.Fenced fenced = 2;
+    Rejected rejected = 3;
+    Created created = 10;
+    Commented commented = 11;
+    ReadResult read = 12;
+    CommentsResult comments = 13;
+    UpdatesResult updates = 14;
+    BriefResult brief = 15;
+    SearchResult search = 16;
+    Written written = 17;
+  }
+
+  // Update, Close or Reopen succeeded.
+  message Ok {}
+  message Created {
+    uint64 number = 1;
+  }
+  message Commented {
+    string comment_id = 1;
+  }
+  message Rejected {
+    Code code = 1;
+    // At most 12 KiB of UTF-8, shown to the model. Name the failed rule or
+    // resource and tell the model how to proceed when possible.
+    string message = 2;
+    enum Code {
+      CODE_UNSPECIFIED = 0;
+      // Malformed input (including zero where an issue number is required)
+      // or a device file rule failure. No issue changes were made.
+      CODE_INVALID = 1;
+      // An issue, relation target or comment does not exist in scope.
+      CODE_NOT_FOUND = 2;
+      // Retryable store failure. No issue changes or read positions committed.
+      CODE_UNAVAILABLE = 3;
+      // An issue, comment, dependency, child, operation or reply limit was hit.
+      CODE_LIMIT = 4;
+      // Wrong caller role or the caller does not participate in the issue.
+      // For a main session requesting Updates, direct it to Brief.
+      CODE_NOT_ALLOWED = 5;
+      // The default device is offline, disconnected or did not respond in
+      // time. No issue changes were made.
+      CODE_DEVICE_UNAVAILABLE = 6;
+      // List the open direct children by number and say to close them first.
+      CODE_CHILDREN_OPEN = 7;
+      // Say to put a line "## 总结" or "## Summary" first in the body.
+      CODE_SUMMARY_MISSING = 8;
+      // Name the graph and show the offending path of issue numbers, cut
+      // to fit the message limit.
+      CODE_CYCLE = 9;
+      // The calling session or project is being deleted.
+      CODE_DELETING = 10;
+    }
+  }
+
+  message Participant {
+    IssueParticipant participant = 1;
+    Session.State state = 2;
+    // Set with QUEUED.
+    QueueReason queue_reason = 3;
+    bool preparing = 4;
+  }
+
+  message CommentPreview {
+    string comment_id = 1;
+    string author_session_name = 2;
+    // The body verbatim up to 1024 bytes, cut at a UTF-8 boundary when
+    // longer. Append "\n[Truncated. Use issue_comments for the full comment.]"
+    // only when cut. The marker is outside the 1024-byte prefix budget.
+    string text = 3;
+  }
+
+  message ReadResult {
+    Issue issue = 1;
+    IssueReference parent = 2;
+    // Ascending issue number, as in GetIssueResponse.
+    repeated IssueReference children = 3;
+    repeated IssueReference dependencies = 4;
+    // In registration order.
+    repeated Participant participants = 5;
+    // In chronological order (oldest committed first).
+    repeated CommentPreview comments = 6;
+    // Set only when to_path was given. In that case issue.body is empty.
+    Written written = 7;
+  }
+  message CommentsResult {
+    repeated IssueComment comments = 1;
+  }
+
+  message UpdatesResult {
+    // Only changed issues. Whole entries, up to 4 MiB including the
+    // WorkerDownlink envelope or a lower negotiated limit. When more entries
+    // remain, return a cursor. Refuse with LIMIT if the first entry cannot fit.
+    repeated Entry issues = 1;
+    string next_page_token = 2;
+    message Entry {
+      uint64 number = 1;
+      // A field is present if it changed after the lower bound, even if
+      // later restored. Its value is current as of the read. Changes to
+      // relations, type, priority and participation are outside this feed.
+      optional string title = 2;
+      optional string body = 3;
+      optional bool open = 4;
+      // All new comments in chronological order, using Read's previews.
+      repeated CommentPreview comments = 5;
+    }
+  }
+
+  message BriefResult {
+    // Forest in depth-first preorder, with roots and siblings sorted by
+    // ascending number. Return the longest prefix of whole entries fitting
+    // 4 MiB including the WorkerDownlink envelope or a lower negotiated limit.
+    // Omitted issues still count toward the read position. Tell the model how
+    // many were omitted and to use issue_search or issue_read for the rest.
+    repeated Entry issues = 1;
+    uint32 omitted_issues = 2;
+    message Entry {
+      uint64 number = 1;
+      string title = 2;
+      Issue.Type type = 3;
+      Issue.Priority priority = 4;
+      // The direct parent if also in the forest. Otherwise 0 (a root).
+      uint64 parent_number = 5;
+      uint32 children_total = 6;
+      uint32 children_closed = 7;
+      // Only open dependencies, in ascending number order.
+      repeated IssueReference open_dependencies = 8;
+      // In registration order.
+      repeated Participant participants = 9;
+      uint32 new_comment_count = 10;
+      // Absent when the issue has no comments. Otherwise the last committed
+      // comment, with its text cut to at most 256 bytes on a UTF-8 boundary
+      // and no marker.
+      CommentPreview newest_comment = 11;
+    }
+  }
+
+  message SearchResult {
+    repeated Hit hits = 1;
+    message Hit {
+      uint64 number = 1;
+      string title = 2;
+      bool open = 3;
+      // Original text from the title, else body, else earliest matching
+      // comment. Start at the first match and keep up to 256 bytes ending
+      // at a UTF-8 boundary.
+      string snippet = 4;
+    }
+  }
+
+  message Written {
+    // The absolute, lexically cleaned device path the worker requested.
+    string path = 1;
+    uint32 byte_count = 2;
   }
 }

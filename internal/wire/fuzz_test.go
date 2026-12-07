@@ -3,7 +3,6 @@ package wire
 import (
 	"bytes"
 	"encoding/binary"
-	"google.golang.org/protobuf/reflect/protoreflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -11,6 +10,7 @@ import (
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // referenceAssembly deliberately uses independent strings/counters instead of
@@ -136,10 +136,19 @@ func FuzzDecode(f *testing.F) {
 		wrap(DaemonUplink, "call_status", &circusv1.CallStatus{CallId: strings.Repeat("s", (64<<10)+1)}),
 		wrap(DaemonUplink, "call_status", &circusv1.CallStatus{CallId: strings.Repeat("s", (64<<10)+1), Result: &circusv1.DeviceResult{}}),
 		wrap(DaemonUplink, "call_status", &circusv1.CallStatus{CallId: "c", Result: &circusv1.DeviceResult{Output: &circusv1.ToolOutput{Content: []*circusv1.ContentBlock{{Block: &circusv1.ContentBlock_Text{Text: strings.Repeat("o", 80<<10)}}}}}}),
+		wrap(DaemonUplink, "raw_file_result", &circusv1.RawFileResult{
+			RequestId: "read",
+			Outcome:   &circusv1.RawFileResult_Content{Content: bytes.Repeat([]byte("r"), 80<<10)},
+		}),
 	} {
 		data, _ := proto.Marshal(m)
 		f.Add(uint8(DaemonUplink), uint16(65535), data)
 	}
+	rawWrite, _ := proto.Marshal(wrap(DaemonDownlink, "raw_file", &circusv1.RawFileRequest{
+		RequestId: "write", AllowedRoot: "/repo", Path: "/repo/file", MaxBytes: 80 << 10,
+		Op: &circusv1.RawFileRequest_Write_{Write: &circusv1.RawFileRequest_Write{Content: bytes.Repeat([]byte("w"), 80<<10)}},
+	}))
+	f.Add(uint8(DaemonDownlink), uint16(65535), rawWrite)
 	f.Add(uint8(1), uint16(256), []byte{0xff})
 	f.Fuzz(func(t *testing.T, kind uint8, limit uint16, data []byte) {
 		if len(data) > 256<<10 {
@@ -258,7 +267,7 @@ func (r *referenceDecode) walk(d protoreflect.MessageDescriptor, data []byte, de
 				payloadName = string(field.Name())
 				cap := 64 << 10
 				switch string(field.Name()) {
-				case "dispatch_call", "submit_call", "result", "call_status", "call_ack", "call_update":
+				case "dispatch_call", "submit_call", "result", "call_status", "call_ack", "call_update", "raw_file", "raw_file_result":
 					cap = r.messageBytes
 				case "job_snapshot":
 					cap = 8 << 20

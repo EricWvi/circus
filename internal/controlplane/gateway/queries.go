@@ -45,6 +45,10 @@ func (p *peer) closeQueries() {
 		query.done <- queryReply{err: ErrQueryLinkClosed}
 	}
 	clear(p.queries)
+	for _, file := range p.rawFiles {
+		close(file.result)
+	}
+	clear(p.rawFiles)
 }
 
 func (h *handler) UpdateMachine(ctx context.Context, deviceID string, u *circusv1.UpdateMachine) error {

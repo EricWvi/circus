@@ -1,4 +1,5 @@
-// References in a body and their preview. A body may hold tens of
+// References in a body and their preview (decisions here, issues in
+// `issues/issue-ref.tsx`, previewed by the same layer). A body may hold tens of
 // thousands of references, so each is a plain anchor resolved in O(1)
 // (`use-ref-resolver.ts`), and one layer around the whole body handles
 // clicks, hover and focus for all of them by delegation.
@@ -20,6 +21,7 @@ import { useTranslation } from "react-i18next"
 import { useNavigate } from "react-router"
 
 import { useDecision } from "@/api/hooks"
+import { IssuePreview } from "@/components/issues/issue-preview"
 import { Skeleton } from "@/components/ui/skeleton"
 import { lastInputWasTouch } from "@/lib/input-modality"
 import { bodyPreview } from "@/lib/ledger-preview"
@@ -65,32 +67,43 @@ const PENDING = { kind: "pending" } as const
 
 interface Target {
   anchor: HTMLAnchorElement
+  kind: "decision" | "issue"
   projectId: string
   number: number
   label: string
 }
 
 const DECISION_HREF = /^\/p\/([^/]+)\/ledger\/D([0-9]+)$/
+const ISSUE_HREF = /^\/p\/([^/]+)\/issues\/([0-9]+)$/
 
 const refAnchor = (el: EventTarget | null): HTMLAnchorElement | null =>
   el instanceof Element ? el.closest<HTMLAnchorElement>(`a.${REF_CLASS}`) : null
 
 /** What the preview needs, read back from the anchor. */
 function targetOf(anchor: HTMLAnchorElement): Target | null {
-  const match = DECISION_HREF.exec(anchor.getAttribute("href") ?? "")
+  const href = anchor.getAttribute("href") ?? ""
+  const decision = DECISION_HREF.exec(href)
+  const issue = decision ? null : ISSUE_HREF.exec(href)
+  const match = decision ?? issue
   if (!match) return null
-  return { anchor, projectId: decodeURIComponent(match[1]), number: Number(match[2]), label: anchor.textContent ?? "" }
+  return {
+    anchor,
+    kind: decision ? "decision" : "issue",
+    projectId: decodeURIComponent(match[1]),
+    number: Number(match[2]),
+    label: anchor.textContent ?? "",
+  }
 }
 
 /**
- * Wraps a body: a click on a reference navigates within the app, and
- * hovering or focusing one shows its preview after a moment. On touch
- * screens a tap only follows the link.
+ * Wraps a body: a click on a reference (to a decision or an issue)
+ * navigates within the app, and hovering or focusing one shows its preview
+ * after a moment. On touch screens a tap only follows the link.
  *
  * The preview is visual only: it isn't announced to screen readers, which
  * get the reference's text and can follow the link.
  */
-export function RefPreviewLayer({ children }: { children: ReactNode }) {
+export function RefPreviewLayer({ children, className }: { children: ReactNode; className?: string }) {
   const navigate = useNavigate()
   const [target, setTarget] = useState<Target | null>(null)
   const timer = useRef<number | undefined>(undefined)
@@ -169,7 +182,14 @@ export function RefPreviewLayer({ children }: { children: ReactNode }) {
     if (refAnchor(event.target)) close()
   }
   return (
-    <div onClick={onClick} onPointerOver={onPointerOver} onPointerOut={onPointerOut} onFocus={onFocus} onBlur={onBlur}>
+    <div
+      className={className}
+      onClick={onClick}
+      onPointerOver={onPointerOver}
+      onPointerOut={onPointerOut}
+      onFocus={onFocus}
+      onBlur={onBlur}
+    >
       {children}
       {target &&
         createPortal(
@@ -218,13 +238,17 @@ function PreviewCard({
   return (
     <div
       ref={card}
-      data-slot="decision-preview"
+      data-slot={target.kind === "decision" ? "decision-preview" : "issue-preview"}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
       style={{ top: place?.top ?? 0, left: place?.left ?? 0, visibility: place ? "visible" : "hidden" }}
       className="fixed z-50 w-80 max-w-[calc(100vw-2rem)] rounded-lg bg-popover p-3 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 animate-in fade-in-0 duration-100"
     >
-      <DecisionPreview projectId={target.projectId} number={target.number} label={target.label} />
+      {target.kind === "decision" ? (
+        <DecisionPreview projectId={target.projectId} number={target.number} label={target.label} />
+      ) : (
+        <IssuePreview projectId={target.projectId} number={target.number} />
+      )}
     </div>
   )
 }

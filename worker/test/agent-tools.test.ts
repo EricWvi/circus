@@ -62,18 +62,20 @@ test("agent_create sends the chosen provider, model, effort and base, and descri
     created({ path: "/project/.circus/worktrees/swift-otter", branch: "agent/swift-otter" }, "installed\n"),
     created({ path: "/project", sharedDirectory: true }),
     created({ preparing: true }));
-  expect((await call("agent_create", { ...createArgs, effort: "high", base: "main~2" })).content).toEqual(content(
+  expect((await call("agent_create", { ...createArgs, effort: "high", base: "main~2", issue: 12 })).content).toEqual(content(
     "Agent swift-otter (child-id) created in worktree /project/.circus/worktrees/swift-otter on branch agent/swift-otter.\nSetup output tail:\ninstalled\n",
   ));
-  expect((await call("agent_create", createArgs)).content).toEqual(content("Agent swift-otter (child-id) created in shared directory /project."));
+  expect((await call("agent_create", { ...createArgs, issue: "#12" })).content)
+    .toEqual(content("Agent swift-otter (child-id) created in shared directory /project."));
   expect((await call("agent_create", createArgs)).content).toEqual(content(
     "Agent swift-otter (child-id) is still preparing. It starts its task when ready. " +
     "If preparation fails, you get an agent_stopped note (setup_failed).",
   ));
+  const prompt = "You are a participant of issue #12. Use issue_read and issue_updates to follow it.\n\n" + createArgs.prompt;
   expect(requests).toMatchObject([
-    { case: "create", value: { ...target, prompt: createArgs.prompt, providerId: "prov-1", model: "opus", effort: "high", base: "main~2" } },
-    { case: "create", value: { effort: "", base: "" } },
-    { case: "create" },
+    { case: "create", value: { ...target, prompt, providerId: "prov-1", model: "opus", effort: "high", base: "main~2", issueNumber: 12n } },
+    { case: "create", value: { prompt, effort: "", base: "", issueNumber: 12n } },
+    { case: "create", value: { prompt: createArgs.prompt, effort: "", base: "", issueNumber: 0n } },
   ]);
   for (const op of requests) {
     if (op.case !== "create") throw new Error("expected Create");
@@ -85,6 +87,17 @@ test("agent_create sends the chosen provider, model, effort and base, and descri
       reader.skip(type, field);
     }
   }
+});
+
+test("agent_create validates the issue number and the prompt including its issue introduction", async (t) => {
+  const { call, requests } = await fake(t);
+  expect(await call("agent_create", { ...createArgs, issue: "#0" })).toMatchObject({
+    isError: true, content: content(expect.stringContaining("positive issue number")),
+  });
+  expect(await call("agent_create", { ...createArgs, issue: "#12", prompt: "x".repeat(256 << 10) })).toMatchObject({
+    isError: true, content: content(expect.stringContaining("with the issue introduction")),
+  });
+  expect(requests).toEqual([]);
 });
 
 test("send, stop and shutdown map to their distinct operations", async (t) => {
