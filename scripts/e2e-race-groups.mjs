@@ -46,6 +46,7 @@ export const groups = {
   "part-2": [
     "TestClaudeAskModes",
     "TestClaudeInterruptAndDelete",
+    "TestClaudeMainSessionSendsPeerMessage",
     "TestClaudeRemoteBackgroundJob",
     "TestClaudeRemotePromptContext",
     "TestClaudeWorkerKilled",
@@ -73,6 +74,8 @@ export const groups = {
     "TestClaudeRemoteIssueFiles",
     "TestClaudeRemoteRecovery",
     "TestFakeWorkerContextReplay",
+    "TestFakeWorkerIssueOwnersWithDaemon",
+    "TestFakeWorkerMainSessionsWithDaemon",
     "TestFakeWorkerSessions",
     "TestLibrary",
     "TestListDirectoryOnDaemon",

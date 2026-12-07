@@ -191,3 +191,56 @@ func TestIssueWebFiltersSnapshotsAndPaging(t *testing.T) {
 	_, err = api.ListIssueComments(ctx, connect.NewRequest(after))
 	wantField(t, err, connect.CodeInvalidArgument, "page_token")
 }
+
+func TestIssueWebOwnersAndTimeline(t *testing.T) {
+	h, client := newHarness(t)
+	ctx, now := t.Context(), h.clock.Load()
+	h.device(t, "d1", "box", "linux")
+	p := client.mustCreate(t, "Project", loc("box", "/work"))
+	main := client.mustSession(t, p.ProjectId)
+	peer := client.mustSession(t, p.ProjectId)
+	actor := store.Session{ID: main.SessionId, Name: main.Name}
+	n, err := h.st.CreateIssue(ctx, store.Issue{ProjectID: p.ProjectId, Title: "Issue", Type: 1, Priority: 1,
+		AuthorID: actor.ID, AuthorName: actor.Name, CreatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := h.st.AddIssueComment(ctx, p.ProjectId, n, actor, "actual comment", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = h.st.ChangeIssueOwner(ctx, p.ProjectId, n, actor, store.Session{ID: peer.SessionId, Name: peer.Name}, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := circusv1connect.NewIssueServiceClient(client.http, h.server.URL)
+	list, err := api.ListIssues(ctx, connect.NewRequest(&pb.ListIssuesRequest{ProjectId: p.ProjectId}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := api.GetIssue(ctx, connect.NewRequest(&pb.GetIssueRequest{ProjectId: p.ProjectId, Number: n}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, issue := range []*pb.Issue{list.Msg.Issues[0], got.Msg.Issue} {
+		if issue.OwnerSessionId != peer.SessionId || issue.OwnerSessionName != peer.Name || issue.AuthorSessionId != actor.ID {
+			t.Fatalf("issue owner = %v", issue)
+		}
+	}
+	req := &pb.ListIssueCommentsRequest{ProjectId: p.ProjectId, Number: n, PageSize: 1}
+	first, err := api.ListIssueComments(ctx, connect.NewRequest(req))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.PageToken = first.Msg.NextPageToken
+	second, err := api.ListIssueComments(ctx, connect.NewRequest(req))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, change := first.Msg.Comments[0], second.Msg.Comments[0]
+	if req.PageToken == "" || second.Msg.NextPageToken != "" || c.Kind != pb.IssueComment_KIND_COMMENT || c.Id != id || c.OwnerChange != nil ||
+		change.Kind != pb.IssueComment_KIND_OWNER_CHANGE || change.Body != "" || change.AuthorSessionId != actor.ID ||
+		change.OwnerChange.GetPreviousOwnerSessionName() != actor.Name || change.OwnerChange.GetNewOwnerSessionId() != peer.SessionId {
+		t.Fatalf("timeline pages = %v / %v", first.Msg, second.Msg)
+	}
+}

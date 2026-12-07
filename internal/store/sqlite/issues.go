@@ -108,10 +108,10 @@ func (o *ops) CreateIssue(ctx context.Context, i store.Issue) (uint64, error) {
 		}
 		fold := cases.Fold()
 		if _, err := tx.exec(ctx, `INSERT INTO issues (project_id, number, title, body, folded_title, folded_body, type,
-			priority, parent, author_id, author_name, created_at, updated_at, title_change, body_change, state_change)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, i.ProjectID, number, i.Title, i.Body,
+			priority, parent, author_id, author_name, created_at, updated_at, title_change, body_change, state_change, owner_id, owner_name)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, i.ProjectID, number, i.Title, i.Body,
 			fold.String(i.Title), fold.String(i.Body), i.Type, i.Priority, nint(int64(i.Parent)), i.AuthorID, i.AuthorName,
-			i.CreatedAt, i.CreatedAt, seq, seq, seq); err != nil {
+			i.CreatedAt, i.CreatedAt, seq, seq, seq, i.AuthorID, i.AuthorName); err != nil {
 			return err
 		}
 		for _, dep := range i.Dependencies {
@@ -474,7 +474,7 @@ func (o *ops) AddIssueComment(ctx context.Context, project string, number uint64
 		if err := tx.issueExists(ctx, project, number); err != nil {
 			return err
 		}
-		n, err := tx.count(ctx, `SELECT count(*) FROM issue_comments WHERE project_id = ? AND number = ?`, project, number)
+		n, err := tx.count(ctx, `SELECT count(*) FROM issue_comments WHERE project_id = ? AND number = ? AND kind = 1`, project, number)
 		if err != nil {
 			return err
 		}
@@ -485,21 +485,12 @@ func (o *ops) AddIssueComment(ctx context.Context, project string, number uint64
 		if err != nil {
 			return err
 		}
-		folded := cases.Fold().String(body)
-		for {
-			var random [5]byte
-			if _, err := rand.Read(random[:]); err != nil {
-				return err
-			}
-			id = issueCommentEncoding.EncodeToString(random[:])
-			n, err := tx.exec(ctx, `INSERT INTO issue_comments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-				ON CONFLICT (project_id, number, id) DO NOTHING`, project, number, seq, id, author.ID, author.Name, body, folded, now)
-			if err != nil {
-				return err
-			}
-			if n != 0 {
-				break
-			}
+		id, err = tx.insertIssueTimeline(ctx, project, store.IssueComment{
+			Number: number, Sequence: seq, AuthorID: author.ID, AuthorName: author.Name,
+			Body: body, CreatedAt: now, Kind: store.IssueCommentUser,
+		})
+		if err != nil {
+			return err
 		}
 		if author.ParentSessionID != "" {
 			if err := tx.registerIssueParticipant(ctx, project, number, author.ID, now, seq); err != nil {
@@ -513,4 +504,28 @@ func (o *ops) AddIssueComment(ctx context.Context, project string, number uint64
 		return "", err
 	}
 	return id, nil
+}
+
+func (o *ops) insertIssueTimeline(ctx context.Context, project string, c store.IssueComment) (string, error) {
+	folded := cases.Fold().String(c.Body)
+	for {
+		var random [5]byte
+		if _, err := rand.Read(random[:]); err != nil {
+			return "", err
+		}
+		id := issueCommentEncoding.EncodeToString(random[:])
+		n, err := o.exec(ctx, `INSERT INTO issue_comments
+			(project_id, number, sequence, id, author_id, author_name, body, folded_body, created_at,
+			 kind, previous_owner_id, previous_owner_name, new_owner_id, new_owner_name)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (project_id, number, id) DO NOTHING`,
+			project, c.Number, c.Sequence, id, c.AuthorID, c.AuthorName, c.Body, folded, c.CreatedAt, c.Kind,
+			c.OwnerChange.PreviousID, c.OwnerChange.PreviousName, c.OwnerChange.NewID, c.OwnerChange.NewName)
+		if err != nil {
+			return "", err
+		}
+		if n != 0 {
+			return id, nil
+		}
+	}
 }

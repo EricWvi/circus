@@ -956,6 +956,26 @@ export const agentStoppedNote = (name: string, status: string, text: string) => 
   circus_note: "agent_stopped",
 })
 
+/**
+ * The note a main session gets when another main session of its project
+ * sent it a message, as the control plane writes it (worker_link.proto,
+ * peer_message).
+ */
+export const peerMessageNote = (name: string, user: string, text: string) => ({
+  ...envelope("user", nanoid()),
+  message: {
+    role: "user",
+    content: [
+      textBlock(
+        `<peer-notification>\n<name>${name}</name>\n<user>${user.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</user>\n` +
+          `This is from another main session talking with its own user, not yours.\n<message>${text}</message>\n</peer-notification>`,
+      ),
+    ],
+  },
+  isSynthetic: true,
+  circus_note: "peer_message",
+})
+
 const newBgTask = (script: MockBgScript, toolUseId: string): MockBgTask => ({
   taskId: `b${nanoid(8).toLowerCase().replace(/[^a-z0-9]/g, "x")}`,
   toolUseId,

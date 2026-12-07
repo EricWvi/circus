@@ -8,6 +8,7 @@ import { useIssueList, type IssueFilter } from "@/api/issue-hooks"
 import type { Issue, IssuePriority, IssueStateFilter, IssueType, Project } from "@/api/types"
 import { IssueView, type IssueListState } from "@/components/issues/issue-view"
 import { ChildrenProgress, IssuePriorityBadge, IssueStateIcon, IssueTypeBadge } from "@/components/issues/issue-labels"
+import { IssueOwner } from "@/components/issues/issue-owner"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
@@ -263,43 +264,50 @@ function Filters({ filter, onChange }: { filter: IssueFilter; onChange: (filter:
   )
 }
 
-/** One issue: open or closed, title and number, then its marks and when it was updated. */
+/**
+ * One issue: open or closed, title and number, then its marks, its owner
+ * and when it was updated. The title's link covers the row; the owner's
+ * link sits above it.
+ */
 function IssueRow({ issue, showClosed, listSearch }: { issue: Issue; showClosed: boolean; listSearch: string }) {
   const { t } = useTranslation()
   const open = issue.closedAtUnixMs === 0
   return (
-    <li data-issue={issue.number}>
-      <Link
-        to={issuePath(issue.projectId, issue.number)}
-        // Back from the issue, the list keeps its filters.
-        state={{ issueListSearch: listSearch } satisfies IssueListState}
-        className="flex min-w-0 items-start gap-3 px-3 py-2.5 outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
-      >
-        <IssueStateIcon open={open} className="mt-0.5" />
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
+    <li data-issue={issue.number} className="relative flex min-w-0 items-start gap-3 px-3 py-2.5 hover:bg-foreground/5">
+      <IssueStateIcon open={open} className="mt-0.5" />
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
+          <Link
+            to={issuePath(issue.projectId, issue.number)}
+            // Back from the issue, the list keeps its filters.
+            state={{ issueListSearch: listSearch } satisfies IssueListState}
+            className="outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50 focus-visible:after:ring-inset"
+            data-issue-link
+          >
             {issue.title}{" "}
             <span className="font-mono text-xs font-normal whitespace-nowrap text-muted-foreground">#{issue.number}</span>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <IssueTypeBadge type={issue.type} />
-            <IssuePriorityBadge priority={issue.priority} />
-            <ChildrenProgress closed={issue.childrenClosed} total={issue.childrenTotal} />
-            {!open && showClosed && (
-              <span className="text-xs text-violet-700 dark:text-violet-300" data-closed-mark>
-                {t("issues.state.closed")}
-              </span>
-            )}
-            <time
-              dateTime={new Date(issue.updatedAtUnixMs).toISOString()}
-              title={formatDateTime(issue.updatedAtUnixMs)}
-              className="text-xs text-muted-foreground"
-            >
-              {t("issues.updated", { ago: formatTimeAgo(issue.updatedAtUnixMs) })}
-            </time>
-          </span>
+          </Link>
         </span>
-      </Link>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <IssueTypeBadge type={issue.type} />
+          <IssuePriorityBadge priority={issue.priority} />
+          <ChildrenProgress closed={issue.childrenClosed} total={issue.childrenTotal} />
+          {!open && showClosed && (
+            <span className="text-xs text-violet-700 dark:text-violet-300" data-closed-mark>
+              {t("issues.state.closed")}
+            </span>
+          )}
+          <IssueOwner issue={issue} linkClassName="relative z-10" />
+          <time
+            dateTime={new Date(issue.updatedAtUnixMs).toISOString()}
+            title={formatDateTime(issue.updatedAtUnixMs)}
+            // Above the row's link, so its full date shows on hover.
+            className="relative z-10 text-xs text-muted-foreground"
+          >
+            {t("issues.updated", { ago: formatTimeAgo(issue.updatedAtUnixMs) })}
+          </time>
+        </span>
+      </span>
     </li>
   )
 }

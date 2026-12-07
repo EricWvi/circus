@@ -1,33 +1,43 @@
 // Agent sessions: sessions a main session creates and talks to through its
 // circus MCP tools (agent_create, agent_send, …). The user watches an agent
 // and can stop its turn; only its main session sends it messages. Every turn
-// an agent ends reaches its main session as an agent_stopped note.
+// an agent ends reaches its main session as an agent_stopped note. The same
+// tools let a main session see the project's other main sessions (team),
+// send one a message (session_send) and read a session's turns
+// (session_read).
 
 import type { SessionSummary } from "@/api/types"
 
-/** The circus MCP tools a main session runs agents with, by their short names. */
+/**
+ * The circus MCP tools a main session runs agents and talks to other main
+ * sessions with, by their short names.
+ */
 export type AgentTool =
   | "agent_create"
   | "agent_send"
   | "agent_stop"
   | "agent_shutdown"
-  | "agent_read"
   | "agent_list"
   | "usage"
+  | "session_read"
+  | "session_send"
+  | "team"
 
 const AGENT_TOOLS: ReadonlySet<string> = new Set<AgentTool>([
   "agent_create",
   "agent_send",
   "agent_stop",
   "agent_shutdown",
-  "agent_read",
   "agent_list",
   "usage",
+  "session_read",
+  "session_send",
+  "team",
 ])
 
 const MCP_PREFIX = "mcp__circus__"
 
-/** The agent tool a tool name is (`mcp__circus__agent_create`, say); null for any other tool. */
+/** The agent or session tool a tool name is (`mcp__circus__agent_create`, say); null for any other tool. */
 export function agentToolOf(tool: string): AgentTool | null {
   if (!tool.startsWith(MCP_PREFIX)) return null
   const name = tool.slice(MCP_PREFIX.length)

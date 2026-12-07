@@ -655,6 +655,7 @@ message TranscriptEntry {
 // yet persisted, as usual. A new epoch first returns inputs taken by
 // any earlier epoch to pending, except those whose uuid is already in the
 // transcript, which are marked persisted.
+// See KIND_NOTE's peer_message rules for note selection and peer turn counting.
 message TakeInputs {}
 
 // ReportTurn is idempotent by (epoch, local_seq, phase); repeats retain the
@@ -1173,7 +1174,7 @@ message SessionReply {
   // The worker adds a short section to the system prompt:
   //   - a main session (parent_session_name empty): its name and the
   //     user's, and how to run agents with the circus MCP tools
-  //     (agent_create, agent_send, agent_stop, agent_shutdown, agent_read,
+  //     (agent_create, agent_send, agent_stop, agent_shutdown, session_read,
   //     agent_list, usage): an agent is a background worker it names, that cannot talk
   //     to the user; each agent's turn ending comes back as an agent_stopped
   //     note; agents get their own git worktree under
@@ -1183,15 +1184,19 @@ message SessionReply {
   //     worktree is its own job, after agent_shutdown; agent_send reaches a
   //     running agent too: plainly for an adjustment the agent takes in its
   //     current turn, with interrupt to stop it and change direction (after
-  //     learning from the user that the task was misunderstood, say);
+  //     learning from the user that the task was misunderstood, say).
+  //     Other main sessions in the project each talk with their own user.
+  //     Call team before assigning work in a shared directory. Use
+  //     session_send to coordinate, ask your own user about their intent,
+  //     and reply only when needed. Fetch team on demand;
   //   - an agent: its name, its main session's name and the user's; its
   //     working directory and branch (or that it shares the directory with
   //     its main session and other agents); that it cannot ask the user
   //     anything, that every message comes from its main session, and that
   //     ending its turn hands its final reply to its main session, so it
   //     ends the turn to report, to ask, or when it is stuck.
-  // Only a main session gets the agent tools. An agent runs with
-  // permission mode bypassPermissions (SessionConfig.permission_mode,
+  // Only a main session gets these tools. An agent runs with permission
+  // mode bypassPermissions (SessionConfig.permission_mode,
   // set at creation) and without AskUserQuestion.
   message Identity {
     // Session.name.
@@ -1218,13 +1223,13 @@ message SessionReply {
       // At most 128 bytes.
       string input_id = 1;
       Kind kind = 2;
-      // At most 256 KiB.
+      // At most 256 KiB (257 KiB for peer_message).
       string text = 3;
       InputPriority priority = 4;
       // KIND_NOTE only: the note's category, published as the view
       // event's circus_note (for example "ledger_problems",
-      // "ledger_merged", "ledger_discarded", "agent_stopped"); at most 64
-      // bytes.
+      // "ledger_merged", "ledger_discarded", "agent_stopped", "peer_message");
+      // at most 64 bytes.
       string note = 5;
       // KIND_USER only: the model and effort the message was sent with
       // (SendMessageRequest.model/effort, already validated); each is set
@@ -1272,9 +1277,42 @@ message SessionReply {
         // setup_failed. RESULT is the turn's final reply (the SDK result's
         // text; the error for error; for setup_failed the error and the
         // setup script's output tail), cut to 8 KiB at a UTF-8 boundary and
-        // then ending with "[truncated: N more bytes; agent_read shows the
+        // then ending with "[truncated: N more bytes; session_read shows the
         // whole turn]". Characters "<" and "&" in RESULT are kept as they
         // are.
+        //
+        // peer_message: another main session sent a message with
+        // AgentRequest.SendPeer. Text, at most 257 KiB:
+        //   <peer-notification>
+        //   <name>NAME</name>
+        //   <user>USER</user>
+        //   This is from another main session talking with its own user, not yours.
+        //   <message>MESSAGE</message>
+        //   </peer-notification>
+        // NAME and USER are the sender's Session.name and current
+        // User.display_name at acceptance. Escape &, < and > in USER as
+        // &amp;, &lt; and &gt;. MESSAGE is the caller's text verbatim.
+        // The wrapper is for the model. Web uses circus_note for a localized
+        // note card. The normal view payload limit still applies.
+        //
+        // As a NORMAL input it waits behind earlier queued inputs, can
+        // start a turn at idle and can join a running turn at its next
+        // input boundary. In TakeInputs the control plane holds these notes
+        // while the target is archived or its peer turn count is at least 3.
+        // Include held notes in enqueue order in the next batch with a
+        // KIND_USER input, leaving room for that input and keeping any
+        // overflow in order. Unarchiving alone allows delivery only below
+        // the limit. The hold is derived from current state.
+        //
+        // The count is a durable per-session store field, initially zero
+        // and absent from Session and SessionCache. In the TakeInputs
+        // transaction, consider the batch of newly taken inputs. If it
+        // contains KIND_USER, reset the count to zero. Otherwise, if the
+        // session is not RUNNING and the batch contains a peer_message,
+        // increment the count by one. Other batches leave it unchanged.
+        // This bound is best effort: a turn starting concurrently from
+        // another input may let one extra peer turn through.
+        // SendPeer refuses to write to read-only or deleting sessions.
         KIND_NOTE = 3;
         // The user's answers to an AskUserQuestion (a QUESTION approval
         // answered with ResolveApproval). Pushed as an ordinary user
@@ -1535,15 +1573,18 @@ message LibraryReply {
   }
 }
 
-// AgentRequest is one operation of a main session's agent tools, on
-// a session this worker holds: data with ordering key agent/<session_id>,
-// fenced like a LibraryRequest (a mismatch is Fenced). Only a main
-// session may send it (Rejected NOT_ALLOWED for an agent). Agents are named
-// within the main session's project. Read may name any agent in that project.
-// Send, Stop and Shutdown can name only the caller's own agents. A name
-// outside the operation's scope, or one with no agent, is Rejected NOT_FOUND.
-// Every operation but Create is answered at once. The worker keeps at most 4
-// in flight per connection (Rejected LIMIT past that).
+// AgentRequest is one agent or session tool operation on a main session this
+// worker holds. Data with ordering key agent/<session_id>, fenced like
+// LibraryRequest (a mismatch is Fenced). An agent caller is Rejected
+// NOT_ALLOWED. Resolve names in the caller's project. Read may name any
+// agent, the caller, or another main session whose CLI is not alive (Session).
+// Send, Stop and Shutdown can name only the caller's own agents. Other main
+// sessions' agents and unknown or out-of-scope names are Rejected NOT_FOUND.
+// Check the caller's fence in the same snapshot or transaction as the
+// operation's authorization checks and effects.
+// Every operation but Create is answered without waiting for a target turn.
+// The worker keeps at most 4 operations in flight per connection within the
+// shared WorkerUplink cap (Rejected LIMIT past that).
 //
 // A user interrupt of the main session's turn Unwatches an open Create; it
 // never cancels the creation. Once Create can no longer answer (Unwatched,
@@ -1567,6 +1608,8 @@ message AgentRequest {
     Read read = 14;
     Usage usage = 15;
     List list = 16;
+    Team team = 17;
+    SendPeer send_peer = 18;
   }
   // Creates the agent and gives it its first message. In one transaction
   // the control plane checks the name (format, not taken in the project:
@@ -1640,14 +1683,16 @@ message AgentRequest {
   message Shutdown {
     string name = 1;
   }
-  // Reads one turn of the agent's history as text, from its durable view
-  // events, shut down and archived agents included: the messages it got, its
-  // assistant text, each tool call as one line (tool name and input, cut to 256
-  // bytes), each tool result cut to 1 KiB, and the turn's end. Pages of at
-  // most 32 KiB.
+  // session_read reads one turn of a session's durable view as text: the
+  // messages it got, its assistant text, each tool call as one line (tool
+  // name and input, cut to 256 bytes), each tool result cut to 1 KiB, and
+  // the turn's end. Pages of at most 32 KiB. Check visibility and CLI alive
+  // from the store snapshot for every page. For a live peer, reply
+  // SESSION_ALIVE, name the session and say to ask it with session_send.
   message Read {
-    // Agent's name in the caller's project, including agents of other main
-    // sessions.
+    // Any agent of the project in any state (including shut down), the
+    // caller itself, or another main session as above. Deleted or deleting
+    // targets are NOT_FOUND.
     string name = 1;
     // 1-based turn number; 0 for the last turn.
     uint64 turn = 2;
@@ -1660,6 +1705,31 @@ message AgentRequest {
   // The main session's agents, shut down ones included, newest first: for
   // a main session that lost track of them (after a compaction, say).
   message List {}
+
+  // team reads the project's main sessions and their busy agents in one
+  // snapshot, including each main session's CLI alive value (Session).
+  message Team {
+    // False omits archived sessions except the caller. Deleting and
+    // deleted sessions are absent in either case.
+    bool include_archived = 1;
+  }
+
+  // session_send enqueues one NORMAL KIND_NOTE with category peer_message.
+  // Check the caller's fence, target eligibility and input limit in the
+  // enqueue transaction. Rejections write nothing. An archived target is
+  // ARCHIVED, a deleting target DELETING, and a READ_ONLY target SHUT_DOWN
+  // (check deletion, archive, then read-only). Never unarchive the target.
+  // A target may hold at most 31 unpersisted peer notes, counting pending and
+  // taken. At capacity reply LIMIT. Peer notes use their own quota so a
+  // backlog leaves room for ordinary inputs under SendMessageRequest.
+  message SendPeer {
+    // Another main session's name in this project (Session.name).
+    // An agent, the caller itself or an unknown name is NOT_FOUND. A
+    // malformed name is INVALID.
+    string name = 1;
+    // Valid UTF-8, 1 byte to 256 KiB. INVALID if empty or too long.
+    string text = 2;
+  }
 }
 
 message AgentReply {
@@ -1671,6 +1741,8 @@ message AgentReply {
     Transcript transcript = 11;
     Providers providers = 12;
     Agents agents = 13;
+    Team team = 14;
+    PeerSent peer_sent = 15;
   }
   message Ok {}
   message Rejected {
@@ -1685,7 +1757,8 @@ message AgentReply {
       CODE_NOT_FOUND = 2;
       // Retryable: the store failed; nothing was written.
       CODE_UNAVAILABLE = 3;
-      // Too many busy agents, or too many operations in flight.
+      // Too many busy agents, pending peer messages or operations in flight,
+      // or a reply that cannot fit within its required limits.
       CODE_LIMIT = 4;
       // The session is an agent.
       CODE_NOT_ALLOWED = 5;
@@ -1693,10 +1766,15 @@ message AgentReply {
       CODE_PROVIDER_UNAVAILABLE = 7;
       CODE_DEVICE_UNAVAILABLE = 8;
       CODE_PREPARATION_FAILED = 9;
-      // The agent is READ_ONLY: shut down, or its transcript is full.
+      // The target is READ_ONLY: shut down, or its transcript is full.
       CODE_SHUT_DOWN = 10;
-      // The main session is being deleted or is read-only.
+      // The caller is being deleted or is read-only, or the peer target is
+      // being deleted.
       CODE_DELETING = 11;
+      // The peer target is archived. Name it and say no message was sent.
+      CODE_ARCHIVED = 12;
+      // Read of another main session whose CLI is alive (Session).
+      CODE_SESSION_ALIVE = 13;
     }
   }
   message Created {
@@ -1708,7 +1786,7 @@ message AgentReply {
     string setup_output = 3;
   }
   message Transcript {
-    // The turn returned and how many the agent has.
+    // The turn returned and how many the session has.
     uint64 turn = 1;
     uint64 turns = 2;
     string text = 3;
@@ -1732,6 +1810,79 @@ message AgentReply {
       TurnOutcome last_turn_outcome = 10;
       int64 created_at_unix_ms = 11;
       int64 last_activity_at_unix_ms = 12;
+    }
+  }
+  message Team {
+    // Caller first, then by Session.last_activity_at_unix_ms descending,
+    // breaking ties by name ascending. Return the longest prefix of whole
+    // entries up to 100 and 512 KiB including the WorkerDownlink envelope
+    // (or the lower negotiated limit), within the link's decode limits.
+    // If the caller entry cannot fit, return LIMIT.
+    repeated Entry sessions = 1;
+    // Count of matching main sessions omitted due to reply limits. Report
+    // the count to the model. There is no next page.
+    uint32 omitted_sessions = 2;
+    message Entry {
+      string session_id = 1;
+      string name = 2;
+      // The current User.display_name of this session's user.
+      string user_display_name = 3;
+      Session.State state = 4;
+      // With QUEUED, as for Session.queue_reason.
+      QueueReason queue_reason = 5;
+      bool archived = 6;
+      bool cli_alive = 7;
+      // SessionConfig.cwds' start directory for default_device.
+      string start_directory = 8;
+      int64 last_activity_at_unix_ms = 9;
+      // True for the first entry. Identify it as the caller in tool output.
+      bool is_caller = 10;
+      // RUNNING, QUEUED or preparing agents, up to 8, by name ascending.
+      repeated BusyAgent busy_agents = 11;
+    }
+    message BusyAgent {
+      string name = 1;
+      Session.State state = 2;
+      // With QUEUED.
+      QueueReason queue_reason = 3;
+      bool preparing = 4;
+      // The first 16 open issue numbers in ascending order for which this
+      // agent is a participant.
+      repeated uint64 issue_numbers = 5;
+      // Number of other open issues this agent participates in.
+      uint32 more_issues = 6;
+    }
+  }
+  // The control plane's scheduling disposition at acceptance. Delivery is
+  // asynchronous and may change with the target's state after acceptance.
+  // Web localizes the disposition and hold reason in the sender's tool card.
+  message PeerSent {
+    Disposition disposition = 1;
+    // Required with HELD only. If several apply, use PEER_TURN_LIMIT, then
+    // TARGET_STATE for a blocked target, then EARLIER_INPUTS for inputs
+    // ahead of this note, else TARGET_STATE for a queued target. The
+    // worker reports the reason to the model.
+    HoldReason hold_reason = 2;
+    // The target state at acceptance.
+    Session.State state = 3;
+    // With QUEUED, as for Session.queue_reason.
+    QueueReason queue_reason = 4;
+
+    enum Disposition {
+      DISPOSITION_UNSPECIFIED = 0;
+      // Admitted for delivery at the running turn's next input boundary.
+      DISPOSITION_RUNNING_TURN = 1;
+      // Idle and eligible to start the next turn. This does not wait for a
+      // lease or confirm the CLI started.
+      DISPOSITION_STARTS_TURN = 2;
+      DISPOSITION_HELD = 3;
+    }
+    enum HoldReason {
+      HOLD_REASON_UNSPECIFIED = 0;
+      HOLD_REASON_EARLIER_INPUTS = 1;
+      // Queued, or blocked by session state, workspace or ledger readiness.
+      HOLD_REASON_TARGET_STATE = 2;
+      HOLD_REASON_PEER_TURN_LIMIT = 3;
     }
   }
   message Providers {
@@ -1768,12 +1919,17 @@ message AgentReply {
 // Unwatch stops reply delivery and does not cancel the operation.
 // There is no replay or deduplication after losing a reply.
 //
-// Create, Update, Close, Reopen and Brief are for main sessions. In this
-// phase any main session may change any issue in its project. Updates is for
-// agent sessions. Comment, Read, Comments and Search are for both. A read-only
-// subagent (such as Explore or Plan) may read but not write (create, update,
-// comment, close, reopen). The worker enforces this because the control plane
-// sees only the containing session.
+// Create, Update, Close, Reopen and Brief are for main sessions. Only the
+// current owner may Update, Close or Reopen, except for Update.take_over.
+// An unowned issue must be taken over before any other edit, handover,
+// Close or Reopen (NOT_ALLOWED). A release-only Update on an unowned issue
+// is a successful no-op. A main session may name issues with any owner or
+// no owner as parents or dependencies when creating or updating its own
+// issue. Permission follows the issue being changed. Updates is for agent
+// sessions. Comment, Read, Comments and Search are for both. A read-only
+// subagent (such as Explore or Plan)
+// may read but not write (create, update, comment, close, reopen). The worker
+// enforces this because the control plane sees only the containing session.
 //
 // For file arguments, the worker resolves relative paths against the session's
 // current cwd and sends absolute, lexically cleaned paths. A path field, when
@@ -1820,9 +1976,26 @@ message IssueRequest {
 
   // Changes an open or closed issue. Absent fields leave values as they are.
   // A present empty body clears it; a present 0 parent_number detaches it.
-  // A present body_path replaces the body and is exclusive with body. An
-  // all-unset patch or a patch with no effective change succeeds as a no-op.
+  // A present body_path replaces the body and is exclusive with body.
+  // An authorized patch with no effective change succeeds as a no-op.
   // Title, type and priority use the same validation as Create when present.
+  //
+  // The presence of owner, take_over=true and release=true are mutually
+  // exclusive. More than one is INVALID.
+  //
+  // A handover, takeover or release changes ownership of the named issue
+  // (open or closed) and all its open descendants with the same previous
+  // owner_session_id, including an empty id for an unowned issue. Traverse
+  // parent links through closed and differently owned nodes as well, using
+  // the graph before this patch. Change at most 10000 issues, including
+  // the named issue. Append one OWNER_CHANGE entry and update
+  // updated_at_unix_ms for each issue whose ownership changes.
+  // Resolve permissions, validate the target or check CLI alive as
+  // applicable, change ownership and apply the other fields on the named
+  // issue in one transaction. Apply other fields as the new owner after a
+  // handover or takeover, and as the current owner before a release.
+  // Any failure rolls back the entire change. These operations leave agent
+  // participation and the agents' parent sessions as they are.
   message Update {
     uint64 number = 1;
     optional string title = 2;
@@ -1837,6 +2010,24 @@ message IssueRequest {
     repeated uint64 add_depends_on = 7;
     repeated uint64 remove_depends_on = 8;
     optional string body_path = 9;
+    // Present to hand over as the current owner. An unowned issue cannot
+    // be handed over (NOT_ALLOWED). Supply a nonempty Session.name naming
+    // a main session in the same project. An invalid name is INVALID;
+    // an unknown name or agent is NOT_FOUND; a deleting target
+    // is DELETING; an archived target is TARGET_ARCHIVED. A valid
+    // handover to the current owner changes no ownership.
+    optional string owner = 10;
+    // True moves ownership to the caller if the current owner's CLI is
+    // not alive (Session), including archived or deleted owners. If alive,
+    // reject OWNER_ALIVE. An unowned issue can always be taken over without
+    // checking CLI alive. Taking over one's own issue changes no ownership,
+    // regardless of liveness.
+    bool take_over = 11;
+    // True clears both owner fields as the current owner. A different
+    // caller is NOT_ALLOWED. If the issue is already unowned, a request
+    // with release and no other edits succeeds without changing ownership.
+    // With other edits, reject NOT_ALLOWED.
+    bool release = 12;
   }
 
   // Appends to an open or closed issue. Exactly one of body or body_path is
@@ -1848,9 +2039,10 @@ message IssueRequest {
     optional string body_path = 3;
   }
 
-  // Checks first for open direct children (CHILDREN_OPEN), then for a
-  // summary heading (SUMMARY_MISSING). Split on LF or CRLF and skip leading
-  // lines containing only ASCII spaces or tabs, including empty lines.
+  // After checking ownership, checks for open direct children
+  // (CHILDREN_OPEN), then for a summary heading (SUMMARY_MISSING).
+  // Split on LF or CRLF and skip leading lines containing only ASCII
+  // spaces or tabs, including empty lines.
   // The first remaining line must be exactly "## 总结" or "## Summary".
   // When the checks pass, an already closed issue is a successful no-op.
   message Close {
@@ -1865,11 +2057,11 @@ message IssueRequest {
     uint64 number = 1;
   }
 
-  // Reads one issue, its relations, participants and all comment previews
-  // in one snapshot. With to_path, replace the destination with only the
-  // issue body, verbatim. An empty body writes an empty file. The body is
-  // already bounded by the 256 KiB file content limit. Reply with the normal
-  // ReadResult, leaving issue.body empty and setting written.
+  // Reads one issue, its relations, participants and all timeline previews
+  // (comments and owner changes) in one snapshot. With to_path, replace the
+  // destination with only the issue body, verbatim. An empty body writes an
+  // empty file. The body already fits the 256 KiB file content limit. Reply
+  // with the normal ReadResult, leaving issue.body empty and setting written.
   //
   // For Comments, render labeled comments in reply order
   // with their full bodies verbatim. Comment labels identify author and id.
@@ -1880,19 +2072,20 @@ message IssueRequest {
     optional string to_path = 2;
   }
 
-  // Reads 1 to 50 distinct comment ids of the issue in request order, with
-  // full bodies. A well-formed id missing from the issue fails the whole read
-  // as NOT_FOUND. See Read for file output.
+  // Reads 1 to 50 distinct COMMENT ids of the issue in request order, with
+  // full bodies. A well-formed id missing from the issue or naming an
+  // OWNER_CHANGE fails the whole read as NOT_FOUND. See Read for file output.
   message Comments {
     uint64 number = 1;
     repeated string comment_ids = 2;
     optional string to_path = 3;
   }
 
-  // Uses the caller's latest comment in each issue as an exclusive lower
-  // bound, or its registration if it has never commented there. Compare
-  // committed order, including when timestamps are equal. A read does not
-  // advance this bound. With number set, the issue must exist and the caller
+  // Uses the caller's latest COMMENT in each issue as an exclusive lower
+  // bound, or its registration if it has never commented there. Owner
+  // changes after that bound appear in the feed. Compare committed order,
+  // including when timestamps are equal. A read does not advance this
+  // bound. With number set, the issue must exist and the caller
   // must participate (NOT_ALLOWED otherwise). Without it, list all the
   // caller's issues with changes, in ascending number order.
   message Updates {
@@ -1903,12 +2096,16 @@ message IssueRequest {
     string page_token = 2;
   }
 
-  // Reads the calling main session's own open issues (author_session_id).
+  // Reads the calling main session's open issues (owner_session_id) and
+  // open issues with no owner or with an archived or deleted owner
+  // (BriefResult).
   // The result and comment high-water mark come from the same store snapshot.
-  // Count all comments committed after this main session's previous Brief
-  // through this snapshot, including its own. The first Brief counts all
-  // comments. On success advance the main session's mark to the snapshot's
-  // high-water mark, even when the reply omits issues or is lost on the link.
+  // For the owned forest, count COMMENT entries committed after this main
+  // session's previous Brief through this snapshot, including its own.
+  // The first Brief counts all COMMENT entries. On success advance the
+  // same session-wide mark to the snapshot's high-water mark, even when the
+  // reply omits issues or is lost on the link. Ownership changes never move
+  // the mark and do not count as new comments.
   message Brief {}
 
   // One hit per matching issue. Search title, body and comments for a
@@ -1945,7 +2142,12 @@ message IssueReply {
   }
 
   // Update, Close or Reopen succeeded.
-  message Ok {}
+  message Ok {
+    // Number of issues whose ownership changed in this Update, including
+    // released issues and the named issue if it changed. Zero for other
+    // operations and ownership no-ops.
+    uint32 owner_changed_count = 1;
+  }
   message Created {
     uint64 number = 1;
   }
@@ -1968,8 +2170,13 @@ message IssueReply {
       CODE_UNAVAILABLE = 3;
       // An issue, comment, dependency, child, operation or reply limit was hit.
       CODE_LIMIT = 4;
-      // Wrong caller role or the caller does not participate in the issue.
-      // For a main session requesting Updates, direct it to Brief.
+      // Wrong caller role, the caller does not participate in the issue, or
+      // the caller lacks owner permission. For a main session requesting
+      // Updates, direct it to Brief. For an owner permission failure on an
+      // unowned issue, say to use issue_update with take_over=true first.
+      // If it has an owner, name the owner and say to use issue_update with
+      // take_over=true when the owner's CLI is no longer alive, or ask the
+      // owner with session_send.
       CODE_NOT_ALLOWED = 5;
       // The default device is offline, disconnected or did not respond in
       // time. No issue changes were made.
@@ -1981,8 +2188,14 @@ message IssueReply {
       // Name the graph and show the offending path of issue numbers, cut
       // to fit the message limit.
       CODE_CYCLE = 9;
-      // The calling session or project is being deleted.
+      // The calling session, handover target or project is being deleted.
       CODE_DELETING = 10;
+      // The current owner's CLI is alive. Name the owner and say to ask it
+      // with session_send to hand over the issue.
+      CODE_OWNER_ALIVE = 11;
+      // The handover target is archived. Name it and say to choose a
+      // non-archived main session.
+      CODE_TARGET_ARCHIVED = 12;
     }
   }
 
@@ -1996,11 +2209,16 @@ message IssueReply {
 
   message CommentPreview {
     string comment_id = 1;
+    // The comment author or, for OWNER_CHANGE, the acting main session.
     string author_session_name = 2;
-    // The body verbatim up to 1024 bytes, cut at a UTF-8 boundary when
+    // COMMENT body verbatim up to 1024 bytes, cut at a UTF-8 boundary when
     // longer. Append "\n[Truncated. Use issue_comments for the full comment.]"
     // only when cut. The marker is outside the 1024-byte prefix budget.
+    // Empty for OWNER_CHANGE.
     string text = 3;
+    IssueComment.Kind kind = 4;
+    IssueComment.OwnerChange owner_change = 5;
+    string author_session_id = 6;
   }
 
   message ReadResult {
@@ -2011,7 +2229,9 @@ message IssueReply {
     repeated IssueReference dependencies = 4;
     // In registration order.
     repeated Participant participants = 5;
-    // In chronological order (oldest committed first).
+    // COMMENT and OWNER_CHANGE in chronological order (oldest committed
+    // first). The 2000-comment storage cap does not cap timeline previews.
+    // Reply and link decode limits still apply.
     repeated CommentPreview comments = 6;
     // Set only when to_path was given. In that case issue.body is empty.
     Written written = 7;
@@ -2034,7 +2254,8 @@ message IssueReply {
       optional string title = 2;
       optional string body = 3;
       optional bool open = 4;
-      // All new comments in chronological order, using Read's previews.
+      // All new timeline entries in chronological order, using Read's
+      // previews. An owner change alone makes the issue a changed issue.
       repeated CommentPreview comments = 5;
     }
   }
@@ -2047,6 +2268,19 @@ message IssueReply {
     // many were omitted and to use issue_search or issue_read for the rest.
     repeated Entry issues = 1;
     uint32 omitted_issues = 2;
+    // Open issues with no owner or whose owner is archived or deleted
+    // (including marked deleting, as in Session). An owner without a
+    // live CLI is not sufficient. Return at most the first 50 by ascending
+    // issue number. Budget this list and both omission counts before
+    // filling the owned forest, within the same reply limit. If necessary,
+    // keep only the prefix of whole entries that fits.
+    repeated UnownedIssue unowned_issues = 3;
+    // Remaining matches. Report the count to the model.
+    uint32 omitted_unowned_issues = 4;
+    message UnownedIssue {
+      uint64 number = 1;
+      string title = 2;
+    }
     message Entry {
       uint64 number = 1;
       string title = 2;
@@ -2060,10 +2294,11 @@ message IssueReply {
       repeated IssueReference open_dependencies = 8;
       // In registration order.
       repeated Participant participants = 9;
+      // Counts COMMENT entries only.
       uint32 new_comment_count = 10;
-      // Absent when the issue has no comments. Otherwise the last committed
-      // comment, with its text cut to at most 256 bytes on a UTF-8 boundary
-      // and no marker.
+      // Absent when the issue has no COMMENT entries. Otherwise the last
+      // committed COMMENT, with its text cut to at most 256 bytes on a
+      // UTF-8 boundary and no marker.
       CommentPreview newest_comment = 11;
     }
   }

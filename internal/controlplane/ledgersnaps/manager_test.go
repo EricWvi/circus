@@ -2125,9 +2125,8 @@ func TestIntegratorMergeRefusedForATurnStartedDuringItsCollection(t *testing.T) 
 	}
 }
 
-// TestResetNoteAtTheInputBound: with the session's inputs at their
-// bound, the end of a reset wakes the session and its note is still
-// given: deferred notes count towards no bound of the open inputs.
+// TestResetNoteAtTheInputBound: a reset still queues its note at the
+// submission bound, and wakes the session to drain the queue.
 func TestResetNoteAtTheInputBound(t *testing.T) {
 	f := newFixture(t)
 	f.worker()
@@ -2151,8 +2150,34 @@ func TestResetNoteAtTheInputBound(t *testing.T) {
 	f.online()
 	f.waitFor("s1", "reset", func(l store.SessionLedger) bool { return l.Pending == "" })
 	wait.For(t, func() bool { return f.wake.count("s1") > woken })
-	if n := len(f.notes("s1", noteDiscarded)); n != 1 {
-		t.Fatalf("%d discarded notes at the bound", n)
+	f.checkNoteAtInputBound("s1", noteDiscarded)
+}
+
+func (f *fixture) checkNoteAtInputBound(id, category string) {
+	f.t.Helper()
+	ctx := f.t.Context()
+	var notes int
+	for _, want := range []int{store.MaxOpenInputs, store.MaxNoteOverflow + 1} {
+		fence := f.fence(id)
+		batch, err := f.st.TakeInputs(ctx, fence)
+		check(f.t, err)
+		if len(batch) != want {
+			f.t.Fatalf("took %d inputs at the bound, want %d", len(batch), want)
+		}
+		var marks store.TurnPersisted
+		for _, in := range batch {
+			marks.InputIDs = append(marks.InputIDs, in.InputID)
+			if in.Note == category {
+				notes++
+				if !in.Deferred || !slices.ContainsFunc(batch, func(in store.Input) bool { return !in.Deferred }) {
+					f.t.Fatalf("%s note must be deferred and share its batch with a starter", category)
+				}
+			}
+		}
+		check(f.t, f.st.PatchSessionRecords(ctx, fence, store.RecordsPatch{Persisted: marks}))
+	}
+	if notes != 1 {
+		f.t.Fatalf("got %d %s notes at the bound, want 1", notes, category)
 	}
 }
 
@@ -2305,9 +2330,8 @@ func TestFreshLettersStaleReference(t *testing.T) {
 	}
 }
 
-// TestRebaseNoteAtTheInputBound: with the session's inputs at their
-// bound, the end of a rebase wakes the session and its note is still
-// given.
+// TestRebaseNoteAtTheInputBound: a rebase still queues its note at the
+// submission bound, and wakes the session to drain the queue.
 func TestRebaseNoteAtTheInputBound(t *testing.T) {
 	f := newFixture(t)
 	f.worker()
@@ -2326,9 +2350,7 @@ func TestRebaseNoteAtTheInputBound(t *testing.T) {
 	f.online()
 	f.waitFor("s1", "rebased", func(l store.SessionLedger) bool { return l.Pending == "" })
 	wait.For(t, func() bool { return f.wake.count("s1") > woken })
-	if n := len(f.notes("s1", noteMerged)); n != 1 {
-		t.Fatalf("%d merged notes at the bound", n)
-	}
+	f.checkNoteAtInputBound("s1", noteMerged)
 }
 
 // failedAttempts runs the session's pending step until it has failed n
@@ -2439,5 +2461,42 @@ func TestLedgerNoteRefusedWhileSessionDeleting(t *testing.T) {
 	check(t, err)
 	if got.Attempts != l.Attempts+1 {
 		t.Fatalf("refused note was not recorded: %+v", got)
+	}
+}
+
+func TestRebaseNoteRidesFirstFullInputBatch(t *testing.T) {
+	f := newFixture(t)
+	f.worker()
+	l := f.session("s1")
+	writeFile(t, l.Path, "D?a-Cache.md", decision("D?a", "Cache", "Cache reads.\n"))
+	f.offlineMerge("s1")
+	for i := range store.MaxOpenInputs {
+		f.message("s1", fmt.Sprintf("m%d", i))
+	}
+	f.online()
+	f.waitFor("s1", "rebased", func(l store.SessionLedger) bool { return l.Pending == "" })
+	ctx := t.Context()
+	batch, err := f.st.TakeInputs(ctx, f.fence("s1"))
+	check(t, err)
+	if len(batch) != store.MaxOpenInputs || batch[0].Note != noteMerged || !batch[0].Deferred {
+		t.Fatalf("first full batch did not start with the merge note: %v", batch)
+	}
+	var marks store.TurnPersisted
+	for _, in := range batch {
+		marks.InputIDs = append(marks.InputIDs, in.InputID)
+	}
+	check(t, f.st.PatchSessionRecords(ctx, f.fence("s1"), store.RecordsPatch{Persisted: marks}))
+	batch, err = f.st.TakeInputs(ctx, f.fence("s1"))
+	check(t, err)
+	if len(batch) != 1 || batch[0].Kind != store.InputUser {
+		t.Fatalf("overflow batch after confirming the merge note = %v", batch)
+	}
+	check(t, f.st.PatchSessionRecords(ctx, f.fence("s1"), store.RecordsPatch{
+		Persisted: store.TurnPersisted{InputIDs: []string{batch[0].InputID}},
+	}))
+	batch, err = f.st.TakeInputs(ctx, f.fence("s1"))
+	check(t, err)
+	if len(batch) != 0 {
+		t.Fatalf("unexpected inputs after draining the queue: %v", batch)
 	}
 }

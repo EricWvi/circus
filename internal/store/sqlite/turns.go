@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -84,8 +85,15 @@ func checkInput(in store.Input) error {
 	if in.Priority != store.InputNormal && in.Priority != store.InputNow {
 		return invalid("unknown input priority %q", in.Priority)
 	}
-	if in.Text == "" || len(in.Text) > store.MaxInputTextBytes {
-		return invalid("input text must be 1..%d bytes", store.MaxInputTextBytes)
+	limit := store.MaxInputTextBytes
+	if in.Note == "peer_message" {
+		limit = store.MaxPeerNoteBytes
+		if in.Priority != store.InputNormal || in.Deferred {
+			return invalid("a peer note must have normal priority and no stored deferral")
+		}
+	}
+	if in.Text == "" || len(in.Text) > limit {
+		return invalid("input text must be 1..%d bytes", limit)
 	}
 	return nil
 }
@@ -108,7 +116,7 @@ func (o *ops) SubmitInput(ctx context.Context, in store.Input) (store.InputSubmi
 func (o *ops) checkInputCapacity(ctx context.Context, s store.Session, in store.Input) error {
 	var open, ordinary int
 	if err := o.q.QueryRow(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE kind <> 'note') FROM session_inputs
-		WHERE session_id = ? AND state <> 'persisted' AND deferred = 0 AND note IS NOT 'agent_stopped'`, s.ID).Scan(&open, &ordinary); err != nil {
+		WHERE session_id = ? AND state <> 'persisted' AND deferred = 0 AND note NOT IN ('agent_stopped', 'peer_message')`, s.ID).Scan(&open, &ordinary); err != nil {
 		return mapErr(err)
 	}
 	if open < store.MaxOpenInputs-1 {
@@ -149,18 +157,25 @@ func (o *ops) checkInputCapacity(ctx context.Context, s store.Session, in store.
 	return nil
 }
 
-// An agent stop note starts work according to the session's current archive
-// state. Ledger notes use the deferral stored with the input.
-func inputStartsTurn(in store.Input, archivedAt int64) bool {
-	if in.Note == "agent_stopped" {
-		return archivedAt == 0
+// Notification eligibility follows the session's current state.
+func inputStartsTurn(in store.Input, s store.Session) bool {
+	switch in.Note {
+	case "agent_stopped":
+		return s.ArchivedAt == 0
+	case "peer_message":
+		return !peerNotesHeld(s)
+	default:
+		return !in.Deferred
 	}
-	return !in.Deferred
 }
 
-// SQL equivalent of inputStartsTurn, for queries with inputs as i and
-// sessions as s. Ignore old deferral flags on agent stop notes.
-const startsTurn = `(CASE WHEN i.note = 'agent_stopped' THEN s.archived_at = 0 ELSE i.deferred = 0 END)`
+var peerTurnLimit = fmt.Sprint(store.MaxPeerTurns)
+
+// startsTurn is the SQL equivalent of inputStartsTurn for scheduling queries.
+var startsTurn = `(CASE i.note
+	WHEN 'agent_stopped' THEN s.archived_at = 0
+	WHEN 'peer_message' THEN s.archived_at = 0 AND s.peer_turn_count < ` + peerTurnLimit + `
+	ELSE i.deferred = 0 END)`
 
 // submitInput is SubmitInput inside a unit; in is already checked.
 func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmitted, error) {
@@ -191,7 +206,16 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 	default:
 		// Deferred notes have their own bound (FoldDeferredNotes) and do
 		// not count here, so they never keep the user's input out.
-		if !in.Deferred && in.Note != "agent_stopped" {
+		if in.Note == "peer_message" {
+			n, err := o.count(ctx, `SELECT COUNT(*) FROM session_inputs
+				WHERE session_id = ? AND note = 'peer_message' AND state <> 'persisted'`, s.ID)
+			if err != nil {
+				return out, err
+			}
+			if n >= store.MaxPeerNotes {
+				return out, fmt.Errorf("%w: %s has %d unpersisted peer messages", store.ErrLimit, s.Name, n)
+			}
+		} else if !in.Deferred && in.Note != "agent_stopped" {
 			if err := o.checkInputCapacity(ctx, s, in); err != nil {
 				return out, err
 			}
@@ -219,7 +243,7 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 			return out, err
 		}
 		out.Created = true
-		if inputStartsTurn(in, s.ArchivedAt) {
+		if inputStartsTurn(in, s) {
 			if _, err := o.exec(ctx, `UPDATE sessions SET keepalive_attempt_obsolete = 1
                 WHERE session_id = ? AND keepalive_attempt_id <> ''`, in.SessionID); err != nil {
 				return out, err
@@ -246,7 +270,7 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 	if out.Lease, err = o.getLease(ctx, in.SessionID); err != nil {
 		return out, err
 	}
-	if out.Created && inputStartsTurn(in, s.ArchivedAt) && s.State == store.SessionIdle && (!out.Lease.Live(in.CreatedAt) || s.ParentSessionID != "") {
+	if out.Created && inputStartsTurn(in, s) && s.State == store.SessionIdle && (!out.Lease.Live(in.CreatedAt) || s.ParentSessionID != "") {
 		if err := o.setState(ctx, in.SessionID, store.SessionQueued, in.CreatedAt); err != nil {
 			return out, err
 		}
@@ -347,25 +371,12 @@ func (o *ops) TakeInputs(ctx context.Context, f store.Fence) ([]store.Input, err
 		if s.WorkspaceBlocked {
 			return nil // inputs wait for the hold to end
 		}
-		// Deferred notes go only with an input that starts a turn. A turn
-		// the CLI starts by itself (a background task ending) takes no
-		// input, so it does not carry them: they wait for the next input.
-		// A NOW input also starts a turn when taken during a running turn.
-		if _, err := tx.exec(ctx, `UPDATE session_inputs SET state = 'taken', taken_epoch = ?1, taken_at = ?2
-			WHERE input_id IN (SELECT i.input_id FROM session_inputs i JOIN sessions s USING (session_id)
-			WHERE i.session_id = ?3 AND i.state = 'pending'
-			AND (`+startsTurn+` OR EXISTS (SELECT 1 FROM session_inputs starter
-				WHERE starter.session_id = ?3 AND starter.state = 'pending'
-				AND (CASE WHEN starter.note = 'agent_stopped' THEN s.archived_at = 0 ELSE starter.deferred = 0 END)
-				AND (i.note IS NOT 'agent_stopped' OR ?5 OR starter.priority = 'now')))
-			ORDER BY (i.note IS 'agent_stopped' AND s.archived_at <> 0), (i.note IS 'agent_stopped'), i.created_at, i.input_id LIMIT CASE WHEN EXISTS (
-				SELECT 1 FROM session_inputs WHERE session_id = ?3 AND state IN ('pending', 'taken') AND note = 'agent_stopped'
-			) THEN MAX(0, ?4 - (SELECT COUNT(*) FROM session_inputs WHERE session_id = ?3 AND state = 'taken'))
-			ELSE -1 END)`, f.Epoch, f.Now, f.SessionID, store.MaxOpenInputs, s.State != store.SessionRunning); err != nil {
+		if err := tx.takePendingInputs(ctx, f, s); err != nil {
 			return err
 		}
 		rows, err := tx.q.QueryContext(ctx, `SELECT `+deliveryCols+` FROM session_inputs
-			WHERE session_id = ? AND state = 'taken' AND taken_epoch = ? ORDER BY kind = 'note' DESC, created_at, input_id`, f.SessionID, f.Epoch)
+			WHERE session_id = ? AND state = 'taken' AND taken_epoch = ?
+			ORDER BY take_order, (kind = 'note') DESC, created_at, input_id`, f.SessionID, f.Epoch)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -387,6 +398,205 @@ func (o *ops) TakeInputs(ctx context.Context, f store.Fence) ([]store.Input, err
 		return nil, err
 	}
 	return out, nil
+}
+
+func peerNotesHeld(s store.Session) bool {
+	return s.ArchivedAt != 0 || s.PeerTurnCount >= store.MaxPeerTurns
+}
+
+// PeerInputBacklog checks for a pending starter or insufficient room in
+// the reply for the wrapped peer note. Deferred and held notes can ride
+// with a starter.
+func (o *ops) PeerInputBacklog(ctx context.Context, id string, noteBytes int) (bool, error) {
+	var backlog bool
+	err := o.q.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM session_inputs i JOIN sessions s USING (session_id)
+		WHERE i.session_id = ?1 AND i.state = 'pending' AND `+startsTurn+`
+	) OR (SELECT COUNT(*) >= ?2 OR COALESCE(SUM(length(CAST(text AS BLOB))), 0) + ?3 > ?4
+		FROM session_inputs WHERE session_id = ?1 AND state = 'taken')`,
+		id, store.MaxOpenInputs, noteBytes, inputReplyTextBytes).Scan(&backlog)
+	return backlog, mapErr(err)
+}
+
+const inputReplyTextBytes = 2 << 20
+
+type inputBatchSize struct{ count, bytes int }
+
+func (s inputBatchSize) fits() bool {
+	return s.count <= store.MaxOpenInputs && (s.bytes <= inputReplyTextBytes || s.count == 1)
+}
+
+type pendingInput struct {
+	store.Input
+	bytes     int
+	firstTake bool
+}
+
+// takePendingInputs reserves space for the turn starters that accompany
+// held notes and persists the resulting delivery order in the same unit.
+func (o *ops) takePendingInputs(ctx context.Context, f store.Fence, s store.Session) error {
+	var size inputBatchSize
+	if err := o.q.QueryRow(ctx, `SELECT COUNT(*), COALESCE(SUM(length(CAST(text AS BLOB))), 0)
+		FROM session_inputs WHERE session_id = ? AND state = 'taken' AND taken_epoch = ?`,
+		f.SessionID, f.Epoch).Scan(&size.count, &size.bytes); err != nil {
+		return mapErr(err)
+	}
+	if size.count >= store.MaxOpenInputs {
+		return nil
+	}
+	rows, err := o.q.QueryContext(ctx, `SELECT input_id, kind, note, priority, deferred, created_at,
+		length(CAST(text AS BLOB)), taken_at IS NULL FROM session_inputs WHERE session_id = ? AND state = 'pending'
+		ORDER BY (note = 'agent_stopped'), created_at, input_id`, f.SessionID)
+	if err != nil {
+		return mapErr(err)
+	}
+	pending, err := collect(rows, func(row scanner) (in pendingInput, err error) {
+		err = mapErr(row.Scan(&in.InputID, &in.Kind, &in.Note, &in.Priority, &in.Deferred, &in.CreatedAt, &in.bytes, &in.firstTake))
+		return
+	})
+	if err != nil {
+		return err
+	}
+	selected := selectPendingInputs(pending, s, size)
+	if len(selected) == 0 {
+		return nil
+	}
+
+	// Peer notes follow queue order with regular inputs. Other notes go
+	// first so the worker can feed them to the model with a starter.
+	slices.SortFunc(selected, func(a, b pendingInput) int {
+		aFirst := a.Kind == store.InputNote && a.Note != "peer_message"
+		bFirst := b.Kind == store.InputNote && b.Note != "peer_message"
+		if aFirst != bFirst {
+			if aFirst {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(cmp.Compare(a.CreatedAt, b.CreatedAt), cmp.Compare(a.InputID, b.InputID))
+	})
+	var previous int64
+	if err := o.q.QueryRow(ctx, `SELECT COALESCE(MAX(take_order), 0) FROM session_inputs
+		WHERE session_id = ? AND take_order > 0`, f.SessionID).Scan(&previous); err != nil {
+		return mapErr(err)
+	}
+	batch := previous + 1
+	var user, firstPeer bool
+	for i, in := range selected {
+		if _, err := o.exec(ctx, `UPDATE session_inputs SET state = 'taken', taken_epoch = ?, taken_at = ?, take_order = ?, take_batch = ?
+			WHERE input_id = ?`, f.Epoch, f.Now, batch+int64(i), batch, in.InputID); err != nil {
+			return err
+		}
+		user = user || in.Kind == store.InputUser
+		firstPeer = firstPeer || (in.Note == "peer_message" && in.firstTake)
+	}
+	switch {
+	case user && s.PeerTurnCount != 0:
+		_, err = o.exec(ctx, `UPDATE sessions SET peer_turn_count = 0 WHERE session_id = ?`, s.ID)
+	case !user && firstPeer && s.State != store.SessionRunning:
+		_, err = o.exec(ctx, `UPDATE sessions SET peer_turn_count = peer_turn_count + 1 WHERE session_id = ?`, s.ID)
+	}
+	return err
+}
+
+// selectPendingInputs reserves slots for deferred notes with their starter,
+// then for interrupts. The other inputs keep their queue order.
+func selectPendingInputs(pending []pendingInput, s store.Session, size inputBatchSize) []pendingInput {
+	const (
+		deferredFirst = iota
+		interruptNext
+		queueOrder
+	)
+	priority := func(in pendingInput) int {
+		switch {
+		case in.Deferred && in.Note != "agent_stopped":
+			return deferredFirst
+		case in.Priority == store.InputNow && inputStartsTurn(in.Input, s):
+			return interruptNext
+		default:
+			return queueOrder
+		}
+	}
+	slices.SortStableFunc(pending, func(a, b pendingInput) int {
+		return cmp.Compare(priority(a), priority(b))
+	})
+	starters := make([]inputBatchSize, len(pending)+1)
+	firstStarter, firstUser, firstNow := -1, -1, -1
+	for i, in := range pending {
+		n := starters[i]
+		if inputStartsTurn(in.Input, s) {
+			n.count++
+			n.bytes += in.bytes
+			if firstStarter == -1 {
+				firstStarter = i
+			}
+			if firstUser == -1 && in.Kind == store.InputUser {
+				firstUser = i
+			}
+			if firstNow == -1 && in.Priority == store.InputNow {
+				firstNow = i
+			}
+		}
+		starters[i+1] = n
+	}
+	const (
+		anyStarter = iota
+		userStarter
+		nowStarter
+	)
+	companions := [...]int{firstStarter, firstUser, firstNow}
+	var overflow [len(companions)]bool
+	replayed := size
+	var selected []pendingInput
+	reservedThrough := -1
+	for i, in := range pending {
+		next := inputBatchSize{size.count + 1, size.bytes + in.bytes}
+		if !inputStartsTurn(in.Input, s) {
+			kind := anyStarter
+			switch {
+			case in.Note == "peer_message":
+				kind = userStarter
+			case in.Note == "agent_stopped" && s.State == store.SessionRunning:
+				kind = nowStarter
+			}
+			companion := companions[kind]
+			if companion == -1 || overflow[kind] {
+				continue
+			}
+			through := max(reservedThrough, companion)
+			if through > i {
+				reserved := inputBatchSize{
+					next.count + starters[through+1].count - starters[i+1].count,
+					next.bytes + starters[through+1].bytes - starters[i+1].bytes,
+				}
+				urgentStarter := priority(pending[companion]) == interruptNext
+				if priority(in) == deferredFirst && urgentStarter {
+					// Save the slot for the interrupt. Its text can
+					// exceed the budget after the deferred notes fit.
+					reserved.bytes -= pending[companion].bytes
+				}
+				if !reserved.fits() {
+					fresh := inputBatchSize{reserved.count - replayed.count, reserved.bytes - replayed.bytes}
+					if priority(in) == deferredFirst && !urgentStarter && fresh.fits() {
+						// Let earlier deliveries clear before taking
+						// the starter and the notes it can carry.
+						return nil
+					}
+					overflow[kind] = true
+					continue
+				}
+			}
+			reservedThrough = through
+		}
+		// An interrupt needs a slot even when the reply has spent its
+		// text budget. Only a NOW input that can start a turn gets it.
+		if next.count > store.MaxOpenInputs || (!next.fits() && priority(in) != interruptNext) {
+			break
+		}
+		selected = append(selected, in)
+		size = next
+	}
+	return selected
 }
 
 // Turns.

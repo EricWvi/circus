@@ -41,6 +41,7 @@ import { ApprovalCard } from "./approval-card"
 import { BgTaskEndRow } from "./bgtask"
 import { CopyTextButton, MESSAGE_ROW, MessageActionsBar, MessageTime } from "./message-actions"
 import { NoteDisclosure } from "./note-disclosure"
+import { PeerMessageCard } from "./peer-note"
 import { QuestionAnswerMessage, QuestionCard } from "./question-card"
 import { CliNoticeRow, CompactionRow, ModelRefusalRow, ModelSwitchRow, RateLimitRow } from "./sdk-rows"
 import { ThinkingBlock } from "./thinking-block"
@@ -121,6 +122,7 @@ const noteKeys = {
   ledger_merged: "session.note.ledgerMerged",
   ledger_discarded: "session.note.ledgerDiscarded",
   agent_stopped: "session.note.agentStopped",
+  peer_message: "session.note.peerMessage",
   other: "session.note.other",
 } as const satisfies Record<NoteKind, string>
 
@@ -133,6 +135,8 @@ function NoteRow({ event }: { event: NoteEvent }) {
   // An agent's turn ended: a card of its own, unless its text isn't the note's shape.
   const agent = event.noteKind === "agent_stopped" ? parseAgentNotification(event.text) : null
   if (agent) return <AgentStoppedCard notification={agent} />
+  // Another main session's message: a card of its own, its text as it is when it isn't the note's shape.
+  if (event.noteKind === "peer_message") return <PeerMessageCard text={event.text} />
   return <NoteDisclosure label={t(noteKeys[event.noteKind])} text={event.text} />
 }
 

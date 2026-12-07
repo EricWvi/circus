@@ -591,21 +591,22 @@ type SessionOps interface {
 	// control plane calls it in the transaction that submitted the input and
 	// appended the event. seq ≥ 0; ErrNotFound if the input is absent.
 	SetInputEventSeq(ctx context.Context, sessionID, inputID string, seq int64) error
-	// TakeInputs marks every pending input taken by f.Epoch and returns all
-	// inputs taken by f.Epoch and not yet persisted, notes first, then
-	// oldest first (at most MaxOpenInputs plus MaxNoteOverflow). Fenced.
-	// Deferred notes are taken only when an input that is not deferred is
-	// pending too; otherwise they stay pending. A turn the CLI starts by
-	// itself (a background task ending) takes no input, so it carries
-	// none of them: they wait for the next input.
-	// Idempotent: a retry returns the same inputs plus any that arrived
-	// since. ErrReadOnly on a read-only session and ErrDeleting on a deleting one; on a broken one, and while
+	// TakeInputs marks eligible pending inputs taken by f.Epoch and returns
+	// unpersisted inputs in delivery order, at most MaxOpenInputs. Each new
+	// batch delivers its notes first. Deferred notes need a starter in the
+	// batch, and held peer notes need a user input in the batch.
+	// A retry keeps already-taken inputs in the same order and appends any
+	// new deliveries. Fenced. ErrReadOnly on a read-only session and
+	// ErrDeleting on a deleting one. On a broken session, and while
 	// the session's turns are held (Session.WorkspaceBlocked: its ledger
 	// snapshot owes a merge's rebase or a discard's reset, say), it takes
 	// nothing and returns none, so a holder that keeps its lease starts no
 	// turn meanwhile.
 	TakeInputs(ctx context.Context, f Fence) ([]Input, error)
 	PendingSessionInputs(ctx context.Context, sessionID string) (bool, error)
+	// PeerInputBacklog reports whether pending starters or the reply's
+	// slot and text limits put a wrapped peer note behind existing work.
+	PeerInputBacklog(ctx context.Context, sessionID string, noteBytes int) (bool, error)
 
 	// Turns.
 

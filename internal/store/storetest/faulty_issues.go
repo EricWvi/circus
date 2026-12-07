@@ -55,11 +55,27 @@ func (o *faultyOps) VisitIssueUpdates(ctx context.Context, project, agentID stri
 	return o.read(ctx, func(x store.Ops) error { return x.VisitIssueUpdates(ctx, project, agentID, number, after, visit) })
 }
 
-func (o *faultyOps) VisitIssueBrief(ctx context.Context, project, authorID string, visit func(store.IssueBriefEntry, int) (bool, error)) error {
-	return o.write(ctx, func(x store.Ops) error { return x.VisitIssueBrief(ctx, project, authorID, visit) })
+func (o *faultyOps) VisitIssueBrief(ctx context.Context, project, ownerID string, visit func(store.IssueBriefEntry, int) (bool, error)) error {
+	return o.write(ctx, func(x store.Ops) error { return x.VisitIssueBrief(ctx, project, ownerID, visit) })
 }
 
 func (o *faultyOps) SearchIssues(ctx context.Context, project, query string, includeClosed bool) (v []store.IssueSearchHit, err error) {
 	err = o.read(ctx, func(x store.Ops) error { v, err = x.SearchIssues(ctx, project, query, includeClosed); return err })
+	return
+}
+
+func (o *faultyOps) ChangeIssueOwner(ctx context.Context, project string, number uint64, actor, owner store.Session, beforeRelease *store.IssuePatch, now int64) (v uint32, err error) {
+	err = o.write(ctx, func(x store.Ops) error {
+		v, err = x.ChangeIssueOwner(ctx, project, number, actor, owner, beforeRelease, now)
+		return err
+	})
+	return
+}
+
+func (o *faultyOps) ListIssueBriefUnowned(ctx context.Context, project, owner string) (v []store.IssueRef, total, owned int, err error) {
+	err = o.read(ctx, func(x store.Ops) error {
+		v, total, owned, err = x.ListIssueBriefUnowned(ctx, project, owner)
+		return err
+	})
 	return
 }

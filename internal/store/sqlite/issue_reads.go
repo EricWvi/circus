@@ -20,13 +20,13 @@ func (o *ops) issueReadTx(ctx context.Context, fn func(context.Context, *ops) er
 }
 
 const issueColumns = `i.number, i.title, i.type, i.priority, COALESCE(i.parent, 0), i.author_id,
-	i.author_name, i.created_at, i.updated_at, i.closed_at,
+	i.author_name, i.owner_id, i.owner_name, i.created_at, i.updated_at, i.closed_at,
 	(SELECT count(*) FROM issues c WHERE c.project_id = i.project_id AND c.parent = i.number),
 	(SELECT count(*) FROM issues c WHERE c.project_id = i.project_id AND c.parent = i.number AND c.closed_at <> 0)`
 
 func scanIssue(row scanner, project string, body bool) (store.Issue, error) {
 	i := store.Issue{ProjectID: project}
-	dest := []any{&i.Number, &i.Title, &i.Type, &i.Priority, &i.Parent, &i.AuthorID, &i.AuthorName,
+	dest := []any{&i.Number, &i.Title, &i.Type, &i.Priority, &i.Parent, &i.AuthorID, &i.AuthorName, &i.OwnerID, &i.OwnerName,
 		&i.CreatedAt, &i.UpdatedAt, &i.ClosedAt, &i.Children, &i.ClosedChildren}
 	if body {
 		dest = append(dest, &i.Body)
@@ -131,7 +131,7 @@ func (o *ops) GetIssue(ctx context.Context, project string, number uint64, previ
 		if err != nil || !previews {
 			return err
 		}
-		out.Comments, err = tx.issueCommentsAfter(ctx, project, number, 0, store.MaxIssueComments, store.IssuePreviewBytes+1)
+		out.Comments, err = tx.issueCommentsAfter(ctx, project, number, 0, store.MaxIssueTimelinePreviews, store.IssuePreviewBytes+1)
 		return err
 	})
 	return out, err
@@ -202,11 +202,13 @@ func (o *ops) listIssues(ctx context.Context, f store.IssueFilter) ([]store.Issu
 	return issues, mapErr(rows.Err())
 }
 
-const issueCommentColumns = `id, number, author_id, author_name, created_at, sequence, `
+const issueCommentColumns = `id, number, author_id, author_name, created_at, sequence, kind, previous_owner_id, previous_owner_name, new_owner_id, new_owner_name, `
 
 func scanIssueComment(row scanner) (store.IssueComment, error) {
 	var c store.IssueComment
-	err := row.Scan(&c.ID, &c.Number, &c.AuthorID, &c.AuthorName, &c.CreatedAt, &c.Sequence, &c.Body)
+	change := &c.OwnerChange
+	err := row.Scan(&c.ID, &c.Number, &c.AuthorID, &c.AuthorName, &c.CreatedAt, &c.Sequence, &c.Kind,
+		&change.PreviousID, &change.PreviousName, &change.NewID, &change.NewName, nullStr{&c.Body})
 	return c, mapErr(err)
 }
 
@@ -274,7 +276,7 @@ func (o *ops) GetIssueComments(ctx context.Context, project string, number uint6
 		}
 		for _, id := range ids {
 			c, err := scanIssueComment(tx.q.QueryRow(ctx, `SELECT `+issueCommentColumns+`body FROM issue_comments
-				WHERE project_id = ? AND number = ? AND id = ?`, project, number, id))
+				WHERE project_id = ? AND number = ? AND id = ? AND kind = 1`, project, number, id))
 			if isNotFound(err) {
 				return fmt.Errorf("%w: comment %s on issue #%d", store.ErrNotFound, id, number)
 			}
@@ -295,7 +297,7 @@ type issueUpdateBound struct {
 
 func (o *ops) issueUpdateBounds(ctx context.Context, project, agentID string, number, after uint64) ([]issueUpdateBound, error) {
 	query := `SELECT p.number, COALESCE((SELECT MAX(c.sequence) FROM issue_comments c
-		WHERE c.project_id = p.project_id AND c.number = p.number AND c.author_id = p.session_id), p.sequence)
+		WHERE c.project_id = p.project_id AND c.number = p.number AND c.author_id = p.session_id AND c.kind = 1), p.sequence)
 		FROM issue_participants p WHERE p.project_id = ? AND p.session_id = ?`
 	args := []any{project, agentID}
 	if number != 0 {
@@ -350,7 +352,7 @@ func (o *ops) VisitIssueUpdates(ctx context.Context, project, agentID string, nu
 			if err != nil {
 				return mapErr(err)
 			}
-			update.Comments, err = tx.issueCommentsAfter(ctx, project, b.number, b.seq, store.MaxIssueComments, store.IssuePreviewBytes+1)
+			update.Comments, err = tx.issueCommentsAfter(ctx, project, b.number, b.seq, store.MaxIssueTimelinePreviews, store.IssuePreviewBytes+1)
 			if err != nil {
 				return err
 			}
@@ -362,13 +364,13 @@ func (o *ops) VisitIssueUpdates(ctx context.Context, project, agentID string, nu
 	})
 }
 
-func (o *ops) issueBriefForest(ctx context.Context, project, authorID string) (map[uint64][]store.IssueBriefEntry, int, error) {
+func (o *ops) issueBriefForest(ctx context.Context, project, ownerID string) (map[uint64][]store.IssueBriefEntry, int, error) {
 	rows, err := o.q.QueryContext(ctx, `SELECT i.number, i.title, i.type, i.priority, COALESCE(p.number, 0),
 		(SELECT count(*) FROM issues c WHERE c.project_id = i.project_id AND c.parent = i.number),
 		(SELECT count(*) FROM issues c WHERE c.project_id = i.project_id AND c.parent = i.number AND c.closed_at <> 0)
 		FROM issues i LEFT JOIN issues p ON p.project_id = i.project_id AND p.number = i.parent
-			AND p.author_id = i.author_id AND p.closed_at = 0
-		WHERE i.project_id = ? AND i.author_id = ? AND i.closed_at = 0 ORDER BY i.number`, project, authorID)
+			AND p.owner_id = i.owner_id AND p.closed_at = 0
+		WHERE i.project_id = ? AND i.owner_id = ? AND i.closed_at = 0 ORDER BY i.number`, project, ownerID)
 	if err != nil {
 		return nil, 0, mapErr(err)
 	}
@@ -396,14 +398,14 @@ func (o *ops) issueBriefDetails(ctx context.Context, project string, e *store.Is
 	if err != nil {
 		return err
 	}
-	n, err := o.count(ctx, `SELECT count(*) FROM issue_comments WHERE project_id = ? AND number = ? AND sequence > ?`,
+	n, err := o.count(ctx, `SELECT count(*) FROM issue_comments WHERE project_id = ? AND number = ? AND sequence > ? AND kind = 1`,
 		project, e.Number, mark)
 	if err != nil {
 		return err
 	}
 	e.NewComments = uint32(n)
 	newest, err := scanIssueComment(o.q.QueryRow(ctx, `SELECT `+issueCommentColumns+`substr(CAST(body AS BLOB), 1, ?)
-		FROM issue_comments WHERE project_id = ? AND number = ? ORDER BY sequence DESC LIMIT 1`,
+		FROM issue_comments WHERE project_id = ? AND number = ? AND kind = 1 ORDER BY sequence DESC LIMIT 1`,
 		store.IssueBriefTextBytes+1, project, e.Number))
 	if isNotFound(err) {
 		return nil
@@ -412,7 +414,7 @@ func (o *ops) issueBriefDetails(ctx context.Context, project string, e *store.Is
 	return err
 }
 
-func (o *ops) VisitIssueBrief(ctx context.Context, project, authorID string, visit func(store.IssueBriefEntry, int) (bool, error)) error {
+func (o *ops) VisitIssueBrief(ctx context.Context, project, ownerID string, visit func(store.IssueBriefEntry, int) (bool, error)) error {
 	if err := store.CheckID("project id", project); err != nil {
 		return err
 	}
@@ -422,11 +424,11 @@ func (o *ops) VisitIssueBrief(ctx context.Context, project, authorID string, vis
 	return o.unit(ctx, func(tx *ops) error {
 		var mark, highWater int64
 		if err := tx.q.QueryRow(ctx, `SELECT COALESCE((SELECT sequence FROM issue_brief_marks WHERE session_id = ?1 AND project_id = ?2), 0),
-			COALESCE((SELECT sequence FROM issue_comments WHERE project_id = ?2 ORDER BY sequence DESC LIMIT 1), 0)`,
-			authorID, project).Scan(&mark, &highWater); err != nil {
+			COALESCE((SELECT sequence FROM issue_comments WHERE project_id = ?2 AND kind = 1 ORDER BY sequence DESC LIMIT 1), 0)`,
+			ownerID, project).Scan(&mark, &highWater); err != nil {
 			return mapErr(err)
 		}
-		children, total, err := tx.issueBriefForest(ctx, project, authorID)
+		children, total, err := tx.issueBriefForest(ctx, project, ownerID)
 		if err != nil {
 			return err
 		}
@@ -452,7 +454,7 @@ func (o *ops) VisitIssueBrief(ctx context.Context, project, authorID string, vis
 			stack = append(stack, children[entry.Number])
 		}
 		_, err = tx.exec(ctx, `INSERT INTO issue_brief_marks VALUES (?, ?, ?)
-			ON CONFLICT (session_id) DO UPDATE SET sequence = excluded.sequence`, authorID, project, highWater)
+			ON CONFLICT (session_id) DO UPDATE SET sequence = excluded.sequence`, ownerID, project, highWater)
 		return err
 	})
 }
@@ -480,7 +482,7 @@ func (o *ops) SearchIssues(ctx context.Context, project, query string, includeCl
 	matchTitle, matchBody, matchComment := issueMatch("i.folded_title"), issueMatch("i.folded_body"), issueMatch("c.folded_body")
 	q := `SELECT i.number, i.title, i.closed_at = 0, ` + matchTitle + ` AS title_hit,
 		CASE WHEN ` + matchTitle + ` THEN i.title WHEN ` + matchBody + ` THEN i.body ELSE
-			(SELECT c.body FROM issue_comments c WHERE c.project_id = i.project_id AND c.number = i.number AND ` + matchComment + `
+			(SELECT c.body FROM issue_comments c WHERE c.project_id = i.project_id AND c.number = i.number AND c.kind = 1 AND ` + matchComment + `
 			 ORDER BY c.sequence LIMIT 1) END AS hit
 		FROM issues i WHERE i.project_id = ?1 AND (?4 OR i.closed_at = 0) AND hit IS NOT NULL
 		ORDER BY title_hit DESC, i.updated_at DESC, i.number DESC LIMIT ?5`

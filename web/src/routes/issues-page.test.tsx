@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
 import type { MockIssue, MockIssues } from "@/api/mock/issues"
+import { addTeamDemo, seedState, type MockState } from "@/api/mock/state"
 import type { CircusClient } from "@/api/types"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
@@ -21,7 +22,11 @@ const NOW = Date.parse("2026-12-07T12:00:00Z")
 
 async function renderIssues(
   initial: string,
-  { issues = teamIssues(NOW), wrapClient }: { issues?: MockIssues; wrapClient?: (client: CircusClient) => CircusClient } = {},
+  {
+    issues = teamIssues(NOW),
+    wrapClient,
+    state,
+  }: { issues?: MockIssues; wrapClient?: (client: CircusClient) => CircusClient; state?: MockState } = {},
 ) {
   const page = (
     <SidebarProvider>
@@ -37,7 +42,11 @@ async function renderIssues(
     ],
     { initialEntries: [initial] },
   )
-  const result = await renderWithBackend(<RouterProvider router={router} />, { options: { issues, now: () => NOW }, wrapClient })
+  const result = await renderWithBackend(<RouterProvider router={router} />, {
+    options: { issues, now: () => NOW },
+    wrapClient,
+    ...(state ? { state } : {}),
+  })
   await advance(50)
   return { ...result, router }
 }
@@ -77,7 +86,7 @@ describe("the issue list", () => {
   it("shows the open issues by default, newest update first, with their marks", async () => {
     await renderIssues("/p/circus/issues")
     expect(screen.getByRole("heading", { level: 1, name: "Issues" })).toBeTruthy()
-    expect(rows()).toEqual([1, 2, 6, 4, 5])
+    expect(rows()).toEqual([1, 2, 4, 6, 7, 5, 8])
     expect(screen.getByRole("button", { name: "Open" }).getAttribute("aria-pressed")).toBe("true")
     const parent = row(1)
     expect(parent.textContent).toContain("Review the worker protocol before v0.3")
@@ -103,7 +112,7 @@ describe("the issue list", () => {
     fireEvent.click(screen.getByRole("button", { name: "All" }))
     await advance(50)
     expect(at(router)).toBe("/p/circus/issues?state=all")
-    expect(rows()).toEqual([1, 3, 2, 6, 4, 5])
+    expect(rows()).toEqual([1, 3, 2, 4, 6, 7, 5, 8])
     expect(row(3).querySelector("[data-closed-mark]")?.textContent).toBe("Closed")
     expect(row(1).querySelector("[data-closed-mark]")).toBeNull()
 
@@ -115,7 +124,7 @@ describe("the issue list", () => {
   it("filters by type and priority from the address, and clears them", async () => {
     const calls: string[] = []
     const { router } = await renderIssues("/p/circus/issues?state=all&type=bug", { wrapClient: recording(calls) })
-    expect(rows()).toEqual([2, 4])
+    expect(rows()).toEqual([2, 4, 7])
     expect(calls).toEqual(["list all bug  first"])
     expect(screen.getByRole("combobox", { name: "Type" }).textContent).toBe("Bug")
     expect(screen.getByRole("combobox", { name: "Priority" }).textContent).toBe("All priorities")
@@ -131,12 +140,12 @@ describe("the issue list", () => {
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
     await advance(50)
     expect(at(router)).toBe("/p/circus/issues")
-    expect(rows()).toEqual([1, 2, 6, 4, 5])
+    expect(rows()).toEqual([1, 2, 4, 6, 7, 5, 8])
   })
 
   it("ignores filter values it doesn't know", async () => {
     await renderIssues("/p/circus/issues?state=weird&type=epic&priority=p9")
-    expect(rows()).toEqual([1, 2, 6, 4, 5])
+    expect(rows()).toEqual([1, 2, 4, 6, 7, 5, 8])
   })
 
   it("loads more a page at a time", async () => {
@@ -185,7 +194,7 @@ describe("the issue list", () => {
     fail = false
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     await advance(50)
-    expect(rows()).toEqual([1, 2, 6, 4, 5])
+    expect(rows()).toEqual([1, 2, 4, 6, 7, 5, 8])
   })
 
   it("sends an unknown project home", async () => {
@@ -261,7 +270,7 @@ describe("an issue's page", () => {
   it("shows the comments with their authors, a page at a time", async () => {
     const calls: string[] = []
     await renderIssues("/p/circus/issues/4", { wrapClient: recording(calls) })
-    const comments = screen.getByRole("region", { name: "Comments" })
+    const comments = screen.getByRole("region", { name: "Activity" })
     const items = () => comments.querySelectorAll("li[data-comment]")
     expect(items()).toHaveLength(50)
     expect(items()[0]!.textContent).toContain("e2e-flaky")
@@ -270,8 +279,10 @@ describe("an issue's page", () => {
     expect(items()[3]!.querySelector("code")?.textContent).toBe("session-view.spec.ts")
     fireEvent.click(within(comments).getByRole("button", { name: "Load more" }))
     await advance(50)
-    expect(items()).toHaveLength(60)
+    expect(items()).toHaveLength(61)
     expect(items()[59]!.textContent).toContain("Run 60")
+    // The owner change after the comments, on the same page of the timeline.
+    expect(items()[60]!.getAttribute("data-owner-change")).toBe("handover")
     expect(within(comments).queryByRole("button", { name: "Load more" })).toBeNull()
     expect(calls).toEqual(["comments 4 first", "comments 4 next"])
   })
@@ -318,8 +329,90 @@ describe("an issue's page", () => {
     expect(screen.getByRole("region", { name: "父 issue" })).toBeTruthy()
     expect(screen.getByRole("region", { name: "依赖" })).toBeTruthy()
     expect(screen.getByRole("region", { name: "参与的 agent" })).toBeTruthy()
-    expect(screen.getByRole("region", { name: "评论" })).toBeTruthy()
+    expect(screen.getByRole("region", { name: "动态" })).toBeTruthy()
+    expect(document.querySelector("[data-issue-owner]")?.textContent).toBe("负责人 brave-otter")
     expect(screen.getByRole("link", { name: "全部 issue" })).toBeTruthy()
+  })
+})
+
+describe("issue owners", () => {
+  /** The demo data with the team's sessions, so the owners' sessions exist (calm-finch's doesn't). */
+  const withTeam = () => {
+    const state = seedState()
+    addTeamDemo(state, NOW)
+    return state
+  }
+  const ownerOf = (scope: ParentNode) => scope.querySelector<HTMLElement>("[data-issue-owner]")!
+
+  it("shows each row's owner, linked to its session while it exists, or no owner", async () => {
+    const { router } = await renderIssues("/p/circus/issues?state=all", { state: withTeam() })
+    expect(ownerOf(row(1)).textContent).toBe("Owner brave-otter")
+    expect(within(ownerOf(row(1))).getByRole("link", { name: "brave-otter" }).getAttribute("href")).toBe("/p/circus/s/agent-team")
+    expect(within(ownerOf(row(4))).getByRole("link", { name: "quiet-heron" }).getAttribute("href")).toBe("/p/circus/s/team-peer")
+    // Unowned: said so, no link.
+    expect(ownerOf(row(5)).textContent).toBe("No owner")
+    expect(ownerOf(row(5)).getAttribute("data-issue-owner")).toBe("")
+    expect(within(ownerOf(row(5))).queryByRole("link")).toBeNull()
+    // A deleted owner keeps its name, without a link, and stays under the row's link.
+    expect(ownerOf(row(8)).textContent).toBe("Owner calm-finch")
+    expect(within(ownerOf(row(8))).queryByRole("link")).toBeNull()
+    expect(ownerOf(row(8)).querySelector(".z-10")).toBeNull()
+    // Only links and the update time sit above the row's link (the time for its full date on hover).
+    expect(within(ownerOf(row(4))).getByRole("link").classList.contains("z-10")).toBe(true)
+    expect(row(8).querySelector("time")?.classList.contains("z-10")).toBe(true)
+    expect(row(8).querySelector("time")?.getAttribute("title")).toBeTruthy()
+    // The owner's link goes to the session, the row's to the issue.
+    expect(within(row(4)).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/p/circus/issues/4", "/p/circus/s/team-peer"])
+    fireEvent.click(within(ownerOf(row(4))).getByRole("link"))
+    await advance(10)
+    expect(at(router)).toBe("/p/circus/s/team-peer")
+  })
+
+  it("shows the owner in the issue's header", async () => {
+    await renderIssues("/p/circus/issues/7", { state: withTeam() })
+    const header = screen.getByRole("heading", { level: 2 }).parentElement!
+    expect(ownerOf(header).textContent).toBe("Owner quiet-heron")
+    expect(within(ownerOf(header)).getByRole("link", { name: "quiet-heron" }).getAttribute("href")).toBe("/p/circus/s/team-peer")
+    cleanup()
+    await renderIssues("/p/circus/issues/5", { state: withTeam() })
+    expect(ownerOf(document).textContent).toBe("No owner")
+  })
+
+  it("shows the owner without a link while its session isn't known", async () => {
+    await renderIssues("/p/circus/issues/1")
+    expect(ownerOf(document).textContent).toBe("Owner brave-otter")
+    expect(within(ownerOf(document)).queryByRole("link")).toBeNull()
+  })
+
+  it("shows each kind of owner change in the timeline as one line, apart from the comments", async () => {
+    await renderIssues("/p/circus/issues/6", { state: withTeam() })
+    const timeline = screen.getByRole("region", { name: "Activity" })
+    const entries = [...timeline.querySelectorAll<HTMLElement>("li[data-comment]")]
+    expect(entries.map((li) => li.getAttribute("data-owner-change") ?? "comment")).toEqual(["release", "takeoverUnowned", "comment"])
+    expect(entries[0]!.textContent).toMatch(/^brave-otter released it · /)
+    expect(entries[1]!.textContent).toMatch(/^quiet-heron took it over · /)
+    expect(within(entries[1]!).getByRole("link", { name: "quiet-heron" }).getAttribute("href")).toBe("/p/circus/s/team-peer")
+    // A change has no Markdown body; a comment does.
+    expect(entries[0]!.querySelector("p, pre")).toBeNull()
+    expect(entries[2]!.textContent).toContain("Taking this one")
+
+    cleanup()
+    await renderIssues("/p/circus/issues/7", { state: withTeam() })
+    const takeover = document.querySelector<HTMLElement>('[data-owner-change="takeover"]')!
+    expect(takeover.textContent).toMatch(/^quiet-heron took it over from calm-finch · /)
+    // The deleted session is named without a link.
+    expect(within(takeover).getAllByRole("link").map((a) => a.textContent)).toEqual(["quiet-heron"])
+  })
+
+  it("names a handover's sessions in order, and speaks Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await renderIssues("/p/circus/issues/7", { state: withTeam() })
+    expect(document.querySelector('[data-owner-change="takeover"]')?.textContent).toMatch(/^quiet-heron 从 calm-finch 接手了它 · /)
+    expect(ownerOf(document).textContent).toBe("负责人 quiet-heron")
+    cleanup()
+    await renderIssues("/p/circus/issues/5", { state: withTeam() })
+    expect(document.querySelector('[data-owner-change="release"]')?.textContent).toMatch(/^brave-otter 放弃了负责 · /)
+    expect(ownerOf(document).textContent).toBe("无人负责")
   })
 })
 
@@ -336,7 +429,7 @@ describe("the issue texts", () => {
     const keys = new Set<string>()
     for (const file of files) {
       const text = readFileSync(file, "utf8")
-      for (const m of text.matchAll(/t\(\s*["`](issues\.[A-Za-z.]+)(\$\{[^}]+\})?["`]/g)) keys.add(m[2] ? `${m[1]}*` : m[1]!)
+      for (const m of text.matchAll(/(?:t\(\s*|i18nKey=\{?)["`](issues\.[A-Za-z.]+)(\$\{[^}]+\})?["`]/g)) keys.add(m[2] ? `${m[1]}*` : m[1]!)
     }
     return [...keys].sort()
   }
@@ -365,6 +458,8 @@ describe("the issue texts", () => {
       expect(Object.keys(catalog.issues.type).sort()).toEqual(["bug", "idea", "task", "unspecified"])
       expect(Object.keys(catalog.issues.priority).sort()).toEqual(["p0", "p1", "p2", "p3", "unspecified"])
       expect(Object.keys(catalog.issues.emptyTitle).sort()).toEqual(["all", "closed", "open"])
+      expect(Object.keys(catalog.issues.ownerChange).sort()).toEqual(["handover", "release", "takeover", "takeoverUnowned"])
+      expect(catalog.issues.owner).toContain("<owner>{{name}}</owner>")
     }
   })
 })

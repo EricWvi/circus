@@ -908,6 +908,13 @@ export const en = {
       showResult: "Show result",
       showError: "Show error",
     },
+    // A peer_message note: another main session of the project sent this
+    // one a message. <name> wraps the sender's name, linked to its page.
+    peerNote: {
+      from: "From the main session <name>{{name}}</name>, talking with {{user}}",
+      fromNoUser: "From the main session <name>{{name}}</name>",
+      fromUnknown: "A message from another main session",
+    },
     // An agent's page.
     agentPage: {
       mark: "Agent",
@@ -1075,6 +1082,7 @@ export const en = {
       recoveredCall: "Told Claude: what happened to an interrupted tool call",
       callNotice: "Told Claude: a tool call finished",
       agentStopped: "Told Claude: an agent ended its turn",
+      peerMessage: "Told Claude: a message from another main session",
       lostBgtask: "Told Claude: a background task was lost",
       bgtaskStopped: "Told Claude: you stopped a background task",
       historyMissing: "Told Claude: part of the history is missing",
@@ -1349,9 +1357,40 @@ export const en = {
         },
         list: { running: "Listing agents", done: "Listed agents", failed: "Couldn't list agents" },
         usage: { running: "Checking provider usage", done: "Checked provider usage", failed: "Couldn't check provider usage" },
+        team: { running: "Looking up the main sessions", done: "Looked up the main sessions", failed: "Couldn't look up the main sessions" },
+        peerSend: {
+          running: "Sending a message to {{name}}",
+          done: "Sent a message to {{name}}",
+          failed: "Couldn't send a message to {{name}}",
+          unknown: "Sent a message to {{name}}, delivery unknown",
+        },
         agent: "Agent",
+        session: "Session",
         prompt: "Prompt",
         message: "Message",
+      },
+      // A session_send call: where the message went and what became of it,
+      // as the server saw it when it accepted the message.
+      peerSend: {
+        to: "To",
+        running_turn: "Accepted: it joins the running turn",
+        starts_turn: "Accepted: it starts a turn",
+        sent: "Accepted",
+        refused: "Refused: no message was sent",
+        delivery_unknown: "Delivery unknown: the answer didn't arrive, and the message may have been delivered",
+        held: {
+          peer_turn_limit:
+            "Held: other main sessions have started enough turns without its user. It arrives with its user's next message.",
+          earlier_inputs: "Held: earlier messages are ahead of it",
+          target_state: "Held: the session is blocked for now (queued, say)",
+          unknown: "Held",
+        },
+      },
+      // A team call: the project's main sessions.
+      team: {
+        list: "Main sessions",
+        caller: "this session",
+        withArchived: "Archived sessions included",
       },
       // Shows a code block that doesn't fit in a large dialog.
       enlarge: "Enlarge {{title}}",
@@ -1820,6 +1859,18 @@ export const en = {
     notFoundDescription: "The number may be wrong.",
     issueLoadFailed: "Couldn't load {{ref}}.",
     opened: "Opened {{ago}} by {{name}}",
+    // The issue's owner: the main session responsible for it. <owner> wraps
+    // its name, linked to the session while it exists.
+    owner: "Owner <owner>{{name}}</owner>",
+    noOwner: "No owner",
+    // Owner changes in the timeline. <a> and <b> wrap session names.
+    ownerChange: {
+      handover: "<a>{{from}}</a> handed it over to <b>{{to}}</b>",
+      takeover: "<b>{{to}}</b> took it over from <a>{{from}}</a>",
+      takeoverUnowned: "<b>{{to}}</b> took it over",
+      release: "<a>{{from}}</a> released it",
+    },
+    timeline: "Activity",
     closedAt: "Closed {{ago}}",
     noBody: "No description.",
     parent: "Parent",
@@ -1828,7 +1879,6 @@ export const en = {
     participants: "Agents",
     noParticipants: "No agent has joined yet.",
     openAgent: "Open the session of {{name}} (read-only)",
-    comments: "Comments",
     noComments: "No comments yet.",
     commentsLoadFailed: "Couldn't load the comments.",
     unknownIssue: "{{ref}} doesn't exist",

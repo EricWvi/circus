@@ -138,6 +138,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/auth"
@@ -197,7 +198,7 @@ type Config struct {
 	// Library serves one fenced request. It runs in a bounded operation
 	// goroutine, outside the receive loop and session-read permits.
 	Issue   func(context.Context, string, store.Fence, *circusv1.IssueRequest, uint64, int) *circusv1.IssueReply
-	Agent   func(context.Context, context.Context, string, store.Fence, *circusv1.AgentRequest, *func(bool)) *circusv1.AgentReply
+	Agent   func(context.Context, context.Context, string, store.Fence, *circusv1.AgentRequest, *func(bool), uint64, int) *circusv1.AgentReply
 	Library func(context.Context, context.Context, string, store.Fence, *circusv1.LibraryRequest, int) *circusv1.LibraryReply
 	// UpdateFailed receives a worker's UpdateFailed with a valid update_id,
 	// with the worker id; nil drops it. It runs in the link's receive loop
@@ -947,6 +948,7 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			}
 		})
 	}
+	replyLimit := min(opts.MaxMessageBytes, max(opts.MaxFragmentBytes, opts.MaxInFlightBytes), opts.MaxQueuedBytes)
 	agentReply := func(rid uint64, op *operation, request *circusv1.AgentRequest) {
 		rejection := validateAgentRequest(request)
 		admitted := rejection == "" && ops.admitAgent(op)
@@ -970,7 +972,7 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 				fence := store.Fence{SessionID: request.GetSessionId(), Epoch: int64(request.GetEpoch()),
 					WorkerID: principal.ID, BootID: hello.GetBootId(), ConnID: sc.ID()}
 				lease := sc.BoundLeaseContext(request.GetSessionId(), request.GetEpoch())
-				reply = h.cfg.Agent(op.ctx, lease, principal.UserID, fence, request, &settle)
+				reply = h.cfg.Agent(op.ctx, lease, principal.UserID, fence, request, &settle, rid, replyLimit)
 			}
 			if !ops.active(rid, op) {
 				return
@@ -1001,9 +1003,8 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			}
 		})
 	}
-	issueLimit := min(opts.MaxMessageBytes, max(opts.MaxFragmentBytes, opts.MaxInFlightBytes), opts.MaxQueuedBytes)
 	issueReplies := issueOperations{ctx: ctx, cancel: cancel, link: link, ops: ops, wg: &wg, session: sc,
-		principal: principal, boot: hello.GetBootId(), limit: issueLimit, handler: h, tails: make(map[string]chan struct{})}
+		principal: principal, boot: hello.GetBootId(), limit: replyLimit, handler: h, tails: make(map[string]chan struct{})}
 	for {
 		m, err := link.Receive(ctx)
 		if refusal, ok := err.(*wire.LibraryReceiveLimit); ok {
@@ -1455,7 +1456,9 @@ func validateAgentRequest(r *circusv1.AgentRequest) string {
 		name = op.Shutdown.GetName()
 	case *circusv1.AgentRequest_Read_:
 		name = op.Read.GetName()
-	case *circusv1.AgentRequest_List_, *circusv1.AgentRequest_Usage_:
+	case *circusv1.AgentRequest_SendPeer_:
+		name, input, needsInput = op.SendPeer.GetName(), op.SendPeer.GetText(), true
+	case *circusv1.AgentRequest_List_, *circusv1.AgentRequest_Usage_, *circusv1.AgentRequest_Team_:
 		return ""
 	default:
 		return "missing agent operation"
@@ -1463,7 +1466,7 @@ func validateAgentRequest(r *circusv1.AgentRequest) string {
 	if err := store.CheckSessionName(name); err != nil {
 		return err.Error()
 	}
-	if needsInput && (input == "" || len(input) > store.MaxInputTextBytes) {
+	if needsInput && (input == "" || len(input) > store.MaxInputTextBytes || !utf8.ValidString(input)) {
 		return "message must be 1 byte to 256 KiB"
 	}
 	return ""

@@ -11,6 +11,7 @@ import {
   type CallUpdate, type SessionState, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
+import { agentWriteTools } from "../agent-tools.js";
 import { issueExportTools, issueWriteTools } from "../issue-tools.js";
 import type { DeviceCallInterrupt } from "../link/index.js";
 import { FencedError, ReleaseRequiredError, Semaphore } from "./ops.js";
@@ -36,15 +37,17 @@ const definitions = new Map<string, Tool>(nativeTools.map(({ name, input_schema,
 const deviceWrites = [deviceAliases.Write, deviceAliases.Edit];
 export const readOnlyDeviceMatcher = deviceWrites.join("|");
 export const readOnlyIssueMatcher = [...issueWriteTools, ...issueExportTools].join("|");
+export const readOnlyAgentMatcher = agentWriteTools.join("|");
 
 type ReadOnlyMutation = PreToolUseHookInput & { agent_type: "Explore" | "Plan" };
 
-export function isReadOnlyMutation(input: Parameters<HookCallback>[0], scope?: "device" | "issue"): input is ReadOnlyMutation {
+export function isReadOnlyMutation(input: Parameters<HookCallback>[0], scope?: "device" | "issue" | "agent"): input is ReadOnlyMutation {
   if (input.hook_event_name !== "PreToolUse" || (input.agent_type !== "Explore" && input.agent_type !== "Plan")) return false;
-  if (scope !== "issue" && deviceWrites.includes(input.tool_name)) return true;
-  if (scope === "device") return false;
-  return issueWriteTools.includes(input.tool_name) || (issueExportTools.includes(input.tool_name) &&
-    input.tool_input !== null && typeof input.tool_input === "object" && Object.hasOwn(input.tool_input, "to_file"));
+  if ((!scope || scope === "device") && deviceWrites.includes(input.tool_name)) return true;
+  if ((!scope || scope === "agent") && agentWriteTools.includes(input.tool_name)) return true;
+  return (!scope || scope === "issue") && (issueWriteTools.includes(input.tool_name) ||
+    (issueExportTools.includes(input.tool_name) && input.tool_input !== null &&
+      typeof input.tool_input === "object" && Object.hasOwn(input.tool_input, "to_file")));
 }
 
 export const denyReadOnlyMutation: HookCallback = async (input) => isReadOnlyMutation(input) ? {
@@ -52,7 +55,9 @@ export const denyReadOnlyMutation: HookCallback = async (input) => isReadOnlyMut
     hookEventName: "PreToolUse", permissionDecision: "deny",
     permissionDecisionReason: issueWriteTools.includes(input.tool_name)
       ? "This agent is read-only and cannot change issues."
-      : "This agent is read-only: it cannot write or edit files.",
+      : agentWriteTools.includes(input.tool_name)
+        ? "This agent is read-only and cannot send messages or manage agents."
+        : "This agent is read-only: it cannot write or edit files.",
   },
 } : {};
 

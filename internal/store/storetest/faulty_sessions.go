@@ -334,3 +334,8 @@ func (o *faultyOps) PendingSessionInputs(ctx context.Context, id string) (v bool
 	err = o.read(ctx, func(x store.Ops) error { v, err = x.PendingSessionInputs(ctx, id); return err })
 	return v, err
 }
+
+func (o *faultyOps) PeerInputBacklog(ctx context.Context, id string, noteBytes int) (v bool, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.PeerInputBacklog(ctx, id, noteBytes); return err })
+	return
+}

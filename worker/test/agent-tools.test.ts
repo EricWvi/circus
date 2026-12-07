@@ -3,7 +3,8 @@ import { BinaryReader } from "@bufbuild/protobuf/wire";
 import type { WelcomeSchema } from "@circus/proto/circus/v1/link_pb";
 import { QueueReason, Session_State, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
-  AgentReply_Rejected_Code as Code, AgentReplySchema, AgentRequest_CreateSchema, AgentRequest_ListSchema, ReleaseLeaseSchema, WorkerUplinkSchema,
+  AgentReply_PeerSent_Disposition as Disposition, AgentReply_PeerSent_HoldReason as HoldReason, AgentReply_Rejected_Code as Code,
+  AgentReplySchema, AgentRequest_CreateSchema, AgentRequest_ListSchema, ReleaseLeaseSchema, WorkerUplinkSchema,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -23,7 +24,7 @@ type Reply = NonNullable<MessageInitShape<typeof AgentReplySchema>["result"]>;
 const ok = { case: "ok", value: {} } as const;
 const listOp = { case: "list", value: create(AgentRequest_ListSchema) } as const;
 const emptyAgents = { case: "agents", value: {} } as const;
-const busy = "Agent operations are busy; retry shortly.";
+const busy = "Too many requests in progress. Retry shortly.";
 const cancelledCreate = "Stopped waiting; the agent may still be created. Check agent_list before retrying. " +
   "A preparation failure arrives as an agent_stopped note (setup_failed).";
 
@@ -36,6 +37,7 @@ async function connect(t: TestContext, link: AgentLink) {
   t.onTestFinished(() => client.close());
   return {
     tools,
+    listTools: () => client.listTools(),
     call: async (name: string, args: Record<string, unknown> = {}, signal?: AbortSignal) =>
       await client.callTool({ name, arguments: args }, undefined, { signal }) as CallToolResult,
   };
@@ -114,17 +116,146 @@ test("send, stop and shutdown map to their distinct operations", async (t) => {
   ]);
 });
 
-test("agent_read includes turn counts and only supplies a token when there is another page", async (t) => {
+test("session_read includes turn counts and only supplies a token when there is another page", async (t) => {
+  const target = { name: "earlier-main" };
   const { call, requests } = await fake(t,
     { case: "transcript", value: { turn: 3n, turns: 3n, text: "first page", nextPageToken: "next-token" } },
     { case: "transcript", value: { turn: 3n, turns: 4n, text: "last page" } });
-  expect((await call("agent_read", target)).content).toEqual(content("Agent swift-otter, turn 3 of 3 (next page token: next-token)\n\nfirst page"));
-  expect((await call("agent_read", { ...target, turn: 3, page_token: "next-token" })).content)
-    .toEqual(content("Agent swift-otter, turn 3 of 4\n\nlast page"));
+  expect((await call("session_read", target)).content).toEqual(content("Session earlier-main, turn 3 of 3 (next page token: next-token)\n\nfirst page"));
+  expect((await call("session_read", { ...target, turn: 3, page_token: "next-token" })).content)
+    .toEqual(content("Session earlier-main, turn 3 of 4\n\nlast page"));
   expect(requests).toMatchObject([
     { case: "read", value: { ...target, turn: 0n, pageToken: "" } },
     { case: "read", value: { ...target, turn: 3n, pageToken: "next-token" } },
   ]);
+});
+
+test("main session tools expose the session schemas and reject malformed input before using the link", async (t) => {
+  const { call, listTools, requests } = await fake(t);
+  const { tools } = await listTools();
+  expect(tools).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: "team", inputSchema: expect.objectContaining({
+      properties: { include_archived: expect.objectContaining({ type: "boolean" }) },
+    }), annotations: expect.objectContaining({ readOnlyHint: true }) }),
+    expect.objectContaining({ name: "session_send", inputSchema: expect.objectContaining({ required: ["name", "message"] }) }),
+    expect.objectContaining({ name: "session_read", inputSchema: expect.objectContaining({
+      required: ["name"], properties: expect.objectContaining({ turn: expect.any(Object), page_token: expect.any(Object) }),
+    }), description: expect.stringContaining("For a live main session, use session_send"),
+    annotations: expect.objectContaining({ readOnlyHint: true }) }),
+  ]));
+  for (const [tool, args] of [
+    ["team", { include_archived: "yes" }],
+    ["session_send", { name: "Other Main", message: "Hello." }],
+    ["session_send", { name: target.name, message: "" }],
+    ["session_send", { name: target.name, message: "é".repeat(128 << 10) + "x" }],
+    ["session_send", { name: target.name, message: "\ud800" }],
+    ["session_read", { name: "x".repeat(49) }],
+    ["session_read", { ...target, turn: -1 }],
+    ["session_read", { ...target, turn: 1.5 }],
+    ["session_read", { ...target, page_token: 123 }],
+  ] as const) {
+    expect(await call(tool, args)).toMatchObject({ isError: true });
+  }
+  expect(requests).toEqual([]);
+});
+
+test("team reports the caller, archived and queued peers, busy agents, and omitted sessions", async (t) => {
+  const now = 500_000_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  t.onTestFinished(() => { clock.mockRestore(); });
+  const { call, requests } = await fake(t, { case: "team", value: { sessions: [] } },
+    { case: "team", value: { sessions: [
+      { name: "brave-otter", isCaller: true, userDisplayName: "Alex", state: Session_State.RUNNING, cliAlive: true,
+        startDirectory: "/project", lastActivityAtUnixMs: BigInt(now - 1_000), busyAgents: [
+          { name: "scout", state: Session_State.QUEUED, queueReason: QueueReason.PROVIDER_FULL, issueNumbers: [12n, 14n], moreIssues: 3 },
+          { name: "setup", preparing: true },
+          { name: "worker", state: Session_State.RUNNING, issueNumbers: [18n] },
+        ] },
+      { name: "patient-fox", userDisplayName: "Jo", state: Session_State.QUEUED, queueReason: QueueReason.DEVICE_OFFLINE,
+        startDirectory: "/project/peer", lastActivityAtUnixMs: BigInt(now - 120_000) },
+      { name: "old-fox", userDisplayName: "Sam", state: Session_State.IDLE, archived: true,
+        startDirectory: "/project/old", lastActivityAtUnixMs: BigInt(now - 86_400_000) },
+    ], omittedSessions: 3 } });
+  expect((await call("team")).content).toEqual(content("No main sessions."));
+  expect((await call("team", { include_archived: true })).content).toEqual(content([
+    "### brave-otter (you)",
+    'User: "Alex" · State: running · Archived: no · CLI alive: yes',
+    'Start directory: "/project" · Last activity: just now',
+    "Busy agents:",
+    "- scout · queued (provider full) · #12, #14 (+3 more)",
+    "- setup · preparing",
+    "- worker · running · #18",
+    "",
+    "### patient-fox",
+    'User: "Jo" · State: queued (device offline) · Archived: no · CLI alive: no',
+    'Start directory: "/project/peer" · Last activity: 2 minutes ago',
+    "Busy agents: none",
+    "",
+    "### old-fox",
+    'User: "Sam" · State: idle · Archived: yes · CLI alive: no',
+    'Start directory: "/project/old" · Last activity: 1 day ago',
+    "Busy agents: none",
+    "",
+    "3 main sessions omitted.",
+  ].join("\n")));
+  expect(requests).toMatchObject([
+    { case: "team", value: { includeArchived: false } },
+    { case: "team", value: { includeArchived: true } },
+  ]);
+});
+
+test.for([
+  [{ disposition: Disposition.RUNNING_TURN }, "would join the running turn."],
+  [{ disposition: Disposition.STARTS_TURN }, "would start a turn."],
+  [{ disposition: Disposition.HELD, holdReason: HoldReason.EARLIER_INPUTS }, "was held: earlier inputs are ahead of it."],
+  [{ disposition: Disposition.HELD, holdReason: HoldReason.TARGET_STATE, state: Session_State.QUEUED,
+    queueReason: QueueReason.PROVIDER_FULL }, "was held: the target is blocked while queued (provider full)."],
+  [{ disposition: Disposition.HELD, holdReason: HoldReason.PEER_TURN_LIMIT },
+    "was held: peer turn limit reached, awaiting the user's next message."],
+] as const)("session_send forwards the message and reports %j", async ([value, status], t) => {
+  const { call, requests } = await fake(t, { case: "peerSent", value });
+  const message = "Hello, peer.\nPlease check the shared workspace.";
+  expect((await call("session_send", { ...target, message })).content).toEqual(content(`Accepted; at acceptance it ${status}`));
+  expect(requests).toMatchObject([{ case: "sendPeer", value: { ...target, text: message } }]);
+});
+
+test.for([
+  [Code.ARCHIVED, /No message was sent\. swift-otter is archived/],
+  [Code.INVALID, /check the session name/i], [Code.NOT_FOUND, /choose another main session/i],
+  [Code.UNAVAILABLE, /retry shortly/i], [Code.LIMIT, /capacity/],
+  [Code.NOT_ALLOWED, /only main sessions/i], [Code.SHUT_DOWN, /read-only/],
+] as const)("session_send gives a short hint for rejection %s", async ([code, hint], t) => {
+  const { call } = await fake(t, { case: "rejected", value: { code } });
+  expect(await call("session_send", { ...target, message: "Hello." })).toMatchObject({
+    isError: true, content: content(expect.stringMatching(hint)),
+  });
+});
+
+test.for([
+  ["session_send", { ...target, message: "Hello." }],
+  ["session_read", target],
+  ["team", {}],
+  ["agent_create", createArgs],
+] as const)("%s explains both causes of a DELETING rejection without a message", async ([tool, args], t) => {
+  const { call } = await fake(t, { case: "rejected", value: { code: Code.DELETING } });
+  expect(await call(tool, args)).toMatchObject({
+    isError: true, content: content("A session is being deleted, or yours is read-only."),
+  });
+});
+
+test("a DELETING rejection keeps the control plane's message", async (t) => {
+  const message = "swift-otter is being deleted. No message was sent.";
+  const { call } = await fake(t, { case: "rejected", value: { code: Code.DELETING, message } });
+  expect(await call("session_send", { ...target, message: "Hello." })).toMatchObject({
+    isError: true, content: content(message),
+  });
+});
+
+test("session_read redirects a live peer read to session_send", async (t) => {
+  const { call } = await fake(t, { case: "rejected", value: { code: Code.SESSION_ALIVE } });
+  expect(await call("session_read", target)).toMatchObject({
+    isError: true, content: content("swift-otter's CLI is alive. Use session_send to ask it."),
+  });
 });
 
 test("agent_list and usage report status, capacity and usage", async (t) => {
@@ -160,7 +291,7 @@ test("agent_list and usage report status, capacity and usage", async (t) => {
   expect(requests.map(({ case: op }) => op)).toEqual(["list", "usage", "list", "usage"]);
 });
 
-test.for(Object.values(Code).filter((code) => typeof code === "number"))("rejection %s preserves the control plane message", async (code, t) => {
+test.for(Object.values(Code).filter((code) => typeof code === "number" && code !== Code.DELETING))("rejection %s preserves the control plane message", async (code, t) => {
   const message = `Control plane rejection ${Code[code]}\nDetails to show verbatim.`;
   const { call } = await fake(t, { case: "rejected", value: { code, message } });
   expect(await call("agent_create", createArgs)).toMatchObject({ isError: true, content: content(message) });
@@ -170,7 +301,7 @@ test.for([
   ["agent_send", "send", { ...target, message: "Adjust it." }],
   ["agent_stop", "stop", target],
   ["agent_shutdown", "shutdown", target],
-  ["agent_read", "read", target],
+  ["session_read", "read", target],
   ["agent_list", "list", {}],
   ["usage", "usage", {}],
 ] as const)("%s returns a rejected reply as a tool error", async ([tool, op, args], t) => {
@@ -181,11 +312,11 @@ test.for([
 });
 
 test.for([
-  [new LinkLostError("worker link closed before the reply"), "The connection closed before the agent request answered."],
+  [new LinkLostError("worker link closed before the reply"), "The connection closed before a reply arrived."],
   [new DOMException("The operation was aborted due to timeout", "TimeoutError"), "The worker is not connected to circus; retry shortly."],
 ] as const)("turns link failure %s into a model-facing retry message", async ([error, message], t) => {
   const { call } = await connect(t, { async agent() { throw error; } });
-  expect(await call("agent_list")).toMatchObject({ isError: true, content: content(message) });
+  expect(await call("team")).toMatchObject({ isError: true, content: content(message) });
   expect(await call("agent_create", createArgs)).toMatchObject({
     isError: true, content: content(message + " Check agent_list before retrying."),
   });
@@ -193,7 +324,7 @@ test.for([
 
 test("Fenced is a tool error", async (t) => {
   const { call } = await fake(t, { case: "fenced", value: {} });
-  expect(await call("agent_list")).toMatchObject({ isError: true, content: content("Agent access ended because the session lease was lost.") });
+  expect(await call("team")).toMatchObject({ isError: true, content: content("The request was fenced because the session lease was lost.") });
 });
 
 async function next(peer: Peer) {
@@ -218,6 +349,24 @@ async function wire(t: TestContext, welcome?: MessageInitShape<typeof WelcomeSch
   peer.resume(resumed, []);
   return { link, peer, attachId: attachRequest.requestId };
 }
+
+test.for(["interrupted", "disconnected"] as const)("session_send warns about possible delivery when %s after sending", async (outcome, t) => {
+  const { link, peer } = await wire(t);
+  const { tools, call } = await connect(t, link);
+  const pending = call("session_send", { ...target, message: "Hello." });
+  const request = await next(peer);
+  expect(request.payload).toMatchObject({ case: "agent", value: { op: { case: "sendPeer" } } });
+  if (outcome === "interrupted") {
+    tools.interrupt();
+    expect(await next(peer)).toMatchObject({ requestId: request.requestId, payload: { case: "unwatch" } });
+  } else {
+    peer.ws.close();
+  }
+  const reason = outcome === "interrupted" ? "Stopped waiting for the request." : "The connection closed before a reply arrived.";
+  expect(await pending).toMatchObject({
+    isError: true, content: content(reason + " The message may already have been delivered. Resend only if needed."),
+  });
+});
 
 test("the wire queues after four requests, then admits in order on reply and Unwatch", async (t) => {
   const { link, peer, attachId } = await wire(t);

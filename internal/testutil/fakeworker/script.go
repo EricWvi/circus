@@ -62,6 +62,8 @@ func (s *session) script(t *turn, in *input) error {
 			return s.stream(t, "ledger path: "+cmp.Or(s.ledgerPath, "none"), s.w.opts.StreamDelay, plainText)
 		case "ledger":
 			return s.ledger(t, arg)
+		case "agent":
+			return s.scriptAgent(t, arg)
 		case "issue":
 			return s.scriptIssue(t, arg)
 		case "parallel":

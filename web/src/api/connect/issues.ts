@@ -1,6 +1,7 @@
 import { createClient, type Transport } from "@connectrpc/connect"
 import {
   IssueService as IssueServiceDesc,
+  IssueComment_Kind,
   Issue_Priority,
   Issue_Type,
   ListIssuesRequest_State,
@@ -69,6 +70,8 @@ export const toIssue = (i: ProtoIssue): Issue => ({
   dependsOn: i.dependsOn.map(Number),
   authorSessionId: i.authorSessionId,
   authorSessionName: i.authorSessionName,
+  ownerSessionId: i.ownerSessionId,
+  ownerSessionName: i.ownerSessionName,
   createdAtUnixMs: Number(i.createdAtUnixMs),
   updatedAtUnixMs: Number(i.updatedAtUnixMs),
   closedAtUnixMs: Number(i.closedAtUnixMs),
@@ -84,14 +87,29 @@ const toParticipant = (p: ProtoParticipant): IssueParticipant => ({
   joinedAtUnixMs: Number(p.joinedAtUnixMs),
 })
 
-const toComment = (c: ProtoComment): IssueComment => ({
-  id: c.id,
-  issueNumber: Number(c.issueNumber),
-  authorSessionId: c.authorSessionId,
-  authorSessionName: c.authorSessionName,
-  body: c.body,
-  createdAtUnixMs: Number(c.createdAtUnixMs),
-})
+/** A timeline entry; an owner change without its fields reads as one with all of them empty. */
+const toComment = (c: ProtoComment): IssueComment => {
+  const change = c.kind === IssueComment_Kind.OWNER_CHANGE
+  return {
+    id: c.id,
+    issueNumber: Number(c.issueNumber),
+    kind: change ? "owner_change" : "comment",
+    authorSessionId: c.authorSessionId,
+    authorSessionName: c.authorSessionName,
+    body: c.body,
+    ...(change
+      ? {
+          ownerChange: {
+            previousOwnerSessionId: c.ownerChange?.previousOwnerSessionId ?? "",
+            previousOwnerSessionName: c.ownerChange?.previousOwnerSessionName ?? "",
+            newOwnerSessionId: c.ownerChange?.newOwnerSessionId ?? "",
+            newOwnerSessionName: c.ownerChange?.newOwnerSessionName ?? "",
+          },
+        }
+      : {}),
+    createdAtUnixMs: Number(c.createdAtUnixMs),
+  }
+}
 
 /** The issue service of a real control plane, over Connect. */
 export function createConnectIssues(transport: Transport): IssueService {

@@ -1,3 +1,4 @@
+import { BanIcon, CircleHelpIcon, HourglassIcon, SendIcon } from "lucide-react"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import type { BundledLanguage } from "shiki"
@@ -17,13 +18,16 @@ import { taskOf, type BgTask } from "@/lib/session-events/bgtasks"
 import { workingDirectoryChange } from "@/lib/session-events/tool-result"
 import { NO_RESULT_TOOL_ERROR } from "@/lib/settle"
 import { agentToolOf } from "@/lib/agent-sessions"
+import { peerSendOutcome, splitTeamResult, type PeerSendOutcome } from "@/lib/peer-sessions"
 import type { ToolCallEvent, ToolImage } from "@/lib/types"
+import { cn } from "@/lib/utils"
 
 import { BgTaskBadge, StopTaskButton } from "./bgtask"
 import { useBgTasks } from "./bgtask-context"
 import { NoteDisclosure } from "./note-disclosure"
 import { TOOL_CALL_ATTRIBUTE, toolCallTrigger } from "./tool-anchors"
-import { AgentName } from "./agent-note"
+import { SessionName } from "./agent-note"
+import { PeerMarkdown } from "./peer-note"
 import { agentToolLabel, agentToolTarget, toolCallSummary } from "./tool-labels"
 import { toolCallPartState } from "./tool-state"
 
@@ -132,7 +136,18 @@ const knownFromApproval = (event: ToolCallEvent) =>
   typeof event.input.command === "string" &&
   event.input.command === event.approval.display
 
-function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask; onPreview?: () => void }) {
+function Body({
+  event,
+  recorded,
+  task,
+  onPreview,
+}: {
+  event: ToolCallEvent
+  /** The call as recorded, before the client's own wording of its error. */
+  recorded: ToolCallEvent
+  task?: BgTask
+  onPreview?: () => void
+}) {
   const { t } = useTranslation()
   const { tool, input, output, error } = event
   // A block that doesn't fit can be enlarged; `part` tells the card's blocks apart.
@@ -244,7 +259,7 @@ function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask;
         </>
       )
     default:
-      if (agentToolOf(tool) !== null) return <AgentToolBody event={event} preview={preview} />
+      if (agentToolOf(tool) !== null) return <AgentToolBody event={event} recorded={recorded} preview={preview} />
       return (
         <>
           <ToolInput input={input} />
@@ -255,24 +270,32 @@ function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask;
   }
 }
 
+type PreviewOf = (
+  part: string,
+  title: string,
+) => { id: string; title: string; onOpen?: () => void; focusFallback: () => HTMLElement | null }
+
 /**
  * A call of the main session's agent tools: the agent it names (linked to
  * its page), the prompt or message it sent as Markdown, the provider and
- * model it chose, then the result Claude got.
+ * model it chose, then the result Claude got. A team call lists the main
+ * sessions, a session_send call says what became of the message.
  */
-function AgentToolBody({
-  event,
-  preview,
-}: {
-  event: ToolCallEvent
-  preview: (part: string, title: string) => { id: string; title: string; onOpen?: () => void; focusFallback: () => HTMLElement | null }
-}) {
+function AgentToolBody({ event, recorded, preview }: { event: ToolCallEvent; recorded: ToolCallEvent; preview: PreviewOf }) {
+  const tool = agentToolOf(event.tool)
+  if (tool === "team") return <TeamToolBody event={event} preview={preview} />
+  if (tool === "session_send") return <PeerSendBody event={event} recorded={recorded} preview={preview} />
+  return <AgentCallBody event={event} preview={preview} />
+}
+
+function AgentCallBody({ event, preview }: { event: ToolCallEvent; preview: PreviewOf }) {
   const { t } = useTranslation()
   const providers = useModelProviders().data
   const nameOf = useModelNames()
   const { input, output, error } = event
   const name = agentToolTarget(event)
-  const create = agentToolOf(event.tool) === "agent_create"
+  const tool = agentToolOf(event.tool)
+  const create = tool === "agent_create"
   // The input's field names aren't settled: either of each.
   const text = (create ? [input.prompt, input.message, input.text] : [input.text, input.message])
     .map((v) => str(v).trim())
@@ -286,8 +309,10 @@ function AgentToolBody({
     <>
       {name && (
         <p className="flex min-w-0 items-center gap-2 text-sm">
-          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{t("session.tool.agent.agent")}</span>
-          <AgentName name={name} className="min-w-0 truncate" />
+          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+            {t(tool === "session_read" ? "session.tool.agent.session" : "session.tool.agent.agent")}
+          </span>
+          <SessionName name={name} className="min-w-0 truncate" />
           {choice && <span className="min-w-0 truncate text-xs text-muted-foreground">{choice}</span>}
         </p>
       )}
@@ -299,6 +324,125 @@ function AgentToolBody({
         </Section>
       )}
       <ToolOutput output={output} errorText={error} preview={preview("output", t("session.tool.result"))} />
+    </>
+  )
+}
+
+/** The message's text in a session_send call's input (`message`, else `text`). */
+const peerMessageOf = (input: Record<string, unknown>) =>
+  [input.message, input.text].map((v) => str(v).trim()).find(Boolean) ?? ""
+
+const outcomeIcons: Record<PeerSendOutcome["kind"], typeof SendIcon> = {
+  running_turn: SendIcon,
+  starts_turn: SendIcon,
+  sent: SendIcon,
+  held: HourglassIcon,
+  refused: BanIcon,
+  delivery_unknown: CircleHelpIcon,
+}
+
+/** What became of a session_send message, in words. */
+function PeerSendOutcomeLine({ outcome }: { outcome: PeerSendOutcome }) {
+  const { t } = useTranslation()
+  const Icon = outcomeIcons[outcome.kind]
+  const text =
+    outcome.kind === "held" ? t(`session.tool.peerSend.held.${outcome.reason}`) : t(`session.tool.peerSend.${outcome.kind}`)
+  return (
+    <p
+      className={cn(
+        "flex items-start gap-1.5 text-sm",
+        outcome.kind === "refused" ? "text-destructive" : "text-muted-foreground",
+      )}
+      data-peer-send={outcome.kind}
+      {...(outcome.kind === "held" ? { "data-peer-hold": outcome.reason } : {})}
+    >
+      <Icon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+      <span className="min-w-0">{text}</span>
+    </p>
+  )
+}
+
+/**
+ * A session_send call: the main session it went to (linked to its page),
+ * what became of the message (it would join the running turn, would start
+ * a turn, was held and why, refused, or maybe delivered when the wait
+ * ended first), the message as Markdown, then the result Claude got.
+ */
+function PeerSendBody({ event, recorded, preview }: { event: ToolCallEvent; recorded: ToolCallEvent; preview: PreviewOf }) {
+  const { t } = useTranslation()
+  const name = agentToolTarget(event)
+  const text = peerMessageOf(event.input)
+  const outcome = peerSendOutcome(recorded)
+  return (
+    <>
+      {name && (
+        <p className="flex min-w-0 items-center gap-2 text-sm">
+          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{t("session.tool.peerSend.to")}</span>
+          <SessionName name={name} className="min-w-0 truncate" />
+        </p>
+      )}
+      {outcome && <PeerSendOutcomeLine outcome={outcome} />}
+      {text && (
+        <Section label={t("session.tool.agent.message")}>
+          <div className="max-h-80 overflow-y-auto border-l-2 pl-3 text-sm break-words">
+            <PeerMarkdown>{text}</PeerMarkdown>
+          </div>
+        </Section>
+      )}
+      <ToolOutput output={event.output} errorText={event.error} preview={preview("output", t("session.tool.result"))} />
+    </>
+  )
+}
+
+/**
+ * A team call: the worker's Markdown as it is, one block per main session,
+ * with each block's `### NAME` heading linking to that session and this
+ * session's marked. A result without such headings is just Markdown.
+ */
+function TeamToolBody({ event, preview }: { event: ToolCallEvent; preview: PreviewOf }) {
+  const { t } = useTranslation()
+  if (event.output === undefined || event.error !== undefined) {
+    return <ToolOutput output={event.output} errorText={event.error} preview={preview("output", t("session.tool.result"))} />
+  }
+  const parts = splitTeamResult(event.output)
+  return (
+    <>
+      {event.input.include_archived === true && (
+        <p className="text-xs text-muted-foreground">{t("session.tool.team.withArchived")}</p>
+      )}
+      <section
+        className="flex max-h-[32rem] min-w-0 flex-col gap-1 overflow-y-auto text-sm break-words"
+        aria-label={t("session.tool.team.list")}
+        data-team-list
+      >
+        {parts.map((part, i) =>
+          part.kind === "session" ? (
+            <h4
+              key={i}
+              className={cn("flex min-w-0 flex-wrap items-center gap-2 font-medium", i > 0 && "mt-2")}
+              data-team-entry={part.name}
+            >
+              <SessionName name={part.name} className="min-w-0 [overflow-wrap:anywhere]" />
+              {part.caller && (
+                <span className="shrink-0 border px-1 text-xs font-normal text-muted-foreground" data-team-caller>
+                  {t("session.tool.team.caller")}
+                </span>
+              )}
+            </h4>
+          ) : (
+            // The worker writes one fact per line: keep its line breaks in
+            // paragraphs. Tool cards are outside the prose styles: lists get
+            // their bullets back here.
+            <div
+              key={i}
+              className="min-w-0 text-muted-foreground [&_p]:whitespace-pre-line [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0 [&_li]:py-0"
+              data-team-text
+            >
+              <PeerMarkdown>{part.text}</PeerMarkdown>
+            </div>
+          ),
+        )}
+      </section>
     </>
   )
 }
@@ -367,6 +511,7 @@ export function ToolCall({
             // other error text comes from the agent and is shown as it is.
             event.error === NO_RESULT_TOOL_ERROR ? { ...event, error: t("session.tool.noResult") } : event
           }
+          recorded={event}
           task={task}
           onPreview={onPreview}
         />

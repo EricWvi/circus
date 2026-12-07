@@ -1627,8 +1627,14 @@ export interface Issue {
   dependsOn: number[]
   authorSessionId: string
   authorSessionName: string
+  /**
+   * The main session responsible for the issue, initially its author; both
+   * empty when it has no owner. Kept after that session is deleted.
+   */
+  ownerSessionId: string
+  ownerSessionName: string
   createdAtUnixMs: number
-  /** Set on creation, an edit, close or reopen, or a new comment. */
+  /** Set on creation, an edit, close or reopen, a new comment, or an owner change. */
   updatedAtUnixMs: number
   /** 0 while open. */
   closedAtUnixMs: number
@@ -1651,15 +1657,35 @@ export interface IssueParticipant {
   joinedAtUnixMs: number
 }
 
-/** A comment: immutable, by a main session or an agent. */
+/**
+ * A change of an issue's owner. Empty new owner fields: the owner released
+ * it. Otherwise a takeover when the acting session is the new owner, and a
+ * handover when it is not. Empty previous owner fields: it had no owner.
+ */
+export interface IssueOwnerChange {
+  previousOwnerSessionId: string
+  previousOwnerSessionName: string
+  newOwnerSessionId: string
+  newOwnerSessionName: string
+}
+
+/**
+ * An immutable entry of an issue's timeline: a comment by a main session or
+ * an agent, or a change of its owner by a main session (the author fields).
+ */
 export interface IssueComment {
   /** 8 lowercase base32 characters, unique within the issue. */
   id: string
   issueNumber: number
+  /** A comment, or an owner change; a kind this client doesn't know reads as a comment. */
+  kind: "comment" | "owner_change"
+  /** The comment's author, or the main session that changed the owner. */
   authorSessionId: string
   authorSessionName: string
-  /** Untrusted Markdown. */
+  /** Untrusted Markdown; empty for an owner change. */
   body: string
+  /** Only for an owner change. */
+  ownerChange?: IssueOwnerChange
   createdAtUnixMs: number
 }
 
@@ -1695,7 +1721,7 @@ export interface IssueService {
     pageToken?: string
   }): Promise<{ issues: Issue[]; nextPageToken: string }>
   getIssue(req: { projectId: string; number: number }): Promise<IssueDetails>
-  /** Oldest first; paged like `listIssues`. */
+  /** The timeline (comments and owner changes), oldest first; paged like `listIssues`. */
   listIssueComments(req: {
     projectId: string
     number: number

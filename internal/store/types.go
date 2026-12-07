@@ -762,7 +762,10 @@ const (
 
 	// MaxOpenInputs bounds a session's inputs not yet persisted, deferred
 	// notes apart.
-	MaxOpenInputs = 32
+	MaxOpenInputs    = 32
+	MaxPeerNotes     = 31
+	MaxPeerTurns     = 3
+	MaxPeerNoteBytes = 257 << 10
 	// MaxNoteOverflow is how many note inputs may exceed MaxOpenInputs:
 	// the user's inputs filling the bound do not keep the control plane's
 	// notes out.
@@ -984,6 +987,7 @@ type Session struct {
 	ReadSeq        int64 // durable event position used to locate unread content
 	// PendingApprovalCount excludes approvals expired at the read's supplied now.
 	PendingApprovalCount uint32
+	PeerTurnCount        int
 	// LeaseProviderID, filled by reads, is the provider of the session's
 	// lease live at the read's supplied now (Lease.Live), "" without one.
 	LeaseProviderID string

@@ -454,11 +454,15 @@ Further size rules:
 | `Issue.depends_on`, `IssueReply.ReadResult.dependencies`, `IssueReply.BriefResult.Entry.open_dependencies` | 64 each, per issue |
 | `IssueReply.ReadResult.children` | 1000 |
 | `IssueReply.ReadResult.participants` | 8189, subject to the envelope node budget |
-| `IssueReply.ReadResult.comments`, `IssueReply.UpdatesResult.Entry.comments` | 2000 each, per issue |
+| `IssueReply.ReadResult.comments`, `IssueReply.UpdatesResult.Entry.comments` | 8188 each, per issue, subject to the envelope node budget |
 | `IssueReply.CommentsResult.comments`, `IssueReply.SearchResult.hits` | 50 each |
 | `IssueReply.UpdatesResult.issues`, `IssueReply.BriefResult.issues` | 8189 each, subject to the envelope node budget |
 | `IssueReply.BriefResult.Entry.participants` | 8188 per entry, subject to the envelope node budget |
 | `AgentReply.Agents.agents` | 1000 |
+| `AgentReply.Team.sessions` | 100 |
+| `AgentReply.Team.Entry.busy_agents` | 8 per session |
+| `AgentReply.Team.BusyAgent.issue_numbers` | 16 per agent |
+| `IssueReply.BriefResult.unowned_issues` | 50 |
 | `AgentReply.Providers.providers`, `AgentReply.Providers.Entry.models` | 64 and 16 respectively |
 | `LibraryReply.Items.items`, `LibraryReply.Entries.entries`, `ListFolderEntriesResponse.entries` | 100, 200 and 200 respectively |
 | `ToolOutput.content` elements | 128 |
@@ -1893,7 +1897,7 @@ next.
 | LoadTranscript | transcript_page | Opaque subpath (empty = main), exclusive after_seq, max_bytes 1..8 MiB. Return at least one entry if available, even if it alone exceeds max_bytes; it must fit M with its envelope. Continue at next_seq until done. |
 | ListTranscriptKeys | transcript_keys | At most 1024 subpaths. |
 | AppendTranscript | ok | Atomic append; at most 8 MiB encoded entries, or one larger entry fitting M. JSON is opaque and never parsed. Retry rules below. |
-| TakeInputs | inputs | Atomically take pending input; return all taken in this epoch and not yet persisted, at most 32, each text at most 256 KiB. |
+| TakeInputs | inputs | Atomically take pending input and return all unpersisted inputs taken in this epoch in delivery order. Allow at most 32 inputs and 2 MiB of text per reply. Each input has at most 256 KiB of text, or 257 KiB for a peer note. |
 | ReportTurn | turn | STARTED and ENDED return the same assigned turn_no. Rules below. |
 | PatchSessionState | ok | Idempotent upserts/marks. Cwd by (agent_id, device), files by (device, path), CLI tasks by task_id. Empty sha256 forgets a file. Mark returned calls as soon as MCP returns, handed jobs when delivered to the SDK; `persisted` and `awaiting_call_ids` below. |
 | GetSessionState | state | Empty sections = all; otherwise at most five distinct sections (cwds, files, jobs, calls, grants, bgtask stops), or `SECTION_NONE` alone for only `read_only`, `deleting`, `interrupt_turn_no` and `keepalive_hold`. These four fields are always returned. Every read acknowledges Nudge KEEPALIVE. `SECTION_JOBS` acknowledges Nudge JOB, `SECTION_BGTASK_STOPS` (`bgtask_stop_ids`) Nudge BGTASK_STOP. Metadata only; use CallQuery for call output. |
@@ -1996,7 +2000,10 @@ the two cases share the code, and a gap only follows from a worker bug. `STORE_U
 #### Inputs and turns
 
 TakeInputs retries return everything taken in this epoch and not yet
-persisted. While a session's turns are held (its workspace or ledger
+persisted, in the order it was first delivered. Taken inputs still use
+slots and text budget. A deferred note can accompany a starter selected
+in the same batch. A held peer note requires a user input selected in
+that batch. While a session's turns are held (its workspace or ledger
 snapshot is not ready, or the snapshot owes a merge's rebase or a discard's
 reset) TakeInputs takes and returns nothing, and Nudges leave out
 `REASON_INPUT`, `REASON_JOB` and `REASON_APPROVAL`; they stay pending and
@@ -2005,8 +2012,8 @@ within the epoch. NORMAL (and unspecified priority) merges into a running
 turn or starts one when idle; NOW interrupts the current turn first.
 Approval inputs use NORMAL.
 
-A note (`KIND_NOTE`) followed by another input of the same TakeInputs reply
-(which lists notes first) is pushed with `shouldQuery: false`, and with
+A note (`KIND_NOTE`) followed by another input of the same TakeInputs batch
+(which puts notes first) is pushed with `shouldQuery: false`, and with
 NOW priority when an input after it in the reply has it, so it keeps its
 place. Claude Code records such a message as a transcript entry of its own
 (its uuid, `queueTranscriptOnly`) without a model call and merges it into
@@ -2609,7 +2616,8 @@ are not part of the decoder (section 5).
 | 256 B | `tool`; `SessionConfig.model` and every provider model id; every Attach string; `Devices.Device` `os`, `arch` and `hostname` |
 | 1 KiB | `subpath`, job and background task `description`, `display`, `reason`, `Rejected.message` |
 | 4 KiB | `Cwd.cwd`, `FileRecord.path`, `Job.output_path`, `usage_json` |
-| 256 KiB | input text |
+| 256 KiB | ordinary input text |
+| 257 KiB | wrapped `peer_message` input text |
 
 **Worst-case replies.** With every cap reached, measured by
 `TestWorstCaseSessionReplies`:
@@ -2664,16 +2672,33 @@ eligible work.
 #### Agents on the worker link
 
 `AgentRequest` uses a separate operation key and four in-flight slots
-per connection. It uses the main session's lease fence and looks up names
-only within that session's agents. Create prepares the directory before
+per connection. It uses the calling main session's lease fence and resolves
+names within its project.
+
+| Agent op | Successful AgentReply | Scope |
+| --- | --- | --- |
+| Create | created | Reserve the agent name within the project. |
+| Send, Stop, Shutdown | ok | The caller's own agents. |
+| Read | transcript | Any project agent, the caller itself, or another project main session whose CLI is not alive. Check visibility and liveness on every page. |
+| Usage | providers | The caller's user and agent kind. |
+| List | agents | The caller's own agents. |
+| Team | team | The project's main sessions and their busy agents. The caller comes first. Archived peers are opt-in, and deleting sessions are excluded. At most 100 sessions within the 512 KiB envelope or the lower negotiated limit. |
+| SendPeer | peer_sent | Another main session in the project. Enqueue a normal `peer_message` note and report the scheduling disposition. |
+
+A CLI is alive while its session has the current unexpired lease and is
+neither archived nor deleting. Create prepares the directory before
 scheduling the first input. It answers with `preparing` after ten minutes
 if preparation continues. Unwatch or the end of the lease stops waiting
 for the answer, and admitted preparation resumes when the device is online.
 Unwatch releases both operation slots as soon as the control plane reads it.
 A failure that can no longer answer Create reaches the main session as an
 `agent_stopped` note. Requests and replies can span multiple frames up to
-the negotiated message limit and use the shared send budget. The prompt and
-message text each have a separate 256 KiB field limit.
+the negotiated message limit and use the shared send budget.
+
+| Cap | AgentRequest fields |
+| --- | --- |
+| 48 B | Session names in Create, Send, Stop, Shutdown, Read and SendPeer |
+| 256 KiB | Create prompt and Send or SendPeer text, each nonempty |
 
 Agent turns publish the same note when they end, except for turns stopped
 by Shutdown or by Send with interrupt. An idle main session starts a turn
@@ -2684,6 +2709,15 @@ starts a turn. Unarchiving also makes held notes eligible to start a turn.
 A main session keeps up to 256 pending agent notes and folds older entries
 into a summary. Each lease identifies the session and the user for the prompt,
 and an agent's lease also identifies its main session and workspace.
+
+SendPeer rejects a deleting, archived or read-only target in that order and
+allows at most 31 pending or taken peer notes per target. The note text
+includes the sender's session name and current user display name. It may
+start a turn below the peer turn limit, or join a running turn. An archived
+target or one with a peer turn count of at least three holds pending peer
+notes for the next batch with a user input. Taking a user input resets the
+count. A batch without a user input increments it once when the session is
+not running and at least one peer note is taken for the first time.
 
 #### User-side API
 

@@ -197,9 +197,12 @@ test.each(["Explore", "Plan", "general-purpose", undefined])("read-only hook for
   const common = { hook_event_name: "PreToolUse" as const, session_id: "session", cwd: "/worker", transcript_path: "", agent_type: agentType,
     tool_input: {}, tool_use_id: "toolu_1" };
   const writes = ["mcp__device__write", "mcp__device__edit", "mcp__circus__issue_create", "mcp__circus__issue_update",
-    "mcp__circus__issue_comment", "mcp__circus__issue_close", "mcp__circus__issue_reopen"];
+    "mcp__circus__issue_comment", "mcp__circus__issue_close", "mcp__circus__issue_reopen",
+    "mcp__circus__session_send", "mcp__circus__agent_create", "mcp__circus__agent_send",
+    "mcp__circus__agent_stop", "mcp__circus__agent_shutdown"];
   const reads = ["mcp__device__read", "mcp__circus__issue_read", "mcp__circus__issue_comments", "mcp__circus__issue_updates",
-    "mcp__circus__issue_brief", "mcp__circus__issue_search"];
+    "mcp__circus__issue_brief", "mcp__circus__issue_search", "mcp__circus__team", "mcp__circus__session_read",
+    "mcp__circus__agent_list", "mcp__circus__usage"];
   for (const tool_name of [...writes, ...reads]) {
     const output = await denyReadOnlyMutation({ ...common, tool_name }, "toolu_1", { signal: userSignal });
     if (writes.includes(tool_name) && (agentType === "Explore" || agentType === "Plan")) {

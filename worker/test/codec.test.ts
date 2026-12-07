@@ -1,7 +1,7 @@
 import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { BinaryWriter, WireType } from "@bufbuild/protobuf/wire";
 import { FragmentSchema, type Fragment } from "@circus/proto/circus/v1/link_pb";
-import { AgentRequestSchema, SessionReplySchema, WorkerDownlinkSchema, WorkerUplinkSchema } from "@circus/proto/circus/v1/worker_link_pb";
+import { AgentRequestSchema, IssueReplySchema, SessionReplySchema, WorkerDownlinkSchema, WorkerUplinkSchema } from "@circus/proto/circus/v1/worker_link_pb";
 import { describe, expect, it, vi } from "vitest";
 import {
   decodeEnvelope, encodeUplink, measureUplink, METADATA_BYTES, ProtocolError, TRANSCRIPT_BATCH_BYTES,
@@ -121,6 +121,36 @@ describe("protobuf limits", () => {
     expect(() => decode(reply([{ ...oversized, models: [] }]))).toThrow("repeated field limit: ProviderUsage.windows");
   });
 
+  it("counts each Team limit independently for its parent", () => {
+    const agent = (issues: number) => ({ issueNumbers: Array.from({ length: issues }, (_, i) => BigInt(128 + i)) });
+    const entry = (agents: number) => ({ busyAgents: Array.from({ length: agents }, () => agent(16)) });
+    const reply = (sessions: ReturnType<typeof entry>[]) => create(WorkerDownlinkSchema, {
+      requestId: 4n, payload: { case: "agentReply", value: { result: { case: "team", value: { sessions } } } },
+    });
+    const decode = (message: ReturnType<typeof reply>) =>
+      decodeEnvelope(WorkerDownlinkSchema, toBinary(WorkerDownlinkSchema, message), METADATA_BYTES);
+    const valid = reply(Array.from({ length: 100 }, () => entry(8)));
+    expect(decode(valid)).toEqual(valid);
+    expect(() => decode(reply(Array.from({ length: 101 }, () => entry(0))))).toThrow("repeated field limit: AgentReply.Team.sessions");
+    expect(() => decode(reply([entry(8), entry(9)]))).toThrow("repeated field limit: AgentReply.Team.Entry.busy_agents");
+    expect(() => decode(reply([entry(8), { busyAgents: [agent(16), agent(17)] }])))
+      .toThrow("repeated field limit: AgentReply.Team.BusyAgent.issue_numbers");
+  });
+
+  it("adds together issue numbers from multiple packed fields for one busy agent", () => {
+    const packed = (count: number) => Buffer.alloc(count, 1);
+    const wrap = (field: number, bytes: Uint8Array) => new BinaryWriter().tag(field, WireType.LengthDelimited).bytes(bytes).finish();
+    const decode = (secondCount: number) => {
+      const busyAgent = Buffer.concat([wrap(5, packed(8)), wrap(5, packed(secondCount))]);
+      const team = wrap(1, wrap(11, busyAgent));
+      return decodeEnvelope(WorkerDownlinkSchema, wrap(15, wrap(14, team)), METADATA_BYTES);
+    };
+    expect(decode(8)).toMatchObject({ payload: { case: "agentReply", value: { result: {
+      case: "team", value: { sessions: [{ busyAgents: [{ issueNumbers: Array(16).fill(1n) }] }] },
+    } } } });
+    expect(() => decode(9)).toThrow("repeated field limit: AgentReply.Team.BusyAgent.issue_numbers");
+  });
+
   it("reassembles a 1000-entry agent list within negotiated limits", () => {
     const agents = Array.from({ length: 1000 }, (_, i) => ({
       name: `agent-${i}`, agent: { path: `/project/${"x".repeat(1024)}/agent-${i}` },
@@ -160,6 +190,26 @@ describe("protobuf limits", () => {
     expect(() => measureUplink(long, max)).toThrow("string size limit: AgentRequest.Create.prompt");
     const send = request({ case: "send", value: { name: "helper", text: excess } });
     expect(() => measureUplink(send, max)).toThrow("string size limit: AgentRequest.Send.text");
+    const sendPeer = request({ case: "sendPeer", value: { name: "other-main", text: excess.slice(0, -1) } });
+    expect(decodeEnvelope(WorkerUplinkSchema, encodeUplink(sendPeer, max), max)).toEqual(sendPeer);
+    const oversizedPeer = request({ case: "sendPeer", value: { name: "other-main", text: excess } });
+    expect(() => measureUplink(oversizedPeer, max)).toThrow("string size limit: AgentRequest.SendPeer.text");
+  });
+
+  it("decodes ownership timelines longer than the user comment limit", () => {
+    const comments = Array.from({ length: 2001 }, () => ({
+      kind: 2 as const, ownerChange: { previousOwnerSessionId: "a", newOwnerSessionId: "b" },
+    }));
+    const replies = [
+      { case: "read", value: { issue: { number: 12n }, comments } },
+      { case: "updates", value: { issues: [{ number: 12n, comments }] } },
+    ] satisfies NonNullable<MessageInitShape<typeof IssueReplySchema>["result"]>[];
+    for (const result of replies) {
+      const message = create(WorkerDownlinkSchema, {
+        requestId: 7n, payload: { case: "issueReply", value: { result } },
+      });
+      expect(decodeEnvelope(WorkerDownlinkSchema, toBinary(WorkerDownlinkSchema, message), METADATA_BYTES)).toEqual(message);
+    }
   });
 
   it("rejects an encoder result that disagrees with the measured size", () => {

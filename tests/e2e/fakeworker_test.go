@@ -38,10 +38,12 @@ func startScriptedWorkerAtCapacity(t *testing.T, h *harness, clk clock.Clock, ca
 	return startFakeWorker(t, h, fakeworker.Options{MaxSessions: capacity, Clock: clk})
 }
 
+const fakeWorkerStreamDelay = 40 * time.Millisecond
+
 func startFakeWorker(t *testing.T, h *harness, opts fakeworker.Options) context.CancelFunc {
 	t.Helper()
 	opts.Credential = h.worker
-	opts.StreamDelay = 40 * time.Millisecond
+	opts.StreamDelay = fakeWorkerStreamDelay
 	opts.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)

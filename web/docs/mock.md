@@ -41,7 +41,7 @@ the next page load.
 | `?mock=unread` | An unread session whose unread part is taller than a screen ([Sessions](#sessions)) |
 | `?mock=cache` | Sessions with the prompt cache and keepalive in each state ([Sessions](#sessions)) |
 | `?mock=remote` | A remote-mode session, whose file and shell tools ran on the device ([Remote mode](#remote-mode)) |
-| `?mock=team` | A main session with agents in every state, the notes and agent tool calls between them, and their issues ([Agents](#agents), [Issues](#issues)) |
+| `?mock=team` | A main session with agents in every state, the notes and agent tool calls between them, a second main session with the messages between the two, and their issues with different owners ([Agents](#agents), [Main sessions](#main-sessions), [Issues](#issues)) |
 | `?mock=stress` | Ledger decisions at the size limits ([Ledgers](#ledgers)) |
 | `?mock=storagehigh`, `?mock=storagefull` | The demo owner's storage past 80 % or past the quota ([Library](#library)) |
 | `?mockClockSkew=<seconds>` | Puts the mock server's clock that far ahead of this browser's (negative: behind), read once at load; the mock's timestamps and the server time every call reports (the real server's `Circus-Server-Time` header) come from it, so relative times, countdowns and approval expiry can be checked against a browser clock that is off. Combines with `?mock=`. Times saved by an earlier load keep the clock they were made with. |
@@ -359,7 +359,7 @@ devbox, for that page load (`src/api/mock/agent-team.ts`): a main session
 named `brave-otter` that ran agents through its circus MCP tools. Its
 conversation has a `mcp__circus__usage` call, an `agent_create` call per
 agent (and one for `lint-fixer`, whose setup script failed, so it has no
-page), `agent_send`, `agent_shutdown`, `agent_list` and `agent_read`
+page), `agent_send`, `agent_shutdown`, `agent_list` and `session_read`
 calls, and the `agent_stopped` notes its agents' turns sent back, each
 starting a turn with a short reply: completed, an error and a setup
 failure. Its agents, listed behind the header's agent count (which counts
@@ -389,23 +389,64 @@ no online worker uses its provider (or the provider's secrets can't be
 read) with `provider_unavailable`; otherwise it runs with its own
 provider.
 
+## Main sessions
+
+`?mock=team` also adds `quiet-heron`, a second main session of circus on
+devbox (`Make the end-to-end suite stable…`), and `old-lynx`, an archived
+one (archived four days ago, one finished turn), with the user `Eric`
+throughout. The two talk through their circus MCP tools, `team` (Markdown,
+a `### NAME` block per main session, the caller first and marked "(you)")
+and `session_send`, and each message arrives as a `peer_message` note
+(`<peer-notification>` with the sender's name and user), which the view
+shows as a card. Names in these cards link to the sessions, the archived
+one too:
+
+1. `quiet-heron` looks up the team, and its `session_send` to `old-lynx`
+   is refused (the error `No message was sent. old-lynx is archived.`).
+2. The user asks `brave-otter` to hand over the flaky specs (the user's
+   message resets its peer turn count): it looks up the team with
+   archived sessions (adding `old-lynx`), hands over #4 (`issue_update`
+   with `issue` and `owner`) and tells `quiet-heron` with `session_send`,
+   which starts that session's next turn.
+3. In that turn `quiet-heron` sends `brave-otter` four messages. Each of
+   the first three starts a turn there (no user message in between), with
+   a short answer; the fourth is held by the peer turn limit.
+4. The user's next message to `brave-otter` brings the held message
+   along: the user's message and the note in the same turn.
+
+The results are the worker's exact texts (`renderTeam`, `renderPeerSent`
+and `agentErrorText` in `worker/src/agent-tools.ts`). The `session_send`
+card reads its outcome from them (would join the running turn, would
+start a turn, held and why, accepted, refused, or delivery unknown when
+the wait ended first, the call was cut off or its turn ended without its
+result) and the `team` card renders the Markdown with each heading linked;
+see `src/lib/peer-sessions.ts`. Messages and team results render raw HTML
+as text.
+
 ## Issues
 
 Issues live in the tab's memory; without `?mock=team` every project has
 none, so its issue list is empty. `?mock=team` gives circus the team's
 issues (`src/mock/issues.ts`, read by `src/api/mock/issues.ts` with the
-server's filters, order, page tokens and refusals), all opened by
-`brave-otter`, with the team's agents as participants (each links to its
-read-only session):
+server's filters, order, page tokens and refusals), opened by
+`brave-otter` but for #7 and #8, with the team's agents as participants
+(each links to its read-only session). Each has an owner, shown in its
+list row and its header (linked to the session while it exists), or none;
+owner changes show in the timeline as one-line entries:
 
 | Issue | Type, priority | State | What it shows |
 | --- | --- | --- | --- |
 | #1 Review the worker protocol before v0.3 | task, P1 | open | The parent of #2 and #3 (one of two sub-issues closed); its body has references (`#2`, `#3`, `D3`, `D10`) and look-alikes that stay text (`#4` in code, a URL fragment, `&#6;`, `C#7`, a code block) |
 | #2 A worker that lost its lease can still write events | bug, P0 | open | Depends on #4; a long Markdown comment from `opus-12-review` (a table, a code block, lists) |
 | #3 Docs describe the current session states | task, P2 | closed | Its body starts with `## 总结`, as a closed issue's must |
-| #4 Flaky end-to-end specs | bug, P1 | open | 60 comments from `e2e-flaky`, more than a page holds (50), from three days ago |
-| #5 QUIC transport for the worker link | idea, P3 | open | Last updated two days ago |
-| #6 Benchmark the thumbnailer with libvips | task, P2 | open | No comments |
+| #4 Flaky end-to-end specs | bug, P1 | open | 60 comments from `e2e-flaky`, more than a page holds (50), from three days ago; then `brave-otter` handed it over to `quiet-heron` (on the second page) |
+| #5 QUIC transport for the worker link | idea, P3 | open | `brave-otter` released it two days ago: no owner |
+| #6 Benchmark the thumbnailer with libvips | task, P2 | open | `brave-otter` released it, then `quiet-heron` took over the unowned issue and commented |
+| #7 Retry device jobs after a lost link | bug, P2 | open | Opened by `calm-finch`, a deleted session; `quiet-heron` took it over from `calm-finch` |
+| #8 Clean up stale agent worktrees | idea, P3 | open | Opened and still owned by `calm-finch`: the owner has no session to link |
+
+Owners: `brave-otter` has #1 to #3, `quiet-heron` #4, #6 and #7,
+`calm-finch` #8, and #5 has none.
 
 `brave-otter`'s summary of its agents names #1 to #4, so the references
 in a chat message (links with a preview) show there too.

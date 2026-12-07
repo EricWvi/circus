@@ -1,6 +1,7 @@
-// One issue's page: its header, body, relations, agents and comments, all
-// read-only. Bodies and comments render as untrusted Markdown, where "D12"
-// and "#12" refer into the issue's project.
+// One issue's page: its header (with its owner), body, relations, agents
+// and timeline (comments and owner changes), all read-only. Bodies and
+// comments render as untrusted Markdown, where "D12" and "#12" refer into
+// the issue's project.
 
 import { ArrowLeftIcon, BotIcon } from "lucide-react"
 import { useEffect, useRef, type ReactNode, type RefObject } from "react"
@@ -22,6 +23,7 @@ import { cn } from "@/lib/utils"
 
 import { ChildrenProgress, IssuePriorityBadge, IssueStateBadge, IssueStateIcon, IssueTypeBadge } from "./issue-labels"
 import { IssueProjectContext } from "./issue-context"
+import { IssueOwner, OwnerChangeItem } from "./issue-owner"
 
 const focusRing = "rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 
@@ -127,6 +129,7 @@ function Loaded({ details, headingRef }: { details: IssueDetails; headingRef: Re
             <IssueTypeBadge type={issue.type} />
             <IssuePriorityBadge priority={issue.priority} />
           </span>
+          <IssueOwner issue={issue} />
           <Moment unixMs={issue.createdAtUnixMs}>
             {(ago) => t("issues.opened", { ago, name: issue.authorSessionName })}
           </Moment>
@@ -232,7 +235,7 @@ function Participants({ projectId, participants }: { projectId: string; particip
   )
 }
 
-/** The comments, oldest first, a page at a time. */
+/** The timeline (comments and owner changes), oldest first, a page at a time. */
 function Comments({ projectId, number, className }: { projectId: string; number: number; className?: string }) {
   const { t } = useTranslation()
   const comments = useIssueComments(projectId, number)
@@ -261,9 +264,13 @@ function Comments({ projectId, number, className }: { projectId: string; number:
     content = (
       <>
         <ol className="flex flex-col gap-3">
-          {list.map((c) => (
-            <CommentItem key={c.id} comment={c} />
-          ))}
+          {list.map((c) =>
+            c.kind === "owner_change" ? (
+              <OwnerChangeItem key={c.id} projectId={projectId} entry={c} />
+            ) : (
+              <CommentItem key={c.id} comment={c} />
+            ),
+          )}
         </ol>
         {comments.hasNextPage && (
           <Button
@@ -286,8 +293,8 @@ function Comments({ projectId, number, className }: { projectId: string; number:
     )
   }
   return (
-    <section className={cn("flex min-w-0 flex-col gap-3", className)} aria-label={t("issues.comments")}>
-      <h3 className="text-sm font-medium">{t("issues.comments")}</h3>
+    <section className={cn("flex min-w-0 flex-col gap-3", className)} aria-label={t("issues.timeline")}>
+      <h3 className="text-sm font-medium">{t("issues.timeline")}</h3>
       {content}
     </section>
   )

@@ -1,4 +1,4 @@
-import { TEAM_AGENT_IDS, TEAM_MAIN_ID, TEAM_MAIN_NAME } from "@/api/mock/agent-team"
+import { TEAM_AGENT_IDS, TEAM_MAIN_ID, TEAM_MAIN_NAME, TEAM_PEER_ID, TEAM_PEER_NAME } from "@/api/mock/agent-team"
 import type { MockIssue, MockIssues } from "@/api/mock/issues"
 import type { IssueParticipant } from "@/api/types"
 
@@ -7,7 +7,10 @@ import type { IssueParticipant } from "@/api/types"
  * children (one closed, whose body starts with its summary), a bug that
  * depends on another, an idea and a benchmark. Participants are the team's
  * agents; one issue has more comments than a page holds, one comment is
- * long, and bodies hold references (and look-alikes that are not).
+ * long, and bodies hold references (and look-alikes that are not). Owners
+ * differ: the team's main session, the project's second main session
+ * (handed one, took over two), a deleted session, and none (released);
+ * their timelines hold each kind of owner change.
  */
 
 const MINUTE = 60_000
@@ -33,8 +36,22 @@ const agent = (name: string, joinedAtUnixMs: number): IssueParticipant => ({
   joinedAtUnixMs,
 })
 
-const MAIN = { authorSessionId: TEAM_MAIN_ID, authorSessionName: TEAM_MAIN_NAME }
-const byAgent = (name: string) => ({ authorSessionId: TEAM_AGENT_IDS[name] ?? name, authorSessionName: name })
+interface Author {
+  authorSessionId: string
+  authorSessionName: string
+}
+
+const MAIN: Author = { authorSessionId: TEAM_MAIN_ID, authorSessionName: TEAM_MAIN_NAME }
+const PEER: Author = { authorSessionId: TEAM_PEER_ID, authorSessionName: TEAM_PEER_NAME }
+/** A main session of circus that was deleted since: its issues keep its name, with no session to open. */
+const DELETED: Author = { authorSessionId: "deleted-calm-finch", authorSessionName: "calm-finch" }
+const byAgent = (name: string): Author => ({ authorSessionId: TEAM_AGENT_IDS[name] ?? name, authorSessionName: name })
+
+/** The owner fields for a main session, or none. */
+const ownedBy = (session: Author | null) => ({
+  ownerSessionId: session?.authorSessionId ?? "",
+  ownerSessionName: session?.authorSessionName ?? "",
+})
 
 const reviewBody = `Review the worker protocol before v0.3, in separate parts:
 
@@ -112,16 +129,35 @@ Needed by #2.`
 
 const quicBody = `Could the worker link run over QUIC with the current framing? See the spike's report in the comments; not before v0.3.`
 
+const retryBody = `A device job that was running when the worker link dropped is never retried. Retry it once the link is back, unless its session moved on.`
+
+const worktreesBody = `Shut-down agents leave their worktrees under \`.circus/worktrees\`. Offer to remove the ones whose branch is merged.`
+
 const benchBody = `Benchmark the thumbnailer before and after the libvips change on the sample set: median and p95 per size.`
 
 /** The team's issues, by project id. */
 export function teamIssues(loadedAt: number): MockIssues {
   const start = loadedAt - 50 * MINUTE
   const at = (minutes: number) => start + minutes * MINUTE
-  const comment = (issue: number, index: number, author: { authorSessionId: string; authorSessionName: string }, minutes: number, body: string) => ({
+  const comment = (issue: number, index: number, author: Author, minutes: number, body: string) => ({
     id: commentId(issue, index),
+    kind: "comment" as const,
     ...author,
     body,
+    createdAtUnixMs: at(minutes),
+  })
+  /** An owner change by `acting`, from `from` to `to` (null: none). */
+  const ownerChange = (issue: number, index: number, acting: Author, minutes: number, from: Author | null, to: Author | null) => ({
+    id: commentId(issue, index),
+    kind: "owner_change" as const,
+    ...acting,
+    body: "",
+    ownerChange: {
+      previousOwnerSessionId: from?.authorSessionId ?? "",
+      previousOwnerSessionName: from?.authorSessionName ?? "",
+      newOwnerSessionId: to?.authorSessionId ?? "",
+      newOwnerSessionName: to?.authorSessionName ?? "",
+    },
     createdAtUnixMs: at(minutes),
   })
 
@@ -147,6 +183,7 @@ export function teamIssues(loadedAt: number): MockIssues {
       parentNumber: 0,
       dependsOn: [],
       ...MAIN,
+      ...ownedBy(MAIN),
       createdAtUnixMs: at(1),
       updatedAtUnixMs: at(44),
       closedAtUnixMs: 0,
@@ -166,6 +203,7 @@ export function teamIssues(loadedAt: number): MockIssues {
       parentNumber: 1,
       dependsOn: [4],
       ...MAIN,
+      ...ownedBy(MAIN),
       createdAtUnixMs: at(2),
       updatedAtUnixMs: at(41),
       closedAtUnixMs: 0,
@@ -185,6 +223,7 @@ export function teamIssues(loadedAt: number): MockIssues {
       parentNumber: 1,
       dependsOn: [],
       ...MAIN,
+      ...ownedBy(MAIN),
       createdAtUnixMs: at(2),
       updatedAtUnixMs: at(43),
       closedAtUnixMs: at(43),
@@ -204,11 +243,13 @@ export function teamIssues(loadedAt: number): MockIssues {
       parentNumber: 0,
       dependsOn: [],
       ...MAIN,
+      ...ownedBy(PEER),
       createdAtUnixMs: start - 3 * DAY,
-      updatedAtUnixMs: flakyRuns.at(-1)!.createdAtUnixMs,
+      updatedAtUnixMs: at(38),
       closedAtUnixMs: 0,
       participants: [agent("e2e-flaky", start - 3 * DAY)],
-      comments: flakyRuns,
+      // More than a page: the handover is on the second.
+      comments: [...flakyRuns, ownerChange(4, 60, MAIN, 38, MAIN, PEER)],
     },
     {
       number: 5,
@@ -219,12 +260,15 @@ export function teamIssues(loadedAt: number): MockIssues {
       parentNumber: 0,
       dependsOn: [],
       ...MAIN,
+      ...ownedBy(null),
       createdAtUnixMs: start - 2 * DAY,
-      updatedAtUnixMs: start - 2 * DAY + 2 * HOUR,
+      updatedAtUnixMs: at(-2 * 24 * 60 + 130),
       closedAtUnixMs: 0,
       participants: [agent("spike-quic", start - 2 * DAY)],
       comments: [
         comment(5, 0, byAgent("spike-quic"), -2 * 24 * 60 + 110, "It works with two changes: **one stream per session** (or a mux on top), and keepalives as QUIC `PING` frames. Not worth it before v0.3."),
+        comment(5, 1, MAIN, -2 * 24 * 60 + 125, "Not before v0.3. Leaving it for whoever picks up the transport later."),
+        ownerChange(5, 2, MAIN, -2 * 24 * 60 + 130, MAIN, null),
       ],
     },
     {
@@ -236,10 +280,51 @@ export function teamIssues(loadedAt: number): MockIssues {
       parentNumber: 0,
       dependsOn: [],
       ...MAIN,
+      ...ownedBy(PEER),
       createdAtUnixMs: at(3),
-      updatedAtUnixMs: at(3),
+      updatedAtUnixMs: at(26),
       closedAtUnixMs: 0,
       participants: [agent("bench-libvips", at(3))],
+      comments: [
+        ownerChange(6, 0, MAIN, 10, MAIN, null),
+        ownerChange(6, 1, PEER, 25, null, PEER),
+        comment(6, 2, PEER, 26, "Taking this one: the sample set lives next to the end-to-end fixtures I'm working on."),
+      ],
+    },
+    {
+      number: 7,
+      title: "Retry device jobs after a lost link",
+      body: retryBody,
+      type: "bug",
+      priority: "p2",
+      parentNumber: 0,
+      dependsOn: [],
+      ...DELETED,
+      ...ownedBy(PEER),
+      createdAtUnixMs: start - 5 * DAY,
+      updatedAtUnixMs: at(23),
+      closedAtUnixMs: 0,
+      participants: [],
+      comments: [
+        comment(7, 0, DELETED, -5 * 24 * 60 + 20, "A job that was running when the link dropped is never retried; the session waits for its result until the turn times out."),
+        ownerChange(7, 1, PEER, 22, DELETED, PEER),
+        comment(7, 2, PEER, 23, "calm-finch is gone; I took this over since the end-to-end suite hits it."),
+      ],
+    },
+    {
+      number: 8,
+      title: "Clean up stale agent worktrees",
+      body: worktreesBody,
+      type: "idea",
+      priority: "p3",
+      parentNumber: 0,
+      dependsOn: [],
+      ...DELETED,
+      ...ownedBy(DELETED),
+      createdAtUnixMs: start - 4 * DAY,
+      updatedAtUnixMs: start - 4 * DAY,
+      closedAtUnixMs: 0,
+      participants: [],
       comments: [],
     },
   ]

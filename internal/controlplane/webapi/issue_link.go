@@ -131,7 +131,14 @@ func (s IssueLink) LinkIssue(ctx context.Context, userID string, f store.Fence, 
 	input, output, validation := issuePaths(req)
 	var fileBody *string
 	if validation == nil && input != nil {
-		fetched, err := s.readIssueFile(ctx, check, *input)
+		checkInput := func(ctx context.Context, tx store.Ops) (store.Session, error) {
+			caller, err := check(ctx, tx)
+			if update := req.GetUpdate(); err == nil && update != nil {
+				_, err = issueUpdateOwner(ctx, tx, caller, update, f.Now)
+			}
+			return caller, err
+		}
+		fetched, err := s.readIssueFile(ctx, checkInput, *input)
 		if err != nil {
 			return s.reject(ctx, err)
 		}
@@ -213,20 +220,15 @@ func (s IssueLink) issueOperation(ctx context.Context, tx store.Ops, caller stor
 			Parent: r.ParentNumber, Dependencies: r.DependsOn, CreatedAt: now})
 		return &pb.IssueReply{Result: &pb.IssueReply_Created_{Created: &pb.IssueReply_Created{Number: number}}}, err
 	case *pb.IssueRequest_Update_:
-		r := op.Update
-		return issueOK(), tx.UpdateIssue(ctx, project, r.Number, store.IssuePatch{
-			Title: r.Title, Body: firstBody(file, r.Body), Type: issueEnum[pb.Issue_Type, store.IssueType](r.Type),
-			Priority: issueEnum[pb.Issue_Priority, store.IssuePriority](r.Priority), Parent: r.ParentNumber,
-			AddDependencies: r.AddDependsOn, RemoveDependencies: r.RemoveDependsOn,
-		}, now)
+		return updateOwnedIssue(ctx, tx, caller, op.Update, file, now)
 	case *pb.IssueRequest_Comment_:
 		r := op.Comment
 		id, err := tx.AddIssueComment(ctx, project, r.Number, caller, *firstBody(file, r.Body), now)
 		return &pb.IssueReply{Result: &pb.IssueReply_Commented_{Commented: &pb.IssueReply_Commented{CommentId: id}}}, err
 	case *pb.IssueRequest_Close_:
-		return issueOK(), tx.SetIssueClosed(ctx, project, op.Close.GetNumber(), true, now)
+		return issueOK(0), setOwnedIssueClosed(ctx, tx, caller, op.Close.GetNumber(), true, now)
 	case *pb.IssueRequest_Reopen_:
-		return issueOK(), tx.SetIssueClosed(ctx, project, op.Reopen.GetNumber(), false, now)
+		return issueOK(0), setOwnedIssueClosed(ctx, tx, caller, op.Reopen.GetNumber(), false, now)
 	case *pb.IssueRequest_Read_:
 		row, err := tx.GetIssue(ctx, project, op.Read.GetNumber(), true)
 		if err != nil {
@@ -252,8 +254,8 @@ func (s IssueLink) issueOperation(ctx context.Context, tx store.Ops, caller stor
 	}
 }
 
-func issueOK() *pb.IssueReply {
-	return &pb.IssueReply{Result: &pb.IssueReply_Ok_{Ok: &pb.IssueReply_Ok{}}}
+func issueOK(ownerChanged uint32) *pb.IssueReply {
+	return &pb.IssueReply{Result: &pb.IssueReply_Ok_{Ok: &pb.IssueReply_Ok{OwnerChangedCount: ownerChanged}}}
 }
 
 var issueReplyTooLarge = issueRejection{pb.IssueReply_Rejected_CODE_LIMIT, "issue reply exceeds the link limit; request less data or use a file where supported"}

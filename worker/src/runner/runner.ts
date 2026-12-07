@@ -51,7 +51,7 @@ import { PushQueue } from "./push.js";
 import { RetainedBudget, TranscriptLostError, TranscriptStore } from "./store.js";
 import { isResult, triage } from "./triage.js";
 import { DeviceOfflineError, RemoteDevice, denyReadOnlyMutation, deviceAliases, deviceOutput, isReadOnlyMutation, keepaliveDeviceServer,
-  nativeDeviceTool, outputText, readOnlyDeviceMatcher, readOnlyIssueMatcher, taskStopNotFound, taskStopResult, type RecoveryLink } from "./device.js";
+  nativeDeviceTool, outputText, readOnlyAgentMatcher, readOnlyDeviceMatcher, readOnlyIssueMatcher, taskStopNotFound, taskStopResult, type RecoveryLink } from "./device.js";
 import { devicePrompt, remoteEnvironment } from "./remote-launch.js";
 import { RemoteTasks, type RemoteNote } from "./remote-tasks.js";
 
@@ -1166,9 +1166,10 @@ export class SessionRunner {
     const prompt = new PushQueue();
     const published = new PublishedToolUses(undefined, this.deps.publishWaitMs);
     const libraryAbort = new AbortController();
+    const agentLink = this.#isAgent ? undefined : this.deps.agentLink;
     const library = new LibraryTools(this.deps.libraryLink, this.sessionId, this.epoch,
       AbortSignal.any([libraryAbort.signal, this.#abort.signal]), (signal) => this.#retryLibraryPreparation(signal),
-      this.#isAgent ? undefined : this.deps.agentLink, () => this.lose("fenced on agent request"),
+      agentLink, () => this.lose("fenced on agent request"),
       this.deps.issueLink && {
         link: this.deps.issueLink, cwd: () => this.#workingDirectory(), onFenced: () => this.lose("fenced on issue request"),
       });
@@ -1221,6 +1222,7 @@ export class SessionRunner {
         { hooks: [hook] },
         ...(device ? [{ matcher: readOnlyDeviceMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
         ...(this.deps.issueLink ? [{ matcher: readOnlyIssueMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
+        ...(agentLink ? [{ matcher: readOnlyAgentMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
         { matcher: UPLOAD_TOOL, hooks: [uploadHook], onFailure: "block" },
       ] },
       // With canUseTool, a call the permission mode asks about reaches the
@@ -2501,7 +2503,8 @@ export class SessionRunner {
     if (this.#ending) {
       return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "The session is ending." } };
     }
-    if ((device && isReadOnlyMutation(input, "device")) || (this.deps.issueLink && isReadOnlyMutation(input, "issue"))) return {};
+    if ((device && isReadOnlyMutation(input, "device")) || (this.deps.issueLink && isReadOnlyMutation(input, "issue")) ||
+      (!this.#isAgent && this.deps.agentLink && isReadOnlyMutation(input, "agent"))) return {};
     const subject = this.#approvalSubject(input.tool_name, input.tool_input);
     const granted = subject && await this.#consumeGrant(subject, input.tool_use_id, signal);
     if (granted) device?.allowGrant(input.tool_use_id);

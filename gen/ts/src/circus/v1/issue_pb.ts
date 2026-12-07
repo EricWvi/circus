@@ -10,15 +10,16 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/issue.proto.
  */
 export const file_circus_v1_issue: GenFile = /*@__PURE__*/
-  fileDesc("ChVjaXJjdXMvdjEvaXNzdWUucHJvdG8SCWNpcmN1cy52MSK1BAoFSXNzdWUSEgoKcHJvamVjdF9pZBgBIAEoCRIOCgZudW1iZXIYAiABKAQSDQoFdGl0bGUYAyABKAkSDAoEYm9keRgEIAEoCRIjCgR0eXBlGAUgASgOMhUuY2lyY3VzLnYxLklzc3VlLlR5cGUSKwoIcHJpb3JpdHkYBiABKA4yGS5jaXJjdXMudjEuSXNzdWUuUHJpb3JpdHkSFQoNcGFyZW50X251bWJlchgHIAEoBBISCgpkZXBlbmRzX29uGAggAygEEhkKEWF1dGhvcl9zZXNzaW9uX2lkGAkgASgJEhsKE2F1dGhvcl9zZXNzaW9uX25hbWUYCiABKAkSGgoSY3JlYXRlZF9hdF91bml4X21zGAsgASgDEhoKEnVwZGF0ZWRfYXRfdW5peF9tcxgMIAEoAxIZChFjbG9zZWRfYXRfdW5peF9tcxgNIAEoAxIWCg5jaGlsZHJlbl90b3RhbBgOIAEoDRIXCg9jaGlsZHJlbl9jbG9zZWQYDyABKA0iSAoEVHlwZRIUChBUWVBFX1VOU1BFQ0lGSUVEEAASDQoJVFlQRV9UQVNLEAESDAoIVFlQRV9CVUcQAhINCglUWVBFX0lERUEQAyJoCghQcmlvcml0eRIYChRQUklPUklUWV9VTlNQRUNJRklFRBAAEg8KC1BSSU9SSVRZX1AwEAESDwoLUFJJT1JJVFlfUDEQAhIPCgtQUklPUklUWV9QMhADEg8KC1BSSU9SSVRZX1AzEAQikgEKDElzc3VlQ29tbWVudBIKCgJpZBgBIAEoCRIUCgxpc3N1ZV9udW1iZXIYAiABKAQSGQoRYXV0aG9yX3Nlc3Npb25faWQYAyABKAkSGwoTYXV0aG9yX3Nlc3Npb25fbmFtZRgEIAEoCRIMCgRib2R5GAUgASgJEhoKEmNyZWF0ZWRfYXRfdW5peF9tcxgGIAEoAyJjChBJc3N1ZVBhcnRpY2lwYW50EhgKEGFnZW50X3Nlc3Npb25faWQYASABKAkSGgoSYWdlbnRfc2Vzc2lvbl9uYW1lGAIgASgJEhkKEWpvaW5lZF9hdF91bml4X21zGAMgASgDIj0KDklzc3VlUmVmZXJlbmNlEg4KBm51bWJlchgBIAEoBBINCgV0aXRsZRgCIAEoCRIMCgRvcGVuGAMgASgIIqQCChFMaXN0SXNzdWVzUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEjEKBXN0YXRlGAIgASgOMiIuY2lyY3VzLnYxLkxpc3RJc3N1ZXNSZXF1ZXN0LlN0YXRlEiMKBHR5cGUYAyABKA4yFS5jaXJjdXMudjEuSXNzdWUuVHlwZRIrCghwcmlvcml0eRgEIAEoDjIZLmNpcmN1cy52MS5Jc3N1ZS5Qcmlvcml0eRIRCglwYWdlX3NpemUYBSABKA0SEgoKcGFnZV90b2tlbhgGIAEoCSJPCgVTdGF0ZRIVChFTVEFURV9VTlNQRUNJRklFRBAAEg4KClNUQVRFX09QRU4QARIQCgxTVEFURV9DTE9TRUQQAhINCglTVEFURV9BTEwQAyJPChJMaXN0SXNzdWVzUmVzcG9uc2USIAoGaXNzdWVzGAEgAygLMhAuY2lyY3VzLnYxLklzc3VlEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSI1Cg9HZXRJc3N1ZVJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIOCgZudW1iZXIYAiABKAQi7wEKEEdldElzc3VlUmVzcG9uc2USHwoFaXNzdWUYASABKAsyEC5jaXJjdXMudjEuSXNzdWUSKQoGcGFyZW50GAIgASgLMhkuY2lyY3VzLnYxLklzc3VlUmVmZXJlbmNlEisKCGNoaWxkcmVuGAMgAygLMhkuY2lyY3VzLnYxLklzc3VlUmVmZXJlbmNlEi8KDGRlcGVuZGVuY2llcxgEIAMoCzIZLmNpcmN1cy52MS5Jc3N1ZVJlZmVyZW5jZRIxCgxwYXJ0aWNpcGFudHMYBSADKAsyGy5jaXJjdXMudjEuSXNzdWVQYXJ0aWNpcGFudCJlChhMaXN0SXNzdWVDb21tZW50c1JlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIOCgZudW1iZXIYAiABKAQSEQoJcGFnZV9zaXplGAMgASgNEhIKCnBhZ2VfdG9rZW4YBCABKAkiXwoZTGlzdElzc3VlQ29tbWVudHNSZXNwb25zZRIpCghjb21tZW50cxgBIAMoCzIXLmNpcmN1cy52MS5Jc3N1ZUNvbW1lbnQSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJMv4BCgxJc3N1ZVNlcnZpY2USSQoKTGlzdElzc3VlcxIcLmNpcmN1cy52MS5MaXN0SXNzdWVzUmVxdWVzdBodLmNpcmN1cy52MS5MaXN0SXNzdWVzUmVzcG9uc2USQwoIR2V0SXNzdWUSGi5jaXJjdXMudjEuR2V0SXNzdWVSZXF1ZXN0GhsuY2lyY3VzLnYxLkdldElzc3VlUmVzcG9uc2USXgoRTGlzdElzc3VlQ29tbWVudHMSIy5jaXJjdXMudjEuTGlzdElzc3VlQ29tbWVudHNSZXF1ZXN0GiQuY2lyY3VzLnYxLkxpc3RJc3N1ZUNvbW1lbnRzUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
+  fileDesc("ChVjaXJjdXMvdjEvaXNzdWUucHJvdG8SCWNpcmN1cy52MSLrBAoFSXNzdWUSEgoKcHJvamVjdF9pZBgBIAEoCRIOCgZudW1iZXIYAiABKAQSDQoFdGl0bGUYAyABKAkSDAoEYm9keRgEIAEoCRIjCgR0eXBlGAUgASgOMhUuY2lyY3VzLnYxLklzc3VlLlR5cGUSKwoIcHJpb3JpdHkYBiABKA4yGS5jaXJjdXMudjEuSXNzdWUuUHJpb3JpdHkSFQoNcGFyZW50X251bWJlchgHIAEoBBISCgpkZXBlbmRzX29uGAggAygEEhkKEWF1dGhvcl9zZXNzaW9uX2lkGAkgASgJEhsKE2F1dGhvcl9zZXNzaW9uX25hbWUYCiABKAkSGgoSY3JlYXRlZF9hdF91bml4X21zGAsgASgDEhoKEnVwZGF0ZWRfYXRfdW5peF9tcxgMIAEoAxIZChFjbG9zZWRfYXRfdW5peF9tcxgNIAEoAxIWCg5jaGlsZHJlbl90b3RhbBgOIAEoDRIXCg9jaGlsZHJlbl9jbG9zZWQYDyABKA0SGAoQb3duZXJfc2Vzc2lvbl9pZBgQIAEoCRIaChJvd25lcl9zZXNzaW9uX25hbWUYESABKAkiSAoEVHlwZRIUChBUWVBFX1VOU1BFQ0lGSUVEEAASDQoJVFlQRV9UQVNLEAESDAoIVFlQRV9CVUcQAhINCglUWVBFX0lERUEQAyJoCghQcmlvcml0eRIYChRQUklPUklUWV9VTlNQRUNJRklFRBAAEg8KC1BSSU9SSVRZX1AwEAESDwoLUFJJT1JJVFlfUDEQAhIPCgtQUklPUklUWV9QMhADEg8KC1BSSU9SSVRZX1AzEAQi1gMKDElzc3VlQ29tbWVudBIKCgJpZBgBIAEoCRIUCgxpc3N1ZV9udW1iZXIYAiABKAQSGQoRYXV0aG9yX3Nlc3Npb25faWQYAyABKAkSGwoTYXV0aG9yX3Nlc3Npb25fbmFtZRgEIAEoCRIMCgRib2R5GAUgASgJEhoKEmNyZWF0ZWRfYXRfdW5peF9tcxgGIAEoAxIqCgRraW5kGAcgASgOMhwuY2lyY3VzLnYxLklzc3VlQ29tbWVudC5LaW5kEjkKDG93bmVyX2NoYW5nZRgIIAEoCzIjLmNpcmN1cy52MS5Jc3N1ZUNvbW1lbnQuT3duZXJDaGFuZ2UakwEKC093bmVyQ2hhbmdlEiEKGXByZXZpb3VzX293bmVyX3Nlc3Npb25faWQYASABKAkSIwobcHJldmlvdXNfb3duZXJfc2Vzc2lvbl9uYW1lGAIgASgJEhwKFG5ld19vd25lcl9zZXNzaW9uX2lkGAMgASgJEh4KFm5ld19vd25lcl9zZXNzaW9uX25hbWUYBCABKAkiRQoES2luZBIUChBLSU5EX1VOU1BFQ0lGSUVEEAASEAoMS0lORF9DT01NRU5UEAESFQoRS0lORF9PV05FUl9DSEFOR0UQAiJjChBJc3N1ZVBhcnRpY2lwYW50EhgKEGFnZW50X3Nlc3Npb25faWQYASABKAkSGgoSYWdlbnRfc2Vzc2lvbl9uYW1lGAIgASgJEhkKEWpvaW5lZF9hdF91bml4X21zGAMgASgDIj0KDklzc3VlUmVmZXJlbmNlEg4KBm51bWJlchgBIAEoBBINCgV0aXRsZRgCIAEoCRIMCgRvcGVuGAMgASgIIqQCChFMaXN0SXNzdWVzUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEjEKBXN0YXRlGAIgASgOMiIuY2lyY3VzLnYxLkxpc3RJc3N1ZXNSZXF1ZXN0LlN0YXRlEiMKBHR5cGUYAyABKA4yFS5jaXJjdXMudjEuSXNzdWUuVHlwZRIrCghwcmlvcml0eRgEIAEoDjIZLmNpcmN1cy52MS5Jc3N1ZS5Qcmlvcml0eRIRCglwYWdlX3NpemUYBSABKA0SEgoKcGFnZV90b2tlbhgGIAEoCSJPCgVTdGF0ZRIVChFTVEFURV9VTlNQRUNJRklFRBAAEg4KClNUQVRFX09QRU4QARIQCgxTVEFURV9DTE9TRUQQAhINCglTVEFURV9BTEwQAyJPChJMaXN0SXNzdWVzUmVzcG9uc2USIAoGaXNzdWVzGAEgAygLMhAuY2lyY3VzLnYxLklzc3VlEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSI1Cg9HZXRJc3N1ZVJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIOCgZudW1iZXIYAiABKAQi7wEKEEdldElzc3VlUmVzcG9uc2USHwoFaXNzdWUYASABKAsyEC5jaXJjdXMudjEuSXNzdWUSKQoGcGFyZW50GAIgASgLMhkuY2lyY3VzLnYxLklzc3VlUmVmZXJlbmNlEisKCGNoaWxkcmVuGAMgAygLMhkuY2lyY3VzLnYxLklzc3VlUmVmZXJlbmNlEi8KDGRlcGVuZGVuY2llcxgEIAMoCzIZLmNpcmN1cy52MS5Jc3N1ZVJlZmVyZW5jZRIxCgxwYXJ0aWNpcGFudHMYBSADKAsyGy5jaXJjdXMudjEuSXNzdWVQYXJ0aWNpcGFudCJlChhMaXN0SXNzdWVDb21tZW50c1JlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIOCgZudW1iZXIYAiABKAQSEQoJcGFnZV9zaXplGAMgASgNEhIKCnBhZ2VfdG9rZW4YBCABKAkiXwoZTGlzdElzc3VlQ29tbWVudHNSZXNwb25zZRIpCghjb21tZW50cxgBIAMoCzIXLmNpcmN1cy52MS5Jc3N1ZUNvbW1lbnQSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJMv4BCgxJc3N1ZVNlcnZpY2USSQoKTGlzdElzc3VlcxIcLmNpcmN1cy52MS5MaXN0SXNzdWVzUmVxdWVzdBodLmNpcmN1cy52MS5MaXN0SXNzdWVzUmVzcG9uc2USQwoIR2V0SXNzdWUSGi5jaXJjdXMudjEuR2V0SXNzdWVSZXF1ZXN0GhsuY2lyY3VzLnYxLkdldElzc3VlUmVzcG9uc2USXgoRTGlzdElzc3VlQ29tbWVudHMSIy5jaXJjdXMudjEuTGlzdElzc3VlQ29tbWVudHNSZXF1ZXN0GiQuY2lyY3VzLnYxLkxpc3RJc3N1ZUNvbW1lbnRzUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
 
 /**
  * An issue is kept in the project's store until the project is deleted.
- * Limits: 10000 issues per project, 2000 comments per issue, 64 direct
- * dependencies per issue and 1000 direct children per issue. Open and closed
- * issues both count. Parent and dependency edges are independent graphs over
- * the same project. Each must remain acyclic, including self edges. A write
- * that would create a cycle in either graph is refused in full as CYCLE.
+ * Limits: 10000 issues per project, 2000 user-authored comments per issue,
+ * 64 direct dependencies per issue and 1000 direct children per issue.
+ * Open and closed issues both count. Parent and dependency edges are
+ * independent graphs over the same project. Each must remain acyclic,
+ * including self edges. A write that would create a cycle in either graph
+ * is refused in full as CYCLE. See IssueRequest for owner permissions.
  *
  * @generated from message circus.v1.Issue
  */
@@ -97,8 +98,9 @@ export type Issue = Message<"circus.v1.Issue"> & {
   createdAtUnixMs: bigint;
 
   /**
-   * Set on creation, an effective Update, Close or Reopen, or a new comment.
-   * Changes to related issues, participation and read positions leave it as is.
+   * Set on creation, an effective Update, Close or Reopen, a new comment,
+   * or an owner change (including each descendant moved). Changes to
+   * related issues, participation and read positions leave it as is.
    *
    * @generated from field: int64 updated_at_unix_ms = 12;
    */
@@ -122,6 +124,20 @@ export type Issue = Message<"circus.v1.Issue"> & {
    * @generated from field: uint32 children_closed = 15;
    */
   childrenClosed: number;
+
+  /**
+   * The responsible main session. An issue starts with its author as owner.
+   * Both fields are empty when the issue has no owner. Keep the owner's
+   * identity after its session is deleted, as for the author fields.
+   *
+   * @generated from field: string owner_session_id = 16;
+   */
+  ownerSessionId: string;
+
+  /**
+   * @generated from field: string owner_session_name = 17;
+   */
+  ownerSessionName: string;
 };
 
 /**
@@ -199,8 +215,9 @@ export const Issue_PrioritySchema: GenEnum<Issue_Priority> = /*@__PURE__*/
   enumDesc(file_circus_v1_issue, 0, 1);
 
 /**
- * A comment is immutable and kept for the life of the issue. Comments never
- * send notifications, wake a session or enqueue a turn.
+ * An immutable timeline entry kept for the life of the issue. Entries
+ * never send notifications, wake a session or enqueue a turn. Only COMMENT
+ * counts toward the issue's comment limit or registers an agent.
  *
  * @generated from message circus.v1.IssueComment
  */
@@ -219,7 +236,8 @@ export type IssueComment = Message<"circus.v1.IssueComment"> & {
   issueNumber: bigint;
 
   /**
-   * A main session or agent session, as recorded at creation.
+   * For COMMENT, its author (a main session or agent). For OWNER_CHANGE,
+   * the acting main session. Keep the identity as recorded at commit.
    *
    * @generated from field: string author_session_id = 3;
    */
@@ -231,7 +249,8 @@ export type IssueComment = Message<"circus.v1.IssueComment"> & {
   authorSessionName: string;
 
   /**
-   * Markdown, valid UTF-8, 1 to 256 KiB. Same rendering rules as Issue.body.
+   * COMMENT: Markdown, valid UTF-8, 1 to 256 KiB. Same rendering rules as
+   * Issue.body. Empty for OWNER_CHANGE.
    *
    * @generated from field: string body = 5;
    */
@@ -241,6 +260,18 @@ export type IssueComment = Message<"circus.v1.IssueComment"> & {
    * @generated from field: int64 created_at_unix_ms = 6;
    */
   createdAtUnixMs: bigint;
+
+  /**
+   * @generated from field: circus.v1.IssueComment.Kind kind = 7;
+   */
+  kind: IssueComment_Kind;
+
+  /**
+   * Present only for OWNER_CHANGE.
+   *
+   * @generated from field: circus.v1.IssueComment.OwnerChange owner_change = 8;
+   */
+  ownerChange?: IssueComment_OwnerChange | undefined;
 };
 
 /**
@@ -249,6 +280,74 @@ export type IssueComment = Message<"circus.v1.IssueComment"> & {
  */
 export const IssueCommentSchema: GenMessage<IssueComment> = /*@__PURE__*/
   messageDesc(file_circus_v1_issue, 1);
+
+/**
+ * Empty new owner fields mean a release. Web renders "released" for it.
+ * With a new owner, render a takeover when the acting session id equals
+ * the new owner's id, and a handover otherwise. Web localizes these labels.
+ *
+ * @generated from message circus.v1.IssueComment.OwnerChange
+ */
+export type IssueComment_OwnerChange = Message<"circus.v1.IssueComment.OwnerChange"> & {
+  /**
+   * Both previous owner fields are empty for a takeover of an unowned issue.
+   *
+   * @generated from field: string previous_owner_session_id = 1;
+   */
+  previousOwnerSessionId: string;
+
+  /**
+   * @generated from field: string previous_owner_session_name = 2;
+   */
+  previousOwnerSessionName: string;
+
+  /**
+   * Both new owner fields are empty for a release.
+   *
+   * @generated from field: string new_owner_session_id = 3;
+   */
+  newOwnerSessionId: string;
+
+  /**
+   * @generated from field: string new_owner_session_name = 4;
+   */
+  newOwnerSessionName: string;
+};
+
+/**
+ * Describes the message circus.v1.IssueComment.OwnerChange.
+ * Use `create(IssueComment_OwnerChangeSchema)` to create a new message.
+ */
+export const IssueComment_OwnerChangeSchema: GenMessage<IssueComment_OwnerChange> = /*@__PURE__*/
+  messageDesc(file_circus_v1_issue, 1, 0);
+
+/**
+ * @generated from enum circus.v1.IssueComment.Kind
+ */
+export enum IssueComment_Kind {
+  /**
+   * Invalid in stored data.
+   *
+   * @generated from enum value: KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: KIND_COMMENT = 1;
+   */
+  COMMENT = 1,
+
+  /**
+   * @generated from enum value: KIND_OWNER_CHANGE = 2;
+   */
+  OWNER_CHANGE = 2,
+}
+
+/**
+ * Describes the enum circus.v1.IssueComment.Kind.
+ */
+export const IssueComment_KindSchema: GenEnum<IssueComment_Kind> = /*@__PURE__*/
+  enumDesc(file_circus_v1_issue, 1, 0);
 
 /**
  * Only agent sessions are registered. An agent joins once per issue, when
@@ -400,7 +499,7 @@ export const ListIssuesRequest_StateSchema: GenEnum<ListIssuesRequest_State> = /
  */
 export type ListIssuesResponse = Message<"circus.v1.ListIssuesResponse"> & {
   /**
-   * Issue metadata, with body omitted. GetIssue returns the body.
+   * Issue metadata including the owner fields. GetIssue also returns the body.
    *
    * @generated from field: repeated circus.v1.Issue issues = 1;
    */
@@ -513,7 +612,8 @@ export type ListIssueCommentsRequest = Message<"circus.v1.ListIssueCommentsReque
 
   /**
    * Opaque next_page_token for this project and issue. Empty starts at the
-   * oldest comment. Later pages start strictly after the last returned one.
+   * oldest timeline entry. Later pages start strictly after the last
+   * returned entry, using committed order even when timestamps tie.
    *
    * @generated from field: string page_token = 4;
    */
@@ -532,12 +632,14 @@ export const ListIssueCommentsRequestSchema: GenMessage<ListIssueCommentsRequest
  */
 export type ListIssueCommentsResponse = Message<"circus.v1.ListIssueCommentsResponse"> & {
   /**
+   * Both COMMENT and OWNER_CHANGE. Both count toward the page size.
+   *
    * @generated from field: repeated circus.v1.IssueComment comments = 1;
    */
   comments: IssueComment[];
 
   /**
-   * Empty when no further comments are visible in this read.
+   * Empty when no further timeline entries are visible in this read.
    *
    * @generated from field: string next_page_token = 2;
    */
@@ -565,7 +667,8 @@ export const ListIssueCommentsResponseSchema: GenMessage<ListIssueCommentsRespon
  */
 export const IssueService: GenService<{
   /**
-   * Lists matching issues, newest update first, then number descending.
+   * Lists matching issues with their owner fields, newest update first, then
+   * number descending.
    *
    * @generated from rpc circus.v1.IssueService.ListIssues
    */
@@ -575,7 +678,8 @@ export const IssueService: GenService<{
     output: typeof ListIssuesResponseSchema;
   },
   /**
-   * Reads one issue, its relations and participants in one snapshot.
+   * Reads one issue with its owner fields, relations and participants in
+   * one snapshot.
    *
    * @generated from rpc circus.v1.IssueService.GetIssue
    */
@@ -585,7 +689,8 @@ export const IssueService: GenService<{
     output: typeof GetIssueResponseSchema;
   },
   /**
-   * Reads full comments in chronological order (oldest committed first).
+   * Reads full comments and owner changes in chronological order (oldest
+   * committed first).
    *
    * @generated from rpc circus.v1.IssueService.ListIssueComments
    */

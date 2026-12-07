@@ -326,11 +326,18 @@ func testNoteOrderAndLimits(t *testing.T, b Backend) {
 	fence := acquire(t, s, "s1", f.worker.ID, "b1", t0+200)
 	taken, err := s.TakeInputs(ctx, fence)
 	must(t, err)
-	mustEqual(t, "taken", len(taken), store.MaxOpenInputs+store.MaxNoteOverflow)
-	for i, in := range taken {
-		mustEqual(t, fmt.Sprintf("input %d is a note", i), in.Kind == store.InputNote, i <= store.MaxNoteOverflow)
+	mustEqual(t, "taken in the first reply", len(taken), store.MaxOpenInputs)
+	mustEqual(t, "the oldest note was delivered first", taken[0].InputID, "note-0")
+	for _, in := range taken[1:] {
+		mustEqual(t, "ordinary inputs before note overflow", in.Kind, store.InputUser)
 	}
-	mustEqual(t, "notes in order", taken[0].InputID+","+taken[1].InputID, "note-0,note-1")
+	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Persisted: store.TurnPersisted{InputIDs: inputIDs(taken)}}))
+	remaining, err := s.TakeInputs(ctx, fence)
+	must(t, err)
+	mustEqual(t, "all overflow notes still deliver", len(remaining), store.MaxNoteOverflow)
+	for i, in := range remaining {
+		mustEqual(t, "overflow notes in order", in.InputID, note(i+1).InputID)
+	}
 }
 
 // testDeferredNotes: a deferred note starts no turn (the session stays
@@ -503,7 +510,12 @@ func testDeferredNoteBound(t *testing.T, b Backend) {
 	}
 	// The replacement takes the oldest one's place, before the newest.
 	mustEqual(t, "held notes", strings.Join(notes, ","), "fold-600@10,newest@700")
-	mustEqual(t, "all taken", len(taken), 2+store.MaxOpenInputs)
+	mustEqual(t, "bounded first reply", len(taken), store.MaxOpenInputs)
+	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Persisted: store.TurnPersisted{InputIDs: inputIDs(taken)}}))
+	remaining, err := s.TakeInputs(ctx, fence)
+	must(t, err)
+	mustEqual(t, "the final ordinary inputs remain queued", inputIDs(remaining),
+		[]string{newInput("s1", 1000+store.MaxOpenInputs-1).InputID, approval.InputID})
 }
 
 // testSessionLedgerHolds: a pending rebase or reset holds the session's

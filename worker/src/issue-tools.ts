@@ -13,6 +13,7 @@ import {
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { LinkLostError, type IssueLink, type IssueOp } from "./link/index.js";
+import { sessionName } from "./session-name.js";
 
 export const issueWriteTools = [
   "issue_create", "issue_update", "issue_comment", "issue_close", "issue_reopen",
@@ -22,12 +23,15 @@ const otherIssueReadTools = [
   "issue_updates", "issue_brief", "issue_search",
 ].map((name) => `mcp__circus__${name}`);
 export const issueToolNames = [...issueWriteTools, ...issueExportTools, ...otherIssueReadTools];
+export const ownershipChangeScope = "An ownership change also applies to the issue's open descendants with the same previous owner. " +
+  "Traversal goes through closed and differently owned issues.";
 
 // The proto package exposes the issue enums through its worker-link types.
 type Issue = NonNullable<IssueReply_ReadResult["issue"]>;
 type IssueReference = IssueReply_ReadResult["children"][number];
 const types = { task: 1, bug: 2, idea: 3 } as const satisfies Record<string, Issue["type"]>;
 const priorities = { p0: 1, p1: 2, p2: 3, p3: 4 } as const satisfies Record<string, Issue["priority"]>;
+const ownerChangeKind = 2 satisfies IssueReply_CommentPreview["kind"];
 const issueType = z.enum(["task", "bug", "idea"], { error: "Use task, bug, or idea." });
 const issuePriority = z.enum(["p0", "p1", "p2", "p3"], { error: "Use p0, p1, p2, or p3." });
 const issueNumberCheck = { error: "Use a positive issue number, such as 12 or \"#12\".", abort: true };
@@ -127,11 +131,16 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
         parentNumber: parseIssueNumber(input.parent ?? 0), dependsOn: input.depends_on?.map(parseIssueNumber),
       }),
     }), "created", ({ number }) => `Created #${number}.`)),
-    tool("issue_update", "Edit an issue. Omitted fields stay as they are. Main sessions only.", {
+    tool("issue_update", `Edit an issue you own or change its owner. ${ownershipChangeScope} Omitted fields stay as they are. Main sessions only.`, {
       ...target, title: title.optional(), body, body_file: bodyFile, type: issueType.optional(), priority: issuePriority.optional(),
       parent: z.union([issueNumber, z.literal(0)]).optional().describe("Parent issue number, or 0 to detach."),
       add_depends_on: dependencies, remove_depends_on: dependencies,
+      owner: sessionName.optional().describe(`Hand over to this non-archived main session in the project. ${ownershipChangeScope}`),
+      take_over: z.boolean().optional().describe(`Take over an unowned issue or one whose owner's CLI is no longer alive. ${ownershipChangeScope}`),
+      release: z.boolean().optional().describe(`Release ownership, leaving the issue unowned. ${ownershipChangeScope}`),
     }, (input, extra) => call(extra, () => {
+      const ownershipActions = Number(input.owner !== undefined) + Number(input.take_over === true) + Number(input.release === true);
+      if (ownershipActions > 1) throw new Error("Use at most one of owner, take_over=true, or release=true.");
       const addDependsOn = input.add_depends_on?.map(parseIssueNumber);
       const removeDependsOn = input.remove_depends_on?.map(parseIssueNumber);
       const removed = new Set(removeDependsOn);
@@ -144,10 +153,15 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
           type: input.type === undefined ? undefined : types[input.type],
           priority: input.priority === undefined ? undefined : priorities[input.priority],
           parentNumber: input.parent === undefined ? undefined : parseIssueNumber(input.parent),
-          addDependsOn, removeDependsOn,
+          addDependsOn, removeDependsOn, owner: input.owner, takeOver: input.take_over, release: input.release,
         }),
       };
-    }, "ok", () => `Updated #${parseIssueNumber(input.issue)}.`)),
+    }, "ok", ({ ownerChangedCount }) => {
+      const updated = `Updated #${parseIssueNumber(input.issue)}.`;
+      return input.owner !== undefined || input.take_over !== undefined || input.release !== undefined
+        ? `${updated} Ownership changed on ${ownerChangedCount} ${ownerChangedCount === 1 ? "issue" : "issues"}.`
+        : updated;
+    })),
     tool("issue_comment", "Add a comment without notifying anyone. An agent joins the issue on its first comment.", {
       ...target, body, body_file: bodyFile,
     }, (input, extra) => call(extra, () => {
@@ -166,7 +180,7 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
       ({ issue }, extra) => call(extra, () => ({
         case: "reopen", value: create(IssueRequest_ReopenSchema, { number: parseIssueNumber(issue) }),
       }), "ok", () => `Reopened #${parseIssueNumber(issue)}.`)),
-    tool("issue_read", "Read an issue with its relations, participants and comment previews. With to_file, export only the verbatim body.",
+    tool("issue_read", "Read an issue with its owner, relations, participants and timeline previews. With to_file, export only the verbatim body.",
       { ...target, to_file: toFile.describe("Write only the issue body to this path, absolute or relative to the main working directory.") },
       ({ issue, to_file }, extra) => {
         const request = () => ({
@@ -195,7 +209,7 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
         }),
       };
     }, "updates", renderUpdates), readOnly),
-    tool("issue_brief", "Show your open issues as a tree and count comments since your last brief. Main sessions only.", {},
+    tool("issue_brief", "Show your open issues as a tree with new comment counts, plus issues without an active owner (open issues with no owner or with an archived or deleted owner). Main sessions only.", {},
       (_, extra) => call(extra, () => ({ case: "brief", value: create(IssueRequest_BriefSchema) }), "brief", renderBrief), readOnly),
     tool("issue_search", "Search issue titles, bodies and comments for a literal substring.", {
       query, include_closed: z.boolean().optional().describe("Include closed issues. Defaults to open issues only."),
@@ -221,7 +235,9 @@ const rejectionText: Record<Code, string> = {
   [Code.CHILDREN_OPEN]: "Close the open direct children first.",
   [Code.SUMMARY_MISSING]: "The issue body needs a summary heading.",
   [Code.CYCLE]: "The change would create an issue relation cycle.",
-  [Code.DELETING]: "The calling session or project is being deleted.",
+  [Code.DELETING]: "A session or the project is being deleted.",
+  [Code.OWNER_ALIVE]: "The owner's CLI is alive. Use session_send to ask it to hand over the issue.",
+  [Code.TARGET_ARCHIVED]: "The handover target is archived. Choose a non-archived main session.",
 };
 
 function rejection({ code, message }: IssueReply_Rejected): string {
@@ -253,7 +269,15 @@ function renderComment(id: string, author: string, body: string): string {
   return `**${author}** (\`${id}\`)\n\n${body}`;
 }
 
-function renderPreview({ commentId, authorSessionName, text }: IssueReply_CommentPreview): string {
+function renderPreview({ commentId, authorSessionId, authorSessionName, text, kind, ownerChange }: IssueReply_CommentPreview): string {
+  if (kind === ownerChangeKind && ownerChange) {
+    const { previousOwnerSessionName: previous, newOwnerSessionId, newOwnerSessionName: next } = ownerChange;
+    if (!newOwnerSessionId) return `${previous} released it.`;
+    if (authorSessionId === newOwnerSessionId) {
+      return previous ? `${next} took over from ${previous}.` : `${next} took over the unowned issue.`;
+    }
+    return `Handed over from ${previous} to ${next} by ${authorSessionName}.`;
+  }
   return renderComment(commentId, authorSessionName, text);
 }
 
@@ -262,7 +286,7 @@ function renderRead({ issue, parent, children, dependencies, participants, comme
   const date = (ms: bigint): string => new Date(Number(ms)).toISOString();
   const lines = [
     `# #${issue.number} ${issue.title}`,
-    `${classification(issue.type, issue.priority)} · ${openState(issue.closedAtUnixMs === 0n)} · author: ${issue.authorSessionName}`,
+    `${classification(issue.type, issue.priority)} · ${openState(issue.closedAtUnixMs === 0n)} · author: ${issue.authorSessionName} · ${issue.ownerSessionName ? `owner: ${issue.ownerSessionName}` : "no owner"}`,
     `Created ${date(issue.createdAtUnixMs)} · updated ${date(issue.updatedAtUnixMs)}` +
       (issue.closedAtUnixMs ? ` · closed ${date(issue.closedAtUnixMs)}` : ""),
     `Parent: ${parent ? reference(parent) : "none"}`,
@@ -270,7 +294,7 @@ function renderRead({ issue, parent, children, dependencies, participants, comme
     `Dependencies: ${dependencies.map(reference).join("; ") || "none"}`,
     `Participants: ${participants.map(participant).join(", ") || "none"}`,
   ];
-  return [lines.join("\n"), bodyLocation ?? issue.body, comments.length ? `## Comments\n\n${comments.map(renderPreview).join("\n\n")}` : ""]
+  return [lines.join("\n"), bodyLocation ?? issue.body, comments.length ? `## Timeline\n\n${comments.map(renderPreview).join("\n\n")}` : ""]
     .filter(Boolean).join("\n\n");
 }
 
@@ -280,7 +304,7 @@ function renderUpdates({ issues, nextPageToken }: IssueReply_UpdatesResult): str
     if (title !== undefined) lines.push(`Title: ${title}`);
     if (open !== undefined) lines.push(`State: ${openState(open)}`);
     if (body !== undefined) lines.push(body ? `Body:\n\n${body}` : "Body cleared.");
-    if (comments.length) lines.push(`Comments:\n\n${comments.map(renderPreview).join("\n\n")}`);
+    if (comments.length) lines.push(`Timeline:\n\n${comments.map(renderPreview).join("\n\n")}`);
     return lines.join("\n\n");
   });
   if (!sections.length) sections.push("No issue updates.");
@@ -288,7 +312,7 @@ function renderUpdates({ issues, nextPageToken }: IssueReply_UpdatesResult): str
   return sections.join("\n\n");
 }
 
-function renderBrief({ issues, omittedIssues }: IssueReply_BriefResult): string {
+function renderBrief({ issues, omittedIssues, unownedIssues, omittedUnownedIssues }: IssueReply_BriefResult): string {
   const maxDepth = 8;
   const depths = new Map<bigint, number>();
   const lines = issues.map((entry) => {
@@ -308,9 +332,14 @@ function renderBrief({ issues, omittedIssues }: IssueReply_BriefResult): string 
     }
     return `${"  ".repeat(Math.min(depth, maxDepth))}- ${parts.join(" · ")}`;
   });
-  if (!lines.length && !omittedIssues) return "No open issues.";
   if (omittedIssues) lines.push("", `${omittedIssues} issues omitted. Use issue_search or issue_read for the rest.`);
-  return lines.join("\n").trimEnd();
+  if (!lines.length) lines.push("You own no open issues.");
+  if (unownedIssues.length || omittedUnownedIssues) {
+    lines.push("", "## Issues without an active owner");
+    if (unownedIssues.length) lines.push("", ...unownedIssues.map(({ number, title }) => `- #${number} ${title}`));
+    if (omittedUnownedIssues) lines.push("", `${omittedUnownedIssues} issues without an active owner omitted.`);
+  }
+  return lines.join("\n").trim();
 }
 
 function renderWritten({ path, byteCount }: IssueReply_Written): string {

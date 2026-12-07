@@ -636,3 +636,15 @@ func (s *Stream) IssueReply(ctx context.Context) (*circusv1.IssueReply, error) {
 	}
 	return d.GetIssueReply(), nil
 }
+
+// Team lists the caller's project team.
+func (c *Client) Team(ctx context.Context, session string, epoch uint64, includeArchived bool) (*circusv1.AgentReply, error) {
+	return c.Agent(ctx, &circusv1.AgentRequest{SessionId: session, Epoch: epoch,
+		Op: &circusv1.AgentRequest_Team_{Team: &circusv1.AgentRequest_Team{IncludeArchived: includeArchived}}})
+}
+
+// SendPeer sends a message to another main session.
+func (c *Client) SendPeer(ctx context.Context, session string, epoch uint64, name, text string) (*circusv1.AgentReply, error) {
+	return c.Agent(ctx, &circusv1.AgentRequest{SessionId: session, Epoch: epoch,
+		Op: &circusv1.AgentRequest_SendPeer_{SendPeer: &circusv1.AgentRequest_SendPeer{Name: name, Text: text}}})
+}

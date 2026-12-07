@@ -780,11 +780,11 @@ func (c *Conn) take(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 			return err
 		}
 		if sess.Refusal() == nil {
-			usage, err := tx.GetStorageUsage(ctx, sess.UserID, f.Now)
+			full, err := c.s.StorageFull(ctx, tx, sess.UserID, f.Now)
 			if err != nil {
 				return err
 			}
-			if usage.Total() >= c.s.maxUserBytes {
+			if full {
 				return store.ErrStorageFull
 			}
 		}

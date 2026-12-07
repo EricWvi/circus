@@ -6,8 +6,8 @@ import (
 	"github.com/EricWvi/circus/internal/store"
 )
 
-func (o *faultyOps) GetProjectAgentSession(ctx context.Context, project, name string, now int64) (v store.Session, err error) {
-	err = o.read(ctx, func(x store.Ops) error { v, err = x.GetProjectAgentSession(ctx, project, name, now); return err })
+func (o *faultyOps) GetProjectNamedSession(ctx context.Context, project, name string, now int64) (v store.Session, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.GetProjectNamedSession(ctx, project, name, now); return err })
 	return
 }
 
@@ -49,4 +49,22 @@ func (o *faultyOps) AgentTurnRange(ctx context.Context, sessionID string, turn i
 		return err
 	})
 	return start, end, outcome, err
+}
+
+func (o *faultyOps) SessionCLIAlive(ctx context.Context, id string, now int64) (v bool, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.SessionCLIAlive(ctx, id, now); return err })
+	return
+}
+
+func (o *faultyOps) ListTeamSessions(ctx context.Context, project, caller string, archived bool, limit int) (v []string, total int, err error) {
+	err = o.read(ctx, func(x store.Ops) error {
+		v, total, err = x.ListTeamSessions(ctx, project, caller, archived, limit)
+		return err
+	})
+	return
+}
+
+func (o *faultyOps) ListTeamBusyAgents(ctx context.Context, parent string) (v []store.TeamBusyAgent, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.ListTeamBusyAgents(ctx, parent); return err })
+	return
 }

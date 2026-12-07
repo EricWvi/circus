@@ -960,8 +960,17 @@ func (x *SessionConfig) GetEffort() string {
 	return ""
 }
 
-// Session state and lease ownership are independent: an idle session can have
-// a live CLI and a lease, including while an asynchronous subagent runs.
+// CLI alive means the session is neither archived nor deleted and holds its
+// current, unexpired lease in the store (AcquireLease). This is the lease
+// test, regardless of turn state or whether the holder's connection is
+// attached. A disconnected holder's lease counts until it expires or ends.
+// A current keepalive-only lease (WorkerEvent.Offer) counts for this test.
+// Release or revocation ends the lease, and a superseded epoch never counts.
+// A running or idle CLI with a lease counts, including while keepalive
+// suspends idle release (SessionState.keepalive_hold). A released or queued
+// session without a lease does not count. Treat a session marked deleting
+// (DeleteSession) as deleted. Evaluate CLI alive at the operation's store
+// snapshot or mutation. Never store the boolean on the session.
 type Session struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -1024,12 +1033,13 @@ type Session struct {
 	// when it is needed.
 	LeaseProviderId string `protobuf:"bytes,19,opt,name=lease_provider_id,json=leaseProviderId,proto3" json:"lease_provider_id,omitempty"`
 	// Nonzero while the session is archived: when it was archived. Archiving
-	// only moves the session out of the default session list (ListSessions
-	// without archived set); an archived session is read, run, renamed and
-	// deleted as any other. It is unarchived by SetSessionsArchived, by
-	// SendMessage and by ResolveApproval on it; turns started by background
-	// jobs or other agent activity leave it archived. The control plane also
-	// archives sessions automatically in its daily job (User.auto_archive_days):
+	// hides the session from the default ListSessions and Team lists (Team
+	// always includes its caller). The session remains readable and can be
+	// renamed or deleted. It is unarchived by
+	// SetSessionsArchived, SendMessage and ResolveApproval on it. Turns started
+	// by background jobs leave it archived. See KIND_NOTE for notes held while
+	// archived. The control plane also archives sessions automatically in its
+	// daily job (User.auto_archive_days):
 	// a session that is not archived, whose later of last_activity_at and its
 	// last unarchive time is more than that many days ago, that is neither
 	// RUNNING nor QUEUED, has no pending approval, is not unread and has no
@@ -1761,7 +1771,8 @@ func (x *CreateSessionResponse) GetSession() *Session {
 	return nil
 }
 
-// At most 32 inputs per session may remain unpersisted, each at most 256 KiB.
+// At most 32 ordinary inputs per session may remain unpersisted, each at
+// most 256 KiB. AgentRequest.SendPeer has a separate note limit.
 // Repeating (session_id, client_msg_id) returns the same input_id and event_seq
 // without inserting another input. Clients must retain identical content.
 // A read-only session refuses new messages (FAILED_PRECONDITION), and so

@@ -29,3 +29,13 @@ export const messageRehypePlugins = [
   defaultRehypePlugins.harden,
   rehypeIssueRefs,
 ] as const
+
+/**
+ * The same without rehype-raw, so raw HTML shows as text: for what one
+ * session wrote to another (`<config>`, `Promise<void>` stay as written).
+ */
+export const textHtmlRehypePlugins = [
+  [sanitizePlugin, messageSanitizeSchema],
+  defaultRehypePlugins.harden,
+  rehypeIssueRefs,
+] as const

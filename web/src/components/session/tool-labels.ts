@@ -4,6 +4,7 @@
 import type { TFunction } from "i18next"
 
 import { agentToolOf } from "@/lib/agent-sessions"
+import { peerSendOutcome } from "@/lib/peer-sessions"
 import type { ToolGroupItem } from "@/lib/session-events/tool-groups"
 import type { ToolCallEvent } from "@/lib/types"
 
@@ -75,7 +76,7 @@ export function toolCallSummary(event: ToolCallEvent): string {
   }
 }
 
-/** The agent a call of an agent tool names (`name` in its input); empty for one that names none. */
+/** The agent or session a call of an agent tool names (`name` in its input); empty for one that names none. */
 export const agentToolTarget = (event: Pick<ToolCallEvent, "input">): string => str(event.input.name).trim()
 
 /** Which form of an agent tool's label a call takes: under way, done, or failed. */
@@ -92,14 +93,17 @@ function agentLabelForm(status: ToolCallEvent["status"]): "running" | "done" | "
 }
 
 /**
- * What a call of the main session's agent tools does, in words: "Creating
- * agent opus-12-review" while it runs (a creation waits for the agent's
- * worktree), "Created agent opus-12-review" once done, "Couldn't create
- * agent opus-12-review" when it failed (a name taken, say); null for any
- * other tool, and for an agent tool without the agent it needs (its card
- * then names the tool).
+ * What a call of the main session's agent and session tools does, in
+ * words: "Creating agent opus-12-review" while it runs (a creation waits
+ * for the agent's worktree), "Created agent opus-12-review" once done,
+ * "Couldn't create agent opus-12-review" when it failed (a name taken,
+ * say); null for any other tool, and for a tool without the agent or
+ * session it needs (its card then names the tool).
  */
-export function agentToolLabel(event: Pick<ToolCallEvent, "tool" | "input" | "status">, t: TFunction): string | null {
+export function agentToolLabel(
+  event: Pick<ToolCallEvent, "tool" | "input" | "status" | "output" | "error">,
+  t: TFunction,
+): string | null {
   const tool = agentToolOf(event.tool)
   if (tool === null) return null
   const form = agentLabelForm(event.status)
@@ -109,6 +113,8 @@ export function agentToolLabel(event: Pick<ToolCallEvent, "tool" | "input" | "st
       return t(`session.tool.agent.list.${form}`)
     case "usage":
       return t(`session.tool.agent.usage.${form}`)
+    case "team":
+      return t(`session.tool.agent.team.${form}`)
   }
   if (!name) return null
   switch (tool) {
@@ -120,7 +126,12 @@ export function agentToolLabel(event: Pick<ToolCallEvent, "tool" | "input" | "st
       return t(`session.tool.agent.stop.${form}`, { name })
     case "agent_shutdown":
       return t(`session.tool.agent.shutdown.${form}`, { name })
-    case "agent_read": {
+    case "session_send":
+      // A failed call whose message may have been delivered all the same.
+      return peerSendOutcome(event)?.kind === "delivery_unknown"
+        ? t("session.tool.agent.peerSend.unknown", { name })
+        : t(`session.tool.agent.peerSend.${form}`, { name })
+    case "session_read": {
       const turn = typeof event.input.turn === "number" ? event.input.turn : 0
       return turn > 0
         ? t(`session.tool.agent.read.${form}`, { name, turn })

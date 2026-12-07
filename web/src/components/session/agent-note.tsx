@@ -8,7 +8,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import type { AgentNotification, AgentStopStatus } from "@/lib/agent-sessions"
 import { cn } from "@/lib/utils"
 
-import { useAgentPath } from "./agent-context"
+import { useSessionNamePath } from "./agent-context"
 
 const statusIcons: Record<AgentStopStatus, typeof CircleCheckIcon> = {
   completed: CircleCheckIcon,
@@ -19,9 +19,12 @@ const statusIcons: Record<AgentStopStatus, typeof CircleCheckIcon> = {
   unknown: BotIcon,
 }
 
-/** The agent's name, linked to its page while the main session's view knows it. */
-export function AgentName({ name, className }: { name: string; className?: string }) {
-  const path = useAgentPath(name)
+/**
+ * A session's name (an agent's, or another main session's), linked to its
+ * page while the main session's view knows it.
+ */
+export function SessionName({ name, className }: { name: string; className?: string }) {
+  const path = useSessionNamePath(name)
   const text = <span className={cn("font-mono", className)}>{name}</span>
   if (!path) return text
   return (
@@ -31,7 +34,7 @@ export function AgentName({ name, className }: { name: string; className?: strin
         "rounded-sm font-mono text-foreground underline decoration-muted-foreground/50 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
         className,
       )}
-      data-agent-link={name}
+      data-session-link={name}
     >
       {name}
     </Link>
@@ -53,7 +56,7 @@ export function AgentStoppedCard({ notification }: { notification: AgentNotifica
     <div className="flex flex-col gap-2 border px-3 py-2 text-sm" data-agent-note={status}>
       <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <Icon className={cn("size-3.5 shrink-0", failed ? "text-destructive" : "text-muted-foreground")} aria-hidden />
-        <AgentName name={name} />
+        <SessionName name={name} />
         <span className={cn("text-muted-foreground", failed && "text-destructive")}>
           {t(`session.agentNote.status.${status}`)}
         </span>

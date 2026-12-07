@@ -112,13 +112,14 @@ export function useLedgerEnabled(projectId: string): boolean | undefined {
 /** How often session lists and the open session refetch while the tab is visible. */
 export const SESSIONS_LIVE_INTERVAL_MS = 5_000
 
-/** The sessions that are not archived, all of them (of one project or of every one), polled. */
-export function useSessionList(projectId?: string) {
+/** The sessions that are not archived, all of them (of one project or of every one), polled while `enabled`. */
+export function useSessionList(projectId?: string, { enabled = true }: { enabled?: boolean } = {}) {
   const client = useClient()
   return useQuery({
     queryKey: queryKeys.sessions(projectId),
     queryFn: () => client.sessions.listSessions({ projectId }),
     refetchInterval: SESSIONS_LIVE_INTERVAL_MS,
+    enabled,
   })
 }
 
@@ -144,6 +145,21 @@ export function useAgentSessions(parentSessionId: string, { enabled = true, live
 /** Reads a main session's agents again: something its view saw may have changed them. */
 export function invalidateAgentSessions(queryClient: QueryClient, parentSessionId: string) {
   void queryClient.invalidateQueries({ queryKey: queryKeys.agentSessions(parentSessionId) })
+}
+
+/**
+ * All of a project's archived sessions, read while `enabled` (to link the
+ * ones a conversation names) and not polled: the user's own changes read
+ * it again (`invalidateSessionLists`), and so does a minute passing.
+ */
+export function useArchivedSessionList(projectId: string, { enabled }: { enabled: boolean }) {
+  const client = useClient()
+  return useQuery({
+    queryKey: queryKeys.archivedSessionList(projectId),
+    queryFn: () => client.sessions.listSessions({ projectId, archived: true }),
+    staleTime: 60_000,
+    enabled,
+  })
 }
 
 /** How many archived sessions a page of the archived list holds. */

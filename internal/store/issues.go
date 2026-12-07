@@ -17,7 +17,10 @@ const (
 	IssuePreviewBytes    = 1024
 	IssueBriefTextBytes  = 256
 	MaxIssueCommentRead  = 50
-	MaxIssueSearchHits   = 50
+	MaxBriefUnowned      = 50
+	// A single worker reply cannot decode this many timeline messages.
+	MaxIssueTimelinePreviews = 8192
+	MaxIssueSearchHits       = 50
 )
 
 var (
@@ -49,6 +52,7 @@ type Issue struct {
 	Parent                   uint64
 	Dependencies             []uint64
 	AuthorID, AuthorName     string
+	OwnerID, OwnerName       string
 	CreatedAt, UpdatedAt     int64
 	ClosedAt                 int64
 	Children, ClosedChildren uint32
@@ -75,10 +79,24 @@ type IssueParticipant struct {
 	Preparing       bool
 }
 
+type IssueCommentKind int32
+
+const (
+	IssueCommentUser IssueCommentKind = iota + 1
+	IssueCommentOwnerChange
+)
+
+type IssueOwnerChange struct {
+	PreviousID, PreviousName string
+	NewID, NewName           string
+}
+
 type IssueComment struct {
 	ID, AuthorID, AuthorName, Body string
 	Number                         uint64
 	CreatedAt, Sequence            int64
+	Kind                           IssueCommentKind
+	OwnerChange                    IssueOwnerChange
 }
 
 type IssueDetails struct {
@@ -130,6 +148,7 @@ type IssueSearchHit struct {
 type IssueOps interface {
 	CreateIssue(ctx context.Context, issue Issue) (uint64, error)
 	UpdateIssue(ctx context.Context, project string, number uint64, patch IssuePatch, now int64) error
+	ChangeIssueOwner(ctx context.Context, project string, number uint64, actor, owner Session, beforeRelease *IssuePatch, now int64) (uint32, error)
 	SetIssueClosed(ctx context.Context, project string, number uint64, closed bool, now int64) error
 	AddIssueComment(ctx context.Context, project string, number uint64, author Session, body string, now int64) (string, error)
 	RegisterIssueParticipant(ctx context.Context, project string, number uint64, agentID string, now int64) error
@@ -143,6 +162,7 @@ type IssueOps interface {
 	// VisitIssueBrief visits the forest in preorder and advances the mark even
 	// when visit stops the traversal. An error from visit aborts the advance.
 	VisitIssueBrief(ctx context.Context, project, authorID string, visit func(IssueBriefEntry, int) (bool, error)) error
+	ListIssueBriefUnowned(ctx context.Context, project, owner string) (issues []IssueRef, totalUnowned, totalOwned int, err error)
 	SearchIssues(ctx context.Context, project, query string, includeClosed bool) ([]IssueSearchHit, error)
 }
 

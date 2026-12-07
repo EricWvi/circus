@@ -65,7 +65,7 @@ const sessionCols = `name, parent_session_id, agent_provider_id, agent_path, age
 	(SELECT COUNT(*) FROM session_approvals a WHERE a.session_id = sessions.session_id
 		AND a.state = 'pending' AND (a.expires_at IS NULL OR a.expires_at > ?1)),
 	COALESCE((SELECT l.provider_id FROM session_leases l WHERE l.session_id = sessions.session_id
-		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''), initial_model, initial_effort, archived_at, unarchived_at, storage_stage, transcript_pack, unread, read_seq, ` + cacheCols
+		AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1), ''), initial_model, initial_effort, archived_at, unarchived_at, storage_stage, transcript_pack, unread, read_seq, peer_turn_count, ` + cacheCols
 
 func scanSession(s scanner) (store.Session, error) {
 	var x store.Session
@@ -81,7 +81,7 @@ func scanSession(s scanner) (store.Session, error) {
 		&x.TranscriptBytes, &x.ViewBytes, &truncated, &x.LastEventSeq, &x.DroppedEventBatches,
 		&x.CreatedAt, &x.UpdatedAt, &x.Deleting, nullInt{&x.DeletionDeadline},
 		&x.ProjectID, nullStr{&x.ClientRequestID}, &x.LocationIndex, &x.Title, &x.LastActivityAt, &x.Workspace, &x.Local, &x.PinDerived, &x.Effort, &x.Agent, &x.WorkspaceBlocked, &x.PendingApprovalCount,
-		&x.LeaseProviderID, &x.InitialModel, &x.InitialEffort, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack, &x.Unread, &x.ReadSeq,
+		&x.LeaseProviderID, &x.InitialModel, &x.InitialEffort, &x.ArchivedAt, &x.UnarchivedAt, &x.StorageStage, &x.TranscriptPack, &x.Unread, &x.ReadSeq, &x.PeerTurnCount,
 		&x.Keepalive, &c.ExpiresAt, &c.TTL, &c.PrefixStable, &c.ContextTokens, &c.ProviderID, &c.State, &c.StopReason,
 		&c.NextAt, &c.Until, &c.OnAt, &c.TurnEndedAt, &c.CheckAt, &c.HadWorker, &c.Eager, &c.ReportedEpoch,
 		&a.ID, &a.Epoch, &a.ConnID, &a.At, &a.TTL, &a.ContextTokens, &a.Obsolete,
@@ -340,13 +340,13 @@ func (o *ops) SetSessionsArchived(ctx context.Context, webUserID string, session
 		if !archived {
 			update, condition = `archived_at = 0, unarchived_at = ?1,
 				state = CASE WHEN state = 'idle' AND EXISTS (
-					SELECT 1 FROM session_inputs i WHERE i.session_id = sessions.session_id AND i.state = 'pending' AND i.note = 'agent_stopped'
+					SELECT 1 FROM session_inputs i WHERE i.session_id = sessions.session_id AND i.state = 'pending' AND (i.note = 'agent_stopped' OR (i.note = 'peer_message' AND sessions.peer_turn_count < `+peerTurnLimit+`))
 				) AND NOT EXISTS (
 					SELECT 1 FROM session_leases l WHERE l.session_id = sessions.session_id AND l.holder_worker_id IS NOT NULL AND l.expires_at > ?1
 				) THEN 'queued' ELSE state END`, "archived_at <> 0"
 		}
 		if archived {
-			if err := tx.idleArchivedAgentQueue(ctx, scope+" AND archived_at = 0", args, at); err != nil {
+			if err := tx.idleArchivedNoteQueue(ctx, scope+" AND archived_at = 0", args, at); err != nil {
 				return err
 			}
 			if _, err := tx.exec(ctx, `UPDATE sessions SET updated_at = ?, interrupt_turn_no = turn_count
@@ -360,13 +360,13 @@ func (o *ops) SetSessionsArchived(ctx context.Context, webUserID string, session
 	})
 }
 
-func (o *ops) idleArchivedAgentQueue(ctx context.Context, scope string, args []any, at int64) error {
+func (o *ops) idleArchivedNoteQueue(ctx context.Context, scope string, args []any, at int64) error {
 	// A queued session that only had notifications to deliver no longer
 	// needs a worker. A live lease retains its state until normal release.
 	_, err := o.exec(ctx, `UPDATE sessions SET state = 'idle'`+scope+` AND state = 'queued'
-		AND EXISTS (SELECT 1 FROM session_inputs WHERE session_id = sessions.session_id AND note = 'agent_stopped' AND state = 'pending')
+		AND EXISTS (SELECT 1 FROM session_inputs WHERE session_id = sessions.session_id AND note IN ('agent_stopped', 'peer_message') AND state = 'pending')
 		AND NOT EXISTS (SELECT 1 FROM session_leases WHERE session_id = sessions.session_id AND holder_worker_id IS NOT NULL AND expires_at > ?)
-		AND NOT EXISTS (SELECT 1 FROM session_inputs WHERE session_id = sessions.session_id AND state = 'pending' AND deferred = 0 AND note IS NOT 'agent_stopped')
+		AND NOT EXISTS (SELECT 1 FROM session_inputs WHERE session_id = sessions.session_id AND state = 'pending' AND deferred = 0 AND note NOT IN ('agent_stopped', 'peer_message'))
 		AND NOT EXISTS (SELECT 1 FROM session_jobs sj JOIN jobs j USING (device_id, boot_id, job_id)
 			WHERE sj.session_id = sessions.session_id AND sj.notice = 'no' AND j.state <> 'running')`, append(args, at)...)
 	return err
@@ -982,7 +982,8 @@ func (o *ops) loseLease(ctx context.Context, l store.Lease, now int64) (store.Le
 	if _, err := o.exec(ctx, `UPDATE session_inputs SET deferred = 0
 		WHERE session_id = ?1 AND state = 'taken' AND deferred = 1 AND EXISTS (SELECT 1 FROM session_inputs p
 			WHERE p.session_id = ?1 AND p.state = 'persisted' AND p.deferred = 0
-			AND p.taken_epoch = session_inputs.taken_epoch AND p.taken_at = session_inputs.taken_at)`, l.SessionID); err != nil {
+			AND p.taken_epoch = session_inputs.taken_epoch AND p.take_batch = session_inputs.take_batch
+			AND (p.take_batch <> 0 OR p.taken_at = session_inputs.taken_at))`, l.SessionID); err != nil {
 		return loss, err
 	}
 	// Keep taken_at so a later selection cannot change an input on redelivery.

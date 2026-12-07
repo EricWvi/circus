@@ -769,13 +769,21 @@ func testModelQueueCapacity(t *testing.T, b Backend) {
 	last.Model = ptr("model")
 	must(t, errOf(s.SubmitInput(ctx, last)))
 	mustIs(t, errOf(s.SubmitInput(ctx, newInput(sess.ID, store.MaxOpenInputs+1))), store.ErrLimit)
-	inputs, err := s.TakeInputs(ctx, acquire(t, s, sess.ID, "w1", "boot", last.CreatedAt+1))
+	fence := acquire(t, s, sess.ID, "w1", "boot", last.CreatedAt+1)
+	inputs, err := s.TakeInputs(ctx, fence)
 	must(t, err)
-	mustEqual(t, "recovered queue size", len(inputs), store.MaxOpenInputs+store.MaxNoteOverflow)
+	mustEqual(t, "recovered ordinary inputs", len(inputs), store.MaxOpenInputs)
 	for _, input := range inputs {
 		if input.Kind == store.InputUser {
 			mustEqual(t, "recovered selection", input.Model, last.Model)
 		}
+	}
+	must(t, s.PatchSessionRecords(ctx, fence, store.RecordsPatch{Persisted: store.TurnPersisted{InputIDs: inputIDs(inputs)}}))
+	remaining, err := s.TakeInputs(ctx, fence)
+	must(t, err)
+	mustEqual(t, "recovered note overflow", len(remaining), store.MaxNoteOverflow)
+	for i, in := range remaining {
+		mustEqual(t, "note overflow order", in.InputID, newInput(sess.ID, 100+i).InputID)
 	}
 }
 

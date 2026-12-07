@@ -131,3 +131,101 @@ func TestClaudeAgentTurnNotifiesIdleMain(t *testing.T) {
 	}
 	log.check(t)
 }
+
+func TestClaudeMainSessionSendsPeerMessage(t *testing.T) {
+	const (
+		teamTool = "mcp__circus__team"
+		sendTool = "mcp__circus__session_send"
+		teamID   = "toolu_peer_team"
+		sendID   = "toolu_peer_send"
+		ready    = "Ready for a peer message."
+		task     = "Find the other main session and ask for its status."
+		message  = "Please share your status."
+		sent     = "I sent the status request."
+		received = "I received the status request."
+	)
+	var log scriptLog
+	defer log.check(t)
+	namesReady := make(chan struct{})
+	var aName, bName string
+	call := func(r *fakemodel.Request, use fakemodel.ToolUse) *fakemodel.Response {
+		if r.HasTool(use.Name) {
+			return fakemodel.Tools(use)
+		}
+		if r.HasTool("ToolSearch") {
+			return fakemodel.Tools(fakemodel.Use("find_"+use.ID, "ToolSearch", map[string]any{"query": "select:" + use.Name}))
+		}
+		return log.fail("tool %s is unavailable", use.Name)
+	}
+	model := func(r *fakemodel.Request) *fakemodel.Response {
+		select {
+		case <-namesReady:
+		case <-r.Context().Done():
+			return nil
+		}
+		last := r.Last()
+		switch {
+		case strings.Contains(last.Text(), "<peer-notification>"):
+			if want := peerNotification(aName, "Admin", message); last.Role != "user" || !strings.Contains(last.Text(), want) {
+				return log.fail("peer notification role %q, content %q, want user message containing %q", last.Role, last.Text(), want)
+			}
+			return fakemodel.Text(received)
+		case r.Contains(ready):
+			return fakemodel.Text("Ready.")
+		}
+		if !r.Contains(task) {
+			return log.fail("unexpected main session request: %.500s", last.Text())
+		}
+		if result, ok := r.ToolResult(sendID); ok {
+			if result.IsError || result.ResultText() != "Accepted; at acceptance it would start a turn." {
+				return log.fail("session_send result: %+v", result)
+			}
+			return fakemodel.Text(sent)
+		}
+		if result, ok := r.ToolResult(teamID); ok {
+			first, second, found := strings.Cut(result.ResultText(), "\n\n### "+bName+"\n")
+			if result.IsError || !found || !strings.HasPrefix(first, "### "+aName+" (you)\n") ||
+				!strings.Contains(first, "User: \"Admin\" · State: running · Archived: no · CLI alive: yes") ||
+				!strings.Contains(second, "User: \"Admin\" · State: idle · Archived: no · CLI alive: yes") {
+				return log.fail("team result: %+v (%s)", result, result.ResultText())
+			}
+			return call(r, fakemodel.Use(sendID, sendTool, map[string]any{"name": bName, "message": message}))
+		}
+		return call(r, fakemodel.Use(teamID, teamTool, map[string]any{}))
+	}
+
+	s := newClaudeStack(t, fakemodel.Options{Main: model})
+	s.startWorker()
+	a, b := s.open("default"), s.open("default")
+	name := func(sess *sessionBrowser) string {
+		t.Helper()
+		reply, err := s.api.GetSession(s.ctx, connect.NewRequest(&pb.GetSessionRequest{SessionId: sess.id}))
+		must(t, err)
+		return reply.Msg.GetName()
+	}
+	aName, bName = name(a), name(b)
+	close(namesReady)
+	aWatch, bWatch := a.watch(0), b.watch(0)
+	logOnFailure(t, aWatch)
+	logOnFailure(t, bWatch)
+	b.send(ready, pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	initial := durableUntil(t, bWatch, turnResult)
+	if result := eventString(t, initial[len(initial)-1], "result"); result != "Ready." {
+		t.Fatalf("B's initial result = %q, want %q", result, "Ready.")
+	}
+	b.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+
+	a.send(task, pb.InputPriority_INPUT_PRIORITY_NORMAL)
+	aEvents := durableUntil(t, aWatch, turnResult)
+	if result := eventString(t, aEvents[len(aEvents)-1], "result"); result != sent {
+		t.Fatalf("A's result = %q, want %q", result, sent)
+	}
+	bEvents := durableUntil(t, bWatch, turnResult)
+	checkTurnInputs(t, bEvents, 2, peerTurnInput(aName, message))
+	if result := eventString(t, bEvents[len(bEvents)-1], "result"); result != received {
+		t.Fatalf("B's result = %q, want %q", result, received)
+	}
+	if state := b.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED); state.GetTurnCount() != 2 {
+		t.Fatalf("B after its peer notification turn: %v", state)
+	}
+}

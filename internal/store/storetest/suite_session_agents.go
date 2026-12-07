@@ -362,5 +362,7 @@ func testArchivedAgentNoteBatchIncludesStarter(t *testing.T, b Backend) {
 	taken, err = s.TakeInputs(ctx, at(fence, t0+107))
 	must(t, err)
 	mustEqual(t, "NOW inputs take held notes into the next turn", len(taken), 4)
-	mustEqual(t, "both remaining notes precede inputs", taken[0].Note == "agent_stopped" && taken[1].Note == "agent_stopped", true)
+	mustEqual(t, "the earlier delivery keeps its position", taken[0].InputID, newInput("main", 1).InputID)
+	mustEqual(t, "both remaining notes precede the new starter", taken[1].Note == "agent_stopped" && taken[2].Note == "agent_stopped", true)
+	mustEqual(t, "the new starter follows its notes", taken[3].InputID, now.InputID)
 }

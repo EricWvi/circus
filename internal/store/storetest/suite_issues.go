@@ -147,7 +147,7 @@ func testIssues(t *testing.T, b Backend) {
 	must(t, s.DeleteSession(ctx, main.ID, t0))
 	row, err := s.GetIssue(ctx, project, root, true)
 	must(t, err)
-	if len(row.Participants) != 0 || row.AuthorName != main.Name || len(row.Comments) != 3 ||
+	if len(row.Participants) != 0 || row.AuthorName != main.Name || row.OwnerID != main.ID || row.OwnerName != main.Name || len(row.Comments) != 3 ||
 		row.Comments[2].AuthorName != agent.Name || row.Comments[2].ID != agentComment {
 		t.Fatalf("deleted authors and memberships = %+v", row)
 	}
@@ -180,6 +180,10 @@ func testIssueLimits(t *testing.T, b Backend) {
 	must(t, s.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		root, err := tx.CreateIssue(ctx, i)
 		must(t, err)
+		owner := store.Session{ID: "owner", Name: "new-owner"}
+		changed, err := tx.ChangeIssueOwner(ctx, i.ProjectID, root, author, owner, nil, t0+1)
+		must(t, err)
+		mustEqual(t, "first owner change", changed, 1)
 		child := i
 		child.Parent = root
 		children, comments := 0, 0
@@ -226,6 +230,15 @@ func testIssueLimits(t *testing.T, b Backend) {
 			must(t, errOf(tx.AddIssueComment(ctx, i.ProjectID, root, author, "comment", t0)))
 		}
 		mustIs(t, errOf(tx.AddIssueComment(ctx, i.ProjectID, root, author, "overflow", t0)), store.ErrLimit)
+		changed, err = tx.ChangeIssueOwner(ctx, i.ProjectID, root, owner, author, nil, t0+2)
+		must(t, err)
+		mustEqual(t, "owner change with full comment quota", changed, 1)
+		timeline, err := tx.GetIssue(ctx, i.ProjectID, root, true)
+		must(t, err)
+		mustEqual(t, "timeline contains both owner changes", len(timeline.Comments), store.MaxIssueComments+2)
+		mustEqual(t, "owner changes set updated_at", timeline.UpdatedAt, t0+2)
+		mustEqual(t, "timeline first kind", timeline.Comments[0].Kind, store.IssueCommentOwnerChange)
+		mustEqual(t, "timeline last kind", timeline.Comments[len(timeline.Comments)-1].Kind, store.IssueCommentOwnerChange)
 		number := dependent + 1
 		if b.LargeFixtures != nil {
 			b.LargeFixtures.Issues(t, tx, i, store.MaxProjectIssues-2)

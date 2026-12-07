@@ -21,7 +21,7 @@ func protoIssue(i store.Issue) *pb.Issue {
 	return &pb.Issue{ProjectId: i.ProjectID, Number: i.Number, Title: i.Title, Body: i.Body,
 		Type: pb.Issue_Type(i.Type), Priority: pb.Issue_Priority(i.Priority), ParentNumber: i.Parent, DependsOn: i.Dependencies,
 		AuthorSessionId: i.AuthorID, AuthorSessionName: i.AuthorName, CreatedAtUnixMs: i.CreatedAt,
-		UpdatedAtUnixMs: i.UpdatedAt, ClosedAtUnixMs: i.ClosedAt, ChildrenTotal: i.Children, ChildrenClosed: i.ClosedChildren}
+		OwnerSessionId: i.OwnerID, OwnerSessionName: i.OwnerName, UpdatedAtUnixMs: i.UpdatedAt, ClosedAtUnixMs: i.ClosedAt, ChildrenTotal: i.Children, ChildrenClosed: i.ClosedChildren}
 }
 
 func protoIssueRef(r *store.IssueRef) *pb.IssueReference {
@@ -59,9 +59,19 @@ func protoIssueComments(comments []store.IssueComment) []*pb.IssueComment {
 	var out []*pb.IssueComment
 	for _, c := range comments {
 		out = append(out, &pb.IssueComment{Id: c.ID, IssueNumber: c.Number, AuthorSessionId: c.AuthorID,
-			AuthorSessionName: c.AuthorName, Body: c.Body, CreatedAtUnixMs: c.CreatedAt})
+			AuthorSessionName: c.AuthorName, Body: c.Body, CreatedAtUnixMs: c.CreatedAt,
+			Kind: pb.IssueComment_Kind(c.Kind), OwnerChange: protoIssueOwnerChange(c)})
 	}
 	return out
+}
+
+func protoIssueOwnerChange(c store.IssueComment) *pb.IssueComment_OwnerChange {
+	if c.Kind != store.IssueCommentOwnerChange {
+		return nil
+	}
+	change := c.OwnerChange
+	return &pb.IssueComment_OwnerChange{PreviousOwnerSessionId: change.PreviousID,
+		PreviousOwnerSessionName: change.PreviousName, NewOwnerSessionId: change.NewID, NewOwnerSessionName: change.NewName}
 }
 
 func issuePreview(c store.IssueComment, maxBytes int, mark bool) *pb.IssueReply_CommentPreview {
@@ -76,7 +86,8 @@ func issuePreview(c store.IssueComment, maxBytes int, mark bool) *pb.IssueReply_
 			text += "\n[Truncated. Use issue_comments for the full comment.]"
 		}
 	}
-	return &pb.IssueReply_CommentPreview{CommentId: c.ID, AuthorSessionName: c.AuthorName, Text: text}
+	return &pb.IssueReply_CommentPreview{CommentId: c.ID, AuthorSessionId: c.AuthorID, AuthorSessionName: c.AuthorName, Text: text,
+		Kind: pb.IssueComment_Kind(c.Kind), OwnerChange: protoIssueOwnerChange(c)}
 }
 
 func issuePreviews(comments []store.IssueComment) []*pb.IssueReply_CommentPreview {
@@ -190,9 +201,25 @@ func (s IssueLink) issueBrief(ctx context.Context, tx store.Ops, caller store.Se
 	budget.limit = min(budget.limit, issueFeedLimit)
 	out := &pb.IssueReply_BriefResult{}
 	reply := &pb.IssueReply{Result: &pb.IssueReply_Brief{Brief: out}}
-	var total, size int
-	err := tx.VisitIssueBrief(ctx, caller.ProjectID, caller.ID, func(e store.IssueBriefEntry, count int) (bool, error) {
-		total = count
+	unowned, totalUnowned, total, err := tx.ListIssueBriefUnowned(ctx, caller.ProjectID, caller.ID)
+	if err != nil {
+		return nil, err
+	}
+	out.OmittedIssues, out.OmittedUnownedIssues = uint32(total), uint32(totalUnowned)
+	for _, ref := range unowned {
+		out.UnownedIssues = append(out.UnownedIssues, &pb.IssueReply_BriefResult_UnownedIssue{Number: ref.Number, Title: ref.Title})
+		out.OmittedUnownedIssues--
+		if !budget.fits(reply) {
+			out.UnownedIssues = out.UnownedIssues[:len(out.UnownedIssues)-1]
+			out.OmittedUnownedIssues++
+			break
+		}
+	}
+	size := proto.Size(out)
+	if total != 0 {
+		size -= protowire.SizeTag(2) + protowire.SizeVarint(uint64(total))
+	}
+	err = tx.VisitIssueBrief(ctx, caller.ProjectID, caller.ID, func(e store.IssueBriefEntry, count int) (bool, error) {
 		entry := &pb.IssueReply_BriefResult_Entry{Number: e.Number, Title: e.Title,
 			Type: pb.Issue_Type(e.Type), Priority: pb.Issue_Priority(e.Priority), ParentNumber: e.Parent,
 			ChildrenTotal: e.Children, ChildrenClosed: e.ClosedChildren, NewCommentCount: e.NewComments,

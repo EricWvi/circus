@@ -22,6 +22,8 @@ import {
   useRetryWorkspace,
   useSession,
   useSessionLedgerFollows,
+  useArchivedSessionList,
+  useSessionList,
   useSetSessionsArchived,
   useSetSessionsRead,
   useStopBackgroundTask,
@@ -159,9 +161,34 @@ export function SessionView({
   const agentList = useAgentSessions(sessionId, { enabled: !agent, live: usesAgents })
   // Never read for an agent, which has no agents.
   const agents = useMemo(() => agentList.data ?? [], [agentList.data])
+  // The project's main sessions, archived ones too, to link the ones its
+  // notes and tool cards name (the list the sidebar polls anyway), once the
+  // view shows a message from or to another main session, or a call that
+  // names one.
+  const usesPeers = useMemo(
+    () =>
+      transcript.events.some((e) => {
+        if (e.kind === "note") return e.noteKind === "peer_message"
+        if (e.kind !== "tool_call") return false
+        const tool = agentToolOf(e.tool)
+        return tool === "team" || tool === "session_send" || tool === "session_read"
+      }),
+    [transcript.events],
+  )
+  const sessionList = useSessionList(undefined, { enabled: usesPeers }).data
+  const archivedList = useArchivedSessionList(project.projectId, { enabled: usesPeers }).data
   const agentLinks = useMemo<AgentLinks>(
-    () => ({ projectId: project.projectId, byName: new Map(agents.map((a) => [a.name, a.sessionId])) }),
-    [project.projectId, agents],
+    () => ({
+      projectId: project.projectId,
+      byName: new Map(agents.map((a) => [a.name, a.sessionId])),
+      // Names are unique in a project; a session archived since the lists were read is in either.
+      mainByName: new Map(
+        [...(archivedList ?? []), ...(sessionList ?? [])]
+          .filter((s) => s.projectId === project.projectId && s.parentSessionId === "" && s.name !== "")
+          .map((s) => [s.name, s.sessionId]),
+      ),
+    }),
+    [project.projectId, agents, sessionList, archivedList],
   )
   const seenAgentEvents = useRef(agentEvents)
   const queryClientForAgents = useQueryClient()

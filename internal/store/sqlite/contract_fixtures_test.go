@@ -68,9 +68,9 @@ func seedIssues(t testing.TB, tx store.Ops, issue store.Issue, through uint64) {
 	count := through - last
 	fold := cases.Fold()
 	fixtureExec(t, q, fixtureRows+`INSERT INTO issues (project_id, number, title, body, folded_title, folded_body,
-		type, priority, parent, author_id, author_name, created_at, updated_at, title_change, body_change, state_change)
+		type, priority, parent, author_id, author_name, created_at, updated_at, title_change, body_change, state_change, owner_id, owner_name)
 		SELECT ?2, last_number + n, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12,
-			last_change + n, last_change + n, last_change + n
+			last_change + n, last_change + n, last_change + n, ?10, ?11
 		FROM fixture_rows, issue_counters WHERE project_id = ?2`,
 		count, issue.ProjectID, issue.Title, issue.Body, fold.String(issue.Title), fold.String(issue.Body),
 		issue.Type, issue.Priority, nint(int64(issue.Parent)),

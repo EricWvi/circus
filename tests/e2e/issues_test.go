@@ -30,6 +30,13 @@ func issueScript(t *testing.T, req *pb.IssueRequest) string {
 
 func issueResult(t *testing.T, w *sessionWatch) *pb.IssueReply {
 	t.Helper()
+	reply := &pb.IssueReply{}
+	fakeWorkerReply(t, w, reply)
+	return reply
+}
+
+func fakeWorkerReply(t *testing.T, w *sessionWatch, reply proto.Message) {
+	t.Helper()
 	var result *pb.SessionEvent
 	// The offline case must answer well before the daemon's raw file timeout.
 	w.within(testwait.Timeout, func() {
@@ -38,12 +45,10 @@ func issueResult(t *testing.T, w *sessionWatch) *pb.IssueReply {
 		})
 	})
 	if result.GetKind() == pb.SessionEvent_KIND_ERROR {
-		t.Fatalf("fake worker issue script failed: %v", result)
+		t.Fatalf("fake worker script failed to return %T: %v", reply, result)
 	}
-	reply := &pb.IssueReply{}
 	must(t, protojson.Unmarshal([]byte(eventString(t, result, "result")), reply))
 	w.session.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
-	return reply
 }
 
 func mainIssue(a *daemonAgentTest, req *pb.IssueRequest) *pb.IssueReply {

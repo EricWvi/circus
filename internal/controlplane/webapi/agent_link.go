@@ -138,7 +138,7 @@ func (a *AgentService) replyError(ctx context.Context, err error) *pb.AgentReply
 	}
 }
 
-func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fence store.Fence, req *pb.AgentRequest, onDelivery *func(bool)) *pb.AgentReply {
+func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fence store.Fence, req *pb.AgentRequest, onDelivery *func(bool), rid uint64, limit int) *pb.AgentReply {
 	if req.GetCreate() != nil {
 		return a.createAgent(ctx, lease, userID, fence, req.GetCreate(), onDelivery)
 	}
@@ -147,7 +147,7 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 	var id string
 	var seq int64
 	run := a.cfg.Store.Tx
-	if req.GetRead() != nil || req.GetList() != nil {
+	if req.GetRead() != nil || req.GetList() != nil || req.GetTeam() != nil {
 		run = a.cfg.Store.ReadTx
 	}
 	err := run(ctx, func(ctx context.Context, tx store.Ops) error {
@@ -162,7 +162,17 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 		case *pb.AgentRequest_Usage_:
 			result, err = a.agentUsage(ctx, tx, parent, fence.Now)
 		case *pb.AgentRequest_Read_:
-			result, err = a.readAgent(ctx, tx, parent, op.Read, fence.Now)
+			result, err = a.readSession(ctx, tx, parent, op.Read, fence.Now)
+		case *pb.AgentRequest_Team_:
+			result, err = a.team(ctx, tx, parent, op.Team.GetIncludeArchived(), fence.Now, rid, limit)
+		case *pb.AgentRequest_SendPeer_:
+			var wake bool
+			result, id, wake, err = a.sendPeer(ctx, tx, parent, op.SendPeer, fence.Now)
+			if wake {
+				hint = []pb.WorkerEvent_Nudge_Reason{pb.WorkerEvent_Nudge_REASON_INPUT}
+			} else {
+				id = ""
+			}
 		case *pb.AgentRequest_Send_:
 			agent, getErr := findAgent(ctx, tx, parent, op.Send.GetName(), fence.Now)
 			if getErr != nil {

@@ -346,6 +346,7 @@ const shownNotes = new Set<string>([
   "ledger_merged",
   "ledger_discarded",
   "agent_stopped",
+  "peer_message",
 ] satisfies NoteKind[])
 
 /** The ledger collector's notes (docs/wire.md). */

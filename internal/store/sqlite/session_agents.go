@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const busyAgent = `s.state NOT IN ('read_only', 'broken') AND (s.state IN ('running', 'queued') OR s.agent_preparing
+var busyAgent = `s.state NOT IN ('read_only', 'broken') AND (s.state IN ('running', 'queued') OR s.agent_preparing
 	OR EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id = s.session_id
 		AND (i.state = 'taken' OR (i.state = 'pending' AND ` + startsTurn + `))))`
 
@@ -29,9 +29,9 @@ func (o *ops) GetAgentSession(ctx context.Context, parentID, name string, now in
 		WHERE parent_session_id = ? AND name = ? AND deleting = 0`, now, parentID, name))
 }
 
-func (o *ops) GetProjectAgentSession(ctx context.Context, project, name string, now int64) (store.Session, error) {
+func (o *ops) GetProjectNamedSession(ctx context.Context, project, name string, now int64) (store.Session, error) {
 	return scanSession(o.q.QueryRow(ctx, `SELECT `+sessionCols+` FROM sessions
-		WHERE project_id = ?2 AND name = ?3 AND parent_session_id IS NOT NULL AND deleting = 0`, now, project, name))
+		WHERE project_id = ?2 AND name = ?3`, now, project, name))
 }
 
 func (o *ops) SendAgentInput(ctx context.Context, agent store.Session, sender string, in store.Input, first bool) (store.InputSubmitted, error) {
@@ -401,17 +401,21 @@ func (o *ops) AgentTurnRange(ctx context.Context, sessionID string, turn int64) 
 		CASE WHEN t.ended_at IS NULL THEN s.last_event_seq ELSE t.agent_last_event_seq END,
 		COALESCE(t.outcome, '')
 		FROM sessions s JOIN session_turns t ON t.session_id = s.session_id
-		WHERE s.session_id = ? AND t.turn_no = ? AND s.parent_session_id IS NOT NULL AND s.deleting = 0`,
+		WHERE s.session_id = ? AND t.turn_no = ? AND s.deleting = 0`,
 		sessionID, turn).Scan(&start, &end, &outcome)
-	if isNotFound(mapErr(err)) {
+	err = mapErr(err)
+	if isNotFound(err) || (err == nil && end == 0) {
 		// Detailed turn records have a shorter retention window than the view.
-		// Fall back to the view's boundaries for older turns it still holds.
-		err = o.q.QueryRow(ctx, `WITH boundaries AS (
+		// Older main turns may also predate the recorded sequence range.
+		viewErr := mapErr(o.q.QueryRow(ctx, `WITH boundaries AS (
 			SELECT seq, CAST(CASE WHEN json_valid(payload) THEN json_extract(payload, '$.turn_no') END AS INTEGER) AS no
 			FROM session_events WHERE session_id = ?1 AND kind = 'TURN_STARTED'
 		) SELECT b.seq - 1, COALESCE((SELECT MIN(seq) - 1 FROM boundaries WHERE no > ?2), s.last_event_seq)
 		FROM boundaries b JOIN sessions s ON s.session_id = ?1 WHERE b.no = ?2 AND s.deleting = 0`, sessionID, turn).
-			Scan(&start, &end)
+			Scan(&start, &end))
+		if err != nil || !isNotFound(viewErr) {
+			err = viewErr
+		}
 	}
-	return start, end, store.TurnOutcome(outcome), mapErr(err)
+	return start, end, store.TurnOutcome(outcome), err
 }

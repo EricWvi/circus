@@ -28,6 +28,9 @@ function requireWire(condition: unknown, message: string): asserts condition {
 const repeatedLimits = new Map<string, number>(Object.entries({
   "LibraryReply.Items.items": 100,
   "AgentReply.Agents.agents": 1000,
+  "AgentReply.Team.sessions": 100,
+  "AgentReply.Team.Entry.busy_agents": 8,
+  "AgentReply.Team.BusyAgent.issue_numbers": 16,
   "AgentReply.Providers.providers": 64,
   "AgentReply.Providers.Entry.models": 16,
   "IssueRequest.Create.depends_on": MAX_FIELDS - 2,
@@ -38,11 +41,10 @@ const repeatedLimits = new Map<string, number>(Object.entries({
   "IssueReply.ReadResult.children": 1000,
   "IssueReply.ReadResult.dependencies": 64,
   "IssueReply.ReadResult.participants": MAX_NODES - 3,
-  "IssueReply.ReadResult.comments": 2000,
   "IssueReply.CommentsResult.comments": 50,
   "IssueReply.UpdatesResult.issues": MAX_NODES - 3,
-  "IssueReply.UpdatesResult.Entry.comments": 2000,
   "IssueReply.BriefResult.issues": MAX_NODES - 3,
+  "IssueReply.BriefResult.unowned_issues": 50,
   "IssueReply.BriefResult.Entry.open_dependencies": 64,
   "IssueReply.BriefResult.Entry.participants": MAX_NODES - 4,
   "IssueReply.SearchResult.hits": 50,
@@ -91,6 +93,7 @@ const repeatedLimits = new Map<string, number>(Object.entries({
 const outboundStringLimits = new Map<string, number>(Object.entries({
   "AgentRequest.Create.prompt": AGENT_TEXT_BYTES,
   "AgentRequest.Send.text": AGENT_TEXT_BYTES,
+  "AgentRequest.SendPeer.text": AGENT_TEXT_BYTES,
   "Hello.boot_id": 128,
   "Attach.sdk_version": 256,
   "Attach.Account.email": 256,
@@ -163,10 +166,13 @@ class Budget {
     requireWire(++this.nodes <= MAX_NODES && depth < MAX_DEPTH, "message element limit");
   }
 
-  field(count: number, field?: DescField, repeated = this.repeated): void {
+  field(count: number, field?: DescField, repeated?: Map<DescField, number>): void {
     this.fields += count;
     requireWire(this.fields <= MAX_FIELDS, "field count limit");
-    if (field?.fieldKind !== "list") return;
+    if (field?.fieldKind === "list") this.repeatedField(count, field, repeated);
+  }
+
+  repeatedField(count: number, field: DescField, repeated = this.repeated): void {
     const limit = repeatedLimits.get(nameOf(field));
     if (limit === undefined) return;
     const total = (repeated.get(field) ?? 0) + count;
@@ -261,9 +267,10 @@ class Scanner extends Budget {
 
   #message(desc: DescMessage, bytes: Uint8Array, depth: number, offset: number, repeated?: Map<DescField, number>): number {
     this.node(depth);
-    // These repeated field limits apply to each entry of the result.
+    // These repeated field limits apply to each parent in the result.
     if (desc.typeName === "circus.v1.AgentReply.Providers.Entry" ||
-      desc.typeName === "circus.v1.IssueReply.UpdatesResult.Entry" ||
+      desc.typeName === "circus.v1.AgentReply.Team.Entry" ||
+      desc.typeName === "circus.v1.AgentReply.Team.BusyAgent" ||
       desc.typeName === "circus.v1.IssueReply.BriefResult.Entry") repeated = new Map();
     let removed = 0;
     const fields = fieldsFor(desc);
@@ -275,7 +282,8 @@ class Scanner extends Budget {
       const wire = tag % 8;
       requireWire(number > 0 && number <= 0x1fffffff, "invalid protobuf tag");
       const field = fields.get(number);
-      this.field(1, field, repeated);
+      const issueNumbers = desc.typeName === "circus.v1.AgentReply.Team.BusyAgent" && field?.name === "issue_numbers";
+      this.field(1, issueNumbers ? undefined : field, repeated);
 
       if (depth === 0 && field?.oneof) {
         requireWire(!this.#payload && wire === 2, "envelope payload multiplicity or wire type");
@@ -329,6 +337,12 @@ class Scanner extends Budget {
               const replacement = lengthPrefix(length - childRemoved);
               this.#edits.push({ start: offset + lengthStart, end: offset + begin, replacement });
               removed += childRemoved + begin - lengthStart - replacement.length;
+            }
+          } else if (issueNumbers) {
+            const values = new Cursor(bytes.subarray(begin, cursor.pos));
+            while (values.pos < length) {
+              values.varint(false);
+              this.repeatedField(1, field, repeated);
             }
           } else if (!mismatched && field?.scalar === ScalarType.STRING) {
             requireWire(isUtf8(bytes.subarray(begin, cursor.pos)), "invalid UTF-8");

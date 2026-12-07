@@ -163,6 +163,7 @@ func scan(k Kind, data []byte, maxBytes, fragmentBytes int) (decodeBudget, error
 func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *decodeBudget, scopedWindows *int) error {
 	var providerModels, providerWindows int
 	var issueComments, issueDependencies, issueParticipants int
+	var teamAgents, teamIssues int
 	b.nodes++
 	if depth >= 32 || b.nodes > MaxDecodeNodes {
 		return protocol("message element limit")
@@ -245,6 +246,10 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 				if slot, limit := repeatedLimit(field.FullName()); slot >= 0 {
 					count := &b.repeated[slot]
 					switch field.FullName() {
+					case "circus.v1.AgentReply.Team.Entry.busy_agents":
+						count = &teamAgents
+					case "circus.v1.AgentReply.Team.BusyAgent.issue_numbers":
+						count = &teamIssues
 					case "circus.v1.IssueReply.UpdatesResult.Entry.comments":
 						count = &issueComments
 					case "circus.v1.IssueReply.BriefResult.Entry.open_dependencies":

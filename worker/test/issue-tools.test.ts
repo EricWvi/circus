@@ -31,6 +31,7 @@ async function connect(t: TestContext, link: IssueLink, cwd = () => "/project/wo
   t.onTestFinished(() => client.close());
   return {
     tools,
+    listTools: () => client.listTools(),
     call: async (name: string, args: Record<string, unknown> = {}) =>
       await client.callTool({ name: `issue_${name}`, arguments: args }) as CallToolResult,
   };
@@ -67,7 +68,7 @@ test("maps all issue tools and preserves optional field presence and comment ID 
   expect((await call("comments", { issue, comment_ids: ["comment3", "comment2"] })).isError).toBeUndefined();
   expect((await call("updates", { issue })).content).toEqual(content("No issue updates."));
   expect((await call("updates", { page_token: "opaque" })).isError).toBeUndefined();
-  expect((await call("brief")).content).toEqual(content("No open issues."));
+  expect((await call("brief")).content).toEqual(content("You own no open issues."));
   expect((await call("search", { query: " queue%_ ", include_closed: true })).content).toEqual(content("No matching issues."));
   expect(requests).toMatchObject([
     { case: "create", value: { ...draft, body: "", type: 2, priority: 2, parentNumber: 10n, dependsOn: [8n, 9n] } },
@@ -84,13 +85,52 @@ test("maps all issue tools and preserves optional field presence and comment ID 
     { case: "brief" },
     { case: "search", value: { query: " queue%_ ", includeClosed: true } },
   ]);
-  for (const field of ["title", "body", "type", "priority", "parentNumber"]) {
+  for (const field of ["title", "body", "type", "priority", "parentNumber", "owner"]) {
     expect(requests[1].value).not.toHaveProperty(field);
   }
   expect(requests[6].value).not.toHaveProperty("toPath");
   expect(requests[7].value).not.toHaveProperty("toPath");
   expect(requests[9].value).not.toHaveProperty("number");
 });
+
+test("issue_update exposes optional owner fields and maps each ownership operation", async (t) => {
+  const { call, listTools, requests } = await fake(t, [
+    { case: "ok", value: { ownerChangedCount: 3 } },
+    { case: "ok", value: { ownerChangedCount: 1 } },
+    ok,
+  ]);
+  const scope = expect.stringContaining("the issue's open descendants with the same previous owner. Traversal goes through closed and differently owned issues.");
+  const { tools } = await listTools();
+  const tool = tools.find(({ name }) => name === "issue_update");
+  expect(tool?.description).toEqual(scope);
+  expect(tool?.inputSchema).toMatchObject({
+    required: ["issue"],
+    properties: {
+      owner: { type: "string", description: scope },
+      take_over: { type: "boolean", description: scope },
+      release: { type: "boolean", description: scope },
+    },
+  });
+  expect((await call("update", { issue, title: "Handed over", owner: "new-owner", take_over: false, release: false })).content)
+    .toEqual(content("Updated #12. Ownership changed on 3 issues."));
+  expect((await call("update", { issue, take_over: true, release: false })).content)
+    .toEqual(content("Updated #12. Ownership changed on 1 issue."));
+  expect((await call("update", { issue, release: true })).content).toEqual(content("Updated #12. Ownership changed on 0 issues."));
+  expect(requests).toMatchObject([
+    { case: "update", value: { number: 12n, title: "Handed over", owner: "new-owner", takeOver: false, release: false } },
+    { case: "update", value: { number: 12n, takeOver: true, release: false } },
+    { case: "update", value: { number: 12n, takeOver: false, release: true } },
+  ]);
+  expect(requests[1].value).not.toHaveProperty("owner");
+  expect(requests[2].value).not.toHaveProperty("owner");
+});
+
+test.for([{ owner: "current-owner" }, { take_over: true }, { take_over: false }, { release: false }])(
+  "reports a zero ownership count when the caller supplied %j", async (ownership, t) => {
+    const { call } = await fake(t, [ok]);
+    expect((await call("update", { issue, ...ownership })).content).toEqual(content("Updated #12. Ownership changed on 0 issues."));
+  },
+);
 
 test("resolves file inputs and outputs lexically using the cwd at each call", async (t) => {
   let cwd = "/project/work/current";
@@ -136,6 +176,14 @@ test("rejects invalid input locally with actionable messages", async (t) => {
     ["update", { issue, body: "", body_file: "draft.md" }, /at most one/],
     ["update", { issue, body: "é".repeat(131_073) }, /256 KiB/],
     ["update", { issue, add_depends_on: [2], remove_depends_on: ["#2"] }, /disjoint/],
+    ["update", { issue, owner: "", release: false }, /lowercase/],
+    ["update", { issue, owner: "main\n" }, /lowercase/],
+    ["update", { issue, owner: "x".repeat(49) }, /48/],
+    ["update", { issue, take_over: "true" }, /boolean/],
+    ["update", { issue, release: 1 }, /boolean/],
+    ["update", { issue, owner: "main", take_over: true }, /at most one/],
+    ["update", { issue, owner: "main", release: true }, /at most one/],
+    ["update", { issue, take_over: true, release: true }, /at most one/],
     ["comment", { issue, body: "" }, /at least one byte/],
     ["comment", { issue, body_file: "" }, /nonempty/],
     ["read", { issue: "#18446744073709551616" }, /positive issue number/],
@@ -156,14 +204,14 @@ test("rejects invalid input locally with actionable messages", async (t) => {
 });
 
 test("renders issue details, full comments, grouped updates, the brief tree, and search hits", async (t) => {
-  const preview = { authorSessionName: "otter", commentId: "comment2", text: "First line\nSecond line" };
+  const preview = { authorSessionName: "otter", commentId: "comment2", kind: 1, text: "First line\nSecond line" } as const;
   const dependency = { number: 8n, title: "Dependency", open: true };
   const closedChild = { number: 13n, title: "Patch", open: false };
   const agent = { participant: { agentSessionName: "otter" }, state: Session_State.QUEUED, queueReason: QueueReason.PROVIDER_FULL };
   const { call } = await fake(t, [
     { case: "read", value: {
       issue: { number: 12n, title: draft.title, body: "## Summary\nWorking now.", type: 2, priority: 2,
-        authorSessionName: "main", createdAtUnixMs: 1000n, updatedAtUnixMs: 2000n, childrenClosed: 1, childrenTotal: 1 },
+        authorSessionName: "main", ownerSessionName: "peer", createdAtUnixMs: 1000n, updatedAtUnixMs: 2000n, childrenClosed: 1, childrenTotal: 1 },
       parent: { number: 1n, title: "Project", open: true }, children: [closedChild], dependencies: [dependency],
       participants: [agent], comments: [{ ...preview, text: preview.text + "\n[Truncated. Use issue_comments for the full comment.]" }],
     } },
@@ -177,20 +225,20 @@ test("renders issue details, full comments, grouped updates, the brief tree, and
       { parentNumber: 12n, number: 14n, title: "Child", type: 1, priority: 3 },
       { parentNumber: 14n, number: 15n, title: "Grandchild", type: 3, priority: 4 },
       { number: 18n, title: "Another root", type: 1, priority: 1 },
-    ], omittedIssues: 2 } },
+    ], omittedIssues: 2, unownedIssues: [{ number: 19n, title: "Unassigned" }], omittedUnownedIssues: 4 } },
     { case: "search", value: { hits: [{ ...closedChild, snippet: "queue\npatch" }, { ...dependency, snippet: "queue" }] } },
   ]);
   expect((await call("read", { issue })).content).toEqual(content([
-    "# #12 Fix the queue", "bug/p1 · open · author: main",
+    "# #12 Fix the queue", "bug/p1 · open · author: main · owner: peer",
     "Created 1970-01-01T00:00:01.000Z · updated 1970-01-01T00:00:02.000Z",
     "Parent: #1 Project (open)", "Children (1/1 closed): #13 Patch (closed)", "Dependencies: #8 Dependency (open)",
-    "Participants: otter (queued, provider full)", "", "## Summary\nWorking now.", "", "## Comments", "",
+    "Participants: otter (queued, provider full)", "", "## Summary\nWorking now.", "", "## Timeline", "",
     "**otter** (`comment2`)", "", "First line\nSecond line\n[Truncated. Use issue_comments for the full comment.]",
   ].join("\n")));
   expect((await call("comments", { issue, comment_ids: ["comment2"] })).content)
     .toEqual(content("**otter** (`comment2`)\n\nFull **Markdown**."));
   expect((await call("updates")).content).toEqual(content([
-    "## #12", "Title: Queue fixed", "State: closed", "Comments:", "**otter** (`comment2`)", preview.text,
+    "## #12", "Title: Queue fixed", "State: closed", "Timeline:", "**otter** (`comment2`)", preview.text,
     "## #18", "Body cleared.", "Continue with issue_updates and page_token: `opaque`",
   ].join("\n\n")));
   expect((await call("brief")).content).toEqual(content([
@@ -199,9 +247,49 @@ test("renders issue details, full comments, grouped updates, the brief tree, and
     "    - #15 Grandchild (idea/p3) · children 0/0 closed · 0 new comments",
     "- #18 Another root (task/p0) · children 0/0 closed · 0 new comments",
     "", "2 issues omitted. Use issue_search or issue_read for the rest.",
+    "", "## Issues without an active owner", "", "- #19 Unassigned", "", "4 issues without an active owner omitted.",
   ].join("\n")));
   expect((await call("search", { query: "queue" })).content)
     .toEqual(content("- #13 Patch (closed) — queue patch\n- #8 Dependency (open) — queue"));
+});
+
+test("issue_read and issue_updates render ownership changes in order with ordinary comments", async (t) => {
+  const a = { previousOwnerSessionId: "a", previousOwnerSessionName: "first-owner" };
+  const b = { newOwnerSessionId: "b", newOwnerSessionName: "next-owner" };
+  const timeline = [
+    { kind: 2, authorSessionId: "a", authorSessionName: "first-owner", ownerChange: { ...a, ...b } },
+    { kind: 1, authorSessionName: "scout", commentId: "comment2", text: "Found the cause." },
+    { kind: 2, authorSessionId: "b", authorSessionName: "next-owner", ownerChange: { ...a, ...b } },
+    { kind: 2, authorSessionId: "b", authorSessionName: "next-owner", ownerChange: b },
+    { kind: 2, authorSessionId: "a", authorSessionName: "first-owner", ownerChange: a },
+  ] as const;
+  const { call } = await fake(t, [
+    { case: "read", value: { issue: { number: 12n, title: "Released" }, comments: [...timeline] } },
+    { case: "updates", value: { issues: [{ number: 12n, comments: [...timeline] }] } },
+  ]);
+  const rendered = [
+    "Handed over from first-owner to next-owner by first-owner.",
+    "**scout** (`comment2`)\n\nFound the cause.",
+    "next-owner took over from first-owner.",
+    "next-owner took over the unowned issue.",
+    "first-owner released it.",
+  ].join("\n\n");
+  const read = await call("read", { issue });
+  expect(read.content).toEqual(content(expect.stringMatching(/ · no owner\n/)));
+  expect(read.content).toEqual(content(expect.stringContaining(`## Timeline\n\n${rendered}`)));
+  expect((await call("updates", { issue })).content).toEqual(content(`## #12\n\nTimeline:\n\n${rendered}`));
+});
+
+test("issue_brief reports when you own no open issues and still shows issues without an active owner", async (t) => {
+  const { call } = await fake(t, [
+    { case: "brief", value: { unownedIssues: [{ number: 19n, title: "Unassigned" }] } },
+    { case: "brief", value: { omittedUnownedIssues: 2 } },
+    { case: "brief", value: { omittedIssues: 2 } },
+  ]);
+  const heading = "You own no open issues.\n\n## Issues without an active owner";
+  expect((await call("brief")).content).toEqual(content(`${heading}\n\n- #19 Unassigned`));
+  expect((await call("brief")).content).toEqual(content(`${heading}\n\n2 issues without an active owner omitted.`));
+  expect((await call("brief")).content).toEqual(content("2 issues omitted. Use issue_search or issue_read for the rest."));
 });
 
 test("caps brief indentation and labels the parent when a node would be indented further", async (t) => {
@@ -241,6 +329,7 @@ test.for([
   [Code.LIMIT, /limit/], [Code.NOT_ALLOWED, /cannot perform/], [Code.DEVICE_UNAVAILABLE, /reconnect/i],
   [Code.CHILDREN_OPEN, /children first/], [Code.SUMMARY_MISSING, /## 总结.*## Summary/], [Code.CYCLE, /cycle/],
   [Code.DELETING, /being deleted/],
+  [Code.OWNER_ALIVE, /session_send.*hand over/], [Code.TARGET_ARCHIVED, /archived.*choose a non-archived/i],
 ] as const)("shows the control-plane message and supplies a fallback for %j", async ([code, fallback], t) => {
   const message = "Detail from the control plane.";
   const { call } = await fake(t, [

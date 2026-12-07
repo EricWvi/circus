@@ -128,6 +128,56 @@ func (Issue_Priority) EnumDescriptor() ([]byte, []int) {
 	return file_circus_v1_issue_proto_rawDescGZIP(), []int{0, 1}
 }
 
+type IssueComment_Kind int32
+
+const (
+	// Invalid in stored data.
+	IssueComment_KIND_UNSPECIFIED  IssueComment_Kind = 0
+	IssueComment_KIND_COMMENT      IssueComment_Kind = 1
+	IssueComment_KIND_OWNER_CHANGE IssueComment_Kind = 2
+)
+
+// Enum value maps for IssueComment_Kind.
+var (
+	IssueComment_Kind_name = map[int32]string{
+		0: "KIND_UNSPECIFIED",
+		1: "KIND_COMMENT",
+		2: "KIND_OWNER_CHANGE",
+	}
+	IssueComment_Kind_value = map[string]int32{
+		"KIND_UNSPECIFIED":  0,
+		"KIND_COMMENT":      1,
+		"KIND_OWNER_CHANGE": 2,
+	}
+)
+
+func (x IssueComment_Kind) Enum() *IssueComment_Kind {
+	p := new(IssueComment_Kind)
+	*p = x
+	return p
+}
+
+func (x IssueComment_Kind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (IssueComment_Kind) Descriptor() protoreflect.EnumDescriptor {
+	return file_circus_v1_issue_proto_enumTypes[2].Descriptor()
+}
+
+func (IssueComment_Kind) Type() protoreflect.EnumType {
+	return &file_circus_v1_issue_proto_enumTypes[2]
+}
+
+func (x IssueComment_Kind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use IssueComment_Kind.Descriptor instead.
+func (IssueComment_Kind) EnumDescriptor() ([]byte, []int) {
+	return file_circus_v1_issue_proto_rawDescGZIP(), []int{1, 0}
+}
+
 type ListIssuesRequest_State int32
 
 const (
@@ -164,11 +214,11 @@ func (x ListIssuesRequest_State) String() string {
 }
 
 func (ListIssuesRequest_State) Descriptor() protoreflect.EnumDescriptor {
-	return file_circus_v1_issue_proto_enumTypes[2].Descriptor()
+	return file_circus_v1_issue_proto_enumTypes[3].Descriptor()
 }
 
 func (ListIssuesRequest_State) Type() protoreflect.EnumType {
-	return &file_circus_v1_issue_proto_enumTypes[2]
+	return &file_circus_v1_issue_proto_enumTypes[3]
 }
 
 func (x ListIssuesRequest_State) Number() protoreflect.EnumNumber {
@@ -181,11 +231,12 @@ func (ListIssuesRequest_State) EnumDescriptor() ([]byte, []int) {
 }
 
 // An issue is kept in the project's store until the project is deleted.
-// Limits: 10000 issues per project, 2000 comments per issue, 64 direct
-// dependencies per issue and 1000 direct children per issue. Open and closed
-// issues both count. Parent and dependency edges are independent graphs over
-// the same project. Each must remain acyclic, including self edges. A write
-// that would create a cycle in either graph is refused in full as CYCLE.
+// Limits: 10000 issues per project, 2000 user-authored comments per issue,
+// 64 direct dependencies per issue and 1000 direct children per issue.
+// Open and closed issues both count. Parent and dependency edges are
+// independent graphs over the same project. Each must remain acyclic,
+// including self edges. A write that would create a cycle in either graph
+// is refused in full as CYCLE. See IssueRequest for owner permissions.
 type Issue struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	ProjectId string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
@@ -210,16 +261,22 @@ type Issue struct {
 	AuthorSessionName string `protobuf:"bytes,10,opt,name=author_session_name,json=authorSessionName,proto3" json:"author_session_name,omitempty"`
 	// All timestamps are assigned by the control plane.
 	CreatedAtUnixMs int64 `protobuf:"varint,11,opt,name=created_at_unix_ms,json=createdAtUnixMs,proto3" json:"created_at_unix_ms,omitempty"`
-	// Set on creation, an effective Update, Close or Reopen, or a new comment.
-	// Changes to related issues, participation and read positions leave it as is.
+	// Set on creation, an effective Update, Close or Reopen, a new comment,
+	// or an owner change (including each descendant moved). Changes to
+	// related issues, participation and read positions leave it as is.
 	UpdatedAtUnixMs int64 `protobuf:"varint,12,opt,name=updated_at_unix_ms,json=updatedAtUnixMs,proto3" json:"updated_at_unix_ms,omitempty"`
 	// 0 means open. Reopen clears it.
 	ClosedAtUnixMs int64 `protobuf:"varint,13,opt,name=closed_at_unix_ms,json=closedAtUnixMs,proto3" json:"closed_at_unix_ms,omitempty"`
 	// Read-only, derived from the direct children in the read's snapshot.
 	ChildrenTotal  uint32 `protobuf:"varint,14,opt,name=children_total,json=childrenTotal,proto3" json:"children_total,omitempty"`
 	ChildrenClosed uint32 `protobuf:"varint,15,opt,name=children_closed,json=childrenClosed,proto3" json:"children_closed,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The responsible main session. An issue starts with its author as owner.
+	// Both fields are empty when the issue has no owner. Keep the owner's
+	// identity after its session is deleted, as for the author fields.
+	OwnerSessionId   string `protobuf:"bytes,16,opt,name=owner_session_id,json=ownerSessionId,proto3" json:"owner_session_id,omitempty"`
+	OwnerSessionName string `protobuf:"bytes,17,opt,name=owner_session_name,json=ownerSessionName,proto3" json:"owner_session_name,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Issue) Reset() {
@@ -357,22 +414,42 @@ func (x *Issue) GetChildrenClosed() uint32 {
 	return 0
 }
 
-// A comment is immutable and kept for the life of the issue. Comments never
-// send notifications, wake a session or enqueue a turn.
+func (x *Issue) GetOwnerSessionId() string {
+	if x != nil {
+		return x.OwnerSessionId
+	}
+	return ""
+}
+
+func (x *Issue) GetOwnerSessionName() string {
+	if x != nil {
+		return x.OwnerSessionName
+	}
+	return ""
+}
+
+// An immutable timeline entry kept for the life of the issue. Entries
+// never send notifications, wake a session or enqueue a turn. Only COMMENT
+// counts toward the issue's comment limit or registers an agent.
 type IssueComment struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Exactly 8 lowercase base32 characters ([a-z2-7]), unique within the
 	// issue. On collision the control plane chooses another id before commit.
 	Id          string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	IssueNumber uint64 `protobuf:"varint,2,opt,name=issue_number,json=issueNumber,proto3" json:"issue_number,omitempty"`
-	// A main session or agent session, as recorded at creation.
+	// For COMMENT, its author (a main session or agent). For OWNER_CHANGE,
+	// the acting main session. Keep the identity as recorded at commit.
 	AuthorSessionId   string `protobuf:"bytes,3,opt,name=author_session_id,json=authorSessionId,proto3" json:"author_session_id,omitempty"`
 	AuthorSessionName string `protobuf:"bytes,4,opt,name=author_session_name,json=authorSessionName,proto3" json:"author_session_name,omitempty"`
-	// Markdown, valid UTF-8, 1 to 256 KiB. Same rendering rules as Issue.body.
-	Body            string `protobuf:"bytes,5,opt,name=body,proto3" json:"body,omitempty"`
-	CreatedAtUnixMs int64  `protobuf:"varint,6,opt,name=created_at_unix_ms,json=createdAtUnixMs,proto3" json:"created_at_unix_ms,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// COMMENT: Markdown, valid UTF-8, 1 to 256 KiB. Same rendering rules as
+	// Issue.body. Empty for OWNER_CHANGE.
+	Body            string            `protobuf:"bytes,5,opt,name=body,proto3" json:"body,omitempty"`
+	CreatedAtUnixMs int64             `protobuf:"varint,6,opt,name=created_at_unix_ms,json=createdAtUnixMs,proto3" json:"created_at_unix_ms,omitempty"`
+	Kind            IssueComment_Kind `protobuf:"varint,7,opt,name=kind,proto3,enum=circus.v1.IssueComment_Kind" json:"kind,omitempty"`
+	// Present only for OWNER_CHANGE.
+	OwnerChange   *IssueComment_OwnerChange `protobuf:"bytes,8,opt,name=owner_change,json=ownerChange,proto3" json:"owner_change,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IssueComment) Reset() {
@@ -445,6 +522,20 @@ func (x *IssueComment) GetCreatedAtUnixMs() int64 {
 		return x.CreatedAtUnixMs
 	}
 	return 0
+}
+
+func (x *IssueComment) GetKind() IssueComment_Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return IssueComment_KIND_UNSPECIFIED
+}
+
+func (x *IssueComment) GetOwnerChange() *IssueComment_OwnerChange {
+	if x != nil {
+		return x.OwnerChange
+	}
+	return nil
 }
 
 // Only agent sessions are registered. An agent joins once per issue, when
@@ -665,7 +756,7 @@ func (x *ListIssuesRequest) GetPageToken() string {
 
 type ListIssuesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Issue metadata, with body omitted. GetIssue returns the body.
+	// Issue metadata including the owner fields. GetIssue also returns the body.
 	Issues []*Issue `protobuf:"bytes,1,rep,name=issues,proto3" json:"issues,omitempty"`
 	// Empty at the end of the list.
 	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
@@ -857,7 +948,8 @@ type ListIssueCommentsRequest struct {
 	// 1 to 100. Zero selects 50.
 	PageSize uint32 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// Opaque next_page_token for this project and issue. Empty starts at the
-	// oldest comment. Later pages start strictly after the last returned one.
+	// oldest timeline entry. Later pages start strictly after the last
+	// returned entry, using committed order even when timestamps tie.
 	PageToken     string `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -922,9 +1014,10 @@ func (x *ListIssueCommentsRequest) GetPageToken() string {
 }
 
 type ListIssueCommentsResponse struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Comments []*IssueComment        `protobuf:"bytes,1,rep,name=comments,proto3" json:"comments,omitempty"`
-	// Empty when no further comments are visible in this read.
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Both COMMENT and OWNER_CHANGE. Both count toward the page size.
+	Comments []*IssueComment `protobuf:"bytes,1,rep,name=comments,proto3" json:"comments,omitempty"`
+	// Empty when no further timeline entries are visible in this read.
 	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -974,11 +1067,84 @@ func (x *ListIssueCommentsResponse) GetNextPageToken() string {
 	return ""
 }
 
+// Empty new owner fields mean a release. Web renders "released" for it.
+// With a new owner, render a takeover when the acting session id equals
+// the new owner's id, and a handover otherwise. Web localizes these labels.
+type IssueComment_OwnerChange struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Both previous owner fields are empty for a takeover of an unowned issue.
+	PreviousOwnerSessionId   string `protobuf:"bytes,1,opt,name=previous_owner_session_id,json=previousOwnerSessionId,proto3" json:"previous_owner_session_id,omitempty"`
+	PreviousOwnerSessionName string `protobuf:"bytes,2,opt,name=previous_owner_session_name,json=previousOwnerSessionName,proto3" json:"previous_owner_session_name,omitempty"`
+	// Both new owner fields are empty for a release.
+	NewOwnerSessionId   string `protobuf:"bytes,3,opt,name=new_owner_session_id,json=newOwnerSessionId,proto3" json:"new_owner_session_id,omitempty"`
+	NewOwnerSessionName string `protobuf:"bytes,4,opt,name=new_owner_session_name,json=newOwnerSessionName,proto3" json:"new_owner_session_name,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *IssueComment_OwnerChange) Reset() {
+	*x = IssueComment_OwnerChange{}
+	mi := &file_circus_v1_issue_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IssueComment_OwnerChange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IssueComment_OwnerChange) ProtoMessage() {}
+
+func (x *IssueComment_OwnerChange) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_issue_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IssueComment_OwnerChange.ProtoReflect.Descriptor instead.
+func (*IssueComment_OwnerChange) Descriptor() ([]byte, []int) {
+	return file_circus_v1_issue_proto_rawDescGZIP(), []int{1, 0}
+}
+
+func (x *IssueComment_OwnerChange) GetPreviousOwnerSessionId() string {
+	if x != nil {
+		return x.PreviousOwnerSessionId
+	}
+	return ""
+}
+
+func (x *IssueComment_OwnerChange) GetPreviousOwnerSessionName() string {
+	if x != nil {
+		return x.PreviousOwnerSessionName
+	}
+	return ""
+}
+
+func (x *IssueComment_OwnerChange) GetNewOwnerSessionId() string {
+	if x != nil {
+		return x.NewOwnerSessionId
+	}
+	return ""
+}
+
+func (x *IssueComment_OwnerChange) GetNewOwnerSessionName() string {
+	if x != nil {
+		return x.NewOwnerSessionName
+	}
+	return ""
+}
+
 var File_circus_v1_issue_proto protoreflect.FileDescriptor
 
 const file_circus_v1_issue_proto_rawDesc = "" +
 	"\n" +
-	"\x15circus/v1/issue.proto\x12\tcircus.v1\"\xf3\x05\n" +
+	"\x15circus/v1/issue.proto\x12\tcircus.v1\"\xcb\x06\n" +
 	"\x05Issue\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x16\n" +
@@ -997,7 +1163,9 @@ const file_circus_v1_issue_proto_rawDesc = "" +
 	"\x12updated_at_unix_ms\x18\f \x01(\x03R\x0fupdatedAtUnixMs\x12)\n" +
 	"\x11closed_at_unix_ms\x18\r \x01(\x03R\x0eclosedAtUnixMs\x12%\n" +
 	"\x0echildren_total\x18\x0e \x01(\rR\rchildrenTotal\x12'\n" +
-	"\x0fchildren_closed\x18\x0f \x01(\rR\x0echildrenClosed\"H\n" +
+	"\x0fchildren_closed\x18\x0f \x01(\rR\x0echildrenClosed\x12(\n" +
+	"\x10owner_session_id\x18\x10 \x01(\tR\x0eownerSessionId\x12,\n" +
+	"\x12owner_session_name\x18\x11 \x01(\tR\x10ownerSessionName\"H\n" +
 	"\x04Type\x12\x14\n" +
 	"\x10TYPE_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tTYPE_TASK\x10\x01\x12\f\n" +
@@ -1008,14 +1176,25 @@ const file_circus_v1_issue_proto_rawDesc = "" +
 	"\vPRIORITY_P0\x10\x01\x12\x0f\n" +
 	"\vPRIORITY_P1\x10\x02\x12\x0f\n" +
 	"\vPRIORITY_P2\x10\x03\x12\x0f\n" +
-	"\vPRIORITY_P3\x10\x04\"\xde\x01\n" +
+	"\vPRIORITY_P3\x10\x04\"\x8f\x05\n" +
 	"\fIssueComment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fissue_number\x18\x02 \x01(\x04R\vissueNumber\x12*\n" +
 	"\x11author_session_id\x18\x03 \x01(\tR\x0fauthorSessionId\x12.\n" +
 	"\x13author_session_name\x18\x04 \x01(\tR\x11authorSessionName\x12\x12\n" +
 	"\x04body\x18\x05 \x01(\tR\x04body\x12+\n" +
-	"\x12created_at_unix_ms\x18\x06 \x01(\x03R\x0fcreatedAtUnixMs\"\x95\x01\n" +
+	"\x12created_at_unix_ms\x18\x06 \x01(\x03R\x0fcreatedAtUnixMs\x120\n" +
+	"\x04kind\x18\a \x01(\x0e2\x1c.circus.v1.IssueComment.KindR\x04kind\x12F\n" +
+	"\fowner_change\x18\b \x01(\v2#.circus.v1.IssueComment.OwnerChangeR\vownerChange\x1a\xed\x01\n" +
+	"\vOwnerChange\x129\n" +
+	"\x19previous_owner_session_id\x18\x01 \x01(\tR\x16previousOwnerSessionId\x12=\n" +
+	"\x1bprevious_owner_session_name\x18\x02 \x01(\tR\x18previousOwnerSessionName\x12/\n" +
+	"\x14new_owner_session_id\x18\x03 \x01(\tR\x11newOwnerSessionId\x123\n" +
+	"\x16new_owner_session_name\x18\x04 \x01(\tR\x13newOwnerSessionName\"E\n" +
+	"\x04Kind\x12\x14\n" +
+	"\x10KIND_UNSPECIFIED\x10\x00\x12\x10\n" +
+	"\fKIND_COMMENT\x10\x01\x12\x15\n" +
+	"\x11KIND_OWNER_CHANGE\x10\x02\"\x95\x01\n" +
 	"\x10IssueParticipant\x12(\n" +
 	"\x10agent_session_id\x18\x01 \x01(\tR\x0eagentSessionId\x12,\n" +
 	"\x12agent_session_name\x18\x02 \x01(\tR\x10agentSessionName\x12)\n" +
@@ -1080,47 +1259,51 @@ func file_circus_v1_issue_proto_rawDescGZIP() []byte {
 	return file_circus_v1_issue_proto_rawDescData
 }
 
-var file_circus_v1_issue_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_circus_v1_issue_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_circus_v1_issue_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_circus_v1_issue_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_circus_v1_issue_proto_goTypes = []any{
 	(Issue_Type)(0),                   // 0: circus.v1.Issue.Type
 	(Issue_Priority)(0),               // 1: circus.v1.Issue.Priority
-	(ListIssuesRequest_State)(0),      // 2: circus.v1.ListIssuesRequest.State
-	(*Issue)(nil),                     // 3: circus.v1.Issue
-	(*IssueComment)(nil),              // 4: circus.v1.IssueComment
-	(*IssueParticipant)(nil),          // 5: circus.v1.IssueParticipant
-	(*IssueReference)(nil),            // 6: circus.v1.IssueReference
-	(*ListIssuesRequest)(nil),         // 7: circus.v1.ListIssuesRequest
-	(*ListIssuesResponse)(nil),        // 8: circus.v1.ListIssuesResponse
-	(*GetIssueRequest)(nil),           // 9: circus.v1.GetIssueRequest
-	(*GetIssueResponse)(nil),          // 10: circus.v1.GetIssueResponse
-	(*ListIssueCommentsRequest)(nil),  // 11: circus.v1.ListIssueCommentsRequest
-	(*ListIssueCommentsResponse)(nil), // 12: circus.v1.ListIssueCommentsResponse
+	(IssueComment_Kind)(0),            // 2: circus.v1.IssueComment.Kind
+	(ListIssuesRequest_State)(0),      // 3: circus.v1.ListIssuesRequest.State
+	(*Issue)(nil),                     // 4: circus.v1.Issue
+	(*IssueComment)(nil),              // 5: circus.v1.IssueComment
+	(*IssueParticipant)(nil),          // 6: circus.v1.IssueParticipant
+	(*IssueReference)(nil),            // 7: circus.v1.IssueReference
+	(*ListIssuesRequest)(nil),         // 8: circus.v1.ListIssuesRequest
+	(*ListIssuesResponse)(nil),        // 9: circus.v1.ListIssuesResponse
+	(*GetIssueRequest)(nil),           // 10: circus.v1.GetIssueRequest
+	(*GetIssueResponse)(nil),          // 11: circus.v1.GetIssueResponse
+	(*ListIssueCommentsRequest)(nil),  // 12: circus.v1.ListIssueCommentsRequest
+	(*ListIssueCommentsResponse)(nil), // 13: circus.v1.ListIssueCommentsResponse
+	(*IssueComment_OwnerChange)(nil),  // 14: circus.v1.IssueComment.OwnerChange
 }
 var file_circus_v1_issue_proto_depIdxs = []int32{
 	0,  // 0: circus.v1.Issue.type:type_name -> circus.v1.Issue.Type
 	1,  // 1: circus.v1.Issue.priority:type_name -> circus.v1.Issue.Priority
-	2,  // 2: circus.v1.ListIssuesRequest.state:type_name -> circus.v1.ListIssuesRequest.State
-	0,  // 3: circus.v1.ListIssuesRequest.type:type_name -> circus.v1.Issue.Type
-	1,  // 4: circus.v1.ListIssuesRequest.priority:type_name -> circus.v1.Issue.Priority
-	3,  // 5: circus.v1.ListIssuesResponse.issues:type_name -> circus.v1.Issue
-	3,  // 6: circus.v1.GetIssueResponse.issue:type_name -> circus.v1.Issue
-	6,  // 7: circus.v1.GetIssueResponse.parent:type_name -> circus.v1.IssueReference
-	6,  // 8: circus.v1.GetIssueResponse.children:type_name -> circus.v1.IssueReference
-	6,  // 9: circus.v1.GetIssueResponse.dependencies:type_name -> circus.v1.IssueReference
-	5,  // 10: circus.v1.GetIssueResponse.participants:type_name -> circus.v1.IssueParticipant
-	4,  // 11: circus.v1.ListIssueCommentsResponse.comments:type_name -> circus.v1.IssueComment
-	7,  // 12: circus.v1.IssueService.ListIssues:input_type -> circus.v1.ListIssuesRequest
-	9,  // 13: circus.v1.IssueService.GetIssue:input_type -> circus.v1.GetIssueRequest
-	11, // 14: circus.v1.IssueService.ListIssueComments:input_type -> circus.v1.ListIssueCommentsRequest
-	8,  // 15: circus.v1.IssueService.ListIssues:output_type -> circus.v1.ListIssuesResponse
-	10, // 16: circus.v1.IssueService.GetIssue:output_type -> circus.v1.GetIssueResponse
-	12, // 17: circus.v1.IssueService.ListIssueComments:output_type -> circus.v1.ListIssueCommentsResponse
-	15, // [15:18] is the sub-list for method output_type
-	12, // [12:15] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	2,  // 2: circus.v1.IssueComment.kind:type_name -> circus.v1.IssueComment.Kind
+	14, // 3: circus.v1.IssueComment.owner_change:type_name -> circus.v1.IssueComment.OwnerChange
+	3,  // 4: circus.v1.ListIssuesRequest.state:type_name -> circus.v1.ListIssuesRequest.State
+	0,  // 5: circus.v1.ListIssuesRequest.type:type_name -> circus.v1.Issue.Type
+	1,  // 6: circus.v1.ListIssuesRequest.priority:type_name -> circus.v1.Issue.Priority
+	4,  // 7: circus.v1.ListIssuesResponse.issues:type_name -> circus.v1.Issue
+	4,  // 8: circus.v1.GetIssueResponse.issue:type_name -> circus.v1.Issue
+	7,  // 9: circus.v1.GetIssueResponse.parent:type_name -> circus.v1.IssueReference
+	7,  // 10: circus.v1.GetIssueResponse.children:type_name -> circus.v1.IssueReference
+	7,  // 11: circus.v1.GetIssueResponse.dependencies:type_name -> circus.v1.IssueReference
+	6,  // 12: circus.v1.GetIssueResponse.participants:type_name -> circus.v1.IssueParticipant
+	5,  // 13: circus.v1.ListIssueCommentsResponse.comments:type_name -> circus.v1.IssueComment
+	8,  // 14: circus.v1.IssueService.ListIssues:input_type -> circus.v1.ListIssuesRequest
+	10, // 15: circus.v1.IssueService.GetIssue:input_type -> circus.v1.GetIssueRequest
+	12, // 16: circus.v1.IssueService.ListIssueComments:input_type -> circus.v1.ListIssueCommentsRequest
+	9,  // 17: circus.v1.IssueService.ListIssues:output_type -> circus.v1.ListIssuesResponse
+	11, // 18: circus.v1.IssueService.GetIssue:output_type -> circus.v1.GetIssueResponse
+	13, // 19: circus.v1.IssueService.ListIssueComments:output_type -> circus.v1.ListIssueCommentsResponse
+	17, // [17:20] is the sub-list for method output_type
+	14, // [14:17] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_issue_proto_init() }
@@ -1133,8 +1316,8 @@ func file_circus_v1_issue_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_issue_proto_rawDesc), len(file_circus_v1_issue_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   10,
+			NumEnums:      4,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

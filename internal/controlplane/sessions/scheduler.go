@@ -1129,6 +1129,13 @@ type provRead struct {
 	models     []string
 }
 
+// StorageFull checks whether the user's storage quota blocks input delivery.
+// Use the operation's store snapshot when one is available.
+func (s *Service) StorageFull(ctx context.Context, tx store.Ops, user string, now int64) (bool, error) {
+	usage, err := tx.GetStorageUsage(ctx, user, now)
+	return usage.Total() >= s.maxUserBytes, err
+}
+
 // gateOf reads the gate of queued session sess at now: the providers of
 // its user.
 func (s *Service) gateOf(ctx context.Context, sess store.Session, now int64) (gate, error) {
@@ -1137,11 +1144,11 @@ func (s *Service) gateOf(ctx context.Context, sess store.Session, now int64) (ga
 	s.unlock()
 	tctx, cancel := storeCtx(ctx)
 	defer cancel()
-	usage, err := s.cfg.Store.GetStorageUsage(tctx, sess.UserID, now)
+	full, err := s.StorageFull(tctx, s.cfg.Store, sess.UserID, now)
 	if err != nil {
 		return g, err
 	}
-	if usage.Total() >= s.maxUserBytes {
+	if full {
 		g.storageFull = true
 		return g, nil
 	}

@@ -154,6 +154,10 @@ func (s *session) run() error {
 	if s.w.opts.AgentOps != nil {
 		s.w.opts.AgentOps(s.id, lease, s.agentRequest, func(ctx context.Context) error {
 			_, err := s.requestWith(ctx, wc.Release(s.id, lease.GetEpoch(), pb.ReleaseLease_REASON_IDLE))
+			if err == nil {
+				// The server does not send LeaseRevoked to the worker that released it.
+				s.cancel(errFenced)
+			}
 			return err
 		})
 	}

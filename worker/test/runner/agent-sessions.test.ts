@@ -21,11 +21,12 @@ const worktree = { path: "/project/.circus/worktrees/swift-fox", branch: "agent/
 const shared = { path: "/project", sharedDirectory: true };
 const prompt = (identity: MessageInitShape<typeof SessionReply_IdentitySchema>) =>
   identityPrompt(create(SessionReply_IdentitySchema, identity));
+const mainTools = ["agent_create", "agent_send", "agent_stop", "agent_shutdown", "session_read", "session_send", "team", "agent_list", "usage"];
 
 test("the main prompt describes ownership, notifications, workspace isolation and tool use", () => {
   const section = prompt(main);
   expect(section).toContain('You are "brave-otter". The user\'s name is "Alex".');
-  for (const tool of ["agent_create", "agent_send", "agent_stop", "agent_shutdown", "agent_read", "agent_list", "usage"]) {
+  for (const tool of mainTools) {
     expect(section).toContain(`mcp__circus__${tool}`);
   }
   expect(section).toContain("cannot talk to the user");
@@ -36,10 +37,21 @@ test("the main prompt describes ownership, notifications, workspace isolation an
   expect(section).toContain("Set interrupt to stop that turn");
   expect(section).toContain("Removing its worktree and branch afterward is your job.");
   expect(section).toContain("comments notify nobody");
-  expect(section).toContain("Use `issue_brief` to see your open issues");
+  expect(section).toContain("Use `issue_brief` to see your open issues and issues without an active owner (no owner, or an archived or deleted owner).");
   expect(section).toContain("start its body with `## 总结` or `## Summary`");
   expect(section).toContain("(the file holds only the body)");
   expect(section).toContain("then use `issue_update` with `body_file`");
+  expect(section).toContain("Other main sessions in this project may be working at the same time, each talking with its own user.");
+  expect(section).toContain("Call `mcp__circus__team` before assigning work in a shared directory. Use `mcp__circus__session_send` to coordinate.");
+  expect(section).toContain("A <peer-notification> comes from another main session");
+  expect(section).toContain("ask your own user about anything that depends on their intent, and reply only when needed.");
+  expect(section).toContain("Only the owner can edit, close or reopen an issue.");
+  expect(section).toContain("You are the author and owner of issues you create");
+  expect(section).toContain("Use `issue_update` with `owner` to hand it over or `release` to leave it for a later session.");
+  expect(section).toContain("the issue's open descendants with the same previous owner. Traversal goes through closed and differently owned issues.");
+  expect(section).toContain("Use `take_over` to take over an unowned issue or one whose owner's CLI is no longer alive.");
+  expect(section).toContain("If the owner is still alive, ask it with `mcp__circus__session_send`.");
+  expect(section).toContain("yourself, any agent of the project, or another main session whose CLI is not alive.");
 });
 
 test("the agent prompt names its parent, its user and its Git worktree and branch", () => {
@@ -130,8 +142,21 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
   }, "comment", { signal: new AbortController().signal })).toMatchObject({
     hookSpecificOutput: { permissionDecision: "deny" },
   });
+  for (const ownership of [{ owner: "another-main" }, { take_over: true }, { release: true }]) {
+    expect(await mutationHook.hooks[0]({
+      hook_event_name: "PreToolUse", session_id: "", cwd: h.cwd, transcript_path: "", agent_type: "Explore",
+      tool_name: "mcp__circus__issue_update", tool_input: { issue: 12, ...ownership }, tool_use_id: "update",
+    }, "update", { signal: new AbortController().signal })).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "deny" },
+    });
+  }
+  const mounted = names.filter((name) => /^(agent_|session_|team$|usage$)/.test(name));
+  const allowed = options.allowedTools!.filter((name) => /^mcp__circus__(agent_|session_|team$|usage$)/.test(name));
+  const sessionHook = options.hooks!.PreToolUse!.find((hook) => hook.matcher?.includes("mcp__circus__session_send"));
   if (isAgent) {
-    expect(names.filter((name) => name.startsWith("agent_") || name === "usage")).toEqual([]);
+    expect(sessionHook).toBeUndefined();
+    expect(mounted).toEqual([]);
+    expect(allowed).toEqual([]);
     expect(options.allowDangerouslySkipPermissions).toBe(true);
     expect(options.disallowedTools).toContain("AskUserQuestion");
     expect(options.systemPrompt).toMatchObject({ append: expect.stringContaining("If you need to upload to the Library, tell your main session.") });
@@ -144,7 +169,14 @@ test.for([false, true])("the runner mounts the right tools and prompt for isAgen
     expect(upload).toMatchObject({ behavior: "deny", message: expect.stringContaining("Tell your main session what to upload.") });
     expect(h.link.ops("requestApproval")).toEqual([]);
   } else {
-    expect(names).toEqual(expect.arrayContaining(["agent_create", "agent_send", "agent_stop", "agent_shutdown", "agent_read", "agent_list", "usage"]));
+    expect(sessionHook?.onFailure).toBe("block");
+    const matcher = new RegExp(sessionHook!.matcher!);
+    const writes = ["agent_create", "agent_send", "agent_stop", "agent_shutdown", "session_send"];
+    const reads = ["team", "session_read", "agent_list", "usage"];
+    for (const tool of writes) expect(matcher.test(`mcp__circus__${tool}`)).toBe(true);
+    for (const tool of reads) expect(matcher.test(`mcp__circus__${tool}`)).toBe(false);
+    expect(mounted.sort()).toEqual([...mainTools].sort());
+    expect(allowed.sort()).toEqual(mainTools.map((name) => `mcp__circus__${name}`).sort());
     expect(options.allowDangerouslySkipPermissions).toBeUndefined();
     expect(options.disallowedTools).not.toContain("AskUserQuestion");
     expect(options.systemPrompt).toMatchObject({ append: expect.stringContaining("Before uploading to the Library, ask the user for approval") });
@@ -278,7 +310,7 @@ test("a Fenced agent reply drops the runner's lease and aborts its other agent c
   const usage = client.callTool({ name: "usage", arguments: {} });
   const signal = await usageStarted.promise;
   expect(await client.callTool({ name: "agent_list", arguments: {} })).toMatchObject({
-    isError: true, content: [{ type: "text", text: "Agent access ended because the session lease was lost." }],
+    isError: true, content: [{ type: "text", text: "The request was fenced because the session lease was lost." }],
   });
   expect(await h.done).toBe("lost");
   expect(signal.aborted).toBe(true);
@@ -312,13 +344,16 @@ test("a remote agent includes its identity in the existing SubagentStart context
   } });
 });
 
-test("an agent_stopped note starts an idle main session turn and appears as a synthetic user note", async (t) => {
+test.for([
+  ["agent_stopped", "<agent-notification>\n<name>swift-fox</name>\n<status>completed</status>\n<result>Done.</result>\n</agent-notification>"],
+  ["peer_message", "<peer-notification>\n<name>patient-fox</name>\n<user>Jo &amp; Sam</user>\n" +
+    "This is from another main session talking with its own user, not yours.\n<message>Done & ready.\nCheck <summary>.</message>\n</peer-notification>"],
+] as const)("a %s note starts an idle main session turn and appears as a synthetic user note", async ([category, body], t) => {
   const h = startHarness(t, { lease: (lease) => { lease.identity = create(SessionReply_IdentitySchema, main); } });
   await h.start();
   await waitFor(() => h.link.ops("takeInputs").length >= 1, "first TakeInputs");
   expect(h.replay.instances).toHaveLength(0);
-  const body = "<agent-notification>\n<name>swift-fox</name>\n<status>completed</status>\n<result>Done.</result>\n</agent-notification>";
-  h.link.addInput({ inputId, text: body, kind: InputKind.NOTE, note: "agent_stopped" });
+  h.link.addInput({ inputId, text: body, kind: InputKind.NOTE, note: category });
   h.runner.nudge([Reason.INPUT], 0n);
   await waitFor(() => ended(h).length === 1, "notification turn to end");
 
@@ -329,6 +364,6 @@ test("an agent_stopped note starts an idle main session turn and appears as a sy
   const note = events.findIndex(({ kind, payload }) => kind === Kind.USER && payload.uuid === inputId);
   expect(turn).toBeGreaterThanOrEqual(0);
   expect(note).toBeGreaterThan(turn);
-  expect(events[note].payload).toMatchObject({ circus_note: "agent_stopped", isSynthetic: true, message: { content: body } });
+  expect(events[note].payload).toMatchObject({ circus_note: category, isSynthetic: true, message: { content: body } });
   expect(ended(h)).toMatchObject([{ outcome: TurnOutcome.COMPLETED, persisted: { inputIds: [inputId] } }]);
 });

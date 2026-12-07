@@ -32,7 +32,12 @@ type AgentPreparation struct {
 
 type SessionAgentOps interface {
 	AgentTurnRange(context.Context, string, int64) (int64, int64, TurnOutcome, error)
-	GetProjectAgentSession(context.Context, string, string, int64) (Session, error)
+	// GetProjectNamedSession includes sessions marked deleting so callers can
+	// apply their operation's deletion policy.
+	GetProjectNamedSession(context.Context, string, string, int64) (Session, error)
+	SessionCLIAlive(ctx context.Context, id string, now int64) (bool, error)
+	ListTeamSessions(ctx context.Context, project, caller string, includeArchived bool, limit int) ([]string, int, error)
+	ListTeamBusyAgents(ctx context.Context, parent string) ([]TeamBusyAgent, error)
 	GetAgentSession(context.Context, string, string, int64) (Session, error)
 	SendAgentInput(context.Context, Session, string, Input, bool) (InputSubmitted, error)
 	ShutdownAgent(context.Context, Session, int64) (int64, error)
@@ -44,6 +49,14 @@ type SessionAgentOps interface {
 	RecordAgentSetupFailure(context.Context, Session, string, int64) (bool, error)
 }
 
+type TeamBusyAgent struct {
+	ID, Name     string
+	State        SessionState
+	Preparing    bool
+	IssueNumbers []uint64
+	MoreIssues   uint32
+}
+
 // AgentNoteResult bounds result text before it is put in a notification.
 func AgentNoteResult(result string) string {
 	const resultLimit = 8 << 10
@@ -53,7 +66,7 @@ func AgentNoteResult(result string) string {
 		for !utf8.RuneStart(result[cut]) {
 			cut--
 		}
-		result = fmt.Sprintf("%s\n[truncated: %d more bytes; agent_read shows the whole turn]", result[:cut], len(result)-cut)
+		result = fmt.Sprintf("%s\n[truncated: %d more bytes; session_read shows the whole turn]", result[:cut], len(result)-cut)
 	}
 	return result
 }

@@ -2,6 +2,7 @@ package controlplane_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -203,4 +204,92 @@ func hasNudgeReason(n *circusv1.WorkerEvent_Nudge, r circusv1.WorkerEvent_Nudge_
 		}
 	}
 	return false
+}
+
+func TestSendMessageNowInterruptsAtInputTextBudget(t *testing.T) {
+	h := newServer(t, controlplane.Config{}, nil)
+	client, owner := h.machineBrowser(t, true)
+	ctx := wait.Ctx(t)
+	device := h.enrollBox(t, ctx, owner, time.Now())
+	h.attachTestDaemon(t, ctx, device.Identity.ID, device.Token)
+	token, _, err := auth.CreateEnrollToken(ctx, h.st, owner, store.KindWorker, time.Hour, time.Now())
+	checkAgentTest(t, err)
+	worker, err := auth.Enroll(ctx, h.st, auth.EnrollRequest{Token: token, Kind: store.KindWorker, Name: "w", MachineID: "w"}, time.Now())
+	checkAgentTest(t, err)
+	// Configure the provider through the server so it can decrypt the credential.
+	providertest.Use(ctx, t, circusv1connect.NewProviderServiceClient(client, h.base),
+		circusv1connect.NewMachineServiceClient(client, h.base), "Gateway", worker.Identity.ID)
+	project, err := circusv1connect.NewProjectServiceClient(client, h.base).CreateProject(ctx, connect.NewRequest(&circusv1.CreateProjectRequest{
+		Name: "Project", Locations: []*circusv1.Project_Location{{Device: "box", Path: "/work"}},
+	}))
+	checkAgentTest(t, err)
+	api := circusv1connect.NewSessionServiceClient(client, h.base)
+	created, err := api.CreateSession(ctx, connect.NewRequest(&circusv1.CreateSessionRequest{
+		ClientRequestId: "session", ProjectId: project.Msg.GetProject().GetProjectId(), Config: providertest.Config(),
+	}))
+	checkAgentTest(t, err)
+	id := created.Msg.GetSession().GetSessionId()
+
+	w, err := wc.Dial(ctx, wc.Options{URL: h.base, Token: worker.Token, PrincipalID: worker.Identity.ID, BootID: uuid.Must(uuid.NewV7()).String()})
+	checkAgentTest(t, err)
+	t.Cleanup(func() { _ = w.Close() })
+	hints, err := w.Attach(ctx, &circusv1.Attach{MaxSessions: 1, Agents: wc.ClaudeInstalled()})
+	checkAgentTest(t, err)
+	// Each Web input leaves room for its view-event envelope. Together they fill the text budget.
+	const messageBytes = store.MaxInputTextBytes - 4096
+	for i := range 9 {
+		size := messageBytes
+		if i == 8 {
+			size = (2 << 20) - 8*messageBytes
+		}
+		_, err := api.SendMessage(ctx, connect.NewRequest(&circusv1.SendMessageRequest{
+			SessionId: id, ClientMsgId: fmt.Sprintf("queued-%d", i), Text: strings.Repeat("x", size),
+		}))
+		checkAgentTest(t, err)
+	}
+	for {
+		hint, err := hints.Next(ctx)
+		checkAgentTest(t, err)
+		if hint.GetOffer().GetSessionId() == id {
+			break
+		}
+	}
+	lease, err := w.Session(ctx, wc.Acquire(id, true))
+	checkAgentTest(t, err)
+	epoch := lease.GetLease().GetEpoch()
+	if epoch == 0 {
+		t.Fatalf("acquire = %v", lease)
+	}
+	take := func() []*circusv1.SessionReply_Inputs_Input {
+		t.Helper()
+		reply, err := w.Session(ctx, wc.TakeInputs(id, epoch))
+		checkAgentTest(t, err)
+		if reply.GetInputs() == nil {
+			t.Fatalf("take inputs = %v", reply)
+		}
+		return reply.GetInputs().GetInputs()
+	}
+	if got := len(take()); got != 9 {
+		t.Fatalf("initial batch = %d inputs, want 9", got)
+	}
+	started, err := w.Session(ctx, wc.Started(id, epoch, 1, circusv1.TurnOrigin_TURN_ORIGIN_INPUT))
+	checkAgentTest(t, err)
+	if started.GetTurn().GetTurnNo() != 1 {
+		t.Fatalf("start turn = %v", started)
+	}
+	sent, err := api.SendMessage(ctx, connect.NewRequest(&circusv1.SendMessageRequest{SessionId: id,
+		ClientMsgId: "now", Text: "interrupt", Priority: circusv1.InputPriority_INPUT_PRIORITY_NOW}))
+	checkAgentTest(t, err)
+	for {
+		hint, err := hints.Next(ctx)
+		checkAgentTest(t, err)
+		if n := hint.GetNudge(); n.GetSessionId() == id && hasNudgeReason(n, circusv1.WorkerEvent_Nudge_REASON_INTERRUPT) {
+			break
+		}
+	}
+	batch := take()
+	if len(batch) != 10 || batch[9].GetInputId() != sent.Msg.GetInputId() ||
+		batch[9].GetPriority() != circusv1.InputPriority_INPUT_PRIORITY_NOW {
+		t.Fatalf("NOW after interrupt nudge = %d inputs, want the 9 unconfirmed inputs and the NOW input", len(batch))
+	}
 }

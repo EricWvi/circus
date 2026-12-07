@@ -44,11 +44,14 @@ const (
 
 // IssueServiceClient is a client for the circus.v1.IssueService service.
 type IssueServiceClient interface {
-	// Lists matching issues, newest update first, then number descending.
+	// Lists matching issues with their owner fields, newest update first, then
+	// number descending.
 	ListIssues(context.Context, *connect.Request[v1.ListIssuesRequest]) (*connect.Response[v1.ListIssuesResponse], error)
-	// Reads one issue, its relations and participants in one snapshot.
+	// Reads one issue with its owner fields, relations and participants in
+	// one snapshot.
 	GetIssue(context.Context, *connect.Request[v1.GetIssueRequest]) (*connect.Response[v1.GetIssueResponse], error)
-	// Reads full comments in chronological order (oldest committed first).
+	// Reads full comments and owner changes in chronological order (oldest
+	// committed first).
 	ListIssueComments(context.Context, *connect.Request[v1.ListIssueCommentsRequest]) (*connect.Response[v1.ListIssueCommentsResponse], error)
 }
 
@@ -108,11 +111,14 @@ func (c *issueServiceClient) ListIssueComments(ctx context.Context, req *connect
 
 // IssueServiceHandler is an implementation of the circus.v1.IssueService service.
 type IssueServiceHandler interface {
-	// Lists matching issues, newest update first, then number descending.
+	// Lists matching issues with their owner fields, newest update first, then
+	// number descending.
 	ListIssues(context.Context, *connect.Request[v1.ListIssuesRequest]) (*connect.Response[v1.ListIssuesResponse], error)
-	// Reads one issue, its relations and participants in one snapshot.
+	// Reads one issue with its owner fields, relations and participants in
+	// one snapshot.
 	GetIssue(context.Context, *connect.Request[v1.GetIssueRequest]) (*connect.Response[v1.GetIssueResponse], error)
-	// Reads full comments in chronological order (oldest committed first).
+	// Reads full comments and owner changes in chronological order (oldest
+	// committed first).
 	ListIssueComments(context.Context, *connect.Request[v1.ListIssueCommentsRequest]) (*connect.Response[v1.ListIssueCommentsResponse], error)
 }
 

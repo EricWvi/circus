@@ -19,6 +19,8 @@ const issue = (number: number, updated: number, fields: Partial<MockIssue> = {})
   dependsOn: [],
   authorSessionId: "s",
   authorSessionName: "main",
+  ownerSessionId: "s",
+  ownerSessionName: "main",
   createdAtUnixMs: 1,
   updatedAtUnixMs: updated,
   closedAtUnixMs: 0,
@@ -39,7 +41,7 @@ const code = (run: () => unknown) => {
 describe("the mock's issue list", () => {
   it("lists open issues by default, newest update first, without bodies", () => {
     const { issues, nextPageToken } = listIssuesOf("circus", team(), {})
-    expect(issues.map((i) => i.number)).toEqual([1, 2, 6, 4, 5])
+    expect(issues.map((i) => i.number)).toEqual([1, 2, 4, 6, 7, 5, 8])
     expect(issues.every((i) => i.body === "" && i.closedAtUnixMs === 0 && i.projectId === "circus")).toBe(true)
     expect(nextPageToken).toBe("")
   })
@@ -47,9 +49,9 @@ describe("the mock's issue list", () => {
   it("filters by state, type and priority", () => {
     const numbers = (req: Parameters<typeof listIssuesOf>[2]) => listIssuesOf("circus", team(), req).issues.map((i) => i.number)
     expect(numbers({ state: "closed" })).toEqual([3])
-    expect(numbers({ state: "all" })).toEqual([1, 3, 2, 6, 4, 5])
-    expect(numbers({ state: "all", type: "bug" })).toEqual([2, 4])
-    expect(numbers({ state: "all", priority: "p2" })).toEqual([3, 6])
+    expect(numbers({ state: "all" })).toEqual([1, 3, 2, 4, 6, 7, 5, 8])
+    expect(numbers({ state: "all", type: "bug" })).toEqual([2, 4, 7])
+    expect(numbers({ state: "all", priority: "p2" })).toEqual([3, 6, 7])
     expect(numbers({ type: "task", priority: "p2" })).toEqual([6])
   })
 
@@ -110,10 +112,38 @@ describe("the mock's comments", () => {
     expect(first.comments[0]!.body).toBe("Run 1: all specs passed.")
     expect(first.comments.every((c) => /^[a-z2-7]{8}$/.test(c.id) && c.issueNumber === 4)).toBe(true)
     const second = issueCommentsOf(team(), { number: 4, pageToken: first.nextPageToken })
-    expect(second.comments.map((c) => c.body.split(":")[0])).toEqual(Array.from({ length: 10 }, (_, i) => `Run ${51 + i}`))
+    expect(second.comments.slice(0, 10).map((c) => c.body.split(":")[0])).toEqual(Array.from({ length: 10 }, (_, i) => `Run ${51 + i}`))
+    // The handover comes last, an entry of the timeline like the comments.
+    expect(second.comments.slice(10).map((c) => [c.kind, c.authorSessionName, c.ownerChange?.newOwnerSessionName])).toEqual([
+      ["owner_change", "brave-otter", "quiet-heron"],
+    ])
     expect(second.nextPageToken).toBe("")
     const ids = new Set([...first.comments, ...second.comments].map((c) => c.id))
-    expect(ids.size).toBe(60)
+    expect(ids.size).toBe(61)
+  })
+
+  it("hold each kind of owner change, and issues with different owners or none", () => {
+    const kinds = team().flatMap((i) =>
+      i.comments.filter((c) => c.kind === "owner_change").map((c) => [i.number, c.authorSessionName, c.ownerChange?.previousOwnerSessionName, c.ownerChange?.newOwnerSessionName]),
+    )
+    expect(kinds).toEqual([
+      [4, "brave-otter", "brave-otter", "quiet-heron"],
+      [5, "brave-otter", "brave-otter", ""],
+      [6, "brave-otter", "brave-otter", ""],
+      [6, "quiet-heron", "", "quiet-heron"],
+      [7, "quiet-heron", "calm-finch", "quiet-heron"],
+    ])
+    const owners = listIssuesOf("circus", team(), { state: "all" }).issues.map((i) => [i.number, i.ownerSessionName])
+    expect(owners).toEqual([
+      [1, "brave-otter"],
+      [3, "brave-otter"],
+      [2, "brave-otter"],
+      [4, "quiet-heron"],
+      [6, "quiet-heron"],
+      [7, "quiet-heron"],
+      [5, ""],
+      [8, "calm-finch"],
+    ])
   })
 
   it("refuse another issue's page token", () => {

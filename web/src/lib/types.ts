@@ -331,6 +331,7 @@ export type NoteKind =
   | "ledger_merged"
   | "ledger_discarded"
   | "agent_stopped"
+  | "peer_message"
   | "other"
 
 /** A message the worker wrote for Claude, neither the user's input nor a tool result. */

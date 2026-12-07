@@ -117,7 +117,7 @@ export class LibraryRequestNotSentError extends LinkLostError {}
 
 export class AgentOperationsBusyError extends Error {
   constructor() {
-    super("Agent operations are busy; retry shortly.");
+    super("Too many requests in progress. Retry shortly.");
   }
 }
 

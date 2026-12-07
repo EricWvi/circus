@@ -1,5 +1,11 @@
 import { createRouterTransport, type ServiceImpl } from "@connectrpc/connect"
-import { IssueService, Issue_Priority, Issue_Type, ListIssuesRequest_State } from "@circus/proto/circus/v1/issue_pb"
+import {
+  IssueComment_Kind,
+  IssueService,
+  Issue_Priority,
+  Issue_Type,
+  ListIssuesRequest_State,
+} from "@circus/proto/circus/v1/issue_pb"
 import { describe, expect, it } from "vitest"
 
 import { createConnectIssues } from "./issues"
@@ -21,6 +27,8 @@ const protoIssue = {
   dependsOn: [4n, 9n],
   authorSessionId: "s1",
   authorSessionName: "main",
+  ownerSessionId: "s2",
+  ownerSessionName: "other",
   createdAtUnixMs: 1_000n,
   updatedAtUnixMs: 2_000n,
   closedAtUnixMs: 0n,
@@ -51,6 +59,8 @@ describe("issues over Connect", () => {
           dependsOn: [4, 9],
           authorSessionId: "s1",
           authorSessionName: "main",
+          ownerSessionId: "s2",
+          ownerSessionName: "other",
           createdAtUnixMs: 1_000,
           updatedAtUnixMs: 2_000,
           closedAtUnixMs: 0,
@@ -103,14 +113,52 @@ describe("issues over Connect", () => {
       listIssueComments: (req) => {
         expect([req.projectId, req.number, req.pageSize, req.pageToken]).toEqual(["p", 12n, 50, "t"])
         return {
-          comments: [{ id: "abcdefgh", issueNumber: 12n, authorSessionId: "a1", authorSessionName: "reviewer", body: "Hi", createdAtUnixMs: 9n }],
+          comments: [
+            { id: "abcdefgh", issueNumber: 12n, kind: IssueComment_Kind.COMMENT, authorSessionId: "a1", authorSessionName: "reviewer", body: "Hi", createdAtUnixMs: 9n },
+          ],
           nextPageToken: "",
         }
       },
     }).listIssueComments({ projectId: "p", number: 12, pageSize: 50, pageToken: "t" })
     expect(res).toEqual({
-      comments: [{ id: "abcdefgh", issueNumber: 12, authorSessionId: "a1", authorSessionName: "reviewer", body: "Hi", createdAtUnixMs: 9 }],
+      comments: [
+        { id: "abcdefgh", issueNumber: 12, kind: "comment", authorSessionId: "a1", authorSessionName: "reviewer", body: "Hi", createdAtUnixMs: 9 },
+      ],
       nextPageToken: "",
     })
+  })
+
+  it("maps owner changes, and reads an unknown kind as a comment", async () => {
+    const entry = { issueNumber: 12n, authorSessionId: "s2", authorSessionName: "other", body: "", createdAtUnixMs: 9n }
+    const res = await issues({
+      listIssueComments: () => ({
+        comments: [
+          {
+            ...entry,
+            id: "aaaaaaaa",
+            kind: IssueComment_Kind.OWNER_CHANGE,
+            ownerChange: { previousOwnerSessionId: "s1", previousOwnerSessionName: "main", newOwnerSessionId: "s2", newOwnerSessionName: "other" },
+          },
+          // A release, and an owner change whose fields are missing.
+          { ...entry, id: "bbbbbbbb", kind: IssueComment_Kind.OWNER_CHANGE, ownerChange: { previousOwnerSessionId: "s2", previousOwnerSessionName: "other" } },
+          { ...entry, id: "cccccccc", kind: IssueComment_Kind.OWNER_CHANGE },
+          { ...entry, id: "dddddddd", kind: 9 as IssueComment_Kind, body: "later" },
+        ],
+      }),
+    }).listIssueComments({ projectId: "p", number: 12 })
+    expect(res.comments.map((c) => [c.id, c.kind, c.ownerChange])).toEqual([
+      ["aaaaaaaa", "owner_change", { previousOwnerSessionId: "s1", previousOwnerSessionName: "main", newOwnerSessionId: "s2", newOwnerSessionName: "other" }],
+      ["bbbbbbbb", "owner_change", { previousOwnerSessionId: "s2", previousOwnerSessionName: "other", newOwnerSessionId: "", newOwnerSessionName: "" }],
+      ["cccccccc", "owner_change", { previousOwnerSessionId: "", previousOwnerSessionName: "", newOwnerSessionId: "", newOwnerSessionName: "" }],
+      ["dddddddd", "comment", undefined],
+    ])
+  })
+
+  it("reads an issue without an owner", async () => {
+    const res = await issues({ getIssue: () => ({ issue: { ...protoIssue, ownerSessionId: "", ownerSessionName: "" } }) }).getIssue({
+      projectId: "p",
+      number: 12,
+    })
+    expect([res.issue.ownerSessionId, res.issue.ownerSessionName]).toEqual(["", ""])
   })
 })
