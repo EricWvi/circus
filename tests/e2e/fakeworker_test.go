@@ -35,13 +35,18 @@ func startScriptedWorker(t *testing.T, h *harness, clk clock.Clock) context.Canc
 
 func startScriptedWorkerAtCapacity(t *testing.T, h *harness, clk clock.Clock, capacity uint32) context.CancelFunc {
 	t.Helper()
+	return startFakeWorker(t, h, fakeworker.Options{MaxSessions: capacity, Clock: clk})
+}
+
+func startFakeWorker(t *testing.T, h *harness, opts fakeworker.Options) context.CancelFunc {
+	t.Helper()
+	opts.Credential = h.worker
+	opts.StreamDelay = 40 * time.Millisecond
+	opts.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- fakeworker.Run(ctx, fakeworker.Options{
-			Credential: h.worker, MaxSessions: capacity, StreamDelay: 40 * time.Millisecond, Clock: clk,
-			Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		})
+		done <- fakeworker.Run(ctx, opts)
 	}()
 	t.Cleanup(func() {
 		cancel()

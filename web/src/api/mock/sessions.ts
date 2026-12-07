@@ -20,6 +20,7 @@ import { nanoid } from "nanoid"
 import { ApiError } from "@/api/errors"
 import { checkSessionTitle } from "@/api/validation"
 import type {
+  AgentInfo,
   ApprovalAnswer,
   Effort,
   QueueReason,
@@ -151,6 +152,12 @@ export interface MockSession extends MockCacheFields {
   unread?: boolean
   /** The last event's seq when it was last marked read; 0 when missing. */
   readSeq?: number
+  /** `Session.name`; generated when the session is created or seeded. */
+  name?: string
+  /** Set only for an agent: its main session. */
+  parentSessionId?: string
+  /** Set only for an agent. */
+  agentInfo?: AgentInfo
 }
 
 /** Event kinds whose recording makes a session unread: a turn's end, and a new approval or question. */
@@ -240,12 +247,12 @@ const INTERRUPTED_TOOL =
 // As the real worker publishes them (Claude Code's stream-json messages).
 // Usage, costs and timings are placeholders.
 
-const envelope = (type: string, uuid: string) => ({ type, uuid, session_id: "mock", parent_tool_use_id: null })
+export const envelope = (type: string, uuid: string) => ({ type, uuid, session_id: "mock", parent_tool_use_id: null })
 /**
  * A user message; `note` names the kind of one the worker wrote for the
  * model (docs/wire.md). Answers to a question are an ordinary user message.
  */
-const userMessage = (uuid: string, content: unknown, note?: "approval_retry" | "user_interrupt" | "question_answer") => ({
+export const userMessage = (uuid: string, content: unknown, note?: "approval_retry" | "user_interrupt" | "question_answer") => ({
   ...envelope("user", uuid),
   message: { role: "user", content },
   ...(note === "question_answer" ? { circus_note: note } : note ? { isSynthetic: true, circus_note: note } : {}),
@@ -317,7 +324,7 @@ function withResponse(payload: object, s: MockSession): object {
 /** The user message that started a turn, named by its first response and first block. */
 const namingInput = (userMessageId?: string) =>
   userMessageId ? { user_message_uuid: userMessageId, user_message_uuids: [userMessageId] } : {}
-const assistantMessage = (messageId: string, block: object, aborted = false, userMessageId?: string) => ({
+export const assistantMessage = (messageId: string, block: object, aborted = false, userMessageId?: string) => ({
   ...envelope("assistant", nanoid()),
   message: {
     id: messageId,
@@ -364,7 +371,7 @@ const messageDelta = (messageId: string, stopReason: "end_turn" | "tool_use" | n
           usage: { output_tokens: 0 },
         },
   )
-const textBlock = (text: string) => ({ type: "text", text })
+export const textBlock = (text: string) => ({ type: "text", text })
 /** A Bash tool use: its command, or its whole input. */
 const toolUse = (id: string, input: string | object) => ({
   type: "tool_use",
@@ -458,7 +465,7 @@ const DEVICE_BASH = "mcp__device__bash"
  * records it: content blocks, which are also its own record; an error is
  * a plain string.
  */
-const mcpResult = (id: string, content: object[] | string, approved = false) =>
+export const mcpResult = (id: string, content: object[] | string, approved = false) =>
   toolResult(nanoid(), id, content, typeof content === "string", typeof content === "string" ? `Error: ${content}` : content, {
     permission_decision: approved
       ? { decision: "accept", reason_type: "hook", source: "hook" }
@@ -534,7 +541,7 @@ const firstRequest = {
  * A turn's result, with the key set of the fake worker's: `aborted` says
  * what the user interrupted, `userMessageId` is the input that started the turn.
  */
-const result = (
+export const result = (
   text: string,
   userMessageId: string | undefined,
   failure?: string,
@@ -637,7 +644,8 @@ export class Recorder {
     // A keepalive is no activity.
     if (kind !== "keepalive") s.lastActivityAtUnixMs = Math.max(s.lastActivityAtUnixMs, event.tsUnixMs)
     // In the same step as the event, as the server sets it in the event's transaction.
-    if (UNREAD_KINDS.has(kind)) s.unread = true
+    // An agent is never unread.
+    if (UNREAD_KINDS.has(kind) && !s.parentSessionId) s.unread = true
     this.emit(event)
   }
 
@@ -646,10 +654,19 @@ export class Recorder {
     this.emit({ seq: 0, tsUnixMs, kind, payloadJson: JSON.stringify(payload), ephemeral: true, truncated: false })
   }
 
-  /** A new input; returns its id. */
-  input(text: string, clientMsgId: string = nanoid()): string {
+  /**
+   * A new input; returns its id. `sender`: an agent's input from its main
+   * session (that session's name), which has no client message id.
+   */
+  input(text: string, clientMsgId: string = nanoid(), sender?: string): string {
     const inputId = nanoid()
-    this.durable("input_accepted", { input_id: inputId, client_msg_id: clientMsgId, priority: "normal", text })
+    this.durable("input_accepted", {
+      input_id: inputId,
+      client_msg_id: sender ? "" : clientMsgId,
+      priority: "normal",
+      text,
+      ...(sender ? { sender } : {}),
+    })
     if (this.session.title === "") this.session.title = titleFromMessage(text) ?? ""
     return inputId
   }
@@ -923,6 +940,22 @@ const bgStoppedNote = (task: MockBgTask) => ({
 })
 
 /** A new background task of `script`, started by the Bash call `toolUseId`. */
+/**
+ * The note a main session gets when one of its agents ended a turn, as the
+ * control plane writes it (worker_link.proto, agent_stopped).
+ */
+export const agentStoppedNote = (name: string, status: string, text: string) => ({
+  ...envelope("user", nanoid()),
+  message: {
+    role: "user",
+    content: [
+      textBlock(`<agent-notification>\n<name>${name}</name>\n<status>${status}</status>\n<result>${text}</result>\n</agent-notification>`),
+    ],
+  },
+  isSynthetic: true,
+  circus_note: "agent_stopped",
+})
+
 const newBgTask = (script: MockBgScript, toolUseId: string): MockBgTask => ({
   taskId: `b${nanoid(8).toLowerCase().replace(/[^a-z0-9]/g, "x")}`,
   toolUseId,
@@ -1308,6 +1341,9 @@ export function summaryOf(s: MockSession, leaseProviderOf: LeaseProviderOf = rec
     archivedAtUnixMs: s.archivedAtUnixMs ?? 0,
     unread: s.unread ?? false,
     readSeq: s.readSeq ?? 0,
+    name: s.name ?? "",
+    parentSessionId: s.parentSessionId ?? "",
+    ...(s.agentInfo ? { agentInfo: { ...s.agentInfo } } : {}),
   }
 }
 
@@ -1382,6 +1418,7 @@ export interface MockSessionRuntime {
     SessionService,
     | "listSessions"
     | "listSessionsPage"
+    | "listAgents"
     | "setSessionsArchived"
     | "setSessionsRead"
     | "createSession"
@@ -1772,6 +1809,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       s.lastTurnOutcome = "completed"
       reportContext(s, true, TURN_TOKENS)
       host.turnEnded?.(s, input.text)
+      agentStopped(s, "completed", text)
     }
     /** The turn ends with the CLI's synthetic error `text`, after a notice that said why. */
     const failWith = (text: string, error: string, stopReason: string) => {
@@ -2146,6 +2184,40 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     turn = schedule(s, steps, input.inputId)
   }
 
+  /**
+   * An agent ended a turn: its main session gets the agent_stopped note,
+   * which starts a turn there with a short reply when it is idle and is
+   * taken into the running one otherwise. Nothing for a main session.
+   */
+  function agentStopped(agent: MockSession, status: "completed" | "error" | "stopped" | "interrupted", text: string) {
+    if (!agent.parentSessionId) return
+    const main = host.sessions().find((x) => x.sessionId === agent.parentSessionId)
+    if (!main || main.state === "read_only" || main.state === "broken") return
+    const note = agentStoppedNote(agent.name ?? "", status, text)
+    const r = recorder(main)
+    if (turns.has(main.sessionId)) {
+      r.durable("user", note)
+      return
+    }
+    const reply =
+      status === "stopped"
+        ? `You stopped ${agent.name ?? "the agent"}. I'll leave it as it is until you tell me how to go on.`
+        : `${agent.name ?? "The agent"} finished its turn. I'll go through what it reported.`
+    schedule(main, [
+      () => {
+        r.turnStarted("notification")
+        r.durable("user", note)
+      },
+      ...streamSteps(main, () => turns.get(main.sessionId), reply),
+      () => {
+        r.durable("result", result(reply, undefined))
+        main.state = "idle"
+        main.lastTurnOutcome = "completed"
+        reportContext(main, true, TURN_TOKENS)
+      },
+    ])
+  }
+
   /** Ends the running turn early: what streamed so far stays, unsaved; a running tool fails. */
   function abortTurn(s: MockSession, outcome: "stopped" | "interrupted") {
     const turn = turns.get(s.sessionId)
@@ -2276,6 +2348,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         return { inputId: payload.input_id, eventSeq: seen.seq }
       }
       if (s.state === "read_only") throw new ApiError("failed_precondition", "The session is read-only.")
+      if (s.parentSessionId) throw new ApiError("failed_precondition", "Only its main session sends messages to an agent.")
       if (s.queue.length >= 32) throw new ApiError("resource_exhausted", "Too many messages wait for delivery.")
       if (model !== undefined || effort !== undefined) host.setModel?.(s, { model, effort })
       // Taken: an archived session comes back to the list with it.
@@ -2297,6 +2370,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
         s.lastTurnOutcome = "stopped"
       } else return
       s.state = "idle"
+      agentStopped(s, "stopped", "")
       startNext(s)
     },
     stopBackgroundTask: async ({ sessionId, taskId }) => {
@@ -2399,6 +2473,9 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       if (checked && !checked.ok) throw new ApiError("invalid_argument", checked.problem, "title")
       if (on !== undefined && s.archivedAtUnixMs !== undefined) {
         throw new ApiError("failed_precondition", "The session is archived.", "keepalive")
+      }
+      if (on !== undefined && s.parentSessionId) {
+        throw new ApiError("failed_precondition", "An agent's keepalive can't be turned on.", "keepalive")
       }
       if (checked?.ok) s.title = checked.value
       if (on !== undefined) keepalive.setSwitch(s, on)

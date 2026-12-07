@@ -29,6 +29,7 @@ export function toProject(project: ProtoProject | undefined, rpc: string): Proje
     })),
     lastUsedLocation: project.lastUsedLocation,
     ledgerEnabled: project.ledgerEnabled,
+    setupScript: project.setupScript,
     createdAtUnixMs: Number(project.createdAtUnixMs),
     updatedAtUnixMs: project.updatedAtUnixMs.toString(),
   }
@@ -69,6 +70,7 @@ export function createConnectProjects(transport: Transport): ProjectService {
           repoUrl: req.repoUrl,
           lastUsedLocation: req.lastUsedLocation,
           ledgerEnabled: req.ledgerEnabled,
+          setupScript: req.setupScript,
           locations: req.locations && { locations: toProtoLocations(req.locations) },
           expectedUpdatedAtUnixMs:
             req.expectedUpdatedAt === undefined ? undefined : toVersion(req.expectedUpdatedAt),

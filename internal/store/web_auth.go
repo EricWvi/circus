@@ -88,6 +88,46 @@ const DefaultAutoArchiveDays uint32 = 14
 
 // UserSettings holds the fields supplied in a settings update.
 type UserSettings struct {
+	DisplayName     *string
 	DeveloperMode   *bool
 	AutoArchiveDays *uint32
+}
+
+const maxDisplayNameRunes = 64
+
+// CheckDisplayName validates a trimmed, user-supplied display name.
+func CheckDisplayName(name string) error {
+	if name == "" || name != strings.TrimSpace(name) || !utf8.ValidString(name) ||
+		utf8.RuneCountInString(name) > maxDisplayNameRunes || strings.ContainsFunc(name, unicode.IsControl) {
+		return invalid("display name must have 1 to 64 Unicode code points and no control characters")
+	}
+	return nil
+}
+
+// DerivedDisplayName normalizes a display name from an external source.
+func DerivedDisplayName(name string) string {
+	name = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, name))
+	count := 0
+	for i := range name {
+		if count == maxDisplayNameRunes {
+			name = strings.TrimSpace(name[:i])
+			break
+		}
+		count++
+	}
+	if name == "" {
+		return "user"
+	}
+	return name
+}
+
+// EmailDisplayName derives the display name from the email's local part.
+func EmailDisplayName(email string) string {
+	local, _, _ := strings.Cut(email, "@")
+	return DerivedDisplayName(local)
 }

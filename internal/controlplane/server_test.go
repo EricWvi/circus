@@ -99,7 +99,12 @@ func openStore(t *testing.T) *sqlite.DB {
 // cfg selects another mode. setup runs before Start.
 func newServer(t *testing.T, cfg controlplane.Config, setup func(*controlplane.Server)) *harness {
 	t.Helper()
-	h := &harness{st: openStore(t), logs: &syncBuffer{}, http: &http.Client{Timeout: 10 * time.Second}}
+	return startServerOnStore(t, openStore(t), cfg, setup)
+}
+
+func startServerOnStore(t *testing.T, st *sqlite.DB, cfg controlplane.Config, setup func(*controlplane.Server)) *harness {
+	t.Helper()
+	h := &harness{st: st, logs: &syncBuffer{}, http: &http.Client{Timeout: 10 * time.Second}}
 	if cfg.TLSCert == "" && !cfg.BehindProxy {
 		cfg.DevInsecure = true
 	}

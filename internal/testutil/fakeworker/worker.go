@@ -118,6 +118,8 @@ type Options struct {
 	// synchronously and must not block.
 	Offer    func(sessionID string)
 	Acquired func(sessionID string, epoch uint64)
+	// AgentOps exposes a held session's agent operations to tests. It must not block.
+	AgentOps func(sessionID string, lease *pb.SessionReply_Lease, request AgentRequester, release func(context.Context) error)
 	// TranscriptLoaded observes each entry read during resume. It must not block.
 	TranscriptLoaded func(sessionID string, entry *pb.TranscriptEntry)
 	// ClaudeCode is the state of Claude Code the worker reports at start:

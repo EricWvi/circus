@@ -8,8 +8,13 @@ the pages run the same code as against a server. This page is the
 reference of its demo data, its URL parameters and the words in messages,
 names and URLs that make it play specific behavior.
 
-The demo accounts are `eric@example.com` (super user) and
-`dev@example.com`, both with password `circus`. Projects, devices and
+The demo accounts are `eric@example.com` (super user, display name
+"Eric") and `dev@example.com` ("Dev"), both with password `circus`.
+Setup asks for the super user's name (setting up through the mock's OIDC
+provider names it "Ada Admin", as a provider's `name` claim would), and
+the account settings change it, with the server's rules (trimmed, 1 to 64
+characters, no control characters). An account saved before display names
+existed is called by the part of its email before "@". Projects, devices and
 accounts persist in `localStorage`; sessions, workers, providers, ledgers
 and the Library live in the tab's memory.
 
@@ -36,6 +41,7 @@ the next page load.
 | `?mock=unread` | An unread session whose unread part is taller than a screen ([Sessions](#sessions)) |
 | `?mock=cache` | Sessions with the prompt cache and keepalive in each state ([Sessions](#sessions)) |
 | `?mock=remote` | A remote-mode session, whose file and shell tools ran on the device ([Remote mode](#remote-mode)) |
+| `?mock=team` | A main session with agents in every state, and the notes and agent tool calls between them ([Agents](#agents)) |
 | `?mock=stress` | Ledger decisions at the size limits ([Ledgers](#ledgers)) |
 | `?mock=storagehigh`, `?mock=storagefull` | The demo owner's storage past 80 % or past the quota ([Library](#library)) |
 | `?mockClockSkew=<seconds>` | Puts the mock server's clock that far ahead of this browser's (negative: behind), read once at load; the mock's timestamps and the server time every call reports (the real server's `Circus-Server-Time` header) come from it, so relative times, countdowns and approval expiry can be checked against a browser clock that is off. Combines with `?mock=`. Times saved by an earlier load keep the clock they were made with. |
@@ -336,6 +342,52 @@ questions. In a project whose Ledger is on, a message that mentions
 Ledger snapshot, and one that mentions "discard" discards the session's
 open Ledger changes as an integrator would (`src/api/mock/backend.ts`,
 `session-ledger.ts`).
+
+Every session has a name (`Session.name`), unique in its project:
+seeded sessions get one drawn from their id, so it is the same from load
+to load, and new sessions a random `<adjective>-<noun>`
+(`src/api/mock/names.ts`). The session header shows it.
+
+`circus` comes with an agent setup script (project settings), which the
+mock keeps (at most 16 KiB, no NUL; saved with the form and its version
+guard, like the name) but never runs.
+
+## Agents
+
+`?mock=team` adds `Review the worker protocol before v0.3` to circus, on
+devbox, for that page load (`src/api/mock/agent-team.ts`): a main session
+named `brave-otter` that ran agents through its circus MCP tools. Its
+conversation has a `mcp__circus__usage` call, an `agent_create` call per
+agent (and one for `lint-fixer`, whose setup script failed, so it has no
+page), `agent_send`, `agent_shutdown`, `agent_list` and `agent_read`
+calls, and the `agent_stopped` notes its agents' turns sent back, each
+starting a turn with a short reply: completed, an error and a setup
+failure. Its agents, listed behind the header's agent count (which counts
+those not shut down):
+
+| Agent | State | Provider |
+| --- | --- | --- |
+| `opus-12-review` | running its second turn (its first failed on an overloaded API; its main session sent it on) | Claude Max |
+| `docs-sweep` | idle after two turns, the second one a follow-up its main session sent | Anthropic |
+| `e2e-flaky` | queued with `provider_unavailable`: no worker uses "Legacy key" | Legacy key |
+| `bench-libvips` | queued with no reason while its worktree and setup script are prepared (its page says so); its first message waits | Anthropic |
+| `spike-quic` | shut down after one turn (read-only, reason `shutdown`) | Claude Max |
+
+Their messages come from `brave-otter` (`KIND_INPUT_ACCEPTED` with
+`sender` and no client message id). The mock refuses what the server
+refuses for an agent: a message from the user (`failed_precondition`),
+archiving it (`invalid_argument`) and its keepalive
+(`failed_precondition`); `ListSessions` lists agents only with
+`parent_session_id` (of a main session, `not_found` otherwise), each with
+its config, unlike the other listings, and
+deleting the main session deletes its agents (its delete dialog counts
+them, and says a running agent is interrupted). Stopping an agent's turn
+(its page's Stop) sends its main session an `agent_stopped` note with the
+status `stopped`, which starts a turn there with a short reply, as an
+agent's completed turn would. An agent waits while preparing, and while
+no online worker uses its provider (or the provider's secrets can't be
+read) with `provider_unavailable`; otherwise it runs with its own
+provider.
 
 ## Remote mode
 

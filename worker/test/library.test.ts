@@ -8,7 +8,7 @@ import { LibraryDeviceError_Code as DeviceCode } from "@circus/proto/circus/v1/d
 import { ApprovalKind, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
   LibraryReplySchema, LibraryReply_Rejected_Code as Code, ReportTurn_Phase, SessionReply_Inputs_Input_Kind as InputKind,
-  SessionState_GrantSchema, WorkerEvent_Nudge_Reason as Reason,
+  SessionReply_IdentitySchema, SessionState_GrantSchema, WorkerEvent_Nudge_Reason as Reason,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -441,7 +441,10 @@ for (const mode of uploadModes) test(`Library upload requests approval in ${mode
   const results: HookJSONOutput[] = [];
   const { link, requests } = fakeLibrary((op) => op.case === "prepareDevice" ? ok : scanned(), "sess-1");
   const h = new Harness([recordedTurn(uploadHook("toolu_upload", (result) => results.push(result)))], {
-    lease: (lease) => { lease.config!.permissionMode = mode; },
+    lease: (lease) => {
+      lease.config!.permissionMode = mode;
+      lease.identity = create(SessionReply_IdentitySchema, { sessionName: "main-session", userName: "Alex" });
+    },
     deps: { libraryLink: link },
   });
   closeRunner(t, h);

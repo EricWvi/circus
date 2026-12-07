@@ -28,6 +28,11 @@ export interface User {
    * control plane's daily job; 0 turns it off. One of `AUTO_ARCHIVE_DAYS`.
    */
   autoArchiveDays: number
+  /**
+   * The name sessions call the user by: trimmed, 1 to 64 characters, no
+   * control characters (`checkDisplayName`); not unique.
+   */
+  displayName: string
 }
 
 /** The values `User.autoArchiveDays` takes: 0 (off), 7, 14, 30 or 90; 14 by default. */
@@ -38,6 +43,8 @@ export interface SettingsChange {
   developerMode?: boolean
   /** One of `AUTO_ARCHIVE_DAYS`, else `invalid_argument`. */
   autoArchiveDays?: number
+  /** `User.displayName`, same rules, else `invalid_argument` with field "display_name". */
+  displayName?: string
 }
 
 /** How users can sign in on this server. */
@@ -56,7 +63,7 @@ export type AuthState =
 export interface AuthService {
   whoAmI(): Promise<AuthState>
   /** Creates the super user with the setup token and signs them in. */
-  setup(req: { token: string; email: string; password: string }): Promise<User>
+  setup(req: { token: string; email: string; password: string; displayName: string }): Promise<User>
   login(req: { email: string; password: string }): Promise<User>
   logout(): Promise<void>
   /**
@@ -204,6 +211,11 @@ export interface Project {
    * `failed_precondition`; sessions created while it was on keep theirs.
    */
   ledgerEnabled: boolean
+  /**
+   * The agent setup script, empty for none: at most `MAX_SETUP_SCRIPT_BYTES`
+   * of UTF-8 without NUL. It runs in each new agent's worktree.
+   */
+  setupScript: string
   createdAtUnixMs: number
   updatedAtUnixMs: ProjectVersion
 }
@@ -219,8 +231,8 @@ export interface ProjectService {
   getProject(req: { projectId: string }): Promise<Project>
   /**
    * Changes the fields that are set. With `expectedUpdatedAt`, a change of
-   * the name, the locations or the repository URL applies only if the
-   * project is still at that version, and fails with `aborted` otherwise.
+   * the name, the locations, the repository URL or the setup script applies
+   * only if the project is still at that version, and fails with `aborted` otherwise.
    * Setting only `lastUsedLocation` or `ledgerEnabled` is never refused
    * that way, and neither moves the version.
    */
@@ -234,6 +246,8 @@ export interface ProjectService {
     lastUsedLocation?: number
     /** Turns the project's Ledger on or off. */
     ledgerEnabled?: boolean
+    /** "" clears it; guarded and versioned like the name. */
+    setupScript?: string
     expectedUpdatedAt?: ProjectVersion
   }): Promise<Project>
   /**
@@ -693,6 +707,37 @@ export interface SessionSummary {
    * first message after it.
    */
   readSeq: number
+  /**
+   * The session's name (`brave-otter`), unique in its project and never
+   * changed; the title is what the user renames.
+   */
+  name: string
+  /** Set only for an agent: the main session that created it. */
+  parentSessionId: string
+  /** Set only for an agent. */
+  agentInfo?: AgentInfo
+}
+
+/**
+ * What an agent session has beyond a session. An agent is created by its
+ * main session's tools; the user can watch it and stop its turn, never
+ * send it messages.
+ */
+export interface AgentInfo {
+  /** The provider its main session chose; it runs with no other. */
+  providerId: string
+  /** Its working directory on the session's device; empty while preparing. */
+  path: string
+  /** `agent/<name>`; empty with `sharedDirectory`. */
+  branch: string
+  /** The commit its worktree started from; empty with `sharedDirectory`. */
+  baseCommit: string
+  /** It works in its main session's directory, not in a worktree of its own. */
+  sharedDirectory: boolean
+  /** Its worktree and setup script are still being prepared; no turn runs. */
+  preparing: boolean
+  /** When its main session shut it down (it is read-only from then on); 0 while it isn't. */
+  shutdownAtUnixMs: number
 }
 
 /** One page of a session list. */
@@ -705,7 +750,7 @@ export interface SessionPage {
 /** Which sessions a list holds; see `SessionService.listSessions`. */
 export interface ListSessionsRequest {
   projectId?: string
-  /** Only archived sessions; otherwise only the ones that are not archived. */
+  /** Only archived sessions; otherwise only the ones that are not archived. Agents are never listed. */
   archived?: boolean
 }
 
@@ -735,6 +780,8 @@ export type QueueReason =
   | "workers_full"
   /** Its transcript is being restored from cold storage before it can run. */
   | "restoring"
+  /** An agent: no online worker uses its provider, or the provider can't run its model now. */
+  | "provider_unavailable"
 
 /** A session with where it runs, as GetSession returns it. */
 export interface SessionDetails extends SessionSummary {
@@ -931,6 +978,12 @@ export interface SessionService {
    * page token is valid only for the `archived` value it was issued with.
    */
   listSessionsPage(req: ListSessionsRequest & { pageSize?: number; pageToken?: string }): Promise<SessionPage>
+  /**
+   * The agents of a main session of the user, shut down ones included, in
+   * the same order as `listSessions`, each with its config (unlike the
+   * other listings); `not_found` for anything else.
+   */
+  listAgents(req: { parentSessionId: string }): Promise<SessionDetails[]>
   /**
    * Archives (or unarchives) 1 to 1000 distinct sessions in one go. If any
    * is not the user's or is being deleted, nothing changes and the call

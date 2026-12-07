@@ -25,9 +25,9 @@ import (
 )
 
 type fakeProfile struct {
-	subject, email string
-	verified       bool
-	fault          string
+	subject, email, name, username string
+	verified                       bool
+	fault                          string
 }
 type fakeCode struct {
 	nonce, challenge, redirect string
@@ -159,7 +159,7 @@ func newFakeOIDC(t *testing.T) *fakeOIDC {
 			subject = "wrong-subject"
 		}
 		// Deliberately absent from the ID token: Authelia serves email here.
-		writeFakeJSON(w, map[string]any{"sub": subject, "email": profile.email, "email_verified": profile.verified})
+		writeFakeJSON(w, map[string]any{"sub": subject, "email": profile.email, "email_verified": profile.verified, "name": profile.name, "preferred_username": profile.username})
 	})
 	return p
 }
@@ -425,4 +425,38 @@ func (p *fakeOIDC) blockToken() (<-chan struct{}, func()) {
 	release := p.tokenRelease
 	var once sync.Once
 	return p.tokenStarted, func() { once.Do(func() { close(release) }) }
+}
+
+func TestOIDCDisplayName(t *testing.T) {
+	p := newFakeOIDC(t)
+	h := newWebHarness(t, p.config())
+	h.setup(t)
+	for _, tc := range []struct{ subject, name, username, want string }{
+		{"claim-name", "  Éric\x00 " + strings.Repeat("é", 70) + " ", "ignored", "Éric " + strings.Repeat("é", 59)},
+		{"username", " \t ", "  preferred  ", "preferred"},
+		{"email", "", "", "email"},
+		{"fallback", "\x01", "", "user"},
+	} {
+		t.Run(tc.subject, func(t *testing.T) {
+			profile := fakeProfile{subject: tc.subject, email: tc.subject + "@example.com", verified: true, name: tc.name, username: tc.username}
+			p.set(profile)
+			browser := h.browser(t)
+			rpc := circusv1connect.NewAuthServiceClient(browser, h.server.URL)
+			if next := h.oidcSignIn(t, browser, ""); next != "/" {
+				t.Fatal(next)
+			}
+			first := who(t, rpc).GetUser()
+			if first.GetDisplayName() != tc.want {
+				t.Fatalf("display_name = %q, want %q", first.GetDisplayName(), tc.want)
+			}
+			profile.name, profile.username = "New Name", "new-user"
+			p.set(profile)
+			if next := h.oidcSignIn(t, browser, ""); next != "/" {
+				t.Fatal(next)
+			}
+			if next := who(t, rpc).GetUser(); next.GetDisplayName() != tc.want || next.GetUserId() != first.GetUserId() {
+				t.Fatalf("existing OIDC user changed: %v", next)
+			}
+		})
+	}
 }

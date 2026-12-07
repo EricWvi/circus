@@ -41,7 +41,7 @@ func TestSessionServiceMounted(t *testing.T) {
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar}
 	t.Cleanup(client.CloseIdleConnections)
-	setup, err := circusv1connect.NewAuthServiceClient(client, h.base).Setup(ctx, connect.NewRequest(&circusv1.SetupRequest{Token: token, Email: "admin@example.com", Password: "password-123"}))
+	setup, err := circusv1connect.NewAuthServiceClient(client, h.base).Setup(ctx, connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: token, Email: "admin@example.com", Password: "password-123"}))
 	if err != nil {
 		t.Fatal(err)
 	}

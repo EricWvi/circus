@@ -3,6 +3,9 @@ import { useTranslation } from "react-i18next"
 import type { BundledLanguage } from "shiki"
 
 import { CodeBlock } from "@/components/ai-elements/code-block"
+import { MessageResponse } from "@/components/ai-elements/message"
+import { useModelProviders } from "@/api/hooks"
+import { useModelNames } from "@/hooks/use-models"
 import {
   Tool,
   ToolContent,
@@ -13,13 +16,15 @@ import {
 import { taskOf, type BgTask } from "@/lib/session-events/bgtasks"
 import { workingDirectoryChange } from "@/lib/session-events/tool-result"
 import { NO_RESULT_TOOL_ERROR } from "@/lib/settle"
+import { agentToolOf } from "@/lib/agent-sessions"
 import type { ToolCallEvent, ToolImage } from "@/lib/types"
 
 import { BgTaskBadge, StopTaskButton } from "./bgtask"
 import { useBgTasks } from "./bgtask-context"
 import { NoteDisclosure } from "./note-disclosure"
 import { TOOL_CALL_ATTRIBUTE, toolCallTrigger } from "./tool-anchors"
-import { toolCallSummary } from "./tool-labels"
+import { AgentName } from "./agent-note"
+import { agentToolLabel, agentToolTarget, toolCallSummary } from "./tool-labels"
 import { toolCallPartState } from "./tool-state"
 
 const languageByExtension: Record<string, BundledLanguage> = {
@@ -239,6 +244,7 @@ function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask;
         </>
       )
     default:
+      if (agentToolOf(tool) !== null) return <AgentToolBody event={event} preview={preview} />
       return (
         <>
           <ToolInput input={input} />
@@ -247,6 +253,54 @@ function Body({ event, task, onPreview }: { event: ToolCallEvent; task?: BgTask;
         </>
       )
   }
+}
+
+/**
+ * A call of the main session's agent tools: the agent it names (linked to
+ * its page), the prompt or message it sent as Markdown, the provider and
+ * model it chose, then the result Claude got.
+ */
+function AgentToolBody({
+  event,
+  preview,
+}: {
+  event: ToolCallEvent
+  preview: (part: string, title: string) => { id: string; title: string; onOpen?: () => void; focusFallback: () => HTMLElement | null }
+}) {
+  const { t } = useTranslation()
+  const providers = useModelProviders().data
+  const nameOf = useModelNames()
+  const { input, output, error } = event
+  const name = agentToolTarget(event)
+  const create = agentToolOf(event.tool) === "agent_create"
+  // The input's field names aren't settled: either of each.
+  const text = (create ? [input.prompt, input.message, input.text] : [input.text, input.message])
+    .map((v) => str(v).trim())
+    .find(Boolean) ?? ""
+  // A provider by its id (shown by its name, as the agent list does), or by its name.
+  const providerId = str(input.provider_id)
+  const provider = providerId ? (providers?.find((p) => p.providerId === providerId)?.name ?? providerId) : str(input.provider)
+  const model = str(input.model)
+  const choice = [provider, model && nameOf(model).name, str(input.effort)].filter(Boolean).join(" · ")
+  return (
+    <>
+      {name && (
+        <p className="flex min-w-0 items-center gap-2 text-sm">
+          <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{t("session.tool.agent.agent")}</span>
+          <AgentName name={name} className="min-w-0 truncate" />
+          {choice && <span className="min-w-0 truncate text-xs text-muted-foreground">{choice}</span>}
+        </p>
+      )}
+      {text && (
+        <Section label={t(create ? "session.tool.agent.prompt" : "session.tool.agent.message")}>
+          <div className="max-h-80 overflow-y-auto border-l-2 pl-3 text-sm break-words">
+            <MessageResponse>{text}</MessageResponse>
+          </div>
+        </Section>
+      )}
+      <ToolOutput output={output} errorText={error} preview={preview("output", t("session.tool.result"))} />
+    </>
+  )
 }
 
 const interruptionKeys = {
@@ -281,6 +335,7 @@ export function ToolCall({
   const { t } = useTranslation()
   const bgtasks = useBgTasks()
   const target = toolCallSummary(event)
+  const agentLabel = agentToolLabel(event, t)
   const decision = event.approval?.decision
   const interruption = event.status === "interrupted" ? (event.interruption ?? "cut_off") : undefined
   // A Bash call that started a background task shows the task.
@@ -299,7 +354,7 @@ export function ToolCall({
         type="dynamic-tool"
         toolName={event.tool}
         state={toolCallPartState(event)}
-        title={target ? `${event.tool}  ${target}` : event.tool}
+        title={agentLabel ?? (target ? `${event.tool}  ${target}` : event.tool)}
         className="whitespace-pre"
         badge={task && <BgTaskBadge task={task} />}
       />

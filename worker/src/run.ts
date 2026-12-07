@@ -76,7 +76,8 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
   const pool = new SessionPool({
     link, maxSessions: config.maxSessions, log, processes,
     runner: {
-      query, libraryLink: link, remote: { link, root: dir, tools: remotePresetTools(query, processes, dir) }, idleMs: config.idleMs, agentExecutable: (kind) => agents.executable(kind),
+      query, libraryLink: link, agentLink: link, remote: { link, root: dir, tools: remotePresetTools(query, processes, dir) },
+      idleMs: config.idleMs, agentExecutable: (kind) => agents.executable(kind),
       keepalives: new Keepalives(dir, query, (attemptDir, options, resume) => {
         if (!guard) throw new Error("keepalive requires circus internal exec-guard");
         return spawnKeepalive(attemptDir, options, resume, guard, log);

@@ -1,7 +1,7 @@
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { BinaryWriter, WireType } from "@bufbuild/protobuf/wire";
 import { FragmentSchema, type Fragment } from "@circus/proto/circus/v1/link_pb";
-import { SessionReplySchema, WorkerDownlinkSchema, WorkerUplinkSchema } from "@circus/proto/circus/v1/worker_link_pb";
+import { AgentRequestSchema, SessionReplySchema, WorkerDownlinkSchema, WorkerUplinkSchema } from "@circus/proto/circus/v1/worker_link_pb";
 import { describe, expect, it, vi } from "vitest";
 import {
   decodeEnvelope, encodeUplink, measureUplink, METADATA_BYTES, ProtocolError, TRANSCRIPT_BATCH_BYTES,
@@ -104,6 +104,64 @@ function append(entries: { uuid?: string; json: string }[]) {
 }
 
 describe("protobuf limits", () => {
+  it("limits each provider's models and usage windows separately", () => {
+    const provider = (count: number) => ({
+      models: Array.from({ length: count }, (_, i) => `model-${i}`),
+      usage: { windows: Array.from({ length: count }, (_, i) => ({ name: `window_${i}` })) },
+    });
+    const reply = (providers: ReturnType<typeof provider>[]) => create(WorkerDownlinkSchema, {
+      requestId: 4n, payload: { case: "agentReply", value: { result: { case: "providers", value: { providers } } } },
+    });
+    const decode = (message: ReturnType<typeof reply>) =>
+      decodeEnvelope(WorkerDownlinkSchema, toBinary(WorkerDownlinkSchema, message), METADATA_BYTES);
+    const valid = reply(Array.from({ length: 5 }, () => provider(4)));
+    expect(decode(valid)).toEqual(valid);
+    const oversized = provider(17);
+    expect(() => decode(reply([{ ...oversized, usage: { windows: [] } }]))).toThrow("repeated field limit: AgentReply.Providers.Entry.models");
+    expect(() => decode(reply([{ ...oversized, models: [] }]))).toThrow("repeated field limit: ProviderUsage.windows");
+  });
+
+  it("reassembles a 1000-entry agent list within negotiated limits", () => {
+    const agents = Array.from({ length: 1000 }, (_, i) => ({
+      name: `agent-${i}`, agent: { path: `/project/${"x".repeat(1024)}/agent-${i}` },
+    }));
+    const message = create(WorkerDownlinkSchema, {
+      requestId: 5n, payload: { case: "agentReply", value: { result: { case: "agents", value: { agents } } } },
+    });
+    const bytes = toBinary(WorkerDownlinkSchema, message);
+    const fragmentBytes = 128 << 10;
+    const negotiated = { ...limits, fragmentBytes, messageBytes: 2 << 20, inFlightBytes: 2 << 20 };
+    const receiver = new Receiver(negotiated);
+    for (let offset = 0, index = 0; offset < bytes.length; offset += fragmentBytes, index++) {
+      const data = bytes.subarray(offset, offset + fragmentBytes);
+      const last = offset + data.length === bytes.length;
+      const decoded = receiver.receive(frame({ index, data, last, totalSize: index === 0 ? BigInt(bytes.length) : 0n }), () => {});
+      if (last) expect(decoded).toEqual(message);
+      else expect(decoded).toBeUndefined();
+    }
+    expect(receiver.partial).toBe(false);
+    expect(() => new Receiver({ ...negotiated, messageBytes: bytes.length - 1 }).receive(
+      frame({ totalSize: BigInt(bytes.length), data: bytes.subarray(0, fragmentBytes) }), () => {},
+    )).toThrow("invalid first fragment");
+  });
+
+  it("sizes long agent prompts and messages as data and enforces their own UTF-8 byte caps", () => {
+    const request = (op: MessageInitShape<typeof AgentRequestSchema>["op"]) =>
+      create(WorkerUplinkSchema, { requestId: 6n, payload: { case: "agent", value: { sessionId: "s", epoch: 1n, op } } });
+    const prompt = "é".repeat(125 << 10);
+    const long = request({ case: "create", value: { name: "helper", prompt, providerId: "p", model: "m" } });
+    const max = 512 << 10;
+    const decoded = decodeEnvelope(WorkerUplinkSchema, encodeUplink(long, max, METADATA_BYTES), max, METADATA_BYTES);
+    expect(decoded).toEqual(long);
+    expect(() => measureUplink(long, 248 << 10, METADATA_BYTES)).toThrow("envelope size limit");
+    const excess = "é".repeat(128 << 10) + "x";
+    if (long.payload.case !== "agent" || long.payload.value.op.case !== "create") throw new Error("missing Create");
+    long.payload.value.op.value.prompt = excess;
+    expect(() => measureUplink(long, max)).toThrow("string size limit: AgentRequest.Create.prompt");
+    const send = request({ case: "send", value: { name: "helper", text: excess } });
+    expect(() => measureUplink(send, max)).toThrow("string size limit: AgentRequest.Send.text");
+  });
+
   it("rejects an encoder result that disagrees with the measured size", () => {
     const message = append([{ json: "{}" }]);
     const finish = BinaryWriter.prototype.finish;

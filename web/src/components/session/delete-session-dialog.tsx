@@ -25,15 +25,21 @@ export interface DeleteSessionTarget {
   sessionId: string
   /** The session's snapshot, for warning up front that deleting discards its changes. */
   ledger: SessionLedgerStatus | undefined
-  /** It runs (a turn or a background task): deleting interrupts it first. */
+  /** It runs (a turn, a background task, or one of its agents): deleting interrupts it first. */
   running: boolean
+  /**
+   * How many agents it has, which are deleted with it; undefined where the
+   * page doesn't know (the dialog then says it of agents it may have).
+   */
+  agents?: number
   /** The page's delete (`useSessionDelete`). */
   remove: SessionDelete
 }
 
 /**
  * Confirms deleting a session, in any state, then deletes it (and the page
- * goes to its project). A running one is said to be interrupted first. A session
+ * goes to its project). A running one is said to be interrupted first, and
+ * a main session's agents to be deleted with it. A session
  * with Ledger changes that aren't merged (as far as the page knows, or as
  * the server answers) asks again, saying they will be discarded;
  * confirming that deletes with the changes discarded.
@@ -49,7 +55,7 @@ export function DeleteSessionDialog({
   target: DeleteSessionTarget
   onCloseAutoFocus?: (event: Event) => void
 }) {
-  const { sessionId, ledger, running, remove: deleteSession } = target
+  const { sessionId, ledger, running, agents, remove: deleteSession } = target
   const { t } = useTranslation()
   // The server refused for unmerged changes: they are discarded once confirmed.
   const [refused, setRefused] = useState(false)
@@ -87,7 +93,16 @@ export function DeleteSessionDialog({
       pending={pending}
       ledgerWarning={discard}
       title={t(`session.delete.${discard ? "ledgerTitle" : running ? "runningTitle" : "title"}`)}
-      body={t(`session.delete.${discard ? (running ? "ledgerRunningBody" : "ledgerBody") : running ? "runningBody" : "body"}`)}
+      body={
+        <>
+          {t(`session.delete.${discard ? (running ? "ledgerRunningBody" : "ledgerBody") : running ? "runningBody" : "body"}`)}
+          {agents !== 0 && (
+            <span className="mt-2 block" data-delete-agents={agents ?? "unknown"}>
+              {agents === undefined ? t("session.delete.agentsUnknown") : t("session.delete.agents", { count: agents })}
+            </span>
+          )}
+        </>
+      }
       error={deleteSession.error}
       confirmLabel={discard ? t("session.delete.discardAndDelete") : t("session.delete.confirm")}
       onConfirm={confirm}

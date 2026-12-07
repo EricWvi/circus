@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,36 +62,40 @@ func (c *capture) bytes() ([]byte, bool) {
 	return bytes.Clone(c.buf), c.dropped
 }
 
-// process is one git run without a shell, in its own session and process
-// group, with stdin on the null device. Its group is killed and reaped once
-// the leader exits, so nothing it started outlives it.
+// process runs a command in its own session and process group with stdin
+// on the null device. Its group is killed and reaped once the leader exits.
 type process struct {
-	cmd            *exec.Cmd
-	pgid           int
-	stdout, stderr *capture
-	done           chan struct{}
-	err            error
-	termOnce       sync.Once
+	cmd      *exec.Cmd
+	pgid     int
+	stderr   *capture
+	done     chan struct{}
+	err      error
+	termOnce sync.Once
 }
 
-func startGit(executable string, env []string, dir string, captureStdout bool, args ...string) (*process, error) {
+func startGit(executable string, env []string, dir string, stdout io.Writer, args ...string) (*process, error) {
 	cmd := exec.Command(executable, args...)
 	cmd.Env, cmd.Dir = env, dir
-	p := &process{cmd: cmd, stderr: &capture{tail: true}, done: make(chan struct{})}
-	if captureStdout {
-		p.stdout = &capture{}
-		cmd.Stdout = p.stdout
+	stderr := &capture{tail: true}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	p, err := startProcess(cmd)
+	if err != nil {
+		return nil, startError(err, executable)
 	}
-	cmd.Stderr = p.stderr
+	p.stderr = stderr
+	return p, nil
+}
+
+func startProcess(cmd *exec.Cmd) (*process, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	// Pdeathsig on Linux: assumes the starting OS thread outlives git
+	// Pdeathsig on Linux: assumes the starting OS thread outlives the child
 	// (no LockOSThread in the daemon); see setDeathSignal.
 	setDeathSignal(cmd.SysProcAttr)
 	cmd.WaitDelay = pipeGrace
 	if err := cmd.Start(); err != nil {
-		return nil, startError(err, executable)
+		return nil, err
 	}
-	p.pgid = cmd.Process.Pid
+	p := &process{cmd: cmd, pgid: cmd.Process.Pid, done: make(chan struct{})}
 	go p.wait()
 	return p, nil
 }
@@ -157,31 +162,38 @@ func (p *process) exitCode() int {
 
 // gitResult is the outcome of a short git command.
 type gitResult struct {
-	stdout []byte
-	stderr []byte
-	code   int
+	stdout        []byte
+	stderr        []byte
+	code          int
+	stderrDropped bool
 }
 
 // runGit runs a short git command bounded by ctx. err is ctx.Err(),
 // errGitUnavailable or a start failure; a non-zero exit is not an error.
 func runGit(ctx context.Context, executable string, env []string, dir string, args ...string) (gitResult, error) {
+	var stdout capture
+	result, err := runGitOutput(ctx, executable, env, dir, &stdout, args...)
+	result.stdout, _ = stdout.bytes()
+	return result, err
+}
+
+func runGitOutput(ctx context.Context, executable string, env []string, dir string, stdout io.Writer, args ...string) (gitResult, error) {
 	if err := ctx.Err(); err != nil {
-		return gitResult{}, err
+		return gitResult{code: -1}, err
 	}
-	p, err := startGit(executable, env, dir, true, args...)
+	p, err := startGit(executable, env, dir, stdout, args...)
 	if err != nil {
-		return gitResult{}, err
+		return gitResult{code: -1}, err
 	}
 	select {
 	case <-p.done:
 	case <-ctx.Done():
 		p.terminate()
 		<-p.done
-		return gitResult{}, ctx.Err()
+		err = ctx.Err()
 	}
-	stdout, _ := p.stdout.bytes()
-	stderr, _ := p.stderr.bytes()
-	return gitResult{stdout: stdout, stderr: stderr, code: p.exitCode()}, nil
+	stderr, dropped := p.stderr.bytes()
+	return gitResult{stderr: stderr, stderrDropped: dropped, code: p.exitCode()}, err
 }
 
 // findGit returns override when it names a path, or the first executable

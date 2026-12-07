@@ -3,6 +3,7 @@
 
 import type { TFunction } from "i18next"
 
+import { agentToolOf } from "@/lib/agent-sessions"
 import type { ToolGroupItem } from "@/lib/session-events/tool-groups"
 import type { ToolCallEvent } from "@/lib/types"
 
@@ -18,6 +19,8 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "")
 export function singleCallLabel(item: ToolGroupItem, t: TFunction): { text: string; full: string } | null {
   if (item.kind !== "tool_call") return null
   const { tool, input } = item
+  const agent = agentToolLabel(item, t)
+  if (agent) return { text: agent, full: agent }
   if (tool === "Bash") {
     const text = str(input.description).trim() || str(input.command).trim().split("\n")[0]!.trim()
     if (text) return { text, full: str(input.description).trim() || str(input.command) }
@@ -69,5 +72,59 @@ export function toolCallSummary(event: ToolCallEvent): string {
       return str(input.skill)
     default:
       return ""
+  }
+}
+
+/** The agent a call of an agent tool names (`name` in its input); empty for one that names none. */
+export const agentToolTarget = (event: Pick<ToolCallEvent, "input">): string => str(event.input.name).trim()
+
+/** Which form of an agent tool's label a call takes: under way, done, or failed. */
+function agentLabelForm(status: ToolCallEvent["status"]): "running" | "done" | "failed" {
+  switch (status) {
+    case "completed":
+      return "done"
+    case "running":
+    case "awaiting_approval":
+      return "running"
+    default:
+      return "failed"
+  }
+}
+
+/**
+ * What a call of the main session's agent tools does, in words: "Creating
+ * agent opus-12-review" while it runs (a creation waits for the agent's
+ * worktree), "Created agent opus-12-review" once done, "Couldn't create
+ * agent opus-12-review" when it failed (a name taken, say); null for any
+ * other tool, and for an agent tool without the agent it needs (its card
+ * then names the tool).
+ */
+export function agentToolLabel(event: Pick<ToolCallEvent, "tool" | "input" | "status">, t: TFunction): string | null {
+  const tool = agentToolOf(event.tool)
+  if (tool === null) return null
+  const form = agentLabelForm(event.status)
+  const name = agentToolTarget(event)
+  switch (tool) {
+    case "agent_list":
+      return t(`session.tool.agent.list.${form}`)
+    case "usage":
+      return t(`session.tool.agent.usage.${form}`)
+  }
+  if (!name) return null
+  switch (tool) {
+    case "agent_create":
+      return t(`session.tool.agent.create.${form}`, { name })
+    case "agent_send":
+      return t(`session.tool.agent.${event.input.interrupt === true ? "sendInterrupt" : "send"}.${form}`, { name })
+    case "agent_stop":
+      return t(`session.tool.agent.stop.${form}`, { name })
+    case "agent_shutdown":
+      return t(`session.tool.agent.shutdown.${form}`, { name })
+    case "agent_read": {
+      const turn = typeof event.input.turn === "number" ? event.input.turn : 0
+      return turn > 0
+        ? t(`session.tool.agent.read.${form}`, { name, turn })
+        : t(`session.tool.agent.readLast.${form}`, { name })
+    }
   }
 }

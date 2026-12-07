@@ -24,6 +24,8 @@ import {
   type SeedSession,
 } from "@/mock/data"
 
+import { seedAgentTeam } from "./agent-team"
+import { sessionName } from "./names"
 import { seedSession, type MockSession } from "./sessions"
 
 /** The setup token of a fresh mock server, as printed in its "terminal". */
@@ -53,6 +55,8 @@ export interface MockUser {
   developerMode?: boolean
   /** `DEFAULT_AUTO_ARCHIVE_DAYS` when missing. The mock archives nothing by it. */
   autoArchiveDays?: number
+  /** The part of the email before "@" when missing (a state saved before the field existed). */
+  displayName?: string
 }
 
 /** Every user's auto-archive setting until they change it. */
@@ -77,7 +81,9 @@ export interface MockProject {
   /** The project keeps a Ledger: on for the demo projects, off for new ones. */
   ledgerEnabled: boolean
   createdAtUnixMs: number
-  /** Moves forward whenever the name, the locations or the repository URL change. */
+  /** The agent setup script; none when missing. */
+  setupScript?: string
+  /** Moves forward whenever the name, the locations, the repository URL or the setup script change. */
   updatedAtUnixMs: number
 }
 
@@ -206,6 +212,7 @@ export function seedState(now: number = Date.now()): MockState {
       lastUsedLocation: Math.max(0, lastUsed),
       ledgerEnabled: true,
       repoUrl: "",
+      ...(p.id === "circus" ? { setupScript: CIRCUS_SETUP_SCRIPT } : {}),
       createdAtUnixMs: now - (30 - i * 7) * DAY,
       updatedAtUnixMs: now - (30 - i * 7) * DAY,
     }
@@ -214,8 +221,8 @@ export function seedState(now: number = Date.now()): MockState {
   const state: MockState = {
     setupToken: null,
     users: [
-      { userId: owner, email: SEED_SUPER_EMAIL, password: "circus", role: "super" },
-      { userId: "user-dev", email: SEED_USER_EMAIL, password: "circus", role: "user" },
+      { userId: owner, email: SEED_SUPER_EMAIL, password: "circus", role: "super", displayName: "Eric" },
+      { userId: "user-dev", email: SEED_USER_EMAIL, password: "circus", role: "user", displayName: "Dev" },
     ],
     cookie: null,
     projects,
@@ -227,6 +234,14 @@ export function seedState(now: number = Date.now()): MockState {
   state.sessions = seedSessions(state, now)
   return state
 }
+
+/** The demo setup script of circus, which runs in each new agent's worktree. */
+export const CIRCUS_SETUP_SCRIPT = `set -euo pipefail
+# Dependencies of the new worktree, as the main checkout has them.
+pnpm install --frozen-lockfile
+cp "$CIRCUS_PROJECT_DIR/.env.local" "$CIRCUS_WORKTREE/" 2>/dev/null || true
+echo "ready: $CIRCUS_AGENT_NAME"
+`
 
 /** The Claude Code version the demo workers' builds run. */
 export const MOCK_AGENT_VERSION = "2.1.3"
@@ -495,7 +510,7 @@ export function seedSessions(
   now: number = Date.now(),
   seeds: readonly SeedSession[] = seedSessionList,
 ): MockSession[] {
-  return seeds.flatMap((seed) => {
+  const seeded = seeds.flatMap((seed) => {
     const project = state.projects.find((p) => p.projectId === seed.projectId && p.owner === SEED_OWNER_ID)
     const location = project?.locations.find((l) => l.device === seed.device)
     if (!location) return []
@@ -503,6 +518,16 @@ export function seedSessions(
     const local = !seed.remote && machineWorker(state, SEED_OWNER_ID, seed.device) !== undefined
     return [seedSession(seed, location.path, now, local)]
   })
+  // Names unique in each project, the same from load to load.
+  const taken = new Map<string, Set<string>>()
+  for (const s of seeded) if (s.name) (taken.get(s.projectId) ?? taken.set(s.projectId, new Set()).get(s.projectId)!).add(s.name)
+  for (const s of seeded) {
+    if (s.name) continue
+    const names = taken.get(s.projectId) ?? taken.set(s.projectId, new Set()).get(s.projectId)!
+    s.name = sessionName(names, s.sessionId)
+    names.add(s.name)
+  }
+  return seeded
 }
 
 /**
@@ -581,6 +606,18 @@ export function addUnreadDemo(state: MockState, now: number = Date.now()) {
  */
 export function addCacheDemo(state: MockState, now: number = Date.now()) {
   state.sessions.push(...seedSessions(state, now, cacheDemoSessions))
+}
+
+/**
+ * Adds the agent team (`?mock=team`): a main session of circus on devbox
+ * with an agent in every state, and the notes and tool calls between them.
+ */
+export function addTeamDemo(state: MockState, now: number = Date.now()) {
+  const project = state.projects.find((p) => p.projectId === "circus" && p.owner === SEED_OWNER_ID)
+  const location = project?.locations.find((l) => l.device === "devbox")
+  if (!location) return
+  const local = machineWorker(state, SEED_OWNER_ID, "devbox") !== undefined
+  state.sessions.push(...seedAgentTeam({ projectId: "circus", device: "devbox", cwd: location.path, local }, now))
 }
 
 /** Adds a remote-mode session, whose tools ran on the device (`?mock=remote`). */

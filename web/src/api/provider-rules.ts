@@ -45,7 +45,14 @@ export const utf8Length = (text: string) => new TextEncoder().encode(text).lengt
 
 // C0, DEL and C1 controls (Go's unicode.IsControl).
 // oxlint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/
+export const CONTROL = /[\u0000-\u001f\u007f-\u009f]/
+
+/** Exactly Go's unicode.IsSpace: JavaScript's \s, plus NEL, but not U+FEFF. */
+const GO_SPACE = "[\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
+const GO_TRIM = new RegExp(`^${GO_SPACE}+|${GO_SPACE}+$`, "g")
+
+/** The text without leading and trailing white space, as Go's strings.TrimSpace leaves it. */
+export const trimSpaceGo = (text: string) => text.replace(GO_TRIM, "")
 /** Whitespace as Go's unicode.IsSpace sees it (JavaScript's \s, plus NEL). */
 const SPACE = /[\s\u0085]/
 

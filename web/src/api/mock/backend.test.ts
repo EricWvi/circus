@@ -4,11 +4,13 @@ import { ApiError, type ErrorCode } from "@/api/errors"
 import type { CircusClient, Effort } from "@/api/types"
 
 import { createMockBackend, LOGIN_FAILURE_WINDOW_MS, MAX_LOGIN_FAILURES } from "./backend"
+import { TEAM_MAIN_ID } from "./agent-team"
 import { parsePersisted, serialize, VERSION } from "./persist"
 import {
   DEV_SETUP_TOKEN,
   freshState,
   mockAgent,
+  addTeamDemo,
   MOCK_LOGIN_METHODS,
   OIDC_SETUP_EMAIL,
   SEED_OWNER_ID,
@@ -59,7 +61,7 @@ async function fieldOf(promise: Promise<unknown>) {
 const mbp = (path: string) => ({ device: "eric-mbp", path })
 
 describe("auth", () => {
-  const setupReq = { token: DEV_SETUP_TOKEN, email: "Admin@Example.com ", password: "password1" }
+  const setupReq = { token: DEV_SETUP_TOKEN, email: "Admin@Example.com ", password: "password1", displayName: "Ada" }
 
   it("reports needs_setup until a super user exists", async () => {
     const { client } = backend(freshState())
@@ -69,7 +71,7 @@ describe("auth", () => {
   it("checks the setup token before anything else", async () => {
     const { client } = backend(freshState())
     await expectCode(
-      client.auth.setup({ token: "nope", email: "not an email", password: "x" }),
+      client.auth.setup({ token: "nope", email: "not an email", password: "x", displayName: "x" }),
       "permission_denied",
     )
     expect(await fieldOf(client.auth.setup({ ...setupReq, token: "" }))).toBe("token")
@@ -885,5 +887,83 @@ describe("worker grants", () => {
   it("needs a signed-in user", async () => {
     const { client } = backend()
     await expectCode(client.machines.setWorkerGrant({ workerId: "worker-devbox", integrator: true }), "unauthenticated")
+  })
+})
+
+describe("names and settings", () => {
+  it("asks setup for the user's name, and lets the user change it", async () => {
+    const { client } = backend(freshState())
+    const setupReq = { token: DEV_SETUP_TOKEN, email: "admin@example.com", password: "password1" }
+    expect(await fieldOf(client.auth.setup({ ...setupReq, displayName: "  " }))).toBe("display_name")
+    expect(await fieldOf(client.auth.setup({ ...setupReq, displayName: "x".repeat(65) }))).toBe("display_name")
+    expect(await client.auth.setup({ ...setupReq, displayName: " Ada " })).toMatchObject({ displayName: "Ada" })
+    expect(await client.auth.updateSettings({ displayName: "Ada Lovelace" })).toMatchObject({ displayName: "Ada Lovelace" })
+    expect(await fieldOf(client.auth.updateSettings({ displayName: "a\u0007b" }))).toBe("display_name")
+  })
+
+  it("keeps a project's setup script, guarded and versioned like its name", async () => {
+    const { client } = backend(asOwner(seedState()))
+    const project = await client.projects.getProject({ projectId: "palace" })
+    expect(project.setupScript).toBe("")
+    const saved = await client.projects.updateProject({
+      projectId: "palace",
+      setupScript: "make deps\n",
+      expectedUpdatedAt: project.updatedAtUnixMs,
+    })
+    expect(saved.setupScript).toBe("make deps\n")
+    expect(saved.updatedAtUnixMs).not.toBe(project.updatedAtUnixMs)
+    await expectCode(
+      client.projects.updateProject({ projectId: "palace", setupScript: "", expectedUpdatedAt: project.updatedAtUnixMs }),
+      "aborted",
+    )
+    expect(await fieldOf(client.projects.updateProject({ projectId: "palace", setupScript: "x".repeat(16 * 1024 + 1) }))).toBe(
+      "setup_script",
+    )
+  })
+
+  it("names every session, uniquely in its project", async () => {
+    const { client } = backend(asOwner(seedState()))
+    const sessions = await client.sessions.listSessions({ projectId: "circus" })
+    const names = sessions.map((s) => s.name)
+    expect(names.every((name) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(name))).toBe(true)
+    expect(new Set(names).size).toBe(names.length)
+  })
+})
+
+describe("agents", () => {
+  const team = () => {
+    const state = asOwner(seedState())
+    addTeamDemo(state)
+    return backend(state).client
+  }
+
+  it("lists a main session's agents only when asked, never with the project's sessions", async () => {
+    const client = team()
+    const listed = await client.sessions.listSessions({ projectId: "circus" })
+    expect(listed.some((s) => s.sessionId === TEAM_MAIN_ID)).toBe(true)
+    expect(listed.some((s) => s.parentSessionId !== "")).toBe(false)
+    const agents = await client.sessions.listAgents({ parentSessionId: TEAM_MAIN_ID })
+    expect(agents.map((s) => s.name).sort()).toEqual(["bench-libvips", "docs-sweep", "e2e-flaky", "opus-12-review", "spike-quic"])
+    expect(agents.every((s) => s.parentSessionId === TEAM_MAIN_ID && s.agentInfo !== undefined)).toBe(true)
+    expect(agents.find((s) => s.name === "e2e-flaky")).toMatchObject({ serverState: "queued", queueReason: "provider_unavailable" })
+    // With their config, unlike the other listings.
+    expect(agents.find((s) => s.name === "docs-sweep")).toMatchObject({ model: "sonnet", permissionMode: "bypassPermissions" })
+    expect(agents.find((s) => s.name === "bench-libvips")).toMatchObject({ serverState: "queued", queueReason: "unspecified" })
+    expect(agents.find((s) => s.name === "bench-libvips")?.agentInfo?.preparing).toBe(true)
+    await expectCode(client.sessions.listAgents({ parentSessionId: "agent-docs-sweep" }), "not_found")
+    await expectCode(client.sessions.listAgents({ parentSessionId: "nope" }), "not_found")
+  })
+
+  it("refuses the user's messages, archiving and keepalive for an agent", async () => {
+    const client = team()
+    await expectCode(client.sessions.sendMessage({ sessionId: "agent-docs-sweep", clientMsgId: "m1", text: "hi" }), "failed_precondition")
+    await expectCode(client.sessions.setSessionsArchived({ sessionIds: ["agent-docs-sweep"], archived: true }), "invalid_argument")
+    await expectCode(client.sessions.updateSession({ sessionId: "agent-docs-sweep", keepalive: true }), "failed_precondition")
+  })
+
+  it("deletes a main session's agents with it", async () => {
+    const client = team()
+    await client.sessions.deleteSession({ sessionId: TEAM_MAIN_ID, discardLedgerChanges: true })
+    await expectCode(client.sessions.getSession({ sessionId: "agent-docs-sweep" }), "not_found")
   })
 })

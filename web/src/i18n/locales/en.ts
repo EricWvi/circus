@@ -52,6 +52,8 @@ export const en = {
     email: "Email",
     password: "Password",
     confirmPassword: "Confirm password",
+    displayName: "Your name",
+    displayNameHint: "Sessions call you by it. You can change it later in Settings.",
     or: "or",
     signIn: "Sign in",
     signingIn: "Signing in",
@@ -88,6 +90,11 @@ export const en = {
     sessionTitleRequired: "Enter a title.",
     sessionTitleTooLong: "Titles are at most {{max}} characters.",
     sessionTitleTooManyBytes: "This title is too long (at most {{max}} bytes).",
+    displayNameRequired: "Enter your name.",
+    displayNameTooLong: "Use at most {{max}} characters.",
+    displayNameControlChars: "The name can't contain control characters.",
+    setupScriptNul: "The script can't contain NUL characters.",
+    setupScriptTooLong: "The script is too long (at most {{max}} KiB).",
     projectNameRequired: "Enter a project name.",
     projectNameTooLong: "Project names are at most {{max}} characters.",
     projectNameControlChars: "Project names can't contain control or invisible characters.",
@@ -515,6 +522,8 @@ export const en = {
   settings: {
     title: "Settings",
     account: "Account",
+    displayName: "Name",
+    displayNameDescription: "What your sessions and agents call you. Running sessions use the new name from their next start.",
     developerMode: "Developer mode",
     developerModeDescription:
       "Shows each API request's model and cache use under its reply, and message times always. Saved to your account.",
@@ -628,6 +637,15 @@ export const en = {
     deleteTitle: "Delete {{name}}?",
     deleteAllData: "All of the project's data is deleted too.",
     ledgerDescription: "A record of decisions that sessions read and add to. Only new sessions follow a change.",
+    setupScript: {
+      title: "Agent setup script",
+      description:
+        "Runs under bash in each new agent's worktree, right after it is created and before the agent's first turn, for example to install dependencies. A failure stops the agent's creation. Agents outside a git repository don't run it; a change applies to agents created afterwards.",
+      variables: "It runs with the environment of the device's Bash tool, plus:",
+      placeholder: "pnpm install --frozen-lockfile",
+      size: "{{used}} of {{max}} KiB",
+      sizeOver: "{{used}} of {{max}} bytes: {{over}} over the limit",
+    },
     ledgerOnFailed: "Couldn't turn the Ledger on: {{error}}",
     ledgerOffFailed: "Couldn't turn the Ledger off: {{error}}",
     deleting: "Deleting",
@@ -861,6 +879,53 @@ export const en = {
   },
 
   session: {
+    // A main session's agents: the header's control and its list.
+    agents: {
+      count_one: "{{count}} agent",
+      count_other: "{{count}} agents",
+      listTitle: "Agents",
+      archiveHint: "Its agents' running turns are stopped.",
+      state: {
+        running: "Running",
+        idle: "Idle",
+        queued: "Queued",
+        preparing: "Preparing",
+        shut_down: "Shut down",
+        broken: "Broken",
+        read_only: "Read-only",
+      },
+    },
+    // An agent's agent_stopped note in its main session's conversation.
+    agentNote: {
+      status: {
+        completed: "finished its turn",
+        error: "ended its turn with an error",
+        stopped: "was stopped",
+        interrupted: "lost its turn with its worker",
+        setup_failed: "couldn't be set up",
+        unknown: "ended its turn",
+      },
+      showResult: "Show result",
+      showError: "Show error",
+    },
+    // An agent's page.
+    agentPage: {
+      mark: "Agent",
+      preparing: "Preparing its worktree and running the project's setup script. It starts once they are ready.",
+      onlyMain: "Only its main session <main>{{name}}</main> sends this agent messages. You can watch it and stop its turn.",
+      onlyMainUnnamed: "Only its <main>main session</main> sends this agent messages. You can watch it and stop its turn.",
+      shutDown: "Its main session <main>{{name}}</main> shut this agent down. It is read-only.",
+      shutDownUnnamed: "Its <main>main session</main> shut this agent down. It is read-only.",
+      readOnly: "This agent's history is full. It is read-only.",
+      stop: "Stop turn",
+    },
+    // The session's name beside its title.
+    name: {
+      copy: "Copy name",
+      copied: "Copied",
+      copyNamed: "Copy the session's name {{name}}",
+    },
+    fromMainSession: "From {{name}}",
     unreadBelow: "Unread messages below",
     markUnread: "Mark as unread",
     titleLabel: "Session title",
@@ -874,6 +939,9 @@ export const en = {
     actions: "Session actions",
     delete: {
       menu: "Delete session",
+      agents_one: "Its agent is deleted with it.",
+      agents_other: "Its {{count}} agents are deleted with it.",
+      agentsUnknown: "If it ran agents, they are deleted with it.",
       title: "Delete this session?",
       body: "Its conversation and everything recorded for it are deleted. This can't be undone.",
       runningTitle: "Delete this running session?",
@@ -896,6 +964,7 @@ export const en = {
       newSession: "New session",
       // Where the session became read-only, in its conversation.
       line: "The session's history is full: it is read-only from here on",
+      shutdownLine: "Its main session shut this agent down: it is read-only from here on",
     },
     gone: "This session no longer exists.",
     backToProject: "Back to the project",
@@ -922,6 +991,7 @@ export const en = {
       storage_full: "Storage is full. Delete files or sessions you no longer need to continue.",
       workers_full: "All workers are busy. It starts when a session finishes.",
       restoring: "Restoring this session's history. It starts shortly.",
+      provider_unavailable: "No online worker uses the provider this agent was given, or it can't run the agent's model now.",
       chooseModel: "Choose another and send a message",
       openDevices: "Open Devices",
       openProviders: "Open Providers",
@@ -1004,6 +1074,7 @@ export const en = {
       previousTurnInterrupted: "Told Claude: the previous turn was interrupted",
       recoveredCall: "Told Claude: what happened to an interrupted tool call",
       callNotice: "Told Claude: a tool call finished",
+      agentStopped: "Told Claude: an agent ended its turn",
       lostBgtask: "Told Claude: a background task was lost",
       bgtaskStopped: "Told Claude: you stopped a background task",
       historyMissing: "Told Claude: part of the history is missing",
@@ -1253,6 +1324,34 @@ export const en = {
         read: "Read {{file}}",
         edit: "Edited {{file}}",
         write: "Wrote {{file}}",
+      },
+      // The main session's agent tools (circus MCP), by what they do while
+      // the call runs, what they did, and what failed.
+      agent: {
+        create: { running: "Creating agent {{name}}", done: "Created agent {{name}}", failed: "Couldn't create agent {{name}}" },
+        send: { running: "Sending to {{name}}", done: "Sent to {{name}}", failed: "Couldn't send to {{name}}" },
+        sendInterrupt: {
+          running: "Interrupting {{name}} with a message",
+          done: "Interrupted {{name}} with a message",
+          failed: "Couldn't interrupt {{name}}",
+        },
+        stop: { running: "Stopping {{name}}", done: "Stopped {{name}}", failed: "Couldn't stop {{name}}" },
+        shutdown: { running: "Shutting down {{name}}", done: "Shut down {{name}}", failed: "Couldn't shut down {{name}}" },
+        read: {
+          running: "Reading turn {{turn}} of {{name}}",
+          done: "Read turn {{turn}} of {{name}}",
+          failed: "Couldn't read turn {{turn}} of {{name}}",
+        },
+        readLast: {
+          running: "Reading the last turn of {{name}}",
+          done: "Read the last turn of {{name}}",
+          failed: "Couldn't read the last turn of {{name}}",
+        },
+        list: { running: "Listing agents", done: "Listed agents", failed: "Couldn't list agents" },
+        usage: { running: "Checking provider usage", done: "Checked provider usage", failed: "Couldn't check provider usage" },
+        agent: "Agent",
+        prompt: "Prompt",
+        message: "Message",
       },
       // Shows a code block that doesn't fit in a large dialog.
       enlarge: "Enlarge {{title}}",
@@ -1540,6 +1639,7 @@ export const en = {
     deleteTitle_other: "Delete {{count}} sessions?",
     deleteBody: "Their conversations and everything recorded for them are deleted. This can't be undone.",
     deleteBodyOne: "Its conversation and everything recorded for it are deleted. This can't be undone.",
+    deleteAgentsUnknown: "Sessions that ran agents have them deleted with them.",
     runningOne: "It is running and will be interrupted first.",
     running_one: "{{count}} of them is running and will be interrupted first.",
     running_other: "{{count}} of them are running and will be interrupted first.",

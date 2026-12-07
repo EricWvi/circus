@@ -8,6 +8,9 @@ import "context"
 type Store interface {
 	Ops
 
+	// ReadTx runs fn against one snapshot without taking the write lock.
+	ReadTx(ctx context.Context, fn func(context.Context, Ops) error) error
+
 	// Tx runs fn in one transaction and commits when fn returns nil. Any
 	// error from fn, or a panic, rolls back every write fn made. Domain
 	// writes and the SetTimer/CancelTimer calls that belong to them go into

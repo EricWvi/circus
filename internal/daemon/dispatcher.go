@@ -340,6 +340,8 @@ type deadlineContext struct {
 	startOnce sync.Once
 	timeout   time.Duration
 	clock     Clock
+	required  bool
+	abandoned bool
 }
 
 // startTimeout is delivered through a context value so wrappers retain it.
@@ -371,6 +373,26 @@ func (c *deadlineContext) cancel(err error) {
 		c.err = err
 		close(c.done)
 	}
+}
+
+func (c *deadlineContext) requireCompletion() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.abandoned {
+		return false
+	}
+	c.required = true
+	return true
+}
+
+func (c *deadlineContext) abandon() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.required {
+		return false
+	}
+	c.abandoned = true
+	return true
 }
 
 // AbandonGrace is how long a timed-out or cancelled tool may take to return
@@ -409,9 +431,9 @@ func (d *Dispatcher) execute(ctx *deadlineContext, call *circusv1.DeviceCall, r 
 	tool := d.tools[name]
 	id := call.CallId
 	returned := make(chan *circusv1.DeviceResult, 1)
-	toolCtx := context.Context(ctx)
+	toolCtx := toolcontext.WithCompletionGuard(ctx, ctx.requireCompletion)
 	if ctx.start != nil {
-		toolCtx = toolcontext.WithTimeoutStarter(ctx, ctx.startTimeout)
+		toolCtx = toolcontext.WithTimeoutStarter(toolCtx, ctx.startTimeout)
 	}
 	go func() { returned <- runTool(toolCtx, tool, call) }()
 	start := ctx.start
@@ -446,6 +468,10 @@ func (d *Dispatcher) execute(ctx *deadlineContext, call *circusv1.DeviceCall, r 
 		case <-fallback:
 			// Also cancel when a fake clock advances past both timers at once.
 			r.cancel(context.DeadlineExceeded)
+			if !ctx.abandon() {
+				fallback = nil
+				continue
+			}
 			code := circusv1.DaemonFault_CODE_ABANDONED_AFTER_TIMEOUT
 			message := "tool did not stop after its timeout"
 			if cancelFallback {

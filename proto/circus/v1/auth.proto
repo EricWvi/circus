@@ -37,6 +37,17 @@ message User {
   // control plane's daily job (Session.archived_at_unix_ms says which). One
   // of 0 (off), 7, 14, 30 and 90; 14 by default.
   uint32 auto_archive_days = 5;
+  // The name sessions call the user by (D131): injected into the prompt of
+  // the user's main sessions and agents. Trimmed, 1 to 64 Unicode code
+  // points, no control characters; not unique. Set at Setup (the super
+  // user types it), and at the first OIDC sign-in from the provider's
+  // "name" claim, else "preferred_username", else the part of the email
+  // before "@" (later sign-ins never change it). Users that existed before
+  // this field get the part of their email before "@". A value taken from
+  // the provider or the email is trimmed, has control characters removed
+  // and is cut to 64 code points; if nothing is left, "user". The user changes it
+  // with UpdateSettings.display_name.
+  string display_name = 6;
 }
 
 message LoginMethods {
@@ -62,6 +73,9 @@ message SetupRequest {
   string token = 1;
   string email = 2;
   string password = 3;
+  // Required: User.display_name, same rules (INVALID_ARGUMENT with field
+  // "display_name" otherwise).
+  string display_name = 4;
 }
 message SetupResponse {
   User user = 1;
@@ -80,6 +94,10 @@ message UpdateSettingsRequest {
   optional bool developer_mode = 1;
   // 0, 7, 14, 30 or 90, else INVALID_ARGUMENT.
   optional uint32 auto_archive_days = 2;
+  // User.display_name, same rules, else INVALID_ARGUMENT with field
+  // "display_name". Sessions running at the time keep the name they
+  // started with until their next lease.
+  optional string display_name = 3;
 }
 message UpdateSettingsResponse {
   User user = 1;

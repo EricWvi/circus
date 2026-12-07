@@ -110,6 +110,11 @@ func (o *ops) AppendEvents(ctx context.Context, sessionID string, pub *store.Eve
 		if len(events) == 0 {
 			return nil // a worker batch of live-only events: consumed, nothing stored
 		}
+		if pub != nil {
+			if err := tx.captureAgentResult(ctx, sessionID, events); err != nil {
+				return err
+			}
+		}
 		var err error
 		out.Seqs, err = tx.storeEvents(ctx, sessionID, events, maxViewBytes)
 		return err
@@ -199,8 +204,21 @@ func (o *ops) ReadEvents(ctx context.Context, f store.EventFilter) (store.EventP
 			f.SessionID).Scan(&page.OldestSeq); err != nil {
 			return mapErr(err)
 		}
-		rows, err := tx.q.QueryContext(ctx, `SELECT session_id, seq, at, kind, format, payload, payload_bytes, truncated
-			FROM session_events WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?`, f.SessionID, f.AfterSeq, f.Limit)
+		query := `SELECT session_id, seq, at, kind, format, payload, payload_bytes, truncated
+			FROM session_events WHERE session_id = ? AND seq > ? AND seq <= ? ORDER BY seq LIMIT ?`
+		args := []any{f.SessionID, f.AfterSeq, minEndSeq(lastSeq, f.ThroughSeq), f.Limit}
+		if f.StrictBytes {
+			// Check the stored size before selecting the blob. Through this
+			// scan the caller receives no payload over its remaining budget.
+			query = `SELECT e.session_id, e.seq, e.at, e.kind, e.format,
+				CASE WHEN scanned.bytes <= ?5 THEN e.payload END, e.payload_bytes, e.truncated, scanned.bytes
+				FROM (SELECT seq, sum(CASE WHEN truncated THEN 0 ELSE payload_bytes END)
+					OVER (ORDER BY seq) AS bytes FROM session_events
+					WHERE session_id = ?1 AND seq > ?2 AND seq <= ?3 ORDER BY seq LIMIT ?4) scanned
+				JOIN session_events e ON e.session_id = ?1 AND e.seq = scanned.seq ORDER BY e.seq`
+			args = append(args, f.MaxBytes)
+		}
+		rows, err := tx.q.QueryContext(ctx, query, args...)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -210,8 +228,17 @@ func (o *ops) ReadEvents(ctx context.Context, f store.EventFilter) (store.EventP
 			var e store.SessionEvent
 			var format string
 			var cut int64
-			if err := rows.Scan(&e.SessionID, &e.Seq, &e.At, &e.Kind, nullStr{&format}, &e.Payload, &e.PayloadBytes, &cut); err != nil {
+			dest := []any{&e.SessionID, &e.Seq, &e.At, &e.Kind, nullStr{&format}, &e.Payload, &e.PayloadBytes, &cut}
+			var scanned int64
+			if f.StrictBytes {
+				dest = append(dest, &scanned)
+			}
+			if err := rows.Scan(dest...); err != nil {
 				return mapErr(err)
+			}
+			if f.StrictBytes && scanned > f.MaxBytes {
+				page.ByteLimit = true
+				break
 			}
 			e.Format, e.Truncated = format, cut != 0
 			if len(page.Events) > 0 && total+int64(len(e.Payload)) > f.MaxBytes {
@@ -231,4 +258,11 @@ func (o *ops) ReadEvents(ctx context.Context, f store.EventFilter) (store.EventP
 		return store.EventPage{}, err
 	}
 	return page, nil
+}
+
+func minEndSeq(last, through int64) int64 {
+	if through != 0 {
+		return min(last, through)
+	}
+	return last
 }

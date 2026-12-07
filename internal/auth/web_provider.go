@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -108,7 +109,19 @@ func (l *lazyProvider) identify(ctx context.Context, code string, flow loginFlow
 }
 
 type oidcProfile struct {
-	Identity      store.UserIdentity
-	Email         string `json:"email"`
-	EmailVerified bool   `json:"email_verified"`
+	Name              string `json:"name"`
+	PreferredUsername string `json:"preferred_username"`
+	Identity          store.UserIdentity
+	Email             string `json:"email"`
+	EmailVerified     bool   `json:"email_verified"`
+}
+
+func (p oidcProfile) displayName() string {
+	if strings.TrimSpace(p.Name) != "" {
+		return store.DerivedDisplayName(p.Name)
+	}
+	if strings.TrimSpace(p.PreferredUsername) != "" {
+		return store.DerivedDisplayName(p.PreferredUsername)
+	}
+	return store.EmailDisplayName(p.Email)
 }

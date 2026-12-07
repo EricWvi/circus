@@ -1056,3 +1056,99 @@ describe("providers", () => {
     expect(screen.queryByText(/provider/i)).toBeNull()
   })
 })
+
+describe("the agent setup script", () => {
+  const script = () => document.querySelector<HTMLTextAreaElement>("#project-setup-script")!
+
+  it("is saved with the form, guarded by the version the form was read at", async () => {
+    let sent: Parameters<ProjectService["updateProject"]>[0] | undefined
+    const { state } = await renderSettings("palace", seedState(), (client) => ({
+      ...client,
+      projects: {
+        ...client.projects,
+        updateProject: (req) => {
+          sent = req
+          return client.projects.updateProject(req)
+        },
+      },
+    }))
+    const version = String(state.projects.find((p) => p.projectId === "palace")!.updatedAtUnixMs)
+    expect(script().value).toBe("")
+    fireEvent.change(script(), { target: { value: "make deps\n" } })
+    fireEvent.click(save())
+    await advance(50)
+    expect(sent).toMatchObject({ projectId: "palace", setupScript: "make deps\n", expectedUpdatedAt: version })
+    expect(sent?.locations).toBeUndefined()
+    expect(state.projects.find((p) => p.projectId === "palace")!.setupScript).toBe("make deps\n")
+    expect(script().value).toBe("make deps\n")
+  })
+
+  it("refuses a script that is under 16 KiB in characters but over it in bytes", async () => {
+    await renderSettings("palace")
+    fireEvent.change(script(), { target: { value: "é".repeat(9_000) } })
+    expect(document.querySelector("#project-setup-script-size")?.textContent).toBe("18000 of 16384 bytes: 1616 over the limit")
+    fireEvent.click(save())
+    await advance(50)
+    expect(screen.getByText("The script is too long (at most 16 KiB).")).toBeTruthy()
+  })
+
+  it("shows the server's refusal of the script under it", async () => {
+    await renderSettings("palace", seedState(), (client) => ({
+      ...client,
+      projects: {
+        ...client.projects,
+        updateProject: async () => {
+          throw new ApiError("invalid_argument", "setup_script is not valid UTF-8", "setup_script")
+        },
+      },
+    }))
+    fireEvent.change(script(), { target: { value: "make" } })
+    fireEvent.click(save())
+    await advance(50)
+    expect(screen.getByText("setup_script is not valid UTF-8")).toBeTruthy()
+    // An edit clears it.
+    fireEvent.change(script(), { target: { value: "make deps" } })
+    expect(screen.queryByText("setup_script is not valid UTF-8")).toBeNull()
+  })
+
+  it("keeps an edited script when the project changes elsewhere, and reloading takes the new one", async () => {
+    const { backend, queryClient } = await renderSettings("palace")
+    fireEvent.change(script(), { target: { value: "mine" } })
+    vi.setSystemTime(Date.parse("2026-11-17T12:01:00Z"))
+    await settle(backend.client.projects.updateProject({ projectId: "palace", setupScript: "theirs" }))
+    void queryClient.invalidateQueries()
+    await advance(50)
+    // Edits in progress stay on the version they started from.
+    expect(script().value).toBe("mine")
+    fireEvent.click(save())
+    await advance(50)
+    expect(screen.getByRole("alert").textContent).toContain("This project was changed elsewhere.")
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Reload" }))
+    await advance(0)
+    fireEvent.click(screen.getByRole("button", { name: "Discard and reload" }))
+    await advance(50)
+    expect(script().value).toBe("theirs")
+  })
+
+  it("follows a script changed elsewhere while the form is untouched", async () => {
+    const { backend, queryClient } = await renderSettings("palace")
+    await settle(backend.client.projects.updateProject({ projectId: "palace", setupScript: "theirs" }))
+    void queryClient.invalidateQueries()
+    await advance(50)
+    expect(script().value).toBe("theirs")
+  })
+
+  it("refuses a script past 16 KiB before saving", async () => {
+    const saves = vi.fn()
+    await renderSettings("palace", seedState(), (client) => ({
+      ...client,
+      projects: { ...client.projects, updateProject: (req) => (saves(), client.projects.updateProject(req)) },
+    }))
+    fireEvent.change(script(), { target: { value: "x".repeat(16 * 1024 + 1) } })
+    expect(document.querySelector("#project-setup-script-size")?.textContent).toBe("16385 of 16384 bytes: 1 over the limit")
+    fireEvent.click(save())
+    await advance(50)
+    expect(saves).not.toHaveBeenCalled()
+    expect(screen.getByText("The script is too long (at most 16 KiB).")).toBeTruthy()
+  })
+})

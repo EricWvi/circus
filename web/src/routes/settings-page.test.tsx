@@ -79,7 +79,7 @@ afterEach(async () => {
  * which `updateSettings` answers (by default: the user, changed).
  */
 function fakeAuth(developerMode = false, autoArchiveDays = 14) {
-  let user: User = { userId: "u1", email: "eric@example.com", role: "super", developerMode, autoArchiveDays }
+  let user: User = { userId: "u1", email: "eric@example.com", role: "super", developerMode, autoArchiveDays, displayName: "Eric" }
   const auth = {
     whoAmI: vi.fn(async () => ({ kind: "signed_in" as const, user })),
     updateSettings: vi.fn(async (change: SettingsChange): Promise<User> => {
@@ -321,7 +321,7 @@ describe("developer mode", () => {
 
     // The server's answer decides, whatever was asked.
     await act(async () =>
-      answer({ userId: "u1", email: "eric@example.com", role: "super", developerMode: false, autoArchiveDays: 14 }),
+      answer({ userId: "u1", email: "eric@example.com", role: "super", developerMode: false, autoArchiveDays: 14, displayName: "Eric" }),
     )
     await waitFor(() => expect(developerMode().getAttribute("aria-busy")).toBeNull())
     expect(isOn(developerMode())).toBe(false)
@@ -390,7 +390,7 @@ describe("auto-archive", () => {
     expect(select().textContent).toBe("Off")
     expect(select().getAttribute("aria-busy")).toBe("true")
     await act(async () =>
-      answer({ userId: "u1", email: "eric@example.com", role: "super", developerMode: false, autoArchiveDays: 0 }),
+      answer({ userId: "u1", email: "eric@example.com", role: "super", developerMode: false, autoArchiveDays: 0, displayName: "Eric" }),
     )
     await waitFor(() => expect(select().getAttribute("aria-busy")).toBeNull())
     expect(select().textContent).toBe("Off")
@@ -417,5 +417,30 @@ describe("auto-archive", () => {
     await choose("7 days")
     await waitFor(() => expect(select().textContent).toBe("7 days"))
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+  })
+})
+
+describe("the display name", () => {
+  const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "Name" })
+  const saveName = () => screen.getByRole("button", { name: "Save" })
+
+  it("saves the trimmed name with Save, then shows what the server returned", async () => {
+    renderPage()
+    await waitFor(() => expect(field().value).toBe("Eric"))
+    expect(saveName().hasAttribute("disabled")).toBe(true)
+    fireEvent.change(field(), { target: { value: "  Eric Wang " } })
+    fireEvent.click(saveName())
+    await waitFor(() => expect(auth.updateSettings).toHaveBeenCalledWith({ displayName: "Eric Wang" }))
+    await waitFor(() => expect(field().value).toBe("Eric Wang"))
+    expect(saveName().hasAttribute("disabled")).toBe(true)
+  })
+
+  it("refuses an empty name before asking the server", async () => {
+    renderPage()
+    await waitFor(() => expect(field().value).toBe("Eric"))
+    fireEvent.change(field(), { target: { value: "   " } })
+    fireEvent.click(saveName())
+    expect(screen.getByRole("alert").textContent).toBe("Enter your name.")
+    expect(auth.updateSettings).not.toHaveBeenCalled()
   })
 })

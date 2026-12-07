@@ -149,7 +149,7 @@ func newHarness(t *testing.T, options ...func(*webapi.Config)) (*harness, *clien
 		}
 	}
 	super := h.browser(t)
-	if _, err := super.auth.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{Token: token, Email: "admin@example.com", Password: password})); err != nil {
+	if _, err := super.auth.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: token, Email: "admin@example.com", Password: password})); err != nil {
 		t.Fatal(err)
 	}
 	h.owner, err = h.st.GetSuperUser(t.Context())

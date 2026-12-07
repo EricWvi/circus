@@ -70,6 +70,7 @@ type decodeBudget struct {
 	nodes, fields int
 	repeated      [len(repeatedLimits)]int
 	resultBytes   int
+	agentOp       bool
 	sessionOp     protoreflect.Name
 	appendBytes   int
 	appendEntries int
@@ -87,7 +88,7 @@ func payloadLimit(name protoreflect.Name, fragmentBytes, messageBytes int) int {
 		return min(fragmentBytes, DefaultMaxFragmentBytes)
 	}
 	switch name {
-	case "dispatch_call", "submit_call", "result", "call_status", "call_ack", "call_update", "session", "session_reply":
+	case "dispatch_call", "submit_call", "result", "call_status", "call_ack", "call_update", "session", "session_reply", "agent", "agent_reply":
 		return messageBytes
 	case "job_snapshot":
 		return MaxSnapshotBytes
@@ -136,7 +137,7 @@ func scan(k Kind, data []byte, maxBytes, fragmentBytes int) (decodeBudget, error
 		return budget, protocol("missing envelope payload")
 	}
 	budget.payload = name
-	if err := scanMessage(descriptor, data, 0, &budget); err != nil {
+	if err := scanMessage(descriptor, data, 0, &budget, nil); err != nil {
 		return budget, err
 	}
 	if name == "session" {
@@ -159,7 +160,8 @@ func scan(k Kind, data []byte, maxBytes, fragmentBytes int) (decodeBudget, error
 	}
 	return budget, nil
 }
-func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *decodeBudget) error {
+func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *decodeBudget, scopedWindows *int) error {
+	var providerModels, providerWindows int
 	b.nodes++
 	if depth >= 32 || b.nodes > MaxDecodeNodes {
 		return protocol("message element limit")
@@ -187,6 +189,17 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 					return protocol("multiple session operations")
 				}
 				b.sessionOp = field.Name()
+			}
+			if d.FullName() == "circus.v1.AgentRequest" && field.ContainingOneof() != nil {
+				if b.agentOp {
+					return protocol("multiple agent operations")
+				}
+				b.agentOp = true
+			}
+			if limit := agentFieldLimit(field.FullName()); limit != 0 {
+				if raw, _ := protowire.ConsumeBytes(data); typ != protowire.BytesType || len(raw) > limit {
+					return protocol("agent field size limit: %s", field.FullName())
+				}
 			}
 			switch field.FullName() {
 			case "circus.v1.LibraryTransferRequest.request_id":
@@ -218,8 +231,17 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 					return protocol("packed repeated enum is not supported")
 				}
 				if slot, limit := repeatedLimit(field.FullName()); slot >= 0 {
-					b.repeated[slot]++
-					if b.repeated[slot] > limit {
+					count := &b.repeated[slot]
+					switch field.FullName() {
+					case "circus.v1.AgentReply.Providers.Entry.models":
+						count = &providerModels
+					case "circus.v1.ProviderUsage.windows":
+						if scopedWindows != nil {
+							count = scopedWindows
+						}
+					}
+					(*count)++
+					if *count > limit {
 						return protocol("repeated field limit: %s", field.FullName())
 					}
 				}
@@ -238,7 +260,13 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 				if field.Message().FullName() == "circus.v1.DeviceResult" {
 					b.resultBytes += len(inner)
 				}
-				if err := scanMessage(field.Message(), inner, depth+1, b); err != nil {
+				var windows *int
+				if field.FullName() == "circus.v1.AgentReply.Providers.Entry.usage" {
+					// Singular message occurrences merge on decode, so all
+					// windows in this provider entry share one count.
+					windows = &providerWindows
+				}
+				if err := scanMessage(field.Message(), inner, depth+1, b, windows); err != nil {
 					return err
 				}
 			}
@@ -247,6 +275,25 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 	}
 	return nil
 }
+func agentFieldLimit(field protoreflect.FullName) int {
+	switch field {
+	case "circus.v1.AgentRequest.Create.prompt", "circus.v1.AgentRequest.Send.text":
+		return 256 << 10
+	case "circus.v1.AgentRequest.session_id", "circus.v1.AgentRequest.Create.provider_id":
+		return 128
+	case "circus.v1.AgentRequest.Create.name", "circus.v1.AgentRequest.Send.name", "circus.v1.AgentRequest.Stop.name",
+		"circus.v1.AgentRequest.Shutdown.name", "circus.v1.AgentRequest.Read.name":
+		return 48
+	case "circus.v1.AgentRequest.Create.model", "circus.v1.AgentRequest.Create.base":
+		return 256
+	case "circus.v1.AgentRequest.Create.effort":
+		return 16
+	case "circus.v1.AgentRequest.Read.page_token":
+		return 512
+	}
+	return 0
+}
+
 func decode(k Kind, data []byte, maxBytes, fragmentBytes int) (proto.Message, int, error) {
 	b, err := scan(k, data, maxBytes, fragmentBytes)
 	if err != nil {

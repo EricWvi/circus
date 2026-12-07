@@ -56,7 +56,7 @@ func TestWebTokenHashAndProductionDefaults(t *testing.T) {
 			<-svc.bcryptSlots
 		}
 	}()
-	resp, err := svc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{Token: candidate, Email: "a@b", Password: "12345678"}))
+	resp, err := svc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: candidate, Email: "a@b", Password: "12345678"}))
 	if err != nil {
 		t.Fatal(err)
 	}

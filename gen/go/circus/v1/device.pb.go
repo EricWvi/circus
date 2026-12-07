@@ -55,7 +55,8 @@ const (
 	WorkspaceError_WORKSPACE_ERROR_NO_SPACE WorkspaceError = 9
 	// Permission denied.
 	WorkspaceError_WORKSPACE_ERROR_PERMISSION_DENIED WorkspaceError = 10
-	// The clone exceeded its two-hour background lifetime.
+	// The clone exceeded its two-hour background lifetime, or (worktree) the
+	// setup script ran longer than one hour.
 	WorkspaceError_WORKSPACE_ERROR_TIMEOUT WorkspaceError = 11
 	// Retryable: another preparation holds the lock, or the daemon's
 	// workspace slots are full.
@@ -66,6 +67,13 @@ const (
 	WorkspaceError_WORKSPACE_ERROR_IO WorkspaceError = 14
 	// RemoveWorkspaceRequest only: the path is not a removable workspace.
 	WorkspaceError_WORKSPACE_ERROR_REFUSED WorkspaceError = 15
+	// Worktree only: the target directory or the branch agent/<name>
+	// already exists.
+	WorkspaceError_WORKSPACE_ERROR_WORKTREE_EXISTS WorkspaceError = 16
+	// Worktree only: base does not name a commit.
+	WorkspaceError_WORKSPACE_ERROR_BASE_NOT_FOUND WorkspaceError = 17
+	// Worktree only: the setup script exited nonzero or was killed.
+	WorkspaceError_WORKSPACE_ERROR_SETUP_FAILED WorkspaceError = 18
 	// Control plane only: the device was revoked.
 	WorkspaceError_WORKSPACE_ERROR_DEVICE_REVOKED WorkspaceError = 100
 	// Control plane only: attempts were lost three times in a row (daemon
@@ -94,6 +102,9 @@ var (
 		13:  "WORKSPACE_ERROR_CANCELLED",
 		14:  "WORKSPACE_ERROR_IO",
 		15:  "WORKSPACE_ERROR_REFUSED",
+		16:  "WORKSPACE_ERROR_WORKTREE_EXISTS",
+		17:  "WORKSPACE_ERROR_BASE_NOT_FOUND",
+		18:  "WORKSPACE_ERROR_SETUP_FAILED",
 		100: "WORKSPACE_ERROR_DEVICE_REVOKED",
 		101: "WORKSPACE_ERROR_INTERRUPTED",
 		102: "WORKSPACE_ERROR_DAEMON_FAULT",
@@ -115,6 +126,9 @@ var (
 		"WORKSPACE_ERROR_CANCELLED":         13,
 		"WORKSPACE_ERROR_IO":                14,
 		"WORKSPACE_ERROR_REFUSED":           15,
+		"WORKSPACE_ERROR_WORKTREE_EXISTS":   16,
+		"WORKSPACE_ERROR_BASE_NOT_FOUND":    17,
+		"WORKSPACE_ERROR_SETUP_FAILED":      18,
 		"WORKSPACE_ERROR_DEVICE_REVOKED":    100,
 		"WORKSPACE_ERROR_INTERRUPTED":       101,
 		"WORKSPACE_ERROR_DAEMON_FAULT":      102,
@@ -550,6 +564,11 @@ const (
 	PrepareWorkspaceResult_ACTION_CLONED PrepareWorkspaceResult_Action = 3
 	// The directory was already a repository of the same remote.
 	PrepareWorkspaceResult_ACTION_USED_REPOSITORY PrepareWorkspaceResult_Action = 4
+	// Worktree only: created the agent's worktree (and ran the setup
+	// script).
+	PrepareWorkspaceResult_ACTION_WORKTREE_CREATED PrepareWorkspaceResult_Action = 5
+	// Worktree only: dir is not in a git work tree; nothing was created.
+	PrepareWorkspaceResult_ACTION_NOT_REPOSITORY PrepareWorkspaceResult_Action = 6
 )
 
 // Enum value maps for PrepareWorkspaceResult_Action.
@@ -560,13 +579,17 @@ var (
 		2: "ACTION_USED_EMPTY",
 		3: "ACTION_CLONED",
 		4: "ACTION_USED_REPOSITORY",
+		5: "ACTION_WORKTREE_CREATED",
+		6: "ACTION_NOT_REPOSITORY",
 	}
 	PrepareWorkspaceResult_Action_value = map[string]int32{
-		"ACTION_UNSPECIFIED":     0,
-		"ACTION_CREATED":         1,
-		"ACTION_USED_EMPTY":      2,
-		"ACTION_CLONED":          3,
-		"ACTION_USED_REPOSITORY": 4,
+		"ACTION_UNSPECIFIED":      0,
+		"ACTION_CREATED":          1,
+		"ACTION_USED_EMPTY":       2,
+		"ACTION_CLONED":           3,
+		"ACTION_USED_REPOSITORY":  4,
+		"ACTION_WORKTREE_CREATED": 5,
+		"ACTION_NOT_REPOSITORY":   6,
 	}
 )
 
@@ -2863,6 +2886,10 @@ func (x *JobEvent) GetCallId() string {
 // the login shell (so the user's credential helpers and ssh-agent apply),
 // GIT_TERMINAL_PROMPT=0 and no repository-locating variables. Clones are
 // full clones.
+//
+// With worktree set it prepares an agent's working directory instead
+// (D131), and path and repo_url must be empty: see Worktree. The control
+// plane sends that form with the session_id "worktree-<agent session id>".
 type PrepareWorkspaceRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// "~/" followed by a relative path, or an absolute path, resolved like
@@ -2878,7 +2905,59 @@ type PrepareWorkspaceRequest struct {
 	// session_id). If the daemon still knows it, it waits for it until this
 	// call's deadline, or returns its retained outcome, instead of starting
 	// anything; otherwise it prepares as if this were empty.
-	ResumeJobId   string `protobuf:"bytes,3,opt,name=resume_job_id,json=resumeJobId,proto3" json:"resume_job_id,omitempty"`
+	ResumeJobId string `protobuf:"bytes,3,opt,name=resume_job_id,json=resumeJobId,proto3" json:"resume_job_id,omitempty"`
+	// An agent's working directory (D131). The daemon resolves dir (absolute,
+	// at most 4096 bytes, an existing directory) and asks git for the top
+	// level of the work tree that contains it (git rev-parse
+	// --show-toplevel, with the environment described above).
+	//   - Not in a git work tree (or git missing): nothing is created and no
+	//     script runs; READY with ACTION_NOT_REPOSITORY and path = dir's
+	//     resolved path, which the agent then shares with its main session.
+	//   - In one, at <top>: the target is "<top>/.circus/worktrees/<name>".
+	//     The daemon makes <top>/.circus ready as LibraryTransfer.Prepare does
+	//     (so git ignores it), then runs git worktree add -b "agent/<name>"
+	//     <target> <base> (base "" means HEAD of dir's work tree), and then,
+	//     if setup_script is not empty, runs it in the target (see
+	//     Project.setup_script for its environment). READY with
+	//     ACTION_WORKTREE_CREATED, path = target, branch and base_commit.
+	//     A target or branch that already exists is WORKTREE_EXISTS (nothing
+	//     is touched), a base git cannot resolve to a commit BASE_NOT_FOUND,
+	//     a failed git worktree add IO with git's stderr tail. A script that
+	//     exits nonzero, is killed or outlives one hour fails the preparation
+	//     (SETUP_FAILED, or TIMEOUT past the hour) with the tail of its output
+	//     in setup_output; then, and for every failure after git worktree add
+	//     succeeded (cancellation included), the daemon removes the worktree
+	//     (git worktree remove --force) and deletes the branch before it
+	//     answers, so a failed preparation leaves nothing behind.
+	//
+	// A preparation that outlives the call's deadline continues as a
+	// background job (OUTCOME_IN_BACKGROUND), as a clone does, and like a
+	// clone the whole preparation (git included) is bounded by the two-hour
+	// background lifetime (TIMEOUT). Under the lock, before git worktree add,
+	// the daemon records an attempt in progress (with the resolved base
+	// commit), and replaces it with a completion record once the script
+	// succeeded. The records and the lock live in the repository's common git
+	// directory (git rev-parse --git-common-dir), under circus/worktrees/, so
+	// cleaning the work tree (git clean -fdx) never removes them. A repeat then finds one of three cases:
+	//   - a completion record and a worktree of <top> registered at the
+	//     target whose directory still exists: READY again with the recorded
+	//     base_commit, without running the script, whatever the worktree's
+	//     HEAD or lock state, after making <top>/.circus ready again (a
+	//     git clean may have removed its .gitignore); a registration whose
+	//     directory is gone is WORKTREE_EXISTS, nothing touched;
+	//   - an in-progress record (a daemon restart during git or the script,
+	//     say): what that attempt left is removed (the branch only while its
+	//     tip is still the recorded base commit) and the preparation starts
+	//     over;
+	//   - no record, but the branch agent/<name>, a worktree registered at
+	//     the target, or anything at the target exists: WORKTREE_EXISTS,
+	//     nothing touched.
+	//
+	// The target is never followed through a symlink: a target that is one,
+	// or whose parent is, is PATH_CONFLICT and nothing is removed. The daemon
+	// works with git 2.25 and later (no option newer than that, such as
+	// worktree list -z).
+	Worktree      *PrepareWorkspaceRequest_Worktree `protobuf:"bytes,4,opt,name=worktree,proto3" json:"worktree,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2934,6 +3013,13 @@ func (x *PrepareWorkspaceRequest) GetResumeJobId() string {
 	return ""
 }
 
+func (x *PrepareWorkspaceRequest) GetWorktree() *PrepareWorkspaceRequest_Worktree {
+	if x != nil {
+		return x.Worktree
+	}
+	return nil
+}
+
 // PrepareWorkspaceResult is the structured outcome of PrepareWorkspaceRequest.
 // DeviceResult.output carries one human-readable line; is_error matches
 // OUTCOME_FAILED.
@@ -2953,7 +3039,15 @@ type PrepareWorkspaceResult struct {
 	// FAILED only: at most 1024 bytes of valid UTF-8 with credentials
 	// removed: the tail of git's stderr for CLONE_FAILED and NO_SPACE, the
 	// existing origin for REMOTE_MISMATCH, empty otherwise.
-	ErrorDetail   string `protobuf:"bytes,6,opt,name=error_detail,json=errorDetail,proto3" json:"error_detail,omitempty"`
+	ErrorDetail string `protobuf:"bytes,6,opt,name=error_detail,json=errorDetail,proto3" json:"error_detail,omitempty"`
+	// ACTION_WORKTREE_CREATED only: "agent/<name>".
+	Branch string `protobuf:"bytes,7,opt,name=branch,proto3" json:"branch,omitempty"`
+	// ACTION_WORKTREE_CREATED only: the full hash the worktree started from.
+	BaseCommit string `protobuf:"bytes,8,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
+	// Worktree only, when the setup script ran: the last at most 8 KiB of its
+	// combined stdout and stderr, as UTF-8 text (invalid bytes replaced).
+	// Set on READY and on SETUP_FAILED or TIMEOUT.
+	SetupOutput   string `protobuf:"bytes,9,opt,name=setup_output,json=setupOutput,proto3" json:"setup_output,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3026,6 +3120,27 @@ func (x *PrepareWorkspaceResult) GetError() WorkspaceError {
 func (x *PrepareWorkspaceResult) GetErrorDetail() string {
 	if x != nil {
 		return x.ErrorDetail
+	}
+	return ""
+}
+
+func (x *PrepareWorkspaceResult) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *PrepareWorkspaceResult) GetBaseCommit() string {
+	if x != nil {
+		return x.BaseCommit
+	}
+	return ""
+}
+
+func (x *PrepareWorkspaceResult) GetSetupOutput() string {
+	if x != nil {
+		return x.SetupOutput
 	}
 	return ""
 }
@@ -4025,6 +4140,81 @@ func (x *ProjectContextResult_ContextFile) GetError() string {
 	return ""
 }
 
+type PrepareWorkspaceRequest_Worktree struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Directory whose git work tree the worktree is made from: the main
+	// session's start directory on this device.
+	Dir string `protobuf:"bytes,1,opt,name=dir,proto3" json:"dir,omitempty"`
+	// The agent's name (Session.name rules), used for the directory and
+	// the branch.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// A commit-ish to start from, at most 256 bytes, no leading "-"; ""
+	// for HEAD.
+	Base string `protobuf:"bytes,3,opt,name=base,proto3" json:"base,omitempty"`
+	// Project.setup_script at the time of the request.
+	SetupScript   string `protobuf:"bytes,4,opt,name=setup_script,json=setupScript,proto3" json:"setup_script,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareWorkspaceRequest_Worktree) Reset() {
+	*x = PrepareWorkspaceRequest_Worktree{}
+	mi := &file_circus_v1_device_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareWorkspaceRequest_Worktree) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareWorkspaceRequest_Worktree) ProtoMessage() {}
+
+func (x *PrepareWorkspaceRequest_Worktree) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_device_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareWorkspaceRequest_Worktree.ProtoReflect.Descriptor instead.
+func (*PrepareWorkspaceRequest_Worktree) Descriptor() ([]byte, []int) {
+	return file_circus_v1_device_proto_rawDescGZIP(), []int{22, 0}
+}
+
+func (x *PrepareWorkspaceRequest_Worktree) GetDir() string {
+	if x != nil {
+		return x.Dir
+	}
+	return ""
+}
+
+func (x *PrepareWorkspaceRequest_Worktree) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PrepareWorkspaceRequest_Worktree) GetBase() string {
+	if x != nil {
+		return x.Base
+	}
+	return ""
+}
+
+func (x *PrepareWorkspaceRequest_Worktree) GetSetupScript() string {
+	if x != nil {
+		return x.SetupScript
+	}
+	return ""
+}
+
 type CollectLedgerRequest_KnownChange struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Path  string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
@@ -4039,7 +4229,7 @@ type CollectLedgerRequest_KnownChange struct {
 
 func (x *CollectLedgerRequest_KnownChange) Reset() {
 	*x = CollectLedgerRequest_KnownChange{}
-	mi := &file_circus_v1_device_proto_msgTypes[37]
+	mi := &file_circus_v1_device_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4051,7 +4241,7 @@ func (x *CollectLedgerRequest_KnownChange) String() string {
 func (*CollectLedgerRequest_KnownChange) ProtoMessage() {}
 
 func (x *CollectLedgerRequest_KnownChange) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[37]
+	mi := &file_circus_v1_device_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4135,7 +4325,7 @@ type CollectLedgerResult_Change struct {
 
 func (x *CollectLedgerResult_Change) Reset() {
 	*x = CollectLedgerResult_Change{}
-	mi := &file_circus_v1_device_proto_msgTypes[38]
+	mi := &file_circus_v1_device_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4147,7 +4337,7 @@ func (x *CollectLedgerResult_Change) String() string {
 func (*CollectLedgerResult_Change) ProtoMessage() {}
 
 func (x *CollectLedgerResult_Change) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[38]
+	mi := &file_circus_v1_device_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4254,7 +4444,7 @@ type CollectLedgerResult_Problem struct {
 
 func (x *CollectLedgerResult_Problem) Reset() {
 	*x = CollectLedgerResult_Problem{}
-	mi := &file_circus_v1_device_proto_msgTypes[39]
+	mi := &file_circus_v1_device_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4266,7 +4456,7 @@ func (x *CollectLedgerResult_Problem) String() string {
 func (*CollectLedgerResult_Problem) ProtoMessage() {}
 
 func (x *CollectLedgerResult_Problem) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[39]
+	mi := &file_circus_v1_device_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4313,7 +4503,7 @@ type RebaseLedgerRequest_Edit struct {
 
 func (x *RebaseLedgerRequest_Edit) Reset() {
 	*x = RebaseLedgerRequest_Edit{}
-	mi := &file_circus_v1_device_proto_msgTypes[40]
+	mi := &file_circus_v1_device_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4325,7 +4515,7 @@ func (x *RebaseLedgerRequest_Edit) String() string {
 func (*RebaseLedgerRequest_Edit) ProtoMessage() {}
 
 func (x *RebaseLedgerRequest_Edit) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_device_proto_msgTypes[40]
+	mi := &file_circus_v1_device_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4583,29 +4773,41 @@ const file_circus_v1_device_proto_rawDesc = "" +
 	"\fSTATE_EXITED\x10\x02\x12\x10\n" +
 	"\fSTATE_KILLED\x10\x03\x12\x0e\n" +
 	"\n" +
-	"STATE_LOST\x10\x04\"l\n" +
+	"STATE_LOST\x10\x04\"\x9e\x02\n" +
 	"\x17PrepareWorkspaceRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x19\n" +
 	"\brepo_url\x18\x02 \x01(\tR\arepoUrl\x12\"\n" +
-	"\rresume_job_id\x18\x03 \x01(\tR\vresumeJobId\"\x80\x04\n" +
+	"\rresume_job_id\x18\x03 \x01(\tR\vresumeJobId\x12G\n" +
+	"\bworktree\x18\x04 \x01(\v2+.circus.v1.PrepareWorkspaceRequest.WorktreeR\bworktree\x1ag\n" +
+	"\bWorktree\x12\x10\n" +
+	"\x03dir\x18\x01 \x01(\tR\x03dir\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
+	"\x04base\x18\x03 \x01(\tR\x04base\x12!\n" +
+	"\fsetup_script\x18\x04 \x01(\tR\vsetupScript\"\x95\x05\n" +
 	"\x16PrepareWorkspaceResult\x12C\n" +
 	"\aoutcome\x18\x01 \x01(\x0e2).circus.v1.PrepareWorkspaceResult.OutcomeR\aoutcome\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12@\n" +
 	"\x06action\x18\x03 \x01(\x0e2(.circus.v1.PrepareWorkspaceResult.ActionR\x06action\x12\x15\n" +
 	"\x06job_id\x18\x04 \x01(\tR\x05jobId\x12/\n" +
 	"\x05error\x18\x05 \x01(\x0e2\x19.circus.v1.WorkspaceErrorR\x05error\x12!\n" +
-	"\ferror_detail\x18\x06 \x01(\tR\verrorDetail\"d\n" +
+	"\ferror_detail\x18\x06 \x01(\tR\verrorDetail\x12\x16\n" +
+	"\x06branch\x18\a \x01(\tR\x06branch\x12\x1f\n" +
+	"\vbase_commit\x18\b \x01(\tR\n" +
+	"baseCommit\x12!\n" +
+	"\fsetup_output\x18\t \x01(\tR\vsetupOutput\"d\n" +
 	"\aOutcome\x12\x17\n" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rOUTCOME_READY\x10\x01\x12\x19\n" +
 	"\x15OUTCOME_IN_BACKGROUND\x10\x02\x12\x12\n" +
-	"\x0eOUTCOME_FAILED\x10\x03\"z\n" +
+	"\x0eOUTCOME_FAILED\x10\x03\"\xb2\x01\n" +
 	"\x06Action\x12\x16\n" +
 	"\x12ACTION_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eACTION_CREATED\x10\x01\x12\x15\n" +
 	"\x11ACTION_USED_EMPTY\x10\x02\x12\x11\n" +
 	"\rACTION_CLONED\x10\x03\x12\x1a\n" +
-	"\x16ACTION_USED_REPOSITORY\x10\x04\",\n" +
+	"\x16ACTION_USED_REPOSITORY\x10\x04\x12\x1b\n" +
+	"\x17ACTION_WORKTREE_CREATED\x10\x05\x12\x19\n" +
+	"\x15ACTION_NOT_REPOSITORY\x10\x06\",\n" +
 	"\x16RemoveWorkspaceRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\"\xa4\x02\n" +
 	"\x15RemoveWorkspaceResult\x12B\n" +
@@ -4709,7 +4911,7 @@ const file_circus_v1_device_proto_rawDesc = "" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fOUTCOME_REMOVED\x10\x01\x12\x12\n" +
 	"\x0eOUTCOME_ABSENT\x10\x02\x12\x12\n" +
-	"\x0eOUTCOME_FAILED\x10\x03*\x81\x05\n" +
+	"\x0eOUTCOME_FAILED\x10\x03*\xec\x05\n" +
 	"\x0eWorkspaceError\x12\x1f\n" +
 	"\x1bWORKSPACE_ERROR_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fWORKSPACE_ERROR_INVALID_REQUEST\x10\x01\x12 \n" +
@@ -4727,7 +4929,10 @@ const file_circus_v1_device_proto_rawDesc = "" +
 	"\x14WORKSPACE_ERROR_BUSY\x10\f\x12\x1d\n" +
 	"\x19WORKSPACE_ERROR_CANCELLED\x10\r\x12\x16\n" +
 	"\x12WORKSPACE_ERROR_IO\x10\x0e\x12\x1b\n" +
-	"\x17WORKSPACE_ERROR_REFUSED\x10\x0f\x12\"\n" +
+	"\x17WORKSPACE_ERROR_REFUSED\x10\x0f\x12#\n" +
+	"\x1fWORKSPACE_ERROR_WORKTREE_EXISTS\x10\x10\x12\"\n" +
+	"\x1eWORKSPACE_ERROR_BASE_NOT_FOUND\x10\x11\x12 \n" +
+	"\x1cWORKSPACE_ERROR_SETUP_FAILED\x10\x12\x12\"\n" +
 	"\x1eWORKSPACE_ERROR_DEVICE_REVOKED\x10d\x12\x1f\n" +
 	"\x1bWORKSPACE_ERROR_INTERRUPTED\x10e\x12 \n" +
 	"\x1cWORKSPACE_ERROR_DAEMON_FAULT\x10f*\xdc\x03\n" +
@@ -4759,7 +4964,7 @@ func file_circus_v1_device_proto_rawDescGZIP() []byte {
 }
 
 var file_circus_v1_device_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
-var file_circus_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
+var file_circus_v1_device_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
 var file_circus_v1_device_proto_goTypes = []any{
 	(WorkspaceError)(0),                         // 0: circus.v1.WorkspaceError
 	(LedgerSnapshotError)(0),                    // 1: circus.v1.LedgerSnapshotError
@@ -4811,10 +5016,11 @@ var file_circus_v1_device_proto_goTypes = []any{
 	(*RemoveLedgerResult)(nil),                  // 47: circus.v1.RemoveLedgerResult
 	(*ProjectContextResult_Environment)(nil),    // 48: circus.v1.ProjectContextResult.Environment
 	(*ProjectContextResult_ContextFile)(nil),    // 49: circus.v1.ProjectContextResult.ContextFile
-	(*CollectLedgerRequest_KnownChange)(nil),    // 50: circus.v1.CollectLedgerRequest.KnownChange
-	(*CollectLedgerResult_Change)(nil),          // 51: circus.v1.CollectLedgerResult.Change
-	(*CollectLedgerResult_Problem)(nil),         // 52: circus.v1.CollectLedgerResult.Problem
-	(*RebaseLedgerRequest_Edit)(nil),            // 53: circus.v1.RebaseLedgerRequest.Edit
+	(*PrepareWorkspaceRequest_Worktree)(nil),    // 50: circus.v1.PrepareWorkspaceRequest.Worktree
+	(*CollectLedgerRequest_KnownChange)(nil),    // 51: circus.v1.CollectLedgerRequest.KnownChange
+	(*CollectLedgerResult_Change)(nil),          // 52: circus.v1.CollectLedgerResult.Change
+	(*CollectLedgerResult_Problem)(nil),         // 53: circus.v1.CollectLedgerResult.Problem
+	(*RebaseLedgerRequest_Edit)(nil),            // 54: circus.v1.RebaseLedgerRequest.Edit
 }
 var file_circus_v1_device_proto_depIdxs = []int32{
 	19, // 0: circus.v1.DeviceCall.bash:type_name -> circus.v1.BashRequest
@@ -4851,31 +5057,32 @@ var file_circus_v1_device_proto_depIdxs = []int32{
 	4,  // 31: circus.v1.CallStatus.state:type_name -> circus.v1.CallStatus.State
 	14, // 32: circus.v1.CallStatus.result:type_name -> circus.v1.DeviceResult
 	5,  // 33: circus.v1.JobEvent.state:type_name -> circus.v1.JobEvent.State
-	6,  // 34: circus.v1.PrepareWorkspaceResult.outcome:type_name -> circus.v1.PrepareWorkspaceResult.Outcome
-	7,  // 35: circus.v1.PrepareWorkspaceResult.action:type_name -> circus.v1.PrepareWorkspaceResult.Action
-	0,  // 36: circus.v1.PrepareWorkspaceResult.error:type_name -> circus.v1.WorkspaceError
-	8,  // 37: circus.v1.RemoveWorkspaceResult.outcome:type_name -> circus.v1.RemoveWorkspaceResult.Outcome
-	0,  // 38: circus.v1.RemoveWorkspaceResult.error:type_name -> circus.v1.WorkspaceError
-	39, // 39: circus.v1.PrepareLedgerRequest.files:type_name -> circus.v1.SnapshotFile
-	9,  // 40: circus.v1.PrepareLedgerResult.outcome:type_name -> circus.v1.PrepareLedgerResult.Outcome
-	1,  // 41: circus.v1.PrepareLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
-	50, // 42: circus.v1.CollectLedgerRequest.known:type_name -> circus.v1.CollectLedgerRequest.KnownChange
-	10, // 43: circus.v1.CollectLedgerResult.outcome:type_name -> circus.v1.CollectLedgerResult.Outcome
-	51, // 44: circus.v1.CollectLedgerResult.changes:type_name -> circus.v1.CollectLedgerResult.Change
-	52, // 45: circus.v1.CollectLedgerResult.problems:type_name -> circus.v1.CollectLedgerResult.Problem
-	1,  // 46: circus.v1.CollectLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
-	53, // 47: circus.v1.RebaseLedgerRequest.edits:type_name -> circus.v1.RebaseLedgerRequest.Edit
-	50, // 48: circus.v1.RebaseLedgerRequest.known:type_name -> circus.v1.CollectLedgerRequest.KnownChange
-	11, // 49: circus.v1.RebaseLedgerResult.outcome:type_name -> circus.v1.RebaseLedgerResult.Outcome
-	1,  // 50: circus.v1.RebaseLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
-	12, // 51: circus.v1.RemoveLedgerResult.outcome:type_name -> circus.v1.RemoveLedgerResult.Outcome
-	1,  // 52: circus.v1.RemoveLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
-	3,  // 53: circus.v1.ProjectContextResult.ContextFile.scope:type_name -> circus.v1.ProjectContextResult.ContextFile.Scope
-	54, // [54:54] is the sub-list for method output_type
-	54, // [54:54] is the sub-list for method input_type
-	54, // [54:54] is the sub-list for extension type_name
-	54, // [54:54] is the sub-list for extension extendee
-	0,  // [0:54] is the sub-list for field type_name
+	50, // 34: circus.v1.PrepareWorkspaceRequest.worktree:type_name -> circus.v1.PrepareWorkspaceRequest.Worktree
+	6,  // 35: circus.v1.PrepareWorkspaceResult.outcome:type_name -> circus.v1.PrepareWorkspaceResult.Outcome
+	7,  // 36: circus.v1.PrepareWorkspaceResult.action:type_name -> circus.v1.PrepareWorkspaceResult.Action
+	0,  // 37: circus.v1.PrepareWorkspaceResult.error:type_name -> circus.v1.WorkspaceError
+	8,  // 38: circus.v1.RemoveWorkspaceResult.outcome:type_name -> circus.v1.RemoveWorkspaceResult.Outcome
+	0,  // 39: circus.v1.RemoveWorkspaceResult.error:type_name -> circus.v1.WorkspaceError
+	39, // 40: circus.v1.PrepareLedgerRequest.files:type_name -> circus.v1.SnapshotFile
+	9,  // 41: circus.v1.PrepareLedgerResult.outcome:type_name -> circus.v1.PrepareLedgerResult.Outcome
+	1,  // 42: circus.v1.PrepareLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
+	51, // 43: circus.v1.CollectLedgerRequest.known:type_name -> circus.v1.CollectLedgerRequest.KnownChange
+	10, // 44: circus.v1.CollectLedgerResult.outcome:type_name -> circus.v1.CollectLedgerResult.Outcome
+	52, // 45: circus.v1.CollectLedgerResult.changes:type_name -> circus.v1.CollectLedgerResult.Change
+	53, // 46: circus.v1.CollectLedgerResult.problems:type_name -> circus.v1.CollectLedgerResult.Problem
+	1,  // 47: circus.v1.CollectLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
+	54, // 48: circus.v1.RebaseLedgerRequest.edits:type_name -> circus.v1.RebaseLedgerRequest.Edit
+	51, // 49: circus.v1.RebaseLedgerRequest.known:type_name -> circus.v1.CollectLedgerRequest.KnownChange
+	11, // 50: circus.v1.RebaseLedgerResult.outcome:type_name -> circus.v1.RebaseLedgerResult.Outcome
+	1,  // 51: circus.v1.RebaseLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
+	12, // 52: circus.v1.RemoveLedgerResult.outcome:type_name -> circus.v1.RemoveLedgerResult.Outcome
+	1,  // 53: circus.v1.RemoveLedgerResult.error:type_name -> circus.v1.LedgerSnapshotError
+	3,  // 54: circus.v1.ProjectContextResult.ContextFile.scope:type_name -> circus.v1.ProjectContextResult.ContextFile.Scope
+	55, // [55:55] is the sub-list for method output_type
+	55, // [55:55] is the sub-list for method input_type
+	55, // [55:55] is the sub-list for extension type_name
+	55, // [55:55] is the sub-list for extension extendee
+	0,  // [0:55] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_device_proto_init() }
@@ -4918,16 +5125,16 @@ func file_circus_v1_device_proto_init() {
 	file_circus_v1_device_proto_msgTypes[8].OneofWrappers = []any{}
 	file_circus_v1_device_proto_msgTypes[12].OneofWrappers = []any{}
 	file_circus_v1_device_proto_msgTypes[14].OneofWrappers = []any{}
-	file_circus_v1_device_proto_msgTypes[37].OneofWrappers = []any{
+	file_circus_v1_device_proto_msgTypes[38].OneofWrappers = []any{
 		(*CollectLedgerRequest_KnownChange_Sha256)(nil),
 		(*CollectLedgerRequest_KnownChange_Deleted)(nil),
 	}
-	file_circus_v1_device_proto_msgTypes[38].OneofWrappers = []any{
+	file_circus_v1_device_proto_msgTypes[39].OneofWrappers = []any{
 		(*CollectLedgerResult_Change_Content)(nil),
 		(*CollectLedgerResult_Change_Deleted)(nil),
 		(*CollectLedgerResult_Change_Known)(nil),
 	}
-	file_circus_v1_device_proto_msgTypes[40].OneofWrappers = []any{
+	file_circus_v1_device_proto_msgTypes[41].OneofWrappers = []any{
 		(*RebaseLedgerRequest_Edit_Content)(nil),
 		(*RebaseLedgerRequest_Edit_Deleted)(nil),
 	}
@@ -4937,7 +5144,7 @@ func file_circus_v1_device_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_device_proto_rawDesc), len(file_circus_v1_device_proto_rawDesc)),
 			NumEnums:      13,
-			NumMessages:   41,
+			NumMessages:   42,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

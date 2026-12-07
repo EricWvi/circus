@@ -212,6 +212,7 @@ func testUpdateSettings(t *testing.T, b Backend) {
 	user := store.User{ID: "user", Name: "Human", Email: "human@example.com", Role: store.RoleUser, CreatedAt: t0, AutoArchiveDays: 90}
 	must(t, s.CreateUser(ctx, user))
 	user.AutoArchiveDays = 14
+	user.DisplayName = "human"
 	get := func() store.User {
 		t.Helper()
 		got, err := s.GetUser(ctx, user.ID)

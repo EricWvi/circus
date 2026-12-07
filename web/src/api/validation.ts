@@ -5,6 +5,7 @@ import { i18n } from "@/i18n/i18n"
 
 import caseFold from "./case-fold.json"
 import { scpLike, urlLike } from "./git-url"
+import { CONTROL, trimSpaceGo } from "./provider-rules"
 import type { Location } from "./types"
 
 export const EMAIL_MAX = 254
@@ -139,6 +140,35 @@ export function checkSessionTitle(raw: string): Checked {
     return refuse(i18n.t("validation.sessionTitleTooManyBytes", { max: SESSION_TITLE_MAX_BYTES }))
   }
   return accept(title)
+}
+
+/** A user's display name, in characters (code points). */
+export const DISPLAY_NAME_MAX = 64
+
+/**
+ * Checks a user's display name as Setup and UpdateSettings do, trimmed as
+ * the server trims it (Go's strings.TrimSpace); the value is the trimmed
+ * name. Controls only (C0, DEL, C1) are refused.
+ */
+export function checkDisplayName(raw: string): Checked {
+  const name = trimSpaceGo(raw)
+  if (name === "") return refuse(i18n.t("validation.displayNameRequired"))
+  if ([...name].length > DISPLAY_NAME_MAX) return refuse(i18n.t("validation.displayNameTooLong", { max: DISPLAY_NAME_MAX }))
+  if (CONTROL.test(name)) return refuse(i18n.t("validation.displayNameControlChars"))
+  return accept(name)
+}
+
+/** A project's agent setup script, in bytes of UTF-8. */
+export const MAX_SETUP_SCRIPT_BYTES = 16 * 1024
+
+/** Checks a project's setup script as UpdateProject does: kept as typed, at most 16 KiB, no NUL. */
+export function checkSetupScript(raw: string): Checked {
+  if (raw.includes("\u0000")) return refuse(i18n.t("validation.setupScriptNul"))
+  const bytes = utf8Length(raw)
+  if (bytes > MAX_SETUP_SCRIPT_BYTES) {
+    return refuse(i18n.t("validation.setupScriptTooLong", { max: MAX_SETUP_SCRIPT_BYTES / 1024 }))
+  }
+  return accept(raw)
 }
 
 /** Why a project name is refused, or null. */

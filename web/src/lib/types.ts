@@ -112,6 +112,11 @@ export interface UserMessageEvent extends EventBase {
   delivery: MessageDelivery
   /** Set while `delivery` is `failed`. */
   failure?: SendFailure
+  /**
+   * An agent's input from its main session: that session's name. Unset for
+   * the user's own messages.
+   */
+  sender?: string
 }
 
 export interface AssistantTextEvent extends EventBase {
@@ -302,6 +307,8 @@ export interface HistoryGapEvent extends EventBase {
  */
 export interface SessionReadOnlyEvent extends EventBase {
   kind: "session_read_only"
+  /** Its history filled, or (an agent) its main session shut it down. */
+  reason: "transcript_full" | "shutdown"
 }
 
 /** An event too large for the session's view: its content was dropped. */
@@ -323,6 +330,7 @@ export type NoteKind =
   | "ledger_problems"
   | "ledger_merged"
   | "ledger_discarded"
+  | "agent_stopped"
   | "other"
 
 /** A message the worker wrote for Claude, neither the user's input nor a tool result. */

@@ -176,19 +176,32 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 			return err
 		}
 		own := l.Live(now) && l.WorkerID == c.workerID && l.BootID == c.bootID
-		if !own && (!offered || (!keepaliveOnly && !s.deviceAvailable(sess))) {
-			notOffered = true
-			return nil
-		}
 		req := store.LeaseRequest{SessionID: id, WorkerID: c.workerID, BootID: c.bootID, ConnID: c.id,
 			Now: now, ExpiresAt: now + LeaseLifetime.Milliseconds(), Fresh: fresh, KeepaliveOnly: keepaliveOnly}
-		if !own && keepaliveOnly && now > s.cfg.KeepaliveTiming.tier(sess.Cache.TTL).latestStart(sess.Cache) {
-			notOffered = true
-			return nil
-		}
+		ineligible := !own && (!offered ||
+			(!keepaliveOnly && (!s.deviceAvailable(sess) || sess.ArchivedAt != 0 && sess.State == store.SessionIdle)) ||
+			(keepaliveOnly && now > s.cfg.KeepaliveTiming.tier(sess.Cache.TTL).latestStart(sess.Cache)))
 		if sess.Deleting || sess.State == store.SessionReadOnly {
+			if ineligible {
+				notOffered = true
+				return nil
+			}
 			res, err = tx.AcquireLease(ctx, req)
 			return err
+		}
+		if sess.AgentInfo.ProviderID != "" && (!own || fresh) {
+			chosen, err := tx.ListWorkerAgents(ctx, c.workerID)
+			if err != nil {
+				return err
+			}
+			if agent, ok := chosen.Get(sess.Agent); !ok || agent.ProviderID != sess.AgentInfo.ProviderID {
+				agents = chosen
+				return store.ErrNoProvider
+			}
+		}
+		if ineligible {
+			notOffered = true
+			return nil
 		}
 		// Read in this transaction, so a session is never leased to a
 		// worker whose agent the user asked to uninstall meanwhile.
@@ -425,6 +438,14 @@ func (s *Service) abandon(id string, tok uint64, unwatched bool) {
 // leaseStartDirs resolves project locations independently of the mutable shell cwds.
 // The session's selected location takes precedence when its device has several.
 func leaseStartDirs(ctx context.Context, tx store.Ops, d *devices, sess store.Session) ([]*circusv1.SessionConfig_Cwd, error) {
+	if sess.ParentSessionID != "" {
+		name, err := d.name(ctx, sess.DefaultDeviceID)
+		if err != nil {
+			return nil, err
+		}
+		return []*circusv1.SessionConfig_Cwd{{Device: name, Cwd: sess.AgentInfo.Path}}, nil
+	}
+
 	project, err := tx.GetProject(ctx, sess.UserID, sess.ProjectID)
 	if err != nil {
 		return nil, err
@@ -460,6 +481,10 @@ func leaseStartDirs(ctx context.Context, tx store.Ops, d *devices, sess store.Se
 		if err := appendLocation(store.ProjectLocation{DeviceID: sess.DefaultDeviceID, Workspace: &w}); err != nil {
 			return nil, err
 		}
+	case sess.StartDirectory != "":
+		if err := appendLocation(store.ProjectLocation{DeviceID: sess.DefaultDeviceID, Path: sess.StartDirectory}); err != nil {
+			return nil, err
+		}
 	case int(sess.LocationIndex) < len(project.Locations):
 		location := project.Locations[sess.LocationIndex]
 		if location.DeviceID == sess.DefaultDeviceID {
@@ -488,6 +513,18 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 		sess, err := tx.GetSessionIncludingDeleting(ctx, id, f.Now)
 		if err != nil {
 			return err
+		}
+		held, err := tx.GetLease(ctx, id)
+		if err != nil {
+			return err
+		}
+		lease.Identity = &circusv1.SessionReply_Identity{SessionName: sess.Name, UserName: held.UserDisplayName, Agent: ProtoAgentInfo(sess)}
+		if sess.ParentSessionID != "" {
+			parent, err := tx.GetSessionIncludingDeleting(ctx, sess.ParentSessionID, f.Now)
+			if err != nil {
+				return err
+			}
+			lease.Identity.ParentSessionName = parent.Name
 		}
 		d := newDevices(tx, sess.UserID)
 		if lease.State, err = buildState(ctx, tx, d, f, sess, store.RecordCwds|store.RecordFiles|store.RecordJobs|store.RecordGrants); err != nil {
@@ -838,6 +875,12 @@ func (c *Conn) report(ctx context.Context, f store.Fence, r *circusv1.ReportTurn
 	if rep.Session.LastEventSeq > before.LastEventSeq {
 		c.s.cfg.Bus.Durable(f.SessionID, uint64(rep.Session.LastEventSeq))
 	}
+	if rep.PendingInputs {
+		c.s.Wake(f.SessionID, circusv1.WorkerEvent_Nudge_REASON_INPUT)
+	}
+	if rep.AgentNoteInserted {
+		c.s.Wake(rep.Session.ParentSessionID, circusv1.WorkerEvent_Nudge_REASON_INPUT)
+	}
 	PublishCache(c.s.cfg.Bus, c.s, before, rep.Session, f.Now)
 	if rep.Session.Keepalive {
 		c.s.WakeKeepalive()
@@ -875,6 +918,7 @@ func (c *Conn) patch(ctx context.Context, f store.Fence, r *circusv1.PatchSessio
 		}
 		files[i] = h
 	}
+	var pending bool
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		if _, err := tx.CheckFence(ctx, f); err != nil {
 			return err
@@ -904,10 +948,19 @@ func (c *Conn) patch(ctx context.Context, f store.Fence, r *circusv1.PatchSessio
 		if p.Persisted, err = persisted(ctx, tx, f, r.GetPersisted()); err != nil {
 			return err
 		}
-		return tx.PatchSessionRecords(ctx, f, p)
+		if err := tx.PatchSessionRecords(ctx, f, p); err != nil {
+			return err
+		}
+		if len(p.Persisted.InputIDs) > 0 && sess.Refusal() == nil {
+			pending, err = tx.PendingSessionInputs(ctx, f.SessionID)
+		}
+		return err
 	})
 	if err != nil {
 		return c.failed(ctx, f, "patch", err)
+	}
+	if pending {
+		c.s.Wake(f.SessionID, circusv1.WorkerEvent_Nudge_REASON_INPUT)
 	}
 	if len(p.BgTasksEnded) > 0 {
 		c.s.mayIdle(f.SessionID, f.Epoch, false)
@@ -1392,4 +1445,23 @@ func inputKinds(inputs []store.Input) string {
 		out += ",answer=" + strconv.Itoa(answer)
 	}
 	return out
+}
+
+// DefaultStartDirectory returns the default device's entry in the lease config.
+func DefaultStartDirectory(ctx context.Context, tx store.Ops, sess store.Session) (string, error) {
+	d := newDevices(tx, sess.UserID)
+	starts, err := leaseStartDirs(ctx, tx, d, sess)
+	if err != nil {
+		return "", err
+	}
+	device, err := d.name(ctx, sess.DefaultDeviceID)
+	if err != nil {
+		return "", err
+	}
+	for _, cfg := range starts {
+		if cfg.Device == device {
+			return cfg.Cwd, nil
+		}
+	}
+	return "", nil
 }

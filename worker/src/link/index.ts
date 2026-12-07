@@ -20,9 +20,12 @@
 // one pending hint read. Request objects and delivered replies are owned by
 // callers. A transcript reply can be M on the wire (up to 2*M of strings),
 // so the runner needs its own budget for concurrent reads and writes.
+// The agent FIFO retains at most 32 waiters and charges their serialized
+// request sizes against a separate 1 MiB budget.
 import { create } from "@bufbuild/protobuf";
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  AgentRequestSchema, type AgentReply, type AgentRequest,
   AttachSchema, CallUpdate_Rejected_Code, LibraryReply_Rejected_Code, LibraryRequestSchema, LibraryRequest_CancelTransferSchema,
   GetSessionStateSchema, GetSessionState_Section, ReportAgentsSchema, ResumeLeasesSchema, SessionReply_Rejected_Code, SessionRequestSchema,
   UnwatchSchema, WorkerUplinkSchema,
@@ -45,6 +48,11 @@ export type { SessionReply, WorkerEvent };
 export type SessionOp = Exclude<SessionRequest["op"], { case: undefined }>;
 export type ResumeOutcome = SessionReply_Resumed_Outcome;
 export type LibraryOp = Exclude<LibraryRequest["op"], { case: undefined }>;
+export type AgentOp = Exclude<AgentRequest["op"], { case: undefined }>;
+
+export interface AgentLink {
+  agent(sessionId: string, epoch: bigint, op: AgentOp, signal: AbortSignal): Promise<AgentReply>;
+}
 
 const RESUME_BATCH = 64;
 export const MAX_KEEPALIVE_LEASES = RESUME_BATCH;
@@ -101,8 +109,18 @@ export class LinkLostError extends Error {
 
 export class LibraryRequestNotSentError extends LinkLostError {}
 
+export class AgentOperationsBusyError extends Error {
+  constructor() {
+    super("Agent operations are busy; retry shortly.");
+  }
+}
+
 const MAX_OPERATIONS = 64;
 const MAX_CALL_OPERATIONS = 48;
+const MAX_AGENT_OPERATIONS = 4;
+const MAX_WAITING_AGENT_OPERATIONS = 32;
+const MAX_WAITING_AGENT_BYTES = 1 << 20;
+const AGENT_QUEUE_MS = 30_000;
 const CALL_REPLY_MS = 30_000;
 export interface DeviceCallInterrupt {
   readonly user: AbortSignal;
@@ -153,11 +171,17 @@ const success = {
 interface Operation {
   acquire?: string;
   sessionReply?: (reply: SessionReply) => void;
+  agentReply?: (reply: AgentReply) => void;
   callUpdate?: (reply: CallUpdate) => boolean;
   reject: (error: unknown) => void;
   removeAbort?: () => void;
   sent?: boolean;
   retired?: () => void;
+}
+
+interface AgentWaiter {
+  start: () => boolean;
+  cancel: (reason: unknown) => void;
 }
 
 interface LibraryOperation {
@@ -194,6 +218,9 @@ class Connection {
   #libraryTransferWaiters: LibraryOperation[] = [];
   #libraryTransfers = 0;
   #callOperations = 0;
+  #agentOperations = 0;
+  #agentWaiters = new Set<AgentWaiter>();
+  #agentWaitingBytes = 0;
   #slotWaiters = new Set<() => void>();
   #libraryUnwatches = 0;
   #acquiring = new Set<string>();
@@ -238,8 +265,19 @@ class Connection {
             }
             break;
           }
-          if (!op.sessionReply) throw new ProtocolError("session reply for a call operation");
+          if (!op.sessionReply) throw new ProtocolError("session reply for a non-session operation");
           op.sessionReply(payload.value);
+          this.#finish(requestId, op);
+          break;
+        }
+        case "agentReply": {
+          if (this.#libraryOps.has(requestId) || (requestId !== 0n && requestId === this.#attachId)) {
+            throw new ProtocolError("agent reply for a non-agent operation");
+          }
+          const op = this.#ops.get(requestId);
+          if (!op?.sent) break;
+          if (!op.agentReply) throw new ProtocolError("agent reply for a non-agent operation");
+          op.agentReply(payload.value);
           this.#finish(requestId, op);
           break;
         }
@@ -249,7 +287,7 @@ class Connection {
           }
           const op = this.#ops.get(requestId);
           if (op?.sent) {
-            if (!op.callUpdate) throw new ProtocolError("call update for a session operation");
+            if (!op.callUpdate) throw new ProtocolError("call update for a non-call operation");
             if (op.callUpdate(payload.value)) this.#finish(requestId, op);
           }
           break;
@@ -350,6 +388,72 @@ class Connection {
     return this.#ops.size + this.#libraryOps.size + this.#libraryUnwatches >= MAX_OPERATIONS - 1;
   }
 
+  async agent(sessionId: string, epoch: bigint, op: AgentOp, signal: AbortSignal): Promise<AgentReply> {
+    signal.throwIfAborted();
+    if (!this.wire.active) throw new LinkLostError("worker link is disconnected");
+    const message = this.#envelope({ case: "agent", value: create(AgentRequestSchema, { sessionId, epoch, op }) });
+    const bytes = this.wire.measure(message);
+    if (!this.#agentWaiters.size && this.#agentSlotAvailable()) return this.#sendAgent(message, bytes, signal);
+    if (this.#agentWaiters.size >= MAX_WAITING_AGENT_OPERATIONS || bytes + this.#agentWaitingBytes > MAX_WAITING_AGENT_BYTES) {
+      throw new AgentOperationsBusyError();
+    }
+
+    const pending = Promise.withResolvers<AgentReply>();
+    const expires = performance.now() + AGENT_QUEUE_MS;
+    const abort = () => waiter.cancel(signal.reason);
+    const remove = () => {
+      this.#agentWaiters.delete(waiter);
+      this.#agentWaitingBytes -= bytes;
+      signal.removeEventListener("abort", abort);
+      clearTimeout(timer);
+    };
+    const waiter: AgentWaiter = {
+      start: () => {
+        if (signal.aborted || performance.now() >= expires) {
+          waiter.cancel(signal.aborted ? signal.reason : new AgentOperationsBusyError());
+          return false;
+        }
+        remove();
+        void this.#sendAgent(message, bytes, signal).then(pending.resolve, pending.reject);
+        return true;
+      },
+      cancel: (reason) => {
+        remove();
+        pending.reject(reason);
+      },
+    };
+    const timer = setTimeout(() => waiter.cancel(new AgentOperationsBusyError()), AGENT_QUEUE_MS);
+    timer.unref();
+    this.#agentWaiters.add(waiter);
+    this.#agentWaitingBytes += bytes;
+    signal.addEventListener("abort", abort, { once: true });
+    return pending.promise;
+  }
+
+  #agentSlotAvailable(): boolean {
+    return this.wire.active && this.#agentOperations < MAX_AGENT_OPERATIONS && !this.#operationsFull();
+  }
+
+  #admitAgentWaiter(): void {
+    if (!this.#agentSlotAvailable()) return;
+    for (const waiter of this.#agentWaiters) {
+      if (waiter.start()) break;
+    }
+  }
+
+  async #sendAgent(message: WorkerUplink, bytes: number, signal: AbortSignal): Promise<AgentReply> {
+    const pending = Promise.withResolvers<AgentReply>();
+    this.#agentOperations++;
+    try {
+      // The ordinary send queue puts Unwatch before the next admitted AgentRequest.
+      this.#request(message, { agentReply: pending.resolve, reject: pending.reject }, signal, undefined, bytes);
+      return await pending.promise;
+    } finally {
+      this.#agentOperations--;
+      this.#admitAgentWaiter();
+    }
+  }
+
   #wakeSlots(): void {
     for (const wake of this.#slotWaiters) wake();
   }
@@ -371,15 +475,20 @@ class Connection {
     });
   }
 
-  #request(payload: WorkerUplink["payload"], op: Operation, signal?: AbortSignal, hooks?: { sent?: () => void; beforeSend?: () => void }): void {
+  #envelope(payload: WorkerUplink["payload"]): WorkerUplink {
+    return create(WorkerUplinkSchema, { requestId: this.#id(), payload });
+  }
+
+  #request(request: WorkerUplink["payload"] | WorkerUplink, op: Operation, signal?: AbortSignal,
+    hooks?: { sent?: () => void; beforeSend?: () => void }, measured?: number): void {
     signal?.throwIfAborted();
     if (!this.wire.active) throw new LinkLostError("worker link is disconnected");
     if (this.#operationsFull()) throw new RangeError("worker operation slots exhausted (63 plus Attach)");
     const acquire = op.acquire;
     if (acquire && this.#acquiring.has(acquire)) throw new Error("AcquireLease already in flight for session");
-    const requestId = this.#id();
-    const message = create(WorkerUplinkSchema, { requestId, payload });
-    const bytes = this.wire.measure(message);
+    const message = "payload" in request ? request : this.#envelope(request);
+    const { requestId } = message;
+    const bytes = measured ?? this.wire.measure(message);
     this.#admission ??= new SendAdmission(Math.min(this.wire.messageBytes, MAX_SEND_BYTES), MAX_OPERATIONS);
     const admission = this.#admission.take(bytes, UNWATCH_BYTES, signal);
     this.#ops.set(requestId, op);
@@ -492,6 +601,7 @@ class Connection {
         op.reject(error);
       }
     }
+    this.#admitAgentWaiter();
   }
 
   #cancelLibrary(op: LibraryOperation, reason: unknown): void {
@@ -563,6 +673,7 @@ class Connection {
   #lost(cause?: unknown): void {
     const error = new LinkLostError("worker link closed before the reply", { cause });
     const unsent = new LibraryRequestNotSentError("worker link closed before the request was sent", { cause });
+    for (const waiter of this.#agentWaiters) waiter.cancel(error);
     this.#admission?.close(error);
     for (const op of [...this.#libraryOps.values(), ...this.#libraryShortWaiters.splice(0), ...this.#libraryTransferWaiters.splice(0)]) {
       op.cancelFrame?.();
@@ -722,6 +833,13 @@ export class WorkerLink {
       frameBytes: connection.frameBytes,
       request: (id, epoch, op, caller, timing) => connection.library(id, epoch, op, caller, timing),
     };
+  }
+
+  async agent(sessionId: string, epoch: bigint, op: AgentOp, signal: AbortSignal): Promise<AgentReply> {
+    if (!validSessionId(sessionId) || epoch <= 0n || epoch > MAX_UINT64) throw new RangeError("invalid session ID or epoch");
+    const ready = AbortSignal.any([signal, this.#stop.signal, AbortSignal.timeout(CALL_REPLY_MS)]);
+    const connection = await this.#readyConnection(ready);
+    return connection.agent(sessionId, epoch, op, signal);
   }
 
   /** Waits for a terminal device result, rejoining the same call after reconnect. */

@@ -302,7 +302,7 @@ func testNoteOrderAndLimits(t *testing.T, b Backend) {
 	createSession(t, s, f, "s1")
 	note := func(n int) store.Input {
 		return store.Input{InputID: fmt.Sprintf("note-%d", n), SessionID: "s1", ClientMsgID: fmt.Sprintf("note-%d", n), Kind: store.InputNote,
-			Note: "ledger_merged", Text: "merged", Priority: store.InputNormal, CreatedAt: t0 + 100*int64(n)}
+			Note: "ledger_problems", Text: "problems", Priority: store.InputNormal, CreatedAt: t0 + 100*int64(n)}
 	}
 	count := func() int {
 		t.Helper()

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { checkSessionTitle, normalizeEmail, validateEmail, validatePassword } from "./validation"
+import { checkDisplayName, checkSessionTitle, checkSetupScript, normalizeEmail, validateEmail, validatePassword } from "./validation"
 
 describe("normalizeEmail", () => {
   it("trims and lower-cases", () => {
@@ -60,5 +60,38 @@ describe("checkSessionTitle", () => {
     expect(checkSessionTitle(" \t ")).toEqual({ ok: false, problem: "Enter a title." })
     expect(checkSessionTitle("x".repeat(201))).toEqual({ ok: false, problem: "Titles are at most 200 characters." })
     expect(checkSessionTitle("😀".repeat(201))).toMatchObject({ ok: false })
+  })
+})
+
+describe("checkDisplayName", () => {
+  it("counts code points, not UTF-16 units", () => {
+    expect(checkDisplayName("😀".repeat(64))).toEqual({ ok: true, value: "😀".repeat(64) })
+    expect(checkDisplayName("😀".repeat(65)).ok).toBe(false)
+    expect(checkDisplayName("名".repeat(64)).ok).toBe(true)
+  })
+
+  it("trims as Go's strings.TrimSpace does: NEL is space, U+FEFF isn't", () => {
+    expect(checkDisplayName("\u0085 Ada \u3000")).toEqual({ ok: true, value: "Ada" })
+    expect(checkDisplayName("Ada\ufeff")).toEqual({ ok: true, value: "Ada\ufeff" })
+  })
+
+  it("refuses an empty name and control characters", () => {
+    expect(checkDisplayName("  ").ok).toBe(false)
+    expect(checkDisplayName("A\u0007da").ok).toBe(false)
+    expect(checkDisplayName("A\u009fda").ok).toBe(false)
+  })
+})
+
+describe("checkSetupScript", () => {
+  it("counts bytes of UTF-8, not characters", () => {
+    // 9,000 characters, 18,000 bytes.
+    expect(checkSetupScript("é".repeat(9_000)).ok).toBe(false)
+    expect(checkSetupScript("é".repeat(8_192))).toEqual({ ok: true, value: "é".repeat(8_192) })
+    expect(checkSetupScript("x".repeat(16 * 1024)).ok).toBe(true)
+  })
+
+  it("keeps the script as typed and refuses NUL", () => {
+    expect(checkSetupScript("  make deps\n")).toEqual({ ok: true, value: "  make deps\n" })
+    expect(checkSetupScript("a\u0000b").ok).toBe(false)
   })
 })

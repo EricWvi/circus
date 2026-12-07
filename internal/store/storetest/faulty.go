@@ -119,6 +119,15 @@ func (f *Faulty) lock(ctx context.Context) (unlock func(), err error) {
 	}
 }
 
+func (f *Faulty) ReadTx(ctx context.Context, fn func(context.Context, store.Ops) error) error {
+	if f.Crashed() {
+		return ErrCrashed
+	}
+	return f.inner.ReadTx(ctx, func(ctx context.Context, tx store.Ops) error {
+		return fn(ctx, &faultyOps{f: f, s: tx})
+	})
+}
+
 // Tx implements store.Store.
 func (f *Faulty) Tx(ctx context.Context, fn func(ctx context.Context, tx store.Ops) error) error {
 	if err := store.CheckOutsideTx(ctx, f); err != nil {

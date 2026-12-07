@@ -49,7 +49,7 @@ func (h *harness) machineBrowser(t *testing.T, super bool) (*http.Client, string
 		if match == nil {
 			t.Fatal("no setup link")
 		}
-		res, err := api.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{
+		res, err := api.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin",
 			Token: match[1], Email: "admin@example.com", Password: testPassword,
 		}))
 		if err != nil {

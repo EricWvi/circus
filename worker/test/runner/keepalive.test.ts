@@ -31,7 +31,7 @@ const transcript = [
 const files = [".claude.json", "policy-limits.json", "remote-settings.json", "settings.json"];
 
 type Cli = ReturnType<typeof standIn>["children"][number];
-type Launch = { read?: number; write?: number; error?: boolean; descendant?: boolean; peerFiles?: "match" | "mismatch" | "untrusted"; latePolicy?: object; deviceMcp?: boolean };
+type Launch = { read?: number; write?: number; error?: boolean; descendant?: boolean; peerFiles?: "match" | "mismatch" | "untrusted"; latePolicy?: object; deviceMcp?: boolean; circusMcp?: boolean };
 const roots: string[] = [];
 const testRoot = resolve(import.meta.dirname, "../../../.tmp");
 mkdirSync(testRoot, { recursive: true });
@@ -76,7 +76,8 @@ function standIn(root: string, strategies: Launch[]) {
           cli.child = options.spawnClaudeCodeProcess!({
             ...spawnOptions, command: process.execPath, args: [fakeCli, cli.ready, cli.go, JSON.stringify({
               usage: { input_tokens: 5, cache_read_input_tokens: strategy.read ?? 10_000, cache_creation_input_tokens: strategy.write ?? 32 },
-              error: strategy.error, descendant: strategy.descendant, peerFiles: strategy.peerFiles, deviceMcp: strategy.deviceMcp,
+              error: strategy.error, descendant: strategy.descendant, peerFiles: strategy.peerFiles,
+              deviceMcp: strategy.deviceMcp, circusMcp: strategy.circusMcp,
             }), ...(strategy.peerFiles ? spawnOptions.args : [])],
           }) as unknown as ChildProcess;
           return cli.child as ReturnType<NonNullable<Options["spawnClaudeCodeProcess"]>>;
@@ -180,7 +181,7 @@ test("a keepalive-only lease runs one isolated fork and reports before releasing
     await cli.options.sessionStore!.append(
       { sessionId: "fork-id", projectKey: "project" }, [{ type: "assistant", uuid: "fork-entry" }],
     );
-    expect(cli.options.mcpServers).toBeUndefined();
+    expect(cli.options.mcpServers).toEqual({ circus: expect.objectContaining({ type: "sdk", name: "circus" }) });
     expect(cli.options.env!.TMPDIR).toMatch(/\/attempts\/keepalive-.+\/tmp$/);
     expect(cli.configAtSpawn).toMatchObject({ "settings.json": "{}", ".claude.json": "{}" });
     expect(Object.keys(cli.configAtSpawn!)).not.toContain("remote-settings.json");
@@ -513,23 +514,27 @@ test("a keepalive-only lease reuses the last main CLI launch from a released lea
   } finally { await h.pool.shutdown(2_000); }
 });
 
-test("the remote keepalive fork reproduces the main CLI prefix and cannot submit device calls", async () => {
+test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI prefix with inert tools", async (mode) => {
+  const remote = mode === "remote";
   const root = mkdtempSync(join(testRoot, "worker-ka-remote-"));
   roots.push(root);
   const link = withDeviceContext({ deviceCall: async () => { throw new Error("unexpected device tool call"); } });
   const submit = vi.fn(async (call: SubmitCall, _signal: AbortSignal) => contextReply(call, [
     { scope: Scope.PROJECT, path: "/remote/project/CLAUDE.md", content: "Run checks from the device." },
   ]));
-  const h = setup([{ deviceMcp: true }], {
+  const h = setup([{ deviceMcp: remote, circusMcp: true }], {
     remote: { root, tools: async () => ["TaskStop", "Agent"], link: { ...link, deviceCall: submit } },
+    agentLink: { async agent() { throw new Error("unexpected live agent request"); } },
   });
-  h.link.lease.config!.local = false;
-  h.link.lease.config!.cwds[0].cwd = "/remote/project";
-  h.link.lease.ledgerPath = "/remote/ledger";
+  if (remote) {
+    h.link.lease.config!.local = false;
+    h.link.lease.config!.cwds[0].cwd = "/remote/project";
+    h.link.lease.ledgerPath = "/remote/ledger";
+  }
   const clients: Client[] = [];
-  const connect = async (options: Options) => {
-    const server = options.mcpServers!.device;
-    if (!("instance" in server)) throw new Error("device MCP server must be in process");
+  const connect = async (options: Options, name = "device") => {
+    const server = options.mcpServers![name];
+    if (!("instance" in server)) throw new Error(`${name} MCP server must be in process`);
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "test", version: "1" });
     clients.push(client);
@@ -540,33 +545,46 @@ test("the remote keepalive fork reproduces the main CLI prefix and cannot submit
   try {
     h.link.addInput({ inputId: "00000000-0000-4000-8000-000000000001", text: "real turn" });
     await h.offer(false);
-    await waitFor(() => h.link.reports.length >= 2, "the remote turn ended");
+    await waitFor(() => h.link.reports.length >= 2, "the main turn ended");
     const main = h.replay.instances[0].options;
-    const listing = await (await connect(main)).listTools();
+    const listing = remote ? await (await connect(main)).listTools() : undefined;
+    const circusListing = await (await connect(main, "circus")).listTools();
     h.hint({ case: "releaseIdle", value: { sessionId: h.link.sessionId, epoch: h.link.epoch } });
-    await waitFor(() => h.pool.held === 0, "main remote CLI released");
-    expect(existsSync(main.cwd!)).toBe(false);
+    await waitFor(() => h.pool.held === 0, "main CLI released");
+    expect(existsSync(main.cwd!)).toBe(!remote);
     await h.offer();
-    h.dispatch("remote");
+    h.dispatch(mode);
     const cli = await h.running();
     const fork = cli.options;
-    const prefix = ({ cwd, tools, toolAliases, settingSources, strictMcpConfig, systemPrompt }: Options) =>
-      ({ cwd, tools, toolAliases, settingSources, strictMcpConfig, systemPrompt });
+    const prefix = ({ cwd, tools, toolAliases, settingSources, systemPrompt }: Options) =>
+      ({ cwd, tools, toolAliases, settingSources, systemPrompt });
     expect(prefix(fork)).toEqual(prefix(main));
-    expect(fork.systemPrompt).toMatchObject({ append: expect.stringContaining("Run checks from the device.") });
+    expect(fork.strictMcpConfig).toBe(true);
+    expect(main.strictMcpConfig).toBe(remote ? true : undefined);
+    if (remote) expect(fork.systemPrompt).toMatchObject({ append: expect.stringContaining("Run checks from the device.") });
+    expect(Object.keys(fork.mcpServers!)).toEqual(remote ? ["circus", "device"] : ["circus"]);
     const { TMPDIR: _tmp, CLAUDE_CODE_MAX_RETRIES: _retries, API_TIMEOUT_MS: _timeout, ...forkEnv } = fork.env!;
     const { TMPDIR: _mainTmp, CLAUDE_CODE_MAX_RETRIES: _mainRetries, API_TIMEOUT_MS: _mainTimeout, ...mainEnv } = main.env!;
     expect(forkEnv).toEqual(mainEnv);
-    const deviceResult = cli.ready + ".device";
-    await waitFor(() => existsSync(deviceResult), "fork MCP replies");
-    expect(JSON.parse(readFileSync(deviceResult, "utf8"))).toEqual({
-      listing, tool: { isError: true, content: [{ type: "text", text: "Keepalive does not run tools." }] },
+    if (remote) {
+      const deviceResult = cli.ready + ".device";
+      await waitFor(() => existsSync(deviceResult), "fork MCP replies");
+      expect(JSON.parse(readFileSync(deviceResult, "utf8"))).toEqual({
+        listing, tool: { isError: true, content: [{ type: "text", text: "Keepalive does not run tools." }] },
+      });
+      expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ toolUseId: "circus-context-1" }), expect.any(AbortSignal));
+    } else {
+      expect(submit).not.toHaveBeenCalled();
+    }
+    const circusResult = cli.ready + ".circus";
+    await waitFor(() => existsSync(circusResult), "fork circus MCP replies");
+    expect(JSON.parse(readFileSync(circusResult, "utf8"))).toEqual({
+      listing: circusListing, tool: { isError: true, content: [{ type: "text", text: "Keepalive does not run agent tools." }] },
     });
-    expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ toolUseId: "circus-context-1" }), expect.any(AbortSignal));
     writeFileSync(cli.go, "");
-    await waitFor(() => h.pool.held === 0, "remote fork released");
+    await waitFor(() => h.pool.held === 0, "fork released");
     expect(h.reports().at(-1)?.outcome).toBe(Outcome.OK);
-    expect(existsSync(main.cwd!)).toBe(false);
+    expect(existsSync(main.cwd!)).toBe(!remote);
   } finally {
     await Promise.all(clients.map((client) => client.close()));
     await h.pool.shutdown(2_000);

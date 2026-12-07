@@ -227,6 +227,7 @@ const MaxSessionBatch = 1000
 // user inputs also move it; dropped events and live-only fragments do not. Internal turn boundaries use DefaultMaxViewBytes
 // and respect a view already truncated by a caller's smaller cap.
 type SessionOps interface {
+	SessionAgentOps
 	KeepaliveOps
 	// Sessions.
 
@@ -599,6 +600,7 @@ type SessionOps interface {
 	// nothing and returns none, so a holder that keeps its lease starts no
 	// turn meanwhile.
 	TakeInputs(ctx context.Context, f Fence) ([]Input, error)
+	PendingSessionInputs(ctx context.Context, sessionID string) (bool, error)
 
 	// Turns.
 

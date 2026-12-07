@@ -10,6 +10,7 @@ import {
   SessionService as SessionServiceDesc,
   Session_State,
   TurnOutcome as ProtoTurnOutcome,
+  type AgentInfo as ProtoAgentInfo,
   type Session as ProtoSession,
   type SessionApproval as ProtoApproval,
   type SessionCache as ProtoSessionCache,
@@ -17,6 +18,7 @@ import {
 } from "@circus/proto/circus/v1/session_pb"
 
 import type {
+  AgentInfo,
   ApprovalKind,
   CacheTtl,
   KeepaliveState,
@@ -70,6 +72,7 @@ const queueReasons: Record<ProtoQueueReason, QueueReason> = {
   [ProtoQueueReason.STORAGE_FULL]: "storage_full",
   [ProtoQueueReason.WORKERS_FULL]: "workers_full",
   [ProtoQueueReason.RESTORING]: "restoring",
+  [ProtoQueueReason.PROVIDER_UNAVAILABLE]: "provider_unavailable",
 }
 
 const cacheTtls: Record<ProtoCacheTtl, CacheTtl> = {
@@ -114,6 +117,18 @@ const kinds = Object.fromEntries(
     .map(([name, value]) => [value, name.toLowerCase() as SessionEventKind]),
 ) as Record<number, SessionEventKind>
 
+function toAgentInfo(agent: ProtoAgentInfo): AgentInfo {
+  return {
+    providerId: agent.providerId,
+    path: agent.path,
+    branch: agent.branch,
+    baseCommit: agent.baseCommit,
+    sharedDirectory: agent.sharedDirectory,
+    preparing: agent.preparing,
+    shutdownAtUnixMs: Number(agent.shutdownAtUnixMs),
+  }
+}
+
 export function toSummary(session: ProtoSession): SessionSummary {
   const serverState = states[session.state] ?? "unspecified"
   return {
@@ -140,6 +155,9 @@ export function toSummary(session: ProtoSession): SessionSummary {
     archivedAtUnixMs: Number(session.archivedAtUnixMs),
     unread: session.unread,
     readSeq: Number(session.readSeq),
+    name: session.name,
+    parentSessionId: session.parentSessionId,
+    ...(session.agent ? { agentInfo: toAgentInfo(session.agent) } : {}),
   }
 }
 
@@ -221,6 +239,17 @@ export function createConnectSessions(transport: Transport): SessionService {
         return out
       }),
     listSessionsPage: (req) => call(() => page(req)),
+    listAgents: ({ parentSessionId }) =>
+      call(async () => {
+        const out: SessionDetails[] = []
+        let pageToken = ""
+        do {
+          const res = await client.listSessions({ parentSessionId, pageSize: MAX_PAGE_SIZE, pageToken })
+          out.push(...res.sessions.map((s) => toDetails(s, "ListSessions")))
+          pageToken = res.nextPageToken
+        } while (pageToken !== "")
+        return out
+      }),
     setSessionsArchived: (req) =>
       call(async () => void (await client.setSessionsArchived({ sessionIds: req.sessionIds, archived: req.archived }))),
     setSessionsRead: (req) =>

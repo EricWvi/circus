@@ -13,6 +13,7 @@ export const LIBRARY_FRAME_BYTES = 256 << 10;
 export const LIBRARY_CHUNK_BYTES = 192 << 10;
 export const FRAME_OVERHEAD = 128;
 export const TRANSCRIPT_BATCH_BYTES = 8 << 20;
+export const AGENT_TEXT_BYTES = 256 << 10;
 const MAX_NODES = 8192;
 const MAX_FIELDS = 65536;
 const MAX_DEPTH = 32;
@@ -26,6 +27,9 @@ function requireWire(condition: unknown, message: string): asserts condition {
 // Same per-envelope counters as internal/wire/charge.go for the worker schemas.
 const repeatedLimits = new Map<string, number>(Object.entries({
   "LibraryReply.Items.items": 100,
+  "AgentReply.Agents.agents": 1000,
+  "AgentReply.Providers.providers": 64,
+  "AgentReply.Providers.Entry.models": 16,
   "CallUpdate.DeviceOffline.online_devices": 256,
   "ToolOutput.content": 128,
   "BashRequest.working_dirs": 256,
@@ -69,6 +73,8 @@ const repeatedLimits = new Map<string, number>(Object.entries({
 }));
 
 const outboundStringLimits = new Map<string, number>(Object.entries({
+  "AgentRequest.Create.prompt": AGENT_TEXT_BYTES,
+  "AgentRequest.Send.text": AGENT_TEXT_BYTES,
   "Hello.boot_id": 128,
   "Attach.sdk_version": 256,
   "Attach.Account.email": 256,
@@ -141,15 +147,15 @@ class Budget {
     requireWire(++this.nodes <= MAX_NODES && depth < MAX_DEPTH, "message element limit");
   }
 
-  field(count: number, field?: DescField): void {
+  field(count: number, field?: DescField, repeated = this.repeated): void {
     this.fields += count;
     requireWire(this.fields <= MAX_FIELDS, "field count limit");
     if (field?.fieldKind !== "list") return;
     const limit = repeatedLimits.get(nameOf(field));
     if (limit === undefined) return;
-    const total = (this.repeated.get(field) ?? 0) + count;
+    const total = (repeated.get(field) ?? 0) + count;
     requireWire(total <= limit, `repeated field limit: ${nameOf(field)}`);
-    this.repeated.set(field, total);
+    repeated.set(field, total);
   }
 }
 
@@ -237,8 +243,10 @@ class Scanner extends Budget {
     return clean;
   }
 
-  #message(desc: DescMessage, bytes: Uint8Array, depth: number, offset: number): number {
+  #message(desc: DescMessage, bytes: Uint8Array, depth: number, offset: number, repeated?: Map<DescField, number>): number {
     this.node(depth);
+    // The provider entry owns both its models and its usage windows.
+    if (desc.typeName === "circus.v1.AgentReply.Providers.Entry") repeated = new Map();
     let removed = 0;
     const fields = fieldsFor(desc);
     const cursor = new Cursor(bytes);
@@ -249,7 +257,7 @@ class Scanner extends Budget {
       const wire = tag % 8;
       requireWire(number > 0 && number <= 0x1fffffff, "invalid protobuf tag");
       const field = fields.get(number);
-      this.field(1, field);
+      this.field(1, field, repeated);
 
       if (depth === 0 && field?.oneof) {
         requireWire(!this.#payload && wire === 2, "envelope payload multiplicity or wire type");
@@ -262,7 +270,9 @@ class Scanner extends Budget {
           case "session":
           case "session_reply":
           case "call_update":
-          case "submit_call": limit = this.maxBytes; break;
+          case "submit_call":
+          case "agent":
+          case "agent_reply": limit = this.maxBytes; break;
         }
         requireWire(bytes.length <= limit, "payload size limit");
       }
@@ -294,7 +304,7 @@ class Scanner extends Budget {
               this.#appendEntries++;
               this.#appendBytes += cursor.pos - start;
             }
-            const childRemoved = this.#message(child, bytes.subarray(begin, cursor.pos), depth + 1, offset + begin);
+            const childRemoved = this.#message(child, bytes.subarray(begin, cursor.pos), depth + 1, offset + begin, repeated);
             if (childRemoved) {
               const replacement = lengthPrefix(length - childRemoved);
               this.#edits.push({ start: offset + lengthStart, end: offset + begin, replacement });
@@ -442,6 +452,9 @@ export function measureUplink(message: WorkerUplink, maxBytes: number, fragmentB
     requireWire(op.case !== undefined, "missing session operation");
     if (op.case === "appendTranscript" || op.case === "publishEvents") limit = maxBytes;
   } else if (payload.case === "submitCall") {
+    limit = maxBytes;
+  } else if (payload.case === "agent") {
+    requireWire(payload.value.op.case !== undefined, "missing agent operation");
     limit = maxBytes;
   } else if (payload.case === "library") {
     requireWire(payload.value.op.case !== undefined, "missing Library operation");

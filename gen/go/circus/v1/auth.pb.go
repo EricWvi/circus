@@ -84,8 +84,19 @@ type User struct {
 	// control plane's daily job (Session.archived_at_unix_ms says which). One
 	// of 0 (off), 7, 14, 30 and 90; 14 by default.
 	AutoArchiveDays uint32 `protobuf:"varint,5,opt,name=auto_archive_days,json=autoArchiveDays,proto3" json:"auto_archive_days,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The name sessions call the user by (D131): injected into the prompt of
+	// the user's main sessions and agents. Trimmed, 1 to 64 Unicode code
+	// points, no control characters; not unique. Set at Setup (the super
+	// user types it), and at the first OIDC sign-in from the provider's
+	// "name" claim, else "preferred_username", else the part of the email
+	// before "@" (later sign-ins never change it). Users that existed before
+	// this field get the part of their email before "@". A value taken from
+	// the provider or the email is trimmed, has control characters removed
+	// and is cut to 64 code points; if nothing is left, "user". The user changes it
+	// with UpdateSettings.display_name.
+	DisplayName   string `protobuf:"bytes,6,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *User) Reset() {
@@ -151,6 +162,13 @@ func (x *User) GetAutoArchiveDays() uint32 {
 		return x.AutoArchiveDays
 	}
 	return 0
+}
+
+func (x *User) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
 }
 
 type LoginMethods struct {
@@ -348,10 +366,13 @@ func (*WhoAmIResponse_SignedOut_) isWhoAmIResponse_State() {}
 func (*WhoAmIResponse_User) isWhoAmIResponse_State() {}
 
 type SetupRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
-	Email         string                 `protobuf:"bytes,2,opt,name=email,proto3" json:"email,omitempty"`
-	Password      string                 `protobuf:"bytes,3,opt,name=password,proto3" json:"password,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Token    string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	Email    string                 `protobuf:"bytes,2,opt,name=email,proto3" json:"email,omitempty"`
+	Password string                 `protobuf:"bytes,3,opt,name=password,proto3" json:"password,omitempty"`
+	// Required: User.display_name, same rules (INVALID_ARGUMENT with field
+	// "display_name" otherwise).
+	DisplayName   string `protobuf:"bytes,4,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -403,6 +424,13 @@ func (x *SetupRequest) GetEmail() string {
 func (x *SetupRequest) GetPassword() string {
 	if x != nil {
 		return x.Password
+	}
+	return ""
+}
+
+func (x *SetupRequest) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
 	}
 	return ""
 }
@@ -624,8 +652,12 @@ type UpdateSettingsRequest struct {
 	DeveloperMode *bool                  `protobuf:"varint,1,opt,name=developer_mode,json=developerMode,proto3,oneof" json:"developer_mode,omitempty"`
 	// 0, 7, 14, 30 or 90, else INVALID_ARGUMENT.
 	AutoArchiveDays *uint32 `protobuf:"varint,2,opt,name=auto_archive_days,json=autoArchiveDays,proto3,oneof" json:"auto_archive_days,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// User.display_name, same rules, else INVALID_ARGUMENT with field
+	// "display_name". Sessions running at the time keep the name they
+	// started with until their next lease.
+	DisplayName   *string `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3,oneof" json:"display_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UpdateSettingsRequest) Reset() {
@@ -670,6 +702,13 @@ func (x *UpdateSettingsRequest) GetAutoArchiveDays() uint32 {
 		return *x.AutoArchiveDays
 	}
 	return 0
+}
+
+func (x *UpdateSettingsRequest) GetDisplayName() string {
+	if x != nil && x.DisplayName != nil {
+		return *x.DisplayName
+	}
+	return ""
 }
 
 type UpdateSettingsResponse struct {
@@ -836,13 +875,14 @@ var File_circus_v1_auth_proto protoreflect.FileDescriptor
 
 const file_circus_v1_auth_proto_rawDesc = "" +
 	"\n" +
-	"\x14circus/v1/auth.proto\x12\tcircus.v1\"\xef\x01\n" +
+	"\x14circus/v1/auth.proto\x12\tcircus.v1\"\x92\x02\n" +
 	"\x04User\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12(\n" +
 	"\x04role\x18\x03 \x01(\x0e2\x14.circus.v1.User.RoleR\x04role\x12%\n" +
 	"\x0edeveloper_mode\x18\x04 \x01(\bR\rdeveloperMode\x12*\n" +
-	"\x11auto_archive_days\x18\x05 \x01(\rR\x0fautoArchiveDays\";\n" +
+	"\x11auto_archive_days\x18\x05 \x01(\rR\x0fautoArchiveDays\x12!\n" +
+	"\fdisplay_name\x18\x06 \x01(\tR\vdisplayName\";\n" +
 	"\x04Role\x12\x14\n" +
 	"\x10ROLE_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tROLE_USER\x10\x01\x12\x0e\n" +
@@ -865,11 +905,12 @@ const file_circus_v1_auth_proto_rawDesc = "" +
 	"\n" +
 	"NeedsSetup\x1a\v\n" +
 	"\tSignedOutB\a\n" +
-	"\x05state\"V\n" +
+	"\x05state\"y\n" +
 	"\fSetupRequest\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12\x1a\n" +
-	"\bpassword\x18\x03 \x01(\tR\bpassword\"4\n" +
+	"\bpassword\x18\x03 \x01(\tR\bpassword\x12!\n" +
+	"\fdisplay_name\x18\x04 \x01(\tR\vdisplayName\"4\n" +
 	"\rSetupResponse\x12#\n" +
 	"\x04user\x18\x01 \x01(\v2\x0f.circus.v1.UserR\x04user\"@\n" +
 	"\fLoginRequest\x12\x14\n" +
@@ -878,12 +919,14 @@ const file_circus_v1_auth_proto_rawDesc = "" +
 	"\rLoginResponse\x12#\n" +
 	"\x04user\x18\x01 \x01(\v2\x0f.circus.v1.UserR\x04user\"\x0f\n" +
 	"\rLogoutRequest\"\x10\n" +
-	"\x0eLogoutResponse\"\x9d\x01\n" +
+	"\x0eLogoutResponse\"\xd6\x01\n" +
 	"\x15UpdateSettingsRequest\x12*\n" +
 	"\x0edeveloper_mode\x18\x01 \x01(\bH\x00R\rdeveloperMode\x88\x01\x01\x12/\n" +
-	"\x11auto_archive_days\x18\x02 \x01(\rH\x01R\x0fautoArchiveDays\x88\x01\x01B\x11\n" +
+	"\x11auto_archive_days\x18\x02 \x01(\rH\x01R\x0fautoArchiveDays\x88\x01\x01\x12&\n" +
+	"\fdisplay_name\x18\x03 \x01(\tH\x02R\vdisplayName\x88\x01\x01B\x11\n" +
 	"\x0f_developer_modeB\x14\n" +
-	"\x12_auto_archive_days\"=\n" +
+	"\x12_auto_archive_daysB\x0f\n" +
+	"\r_display_name\"=\n" +
 	"\x16UpdateSettingsResponse\x12#\n" +
 	"\x04user\x18\x01 \x01(\v2\x0f.circus.v1.UserR\x04user2\xda\x02\n" +
 	"\vAuthService\x12=\n" +

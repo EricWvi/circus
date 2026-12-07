@@ -17,10 +17,11 @@ import {
   type PatchSessionState_BackgroundTask, type ReportTurn_Persisted, type SessionReply_Inputs_Input, type SessionReply_Lease, type SessionState_Call, type WorkerEvent_Keepalive,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
-import type { LibraryLink } from "../link/index.js";
+import { agentToolNames, identityPrompt } from "../agent-tools.js";
+import type { AgentLink, LibraryLink } from "../link/index.js";
 import { LibraryClient } from "../library/client.js";
 import { READ_TOOLS, UPLOAD_TOOL, errorText } from "../library/contract.js";
-import { LibraryTools, libraryPrompt } from "../library/index.js";
+import { agentLibraryPrompt, LibraryTools, libraryPrompt } from "../library/index.js";
 import { uploadSubject } from "../library/upload-approval.js";
 import type { Logger } from "../log.js";
 import { makeCliDirectory, type CliProcessesPort } from "../process.js";
@@ -65,6 +66,7 @@ export interface RunnerDeps {
   log: Logger;
   query: QueryFactory;
   libraryLink?: LibraryLink;
+  agentLink?: AgentLink;
   remote?: { link: RecoveryLink; root: string; tools: (executable: string) => Promise<string[]> };
   keepalives?: Pick<Keepalives, "run" | "rememberLaunch" | "lastLaunch" | "rememberTtl" | "lastTtl">;
   keepaliveOnly?: boolean;
@@ -312,6 +314,8 @@ export class SessionRunner {
   readonly #gapAtLease: bigint;
   /** The session's ledger snapshot, empty when none; fixed for the lease. */
   readonly #ledgerPath: string;
+  readonly #isAgent: boolean;
+  readonly #identityPrompt: string;
   /** The Lease's state and recovery, until #begin has used them. */
   #initial?: Pick<SessionReply_Lease, "state" | "recovery">;
 
@@ -426,6 +430,8 @@ export class SessionRunner {
     this.#cwd = lease.state?.cwds.find((entry) => entry.device === this.#device && !entry.agentId)?.cwd ?? this.#startCwd;
     this.#gapAtLease = lease.transcriptGapTurnNo;
     this.#ledgerPath = lease.ledgerPath;
+    this.#isAgent = Boolean(lease.identity?.parentSessionName);
+    this.#identityPrompt = lease.identity ? identityPrompt(lease.identity) : "";
     this.#initial = { state: lease.state, recovery: lease.recovery };
     this.#shutdownGraceMs = deps.shutdownGraceMs ?? SHUTDOWN_GRACE_MS;
     this.epoch = lease.epoch;
@@ -513,14 +519,16 @@ export class SessionRunner {
           this.#remoteCwd = launch.cwd;
         }
       }
+      const agentLink: AgentLink | undefined = !this.#isAgent && this.deps.agentLink
+        ? { async agent() { throw new Error("Keepalive does not run agent tools."); } } : undefined;
       return {
         ops, claudeSessionId: this.#claudeSessionId, loadSlots: this.deps.loadSlots,
         options: {
           ...launch, env,
-          ...(remote ? { mcpServers: {
-            circus: new LibraryTools(undefined, this.sessionId, this.epoch, signal).server,
-            device: keepaliveDeviceServer(),
-          } } : {}),
+          mcpServers: {
+            circus: new LibraryTools(undefined, this.sessionId, this.epoch, signal, undefined, agentLink).server,
+            ...(remote ? { device: keepaliveDeviceServer() } : {}),
+          },
           // Keep the callback and tool surface of the main CLI. A fork has
           // no approvals or other effects on the real session.
           canUseTool: async () => ({ behavior: "deny", message: "Keepalive does not run tools." }),
@@ -1154,7 +1162,8 @@ export class SessionRunner {
     const published = new PublishedToolUses(undefined, this.deps.publishWaitMs);
     const libraryAbort = new AbortController();
     const library = new LibraryTools(this.deps.libraryLink, this.sessionId, this.epoch,
-      AbortSignal.any([libraryAbort.signal, this.#abort.signal]), (signal) => this.#retryLibraryPreparation(signal));
+      AbortSignal.any([libraryAbort.signal, this.#abort.signal]), (signal) => this.#retryLibraryPreparation(signal),
+      this.#isAgent ? undefined : this.deps.agentLink, () => this.lose("fenced on agent request"));
     const device = this.#deviceTools?.mount(AbortSignal.any([libraryAbort.signal, this.#abort.signal]),
       (toolUseId) => this.#toolUses.get(toolUseId)?.agentId, (error) => this.#fatal(error),
       (agentId) => this.#foregroundDeviceAgent(agentId), {
@@ -1189,6 +1198,7 @@ export class SessionRunner {
           decision.behavior === "allow" ? { behavior: "allow", updatedInput: input } : decision)
         : this.#canUseTool(published, tool, input, toolUseID, agentID ?? "", decisionReason, signal, device);
     const remotePrompt = this.#remotePrompt;
+    const subagentContext = remotePrompt && this.#isAgent ? `${remotePrompt}\n\n${this.#identityPrompt}` : remotePrompt;
     const launch = this.#launchOptions(executable, tools, remotePrompt);
     const options: Options = {
       ...launch,
@@ -1197,8 +1207,8 @@ export class SessionRunner {
       ...(this.#hasTranscript ? { resume: this.#claudeSessionId } : { sessionId: this.#claudeSessionId }),
       sessionStore: this.#store,
       sessionStoreFlush: "eager",
-      hooks: { ...(remotePrompt ? { SubagentStart: [{ hooks: [async () => ({
-        hookSpecificOutput: { hookEventName: "SubagentStart" as const, additionalContext: remotePrompt },
+      hooks: { ...(subagentContext ? { SubagentStart: [{ hooks: [async () => ({
+        hookSpecificOutput: { hookEventName: "SubagentStart" as const, additionalContext: subagentContext },
       })] }] } : {}), PreToolUse: [
         { hooks: [hook] },
         ...(device ? [{ matcher: readOnlyDeviceMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
@@ -1238,15 +1248,16 @@ export class SessionRunner {
       cwd: this.#remoteCwd ?? (this.#cwd || undefined),
       settingSources: tools ? [] : ["user", "project", "local"],
       systemPrompt: { type: "preset", preset: "claude_code", append: [
-        this.#ledgerPath ? ledgerPrompt(this.#ledgerPath) : "", libraryPrompt, remotePrompt,
+        this.#ledgerPath ? ledgerPrompt(this.#ledgerPath) : "", this.#isAgent ? agentLibraryPrompt : libraryPrompt,
+        remotePrompt, this.#identityPrompt,
       ].filter(Boolean).join("\n\n") },
       ...(tools ? { tools: [...tools], toolAliases: deviceAliases, strictMcpConfig: true } : {}),
-      allowedTools: READ_TOOLS,
+      allowedTools: !this.#isAgent && this.deps.agentLink ? [...READ_TOOLS, ...agentToolNames] : READ_TOOLS,
       permissionMode: mode,
       ...(mode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
       model: this.#config?.model ?? "",
       ...(isEffortLevel(effort) ? { effort } : {}),
-      disallowedTools: DISALLOWED_TOOLS,
+      disallowedTools: this.#isAgent ? [...DISALLOWED_TOOLS, QUESTION_TOOL, UPLOAD_TOOL] : DISALLOWED_TOOLS,
       pathToClaudeCodeExecutable: executable,
     };
   }
@@ -2524,6 +2535,7 @@ export class SessionRunner {
   }
 
   async #denied(message: Record<string, unknown>): Promise<void> {
+    if (this.#isAgent) return;
     const toolUseId = typeof message.tool_use_id === "string" ? message.tool_use_id : "";
     const tool = typeof message.tool_name === "string" ? message.tool_name : "";
     // A question is never a tool approval: canUseTool asks it, or it was refused.
@@ -2554,6 +2566,7 @@ export class SessionRunner {
   async #canUseTool(published: PublishedToolUses, tool: string, input: Record<string, unknown>, toolUseId: string, agentId: string,
     decisionReason: string | undefined, signal: AbortSignal, device: Generation["device"]): Promise<PermissionResult> {
     if (this.#ending) return { behavior: "deny", message: denials.ending };
+    if (this.#isAgent && tool === QUESTION_TOOL) return { behavior: "deny", message: "Agents cannot ask the user questions." };
     const subject = tool === QUESTION_TOOL ? undefined : this.#approvalSubject(tool, input);
     if (subject && await this.#consumeGrant(subject, toolUseId, signal)) {
       device?.allowGrant(toolUseId);
@@ -2562,6 +2575,7 @@ export class SessionRunner {
     if (!signal.aborted && device?.allowLexically(toolUseId, tool, input, this.#config?.permissionMode || "auto")) {
       return { behavior: "allow", updatedInput: input };
     }
+    if (this.#isAgent) return { behavior: "deny", message: "Agents cannot request user approval." };
     // The turn's result lists this denial again (permission_denials): it
     // is handled here, once.
     const handled = this.#handledDenials.has(toolUseId);
@@ -2639,6 +2653,7 @@ export class SessionRunner {
   async #authorizeUpload(library: LibraryTools, published: PublishedToolUses, input: unknown, toolUseId: string, agentId: string,
     signal: AbortSignal): Promise<{ behavior: "allow" | "deny"; message: string }> {
     const deny = (message: string) => ({ behavior: "deny" as const, message });
+    if (this.#isAgent) return deny("Agents cannot ask the user for upload approval. Tell your main session what to upload.");
     if (this.#ending || library.signal.aborted) return deny(denials.ending);
     signal = library.callSignal(signal);
     let plan;
@@ -2687,7 +2702,7 @@ export class SessionRunner {
   /** Requests a tool approval; false when none was requested. */
   async #requestApproval(toolUseId: string, tool: string, reason: string | undefined, agentId?: string,
     prepared?: ApprovalSubject): Promise<boolean> {
-    if (this.#broken) return false;
+    if (this.#isAgent || this.#broken) return false;
     const use = this.#toolUses.get(toolUseId);
     const subject = prepared ?? (use ? this.#approvalSubject(tool, use.input) : undefined);
     if (!subject) {

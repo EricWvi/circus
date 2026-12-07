@@ -42,6 +42,9 @@ const actions: Record<PrepareWorkspaceResult_Action, WorkspaceAction> = {
   [PrepareWorkspaceResult_Action.USED_EMPTY]: "used_empty",
   [PrepareWorkspaceResult_Action.CLONED]: "cloned",
   [PrepareWorkspaceResult_Action.USED_REPOSITORY]: "used_repository",
+  // An agent's worktree only, never a project's folder.
+  [PrepareWorkspaceResult_Action.WORKTREE_CREATED]: "unspecified",
+  [PrepareWorkspaceResult_Action.NOT_REPOSITORY]: "unspecified",
 }
 
 const errors: Record<ProtoWorkspaceError, WorkspaceError> = {
@@ -61,6 +64,10 @@ const errors: Record<ProtoWorkspaceError, WorkspaceError> = {
   [ProtoWorkspaceError.CANCELLED]: "cancelled",
   [ProtoWorkspaceError.IO]: "io",
   [ProtoWorkspaceError.REFUSED]: "refused",
+  // An agent's worktree only, never a project's folder.
+  [ProtoWorkspaceError.WORKTREE_EXISTS]: "unspecified",
+  [ProtoWorkspaceError.BASE_NOT_FOUND]: "unspecified",
+  [ProtoWorkspaceError.SETUP_FAILED]: "unspecified",
   [ProtoWorkspaceError.DEVICE_REVOKED]: "device_revoked",
   [ProtoWorkspaceError.INTERRUPTED]: "interrupted",
   [ProtoWorkspaceError.DAEMON_FAULT]: "daemon_fault",

@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"connectrpc.com/connect"
 
@@ -16,8 +17,16 @@ func (s *WebService) UpdateSettings(ctx context.Context, req *connect.Request[ci
 	if !ok {
 		return nil, connect.NewError(connect.CodeUnauthenticated, ErrUnauthenticated)
 	}
+	var displayName *string
+	if req.Msg.DisplayName != nil {
+		name, err := checkedDisplayName(*req.Msg.DisplayName)
+		if err != nil {
+			return nil, err
+		}
+		displayName = &name
+	}
 	updated, err := s.st.UpdateSettings(ctx, u.ID, store.UserSettings{
-		DeveloperMode: req.Msg.DeveloperMode, AutoArchiveDays: req.Msg.AutoArchiveDays,
+		DeveloperMode: req.Msg.DeveloperMode, AutoArchiveDays: req.Msg.AutoArchiveDays, DisplayName: displayName,
 	})
 	if errors.Is(err, store.ErrInvalid) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
@@ -29,4 +38,12 @@ func (s *WebService) UpdateSettings(ctx context.Context, req *connect.Request[ci
 		return nil, s.rpcError(ctx, err)
 	}
 	return connect.NewResponse(&circusv1.UpdateSettingsResponse{User: protoUser(updated)}), nil
+}
+
+func checkedDisplayName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if err := store.CheckDisplayName(name); err != nil {
+		return "", fieldError(connect.CodeInvalidArgument, "display_name", err.Error())
+	}
+	return name, nil
 }

@@ -108,7 +108,7 @@ func (o *ops) SubmitInput(ctx context.Context, in store.Input) (store.InputSubmi
 func (o *ops) checkInputCapacity(ctx context.Context, s store.Session, in store.Input) error {
 	var open, ordinary int
 	if err := o.q.QueryRow(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE kind <> 'note') FROM session_inputs
-		WHERE session_id = ? AND state <> 'persisted' AND deferred = 0`, s.ID).Scan(&open, &ordinary); err != nil {
+		WHERE session_id = ? AND state <> 'persisted' AND deferred = 0 AND note IS NOT 'agent_stopped'`, s.ID).Scan(&open, &ordinary); err != nil {
 		return mapErr(err)
 	}
 	if open < store.MaxOpenInputs-1 {
@@ -149,6 +149,19 @@ func (o *ops) checkInputCapacity(ctx context.Context, s store.Session, in store.
 	return nil
 }
 
+// An agent stop note starts work according to the session's current archive
+// state. Ledger notes use the deferral stored with the input.
+func inputStartsTurn(in store.Input, archivedAt int64) bool {
+	if in.Note == "agent_stopped" {
+		return archivedAt == 0
+	}
+	return !in.Deferred
+}
+
+// SQL equivalent of inputStartsTurn, for queries with inputs as i and
+// sessions as s. Ignore old deferral flags on agent stop notes.
+const startsTurn = `(CASE WHEN i.note = 'agent_stopped' THEN s.archived_at = 0 ELSE i.deferred = 0 END)`
+
 // submitInput is SubmitInput inside a unit; in is already checked.
 func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmitted, error) {
 	var out store.InputSubmitted
@@ -178,7 +191,7 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 	default:
 		// Deferred notes have their own bound (FoldDeferredNotes) and do
 		// not count here, so they never keep the user's input out.
-		if !in.Deferred {
+		if !in.Deferred && in.Note != "agent_stopped" {
 			if err := o.checkInputCapacity(ctx, s, in); err != nil {
 				return out, err
 			}
@@ -206,7 +219,7 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 			return out, err
 		}
 		out.Created = true
-		if !in.Deferred {
+		if inputStartsTurn(in, s.ArchivedAt) {
 			if _, err := o.exec(ctx, `UPDATE sessions SET keepalive_attempt_obsolete = 1
                 WHERE session_id = ? AND keepalive_attempt_id <> ''`, in.SessionID); err != nil {
 				return out, err
@@ -233,7 +246,7 @@ func (o *ops) submitInput(ctx context.Context, in store.Input) (store.InputSubmi
 	if out.Lease, err = o.getLease(ctx, in.SessionID); err != nil {
 		return out, err
 	}
-	if out.Created && !in.Deferred && s.State == store.SessionIdle && !out.Lease.Live(in.CreatedAt) {
+	if out.Created && inputStartsTurn(in, s.ArchivedAt) && s.State == store.SessionIdle && (!out.Lease.Live(in.CreatedAt) || s.ParentSessionID != "") {
 		if err := o.setState(ctx, in.SessionID, store.SessionQueued, in.CreatedAt); err != nil {
 			return out, err
 		}
@@ -263,14 +276,14 @@ func (o *ops) FoldDeferredNotes(ctx context.Context, in store.Input) (int, error
 		}
 		var oldest int64
 		if err := tx.q.QueryRow(ctx, `SELECT COUNT(*), COALESCE(MIN(created_at), 0) FROM session_inputs
-			WHERE session_id = ? AND state = 'pending' AND deferred = 1`, in.SessionID).Scan(&n, &oldest); err != nil {
+			WHERE session_id = ? AND state = 'pending' AND deferred = 1 AND note IS NOT 'agent_stopped'`, in.SessionID).Scan(&n, &oldest); err != nil {
 			return mapErr(err)
 		}
 		if n < store.MaxDeferredNotes {
 			n = 0
 			return nil
 		}
-		if _, err := tx.exec(ctx, `DELETE FROM session_inputs WHERE session_id = ? AND state = 'pending' AND deferred = 1`, in.SessionID); err != nil {
+		if _, err := tx.exec(ctx, `DELETE FROM session_inputs WHERE session_id = ? AND state = 'pending' AND deferred = 1 AND note IS NOT 'agent_stopped'`, in.SessionID); err != nil {
 			return err
 		}
 		in.CreatedAt = oldest
@@ -298,6 +311,14 @@ func (o *ops) SetInputEventSeq(ctx context.Context, sessionID, inputID string, s
 		return fmt.Errorf("%w: input %q of session %q", store.ErrNotFound, inputID, sessionID)
 	}
 	return nil
+}
+
+func (o *ops) PendingSessionInputs(ctx context.Context, id string) (bool, error) {
+	var pending bool
+	err := o.q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM session_inputs i JOIN sessions s USING (session_id)
+		WHERE i.session_id = ? AND i.state = 'pending' AND `+startsTurn+`
+		AND s.deleting = 0 AND s.state NOT IN ('read_only', 'broken'))`, id).Scan(&pending)
+	return pending, mapErr(err)
 }
 
 func (o *ops) TakeInputs(ctx context.Context, f store.Fence) ([]store.Input, error) {
@@ -329,9 +350,18 @@ func (o *ops) TakeInputs(ctx context.Context, f store.Fence) ([]store.Input, err
 		// Deferred notes go only with an input that starts a turn. A turn
 		// the CLI starts by itself (a background task ending) takes no
 		// input, so it does not carry them: they wait for the next input.
+		// A NOW input also starts a turn when taken during a running turn.
 		if _, err := tx.exec(ctx, `UPDATE session_inputs SET state = 'taken', taken_epoch = ?1, taken_at = ?2
-			WHERE session_id = ?3 AND state = 'pending' AND (deferred = 0 OR EXISTS (SELECT 1 FROM session_inputs
-				WHERE session_id = ?3 AND state = 'pending' AND deferred = 0))`, f.Epoch, f.Now, f.SessionID); err != nil {
+			WHERE input_id IN (SELECT i.input_id FROM session_inputs i JOIN sessions s USING (session_id)
+			WHERE i.session_id = ?3 AND i.state = 'pending'
+			AND (`+startsTurn+` OR EXISTS (SELECT 1 FROM session_inputs starter
+				WHERE starter.session_id = ?3 AND starter.state = 'pending'
+				AND (CASE WHEN starter.note = 'agent_stopped' THEN s.archived_at = 0 ELSE starter.deferred = 0 END)
+				AND (i.note IS NOT 'agent_stopped' OR ?5 OR starter.priority = 'now')))
+			ORDER BY (i.note IS 'agent_stopped' AND s.archived_at <> 0), (i.note IS 'agent_stopped'), i.created_at, i.input_id LIMIT CASE WHEN EXISTS (
+				SELECT 1 FROM session_inputs WHERE session_id = ?3 AND state IN ('pending', 'taken') AND note = 'agent_stopped'
+			) THEN MAX(0, ?4 - (SELECT COUNT(*) FROM session_inputs WHERE session_id = ?3 AND state = 'taken'))
+			ELSE -1 END)`, f.Epoch, f.Now, f.SessionID, store.MaxOpenInputs, s.State != store.SessionRunning); err != nil {
 			return err
 		}
 		rows, err := tx.q.QueryContext(ctx, `SELECT `+deliveryCols+` FROM session_inputs
@@ -437,7 +467,7 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 		case r.Phase == store.TurnStarted && found:
 			out.Duplicate = true
 		case r.Phase == store.TurnStarted:
-			if err := tx.startTurn(ctx, f, r, s); err != nil {
+			if err := tx.startTurn(ctx, f, r, s, &out.AgentNoteInserted); err != nil {
 				return err
 			}
 		case !found:
@@ -452,7 +482,7 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 			// The first ENDED: of an open turn, or late for a turn its
 			// successor closed as interrupted, whose outcome and end time stay.
 			if t.EndedAt == 0 {
-				if err := tx.endTurn(ctx, f, r); err != nil {
+				if err := tx.endTurn(ctx, f, r, &out.AgentNoteInserted); err != nil {
 					return err
 				}
 			} else if err := tx.addLateUsage(ctx, f, r); err != nil {
@@ -464,7 +494,7 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 			}
 			if r.TranscriptIncomplete {
 				if _, err := tx.exec(ctx, `UPDATE sessions SET
-					unread = CASE WHEN state IN ('read_only', 'broken') THEN unread ELSE 1 END,
+					unread = CASE WHEN parent_session_id IS NOT NULL THEN 0 WHEN state IN ('read_only', 'broken') THEN unread ELSE 1 END,
 					state = CASE state WHEN 'read_only' THEN state ELSE 'broken' END,
 					broken_turn_no = CASE state WHEN 'read_only' THEN broken_turn_no WHEN 'broken' THEN broken_turn_no
 						ELSE ?2 END
@@ -487,6 +517,10 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 			return err
 		}
 		out.Session, err = tx.getSession(ctx, f.SessionID, f.Now)
+		if err != nil || r.Phase != store.TurnEnded || out.Session.Refusal() != nil {
+			return err
+		}
+		out.PendingInputs, err = tx.PendingSessionInputs(ctx, f.SessionID)
 		return err
 	})
 	if err != nil {
@@ -497,7 +531,7 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 
 // startTurn records a new turn: it must take the epoch's next local_seq,
 // and closes a predecessor that never ENDED as interrupted.
-func (o *ops) startTurn(ctx context.Context, f store.Fence, r store.TurnReport, s store.Session) error {
+func (o *ops) startTurn(ctx context.Context, f store.Fence, r store.TurnReport, s store.Session, noteInserted *bool) error {
 	var last int64
 	if err := o.q.QueryRow(ctx, `SELECT COALESCE(MAX(local_seq), 0) FROM session_turns WHERE session_id = ? AND epoch = ?`,
 		f.SessionID, f.Epoch).Scan(&last); err != nil {
@@ -506,7 +540,7 @@ func (o *ops) startTurn(ctx context.Context, f store.Fence, r store.TurnReport, 
 	if r.LocalSeq != last+1 {
 		return invalid("STARTED with local_seq %d, the next is %d", r.LocalSeq, last+1)
 	}
-	closed, err := o.interruptOpenTurns(ctx, f.SessionID, r.At)
+	closed, err := o.interruptOpenTurns(ctx, f.SessionID, r.At, noteInserted)
 	if err != nil {
 		return err
 	}
@@ -515,12 +549,12 @@ func (o *ops) startTurn(ctx context.Context, f store.Fence, r store.TurnReport, 
 			return err
 		}
 	}
-	if _, err := o.exec(ctx, `INSERT INTO session_turns (session_id, turn_no, epoch, local_seq, origin, started_at)
-		VALUES (?,?,?,?,?,?)`, f.SessionID, s.TurnCount+1, f.Epoch, r.LocalSeq, string(r.Origin), r.At); err != nil {
+	if _, err := o.exec(ctx, `INSERT INTO session_turns (session_id, turn_no, epoch, local_seq, origin, started_at, agent_first_event_seq)
+		VALUES (?,?,?,?,?,?,?)`, f.SessionID, s.TurnCount+1, f.Epoch, r.LocalSeq, string(r.Origin), r.At, s.LastEventSeq); err != nil {
 		return err
 	}
 	// A turn has started: nothing was closed without ENDED since.
-	_, err = o.exec(ctx, `UPDATE sessions SET turn_count = turn_count + 1, updated_at = ?, previous_turn_interrupted = 0,
+	_, err = o.exec(ctx, `UPDATE sessions SET turn_count = turn_count + 1, updated_at = ?, previous_turn_interrupted = 0, agent_turn_result = '', agent_turn_error = '',
 		state = CASE WHEN state IN ('idle', 'queued') THEN 'running' ELSE state END
 		WHERE session_id = ?`, r.At, f.SessionID)
 	return err
@@ -528,26 +562,32 @@ func (o *ops) startTurn(ctx context.Context, f store.Fence, r store.TurnReport, 
 
 // endTurn records the end of the reported turn, adds its usage to the
 // session and leaves running once no turn is open.
-func (o *ops) endTurn(ctx context.Context, f store.Fence, r store.TurnReport) error {
+func (o *ops) endTurn(ctx context.Context, f store.Fence, r store.TurnReport, noteInserted *bool) error {
 	u := r.Usage
 	if _, err := o.exec(ctx, `UPDATE session_turns SET ended_at = ?, outcome = ?, input_tokens = ?, output_tokens = ?,
-		cache_read_tokens = ?, cache_create_tokens = ?, cost_micro_usd = ?, duration_ms = ?
-		WHERE session_id = ? AND epoch = ? AND local_seq = ?`, r.At, string(r.Outcome), u.InputTokens, u.OutputTokens,
+		cache_read_tokens = ?, cache_create_tokens = ?, cost_micro_usd = ?, duration_ms = ?,
+		agent_last_event_seq = (SELECT last_event_seq FROM sessions WHERE session_id = ?9)
+		WHERE session_id = ?9 AND epoch = ?10 AND local_seq = ?11`, r.At, string(r.Outcome), u.InputTokens, u.OutputTokens,
 		u.CacheReadInputTokens, u.CacheCreationInputTokens, u.CostMicroUSD, u.DurationMs,
 		f.SessionID, f.Epoch, r.LocalSeq); err != nil {
 		return err
 	}
+	var turnNo int64
+	if err := o.q.QueryRow(ctx, `SELECT turn_no FROM session_turns WHERE session_id = ? AND epoch = ? AND local_seq = ?`,
+		f.SessionID, f.Epoch, r.LocalSeq).Scan(&turnNo); err != nil {
+		return mapErr(err)
+	}
+	inserted, err := o.noteAgentTurn(ctx, f.SessionID, turnNo, r.At, r.Outcome)
+	if err != nil {
+		return err
+	}
+	*noteInserted = inserted
 	if r.Outcome == store.TurnStopped || r.Outcome == store.TurnInterrupted {
-		var turnNo int64
-		if err := o.q.QueryRow(ctx, `SELECT turn_no FROM session_turns WHERE session_id = ? AND epoch = ? AND local_seq = ?`,
-			f.SessionID, f.Epoch, r.LocalSeq).Scan(&turnNo); err != nil {
-			return mapErr(err)
-		}
 		if err := o.turnBoundary(ctx, f.SessionID, turnNo, r.At, r.Outcome); err != nil {
 			return err
 		}
 	}
-	_, err := o.exec(ctx, `UPDATE sessions SET last_turn_outcome = ?, updated_at = ?, unread = 1, cache_turn_ended_at = ?2,
+	_, err = o.exec(ctx, `UPDATE sessions SET last_turn_outcome = ?, updated_at = ?, unread = (parent_session_id IS NULL), cache_turn_ended_at = ?2,
 		input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cache_read_tokens = cache_read_tokens + ?,
 		cache_create_tokens = cache_create_tokens + ?, cost_micro_usd = cost_micro_usd + ?, duration_ms = duration_ms + ?,
 		state = CASE WHEN state = 'running' AND NOT EXISTS (
@@ -559,9 +599,10 @@ func (o *ops) endTurn(ctx context.Context, f store.Fence, r store.TurnReport) er
 
 // interruptOpenTurns closes every open turn and records its boundary before
 // returning. The caller owns the transaction and updates the session snapshot.
-func (o *ops) interruptOpenTurns(ctx context.Context, sessionID string, at int64) (int, error) {
-	rows, err := o.q.QueryContext(ctx, `UPDATE session_turns SET ended_at = ?, outcome = 'interrupted'
-		WHERE session_id = ? AND ended_at IS NULL RETURNING turn_no`, at, sessionID)
+func (o *ops) interruptOpenTurns(ctx context.Context, sessionID string, at int64, noteInserted *bool) (int, error) {
+	rows, err := o.q.QueryContext(ctx, `UPDATE session_turns SET ended_at = ?1, outcome = 'interrupted',
+		agent_last_event_seq = (SELECT last_event_seq FROM sessions WHERE session_id = ?2)
+		WHERE session_id = ?2 AND ended_at IS NULL RETURNING turn_no`, at, sessionID)
 	if err != nil {
 		return 0, mapErr(err)
 	}
@@ -574,12 +615,17 @@ func (o *ops) interruptOpenTurns(ctx context.Context, sessionID string, at int64
 		return 0, err
 	}
 	for _, no := range turns {
+		inserted, err := o.noteAgentTurn(ctx, sessionID, no, at, store.TurnInterrupted)
+		if err != nil {
+			return 0, err
+		}
+		*noteInserted = *noteInserted || inserted
 		if err := o.turnBoundary(ctx, sessionID, no, at, store.TurnInterrupted); err != nil {
 			return 0, err
 		}
 	}
 	if len(turns) > 0 {
-		if _, err := o.exec(ctx, `UPDATE sessions SET unread = 1, cache_turn_ended_at = ?1,
+		if _, err := o.exec(ctx, `UPDATE sessions SET unread = (parent_session_id IS NULL), cache_turn_ended_at = ?1,
             keepalive_check_at = CASE WHEN keepalive THEN ?1 ELSE keepalive_check_at END
             WHERE session_id = ?2`, at, sessionID); err != nil {
 			return 0, err

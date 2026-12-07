@@ -341,7 +341,7 @@ func startStack(t *testing.T) *stack {
 
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar}
-	setup, err := circusv1connect.NewAuthServiceClient(client, base).Setup(ctx, connect.NewRequest(&pb.SetupRequest{
+	setup, err := circusv1connect.NewAuthServiceClient(client, base).Setup(ctx, connect.NewRequest(&pb.SetupRequest{DisplayName: "Admin",
 		Token: setupToken(t, logs.String()), Email: "web@example.com", Password: "password-123",
 	}))
 	if err != nil {

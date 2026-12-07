@@ -10,6 +10,7 @@ const project = (...states: (WorkspaceState | `pending/${WorkspaceWaiting}` | un
   repoUrl: "",
   lastUsedLocation: 0,
   ledgerEnabled: false,
+  setupScript: "",
   createdAtUnixMs: 0,
   updatedAtUnixMs: "0",
   locations: states.map((spec) => {

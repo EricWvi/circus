@@ -54,7 +54,7 @@ const (
 	// A failed status has a shorter placeholder and at most 1024 bytes of
 	// detail. Budget worst-case JSON escaping plus fields and enum names.
 	maxWorkspaceJSONBytes   = 6*(store.MaxPathBytes+store.MaxRepoURLBytes) + 1024
-	maxProjectResponseBytes = (16 << 20) + store.MaxProjectsPerUser*store.MaxProjectLocations*maxWorkspaceJSONBytes
+	maxProjectResponseBytes = (16 << 20) + 6*store.MaxProjectsPerUser*store.MaxSetupScriptBytes + store.MaxProjectsPerUser*store.MaxProjectLocations*maxWorkspaceJSONBytes
 	maxMachineResponseBytes = 4 << 20
 	// maxSessionResponseBytes bounds one SessionService message. The
 	// largest are a full ListSessions (1000 sessions with titles of at most
@@ -103,6 +103,10 @@ type Config struct {
 	Scheduler       Scheduler
 	KeepaliveTiming sessions.KeepaliveTiming
 	WakeKeepalive   func()
+
+	// AgentSessionDeleting ends pending Create replies when deletion begins.
+	AgentSessionDeleting func(string)
+
 	// OnlineWorkers reports which of a user's workers have an attached
 	// connection of their current boot. Optional (nil: every worker offline).
 	OnlineWorkers OnlineFunc
@@ -173,6 +177,8 @@ type Service struct {
 	dialer          *machinedial.Manager
 	deviceQueryMu   sync.Mutex
 	deviceQueries   map[string]int
+
+	agentSessionDeleting func(string)
 }
 
 var (
@@ -191,7 +197,7 @@ func New(cfg Config) (*Service, error) {
 	}
 	s := &Service{st: cfg.Store, interceptor: cfg.Interceptor, online: cfg.Online, now: cfg.Now, logger: cfg.Logger,
 		publicURL: strings.TrimRight(cfg.PublicURL, "/"), version: cfg.Version,
-		keepaliveTiming: cfg.KeepaliveTiming, wakeKeepalive: cfg.WakeKeepalive,
+		keepaliveTiming: cfg.KeepaliveTiming, wakeKeepalive: cfg.WakeKeepalive, agentSessionDeleting: cfg.AgentSessionDeleting,
 		bus: cfg.Bus, waker: cfg.Waker, stopJobs: cfg.StopJobs, scheduler: cfg.Scheduler, onlineWorkers: cfg.OnlineWorkers, secrets: cfg.Secrets, keepalive: cfg.WatchKeepalive, recheck: cfg.WatchRecheck,
 		maxLifetime: cfg.WatchMaxLifetime, writeTimeout: cfg.WatchWriteTimeout,
 		query: cfg.Query, workspaces: cfg.Workspaces, ledger: cfg.Ledger, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,

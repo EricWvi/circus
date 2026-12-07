@@ -225,6 +225,13 @@ the user-facing half in `internal/controlplane/webapi`
 [wire.md, "Session processing contract"](wire.md#session-processing-contract)
 and ["Fencing and leases"](wire.md#fencing-and-leases).
 
+A main session can create named agent sessions through the worker link.
+Each agent has its own view, transcript and lease. The project reserves
+session names across deletion and shutdown. Agents stay out of the main
+session list, take messages from their main session and send it a note
+when a turn ends. The agent keeps its chosen provider across acquisitions.
+An unavailable or full provider leaves the agent queued.
+
 ### Scheduling
 
 Sessions are offered to the pinned worker or to the user's least loaded
@@ -279,6 +286,10 @@ turn and removes it when the project is deleted. Code:
 `internal/controlplane/workspaces`, `internal/daemon/workspace`
 ([doc.go](../internal/daemon/workspace/doc.go)). Protocol:
 [wire.md, "Workspace preparation"](wire.md#workspace-preparation).
+Agent preparation uses the same device-call path. It creates a worktree
+and runs the project's setup script inside it, or uses the shared directory
+outside Git. The agent's first input stays held until the device reports
+the directory ready. Worktrees are left in place after deletion or shutdown.
 
 ### The Ledger
 

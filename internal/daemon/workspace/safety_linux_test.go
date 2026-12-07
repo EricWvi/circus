@@ -77,7 +77,7 @@ func TestDeathSignalChild(t *testing.T) {
 	}
 	// The background sleep is a helper of git's group that ends on its own
 	// after git dies, like a remote helper noticing its closed pipe.
-	if _, err := startGit("/bin/sh", nil, "/", false, "-c", `sleep 0.2 & echo $$ > "$0.tmp" && mv "$0.tmp" "$0" && exec sleep 1000`, pidFile); err != nil {
+	if _, err := startGit("/bin/sh", nil, "/", nil, "-c", `sleep 0.2 & echo $$ > "$0.tmp" && mv "$0.tmp" "$0" && exec sleep 1000`, pidFile); err != nil {
 		t.Fatal(err)
 	}
 	for {

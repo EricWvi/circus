@@ -14,7 +14,7 @@ import {
 
 const signedIn = (userId: string): CachedAuth => ({
   kind: "signed_in",
-  user: { userId, email: `${userId}@example.com`, role: "user", developerMode: false, autoArchiveDays: 14 },
+  user: { userId, email: `${userId}@example.com`, role: "user", developerMode: false, autoArchiveDays: 14, displayName: "Eric" },
 })
 
 describe("createQueryClient", () => {

@@ -797,6 +797,9 @@ func (s *Service) lost(l store.LeaseLoss, initiator *Conn, mayOffer bool, reason
 	if l.Interrupted && l.Session.LastEventSeq > 0 {
 		s.cfg.Bus.Durable(id, uint64(l.Session.LastEventSeq))
 	}
+	if l.AgentNoteInserted {
+		s.queueWake(l.Session.ParentSessionID, reasonInput)
+	}
 	if mayOffer && l.Session.State == store.SessionQueued {
 		s.queueWake(id, 0)
 	} else if e != nil {
@@ -1272,6 +1275,7 @@ var reasonRank = map[circusv1.QueueReason]int{
 	circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE:              0,
 	circusv1.QueueReason_QUEUE_REASON_AGENT_NOT_INSTALLED:         1,
 	circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER:                 2,
+	circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE:        2,
 	circusv1.QueueReason_QUEUE_REASON_MODEL_UNAVAILABLE:           3,
 	circusv1.QueueReason_QUEUE_REASON_PROVIDER_SECRETS_UNREADABLE: 4,
 	circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL:               5,
@@ -1287,6 +1291,9 @@ var reasonRank = map[circusv1.QueueReason]int{
 // (capacity aside), with the provider it would use. e is the session's
 // entry, if tracked; s.mu held.
 func (s *Service) workerReason(worker string, sess store.Session, g gate, e *entry) (circusv1.QueueReason, string) {
+	if sess.AgentInfo.ProviderID != "" && (!s.runsAgent(worker, sess.Agent) || s.agentProvider(worker, sess.Agent) != sess.AgentInfo.ProviderID) {
+		return circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE, ""
+	}
 	if !s.runsAgent(worker, sess.Agent) {
 		return circusv1.QueueReason_QUEUE_REASON_AGENT_NOT_INSTALLED, ""
 	}
@@ -1317,6 +1324,9 @@ func (s *Service) workerReason(worker string, sess store.Session, g gate, e *ent
 // the session's entry, if tracked; s.mu held.
 func (s *Service) queueReason(sess store.Session, g gate, e *entry) (circusv1.QueueReason, []string, []*Conn) {
 	best, rank := circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE, 0
+	if sess.AgentInfo.ProviderID != "" {
+		best = circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE
+	}
 	var full []string
 	var workers []*Conn
 	for _, c := range s.conns {
@@ -1324,6 +1334,9 @@ func (s *Service) queueReason(sess store.Session, g gate, e *entry) (circusv1.Qu
 			continue
 		}
 		r, p := s.workerReason(c.workerID, sess, g, e)
+		if sess.AgentInfo.ProviderID != "" && r != circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL && r != 0 {
+			r = circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE
+		}
 		if r == 0 {
 			workers = append(workers, c)
 		}
@@ -1463,7 +1476,8 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 // agent; s.mu held.
 func (s *Service) candidate(c *Conn, sess store.Session, e *entry) bool {
 	if !s.attached(c) || c.userID != sess.UserID || !c.runs(sess.PinnedWorkerID) ||
-		!s.runsAgent(c.workerID, sess.Agent) {
+		!s.runsAgent(c.workerID, sess.Agent) ||
+		(sess.AgentInfo.ProviderID != "" && s.agentProvider(c.workerID, sess.Agent) != sess.AgentInfo.ProviderID) {
 		return false
 	}
 	load := c.leases + c.offers

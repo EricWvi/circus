@@ -31,6 +31,7 @@ const protoProject = {
   ],
   lastUsedLocation: 1,
   ledgerEnabled: true,
+  setupScript: "pnpm install",
   createdAtUnixMs: 1_700_000_000_000n,
   updatedAtUnixMs: BIG,
 }
@@ -75,6 +76,7 @@ describe("projects over Connect", () => {
       ],
       lastUsedLocation: 1,
       ledgerEnabled: true,
+      setupScript: "pnpm install",
       createdAtUnixMs: 1_700_000_000_000,
       updatedAtUnixMs: "9007199254740993",
     })

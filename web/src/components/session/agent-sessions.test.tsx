@@ -1,0 +1,377 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
+import { createMemoryRouter, RouterProvider } from "react-router"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import { TEAM_MAIN_ID } from "@/api/mock/agent-team"
+import { assistantMessage, Recorder, userMessage } from "@/api/mock/sessions"
+import { addTeamDemo, seedState, type MockState } from "@/api/mock/state"
+import type { CircusClient, SessionService } from "@/api/types"
+import { SidebarProvider } from "@/components/ui/sidebar"
+import { i18n } from "@/i18n/i18n"
+import { SessionPage } from "@/routes/session-page"
+import { resetBgTaskStops } from "@/state/bgtask-stops"
+import { resetModelSelections } from "@/state/model-selections"
+import { resetToolCards } from "@/state/tool-cards"
+import { advance, renderWithBackend } from "@/test/render"
+
+function teamState(): MockState {
+  const state = seedState()
+  addTeamDemo(state, Date.now())
+  return state
+}
+
+async function renderSession(
+  path: string,
+  { state = teamState(), wrapClient }: { state?: MockState; wrapClient?: (client: CircusClient) => CircusClient } = {},
+) {
+  const page = (
+    <SidebarProvider>
+      <SessionPage />
+    </SidebarProvider>
+  )
+  const router = createMemoryRouter([{ path: "/p/:projectId/s/:sessionId", element: page }], { initialEntries: [path] })
+  const result = await renderWithBackend(<RouterProvider router={router} />, { state, wrapClient })
+  await advance(50)
+  return { ...result, router }
+}
+
+const withSessions =
+  (patch: (sessions: SessionService) => Partial<SessionService>) =>
+  (client: CircusClient): CircusClient => ({ ...client, sessions: { ...client.sessions, ...patch(client.sessions) } })
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(Date.parse("2026-12-07T12:00:00Z"))
+})
+afterEach(async () => {
+  cleanup()
+  resetToolCards()
+  resetBgTaskStops()
+  resetModelSelections()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+  await i18n.changeLanguage("en")
+})
+
+const indicator = () => document.querySelector<HTMLElement>("[data-agent-indicator]")
+const rows = () => [...document.querySelectorAll<HTMLElement>("[data-agent-item]")]
+const rowOf = (name: string) => document.querySelector<HTMLElement>(`[data-agent-item="${name}"]`)!
+
+describe("a main session's agents", () => {
+  it("counts the agents that are not shut down, and lists them all with state, model and provider", async () => {
+    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
+    expect(indicator()?.getAttribute("aria-label")).toBe("4 agents")
+    fireEvent.click(indicator()!)
+    await advance(50)
+    expect(rows().map((row) => row.dataset.agentItem).sort()).toEqual(
+      ["bench-libvips", "docs-sweep", "e2e-flaky", "opus-12-review", "spike-quic"].sort(),
+    )
+    const state = (name: string) => rowOf(name).querySelector("[data-agent-item-state]")?.textContent
+    expect(state("opus-12-review")).toBe("Running")
+    expect(state("docs-sweep")).toBe("Idle")
+    expect(state("e2e-flaky")).toBe("Queued")
+    expect(state("bench-libvips")).toBe("Preparing")
+    expect(state("spike-quic")).toBe("Shut down")
+    // Why the queued one waits, and each one's model and provider.
+    expect(rowOf("e2e-flaky").querySelector("[data-agent-item-queue]")?.textContent).toMatch(/No online worker uses the provider/)
+    expect(rowOf("docs-sweep").textContent).toContain("Sonnet 5.5")
+    expect(rowOf("opus-12-review").textContent).toContain("Opus 5.5 · High")
+    expect(rowOf("docs-sweep").textContent).toContain("Anthropic")
+    expect(rowOf("opus-12-review").textContent).toContain("Claude Max")
+    expect(rowOf("docs-sweep").getAttribute("href")).toBe("/p/circus/s/agent-docs-sweep")
+  })
+
+  it("is hidden for a session without agents", async () => {
+    await renderSession("/p/circus/s/web-vite")
+    expect(screen.getAllByText("Which Vite version does web use?").length).toBeGreaterThan(0)
+    expect(indicator()).toBeNull()
+  })
+
+  it("stays live: a change of an agent shows by the next poll", async () => {
+    const { state } = await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
+    expect(indicator()?.getAttribute("aria-label")).toBe("4 agents")
+    const docs = state.sessions.find((s) => s.sessionId === "agent-docs-sweep")!
+    docs.agentInfo = { ...docs.agentInfo!, shutdownAtUnixMs: Date.now() }
+    docs.state = "read_only"
+    await advance(5_000)
+    expect(indicator()?.getAttribute("aria-label")).toBe("3 agents")
+  })
+
+  it("shows each agent_stopped note as a card that links the agent and opens to its result", async () => {
+    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
+    const cards = [...document.querySelectorAll<HTMLElement>("[data-agent-note]")]
+    expect(cards.map((card) => card.dataset.agentNote)).toEqual(["error", "completed", "completed", "completed", "setup_failed"])
+    // Never the note's raw text.
+    expect(document.body.textContent).not.toContain("<agent-notification>")
+    const docs = cards[1]!
+    expect(within(docs).getByText("finished its turn")).toBeTruthy()
+    expect(within(docs).getByRole("link", { name: "docs-sweep" }).getAttribute("href")).toBe("/p/circus/s/agent-docs-sweep")
+    expect(docs.querySelector('[data-agent-note-result][data-state="open"]')).toBeNull()
+    fireEvent.click(within(docs).getByRole("button", { name: /Show result/ }))
+    await advance(50)
+    // Markdown: the reply's list and code.
+    const result = docs.querySelector("[data-agent-note-result]")!
+    expect(result.querySelector("li")).toBeTruthy()
+    expect(result.querySelector("code")?.textContent).toBe("docs/architecture.md")
+    // An agent whose creation failed has no page: its name is no link.
+    const failed = cards[4]!
+    expect(within(failed).getByText("couldn't be set up")).toBeTruthy()
+    expect(within(failed).queryByRole("link")).toBeNull()
+  })
+
+  it("names the agent tool calls by what they did", async () => {
+    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
+    const labels = [...document.querySelectorAll('[data-tool-group-label="single"]')].map((e) => e.textContent)
+    expect(labels).toContain("Sent to docs-sweep")
+    expect(labels).toContain("Shut down spike-quic")
+  })
+})
+
+describe("an agent's page", () => {
+  it("is read-only: messages from its main session, no composer, Stop for the running turn", async () => {
+    const interrupts: string[] = []
+    const { state } = await renderSession("/p/circus/s/agent-opus-review", {
+      wrapClient: withSessions((mock) => ({
+        interrupt: async (req) => {
+          interrupts.push(req.sessionId)
+          return mock.interrupt(req)
+        },
+      })),
+    })
+    expect(document.querySelector("textarea")).toBeNull()
+    expect(document.querySelector("[data-agent-mark]")).toBeTruthy()
+    expect(document.querySelector('[data-session-name="opus-12-review"]')).toBeTruthy()
+    // Its inputs came from its main session, by name.
+    const fromMain = [...document.querySelectorAll<HTMLElement>("[data-sender]")]
+    expect(fromMain).toHaveLength(2)
+    expect(fromMain[0]!.textContent).toContain("From brave-otter")
+    const notice = document.querySelector<HTMLElement>('[data-agent-notice="active"]')!
+    expect(within(notice).getByRole("link", { name: "brave-otter" }).getAttribute("href")).toBe(`/p/circus/s/${TEAM_MAIN_ID}`)
+    // No permission mode, model or keepalive controls.
+    expect(screen.queryByRole("button", { name: /Opus 5.5/ })).toBeNull()
+
+    fireEvent.click(within(notice).getByRole("button", { name: "Stop turn" }))
+    await advance(500)
+    expect(interrupts).toEqual(["agent-opus-review"])
+    // Its main session hears of it.
+    const main = state.sessions.find((s) => s.sessionId === TEAM_MAIN_ID)!
+    const notes = main.events.filter((e) => e.payloadJson.includes('"circus_note":"agent_stopped"'))
+    expect(notes.at(-1)?.payloadJson).toContain("<status>stopped</status>")
+    await act(async () => {})
+    expect(document.querySelector("[data-agent-stop]")).toBeNull()
+  })
+
+  it("says clearly when its main session shut it down", async () => {
+    await renderSession("/p/circus/s/agent-quic")
+    const notice = document.querySelector<HTMLElement>('[data-agent-notice="shut_down"]')!
+    expect(notice.textContent).toBe("Its main session brave-otter shut this agent down. It is read-only.")
+    expect(document.querySelector("[data-agent-stop]")).toBeNull()
+    expect(document.querySelector('[data-session-read-only="shutdown"]')?.textContent).toMatch(/shut this agent down/)
+  })
+
+  it("names the main session in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await renderSession("/p/circus/s/agent-quic")
+    expect(document.querySelector('[data-agent-notice="shut_down"]')?.textContent).toBe("主会话 brave-otter 已关闭这个 agent，它现在只读。")
+  })
+})
+
+/** Counts the calls of some session methods, passing them on to the mock. */
+function counting() {
+  const calls: { method: string; sessionId: string }[] = []
+  const wrapClient = withSessions((mock) => ({
+    getSession: (req) => (calls.push({ method: "getSession", sessionId: req.sessionId }), mock.getSession(req)),
+    listAgents: (req) => (calls.push({ method: "listAgents", sessionId: req.parentSessionId }), mock.listAgents(req)),
+    setSessionsRead: (req) => (calls.push({ method: "setSessionsRead", sessionId: req.sessionIds.join(",") }), mock.setSessionsRead(req)),
+  }))
+  const count = (method: string, sessionId?: string) =>
+    calls.filter((c) => c.method === method && (sessionId === undefined || c.sessionId === sessionId)).length
+  return { wrapClient, count }
+}
+
+const openMenu = async (label = "Session actions") => {
+  fireEvent.pointerDown(screen.getByRole("button", { name: label }), { button: 0, pointerType: "mouse" })
+  await advance(50)
+}
+
+describe("reading a main session's agents", () => {
+  it("takes their models from the listing: opening the list reads no agent", async () => {
+    const { wrapClient, count } = counting()
+    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`, { wrapClient })
+    fireEvent.click(indicator()!)
+    await advance(200)
+    expect(rows()).toHaveLength(5)
+    expect(count("getSession")).toBe(count("getSession", TEAM_MAIN_ID))
+  })
+
+  it("reads them again at once when an agent's turn ends, before the next poll", async () => {
+    const { wrapClient, count } = counting()
+    const { client } = await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`, { wrapClient })
+    fireEvent.click(indicator()!)
+    await advance(50)
+    expect(rowOf("opus-12-review").querySelector("[data-agent-item-state]")?.textContent).toBe("Running")
+    const before = count("listAgents")
+    // The user stops the agent elsewhere: its note reaches the main session.
+    const stopped = client.sessions.interrupt({ sessionId: "agent-opus-review" })
+    await advance(300)
+    await stopped
+    expect(count("listAgents")).toBeGreaterThan(before)
+    expect(rowOf("opus-12-review").querySelector("[data-agent-item-state]")?.textContent).toBe("Idle")
+  })
+
+  it("doesn't poll for a session that never ran agents", async () => {
+    const { wrapClient, count } = counting()
+    await renderSession("/p/circus/s/web-vite", { wrapClient })
+    expect(count("listAgents", "web-vite")).toBe(1)
+    await advance(20_000)
+    expect(count("listAgents", "web-vite")).toBe(1)
+  })
+
+  it("polls from a first agent_create still running, so its preparing agent shows", async () => {
+    // web-vite has no agents; its turn has just called agent_create, which
+    // waits while the agent's worktree is prepared.
+    const state = seedState()
+    const main = state.sessions.find((s) => s.sessionId === "web-vite")!
+    const r = new Recorder(main, () => Date.now())
+    const inputId = r.input("Benchmark it with an agent")
+    r.turnStarted()
+    r.durable("user", userMessage(inputId, "Benchmark it with an agent"))
+    r.durable(
+      "assistant",
+      assistantMessage("msg_create", {
+        type: "tool_use",
+        id: "toolu_create",
+        name: "mcp__circus__agent_create",
+        input: { name: "bench-libvips", prompt: "Benchmark the thumbnailer", provider_id: "provider-anthropic", model: "sonnet" },
+      }),
+    )
+    const { wrapClient, count } = counting()
+    await renderSession("/p/circus/s/web-vite", { state, wrapClient })
+    expect(screen.getByText("Creating agent bench-libvips")).toBeTruthy()
+    expect(indicator()).toBeNull()
+    const before = count("listAgents", "web-vite")
+    // The control plane has created the agent, preparing.
+    const bench = teamState().sessions.find((s) => s.sessionId === "agent-bench")!
+    state.sessions.push({ ...bench, parentSessionId: "web-vite" })
+    await advance(5_100)
+    expect(count("listAgents", "web-vite")).toBeGreaterThan(before)
+    expect(indicator()?.getAttribute("aria-label")).toBe("1 agent")
+    fireEvent.click(indicator()!)
+    await advance(50)
+    expect(rowOf("bench-libvips").querySelector("[data-agent-item-state]")?.textContent).toBe("Preparing")
+  })
+
+  it("polls once the session has agents", async () => {
+    const { wrapClient, count } = counting()
+    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`, { wrapClient })
+    const before = count("listAgents", TEAM_MAIN_ID)
+    await advance(10_100)
+    expect(count("listAgents", TEAM_MAIN_ID)).toBeGreaterThanOrEqual(before + 2)
+  })
+})
+
+describe("deleting and archiving a main session with agents", () => {
+  it("says its agents are deleted with it, and counts a running agent as running", async () => {
+    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete session" }))
+    await advance(50)
+    const dialog = screen.getByRole("dialog")
+    // The main session is idle; opus-12-review runs.
+    expect(within(dialog).getByText("Delete this running session?")).toBeTruthy()
+    expect(dialog.querySelector('[data-delete-agents="5"]')?.textContent).toBe("Its 5 agents are deleted with it.")
+  })
+
+  it("says nothing of agents for a session without any, and hints at stopping their turns when archiving", async () => {
+    await renderSession("/p/circus/s/web-vite")
+    await openMenu()
+    expect(document.querySelector("[data-archive-hint]")).toBeNull()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete session" }))
+    await advance(50)
+    expect(screen.getByRole("dialog").querySelector("[data-delete-agents]")).toBeNull()
+    cleanup()
+    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
+    await openMenu()
+    expect(document.querySelector("[data-archive-hint]")?.textContent).toBe("Its agents' running turns are stopped.")
+  })
+
+  it("reads in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
+    await openMenu("会话操作")
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除会话" }))
+    await advance(50)
+    expect(screen.getByRole("dialog").querySelector("[data-delete-agents]")?.textContent).toBe("它的 5 个 agent 会一起删除。")
+  })
+})
+
+describe("an agent's page, besides its composer", () => {
+  it("offers neither Archive nor Mark unread, lists no agents and marks nothing read", async () => {
+    const state = teamState()
+    const docs = state.sessions.find((s) => s.sessionId === "agent-docs-sweep")!
+    // Even an agent the server counts unread.
+    docs.unread = true
+    docs.readSeq = 1
+    const { wrapClient, count } = counting()
+    await renderSession("/p/circus/s/agent-docs-sweep", { state, wrapClient })
+    await advance(6_000)
+    expect(count("setSessionsRead")).toBe(0)
+    // An agent has no agents: its page doesn't ask.
+    expect(count("listAgents")).toBe(0)
+    expect(document.querySelector("[data-unread-line]")).toBeNull()
+    expect(indicator()).toBeNull()
+    await openMenu()
+    expect(screen.getByRole("menuitem", { name: /Rename/ })).toBeTruthy()
+    expect(screen.queryByRole("menuitem", { name: /Archive/ })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: /Mark as unread|Mark unread/ })).toBeNull()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete session" }))
+    await advance(50)
+    expect(screen.getByRole("dialog").querySelector("[data-delete-agents]")).toBeNull()
+  })
+
+  it("offers no Retry or Continue for a turn lost with its worker", async () => {
+    const state = teamState()
+    const docs = state.sessions.find((s) => s.sessionId === "agent-docs-sweep")!
+    const r = new Recorder(docs, () => Date.now())
+    const inputId = r.input("Check the links too.", undefined, "brave-otter")
+    r.turnStarted()
+    r.durable("user", { type: "user", uuid: inputId, session_id: "mock", parent_tool_use_id: null, message: { role: "user", content: "Check the links too." } })
+    r.durable("turn_interrupted", { turn_no: String(docs.turns), outcome: "interrupted" })
+    docs.state = "idle"
+    docs.lastTurnOutcome = "interrupted"
+    await renderSession("/p/circus/s/agent-docs-sweep", { state })
+    expect(screen.getByText("Turn interrupted")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull()
+  })
+
+  it("shows its main session's messages without a delivery line, also one still waiting", async () => {
+    // Its first message waits for its provider: accepted, never delivered.
+    await renderSession("/p/circus/s/agent-e2e-flaky")
+    expect(document.querySelectorAll("[data-sender]")).toHaveLength(1)
+    expect(screen.queryByText("Sent")).toBeNull()
+  })
+
+  it("says a preparing agent prepares its worktree, not that it waits for a worker", async () => {
+    await renderSession("/p/circus/s/agent-bench")
+    expect(document.querySelector("[data-agent-state]")?.getAttribute("data-agent-state")).toBe("preparing")
+    expect(document.querySelector("[data-agent-state]")?.textContent).toBe("Preparing")
+    expect(document.querySelector("[data-agent-preparing]")?.textContent).toMatch(/Preparing its worktree/)
+    expect(screen.queryByText("Waiting for a worker to pick this up")).toBeNull()
+    expect(document.querySelector("[data-queue-reason]")).toBeNull()
+  })
+
+  it("names the provider of an agent tool call, not its id", async () => {
+    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
+    const group = document.querySelector<HTMLElement>("[data-tool-group]")!
+    fireEvent.click(within(group).getAllByRole("button")[0]!)
+    await advance(50)
+    const card = within(group).getByRole("button", { name: /Created agent docs-sweep/ })
+    fireEvent.click(card)
+    await advance(50)
+    const body = card.closest("[data-tool-call]")!
+    expect(body.textContent).toContain("Anthropic · Sonnet 5.5")
+    expect(body.textContent).not.toContain("provider-anthropic")
+  })
+})

@@ -288,7 +288,7 @@ func TestServerJoinProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = circusv1connect.NewAuthServiceClient(client, base).Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{
+	_, err = circusv1connect.NewAuthServiceClient(client, base).Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin",
 		Token: setupURL.Query().Get("token"), Email: enrollmentEmail, Password: "password-123",
 	}))
 	if err != nil {

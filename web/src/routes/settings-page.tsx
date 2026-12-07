@@ -1,9 +1,11 @@
 import { MinusIcon, PlusIcon } from "lucide-react"
-import { memo, useMemo, useRef, useState, type ReactNode } from "react"
+import { memo, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
 import { useCurrentUser, useUpdateSettings } from "@/api/hooks"
+import { errorMessage } from "@/api/errors"
 import { AUTO_ARCHIVE_DAYS } from "@/api/types"
+import { checkDisplayName } from "@/api/validation"
 import { CodeBlock } from "@/components/ai-elements/code-block"
 import { PageHeader } from "@/components/page-header"
 import { isTheme, themeChoices } from "@/components/theme/theme-choices"
@@ -70,6 +72,7 @@ export function SettingsPage() {
             <h2 id="settings-account" className="text-sm font-medium">
               {t("settings.account")}
             </h2>
+            <DisplayNameField />
             <DeveloperModeField />
           </section>
           <section aria-labelledby="settings-appearance" className="flex flex-col gap-6">
@@ -181,6 +184,71 @@ function LanguageField() {
         </SelectItem>
       ))}
     </SettingSelect>
+  )
+}
+
+/**
+ * The name sessions call the user by, as the server keeps it: edited in
+ * place and saved with Save (or Enter). Saving shows a spinner; a refusal
+ * stays under the field until the next edit; once saved the field shows
+ * what the server returned.
+ */
+function DisplayNameField() {
+  const { t } = useTranslation()
+  const { user } = useCurrentUser()
+  const change = useUpdateSettings()
+  const saved = user?.displayName ?? ""
+  // The draft while the user edits; the saved name otherwise.
+  const [draft, setDraft] = useState<string | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const value = draft ?? saved
+  const checked = checkDisplayName(value)
+  const dirty = draft !== null && (!checked.ok || checked.value !== saved)
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (!dirty || change.isPending) return
+    if (!checked.ok) return setProblem(checked.problem)
+    setProblem(null)
+    change.mutate(
+      { displayName: checked.value },
+      {
+        onSuccess: () => setDraft(null),
+        onError: (error) => setProblem(errorMessage(error)),
+      },
+    )
+  }
+  return (
+    <form onSubmit={submit} noValidate className="flex max-w-sm flex-col gap-2">
+      <Field>
+        <div className="flex items-center gap-2">
+          <FieldLabel htmlFor="settings-display-name">{t("settings.displayName")}</FieldLabel>
+          {change.isPending && <Spinner className="size-3 text-muted-foreground" aria-label={t("common.saving")} />}
+        </div>
+        <div className="flex gap-2">
+          <Input
+            id="settings-display-name"
+            name="name"
+            autoComplete="name"
+            value={value}
+            aria-invalid={problem !== null || undefined}
+            aria-describedby="settings-display-name-description"
+            onChange={(e) => {
+              setDraft(e.target.value)
+              setProblem(null)
+            }}
+          />
+          <Button type="submit" variant="outline" disabled={!dirty || change.isPending}>
+            {t("common.save")}
+          </Button>
+        </div>
+        <FieldDescription id="settings-display-name-description">{t("settings.displayNameDescription")}</FieldDescription>
+      </Field>
+      {problem !== null && (
+        <p role="alert" className="text-sm text-destructive">
+          {problem}
+        </p>
+      )}
+    </form>
   )
 }
 

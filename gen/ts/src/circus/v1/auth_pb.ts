@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/auth.proto.
  */
 export const file_circus_v1_auth: GenFile = /*@__PURE__*/
-  fileDesc("ChRjaXJjdXMvdjEvYXV0aC5wcm90bxIJY2lyY3VzLnYxIroBCgRVc2VyEg8KB3VzZXJfaWQYASABKAkSDQoFZW1haWwYAiABKAkSIgoEcm9sZRgDIAEoDjIULmNpcmN1cy52MS5Vc2VyLlJvbGUSFgoOZGV2ZWxvcGVyX21vZGUYBCABKAgSGQoRYXV0b19hcmNoaXZlX2RheXMYBSABKA0iOwoEUm9sZRIUChBST0xFX1VOU1BFQ0lGSUVEEAASDQoJUk9MRV9VU0VSEAESDgoKUk9MRV9TVVBFUhACInYKDExvZ2luTWV0aG9kcxIQCghwYXNzd29yZBgBIAEoCBIwCgRvaWRjGAIgASgLMiIuY2lyY3VzLnYxLkxvZ2luTWV0aG9kcy5PaWRjTWV0aG9kGiIKCk9pZGNNZXRob2QSFAoMZGlzcGxheV9uYW1lGAEgASgJIg8KDVdob0FtSVJlcXVlc3Qi9wEKDldob0FtSVJlc3BvbnNlEjsKC25lZWRzX3NldHVwGAEgASgLMiQuY2lyY3VzLnYxLldob0FtSVJlc3BvbnNlLk5lZWRzU2V0dXBIABI5CgpzaWduZWRfb3V0GAIgASgLMiMuY2lyY3VzLnYxLldob0FtSVJlc3BvbnNlLlNpZ25lZE91dEgAEh8KBHVzZXIYAyABKAsyDy5jaXJjdXMudjEuVXNlckgAEigKB21ldGhvZHMYBCABKAsyFy5jaXJjdXMudjEuTG9naW5NZXRob2RzGgwKCk5lZWRzU2V0dXAaCwoJU2lnbmVkT3V0QgcKBXN0YXRlIj4KDFNldHVwUmVxdWVzdBINCgV0b2tlbhgBIAEoCRINCgVlbWFpbBgCIAEoCRIQCghwYXNzd29yZBgDIAEoCSIuCg1TZXR1cFJlc3BvbnNlEh0KBHVzZXIYASABKAsyDy5jaXJjdXMudjEuVXNlciIvCgxMb2dpblJlcXVlc3QSDQoFZW1haWwYASABKAkSEAoIcGFzc3dvcmQYAiABKAkiLgoNTG9naW5SZXNwb25zZRIdCgR1c2VyGAEgASgLMg8uY2lyY3VzLnYxLlVzZXIiDwoNTG9nb3V0UmVxdWVzdCIQCg5Mb2dvdXRSZXNwb25zZSJ9ChVVcGRhdGVTZXR0aW5nc1JlcXVlc3QSGwoOZGV2ZWxvcGVyX21vZGUYASABKAhIAIgBARIeChFhdXRvX2FyY2hpdmVfZGF5cxgCIAEoDUgBiAEBQhEKD19kZXZlbG9wZXJfbW9kZUIUChJfYXV0b19hcmNoaXZlX2RheXMiNwoWVXBkYXRlU2V0dGluZ3NSZXNwb25zZRIdCgR1c2VyGAEgASgLMg8uY2lyY3VzLnYxLlVzZXIy2gIKC0F1dGhTZXJ2aWNlEj0KBldob0FtSRIYLmNpcmN1cy52MS5XaG9BbUlSZXF1ZXN0GhkuY2lyY3VzLnYxLldob0FtSVJlc3BvbnNlEjoKBVNldHVwEhcuY2lyY3VzLnYxLlNldHVwUmVxdWVzdBoYLmNpcmN1cy52MS5TZXR1cFJlc3BvbnNlEjoKBUxvZ2luEhcuY2lyY3VzLnYxLkxvZ2luUmVxdWVzdBoYLmNpcmN1cy52MS5Mb2dpblJlc3BvbnNlEj0KBkxvZ291dBIYLmNpcmN1cy52MS5Mb2dvdXRSZXF1ZXN0GhkuY2lyY3VzLnYxLkxvZ291dFJlc3BvbnNlElUKDlVwZGF0ZVNldHRpbmdzEiAuY2lyY3VzLnYxLlVwZGF0ZVNldHRpbmdzUmVxdWVzdBohLmNpcmN1cy52MS5VcGRhdGVTZXR0aW5nc1Jlc3BvbnNlQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z");
+  fileDesc("ChRjaXJjdXMvdjEvYXV0aC5wcm90bxIJY2lyY3VzLnYxItABCgRVc2VyEg8KB3VzZXJfaWQYASABKAkSDQoFZW1haWwYAiABKAkSIgoEcm9sZRgDIAEoDjIULmNpcmN1cy52MS5Vc2VyLlJvbGUSFgoOZGV2ZWxvcGVyX21vZGUYBCABKAgSGQoRYXV0b19hcmNoaXZlX2RheXMYBSABKA0SFAoMZGlzcGxheV9uYW1lGAYgASgJIjsKBFJvbGUSFAoQUk9MRV9VTlNQRUNJRklFRBAAEg0KCVJPTEVfVVNFUhABEg4KClJPTEVfU1VQRVIQAiJ2CgxMb2dpbk1ldGhvZHMSEAoIcGFzc3dvcmQYASABKAgSMAoEb2lkYxgCIAEoCzIiLmNpcmN1cy52MS5Mb2dpbk1ldGhvZHMuT2lkY01ldGhvZBoiCgpPaWRjTWV0aG9kEhQKDGRpc3BsYXlfbmFtZRgBIAEoCSIPCg1XaG9BbUlSZXF1ZXN0IvcBCg5XaG9BbUlSZXNwb25zZRI7CgtuZWVkc19zZXR1cBgBIAEoCzIkLmNpcmN1cy52MS5XaG9BbUlSZXNwb25zZS5OZWVkc1NldHVwSAASOQoKc2lnbmVkX291dBgCIAEoCzIjLmNpcmN1cy52MS5XaG9BbUlSZXNwb25zZS5TaWduZWRPdXRIABIfCgR1c2VyGAMgASgLMg8uY2lyY3VzLnYxLlVzZXJIABIoCgdtZXRob2RzGAQgASgLMhcuY2lyY3VzLnYxLkxvZ2luTWV0aG9kcxoMCgpOZWVkc1NldHVwGgsKCVNpZ25lZE91dEIHCgVzdGF0ZSJUCgxTZXR1cFJlcXVlc3QSDQoFdG9rZW4YASABKAkSDQoFZW1haWwYAiABKAkSEAoIcGFzc3dvcmQYAyABKAkSFAoMZGlzcGxheV9uYW1lGAQgASgJIi4KDVNldHVwUmVzcG9uc2USHQoEdXNlchgBIAEoCzIPLmNpcmN1cy52MS5Vc2VyIi8KDExvZ2luUmVxdWVzdBINCgVlbWFpbBgBIAEoCRIQCghwYXNzd29yZBgCIAEoCSIuCg1Mb2dpblJlc3BvbnNlEh0KBHVzZXIYASABKAsyDy5jaXJjdXMudjEuVXNlciIPCg1Mb2dvdXRSZXF1ZXN0IhAKDkxvZ291dFJlc3BvbnNlIqkBChVVcGRhdGVTZXR0aW5nc1JlcXVlc3QSGwoOZGV2ZWxvcGVyX21vZGUYASABKAhIAIgBARIeChFhdXRvX2FyY2hpdmVfZGF5cxgCIAEoDUgBiAEBEhkKDGRpc3BsYXlfbmFtZRgDIAEoCUgCiAEBQhEKD19kZXZlbG9wZXJfbW9kZUIUChJfYXV0b19hcmNoaXZlX2RheXNCDwoNX2Rpc3BsYXlfbmFtZSI3ChZVcGRhdGVTZXR0aW5nc1Jlc3BvbnNlEh0KBHVzZXIYASABKAsyDy5jaXJjdXMudjEuVXNlcjLaAgoLQXV0aFNlcnZpY2USPQoGV2hvQW1JEhguY2lyY3VzLnYxLldob0FtSVJlcXVlc3QaGS5jaXJjdXMudjEuV2hvQW1JUmVzcG9uc2USOgoFU2V0dXASFy5jaXJjdXMudjEuU2V0dXBSZXF1ZXN0GhguY2lyY3VzLnYxLlNldHVwUmVzcG9uc2USOgoFTG9naW4SFy5jaXJjdXMudjEuTG9naW5SZXF1ZXN0GhguY2lyY3VzLnYxLkxvZ2luUmVzcG9uc2USPQoGTG9nb3V0EhguY2lyY3VzLnYxLkxvZ291dFJlcXVlc3QaGS5jaXJjdXMudjEuTG9nb3V0UmVzcG9uc2USVQoOVXBkYXRlU2V0dGluZ3MSIC5jaXJjdXMudjEuVXBkYXRlU2V0dGluZ3NSZXF1ZXN0GiEuY2lyY3VzLnYxLlVwZGF0ZVNldHRpbmdzUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
 
 /**
  * @generated from message circus.v1.User
@@ -49,6 +49,22 @@ export type User = Message<"circus.v1.User"> & {
    * @generated from field: uint32 auto_archive_days = 5;
    */
   autoArchiveDays: number;
+
+  /**
+   * The name sessions call the user by (D131): injected into the prompt of
+   * the user's main sessions and agents. Trimmed, 1 to 64 Unicode code
+   * points, no control characters; not unique. Set at Setup (the super
+   * user types it), and at the first OIDC sign-in from the provider's
+   * "name" claim, else "preferred_username", else the part of the email
+   * before "@" (later sign-ins never change it). Users that existed before
+   * this field get the part of their email before "@". A value taken from
+   * the provider or the email is trimmed, has control characters removed
+   * and is cut to 64 code points; if nothing is left, "user". The user changes it
+   * with UpdateSettings.display_name.
+   *
+   * @generated from field: string display_name = 6;
+   */
+  displayName: string;
 };
 
 /**
@@ -220,6 +236,14 @@ export type SetupRequest = Message<"circus.v1.SetupRequest"> & {
    * @generated from field: string password = 3;
    */
   password: string;
+
+  /**
+   * Required: User.display_name, same rules (INVALID_ARGUMENT with field
+   * "display_name" otherwise).
+   *
+   * @generated from field: string display_name = 4;
+   */
+  displayName: string;
 };
 
 /**
@@ -326,6 +350,15 @@ export type UpdateSettingsRequest = Message<"circus.v1.UpdateSettingsRequest"> &
    * @generated from field: optional uint32 auto_archive_days = 2;
    */
   autoArchiveDays?: number | undefined;
+
+  /**
+   * User.display_name, same rules, else INVALID_ARGUMENT with field
+   * "display_name". Sessions running at the time keep the name they
+   * started with until their next lease.
+   *
+   * @generated from field: optional string display_name = 3;
+   */
+  displayName?: string | undefined;
 };
 
 /**

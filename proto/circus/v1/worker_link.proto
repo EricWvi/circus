@@ -70,6 +70,9 @@ message WorkerUplink {
     // one, or a transfer on the session's device; answered by exactly one
     // LibraryReply (see LibraryRequest).
     LibraryRequest library = 22;
+    // Opens one agent operation of a main session this worker holds,
+    // answered by exactly one AgentReply (see AgentRequest).
+    AgentRequest agent = 23;
   }
   // Nonzero on every business payload except ProviderReport; 0 on Hello,
   // Heartbeat, Fragment and ProviderReport.
@@ -129,6 +132,7 @@ message WorkerDownlink {
     SessionReply session_reply = 12;
     WorkerEvent worker_event = 13;
     LibraryReply library_reply = 14;
+    AgentReply agent_reply = 15;
   }
   // On business payloads: the request_id of the operation answered.
   // WorkerEvent carries the Attach request_id; transport payloads carry 0.
@@ -563,7 +567,9 @@ message SessionRequest {
 // lease is released, revoked or expires. Choosing another provider for the
 // worker's agent leaves held leases alone; it applies from the next
 // acquisition. A model or effort change (SendMessage) never revokes a
-// lease: the worker switches the running CLI in place.
+// lease: the worker switches the running CLI in place. An agent
+// (AgentInfo.provider_id) is offered only to workers whose chosen provider
+// is the agent's; any other is Rejected PROVIDER_UNAVAILABLE.
 message AcquireLease {
   // Set whenever the worker holds no local state for the session (no epoch,
   // local_seq or batch_seq counters, no pushed-input set). A holder's fresh
@@ -1156,6 +1162,41 @@ message SessionReply {
     // worker tells the model about it in the system prompt: the directory,
     // the decision file format, and "D?<letters>" for new decisions.
     string ledger_path = 9;
+    // Who the session is, for its prompt (D131). Always set.
+    Identity identity = 10;
+  }
+  // The worker adds a short section to the system prompt:
+  //   - a main session (parent_session_name empty): its name and the
+  //     user's, and how to run agents with the circus MCP tools
+  //     (agent_create, agent_send, agent_stop, agent_shutdown, agent_read,
+  //     agent_list, usage): an agent is a background worker it names, that cannot talk
+  //     to the user; each agent's turn ending comes back as an agent_stopped
+  //     note; agents get their own git worktree under
+  //     .circus/worktrees/<name> in a git repository and otherwise share the
+  //     project directory, where agents can conflict, so it must keep their
+  //     work apart (agent_create's result says which applies); removing a
+  //     worktree is its own job, after agent_shutdown; agent_send reaches a
+  //     running agent too: plainly for an adjustment the agent takes in its
+  //     current turn, with interrupt to stop it and change direction (after
+  //     learning from the user that the task was misunderstood, say);
+  //   - an agent: its name, its main session's name and the user's; its
+  //     working directory and branch (or that it shares the directory with
+  //     its main session and other agents); that it cannot ask the user
+  //     anything, that every message comes from its main session, and that
+  //     ending its turn hands its final reply to its main session, so it
+  //     ends the turn to report, to ask, or when it is stuck.
+  // Only a main session gets the agent tools. An agent runs with
+  // permission mode bypassPermissions (SessionConfig.permission_mode,
+  // set at creation) and without AskUserQuestion.
+  message Identity {
+    // Session.name.
+    string session_name = 1;
+    // User.display_name at the time of the lease.
+    string user_name = 2;
+    // Agent only: the main session's name.
+    string parent_session_name = 3;
+    // Agent only.
+    AgentInfo agent = 4;
   }
   message TranscriptPage {
     // Byte-bounded as LoadTranscript; structural node/field caps also apply.
@@ -1177,7 +1218,8 @@ message SessionReply {
       InputPriority priority = 4;
       // KIND_NOTE only: the note's category, published as the view
       // event's circus_note (for example "ledger_problems",
-      // "ledger_merged", "ledger_discarded"); at most 64 bytes.
+      // "ledger_merged", "ledger_discarded", "agent_stopped"); at most 64
+      // bytes.
       string note = 5;
       // KIND_USER only: the model and effort the message was sent with
       // (SendMessageRequest.model/effort, already validated); each is set
@@ -1202,6 +1244,32 @@ message SessionReply {
         // note as a synthetic user message (isSynthetic). A problems note
         // starts a turn when the session is idle; merged and discarded
         // notes are held and taken with the next input that starts a turn.
+        //
+        // agent_stopped (D131): one of the session's agents ended a turn
+        // (or its creation failed after AgentRequest.Create had answered).
+        // It starts a turn when the main session is idle, and is taken like
+        // any NORMAL input while a turn runs; while the main session is
+        // archived it starts no turn and is held, like a merged ledger note,
+        // until the next input that starts one. Whether it is held is decided
+        // when the session is scheduled, from the archive state at that
+        // time, not stored with the note: unarchiving the main session
+        // (SetSessionsArchived) makes its held agent_stopped notes start a
+        // turn at once. None is written for a turn
+        // ended by Shutdown or by a Send with interrupt, or while the main
+        // session is read-only or being deleted. Text, at most 12 KiB:
+        //   <agent-notification>
+        //   <name>NAME</name>
+        //   <status>completed|error|stopped|interrupted|setup_failed</status>
+        //   <result>RESULT</result>
+        //   </agent-notification>
+        // status: the turn's TurnOutcome (stopped: interrupted by its main
+        // session or the user; interrupted: lost with its worker), or
+        // setup_failed. RESULT is the turn's final reply (the SDK result's
+        // text; the error for error; for setup_failed the error and the
+        // setup script's output tail), cut to 8 KiB at a UTF-8 boundary and
+        // then ending with "[truncated: N more bytes; agent_read shows the
+        // whole turn]". Characters "<" and "&" in RESULT are kept as they
+        // are.
         KIND_NOTE = 3;
         // The user's answers to an AskUserQuestion (a QUESTION approval
         // answered with ResolveApproval). Pushed as an ordinary user
@@ -1459,5 +1527,213 @@ message LibraryReply {
     int64 size_bytes = 2;
     // Lowercase hex SHA-256 of the whole file.
     string sha256 = 3;
+  }
+}
+
+// AgentRequest is one operation of a main session's agent tools (D131), on
+// a session this worker holds: data with ordering key agent/<session_id>,
+// fenced like a LibraryRequest (a mismatch is Fenced). Only a main
+// session may send it (Rejected NOT_ALLOWED for an agent). Agents are named
+// within the main session's project; an operation naming an agent of
+// another main session, or none, is Rejected NOT_FOUND. Every operation
+// but Create is answered at once. The worker keeps at most 4 in flight per
+// connection (Rejected LIMIT past that).
+//
+// A user interrupt of the main session's turn Unwatches an open Create; it
+// never cancels the creation. Once Create can no longer answer (Unwatched,
+// or its connection closed), a later failure of the preparation reaches
+// the main session as an agent_stopped note (setup_failed) instead.
+//
+// At most 8 of a main session's agents may be busy at once: RUNNING,
+// QUEUED or preparing. Create, and a Send to an idle agent (which starts a
+// turn), past that are Rejected LIMIT; a Send to a busy agent changes
+// nothing in the count and is never refused for it.
+message AgentRequest {
+  // Required, as in SessionRequest: the main session.
+  string session_id = 1;
+  // The lease epoch; required (nonzero).
+  uint64 epoch = 2;
+  oneof op {
+    Create create = 10;
+    Send send = 11;
+    Stop stop = 12;
+    Shutdown shutdown = 13;
+    Read read = 14;
+    Usage usage = 15;
+    List list = 16;
+  }
+  // Creates the agent and gives it its first message. In one transaction
+  // the control plane checks the name (format, not taken in the project:
+  // Rejected NAME_TAKEN), the provider (one of the user's providers for
+  // the main session's agent kind that offers model, else
+  // PROVIDER_UNAVAILABLE), effort (SessionConfig.effort rules) and the
+  // busy limit, and creates the agent session: same project, user,
+  // default_device and agent kind as the main session; permission mode
+  // bypassPermissions; keepalive off; preparing set; the prompt held as its
+  // first input (shown in its view as from the main session). It then
+  // prepares the agent's directory on the main session's default device
+  // (PrepareWorkspaceRequest.Worktree, dir = the main session's start
+  // directory, the project's setup_script), only while that device is
+  // connected (else Rejected DEVICE_UNAVAILABLE at once, and the agent
+  // is removed). Placement then follows the usual rules (D132) restricted to
+  // the agent's provider.
+  //
+  // Create answers when the preparation ends, or 10 minutes after it
+  // began with Created.preparing set (it continues; see AgentInfo).
+  // A failed preparation removes the agent session and frees its name, and
+  // answers Rejected PREPARATION_FAILED with the WorkspaceError's name,
+  // its detail and the setup output tail in message (up to 12 KiB).
+  message Create {
+    // Session.name rules.
+    string name = 1;
+    // The first message, 1 byte to 256 KiB.
+    string prompt = 2;
+    // A Provider.provider_id of the user.
+    string provider_id = 3;
+    // Required: one of the provider's models.
+    string model = 4;
+    // SessionConfig.effort; "" for the CLI's default.
+    string effort = 5;
+    // PrepareWorkspaceRequest.Worktree.base; "" for HEAD.
+    string base = 6;
+    // Reserved (AgentInfo.fast); must be false.
+    bool fast = 7;
+  }
+  // Sends the agent a message (1 byte to 256 KiB), in any state but
+  // READ_ONLY (Rejected SHUT_DOWN, whose message says whether it was shut
+  // down or its transcript is full). Without interrupt it is an
+  // INPUT_PRIORITY_NORMAL input: it starts a turn when the agent is idle,
+  // is taken into the running turn otherwise (the CLI hands it to the model
+  // between tool calls, as when a user types during a native turn), and
+  // waits behind earlier inputs while the agent is queued or preparing. With
+  // interrupt it is INPUT_PRIORITY_NOW: the running turn is interrupted and
+  // the message starts the next one; the interrupted turn sends no
+  // agent_stopped note (the main session asked for it), the new one does.
+  // Several messages taken into one turn end with one note.
+  message Send {
+    string name = 1;
+    string text = 2;
+    bool interrupt = 3;
+  }
+  // Interrupts the agent's running turn, as Interrupt, without a new
+  // instruction (Send with interrupt redirects it instead); it can be sent
+  // to again afterwards. Answered Ok whether or not a turn was running.
+  message Stop {
+    string name = 1;
+  }
+  // Ends the agent for good: interrupts its running turn (no agent_stopped
+  // note for it), drops its pending inputs, has its lease released, and
+  // makes it READ_ONLY (KIND_SESSION_STATE reason "shutdown",
+  // AgentInfo.shutdown_at_unix_ms). Its worktree and branch stay; removing
+  // them is the main session's job. Idempotent: Ok when already shut down.
+  message Shutdown {
+    string name = 1;
+  }
+  // Reads one turn of the agent's history as text, from its durable view
+  // events, shut down agents included: the messages it got, its assistant
+  // text, each tool call as one line (tool name and input, cut to 256
+  // bytes), each tool result cut to 1 KiB, and the turn's end. Pages of at
+  // most 32 KiB.
+  message Read {
+    string name = 1;
+    // 1-based turn number; 0 for the last turn.
+    uint64 turn = 2;
+    // From an earlier Transcript of the same turn.
+    string page_token = 3;
+  }
+  // The user's providers for the main session's agent kind, with their
+  // usage windows (Provider.usage), for choosing one.
+  message Usage {}
+  // The main session's agents, shut down ones included, newest first: for
+  // a main session that lost track of them (after a compaction, say).
+  message List {}
+}
+
+message AgentReply {
+  oneof result {
+    Ok ok = 1;
+    SessionReply.Fenced fenced = 2;
+    Rejected rejected = 3;
+    Created created = 10;
+    Transcript transcript = 11;
+    Providers providers = 12;
+    Agents agents = 13;
+  }
+  message Ok {}
+  message Rejected {
+    Code code = 1;
+    // At most 12 KiB, shown to the model as the tool's error: says what
+    // was wrong and what to do (for example "the name brave-otter is
+    // taken in this project; choose another").
+    string message = 2;
+    enum Code {
+      CODE_UNSPECIFIED = 0;
+      CODE_INVALID = 1;
+      CODE_NOT_FOUND = 2;
+      // Retryable: the store failed; nothing was written.
+      CODE_UNAVAILABLE = 3;
+      // Too many busy agents, or too many operations in flight.
+      CODE_LIMIT = 4;
+      // The session is an agent.
+      CODE_NOT_ALLOWED = 5;
+      CODE_NAME_TAKEN = 6;
+      CODE_PROVIDER_UNAVAILABLE = 7;
+      CODE_DEVICE_UNAVAILABLE = 8;
+      CODE_PREPARATION_FAILED = 9;
+      // The agent is READ_ONLY: shut down, or its transcript is full.
+      CODE_SHUT_DOWN = 10;
+      // The main session is being deleted or is read-only.
+      CODE_DELETING = 11;
+    }
+  }
+  message Created {
+    // The agent session's id (its Web page).
+    string session_id = 1;
+    // AgentInfo at the time of the answer.
+    AgentInfo agent = 2;
+    // PrepareWorkspaceResult.setup_output, when the script ran.
+    string setup_output = 3;
+  }
+  message Transcript {
+    // The turn returned and how many the agent has.
+    uint64 turn = 1;
+    uint64 turns = 2;
+    string text = 3;
+    // Empty on the turn's last page.
+    string next_page_token = 4;
+  }
+  message Agents {
+    repeated Entry agents = 1; // At most 1000.
+    message Entry {
+      string name = 1;
+      string session_id = 2;
+      Session.State state = 3;
+      // With QUEUED.
+      QueueReason queue_reason = 4;
+      string model = 5;
+      string effort = 6;
+      AgentInfo agent = 7;
+      // Provider.name of agent.provider_id.
+      string provider_name = 8;
+      uint64 turn_count = 9;
+      TurnOutcome last_turn_outcome = 10;
+      int64 created_at_unix_ms = 11;
+      int64 last_activity_at_unix_ms = 12;
+    }
+  }
+  message Providers {
+    repeated Entry providers = 1; // At most 64.
+    message Entry {
+      string provider_id = 1;
+      // Provider.name.
+      string name = 2;
+      repeated string models = 3;
+      uint32 max_sessions = 4;
+      // Sessions holding leases with it now.
+      uint32 leased_sessions = 5;
+      // A connected worker uses it for the agent kind.
+      bool online = 6;
+      ProviderUsage usage = 7;
+    }
   }
 }

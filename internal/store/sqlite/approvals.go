@@ -120,6 +120,9 @@ func (o *ops) RequestApproval(ctx context.Context, f store.Fence, a store.Approv
 		if err := s.Refusal(); err != nil {
 			return fmt.Errorf("%w: session %q", err, f.SessionID)
 		}
+		if s.ParentSessionID != "" {
+			return invalid("agents cannot request user approvals")
+		}
 		var old store.Approval
 		if a.Kind == store.ApprovalQuestion {
 			old, err = scanApproval(tx.q.QueryRow(ctx, `SELECT `+approvalCols+` FROM session_approvals
@@ -176,7 +179,7 @@ func (o *ops) RequestApproval(ctx context.Context, f store.Fence, a store.Approv
 			a.CreatedAt, nint(a.ExpiresAt)); err != nil {
 			return err
 		}
-		if _, err := tx.exec(ctx, `UPDATE sessions SET unread = 1 WHERE session_id = ?`, f.SessionID); err != nil {
+		if _, err := tx.exec(ctx, `UPDATE sessions SET unread = (parent_session_id IS NULL) WHERE session_id = ?`, f.SessionID); err != nil {
 			return err
 		}
 		if err := tx.trimResolved(ctx, f.SessionID); err != nil {

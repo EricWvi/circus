@@ -670,6 +670,9 @@ func (s *Service) countPromotedLease(f store.Fence) {
 // archiving. Authorization and archive eligibility remain in the write.
 func ArchiveWithCacheEvents(ctx context.Context, st store.Store, bus Events, waker Waker, ids []string, now int64, archive func(context.Context, store.Ops) error) error {
 	var changes [][2]store.Session
+	var parents []store.Session
+	var archived, reschedule, resumeInputs []string
+	var interrupt []string
 	err := st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		for _, id := range ids {
 			sess, err := tx.GetSession(ctx, id, now)
@@ -678,6 +681,13 @@ func ArchiveWithCacheEvents(ctx context.Context, st store.Store, bus Events, wak
 			}
 			if err != nil {
 				return err
+			}
+			if sess.ParentSessionID == "" {
+				if sess.ArchivedAt == 0 {
+					parents = append(parents, sess)
+				} else {
+					archived = append(archived, id)
+				}
 			}
 			if sess.Keepalive {
 				changes = append(changes, [2]store.Session{sess, {}})
@@ -693,9 +703,64 @@ func ArchiveWithCacheEvents(ctx context.Context, st store.Store, bus Events, wak
 			}
 			changes[i][1] = after
 		}
+		if waker != nil {
+			for _, id := range archived {
+				main, err := tx.GetSession(ctx, id, now)
+				if err != nil {
+					return err
+				}
+				if main.ArchivedAt != 0 {
+					continue
+				}
+				pending, err := tx.PendingSessionInputs(ctx, id)
+				if err != nil {
+					return err
+				}
+				if pending {
+					resumeInputs = append(resumeInputs, id)
+				}
+			}
+			for _, before := range parents {
+				main, err := tx.GetSession(ctx, before.ID, now)
+				if err != nil {
+					return err
+				}
+				if main.ArchivedAt == 0 {
+					continue
+				}
+				if main.State != before.State {
+					reschedule = append(reschedule, main.ID)
+				}
+				filter := store.SessionFilter{ParentSessionID: main.ID, States: []store.SessionState{store.SessionRunning},
+					Now: now, Limit: store.MaxPageSize}
+				for {
+					agents, err := tx.ListSessions(ctx, filter)
+					if err != nil {
+						return err
+					}
+					for _, agent := range agents {
+						interrupt = append(interrupt, agent.ID)
+					}
+					if len(agents) < filter.Limit {
+						break
+					}
+					last := agents[len(agents)-1]
+					filter.After = &store.SessionCursor{LastActivityAt: last.LastActivityAt, ID: last.ID}
+				}
+			}
+		}
 		return nil
 	})
 	if err == nil {
+		for _, id := range reschedule {
+			waker.Wake(id)
+		}
+		for _, id := range resumeInputs {
+			waker.Wake(id, circusv1.WorkerEvent_Nudge_REASON_INPUT)
+		}
+		for _, id := range interrupt {
+			waker.Wake(id, circusv1.WorkerEvent_Nudge_REASON_INTERRUPT)
+		}
 		for _, change := range changes {
 			PublishCache(bus, waker, change[0], change[1], now)
 		}

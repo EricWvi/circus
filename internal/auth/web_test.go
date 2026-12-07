@@ -111,7 +111,7 @@ func (h *webHarness) browser(t *testing.T) *http.Client {
 }
 func (h *webHarness) setup(t *testing.T) *circusv1.User {
 	t.Helper()
-	resp, err := h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{Token: h.token, Email: " ADMIN@Example.com ", Password: "password-123"}))
+	resp, err := h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: h.token, Email: " ADMIN@Example.com ", Password: "password-123"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,11 +157,11 @@ func TestWebSetupLoginLogout(t *testing.T) {
 	if status.GetNeedsSetup() == nil || !status.Methods.Password || status.Methods.Oidc != nil {
 		t.Fatalf("state = %v", status)
 	}
-	_, err := h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{Token: "bad", Email: "bad", Password: "short"}))
+	_, err := h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: "bad", Email: "bad", Password: "short"}))
 	wantCode(t, err, connect.CodePermissionDenied)
 	wantField(t, err, "token")
 	for _, tc := range []struct{ email, password, field string }{{"bad", "password-123", "email"}, {"a@@b", "password-123", "email"}, {"a@ b", "password-123", "email"}, {strings.Repeat("x", 254) + "@b", "password-123", "email"}, {"a@b", "short", "password"}, {"a@b", strings.Repeat("é", 37), "password"}} {
-		_, err := h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{Token: h.token, Email: tc.email, Password: tc.password}))
+		_, err := h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: h.token, Email: tc.email, Password: tc.password}))
 		wantCode(t, err, connect.CodeInvalidArgument)
 		wantField(t, err, tc.field)
 	}
@@ -190,7 +190,7 @@ func TestWebSetupLoginLogout(t *testing.T) {
 	if err != nil || sess.UserID != u.UserId {
 		t.Fatal("session not stored by hash", err)
 	}
-	_, err = h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{Token: h.token, Email: "new@example.com", Password: "password-123"}))
+	_, err = h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: h.token, Email: "new@example.com", Password: "password-123"}))
 	wantCode(t, err, connect.CodePermissionDenied)
 	_, err = h.rpc.Logout(t.Context(), connect.NewRequest(&circusv1.LogoutRequest{}))
 	if err != nil {
@@ -226,11 +226,11 @@ func TestWebSetupLoginLogout(t *testing.T) {
 }
 func TestWebOriginAndFutureServices(t *testing.T) {
 	h := newWebHarness(t, nil)
-	bad := connect.NewRequest(&circusv1.SetupRequest{Token: h.token, Email: "a@b", Password: "password-123"})
+	bad := connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: h.token, Email: "a@b", Password: "password-123"})
 	bad.Header().Set("Origin", "https://evil.example")
 	_, err := h.rpc.Setup(t.Context(), bad)
 	wantCode(t, err, connect.CodePermissionDenied)
-	good := connect.NewRequest(&circusv1.SetupRequest{Token: h.token, Email: "a@b", Password: "password-123"})
+	good := connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: h.token, Email: "a@b", Password: "password-123"})
 	good.Header().Set("Origin", h.server.URL)
 	setup, err := h.rpc.Setup(t.Context(), good)
 	if err != nil {
@@ -386,7 +386,7 @@ func TestWebSetupRestartAndBackoff(t *testing.T) {
 	rpc := circusv1connect.NewAuthServiceClient(h.browser(t), server.URL)
 	_, err = rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{Token: h.token}))
 	wantCode(t, err, connect.CodePermissionDenied)
-	resp, err := rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{Token: newToken, Email: "a@b", Password: "password-123"}))
+	resp, err := rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: newToken, Email: "a@b", Password: "password-123"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +407,7 @@ func TestWebPasswordByteLimit(t *testing.T) {
 	for _, password := range []string{strings.Repeat("x", 72), strings.Repeat("é", 36)} {
 		t.Run(fmt.Sprintf("%d runes", utf8.RuneCountInString(password)), func(t *testing.T) {
 			h := newWebHarness(t, nil)
-			_, err := h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{Token: h.token, Email: "a@b", Password: password}))
+			_, err := h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: h.token, Email: "a@b", Password: password}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -418,5 +418,32 @@ func TestWebPasswordByteLimit(t *testing.T) {
 			_, err = h.rpc.Login(t.Context(), connect.NewRequest(&circusv1.LoginRequest{Email: "a@b", Password: password + "suffix"}))
 			wantCode(t, err, connect.CodeUnauthenticated)
 		})
+	}
+}
+
+func TestWebDisplayName(t *testing.T) {
+	h := newWebHarness(t, nil)
+	for _, name := range []string{"", "  ", "a\x00b", strings.Repeat("é", 65)} {
+		_, err := h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{
+			Token: h.token, Email: "admin@example.com", Password: "password-123", DisplayName: name,
+		}))
+		wantCode(t, err, connect.CodeInvalidArgument)
+		wantField(t, err, "display_name")
+	}
+	created, err := h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{
+		Token: h.token, Email: "admin@example.com", Password: "password-123", DisplayName: "  Initial Name  ",
+	}))
+	if err != nil || created.Msg.GetUser().GetDisplayName() != "Initial Name" {
+		t.Fatalf("setup display name = %v, %v", created, err)
+	}
+	for _, name := range []string{"", "  ", "a\x00b", strings.Repeat("é", 65)} {
+		_, err := h.rpc.UpdateSettings(t.Context(), connect.NewRequest(&circusv1.UpdateSettingsRequest{DisplayName: &name}))
+		wantCode(t, err, connect.CodeInvalidArgument)
+		wantField(t, err, "display_name")
+	}
+	name := strings.Repeat("é", 64)
+	updated, err := h.rpc.UpdateSettings(t.Context(), connect.NewRequest(&circusv1.UpdateSettingsRequest{DisplayName: new(" " + name + " ")}))
+	if err != nil || updated.Msg.GetUser().GetDisplayName() != name || who(t, h.rpc).GetUser().GetDisplayName() != name {
+		t.Fatalf("updated name = %v, %v", updated, err)
 	}
 }

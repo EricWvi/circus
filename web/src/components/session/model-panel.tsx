@@ -10,15 +10,10 @@ import { AgentMark } from "@/components/model-providers/provider-agent"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { AGENT_KINDS } from "@/lib/agents"
-import { useModelNames } from "@/hooks/use-models"
+import { useEffortName, useModelNames } from "@/hooks/use-models"
 import { EFFORTS, isModelAlias } from "@/lib/models"
 import { cn } from "@/lib/utils"
 
-/** An effort's label; the CLI's default is "default". */
-function useEffortName() {
-  const { t } = useTranslation()
-  return (effort: Effort) => t(`models.efforts.${effort === "" ? "default" : effort}`)
-}
 
 const ITEM_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 

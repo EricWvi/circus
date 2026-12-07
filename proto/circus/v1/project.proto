@@ -64,9 +64,9 @@ message Project {
   // meaningless, while the project has no locations.
   uint32 last_used_location = 4;
   int64 created_at_unix_ms = 5;
-  // The version of the name, locations and repository URL: it moves only
-  // when one of them changes (see UpdateProjectRequest), not with
-  // last_used_location.
+  // The version of the name, locations, repository URL and setup script:
+  // it moves only when one of them changes (see UpdateProjectRequest), not
+  // with last_used_location.
   int64 updated_at_unix_ms = 6;
   // Optional git remote of the project; empty means none. Trimmed, at most
   // 2048 bytes, no whitespace or control characters, one of
@@ -85,6 +85,21 @@ message Project {
   // Ledger reads and the LedgerChangesetService fail with
   // FAILED_PRECONDITION ("the Ledger is off for this project").
   bool ledger_enabled = 9;
+  // Agent setup script (D131), empty for none; at most 16 KiB of valid
+  // UTF-8 without NUL. When a main session creates an agent in a git
+  // repository, the agent's device runs it in the agent's new worktree
+  // right after creating it (PrepareWorkspaceRequest.Worktree), for
+  // example to install dependencies. It runs under bash, with the
+  // environment the device's Bash tool has, plus CIRCUS_AGENT_NAME (the
+  // agent's name), CIRCUS_WORKTREE (the worktree's absolute path, also the
+  // working directory) and CIRCUS_PROJECT_DIR (the absolute top level of
+  // the repository the worktree was made from). A nonzero exit fails the
+  // agent's creation. Processes it leaves in its process group are killed
+  // when it exits; a service meant to outlive it must detach itself
+  // (setsid). Not run for an agent outside a git repository. The
+  // agents already created keep what their script did; a change applies
+  // to agents created afterwards.
+  string setup_script = 10;
 }
 
 message CreateProjectRequest {
@@ -127,9 +142,13 @@ message UpdateProjectRequest {
   // Project.ledger_enabled). Like last_used_location, it is not guarded by
   // expected_updated_at_unix_ms and does not move updated_at_unix_ms.
   optional bool ledger_enabled = 8;
+  // Replaces Project.setup_script when set; "" clears it. Guarded by
+  // expected_updated_at_unix_ms and moves updated_at_unix_ms as name,
+  // locations and repo_url do.
+  optional string setup_script = 9;
   reserved 7;
   reserved "default_provider_id";
-  // When set, and name, locations or repo_url is set,
+  // When set, and name, locations, repo_url or setup_script is set,
   // the update applies only if the project's updated_at_unix_ms still
   // equals this value (the version the caller read, such as an edit form
   // opened in another tab);
@@ -138,8 +157,8 @@ message UpdateProjectRequest {
   // does) is never refused this way.
   //
   // updated_at_unix_ms moves forward, also within the same millisecond,
-  // only when the name, the locations or the repository URL actually
-  // change. A field set to its current value is no
+  // only when the name, the locations, the repository URL or the setup
+  // script actually change. A field set to its current value is no
   // change, and last_used_location alone never moves it, so an open
   // settings form stays current while sessions start.
   optional int64 expected_updated_at_unix_ms = 6;

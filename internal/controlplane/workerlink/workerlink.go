@@ -133,7 +133,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -194,6 +196,7 @@ type Config struct {
 	Sessions *sessions.Service
 	// Library serves one fenced request. It runs in a bounded operation
 	// goroutine, outside the receive loop and session-read permits.
+	Agent   func(context.Context, context.Context, string, store.Fence, *circusv1.AgentRequest, *func(bool)) *circusv1.AgentReply
 	Library func(context.Context, context.Context, string, store.Fence, *circusv1.LibraryRequest, int) *circusv1.LibraryReply
 	// UpdateFailed receives a worker's UpdateFailed with a valid update_id,
 	// with the worker id; nil drops it. It runs in the link's receive loop
@@ -943,6 +946,60 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			}
 		})
 	}
+	agentReply := func(rid uint64, op *operation, request *circusv1.AgentRequest) {
+		rejection := validateAgentRequest(request)
+		admitted := rejection == "" && ops.admitAgent(op)
+		wg.Go(func() {
+			defer op.cancel()
+			var reply *circusv1.AgentReply
+			var settle func(bool)
+			delivered := false
+			defer func() {
+				active := ops.end(rid, op)
+				if settle != nil {
+					settle(delivered && active)
+				}
+			}()
+			switch {
+			case rejection != "":
+				reply = rejectAgent(circusv1.AgentReply_Rejected_CODE_INVALID, rejection)
+			case !admitted:
+				reply = rejectAgent(circusv1.AgentReply_Rejected_CODE_LIMIT, "at most four agent operations may be in flight")
+			default:
+				fence := store.Fence{SessionID: request.GetSessionId(), Epoch: int64(request.GetEpoch()),
+					WorkerID: principal.ID, BootID: hello.GetBootId(), ConnID: sc.ID()}
+				lease := sc.BoundLeaseContext(request.GetSessionId(), request.GetEpoch())
+				reply = h.cfg.Agent(op.ctx, lease, principal.UserID, fence, request, &settle)
+			}
+			if !ops.active(rid, op) {
+				return
+			}
+			m := &circusv1.WorkerDownlink{RequestId: rid, Payload: &circusv1.WorkerDownlink_AgentReply{AgentReply: reply}}
+			var written <-chan struct{}
+			err := h.sendWithBusyRetry(op.ctx, func(ctx context.Context) error {
+				var err error
+				written, err = link.SendAgentReply(ctx, m)
+				return err
+			})
+			if err != nil {
+				if op.ctx.Err() == nil {
+					h.cfg.Logger.WarnContext(ctx, "worker agent reply closed link", "error", err)
+					cancel()
+				}
+				return
+			}
+			select {
+			case <-written:
+				delivered = true
+			case <-link.Done():
+				select {
+				case <-written:
+					delivered = true
+				default:
+				}
+			}
+		})
+	}
 	for {
 		m, err := link.Receive(ctx)
 		if refusal, ok := err.(*wire.LibraryReceiveLimit); ok {
@@ -1063,6 +1120,14 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			} else {
 				answer(rid, op, r)
 			}
+		case *circusv1.WorkerUplink_Agent:
+			if sc == nil || h.cfg.Agent == nil {
+				protocolError("unexpected agent payload", rid)
+				return
+			}
+			if op, ok := admit(rid); ok {
+				agentReply(rid, op, v.Agent)
+			}
 		case *circusv1.WorkerUplink_Library:
 			if sc == nil || h.cfg.Library == nil {
 				protocolError("unexpected Library payload", rid)
@@ -1148,6 +1213,7 @@ type operation struct {
 	transferCancel  context.CancelCauseFunc // protected by operations.mu
 	transferSession string
 	transferEpoch   uint64
+	agent           bool // owns an agent slot, protected by operations.mu
 }
 
 // operations is one connection's request-ID table. Each open operation holds
@@ -1155,9 +1221,10 @@ type operation struct {
 // about to be sent or it is unwatched. Router-owned updates are bounded by
 // the Handler's global push and reply permits, not per connection.
 type operations struct {
-	mu    sync.Mutex
-	byID  map[uint64]*operation
-	limit int
+	mu     sync.Mutex
+	byID   map[uint64]*operation
+	limit  int
+	agents int
 }
 
 func newOperations(limit int) *operations {
@@ -1180,6 +1247,17 @@ func (o *operations) open(ctx context.Context, id uint64) (*operation, string) {
 	op.ctx, op.cancel = context.WithCancel(ctx)
 	o.byID[id] = op
 	return op, ""
+}
+
+func (o *operations) admitAgent(op *operation) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.agents == 4 {
+		return false
+	}
+	op.agent = true
+	o.agents++
+	return true
 }
 
 func (o *operations) setTransfer(op *operation, session string, epoch uint64, cancel context.CancelCauseFunc) {
@@ -1211,8 +1289,17 @@ func (o *operations) end(id uint64, op *operation) bool {
 	if o.byID[id] != op {
 		return false
 	}
-	delete(o.byID, id)
+	o.remove(id, op)
 	return true
+}
+
+// remove retires both slots together. The caller holds o.mu and has checked
+// that op is still the entry for id.
+func (o *operations) remove(id uint64, op *operation) {
+	delete(o.byID, id)
+	if op.agent {
+		o.agents--
+	}
 }
 
 // unwatch releases the slot of operation id at once and stops its work;
@@ -1220,7 +1307,9 @@ func (o *operations) end(id uint64, op *operation) bool {
 func (o *operations) unwatch(id uint64) {
 	o.mu.Lock()
 	op := o.byID[id]
-	delete(o.byID, id)
+	if op != nil {
+		o.remove(id, op)
+	}
 	o.mu.Unlock()
 	if op != nil {
 		op.cancel()
@@ -1326,4 +1415,44 @@ func (h *Handler) Shutdown(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
+}
+
+func rejectAgent(code circusv1.AgentReply_Rejected_Code, message string) *circusv1.AgentReply {
+	return &circusv1.AgentReply{Result: &circusv1.AgentReply_Rejected_{Rejected: &circusv1.AgentReply_Rejected{Code: code, Message: message}}}
+}
+
+func validateAgentRequest(r *circusv1.AgentRequest) string {
+	if store.CheckID("session id", r.GetSessionId()) != nil || r.GetEpoch() == 0 || r.GetEpoch() > math.MaxInt64 {
+		return "invalid session id or epoch"
+	}
+	var name, input string
+	var needsInput bool
+	switch op := r.GetOp().(type) {
+	case *circusv1.AgentRequest_Create_:
+		create := op.Create
+		if !store.ValidModel(create.GetModel()) || !store.ValidEffort(create.GetEffort()) || create.GetFast() ||
+			len(create.GetBase()) > 256 || strings.HasPrefix(create.GetBase(), "-") || strings.ContainsRune(create.GetBase(), 0) {
+			return "invalid model, effort, base, or fast flag"
+		}
+		name, input, needsInput = create.GetName(), create.GetPrompt(), true
+	case *circusv1.AgentRequest_Send_:
+		name, input, needsInput = op.Send.GetName(), op.Send.GetText(), true
+	case *circusv1.AgentRequest_Stop_:
+		name = op.Stop.GetName()
+	case *circusv1.AgentRequest_Shutdown_:
+		name = op.Shutdown.GetName()
+	case *circusv1.AgentRequest_Read_:
+		name = op.Read.GetName()
+	case *circusv1.AgentRequest_List_, *circusv1.AgentRequest_Usage_:
+		return ""
+	default:
+		return "missing agent operation"
+	}
+	if err := store.CheckSessionName(name); err != nil {
+		return err.Error()
+	}
+	if needsInput && (input == "" || len(input) > store.MaxInputTextBytes) {
+		return "message must be 1 byte to 256 KiB"
+	}
+	return ""
 }

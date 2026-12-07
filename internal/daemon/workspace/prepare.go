@@ -83,7 +83,7 @@ type Environment interface {
 
 // Options configures the workspace tools. Zero values use the host.
 type Options struct {
-	// Jobs receives clones that outlive their call. Required for Prepare.
+	// Jobs receives preparations that outlive their call. Required for Prepare.
 	Jobs *jobs.Manager
 	// Environment is required for Prepare.
 	Environment Environment
@@ -92,7 +92,7 @@ type Options struct {
 	// Git overrides the git executable: a path, or a name looked up on the
 	// environment's PATH.
 	Git string
-	// Clock times the background lifetime and result retention.
+	// Clock times setup, the background lifetime and result retention.
 	Clock clock.Clock
 	// Logger receives diagnostics; it never sees credentials.
 	Logger *slog.Logger
@@ -158,12 +158,15 @@ func (p *Prepare) Run(ctx context.Context, call *circusv1.DeviceCall) (*circusv1
 	if result.Outcome == circusv1.PrepareWorkspaceResult_OUTCOME_FAILED {
 		p.opts.Logger.Info("workspace preparation failed", "session_id", call.SessionId, "call_id", call.CallId, "path", result.Path, "error", result.Error.String())
 	}
-	return deviceResult(result), nil
+	return deviceResult(result, req.Worktree != nil), nil
 }
 
 func (p *Prepare) run(ctx context.Context, call *circusv1.DeviceCall, req *circusv1.PrepareWorkspaceRequest) *prepareResult {
 	if runtime.GOOS == "windows" {
 		return failed("", errUnsupportedOS, "")
+	}
+	if req.Worktree != nil {
+		return p.runWorktree(ctx, call, req)
 	}
 	path, _, code := resolvePath(req.Path, p.opts.lookupHome)
 	if code != 0 {
@@ -173,7 +176,7 @@ func (p *Prepare) run(ctx context.Context, call *circusv1.DeviceCall, req *circu
 		return failed(path, errInvalidRequest, "")
 	}
 	if req.ResumeJobId != "" {
-		if result := p.resume(ctx, call, req.ResumeJobId, path); result != nil {
+		if result := p.resume(ctx, call, req.ResumeJobId, preparationKey{path: path}); result != nil {
 			return result
 		}
 	}
@@ -205,13 +208,16 @@ func (p *Prepare) run(ctx context.Context, call *circusv1.DeviceCall, req *circu
 
 // resume answers for a background job of an earlier attempt, or returns
 // nil when this daemon does not know it.
-func (p *Prepare) resume(ctx context.Context, call *circusv1.DeviceCall, id, path string) *prepareResult {
+func (p *Prepare) resume(ctx context.Context, call *circusv1.DeviceCall, id string, key preparationKey) *prepareResult {
 	p.mu.Lock()
 	p.expireLocked()
 	j := p.jobs[id]
 	p.mu.Unlock()
-	if j == nil || j.sessionID != call.SessionId || j.path != path {
+	if j == nil || j.sessionID != call.SessionId || j.key != key {
 		return nil
+	}
+	if key.agent != "" && !toolcontext.RequireCompletion(ctx) {
+		return failed(j.path(), errCancelled, "")
 	}
 	toolcontext.StartTimeout(ctx)
 	select {
@@ -225,7 +231,7 @@ func (p *Prepare) resume(ctx context.Context, call *circusv1.DeviceCall, id, pat
 	default:
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return inBackground(path, id)
+		return inBackground(j.path(), id)
 	}
 	j.Stop()
 	<-j.done
@@ -256,7 +262,7 @@ func (p *Prepare) expireLocked() {
 	}
 }
 
-// Shutdown stops background clones and waits for them and for partial
+// Shutdown stops background preparations and waits for them and for partial
 // directory cleanup. It can be waited on again if ctx expires.
 func (p *Prepare) Shutdown(ctx context.Context) error {
 	p.mu.Lock()
@@ -286,8 +292,7 @@ func (p *Prepare) Shutdown(ctx context.Context) error {
 }
 
 // attempt is one preparation holding a slot and, once taken, its locks.
-// Its owner is the call until a clone moves to the background, then the
-// background job.
+// Its owner is the preparation, including while it runs in the background.
 type attempt struct {
 	p       *Prepare
 	path    string // lexical path, reported in results
@@ -389,14 +394,9 @@ func (a *attempt) openDir(path string) (*os.File, error) {
 // lock takes the lock beside name in dir and removes leftovers of earlier
 // attempts there.
 func (a *attempt) lock(ctx context.Context, dir *os.File, name string) *prepareResult {
-	l, err := lockIn(dir, name)
-	if errors.Is(err, errBusy) {
-		return failed(a.path, errBusyCode, "")
+	if result := a.takeLock(dir, name); result != nil {
+		return result
 	}
-	if err != nil {
-		return a.fsFailure("lock", err)
-	}
-	a.locks = append(a.locks, l)
 	if err := removeLeftovers(ctx, dir, name); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return failed(a.path, errCancelled, "")
@@ -408,6 +408,18 @@ func (a *attempt) lock(ctx context.Context, dir *os.File, name string) *prepareR
 		}
 		return a.fsFailure("remove leftovers", err)
 	}
+	return nil
+}
+
+func (a *attempt) takeLock(dir *os.File, name string) *prepareResult {
+	l, err := lockIn(dir, name)
+	if errors.Is(err, errBusy) {
+		return failed(a.path, errBusyCode, "")
+	}
+	if err != nil {
+		return a.fsFailure("lock", err)
+	}
+	a.locks = append(a.locks, l)
 	return nil
 }
 
@@ -515,7 +527,7 @@ func (a *attempt) clone(ctx context.Context, call *circusv1.DeviceCall) (*prepar
 	var suffix [partialSuffixLen / 2]byte
 	_, _ = rand.Read(suffix[:])
 	partial := filepath.Join(a.parent.Name(), partialPrefix(a.name)+hex.EncodeToString(suffix[:]))
-	proc, err := startGit(a.git, a.env, a.parent.Name(), false, "clone", "--progress", "--", a.repoURL, partial)
+	proc, err := startGit(a.git, a.env, a.parent.Name(), nil, "clone", "--progress", "--", a.repoURL, partial)
 	if err != nil {
 		if errors.Is(err, errGitUnavailable) {
 			return failed(a.path, errGitMissing, ""), false
@@ -533,16 +545,17 @@ func (a *attempt) clone(ctx context.Context, call *circusv1.DeviceCall) (*prepar
 		<-proc.done
 		return a.finishClone(errCancelled), false
 	}
-	launched := false
-	info, err := a.p.opts.Jobs.Start(call.SessionId, call.CallId, "git clone "+displayURL(a.repoURL), func(id string) (jobs.Job, string, error) {
-		j, err := a.p.startBackground(a, id, call.SessionId)
-		launched = err == nil
-		return j, "", err
+	path := a.path
+	key := preparationKey{path: path}
+	lifetime := a.p.opts.Clock.After(BackgroundLifetime)
+	j, err := a.p.background(call, key, func() string { return path }, "git clone "+displayURL(a.repoURL), func(stop <-chan struct{}) (*prepareResult, workspaceError) {
+		defer a.release()
+		return a.waitForClone(stop, lifetime)
 	})
 	if err == nil {
-		return inBackground(a.path, info.ID), true
+		return inBackground(a.path, j.id), true
 	}
-	if launched {
+	if j != nil {
 		// The manager stopped the job it could not register; the job owns
 		// the attempt and reports CANCELLED.
 		return failed(a.path, errCancelled, ""), true
@@ -554,6 +567,22 @@ func (a *attempt) clone(ctx context.Context, call *circusv1.DeviceCall) (*prepar
 	}
 	a.p.opts.Logger.Warn("workspace clone could not move to the background", "path", a.path, "error", err)
 	return a.finishClone(errIO), false
+}
+
+func (a *attempt) waitForClone(stop <-chan struct{}, lifetime <-chan time.Time) (*prepareResult, workspaceError) {
+	var stopped workspaceError
+	select {
+	case <-a.proc.done:
+	case <-stop:
+		stopped = errCancelled
+	case <-lifetime:
+		stopped = errTimeout
+	}
+	if stopped != 0 {
+		a.proc.terminate()
+		<-a.proc.done
+	}
+	return a.finishClone(stopped), stopped
 }
 
 // finishClone turns the ended clone into a result. stopped is the reason
@@ -654,13 +683,21 @@ func fsErrorCode(err error) workspaceError {
 
 var errClosed = errors.New("workspace tool is shut down")
 
-// backgroundJob is a clone moved to the background, as a jobs.Job.
+// preparationKey identifies a workspace or an agent in a start directory.
+type preparationKey struct {
+	path  string
+	agent string
+}
+
+// backgroundJob is a preparation moved to the background, as a jobs.Job.
 type backgroundJob struct {
-	p                   *Prepare
-	id, sessionID, path string
-	stop                chan struct{}
-	stopOnce            sync.Once
-	done                chan struct{}
+	p             *Prepare
+	id, sessionID string
+	key           preparationKey
+	path          func() string
+	stop          chan struct{}
+	stopOnce      sync.Once
+	done          chan struct{}
 	// result and ended are set under p.mu before done closes.
 	result *prepareResult
 	ended  time.Time
@@ -668,47 +705,37 @@ type backgroundJob struct {
 	err    error
 }
 
-func (p *Prepare) startBackground(a *attempt, id, sessionID string) (*backgroundJob, error) {
-	j := &backgroundJob{p: p, id: id, sessionID: sessionID, path: a.path, stop: make(chan struct{}), done: make(chan struct{})}
-	lifetime := p.opts.Clock.After(BackgroundLifetime)
-	p.mu.Lock()
-	if p.closed {
+func (p *Prepare) background(call *circusv1.DeviceCall, key preparationKey, path func() string, command string, finish func(<-chan struct{}) (*prepareResult, workspaceError)) (*backgroundJob, error) {
+	var job *backgroundJob
+	_, err := p.opts.Jobs.Start(call.SessionId, call.CallId, command, func(id string) (jobs.Job, string, error) {
+		p.mu.Lock()
+		if p.closed {
+			p.mu.Unlock()
+			return nil, "", errClosed
+		}
+		job = &backgroundJob{p: p, id: id, sessionID: call.SessionId, key: key, path: path, stop: make(chan struct{}), done: make(chan struct{})}
+		p.expireLocked()
+		p.jobs[id] = job
+		p.wg.Add(1)
 		p.mu.Unlock()
-		return nil, errClosed
-	}
-	p.expireLocked()
-	p.jobs[id] = j
-	p.wg.Add(1)
-	p.mu.Unlock()
-	go j.run(a, lifetime)
-	return j, nil
+		go job.run(finish)
+		return job, "", nil
+	})
+	return job, err
 }
 
-func (j *backgroundJob) run(a *attempt, lifetime <-chan time.Time) {
+func (j *backgroundJob) run(finish func(<-chan struct{}) (*prepareResult, workspaceError)) {
 	defer j.p.wg.Done()
-	var stopped workspaceError
-	select {
-	case <-a.proc.done:
-	case <-j.stop:
-		stopped = errCancelled
-	case <-lifetime:
-		stopped = errTimeout
-	}
-	if stopped != 0 {
-		a.proc.terminate()
-		<-a.proc.done
-	}
-	result := a.finishClone(stopped)
-	a.release()
+	result, stopped := finish(j.stop)
 	switch {
 	case result.Outcome == circusv1.PrepareWorkspaceResult_OUTCOME_READY:
 		j.code = 0
-	case stopped != 0 && result.Error == stopped:
-		j.code, j.err = killedExitCode, fmt.Errorf("workspace clone stopped: %w", jobs.ErrKilled)
+	case result.Error == errTimeout || (stopped != 0 && result.Error == stopped):
+		j.code, j.err = killedExitCode, fmt.Errorf("workspace preparation stopped: %w", jobs.ErrKilled)
 	default:
 		j.code = 1
 	}
-	j.p.opts.Logger.Info("workspace background clone ended", "job_id", j.id, "path", j.path, "outcome", result.Outcome.String(), "error", result.Error.String())
+	j.p.opts.Logger.Info("workspace background preparation ended", "job_id", j.id, "path", result.Path, "outcome", result.Outcome.String(), "error", result.Error.String())
 	j.p.mu.Lock()
 	j.result, j.ended = result, j.p.opts.Clock.Now()
 	j.p.mu.Unlock()
@@ -845,10 +872,12 @@ func failed(path string, code workspaceError, detail string) *prepareResult {
 }
 
 var actionText = map[circusv1.PrepareWorkspaceResult_Action]string{
-	circusv1.PrepareWorkspaceResult_ACTION_CREATED:         "created an empty directory",
-	circusv1.PrepareWorkspaceResult_ACTION_USED_EMPTY:      "using the existing empty directory",
-	circusv1.PrepareWorkspaceResult_ACTION_CLONED:          "cloned the repository",
-	circusv1.PrepareWorkspaceResult_ACTION_USED_REPOSITORY: "using the existing repository",
+	circusv1.PrepareWorkspaceResult_ACTION_CREATED:          "created an empty directory",
+	circusv1.PrepareWorkspaceResult_ACTION_USED_EMPTY:       "using the existing empty directory",
+	circusv1.PrepareWorkspaceResult_ACTION_CLONED:           "cloned the repository",
+	circusv1.PrepareWorkspaceResult_ACTION_USED_REPOSITORY:  "using the existing repository",
+	circusv1.PrepareWorkspaceResult_ACTION_WORKTREE_CREATED: "agent worktree ready",
+	circusv1.PrepareWorkspaceResult_ACTION_NOT_REPOSITORY:   "using the original directory",
 }
 
 // errorText names a workspace error in output text, e.g. "not empty".
@@ -856,13 +885,17 @@ func errorText(code workspaceError) string {
 	return strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(code.String(), "WORKSPACE_ERROR_"), "_", " "))
 }
 
-func deviceResult(r *prepareResult) *circusv1.DeviceResult {
+func deviceResult(r *prepareResult, worktree bool) *circusv1.DeviceResult {
 	var text string
 	switch r.Outcome {
 	case circusv1.PrepareWorkspaceResult_OUTCOME_READY:
 		text = fmt.Sprintf("Workspace ready at %s (%s)", r.Path, actionText[r.Action])
 	case circusv1.PrepareWorkspaceResult_OUTCOME_IN_BACKGROUND:
-		text = fmt.Sprintf("Cloning into %s continues in the background as job %s", r.Path, r.JobId)
+		activity := "Cloning into"
+		if worktree {
+			activity = "Preparing"
+		}
+		text = fmt.Sprintf("%s %s continues in the background as job %s", activity, r.Path, r.JobId)
 	default:
 		where := r.Path
 		if where == "" {

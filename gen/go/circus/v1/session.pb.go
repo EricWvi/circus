@@ -399,6 +399,12 @@ const (
 	// the device connects again, which schedules it at once. A local session
 	// never gets it (its worker shares the device's machine).
 	QueueReason_QUEUE_REASON_DEVICE_OFFLINE QueueReason = 12
+	// An agent (AgentInfo.provider_id): no online worker that may run it
+	// uses the agent's provider for its agent kind, or that provider no
+	// longer offers the session's model or its secrets cannot be decrypted.
+	// QUEUE_REASON_PROVIDER_FULL when the provider's max_sessions sessions
+	// hold leases.
+	QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE QueueReason = 13
 )
 
 // Enum value maps for QueueReason.
@@ -415,6 +421,7 @@ var (
 		10: "QUEUE_REASON_WORKERS_FULL",
 		11: "QUEUE_REASON_RESTORING",
 		12: "QUEUE_REASON_DEVICE_OFFLINE",
+		13: "QUEUE_REASON_PROVIDER_UNAVAILABLE",
 	}
 	QueueReason_value = map[string]int32{
 		"QUEUE_REASON_UNSPECIFIED":                 0,
@@ -428,6 +435,7 @@ var (
 		"QUEUE_REASON_WORKERS_FULL":                10,
 		"QUEUE_REASON_RESTORING":                   11,
 		"QUEUE_REASON_DEVICE_OFFLINE":              12,
+		"QUEUE_REASON_PROVIDER_UNAVAILABLE":        13,
 	}
 )
 
@@ -535,7 +543,8 @@ const (
 	// running until the gap is repaired or accepted.
 	Session_STATE_BROKEN Session_State = 5
 	// The session's transcript is full: one entry was over the entry cap or
-	// the session reached its transcript cap (AppendTranscript). Final: it
+	// the session reached its transcript cap (AppendTranscript), or the
+	// session is an agent its main session shut down. Final: it
 	// runs no turn again and refuses new messages, approvals and calls; it
 	// can still be read, renamed and deleted.
 	Session_STATE_READ_ONLY Session_State = 6
@@ -618,7 +627,8 @@ const (
 	// payload_json: {"turn_no":"<uint64>","outcome":"interrupted"}.
 	SessionEvent_KIND_TURN_INTERRUPTED SessionEvent_Kind = 9
 	// Recorded by the control plane only, when the session becomes
-	// read-only: {"state":"read_only","reason":"transcript_full"}.
+	// read-only: {"state":"read_only","reason":"transcript_full"|
+	// "shutdown"}.
 	SessionEvent_KIND_SESSION_STATE SessionEvent_Kind = 10
 	// Published by a worker when a CLI background task starts in, or moves
 	// to, the background: the CLI's task_started message.
@@ -644,6 +654,9 @@ const (
 	// Recorded by the control plane only, when SendMessage accepts a new
 	// input; SendMessageResponse.event_seq is its seq. payload_json:
 	// {"input_id":..., "client_msg_id":..., "priority":..., "text":...}.
+	// Also recorded for an agent's inputs from its main session
+	// (AgentRequest.Create and Send), with "sender":"<main session name>"
+	// and an empty client_msg_id.
 	SessionEvent_KIND_INPUT_ACCEPTED SessionEvent_Kind = 18
 	// Recorded by the control plane only, for sessions with a workspace:
 	// its status changed. Durable for state changes; ephemeral (seq 0) when
@@ -811,7 +824,7 @@ func (x SessionEvent_Kind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SessionEvent_Kind.Descriptor instead.
 func (SessionEvent_Kind) EnumDescriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{3, 0}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{4, 0}
 }
 
 // SessionConfig is reused unchanged when creating a session and acquiring it.
@@ -957,7 +970,8 @@ type Session struct {
 	LastTurnOutcome TurnOutcome `protobuf:"varint,3,opt,name=last_turn_outcome,json=lastTurnOutcome,proto3,enum=circus.v1.TurnOutcome" json:"last_turn_outcome,omitempty"`
 	TurnCount       uint64      `protobuf:"varint,4,opt,name=turn_count,json=turnCount,proto3" json:"turn_count,omitempty"`
 	CreatedAtUnixMs int64       `protobuf:"varint,5,opt,name=created_at_unix_ms,json=createdAtUnixMs,proto3" json:"created_at_unix_ms,omitempty"`
-	// Unset in ListSessions results; GetSession returns it.
+	// Unset in ListSessions results (except a listing of agents by
+	// parent_session_id); GetSession returns it.
 	Config *SessionConfig `protobuf:"bytes,7,opt,name=config,proto3" json:"config,omitempty"`
 	// The 64 MiB durable view filled; only turn boundaries continue to be stored.
 	ViewTruncated bool `protobuf:"varint,8,opt,name=view_truncated,json=viewTruncated,proto3" json:"view_truncated,omitempty"`
@@ -1042,7 +1056,34 @@ type Session struct {
 	Keepalive bool `protobuf:"varint,23,opt,name=keepalive,proto3" json:"keepalive,omitempty"`
 	// The main thread's prompt cache as its worker last reported it, and the
 	// keepalive's state. Unset until a worker has reported the cache.
-	Cache         *SessionCache `protobuf:"bytes,24,opt,name=cache,proto3" json:"cache,omitempty"`
+	Cache *SessionCache `protobuf:"bytes,24,opt,name=cache,proto3" json:"cache,omitempty"`
+	// The session's name (D131): 1 to 48 bytes matching
+	// ^[a-z0-9]+(-[a-z0-9]+)*$, unique in the project among main sessions and
+	// agents together, and never reused there: the name stays taken after
+	// the session is shut down or deleted (only an agent whose creation
+	// failed frees it). A main session's name is generated at CreateSession
+	// as "<adjective>-<noun>" (for example "brave-otter"), drawn again on a
+	// collision; an agent's is the one its main session gave
+	// (AgentRequest.Create). Sessions that existed before names get one
+	// generated by the migration. Never changes; the title is what the user
+	// renames. Injected into the session's prompt (Lease.identity).
+	Name string `protobuf:"bytes,25,opt,name=name,proto3" json:"name,omitempty"`
+	// Set only for an agent: the main session that created it (D131). An
+	// agent is a session in every other respect (transcript, view, leases,
+	// cold storage, Interrupt), with these differences:
+	//   - ListSessions leaves it out unless parent_session_id is given; it
+	//     is never unread and never archived (automatically or by
+	//     SetSessionsArchived), and its keepalive cannot be turned on;
+	//   - the user cannot send it messages or answer it: SendMessage is
+	//     FAILED_PRECONDITION; it runs with bypassPermissions and without
+	//     AskUserQuestion, so it asks for no approval; the user can
+	//     Interrupt it and delete it;
+	//   - only its main session talks to it (AgentRequest); every turn it
+	//     ends sends its main session an agent_stopped note;
+	//   - it has no agent tools itself (no nesting).
+	ParentSessionId string `protobuf:"bytes,26,opt,name=parent_session_id,json=parentSessionId,proto3" json:"parent_session_id,omitempty"`
+	// Set only for an agent.
+	Agent         *AgentInfo `protobuf:"bytes,27,opt,name=agent,proto3" json:"agent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1231,6 +1272,148 @@ func (x *Session) GetCache() *SessionCache {
 	return nil
 }
 
+func (x *Session) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Session) GetParentSessionId() string {
+	if x != nil {
+		return x.ParentSessionId
+	}
+	return ""
+}
+
+func (x *Session) GetAgent() *AgentInfo {
+	if x != nil {
+		return x.Agent
+	}
+	return nil
+}
+
+// AgentInfo is what an agent session has beyond a session (D131).
+type AgentInfo struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The provider the main session chose (AgentRequest.Create.provider_id).
+	// Fixed: the agent runs only on a worker that uses this provider for its
+	// agent kind, never on another; while none can, it stays queued with
+	// QUEUE_REASON_PROVIDER_UNAVAILABLE or QUEUE_REASON_PROVIDER_FULL.
+	ProviderId string `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
+	// The agent's working directory on the session's device: its worktree
+	// "<top>/.circus/worktrees/<name>", or, with shared_directory, the main
+	// session's start directory. Also the agent's SessionConfig.cwds entry.
+	// Empty while preparing.
+	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	// "agent/<name>"; empty with shared_directory.
+	Branch string `protobuf:"bytes,3,opt,name=branch,proto3" json:"branch,omitempty"`
+	// The full hash the worktree started from; empty with shared_directory.
+	BaseCommit string `protobuf:"bytes,4,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
+	// The main session's start directory is not in a git repository: the
+	// agent works in it directly, beside its main session and other agents.
+	SharedDirectory bool `protobuf:"varint,5,opt,name=shared_directory,json=sharedDirectory,proto3" json:"shared_directory,omitempty"`
+	// Its worktree and setup script are still being prepared (creation
+	// outlived the wait of AgentRequest.Create); the agent runs no turn
+	// until they are ready. If they fail, the agent is deleted, its name is
+	// freed, and its main session gets an agent_stopped note saying why.
+	Preparing bool `protobuf:"varint,6,opt,name=preparing,proto3" json:"preparing,omitempty"`
+	// Nonzero once the main session shut it down (AgentRequest.Shutdown):
+	// the agent is READ_ONLY from then on.
+	ShutdownAtUnixMs int64 `protobuf:"varint,7,opt,name=shutdown_at_unix_ms,json=shutdownAtUnixMs,proto3" json:"shutdown_at_unix_ms,omitempty"`
+	// Reserved for the CLI's fast mode, once it can be switched per session;
+	// always false for now and not offered to the model.
+	Fast          bool `protobuf:"varint,8,opt,name=fast,proto3" json:"fast,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentInfo) Reset() {
+	*x = AgentInfo{}
+	mi := &file_circus_v1_session_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentInfo) ProtoMessage() {}
+
+func (x *AgentInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_session_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentInfo.ProtoReflect.Descriptor instead.
+func (*AgentInfo) Descriptor() ([]byte, []int) {
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *AgentInfo) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
+func (x *AgentInfo) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *AgentInfo) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *AgentInfo) GetBaseCommit() string {
+	if x != nil {
+		return x.BaseCommit
+	}
+	return ""
+}
+
+func (x *AgentInfo) GetSharedDirectory() bool {
+	if x != nil {
+		return x.SharedDirectory
+	}
+	return false
+}
+
+func (x *AgentInfo) GetPreparing() bool {
+	if x != nil {
+		return x.Preparing
+	}
+	return false
+}
+
+func (x *AgentInfo) GetShutdownAtUnixMs() int64 {
+	if x != nil {
+		return x.ShutdownAtUnixMs
+	}
+	return 0
+}
+
+func (x *AgentInfo) GetFast() bool {
+	if x != nil {
+		return x.Fast
+	}
+	return false
+}
+
 // SessionCache is what the control plane knows of a session's main-thread
 // prompt cache (subagents are never kept alive).
 //
@@ -1280,7 +1463,7 @@ type SessionCache struct {
 
 func (x *SessionCache) Reset() {
 	*x = SessionCache{}
-	mi := &file_circus_v1_session_proto_msgTypes[2]
+	mi := &file_circus_v1_session_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1292,7 +1475,7 @@ func (x *SessionCache) String() string {
 func (*SessionCache) ProtoMessage() {}
 
 func (x *SessionCache) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[2]
+	mi := &file_circus_v1_session_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1305,7 +1488,7 @@ func (x *SessionCache) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionCache.ProtoReflect.Descriptor instead.
 func (*SessionCache) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{2}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *SessionCache) GetExpiresAtUnixMs() int64 {
@@ -1375,7 +1558,7 @@ type SessionEvent struct {
 
 func (x *SessionEvent) Reset() {
 	*x = SessionEvent{}
-	mi := &file_circus_v1_session_proto_msgTypes[3]
+	mi := &file_circus_v1_session_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1387,7 +1570,7 @@ func (x *SessionEvent) String() string {
 func (*SessionEvent) ProtoMessage() {}
 
 func (x *SessionEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[3]
+	mi := &file_circus_v1_session_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1400,7 +1583,7 @@ func (x *SessionEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionEvent.ProtoReflect.Descriptor instead.
 func (*SessionEvent) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{3}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SessionEvent) GetSeq() uint64 {
@@ -1463,6 +1646,7 @@ type CreateSessionRequest struct {
 	// the session cap again, as long as the request also repeats
 	// location_index, pinned_worker_id and config (ALREADY_EXISTS otherwise).
 	// The key is forgotten when its session is deleted.
+	// The control plane generates the session's name (Session.name).
 	ClientRequestId string `protobuf:"bytes,5,opt,name=client_request_id,json=clientRequestId,proto3" json:"client_request_id,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
@@ -1470,7 +1654,7 @@ type CreateSessionRequest struct {
 
 func (x *CreateSessionRequest) Reset() {
 	*x = CreateSessionRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[4]
+	mi := &file_circus_v1_session_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1482,7 +1666,7 @@ func (x *CreateSessionRequest) String() string {
 func (*CreateSessionRequest) ProtoMessage() {}
 
 func (x *CreateSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[4]
+	mi := &file_circus_v1_session_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1495,7 +1679,7 @@ func (x *CreateSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSessionRequest.ProtoReflect.Descriptor instead.
 func (*CreateSessionRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{4}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *CreateSessionRequest) GetConfig() *SessionConfig {
@@ -1542,7 +1726,7 @@ type CreateSessionResponse struct {
 
 func (x *CreateSessionResponse) Reset() {
 	*x = CreateSessionResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[5]
+	mi := &file_circus_v1_session_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1554,7 +1738,7 @@ func (x *CreateSessionResponse) String() string {
 func (*CreateSessionResponse) ProtoMessage() {}
 
 func (x *CreateSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[5]
+	mi := &file_circus_v1_session_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1567,7 +1751,7 @@ func (x *CreateSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSessionResponse.ProtoReflect.Descriptor instead.
 func (*CreateSessionResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{5}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CreateSessionResponse) GetSession() *Session {
@@ -1580,7 +1764,9 @@ func (x *CreateSessionResponse) GetSession() *Session {
 // At most 32 inputs per session may remain unpersisted, each at most 256 KiB.
 // Repeating (session_id, client_msg_id) returns the same input_id and event_seq
 // without inserting another input. Clients must retain identical content.
-// A read-only session refuses new messages (FAILED_PRECONDITION). Sending
+// A read-only session refuses new messages (FAILED_PRECONDITION), and so
+// does an agent (Session.parent_session_id): only its main session sends
+// to it. Sending
 // to an archived session unarchives it in the same transaction (a repeated
 // client_msg_id changes nothing). A broken
 // session accepts them, but they are not delivered until its transcript is
@@ -1612,7 +1798,7 @@ type SendMessageRequest struct {
 
 func (x *SendMessageRequest) Reset() {
 	*x = SendMessageRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[6]
+	mi := &file_circus_v1_session_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1624,7 +1810,7 @@ func (x *SendMessageRequest) String() string {
 func (*SendMessageRequest) ProtoMessage() {}
 
 func (x *SendMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[6]
+	mi := &file_circus_v1_session_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1637,7 +1823,7 @@ func (x *SendMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMessageRequest.ProtoReflect.Descriptor instead.
 func (*SendMessageRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{6}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SendMessageRequest) GetSessionId() string {
@@ -1693,7 +1879,7 @@ type SendMessageResponse struct {
 
 func (x *SendMessageResponse) Reset() {
 	*x = SendMessageResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[7]
+	mi := &file_circus_v1_session_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1705,7 +1891,7 @@ func (x *SendMessageResponse) String() string {
 func (*SendMessageResponse) ProtoMessage() {}
 
 func (x *SendMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[7]
+	mi := &file_circus_v1_session_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1718,7 +1904,7 @@ func (x *SendMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMessageResponse.ProtoReflect.Descriptor instead.
 func (*SendMessageResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{7}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SendMessageResponse) GetInputId() string {
@@ -1746,7 +1932,7 @@ type WatchSessionRequest struct {
 
 func (x *WatchSessionRequest) Reset() {
 	*x = WatchSessionRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[8]
+	mi := &file_circus_v1_session_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1758,7 +1944,7 @@ func (x *WatchSessionRequest) String() string {
 func (*WatchSessionRequest) ProtoMessage() {}
 
 func (x *WatchSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[8]
+	mi := &file_circus_v1_session_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1771,7 +1957,7 @@ func (x *WatchSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchSessionRequest.ProtoReflect.Descriptor instead.
 func (*WatchSessionRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{8}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *WatchSessionRequest) GetSessionId() string {
@@ -1798,14 +1984,20 @@ type ListSessionsRequest struct {
 	ProjectId string `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
 	// False lists the sessions that are not archived; true lists only the
 	// archived ones. A page token belongs to the value it was issued with.
-	Archived      bool `protobuf:"varint,4,opt,name=archived,proto3" json:"archived,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Ignored with parent_session_id.
+	Archived bool `protobuf:"varint,4,opt,name=archived,proto3" json:"archived,omitempty"`
+	// Empty lists main sessions only. Set: lists the agents of that main
+	// session of the caller (NOT_FOUND otherwise), shut down ones included,
+	// in the same order, each with its config (unlike other listings);
+	// project_id is then ignored.
+	ParentSessionId string `protobuf:"bytes,5,opt,name=parent_session_id,json=parentSessionId,proto3" json:"parent_session_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ListSessionsRequest) Reset() {
 	*x = ListSessionsRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[9]
+	mi := &file_circus_v1_session_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1817,7 +2009,7 @@ func (x *ListSessionsRequest) String() string {
 func (*ListSessionsRequest) ProtoMessage() {}
 
 func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[9]
+	mi := &file_circus_v1_session_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1830,7 +2022,7 @@ func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsRequest.ProtoReflect.Descriptor instead.
 func (*ListSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{9}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListSessionsRequest) GetPageSize() uint32 {
@@ -1861,9 +2053,17 @@ func (x *ListSessionsRequest) GetArchived() bool {
 	return false
 }
 
+func (x *ListSessionsRequest) GetParentSessionId() string {
+	if x != nil {
+		return x.ParentSessionId
+	}
+	return ""
+}
+
 type ListSessionsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// At most 1000, without config; a user may have at most 10000 sessions.
+	// At most 1000, without config except for a parent_session_id listing;
+	// a user may have at most 10000 sessions.
 	Sessions      []*Session `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
 	NextPageToken string     `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1872,7 +2072,7 @@ type ListSessionsResponse struct {
 
 func (x *ListSessionsResponse) Reset() {
 	*x = ListSessionsResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[10]
+	mi := &file_circus_v1_session_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1884,7 +2084,7 @@ func (x *ListSessionsResponse) String() string {
 func (*ListSessionsResponse) ProtoMessage() {}
 
 func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[10]
+	mi := &file_circus_v1_session_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1897,7 +2097,7 @@ func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsResponse.ProtoReflect.Descriptor instead.
 func (*ListSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{10}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListSessionsResponse) GetSessions() []*Session {
@@ -1923,7 +2123,7 @@ type GetSessionRequest struct {
 
 func (x *GetSessionRequest) Reset() {
 	*x = GetSessionRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[11]
+	mi := &file_circus_v1_session_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1935,7 +2135,7 @@ func (x *GetSessionRequest) String() string {
 func (*GetSessionRequest) ProtoMessage() {}
 
 func (x *GetSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[11]
+	mi := &file_circus_v1_session_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1948,7 +2148,7 @@ func (x *GetSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionRequest.ProtoReflect.Descriptor instead.
 func (*GetSessionRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{11}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetSessionRequest) GetSessionId() string {
@@ -1968,7 +2168,7 @@ type UpdateSessionRequest struct {
 	// Session.keepalive. Turning it on inside the keepalive window (and with
 	// a stable prefix) starts an attempt at once; on an expired cache it
 	// waits for the next real turn. FAILED_PRECONDITION for an archived
-	// session.
+	// session and for an agent.
 	Keepalive     *bool `protobuf:"varint,6,opt,name=keepalive,proto3,oneof" json:"keepalive,omitempty"` // The model and effort change with SendMessage.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1976,7 +2176,7 @@ type UpdateSessionRequest struct {
 
 func (x *UpdateSessionRequest) Reset() {
 	*x = UpdateSessionRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[12]
+	mi := &file_circus_v1_session_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1988,7 +2188,7 @@ func (x *UpdateSessionRequest) String() string {
 func (*UpdateSessionRequest) ProtoMessage() {}
 
 func (x *UpdateSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[12]
+	mi := &file_circus_v1_session_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2001,7 +2201,7 @@ func (x *UpdateSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSessionRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSessionRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{12}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *UpdateSessionRequest) GetSessionId() string {
@@ -2061,7 +2261,7 @@ type SessionApproval struct {
 
 func (x *SessionApproval) Reset() {
 	*x = SessionApproval{}
-	mi := &file_circus_v1_session_proto_msgTypes[13]
+	mi := &file_circus_v1_session_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2073,7 +2273,7 @@ func (x *SessionApproval) String() string {
 func (*SessionApproval) ProtoMessage() {}
 
 func (x *SessionApproval) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[13]
+	mi := &file_circus_v1_session_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2086,7 +2286,7 @@ func (x *SessionApproval) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionApproval.ProtoReflect.Descriptor instead.
 func (*SessionApproval) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{13}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SessionApproval) GetApprovalId() string {
@@ -2189,7 +2389,7 @@ type ListApprovalsRequest struct {
 
 func (x *ListApprovalsRequest) Reset() {
 	*x = ListApprovalsRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[14]
+	mi := &file_circus_v1_session_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2201,7 +2401,7 @@ func (x *ListApprovalsRequest) String() string {
 func (*ListApprovalsRequest) ProtoMessage() {}
 
 func (x *ListApprovalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[14]
+	mi := &file_circus_v1_session_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2214,7 +2414,7 @@ func (x *ListApprovalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListApprovalsRequest.ProtoReflect.Descriptor instead.
 func (*ListApprovalsRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{14}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListApprovalsRequest) GetSessionId() string {
@@ -2234,7 +2434,7 @@ type ListApprovalsResponse struct {
 
 func (x *ListApprovalsResponse) Reset() {
 	*x = ListApprovalsResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[15]
+	mi := &file_circus_v1_session_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2246,7 +2446,7 @@ func (x *ListApprovalsResponse) String() string {
 func (*ListApprovalsResponse) ProtoMessage() {}
 
 func (x *ListApprovalsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[15]
+	mi := &file_circus_v1_session_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2259,7 +2459,7 @@ func (x *ListApprovalsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListApprovalsResponse.ProtoReflect.Descriptor instead.
 func (*ListApprovalsResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{15}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListApprovalsResponse) GetApprovals() []*SessionApproval {
@@ -2302,7 +2502,7 @@ type ResolveApprovalRequest struct {
 
 func (x *ResolveApprovalRequest) Reset() {
 	*x = ResolveApprovalRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[16]
+	mi := &file_circus_v1_session_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2314,7 +2514,7 @@ func (x *ResolveApprovalRequest) String() string {
 func (*ResolveApprovalRequest) ProtoMessage() {}
 
 func (x *ResolveApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[16]
+	mi := &file_circus_v1_session_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2327,7 +2527,7 @@ func (x *ResolveApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveApprovalRequest.ProtoReflect.Descriptor instead.
 func (*ResolveApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{16}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ResolveApprovalRequest) GetApprovalId() string {
@@ -2365,7 +2565,7 @@ type QuestionAnswer struct {
 
 func (x *QuestionAnswer) Reset() {
 	*x = QuestionAnswer{}
-	mi := &file_circus_v1_session_proto_msgTypes[17]
+	mi := &file_circus_v1_session_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2377,7 +2577,7 @@ func (x *QuestionAnswer) String() string {
 func (*QuestionAnswer) ProtoMessage() {}
 
 func (x *QuestionAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[17]
+	mi := &file_circus_v1_session_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2390,7 +2590,7 @@ func (x *QuestionAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuestionAnswer.ProtoReflect.Descriptor instead.
 func (*QuestionAnswer) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{17}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *QuestionAnswer) GetQuestion() string {
@@ -2422,7 +2622,7 @@ type ResolveApprovalResponse struct {
 
 func (x *ResolveApprovalResponse) Reset() {
 	*x = ResolveApprovalResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[18]
+	mi := &file_circus_v1_session_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2434,7 +2634,7 @@ func (x *ResolveApprovalResponse) String() string {
 func (*ResolveApprovalResponse) ProtoMessage() {}
 
 func (x *ResolveApprovalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[18]
+	mi := &file_circus_v1_session_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2447,12 +2647,13 @@ func (x *ResolveApprovalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveApprovalResponse.ProtoReflect.Descriptor instead.
 func (*ResolveApprovalResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{18}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{19}
 }
 
 // Interrupt requests an abort without stopping the session: it raises
 // the session's interrupt level to the running turn's turn_no and hints the
-// holder. Without a running turn it changes nothing.
+// holder. Without a running turn it changes nothing. Allowed on an agent:
+// its main session then gets the agent_stopped note of that turn.
 type InterruptRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -2462,7 +2663,7 @@ type InterruptRequest struct {
 
 func (x *InterruptRequest) Reset() {
 	*x = InterruptRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[19]
+	mi := &file_circus_v1_session_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2474,7 +2675,7 @@ func (x *InterruptRequest) String() string {
 func (*InterruptRequest) ProtoMessage() {}
 
 func (x *InterruptRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[19]
+	mi := &file_circus_v1_session_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2487,7 +2688,7 @@ func (x *InterruptRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InterruptRequest.ProtoReflect.Descriptor instead.
 func (*InterruptRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{19}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *InterruptRequest) GetSessionId() string {
@@ -2505,7 +2706,7 @@ type InterruptResponse struct {
 
 func (x *InterruptResponse) Reset() {
 	*x = InterruptResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[20]
+	mi := &file_circus_v1_session_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2517,7 +2718,7 @@ func (x *InterruptResponse) String() string {
 func (*InterruptResponse) ProtoMessage() {}
 
 func (x *InterruptResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[20]
+	mi := &file_circus_v1_session_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2530,7 +2731,7 @@ func (x *InterruptResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InterruptResponse.ProtoReflect.Descriptor instead.
 func (*InterruptResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{20}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{21}
 }
 
 // StopBackgroundTask asks the session's worker to stop one running
@@ -2548,7 +2749,7 @@ type StopBackgroundTaskRequest struct {
 
 func (x *StopBackgroundTaskRequest) Reset() {
 	*x = StopBackgroundTaskRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[21]
+	mi := &file_circus_v1_session_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2560,7 +2761,7 @@ func (x *StopBackgroundTaskRequest) String() string {
 func (*StopBackgroundTaskRequest) ProtoMessage() {}
 
 func (x *StopBackgroundTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[21]
+	mi := &file_circus_v1_session_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2573,7 +2774,7 @@ func (x *StopBackgroundTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopBackgroundTaskRequest.ProtoReflect.Descriptor instead.
 func (*StopBackgroundTaskRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{21}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *StopBackgroundTaskRequest) GetSessionId() string {
@@ -2598,7 +2799,7 @@ type StopBackgroundTaskResponse struct {
 
 func (x *StopBackgroundTaskResponse) Reset() {
 	*x = StopBackgroundTaskResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[22]
+	mi := &file_circus_v1_session_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2610,7 +2811,7 @@ func (x *StopBackgroundTaskResponse) String() string {
 func (*StopBackgroundTaskResponse) ProtoMessage() {}
 
 func (x *StopBackgroundTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[22]
+	mi := &file_circus_v1_session_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2623,7 +2824,7 @@ func (x *StopBackgroundTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopBackgroundTaskResponse.ProtoReflect.Descriptor instead.
 func (*StopBackgroundTaskResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{22}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{23}
 }
 
 // DeleteSession deletes a session and everything recorded for it, in any
@@ -2644,6 +2845,11 @@ func (*StopBackgroundTaskResponse) Descriptor() ([]byte, []int) {
 // unless discard_ledger_changes is set. Deleting discards the open
 // changeset (reason "session deleted") and removes the snapshot from the
 // device (DeviceCall remove_ledger), later if the device is offline.
+// Deleting a main session deletes its agents with it (their ledger
+// changes are discarded with the main session's when
+// discard_ledger_changes is set; otherwise one with changes refuses the
+// whole call). Deleting a session never touches an agent's worktree on the
+// device, and its name stays taken (Session.name).
 type DeleteSessionRequest struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
 	SessionId            string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -2654,7 +2860,7 @@ type DeleteSessionRequest struct {
 
 func (x *DeleteSessionRequest) Reset() {
 	*x = DeleteSessionRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[23]
+	mi := &file_circus_v1_session_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2666,7 +2872,7 @@ func (x *DeleteSessionRequest) String() string {
 func (*DeleteSessionRequest) ProtoMessage() {}
 
 func (x *DeleteSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[23]
+	mi := &file_circus_v1_session_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2679,7 +2885,7 @@ func (x *DeleteSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSessionRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSessionRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{23}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *DeleteSessionRequest) GetSessionId() string {
@@ -2704,7 +2910,7 @@ type DeleteSessionResponse struct {
 
 func (x *DeleteSessionResponse) Reset() {
 	*x = DeleteSessionResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[24]
+	mi := &file_circus_v1_session_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2716,7 +2922,7 @@ func (x *DeleteSessionResponse) String() string {
 func (*DeleteSessionResponse) ProtoMessage() {}
 
 func (x *DeleteSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[24]
+	mi := &file_circus_v1_session_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2729,7 +2935,7 @@ func (x *DeleteSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSessionResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSessionResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{24}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{25}
 }
 
 // SetSessionsArchived archives (archived=true) or unarchives the sessions
@@ -2738,6 +2944,9 @@ func (*DeleteSessionResponse) Descriptor() ([]byte, []int) {
 // and nothing changes. A session already in the requested state is left
 // as it is (its archived_at_unix_ms is kept). Unarchiving records when it
 // happened (not exposed), and does not change last_activity_at.
+// An id naming an agent is INVALID_ARGUMENT for the whole call. Archiving a
+// main session interrupts every turn its agents are running (as
+// Interrupt); it does not shut them down or touch their worktrees.
 type SetSessionsArchivedRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SessionIds    []string               `protobuf:"bytes,1,rep,name=session_ids,json=sessionIds,proto3" json:"session_ids,omitempty"`
@@ -2748,7 +2957,7 @@ type SetSessionsArchivedRequest struct {
 
 func (x *SetSessionsArchivedRequest) Reset() {
 	*x = SetSessionsArchivedRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[25]
+	mi := &file_circus_v1_session_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2760,7 +2969,7 @@ func (x *SetSessionsArchivedRequest) String() string {
 func (*SetSessionsArchivedRequest) ProtoMessage() {}
 
 func (x *SetSessionsArchivedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[25]
+	mi := &file_circus_v1_session_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2773,7 +2982,7 @@ func (x *SetSessionsArchivedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSessionsArchivedRequest.ProtoReflect.Descriptor instead.
 func (*SetSessionsArchivedRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{25}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SetSessionsArchivedRequest) GetSessionIds() []string {
@@ -2798,7 +3007,7 @@ type SetSessionsArchivedResponse struct {
 
 func (x *SetSessionsArchivedResponse) Reset() {
 	*x = SetSessionsArchivedResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[26]
+	mi := &file_circus_v1_session_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2810,7 +3019,7 @@ func (x *SetSessionsArchivedResponse) String() string {
 func (*SetSessionsArchivedResponse) ProtoMessage() {}
 
 func (x *SetSessionsArchivedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[26]
+	mi := &file_circus_v1_session_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2823,7 +3032,7 @@ func (x *SetSessionsArchivedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSessionsArchivedResponse.ProtoReflect.Descriptor instead.
 func (*SetSessionsArchivedResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{26}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{27}
 }
 
 // SetSessionsRead marks the sessions read (read=true) or unread in one
@@ -2850,7 +3059,7 @@ type SetSessionsReadRequest struct {
 
 func (x *SetSessionsReadRequest) Reset() {
 	*x = SetSessionsReadRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[27]
+	mi := &file_circus_v1_session_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2862,7 +3071,7 @@ func (x *SetSessionsReadRequest) String() string {
 func (*SetSessionsReadRequest) ProtoMessage() {}
 
 func (x *SetSessionsReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[27]
+	mi := &file_circus_v1_session_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2875,7 +3084,7 @@ func (x *SetSessionsReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSessionsReadRequest.ProtoReflect.Descriptor instead.
 func (*SetSessionsReadRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{27}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *SetSessionsReadRequest) GetSessionIds() []string {
@@ -2900,7 +3109,7 @@ type SetSessionsReadResponse struct {
 
 func (x *SetSessionsReadResponse) Reset() {
 	*x = SetSessionsReadResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[28]
+	mi := &file_circus_v1_session_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2912,7 +3121,7 @@ func (x *SetSessionsReadResponse) String() string {
 func (*SetSessionsReadResponse) ProtoMessage() {}
 
 func (x *SetSessionsReadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[28]
+	mi := &file_circus_v1_session_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2925,7 +3134,7 @@ func (x *SetSessionsReadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSessionsReadResponse.ProtoReflect.Descriptor instead.
 func (*SetSessionsReadResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{28}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{29}
 }
 
 // RecoverSession accepts a gap in a broken session's transcript. Allowed only
@@ -2957,7 +3166,7 @@ type RecoverSessionRequest struct {
 
 func (x *RecoverSessionRequest) Reset() {
 	*x = RecoverSessionRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[29]
+	mi := &file_circus_v1_session_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2969,7 +3178,7 @@ func (x *RecoverSessionRequest) String() string {
 func (*RecoverSessionRequest) ProtoMessage() {}
 
 func (x *RecoverSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[29]
+	mi := &file_circus_v1_session_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2982,7 +3191,7 @@ func (x *RecoverSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverSessionRequest.ProtoReflect.Descriptor instead.
 func (*RecoverSessionRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{29}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *RecoverSessionRequest) GetSessionId() string {
@@ -3007,7 +3216,7 @@ type RecoverSessionResponse struct {
 
 func (x *RecoverSessionResponse) Reset() {
 	*x = RecoverSessionResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[30]
+	mi := &file_circus_v1_session_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3019,7 +3228,7 @@ func (x *RecoverSessionResponse) String() string {
 func (*RecoverSessionResponse) ProtoMessage() {}
 
 func (x *RecoverSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[30]
+	mi := &file_circus_v1_session_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3032,7 +3241,7 @@ func (x *RecoverSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverSessionResponse.ProtoReflect.Descriptor instead.
 func (*RecoverSessionResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{30}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{31}
 }
 
 // RetryWorkspace starts the session's workspace over after a failure:
@@ -3048,7 +3257,7 @@ type RetryWorkspaceRequest struct {
 
 func (x *RetryWorkspaceRequest) Reset() {
 	*x = RetryWorkspaceRequest{}
-	mi := &file_circus_v1_session_proto_msgTypes[31]
+	mi := &file_circus_v1_session_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3060,7 +3269,7 @@ func (x *RetryWorkspaceRequest) String() string {
 func (*RetryWorkspaceRequest) ProtoMessage() {}
 
 func (x *RetryWorkspaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[31]
+	mi := &file_circus_v1_session_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3073,7 +3282,7 @@ func (x *RetryWorkspaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryWorkspaceRequest.ProtoReflect.Descriptor instead.
 func (*RetryWorkspaceRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{31}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RetryWorkspaceRequest) GetSessionId() string {
@@ -3092,7 +3301,7 @@ type RetryWorkspaceResponse struct {
 
 func (x *RetryWorkspaceResponse) Reset() {
 	*x = RetryWorkspaceResponse{}
-	mi := &file_circus_v1_session_proto_msgTypes[32]
+	mi := &file_circus_v1_session_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3104,7 +3313,7 @@ func (x *RetryWorkspaceResponse) String() string {
 func (*RetryWorkspaceResponse) ProtoMessage() {}
 
 func (x *RetryWorkspaceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[32]
+	mi := &file_circus_v1_session_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3117,7 +3326,7 @@ func (x *RetryWorkspaceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryWorkspaceResponse.ProtoReflect.Descriptor instead.
 func (*RetryWorkspaceResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_session_proto_rawDescGZIP(), []int{32}
+	return file_circus_v1_session_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RetryWorkspaceResponse) GetWorkspace() *WorkspaceStatus {
@@ -3139,7 +3348,7 @@ type SessionConfig_Cwd struct {
 
 func (x *SessionConfig_Cwd) Reset() {
 	*x = SessionConfig_Cwd{}
-	mi := &file_circus_v1_session_proto_msgTypes[33]
+	mi := &file_circus_v1_session_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3151,7 +3360,7 @@ func (x *SessionConfig_Cwd) String() string {
 func (*SessionConfig_Cwd) ProtoMessage() {}
 
 func (x *SessionConfig_Cwd) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_session_proto_msgTypes[33]
+	mi := &file_circus_v1_session_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3196,7 +3405,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x06effort\x18\a \x01(\tR\x06effort\x1a/\n" +
 	"\x03Cwd\x12\x16\n" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12\x10\n" +
-	"\x03cwd\x18\x02 \x01(\tR\x03cwd\"\x99\t\n" +
+	"\x03cwd\x18\x02 \x01(\tR\x03cwd\"\x85\n" +
+	"\n" +
 	"\aSession\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12.\n" +
@@ -3223,7 +3433,10 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x06unread\x18\x15 \x01(\bR\x06unread\x12\x19\n" +
 	"\bread_seq\x18\x16 \x01(\x04R\areadSeq\x12\x1c\n" +
 	"\tkeepalive\x18\x17 \x01(\bR\tkeepalive\x12-\n" +
-	"\x05cache\x18\x18 \x01(\v2\x17.circus.v1.SessionCacheR\x05cache\"\x8f\x01\n" +
+	"\x05cache\x18\x18 \x01(\v2\x17.circus.v1.SessionCacheR\x05cache\x12\x12\n" +
+	"\x04name\x18\x19 \x01(\tR\x04name\x12*\n" +
+	"\x11parent_session_id\x18\x1a \x01(\tR\x0fparentSessionId\x12*\n" +
+	"\x05agent\x18\x1b \x01(\v2\x14.circus.v1.AgentInfoR\x05agent\"\x8f\x01\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -3231,7 +3444,18 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\fSTATE_QUEUED\x10\x02\x12\x11\n" +
 	"\rSTATE_RUNNING\x10\x03\x12\x10\n" +
 	"\fSTATE_BROKEN\x10\x05\x12\x13\n" +
-	"\x0fSTATE_READ_ONLY\x10\x06\"\x04\b\x04\x10\x04*\rSTATE_STOPPEDJ\x04\b\x06\x10\aJ\x04\b\x0f\x10\x10R\x12stopped_at_unix_msR\vprovider_id\"\xfd\x02\n" +
+	"\x0fSTATE_READ_ONLY\x10\x06\"\x04\b\x04\x10\x04*\rSTATE_STOPPEDJ\x04\b\x06\x10\aJ\x04\b\x0f\x10\x10R\x12stopped_at_unix_msR\vprovider_id\"\x85\x02\n" +
+	"\tAgentInfo\x12\x1f\n" +
+	"\vprovider_id\x18\x01 \x01(\tR\n" +
+	"providerId\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
+	"\x06branch\x18\x03 \x01(\tR\x06branch\x12\x1f\n" +
+	"\vbase_commit\x18\x04 \x01(\tR\n" +
+	"baseCommit\x12)\n" +
+	"\x10shared_directory\x18\x05 \x01(\bR\x0fsharedDirectory\x12\x1c\n" +
+	"\tpreparing\x18\x06 \x01(\bR\tpreparing\x12-\n" +
+	"\x13shutdown_at_unix_ms\x18\a \x01(\x03R\x10shutdownAtUnixMs\x12\x12\n" +
+	"\x04fast\x18\b \x01(\bR\x04fast\"\xfd\x02\n" +
 	"\fSessionCache\x12+\n" +
 	"\x12expires_at_unix_ms\x18\x01 \x01(\x03R\x0fexpiresAtUnixMs\x12%\n" +
 	"\x03ttl\x18\x02 \x01(\x0e2\x13.circus.v1.CacheTtlR\x03ttl\x12B\n" +
@@ -3309,14 +3533,15 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x13WatchSessionRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1b\n" +
-	"\tafter_seq\x18\x02 \x01(\x04R\bafterSeq\"\x8c\x01\n" +
+	"\tafter_seq\x18\x02 \x01(\x04R\bafterSeq\"\xb8\x01\n" +
 	"\x13ListSessionsRequest\x12\x1b\n" +
 	"\tpage_size\x18\x01 \x01(\rR\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x03 \x01(\tR\tprojectId\x12\x1a\n" +
-	"\barchived\x18\x04 \x01(\bR\barchived\"n\n" +
+	"\barchived\x18\x04 \x01(\bR\barchived\x12*\n" +
+	"\x11parent_session_id\x18\x05 \x01(\tR\x0fparentSessionId\"n\n" +
 	"\x14ListSessionsResponse\x12.\n" +
 	"\bsessions\x18\x01 \x03(\v2\x12.circus.v1.SessionR\bsessions\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"2\n" +
@@ -3429,7 +3654,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x1bKEEPALIVE_STOP_REASON_LIMIT\x10\x01\x12(\n" +
 	"$KEEPALIVE_STOP_REASON_PREFIX_CHANGED\x10\x02\x12 \n" +
 	"\x1cKEEPALIVE_STOP_REASON_MISSED\x10\x03\x12.\n" +
-	"*KEEPALIVE_STOP_REASON_PROVIDER_UNAVAILABLE\x10\x04*\xc9\x03\n" +
+	"*KEEPALIVE_STOP_REASON_PROVIDER_UNAVAILABLE\x10\x04*\xf0\x03\n" +
 	"\vQueueReason\x12\x1c\n" +
 	"\x18QUEUE_REASON_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aQUEUE_REASON_PROVIDER_FULL\x10\x01\x12,\n" +
@@ -3442,7 +3667,8 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x19QUEUE_REASON_WORKERS_FULL\x10\n" +
 	"\x12\x1a\n" +
 	"\x16QUEUE_REASON_RESTORING\x10\v\x12\x1f\n" +
-	"\x1bQUEUE_REASON_DEVICE_OFFLINE\x10\f\"\x04\b\x02\x10\x02\"\x04\b\x03\x10\x03*\x1fQUEUE_REASON_NO_ASSIGNED_WORKER*\x1dQUEUE_REASON_PROVIDER_DELETED*y\n" +
+	"\x1bQUEUE_REASON_DEVICE_OFFLINE\x10\f\x12%\n" +
+	"!QUEUE_REASON_PROVIDER_UNAVAILABLE\x10\r\"\x04\b\x02\x10\x02\"\x04\b\x03\x10\x03*\x1fQUEUE_REASON_NO_ASSIGNED_WORKER*\x1dQUEUE_REASON_PROVIDER_DELETED*y\n" +
 	"\fApprovalKind\x12\x1d\n" +
 	"\x19APPROVAL_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12APPROVAL_KIND_TOOL\x10\x01\x12\x1a\n" +
@@ -3479,7 +3705,7 @@ func file_circus_v1_session_proto_rawDescGZIP() []byte {
 }
 
 var file_circus_v1_session_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_circus_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_circus_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_circus_v1_session_proto_goTypes = []any{
 	(InputPriority)(0),                  // 0: circus.v1.InputPriority
 	(TurnOrigin)(0),                     // 1: circus.v1.TurnOrigin
@@ -3493,99 +3719,101 @@ var file_circus_v1_session_proto_goTypes = []any{
 	(SessionEvent_Kind)(0),              // 9: circus.v1.SessionEvent.Kind
 	(*SessionConfig)(nil),               // 10: circus.v1.SessionConfig
 	(*Session)(nil),                     // 11: circus.v1.Session
-	(*SessionCache)(nil),                // 12: circus.v1.SessionCache
-	(*SessionEvent)(nil),                // 13: circus.v1.SessionEvent
-	(*CreateSessionRequest)(nil),        // 14: circus.v1.CreateSessionRequest
-	(*CreateSessionResponse)(nil),       // 15: circus.v1.CreateSessionResponse
-	(*SendMessageRequest)(nil),          // 16: circus.v1.SendMessageRequest
-	(*SendMessageResponse)(nil),         // 17: circus.v1.SendMessageResponse
-	(*WatchSessionRequest)(nil),         // 18: circus.v1.WatchSessionRequest
-	(*ListSessionsRequest)(nil),         // 19: circus.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),        // 20: circus.v1.ListSessionsResponse
-	(*GetSessionRequest)(nil),           // 21: circus.v1.GetSessionRequest
-	(*UpdateSessionRequest)(nil),        // 22: circus.v1.UpdateSessionRequest
-	(*SessionApproval)(nil),             // 23: circus.v1.SessionApproval
-	(*ListApprovalsRequest)(nil),        // 24: circus.v1.ListApprovalsRequest
-	(*ListApprovalsResponse)(nil),       // 25: circus.v1.ListApprovalsResponse
-	(*ResolveApprovalRequest)(nil),      // 26: circus.v1.ResolveApprovalRequest
-	(*QuestionAnswer)(nil),              // 27: circus.v1.QuestionAnswer
-	(*ResolveApprovalResponse)(nil),     // 28: circus.v1.ResolveApprovalResponse
-	(*InterruptRequest)(nil),            // 29: circus.v1.InterruptRequest
-	(*InterruptResponse)(nil),           // 30: circus.v1.InterruptResponse
-	(*StopBackgroundTaskRequest)(nil),   // 31: circus.v1.StopBackgroundTaskRequest
-	(*StopBackgroundTaskResponse)(nil),  // 32: circus.v1.StopBackgroundTaskResponse
-	(*DeleteSessionRequest)(nil),        // 33: circus.v1.DeleteSessionRequest
-	(*DeleteSessionResponse)(nil),       // 34: circus.v1.DeleteSessionResponse
-	(*SetSessionsArchivedRequest)(nil),  // 35: circus.v1.SetSessionsArchivedRequest
-	(*SetSessionsArchivedResponse)(nil), // 36: circus.v1.SetSessionsArchivedResponse
-	(*SetSessionsReadRequest)(nil),      // 37: circus.v1.SetSessionsReadRequest
-	(*SetSessionsReadResponse)(nil),     // 38: circus.v1.SetSessionsReadResponse
-	(*RecoverSessionRequest)(nil),       // 39: circus.v1.RecoverSessionRequest
-	(*RecoverSessionResponse)(nil),      // 40: circus.v1.RecoverSessionResponse
-	(*RetryWorkspaceRequest)(nil),       // 41: circus.v1.RetryWorkspaceRequest
-	(*RetryWorkspaceResponse)(nil),      // 42: circus.v1.RetryWorkspaceResponse
-	(*SessionConfig_Cwd)(nil),           // 43: circus.v1.SessionConfig.Cwd
-	(AgentKind)(0),                      // 44: circus.v1.AgentKind
-	(*WorkspaceStatus)(nil),             // 45: circus.v1.WorkspaceStatus
-	(*SessionLedgerStatus)(nil),         // 46: circus.v1.SessionLedgerStatus
+	(*AgentInfo)(nil),                   // 12: circus.v1.AgentInfo
+	(*SessionCache)(nil),                // 13: circus.v1.SessionCache
+	(*SessionEvent)(nil),                // 14: circus.v1.SessionEvent
+	(*CreateSessionRequest)(nil),        // 15: circus.v1.CreateSessionRequest
+	(*CreateSessionResponse)(nil),       // 16: circus.v1.CreateSessionResponse
+	(*SendMessageRequest)(nil),          // 17: circus.v1.SendMessageRequest
+	(*SendMessageResponse)(nil),         // 18: circus.v1.SendMessageResponse
+	(*WatchSessionRequest)(nil),         // 19: circus.v1.WatchSessionRequest
+	(*ListSessionsRequest)(nil),         // 20: circus.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),        // 21: circus.v1.ListSessionsResponse
+	(*GetSessionRequest)(nil),           // 22: circus.v1.GetSessionRequest
+	(*UpdateSessionRequest)(nil),        // 23: circus.v1.UpdateSessionRequest
+	(*SessionApproval)(nil),             // 24: circus.v1.SessionApproval
+	(*ListApprovalsRequest)(nil),        // 25: circus.v1.ListApprovalsRequest
+	(*ListApprovalsResponse)(nil),       // 26: circus.v1.ListApprovalsResponse
+	(*ResolveApprovalRequest)(nil),      // 27: circus.v1.ResolveApprovalRequest
+	(*QuestionAnswer)(nil),              // 28: circus.v1.QuestionAnswer
+	(*ResolveApprovalResponse)(nil),     // 29: circus.v1.ResolveApprovalResponse
+	(*InterruptRequest)(nil),            // 30: circus.v1.InterruptRequest
+	(*InterruptResponse)(nil),           // 31: circus.v1.InterruptResponse
+	(*StopBackgroundTaskRequest)(nil),   // 32: circus.v1.StopBackgroundTaskRequest
+	(*StopBackgroundTaskResponse)(nil),  // 33: circus.v1.StopBackgroundTaskResponse
+	(*DeleteSessionRequest)(nil),        // 34: circus.v1.DeleteSessionRequest
+	(*DeleteSessionResponse)(nil),       // 35: circus.v1.DeleteSessionResponse
+	(*SetSessionsArchivedRequest)(nil),  // 36: circus.v1.SetSessionsArchivedRequest
+	(*SetSessionsArchivedResponse)(nil), // 37: circus.v1.SetSessionsArchivedResponse
+	(*SetSessionsReadRequest)(nil),      // 38: circus.v1.SetSessionsReadRequest
+	(*SetSessionsReadResponse)(nil),     // 39: circus.v1.SetSessionsReadResponse
+	(*RecoverSessionRequest)(nil),       // 40: circus.v1.RecoverSessionRequest
+	(*RecoverSessionResponse)(nil),      // 41: circus.v1.RecoverSessionResponse
+	(*RetryWorkspaceRequest)(nil),       // 42: circus.v1.RetryWorkspaceRequest
+	(*RetryWorkspaceResponse)(nil),      // 43: circus.v1.RetryWorkspaceResponse
+	(*SessionConfig_Cwd)(nil),           // 44: circus.v1.SessionConfig.Cwd
+	(AgentKind)(0),                      // 45: circus.v1.AgentKind
+	(*WorkspaceStatus)(nil),             // 46: circus.v1.WorkspaceStatus
+	(*SessionLedgerStatus)(nil),         // 47: circus.v1.SessionLedgerStatus
 }
 var file_circus_v1_session_proto_depIdxs = []int32{
-	43, // 0: circus.v1.SessionConfig.cwds:type_name -> circus.v1.SessionConfig.Cwd
-	44, // 1: circus.v1.SessionConfig.agent:type_name -> circus.v1.AgentKind
+	44, // 0: circus.v1.SessionConfig.cwds:type_name -> circus.v1.SessionConfig.Cwd
+	45, // 1: circus.v1.SessionConfig.agent:type_name -> circus.v1.AgentKind
 	8,  // 2: circus.v1.Session.state:type_name -> circus.v1.Session.State
 	2,  // 3: circus.v1.Session.last_turn_outcome:type_name -> circus.v1.TurnOutcome
 	10, // 4: circus.v1.Session.config:type_name -> circus.v1.SessionConfig
-	45, // 5: circus.v1.Session.workspace:type_name -> circus.v1.WorkspaceStatus
+	46, // 5: circus.v1.Session.workspace:type_name -> circus.v1.WorkspaceStatus
 	6,  // 6: circus.v1.Session.queue_reason:type_name -> circus.v1.QueueReason
-	46, // 7: circus.v1.Session.ledger:type_name -> circus.v1.SessionLedgerStatus
-	12, // 8: circus.v1.Session.cache:type_name -> circus.v1.SessionCache
-	3,  // 9: circus.v1.SessionCache.ttl:type_name -> circus.v1.CacheTtl
-	4,  // 10: circus.v1.SessionCache.keepalive_state:type_name -> circus.v1.KeepaliveState
-	5,  // 11: circus.v1.SessionCache.stop_reason:type_name -> circus.v1.KeepaliveStopReason
-	9,  // 12: circus.v1.SessionEvent.kind:type_name -> circus.v1.SessionEvent.Kind
-	10, // 13: circus.v1.CreateSessionRequest.config:type_name -> circus.v1.SessionConfig
-	11, // 14: circus.v1.CreateSessionResponse.session:type_name -> circus.v1.Session
-	0,  // 15: circus.v1.SendMessageRequest.priority:type_name -> circus.v1.InputPriority
-	11, // 16: circus.v1.ListSessionsResponse.sessions:type_name -> circus.v1.Session
-	7,  // 17: circus.v1.SessionApproval.kind:type_name -> circus.v1.ApprovalKind
-	23, // 18: circus.v1.ListApprovalsResponse.approvals:type_name -> circus.v1.SessionApproval
-	27, // 19: circus.v1.ResolveApprovalRequest.answers:type_name -> circus.v1.QuestionAnswer
-	45, // 20: circus.v1.RetryWorkspaceResponse.workspace:type_name -> circus.v1.WorkspaceStatus
-	14, // 21: circus.v1.SessionService.CreateSession:input_type -> circus.v1.CreateSessionRequest
-	16, // 22: circus.v1.SessionService.SendMessage:input_type -> circus.v1.SendMessageRequest
-	18, // 23: circus.v1.SessionService.WatchSession:input_type -> circus.v1.WatchSessionRequest
-	19, // 24: circus.v1.SessionService.ListSessions:input_type -> circus.v1.ListSessionsRequest
-	21, // 25: circus.v1.SessionService.GetSession:input_type -> circus.v1.GetSessionRequest
-	22, // 26: circus.v1.SessionService.UpdateSession:input_type -> circus.v1.UpdateSessionRequest
-	24, // 27: circus.v1.SessionService.ListApprovals:input_type -> circus.v1.ListApprovalsRequest
-	26, // 28: circus.v1.SessionService.ResolveApproval:input_type -> circus.v1.ResolveApprovalRequest
-	29, // 29: circus.v1.SessionService.Interrupt:input_type -> circus.v1.InterruptRequest
-	31, // 30: circus.v1.SessionService.StopBackgroundTask:input_type -> circus.v1.StopBackgroundTaskRequest
-	33, // 31: circus.v1.SessionService.DeleteSession:input_type -> circus.v1.DeleteSessionRequest
-	35, // 32: circus.v1.SessionService.SetSessionsArchived:input_type -> circus.v1.SetSessionsArchivedRequest
-	37, // 33: circus.v1.SessionService.SetSessionsRead:input_type -> circus.v1.SetSessionsReadRequest
-	39, // 34: circus.v1.SessionService.RecoverSession:input_type -> circus.v1.RecoverSessionRequest
-	41, // 35: circus.v1.SessionService.RetryWorkspace:input_type -> circus.v1.RetryWorkspaceRequest
-	15, // 36: circus.v1.SessionService.CreateSession:output_type -> circus.v1.CreateSessionResponse
-	17, // 37: circus.v1.SessionService.SendMessage:output_type -> circus.v1.SendMessageResponse
-	13, // 38: circus.v1.SessionService.WatchSession:output_type -> circus.v1.SessionEvent
-	20, // 39: circus.v1.SessionService.ListSessions:output_type -> circus.v1.ListSessionsResponse
-	11, // 40: circus.v1.SessionService.GetSession:output_type -> circus.v1.Session
-	11, // 41: circus.v1.SessionService.UpdateSession:output_type -> circus.v1.Session
-	25, // 42: circus.v1.SessionService.ListApprovals:output_type -> circus.v1.ListApprovalsResponse
-	28, // 43: circus.v1.SessionService.ResolveApproval:output_type -> circus.v1.ResolveApprovalResponse
-	30, // 44: circus.v1.SessionService.Interrupt:output_type -> circus.v1.InterruptResponse
-	32, // 45: circus.v1.SessionService.StopBackgroundTask:output_type -> circus.v1.StopBackgroundTaskResponse
-	34, // 46: circus.v1.SessionService.DeleteSession:output_type -> circus.v1.DeleteSessionResponse
-	36, // 47: circus.v1.SessionService.SetSessionsArchived:output_type -> circus.v1.SetSessionsArchivedResponse
-	38, // 48: circus.v1.SessionService.SetSessionsRead:output_type -> circus.v1.SetSessionsReadResponse
-	40, // 49: circus.v1.SessionService.RecoverSession:output_type -> circus.v1.RecoverSessionResponse
-	42, // 50: circus.v1.SessionService.RetryWorkspace:output_type -> circus.v1.RetryWorkspaceResponse
-	36, // [36:51] is the sub-list for method output_type
-	21, // [21:36] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	47, // 7: circus.v1.Session.ledger:type_name -> circus.v1.SessionLedgerStatus
+	13, // 8: circus.v1.Session.cache:type_name -> circus.v1.SessionCache
+	12, // 9: circus.v1.Session.agent:type_name -> circus.v1.AgentInfo
+	3,  // 10: circus.v1.SessionCache.ttl:type_name -> circus.v1.CacheTtl
+	4,  // 11: circus.v1.SessionCache.keepalive_state:type_name -> circus.v1.KeepaliveState
+	5,  // 12: circus.v1.SessionCache.stop_reason:type_name -> circus.v1.KeepaliveStopReason
+	9,  // 13: circus.v1.SessionEvent.kind:type_name -> circus.v1.SessionEvent.Kind
+	10, // 14: circus.v1.CreateSessionRequest.config:type_name -> circus.v1.SessionConfig
+	11, // 15: circus.v1.CreateSessionResponse.session:type_name -> circus.v1.Session
+	0,  // 16: circus.v1.SendMessageRequest.priority:type_name -> circus.v1.InputPriority
+	11, // 17: circus.v1.ListSessionsResponse.sessions:type_name -> circus.v1.Session
+	7,  // 18: circus.v1.SessionApproval.kind:type_name -> circus.v1.ApprovalKind
+	24, // 19: circus.v1.ListApprovalsResponse.approvals:type_name -> circus.v1.SessionApproval
+	28, // 20: circus.v1.ResolveApprovalRequest.answers:type_name -> circus.v1.QuestionAnswer
+	46, // 21: circus.v1.RetryWorkspaceResponse.workspace:type_name -> circus.v1.WorkspaceStatus
+	15, // 22: circus.v1.SessionService.CreateSession:input_type -> circus.v1.CreateSessionRequest
+	17, // 23: circus.v1.SessionService.SendMessage:input_type -> circus.v1.SendMessageRequest
+	19, // 24: circus.v1.SessionService.WatchSession:input_type -> circus.v1.WatchSessionRequest
+	20, // 25: circus.v1.SessionService.ListSessions:input_type -> circus.v1.ListSessionsRequest
+	22, // 26: circus.v1.SessionService.GetSession:input_type -> circus.v1.GetSessionRequest
+	23, // 27: circus.v1.SessionService.UpdateSession:input_type -> circus.v1.UpdateSessionRequest
+	25, // 28: circus.v1.SessionService.ListApprovals:input_type -> circus.v1.ListApprovalsRequest
+	27, // 29: circus.v1.SessionService.ResolveApproval:input_type -> circus.v1.ResolveApprovalRequest
+	30, // 30: circus.v1.SessionService.Interrupt:input_type -> circus.v1.InterruptRequest
+	32, // 31: circus.v1.SessionService.StopBackgroundTask:input_type -> circus.v1.StopBackgroundTaskRequest
+	34, // 32: circus.v1.SessionService.DeleteSession:input_type -> circus.v1.DeleteSessionRequest
+	36, // 33: circus.v1.SessionService.SetSessionsArchived:input_type -> circus.v1.SetSessionsArchivedRequest
+	38, // 34: circus.v1.SessionService.SetSessionsRead:input_type -> circus.v1.SetSessionsReadRequest
+	40, // 35: circus.v1.SessionService.RecoverSession:input_type -> circus.v1.RecoverSessionRequest
+	42, // 36: circus.v1.SessionService.RetryWorkspace:input_type -> circus.v1.RetryWorkspaceRequest
+	16, // 37: circus.v1.SessionService.CreateSession:output_type -> circus.v1.CreateSessionResponse
+	18, // 38: circus.v1.SessionService.SendMessage:output_type -> circus.v1.SendMessageResponse
+	14, // 39: circus.v1.SessionService.WatchSession:output_type -> circus.v1.SessionEvent
+	21, // 40: circus.v1.SessionService.ListSessions:output_type -> circus.v1.ListSessionsResponse
+	11, // 41: circus.v1.SessionService.GetSession:output_type -> circus.v1.Session
+	11, // 42: circus.v1.SessionService.UpdateSession:output_type -> circus.v1.Session
+	26, // 43: circus.v1.SessionService.ListApprovals:output_type -> circus.v1.ListApprovalsResponse
+	29, // 44: circus.v1.SessionService.ResolveApproval:output_type -> circus.v1.ResolveApprovalResponse
+	31, // 45: circus.v1.SessionService.Interrupt:output_type -> circus.v1.InterruptResponse
+	33, // 46: circus.v1.SessionService.StopBackgroundTask:output_type -> circus.v1.StopBackgroundTaskResponse
+	35, // 47: circus.v1.SessionService.DeleteSession:output_type -> circus.v1.DeleteSessionResponse
+	37, // 48: circus.v1.SessionService.SetSessionsArchived:output_type -> circus.v1.SetSessionsArchivedResponse
+	39, // 49: circus.v1.SessionService.SetSessionsRead:output_type -> circus.v1.SetSessionsReadResponse
+	41, // 50: circus.v1.SessionService.RecoverSession:output_type -> circus.v1.RecoverSessionResponse
+	43, // 51: circus.v1.SessionService.RetryWorkspace:output_type -> circus.v1.RetryWorkspaceResponse
+	37, // [37:52] is the sub-list for method output_type
+	22, // [22:37] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_session_proto_init() }
@@ -3596,16 +3824,16 @@ func file_circus_v1_session_proto_init() {
 	file_circus_v1_agent_proto_init()
 	file_circus_v1_ledger_proto_init()
 	file_circus_v1_workspace_proto_init()
-	file_circus_v1_session_proto_msgTypes[4].OneofWrappers = []any{}
-	file_circus_v1_session_proto_msgTypes[6].OneofWrappers = []any{}
-	file_circus_v1_session_proto_msgTypes[12].OneofWrappers = []any{}
+	file_circus_v1_session_proto_msgTypes[5].OneofWrappers = []any{}
+	file_circus_v1_session_proto_msgTypes[7].OneofWrappers = []any{}
+	file_circus_v1_session_proto_msgTypes[13].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_session_proto_rawDesc), len(file_circus_v1_session_proto_rawDesc)),
 			NumEnums:      10,
-			NumMessages:   34,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

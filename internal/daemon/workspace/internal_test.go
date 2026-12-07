@@ -6,6 +6,20 @@ import (
 	"unicode/utf8"
 )
 
+func TestWorktreeSetupTailSplitWrite(t *testing.T) {
+	var tail setupTail
+	prefix := strings.Repeat("a", setupOutputSize-2)
+	for _, chunk := range []string{prefix, "bcdef"} {
+		if n, err := tail.Write([]byte(chunk)); err != nil || n != len(chunk) {
+			t.Fatalf("tail write = %d, %v, want %d", n, err, len(chunk))
+		}
+	}
+	want := prefix[3:] + "bcdef"
+	if got := tail.text(); got != want {
+		t.Fatalf("split tail length = %d, ends with %q", len(got), got[max(0, len(got)-5):])
+	}
+}
+
 func TestNormalizeRemote(t *testing.T) {
 	for raw, want := range map[string]string{
 		"  https://Example.COM/o/r.git/ \n": "https://example.com/o/r",

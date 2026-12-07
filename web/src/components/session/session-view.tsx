@@ -1,4 +1,4 @@
-import { ArchiveIcon, FileWarningIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
+import { ArchiveIcon, FileWarningIcon, FolderSyncIcon, HourglassIcon, MessageSquareDashedIcon, MonitorIcon, MonitorOffIcon } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -9,7 +9,9 @@ import { errorMessage, isApiError } from "@/api/errors"
 import { queryKeys } from "@/api/query-client"
 import { i18n } from "@/i18n/i18n"
 import {
+  invalidateAgentSessions,
   invalidateSessionRead,
+  useAgentSessions,
   useCurrentUser,
   useDevices,
   useInterrupt,
@@ -18,6 +20,7 @@ import {
   useRenameSession,
   useResolveApproval,
   useRetryWorkspace,
+  useSession,
   useSessionLedgerFollows,
   useSetSessionsArchived,
   useSetSessionsRead,
@@ -44,6 +47,7 @@ import { lastInputWasKeyboard, lastInputWasTouch } from "@/lib/input-modality"
 import { modelIdName, modelName, runsOtherModel, saveSelection } from "@/lib/models"
 import { retryReason, type LiveActivity } from "@/lib/session-events/sdk-notices"
 import { LIBRARY_SESSIONS_PATH } from "@/lib/library"
+import { agentRowState, agentToolOf, isAgentSession } from "@/lib/agent-sessions"
 import { currentQueueReason, queueReasonFix, queueReasonText } from "@/lib/queue-reason"
 import { listedTasks } from "@/lib/session-events/bgtasks"
 import { withOutbox } from "@/lib/session-events/outbox"
@@ -56,7 +60,7 @@ import { unreadLineRow } from "@/lib/unread-line"
 import { serverNow } from "@/lib/server-clock"
 import { approvalLapsed, showsTurnFailure, turnRunning } from "@/lib/session-state"
 import { sessionTitle } from "@/lib/title"
-import { newSessionState, projectPath } from "@/lib/tree"
+import { newSessionState, projectPath, sessionPath } from "@/lib/tree"
 import { interruptedTurnInput, latestInterruptId } from "@/lib/turns"
 import { sessionDraftKey } from "@/state/composer-drafts"
 import { useOutbox, useOutboxMessages } from "@/state/outbox-context"
@@ -71,6 +75,9 @@ import { useSessionWatch } from "@/state/use-session-watch"
 
 import { liveTaskPreview } from "./bgtask-preview"
 import { BgTaskContext, type BgTaskView } from "./bgtask-context"
+import { AgentLinksContext, type AgentLinks } from "./agent-context"
+import { AgentIndicator } from "./agent-indicator"
+import { AgentComposerNotice, AgentMark, AgentStateBadge, SessionNameChip } from "./agent-session"
 import { BgTaskIndicator } from "./bgtask-indicator"
 import { ConnectionBanner } from "./connection-banner"
 import { ContextRing } from "./context-ring"
@@ -108,6 +115,10 @@ export function SessionView({
   const { sessionId } = session
   const watch = useSessionWatch(sessionId)
   const { transcript, connection } = watch
+  // An agent: read-only to the user, who watches it and can stop its turn.
+  const agent = isAgentSession(session)
+  // Only to name the main session: not polled.
+  const mainSession = useSession(session.parentSessionId, { enabled: agent, poll: false }).data
   const outbox = useOutbox()
   const outboxMessages = useOutboxMessages(sessionId)
   const events = useMemo(() => withOutbox(transcript.events, outboxMessages), [transcript.events, outboxMessages])
@@ -119,6 +130,45 @@ export function SessionView({
     for (const e of transcript.events) if (e.kind === "user_message" && e.clientMsgId) shown.add(e.clientMsgId)
     outbox.forget(sessionId, shown)
   }, [outbox, sessionId, transcript.events, outboxMessages])
+  // What can change the agents shows in the main session's view first: an
+  // agent tool's result, and an agent_stopped note.
+  const agentEvents = useMemo(
+    () =>
+      transcript.events.filter(
+        (e) =>
+          (e.kind === "note" && e.noteKind === "agent_stopped") ||
+          (e.kind === "tool_call" && agentToolOf(e.tool) !== null && (e.output !== undefined || e.error !== undefined)),
+      ).length,
+    [transcript.events],
+  )
+  // Any agent tool call, whatever its state, or agent_stopped note: from
+  // then on the agents are polled. A first agent_create holds its call open
+  // while the agent's worktree is prepared (up to ten minutes), and the
+  // agent already exists, preparing, all that time.
+  const usesAgents = useMemo(
+    () =>
+      transcript.events.some(
+        (e) => (e.kind === "note" && e.noteKind === "agent_stopped") || (e.kind === "tool_call" && agentToolOf(e.tool) !== null),
+      ),
+    [transcript.events],
+  )
+  // A main session's agents, for the header's list, the links in its notes
+  // and tool cards, and its delete dialog; polled once it has any or uses
+  // its agent tools.
+  const agentList = useAgentSessions(sessionId, { enabled: !agent, live: usesAgents })
+  // Never read for an agent, which has no agents.
+  const agents = useMemo(() => agentList.data ?? [], [agentList.data])
+  const agentLinks = useMemo<AgentLinks>(
+    () => ({ projectId: project.projectId, byName: new Map(agents.map((a) => [a.name, a.sessionId])) }),
+    [project.projectId, agents],
+  )
+  const seenAgentEvents = useRef(agentEvents)
+  const queryClientForAgents = useQueryClient()
+  useEffect(() => {
+    if (agent || agentEvents === seenAgentEvents.current) return
+    seenAgentEvents.current = agentEvents
+    invalidateAgentSessions(queryClientForAgents, sessionId)
+  }, [agent, agentEvents, queryClientForAgents, sessionId])
   const [cards, updateCards] = useToolCards(sessionId)
   const codeScroll = useMemo(() => codeScrollMemory(sessionId), [sessionId])
 
@@ -226,10 +276,12 @@ export function SessionView({
   const rows = useMemo(() => conversationRows(events, openTurn, standalone), [events, openTurn, standalone])
   // The session stays read while the page shows it; the unread line marks
   // where the page found it read up to, and stays with its message.
-  const reading = useReadMarking({ session, fresh, lastSeq: transcript.lastSeq })
+  // An agent is never unread: its page marks nothing.
+  const reading = useReadMarking({ session, fresh, lastSeq: transcript.lastSeq, enabled: !agent })
   const [pin, setPin] = useState<{ line: UnreadLineFrom; seq: number } | null>(null)
   const pinned = pin && pin.line === reading.line ? pin.seq : null
-  const unreadAt = reading.line
+  // An agent is never unread: no line.
+  const unreadAt = reading.line && !agent
     ? unreadLineRow(
         rows,
         { first: (id) => firstSeqOf(transcript, id), request: (id) => transcript.requests.get(id) },
@@ -238,7 +290,7 @@ export function SessionView({
       )
     : null
   // Pinned to its message's seq once found.
-  if (reading.line && unreadAt && pinned === null) {
+  if (reading.line && unreadAt && pinned === null && !agent) {
     setPin({ line: reading.line, seq: unreadAt.seq })
   }
   // Marked unread from its own page, the session would be read again at
@@ -284,6 +336,18 @@ export function SessionView({
   const waitsForFolder = workspaceBlocks(workspace) && !readOnly && !watch.gone
   // A CLI that compacts before its turn starts has the session already.
   const waiting = !busy && session.state === "queued" && !waitsForFolder && !transcript.activity
+  // An agent's state in the agent list's words, the stream deciding whether
+  // a turn runs; its worktree and setup script may still be prepared.
+  const rowState = agentRowState(session)
+  const preparing = agent && rowState === "preparing"
+  const agentState =
+    rowState === "running" || rowState === "idle" || rowState === "queued"
+      ? busy
+        ? "running"
+        : rowState === "queued"
+          ? "queued"
+          : "idle"
+      : rowState
   const queueReason = currentQueueReason(session.queueReason, session.readSentAtMs, transcript.queue)
   const announcement = useWorkspaceAnnouncement(workspace, waitsForFolder)
 
@@ -386,10 +450,13 @@ export function SessionView({
     sessionId,
     remove: removeSession,
     ledger: session.ledger,
+    // Its agents go with it, and running ones are interrupted too.
     running:
       busy ||
       session.serverState === "running" ||
-      listed.some((task) => task.status === "running"),
+      listed.some((task) => task.status === "running") ||
+      agents.some((a) => agentRowState(a) === "running"),
+    agents: agent ? 0 : agentList.data?.length,
   }
   // A new session in the same project, on the same device and in the same
   // location: the project's page, with that location chosen.
@@ -421,6 +488,7 @@ export function SessionView({
   }
 
   return (
+    <AgentLinksContext.Provider value={agentLinks}>
     <BgTaskContext.Provider value={bgTaskView}>
       {/* Around the header too: its list of background tasks opens their output. */}
       <CodePreviewProvider live={(preview) => liveTaskPreview(preview, transcript.bgtasks, t)}>
@@ -431,6 +499,7 @@ export function SessionView({
             actions={
               <>
                 <BgTaskIndicator tasks={listed} />
+                <AgentIndicator agents={agents} />
                 {/* The session's repository state will sit beside its Ledger. */}
                 <LedgerButton ref={ledgerButton} status={session.ledger} onOpen={() => openLedger(true)} />
                 <DeviceMark device={session.device} offline={deviceOffline} className="hidden @4xl:inline-flex" />
@@ -446,8 +515,13 @@ export function SessionView({
                       target={deleteTarget}
                       archived={session.archivedAtUnixMs > 0}
                       onRename={titleEditor.start}
-                      onArchive={(archive) => act(setArchived, { sessionIds: [sessionId], archived: archive })}
-                      onMarkUnread={markUnread}
+                      {...(agent
+                        ? {}
+                        : {
+                            onArchive: (archive: boolean) => act(setArchived, { sessionIds: [sessionId], archived: archive }),
+                            archiveHint: agents.length > 0 ? t("session.agents.archiveHint") : undefined,
+                            onMarkUnread: markUnread,
+                          })}
                     />
                   </div>
                 )}
@@ -463,6 +537,20 @@ export function SessionView({
             <span className="hidden text-muted-foreground @2xl:inline" aria-hidden>
               /
             </span>
+            {agent && (
+              <>
+                <Link
+                  to={sessionPath({ sessionId: session.parentSessionId, projectId: project.projectId })}
+                  className="hidden max-w-48 shrink truncate rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 @3xl:inline"
+                  data-main-session-link
+                >
+                  {mainSession ? sessionTitle(mainSession.title) : session.parentSessionId}
+                </Link>
+                <span className="hidden text-muted-foreground @3xl:inline" aria-hidden>
+                  /
+                </span>
+              </>
+            )}
             {titleEditor.editing ? (
               <TitleInput {...titleEditor.inputProps} className="max-w-xl font-medium" />
             ) : (
@@ -473,11 +561,13 @@ export function SessionView({
                 {sessionTitle(session.title)}
               </h1>
             )}
+            {session.name && <SessionNameChip name={session.name} />}
+            {agent && <AgentMark />}
             {session.archivedAtUnixMs > 0 && <ArchivedMark />}
             {waitsForFolder && session.state !== "broken" ? (
               <WorkspaceBadge workspace={workspace} />
             ) : (
-              <StatusBadge state={state} />
+              agent ? <AgentStateBadge state={agentState} /> : <StatusBadge state={state} />
             )}
           </PageHeader>
 
@@ -569,7 +659,7 @@ export function SessionView({
                           approvalDisabledReason={approvalBlocked}
                           questionDisabledReason={questionBlocked}
                           interruptedActions={
-                            event.id === interruptId
+                            event.id === interruptId && !agent
                               ? {
                                   onRetry: () => {
                                     const text = interruptedTurnInput(events)
@@ -596,7 +686,7 @@ export function SessionView({
                     })
                   )}
                   <KeepPlaceOnRegroup turn={openTurn === null ? null : transcript.turnNo} />
-                  <ScrollToUnreadLine opening={reading.line?.opened ? reading.line.readSeq : null} />
+                  <ScrollToUnreadLine opening={reading.line?.opened && !agent ? reading.line.readSeq : null} />
                   {showsTurnFailure(transcript, session, busy) && <TurnErrorRow message="" />}
                   {/* A typed /compact compacts before its turn starts. */}
                   {transcript.activity ? (
@@ -608,7 +698,13 @@ export function SessionView({
                       </div>
                     )
                   )}
-                  {waiting && (
+                  {preparing && !readOnly && (
+                    <p role="status" data-agent-preparing className="flex items-start gap-2 text-sm text-muted-foreground">
+                      <FolderSyncIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                      {t("session.agentPage.preparing")}
+                    </p>
+                  )}
+                  {waiting && !preparing && (
                     <QueueNotice
                       reason={queueReason}
                       model={session.model}
@@ -637,6 +733,19 @@ export function SessionView({
             {notice}
             {watch.gone ? (
               <GoneNotice />
+            ) : agent ? (
+              <AgentComposerNotice
+                mainName={mainSession?.name ?? ""}
+                mainPath={sessionPath({ sessionId: session.parentSessionId, projectId: project.projectId })}
+                shutDown={
+                  agentRowState(session) === "shut_down" ||
+                  transcript.events.some((e) => e.kind === "session_read_only" && e.reason === "shutdown")
+                }
+                readOnly={readOnly}
+                busy={busy}
+                stopDisabledReason={disconnected}
+                onStop={() => act(interrupt, { sessionId })}
+              />
             ) : readOnly ? (
               <ReadOnlyNotice onNewSession={newSessionHere} />
             ) : (
@@ -690,6 +799,7 @@ export function SessionView({
         </LibraryPanelLayout>
       </CodePreviewProvider>
     </BgTaskContext.Provider>
+    </AgentLinksContext.Provider>
   )
 }
 

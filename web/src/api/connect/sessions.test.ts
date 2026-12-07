@@ -84,6 +84,55 @@ describe("the Connect session client", () => {
       readSeq: 41,
       keepalive: false,
       cache: null,
+      name: "",
+      parentSessionId: "",
+    })
+  })
+
+  it("lists a main session's agents with their config: name, main session and what an agent has beyond a session", async () => {
+    let request: { parentSessionId?: string } | undefined
+    const agent = {
+      ...protoSession,
+      name: "docs-sweep",
+      parentSessionId: "main-1",
+      state: Session_State.QUEUED,
+      queueReason: QueueReason.PROVIDER_UNAVAILABLE,
+      config: { defaultDevice: "box", cwds: [{ device: "box", cwd: "/src/.circus/worktrees/docs-sweep" }], model: "sonnet", effort: "high" },
+      agent: {
+        providerId: "prov-2",
+        path: "/src/.circus/worktrees/docs-sweep",
+        branch: "agent/docs-sweep",
+        baseCommit: "abc",
+        sharedDirectory: false,
+        preparing: false,
+        shutdownAtUnixMs: 5_000n,
+        fast: false,
+      },
+    }
+    const client = sessions({
+      listSessions: (req) => {
+        request = req
+        return { sessions: [agent], nextPageToken: "" }
+      },
+    })
+    const [listed] = await client.listAgents({ parentSessionId: "main-1" })
+    expect(request?.parentSessionId).toBe("main-1")
+    expect(listed).toMatchObject({
+      model: "sonnet",
+      effort: "high",
+      cwd: "/src/.circus/worktrees/docs-sweep",
+      name: "docs-sweep",
+      parentSessionId: "main-1",
+      queueReason: "provider_unavailable",
+      agentInfo: {
+        providerId: "prov-2",
+        path: "/src/.circus/worktrees/docs-sweep",
+        branch: "agent/docs-sweep",
+        baseCommit: "abc",
+        sharedDirectory: false,
+        preparing: false,
+        shutdownAtUnixMs: 5_000,
+      },
     })
   })
 

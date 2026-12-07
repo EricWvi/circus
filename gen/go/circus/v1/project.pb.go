@@ -89,9 +89,9 @@ type Project struct {
 	// meaningless, while the project has no locations.
 	LastUsedLocation uint32 `protobuf:"varint,4,opt,name=last_used_location,json=lastUsedLocation,proto3" json:"last_used_location,omitempty"`
 	CreatedAtUnixMs  int64  `protobuf:"varint,5,opt,name=created_at_unix_ms,json=createdAtUnixMs,proto3" json:"created_at_unix_ms,omitempty"`
-	// The version of the name, locations and repository URL: it moves only
-	// when one of them changes (see UpdateProjectRequest), not with
-	// last_used_location.
+	// The version of the name, locations, repository URL and setup script:
+	// it moves only when one of them changes (see UpdateProjectRequest), not
+	// with last_used_location.
 	UpdatedAtUnixMs int64 `protobuf:"varint,6,opt,name=updated_at_unix_ms,json=updatedAtUnixMs,proto3" json:"updated_at_unix_ms,omitempty"`
 	// Optional git remote of the project; empty means none. Trimmed, at most
 	// 2048 bytes, no whitespace or control characters, one of
@@ -108,6 +108,21 @@ type Project struct {
 	// Ledger reads and the LedgerChangesetService fail with
 	// FAILED_PRECONDITION ("the Ledger is off for this project").
 	LedgerEnabled bool `protobuf:"varint,9,opt,name=ledger_enabled,json=ledgerEnabled,proto3" json:"ledger_enabled,omitempty"`
+	// Agent setup script (D131), empty for none; at most 16 KiB of valid
+	// UTF-8 without NUL. When a main session creates an agent in a git
+	// repository, the agent's device runs it in the agent's new worktree
+	// right after creating it (PrepareWorkspaceRequest.Worktree), for
+	// example to install dependencies. It runs under bash, with the
+	// environment the device's Bash tool has, plus CIRCUS_AGENT_NAME (the
+	// agent's name), CIRCUS_WORKTREE (the worktree's absolute path, also the
+	// working directory) and CIRCUS_PROJECT_DIR (the absolute top level of
+	// the repository the worktree was made from). A nonzero exit fails the
+	// agent's creation. Processes it leaves in its process group are killed
+	// when it exits; a service meant to outlive it must detach itself
+	// (setsid). Not run for an agent outside a git repository. The
+	// agents already created keep what their script did; a change applies
+	// to agents created afterwards.
+	SetupScript   string `protobuf:"bytes,10,opt,name=setup_script,json=setupScript,proto3" json:"setup_script,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -196,6 +211,13 @@ func (x *Project) GetLedgerEnabled() bool {
 		return x.LedgerEnabled
 	}
 	return false
+}
+
+func (x *Project) GetSetupScript() string {
+	if x != nil {
+		return x.SetupScript
+	}
+	return ""
 }
 
 type CreateProjectRequest struct {
@@ -488,7 +510,11 @@ type UpdateProjectRequest struct {
 	// Project.ledger_enabled). Like last_used_location, it is not guarded by
 	// expected_updated_at_unix_ms and does not move updated_at_unix_ms.
 	LedgerEnabled *bool `protobuf:"varint,8,opt,name=ledger_enabled,json=ledgerEnabled,proto3,oneof" json:"ledger_enabled,omitempty"`
-	// When set, and name, locations or repo_url is set,
+	// Replaces Project.setup_script when set; "" clears it. Guarded by
+	// expected_updated_at_unix_ms and moves updated_at_unix_ms as name,
+	// locations and repo_url do.
+	SetupScript *string `protobuf:"bytes,9,opt,name=setup_script,json=setupScript,proto3,oneof" json:"setup_script,omitempty"`
+	// When set, and name, locations, repo_url or setup_script is set,
 	// the update applies only if the project's updated_at_unix_ms still
 	// equals this value (the version the caller read, such as an edit form
 	// opened in another tab);
@@ -497,8 +523,8 @@ type UpdateProjectRequest struct {
 	// does) is never refused this way.
 	//
 	// updated_at_unix_ms moves forward, also within the same millisecond,
-	// only when the name, the locations or the repository URL actually
-	// change. A field set to its current value is no
+	// only when the name, the locations, the repository URL or the setup
+	// script actually change. A field set to its current value is no
 	// change, and last_used_location alone never moves it, so an open
 	// settings form stays current while sessions start.
 	ExpectedUpdatedAtUnixMs *int64 `protobuf:"varint,6,opt,name=expected_updated_at_unix_ms,json=expectedUpdatedAtUnixMs,proto3,oneof" json:"expected_updated_at_unix_ms,omitempty"`
@@ -576,6 +602,13 @@ func (x *UpdateProjectRequest) GetLedgerEnabled() bool {
 		return *x.LedgerEnabled
 	}
 	return false
+}
+
+func (x *UpdateProjectRequest) GetSetupScript() string {
+	if x != nil && x.SetupScript != nil {
+		return *x.SetupScript
+	}
+	return ""
 }
 
 func (x *UpdateProjectRequest) GetExpectedUpdatedAtUnixMs() int64 {
@@ -954,7 +987,7 @@ var File_circus_v1_project_proto protoreflect.FileDescriptor
 
 const file_circus_v1_project_proto_rawDesc = "" +
 	"\n" +
-	"\x17circus/v1/project.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\x1a\x19circus/v1/workspace.proto\"\x9d\x04\n" +
+	"\x17circus/v1/project.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\x1a\x19circus/v1/workspace.proto\"\xc0\x04\n" +
 	"\aProject\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
@@ -964,7 +997,9 @@ const file_circus_v1_project_proto_rawDesc = "" +
 	"\x12created_at_unix_ms\x18\x05 \x01(\x03R\x0fcreatedAtUnixMs\x12+\n" +
 	"\x12updated_at_unix_ms\x18\x06 \x01(\x03R\x0fupdatedAtUnixMs\x12\x19\n" +
 	"\brepo_url\x18\a \x01(\tR\arepoUrl\x12%\n" +
-	"\x0eledger_enabled\x18\t \x01(\bR\rledgerEnabled\x1a\xbe\x01\n" +
+	"\x0eledger_enabled\x18\t \x01(\bR\rledgerEnabled\x12!\n" +
+	"\fsetup_script\x18\n" +
+	" \x01(\tR\vsetupScript\x1a\xbe\x01\n" +
 	"\bLocation\x12\x16\n" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12%\n" +
@@ -984,7 +1019,7 @@ const file_circus_v1_project_proto_rawDesc = "" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\"B\n" +
 	"\x12GetProjectResponse\x12,\n" +
-	"\aproject\x18\x01 \x01(\v2\x12.circus.v1.ProjectR\aproject\"\xa2\x04\n" +
+	"\aproject\x18\x01 \x01(\v2\x12.circus.v1.ProjectR\aproject\"\xdb\x04\n" +
 	"\x14UpdateProjectRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x17\n" +
@@ -992,14 +1027,16 @@ const file_circus_v1_project_proto_rawDesc = "" +
 	"\tlocations\x18\x03 \x01(\v2,.circus.v1.UpdateProjectRequest.LocationListR\tlocations\x121\n" +
 	"\x12last_used_location\x18\x04 \x01(\rH\x01R\x10lastUsedLocation\x88\x01\x01\x12\x1e\n" +
 	"\brepo_url\x18\x05 \x01(\tH\x02R\arepoUrl\x88\x01\x01\x12*\n" +
-	"\x0eledger_enabled\x18\b \x01(\bH\x03R\rledgerEnabled\x88\x01\x01\x12A\n" +
-	"\x1bexpected_updated_at_unix_ms\x18\x06 \x01(\x03H\x04R\x17expectedUpdatedAtUnixMs\x88\x01\x01\x1aI\n" +
+	"\x0eledger_enabled\x18\b \x01(\bH\x03R\rledgerEnabled\x88\x01\x01\x12&\n" +
+	"\fsetup_script\x18\t \x01(\tH\x04R\vsetupScript\x88\x01\x01\x12A\n" +
+	"\x1bexpected_updated_at_unix_ms\x18\x06 \x01(\x03H\x05R\x17expectedUpdatedAtUnixMs\x88\x01\x01\x1aI\n" +
 	"\fLocationList\x129\n" +
 	"\tlocations\x18\x01 \x03(\v2\x1b.circus.v1.Project.LocationR\tlocationsB\a\n" +
 	"\x05_nameB\x15\n" +
 	"\x13_last_used_locationB\v\n" +
 	"\t_repo_urlB\x11\n" +
-	"\x0f_ledger_enabledB\x1e\n" +
+	"\x0f_ledger_enabledB\x0f\n" +
+	"\r_setup_scriptB\x1e\n" +
 	"\x1c_expected_updated_at_unix_msJ\x04\b\a\x10\bR\x13default_provider_id\"E\n" +
 	"\x15UpdateProjectResponse\x12,\n" +
 	"\aproject\x18\x01 \x01(\v2\x12.circus.v1.ProjectR\aproject\"g\n" +

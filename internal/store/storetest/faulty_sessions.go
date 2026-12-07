@@ -314,3 +314,18 @@ func (o *faultyOps) KeepaliveHasInputs(ctx context.Context, id string) (v bool, 
 	err = o.read(ctx, func(x store.Ops) error { v, err = x.KeepaliveHasInputs(ctx, id); return err })
 	return
 }
+
+func (o *faultyOps) RecordAgentSetupFailure(ctx context.Context, agent store.Session, note string, now int64) (v bool, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, err = x.RecordAgentSetupFailure(ctx, agent, note, now); return err })
+	return v, err
+}
+
+func (o *faultyOps) HoldAgentPreparationSlot(ctx context.Context, id string) (v bool, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, err = x.HoldAgentPreparationSlot(ctx, id); return err })
+	return v, err
+}
+
+func (o *faultyOps) PendingSessionInputs(ctx context.Context, id string) (v bool, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.PendingSessionInputs(ctx, id); return err })
+	return v, err
+}

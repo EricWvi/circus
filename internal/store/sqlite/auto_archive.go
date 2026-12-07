@@ -28,7 +28,7 @@ func (o *ops) ListAutoArchiveUsers(ctx context.Context, after string, limit int)
 // The activity cutoff is in milliseconds, with 24 hours per day. Use the
 // same pending approval definition as the session snapshot.
 const autoArchiveScope = ` WHERE user_id = ?1 AND archived_at = 0 AND deleting = 0
-	AND state NOT IN ('running', 'queued') AND unread = 0
+	AND parent_session_id IS NULL AND state NOT IN ('running', 'queued') AND unread = 0
 	AND last_activity_at < (SELECT ?2 - auto_archive_days * 86400000 FROM users WHERE id = ?1 AND auto_archive_days > 0)
 	AND unarchived_at < (SELECT ?2 - auto_archive_days * 86400000 FROM users WHERE id = ?1 AND auto_archive_days > 0)
 	AND NOT EXISTS (SELECT 1 FROM session_approvals a WHERE a.session_id = sessions.session_id
@@ -57,7 +57,15 @@ func (o *ops) AutoArchiveSessions(ctx context.Context, userID string, now int64,
 	if len(ids) == 0 || len(ids) > store.MaxSessionBatch {
 		return invalid("auto-archive batch needs 1..%d session ids", store.MaxSessionBatch)
 	}
-	_, err := o.exec(ctx, `UPDATE sessions SET archived_at = ?2, `+clearKeepalive+autoArchiveScope+`
-		AND session_id IN (`+placeholders(len(ids))+`)`, append([]any{userID, now}, anys(ids)...)...)
-	return err
+	scope := autoArchiveScope + ` AND session_id IN (` + placeholders(len(ids)) + `)`
+	args := append([]any{userID, now}, anys(ids)...)
+	return o.unit(ctx, func(tx *ops) error {
+		if _, err := tx.exec(ctx, `UPDATE sessions SET updated_at = ?2, interrupt_turn_no = turn_count
+			WHERE state = 'running' AND deleting = 0 AND interrupt_turn_no < turn_count
+			AND parent_session_id IN (SELECT session_id FROM sessions`+scope+`)`, args...); err != nil {
+			return err
+		}
+		_, err := tx.exec(ctx, `UPDATE sessions SET archived_at = ?2, `+clearKeepalive+scope, args...)
+		return err
+	})
 }

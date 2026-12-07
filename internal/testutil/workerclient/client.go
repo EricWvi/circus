@@ -576,3 +576,33 @@ func Op(session string, epoch uint64, op any) *circusv1.SessionRequest {
 	}
 	return r
 }
+
+// OpenAgent sends one agent operation. The stream can be Unwatched while Create runs.
+func (c *Client) OpenAgent(ctx context.Context, req *circusv1.AgentRequest) (*Stream, error) {
+	return c.Open(ctx, &circusv1.WorkerUplink{Payload: &circusv1.WorkerUplink_Agent{Agent: req}})
+}
+
+// Agent sends an operation and waits for its one AgentReply.
+func (c *Client) Agent(ctx context.Context, req *circusv1.AgentRequest) (*circusv1.AgentReply, error) {
+	s, err := c.OpenAgent(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return s.AgentReply(ctx)
+}
+
+// AgentReply waits for the terminal reply of an AgentRequest.
+func (s *Stream) AgentReply(ctx context.Context) (*circusv1.AgentReply, error) {
+	defer s.c.forget(s.ID)
+	d, err := s.Next(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			s.Abandon()
+		}
+		return nil, err
+	}
+	if d.GetAgentReply() == nil {
+		return nil, fmt.Errorf("workerclient: agent operation got %T", d.GetPayload())
+	}
+	return d.GetAgentReply(), nil
+}

@@ -26,6 +26,9 @@ export const queryKeys = {
   /** A project's archived sessions, page by page (an infinite query: see `useArchivedSessions`). */
   archivedSessions: (projectId: string) => ["sessions", projectId, "archived"] as const,
   session: (sessionId: string) => ["session", sessionId] as const,
+  /** A main session's agents, apart from the lists: only what can change them reads them again. */
+  agentSessions: (parentSessionId: string) => ["agent-sessions", parentSessionId] as const,
+  allAgentSessions: ["agent-sessions"] as const,
   /**
    * A session's ledger snapshot, and (under it) its changed files' diffs,
    * each read for one version of the snapshot (its `updatedAtUnixMs`).

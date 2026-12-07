@@ -1973,7 +1973,7 @@ func TestRebaseProblemsWake(t *testing.T) {
 	f.offlineMerge("s1")
 	for i := range 3 {
 		_, err := f.st.SubmitInput(t.Context(), store.Input{InputID: fmt.Sprintf("n%d", i), SessionID: "s1", ClientMsgID: fmt.Sprintf("n%d", i),
-			Kind: store.InputNote, Note: noteMerged, Text: "x", Priority: store.InputNormal, CreatedAt: time.Now().UnixMilli()})
+			Kind: store.InputNote, Note: noteProblems, Text: "x", Priority: store.InputNormal, CreatedAt: time.Now().UnixMilli()})
 		check(t, err)
 	}
 	check(t, os.Symlink("D0-Storage.md", filepath.Join(l.Path, "link.md")))
@@ -1981,8 +1981,8 @@ func TestRebaseProblemsWake(t *testing.T) {
 	f.online()
 	f.waitFor("s1", "the problems", func(l store.SessionLedger) bool { return l.ProblemCount > 0 })
 	wait.For(t, func() bool { return f.wake.count("s1") > woken })
-	if n := len(f.notes("s1", noteProblems)); n != 0 {
-		t.Fatalf("%d problem notes past the bound", n)
+	if n := len(f.notes("s1", noteProblems)); n != 3 {
+		t.Fatalf("problem notes = %d, want only the three already present", n)
 	}
 }
 

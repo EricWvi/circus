@@ -484,6 +484,10 @@ message JobEvent {
 // the login shell (so the user's credential helpers and ssh-agent apply),
 // GIT_TERMINAL_PROMPT=0 and no repository-locating variables. Clones are
 // full clones.
+//
+// With worktree set it prepares an agent's working directory instead
+// (D131), and path and repo_url must be empty: see Worktree. The control
+// plane sends that form with the session_id "worktree-<agent session id>".
 message PrepareWorkspaceRequest {
   // "~/" followed by a relative path, or an absolute path, resolved like
   // ListDirectoryQuery.path; "" and "~" alone are INVALID_REQUEST. The
@@ -499,6 +503,69 @@ message PrepareWorkspaceRequest {
   // call's deadline, or returns its retained outcome, instead of starting
   // anything; otherwise it prepares as if this were empty.
   string resume_job_id = 3;
+  // An agent's working directory (D131). The daemon resolves dir (absolute,
+  // at most 4096 bytes, an existing directory) and asks git for the top
+  // level of the work tree that contains it (git rev-parse
+  // --show-toplevel, with the environment described above).
+  //   - Not in a git work tree (or git missing): nothing is created and no
+  //     script runs; READY with ACTION_NOT_REPOSITORY and path = dir's
+  //     resolved path, which the agent then shares with its main session.
+  //   - In one, at <top>: the target is "<top>/.circus/worktrees/<name>".
+  //     The daemon makes <top>/.circus ready as LibraryTransfer.Prepare does
+  //     (so git ignores it), then runs git worktree add -b "agent/<name>"
+  //     <target> <base> (base "" means HEAD of dir's work tree), and then,
+  //     if setup_script is not empty, runs it in the target (see
+  //     Project.setup_script for its environment). READY with
+  //     ACTION_WORKTREE_CREATED, path = target, branch and base_commit.
+  //     A target or branch that already exists is WORKTREE_EXISTS (nothing
+  //     is touched), a base git cannot resolve to a commit BASE_NOT_FOUND,
+  //     a failed git worktree add IO with git's stderr tail. A script that
+  //     exits nonzero, is killed or outlives one hour fails the preparation
+  //     (SETUP_FAILED, or TIMEOUT past the hour) with the tail of its output
+  //     in setup_output; then, and for every failure after git worktree add
+  //     succeeded (cancellation included), the daemon removes the worktree
+  //     (git worktree remove --force) and deletes the branch before it
+  //     answers, so a failed preparation leaves nothing behind.
+  // A preparation that outlives the call's deadline continues as a
+  // background job (OUTCOME_IN_BACKGROUND), as a clone does, and like a
+  // clone the whole preparation (git included) is bounded by the two-hour
+  // background lifetime (TIMEOUT). Under the lock, before git worktree add,
+  // the daemon records an attempt in progress (with the resolved base
+  // commit), and replaces it with a completion record once the script
+  // succeeded. The records and the lock live in the repository's common git
+  // directory (git rev-parse --git-common-dir), under circus/worktrees/, so
+  // cleaning the work tree (git clean -fdx) never removes them. A repeat then finds one of three cases:
+  //   - a completion record and a worktree of <top> registered at the
+  //     target whose directory still exists: READY again with the recorded
+  //     base_commit, without running the script, whatever the worktree's
+  //     HEAD or lock state, after making <top>/.circus ready again (a
+  //     git clean may have removed its .gitignore); a registration whose
+  //     directory is gone is WORKTREE_EXISTS, nothing touched;
+  //   - an in-progress record (a daemon restart during git or the script,
+  //     say): what that attempt left is removed (the branch only while its
+  //     tip is still the recorded base commit) and the preparation starts
+  //     over;
+  //   - no record, but the branch agent/<name>, a worktree registered at
+  //     the target, or anything at the target exists: WORKTREE_EXISTS,
+  //     nothing touched.
+  // The target is never followed through a symlink: a target that is one,
+  // or whose parent is, is PATH_CONFLICT and nothing is removed. The daemon
+  // works with git 2.25 and later (no option newer than that, such as
+  // worktree list -z).
+  Worktree worktree = 4;
+  message Worktree {
+    // Directory whose git work tree the worktree is made from: the main
+    // session's start directory on this device.
+    string dir = 1;
+    // The agent's name (Session.name rules), used for the directory and
+    // the branch.
+    string name = 2;
+    // A commit-ish to start from, at most 256 bytes, no leading "-"; ""
+    // for HEAD.
+    string base = 3;
+    // Project.setup_script at the time of the request.
+    string setup_script = 4;
+  }
 }
 
 // PrepareWorkspaceResult is the structured outcome of PrepareWorkspaceRequest.
@@ -530,6 +597,11 @@ message PrepareWorkspaceResult {
     ACTION_CLONED = 3;
     // The directory was already a repository of the same remote.
     ACTION_USED_REPOSITORY = 4;
+    // Worktree only: created the agent's worktree (and ran the setup
+    // script).
+    ACTION_WORKTREE_CREATED = 5;
+    // Worktree only: dir is not in a git work tree; nothing was created.
+    ACTION_NOT_REPOSITORY = 6;
   }
   // Outcome of the call.
   Outcome outcome = 1;
@@ -546,6 +618,14 @@ message PrepareWorkspaceResult {
   // removed: the tail of git's stderr for CLONE_FAILED and NO_SPACE, the
   // existing origin for REMOTE_MISMATCH, empty otherwise.
   string error_detail = 6;
+  // ACTION_WORKTREE_CREATED only: "agent/<name>".
+  string branch = 7;
+  // ACTION_WORKTREE_CREATED only: the full hash the worktree started from.
+  string base_commit = 8;
+  // Worktree only, when the setup script ran: the last at most 8 KiB of its
+  // combined stdout and stderr, as UTF-8 text (invalid bytes replaced).
+  // Set on READY and on SETUP_FAILED or TIMEOUT.
+  string setup_output = 9;
 }
 
 // RemoveWorkspaceRequest deletes a project's default directory when the
@@ -615,7 +695,8 @@ enum WorkspaceError {
   WORKSPACE_ERROR_NO_SPACE = 9;
   // Permission denied.
   WORKSPACE_ERROR_PERMISSION_DENIED = 10;
-  // The clone exceeded its two-hour background lifetime.
+  // The clone exceeded its two-hour background lifetime, or (worktree) the
+  // setup script ran longer than one hour.
   WORKSPACE_ERROR_TIMEOUT = 11;
   // Retryable: another preparation holds the lock, or the daemon's
   // workspace slots are full.
@@ -626,6 +707,13 @@ enum WorkspaceError {
   WORKSPACE_ERROR_IO = 14;
   // RemoveWorkspaceRequest only: the path is not a removable workspace.
   WORKSPACE_ERROR_REFUSED = 15;
+  // Worktree only: the target directory or the branch agent/<name>
+  // already exists.
+  WORKSPACE_ERROR_WORKTREE_EXISTS = 16;
+  // Worktree only: base does not name a commit.
+  WORKSPACE_ERROR_BASE_NOT_FOUND = 17;
+  // Worktree only: the setup script exited nonzero or was killed.
+  WORKSPACE_ERROR_SETUP_FAILED = 18;
   // Control plane only: the device was revoked.
   WORKSPACE_ERROR_DEVICE_REVOKED = 100;
   // Control plane only: attempts were lost three times in a row (daemon

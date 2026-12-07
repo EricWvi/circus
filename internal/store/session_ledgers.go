@@ -188,7 +188,7 @@ type SessionLedgerOps interface {
 	// PruneLedgerSnapshotRemovals drops at most limit removals created
 	// before the given time and returns how many.
 	PruneLedgerSnapshotRemovals(ctx context.Context, before int64, limit int) (int, error)
-	// CountNotesSinceUserInput counts the session's note inputs that are
+	// CountNotesSinceUserInput counts the session's ledger problem inputs that are
 	// not deferred (each started a turn) created after its newest user
 	// input or answer to a question (all of them without one).
 	CountNotesSinceUserInput(ctx context.Context, sessionID string) (int, error)

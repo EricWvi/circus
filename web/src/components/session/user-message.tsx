@@ -1,8 +1,8 @@
-import { PencilIcon } from "lucide-react"
+import { MessageSquareShareIcon, PencilIcon } from "lucide-react"
 import { Fragment, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
-import { Message, MessageContent } from "@/components/ai-elements/message"
+import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message"
 import { LibraryRefChip } from "@/components/library/library-chip"
 import { Button } from "@/components/ui/button"
 import { splitUserText } from "@/lib/library-refs"
@@ -21,8 +21,20 @@ import { CopyTextButton, MESSAGE_ROW, MessageActionsBar, MessageTime } from "./m
  *
  * One grid either way, so the actions are one element that only moves.
  */
-export function UserMessage({ text, at, footer }: { text: string; at: string; footer?: ReactNode }) {
+export function UserMessage({
+  text,
+  at,
+  footer,
+  sender,
+}: {
+  text: string
+  at: string
+  footer?: ReactNode
+  /** An agent's input from its main session: that session's name. */
+  sender?: string
+}) {
   const { t } = useTranslation()
+  if (sender) return <SenderMessage text={text} at={at} footer={footer} sender={sender} />
   return (
     <div
       data-user-message
@@ -67,6 +79,35 @@ export function UserMessage({ text, at, footer }: { text: string; at: string; fo
         className="col-start-3 row-start-2 pl-2 empty:hidden wide-hover:col-span-2 wide-hover:col-start-1 wide-hover:pl-0"
       >
         {footer}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * A message an agent's main session sent it: not the user's, so no bubble
+ * and no Edit. It names the main session and shows its text as the
+ * Markdown the model wrote, with Copy and its time under it.
+ */
+function SenderMessage({ text, at, footer, sender }: { text: string; at: string; footer?: ReactNode; sender: string }) {
+  const { t } = useTranslation()
+  return (
+    <div data-user-message data-sender={sender} className={cn(MESSAGE_ROW, "flex flex-col gap-1.5")}>
+      <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+        <MessageSquareShareIcon className="size-3 shrink-0" aria-hidden />
+        <span className="min-w-0 truncate">{t("session.fromMainSession", { name: sender })}</span>
+      </p>
+      <div className="border-l-2 border-foreground/30 pl-3 text-sm break-words">
+        <MessageResponse>{text}</MessageResponse>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <MessageActionsBar className="-ml-1.5 gap-1.5">
+          <CopyTextButton text={text} />
+          <MessageTime at={at} />
+        </MessageActionsBar>
+        <div data-user-message-footer className="empty:hidden">
+          {footer}
+        </div>
       </div>
     </div>
   )

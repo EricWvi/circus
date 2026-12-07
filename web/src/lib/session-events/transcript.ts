@@ -345,6 +345,7 @@ const shownNotes = new Set<string>([
   "ledger_problems",
   "ledger_merged",
   "ledger_discarded",
+  "agent_stopped",
 ] satisfies NoteKind[])
 
 /** The ledger collector's notes (docs/wire.md). */
@@ -746,7 +747,12 @@ class Builder {
           this.settle(false)
           // Its CLI closed: the background tasks still running ended with it.
           if (raw.seq > 0) this.bgtasks = tasksClosed(this.bgtasks)
-          this.add({ kind: "session_read_only", id: `read-only:${raw.seq}`, at })
+          this.add({
+            kind: "session_read_only",
+            id: `read-only:${raw.seq}`,
+            at,
+            reason: p.reason === "shutdown" ? "shutdown" : "transcript_full",
+          })
         }
         return
       case "transcript_gap_accepted":
@@ -1131,7 +1137,9 @@ class Builder {
     const id = messageEventId(clientMsgId)
     if (inputId) this.internal.inputs.set(inputId, id)
     if (this.get(id)) return
-    this.add({ kind: "user_message", id, at, text: str(p.text), clientMsgId, delivery: "accepted" })
+    // An agent's input from its main session names that session.
+    const sender = str(p.sender)
+    this.add({ kind: "user_message", id, at, text: str(p.text), clientMsgId, delivery: "accepted", ...(sender ? { sender } : {}) })
   }
 
   private user(p: Json, seq: number, at: string, notesBefore: string[]) {

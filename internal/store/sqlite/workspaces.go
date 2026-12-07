@@ -187,6 +187,9 @@ func (o *ops) changeWorkspace(ctx context.Context, id string, expect store.Works
 			return err
 		}
 		if p.State == store.WorkspaceReady {
+			if _, err := tx.exec(ctx, `UPDATE sessions SET start_directory = ? WHERE `+workspaceSessions, p.Path, w.ProjectID, w.DeviceID); err != nil {
+				return err
+			}
 			if _, err := tx.exec(ctx, `UPDATE session_cwds SET cwd = ?, updated_at = ? WHERE agent_id = '' AND device_id = ?
 				AND session_id IN (SELECT session_id FROM sessions WHERE `+workspaceSessions+`)`,
 				p.Path, p.ReadyAt, w.DeviceID, w.ProjectID, w.DeviceID); err != nil {
@@ -267,11 +270,14 @@ func (o *ops) PruneWorkspaceCalls(ctx context.Context, sessionID string, limit i
 		return 0, err
 	}
 	query := `DELETE FROM calls WHERE call_id IN (SELECT c.call_id FROM calls c
-		WHERE c.session_id GLOB 'workspace-*' AND c.call_id GLOB 'ws-*'
-		AND c.tool IN ('prepare_workspace', 'remove_workspace')
-		AND c.state IN ('completed', 'offline', 'cancelled', 'rejected', 'lost')
-		AND NOT EXISTS (SELECT 1 FROM workspaces w
-			WHERE w.workspace_id = substr(c.session_id, 11) AND w.state = 'preparing' AND w.call_id = c.call_id)`
+		WHERE c.state IN ('completed', 'offline', 'cancelled', 'rejected', 'lost') AND (
+			(c.session_id GLOB 'workspace-*' AND c.call_id GLOB 'ws-*'
+			AND c.tool IN ('prepare_workspace', 'remove_workspace') AND NOT EXISTS (SELECT 1 FROM workspaces w
+				WHERE w.workspace_id = substr(c.session_id, 11) AND w.state = 'preparing' AND w.call_id = c.call_id))
+			OR (c.session_id GLOB 'worktree-*' AND c.call_id GLOB 'agent-prep-*'
+			AND c.tool = 'prepare_workspace' AND NOT EXISTS (
+				SELECT 1 FROM agent_preparations p WHERE p.session_id = substr(c.session_id, 10) AND p.call_id = c.call_id))
+		)`
 	var args []any
 	if sessionID != "" {
 		query += ` AND c.session_id = ?`

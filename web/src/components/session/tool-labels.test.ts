@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { i18n } from "@/i18n/i18n"
 import type { ToolGroupItem } from "@/lib/session-events/tool-groups"
+import type { ToolCallStatus } from "@/lib/types"
 
 import { singleCallLabel } from "./tool-labels"
 
@@ -61,5 +62,69 @@ describe("singleCallLabel", () => {
     expect(label("Read", {})).toEqual({ text: "Read", full: "Read" })
     expect(label("Edit", { file_path: "" })).toEqual({ text: "Edit", full: "Edit" })
     expect(label("Write", { file_path: "/" })).toEqual({ text: "Write", full: "Write" })
+  })
+})
+
+describe("the agent tools", () => {
+  const call = (tool: string, input: Record<string, unknown>, status: ToolCallStatus = "completed"): ToolGroupItem => ({
+    kind: "tool_call",
+    id: "a",
+    at,
+    tool: `mcp__circus__${tool}`,
+    input,
+    status,
+    output: "",
+  })
+  const label = (tool: string, input: Record<string, unknown>, status?: ToolCallStatus) =>
+    singleCallLabel(call(tool, input, status), i18n.t)?.text
+
+  it("say what each call did to which agent", () => {
+    expect(label("agent_create", { name: "opus-12-review", prompt: "p", model: "opus" })).toBe("Created agent opus-12-review")
+    expect(label("agent_send", { name: "docs-sweep", text: "t" })).toBe("Sent to docs-sweep")
+    expect(label("agent_send", { name: "docs-sweep", text: "t", interrupt: true })).toBe("Interrupted docs-sweep with a message")
+    expect(label("agent_stop", { name: "docs-sweep" })).toBe("Stopped docs-sweep")
+    expect(label("agent_shutdown", { name: "spike-quic" })).toBe("Shut down spike-quic")
+    expect(label("agent_read", { name: "docs-sweep", turn: 2 })).toBe("Read turn 2 of docs-sweep")
+    expect(label("agent_read", { name: "docs-sweep", turn: 0 })).toBe("Read the last turn of docs-sweep")
+    expect(label("agent_list", {})).toBe("Listed agents")
+    expect(label("usage", {})).toBe("Checked provider usage")
+  })
+
+  it("say what a call does while it runs, and what failed once it failed", () => {
+    expect(label("agent_create", { name: "x" }, "running")).toBe("Creating agent x")
+    expect(label("agent_create", { name: "x" }, "error")).toBe("Couldn't create agent x")
+    expect(label("agent_create", { name: "x" }, "awaiting_approval")).toBe("Creating agent x")
+    expect(label("agent_create", { name: "x" }, "interrupted")).toBe("Couldn't create agent x")
+    expect(label("agent_send", { name: "x" }, "running")).toBe("Sending to x")
+    expect(label("agent_send", { name: "x" }, "error")).toBe("Couldn't send to x")
+    expect(label("agent_send", { name: "x", interrupt: true }, "running")).toBe("Interrupting x with a message")
+    expect(label("agent_send", { name: "x", interrupt: true }, "error")).toBe("Couldn't interrupt x")
+    expect(label("agent_stop", { name: "x" }, "running")).toBe("Stopping x")
+    expect(label("agent_stop", { name: "x" }, "error")).toBe("Couldn't stop x")
+    expect(label("agent_shutdown", { name: "x" }, "running")).toBe("Shutting down x")
+    expect(label("agent_shutdown", { name: "x" }, "error")).toBe("Couldn't shut down x")
+    expect(label("agent_read", { name: "x", turn: 2 }, "running")).toBe("Reading turn 2 of x")
+    expect(label("agent_read", { name: "x" }, "error")).toBe("Couldn't read the last turn of x")
+    expect(label("agent_list", {}, "running")).toBe("Listing agents")
+    expect(label("agent_list", {}, "error")).toBe("Couldn't list agents")
+    expect(label("usage", {}, "running")).toBe("Checking provider usage")
+    expect(label("usage", {}, "error")).toBe("Couldn't check provider usage")
+  })
+
+  it("fall back to the tool's name without the agent they need", () => {
+    expect(label("agent_stop", {})).toBe("mcp__circus__agent_stop")
+    expect(label("agent_unknown", { name: "x" })).toBe("mcp__circus__agent_unknown")
+  })
+
+  it("read in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    try {
+      expect(label("agent_create", { name: "opus-12-review" })).toBe("创建了 agent opus-12-review")
+      expect(label("agent_read", { name: "docs-sweep", turn: 3 })).toBe("读了 docs-sweep 的第 3 轮")
+      expect(label("agent_create", { name: "x" }, "running")).toBe("正在创建 agent x")
+      expect(label("agent_create", { name: "x" }, "error")).toBe("未能创建 agent x")
+    } finally {
+      await i18n.changeLanguage("en")
+    }
   })
 })

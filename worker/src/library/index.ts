@@ -1,7 +1,8 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import type { LibraryLink } from "../link/index.js";
+import { agentTools } from "../agent-tools.js";
+import type { AgentLink, LibraryLink } from "../link/index.js";
 import { LibraryClient } from "./client.js";
 import { LIBRARY_FOLDER, errorText, libraryId, libraryLink, libraryName, libraryPath } from "./contract.js";
 import { readLibrary } from "./read.js";
@@ -36,16 +37,29 @@ type UploadInput = z.infer<typeof uploadInput>;
 const INLINE_LIST_BYTES = 20 << 10;
 const PERMIT_MS = 60_000;
 
-export const libraryPrompt = [
+const libraryIntro = [
   "# Library",
   "The Library holds this user's files and folder snapshots. Use Markdown links like `[name](circus://library/<item_id>)` " +
     "when referring to Library items in replies. For a file in a folder, append its path using a slash and percent-encode each path segment.",
+];
+const libraryInputs = "- Do not modify original inputs, including the read-only copies in `.circus/library/`.";
+const libraryOutputs = "- Write outputs under `.circus/local/`.";
+export const libraryPrompt = [
+  ...libraryIntro,
   "Use `mcp__circus__library_list` to browse, `mcp__circus__library_read` to download a copy and view text or images, " +
     "and `mcp__circus__library_upload` to share a local file or folder as a new Library item.",
-  "- Do not modify original inputs, including the read-only copies in `.circus/library/`.",
+  libraryInputs,
   "- Writing to the Library always creates a new item. Never overwrite an existing file or folder.",
-  "- Write outputs under `.circus/local/`.",
+  libraryOutputs,
   "- Before uploading to the Library, ask the user for approval and say exactly which file or folder you will upload.",
+].join("\n");
+export const agentLibraryPrompt = [
+  ...libraryIntro,
+  "Use `mcp__circus__library_list` to browse and `mcp__circus__library_read` to download a copy and view text or images. " +
+    "If you need to upload to the Library, tell your main session.",
+  libraryInputs,
+  libraryOutputs,
+  "- Files under `.circus/local/` are not committed and are deleted with your worktree. Name them in your report so your main session can keep them.",
 ].join("\n");
 
 export class LibraryTools {
@@ -55,7 +69,8 @@ export class LibraryTools {
   readonly server;
 
   constructor(readonly link: LibraryLink | undefined, readonly sessionId: string, readonly epoch: bigint,
-    readonly signal: AbortSignal, retryPreparation?: (signal: AbortSignal) => Promise<string | undefined> | undefined) {
+    readonly signal: AbortSignal, retryPreparation?: (signal: AbortSignal) => Promise<string | undefined> | undefined,
+    agentLink?: AgentLink, onAgentFenced?: () => void) {
     const call = async (extra: unknown, run: (client: LibraryClient) => Promise<CallToolResult>, prepare = true): Promise<CallToolResult> => {
       try {
         if (this.signal.aborted) throw new Error("The session is ending.");
@@ -81,6 +96,7 @@ export class LibraryTools {
         tool("library_upload", "With the user's approval, upload a local file or folder as a new Library item.", uploadFields,
           (input, extra) => call(extra, (client) => this.#upload(client, input), false),
           { annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } }),
+        ...(agentLink ? agentTools(agentLink, sessionId, epoch, (signal) => this.callSignal(signal), onAgentFenced) : []),
       ],
     });
   }

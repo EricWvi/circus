@@ -436,3 +436,13 @@ func recoveryCalls(ctx context.Context, tx store.Ops, d *devices, f store.Fence,
 	}
 	return out, nil
 }
+
+// ProtoAgentInfo returns the agent's additional fields, or nil for a main session.
+func ProtoAgentInfo(s store.Session) *circusv1.AgentInfo {
+	if s.ParentSessionID == "" {
+		return nil
+	}
+	a := s.AgentInfo
+	return &circusv1.AgentInfo{ProviderId: a.ProviderID, Path: a.Path, Branch: a.Branch, BaseCommit: a.BaseCommit,
+		SharedDirectory: a.SharedDirectory, Preparing: a.Preparing, ShutdownAtUnixMs: a.ShutdownAt}
+}

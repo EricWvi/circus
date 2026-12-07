@@ -16,6 +16,7 @@ const REASONS: ReadonlySet<QueueReason> = new Set<QueueReason>([
   "storage_full",
   "workers_full",
   "restoring",
+  "provider_unavailable",
 ])
 
 /** The reason a KIND_QUEUE payload carries; one this client doesn't know reads as none. */
@@ -50,7 +51,9 @@ export function currentQueueReason(
  * storage).
  */
 export function queueReasonFix(reason: QueueReason): "providers" | "devices" | "library" | null {
-  if (reason === "provider_full" || reason === "provider_secrets_unreadable") return "providers"
+  if (reason === "provider_full" || reason === "provider_secrets_unreadable" || reason === "provider_unavailable") {
+    return "providers"
+  }
   if (reason === "agent_not_installed" || reason === "no_provider") return "devices"
   if (reason === "storage_full") return "library"
   return null
@@ -71,6 +74,7 @@ export function queueReasonText(reason: QueueReason, model?: string): string {
     case "storage_full":
     case "workers_full":
     case "restoring":
+    case "provider_unavailable":
       return i18n.t(`session.queue.${reason}`)
     case "model_unavailable":
       return model === undefined

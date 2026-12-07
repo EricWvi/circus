@@ -51,8 +51,8 @@ func (o *ops) ListDueKeepalives(ctx context.Context, now int64, after store.Keep
 
 func (o *ops) KeepaliveHasInputs(ctx context.Context, id string) (bool, error) {
 	var pending bool
-	err := o.q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM session_inputs WHERE session_id = ?1
-		AND ((state = 'pending' AND deferred = 0) OR (state = 'taken' AND NOT EXISTS (
+	err := o.q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM session_inputs i JOIN sessions s USING (session_id) WHERE i.session_id = ?1
+		AND ((i.state = 'pending' AND `+startsTurn+`) OR (i.state = 'taken' AND NOT EXISTS (
 			SELECT 1 FROM session_turns WHERE session_id = ?1 AND ended_at IS NULL))))`, id).Scan(&pending)
 	return pending, mapErr(err)
 }

@@ -314,7 +314,7 @@ func (s *WebService) oidcUser(ctx context.Context, tx store.Ops, profile oidcPro
 		if err != nil {
 			return u, err
 		}
-		u = store.User{ID: id, Email: profile.Email, Role: store.RoleUser, CreatedAt: identity.CreatedAt}
+		u = store.User{ID: id, Email: profile.Email, Role: store.RoleUser, CreatedAt: identity.CreatedAt, DisplayName: profile.displayName()}
 		identity.UserID = u.ID
 		if setup {
 			u.Role = store.RoleSuper

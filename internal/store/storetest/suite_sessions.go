@@ -442,8 +442,11 @@ func testSessionCreate(t *testing.T, b Backend) {
 
 	s1 := newSession("s1", f)
 	s1.PinnedWorkerID = "w2"
-	must(t, errOf(s.CreateSession(ctx, s1, []store.SessionCwd{{DeviceID: "d1", Cwd: "/home/u"}}, 2)))
+	created, err := s.CreateSession(ctx, s1, []store.SessionCwd{{DeviceID: "d1", Cwd: "/home/u"}}, 2)
+	must(t, err)
+	must(t, store.CheckSessionName(created.Session.Name))
 	want := s1
+	want.Name, want.StartDirectory = created.Session.Name, "/home/u"
 	want.InitialModel, want.InitialEffort = s1.Model, s1.Effort
 	want.State, want.UpdatedAt, want.LastActivityAt = store.SessionIdle, t0, t0
 	want.StorageStage = store.StorageActive

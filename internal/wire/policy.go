@@ -113,12 +113,14 @@ func classify(m proto.Message) (Class, string, error) {
 		return Data, "call/" + m.(*circusv1.WorkerDownlink).GetCallUpdate().GetCallId(), nil
 	case "session":
 		return Data, "session/" + m.(*circusv1.WorkerUplink).GetSession().GetSessionId(), nil
+	case "agent":
+		return Data, "agent/" + m.(*circusv1.WorkerUplink).GetAgent().GetSessionId(), nil
 	case "library":
 		return Data, "library/" + m.(*circusv1.WorkerUplink).GetLibrary().GetSessionId(), nil
 	case "library_transfer", "cancel_library_transfer", "library_transfer_request", "library_transfer_result":
 		id := body(m).(interface{ GetTransferId() string }).GetTransferId()
 		return Data, libraryOrderingKey(id), nil
-	case "library_transfer_reply", "library_reply", "list_devices", "report_agents", "session_reply", "worker_event", "update_machine", "update_failed", "provider_report":
+	case "library_transfer_reply", "library_reply", "agent_reply", "list_devices", "report_agents", "session_reply", "worker_event", "update_machine", "update_failed", "provider_report":
 		return Data, "", nil
 	case "hello", "welcome", "reject", "fragment", "result", "call_status", "job_snapshot":
 		return Data, "", nil

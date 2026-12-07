@@ -62,20 +62,23 @@ export function useReadMarking({
   session,
   fresh,
   lastSeq,
+  enabled = true,
 }: {
   session: SessionDetails
   /** `session` is a read made since the page opened. */
   fresh: boolean
   /** The last seq the stream has delivered; 0 before any. */
   lastSeq: number
+  /** False: nothing is marked read (an agent's page; an agent is never unread). */
+  enabled?: boolean
 }): { line: UnreadLine | null; pause: () => Promise<void>; resume: () => void } {
   const client = useClient()
   const queryClient = useQueryClient()
   const { sessionId } = session
   // What the page knows now, for the listeners below.
-  const latest = useRef({ session, lastSeq })
+  const latest = useRef({ session, lastSeq, enabled })
   useEffect(() => {
-    latest.current = { session, lastSeq }
+    latest.current = { session, lastSeq, enabled }
   })
   /** The stream's last seq when the last mark was sent: the server's read position is at least that after it. */
   const markedThrough = useRef(0)
@@ -86,7 +89,7 @@ export function useReadMarking({
         markedThrough.current = latest.current.lastSeq
         return setSessionsRead(client, queryClient, { sessionIds: [sessionId], read: true })
       },
-      allowed: pageVisible,
+      allowed: () => latest.current.enabled && pageVisible(),
     }),
   )
   useEffect(() => () => marker.dispose(), [marker])

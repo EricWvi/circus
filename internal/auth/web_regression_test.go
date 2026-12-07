@@ -72,10 +72,10 @@ func TestOIDCRequiresSuperUser(t *testing.T) {
 		if err := h.st.CreateUser(t.Context(), store.User{ID: "preexisting", Email: "admin@example.com", Role: store.RoleUser, CreatedAt: h.clock.Load()}); err != nil {
 			t.Fatal(err)
 		}
-		_, err := h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{Token: h.token, Email: "ADMIN@example.com", Password: "password-123"}))
+		_, err := h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: h.token, Email: "ADMIN@example.com", Password: "password-123"}))
 		wantCode(t, err, connect.CodeInvalidArgument)
 		wantField(t, err, "email")
-		_, err = h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{Token: h.token, Email: "other@example.com", Password: "password-123"}))
+		_, err = h.rpc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: h.token, Email: "other@example.com", Password: "password-123"}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -313,7 +313,7 @@ func TestOIDCNetworkDoesNotLockSetup(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	_, err := h.rpc.Setup(ctx, connect.NewRequest(&circusv1.SetupRequest{Token: h.token, Email: "admin@example.com", Password: "password-123"}))
+	_, err := h.rpc.Setup(ctx, connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: h.token, Email: "admin@example.com", Password: "password-123"}))
 	if err != nil {
 		t.Fatal("network exchange held the setup mutex")
 	}

@@ -122,6 +122,30 @@ export function useSessionList(projectId?: string) {
   })
 }
 
+/**
+ * A main session's agents, shut down ones included, newest activity first,
+ * each with its config (its model and effort). Read once; polled like the
+ * session lists (while the tab is visible) only while `live`: once the
+ * main session has agents, or its view shows an agent tool or an
+ * agent_stopped note, since agents come only from its own tools. Read
+ * again at once when the view sees such a result or note
+ * (`invalidateAgentSessions`).
+ */
+export function useAgentSessions(parentSessionId: string, { enabled = true, live = false }: { enabled?: boolean; live?: boolean } = {}) {
+  const client = useClient()
+  return useQuery({
+    queryKey: queryKeys.agentSessions(parentSessionId),
+    queryFn: () => client.sessions.listAgents({ parentSessionId }),
+    refetchInterval: (query) => (live || (query.state.data?.length ?? 0) > 0 ? SESSIONS_LIVE_INTERVAL_MS : false),
+    enabled,
+  })
+}
+
+/** Reads a main session's agents again: something its view saw may have changed them. */
+export function invalidateAgentSessions(queryClient: QueryClient, parentSessionId: string) {
+  void queryClient.invalidateQueries({ queryKey: queryKeys.agentSessions(parentSessionId) })
+}
+
 /** How many archived sessions a page of the archived list holds. */
 export const ARCHIVED_PAGE_SIZE = 50
 
@@ -231,22 +255,37 @@ const readsLanded = new Map<string, number>()
  */
 export const sessionReadSentAt = (sessionId: string) => readsLanded.get(sessionId) ?? 0
 
+/** Reads a session, noting when the read was sent (see `SessionDetails.readSentAtMs`). */
+async function readSession(client: CircusClient, sessionId: string): Promise<SessionDetails> {
+  const readSentAtMs = Date.now()
+  const session = await client.sessions.getSession({ sessionId })
+  readsLanded.set(sessionId, readSentAtMs)
+  return { ...session, readSentAtMs }
+}
+
 /**
  * One session with where it runs. Its stream refreshes it at turn and
  * approval boundaries (see `useSessionWatch`); a slow poll covers the rest.
  */
-export function useSession(sessionId: string) {
+export function useSession(
+  sessionId: string,
+  {
+    enabled = true,
+    poll = true,
+  }: {
+    enabled?: boolean
+    /** Polled with the lists; false reads it at most once a minute (only to name it, say). */
+    poll?: boolean
+  } = {},
+) {
   const client = useClient()
   return useQuery({
     queryKey: queryKeys.session(sessionId),
-    queryFn: async () => {
-      const readSentAtMs = Date.now()
-      const session = await client.sessions.getSession({ sessionId })
-      readsLanded.set(sessionId, readSentAtMs)
-      return { ...session, readSentAtMs }
-    },
+    queryFn: () => readSession(client, sessionId),
     structuralSharing: (old, next) => shareSessionRead(sessionId, old, next),
-    refetchInterval: SESSIONS_LIVE_INTERVAL_MS,
+    refetchInterval: poll ? SESSIONS_LIVE_INTERVAL_MS : false,
+    staleTime: poll ? 0 : 60_000,
+    enabled,
     // Kept like its transcript (`session-watch-cache`), so a session opened
     // again shows at once; dropped with the user's other data.
     gcTime: Infinity,
@@ -494,6 +533,8 @@ export function forgetDeletedSessions(queryClient: QueryClient, sessionIds: read
   }
   editCachedSessionLists(queryClient, (list) => list.filter((s) => !gone.has(s.sessionId)))
   void queryClient.invalidateQueries({ queryKey: queryKeys.allSessions })
+  // A deleted agent leaves its main session's list.
+  void queryClient.invalidateQueries({ queryKey: queryKeys.allAgentSessions })
   // Their transcripts no longer count toward the storage quota.
   void queryClient.invalidateQueries({ queryKey: queryKeys.storageUsage })
   void queryClient.invalidateQueries({ queryKey: queryKeys.sessionStorage })
@@ -1339,7 +1380,7 @@ export function useSetup() {
   const client = useClient()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (req: { token: string; email: string; password: string }) =>
+    mutationFn: (req: { token: string; email: string; password: string; displayName: string }) =>
       client.auth.setup(req),
     onSuccess: (user) => {
       resetAuth(queryClient, { kind: "signed_in", user })

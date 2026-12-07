@@ -348,6 +348,11 @@ func takeSnapshot(t testing.TB, s store.Ops) snapshot {
 	must(t, err)
 	snap.Sessions, err = s.ListSessions(ctx, store.SessionFilter{Now: t0, Limit: store.MaxPageSize})
 	must(t, err)
+	for i := range snap.Sessions {
+		// Independent stores in the crash scenarios draw independent names.
+		must(t, store.CheckSessionName(snap.Sessions[i].Name))
+		snap.Sessions[i].Name = ""
+	}
 	if l, err := s.GetLease(ctx, "s1"); err == nil {
 		snap.Leases = append(snap.Leases, l)
 		snap.Events = sessionEvents(t, s, "s1")

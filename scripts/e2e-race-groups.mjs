@@ -49,6 +49,7 @@ export const groups = {
     "TestClaudeRemotePromptContext",
     "TestClaudeWorkerKilled",
     "TestClientCancelWatchedCall",
+    "TestFakeWorkerAgentsWithDaemon",
     "TestLedgerChangesets",
     "TestLocalMode",
     "TestProviderChoiceAndModel",
@@ -61,6 +62,7 @@ export const groups = {
   "part-3": [
     "TestCLIExitCodes",
     "TestCancelErrorDoesNotBlockLaterCancel",
+    "TestClaudeAgentTurnNotifiesIdleMain",
     "TestClaudeAskTwoQuestions",
     "TestClaudeBackgroundTask",
     "TestClaudeProviderFullAfterRestart",

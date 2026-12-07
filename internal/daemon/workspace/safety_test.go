@@ -289,16 +289,16 @@ func TestStartErrors(t *testing.T) {
 	if err != nil {
 		t.Skip("git is not installed")
 	}
-	if _, err := startGit(filepath.Join(t.TempDir(), "no-git"), nil, t.TempDir(), false, "version"); !errors.Is(err, errGitUnavailable) {
+	if _, err := startGit(filepath.Join(t.TempDir(), "no-git"), nil, t.TempDir(), nil, "version"); !errors.Is(err, errGitUnavailable) {
 		t.Fatalf("missing executable = %v", err)
 	}
 	notExecutable := filepath.Join(t.TempDir(), "git")
 	write(t, notExecutable, "")
-	if _, err := startGit(notExecutable, nil, t.TempDir(), false, "version"); !errors.Is(err, errGitUnavailable) {
+	if _, err := startGit(notExecutable, nil, t.TempDir(), nil, "version"); !errors.Is(err, errGitUnavailable) {
 		t.Fatalf("non-executable git = %v", err)
 	}
 	// The parent vanished between the lock and the clone.
-	_, err = startGit(git, nil, filepath.Join(t.TempDir(), "gone"), false, "version")
+	_, err = startGit(git, nil, filepath.Join(t.TempDir(), "gone"), nil, "version")
 	if err == nil || errors.Is(err, errGitUnavailable) || fsErrorCode(err) != errIO {
 		t.Fatalf("missing working directory = %v (%v)", err, fsErrorCode(err))
 	}

@@ -91,9 +91,10 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 	}
 	// A fragmented message is copied into fragment-sized chunks so each written
 	// fragment really frees its share; reserve that brief overlap before Marshal.
+	library := written != nil && isLibrary(payload(m).Name())
 	charged := size
 	switch {
-	case written != nil:
+	case library:
 		charged = 0 // The Library reserve is charged when the frame is queued.
 	case fragmented:
 		charged = 2 * size
@@ -122,7 +123,7 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 	if _, err := scan(l.outgoing, data, l.opts.MaxMessageBytes, l.opts.MaxFragmentBytes); err != nil {
 		return fmt.Errorf("%w: %v", ErrTooLarge, err)
 	}
-	out := &outbound{data: data, size: size, class: class, key: strings.Clone(orderingKey), written: written}
+	out := &outbound{data: data, size: size, class: class, key: strings.Clone(orderingKey), written: written, library: library}
 	if fragmented {
 		out.data = nil
 		for off := 0; off < size; off += l.opts.MaxFragmentBytes {
@@ -149,7 +150,7 @@ func (l *Link) enqueue(m *outbound) error {
 		l.mu.Unlock()
 		return ErrClosing
 	}
-	if m.written != nil {
+	if m.library {
 		if m.size > librarySendBytes-l.librarySendBytes || l.librarySendCount >= LibraryOperations+LibraryTransferOperations+LibraryRefusals {
 			l.mu.Unlock()
 			return ErrBusy
@@ -214,7 +215,7 @@ func (l *Link) blocked(m *outbound) bool {
 		if m.key != "" && p.key == m.key {
 			return true
 		}
-		if (m.class == Barrier || p.class == Barrier) && p.class != Control && m.class != Control && p.written == nil {
+		if (m.class == Barrier || p.class == Barrier) && p.class != Control && m.class != Control && !p.library {
 			return true
 		}
 	}
@@ -242,7 +243,7 @@ func (l *Link) next() *outbound {
 	var library *outbound
 	if l.librarySendCount > 0 {
 		for _, m := range l.queue {
-			if m.written != nil && !l.blocked(m) {
+			if m.library && !l.blocked(m) {
 				library = m
 				break
 			}
@@ -286,7 +287,7 @@ func (l *Link) nextBusiness() *outbound {
 		}
 		if !l.smallUsed {
 			for _, m := range l.queue {
-				if m.class != Control && m.chunks == nil && m.written == nil && !l.blocked(m) {
+				if m.class != Control && m.chunks == nil && !m.library && !l.blocked(m) {
 					l.smallUsed = true
 					return m
 				}
@@ -317,7 +318,7 @@ func (l *Link) write() {
 				l.stats.QueuedMessages--
 				l.releaseSend(m.charged)
 				m.charged = 0
-				if m.written != nil {
+				if m.library {
 					l.librarySendBytes -= m.size
 					l.librarySendCount--
 				}
@@ -400,12 +401,14 @@ func (l *Link) write() {
 		l.releaseSend(released)
 		if done {
 			m.data = nil
-			if m.written != nil {
+			if m.library {
 				l.librarySendBytes -= m.size
 				l.librarySendCount--
 				if l.librarySendCount == 0 {
 					l.libraryBusinessFrames = 0
 				}
+			}
+			if m.written != nil {
 				close(m.written)
 			}
 			if !m.heartbeat {
@@ -423,4 +426,17 @@ func (l *Link) write() {
 		l.mu.Unlock()
 		signal(l.changed)
 	}
+}
+
+// SendAgentReply returns a receipt for the socket write. An agent operation
+// keeps its slot until the reply leaves the writer or the link closes.
+func (l *Link) SendAgentReply(ctx context.Context, m *circusv1.WorkerDownlink) (<-chan struct{}, error) {
+	if m.GetAgentReply() == nil {
+		return nil, fmt.Errorf("wire: expected an agent reply")
+	}
+	written := make(chan struct{})
+	if err := l.send(ctx, m, Data, "", written); err != nil {
+		return nil, err
+	}
+	return written, nil
 }

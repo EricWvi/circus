@@ -580,7 +580,7 @@ func (h *harness) createWebUser() {
 	}
 	client := &http.Client{}
 	defer client.CloseIdleConnections()
-	res, err := circusv1connect.NewAuthServiceClient(client, h.base).Setup(testwait.Ctx(h.t), connect.NewRequest(&circusv1.SetupRequest{
+	res, err := circusv1connect.NewAuthServiceClient(client, h.base).Setup(testwait.Ctx(h.t), connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin",
 		Token: token, Email: enrollmentEmail, Password: enrollmentPassword,
 	}))
 	must(h.t, err)

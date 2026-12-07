@@ -82,6 +82,11 @@ working directory. Downloads land in `.circus/library/` as read-only
 copies and matching cached files are reused. Uploads are checked against
 the approved scan on the same device before their content is committed.
 
+The daemon prepares agent worktrees under `.circus/worktrees/` in Git
+repositories and runs the project's optional setup script there. Agents
+started outside Git share their main session's working directory. See
+[workspace preparation](wire.md#workspace-preparation).
+
 ## Worker service
 
 The worker runs the agent of each session (today Claude Code) on a machine

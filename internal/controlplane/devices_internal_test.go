@@ -77,7 +77,7 @@ func TestOnlineDevicesFollowDaemonLink(t *testing.T) {
 	client := &http.Client{Jar: jar, Timeout: 10 * time.Second, Transport: http.DefaultTransport.(*http.Transport).Clone()}
 	t.Cleanup(client.CloseIdleConnections)
 	authClient := circusv1connect.NewAuthServiceClient(client, base)
-	setup, err := authClient.Setup(ctx, connect.NewRequest(&circusv1.SetupRequest{Token: m[1], Email: "admin@example.com", Password: "password-123"}))
+	setup, err := authClient.Setup(ctx, connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: m[1], Email: "admin@example.com", Password: "password-123"}))
 	if err != nil {
 		t.Fatal(err)
 	}

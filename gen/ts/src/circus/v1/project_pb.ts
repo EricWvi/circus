@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/project.proto.
  */
 export const file_circus_v1_project: GenFile = /*@__PURE__*/
-  fileDesc("ChdjaXJjdXMvdjEvcHJvamVjdC5wcm90bxIJY2lyY3VzLnYxIv4CCgdQcm9qZWN0EhIKCnByb2plY3RfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIuCglsb2NhdGlvbnMYAyADKAsyGy5jaXJjdXMudjEuUHJvamVjdC5Mb2NhdGlvbhIaChJsYXN0X3VzZWRfbG9jYXRpb24YBCABKA0SGgoSY3JlYXRlZF9hdF91bml4X21zGAUgASgDEhoKEnVwZGF0ZWRfYXRfdW5peF9tcxgGIAEoAxIQCghyZXBvX3VybBgHIAEoCRIWCg5sZWRnZXJfZW5hYmxlZBgJIAEoCBqHAQoITG9jYXRpb24SDgoGZGV2aWNlGAEgASgJEgwKBHBhdGgYAiABKAkSFgoOZWZmZWN0aXZlX3BhdGgYAyABKAkSFgoOZGV2aWNlX3Jldm9rZWQYBCABKAgSLQoJd29ya3NwYWNlGAUgASgLMhouY2lyY3VzLnYxLldvcmtzcGFjZVN0YXR1c0oECAgQCVITZGVmYXVsdF9wcm92aWRlcl9pZCKBAQoUQ3JlYXRlUHJvamVjdFJlcXVlc3QSDAoEbmFtZRgBIAEoCRIuCglsb2NhdGlvbnMYAiADKAsyGy5jaXJjdXMudjEuUHJvamVjdC5Mb2NhdGlvbhIQCghyZXBvX3VybBgDIAEoCUoECAQQBVITZGVmYXVsdF9wcm92aWRlcl9pZCI8ChVDcmVhdGVQcm9qZWN0UmVzcG9uc2USIwoHcHJvamVjdBgBIAEoCzISLmNpcmN1cy52MS5Qcm9qZWN0IhUKE0xpc3RQcm9qZWN0c1JlcXVlc3QiPAoUTGlzdFByb2plY3RzUmVzcG9uc2USJAoIcHJvamVjdHMYASADKAsyEi5jaXJjdXMudjEuUHJvamVjdCInChFHZXRQcm9qZWN0UmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJIjkKEkdldFByb2plY3RSZXNwb25zZRIjCgdwcm9qZWN0GAEgASgLMhIuY2lyY3VzLnYxLlByb2plY3QiuAMKFFVwZGF0ZVByb2plY3RSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSEQoEbmFtZRgCIAEoCUgAiAEBEj8KCWxvY2F0aW9ucxgDIAEoCzIsLmNpcmN1cy52MS5VcGRhdGVQcm9qZWN0UmVxdWVzdC5Mb2NhdGlvbkxpc3QSHwoSbGFzdF91c2VkX2xvY2F0aW9uGAQgASgNSAGIAQESFQoIcmVwb191cmwYBSABKAlIAogBARIbCg5sZWRnZXJfZW5hYmxlZBgIIAEoCEgDiAEBEigKG2V4cGVjdGVkX3VwZGF0ZWRfYXRfdW5peF9tcxgGIAEoA0gEiAEBGj4KDExvY2F0aW9uTGlzdBIuCglsb2NhdGlvbnMYASADKAsyGy5jaXJjdXMudjEuUHJvamVjdC5Mb2NhdGlvbkIHCgVfbmFtZUIVChNfbGFzdF91c2VkX2xvY2F0aW9uQgsKCV9yZXBvX3VybEIRCg9fbGVkZ2VyX2VuYWJsZWRCHgocX2V4cGVjdGVkX3VwZGF0ZWRfYXRfdW5peF9tc0oECAcQCFITZGVmYXVsdF9wcm92aWRlcl9pZCI8ChVVcGRhdGVQcm9qZWN0UmVzcG9uc2USIwoHcHJvamVjdBgBIAEoCzISLmNpcmN1cy52MS5Qcm9qZWN0IkgKFERlbGV0ZVByb2plY3RSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSHAoUcmVtb3ZlX3dvcmtzcGFjZXNfb24YAiADKAkiUAoVRGVsZXRlUHJvamVjdFJlc3BvbnNlEjcKEndvcmtzcGFjZV9yZW1vdmFscxgBIAMoCzIbLmNpcmN1cy52MS5Xb3Jrc3BhY2VSZW1vdmFsIoUCChBXb3Jrc3BhY2VSZW1vdmFsEg4KBmRldmljZRgBIAEoCRI0CgdvdXRjb21lGAIgASgOMiMuY2lyY3VzLnYxLldvcmtzcGFjZVJlbW92YWwuT3V0Y29tZRIMCgRwYXRoGAMgASgJEigKBWVycm9yGAQgASgOMhkuY2lyY3VzLnYxLldvcmtzcGFjZUVycm9yEhQKDGVycm9yX2RldGFpbBgFIAEoCSJdCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABITCg9PVVRDT01FX1JFTU9WRUQQARIQCgxPVVRDT01FX0tFUFQQAhISCg5PVVRDT01FX0ZBSUxFRBADMqgDCg5Qcm9qZWN0U2VydmljZRJSCg1DcmVhdGVQcm9qZWN0Eh8uY2lyY3VzLnYxLkNyZWF0ZVByb2plY3RSZXF1ZXN0GiAuY2lyY3VzLnYxLkNyZWF0ZVByb2plY3RSZXNwb25zZRJPCgxMaXN0UHJvamVjdHMSHi5jaXJjdXMudjEuTGlzdFByb2plY3RzUmVxdWVzdBofLmNpcmN1cy52MS5MaXN0UHJvamVjdHNSZXNwb25zZRJJCgpHZXRQcm9qZWN0EhwuY2lyY3VzLnYxLkdldFByb2plY3RSZXF1ZXN0Gh0uY2lyY3VzLnYxLkdldFByb2plY3RSZXNwb25zZRJSCg1VcGRhdGVQcm9qZWN0Eh8uY2lyY3VzLnYxLlVwZGF0ZVByb2plY3RSZXF1ZXN0GiAuY2lyY3VzLnYxLlVwZGF0ZVByb2plY3RSZXNwb25zZRJSCg1EZWxldGVQcm9qZWN0Eh8uY2lyY3VzLnYxLkRlbGV0ZVByb2plY3RSZXF1ZXN0GiAuY2lyY3VzLnYxLkRlbGV0ZVByb2plY3RSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw", [file_circus_v1_device, file_circus_v1_workspace]);
+  fileDesc("ChdjaXJjdXMvdjEvcHJvamVjdC5wcm90bxIJY2lyY3VzLnYxIpQDCgdQcm9qZWN0EhIKCnByb2plY3RfaWQYASABKAkSDAoEbmFtZRgCIAEoCRIuCglsb2NhdGlvbnMYAyADKAsyGy5jaXJjdXMudjEuUHJvamVjdC5Mb2NhdGlvbhIaChJsYXN0X3VzZWRfbG9jYXRpb24YBCABKA0SGgoSY3JlYXRlZF9hdF91bml4X21zGAUgASgDEhoKEnVwZGF0ZWRfYXRfdW5peF9tcxgGIAEoAxIQCghyZXBvX3VybBgHIAEoCRIWCg5sZWRnZXJfZW5hYmxlZBgJIAEoCBIUCgxzZXR1cF9zY3JpcHQYCiABKAkahwEKCExvY2F0aW9uEg4KBmRldmljZRgBIAEoCRIMCgRwYXRoGAIgASgJEhYKDmVmZmVjdGl2ZV9wYXRoGAMgASgJEhYKDmRldmljZV9yZXZva2VkGAQgASgIEi0KCXdvcmtzcGFjZRgFIAEoCzIaLmNpcmN1cy52MS5Xb3Jrc3BhY2VTdGF0dXNKBAgIEAlSE2RlZmF1bHRfcHJvdmlkZXJfaWQigQEKFENyZWF0ZVByb2plY3RSZXF1ZXN0EgwKBG5hbWUYASABKAkSLgoJbG9jYXRpb25zGAIgAygLMhsuY2lyY3VzLnYxLlByb2plY3QuTG9jYXRpb24SEAoIcmVwb191cmwYAyABKAlKBAgEEAVSE2RlZmF1bHRfcHJvdmlkZXJfaWQiPAoVQ3JlYXRlUHJvamVjdFJlc3BvbnNlEiMKB3Byb2plY3QYASABKAsyEi5jaXJjdXMudjEuUHJvamVjdCIVChNMaXN0UHJvamVjdHNSZXF1ZXN0IjwKFExpc3RQcm9qZWN0c1Jlc3BvbnNlEiQKCHByb2plY3RzGAEgAygLMhIuY2lyY3VzLnYxLlByb2plY3QiJwoRR2V0UHJvamVjdFJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCSI5ChJHZXRQcm9qZWN0UmVzcG9uc2USIwoHcHJvamVjdBgBIAEoCzISLmNpcmN1cy52MS5Qcm9qZWN0IuQDChRVcGRhdGVQcm9qZWN0UmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEhEKBG5hbWUYAiABKAlIAIgBARI/Cglsb2NhdGlvbnMYAyABKAsyLC5jaXJjdXMudjEuVXBkYXRlUHJvamVjdFJlcXVlc3QuTG9jYXRpb25MaXN0Eh8KEmxhc3RfdXNlZF9sb2NhdGlvbhgEIAEoDUgBiAEBEhUKCHJlcG9fdXJsGAUgASgJSAKIAQESGwoObGVkZ2VyX2VuYWJsZWQYCCABKAhIA4gBARIZCgxzZXR1cF9zY3JpcHQYCSABKAlIBIgBARIoChtleHBlY3RlZF91cGRhdGVkX2F0X3VuaXhfbXMYBiABKANIBYgBARo+CgxMb2NhdGlvbkxpc3QSLgoJbG9jYXRpb25zGAEgAygLMhsuY2lyY3VzLnYxLlByb2plY3QuTG9jYXRpb25CBwoFX25hbWVCFQoTX2xhc3RfdXNlZF9sb2NhdGlvbkILCglfcmVwb191cmxCEQoPX2xlZGdlcl9lbmFibGVkQg8KDV9zZXR1cF9zY3JpcHRCHgocX2V4cGVjdGVkX3VwZGF0ZWRfYXRfdW5peF9tc0oECAcQCFITZGVmYXVsdF9wcm92aWRlcl9pZCI8ChVVcGRhdGVQcm9qZWN0UmVzcG9uc2USIwoHcHJvamVjdBgBIAEoCzISLmNpcmN1cy52MS5Qcm9qZWN0IkgKFERlbGV0ZVByb2plY3RSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSHAoUcmVtb3ZlX3dvcmtzcGFjZXNfb24YAiADKAkiUAoVRGVsZXRlUHJvamVjdFJlc3BvbnNlEjcKEndvcmtzcGFjZV9yZW1vdmFscxgBIAMoCzIbLmNpcmN1cy52MS5Xb3Jrc3BhY2VSZW1vdmFsIoUCChBXb3Jrc3BhY2VSZW1vdmFsEg4KBmRldmljZRgBIAEoCRI0CgdvdXRjb21lGAIgASgOMiMuY2lyY3VzLnYxLldvcmtzcGFjZVJlbW92YWwuT3V0Y29tZRIMCgRwYXRoGAMgASgJEigKBWVycm9yGAQgASgOMhkuY2lyY3VzLnYxLldvcmtzcGFjZUVycm9yEhQKDGVycm9yX2RldGFpbBgFIAEoCSJdCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABITCg9PVVRDT01FX1JFTU9WRUQQARIQCgxPVVRDT01FX0tFUFQQAhISCg5PVVRDT01FX0ZBSUxFRBADMqgDCg5Qcm9qZWN0U2VydmljZRJSCg1DcmVhdGVQcm9qZWN0Eh8uY2lyY3VzLnYxLkNyZWF0ZVByb2plY3RSZXF1ZXN0GiAuY2lyY3VzLnYxLkNyZWF0ZVByb2plY3RSZXNwb25zZRJPCgxMaXN0UHJvamVjdHMSHi5jaXJjdXMudjEuTGlzdFByb2plY3RzUmVxdWVzdBofLmNpcmN1cy52MS5MaXN0UHJvamVjdHNSZXNwb25zZRJJCgpHZXRQcm9qZWN0EhwuY2lyY3VzLnYxLkdldFByb2plY3RSZXF1ZXN0Gh0uY2lyY3VzLnYxLkdldFByb2plY3RSZXNwb25zZRJSCg1VcGRhdGVQcm9qZWN0Eh8uY2lyY3VzLnYxLlVwZGF0ZVByb2plY3RSZXF1ZXN0GiAuY2lyY3VzLnYxLlVwZGF0ZVByb2plY3RSZXNwb25zZRJSCg1EZWxldGVQcm9qZWN0Eh8uY2lyY3VzLnYxLkRlbGV0ZVByb2plY3RSZXF1ZXN0GiAuY2lyY3VzLnYxLkRlbGV0ZVByb2plY3RSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw", [file_circus_v1_device, file_circus_v1_workspace]);
 
 /**
  * @generated from message circus.v1.Project
@@ -54,9 +54,9 @@ export type Project = Message<"circus.v1.Project"> & {
   createdAtUnixMs: bigint;
 
   /**
-   * The version of the name, locations and repository URL: it moves only
-   * when one of them changes (see UpdateProjectRequest), not with
-   * last_used_location.
+   * The version of the name, locations, repository URL and setup script:
+   * it moves only when one of them changes (see UpdateProjectRequest), not
+   * with last_used_location.
    *
    * @generated from field: int64 updated_at_unix_ms = 6;
    */
@@ -86,6 +86,26 @@ export type Project = Message<"circus.v1.Project"> & {
    * @generated from field: bool ledger_enabled = 9;
    */
   ledgerEnabled: boolean;
+
+  /**
+   * Agent setup script (D131), empty for none; at most 16 KiB of valid
+   * UTF-8 without NUL. When a main session creates an agent in a git
+   * repository, the agent's device runs it in the agent's new worktree
+   * right after creating it (PrepareWorkspaceRequest.Worktree), for
+   * example to install dependencies. It runs under bash, with the
+   * environment the device's Bash tool has, plus CIRCUS_AGENT_NAME (the
+   * agent's name), CIRCUS_WORKTREE (the worktree's absolute path, also the
+   * working directory) and CIRCUS_PROJECT_DIR (the absolute top level of
+   * the repository the worktree was made from). A nonzero exit fails the
+   * agent's creation. Processes it leaves in its process group are killed
+   * when it exits; a service meant to outlive it must detach itself
+   * (setsid). Not run for an agent outside a git repository. The
+   * agents already created keep what their script did; a change applies
+   * to agents created afterwards.
+   *
+   * @generated from field: string setup_script = 10;
+   */
+  setupScript: string;
 };
 
 /**
@@ -312,7 +332,16 @@ export type UpdateProjectRequest = Message<"circus.v1.UpdateProjectRequest"> & {
   ledgerEnabled?: boolean | undefined;
 
   /**
-   * When set, and name, locations or repo_url is set,
+   * Replaces Project.setup_script when set; "" clears it. Guarded by
+   * expected_updated_at_unix_ms and moves updated_at_unix_ms as name,
+   * locations and repo_url do.
+   *
+   * @generated from field: optional string setup_script = 9;
+   */
+  setupScript?: string | undefined;
+
+  /**
+   * When set, and name, locations, repo_url or setup_script is set,
    * the update applies only if the project's updated_at_unix_ms still
    * equals this value (the version the caller read, such as an edit form
    * opened in another tab);
@@ -321,8 +350,8 @@ export type UpdateProjectRequest = Message<"circus.v1.UpdateProjectRequest"> & {
    * does) is never refused this way.
    *
    * updated_at_unix_ms moves forward, also within the same millisecond,
-   * only when the name, the locations or the repository URL actually
-   * change. A field set to its current value is no
+   * only when the name, the locations, the repository URL or the setup
+   * script actually change. A field set to its current value is no
    * change, and last_used_location alone never moves it, so an open
    * settings form stays current while sessions start.
    *

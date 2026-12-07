@@ -376,3 +376,101 @@ func TestNegotiatedInFlightByteLimit(t *testing.T) {
 	}
 	t.Fatal("second message never started")
 }
+
+func TestFragmentedAgentListReply(t *testing.T) {
+	track(t)
+	a, b := wiretest.Pipe(wiretest.Options{})
+	o := wire.Options{DisableHeartbeat: true, MaxFragmentBytes: 64 << 10}
+	o.Budget = minBudget(t, o)
+	sender := newLink(t, a, wire.WorkerUplink, wire.WorkerDownlink, o)
+	receiver := newLink(t, b, wire.WorkerDownlink, wire.WorkerUplink, o)
+	list := &circusv1.AgentReply_Agents{}
+	for i := range 1000 {
+		list.Agents = append(list.Agents, &circusv1.AgentReply_Agents_Entry{
+			Name: fmt.Sprintf("agent-%d", i), Agent: &circusv1.AgentInfo{Path: "/" + strings.Repeat("p", 512)},
+		})
+	}
+	m := &circusv1.WorkerDownlink{RequestId: 1, Payload: &circusv1.WorkerDownlink_AgentReply{
+		AgentReply: &circusv1.AgentReply{Result: &circusv1.AgentReply_Agents_{Agents: list}},
+	}}
+	ctx := wait.Ctx(t)
+	written, err := sender.SendAgentReply(ctx, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := receive(t, receiver); !proto.Equal(got, m) {
+		t.Fatalf("fragmented reply changed in transit")
+	}
+	wait.Recv(t, written)
+	if stats := o.Budget.Stats().Send; stats.Used != 0 || stats.Peak != 2*proto.Size(m) {
+		t.Fatalf("unexpected shared send accounting: %+v", stats)
+	}
+	if sender.Stats().FramesWritten < 2 {
+		t.Fatal("reply was not fragmented")
+	}
+}
+
+func TestAgentUsageReplyLimitsPerProvider(t *testing.T) {
+	track(t)
+	a, b := wiretest.Pipe(wiretest.Options{})
+	o := wire.Options{DisableHeartbeat: true}
+	sender := newLink(t, a, wire.WorkerUplink, wire.WorkerDownlink, o)
+	receiver := newLink(t, b, wire.WorkerDownlink, wire.WorkerUplink, o)
+	providers := &circusv1.AgentReply_Providers{}
+	for i := range 5 {
+		entry := &circusv1.AgentReply_Providers_Entry{
+			ProviderId: fmt.Sprintf("provider-%d", i),
+			Models:     []string{"opus", "sonnet", "haiku", "fable"},
+			Usage:      &circusv1.ProviderUsage{},
+		}
+		for j := range 4 {
+			entry.Usage.Windows = append(entry.Usage.Windows, &circusv1.ProviderUsage_Window{Utilization: float64(j + 1)})
+		}
+		providers.Providers = append(providers.Providers, entry)
+	}
+	m := &circusv1.WorkerDownlink{RequestId: 1, Payload: &circusv1.WorkerDownlink_AgentReply{
+		AgentReply: &circusv1.AgentReply{Result: &circusv1.AgentReply_Providers_{Providers: providers}},
+	}}
+	send(t, sender, m)
+	if got := receive(t, receiver); !proto.Equal(got, m) {
+		t.Fatal("usage reply changed in transit")
+	}
+	for _, field := range []string{"models", "windows"} {
+		bad := proto.CloneOf(m)
+		provider := bad.GetAgentReply().GetProviders().GetProviders()[0]
+		if field == "models" {
+			for len(provider.Models) < 17 {
+				provider.Models = append(provider.Models, "extra")
+			}
+		} else {
+			for len(provider.Usage.Windows) < 17 {
+				provider.Usage.Windows = append(provider.Usage.Windows, &circusv1.ProviderUsage_Window{})
+			}
+		}
+		if err := sender.Send(wait.Ctx(t), bad); !errors.Is(err, wire.ErrTooLarge) {
+			t.Fatalf("17 %s in one provider: %v", field, err)
+		}
+	}
+}
+
+func TestFragmentedAgentPrompt(t *testing.T) {
+	track(t)
+	a, b := wiretest.Pipe(wiretest.Options{})
+	o := wire.Options{DisableHeartbeat: true, MaxFragmentBytes: 64 << 10}
+	sender := newLink(t, a, wire.WorkerDownlink, wire.WorkerUplink, o)
+	receiver := newLink(t, b, wire.WorkerUplink, wire.WorkerDownlink, o)
+	m := &circusv1.WorkerUplink{RequestId: 1, Payload: &circusv1.WorkerUplink_Agent{
+		Agent: &circusv1.AgentRequest{SessionId: "session", Epoch: 1, Op: &circusv1.AgentRequest_Create_{
+			Create: &circusv1.AgentRequest_Create{Name: "new-agent", Prompt: strings.Repeat("p", 250<<10)},
+		}},
+	}}
+	send(t, sender, m)
+	if got := receive(t, receiver); !proto.Equal(got, m) {
+		t.Fatal("prompt changed in transit")
+	}
+	tooLarge := proto.CloneOf(m)
+	tooLarge.GetAgent().GetCreate().Prompt = strings.Repeat("p", (256<<10)+1)
+	if err := sender.Send(wait.Ctx(t), tooLarge); !errors.Is(err, wire.ErrTooLarge) {
+		t.Fatalf("oversized prompt: %v", err)
+	}
+}

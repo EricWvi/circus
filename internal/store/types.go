@@ -107,6 +107,7 @@ func (k PrincipalKind) Valid() bool { return k == KindDevice || k == KindWorker 
 // User owns every other resource; a user's calls may name only that user's
 // devices.
 type User struct {
+	DisplayName   string
 	Email         string
 	Role          UserRole
 	PasswordHash  string
@@ -957,6 +958,9 @@ const (
 
 // Session is one remote Claude Code session.
 type Session struct {
+	Name                        string
+	ParentSessionID             string
+	AgentInfo                   AgentInfo
 	InitialModel, InitialEffort string // Immutable creation arguments for idempotent retries.
 	Workspace                   bool   // the session uses a project default directory
 	WorkspaceBlocked            bool   // computed from workspace, ledger snapshot, and transcript storage
@@ -988,6 +992,7 @@ type Session struct {
 	ClaudeSessionID string
 	State           SessionState
 	DefaultDeviceID string // a device of UserID
+	StartDirectory  string // default device's starting directory
 	// Model is the model the session's CLI starts with (ValidModel); it
 	// runs only on a worker whose provider offers it.
 	Model string
@@ -1090,10 +1095,14 @@ type SessionCursor struct {
 // SessionFilter selects sessions for ListSessions. Limit is required
 // (1..MaxPageSize); other empty fields do not filter.
 type SessionFilter struct {
-	Oldest    bool // order by activity and then session ID, both ascending
-	Runnable  bool // skip sessions blocked on workspace or ledger snapshot preparation
-	UserID    string
-	ProjectID string
+	MainOnly        bool
+	ParentSessionID string
+	PreparingOnly   bool
+	NewestCreated   bool
+	Oldest          bool // order by activity and then session ID, both ascending
+	Runnable        bool // skip sessions blocked on workspace or ledger snapshot preparation
+	UserID          string
+	ProjectID       string
 	// Archived selects one archive state. Nil includes both for internal callers.
 	Archived *bool
 	// IncludeDeleting is for the internal project deletion path.
@@ -1119,14 +1128,15 @@ type SessionSettled struct {
 // Lease is a session's lease row. WorkerID, BootID, ConnID, AcquiredAt and
 // ExpiresAt are empty when nobody holds it; Epoch stays.
 type Lease struct {
-	KeepaliveOnly bool
-	SessionID     string
-	Epoch         int64
-	WorkerID      string
-	BootID        string
-	ConnID        string // the connection the lease is bound to
-	AcquiredAt    int64
-	ExpiresAt     int64
+	UserDisplayName string
+	KeepaliveOnly   bool
+	SessionID       string
+	Epoch           int64
+	WorkerID        string
+	BootID          string
+	ConnID          string // the connection the lease is bound to
+	AcquiredAt      int64
+	ExpiresAt       int64
 	// ProviderID is the provider the lease was acquired under (the
 	// worker's provider for the session's agent then), empty when the
 	// lease has no holder.
@@ -1238,7 +1248,8 @@ type LeaseLoss struct {
 	// Session is the session after the lease-loss rule.
 	Session Session
 	// Interrupted reports that a running turn ended as interrupted.
-	Interrupted bool
+	Interrupted       bool
+	AgentNoteInserted bool
 	// Repeated reports a resent ReleaseLease of a lease already gone: nothing
 	// was applied.
 	Repeated bool
@@ -1547,6 +1558,9 @@ type TurnReported struct {
 	// LedgerDue reports that the first ENDED made the session's ready
 	// ledger snapshot due for a collection (SessionLedger.DueAt).
 	LedgerDue bool
+	// PendingInputs asks the holder to take another batch after ENDED.
+	PendingInputs     bool
+	AgentNoteInserted bool
 }
 
 // TurnFilter selects turns for ListTurns. Limit is required
@@ -1808,15 +1822,18 @@ type EventPage struct {
 	Events    []SessionEvent
 	OldestSeq int64
 	Missed    bool
+	ByteLimit bool // the next event did not fit a strict byte budget
 }
 
 // EventFilter selects events for ReadEvents. Limit is required
 // (1..MaxPageSize); MaxBytes is required (1..MaxTranscriptPageBytes).
 type EventFilter struct {
-	SessionID string
-	AfterSeq  int64
-	Limit     int
-	MaxBytes  int64
+	ThroughSeq  int64 // optional inclusive upper bound
+	SessionID   string
+	AfterSeq    int64
+	Limit       int
+	MaxBytes    int64
+	StrictBytes bool // allow even the first event to be deferred to another page
 }
 
 // ApprovalState is an approval's resolution.

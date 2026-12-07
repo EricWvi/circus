@@ -228,8 +228,8 @@ Each envelope has a single `oneof payload`.
 | --- | --- |
 | `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16 |
 | `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16 |
-| `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21 |
-| `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13 (11 and `job_event` reserved) |
+| `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, library 22, agent 23 |
+| `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, library_reply 14, agent_reply 15 (11 and `job_event` reserved) |
 
 Both worker envelopes also have `uint64 request_id = 20` beside the oneof
 (section 7). It is 0 (absent) on hello, welcome, reject, heartbeat and
@@ -262,10 +262,11 @@ scheduling metadata; nothing about them is on the wire.
 | device_query, device_query_result | Data | `device_query/<request_id>` for valid IDs |
 | job_event (daemon uplink) | Data | one key for the whole boot |
 | session (worker uplink) | Data | `session/<session_id>` |
+| agent (worker uplink) | Data | `agent/<session_id>` |
 | library (worker uplink) | Data | `library/<session_id>` |
 | library_transfer, cancel_library_transfer, library_transfer_request, library_transfer_result | Data | `library/<transfer_id>` |
 | library_transfer_reply | Data | `library/<transfer_id>` resolved from its request |
-| list_devices, report_agents, session_reply, library_reply, worker_event, update_machine, update_failed, provider_report | Data | none |
+| list_devices, report_agents, session_reply, library_reply, agent_reply, worker_event, update_machine, update_failed, provider_report | Data | none |
 | result, call_status, job_snapshot (and hello, welcome, reject) | Data | none |
 
 Independently of the class, a message is **small** if its serialized
@@ -412,7 +413,7 @@ closing; other senders MUST NOT send what the scan would reject.
 
 | Payload | Max envelope bytes |
 | --- | --- |
-| dispatch_call, submit_call, result, call_status, call_ack, call_update, session, session_reply | M |
+| dispatch_call, submit_call, result, call_status, call_ack, call_update, session, session_reply, agent, agent_reply | M |
 | library, library_reply, library_transfer, cancel_library_transfer, library_transfer_request, library_transfer_reply, library_transfer_result | min(F, 256 KiB), always unfragmented |
 | job_snapshot | 8 MiB (`MaxSnapshotBytes`) |
 | device_query_result | 4 MiB (`MaxDirectoryResultBytes`) |
@@ -449,6 +450,8 @@ Further size rules:
 | `JobSnapshot.jobs` elements | 4096 (`MaxSnapshotJobs`) |
 | `ListDirectoryResult.entries` elements | 1000 (`MaxDirectoryEntries`) |
 | `LibraryTransferRequest.DeclareFiles.files` | 1000 |
+| `AgentReply.Agents.agents` | 1000 |
+| `AgentReply.Providers.providers`, `AgentReply.Providers.Entry.models` | 64 and 16 respectively |
 | `LibraryReply.Items.items`, `LibraryReply.Entries.entries`, `ListFolderEntriesResponse.entries` | 100, 200 and 200 respectively |
 | `ToolOutput.content` elements | 128 |
 | `ProjectContextResult.files` | 8185 (8192 nodes minus the seven nodes in a replay acknowledgment with environment and output) |
@@ -478,14 +481,19 @@ Further size rules:
 | `PrepareLedgerRequest.files`, `CollectLedgerRequest.known`, `CollectLedgerResult.changes`, `CollectLedgerResult.reverted`, `RebaseLedgerRequest.edits`, `RebaseLedgerRequest.known` | 4096 each (`MaxLedgerSnapshotFiles`) |
 | `CollectLedgerResult.problems` | 1024 |
 
+The default-device entry in `SessionConfig.cwds` is the frozen session start
+directory. Later worker working-directory records do not change that entry
+or the directory sent to the device when preparing an agent worktree.
+
 User-side RPC response caps are registered in the same table:
 `ListSessionsResponse.sessions` ≤ 1000, `ListApprovalsResponse.approvals` ≤ 32.
 These RPCs do not run through the link decoder. The structural limits above
 still apply to any combination of fields in one link envelope, even when
 individual repeated fields remain below their caps.
 
-The repeated-field caps (`repeatedLimits`) count all elements of that field
-in the envelope, not per parent. A field reused as a message type keeps its
+The repeated-field caps (`repeatedLimits`) generally count all elements of
+that field in the envelope. Agent usage replies count models and usage
+windows separately for each provider entry. A field reused as a message type keeps its
 cap wherever it appears: `PatchSessionState.persisted` uses the
 `ReportTurn.Persisted.*` caps. Also rejected: groups (wire types 3/4)
 anywhere, packed encoding of the new repeated enums, field number 0,
@@ -720,12 +728,21 @@ A project location without a path uses the device's default directory
 calls manage it: `PrepareWorkspaceRequest` (`DeviceCall.prepare_workspace`)
 creates it, clones the project's repository into it, or accepts what is
 there; `RemoveWorkspaceRequest` (`DeviceCall.remove_workspace`) deletes it.
-Only the control plane sends them, with a `session_id` of the form
+Only the control plane sends the default-workspace calls, with a `session_id` of the form
 `workspace-<workspace_id>` that no session has, and only to daemons that
 advertised `device_call.prepare_workspace` or `device_call.remove_workspace`
 in their current Hello. Results carry `DeviceResult.prepare_workspace` or
 `DeviceResult.remove_workspace`; `output` holds one human-readable line and
 `is_error` matches `OUTCOME_FAILED`. Daemon failures remain `DaemonFault`s.
+
+For an agent, the control plane sends `PrepareWorkspaceRequest.worktree`
+under `worktree-<agent session id>` to the main session's connected
+default device. The daemon uses the main session's starting directory.
+In a repository it creates `agent/<name>` at
+`<git top>/.circus/worktrees/<name>` and runs the project's setup script
+there. Outside a repository it returns the shared directory. A background
+result supplies the job ID for a follow-up call's `resume_job_id`.
+A failed setup removes the worktree and branch before the daemon answers.
 
 #### Daemon
 
@@ -774,6 +791,50 @@ so a repository of the same remote at the target is always a finished
 clone. If the rename finds the target no longer empty the answer is
 `NOT_EMPTY`; a non-directory there is `PATH_CONFLICT`. Repeating a
 successful preparation reports `READY` without changing anything.
+
+**Agent worktrees.** The control plane sends `PrepareWorkspaceRequest.worktree`
+with `session_id` `worktree-<agent_session_id>` and empty `path` and
+`repo_url`. `dir` is an existing absolute start directory. If Git is
+unavailable or `dir` lies outside a Git work tree, the daemon returns
+`READY`/`NOT_REPOSITORY` with the resolved `dir`. Otherwise the daemon
+uses Git's top level, prepares the Library's ignored `.circus/` directory,
+and locks and creates `.circus/worktrees/<name>` on branch `agent/<name>`
+from the specified commit-ish (default `HEAD`). Git applies its usual
+upstream tracking rules. A base that cannot resolve to a commit returns
+`BASE_NOT_FOUND`. Git failures return `IO` with a sanitized stderr tail.
+
+The optional setup script runs in the new worktree under Bash with the
+Bash tool's exported environment plus `CIRCUS_AGENT_NAME`, `CIRCUS_WORKTREE`
+and `CIRCUS_PROJECT_DIR`. A nonzero exit or signal returns `SETUP_FAILED`.
+The daemon kills processes left in the script's group when the script
+exits. A service that must outlive setup must detach itself with `setsid`.
+At one hour the daemon stops the script's process group and returns `TIMEOUT`.
+These results and `READY` carry up to 8 KiB of combined setup output.
+Once `git worktree add` starts, failure or cancellation triggers cleanup
+of its registration, directory and branch before the result is returned.
+The daemon deletes the branch if its tip still matches the resolved base.
+Cleanup failures appear in `error_detail`.
+
+Success returns `READY`/`WORKTREE_CREATED` with the target path, branch and
+full starting commit hash. The preparation lock and record live in the
+repository's common Git directory under `circus/worktrees/`. Under the lock,
+the daemon atomically records the base commit before `git worktree add`
+and marks the record complete after setup succeeds.
+
+A completed record and its registered checkout return `READY` with the
+recorded base, regardless of the worktree's HEAD or lock state. The daemon
+prepares `.circus/` again, including restoring its `.gitignore`, and skips
+setup. A registration whose checkout is gone returns `WORKTREE_EXISTS`
+and leaves the repository untouched. An in-progress record permits cleanup
+before trying again. An existing branch, registration or target without an
+applicable record returns `WORKTREE_EXISTS`. A symlink at the target or in
+its parent path returns `PATH_CONFLICT` without cleanup. Git 2.25 and later
+are supported.
+
+The call can continue as a job at its deadline, and `resume_job_id` works
+as for a clone, matched by session, start directory and agent name. The
+two-hour background lifetime covers Git and setup. Either time limit
+returns `TIMEOUT` and ends a background job as `KILLED`.
 
 **Same remote.** Both the origin and `repo_url` pass
 `git -C <target> ls-remote --get-url`, which applies `url.*.insteadOf`
@@ -2591,13 +2652,37 @@ and call traffic. On the downlink, the scheduler interleaves one Library
 frame after eight ordinary business frames while both classes have
 eligible work.
 
+#### Agents on the worker link
+
+`AgentRequest` uses a separate operation key and four in-flight slots
+per connection. It uses the main session's lease fence and looks up names
+only within that session's agents. Create prepares the directory before
+scheduling the first input. It answers with `preparing` after ten minutes
+if preparation continues. Unwatch or the end of the lease stops waiting
+for the answer, and admitted preparation resumes when the device is online.
+Unwatch releases both operation slots as soon as the control plane reads it.
+A failure that can no longer answer Create reaches the main session as an
+`agent_stopped` note. Requests and replies can span multiple frames up to
+the negotiated message limit and use the shared send budget. The prompt and
+message text each have a separate 256 KiB field limit.
+
+Agent turns publish the same note when they end, except for turns stopped
+by Shutdown or by Send with interrupt. An idle main session starts a turn
+for the note. During a turn it receives the note as a normal input. The
+archive state at scheduling and input delivery controls whether the notes
+are held. An archived main session takes them with the next input that
+starts a turn. Unarchiving also makes held notes eligible to start a turn.
+A main session keeps up to 256 pending agent notes and folds older entries
+into a summary. Each lease identifies the session and the user for the prompt,
+and an agent's lease also identifies its main session and workspace.
+
 #### User-side API
 
 The user-side Connect API authenticates a browser session cookie, with the
 same Origin rule as ProjectService. A Bearer credential for the CLI comes
 later. AuthService.UpdateSettings requires a browser session and updates the
-supplied fields on that user. It accepts optional `developer_mode` and
-`auto_archive_days` and returns the updated User. An empty request or a day
+supplied fields on that user. It accepts optional `developer_mode`,
+`auto_archive_days` and `display_name` and returns the updated User. An empty request or a day
 value outside 0, 7, 14, 30 and 90 returns INVALID_ARGUMENT. Zero disables
 auto-archive. New and existing users default to 14 days.
 

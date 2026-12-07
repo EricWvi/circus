@@ -151,6 +151,12 @@ func (s *session) run() error {
 	if s.w.opts.Acquired != nil {
 		s.w.opts.Acquired(s.id, lease.GetEpoch())
 	}
+	if s.w.opts.AgentOps != nil {
+		s.w.opts.AgentOps(s.id, lease, s.agentRequest, func(ctx context.Context) error {
+			_, err := s.requestWith(ctx, wc.Release(s.id, lease.GetEpoch(), pb.ReleaseLease_REASON_IDLE))
+			return err
+		})
+	}
 	s.keepaliveHold = lease.GetState().GetKeepaliveHold()
 	runCLI := true
 	err = releaseForState(lease.GetState())

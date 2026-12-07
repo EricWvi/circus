@@ -22,6 +22,7 @@ function toUser(user: ProtoUser | undefined, rpc: string): User {
     role: toRole(user.role),
     developerMode: user.developerMode,
     autoArchiveDays: user.autoArchiveDays,
+    displayName: user.displayName,
   }
 }
 

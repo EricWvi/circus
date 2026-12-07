@@ -117,6 +117,7 @@ type Config struct {
 	// Zero uses the store defaults. The session override is a test hook.
 	MaxSessionTranscriptBytes, UserStorageQuotaBytes int64
 	keepaliveTiming                                  sessions.KeepaliveTiming
+	agentClock                                       clock.Clock
 	// LatestRelease reads the latest circus release's version
 	// (selfupdate.Release.Latest), at start and every 6 hours, for Web
 	// machine updates. Nil never knows one: no update is offered.
@@ -230,6 +231,7 @@ type Server struct {
 	secrets        *providers.Box
 	dialer         *machinedial.Manager
 	library        *webapi.Library
+	agentLinks     *webapi.AgentService
 	libraryClose   func() error
 	libraryCleanup chan struct{}
 	cold           *coldstorage.Manager
@@ -399,7 +401,7 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 	// finish; the session service closes with the call plane.
 	s.hooks = append(s.hooks, shutdownHook{"session watchers", func(context.Context) error { s.bus.Close(); return nil }})
 	web, err := webapi.New(webapi.Config{Store: st, Interceptor: s.webAuth.Interceptor(), Online: s.onlineDevices, Now: now, Logger: s.logger,
-		Bus: s.bus, KeepaliveTiming: cfg.keepaliveTiming, WakeKeepalive: s.sessions.WakeKeepalive, StopJobs: s.router.StopSessionJobs, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
+		Bus: s.bus, KeepaliveTiming: cfg.keepaliveTiming, WakeKeepalive: s.sessions.WakeKeepalive, AgentSessionDeleting: s.agentLinks.SessionDeleting, StopJobs: s.router.StopSessionJobs, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
 		PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Workspaces: s.workspaces, Ledger: ledgerManager,
 		Workers: s.authn, Snapshots: s.snapshots, LedgerWrites: s.ledgerSlots, Updates: s.updates, Dialer: s.dialer, RejoinOnline: s.identityOnline})
 	if err != nil {
@@ -542,7 +544,11 @@ func (s *Server) Start() error {
 	s.timersDone = make(chan struct{})
 	coldCtx, stopCold := context.WithCancel(bgCtx)
 	s.stopCold = stopCold
-	s.bg.Add(8)
+	s.bg.Add(9)
+	go func() {
+		defer s.bg.Done()
+		s.agentLinks.Run(bgCtx)
+	}()
 	go func() {
 		defer s.bg.Done()
 		s.cold.RunRestores(coldCtx)

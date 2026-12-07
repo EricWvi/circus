@@ -1,0 +1,366 @@
+package storetest
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/EricWvi/circus/internal/store"
+)
+
+func testSessionAgentNames(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	f := seed(t, s)
+	ctx := t.Context()
+	main, err := s.CreateSession(ctx, newSession("main", f), nil, store.DefaultMaxSessionsPerUser)
+	must(t, err)
+	must(t, store.CheckSessionName(main.Session.Name))
+	child := func(id, name string) store.Session {
+		s := newSession(id, f)
+		s.ParentSessionID, s.Name, s.ClientRequestID = main.Session.ID, name, ""
+		s.AgentInfo = store.AgentInfo{ProviderID: "provider", Preparing: true}
+		return s
+	}
+	create := func(ses store.Session) (store.SessionCreated, error) {
+		return s.CreateSession(ctx, ses, nil, store.DefaultMaxSessionsPerUser)
+	}
+	if _, err := create(child("conflict", main.Session.Name)); !errors.Is(err, store.ErrSessionNameTaken) {
+		t.Fatalf("create with main's name: %v", err)
+	}
+
+	const workers = 3
+	var wg sync.WaitGroup
+	type draw struct {
+		result store.SessionCreated
+		err    error
+	}
+	names := make(chan draw, workers)
+	for i := range workers {
+		wg.Go(func() {
+			result, err := create(newSession(fmt.Sprintf("main-race-%d", i), f))
+			names <- draw{result, err}
+		})
+	}
+	wg.Wait()
+	close(names)
+	seen := map[string]bool{main.Session.Name: true}
+	for d := range names {
+		must(t, d.err)
+		must(t, store.CheckSessionName(d.result.Session.Name))
+		if seen[d.result.Session.Name] {
+			t.Fatalf("duplicate generated name %q", d.result.Session.Name)
+		}
+		seen[d.result.Session.Name] = true
+	}
+
+	results := make(chan error, workers)
+	for i := range workers {
+		wg.Go(func() {
+			_, err := create(child(fmt.Sprintf("race-%d", i), "quick-fox-42"))
+			results <- err
+		})
+	}
+	wg.Wait()
+	close(results)
+	success := 0
+	for err := range results {
+		switch {
+		case err == nil:
+			success++
+		case !errors.Is(err, store.ErrSessionNameTaken):
+			t.Fatal(err)
+		}
+	}
+	if success != 1 {
+		t.Fatalf("created %d agents with the same name", success)
+	}
+	first, err := s.GetAgentSession(ctx, main.Session.ID, "quick-fox-42", t0)
+	must(t, err)
+	must(t, s.FailAgentPreparation(ctx, first, "", t0))
+	created, err := create(child("replacement", "quick-fox-42"))
+	must(t, err)
+	must(t, s.FinishAgentPreparation(ctx, created.Session, store.AgentInfo{Path: "/work", SharedDirectory: true}, "", false, false, t0))
+	must(t, s.MarkSessionDeleting(ctx, created.Session.ID, t0))
+	must(t, s.DeleteSession(ctx, created.Session.ID, t0))
+	if _, err := create(child("after-delete", "quick-fox-42")); !errors.Is(err, store.ErrSessionNameTaken) {
+		t.Fatalf("name reused after deletion: %v", err)
+	}
+
+	cascade, err := create(child("cascade", "blue-otter"))
+	must(t, err)
+	must(t, s.MarkSessionDeleting(ctx, main.Session.ID, t0))
+	must(t, s.DeleteSession(ctx, main.Session.ID, t0))
+	if _, err := s.GetSessionIncludingDeleting(ctx, cascade.Session.ID, t0); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("child remained after cascade: %v", err)
+	}
+}
+
+func testAgentNoteDeliveryBatch(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	f := seed(t, s)
+	ctx := t.Context()
+	createSession(t, s, f, "main")
+	for i := range store.MaxOpenInputs + 1 {
+		in := newInput("main", i)
+		in.Kind, in.Note, in.Priority = store.InputNote, "agent_stopped", store.InputNormal
+		submit(t, s, in)
+	}
+	fence := acquire(t, s, "main", f.worker.ID, "b1", t0+100)
+	batch, err := s.TakeInputs(ctx, fence)
+	must(t, err)
+	mustEqual(t, "agent note batch size", len(batch), store.MaxOpenInputs)
+	report(t, s, fence, store.TurnReport{Phase: store.TurnStarted, Origin: store.TurnFromInput, LocalSeq: 1, At: t0 + 101})
+	ended := report(t, s, fence, store.TurnReport{Phase: store.TurnEnded, Outcome: store.TurnCompleted, LocalSeq: 1, At: t0 + 102})
+	mustEqual(t, "pending notes need another take after the turn", ended.PendingInputs, true)
+}
+
+func testAgentStartingInputConsumesBusySlot(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	f := seed(t, s)
+	ctx := t.Context()
+	createSession(t, s, f, "main")
+
+	child := func(id string) store.Session {
+		c := newSession(id, f)
+		c.ClientRequestID, c.ParentSessionID, c.Name = "", "main", id
+		c.AgentInfo = store.AgentInfo{ProviderID: baseProvider, Preparing: true}
+		return c
+	}
+	create := func(c store.Session) {
+		t.Helper()
+		must(t, errOf(s.CreateSession(ctx, c, nil, store.DefaultMaxSessionsPerUser)))
+	}
+	idle, started := child("idle"), child("starting")
+	create(idle)
+	create(started)
+	for _, c := range []store.Session{idle, started} {
+		must(t, s.FinishAgentPreparation(ctx, c, store.AgentInfo{Path: "/work"}, "", false, false, t0))
+	}
+	input := newInput(started.ID, 1)
+	must(t, errOf(s.SendAgentInput(ctx, started, "main", input, false)))
+	for i := range store.MaxBusyAgents - 1 {
+		create(child(fmt.Sprintf("preparing-%d", i)))
+	}
+	fence := acquire(t, s, started.ID, f.worker.ID, "b1", t0+100)
+	mustEqual(t, "acquired before STARTED", getSession(t, s, started.ID).State, store.SessionIdle)
+	checkLimit := func() {
+		t.Helper()
+		mustIs(t, errOf(s.CreateSession(ctx, child("blocked"), nil, store.DefaultMaxSessionsPerUser)), store.ErrLimit)
+		mustIs(t, errOf(s.SendAgentInput(ctx, idle, "main", newInput(idle.ID, 1), false)), store.ErrLimit)
+	}
+	checkLimit()
+	must(t, errOf(s.TakeInputs(ctx, fence)))
+	checkLimit()
+	report(t, s, fence, store.TurnReport{Phase: store.TurnStarted, Origin: store.TurnFromInput, LocalSeq: 1, At: t0 + 101})
+	report(t, s, fence, store.TurnReport{Phase: store.TurnEnded, Outcome: store.TurnCompleted, LocalSeq: 1, At: t0 + 102,
+		Persisted: store.TurnPersisted{InputIDs: []string{input.InputID}}})
+	must(t, errOf(s.SendAgentInput(ctx, idle, "main", newInput(idle.ID, 1), false)))
+}
+
+func testHeldLedgerNoteDoesNotConsumeAgentBusySlot(t *testing.T, b Backend) {
+	for _, operation := range []string{"create", "send"} {
+		t.Run(operation, func(t *testing.T) {
+			s, _ := open(t, b)
+			f := seed(t, s)
+			ctx := t.Context()
+			createSession(t, s, f, "main")
+			create := func(name string) store.Session {
+				t.Helper()
+				child := newSession(name, f)
+				child.ClientRequestID, child.ParentSessionID, child.Name = "", "main", name
+				child.AgentInfo = store.AgentInfo{ProviderID: baseProvider, Preparing: true}
+				created, err := s.CreateSession(ctx, child, nil, store.DefaultMaxSessionsPerUser)
+				must(t, err)
+				return created.Session
+			}
+			idle := create("idle-with-ledger-note")
+			must(t, s.FinishAgentPreparation(ctx, idle, store.AgentInfo{Path: "/work"}, "", false, false, t0))
+			for i := range store.MaxBusyAgents - 1 {
+				create(fmt.Sprintf("preparing-%d", i))
+			}
+			if operation == "send" {
+				create("eighth")
+			}
+
+			note := newInput(idle.ID, 1)
+			note.Kind, note.Note, note.Deferred = store.InputNote, "ledger_merged", true
+			submit(t, s, note)
+			mustEqual(t, "held note leaves the agent idle", getSession(t, s, idle.ID).State, store.SessionIdle)
+			if operation == "create" {
+				create("eighth")
+				return
+			}
+			mustIs(t, errOf(s.SendAgentInput(ctx, idle, "main", newInput(idle.ID, 2), false)), store.ErrLimit)
+			mustEqual(t, "rejected send leaves the agent idle", getSession(t, s, idle.ID).State, store.SessionIdle)
+		})
+	}
+}
+
+func testArchivedAgentNoteDoesNotScheduleUnleasedMain(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	f := seed(t, s)
+	ctx := t.Context()
+	createSession(t, s, f, "main")
+	must(t, s.SetSessionsArchived(ctx, f.user.ID, []string{"main"}, true, t0+1))
+	child := store.Session{ID: "child", Name: "child", ParentSessionID: "main"}
+	ready, err := s.RecordAgentSetupFailure(ctx, child, "held", t0+2)
+	must(t, err)
+	mustEqual(t, "held note is ineligible", ready, false)
+	main := getSession(t, s, "main")
+	mustEqual(t, "archived main stays idle after the note is written", main.State, store.SessionIdle)
+	mustEqual(t, "no turn before unarchiving", main.TurnCount, int64(0))
+	lease, err := s.GetLease(ctx, main.ID)
+	must(t, err)
+	mustEqual(t, "no lease before unarchiving", lease.Epoch, int64(0))
+
+	must(t, s.SetSessionsArchived(ctx, f.user.ID, []string{"main"}, false, t0+3))
+	mustEqual(t, "unarchiving queues the held note", getSession(t, s, "main").State, store.SessionQueued)
+	fence := acquire(t, s, "main", f.worker.ID, "b1", t0+4)
+	taken, err := s.TakeInputs(ctx, fence)
+	must(t, err)
+	mustEqual(t, "held note is now an input", len(taken), 1)
+	mustEqual(t, "input category", taken[0].Note, "agent_stopped")
+	report(t, s, fence, store.TurnReport{Phase: store.TurnStarted, Origin: store.TurnFromInput, LocalSeq: 1, At: t0 + 5})
+	mustEqual(t, "first turn starts after unarchiving", getSession(t, s, "main").TurnCount, int64(1))
+}
+
+func testAgentAcceptedEventEscaping(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	f := seed(t, s)
+	ctx := t.Context()
+	createSession(t, s, f, "main")
+	c := newSession("escaping", f)
+	c.ClientRequestID, c.ParentSessionID, c.Name = "", "main", "escaping"
+	c.AgentInfo = store.AgentInfo{ProviderID: baseProvider, Preparing: true}
+	must(t, errOf(s.CreateSession(ctx, c, nil, store.DefaultMaxSessionsPerUser)))
+	in := newInput(c.ID, 1)
+	in.Text = strings.Repeat(`"<&\é`, store.MaxInputTextBytes/6)
+	const sender = "careful-otter"
+	submitted, err := s.SendAgentInput(ctx, c, sender, in, false)
+	must(t, err)
+	mustEqual(t, "input preserves full text", submitted.Input.Text, in.Text)
+	page, err := s.ReadEvents(ctx, store.EventFilter{SessionID: c.ID, Limit: 10, MaxBytes: store.MaxTranscriptPageBytes})
+	must(t, err)
+	for _, event := range page.Events {
+		if event.Kind != store.EventKindInputAccepted {
+			continue
+		}
+		var body struct {
+			Text, Sender string
+			Truncated    bool `json:"text_truncated"`
+		}
+		must(t, json.Unmarshal(event.Payload, &body))
+		text, marked := strings.CutSuffix(body.Text, "\n[truncated]")
+		if !marked || event.Truncated || len(event.Payload) > store.MaxEventPayloadBytes || !body.Truncated ||
+			body.Sender != sender || len(text) == 0 || len(text) >= len(in.Text) || !strings.HasPrefix(in.Text, text) {
+			t.Fatalf("unexpected accepted body of %d bytes: sender %q, text %d, truncated %t", len(event.Payload), body.Sender, len(text), body.Truncated)
+		}
+		return
+	}
+	t.Fatal("missing accepted event")
+}
+
+func testAgentNoteBacklog(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	f := seed(t, s)
+	ctx := t.Context()
+	createSession(t, s, f, "main")
+	for i := range 260 {
+		c := store.Session{ID: fmt.Sprintf("agent-%d", i), Name: fmt.Sprintf("agent-%d", i), ParentSessionID: "main"}
+		inserted, err := s.RecordAgentSetupFailure(ctx, c, "failed", t0+int64(i))
+		must(t, err)
+		mustEqual(t, "inserts deliverable notes", inserted, true)
+	}
+	n, err := s.CountNotesSinceUserInput(ctx, "main")
+	must(t, err)
+	mustEqual(t, "agent backlog does not count against ledger", n, 0)
+	fence := acquire(t, s, "main", f.worker.ID, "b1", t0+500)
+	var count int
+	var summary string
+	for batches := int64(1); batches <= 9; batches++ {
+		fence.Now++
+		inputs, err := s.TakeInputs(ctx, fence)
+		must(t, err)
+		if len(inputs) == 0 {
+			break
+		}
+		count += len(inputs)
+		marks := store.TurnPersisted{}
+		for _, input := range inputs {
+			marks.InputIDs = append(marks.InputIDs, input.InputID)
+			if strings.HasPrefix(input.Text, "Older agent notifications") {
+				if summary != "" {
+					t.Fatal("multiple summaries")
+				}
+				summary = input.Text
+			}
+		}
+		report(t, s, fence, store.TurnReport{Phase: store.TurnStarted, Origin: store.TurnFromInput, LocalSeq: batches, At: fence.Now})
+		report(t, s, fence, store.TurnReport{Phase: store.TurnEnded, Outcome: store.TurnCompleted, LocalSeq: batches, At: fence.Now, Persisted: marks})
+	}
+	mustEqual(t, "bounded pending notes", count, 256)
+	for i := range 5 {
+		if !strings.Contains(summary, fmt.Sprintf("agent-%d: setup_failed", i)) {
+			t.Fatalf("missing folded outcome in %q", summary)
+		}
+	}
+}
+
+func testArchivedAgentNoteBatchIncludesStarter(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	f := seed(t, s)
+	ctx := t.Context()
+	createSession(t, s, f, "main")
+	record := func(i int, at int64, wantReady bool) {
+		t.Helper()
+		child := store.Session{ID: fmt.Sprintf("held-%d", i), Name: fmt.Sprintf("held-%d", i), ParentSessionID: "main"}
+		ready, err := s.RecordAgentSetupFailure(ctx, child, "held", at)
+		must(t, err)
+		mustEqual(t, "notification is eligible to start a turn", ready, wantReady)
+	}
+	record(0, t0+1, true)
+	mustEqual(t, "note schedules an unleased session", getSession(t, s, "main").State, store.SessionQueued)
+	must(t, s.SetSessionsArchived(ctx, f.user.ID, []string{"main"}, true, t0+2))
+	mustEqual(t, "archiving withdraws a note-only queue entry", getSession(t, s, "main").State, store.SessionIdle)
+	must(t, s.SetSessionsArchived(ctx, f.user.ID, []string{"main"}, false, t0+3))
+	mustEqual(t, "unarchiving queues the same note", getSession(t, s, "main").State, store.SessionQueued)
+	must(t, s.SetSessionsArchived(ctx, f.user.ID, []string{"main"}, true, t0+4))
+	for i := 1; i <= store.MaxOpenInputs; i++ {
+		record(i, t0+4+int64(i), false)
+	}
+	fence := acquire(t, s, "main", f.worker.ID, "b1", t0+100)
+	taken, err := s.TakeInputs(ctx, fence)
+	must(t, err)
+	mustEqual(t, "archive does not take notes alone", len(taken), 0)
+	starter := newInput("main", 3)
+	submit(t, s, starter)
+	taken, err = s.TakeInputs(ctx, at(fence, t0+103))
+	must(t, err)
+	mustEqual(t, "one bounded batch", len(taken), store.MaxOpenInputs)
+	marks := store.TurnPersisted{}
+	started := false
+	for _, in := range taken {
+		marks.InputIDs = append(marks.InputIDs, in.InputID)
+		mustEqual(t, "archive is not stored with inputs", in.Deferred, false)
+		started = started || in.InputID == starter.InputID
+	}
+	mustEqual(t, "batch includes the turn starter", started, true)
+
+	report(t, s, fence, store.TurnReport{Phase: store.TurnStarted, Origin: store.TurnFromInput, LocalSeq: 1, At: t0 + 104})
+	must(t, s.PatchSessionRecords(ctx, at(fence, t0+105), store.RecordsPatch{Persisted: marks}))
+	submit(t, s, newInput("main", 1))
+	taken, err = s.TakeInputs(ctx, at(fence, t0+106))
+	must(t, err)
+	mustEqual(t, "a normal input in a running turn takes no held notes", len(taken), 1)
+
+	now := newInput("main", 2)
+	now.Priority = store.InputNow
+	submit(t, s, now)
+	taken, err = s.TakeInputs(ctx, at(fence, t0+107))
+	must(t, err)
+	mustEqual(t, "NOW inputs take held notes into the next turn", len(taken), 4)
+	mustEqual(t, "both remaining notes precede inputs", taken[0].Note == "agent_stopped" && taken[1].Note == "agent_stopped", true)
+}

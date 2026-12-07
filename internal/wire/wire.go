@@ -187,7 +187,8 @@ type Stats struct {
 // per-fragment chunks so every written fragment frees its memory. charged is
 // the part still reserved from the shared send pool.
 type outbound struct {
-	written       chan struct{} // non-nil for Library traffic
+	written       chan struct{} // closed after the last frame is written
+	library       bool          // uses the single-frame Library reserve
 	data          []byte
 	chunks        [][]byte
 	size, charged int

@@ -126,3 +126,32 @@ func TestBusyRetryFitsDefaultConsumerStall(t *testing.T) {
 		t.Fatalf("send busy limit %v must be below consumer stall %v", sendBusyLimit, opts.MaxConsumerStall)
 	}
 }
+
+func TestUnwatchReleasesAgentOperationSlot(t *testing.T) {
+	ops := newOperations(4)
+	open := func(id uint64) *operation {
+		t.Helper()
+		op, reason := ops.open(t.Context(), id)
+		if reason != "" || !ops.admitAgent(op) {
+			t.Fatalf("agent operation %d was refused: %q", id, reason)
+		}
+		return op
+	}
+	first := open(1)
+	for id := uint64(2); id <= 4; id++ {
+		open(id)
+	}
+
+	ops.unwatch(1)
+	// Reuse the ID while the old goroutine is still canceling.
+	replacement := open(1)
+	if ops.end(1, first) {
+		t.Fatal("canceled operation retired its replacement")
+	}
+	if ops.agents != 4 {
+		t.Fatalf("agent slots in use = %d, want four", ops.agents)
+	}
+	if !ops.end(1, replacement) || ops.end(1, replacement) || ops.agents != 3 {
+		t.Fatal("replacement must release its agent slot exactly once")
+	}
+}

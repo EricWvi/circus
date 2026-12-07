@@ -8,7 +8,7 @@ import { isApiError } from "@/api/errors"
 import { useAuth, useOidcSetup, useSetup } from "@/api/hooks"
 import { queryKeys } from "@/api/query-client"
 import type { LoginMethods } from "@/api/types"
-import { validateEmail, validatePassword } from "@/api/validation"
+import { checkDisplayName, validateEmail, validatePassword } from "@/api/validation"
 import {
   AuthCard,
   AuthMessage,
@@ -24,7 +24,7 @@ import { useQuietAutoFocus } from "@/hooks/use-quiet-autofocus"
 import { useOneTimeParams } from "@/hooks/use-redirect-error"
 import { setupRedirectError } from "@/lib/auth-errors"
 
-type Invalid = "email" | "password" | "confirm" | null
+type Invalid = "displayName" | "email" | "password" | "confirm" | null
 type Blocked = "invalid_token" | "already_set_up" | null
 
 /**
@@ -34,7 +34,7 @@ type Blocked = "invalid_token" | "already_set_up" | null
  */
 type SetupProblem =
   | { kind: "redirect"; code: string }
-  | { kind: "invalid"; field: "email" | "password" | "confirm" }
+  | { kind: "invalid"; field: "displayName" | "email" | "password" | "confirm" }
   | { kind: "failed"; error: unknown }
 
 export function SetupPage() {
@@ -108,6 +108,7 @@ function SetupForm({
   const setup = useSetup()
   const oidcSetup = useOidcSetup()
   const quietAutoFocus = useQuietAutoFocus()
+  const [displayName, setDisplayName] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [confirm, setConfirm] = useState("")
@@ -123,8 +124,13 @@ function SetupForm({
       return redirect?.kind === "failed" ? { message: redirect.message, field: null } : null
     }
     if (p.kind === "invalid") {
+      const name = checkDisplayName(displayName)
       const message =
-        p.field === "email"
+        p.field === "displayName"
+          ? name.ok
+            ? null
+            : name.problem
+          : p.field === "email"
           ? validateEmail(email)
           : p.field === "password"
             ? validatePassword(password)
@@ -134,7 +140,7 @@ function SetupForm({
     const field = isApiError(p.error, "invalid_argument") && p.error.field
     return {
       message: authErrorMessage(p.error),
-      field: field === "email" || field === "password" ? field : null,
+      field: field === "email" || field === "password" ? field : field === "display_name" ? "displayName" : null,
     }
   }
 
@@ -151,11 +157,13 @@ function SetupForm({
   // On success the auth guard moves the signed-in user to the home page.
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    const name = checkDisplayName(displayName)
+    if (!name.ok) return setProblem({ kind: "invalid", field: "displayName" })
     if (validateEmail(email)) return setProblem({ kind: "invalid", field: "email" })
     if (validatePassword(password)) return setProblem({ kind: "invalid", field: "password" })
     if (confirm !== password) return setProblem({ kind: "invalid", field: "confirm" })
     setProblem(null)
-    setup.mutate({ token, email, password }, { onError })
+    setup.mutate({ token, email, password, displayName: name.value }, { onError })
   }
 
   const continueWithOidc = () => {
@@ -175,10 +183,25 @@ function SetupForm({
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <FieldGroup className="gap-4">
           <Field>
+            <FieldLabel htmlFor="display-name">{t("auth.displayName")}</FieldLabel>
+            <Input
+              id="display-name"
+              {...quietAutoFocus}
+              name="name"
+              autoComplete="name"
+              value={displayName}
+              onChange={(e) => edit(setDisplayName)(e.target.value)}
+              aria-invalid={invalid("displayName")}
+              aria-describedby="display-name-hint"
+            />
+            <p id="display-name-hint" className="text-xs text-muted-foreground">
+              {t("auth.displayNameHint")}
+            </p>
+          </Field>
+          <Field>
             <FieldLabel htmlFor="email">{t("auth.email")}</FieldLabel>
             <Input
               id="email"
-              {...quietAutoFocus}
               name="email"
               type="email"
               autoComplete="username"

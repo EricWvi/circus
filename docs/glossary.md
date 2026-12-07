@@ -10,6 +10,11 @@ Claude Code (`AGENT_KIND_CLAUDE_CODE`). A worker ships without one and
 installs it on the user's request. Code: `proto/circus/v1/agent.proto`,
 `worker/src/agents`. See also *worker agent*.
 
+**Agent session.** A named child session created by a main session.
+It runs with a fixed model provider and its own Git worktree, or shares
+the main session's directory outside a repository. Its main session sends
+its messages and receives `agent_stopped` notes when its turns end.
+
 **Approval.** A request for the user's decision, recorded by the control
 plane and shown in the Web UI. A TOOL approval is created when the
 session's permission mode denies a tool use; a QUESTION approval carries

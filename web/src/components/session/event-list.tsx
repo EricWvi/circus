@@ -32,9 +32,11 @@ import type {
   SessionEvent,
   UserMessageEvent,
 } from "@/lib/types"
+import { parseAgentNotification } from "@/lib/agent-sessions"
 import { cn } from "@/lib/utils"
 import { workspaceEventText } from "@/lib/workspace"
 
+import { AgentStoppedCard } from "./agent-note"
 import { ApprovalCard } from "./approval-card"
 import { BgTaskEndRow } from "./bgtask"
 import { CopyTextButton, MESSAGE_ROW, MessageActionsBar, MessageTime } from "./message-actions"
@@ -118,6 +120,7 @@ const noteKeys = {
   ledger_problems: "session.note.ledgerProblems",
   ledger_merged: "session.note.ledgerMerged",
   ledger_discarded: "session.note.ledgerDiscarded",
+  agent_stopped: "session.note.agentStopped",
   other: "session.note.other",
 } as const satisfies Record<NoteKind, string>
 
@@ -127,6 +130,9 @@ const noteKeys = {
  */
 function NoteRow({ event }: { event: NoteEvent }) {
   const { t } = useTranslation()
+  // An agent's turn ended: a card of its own, unless its text isn't the note's shape.
+  const agent = event.noteKind === "agent_stopped" ? parseAgentNotification(event.text) : null
+  if (agent) return <AgentStoppedCard notification={agent} />
   return <NoteDisclosure label={t(noteKeys[event.noteKind])} text={event.text} />
 }
 
@@ -278,7 +284,9 @@ export function EventItem({
         <UserMessage
           text={event.text}
           at={event.at}
-          footer={<Delivery event={event} onRetry={() => onRetrySend(event.clientMsgId)} />}
+          sender={event.sender}
+          // A message from an agent's main session: how far it came is the main session's business.
+          footer={event.sender ? undefined : <Delivery event={event} onRetry={() => onRetrySend(event.clientMsgId)} />}
         />
       )
     case "assistant_text":
@@ -354,9 +362,9 @@ export function EventItem({
       return <InterruptedTurnRow actions={interruptedActions} />
     case "session_read_only":
       return (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-session-read-only>
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-session-read-only={event.reason}>
           <LockIcon className="size-3 shrink-0" aria-hidden />
-          {t("session.readOnly.line")}
+          {t(event.reason === "shutdown" ? "session.readOnly.shutdownLine" : "session.readOnly.line")}
         </p>
       )
     case "history_gap":

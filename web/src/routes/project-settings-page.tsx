@@ -11,7 +11,7 @@ import {
   useUpdateProject,
 } from "@/api/hooks"
 import type { Project, WorkspaceRemoval } from "@/api/types"
-import { defaultPath } from "@/api/validation"
+import { checkSetupScript, defaultPath, MAX_SETUP_SCRIPT_BYTES } from "@/api/validation"
 import { DisabledReason } from "@/components/disabled-reason"
 import { useShowNotice, type NoticeLine } from "@/components/notice-context"
 import { PageHeader } from "@/components/page-header"
@@ -35,6 +35,7 @@ import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { i18n } from "@/i18n/i18n"
 import { lastInputWasKeyboard } from "@/lib/input-modality"
@@ -134,6 +135,10 @@ export function ProjectForm({
     otherProjects,
     savedLocations: base.locations,
   })
+  // The setup script as edited, kept beside the form's values; a refusal of
+  // it shows under it until the next edit.
+  const [script, setScript] = useState(project.setupScript)
+  const [scriptError, setScriptError] = useState<string | null>(null)
   // A save was refused because the project changed elsewhere.
   const [stale, setStale] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -168,26 +173,29 @@ export function ProjectForm({
   // does one that already holds the new values; edits in progress stay on
   // the version they started from.
   if (project.updatedAtUnixMs !== base.updatedAtUnixMs) {
-    const untouched = !formChanged(base, form.values, devices.data)
-    const caughtUp = !formChanged(project, form.values, devices.data)
+    const untouched = !formChanged(base, form.values, devices.data) && script === base.setupScript
+    const caughtUp = !formChanged(project, form.values, devices.data) && script === project.setupScript
     if (untouched || caughtUp) {
       if (untouched) {
         form.reset(valuesOf(project))
         remote.reset()
+        setScript(project.setupScript)
       }
       setBase(project)
       setStale(false)
     }
   }
-  const dirty = formChanged(base, form.values, devices.data)
+  const dirty = formChanged(base, form.values, devices.data) || script !== base.setupScript
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     remote.submitStarted()
     // Save stays focusable while it can't be used, so Enter can land here.
     if (!dirty || busy || stale) return
+    const checkedScript = checkSetupScript(script)
     const req = form.submit()
-    if (!req) return
+    if (!checkedScript.ok) setScriptError(checkedScript.problem)
+    if (!req || !checkedScript.ok) return
     const sendLocations = locationsChanged(base.locations, form.rows, devices.data)
     update.mutate(
       {
@@ -195,17 +203,20 @@ export function ProjectForm({
         name: req.name,
         repoUrl: req.repoUrl,
         ...(sendLocations ? { locations: req.locations } : {}),
+        ...(script !== base.setupScript ? { setupScript: script } : {}),
         expectedUpdatedAt: base.updatedAtUnixMs,
       },
       {
         onSuccess: (next) => {
           setBase(next)
           form.reset(valuesOf(next))
+          setScript(next.setupScript)
           remote.reset()
           setSavedAt(Date.now())
         },
         onError: (error) => {
           if (isApiError(error, "aborted")) setStale(true)
+          else if (isApiError(error, "invalid_argument") && error.field === "setup_script") setScriptError(error.message)
           else form.serverError(error)
         },
       },
@@ -223,6 +234,8 @@ export function ProjectForm({
       if (fresh) {
         setBase(fresh)
         form.reset(valuesOf(fresh))
+        setScript(fresh.setupScript)
+        setScriptError(null)
         remote.reset()
       }
       setStale(false)
@@ -294,6 +307,16 @@ export function ProjectForm({
           otherProjects={otherProjects}
         />
       </section>
+
+      <SetupScriptField
+        value={script}
+        error={scriptError}
+        busy={busy}
+        onChange={(value) => {
+          setScript(value)
+          setScriptError(null)
+        }}
+      />
 
       <div className="flex flex-col gap-3">
         {stale && (
@@ -381,6 +404,73 @@ export function ProjectForm({
         </DialogContent>
       </Dialog>
     </form>
+  )
+}
+
+/**
+ * The agent setup script: what each new agent's device runs in the agent's
+ * worktree right after creating it. Saved with the form (and its version
+ * guard); a counter shows its size against the limit.
+ */
+function SetupScriptField({
+  value,
+  error,
+  busy,
+  onChange,
+}: {
+  value: string
+  error: string | null
+  busy: boolean
+  onChange: (value: string) => void
+}) {
+  const { t } = useTranslation()
+  const bytes = new TextEncoder().encode(value).length
+  const over = bytes > MAX_SETUP_SCRIPT_BYTES
+  const kib = (n: number) => (n / 1024).toFixed(n === 0 || n % 1024 === 0 ? 0 : 1)
+  return (
+    <section className="flex flex-col gap-4">
+      <h2 className="text-sm font-medium">{t("projects.setupScript.title")}</h2>
+      <Field className="max-w-2xl">
+        <FieldLabel htmlFor="project-setup-script" className="sr-only">
+          {t("projects.setupScript.title")}
+        </FieldLabel>
+        <FieldDescription id="project-setup-script-description" className="flex flex-col gap-1.5">
+          <span>{t("projects.setupScript.description")}</span>
+          <span>
+            {t("projects.setupScript.variables")}{" "}
+            <code className="font-mono text-xs">CIRCUS_AGENT_NAME</code>
+            {t("common.listSeparator")}
+            <code className="font-mono text-xs">CIRCUS_WORKTREE</code>
+            {t("common.listSeparator")}
+            <code className="font-mono text-xs">CIRCUS_PROJECT_DIR</code>
+          </span>
+        </FieldDescription>
+        <Textarea
+          id="project-setup-script"
+          value={value}
+          readOnly={busy}
+          rows={8}
+          spellCheck={false}
+          autoCapitalize="none"
+          autoComplete="off"
+          placeholder={t("projects.setupScript.placeholder")}
+          aria-busy={busy || undefined}
+          aria-invalid={error !== null || over || undefined}
+          aria-describedby="project-setup-script-description project-setup-script-size"
+          className="max-h-[60vh] min-h-32 font-mono text-xs leading-5"
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <p
+          id="project-setup-script-size"
+          className={over ? "text-xs text-destructive tabular-nums" : "text-xs text-muted-foreground tabular-nums"}
+        >
+          {over
+            ? t("projects.setupScript.sizeOver", { used: bytes, max: MAX_SETUP_SCRIPT_BYTES, over: bytes - MAX_SETUP_SCRIPT_BYTES })
+            : t("projects.setupScript.size", { used: kib(bytes), max: kib(MAX_SETUP_SCRIPT_BYTES) })}
+        </p>
+        {error !== null && <FieldError>{error}</FieldError>}
+      </Field>
+    </section>
   )
 }
 

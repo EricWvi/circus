@@ -159,6 +159,7 @@ func (s *Service) listSession(sess store.Session) *circusv1.Session {
 		Unread: sess.Unread, ReadSeq: uint64(sess.ReadSeq),
 		WorkerDisconnectedAtUnixMs: s.scheduler.WorkerDisconnectedAt(sess.ID),
 		LeaseProviderId:            sess.LeaseProviderID,
+		Name:                       sess.Name, ParentSessionId: sess.ParentSessionID, Agent: sessions.ProtoAgentInfo(sess),
 	}
 	if sess.State == store.SessionQueued {
 		reason := s.scheduler.QueueReason(sess.ID)
@@ -188,25 +189,33 @@ func (s *Service) fullSession(ctx context.Context, ops store.Ops, sess store.Ses
 	case !errors.Is(err, store.ErrNotFound):
 		return nil, err
 	}
-	names := newDeviceNames(ops)
+	out.Config, err = sessionConfig(ctx, newDeviceNames(ops), sess)
+	return out, err
+}
+
+func sessionConfig(ctx context.Context, names *deviceNames, sess store.Session) (*circusv1.SessionConfig, error) {
 	device, err := names.name(ctx, sess.DefaultDeviceID)
 	if err != nil {
 		return nil, err
 	}
-	cwds, err := ops.ListSessionCwds(ctx, sess.ID)
+	cwds, err := names.ops.ListSessionCwds(ctx, sess.ID)
 	if err != nil {
 		return nil, err
 	}
-	out.Config = &circusv1.SessionConfig{DefaultDevice: device, Model: sess.Model, PermissionMode: sess.PermissionMode, Local: sess.Local,
+	config := &circusv1.SessionConfig{DefaultDevice: device, Model: sess.Model, PermissionMode: sess.PermissionMode, Local: sess.Local,
 		Agent: sessions.AgentKindProto(sess.Agent), Effort: sess.Effort}
 	for _, c := range cwds {
 		name, err := names.name(ctx, c.DeviceID)
 		if err != nil {
 			return nil, err
 		}
-		out.Config.Cwds = append(out.Config.Cwds, &circusv1.SessionConfig_Cwd{Device: name, Cwd: c.Cwd})
+		cwd := c.Cwd
+		if c.DeviceID == sess.DefaultDeviceID && sess.StartDirectory != "" {
+			cwd = sess.StartDirectory
+		}
+		config.Cwds = append(config.Cwds, &circusv1.SessionConfig_Cwd{Device: name, Cwd: cwd})
 	}
-	return out, nil
+	return config, nil
 }
 
 // protoEvent converts a stored view event. Kinds are the proto names
@@ -466,7 +475,11 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 // with ties by id. The first worker whose agent runs and whose provider
 // offers the model gets a derived local pin. With no match the session
 // is remote and unpinned.
-func placeSession(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity, agent store.AgentKind, model string, now int64) (pin string, local, derived bool, err error) {
+func placeSession(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity, agent store.AgentKind, model string, now int64) (string, bool, bool, error) {
+	return placeSessionWithProvider(ctx, tx, userID, requested, device, agent, model, "", now)
+}
+
+func placeSessionWithProvider(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity, agent store.AgentKind, model, providerID string, now int64) (pin string, local, derived bool, err error) {
 	if requested != "" {
 		worker, err := tx.GetIdentity(ctx, store.KindWorker, requested)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -490,7 +503,7 @@ func placeSession(ctx context.Context, tx store.Ops, userID, requested string, d
 			return "", false, false, err
 		}
 		a, ok := agents.Get(agent)
-		if !ok || !a.Runs() || a.ProviderID == "" {
+		if !ok || !a.Runs() || a.ProviderID == "" || (providerID != "" && a.ProviderID != providerID) {
 			continue
 		}
 		provider, err := tx.GetProvider(ctx, userID, a.ProviderID, now)
@@ -573,6 +586,9 @@ func (s *Service) SendMessage(ctx context.Context, req *connect.Request[circusv1
 		sess, err := ownSession(ctx, tx, u, m.GetSessionId(), now)
 		if err != nil {
 			return err
+		}
+		if sess.ParentSessionID != "" {
+			return connect.NewError(connect.CodeFailedPrecondition, errors.New("only the main session can send messages to its agent"))
 		}
 		res, err = tx.SubmitInput(ctx, store.Input{
 			InputID: inputID, SessionID: m.GetSessionId(), ClientMsgID: m.GetClientMsgId(), Kind: store.InputUser,
@@ -665,14 +681,24 @@ func (s *Service) ListSessions(ctx context.Context, req *connect.Request[circusv
 		return nil, invalidField("page_size", "page size is larger than 1000")
 	}
 	// Leases (lease_provider_id) are judged on the scheduler's clock.
-	filter := store.SessionFilter{Now: s.scheduler.Now().UnixMilli(), Archived: new(m.GetArchived())}
+	filter := store.SessionFilter{Now: s.scheduler.Now().UnixMilli(), MainOnly: true, Archived: new(m.GetArchived())}
+	if id := m.GetParentSessionId(); id != "" {
+		parent, err := ownSession(ctx, s.st, u, id, filter.Now)
+		if err == nil && parent.ParentSessionID != "" {
+			err = store.ErrNotFound
+		}
+		if err != nil {
+			return nil, s.sessionError(ctx, "list agents", err)
+		}
+		filter.MainOnly, filter.ParentSessionID, filter.Archived = false, id, nil
+	}
 	if m.GetPageToken() != "" {
 		var ok bool
 		if filter.After, ok = decodeCursor(m.GetPageToken()); !ok {
 			return nil, invalidField("page_token", "invalid page token")
 		}
 	}
-	if pid := m.GetProjectId(); pid != "" {
+	if pid := m.GetProjectId(); filter.ParentSessionID == "" && pid != "" {
 		if len(pid) > maxProjectIDBytes {
 			return nil, invalidField("project_id", "project id is too long")
 		}
@@ -704,8 +730,15 @@ func (s *Service) ListSessions(ctx context.Context, req *connect.Request[circusv
 		if err != nil {
 			return nil, s.internal(ctx, "list session ledgers", err)
 		}
+		names := newDeviceNames(s.st)
 		for _, sess := range rows {
 			summary := s.listSession(sess)
+			if filter.ParentSessionID != "" {
+				summary.Config, err = sessionConfig(ctx, names, sess)
+				if err != nil {
+					return nil, s.internal(ctx, "list agent configs", err)
+				}
+			}
 			if l, ok := ledgers[sess.ID]; ok {
 				summary.Ledger = ledgersnaps.Status(l)
 			}
@@ -771,6 +804,9 @@ func (s *Service) SetSessionsArchived(ctx context.Context, req *connect.Request[
 		return tx.SetSessionsArchived(ctx, u.ID, ids, req.Msg.GetArchived(), at)
 	}
 	err = sessions.ArchiveWithCacheEvents(ctx, s.st, s.bus, s.waker, ids, at, archive)
+	if errors.Is(err, store.ErrInvalid) {
+		return nil, invalidField("session_ids", err.Error())
+	}
 	if err != nil {
 		return nil, s.sessionError(ctx, "set sessions archived", err)
 	}
@@ -845,6 +881,9 @@ func (s *Service) UpdateSession(ctx context.Context, req *connect.Request[circus
 		}
 		after = before
 		if m.Keepalive != nil {
+			if before.ParentSessionID != "" {
+				return connect.NewError(connect.CodeFailedPrecondition, errors.New("agents cannot use keepalive"))
+			}
 			if before.ArchivedAt != 0 {
 				return connect.NewError(connect.CodeFailedPrecondition, errors.New("the session is archived"))
 			}
@@ -1002,6 +1041,9 @@ func (s *Service) ResolveApproval(ctx context.Context, req *connect.Request[circ
 			}
 			return err
 		}
+		if sess.ParentSessionID != "" {
+			return connect.NewError(connect.CodeFailedPrecondition, errors.New("agents do not accept user answers or approvals"))
+		}
 		r := store.ApprovalResolution{ApprovalID: id, Approve: req.Msg.GetApprove(), At: at}
 		var event sessions.ApprovalResolvedPayload
 		if a.Kind == store.ApprovalQuestion {
@@ -1151,6 +1193,7 @@ func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circus
 	}
 	discard := req.Msg.GetDiscardLedgerChanges()
 	var held bool
+	var children []string
 	mark := func(ctx context.Context) error {
 		return s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 			now := s.now().UnixMilli()
@@ -1164,6 +1207,15 @@ func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circus
 				return err
 			}
 			held = before.KeepaliveHold()
+			if err := visitSessionAgents(ctx, tx, id, now, func(agent store.Session) error {
+				children = append(children, agent.ID)
+				if !discard {
+					return ledgersnaps.CheckRecordedDeletion(ctx, tx, agent.ID, now)
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
 			return tx.MarkSessionDeleting(ctx, id, now)
 		})
 	}
@@ -1183,11 +1235,17 @@ func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circus
 		return nil, s.sessionError(ctx, "delete session", err)
 	}
 	s.sessionDeleting(id, held)
+	for _, child := range children {
+		s.sessionDeleting(child, false)
+	}
 	s.logger.LogAttrs(ctx, slog.LevelInfo, "session marked deleting", slog.String("session_id", id))
 	return connect.NewResponse(&circusv1.DeleteSessionResponse{}), nil
 }
 
 func (s *Service) sessionDeleting(id string, held bool) {
+	if s.agentSessionDeleting != nil {
+		s.agentSessionDeleting(id)
+	}
 	s.bus.Deleted(id)
 	reasons := []circusv1.WorkerEvent_Nudge_Reason{circusv1.WorkerEvent_Nudge_REASON_RELEASE}
 	if held {
@@ -1296,4 +1354,24 @@ func (s *Service) StopBackgroundTask(ctx context.Context, req *connect.Request[c
 	s.logger.LogAttrs(ctx, slog.LevelInfo, "background task stop requested", slog.String("session_id", id),
 		slog.String("task_id", taskID), slog.Bool("changed", changed))
 	return connect.NewResponse(&circusv1.StopBackgroundTaskResponse{}), nil
+}
+
+func visitSessionAgents(ctx context.Context, ops store.Ops, parent string, now int64, visit func(store.Session) error) error {
+	filter := store.SessionFilter{ParentSessionID: parent, Now: now, Limit: store.MaxPageSize}
+	for {
+		rows, err := ops.ListSessions(ctx, filter)
+		if err != nil {
+			return err
+		}
+		for _, agent := range rows {
+			if err := visit(agent); err != nil {
+				return err
+			}
+		}
+		if len(rows) < filter.Limit {
+			return nil
+		}
+		last := rows[len(rows)-1]
+		filter.After = &store.SessionCursor{LastActivityAt: last.LastActivityAt, ID: last.ID}
+	}
 }

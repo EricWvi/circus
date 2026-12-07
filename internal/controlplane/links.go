@@ -15,6 +15,7 @@ import (
 	"github.com/EricWvi/circus/internal/controlplane/machinedial"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/controlplane/updates"
+	"github.com/EricWvi/circus/internal/controlplane/webapi"
 	"github.com/EricWvi/circus/internal/controlplane/workerlink"
 	"github.com/EricWvi/circus/internal/controlplane/workspaces"
 	"github.com/EricWvi/circus/internal/store"
@@ -115,7 +116,26 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 		return err
 	}
 	s.library.SetDeviceLibrary(g.DeviceLibrary)
-	w, err := workerlink.New(workerlink.Config{Auth: s.authn, MetadataStore: metadata, Router: r, InstanceID: s.instanceID, Clock: clk, Wire: opts, Logger: s.logger, MaxConnections: c.WorkerConnections, Sessions: svc, Library: s.library.LinkLibrary,
+	s.ledgerSlots = ledgerslots.New(ledgerslots.Writes, ledgerslots.WritesPerUser, ledgerslots.MaxWaiters)
+	if s.ledger != nil {
+		snapshots = ledgersnaps.New(ledgersnaps.Config{Store: s.st, Ledger: s.ledger, Clock: clk, Submit: workspaces.SubmitThrough(r),
+			Online: func(deviceID string) bool {
+				online, _ := g.Supports(deviceID, "")
+				return online
+			}, Slots: s.ledgerSlots, Bus: bus, Waker: svc, Logger: s.logger, MaxMessageBytes: c.MaxMessageBytes})
+		s.snapshots = snapshots
+	}
+	var kickLedger func(string)
+	if snapshots != nil {
+		kickLedger = snapshots.Kick
+	}
+	agentClock := c.agentClock
+	if agentClock == nil {
+		agentClock = clk
+	}
+	s.agentLinks = webapi.NewAgentService(webapi.AgentConfig{Store: s.st, Clock: agentClock, Submit: workspaces.SubmitThrough(r),
+		Supports: g.Supports, Sessions: svc, Bus: bus, Logger: s.logger, KickLedger: kickLedger})
+	w, err := workerlink.New(workerlink.Config{Auth: s.authn, MetadataStore: metadata, Router: r, InstanceID: s.instanceID, Clock: clk, Wire: opts, Logger: s.logger, MaxConnections: c.WorkerConnections, Sessions: svc, Library: s.library.LinkLibrary, Agent: s.agentLinks.LinkAgent,
 		UpdateFailed: func(ctx context.Context, workerID string, f *circusv1.UpdateFailed) error {
 			return s.updateFailed(ctx, store.KindWorker, workerID, f)
 		}})
@@ -130,15 +150,6 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 		Store: s.st, Clock: clk, Submit: workspaces.SubmitThrough(r), Supports: g.Supports,
 		Cancel: r.Cancel, StopJobs: r.StopSessionJobs, Bus: bus, Waker: svc, Logger: s.logger,
 	})
-	s.ledgerSlots = ledgerslots.New(ledgerslots.Writes, ledgerslots.WritesPerUser, ledgerslots.MaxWaiters)
-	if s.ledger != nil {
-		snapshots = ledgersnaps.New(ledgersnaps.Config{Store: s.st, Ledger: s.ledger, Clock: clk, Submit: workspaces.SubmitThrough(r),
-			Online: func(deviceID string) bool {
-				online, _ := g.Supports(deviceID, "")
-				return online
-			}, Slots: s.ledgerSlots, Bus: bus, Waker: svc, Logger: s.logger, MaxMessageBytes: c.MaxMessageBytes})
-		s.snapshots = snapshots
-	}
 	if err := svc.Start(ctx); err != nil {
 		_ = g.Shutdown(ctx)
 		_ = svc.Close(ctx)

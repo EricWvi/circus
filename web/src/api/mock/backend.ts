@@ -18,6 +18,7 @@ import type {
   ProviderVersion,
   QueueReason,
   SessionPage,
+  SessionDetails,
   SessionSummary,
   SettingsChange,
   User,
@@ -25,7 +26,9 @@ import type {
 } from "@/api/types"
 import {
   checkPath,
+  checkDisplayName,
   checkProjectName,
+  checkSetupScript,
   checkRepoUrl,
   defaultPath,
   MAX_LOCATIONS,
@@ -53,6 +56,7 @@ import {
 } from "./library"
 import { createMockAgents, defaultAgentTiming, type MockAgentTiming } from "./agents"
 import { createMockListen } from "./listen"
+import { sessionName } from "./names"
 import { createMockMachineUpdates, defaultUpdateTiming, type MockUpdateTiming } from "./machine-updates"
 import { createMockModelProviders, providerModels, runsSessions, workerProvider } from "./model-providers"
 import {
@@ -240,11 +244,14 @@ export function createMockBackend({
    * activity first (then by session id, descending). The page token names
    * the last session of the page before and the list it belongs to.
    */
-  function listPage(req: ListSessionsRequest & { pageSize?: number; pageToken?: string }): SessionPage {
+  function listPage(req: ListSessionsRequest & { pageSize?: number; pageToken?: string; parentSessionId?: string }): SessionPage {
     const owner = currentUser()
+    // A main session's agents, shut down ones included; not_found for anything else.
+    const parent = req.parentSessionId ? ownSession(req.parentSessionId) : null
+    if (parent?.parentSessionId) throw new ApiError("not_found", "Session not found.")
     // Unknown projects are not_found.
-    if (req.projectId !== undefined && req.projectId !== "") ownedProject(owner, req.projectId)
-    const archived = req.archived === true
+    if (!parent && req.projectId !== undefined && req.projectId !== "") ownedProject(owner, req.projectId)
+    const archived = parent ? false : req.archived === true
     const size = req.pageSize === undefined || req.pageSize <= 0 ? 100 : Math.min(req.pageSize, 1000)
     let after: { at: number; id: string } | null = null
     if (req.pageToken) {
@@ -254,11 +261,13 @@ export function createMockBackend({
     }
     const owned = new Set(state.projects.filter((p) => p.owner === owner).map((p) => p.projectId))
     const listed = state.sessions
-      .filter(
-        (s) =>
-          owned.has(s.projectId) &&
-          (!req.projectId || s.projectId === req.projectId) &&
-          (s.archivedAtUnixMs !== undefined) === archived,
+      .filter((s) =>
+        parent
+          ? s.parentSessionId === parent.sessionId
+          : owned.has(s.projectId) &&
+            !s.parentSessionId &&
+            (!req.projectId || s.projectId === req.projectId) &&
+            (s.archivedAtUnixMs !== undefined) === archived,
       )
       .sort((a, b) => b.lastActivityAtUnixMs - a.lastActivityAtUnixMs || (a.sessionId < b.sessionId ? 1 : -1))
       .filter((s) => !after || s.lastActivityAtUnixMs < after.at || (s.lastActivityAtUnixMs === after.at && s.sessionId < after.id))
@@ -331,12 +340,13 @@ export function createMockBackend({
   }
 
   const hasSuper = () => state.users.some((u) => u.role === "super")
-  const publicUser = ({ userId, email, role, developerMode, autoArchiveDays }: MockUser): User => ({
+  const publicUser = ({ userId, email, role, developerMode, autoArchiveDays, displayName }: MockUser): User => ({
     userId,
     email,
     role,
     developerMode: developerMode ?? false,
     autoArchiveDays: autoArchiveDays ?? DEFAULT_AUTO_ARCHIVE_DAYS,
+    displayName: displayName ?? email.split("@")[0]!,
   })
 
   function signIn(user: MockUser): User {
@@ -356,8 +366,8 @@ export function createMockBackend({
     if (hasSuper()) throw new ApiError("already_exists", "Circus is already set up.")
   }
 
-  function createSuper(email: string, password: string | null): User {
-    const user: MockUser = { userId: `user-${nanoid(8)}`, email, password, role: "super" }
+  function createSuper(email: string, password: string | null, displayName: string): User {
+    const user: MockUser = { userId: `user-${nanoid(8)}`, email, password, role: "super", displayName }
     state.users.push(user)
     return signIn(user)
   }
@@ -654,6 +664,21 @@ export function createMockBackend({
     admit(s) {
       // The lease's holder is away: nothing runs until it is back or the lease ends.
       if (s.workerDisconnectedAtUnixMs) return false
+      // An agent runs nothing while its worktree is prepared, and only with its own provider.
+      if (s.agentInfo?.preparing) return false
+      if (s.agentInfo && !s.leased) {
+        const providerId = s.agentInfo.providerId
+        const provider = state.providers.find((p) => p.providerId === providerId)
+        const used = state.workers.some((w) => w.online && w.agents.some((a) => a.providerId === providerId))
+        if (!provider || provider.secretsUnreadable || !used) {
+          setQueueReason(s, "provider_unavailable")
+          return false
+        }
+        setQueueReason(s, "unspecified")
+        s.leased = true
+        s.leaseProviderId = providerId
+        return true
+      }
       const held = holdOf(s)
       if (held) {
         // As TakeInputs refused: the holder releases its lease.
@@ -739,8 +764,9 @@ export function createMockBackend({
     },
   })
 
-  const publicProject = ({ owner, updatedAtUnixMs, ...project }: MockProject): Project => ({
+  const publicProject = ({ owner, updatedAtUnixMs, setupScript, ...project }: MockProject): Project => ({
     ...project,
+    setupScript: setupScript ?? "",
     locations: project.locations.map(({ deviceId, ...l }) => {
       const workspace = l.path === "" ? workspaces.get(`${project.projectId}/${deviceId}`) : undefined
       return {
@@ -766,13 +792,15 @@ export function createMockBackend({
           : { kind: "signed_out", methods: methods() }
       }),
 
-      setup: call((req: { token: string; email: string; password: string }): User => {
+      setup: call((req: { token: string; email: string; password: string; displayName: string }): User => {
         checkSetup(req.token)
         const problem = validateEmail(req.email)
         if (problem) throw invalid(problem, "email")
         const passwordProblem = validatePassword(req.password)
         if (passwordProblem) throw invalid(passwordProblem, "password")
-        return createSuper(normalizeEmail(req.email), req.password)
+        const name = checkDisplayName(typeof req.displayName === "string" ? req.displayName : "")
+        if (!name.ok) throw invalid(name.problem, "display_name")
+        return createSuper(normalizeEmail(req.email), req.password, name.value)
       }),
 
       login: call((req: { email: string; password: string }): User => {
@@ -796,9 +824,11 @@ export function createMockBackend({
       // Only what is set changes; at least one setting, and a known auto-archive value.
       updateSettings: call((change: SettingsChange): User => {
         const userId = currentUser()
-        if (change.developerMode === undefined && change.autoArchiveDays === undefined) {
+        if (change.developerMode === undefined && change.autoArchiveDays === undefined && change.displayName === undefined) {
           throw invalid("Set at least one setting.")
         }
+        const name = change.displayName === undefined ? null : checkDisplayName(change.displayName)
+        if (name && !name.ok) throw invalid(name.problem, "display_name")
         const days = change.autoArchiveDays
         if (days !== undefined && !(AUTO_ARCHIVE_DAYS as readonly number[]).includes(days)) {
           throw invalid("auto_archive_days must be 0, 7, 14, 30 or 90.", "auto_archive_days")
@@ -806,6 +836,7 @@ export function createMockBackend({
         const user = state.users.find((u) => u.userId === userId)!
         if (change.developerMode !== undefined) user.developerMode = change.developerMode
         if (days !== undefined) user.autoArchiveDays = days
+        if (name?.ok) user.displayName = name.value
         changed()
         return publicUser(user)
       }),
@@ -827,7 +858,8 @@ export function createMockBackend({
         checkOidc()
         checkSetup(token)
         note(`Mock OIDC: created the super user ${OIDC_SETUP_EMAIL} instead of redirecting to the provider.`)
-        createSuper(OIDC_SETUP_EMAIL, null)
+        // As the provider's "name" claim would give it.
+        createSuper(OIDC_SETUP_EMAIL, null, "Ada Admin")
       }),
     },
 
@@ -874,15 +906,20 @@ export function createMockBackend({
           repoUrl?: string
           lastUsedLocation?: number
           ledgerEnabled?: boolean
+          setupScript?: string
           expectedUpdatedAt?: string
         }) => {
           const owner = currentUser()
           const project = ownedProject(owner, req.projectId)
+          const script = req.setupScript === undefined ? null : checkSetupScript(req.setupScript)
+          if (script && !script.ok) throw invalid(script.problem, "setup_script")
+          const setupScript = script?.ok ? script.value : (project.setupScript ?? "")
           const name = req.name === undefined ? project.name : checkName(owner, req.name, project.projectId)
           const repoUrl = req.repoUrl === undefined ? project.repoUrl : checkRepo(req.repoUrl)
           const locations =
             req.locations === undefined ? project.locations : checkLocations(owner, req.locations)
-          const versioned = req.name !== undefined || req.repoUrl !== undefined || req.locations !== undefined
+          const versioned =
+            req.name !== undefined || req.repoUrl !== undefined || req.locations !== undefined || req.setupScript !== undefined
           if (
             versioned &&
             req.expectedUpdatedAt !== undefined &&
@@ -908,11 +945,12 @@ export function createMockBackend({
           const moved =
             name !== project.name ||
             repoUrl !== project.repoUrl ||
+            setupScript !== (project.setupScript ?? "") ||
             JSON.stringify(locations) !== JSON.stringify(project.locations)
           if (moved) project.updatedAtUnixMs = nextVersion(project.updatedAtUnixMs)
           // Neither guarded nor versioned, like the last used location.
           const ledgerEnabled = req.ledgerEnabled ?? project.ledgerEnabled
-          Object.assign(project, { name, repoUrl, locations, lastUsedLocation: lastUsed, ledgerEnabled })
+          Object.assign(project, { name, repoUrl, locations, lastUsedLocation: lastUsed, ledgerEnabled, setupScript })
           changed()
           return publicProject(project)
         },
@@ -1060,11 +1098,25 @@ export function createMockBackend({
         } while (pageToken !== "")
         return out
       }),
-      listSessionsPage: call(listPage),
+      listSessionsPage: call((req: ListSessionsRequest & { pageSize?: number; pageToken?: string }) =>
+        listPage({ ...req, parentSessionId: undefined }),
+      ),
+      // With their config, unlike the other listings.
+      listAgents: call(({ parentSessionId }: { parentSessionId: string }) => {
+        const out: SessionDetails[] = []
+        let pageToken = ""
+        do {
+          const page = listPage({ parentSessionId, pageSize: 1000, pageToken })
+          out.push(...page.sessions.map((s) => detailsOf(ownSession(s.sessionId), leaseProviderOf)))
+          pageToken = page.nextPageToken
+        } while (pageToken !== "")
+        return out
+      }),
       // All or nothing, in every state; a session already as asked keeps its time.
       setSessionsArchived: call(({ sessionIds, archived }: { sessionIds: string[]; archived: boolean }) => {
         checkSessionIds(sessionIds)
         const sessions = sessionIds.map(ownSession)
+        if (sessions.some((s) => s.parentSessionId)) throw invalid("An agent can't be archived.", "session_ids")
         for (const s of sessions) {
           const was = s.archivedAtUnixMs !== undefined
           setArchived(s, archived, now())
@@ -1142,6 +1194,7 @@ export function createMockBackend({
         const session: MockSession = {
           sessionId,
           projectId: project.projectId,
+          name: sessionName(new Set(state.sessions.filter((x) => x.projectId === project.projectId).map((x) => x.name ?? ""))),
           title: "",
           device: location.device,
           cwd: location.path || (workspace?.state === "ready" ? workspace.path : location.effectivePath),
@@ -1179,8 +1232,9 @@ export function createMockBackend({
         await sleep(latency())
         const s = ownSession(sessionId)
         deleteSessionLedger(s.ledger, discardLedgerChanges === true, now())
-        // Gone at once, in any state: a running turn stops with it.
-        removeSessions([s])
+        // Gone at once, in any state: a running turn stops with it, and a
+        // main session's agents go with it.
+        removeSessions([s, ...state.sessions.filter((a) => a.parentSessionId === s.sessionId)])
       }),
 
       ...runtime.service,

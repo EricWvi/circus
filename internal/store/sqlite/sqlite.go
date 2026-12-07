@@ -113,11 +113,19 @@ func (d *DB) Close() error { return d.conns.closeDB(d.sqldb, d.closeWait) }
 // Tx implements store.Store. It is serializable: BEGIN IMMEDIATE takes the
 // database's single write lock before fn runs, so the transactions of every
 // handle and process on the file run one at a time.
-func (d *DB) Tx(ctx context.Context, fn func(ctx context.Context, tx store.Ops) error) (err error) {
+func (d *DB) Tx(ctx context.Context, fn func(ctx context.Context, tx store.Ops) error) error {
+	return d.transaction(ctx, nil, fn)
+}
+
+func (d *DB) ReadTx(ctx context.Context, fn func(ctx context.Context, tx store.Ops) error) error {
+	return d.transaction(ctx, &sql.TxOptions{ReadOnly: true}, fn)
+}
+
+func (d *DB) transaction(ctx context.Context, opts *sql.TxOptions, fn func(context.Context, store.Ops) error) (err error) {
 	if err := store.CheckOutsideTx(ctx, d); err != nil {
 		return err // a nested Tx would wait for this connection forever
 	}
-	tx, err := d.sqldb.BeginTx(ctx, nil)
+	tx, err := d.sqldb.BeginTx(ctx, opts)
 	if err != nil {
 		return mapErr(err)
 	}
@@ -308,6 +316,14 @@ func applyMigrations(ctx context.Context, q querier, latest int, ms []migration)
 		}
 		if _, err := q.ExecContext(ctx, m.sql); err != nil {
 			return fmt.Errorf("sqlite: apply migration %s: %w", m.name, mapErr(err))
+		}
+		if m.version == 50 {
+			if err := backfillDisplayNames(ctx, q); err != nil {
+				return fmt.Errorf("sqlite: backfill display names: %w", err)
+			}
+			if err := backfillSessionNames(ctx, q); err != nil {
+				return fmt.Errorf("sqlite: backfill session names: %w", err)
+			}
 		}
 		if _, err := q.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at)
 				VALUES (?, CAST(unixepoch('subsec') * 1000 AS INTEGER))`, m.version); err != nil {

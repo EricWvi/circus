@@ -33,7 +33,10 @@ func normalizeUser(u store.User) (store.User, error) {
 	if u.Name == "" {
 		return u, invalid("user needs a name")
 	}
-	return u, nil
+	if u.DisplayName == "" {
+		u.DisplayName = store.EmailDisplayName(u.Email)
+	}
+	return u, store.CheckDisplayName(u.DisplayName)
 }
 
 func (o *ops) insertUser(ctx context.Context, u store.User) error {
@@ -41,8 +44,8 @@ func (o *ops) insertUser(ctx context.Context, u store.User) error {
 	if err != nil {
 		return err
 	}
-	_, err = o.exec(ctx, `INSERT INTO users (id, name, created_at, email, role, password_hash) VALUES (?,?,?,?,?,?)`,
-		u.ID, u.Name, u.CreatedAt, nstr(u.Email), nstr(string(u.Role)), nstr(u.PasswordHash))
+	_, err = o.exec(ctx, `INSERT INTO users (id, name, created_at, email, role, password_hash, display_name) VALUES (?,?,?,?,?,?,?)`,
+		u.ID, u.Name, u.CreatedAt, nstr(u.Email), nstr(string(u.Role)), nstr(u.PasswordHash), u.DisplayName)
 	return err
 }
 
@@ -105,7 +108,7 @@ func (o *ops) UpdateSettings(ctx context.Context, userID string, settings store.
 	if err := store.CheckID("user id", userID); err != nil {
 		return store.User{}, err
 	}
-	if settings.DeveloperMode == nil && settings.AutoArchiveDays == nil {
+	if settings.DeveloperMode == nil && settings.AutoArchiveDays == nil && settings.DisplayName == nil {
 		return store.User{}, invalid("supply at least one setting")
 	}
 	if days := settings.AutoArchiveDays; days != nil {
@@ -115,9 +118,14 @@ func (o *ops) UpdateSettings(ctx context.Context, userID string, settings store.
 			return store.User{}, invalid("auto_archive_days must be 0, 7, 14, 30 or 90")
 		}
 	}
+	if settings.DisplayName != nil {
+		if err := store.CheckDisplayName(*settings.DisplayName); err != nil {
+			return store.User{}, err
+		}
+	}
 	return scanUser(o.q.QueryRow(ctx, `UPDATE users SET developer_mode = coalesce(?, developer_mode),
-		auto_archive_days = coalesce(?, auto_archive_days) WHERE id = ? RETURNING `+userCols,
-		settings.DeveloperMode, settings.AutoArchiveDays, userID))
+		auto_archive_days = coalesce(?, auto_archive_days), display_name = coalesce(?, display_name) WHERE id = ? RETURNING `+userCols,
+		settings.DeveloperMode, settings.AutoArchiveDays, settings.DisplayName, userID))
 }
 
 func (o *ops) CreateUserIdentity(ctx context.Context, id store.UserIdentity) error {

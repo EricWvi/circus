@@ -18,7 +18,8 @@ const (
 	// MaxProjectsPerUser bounds the projects of one user (ErrLimit).
 	MaxProjectsPerUser = 1000
 	// MaxRepoURLBytes bounds a project's repository URL.
-	MaxRepoURLBytes = 2048
+	MaxRepoURLBytes     = 2048
+	MaxSetupScriptBytes = 16 << 10
 	// MaxProjectBytesPerUser bounds the bytes of the names, repository URLs
 	// and location paths of all of one user's projects (ErrProjectBytes),
 	// so a full ListProjects stays bounded.
@@ -70,7 +71,8 @@ type Project struct {
 	LastUsedLocation int
 	// RepoURL is the project's git remote; empty means none. Validating its
 	// form is the caller's job; the store bounds it to MaxRepoURLBytes.
-	RepoURL string
+	RepoURL     string
+	SetupScript string
 	// LedgerEnabled controls Ledger access and whether new sessions get a ledger.
 	LedgerEnabled bool
 	CreatedAt     int64
@@ -111,16 +113,17 @@ type ProjectPatch struct {
 	// ErrLocationIndex.
 	LastUsedLocation *int
 	// RepoURL, when set, replaces the repository URL; "" clears it.
-	RepoURL *string
+	RepoURL     *string
+	SetupScript *string
 	// LedgerEnabled, when set, changes the Ledger setting for the project.
 	LedgerEnabled *bool
 	// ExpectedUpdatedAt, when set, must equal the project's UpdatedAt, else
 	// ErrProjectStale: an edit applies only to the version the caller read.
-	// It is checked only when Name, RepoURL or Locations is set.
+	// It is checked only when Name, RepoURL, SetupScript or Locations is set.
 	ExpectedUpdatedAt *int64
 	// UpdatedAt is the time of the change (required). The stored UpdatedAt
 	// becomes max(UpdatedAt, previous UpdatedAt + 1), so it strictly
-	// increases, but only when the name, repository URL or locations
+	// increases, but only when the name, repository URL, setup script or locations
 	// actually change: a field set to its current value is
 	// no change. LastUsedLocation and LedgerEnabled do not move UpdatedAt.
 	UpdatedAt int64
@@ -245,6 +248,14 @@ func CheckProjectLocations(locs []ProjectLocation) error {
 			return invalid("location listed twice")
 		}
 		seen[k] = true
+	}
+	return nil
+}
+
+// CheckSetupScript validates the script before it is stored or sent to a device.
+func CheckSetupScript(script string) error {
+	if len(script) > MaxSetupScriptBytes || !utf8.ValidString(script) || strings.ContainsRune(script, 0) {
+		return invalid("setup script must be valid UTF-8 without NUL and at most 16 KiB")
 	}
 	return nil
 }

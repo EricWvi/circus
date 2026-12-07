@@ -140,7 +140,7 @@ exec ` + realGit + ` "$@"
 		t.Fatal(err)
 	}
 	f.gitEnv = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + f.home, "XDG_CONFIG_HOME=" + filepath.Join(f.home, ".config"), "GIT_CONFIG_NOSYSTEM=1",
-		"CIRCUS_TEST_CTL=" + f.ctl}
+		"CIRCUS_TEST_CTL=" + f.ctl, "GIT_CEILING_DIRECTORIES=" + f.root}
 	env := append([]string{"GIT_DIR=/nonexistent", "GIT_WORK_TREE=/nonexistent", "GIT_TERMINAL_PROMPT=1", "LC_ALL=fr_FR.UTF-8",
 		"GIT_TRACE=1", "GIT_TRACE_CURL=1", "GIT_TRACE_REDACT=0", "GIT_CURL_VERBOSE=1", "GIT_ASKPASS=/usr/bin/ksshaskpass",
 		"SSH_ASKPASS=/usr/bin/ksshaskpass", "SSH_ASKPASS_REQUIRE=force", "DISPLAY=:0", "WAYLAND_DISPLAY=wayland-0", "SSH_AUTH_SOCK=/run/agent.sock"}, f.gitEnv...)
@@ -192,7 +192,7 @@ func mustWrite(t *testing.T, path, content string) {
 func (f *fixture) git(dir string, args ...string) string {
 	f.t.Helper()
 	// No automatic maintenance: it detaches into its own session.
-	cmd := exec.Command(f.realGit, append([]string{"-c", "gc.auto=0", "-c", "maintenance.auto=false"}, args...)...)
+	cmd := exec.CommandContext(f.t.Context(), f.realGit, append([]string{"-c", "gc.auto=0", "-c", "maintenance.auto=false"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(append([]string(nil), f.gitEnv...), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
 	out, err := cmd.CombinedOutput()

@@ -12,6 +12,7 @@ import {
   addArchivedDemo,
   addCacheDemo,
   addRemoteDemo,
+  addTeamDemo,
   addListenDemo,
   addManySessionsDemo,
   addQueueDemo,
@@ -56,7 +57,8 @@ function save(state: MockState) {
  * back: their leases end a minute later), `?mock=many` more sessions in
  * circus than the sidebar shows, `?mock=archived` 120 archived sessions in
  * palace, `?mock=unread` an unread session whose unread part is taller than
- * a screen, `?mock=cache` sessions with a prompt cache and keepalive in
+ * a screen, `?mock=team` a main session with agents in every state (see
+ * `agent-team.ts`), `?mock=cache` sessions with a prompt cache and keepalive in
  * each state (see `keepalive.ts`), and `?mock=agents` workers with
  * Claude Code in every state an agent can be in (see `agents.ts` for the
  * simulated installs and uninstalls); `?mock=noagents` takes Claude Code
@@ -106,6 +108,7 @@ export function startMockBackend(): MockBackend {
   if (modes.has("unread")) addUnreadDemo(state, now())
   if (modes.has("cache")) addCacheDemo(state, now())
   if (modes.has("remote")) addRemoteDemo(state, now())
+  if (modes.has("team")) addTeamDemo(state, now())
 
   if (state.setupToken !== null && !state.users.some((u) => u.role === "super")) {
     const link = new URL(`/setup?token=${encodeURIComponent(state.setupToken)}`, url.origin)

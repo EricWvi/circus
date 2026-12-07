@@ -57,7 +57,7 @@ func loginTestService(t *testing.T, wrap func(store.Store) store.Store) (*WebSer
 		t.Fatal(err)
 	}
 	svc.setupHash = HashToken("bootstrap")
-	_, err = svc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{Token: "bootstrap", Email: "admin@example.com", Password: "password-123"}))
+	_, err = svc.Setup(t.Context(), connect.NewRequest(&circusv1.SetupRequest{DisplayName: "Admin", Token: "bootstrap", Email: "admin@example.com", Password: "password-123"}))
 	if err != nil {
 		t.Fatal(err)
 	}

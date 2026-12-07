@@ -1,7 +1,8 @@
 import { useState } from "react"
+import { useTranslation } from "react-i18next"
 
 import { useModelProviders, useWorkers } from "@/api/hooks"
-import type { AgentKind } from "@/api/types"
+import type { AgentKind, Effort } from "@/api/types"
 import { availableModels, loadSelection, modelName, saveSelection, type ModelName, type ModelSelection } from "@/lib/models"
 
 /** What the models a location's sessions can choose are made of, as far as it has loaded. */
@@ -57,4 +58,10 @@ export function useModelSelection(): [ModelSelection, (next: ModelSelection) => 
     setSelection(next)
   }
   return [selection, set]
+}
+
+/** An effort's label; the CLI's default is "default". */
+export function useEffortName() {
+  const { t } = useTranslation()
+  return (effort: Effort) => t(`models.efforts.${effort === "" ? "default" : effort}`)
 }

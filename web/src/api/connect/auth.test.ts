@@ -68,14 +68,14 @@ describe("whoAmI", () => {
     const whoAmI = (role: User_Role) =>
       client({
         whoAmI: () => ({
-          state: { case: "user", value: { userId: "u1", email: "a@example.com", role } },
+          state: { case: "user", value: { userId: "u1", email: "a@example.com", role, displayName: "Ann" } },
           methods: { password: true },
         }),
       }).whoAmI()
 
     expect(await whoAmI(User_Role.SUPER)).toEqual({
       kind: "signed_in",
-      user: { userId: "u1", email: "a@example.com", role: "super", developerMode: false, autoArchiveDays: 0 },
+      user: { userId: "u1", email: "a@example.com", role: "super", developerMode: false, autoArchiveDays: 0, displayName: "Ann" },
     })
     expect(await whoAmI(User_Role.USER)).toMatchObject({ user: { role: "user" } })
     // An unknown role gets the least privilege.
@@ -90,10 +90,10 @@ describe("whoAmI", () => {
 
 describe("updateSettings", () => {
   it("sends only the settings given and returns the user as the server has it", async () => {
-    const seen: { developerMode?: boolean; autoArchiveDays?: number }[] = []
+    const seen: { developerMode?: boolean; autoArchiveDays?: number; displayName?: string }[] = []
     const auth = client({
       updateSettings: (req) => {
-        seen.push({ developerMode: req.developerMode, autoArchiveDays: req.autoArchiveDays })
+        seen.push({ developerMode: req.developerMode, autoArchiveDays: req.autoArchiveDays, displayName: req.displayName })
         return {
           user: {
             userId: "u1",
@@ -101,6 +101,7 @@ describe("updateSettings", () => {
             role: User_Role.USER,
             developerMode: req.developerMode ?? false,
             autoArchiveDays: req.autoArchiveDays ?? 14,
+            displayName: req.displayName ?? "Ann",
           },
         }
       },
@@ -111,11 +112,14 @@ describe("updateSettings", () => {
       role: "user",
       developerMode: true,
       autoArchiveDays: 14,
+      displayName: "Ann",
     })
     expect(await auth.updateSettings({ autoArchiveDays: 30 })).toMatchObject({ developerMode: false, autoArchiveDays: 30 })
+    expect(await auth.updateSettings({ displayName: "Ann Lee" })).toMatchObject({ displayName: "Ann Lee" })
     expect(seen).toEqual([
-      { developerMode: true, autoArchiveDays: undefined },
-      { developerMode: undefined, autoArchiveDays: 30 },
+      { developerMode: true, autoArchiveDays: undefined, displayName: undefined },
+      { developerMode: undefined, autoArchiveDays: 30, displayName: undefined },
+      { developerMode: undefined, autoArchiveDays: undefined, displayName: "Ann Lee" },
     ])
   })
 
@@ -130,8 +134,8 @@ describe("setup and login", () => {
     const seen: unknown[] = []
     const auth = client({
       setup: (req) => {
-        seen.push({ token: req.token, email: req.email, password: req.password })
-        return { user: { userId: "u1", email: "admin@example.com", role: User_Role.SUPER } }
+        seen.push({ token: req.token, email: req.email, password: req.password, displayName: req.displayName })
+        return { user: { userId: "u1", email: "admin@example.com", role: User_Role.SUPER, displayName: "Ada" } }
       },
       login: (req) => {
         seen.push({ email: req.email, password: req.password })
@@ -139,12 +143,13 @@ describe("setup and login", () => {
       },
     })
 
-    expect(await auth.setup({ token: "t", email: "admin@example.com", password: "password1" })).toEqual({
+    expect(await auth.setup({ token: "t", email: "admin@example.com", password: "password1", displayName: "Ada" })).toEqual({
       userId: "u1",
       email: "admin@example.com",
       role: "super",
       developerMode: false,
       autoArchiveDays: 0,
+      displayName: "Ada",
     })
     expect(await auth.login({ email: "dev@example.com", password: "secret12" })).toEqual({
       userId: "u2",
@@ -152,9 +157,10 @@ describe("setup and login", () => {
       role: "user",
       developerMode: false,
       autoArchiveDays: 0,
+      displayName: "",
     })
     expect(seen).toEqual([
-      { token: "t", email: "admin@example.com", password: "password1" },
+      { token: "t", email: "admin@example.com", password: "password1", displayName: "Ada" },
       { email: "dev@example.com", password: "secret12" },
     ])
   })
@@ -178,7 +184,7 @@ describe("setup and login", () => {
         setup: () => {
           throw withDetails("rejected", code, [badRequestDetail(...fields)])
         },
-      }).setup({ token: "t", email: "x", password: "y" })
+      }).setup({ token: "t", email: "x", password: "y", displayName: "z" })
 
     expect(await rejection(failWith(Code.InvalidArgument, "email"))).toMatchObject({
       code: "invalid_argument",
