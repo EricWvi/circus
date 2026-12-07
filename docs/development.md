@@ -120,6 +120,7 @@ pairing token for the Web dialog.
 | Worker package e2e | `task worker:package`, unpacked outside the repository, then `CIRCUS_E2E_WORKER_PACKAGE=<dir>/circus-worker go test -tags e2e -run '^TestWorkerPackage$' ./tests/e2e/` | every push/PR (CI `worker-package` job) |
 | macOS | `go test -race` of the packages with macOS-specific code, the worker's tests, and `TestRealLaunchdServices` with `CIRCUS_REAL_LAUNCHD=1` | every push/PR (CI `macos` job) |
 | E2e race | `task e2e-race`; in CI five groups from `scripts/e2e-race-groups.mjs`, each run three times with `E2E_COUNT=1` | nightly |
+| Race on one CPU | `go test -race -cpu=1 -count=1 ./internal/...` | nightly |
 | Router seed sweep | `task seeds` (500 seeds) | nightly, 5 × 100-seed segments |
 | Fuzz targets | `task fuzz` (FUZZTIME, default 30s) | local, on demand |
 
@@ -141,6 +142,20 @@ The nightly e2e race groups are balanced by measured race time to fit
 checks that every e2e test is in exactly one group, and
 `task e2e-race E2E_COUNT=1 E2E_RUN="$(node scripts/e2e-race-groups.mjs part-1)"`
 runs one group locally.
+
+## Local gate
+
+Before pushing a change for CI, run the local gate from the root of the
+worktree under test: `scripts/gate/standard.sh` runs the CI checks that are
+quick on one machine (generation, lint, build, race, e2e, worker, Web,
+scripts, the worker package, the fake worker) one after another, and
+`scripts/gate/web.sh` is the short version for a change that touches only
+`web/`. Each writes one log per step and a `summary.tsv` (step, exit code,
+seconds) to `.tmp/gate/<branch>` or the directory given as its argument.
+The gate leaves the e2e race groups and the one-CPU race run to the nightly
+workflow. Keep other heavy work off the machine while it runs: steps wait
+for the load average to drop below 16 before starting, but a step that is
+already running slows down and its timing-sensitive tests get flakier.
 
 ## Further test documentation
 
