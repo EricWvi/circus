@@ -181,7 +181,7 @@ describe("a worker's agents", () => {
     expect(details("legacy-runner")).toBe("This worker's version doesn't support Claude Code.")
   })
 
-  it("list Codex and opencode after Claude Code, as coming, with nothing to press", async () => {
+  it("list opencode after Claude Code and Codex, as coming, with nothing to press", async () => {
     await renderDevices(agentsDemo())
     for (const worker of ["devbox", "spare-box", "eric-win"]) {
       const items = within(list(worker)).getAllByRole("listitem")
@@ -191,13 +191,14 @@ describe("a worker's agents", () => {
         "codex",
         "opencode",
       ])
-      for (const later of items.slice(1)) {
-        expect(within(later).queryByRole("button")).toBeNull()
-        expect(later.querySelector(".sr-only")!.textContent).toMatch(/^(Codex|opencode), coming soon$/)
-      }
+      const later = items[2]
+      expect(within(later).queryByRole("button")).toBeNull()
+      expect(later.querySelector(".sr-only")!.textContent).toBe("opencode, coming soon")
+      // Codex is a chip of its own, like Claude Code's.
+      expect(items[1].getAttribute("data-agent-state")).not.toBe("coming_soon")
     }
-    // Out of the tab order too: there is nothing to do with them.
-    for (const later of within(list("spare-box")).getAllByRole("listitem").slice(1)) {
+    // Out of the tab order too: there is nothing to do with it.
+    for (const later of within(list("spare-box")).getAllByRole("listitem").slice(2)) {
       expect(later.querySelector("button, a, input, [tabindex]")).toBeNull()
     }
   })
@@ -855,7 +856,7 @@ describe("a worker's agents", () => {
     expect(claude("travel-mbp").getByRole("button", { name: "在 travel-mbp 上保留 Claude Code" }).textContent).toBe("保留安装")
     expect(chip("legacy-runner")!.getAttribute("aria-label")).toBe("Claude Code，不支持")
     expect(details("legacy-runner")).toBe("这个工作节点的版本不支持 Claude Code。")
-    expect(within(list("devbox")).getByText("Codex，即将支持")).toBeTruthy()
+    expect(within(list("devbox")).getByText("opencode，即将支持")).toBeTruthy()
     fireEvent.click(chip("spare-box")!, { detail: 1 })
     await advance(10)
     expect(dialog().getByRole("heading").textContent).toBe("在 spare-box 上安装 Claude Code？")

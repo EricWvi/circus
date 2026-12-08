@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { SessionEvent_Kind as Kind } from "@circus/proto/circus/v1/session_pb";
 import { describe, expect, test } from "vitest";
 import { CLAUDE_CODE_VERSION } from "../src/agents/claude-code.generated.js";
-import { sdkEvent } from "../src/runner/events.js";
+import { sdkEvent } from "../src/runner/sdk-events.js";
 import {
   SDK_MESSAGES, UNKNOWN_RESULT, dispositionOf, triage, type Disposition, type SdkDiscriminant,
 } from "../src/runner/triage.js";

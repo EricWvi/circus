@@ -5,11 +5,10 @@ package circus.v1;
 option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 
 // ProviderService manages the signed-in browser user's model providers: the
-// credentials and environment a worker gives Claude Code when it starts the
-// CLI for a session (see worker_link GetLaunchEnv). A provider is plain
-// configuration: a worker's agent uses one provider at a time, chosen with
-// MachineService.SetWorkerAgentProvider; a session chooses a model, not a
-// provider.
+// credentials and environment a worker gives Claude Code or Codex (see
+// GetLaunchEnv). MachineService.SetWorkerAgentProvider chooses one provider
+// per worker and agent kind. AgentRequest.Create chooses the agent's provider
+// and model; CreateSession chooses only the main session's model.
 //
 // Every call needs a browser session cookie (UNAUTHENTICATED without one)
 // and is refused with PERMISSION_DENIED when its Origin header differs from
@@ -17,15 +16,16 @@ option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 // unknown one. Invalid input is INVALID_ARGUMENT with a google.rpc.BadRequest
 // field violation naming the field: "name", "kind", "api", "api.base_url",
 // "api.scheme", "api.key", "api.fable_model", "api.opus_model",
-// "api.sonnet_model", "api.haiku_model", "credential" (neither api nor
-// oauth set), "oauth.token", "env", "env[i].name",
-// "env[i].value", "max_sessions" or "provider_id". A name another of the
+// "api.sonnet_model", "api.haiku_model", "credential" (missing or wrong
+// kind), "oauth.token", "codex_api_key.key", "codex_chatgpt.worker_id",
+// "env", "env[i].name", "env[i].value", "max_sessions", "provider_id"
+// or "login_id". A name another of the
 // user's providers already has is ALREADY_EXISTS with field "name". A user
 // has at most 32 providers; a create past that is RESOURCE_EXHAUSTED.
 //
 // Secrets are write-only: the API key, the OAuth token and every
 // environment variable value are stored encrypted and never returned; a
-// response carries only their last four characters.
+// provider response carries only their last four characters.
 service ProviderService {
   rpc CreateProvider(CreateProviderRequest) returns (CreateProviderResponse);
   // Ordered by name (case-insensitive), then provider_id.
@@ -33,9 +33,27 @@ service ProviderService {
   rpc GetProvider(GetProviderRequest) returns (GetProviderResponse);
   rpc UpdateProvider(UpdateProviderRequest) returns (UpdateProviderResponse);
   // Refused with FAILED_PRECONDITION while a worker's agent uses the
-  // provider (worker_ids is not empty) or a session holds a lease with it:
-  // the user first chooses another provider for those workers.
+  // provider (worker_ids is not empty), a session holds a lease with it, or
+  // a Codex login or logout is in flight. Binding alone does not prevent deletion.
   rpc DeleteProvider(DeleteProviderRequest) returns (DeleteProviderResponse);
+  // Starts device-code login on the provider's bound worker. Returns the
+  // new attempt immediately. See CodexLogin for its lifetime and states.
+  rpc StartCodexLogin(StartCodexLoginRequest) returns (StartCodexLoginResponse);
+  // Reads the current snapshot of the named attempt.
+  rpc GetCodexLogin(GetCodexLoginRequest) returns (GetCodexLoginResponse);
+  // Sends the current snapshot first, then changes through a terminal state.
+  // Closing the stream does not cancel the login.
+  rpc WatchCodexLogin(WatchCodexLoginRequest) returns (stream WatchCodexLoginResponse);
+  // Records cancellation and returns the current snapshot; repeated calls
+  // are idempotent, including after completion. Watch or read for the outcome.
+  rpc CancelCodexLogin(CancelCodexLoginRequest) returns (CancelCodexLoginResponse);
+  // Runs account/logout on the bound worker and waits for its reply. Refused
+  // with FAILED_PRECONDITION during login or while a session holds a lease with
+  // the provider. No lease is granted during logout. Already signed out is
+  // success. UNAVAILABLE if the link closes and DEADLINE_EXCEEDED after two
+  // minutes; in either case the next worker account report confirms the state.
+  // An app-server failure is FAILED_PRECONDITION with its diagnostic.
+  rpc LogoutCodex(LogoutCodexRequest) returns (LogoutCodexResponse);
 }
 
 message Provider {
@@ -43,6 +61,8 @@ message Provider {
     KIND_UNSPECIFIED = 0;
     // Claude Code, through the Agent SDK.
     KIND_CLAUDE_CODE = 1;
+    // OpenAI Codex, through codex app-server.
+    KIND_CODEX = 2;
   }
   // An Anthropic-compatible API endpoint and key.
   message ApiEndpoint {
@@ -87,6 +107,26 @@ message Provider {
     // Output only: the token's last four characters.
     string token_last4 = 2;
   }
+  // An OpenAI Platform API key, sealed by the control plane and delivered
+  // in LaunchEnv.codex_api_key.
+  message CodexApiKey {
+    // Write-only: 1 to 4096 bytes on create; empty in responses, and empty
+    // on update keeps the stored key.
+    string key = 1;
+    // Output only: the key's last four characters.
+    string key_last4 = 2;
+  }
+  // Codex-managed ChatGPT login. Credentials and refresh stay in the
+  // bound worker's per-provider CODEX_HOME.
+  message CodexChatgpt {
+    // Required on create: the caller's worker, at most 128 bytes, that
+    // reports Codex support. A missing or foreign worker is NOT_FOUND;
+    // an unsupported worker or a change on update is INVALID_ARGUMENT.
+    string worker_id = 1;
+    // Output only: the bound worker's account state, with LOGGING_IN set
+    // by the control plane while a device-code attempt is in flight.
+    CodexAccount account = 2;
+  }
   // A custom environment variable for the CLI. The name matches
   // [A-Z_][A-Z0-9_]* (at most 128 bytes) and is none of CLAUDE_CONFIG_DIR,
   // HOME, PATH, CIRCUS_*, CLAUDE_CODE_OAUTH_TOKEN,
@@ -112,12 +152,17 @@ message Provider {
   // per user ignoring case.
   string name = 2;
   Kind kind = 3;
-  // Required: one of them. An update may switch between them; switching to
-  // the other needs its secret (api.key or oauth.token).
+  // Required: api or oauth for CLAUDE_CODE, codex_api_key or codex_chatgpt
+  // for CODEX. Kind is fixed. Claude credentials may switch on update with
+  // the new secret; a Codex provider's credential variant is fixed.
   oneof credential {
     ApiEndpoint api = 4;
     OAuthToken oauth = 14;
+    CodexApiKey codex_api_key = 18;
+    CodexChatgpt codex_chatgpt = 19;
   }
+  // Claude Code custom environment variables. Nonempty for Codex is
+  // INVALID_ARGUMENT ("env"); the worker owns its app-server environment.
   repeated EnvVar env = 5;
   // Output only: the workers whose agent of this provider's kind uses it
   // (MachineService.SetWorkerAgentProvider), ordered by worker id. Ignored
@@ -136,18 +181,21 @@ message Provider {
   bool secrets_unreadable = 10;
   int64 created_at_unix_ms = 11;
   // The version of every field except worker_ids, leased_sessions,
-  // secrets_unreadable, models, usage and resolved_models; moves forward on
-  // each change that changes something.
+  // secrets_unreadable, models, usage, resolved_models, resolved_at_unix_ms,
+  // codex_catalog and codex_chatgpt.account; moves forward on configuration
+  // changes.
   int64 updated_at_unix_ms = 12;
   // Output only: the models this provider offers, the values a session's
-  // SessionConfig.model may take to run with it. For each of the fable,
-  // opus, sonnet and haiku aliases in that order: with api, the configured
-  // model id (api.fable_model ...), else the alias itself ("fable", "opus",
+  // SessionConfig.model may take to run with it. For Claude Code, for each
+  // of the fable, opus, sonnet and haiku aliases in that order: with api,
+  // the configured model id (api.fable_model ...), else the alias itself ("fable", "opus",
   // "sonnet", "haiku"), which Claude Code resolves to its default model;
   // with oauth, always the four aliases. Distinct, first occurrence kept.
+  // For Codex, the ids from codex_catalog in catalog order; empty until a
+  // report arrives. The control plane ignores client-supplied models.
   repeated string models = 13;
   // Output only: the account's usage windows as a CLI running with this
-  // provider last reported them (worker_link ProviderReport). Unset
+  // provider last reported them (ProviderReport or CodexProviderReport). Unset
   // until one did. Shown as stored, however old: a window whose
   // resets_at_unix_ms has passed is unknown.
   ProviderUsage usage = 15;
@@ -155,31 +203,38 @@ message Provider {
   // last reported them, in the order of models; empty until a CLI started
   // with this provider. Entries for values that are not in models any more
   // are dropped. Different workers' CLIs may resolve differently; the last
-  // report wins.
+  // report wins. Claude Code only.
   repeated ResolvedModel resolved_models = 16;
   // Output only: when the control plane received the report that carried
   // resolved_models (its own clock); zero until then.
   int64 resolved_at_unix_ms = 17;
+  // Output only: the last complete Codex model/list catalog. Unset until a
+  // report arrives and cleared when the API key changes or the ChatGPT
+  // account signs out or needs login. Unset for Claude Code.
+  CodexModelCatalog codex_catalog = 20;
 }
 
-// ProviderUsage is a subscription's rate-limit windows, from the CLI's
-// rate_limit_event (its unified windows).
+// ProviderUsage is a subscription's rate-limit windows, from Claude's
+// rate_limit_event or Codex's account/rateLimits/read and updates.
 message ProviderUsage {
   // When the control plane received the report (its own clock, never the
   // worker's). A report received before the stored one is ignored. Ignored
-  // in a ProviderReport.
+  // in a worker report.
   int64 observed_at_unix_ms = 1;
-  // At most 16, distinct names, in the order the CLI gave them.
+  // At most 16 windows in app-server or CLI order; distinct by name for
+  // Claude Code and by (codex_limit_id, name) for Codex.
   repeated Window windows = 2;
   message Window {
-    // The CLI's window name, 1 to 64 bytes of [a-z0-9_]: "five_hour",
-    // "seven_day", "seven_day_opus", "seven_day_sonnet" and the like. Names
-    // the Web does not know are not shown.
+    // Window name, 1 to 64 bytes of [a-z0-9_]. Claude Code uses the CLI's
+    // name, such as "five_hour" or "seven_day_opus". Codex uses "five_hour"
+    // and "seven_day" for durations of 300 and 10080 minutes, respectively,
+    // and "primary" or "secondary" for other windows or duplicate durations.
     string name = 1;
     // The fraction used, 0 to 1 (the CLI's utilization; values above 1 are
-    // stored as 1).
+    // stored as 1). For Codex, usedPercent divided by 100.
     double utilization = 2;
-    // Zero when the CLI gave none.
+    // Zero when no reset was reported. Convert Codex resetsAt from Unix
+    // seconds to Unix milliseconds.
     int64 resets_at_unix_ms = 3;
     enum Status {
       STATUS_UNSPECIFIED = 0;
@@ -187,7 +242,13 @@ message ProviderUsage {
       STATUS_ALLOWED_WARNING = 2;
       STATUS_REJECTED = 3;
     }
+    // UNSPECIFIED for Codex; the window reports utilization and reset time.
     Status status = 4;
+    // Codex only: the rate-limit bucket id, at most 128 bytes. Use "codex"
+    // for an unnamed top-level bucket. Empty for Claude Code.
+    string codex_limit_id = 5;
+    // Codex windowDurationMins, zero if absent or for Claude Code.
+    uint32 duration_minutes = 6;
   }
 }
 
@@ -203,9 +264,126 @@ message ResolvedModel {
   string display_name = 3;
 }
 
+// One complete picker-visible model/list snapshot, following all cursors.
+message CodexModelCatalog {
+  // At most 32 models, distinct by model_id, in app-server order, with at
+  // most one is_default. An empty snapshot clears the offered models.
+  repeated Model models = 1;
+  message Model {
+    // The model/list entry's model value, sent in turn/start.model. Follows
+    // SessionConfig.model's 256-byte limit and character rules.
+    string model_id = 1;
+    // model/list displayName; at most 128 bytes. Empty uses model_id.
+    string display_name = 2;
+    bool is_default = 3;
+    // Distinct supportedReasoningEfforts values, in app-server order:
+    // none, minimal, low, medium, high, xhigh, max, ultra.
+    repeated string supported_efforts = 4;
+    // defaultReasoningEffort, one of the same values; empty if unavailable.
+    string default_effort = 5;
+    // serviceTiers ids (for example "priority"), at most eight distinct
+    // values of 1 to 32 bytes each, without whitespace or control characters.
+    repeated string service_tiers = 6;
+  }
+}
+
+message CodexAccount {
+  State state = 1;
+  // From the worker's app-server, only with LOGGED_IN and when available.
+  // At most 320 bytes for email and 64 for plan (the Codex planType value).
+  string email = 2;
+  string plan = 3;
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_NOT_LOGGED_IN = 1;
+    STATE_LOGGING_IN = 2;
+    STATE_LOGGED_IN = 3;
+    // The worker found credentials that require a new login, for example
+    // after a permanent refresh failure.
+    STATE_NEEDS_LOGIN = 4;
+  }
+}
+
+// CodexLogin is the control plane's snapshot of a device-code attempt. It
+// keeps only the latest attempt per provider, in memory. Only one may be in
+// flight, including during cancellation. Start requires an attached bound
+// worker with Codex installed, no active login or logout, and an account
+// that is not logged in (FAILED_PRECONDITION otherwise). The worker has two
+// minutes to supply a challenge; the attempt lasts at most 15 minutes from
+// start. A missing challenge or cancellation acknowledgment after two
+// minutes, the attempt deadline or the code's expiry ends it as EXPIRED
+// and asks the worker to cancel. Disconnect ends it as FAILED. A replaced
+// connection cannot complete it later.
+// The worker stops or cancels its local attempt on link loss or expiry and
+// rereads the account on reconnect, in case the login had already completed.
+// For these RPCs, an unknown provider or login is NOT_FOUND, a provider
+// without codex_chatgpt is FAILED_PRECONDITION, and ids are 1 to 128 bytes.
+message CodexLogin {
+  // Control-plane-generated attempt id, independent of Codex's loginId.
+  string login_id = 1;
+  State state = 2;
+  // Set only in AWAITING_USER: app-server verificationUrl and userCode.
+  // HTTPS URL without user info, at most 2048 bytes; code at most 256 bytes.
+  // Visible only through the owner's login RPCs. Never persisted or logged.
+  string verification_url = 3;
+  string user_code = 4;
+  // Control-plane expiry, set in AWAITING_USER: the earlier of its attempt
+  // deadline and the expiry reported by the worker, measured from receipt.
+  int64 expires_at_unix_ms = 5;
+  // FAILED or EXPIRED: diagnostic, at most 1024 bytes, without secrets.
+  string error = 6;
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_STARTING = 1;
+    STATE_AWAITING_USER = 2;
+    // A cancel was sent. Completion wins if the worker confirms the account
+    // was already signed in. Otherwise the worker confirms CANCELED.
+    STATE_CANCELING = 3;
+    STATE_SUCCEEDED = 4;
+    STATE_FAILED = 5;
+    STATE_CANCELED = 6;
+    STATE_EXPIRED = 7;
+  }
+}
+
+message StartCodexLoginRequest {
+  string provider_id = 1;
+}
+message StartCodexLoginResponse {
+  CodexLogin login = 1;
+}
+message GetCodexLoginRequest {
+  string provider_id = 1;
+  string login_id = 2;
+}
+message GetCodexLoginResponse {
+  CodexLogin login = 1;
+}
+message WatchCodexLoginRequest {
+  string provider_id = 1;
+  string login_id = 2;
+}
+message WatchCodexLoginResponse {
+  CodexLogin login = 1;
+}
+message CancelCodexLoginRequest {
+  string provider_id = 1;
+  string login_id = 2;
+}
+message CancelCodexLoginResponse {
+  CodexLogin login = 1;
+}
+message LogoutCodexRequest {
+  string provider_id = 1;
+}
+message LogoutCodexResponse {
+  // The updated provider with its account signed out and usage cleared.
+  Provider provider = 1;
+}
+
 message CreateProviderRequest {
-  // provider_id and the output-only fields are ignored. api.key and every
-  // variable value are required (variable values may be empty).
+  // provider_id and output-only fields are ignored. The chosen credential's
+  // key, token or worker_id is required, as is every env value (may be empty).
   Provider provider = 1;
 }
 message CreateProviderResponse {
@@ -222,12 +400,12 @@ message GetProviderResponse {
   Provider provider = 1;
 }
 // UpdateProviderRequest replaces the provider's fields with provider's. An
-// empty api.key keeps the stored key. env replaces the list; a variable
-// without a value keeps the value stored under the same name
+// empty key or token for the current variant keeps it. env replaces the list;
+// a variable without a value keeps the value stored under the same name
 // (INVALID_ARGUMENT when there is none). worker_ids is ignored. Changes
-// reach a session's CLI the next time a worker starts one; running CLIs
-// keep the environment they started with. Lowering max_sessions or
-// changing the models revokes no lease.
+// reach Claude Code the next time a worker launches it and Codex the next
+// time a worker launches the provider's app-server. Lowering max_sessions
+// or changing models revokes no lease.
 message UpdateProviderRequest {
   // provider.provider_id names the provider.
   Provider provider = 1;

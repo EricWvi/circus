@@ -68,7 +68,8 @@ func (w idleWaiter) matches(e *entry) bool {
 // providerForWaiter returns the provider that could run a waiting session
 // on c once there is capacity, or an empty string.
 func (s *Service) providerForWaiter(e *entry, c *Conn) string {
-	if c.userID != e.user || !s.attached(c) || !c.runs(e.pin) || !s.runsAgent(c.workerID, e.agent) {
+	if c.userID != e.user || !s.attached(c) || !c.runs(e.pin) || !s.runsAgent(c.workerID, e.agent) ||
+		e.agent == store.AgentCodex && (!s.codexCurrent(c) || !slices.Contains(e.codexFullWorkers, c)) {
 		return ""
 	}
 	return s.agentProvider(c.workerID, e.agent)
@@ -85,7 +86,7 @@ func (s *Service) idleWaiters(user string) []idleWaiter {
 		}
 		w := idleWaiter{id: id, entry: e}
 		for _, c := range e.workers {
-			if !s.attached(c) || !s.runsAgent(c.workerID, e.agent) {
+			if !s.attached(c) || !s.runsAgent(c.workerID, e.agent) || e.agent == store.AgentCodex && !s.codexCurrent(c) {
 				continue
 			}
 			if c.leases < c.max {

@@ -130,8 +130,8 @@ func controlPlaneOnly(kind string) bool {
 	return store.ControlPlaneOnlyKind(kind)
 }
 
-// usage parses the SDK result's usage JSON; zero usage when it does not
-// parse or holds a negative number.
+// usage parses the flat usage JSON from ReportTurn, for either agent kind.
+// A malformed report or negative counter contributes no usage.
 func usage(raw string) store.TurnUsage {
 	if raw == "" {
 		return store.TurnUsage{}
@@ -347,7 +347,7 @@ const maxBgTaskStops = 64
 func buildState(ctx context.Context, tx store.Ops, d *devices, f store.Fence, sess store.Session, recs store.RecordSections) (*circusv1.SessionState, error) {
 	st := &circusv1.SessionState{
 		ReadOnly: sess.State == store.SessionReadOnly, Deleting: sess.Deleting,
-		InterruptTurnNo: uint64(max(sess.InterruptTurnNo, 0)), KeepaliveHold: sess.KeepaliveHold(),
+		InterruptTurnNo: uint64(max(sess.InterruptTurnNo, 0)), KeepaliveHold: sess.KeepaliveHold(), CodexThreadId: sess.CodexThreadID,
 	}
 	var after *store.RecordsCursor
 	for recs != 0 {
@@ -444,7 +444,7 @@ func ProtoAgentInfo(s store.Session) *circusv1.AgentInfo {
 	}
 	a := s.AgentInfo
 	out := &circusv1.AgentInfo{ProviderId: a.ProviderID, Path: a.Path, Branch: a.Branch, BaseCommit: a.BaseCommit,
-		SharedDirectory: a.SharedDirectory, Preparing: a.Preparing, ShutdownAtUnixMs: a.ShutdownAt}
+		SharedDirectory: a.SharedDirectory, Preparing: a.Preparing, ShutdownAtUnixMs: a.ShutdownAt, CodexThreadLost: a.CodexThreadLost}
 	if a.Fast != nil {
 		out.Fast = &circusv1.FastState{State: circusv1.FastState_State(a.Fast.State), Reason: a.Fast.Reason}
 	}

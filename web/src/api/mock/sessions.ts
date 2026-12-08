@@ -116,6 +116,8 @@ export interface MockSession extends MockCacheFields {
   effort?: Effort
   /** Fast mode requested (`SessionDetails.fast`); only an agent has it. */
   fast?: true
+  /** The agent that runs it; missing for Claude Code. Only an agent runs Codex. */
+  agent?: "codex"
   /** The provider the lease counts toward, from when it was taken; missing without a lease. */
   leaseProviderId?: string
   /** The permission mode the session was created with; empty or missing for the default. */
@@ -1405,7 +1407,7 @@ export const detailsOf = (s: MockSession, leaseProviderOf?: LeaseProviderOf): Se
   device: s.device,
   cwd: s.cwd,
   permissionMode: sessionPermissionMode(s.permissionMode ?? ""),
-  agent: "claude_code",
+  agent: s.agent ?? "claude_code",
   model: s.model ?? "opus",
   effort: s.effort ?? "",
   fast: s.fast === true,

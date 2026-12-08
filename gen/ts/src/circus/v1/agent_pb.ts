@@ -10,13 +10,14 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/agent.proto.
  */
 export const file_circus_v1_agent: GenFile = /*@__PURE__*/
-  fileDesc("ChVjaXJjdXMvdjEvYWdlbnQucHJvdG8SCWNpcmN1cy52MSLzAgoLQWdlbnRTdGF0dXMSIwoFYWdlbnQYASABKA4yFC5jaXJjdXMudjEuQWdlbnRLaW5kEisKBXN0YXRlGAIgASgOMhwuY2lyY3VzLnYxLkFnZW50U3RhdHVzLlN0YXRlEhkKEWluc3RhbGxlZF92ZXJzaW9uGAMgASgJEhYKDnRhcmdldF92ZXJzaW9uGAQgASgJEg0KBWVycm9yGAUgASgJEhgKEGRvd25sb2FkZWRfYnl0ZXMYBiABKAQSEwoLdG90YWxfYnl0ZXMYByABKAQioAEKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASFwoTU1RBVEVfTk9UX0lOU1RBTExFRBABEhQKEFNUQVRFX0lOU1RBTExJTkcQAhITCg9TVEFURV9JTlNUQUxMRUQQAxISCg5TVEFURV9PVVREQVRFRBAEEhAKDFNUQVRFX0ZBSUxFRBAFEhYKElNUQVRFX1VOSU5TVEFMTElORxAGIo8BCgtXb3JrZXJBZ2VudBImCgZzdGF0dXMYASABKAsyFi5jaXJjdXMudjEuQWdlbnRTdGF0dXMSDgoGd2FudGVkGAIgASgIEhYKDndhbnRlZF92ZXJzaW9uGAMgASgJEhsKE3JlcG9ydGVkX2F0X3VuaXhfbXMYBCABKAMSEwoLcHJvdmlkZXJfaWQYBSABKAkqQwoJQWdlbnRLaW5kEhoKFkFHRU5UX0tJTkRfVU5TUEVDSUZJRUQQABIaChZBR0VOVF9LSU5EX0NMQVVERV9DT0RFEAFCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
+  fileDesc("ChVjaXJjdXMvdjEvYWdlbnQucHJvdG8SCWNpcmN1cy52MSLzAgoLQWdlbnRTdGF0dXMSIwoFYWdlbnQYASABKA4yFC5jaXJjdXMudjEuQWdlbnRLaW5kEisKBXN0YXRlGAIgASgOMhwuY2lyY3VzLnYxLkFnZW50U3RhdHVzLlN0YXRlEhkKEWluc3RhbGxlZF92ZXJzaW9uGAMgASgJEhYKDnRhcmdldF92ZXJzaW9uGAQgASgJEg0KBWVycm9yGAUgASgJEhgKEGRvd25sb2FkZWRfYnl0ZXMYBiABKAQSEwoLdG90YWxfYnl0ZXMYByABKAQioAEKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASFwoTU1RBVEVfTk9UX0lOU1RBTExFRBABEhQKEFNUQVRFX0lOU1RBTExJTkcQAhITCg9TVEFURV9JTlNUQUxMRUQQAxISCg5TVEFURV9PVVREQVRFRBAEEhAKDFNUQVRFX0ZBSUxFRBAFEhYKElNUQVRFX1VOSU5TVEFMTElORxAGIo8BCgtXb3JrZXJBZ2VudBImCgZzdGF0dXMYASABKAsyFi5jaXJjdXMudjEuQWdlbnRTdGF0dXMSDgoGd2FudGVkGAIgASgIEhYKDndhbnRlZF92ZXJzaW9uGAMgASgJEhsKE3JlcG9ydGVkX2F0X3VuaXhfbXMYBCABKAMSEwoLcHJvdmlkZXJfaWQYBSABKAkqWQoJQWdlbnRLaW5kEhoKFkFHRU5UX0tJTkRfVU5TUEVDSUZJRUQQABIaChZBR0VOVF9LSU5EX0NMQVVERV9DT0RFEAESFAoQQUdFTlRfS0lORF9DT0RFWBACQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z");
 
 /**
  * AgentStatus is what a worker reports about one agent it supports.
  *
  * Each worker build pins one version per agent (target_version): for Claude
- * Code, the CLI version the worker's Agent SDK was released with. The worker
+ * Code, the CLI version the worker's Agent SDK was released with; for Codex,
+ * the native package version matching the worker's app-server bindings. The worker
  * downloads that version for its platform, verifies it against a digest
  * built into the worker, and installs it under its own data directory. It
  * never runs another version: an install of an older version (left by a
@@ -174,8 +175,10 @@ export type WorkerAgent = Message<"circus.v1.WorkerAgent"> & {
   /**
    * The provider the user chose for this agent on this worker
    * (MachineService.SetWorkerAgentProvider); empty when none was ever
-   * chosen. Only AGENT_KIND_CLAUDE_CODE has providers. The worker runs no
-   * session of this agent without one (QUEUE_REASON_NO_PROVIDER).
+   * chosen. The provider must match the agent kind. A Codex ChatGPT provider
+   * can be chosen only on its bound worker. The worker runs no session of
+   * this kind without a provider (QUEUE_REASON_NO_PROVIDER for main sessions,
+   * QUEUE_REASON_PROVIDER_UNAVAILABLE for agents).
    *
    * @generated from field: string provider_id = 5;
    */
@@ -208,6 +211,13 @@ export enum AgentKind {
    * @generated from enum value: AGENT_KIND_CLAUDE_CODE = 1;
    */
   CLAUDE_CODE = 1,
+
+  /**
+   * OpenAI Codex, driven through codex app-server. Local-mode agents only.
+   *
+   * @generated from enum value: AGENT_KIND_CODEX = 2;
+   */
+  CODEX = 2,
 }
 
 /**

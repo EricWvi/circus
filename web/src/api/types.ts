@@ -388,7 +388,7 @@ export interface MachineUpdate {
 }
 
 /** A coding agent a worker can install and run sessions with, by the proto names without `AGENT_KIND_`. */
-export type AgentKind = "claude_code"
+export type AgentKind = "claude_code" | "codex"
 
 /**
  * What a worker reported about one agent, by the proto names without
@@ -428,8 +428,9 @@ export interface WorkerAgent {
   reportedAtUnixMs: number
   /**
    * The provider the user chose for this agent on this worker; empty when
-   * none was ever chosen. Only Claude Code has providers; the worker runs
-   * no session of the agent without one.
+   * none was ever chosen. It is of the agent's kind; a Codex ChatGPT
+   * provider only on its bound worker. The worker runs no session of the
+   * agent without one.
    */
   providerId: string
 }
@@ -593,9 +594,10 @@ export interface MachineService {
   /**
    * Chooses the provider one of the caller's workers uses for an agent and
    * returns the worker. It applies from the next session the worker takes.
-   * Fails with `not_found` for an unknown worker or provider, and
-   * `invalid_argument` for an agent without providers or a provider of
-   * another kind.
+   * Fails with `not_found` for an unknown worker or provider,
+   * `invalid_argument` for an unsupported agent or a provider of another
+   * kind, and `failed_precondition` for a Codex ChatGPT provider on a
+   * worker other than its bound worker.
    */
   setWorkerAgentProvider(req: { workerId: string; agent: AgentKind; providerId: string }): Promise<Worker>
   /**
@@ -743,6 +745,11 @@ export interface AgentInfo {
    * mode (`SessionDetails.fast`); unset until its first turn reports one.
    */
   fast?: FastState
+  /**
+   * A Codex agent whose worker lost the stored thread's history: it is
+   * read-only from then on, though its recorded events can still be read.
+   */
+  codexThreadLost?: boolean
 }
 
 /**
@@ -920,6 +927,12 @@ export type SessionEventKind =
   | "sdk_notice"
   | "keepalive"
   | "cache"
+  /** Codex only, durable: an app-server item as item/completed carried it. */
+  | "codex_item"
+  /** Codex only, live: a streaming delta of an item, `{method, params}`. */
+  | "codex_delta"
+  /** Codex only, durable: the params of an app-server error notification. */
+  | "codex_error"
 
 /**
  * A session event as the control plane streams it. Durable events have
@@ -1258,10 +1271,11 @@ export interface LibraryService {
 }
 
 /**
- * A session's reasoning effort: empty for the CLI's default, else a level
- * Claude Code knows (the CLI lowers one its model doesn't support).
+ * A session's reasoning effort: empty for the model's default, else a level
+ * Claude Code knows (the CLI lowers one its model doesn't support), or one
+ * only Codex models offer (`none`, `minimal`, `ultra`).
  */
-export type Effort = "" | "low" | "medium" | "high" | "xhigh" | "max"
+export type Effort = "" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra"
 
 /** How a provider's key is sent: as x-api-key, or as Authorization: Bearer. */
 export type ProviderScheme = "x_api_key" | "bearer"
@@ -1279,24 +1293,37 @@ export interface ProviderEnvVar {
   valueLast4: string
 }
 
-/** What a provider authenticates with: an API endpoint and key, or a Claude subscription's OAuth token. */
-export type ProviderCredential = "api" | "oauth"
+/**
+ * What a provider authenticates with. Claude Code: an API endpoint and key,
+ * or a Claude subscription's OAuth token. Codex: an OpenAI Platform API key
+ * (`codex_api_key`), or a ChatGPT login kept on one bound worker
+ * (`codex_chatgpt`).
+ */
+export type ProviderCredential = "api" | "oauth" | "codex_api_key" | "codex_chatgpt"
 
 /** A usage window's status, by the proto names without `STATUS_`. */
 export type UsageWindowStatus = "unspecified" | "allowed" | "allowed_warning" | "rejected"
 
-/** One of a subscription's rate-limit windows, as a CLI last reported it. */
+/** One of a subscription's rate-limit windows, as a CLI or Codex last reported it. */
 export interface UsageWindow {
-  /** The CLI's name: "five_hour", "seven_day", "seven_day_opus", ... */
+  /**
+   * The window's name. Claude Code: the CLI's ("five_hour", "seven_day",
+   * "seven_day_opus", ...). Codex: "five_hour" and "seven_day" for windows
+   * of 300 and 10080 minutes, else "primary" or "secondary".
+   */
   name: string
   /** The fraction used, 0 to 1. */
   utilization: number
-  /** 0 when the CLI gave none. */
+  /** 0 when none was reported. */
   resetsAtUnixMs: number
   status: UsageWindowStatus
+  /** Codex only: the rate-limit bucket ("codex" for the unnamed one); empty or unset for Claude Code. */
+  codexLimitId?: string
+  /** Codex only: the window's length in minutes; 0 or unset when unknown. */
+  durationMinutes?: number
 }
 
-/** A provider's usage windows, as a CLI running with it last reported them. */
+/** A provider's usage windows, as a CLI (or Codex) running with it last reported them. */
 export interface ProviderUsage {
   observedAtUnixMs: number
   windows: UsageWindow[]
@@ -1312,21 +1339,51 @@ export interface ResolvedModel {
   displayName: string
 }
 
+/** One model of a Codex provider's catalog, as its worker read it from Codex. */
+export interface CodexModel {
+  /** The value a session's model takes. */
+  modelId: string
+  /** Empty: the model id names it. */
+  displayName: string
+  isDefault: boolean
+  /** The efforts it supports, in Codex's order ("none", "minimal", "low", ..., "ultra"). */
+  supportedEfforts: string[]
+  /** One of those; empty when unknown. */
+  defaultEffort: string
+  /** Service tiers it offers ("priority" is fast mode). */
+  serviceTiers: string[]
+}
+
+/** A Codex ChatGPT account's state on its bound worker, by the proto names without `STATE_`. */
+export type CodexAccountState = "unspecified" | "not_logged_in" | "logging_in" | "logged_in" | "needs_login"
+
+export interface CodexAccount {
+  state: CodexAccountState
+  /** Only while logged in, when Codex gave it. */
+  email: string
+  /** The ChatGPT plan ("plus", "pro", ...), only while logged in, when Codex gave it. */
+  plan: string
+}
+
 /**
  * A model provider: the credentials and environment a worker gives Claude
- * Code when it starts the CLI for a session. Secrets (the key, the token
- * and the variable values) are write-only; only their last four characters
- * come back. The API endpoint's fields are empty for an OAuth provider, and
- * `tokenLast4` for an API one.
+ * Code or Codex. Secrets (the key, the token and the variable values) are
+ * write-only; only their last four characters come back. The API
+ * endpoint's fields are empty for any other credential, and `tokenLast4`
+ * for any but OAuth.
  */
 export interface ModelProvider {
   providerId: string
   name: string
+  /** The agent it is for; fixed at creation. */
+  agent: AgentKind
+  /** Of `agent`; a Codex provider's never changes. */
   credential: ProviderCredential
   /** Empty: Claude Code's default endpoint. */
   baseUrl: string
   /** "unspecified" for a scheme this client doesn't know (from a newer server). */
   scheme: ProviderScheme | "unspecified"
+  /** The API key's last four characters (Claude Code's endpoint key, or Codex's API key). */
   keyLast4: string
   fableModel: string
   opusModel: string
@@ -1334,16 +1391,23 @@ export interface ModelProvider {
   haikuModel: string
   /** The OAuth token's last four characters. */
   tokenLast4: string
+  /** Codex ChatGPT only: the worker the login lives on; fixed at creation. */
+  codexWorkerId: string
+  /** Codex ChatGPT only: the bound worker's account state. */
+  codexAccount?: CodexAccount
+  /** Codex only: the last model catalog its worker reported; unset until one did. */
+  codexCatalog?: CodexModel[]
+  /** Claude Code only. */
   env: ProviderEnvVar[]
   /** The workers whose agent uses this provider, ordered by worker id. */
   workerIds: string[]
   /** 0: unlimited. */
   maxSessions: number
   /**
-   * The models it offers, which a session's model may be: for each of the
-   * fable, opus, sonnet and haiku aliases, the configured model id, else
-   * the alias itself (Claude Code's default model for it); an OAuth
-   * provider always offers the four aliases. Distinct.
+   * The models it offers, which a session's model may be. Claude Code: for
+   * each of the fable, opus, sonnet and haiku aliases, the configured model
+   * id, else the alias itself; an OAuth provider always offers the four
+   * aliases. Codex: its catalog's model ids. Distinct.
    */
   models: string[]
   /** Sessions with this provider holding a lease now. */
@@ -1354,7 +1418,7 @@ export interface ModelProvider {
   updatedAtUnixMs: ProviderVersion
   /** Unset until a CLI running with it reported usage. Shown however old. */
   usage?: ProviderUsage
-  /** What its models resolved to in the CLI that last reported them; empty until one did. */
+  /** What its models resolved to in the CLI that last reported them; empty until one did. Claude Code only. */
   resolvedModels: ResolvedModel[]
   /** When `resolvedModels` was reported; 0 until then. */
   resolvedAtUnixMs: number
@@ -1363,11 +1427,15 @@ export interface ModelProvider {
 /** A provider as a create or update request carries it. */
 export interface ModelProviderInput {
   name: string
+  /** The agent follows from it. A Codex provider's can't change on update. */
   credential: ProviderCredential
   /** The API endpoint's fields, sent only with `credential: "api"`. */
   baseUrl: string
   scheme: ProviderScheme
-  /** Required on create and when switching to it; otherwise "" keeps the stored key. */
+  /**
+   * With `api` and `codex_api_key`: required on create and when switching
+   * to it; otherwise "" keeps the stored key.
+   */
   key: string
   fableModel: string
   opusModel: string
@@ -1378,20 +1446,49 @@ export interface ModelProviderInput {
    * switching to it; otherwise "" keeps the stored token.
    */
   token: string
+  /** Sent only with `codex_chatgpt`: required on create, and the same on update. */
+  codexWorkerId?: string
   /**
-   * Replaces the list. A variable without `value` keeps the value stored
-   * under the same name (update only).
+   * Replaces the list; always empty for Codex. A variable without `value`
+   * keeps the value stored under the same name (update only).
    */
   env: { name: string; value?: string }[]
   maxSessions: number
 }
 
+/** A device-code login attempt's state, by the proto names without `STATE_`. */
+export type CodexLoginState =
+  | "unspecified"
+  | "starting"
+  | "awaiting_user"
+  /** A cancel was sent; the worker confirms it, unless the login completed first. */
+  | "canceling"
+  | "succeeded"
+  | "failed"
+  | "canceled"
+  | "expired"
+
+/** A Codex ChatGPT device-code login attempt, as the control plane keeps it. */
+export interface CodexLogin {
+  loginId: string
+  state: CodexLoginState
+  /** Only while `awaiting_user`: where the user enters the code (https). */
+  verificationUrl: string
+  /** Only while `awaiting_user`. */
+  userCode: string
+  /** While `awaiting_user`: when the code stops working (the server's clock). */
+  expiresAtUnixMs: number
+  /** For `failed` and `expired`: why, without secrets; may be empty. */
+  error: string
+}
+
 /**
  * The signed-in user's model providers. Invalid input is `invalid_argument`
  * with the field ("name", "credential", "api.base_url", "api.key",
- * "oauth.token", "env[1].name", ...); a name in use is `already_exists` on
- * "name"; more than 32 providers is `resource_exhausted`; another user's
- * provider is `not_found`.
+ * "oauth.token", "codex_api_key.key", "codex_chatgpt.worker_id",
+ * "env[1].name", ...); a name in use is `already_exists` on "name"; more
+ * than 32 providers is `resource_exhausted`; another user's provider is
+ * `not_found`.
  */
 export interface ModelProviderService {
   createProvider(req: ModelProviderInput): Promise<ModelProvider>
@@ -1405,8 +1502,35 @@ export interface ModelProviderService {
   updateProvider(
     req: ModelProviderInput & { providerId: string; expectedUpdatedAt?: ProviderVersion },
   ): Promise<ModelProvider>
-  /** `failed_precondition` while a worker's agent uses it or a session using it holds a lease. */
+  /**
+   * `failed_precondition` while a worker's agent uses it, a session using
+   * it holds a lease, or a Codex login or logout is in flight.
+   */
   deleteProvider(req: { providerId: string }): Promise<void>
+  /**
+   * Starts a device-code login of a Codex ChatGPT provider on its bound
+   * worker. `failed_precondition` while that worker is offline or lacks
+   * Codex, another login or a logout runs, or the account is logged in;
+   * for a provider without a ChatGPT login too.
+   */
+  startCodexLogin(req: { providerId: string }): Promise<CodexLogin>
+  getCodexLogin(req: { providerId: string; loginId: string }): Promise<CodexLogin>
+  /**
+   * The attempt's current snapshot, then every change through a terminal
+   * state; the iteration ends there. Aborting `signal` ends it early
+   * without canceling the login.
+   */
+  watchCodexLogin(req: { providerId: string; loginId: string; signal: AbortSignal }): AsyncIterable<CodexLogin>
+  /** Asks for the attempt to be canceled; idempotent. Watch for the outcome. */
+  cancelCodexLogin(req: { providerId: string; loginId: string }): Promise<CodexLogin>
+  /**
+   * Signs the ChatGPT account out on the bound worker and returns the
+   * provider. `failed_precondition` during a login or while a session
+   * using the provider holds a lease; `unavailable` or
+   * `deadline_exceeded` when the worker didn't answer (its next report
+   * tells).
+   */
+  logoutCodex(req: { providerId: string }): Promise<ModelProvider>
 }
 
 /** One decision of a ledger, as the ledger's listing shows it. */

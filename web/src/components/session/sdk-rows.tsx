@@ -5,7 +5,6 @@ import { useModelProviders } from "@/api/hooks"
 import { useSeconds } from "@/hooks/use-seconds"
 import { formatTokens } from "@/lib/context-usage"
 import { modelIdName } from "@/lib/models"
-import { USAGE_WINDOWS, type UsageWindowName } from "@/lib/provider-usage"
 import { serverNow } from "@/lib/server-clock"
 import { formatClock, formatDateTime } from "@/lib/time"
 import type { CliNoticeEvent, CompactionEvent, ModelRefusalEvent, ModelSwitchEvent, RateLimitEvent } from "@/lib/types"
@@ -52,7 +51,11 @@ export function CompactionRow({ event }: { event: CompactionEvent }) {
   )
 }
 
-const isNamedWindow = (name: string): name is UsageWindowName => (USAGE_WINDOWS as readonly string[]).includes(name)
+/** The CLI's windows a rate_limit_event names (Claude Code's; Codex reports no such event). */
+const RATE_LIMIT_WINDOWS = ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"] as const
+
+const isNamedWindow = (name: string): name is (typeof RATE_LIMIT_WINDOWS)[number] =>
+  (RATE_LIMIT_WINDOWS as readonly string[]).includes(name)
 
 /**
  * A limit of the account: reached, an error card with when it resets (in

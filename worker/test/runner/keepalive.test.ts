@@ -118,8 +118,9 @@ function setup(strategies: Launch[], runner: Partial<RunnerDeps> = {}, spawn: Ke
   const managed = join(root, "managed");
   const keepalives = new Keepalives(attempts, factory, spawn, (env) => managedSettingsConflict(env, managed));
   const replay = new Replay([fixture("text").steps]);
+  const log = captureLogger();
   const pool = new SessionPool({
-    link, maxSessions: 1, processes: new FakeProcesses(), log: captureLogger(),
+    link, maxSessions: 1, processes: new FakeProcesses(), log,
     runner: { keepalives, query: replay.factory, agentExecutable: () => CLAUDE_EXECUTABLE, env: { ...process.env, CLAUDE_CONFIG_DIR: cfg }, ...runner },
   });
   const hint = (event: MessageInitShape<typeof WorkerEventSchema>["event"]) => pool.hint(create(WorkerEventSchema, { event }));
@@ -150,7 +151,7 @@ function setup(strategies: Launch[], runner: Partial<RunnerDeps> = {}, spawn: Ke
     }));
     return { controller, done };
   };
-  return { link, pool, hint, offer, dispatch, reports, cleanupAtReport, running, replay, attempts, children, start, cfg, managed };
+  return { link, pool, hint, offer, dispatch, reports, cleanupAtReport, running, replay, attempts, children, start, cfg, managed, log };
 }
 
 test("a keepalive-only lease runs one isolated fork and reports before releasing idle", async () => {
@@ -427,6 +428,38 @@ test("a revoked epoch kills the fork and cleans up before dropping the lease", a
     expect(cli.child?.signalCode).toBe("SIGKILL");
     expect(readdirSync(h.attempts)).toEqual([]);
     expect(h.reports()).toEqual([]);
+  } finally { await h.pool.shutdown(2_000); }
+});
+
+test("a RELEASE nudge on a keepalive-only lease takes no new state read", async () => {
+  const h = setup([]);
+  try {
+    await h.offer();
+    await waitFor(() => h.link.ops("getState").length > 0, "initial keepalive hold refresh");
+    const stateReads = h.link.ops("getState").length;
+    h.hint({ case: "nudge", value: { sessionId: h.link.sessionId, reasons: [Reason.RELEASE] } });
+    await waitFor(() => h.pool.held === 0, "release");
+    expect(h.link.ops("getState")).toHaveLength(stateReads);
+    expect(h.link.ops("takeInputs")).toEqual([]);
+    expect(h.link.released).toEqual([ReleaseLease_Reason.RELEASED]);
+  } finally { await h.pool.shutdown(2_000); }
+});
+
+test("a lease lost during graceful idle release drops the in-flight keepalive attempt", async () => {
+  const h = setup([{}]);
+  try {
+    await h.offer(false);
+    await waitFor(() => h.link.ops("takeInputs").length > 0, "regular runner");
+    h.dispatch("release-race");
+    const cli = await h.running();
+    h.hint({ case: "releaseIdle", value: { sessionId: h.link.sessionId, epoch: h.link.epoch } });
+    expect(h.log.lines.some(({ message }) => message === "session idle; releasing")).toBe(true);
+    h.hint({ case: "leaseRevoked", value: { sessionId: h.link.sessionId, epoch: h.link.epoch } });
+    await waitFor(() => h.pool.held === 0, "lost lease dropped");
+    expect(cli.child?.signalCode).toBe("SIGKILL");
+    expect(readdirSync(h.attempts)).toEqual([]);
+    expect(h.reports()).toEqual([]);
+    expect(h.link.released).toEqual([]);
   } finally { await h.pool.shutdown(2_000); }
 });
 

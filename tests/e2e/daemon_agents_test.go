@@ -97,15 +97,23 @@ type daemonAgentStack struct {
 
 func newDaemonAgentStack(t *testing.T, env ...string) *daemonAgentStack {
 	t.Helper()
+	return newDaemonAgentStackWithWorker(t, fakeworker.Options{}, env...)
+}
+
+func newDaemonAgentStackWithWorker(t *testing.T, opts fakeworker.Options, env ...string) *daemonAgentStack {
+	t.Helper()
 	h := newHarnessWithEnv(t, true, env)
 	s := &daemonAgentStack{h: h, browser: h.browser()}
-	startFakeWorker(t, h, fakeworker.Options{
-		AgentOps: func(id string, lease *pb.SessionReply_Lease, request fakeworker.AgentRequester, _ func(context.Context) error) {
-			if lease.GetIdentity().GetParentSessionName() == "" {
-				s.ops.Store(id, request)
-			}
-		},
-	})
+	observe := opts.AgentOps
+	opts.AgentOps = func(id string, lease *pb.SessionReply_Lease, request fakeworker.AgentRequester, release func(context.Context) error) {
+		if lease.GetIdentity().GetParentSessionName() == "" {
+			s.ops.Store(id, request)
+		}
+		if observe != nil {
+			observe(id, lease, request, release)
+		}
+	}
+	startFakeWorker(t, h, opts)
 	return s
 }
 

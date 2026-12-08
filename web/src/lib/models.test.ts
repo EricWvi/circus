@@ -156,7 +156,10 @@ describe("the effort", () => {
   it("reads a level this client doesn't know as the default", () => {
     expect(sessionEffort("xhigh")).toBe("xhigh")
     expect(sessionEffort("")).toBe("")
-    expect(sessionEffort("ultra")).toBe("")
+    // Codex's levels are known too.
+    expect(sessionEffort("ultra")).toBe("ultra")
+    expect(sessionEffort("minimal")).toBe("minimal")
+    expect(sessionEffort("turbo")).toBe("")
   })
 })
 

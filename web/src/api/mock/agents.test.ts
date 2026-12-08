@@ -43,11 +43,12 @@ afterEach(() => {
 describe("the mock's agents", () => {
   it("are installed on every seeded worker, the offline one as it last reported", async () => {
     const workers = await settled(client().machines.listWorkers())
-    expect(workers.map((w) => [w.name, w.agents.map((a) => [a.state, a.installedVersion, a.wanted])])).toEqual([
-      ["cloud-runner", [["installed", "2.1.3", true]]],
-      ["devbox", [["installed", "2.1.3", true]]],
-      ["eric-mbp", [["installed", "2.1.3", true]]],
-      ["eric-win", [["installed", "2.1.3", true]]],
+    expect(workers.map((w) => [w.name, w.agents.map((a) => [a.agent, a.state, a.installedVersion, a.wanted])])).toEqual([
+      ["cloud-runner", [["claude_code", "installed", "2.1.3", true], ["codex", "not_installed", "", false]]],
+      ["devbox", [["claude_code", "installed", "2.1.3", true], ["codex", "installed", "0.172.0", true]]],
+      ["eric-mbp", [["claude_code", "installed", "2.1.3", true], ["codex", "installed", "0.172.0", true]]],
+      // Offline since before it had Codex.
+      ["eric-win", [["claude_code", "installed", "2.1.3", true]]],
     ])
   })
 
@@ -126,7 +127,7 @@ describe("the mock's agents", () => {
     // devbox holds a session's lease.
     const held = rejection(set("worker-devbox", false), "failed_precondition")
     const other = rejection(set("worker-other", true), "not_found")
-    const unknown = rejection(set("worker-devbox", true, "codex"), "invalid_argument")
+    const unknown = rejection(set("worker-devbox", true, "opencode"), "invalid_argument")
     // Connected and reported without it: its build doesn't support it.
     const unsupported = rejection(set("worker-legacy-runner", true), "invalid_argument")
     await settle()
@@ -165,8 +166,7 @@ describe("the mock without agents", () => {
     removeAgents(state)
     const c = client(state)
     const workers = await settled(c.machines.listWorkers())
-    expect(workers.flatMap((w) => w.agents.map((a) => [a.state, a.wanted]))).toEqual(
-      Array(4).fill(["not_installed", false]),
-    )
+    const claudeCode = workers.flatMap((w) => w.agents.filter((a) => a.agent === "claude_code"))
+    expect(claudeCode.map((a) => [a.state, a.wanted])).toEqual(Array(4).fill(["not_installed", false]))
   })
 })

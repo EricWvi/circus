@@ -149,6 +149,19 @@ and swept like the main run root), never under the user's home or this
 repository: Claude Code reads the `CLAUDE.md` files of every ancestor of its
 working directory, which would include the real `~/.claude/CLAUDE.md`.
 
+`TestCodexLiveAgent` also installs the pinned Codex package from the local
+test registry. It creates an OpenAI API-key provider using
+`CIRCUS_E2E_CODEX_API_KEY` and sends one short turn to `gpt-5.4-mini` with
+low reasoning effort. The Claude main session still talks to the fake
+model. The worker uses a fresh test home and a per-provider `CODEX_HOME`.
+The test skips when the variable is unset. Setting it enables a live
+OpenAI API request that can incur token charges.
+
+```sh
+# With CIRCUS_E2E_CODEX_API_KEY already exported:
+go test -tags e2e ./tests/e2e/ -run '^TestCodexLiveAgent$' -count=1
+```
+
 The harness builds the worker once per run, and only when its inputs
 (`worker/src`, the proto package's sources, the package files) changed since
 the last e2e build: a stamp under `.tmp/` records their hash, and the check

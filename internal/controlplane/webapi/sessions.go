@@ -304,7 +304,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		return nil, invalidField("config.permission_mode", "plan mode is not supported")
 	case cfg.GetLocal():
 		return nil, invalidField("config.local", "local mode is decided by the server")
-	case cfg.GetAgent() != circusv1.AgentKind_AGENT_KIND_UNSPECIFIED && !knownAgent(cfg.GetAgent()):
+	case cfg.GetAgent() != circusv1.AgentKind_AGENT_KIND_UNSPECIFIED && cfg.GetAgent() != circusv1.AgentKind_AGENT_KIND_CLAUDE_CODE:
 		return nil, invalidField("config.agent", "unknown agent")
 	case len(m.GetPinnedWorkerId()) > store.MaxIDBytes:
 		return nil, invalidField("pinned_worker_id", "worker id is too long")
@@ -482,6 +482,9 @@ func placeSession(ctx context.Context, tx store.Ops, userID, requested string, d
 }
 
 func placeSessionWithProvider(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity, agent store.AgentKind, model, providerID string, now int64) (pin string, local, derived bool, err error) {
+	if agent == store.AgentCodex {
+		return "", true, false, nil
+	}
 	if requested != "" {
 		worker, err := tx.GetIdentity(ctx, store.KindWorker, requested)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -1300,14 +1303,7 @@ func (s *Service) RecoverSession(ctx context.Context, req *connect.Request[circu
 	return connect.NewResponse(&circusv1.RecoverSessionResponse{}), nil
 }
 
-// knownAgent reports whether k names an agent sessions can run.
-func knownAgent(k circusv1.AgentKind) bool {
-	_, ok := sessions.AgentKindFromProto(k)
-	return ok
-}
-
-// sessionAgent is the agent a new session runs: the configured one,
-// Claude Code when none is (the only agent so far).
+// sessionAgent resolves a main session's agent after CreateSession validation.
 func sessionAgent(cfg *circusv1.SessionConfig) store.AgentKind {
 	if k, ok := sessions.AgentKindFromProto(cfg.GetAgent()); ok {
 		return k

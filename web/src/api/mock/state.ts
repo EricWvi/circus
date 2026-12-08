@@ -1,4 +1,6 @@
 import type {
+  CodexAccount,
+  CodexModel,
   Device,
   ListenState,
   Location,
@@ -105,13 +107,20 @@ export type MockDevice = Omit<Device, "updateVersion" | "update"> & { owner: str
 /**
  * A stored model provider, secrets in the clear (the mock has nothing to
  * protect). The API endpoint's fields are empty for an OAuth provider, and
- * `token` for an API one.
+ * `token` for an API one. A Codex API key is in `key`; a Codex ChatGPT
+ * provider keeps no secret, only its bound worker and that worker's account.
  */
 export interface MockProvider {
   owner: string
   providerId: string
   name: string
   credential: ProviderCredential
+  /** Codex ChatGPT only: the bound worker; empty otherwise. */
+  codexWorkerId: string
+  /** Codex ChatGPT only: the account on the bound worker. */
+  codexAccount?: CodexAccount
+  /** Codex only: the catalog its worker last reported. */
+  codexCatalog?: CodexModel[]
   baseUrl: string
   scheme: ProviderScheme
   key: string
@@ -246,6 +255,9 @@ echo "ready: $CIRCUS_AGENT_NAME"
 /** The Claude Code version the demo workers' builds run. */
 export const MOCK_AGENT_VERSION = "2.1.3"
 
+/** The Codex version the demo workers' builds run. */
+export const MOCK_CODEX_VERSION = "0.172.0"
+
 /** The size of the demo Claude Code download, for install progress. */
 export const MOCK_AGENT_BYTES = 74_500_000
 
@@ -266,6 +278,16 @@ export function mockAgent(reportedAtUnixMs: number, fields: Partial<WorkerAgent>
     ...fields,
   }
 }
+
+/** A demo worker's Codex entry: installed at the target version, unless overridden. */
+export const mockCodexAgent = (reportedAtUnixMs: number, fields: Partial<WorkerAgent> = {}): WorkerAgent =>
+  mockAgent(reportedAtUnixMs, {
+    agent: "codex",
+    installedVersion: MOCK_CODEX_VERSION,
+    targetVersion: MOCK_CODEX_VERSION,
+    wantedVersion: MOCK_CODEX_VERSION,
+    ...fields,
+  })
 
 /**
  * The worker a session in a location on the owner's device named `device`
@@ -332,8 +354,52 @@ export function seedWorkers(now: number = Date.now()): MockWorker[] {
     { name: "devbox", online: true, lastSeenUnixMs: now, os: "linux", arch: "amd64", foreground: true, provider: "provider-proxy" },
     { name: "eric-mbp", online: true, lastSeenUnixMs: now, os: "darwin", arch: "arm64", provider: "provider-anthropic" },
     { name: "eric-win", online: false, lastSeenUnixMs: now - 2 * DAY, os: "windows", arch: "amd64", provider: "" },
-  ].map(({ provider, ...w }) => seedWorker({ ...w, agents: [mockAgent(w.lastSeenUnixMs, { providerId: provider })] }))
+  ].map(({ provider, ...w }) => seedWorker({ ...w, agents: [mockAgent(w.lastSeenUnixMs, { providerId: provider }), ...codexOf(w.name, w.lastSeenUnixMs)] }))
 }
+
+/**
+ * Codex on the demo workers: devbox runs it with the ChatGPT login bound
+ * to it, eric-mbp has it installed with no provider chosen yet, and the
+ * others report it not installed (the offline one never reported it).
+ */
+function codexOf(name: string, reportedAtUnixMs: number): WorkerAgent[] {
+  if (name === "devbox") return [mockCodexAgent(reportedAtUnixMs, { providerId: MOCK_CODEX_CHATGPT_ID })]
+  if (name === "eric-mbp") return [mockCodexAgent(reportedAtUnixMs)]
+  if (name === "eric-win") return []
+  return [mockCodexAgent(reportedAtUnixMs, { state: "not_installed", installedVersion: "", wanted: false, wantedVersion: "" })]
+}
+
+/** The demo Codex providers: a ChatGPT login bound to devbox's worker, and an OpenAI API key. */
+export const MOCK_CODEX_CHATGPT_ID = "provider-codex-chatgpt"
+export const MOCK_CODEX_API_KEY_ID = "provider-codex-api"
+
+/** The model catalog the demo Codex workers report. */
+export const MOCK_CODEX_CATALOG: CodexModel[] = [
+  {
+    modelId: "gpt-6.2-sol",
+    displayName: "GPT-6.2 Sol",
+    isDefault: true,
+    supportedEfforts: ["low", "medium", "high", "xhigh"],
+    defaultEffort: "medium",
+    serviceTiers: ["priority"],
+  },
+  {
+    modelId: "gpt-6.2-astra",
+    displayName: "GPT-6.2 Astra",
+    isDefault: false,
+    supportedEfforts: ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"],
+    defaultEffort: "high",
+    serviceTiers: ["priority", "flex"],
+  },
+  {
+    modelId: "gpt-6.2-mini",
+    displayName: "GPT-6.2 mini",
+    isDefault: false,
+    supportedEfforts: ["none", "minimal", "low", "medium"],
+    defaultEffort: "low",
+    serviceTiers: [],
+  },
+]
 
 /**
  * Takes Claude Code off every worker, as reported (`?mock=noagents`): new
@@ -430,6 +496,7 @@ export function seedProviders(now: number = Date.now()): MockProvider[] {
     sonnetModel: "",
     haikuModel: "",
     token: "",
+    codexWorkerId: "",
     env: [],
     maxSessions: 0,
     secretsUnreadable: false,
@@ -497,6 +564,35 @@ export function seedProviders(now: number = Date.now()): MockProvider[] {
       opusModel: "legacy-opus",
       env: [{ name: "LEGACY_REGION", value: "eu-west" }],
       secretsUnreadable: true,
+    },
+    {
+      ...base,
+      providerId: MOCK_CODEX_CHATGPT_ID,
+      name: "ChatGPT Pro",
+      credential: "codex_chatgpt",
+      key: "",
+      codexWorkerId: "worker-devbox",
+      codexAccount: { state: "logged_in", email: "eric@example.com", plan: "pro" },
+      codexCatalog: MOCK_CODEX_CATALOG,
+      createdAtUnixMs: now - 4 * DAY,
+      updatedAtUnixMs: now - 4 * DAY,
+      usage: {
+        observedAtUnixMs: now - 6 * MINUTE,
+        windows: [
+          { name: "five_hour", utilization: 0.18, resetsAtUnixMs: now + 3 * HOUR + 40 * MINUTE, status: "unspecified", codexLimitId: "codex", durationMinutes: 300 },
+          { name: "seven_day", utilization: 0.57, resetsAtUnixMs: now + 4 * DAY + 2 * HOUR, status: "unspecified", codexLimitId: "codex", durationMinutes: 10080 },
+        ],
+      },
+    },
+    {
+      ...base,
+      providerId: MOCK_CODEX_API_KEY_ID,
+      name: "OpenAI API",
+      credential: "codex_api_key",
+      key: "sk-proj-mock-not-a-real-key-Vb7n",
+      codexCatalog: MOCK_CODEX_CATALOG.slice(0, 2),
+      createdAtUnixMs: now - 9 * DAY,
+      updatedAtUnixMs: now - 9 * DAY,
     },
   ]
 }

@@ -73,6 +73,7 @@ const gitRemoteError = (error: ProtoGitRemoteError): GitRemoteError | undefined 
 
 const agentKinds: Partial<Record<ProtoAgentKind, AgentKind>> = {
   [ProtoAgentKind.CLAUDE_CODE]: "claude_code",
+  [ProtoAgentKind.CODEX]: "codex",
 }
 
 /** An agent by its proto kind; none for one this client doesn't know. */
@@ -80,6 +81,7 @@ export const agentKindOf = (kind: ProtoAgentKind): AgentKind | undefined => agen
 
 const protoAgentKinds: Record<AgentKind, ProtoAgentKind> = {
   claude_code: ProtoAgentKind.CLAUDE_CODE,
+  codex: ProtoAgentKind.CODEX,
 }
 
 const agentStates: Partial<Record<ProtoAgentState, AgentState>> = {

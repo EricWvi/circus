@@ -27,6 +27,8 @@ const (
 	Provider_KIND_UNSPECIFIED Provider_Kind = 0
 	// Claude Code, through the Agent SDK.
 	Provider_KIND_CLAUDE_CODE Provider_Kind = 1
+	// OpenAI Codex, through codex app-server.
+	Provider_KIND_CODEX Provider_Kind = 2
 )
 
 // Enum value maps for Provider_Kind.
@@ -34,10 +36,12 @@ var (
 	Provider_Kind_name = map[int32]string{
 		0: "KIND_UNSPECIFIED",
 		1: "KIND_CLAUDE_CODE",
+		2: "KIND_CODEX",
 	}
 	Provider_Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED": 0,
 		"KIND_CLAUDE_CODE": 1,
+		"KIND_CODEX":       2,
 	}
 )
 
@@ -171,6 +175,129 @@ func (ProviderUsage_Window_Status) EnumDescriptor() ([]byte, []int) {
 	return file_circus_v1_provider_proto_rawDescGZIP(), []int{1, 0, 0}
 }
 
+type CodexAccount_State int32
+
+const (
+	CodexAccount_STATE_UNSPECIFIED   CodexAccount_State = 0
+	CodexAccount_STATE_NOT_LOGGED_IN CodexAccount_State = 1
+	CodexAccount_STATE_LOGGING_IN    CodexAccount_State = 2
+	CodexAccount_STATE_LOGGED_IN     CodexAccount_State = 3
+	// The worker found credentials that require a new login, for example
+	// after a permanent refresh failure.
+	CodexAccount_STATE_NEEDS_LOGIN CodexAccount_State = 4
+)
+
+// Enum value maps for CodexAccount_State.
+var (
+	CodexAccount_State_name = map[int32]string{
+		0: "STATE_UNSPECIFIED",
+		1: "STATE_NOT_LOGGED_IN",
+		2: "STATE_LOGGING_IN",
+		3: "STATE_LOGGED_IN",
+		4: "STATE_NEEDS_LOGIN",
+	}
+	CodexAccount_State_value = map[string]int32{
+		"STATE_UNSPECIFIED":   0,
+		"STATE_NOT_LOGGED_IN": 1,
+		"STATE_LOGGING_IN":    2,
+		"STATE_LOGGED_IN":     3,
+		"STATE_NEEDS_LOGIN":   4,
+	}
+)
+
+func (x CodexAccount_State) Enum() *CodexAccount_State {
+	p := new(CodexAccount_State)
+	*p = x
+	return p
+}
+
+func (x CodexAccount_State) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CodexAccount_State) Descriptor() protoreflect.EnumDescriptor {
+	return file_circus_v1_provider_proto_enumTypes[3].Descriptor()
+}
+
+func (CodexAccount_State) Type() protoreflect.EnumType {
+	return &file_circus_v1_provider_proto_enumTypes[3]
+}
+
+func (x CodexAccount_State) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CodexAccount_State.Descriptor instead.
+func (CodexAccount_State) EnumDescriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{4, 0}
+}
+
+type CodexLogin_State int32
+
+const (
+	CodexLogin_STATE_UNSPECIFIED   CodexLogin_State = 0
+	CodexLogin_STATE_STARTING      CodexLogin_State = 1
+	CodexLogin_STATE_AWAITING_USER CodexLogin_State = 2
+	// A cancel was sent. Completion wins if the worker confirms the account
+	// was already signed in. Otherwise the worker confirms CANCELED.
+	CodexLogin_STATE_CANCELING CodexLogin_State = 3
+	CodexLogin_STATE_SUCCEEDED CodexLogin_State = 4
+	CodexLogin_STATE_FAILED    CodexLogin_State = 5
+	CodexLogin_STATE_CANCELED  CodexLogin_State = 6
+	CodexLogin_STATE_EXPIRED   CodexLogin_State = 7
+)
+
+// Enum value maps for CodexLogin_State.
+var (
+	CodexLogin_State_name = map[int32]string{
+		0: "STATE_UNSPECIFIED",
+		1: "STATE_STARTING",
+		2: "STATE_AWAITING_USER",
+		3: "STATE_CANCELING",
+		4: "STATE_SUCCEEDED",
+		5: "STATE_FAILED",
+		6: "STATE_CANCELED",
+		7: "STATE_EXPIRED",
+	}
+	CodexLogin_State_value = map[string]int32{
+		"STATE_UNSPECIFIED":   0,
+		"STATE_STARTING":      1,
+		"STATE_AWAITING_USER": 2,
+		"STATE_CANCELING":     3,
+		"STATE_SUCCEEDED":     4,
+		"STATE_FAILED":        5,
+		"STATE_CANCELED":      6,
+		"STATE_EXPIRED":       7,
+	}
+)
+
+func (x CodexLogin_State) Enum() *CodexLogin_State {
+	p := new(CodexLogin_State)
+	*p = x
+	return p
+}
+
+func (x CodexLogin_State) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CodexLogin_State) Descriptor() protoreflect.EnumDescriptor {
+	return file_circus_v1_provider_proto_enumTypes[4].Descriptor()
+}
+
+func (CodexLogin_State) Type() protoreflect.EnumType {
+	return &file_circus_v1_provider_proto_enumTypes[4]
+}
+
+func (x CodexLogin_State) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CodexLogin_State.Descriptor instead.
+func (CodexLogin_State) EnumDescriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{5, 0}
+}
+
 type Provider struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	ProviderId string                 `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
@@ -178,15 +305,20 @@ type Provider struct {
 	// per user ignoring case.
 	Name string        `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	Kind Provider_Kind `protobuf:"varint,3,opt,name=kind,proto3,enum=circus.v1.Provider_Kind" json:"kind,omitempty"`
-	// Required: one of them. An update may switch between them; switching to
-	// the other needs its secret (api.key or oauth.token).
+	// Required: api or oauth for CLAUDE_CODE, codex_api_key or codex_chatgpt
+	// for CODEX. Kind is fixed. Claude credentials may switch on update with
+	// the new secret; a Codex provider's credential variant is fixed.
 	//
 	// Types that are valid to be assigned to Credential:
 	//
 	//	*Provider_Api
 	//	*Provider_Oauth
+	//	*Provider_CodexApiKey_
+	//	*Provider_CodexChatgpt_
 	Credential isProvider_Credential `protobuf_oneof:"credential"`
-	Env        []*Provider_EnvVar    `protobuf:"bytes,5,rep,name=env,proto3" json:"env,omitempty"`
+	// Claude Code custom environment variables. Nonempty for Codex is
+	// INVALID_ARGUMENT ("env"); the worker owns its app-server environment.
+	Env []*Provider_EnvVar `protobuf:"bytes,5,rep,name=env,proto3" json:"env,omitempty"`
 	// Output only: the workers whose agent of this provider's kind uses it
 	// (MachineService.SetWorkerAgentProvider), ordered by worker id. Ignored
 	// in requests.
@@ -202,18 +334,21 @@ type Provider struct {
 	SecretsUnreadable bool  `protobuf:"varint,10,opt,name=secrets_unreadable,json=secretsUnreadable,proto3" json:"secrets_unreadable,omitempty"`
 	CreatedAtUnixMs   int64 `protobuf:"varint,11,opt,name=created_at_unix_ms,json=createdAtUnixMs,proto3" json:"created_at_unix_ms,omitempty"`
 	// The version of every field except worker_ids, leased_sessions,
-	// secrets_unreadable, models, usage and resolved_models; moves forward on
-	// each change that changes something.
+	// secrets_unreadable, models, usage, resolved_models, resolved_at_unix_ms,
+	// codex_catalog and codex_chatgpt.account; moves forward on configuration
+	// changes.
 	UpdatedAtUnixMs int64 `protobuf:"varint,12,opt,name=updated_at_unix_ms,json=updatedAtUnixMs,proto3" json:"updated_at_unix_ms,omitempty"`
 	// Output only: the models this provider offers, the values a session's
-	// SessionConfig.model may take to run with it. For each of the fable,
-	// opus, sonnet and haiku aliases in that order: with api, the configured
-	// model id (api.fable_model ...), else the alias itself ("fable", "opus",
+	// SessionConfig.model may take to run with it. For Claude Code, for each
+	// of the fable, opus, sonnet and haiku aliases in that order: with api,
+	// the configured model id (api.fable_model ...), else the alias itself ("fable", "opus",
 	// "sonnet", "haiku"), which Claude Code resolves to its default model;
 	// with oauth, always the four aliases. Distinct, first occurrence kept.
+	// For Codex, the ids from codex_catalog in catalog order; empty until a
+	// report arrives. The control plane ignores client-supplied models.
 	Models []string `protobuf:"bytes,13,rep,name=models,proto3" json:"models,omitempty"`
 	// Output only: the account's usage windows as a CLI running with this
-	// provider last reported them (worker_link ProviderReport). Unset
+	// provider last reported them (ProviderReport or CodexProviderReport). Unset
 	// until one did. Shown as stored, however old: a window whose
 	// resets_at_unix_ms has passed is unknown.
 	Usage *ProviderUsage `protobuf:"bytes,15,opt,name=usage,proto3" json:"usage,omitempty"`
@@ -221,13 +356,17 @@ type Provider struct {
 	// last reported them, in the order of models; empty until a CLI started
 	// with this provider. Entries for values that are not in models any more
 	// are dropped. Different workers' CLIs may resolve differently; the last
-	// report wins.
+	// report wins. Claude Code only.
 	ResolvedModels []*ResolvedModel `protobuf:"bytes,16,rep,name=resolved_models,json=resolvedModels,proto3" json:"resolved_models,omitempty"`
 	// Output only: when the control plane received the report that carried
 	// resolved_models (its own clock); zero until then.
 	ResolvedAtUnixMs int64 `protobuf:"varint,17,opt,name=resolved_at_unix_ms,json=resolvedAtUnixMs,proto3" json:"resolved_at_unix_ms,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Output only: the last complete Codex model/list catalog. Unset until a
+	// report arrives and cleared when the API key changes or the ChatGPT
+	// account signs out or needs login. Unset for Claude Code.
+	CodexCatalog  *CodexModelCatalog `protobuf:"bytes,20,opt,name=codex_catalog,json=codexCatalog,proto3" json:"codex_catalog,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Provider) Reset() {
@@ -301,6 +440,24 @@ func (x *Provider) GetOauth() *Provider_OAuthToken {
 	if x != nil {
 		if x, ok := x.Credential.(*Provider_Oauth); ok {
 			return x.Oauth
+		}
+	}
+	return nil
+}
+
+func (x *Provider) GetCodexApiKey() *Provider_CodexApiKey {
+	if x != nil {
+		if x, ok := x.Credential.(*Provider_CodexApiKey_); ok {
+			return x.CodexApiKey
+		}
+	}
+	return nil
+}
+
+func (x *Provider) GetCodexChatgpt() *Provider_CodexChatgpt {
+	if x != nil {
+		if x, ok := x.Credential.(*Provider_CodexChatgpt_); ok {
+			return x.CodexChatgpt
 		}
 	}
 	return nil
@@ -383,6 +540,13 @@ func (x *Provider) GetResolvedAtUnixMs() int64 {
 	return 0
 }
 
+func (x *Provider) GetCodexCatalog() *CodexModelCatalog {
+	if x != nil {
+		return x.CodexCatalog
+	}
+	return nil
+}
+
 type isProvider_Credential interface {
 	isProvider_Credential()
 }
@@ -395,19 +559,32 @@ type Provider_Oauth struct {
 	Oauth *Provider_OAuthToken `protobuf:"bytes,14,opt,name=oauth,proto3,oneof"`
 }
 
+type Provider_CodexApiKey_ struct {
+	CodexApiKey *Provider_CodexApiKey `protobuf:"bytes,18,opt,name=codex_api_key,json=codexApiKey,proto3,oneof"`
+}
+
+type Provider_CodexChatgpt_ struct {
+	CodexChatgpt *Provider_CodexChatgpt `protobuf:"bytes,19,opt,name=codex_chatgpt,json=codexChatgpt,proto3,oneof"`
+}
+
 func (*Provider_Api) isProvider_Credential() {}
 
 func (*Provider_Oauth) isProvider_Credential() {}
 
-// ProviderUsage is a subscription's rate-limit windows, from the CLI's
-// rate_limit_event (its unified windows).
+func (*Provider_CodexApiKey_) isProvider_Credential() {}
+
+func (*Provider_CodexChatgpt_) isProvider_Credential() {}
+
+// ProviderUsage is a subscription's rate-limit windows, from Claude's
+// rate_limit_event or Codex's account/rateLimits/read and updates.
 type ProviderUsage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// When the control plane received the report (its own clock, never the
 	// worker's). A report received before the stored one is ignored. Ignored
-	// in a ProviderReport.
+	// in a worker report.
 	ObservedAtUnixMs int64 `protobuf:"varint,1,opt,name=observed_at_unix_ms,json=observedAtUnixMs,proto3" json:"observed_at_unix_ms,omitempty"`
-	// At most 16, distinct names, in the order the CLI gave them.
+	// At most 16 windows in app-server or CLI order; distinct by name for
+	// Claude Code and by (codex_limit_id, name) for Codex.
 	Windows       []*ProviderUsage_Window `protobuf:"bytes,2,rep,name=windows,proto3" json:"windows,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -523,10 +700,689 @@ func (x *ResolvedModel) GetDisplayName() string {
 	return ""
 }
 
+// One complete picker-visible model/list snapshot, following all cursors.
+type CodexModelCatalog struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// At most 32 models, distinct by model_id, in app-server order, with at
+	// most one is_default. An empty snapshot clears the offered models.
+	Models        []*CodexModelCatalog_Model `protobuf:"bytes,1,rep,name=models,proto3" json:"models,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CodexModelCatalog) Reset() {
+	*x = CodexModelCatalog{}
+	mi := &file_circus_v1_provider_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CodexModelCatalog) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CodexModelCatalog) ProtoMessage() {}
+
+func (x *CodexModelCatalog) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CodexModelCatalog.ProtoReflect.Descriptor instead.
+func (*CodexModelCatalog) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *CodexModelCatalog) GetModels() []*CodexModelCatalog_Model {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+type CodexAccount struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	State CodexAccount_State     `protobuf:"varint,1,opt,name=state,proto3,enum=circus.v1.CodexAccount_State" json:"state,omitempty"`
+	// From the worker's app-server, only with LOGGED_IN and when available.
+	// At most 320 bytes for email and 64 for plan (the Codex planType value).
+	Email         string `protobuf:"bytes,2,opt,name=email,proto3" json:"email,omitempty"`
+	Plan          string `protobuf:"bytes,3,opt,name=plan,proto3" json:"plan,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CodexAccount) Reset() {
+	*x = CodexAccount{}
+	mi := &file_circus_v1_provider_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CodexAccount) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CodexAccount) ProtoMessage() {}
+
+func (x *CodexAccount) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CodexAccount.ProtoReflect.Descriptor instead.
+func (*CodexAccount) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CodexAccount) GetState() CodexAccount_State {
+	if x != nil {
+		return x.State
+	}
+	return CodexAccount_STATE_UNSPECIFIED
+}
+
+func (x *CodexAccount) GetEmail() string {
+	if x != nil {
+		return x.Email
+	}
+	return ""
+}
+
+func (x *CodexAccount) GetPlan() string {
+	if x != nil {
+		return x.Plan
+	}
+	return ""
+}
+
+// CodexLogin is the control plane's snapshot of a device-code attempt. It
+// keeps only the latest attempt per provider, in memory. Only one may be in
+// flight, including during cancellation. Start requires an attached bound
+// worker with Codex installed, no active login or logout, and an account
+// that is not logged in (FAILED_PRECONDITION otherwise). The worker has two
+// minutes to supply a challenge; the attempt lasts at most 15 minutes from
+// start. A missing challenge or cancellation acknowledgment after two
+// minutes, the attempt deadline or the code's expiry ends it as EXPIRED
+// and asks the worker to cancel. Disconnect ends it as FAILED. A replaced
+// connection cannot complete it later.
+// The worker stops or cancels its local attempt on link loss or expiry and
+// rereads the account on reconnect, in case the login had already completed.
+// For these RPCs, an unknown provider or login is NOT_FOUND, a provider
+// without codex_chatgpt is FAILED_PRECONDITION, and ids are 1 to 128 bytes.
+type CodexLogin struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Control-plane-generated attempt id, independent of Codex's loginId.
+	LoginId string           `protobuf:"bytes,1,opt,name=login_id,json=loginId,proto3" json:"login_id,omitempty"`
+	State   CodexLogin_State `protobuf:"varint,2,opt,name=state,proto3,enum=circus.v1.CodexLogin_State" json:"state,omitempty"`
+	// Set only in AWAITING_USER: app-server verificationUrl and userCode.
+	// HTTPS URL without user info, at most 2048 bytes; code at most 256 bytes.
+	// Visible only through the owner's login RPCs. Never persisted or logged.
+	VerificationUrl string `protobuf:"bytes,3,opt,name=verification_url,json=verificationUrl,proto3" json:"verification_url,omitempty"`
+	UserCode        string `protobuf:"bytes,4,opt,name=user_code,json=userCode,proto3" json:"user_code,omitempty"`
+	// Control-plane expiry, set in AWAITING_USER: the earlier of its attempt
+	// deadline and the expiry reported by the worker, measured from receipt.
+	ExpiresAtUnixMs int64 `protobuf:"varint,5,opt,name=expires_at_unix_ms,json=expiresAtUnixMs,proto3" json:"expires_at_unix_ms,omitempty"`
+	// FAILED or EXPIRED: diagnostic, at most 1024 bytes, without secrets.
+	Error         string `protobuf:"bytes,6,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CodexLogin) Reset() {
+	*x = CodexLogin{}
+	mi := &file_circus_v1_provider_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CodexLogin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CodexLogin) ProtoMessage() {}
+
+func (x *CodexLogin) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CodexLogin.ProtoReflect.Descriptor instead.
+func (*CodexLogin) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *CodexLogin) GetLoginId() string {
+	if x != nil {
+		return x.LoginId
+	}
+	return ""
+}
+
+func (x *CodexLogin) GetState() CodexLogin_State {
+	if x != nil {
+		return x.State
+	}
+	return CodexLogin_STATE_UNSPECIFIED
+}
+
+func (x *CodexLogin) GetVerificationUrl() string {
+	if x != nil {
+		return x.VerificationUrl
+	}
+	return ""
+}
+
+func (x *CodexLogin) GetUserCode() string {
+	if x != nil {
+		return x.UserCode
+	}
+	return ""
+}
+
+func (x *CodexLogin) GetExpiresAtUnixMs() int64 {
+	if x != nil {
+		return x.ExpiresAtUnixMs
+	}
+	return 0
+}
+
+func (x *CodexLogin) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+type StartCodexLoginRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProviderId    string                 `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartCodexLoginRequest) Reset() {
+	*x = StartCodexLoginRequest{}
+	mi := &file_circus_v1_provider_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartCodexLoginRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartCodexLoginRequest) ProtoMessage() {}
+
+func (x *StartCodexLoginRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartCodexLoginRequest.ProtoReflect.Descriptor instead.
+func (*StartCodexLoginRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *StartCodexLoginRequest) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
+type StartCodexLoginResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Login         *CodexLogin            `protobuf:"bytes,1,opt,name=login,proto3" json:"login,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartCodexLoginResponse) Reset() {
+	*x = StartCodexLoginResponse{}
+	mi := &file_circus_v1_provider_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartCodexLoginResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartCodexLoginResponse) ProtoMessage() {}
+
+func (x *StartCodexLoginResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartCodexLoginResponse.ProtoReflect.Descriptor instead.
+func (*StartCodexLoginResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *StartCodexLoginResponse) GetLogin() *CodexLogin {
+	if x != nil {
+		return x.Login
+	}
+	return nil
+}
+
+type GetCodexLoginRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProviderId    string                 `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
+	LoginId       string                 `protobuf:"bytes,2,opt,name=login_id,json=loginId,proto3" json:"login_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetCodexLoginRequest) Reset() {
+	*x = GetCodexLoginRequest{}
+	mi := &file_circus_v1_provider_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetCodexLoginRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetCodexLoginRequest) ProtoMessage() {}
+
+func (x *GetCodexLoginRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetCodexLoginRequest.ProtoReflect.Descriptor instead.
+func (*GetCodexLoginRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *GetCodexLoginRequest) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
+func (x *GetCodexLoginRequest) GetLoginId() string {
+	if x != nil {
+		return x.LoginId
+	}
+	return ""
+}
+
+type GetCodexLoginResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Login         *CodexLogin            `protobuf:"bytes,1,opt,name=login,proto3" json:"login,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetCodexLoginResponse) Reset() {
+	*x = GetCodexLoginResponse{}
+	mi := &file_circus_v1_provider_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetCodexLoginResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetCodexLoginResponse) ProtoMessage() {}
+
+func (x *GetCodexLoginResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetCodexLoginResponse.ProtoReflect.Descriptor instead.
+func (*GetCodexLoginResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *GetCodexLoginResponse) GetLogin() *CodexLogin {
+	if x != nil {
+		return x.Login
+	}
+	return nil
+}
+
+type WatchCodexLoginRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProviderId    string                 `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
+	LoginId       string                 `protobuf:"bytes,2,opt,name=login_id,json=loginId,proto3" json:"login_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchCodexLoginRequest) Reset() {
+	*x = WatchCodexLoginRequest{}
+	mi := &file_circus_v1_provider_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchCodexLoginRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchCodexLoginRequest) ProtoMessage() {}
+
+func (x *WatchCodexLoginRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchCodexLoginRequest.ProtoReflect.Descriptor instead.
+func (*WatchCodexLoginRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *WatchCodexLoginRequest) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
+func (x *WatchCodexLoginRequest) GetLoginId() string {
+	if x != nil {
+		return x.LoginId
+	}
+	return ""
+}
+
+type WatchCodexLoginResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Login         *CodexLogin            `protobuf:"bytes,1,opt,name=login,proto3" json:"login,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchCodexLoginResponse) Reset() {
+	*x = WatchCodexLoginResponse{}
+	mi := &file_circus_v1_provider_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchCodexLoginResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchCodexLoginResponse) ProtoMessage() {}
+
+func (x *WatchCodexLoginResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchCodexLoginResponse.ProtoReflect.Descriptor instead.
+func (*WatchCodexLoginResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *WatchCodexLoginResponse) GetLogin() *CodexLogin {
+	if x != nil {
+		return x.Login
+	}
+	return nil
+}
+
+type CancelCodexLoginRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProviderId    string                 `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
+	LoginId       string                 `protobuf:"bytes,2,opt,name=login_id,json=loginId,proto3" json:"login_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelCodexLoginRequest) Reset() {
+	*x = CancelCodexLoginRequest{}
+	mi := &file_circus_v1_provider_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelCodexLoginRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelCodexLoginRequest) ProtoMessage() {}
+
+func (x *CancelCodexLoginRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelCodexLoginRequest.ProtoReflect.Descriptor instead.
+func (*CancelCodexLoginRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *CancelCodexLoginRequest) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
+func (x *CancelCodexLoginRequest) GetLoginId() string {
+	if x != nil {
+		return x.LoginId
+	}
+	return ""
+}
+
+type CancelCodexLoginResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Login         *CodexLogin            `protobuf:"bytes,1,opt,name=login,proto3" json:"login,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelCodexLoginResponse) Reset() {
+	*x = CancelCodexLoginResponse{}
+	mi := &file_circus_v1_provider_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelCodexLoginResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelCodexLoginResponse) ProtoMessage() {}
+
+func (x *CancelCodexLoginResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelCodexLoginResponse.ProtoReflect.Descriptor instead.
+func (*CancelCodexLoginResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *CancelCodexLoginResponse) GetLogin() *CodexLogin {
+	if x != nil {
+		return x.Login
+	}
+	return nil
+}
+
+type LogoutCodexRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProviderId    string                 `protobuf:"bytes,1,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LogoutCodexRequest) Reset() {
+	*x = LogoutCodexRequest{}
+	mi := &file_circus_v1_provider_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LogoutCodexRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LogoutCodexRequest) ProtoMessage() {}
+
+func (x *LogoutCodexRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LogoutCodexRequest.ProtoReflect.Descriptor instead.
+func (*LogoutCodexRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *LogoutCodexRequest) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
+type LogoutCodexResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The updated provider with its account signed out and usage cleared.
+	Provider      *Provider `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LogoutCodexResponse) Reset() {
+	*x = LogoutCodexResponse{}
+	mi := &file_circus_v1_provider_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LogoutCodexResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LogoutCodexResponse) ProtoMessage() {}
+
+func (x *LogoutCodexResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LogoutCodexResponse.ProtoReflect.Descriptor instead.
+func (*LogoutCodexResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *LogoutCodexResponse) GetProvider() *Provider {
+	if x != nil {
+		return x.Provider
+	}
+	return nil
+}
+
 type CreateProviderRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// provider_id and the output-only fields are ignored. api.key and every
-	// variable value are required (variable values may be empty).
+	// provider_id and output-only fields are ignored. The chosen credential's
+	// key, token or worker_id is required, as is every env value (may be empty).
 	Provider      *Provider `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -534,7 +1390,7 @@ type CreateProviderRequest struct {
 
 func (x *CreateProviderRequest) Reset() {
 	*x = CreateProviderRequest{}
-	mi := &file_circus_v1_provider_proto_msgTypes[3]
+	mi := &file_circus_v1_provider_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -546,7 +1402,7 @@ func (x *CreateProviderRequest) String() string {
 func (*CreateProviderRequest) ProtoMessage() {}
 
 func (x *CreateProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[3]
+	mi := &file_circus_v1_provider_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -559,7 +1415,7 @@ func (x *CreateProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProviderRequest.ProtoReflect.Descriptor instead.
 func (*CreateProviderRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{3}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CreateProviderRequest) GetProvider() *Provider {
@@ -578,7 +1434,7 @@ type CreateProviderResponse struct {
 
 func (x *CreateProviderResponse) Reset() {
 	*x = CreateProviderResponse{}
-	mi := &file_circus_v1_provider_proto_msgTypes[4]
+	mi := &file_circus_v1_provider_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -590,7 +1446,7 @@ func (x *CreateProviderResponse) String() string {
 func (*CreateProviderResponse) ProtoMessage() {}
 
 func (x *CreateProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[4]
+	mi := &file_circus_v1_provider_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -603,7 +1459,7 @@ func (x *CreateProviderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProviderResponse.ProtoReflect.Descriptor instead.
 func (*CreateProviderResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{4}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CreateProviderResponse) GetProvider() *Provider {
@@ -621,7 +1477,7 @@ type ListProvidersRequest struct {
 
 func (x *ListProvidersRequest) Reset() {
 	*x = ListProvidersRequest{}
-	mi := &file_circus_v1_provider_proto_msgTypes[5]
+	mi := &file_circus_v1_provider_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -633,7 +1489,7 @@ func (x *ListProvidersRequest) String() string {
 func (*ListProvidersRequest) ProtoMessage() {}
 
 func (x *ListProvidersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[5]
+	mi := &file_circus_v1_provider_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -646,7 +1502,7 @@ func (x *ListProvidersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProvidersRequest.ProtoReflect.Descriptor instead.
 func (*ListProvidersRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{5}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{18}
 }
 
 type ListProvidersResponse struct {
@@ -658,7 +1514,7 @@ type ListProvidersResponse struct {
 
 func (x *ListProvidersResponse) Reset() {
 	*x = ListProvidersResponse{}
-	mi := &file_circus_v1_provider_proto_msgTypes[6]
+	mi := &file_circus_v1_provider_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -670,7 +1526,7 @@ func (x *ListProvidersResponse) String() string {
 func (*ListProvidersResponse) ProtoMessage() {}
 
 func (x *ListProvidersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[6]
+	mi := &file_circus_v1_provider_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -683,7 +1539,7 @@ func (x *ListProvidersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProvidersResponse.ProtoReflect.Descriptor instead.
 func (*ListProvidersResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{6}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ListProvidersResponse) GetProviders() []*Provider {
@@ -702,7 +1558,7 @@ type GetProviderRequest struct {
 
 func (x *GetProviderRequest) Reset() {
 	*x = GetProviderRequest{}
-	mi := &file_circus_v1_provider_proto_msgTypes[7]
+	mi := &file_circus_v1_provider_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -714,7 +1570,7 @@ func (x *GetProviderRequest) String() string {
 func (*GetProviderRequest) ProtoMessage() {}
 
 func (x *GetProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[7]
+	mi := &file_circus_v1_provider_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -727,7 +1583,7 @@ func (x *GetProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProviderRequest.ProtoReflect.Descriptor instead.
 func (*GetProviderRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{7}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetProviderRequest) GetProviderId() string {
@@ -746,7 +1602,7 @@ type GetProviderResponse struct {
 
 func (x *GetProviderResponse) Reset() {
 	*x = GetProviderResponse{}
-	mi := &file_circus_v1_provider_proto_msgTypes[8]
+	mi := &file_circus_v1_provider_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -758,7 +1614,7 @@ func (x *GetProviderResponse) String() string {
 func (*GetProviderResponse) ProtoMessage() {}
 
 func (x *GetProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[8]
+	mi := &file_circus_v1_provider_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -771,7 +1627,7 @@ func (x *GetProviderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetProviderResponse.ProtoReflect.Descriptor instead.
 func (*GetProviderResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{8}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GetProviderResponse) GetProvider() *Provider {
@@ -782,12 +1638,12 @@ func (x *GetProviderResponse) GetProvider() *Provider {
 }
 
 // UpdateProviderRequest replaces the provider's fields with provider's. An
-// empty api.key keeps the stored key. env replaces the list; a variable
-// without a value keeps the value stored under the same name
+// empty key or token for the current variant keeps it. env replaces the list;
+// a variable without a value keeps the value stored under the same name
 // (INVALID_ARGUMENT when there is none). worker_ids is ignored. Changes
-// reach a session's CLI the next time a worker starts one; running CLIs
-// keep the environment they started with. Lowering max_sessions or
-// changing the models revokes no lease.
+// reach Claude Code the next time a worker launches it and Codex the next
+// time a worker launches the provider's app-server. Lowering max_sessions
+// or changing models revokes no lease.
 type UpdateProviderRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// provider.provider_id names the provider.
@@ -801,7 +1657,7 @@ type UpdateProviderRequest struct {
 
 func (x *UpdateProviderRequest) Reset() {
 	*x = UpdateProviderRequest{}
-	mi := &file_circus_v1_provider_proto_msgTypes[9]
+	mi := &file_circus_v1_provider_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -813,7 +1669,7 @@ func (x *UpdateProviderRequest) String() string {
 func (*UpdateProviderRequest) ProtoMessage() {}
 
 func (x *UpdateProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[9]
+	mi := &file_circus_v1_provider_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -826,7 +1682,7 @@ func (x *UpdateProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateProviderRequest.ProtoReflect.Descriptor instead.
 func (*UpdateProviderRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{9}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *UpdateProviderRequest) GetProvider() *Provider {
@@ -852,7 +1708,7 @@ type UpdateProviderResponse struct {
 
 func (x *UpdateProviderResponse) Reset() {
 	*x = UpdateProviderResponse{}
-	mi := &file_circus_v1_provider_proto_msgTypes[10]
+	mi := &file_circus_v1_provider_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -864,7 +1720,7 @@ func (x *UpdateProviderResponse) String() string {
 func (*UpdateProviderResponse) ProtoMessage() {}
 
 func (x *UpdateProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[10]
+	mi := &file_circus_v1_provider_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -877,7 +1733,7 @@ func (x *UpdateProviderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateProviderResponse.ProtoReflect.Descriptor instead.
 func (*UpdateProviderResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{10}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *UpdateProviderResponse) GetProvider() *Provider {
@@ -896,7 +1752,7 @@ type DeleteProviderRequest struct {
 
 func (x *DeleteProviderRequest) Reset() {
 	*x = DeleteProviderRequest{}
-	mi := &file_circus_v1_provider_proto_msgTypes[11]
+	mi := &file_circus_v1_provider_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -908,7 +1764,7 @@ func (x *DeleteProviderRequest) String() string {
 func (*DeleteProviderRequest) ProtoMessage() {}
 
 func (x *DeleteProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[11]
+	mi := &file_circus_v1_provider_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -921,7 +1777,7 @@ func (x *DeleteProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteProviderRequest.ProtoReflect.Descriptor instead.
 func (*DeleteProviderRequest) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{11}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *DeleteProviderRequest) GetProviderId() string {
@@ -939,7 +1795,7 @@ type DeleteProviderResponse struct {
 
 func (x *DeleteProviderResponse) Reset() {
 	*x = DeleteProviderResponse{}
-	mi := &file_circus_v1_provider_proto_msgTypes[12]
+	mi := &file_circus_v1_provider_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -951,7 +1807,7 @@ func (x *DeleteProviderResponse) String() string {
 func (*DeleteProviderResponse) ProtoMessage() {}
 
 func (x *DeleteProviderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[12]
+	mi := &file_circus_v1_provider_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -964,7 +1820,7 @@ func (x *DeleteProviderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteProviderResponse.ProtoReflect.Descriptor instead.
 func (*DeleteProviderResponse) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{12}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{25}
 }
 
 // An Anthropic-compatible API endpoint and key.
@@ -995,7 +1851,7 @@ type Provider_ApiEndpoint struct {
 
 func (x *Provider_ApiEndpoint) Reset() {
 	*x = Provider_ApiEndpoint{}
-	mi := &file_circus_v1_provider_proto_msgTypes[13]
+	mi := &file_circus_v1_provider_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1007,7 +1863,7 @@ func (x *Provider_ApiEndpoint) String() string {
 func (*Provider_ApiEndpoint) ProtoMessage() {}
 
 func (x *Provider_ApiEndpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[13]
+	mi := &file_circus_v1_provider_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1099,7 +1955,7 @@ type Provider_OAuthToken struct {
 
 func (x *Provider_OAuthToken) Reset() {
 	*x = Provider_OAuthToken{}
-	mi := &file_circus_v1_provider_proto_msgTypes[14]
+	mi := &file_circus_v1_provider_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1111,7 +1967,7 @@ func (x *Provider_OAuthToken) String() string {
 func (*Provider_OAuthToken) ProtoMessage() {}
 
 func (x *Provider_OAuthToken) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[14]
+	mi := &file_circus_v1_provider_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1141,6 +1997,122 @@ func (x *Provider_OAuthToken) GetTokenLast4() string {
 	return ""
 }
 
+// An OpenAI Platform API key, sealed by the control plane and delivered
+// in LaunchEnv.codex_api_key.
+type Provider_CodexApiKey struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Write-only: 1 to 4096 bytes on create; empty in responses, and empty
+	// on update keeps the stored key.
+	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// Output only: the key's last four characters.
+	KeyLast4      string `protobuf:"bytes,2,opt,name=key_last4,json=keyLast4,proto3" json:"key_last4,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Provider_CodexApiKey) Reset() {
+	*x = Provider_CodexApiKey{}
+	mi := &file_circus_v1_provider_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Provider_CodexApiKey) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Provider_CodexApiKey) ProtoMessage() {}
+
+func (x *Provider_CodexApiKey) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Provider_CodexApiKey.ProtoReflect.Descriptor instead.
+func (*Provider_CodexApiKey) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{0, 2}
+}
+
+func (x *Provider_CodexApiKey) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *Provider_CodexApiKey) GetKeyLast4() string {
+	if x != nil {
+		return x.KeyLast4
+	}
+	return ""
+}
+
+// Codex-managed ChatGPT login. Credentials and refresh stay in the
+// bound worker's per-provider CODEX_HOME.
+type Provider_CodexChatgpt struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required on create: the caller's worker, at most 128 bytes, that
+	// reports Codex support. A missing or foreign worker is NOT_FOUND;
+	// an unsupported worker or a change on update is INVALID_ARGUMENT.
+	WorkerId string `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	// Output only: the bound worker's account state, with LOGGING_IN set
+	// by the control plane while a device-code attempt is in flight.
+	Account       *CodexAccount `protobuf:"bytes,2,opt,name=account,proto3" json:"account,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Provider_CodexChatgpt) Reset() {
+	*x = Provider_CodexChatgpt{}
+	mi := &file_circus_v1_provider_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Provider_CodexChatgpt) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Provider_CodexChatgpt) ProtoMessage() {}
+
+func (x *Provider_CodexChatgpt) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Provider_CodexChatgpt.ProtoReflect.Descriptor instead.
+func (*Provider_CodexChatgpt) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{0, 3}
+}
+
+func (x *Provider_CodexChatgpt) GetWorkerId() string {
+	if x != nil {
+		return x.WorkerId
+	}
+	return ""
+}
+
+func (x *Provider_CodexChatgpt) GetAccount() *CodexAccount {
+	if x != nil {
+		return x.Account
+	}
+	return nil
+}
+
 // A custom environment variable for the CLI. The name matches
 // [A-Z_][A-Z0-9_]* (at most 128 bytes) and is none of CLAUDE_CONFIG_DIR,
 // HOME, PATH, CIRCUS_*, CLAUDE_CODE_OAUTH_TOKEN,
@@ -1166,7 +2138,7 @@ type Provider_EnvVar struct {
 
 func (x *Provider_EnvVar) Reset() {
 	*x = Provider_EnvVar{}
-	mi := &file_circus_v1_provider_proto_msgTypes[15]
+	mi := &file_circus_v1_provider_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1178,7 +2150,7 @@ func (x *Provider_EnvVar) String() string {
 func (*Provider_EnvVar) ProtoMessage() {}
 
 func (x *Provider_EnvVar) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[15]
+	mi := &file_circus_v1_provider_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1191,7 +2163,7 @@ func (x *Provider_EnvVar) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Provider_EnvVar.ProtoReflect.Descriptor instead.
 func (*Provider_EnvVar) Descriptor() ([]byte, []int) {
-	return file_circus_v1_provider_proto_rawDescGZIP(), []int{0, 2}
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{0, 4}
 }
 
 func (x *Provider_EnvVar) GetName() string {
@@ -1217,23 +2189,31 @@ func (x *Provider_EnvVar) GetValueLast4() string {
 
 type ProviderUsage_Window struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The CLI's window name, 1 to 64 bytes of [a-z0-9_]: "five_hour",
-	// "seven_day", "seven_day_opus", "seven_day_sonnet" and the like. Names
-	// the Web does not know are not shown.
+	// Window name, 1 to 64 bytes of [a-z0-9_]. Claude Code uses the CLI's
+	// name, such as "five_hour" or "seven_day_opus". Codex uses "five_hour"
+	// and "seven_day" for durations of 300 and 10080 minutes, respectively,
+	// and "primary" or "secondary" for other windows or duplicate durations.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The fraction used, 0 to 1 (the CLI's utilization; values above 1 are
-	// stored as 1).
+	// stored as 1). For Codex, usedPercent divided by 100.
 	Utilization float64 `protobuf:"fixed64,2,opt,name=utilization,proto3" json:"utilization,omitempty"`
-	// Zero when the CLI gave none.
-	ResetsAtUnixMs int64                       `protobuf:"varint,3,opt,name=resets_at_unix_ms,json=resetsAtUnixMs,proto3" json:"resets_at_unix_ms,omitempty"`
-	Status         ProviderUsage_Window_Status `protobuf:"varint,4,opt,name=status,proto3,enum=circus.v1.ProviderUsage_Window_Status" json:"status,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Zero when no reset was reported. Convert Codex resetsAt from Unix
+	// seconds to Unix milliseconds.
+	ResetsAtUnixMs int64 `protobuf:"varint,3,opt,name=resets_at_unix_ms,json=resetsAtUnixMs,proto3" json:"resets_at_unix_ms,omitempty"`
+	// UNSPECIFIED for Codex; the window reports utilization and reset time.
+	Status ProviderUsage_Window_Status `protobuf:"varint,4,opt,name=status,proto3,enum=circus.v1.ProviderUsage_Window_Status" json:"status,omitempty"`
+	// Codex only: the rate-limit bucket id, at most 128 bytes. Use "codex"
+	// for an unnamed top-level bucket. Empty for Claude Code.
+	CodexLimitId string `protobuf:"bytes,5,opt,name=codex_limit_id,json=codexLimitId,proto3" json:"codex_limit_id,omitempty"`
+	// Codex windowDurationMins, zero if absent or for Claude Code.
+	DurationMinutes uint32 `protobuf:"varint,6,opt,name=duration_minutes,json=durationMinutes,proto3" json:"duration_minutes,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ProviderUsage_Window) Reset() {
 	*x = ProviderUsage_Window{}
-	mi := &file_circus_v1_provider_proto_msgTypes[16]
+	mi := &file_circus_v1_provider_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1245,7 +2225,7 @@ func (x *ProviderUsage_Window) String() string {
 func (*ProviderUsage_Window) ProtoMessage() {}
 
 func (x *ProviderUsage_Window) ProtoReflect() protoreflect.Message {
-	mi := &file_circus_v1_provider_proto_msgTypes[16]
+	mi := &file_circus_v1_provider_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1289,19 +2269,126 @@ func (x *ProviderUsage_Window) GetStatus() ProviderUsage_Window_Status {
 	return ProviderUsage_Window_STATUS_UNSPECIFIED
 }
 
+func (x *ProviderUsage_Window) GetCodexLimitId() string {
+	if x != nil {
+		return x.CodexLimitId
+	}
+	return ""
+}
+
+func (x *ProviderUsage_Window) GetDurationMinutes() uint32 {
+	if x != nil {
+		return x.DurationMinutes
+	}
+	return 0
+}
+
+type CodexModelCatalog_Model struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The model/list entry's model value, sent in turn/start.model. Follows
+	// SessionConfig.model's 256-byte limit and character rules.
+	ModelId string `protobuf:"bytes,1,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	// model/list displayName; at most 128 bytes. Empty uses model_id.
+	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	IsDefault   bool   `protobuf:"varint,3,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
+	// Distinct supportedReasoningEfforts values, in app-server order:
+	// none, minimal, low, medium, high, xhigh, max, ultra.
+	SupportedEfforts []string `protobuf:"bytes,4,rep,name=supported_efforts,json=supportedEfforts,proto3" json:"supported_efforts,omitempty"`
+	// defaultReasoningEffort, one of the same values; empty if unavailable.
+	DefaultEffort string `protobuf:"bytes,5,opt,name=default_effort,json=defaultEffort,proto3" json:"default_effort,omitempty"`
+	// serviceTiers ids (for example "priority"), at most eight distinct
+	// values of 1 to 32 bytes each, without whitespace or control characters.
+	ServiceTiers  []string `protobuf:"bytes,6,rep,name=service_tiers,json=serviceTiers,proto3" json:"service_tiers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CodexModelCatalog_Model) Reset() {
+	*x = CodexModelCatalog_Model{}
+	mi := &file_circus_v1_provider_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CodexModelCatalog_Model) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CodexModelCatalog_Model) ProtoMessage() {}
+
+func (x *CodexModelCatalog_Model) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_provider_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CodexModelCatalog_Model.ProtoReflect.Descriptor instead.
+func (*CodexModelCatalog_Model) Descriptor() ([]byte, []int) {
+	return file_circus_v1_provider_proto_rawDescGZIP(), []int{3, 0}
+}
+
+func (x *CodexModelCatalog_Model) GetModelId() string {
+	if x != nil {
+		return x.ModelId
+	}
+	return ""
+}
+
+func (x *CodexModelCatalog_Model) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *CodexModelCatalog_Model) GetIsDefault() bool {
+	if x != nil {
+		return x.IsDefault
+	}
+	return false
+}
+
+func (x *CodexModelCatalog_Model) GetSupportedEfforts() []string {
+	if x != nil {
+		return x.SupportedEfforts
+	}
+	return nil
+}
+
+func (x *CodexModelCatalog_Model) GetDefaultEffort() string {
+	if x != nil {
+		return x.DefaultEffort
+	}
+	return ""
+}
+
+func (x *CodexModelCatalog_Model) GetServiceTiers() []string {
+	if x != nil {
+		return x.ServiceTiers
+	}
+	return nil
+}
+
 var File_circus_v1_provider_proto protoreflect.FileDescriptor
 
 const file_circus_v1_provider_proto_rawDesc = "" +
 	"\n" +
-	"\x18circus/v1/provider.proto\x12\tcircus.v1\"\x9c\n" +
-	"\n" +
+	"\x18circus/v1/provider.proto\x12\tcircus.v1\"\x9d\r\n" +
 	"\bProvider\x12\x1f\n" +
 	"\vprovider_id\x18\x01 \x01(\tR\n" +
 	"providerId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12,\n" +
 	"\x04kind\x18\x03 \x01(\x0e2\x18.circus.v1.Provider.KindR\x04kind\x123\n" +
 	"\x03api\x18\x04 \x01(\v2\x1f.circus.v1.Provider.ApiEndpointH\x00R\x03api\x126\n" +
-	"\x05oauth\x18\x0e \x01(\v2\x1e.circus.v1.Provider.OAuthTokenH\x00R\x05oauth\x12,\n" +
+	"\x05oauth\x18\x0e \x01(\v2\x1e.circus.v1.Provider.OAuthTokenH\x00R\x05oauth\x12E\n" +
+	"\rcodex_api_key\x18\x12 \x01(\v2\x1f.circus.v1.Provider.CodexApiKeyH\x00R\vcodexApiKey\x12G\n" +
+	"\rcodex_chatgpt\x18\x13 \x01(\v2 .circus.v1.Provider.CodexChatgptH\x00R\fcodexChatgpt\x12,\n" +
 	"\x03env\x18\x05 \x03(\v2\x1a.circus.v1.Provider.EnvVarR\x03env\x12\x1d\n" +
 	"\n" +
 	"worker_ids\x18\x06 \x03(\tR\tworkerIds\x12!\n" +
@@ -1314,7 +2401,8 @@ const file_circus_v1_provider_proto_rawDesc = "" +
 	"\x06models\x18\r \x03(\tR\x06models\x12.\n" +
 	"\x05usage\x18\x0f \x01(\v2\x18.circus.v1.ProviderUsageR\x05usage\x12A\n" +
 	"\x0fresolved_models\x18\x10 \x03(\v2\x18.circus.v1.ResolvedModelR\x0eresolvedModels\x12-\n" +
-	"\x13resolved_at_unix_ms\x18\x11 \x01(\x03R\x10resolvedAtUnixMs\x1a\xe6\x02\n" +
+	"\x13resolved_at_unix_ms\x18\x11 \x01(\x03R\x10resolvedAtUnixMs\x12A\n" +
+	"\rcodex_catalog\x18\x14 \x01(\v2\x1c.circus.v1.CodexModelCatalogR\fcodexCatalog\x1a\xe6\x02\n" +
 	"\vApiEndpoint\x12\x19\n" +
 	"\bbase_url\x18\x01 \x01(\tR\abaseUrl\x12>\n" +
 	"\x06scheme\x18\x02 \x01(\x0e2&.circus.v1.Provider.ApiEndpoint.SchemeR\x06scheme\x12\x10\n" +
@@ -1335,27 +2423,37 @@ const file_circus_v1_provider_proto_rawDesc = "" +
 	"OAuthToken\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12\x1f\n" +
 	"\vtoken_last4\x18\x02 \x01(\tR\n" +
-	"tokenLast4\x1ab\n" +
+	"tokenLast4\x1a<\n" +
+	"\vCodexApiKey\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1b\n" +
+	"\tkey_last4\x18\x02 \x01(\tR\bkeyLast4\x1a^\n" +
+	"\fCodexChatgpt\x12\x1b\n" +
+	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x121\n" +
+	"\aaccount\x18\x02 \x01(\v2\x17.circus.v1.CodexAccountR\aaccount\x1ab\n" +
 	"\x06EnvVar\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
 	"\x05value\x18\x02 \x01(\tH\x00R\x05value\x88\x01\x01\x12\x1f\n" +
 	"\vvalue_last4\x18\x03 \x01(\tR\n" +
 	"valueLast4B\b\n" +
-	"\x06_value\"2\n" +
+	"\x06_value\"B\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
-	"\x10KIND_CLAUDE_CODE\x10\x01B\f\n" +
+	"\x10KIND_CLAUDE_CODE\x10\x01\x12\x0e\n" +
+	"\n" +
+	"KIND_CODEX\x10\x02B\f\n" +
 	"\n" +
 	"credentialJ\x04\b\b\x10\tR\n" +
-	"is_default\"\x8c\x03\n" +
+	"is_default\"\xdd\x03\n" +
 	"\rProviderUsage\x12-\n" +
 	"\x13observed_at_unix_ms\x18\x01 \x01(\x03R\x10observedAtUnixMs\x129\n" +
-	"\awindows\x18\x02 \x03(\v2\x1f.circus.v1.ProviderUsage.WindowR\awindows\x1a\x90\x02\n" +
+	"\awindows\x18\x02 \x03(\v2\x1f.circus.v1.ProviderUsage.WindowR\awindows\x1a\xe1\x02\n" +
 	"\x06Window\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vutilization\x18\x02 \x01(\x01R\vutilization\x12)\n" +
 	"\x11resets_at_unix_ms\x18\x03 \x01(\x03R\x0eresetsAtUnixMs\x12>\n" +
-	"\x06status\x18\x04 \x01(\x0e2&.circus.v1.ProviderUsage.Window.StatusR\x06status\"e\n" +
+	"\x06status\x18\x04 \x01(\x0e2&.circus.v1.ProviderUsage.Window.StatusR\x06status\x12$\n" +
+	"\x0ecodex_limit_id\x18\x05 \x01(\tR\fcodexLimitId\x12)\n" +
+	"\x10duration_minutes\x18\x06 \x01(\rR\x0fdurationMinutes\"e\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSTATUS_ALLOWED\x10\x01\x12\x1a\n" +
@@ -1364,7 +2462,72 @@ const file_circus_v1_provider_proto_rawDesc = "" +
 	"\rResolvedModel\x12\x14\n" +
 	"\x05value\x18\x01 \x01(\tR\x05value\x12\x19\n" +
 	"\bmodel_id\x18\x02 \x01(\tR\amodelId\x12!\n" +
-	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\"H\n" +
+	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\"\xaf\x02\n" +
+	"\x11CodexModelCatalog\x12:\n" +
+	"\x06models\x18\x01 \x03(\v2\".circus.v1.CodexModelCatalog.ModelR\x06models\x1a\xdd\x01\n" +
+	"\x05Model\x12\x19\n" +
+	"\bmodel_id\x18\x01 \x01(\tR\amodelId\x12!\n" +
+	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12\x1d\n" +
+	"\n" +
+	"is_default\x18\x03 \x01(\bR\tisDefault\x12+\n" +
+	"\x11supported_efforts\x18\x04 \x03(\tR\x10supportedEfforts\x12%\n" +
+	"\x0edefault_effort\x18\x05 \x01(\tR\rdefaultEffort\x12#\n" +
+	"\rservice_tiers\x18\x06 \x03(\tR\fserviceTiers\"\xe8\x01\n" +
+	"\fCodexAccount\x123\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x1d.circus.v1.CodexAccount.StateR\x05state\x12\x14\n" +
+	"\x05email\x18\x02 \x01(\tR\x05email\x12\x12\n" +
+	"\x04plan\x18\x03 \x01(\tR\x04plan\"y\n" +
+	"\x05State\x12\x15\n" +
+	"\x11STATE_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13STATE_NOT_LOGGED_IN\x10\x01\x12\x14\n" +
+	"\x10STATE_LOGGING_IN\x10\x02\x12\x13\n" +
+	"\x0fSTATE_LOGGED_IN\x10\x03\x12\x15\n" +
+	"\x11STATE_NEEDS_LOGIN\x10\x04\"\x96\x03\n" +
+	"\n" +
+	"CodexLogin\x12\x19\n" +
+	"\blogin_id\x18\x01 \x01(\tR\aloginId\x121\n" +
+	"\x05state\x18\x02 \x01(\x0e2\x1b.circus.v1.CodexLogin.StateR\x05state\x12)\n" +
+	"\x10verification_url\x18\x03 \x01(\tR\x0fverificationUrl\x12\x1b\n" +
+	"\tuser_code\x18\x04 \x01(\tR\buserCode\x12+\n" +
+	"\x12expires_at_unix_ms\x18\x05 \x01(\x03R\x0fexpiresAtUnixMs\x12\x14\n" +
+	"\x05error\x18\x06 \x01(\tR\x05error\"\xae\x01\n" +
+	"\x05State\x12\x15\n" +
+	"\x11STATE_UNSPECIFIED\x10\x00\x12\x12\n" +
+	"\x0eSTATE_STARTING\x10\x01\x12\x17\n" +
+	"\x13STATE_AWAITING_USER\x10\x02\x12\x13\n" +
+	"\x0fSTATE_CANCELING\x10\x03\x12\x13\n" +
+	"\x0fSTATE_SUCCEEDED\x10\x04\x12\x10\n" +
+	"\fSTATE_FAILED\x10\x05\x12\x12\n" +
+	"\x0eSTATE_CANCELED\x10\x06\x12\x11\n" +
+	"\rSTATE_EXPIRED\x10\a\"9\n" +
+	"\x16StartCodexLoginRequest\x12\x1f\n" +
+	"\vprovider_id\x18\x01 \x01(\tR\n" +
+	"providerId\"F\n" +
+	"\x17StartCodexLoginResponse\x12+\n" +
+	"\x05login\x18\x01 \x01(\v2\x15.circus.v1.CodexLoginR\x05login\"R\n" +
+	"\x14GetCodexLoginRequest\x12\x1f\n" +
+	"\vprovider_id\x18\x01 \x01(\tR\n" +
+	"providerId\x12\x19\n" +
+	"\blogin_id\x18\x02 \x01(\tR\aloginId\"D\n" +
+	"\x15GetCodexLoginResponse\x12+\n" +
+	"\x05login\x18\x01 \x01(\v2\x15.circus.v1.CodexLoginR\x05login\"T\n" +
+	"\x16WatchCodexLoginRequest\x12\x1f\n" +
+	"\vprovider_id\x18\x01 \x01(\tR\n" +
+	"providerId\x12\x19\n" +
+	"\blogin_id\x18\x02 \x01(\tR\aloginId\"F\n" +
+	"\x17WatchCodexLoginResponse\x12+\n" +
+	"\x05login\x18\x01 \x01(\v2\x15.circus.v1.CodexLoginR\x05login\"U\n" +
+	"\x17CancelCodexLoginRequest\x12\x1f\n" +
+	"\vprovider_id\x18\x01 \x01(\tR\n" +
+	"providerId\x12\x19\n" +
+	"\blogin_id\x18\x02 \x01(\tR\aloginId\"G\n" +
+	"\x18CancelCodexLoginResponse\x12+\n" +
+	"\x05login\x18\x01 \x01(\v2\x15.circus.v1.CodexLoginR\x05login\"5\n" +
+	"\x12LogoutCodexRequest\x12\x1f\n" +
+	"\vprovider_id\x18\x01 \x01(\tR\n" +
+	"providerId\"F\n" +
+	"\x13LogoutCodexResponse\x12/\n" +
+	"\bprovider\x18\x01 \x01(\v2\x13.circus.v1.ProviderR\bprovider\"H\n" +
 	"\x15CreateProviderRequest\x12/\n" +
 	"\bprovider\x18\x01 \x01(\v2\x13.circus.v1.ProviderR\bprovider\"I\n" +
 	"\x16CreateProviderResponse\x12/\n" +
@@ -1386,13 +2549,18 @@ const file_circus_v1_provider_proto_rawDesc = "" +
 	"\x15DeleteProviderRequest\x12\x1f\n" +
 	"\vprovider_id\x18\x01 \x01(\tR\n" +
 	"providerId\"\x18\n" +
-	"\x16DeleteProviderResponse2\xb8\x03\n" +
+	"\x16DeleteProviderResponse2\xed\x06\n" +
 	"\x0fProviderService\x12U\n" +
 	"\x0eCreateProvider\x12 .circus.v1.CreateProviderRequest\x1a!.circus.v1.CreateProviderResponse\x12R\n" +
 	"\rListProviders\x12\x1f.circus.v1.ListProvidersRequest\x1a .circus.v1.ListProvidersResponse\x12L\n" +
 	"\vGetProvider\x12\x1d.circus.v1.GetProviderRequest\x1a\x1e.circus.v1.GetProviderResponse\x12U\n" +
 	"\x0eUpdateProvider\x12 .circus.v1.UpdateProviderRequest\x1a!.circus.v1.UpdateProviderResponse\x12U\n" +
-	"\x0eDeleteProvider\x12 .circus.v1.DeleteProviderRequest\x1a!.circus.v1.DeleteProviderResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
+	"\x0eDeleteProvider\x12 .circus.v1.DeleteProviderRequest\x1a!.circus.v1.DeleteProviderResponse\x12X\n" +
+	"\x0fStartCodexLogin\x12!.circus.v1.StartCodexLoginRequest\x1a\".circus.v1.StartCodexLoginResponse\x12R\n" +
+	"\rGetCodexLogin\x12\x1f.circus.v1.GetCodexLoginRequest\x1a .circus.v1.GetCodexLoginResponse\x12Z\n" +
+	"\x0fWatchCodexLogin\x12!.circus.v1.WatchCodexLoginRequest\x1a\".circus.v1.WatchCodexLoginResponse0\x01\x12[\n" +
+	"\x10CancelCodexLogin\x12\".circus.v1.CancelCodexLoginRequest\x1a#.circus.v1.CancelCodexLoginResponse\x12L\n" +
+	"\vLogoutCodex\x12\x1d.circus.v1.LogoutCodexRequest\x1a\x1e.circus.v1.LogoutCodexResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
 
 var (
 	file_circus_v1_provider_proto_rawDescOnce sync.Once
@@ -1406,61 +2574,101 @@ func file_circus_v1_provider_proto_rawDescGZIP() []byte {
 	return file_circus_v1_provider_proto_rawDescData
 }
 
-var file_circus_v1_provider_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_circus_v1_provider_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_circus_v1_provider_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_circus_v1_provider_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_circus_v1_provider_proto_goTypes = []any{
 	(Provider_Kind)(0),               // 0: circus.v1.Provider.Kind
 	(Provider_ApiEndpoint_Scheme)(0), // 1: circus.v1.Provider.ApiEndpoint.Scheme
 	(ProviderUsage_Window_Status)(0), // 2: circus.v1.ProviderUsage.Window.Status
-	(*Provider)(nil),                 // 3: circus.v1.Provider
-	(*ProviderUsage)(nil),            // 4: circus.v1.ProviderUsage
-	(*ResolvedModel)(nil),            // 5: circus.v1.ResolvedModel
-	(*CreateProviderRequest)(nil),    // 6: circus.v1.CreateProviderRequest
-	(*CreateProviderResponse)(nil),   // 7: circus.v1.CreateProviderResponse
-	(*ListProvidersRequest)(nil),     // 8: circus.v1.ListProvidersRequest
-	(*ListProvidersResponse)(nil),    // 9: circus.v1.ListProvidersResponse
-	(*GetProviderRequest)(nil),       // 10: circus.v1.GetProviderRequest
-	(*GetProviderResponse)(nil),      // 11: circus.v1.GetProviderResponse
-	(*UpdateProviderRequest)(nil),    // 12: circus.v1.UpdateProviderRequest
-	(*UpdateProviderResponse)(nil),   // 13: circus.v1.UpdateProviderResponse
-	(*DeleteProviderRequest)(nil),    // 14: circus.v1.DeleteProviderRequest
-	(*DeleteProviderResponse)(nil),   // 15: circus.v1.DeleteProviderResponse
-	(*Provider_ApiEndpoint)(nil),     // 16: circus.v1.Provider.ApiEndpoint
-	(*Provider_OAuthToken)(nil),      // 17: circus.v1.Provider.OAuthToken
-	(*Provider_EnvVar)(nil),          // 18: circus.v1.Provider.EnvVar
-	(*ProviderUsage_Window)(nil),     // 19: circus.v1.ProviderUsage.Window
+	(CodexAccount_State)(0),          // 3: circus.v1.CodexAccount.State
+	(CodexLogin_State)(0),            // 4: circus.v1.CodexLogin.State
+	(*Provider)(nil),                 // 5: circus.v1.Provider
+	(*ProviderUsage)(nil),            // 6: circus.v1.ProviderUsage
+	(*ResolvedModel)(nil),            // 7: circus.v1.ResolvedModel
+	(*CodexModelCatalog)(nil),        // 8: circus.v1.CodexModelCatalog
+	(*CodexAccount)(nil),             // 9: circus.v1.CodexAccount
+	(*CodexLogin)(nil),               // 10: circus.v1.CodexLogin
+	(*StartCodexLoginRequest)(nil),   // 11: circus.v1.StartCodexLoginRequest
+	(*StartCodexLoginResponse)(nil),  // 12: circus.v1.StartCodexLoginResponse
+	(*GetCodexLoginRequest)(nil),     // 13: circus.v1.GetCodexLoginRequest
+	(*GetCodexLoginResponse)(nil),    // 14: circus.v1.GetCodexLoginResponse
+	(*WatchCodexLoginRequest)(nil),   // 15: circus.v1.WatchCodexLoginRequest
+	(*WatchCodexLoginResponse)(nil),  // 16: circus.v1.WatchCodexLoginResponse
+	(*CancelCodexLoginRequest)(nil),  // 17: circus.v1.CancelCodexLoginRequest
+	(*CancelCodexLoginResponse)(nil), // 18: circus.v1.CancelCodexLoginResponse
+	(*LogoutCodexRequest)(nil),       // 19: circus.v1.LogoutCodexRequest
+	(*LogoutCodexResponse)(nil),      // 20: circus.v1.LogoutCodexResponse
+	(*CreateProviderRequest)(nil),    // 21: circus.v1.CreateProviderRequest
+	(*CreateProviderResponse)(nil),   // 22: circus.v1.CreateProviderResponse
+	(*ListProvidersRequest)(nil),     // 23: circus.v1.ListProvidersRequest
+	(*ListProvidersResponse)(nil),    // 24: circus.v1.ListProvidersResponse
+	(*GetProviderRequest)(nil),       // 25: circus.v1.GetProviderRequest
+	(*GetProviderResponse)(nil),      // 26: circus.v1.GetProviderResponse
+	(*UpdateProviderRequest)(nil),    // 27: circus.v1.UpdateProviderRequest
+	(*UpdateProviderResponse)(nil),   // 28: circus.v1.UpdateProviderResponse
+	(*DeleteProviderRequest)(nil),    // 29: circus.v1.DeleteProviderRequest
+	(*DeleteProviderResponse)(nil),   // 30: circus.v1.DeleteProviderResponse
+	(*Provider_ApiEndpoint)(nil),     // 31: circus.v1.Provider.ApiEndpoint
+	(*Provider_OAuthToken)(nil),      // 32: circus.v1.Provider.OAuthToken
+	(*Provider_CodexApiKey)(nil),     // 33: circus.v1.Provider.CodexApiKey
+	(*Provider_CodexChatgpt)(nil),    // 34: circus.v1.Provider.CodexChatgpt
+	(*Provider_EnvVar)(nil),          // 35: circus.v1.Provider.EnvVar
+	(*ProviderUsage_Window)(nil),     // 36: circus.v1.ProviderUsage.Window
+	(*CodexModelCatalog_Model)(nil),  // 37: circus.v1.CodexModelCatalog.Model
 }
 var file_circus_v1_provider_proto_depIdxs = []int32{
 	0,  // 0: circus.v1.Provider.kind:type_name -> circus.v1.Provider.Kind
-	16, // 1: circus.v1.Provider.api:type_name -> circus.v1.Provider.ApiEndpoint
-	17, // 2: circus.v1.Provider.oauth:type_name -> circus.v1.Provider.OAuthToken
-	18, // 3: circus.v1.Provider.env:type_name -> circus.v1.Provider.EnvVar
-	4,  // 4: circus.v1.Provider.usage:type_name -> circus.v1.ProviderUsage
-	5,  // 5: circus.v1.Provider.resolved_models:type_name -> circus.v1.ResolvedModel
-	19, // 6: circus.v1.ProviderUsage.windows:type_name -> circus.v1.ProviderUsage.Window
-	3,  // 7: circus.v1.CreateProviderRequest.provider:type_name -> circus.v1.Provider
-	3,  // 8: circus.v1.CreateProviderResponse.provider:type_name -> circus.v1.Provider
-	3,  // 9: circus.v1.ListProvidersResponse.providers:type_name -> circus.v1.Provider
-	3,  // 10: circus.v1.GetProviderResponse.provider:type_name -> circus.v1.Provider
-	3,  // 11: circus.v1.UpdateProviderRequest.provider:type_name -> circus.v1.Provider
-	3,  // 12: circus.v1.UpdateProviderResponse.provider:type_name -> circus.v1.Provider
-	1,  // 13: circus.v1.Provider.ApiEndpoint.scheme:type_name -> circus.v1.Provider.ApiEndpoint.Scheme
-	2,  // 14: circus.v1.ProviderUsage.Window.status:type_name -> circus.v1.ProviderUsage.Window.Status
-	6,  // 15: circus.v1.ProviderService.CreateProvider:input_type -> circus.v1.CreateProviderRequest
-	8,  // 16: circus.v1.ProviderService.ListProviders:input_type -> circus.v1.ListProvidersRequest
-	10, // 17: circus.v1.ProviderService.GetProvider:input_type -> circus.v1.GetProviderRequest
-	12, // 18: circus.v1.ProviderService.UpdateProvider:input_type -> circus.v1.UpdateProviderRequest
-	14, // 19: circus.v1.ProviderService.DeleteProvider:input_type -> circus.v1.DeleteProviderRequest
-	7,  // 20: circus.v1.ProviderService.CreateProvider:output_type -> circus.v1.CreateProviderResponse
-	9,  // 21: circus.v1.ProviderService.ListProviders:output_type -> circus.v1.ListProvidersResponse
-	11, // 22: circus.v1.ProviderService.GetProvider:output_type -> circus.v1.GetProviderResponse
-	13, // 23: circus.v1.ProviderService.UpdateProvider:output_type -> circus.v1.UpdateProviderResponse
-	15, // 24: circus.v1.ProviderService.DeleteProvider:output_type -> circus.v1.DeleteProviderResponse
-	20, // [20:25] is the sub-list for method output_type
-	15, // [15:20] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	31, // 1: circus.v1.Provider.api:type_name -> circus.v1.Provider.ApiEndpoint
+	32, // 2: circus.v1.Provider.oauth:type_name -> circus.v1.Provider.OAuthToken
+	33, // 3: circus.v1.Provider.codex_api_key:type_name -> circus.v1.Provider.CodexApiKey
+	34, // 4: circus.v1.Provider.codex_chatgpt:type_name -> circus.v1.Provider.CodexChatgpt
+	35, // 5: circus.v1.Provider.env:type_name -> circus.v1.Provider.EnvVar
+	6,  // 6: circus.v1.Provider.usage:type_name -> circus.v1.ProviderUsage
+	7,  // 7: circus.v1.Provider.resolved_models:type_name -> circus.v1.ResolvedModel
+	8,  // 8: circus.v1.Provider.codex_catalog:type_name -> circus.v1.CodexModelCatalog
+	36, // 9: circus.v1.ProviderUsage.windows:type_name -> circus.v1.ProviderUsage.Window
+	37, // 10: circus.v1.CodexModelCatalog.models:type_name -> circus.v1.CodexModelCatalog.Model
+	3,  // 11: circus.v1.CodexAccount.state:type_name -> circus.v1.CodexAccount.State
+	4,  // 12: circus.v1.CodexLogin.state:type_name -> circus.v1.CodexLogin.State
+	10, // 13: circus.v1.StartCodexLoginResponse.login:type_name -> circus.v1.CodexLogin
+	10, // 14: circus.v1.GetCodexLoginResponse.login:type_name -> circus.v1.CodexLogin
+	10, // 15: circus.v1.WatchCodexLoginResponse.login:type_name -> circus.v1.CodexLogin
+	10, // 16: circus.v1.CancelCodexLoginResponse.login:type_name -> circus.v1.CodexLogin
+	5,  // 17: circus.v1.LogoutCodexResponse.provider:type_name -> circus.v1.Provider
+	5,  // 18: circus.v1.CreateProviderRequest.provider:type_name -> circus.v1.Provider
+	5,  // 19: circus.v1.CreateProviderResponse.provider:type_name -> circus.v1.Provider
+	5,  // 20: circus.v1.ListProvidersResponse.providers:type_name -> circus.v1.Provider
+	5,  // 21: circus.v1.GetProviderResponse.provider:type_name -> circus.v1.Provider
+	5,  // 22: circus.v1.UpdateProviderRequest.provider:type_name -> circus.v1.Provider
+	5,  // 23: circus.v1.UpdateProviderResponse.provider:type_name -> circus.v1.Provider
+	1,  // 24: circus.v1.Provider.ApiEndpoint.scheme:type_name -> circus.v1.Provider.ApiEndpoint.Scheme
+	9,  // 25: circus.v1.Provider.CodexChatgpt.account:type_name -> circus.v1.CodexAccount
+	2,  // 26: circus.v1.ProviderUsage.Window.status:type_name -> circus.v1.ProviderUsage.Window.Status
+	21, // 27: circus.v1.ProviderService.CreateProvider:input_type -> circus.v1.CreateProviderRequest
+	23, // 28: circus.v1.ProviderService.ListProviders:input_type -> circus.v1.ListProvidersRequest
+	25, // 29: circus.v1.ProviderService.GetProvider:input_type -> circus.v1.GetProviderRequest
+	27, // 30: circus.v1.ProviderService.UpdateProvider:input_type -> circus.v1.UpdateProviderRequest
+	29, // 31: circus.v1.ProviderService.DeleteProvider:input_type -> circus.v1.DeleteProviderRequest
+	11, // 32: circus.v1.ProviderService.StartCodexLogin:input_type -> circus.v1.StartCodexLoginRequest
+	13, // 33: circus.v1.ProviderService.GetCodexLogin:input_type -> circus.v1.GetCodexLoginRequest
+	15, // 34: circus.v1.ProviderService.WatchCodexLogin:input_type -> circus.v1.WatchCodexLoginRequest
+	17, // 35: circus.v1.ProviderService.CancelCodexLogin:input_type -> circus.v1.CancelCodexLoginRequest
+	19, // 36: circus.v1.ProviderService.LogoutCodex:input_type -> circus.v1.LogoutCodexRequest
+	22, // 37: circus.v1.ProviderService.CreateProvider:output_type -> circus.v1.CreateProviderResponse
+	24, // 38: circus.v1.ProviderService.ListProviders:output_type -> circus.v1.ListProvidersResponse
+	26, // 39: circus.v1.ProviderService.GetProvider:output_type -> circus.v1.GetProviderResponse
+	28, // 40: circus.v1.ProviderService.UpdateProvider:output_type -> circus.v1.UpdateProviderResponse
+	30, // 41: circus.v1.ProviderService.DeleteProvider:output_type -> circus.v1.DeleteProviderResponse
+	12, // 42: circus.v1.ProviderService.StartCodexLogin:output_type -> circus.v1.StartCodexLoginResponse
+	14, // 43: circus.v1.ProviderService.GetCodexLogin:output_type -> circus.v1.GetCodexLoginResponse
+	16, // 44: circus.v1.ProviderService.WatchCodexLogin:output_type -> circus.v1.WatchCodexLoginResponse
+	18, // 45: circus.v1.ProviderService.CancelCodexLogin:output_type -> circus.v1.CancelCodexLoginResponse
+	20, // 46: circus.v1.ProviderService.LogoutCodex:output_type -> circus.v1.LogoutCodexResponse
+	37, // [37:47] is the sub-list for method output_type
+	27, // [27:37] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_provider_proto_init() }
@@ -1471,16 +2679,18 @@ func file_circus_v1_provider_proto_init() {
 	file_circus_v1_provider_proto_msgTypes[0].OneofWrappers = []any{
 		(*Provider_Api)(nil),
 		(*Provider_Oauth)(nil),
+		(*Provider_CodexApiKey_)(nil),
+		(*Provider_CodexChatgpt_)(nil),
 	}
-	file_circus_v1_provider_proto_msgTypes[9].OneofWrappers = []any{}
-	file_circus_v1_provider_proto_msgTypes[15].OneofWrappers = []any{}
+	file_circus_v1_provider_proto_msgTypes[22].OneofWrappers = []any{}
+	file_circus_v1_provider_proto_msgTypes[30].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_provider_proto_rawDesc), len(file_circus_v1_provider_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   17,
+			NumEnums:      5,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

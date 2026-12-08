@@ -1,0 +1,795 @@
+import { addAbortListener } from "node:events";
+import { statSync } from "node:fs";
+import { create } from "@bufbuild/protobuf";
+import {
+  FastStateSchema, FastState_State, InputPriority, TurnOutcome, type FastState,
+} from "@circus/proto/circus/v1/session_pb";
+import {
+  GetLaunchEnvSchema, PatchSessionStateSchema, ReleaseLease_Reason, ReportTurn_PersistedSchema,
+  SessionReply_Inputs_Input_Kind as InputKind, SessionReply_Rejected_Code as RejectCode, WorkerEvent_Nudge_Reason as Reason,
+  type SessionReply_Inputs_Input as Input, type SessionReply_Lease,
+} from "@circus/proto/circus/v1/worker_link_pb";
+import { identityPrompt } from "../agent-tools.js";
+import { HISTORY_PAGE_BYTES, type AppServerClient, type AppServerNotification } from "../codex/client.js";
+import { catalogFor } from "../codex/discovery.js";
+import { CodexEvents, codexItemJson } from "../codex/events.js";
+import { mountCodexTools, type CodexMcpMount } from "../codex/mcp.js";
+import { whileConnected } from "../codex/processes.js";
+import type { CodexAppServer, CodexProcesses } from "../codex/processes.js";
+import type { ReasoningEffort } from "../codex/protocol/ReasoningEffort.js";
+import type { ErrorNotification } from "../codex/protocol/v2/ErrorNotification.js";
+import type { ItemCompletedNotification } from "../codex/protocol/v2/ItemCompletedNotification.js";
+import type { ThreadItem } from "../codex/protocol/v2/ThreadItem.js";
+import type { ThreadTurnsListResponse } from "../codex/protocol/v2/ThreadTurnsListResponse.js";
+import type { ThreadTokenUsageUpdatedNotification } from "../codex/protocol/v2/ThreadTokenUsageUpdatedNotification.js";
+import type { Turn } from "../codex/protocol/v2/Turn.js";
+import type { TurnCompletedNotification } from "../codex/protocol/v2/TurnCompletedNotification.js";
+import type { TurnStartedNotification } from "../codex/protocol/v2/TurnStartedNotification.js";
+import type { UserInput } from "../codex/protocol/v2/UserInput.js";
+import { approvalPolicy, codexInstructions, missingRollout, resumeThread, steerTurnEnded, threadParams,
+  threadRequests, waitForStop } from "../codex/thread.js";
+import { CodexTurnUsage, CodexUsage } from "../codex/turn-usage.js";
+import { agentLibraryPrompt, LibraryTools, libraryPrompt } from "../library/index.js";
+import { LibraryClient } from "../library/client.js";
+import { ApprovalRpc } from "./approval-rpc.js";
+import { clipUtf8 } from "./approvals.js";
+import { Kind, errorPayload } from "./events.js";
+import { inputView, SessionInputs } from "./inputs.js";
+import { ledgerPrompt } from "./ledger.js";
+import { noteEvents, recoveryNotes, systemReminder, type Note } from "./notes.js";
+import { RejectedError, ReleaseRequiredError } from "./ops.js";
+import { LeaseLost, SessionCore, type LeaseEnd, type LeaseStart, type RunnerEnd, type SessionCoreDeps } from "./session-core.js";
+import { TurnReporter, type ReportedTurn } from "./turns.js";
+
+export interface CodexRunnerDeps extends SessionCoreDeps {
+  codexProcesses?: Pick<CodexProcesses, "acquire">;
+}
+
+interface Thread extends CodexAppServer {
+  id?: string;
+  loaded: boolean;
+  off: Array<() => void>;
+  closed: PromiseWithResolvers<void>;
+  recentInputs: Set<string>;
+}
+
+interface Delivery {
+  readonly id: string;
+  readonly inputs: Input[];
+  readonly notes: Note[];
+  pushed: boolean;
+  recorded: boolean;
+}
+
+interface ActiveTurn {
+  readonly report: ReportedTurn;
+  readonly thread: Thread;
+  readonly startedAt: number;
+  readonly native: PromiseWithResolvers<string | undefined>;
+  readonly completed: PromiseWithResolvers<void>;
+  readonly finished: PromiseWithResolvers<void>;
+  readonly usage: CodexTurnUsage;
+  readonly deliveries: Map<string, Delivery>;
+  readonly completedItems: Set<string>;
+  readonly errors: Set<string>;
+  readonly early: AppServerNotification[];
+  earlyDeltaBytes: number;
+  startReport?: Promise<void>;
+  writes: Promise<void>;
+  steering?: Promise<void>;
+  interruption?: Promise<void>;
+  nativeId?: string;
+  sent: boolean;
+  terminal: boolean;
+  steerClosed: boolean;
+  userAbort: boolean;
+  eventBacklog?: boolean;
+  answer?: string;
+  fast?: FastState;
+}
+
+const durableItems = new Set<ThreadItem["type"]>([
+  "agentMessage", "reasoning", "commandExecution", "fileChange", "mcpToolCall", "webSearch", "plan", "contextCompaction",
+]);
+const deltaMethods = new Set([
+  "item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta", "item/commandExecution/outputDelta",
+]);
+const RECENT_TURNS = 4;
+const HISTORY_BYTES = 2 * HISTORY_PAGE_BYTES;
+const SEEN_TURNS = 256;
+const EARLY_DELTA_BYTES = 256 << 10;
+const RESULT_TEXT_BYTES = 248 << 10;
+const GROUP_ID_PREFIX = "circus-inputs:";
+
+// Codex assigns one client ID to a userMessage, even when it has several
+// text blocks. Carry the whole group in that ID so resume can reconcile it.
+function deliveryId(inputs: Input[]): string {
+  return inputs.length === 1 ? inputs[0].inputId : GROUP_ID_PREFIX + JSON.stringify(inputs.map(({ inputId }) => inputId));
+}
+
+function recordedInputIds(item: ThreadItem): string[] {
+  if (item.type !== "userMessage") return [];
+  const id = item.clientId ?? item.id;
+  if (!id.startsWith(GROUP_ID_PREFIX)) return [id];
+  try {
+    const ids: unknown = JSON.parse(id.slice(GROUP_ID_PREFIX.length));
+    if (Array.isArray(ids) && ids.length <= 32 && ids.every((entry) => typeof entry === "string")) return ids;
+  } catch { /* Ignore unrecognized client IDs in the rollout. */ }
+  return [];
+}
+
+export class CodexSessionRunner {
+  readonly epoch: bigint;
+  readonly #core: SessionCore;
+  readonly #work = new AbortController();
+  readonly #inputs: SessionInputs;
+  readonly #turns: TurnReporter;
+  readonly #approvals: ApprovalRpc;
+  readonly #usage = new CodexUsage();
+  #usageClient?: AppServerClient;
+  readonly #seenTurns = new Set<string>();
+  readonly #cwd: string;
+  readonly #model: string;
+  readonly #effort: ReasoningEffort | null;
+  readonly #tier?: string;
+  readonly #context: ReturnType<typeof codexInstructions>;
+  readonly #library: LibraryTools;
+  readonly #publishedInputs = new Set<string>();
+  readonly #publishedNotes = new WeakSet<Note>();
+  readonly #events: CodexEvents;
+  #prepared?: Promise<string | undefined>;
+  #notes: Note[] = [];
+  #threadId: string;
+  #thread?: Thread;
+  #attaching?: Promise<Thread | undefined>;
+  #mount?: CodexMcpMount;
+  #turn?: ActiveTurn;
+  #begun = false;
+  #storageFull = false;
+  #providerChanged = false;
+  #retake = false;
+
+  constructor(lease: SessionReply_Lease, readonly sessionId: string, private readonly deps: CodexRunnerDeps) {
+    this.epoch = lease.epoch;
+    const config = lease.config;
+    const device = config?.defaultDevice ?? "";
+    this.#cwd = lease.state?.cwds.find((entry) => entry.device === device && !entry.agentId)?.cwd ??
+      config?.cwds.find((entry) => entry.device === device)?.cwd ?? "";
+    this.#model = config?.model ?? "";
+    this.#effort = (config?.effort || null) as ReasoningEffort | null;
+    this.#tier = config?.fast ? "priority" : undefined;
+    this.#threadId = lease.state?.codexThreadId ?? "";
+    this.#core = new SessionCore(lease, sessionId, deps, {
+      begin: (initial) => this.#begin(lease, initial),
+      close: (how) => this.#close(how),
+      onLost: () => this.#stopWork(),
+      nudge: (_reasons, inputs) => this.#onNudge(inputs),
+      busy: () => this.#busy(),
+      keptBy: () => this.#busy() ? "Codex turn or inputs" : "",
+    });
+    this.#turns = new TurnReporter(this.#core.ops, this.#core.publisher);
+    this.#events = new CodexEvents(this.#core.publisher, this.#core.signal);
+    this.#approvals = new ApprovalRpc(this.#core, device);
+    this.#library = this.#core.tools(() => this.#cwd, this.#work.signal,
+      (signal) => this.#prepareLibrary(signal, false), () => this.#core.lose("fenced on Library request"));
+    this.#inputs = new SessionInputs(this.#core.ops, {
+      take: () => this.#takeInputs(),
+      started: () => this.#core.clearIdle(),
+      failed: (error) => this.#core.fatal(error),
+      settled: () => this.#idle(),
+      ending: () => this.#core.ending,
+    });
+    this.#context = codexInstructions([
+      lease.ledgerPath ? ledgerPrompt(lease.ledgerPath) : "",
+      this.#core.isAgent ? agentLibraryPrompt : libraryPrompt,
+      lease.identity ? identityPrompt(lease.identity) : "",
+    ]);
+  }
+
+  get ending(): boolean { return this.#core.ending; }
+  get releasing(): boolean { return this.#core.releasing; }
+  start(): Promise<RunnerEnd> { return this.#core.start(); }
+  releaseIdle(): boolean { return this.#core.releaseIdle(); }
+  release(deleting = false): void { this.#core.release(deleting); }
+  lose(reason: string): void { this.#core.lose(reason); }
+  shutdown(): void { this.#core.finish({ release: ReleaseLease_Reason.IDLE }); }
+
+  nudge(reasons: readonly Reason[], interruptTurnNo: bigint): void {
+    this.#core.nudge(reasons, interruptTurnNo);
+  }
+
+  linkResumed(): void {
+    if (this.#begun && !this.ending) this.#inputs.kick();
+  }
+
+  #begin(lease: SessionReply_Lease, { state, recovery }: LeaseStart): Promise<void> {
+    if (!lease.config?.local || !this.#cwd || !statSync(this.#cwd, { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error("Codex requires the session's working directory on this worker.");
+    }
+    this.#core.observeInterrupt(state?.interruptTurnNo ?? 0n);
+    this.#notes = recoveryNotes(lease.transcriptGapTurnNo, recovery);
+    this.#begun = true;
+    void this.#prepareLibrary(this.#work.signal, true);
+    this.#inputs.kick();
+    return Promise.resolve();
+  }
+
+  async #prepareLibrary(signal: AbortSignal, retryOnLimit: boolean): Promise<string | undefined> {
+    if (!this.deps.libraryLink || signal.aborted) return;
+    const client = new LibraryClient(this.deps.libraryLink, this.sessionId, this.epoch, signal,
+      () => this.#core.lose("fenced on Library preparation"));
+    this.#prepared ??= client.prepareDevice({ retryOnLimit }).then(() => undefined, () => {
+      this.#prepared = undefined;
+      return "The device could not prepare the Library workspace.";
+    });
+    return this.#prepared;
+  }
+
+  #onNudge(inputs: boolean): void {
+    if (inputs && !this.#storageFull) this.#inputs.kick();
+    if (this.#turn) this.#checkInterrupt(this.#turn);
+  }
+
+  #busy(): boolean {
+    return this.#inputs.busy || this.#turn !== undefined || this.#core.checkingRelease;
+  }
+
+  #idle(): void {
+    if (this.#busy() || this.ending) return;
+    this.#core.armIdle();
+  }
+
+  async #takeInputs(): Promise<void> {
+    if (!this.#canDeliver()) return;
+    this.#retake = false;
+    let inputs: Input[];
+    try {
+      inputs = await this.#inputs.read(true);
+    } catch (error) {
+      if (!(error instanceof ReleaseRequiredError) || error.code !== RejectCode.STORAGE_FULL || !this.#turn) throw error;
+      this.#storageFull = true;
+      return;
+    }
+    if (this.#turn && !this.#turn.terminal) {
+      // A steer that received a rejection still belongs to this turn's
+      // reconciliation. A new nudge must not send it again in the same turn.
+      const attempted = new Set<string>();
+      for (const delivery of this.#turn.deliveries.values()) {
+        if (!delivery.recorded) for (const { inputId } of delivery.inputs) attempted.add(inputId);
+      }
+      inputs = inputs.filter(({ inputId }) => !attempted.has(inputId));
+    }
+    if (inputs.some((input) => input.kind === InputKind.APPROVAL)) await this.#approvals.readGrants();
+    while (inputs.length && this.#canDeliver() && !this.#retake) {
+      const active = this.#turn;
+      if (active && !this.#thread) {
+        await active.finished.promise;
+        if (this.#canDeliver()) this.#inputs.kick();
+        return;
+      }
+      const thread = await this.#ensureThread();
+      if (!thread || !this.#canDeliver()) return;
+      const recovered = inputs.filter(({ inputId }) => thread.recentInputs.has(inputId));
+      if (recovered.length) {
+        await this.#persist(recovered.map(({ inputId }) => inputId));
+        inputs = inputs.filter(({ inputId }) => !thread.recentInputs.has(inputId));
+        if (!this.#canDeliver() || this.#retake) return;
+        if (!inputs.length) {
+          this.#inputs.kick();
+          return;
+        }
+      }
+      const firstPrompt = inputs.findIndex(({ kind }) => kind !== InputKind.NOTE);
+      const count = firstPrompt === -1 ? inputs.length : firstPrompt + 1;
+      const batch = inputs.slice(0, count);
+      const turn = this.#turn;
+      if (turn && (turn.terminal || turn.interruption || batch.some(({ priority }) => priority === InputPriority.NOW))) {
+        if (!turn.terminal && !turn.interruption) await this.#interrupt(turn, true);
+        else await turn.finished.promise;
+        // This snapshot can predate the ending turn's reconciliation.
+        if (this.#canDeliver()) this.#inputs.kick();
+        return;
+      }
+      const delivery: Delivery = {
+        id: deliveryId(batch), inputs: batch, notes: this.#notes.splice(0), pushed: false, recorded: false,
+      };
+      inputs.splice(0, count);
+      if (turn) await this.#steer(turn, delivery);
+      else await this.#startTurn(thread, delivery);
+    }
+  }
+
+  #canDeliver(): boolean {
+    return !this.ending && !this.#work.signal.aborted && !this.#core.checkingRelease && !this.#storageFull && !this.#providerChanged;
+  }
+
+  async #ensureThread(): Promise<Thread | undefined> {
+    if (this.#thread?.loaded) return this.#thread;
+    if (!this.#canDeliver()) return;
+    this.#attaching = this.#openThread();
+    try {
+      return await this.#attaching;
+    } finally {
+      this.#attaching = undefined;
+    }
+  }
+
+  async #openThread(): Promise<Thread | undefined> {
+    const signal = this.#work.signal;
+    signal.throwIfAborted();
+    const processes = this.deps.codexProcesses;
+    if (!processes) throw new Error("The Codex process manager is unavailable.");
+    let launch;
+    try {
+      launch = await this.#core.ops.call({ case: "getLaunchEnv", value: create(GetLaunchEnvSchema) });
+    } catch (error) {
+      if (!(error instanceof RejectedError) || error.code !== RejectCode.PROVIDER_UNAVAILABLE) throw error;
+      this.#core.finish({ release: ReleaseLease_Reason.PROVIDER });
+      return;
+    }
+    if (!this.#mount) {
+      const mount = await mountCodexTools(this.#library.definitions);
+      if (signal.aborted) mount.unregister();
+      signal.throwIfAborted();
+      this.#mount = mount;
+    }
+    const app = await processes.acquire(launch, signal);
+    if (signal.aborted) app.release();
+    signal.throwIfAborted();
+    if (this.#usageClient !== app.client) this.#usage.reset();
+    this.#usageClient = app.client;
+    const thread: Thread = { ...app, loaded: false, off: [], closed: Promise.withResolvers<void>(), recentInputs: new Set() };
+    this.#thread = thread;
+    thread.off.push(app.client.onRetired((error) => this.#retired(thread, error)));
+    const superseded = addAbortListener(app.superseded, () => {
+      this.#providerChanged = true;
+      if (!this.#turn) this.#core.finish({ release: ReleaseLease_Reason.IDLE });
+    });
+    thread.off.push(() => superseded[Symbol.dispose]());
+    if (app.superseded.aborted) return;
+    const params = threadParams(this.#cwd, this.#model, this.#effort ?? "", this.#tier, this.#mount);
+    try {
+      if (this.#threadId) {
+        this.#subscribe(thread, this.#threadId);
+        const resumed = await resumeThread(app.client, {
+          ...params, threadId: this.#threadId, excludeTurns: true,
+        }, thread.closed.promise, signal);
+        thread.loaded = true;
+        if (resumed.thread.id !== this.#threadId) throw new Error("Codex resumed a different thread.");
+        await this.#readRecentInputs(thread, signal);
+      } else {
+        const { thread: started } = await app.client.request("thread/start", params);
+        thread.id = started.id;
+        thread.loaded = true;
+        signal.throwIfAborted();
+        this.#subscribe(thread, started.id);
+        await this.#core.ops.call({
+          case: "patchState", value: create(PatchSessionStateSchema, { codexThreadId: started.id }),
+        });
+        this.#threadId = started.id;
+      }
+      signal.throwIfAborted();
+      return this.#thread === thread ? thread : undefined;
+    } catch (error) {
+      if (this.#thread !== thread && thread.loaded && !app.client.retired) void this.#unload(thread);
+      if (app.client.retired) return;
+      if (this.#threadId && missingRollout(error)) {
+        this.#core.publisher.add(Kind.ERROR, errorPayload("The local Codex thread history is missing."));
+        this.#core.finish({ release: ReleaseLease_Reason.CODEX_THREAD_LOST });
+      } else throw error;
+    }
+  }
+
+  async #readRecentInputs(thread: Thread, signal: AbortSignal): Promise<void> {
+    let cursor: string | null = null;
+    let bytes = 0;
+    try {
+      for (let read = 0; read < RECENT_TURNS && bytes < HISTORY_BYTES; read++) {
+        signal.throwIfAborted();
+        const page: ThreadTurnsListResponse = await whileConnected(thread.client.request("thread/turns/list", {
+          threadId: thread.id!, cursor, limit: 1, sortDirection: "desc", itemsView: "full",
+        }), signal);
+        bytes += Buffer.byteLength(JSON.stringify(page));
+        if (bytes > HISTORY_BYTES) break;
+        for (const turn of page.data) {
+          this.#rememberTurn(turn.id);
+          for (const item of turn.items ?? []) {
+            if (turn.status === "inProgress" && item.completedAtMs == null) continue;
+            for (const id of recordedInputIds(item)) thread.recentInputs.add(id);
+          }
+        }
+        if (!page.nextCursor || page.nextCursor === cursor) break;
+        cursor = page.nextCursor;
+      }
+    } catch (error) {
+      if (!signal.aborted && !thread.client.retired) {
+        this.deps.log.warn("Codex thread history could not be reconciled", { session_id: this.sessionId, error: String(error) });
+      }
+    }
+  }
+
+  #subscribe(thread: Thread, id: string): void {
+    thread.id = id;
+    thread.off.push(thread.client.onThreadNotification(id, (notice) => {
+      try {
+        this.#notification(thread, notice);
+      } catch (error) {
+        this.#core.fatal(error);
+      }
+    }));
+    thread.off.push(...threadRequests(thread.client, id));
+  }
+
+  #retired(thread: Thread, error: Error): void {
+    if (this.#thread !== thread) return;
+    this.#library.interrupt();
+    this.#usage.reset();
+    thread.closed.resolve();
+    void this.#detach(thread);
+    const turn = this.#turn;
+    if (turn?.thread === thread && turn.report.turnNo) this.#finish(turn, TurnOutcome.ERROR, error.message);
+    else if (!thread.loaded || this.#inputs.busy) this.#core.fatal(error);
+  }
+
+  async #detach(thread: Thread): Promise<void> {
+    if (this.#thread === thread) this.#thread = undefined;
+    for (const off of thread.off.splice(0)) off();
+    if (thread.loaded && !thread.client.retired) await this.#unload(thread);
+    else thread.release();
+  }
+
+  #unload(thread: Thread): Promise<void> {
+    return thread.client.request("thread/unsubscribe", { threadId: thread.id! })
+      .then(() => {}, () => {}).finally(() => thread.release());
+  }
+
+  async #startTurn(thread: Thread, delivery: Delivery): Promise<void> {
+    const fast = await this.#fast(thread);
+    if (this.ending || this.#core.checkingRelease || this.#thread !== thread) {
+      this.#notes.unshift(...delivery.notes);
+      return;
+    }
+    const turn: ActiveTurn = {
+      report: this.#turns.next("input"), thread, fast, startedAt: performance.now(), native: Promise.withResolvers(),
+      completed: Promise.withResolvers(), finished: Promise.withResolvers(), usage: new CodexTurnUsage(),
+      deliveries: new Map([[delivery.id, delivery]]), completedItems: new Set(), errors: new Set(), early: [], earlyDeltaBytes: 0,
+      writes: Promise.resolve(), sent: false, terminal: false, steerClosed: false, userAbort: false,
+    };
+    this.#turn = turn;
+    this.#core.turnStarted();
+    turn.startReport = this.#turns.start(turn.report, {
+      check: () => this.#work.signal.throwIfAborted(),
+      onStarted: () => this.#checkInterrupt(turn),
+    });
+    try {
+      await turn.startReport;
+    } catch {
+      this.#finish(turn, TurnOutcome.ERROR);
+      return;
+    }
+    if (turn.terminal || this.#work.signal.aborted) return;
+    this.#show(delivery);
+    await this.#events.idle();
+    await this.#core.publisher.flush();
+    if (turn.terminal || this.#work.signal.aborted) return;
+    turn.sent = true;
+    this.#accept(delivery);
+    const start = thread.client.request("turn/start", {
+      threadId: thread.id!, clientUserMessageId: delivery.id, input: this.#content(delivery),
+      cwd: this.#cwd, model: this.#model, effort: this.#effort, summary: "auto", serviceTier: this.#tier,
+      approvalPolicy, sandboxPolicy: { type: "dangerFullAccess" }, additionalContext: this.#context,
+    }).then(({ turn: native }) => {
+      if (this.#seenTurns.has(native.id) && native.id !== turn.nativeId) {
+        throw new Error("Codex turn/start returned a turn belonging to an earlier run.");
+      }
+      if (!turn.terminal) {
+        if (turn.nativeId && turn.nativeId !== native.id) throw new Error("Codex returned conflicting turn IDs.");
+        this.#bind(turn, native.id);
+        if (native.status !== "inProgress") this.#complete(turn, native);
+      } else {
+        this.#rememberTurn(native.id);
+        if (!turn.nativeId && native.status === "inProgress") void this.#stopNative(thread, native.id);
+      }
+    }).catch((error: unknown) => {
+      if (turn.terminal) return;
+      this.#finish(turn, TurnOutcome.ERROR, String(error));
+    });
+    await Promise.race([start, turn.finished.promise]);
+  }
+
+  async #fast(thread: Thread): Promise<FastState | undefined> {
+    if (!this.#tier) return;
+    let supported = false;
+    try {
+      const { models } = await catalogFor(thread.client, this.#work.signal);
+      supported = models?.find((model) => model.modelId === this.#model)?.serviceTiers?.includes(this.#tier) ?? false;
+    } catch (error) {
+      if (!thread.client.retired) this.deps.log.warn("Codex model catalog unavailable", { session_id: this.sessionId, error: String(error) });
+    }
+    return create(FastStateSchema, supported ? { state: FastState_State.ON } : { state: FastState_State.OFF, reason: "model_unsupported" });
+  }
+
+  #content(delivery: Delivery): UserInput[] {
+    return [
+      ...delivery.notes.map((note) => note.taskNotification ? note.text : systemReminder(note.text)),
+      ...delivery.inputs.map((input) => input.text),
+    ].map((text) => ({ type: "text", text, text_elements: [] }));
+  }
+
+  #accept(delivery: Delivery): void {
+    if (delivery.pushed) return;
+    delivery.pushed = true;
+    for (const input of delivery.inputs) this.#inputs.pushed(input.inputId);
+    this.#show(delivery);
+  }
+
+  #show(delivery: Delivery): void {
+    const timestamp = new Date().toISOString();
+    const notes = delivery.notes.filter((note) => !this.#publishedNotes.has(note));
+    for (const note of notes) this.#publishedNotes.add(note);
+    for (const { kind, payload } of noteEvents(this.sessionId, notes, timestamp)) this.#publish(kind, payload);
+    for (const input of delivery.inputs) {
+      if (this.#publishedInputs.has(input.inputId)) continue;
+      this.#publishedInputs.add(input.inputId);
+      const { event } = inputView(this.sessionId, input, timestamp);
+      this.#publish(event.kind, event.payload);
+    }
+  }
+
+  async #persist(ids: string[]): Promise<void> {
+    await this.#turns.patchPersisted(create(ReportTurn_PersistedSchema, { inputIds: ids }));
+    for (const id of ids) {
+      this.#inputs.forget(id);
+      this.#publishedInputs.delete(id);
+    }
+  }
+
+  #publish(kind: Kind, payload: object | string, ephemeral = false): void {
+    const turn = this.#turn;
+    if (turn?.eventBacklog || this.#events.add(kind, payload, ephemeral)) return;
+    if (turn && !turn.terminal) {
+      turn.eventBacklog = true;
+      turn.errors.add("Codex event backlog exceeded the session limit.");
+      void this.#interrupt(turn, false);
+    }
+  }
+
+  #steer(turn: ActiveTurn, delivery: Delivery): Promise<void> {
+    const steer = async () => {
+      const nativeId = turn.nativeId;
+      turn.deliveries.set(delivery.id, delivery);
+      if (!nativeId) return;
+      try {
+        const { turnId } = await turn.thread.client.request("turn/steer", {
+          threadId: turn.thread.id!, expectedTurnId: nativeId, clientUserMessageId: delivery.id, input: this.#content(delivery),
+        });
+        if (turnId !== nativeId) throw new Error("Codex steered a different turn.");
+        if (!turn.steerClosed) this.#accept(delivery);
+      } catch (error) {
+        if (delivery.recorded || turn.terminal || turn.steerClosed) return;
+        if (steerTurnEnded(error)) {
+          // The rejection says the native turn is over. Its completion
+          // notification still supplies the outcome and final answer.
+          await waitForStop(turn.completed.promise, this.#core.signal);
+          if (!turn.terminal) this.#finish(turn, TurnOutcome.ERROR, "Codex did not report how the previous turn ended.");
+        } else this.#publish(Kind.ERROR, errorPayload(String(error)));
+      }
+    };
+    const pending = steer();
+    turn.steering = pending;
+    void pending.then(() => { if (turn.steering === pending) turn.steering = undefined; });
+    return Promise.race([pending, turn.finished.promise]);
+  }
+
+  #notification(thread: Thread, notice: AppServerNotification): void {
+    const { method, params } = notice;
+    if (method === "thread/closed") {
+      thread.closed.resolve();
+      return;
+    }
+    const turn = this.#turn;
+    const nativeId = method === "turn/started" || method === "turn/completed"
+      ? (params as TurnStartedNotification).turn.id : (params as { turnId?: string }).turnId;
+    if (turn?.thread === thread && !turn.terminal && turn.sent && nativeId) {
+      if (!turn.nativeId && !this.#seenTurns.has(nativeId)) {
+        if (method === "turn/started") this.#bind(turn, nativeId);
+        else if (deltaMethods.has(method)) {
+          const bytes = Buffer.byteLength(JSON.stringify(params));
+          if (turn.earlyDeltaBytes + bytes <= EARLY_DELTA_BYTES) {
+            turn.earlyDeltaBytes += bytes;
+            turn.early.push(notice);
+          }
+        } else if (method === "turn/completed" || method === "item/completed" || method === "error" || method === "thread/tokenUsage/updated") {
+          turn.early.push(notice);
+        }
+        return;
+      }
+      if (turn.nativeId === nativeId) {
+        this.#turnNotification(turn, notice);
+        return;
+      }
+    }
+    if (method === "thread/tokenUsage/updated") this.#usage.observe((params as ThreadTokenUsageUpdatedNotification).tokenUsage);
+    if (method === "error") this.#publish(Kind.CODEX_ERROR, params as ErrorNotification);
+    if ((method === "turn/started" || method === "turn/completed") && nativeId) this.#rememberTurn(nativeId);
+  }
+
+  #rememberTurn(id: string): void {
+    this.#seenTurns.delete(id);
+    this.#seenTurns.add(id);
+    if (this.#seenTurns.size > SEEN_TURNS) this.#seenTurns.delete(this.#seenTurns.values().next().value!);
+  }
+
+  #bind(turn: ActiveTurn, id: string): void {
+    if (turn.nativeId) return;
+    turn.nativeId = id;
+    this.#rememberTurn(id);
+    turn.native.resolve(id);
+    for (const notice of turn.early.splice(0)) this.#notification(turn.thread, notice);
+  }
+
+  #turnNotification(turn: ActiveTurn, { method, params }: AppServerNotification): void {
+    if (method === "turn/completed") this.#complete(turn, (params as TurnCompletedNotification).turn);
+    else if (method === "item/completed") this.#item(turn, (params as ItemCompletedNotification).item);
+    else if (method === "thread/tokenUsage/updated") this.#usage.observe((params as ThreadTokenUsageUpdatedNotification).tokenUsage, turn.usage);
+    else if (method === "error") {
+      const notification = params as ErrorNotification;
+      this.#publish(Kind.CODEX_ERROR, notification);
+      if (!notification.willRetry) turn.errors.add(notification.error.message);
+    } else if (deltaMethods.has(method)) this.#publish(Kind.CODEX_DELTA, { method, params }, true);
+  }
+
+  #item(turn: ActiveTurn, item: ThreadItem): void {
+    if (turn.completedItems.has(item.id)) return;
+    turn.completedItems.add(item.id);
+    if (item.type === "userMessage") {
+      const delivery = turn.deliveries.get(item.clientId ?? item.id);
+      if (!delivery || delivery.recorded) return;
+      delivery.recorded = true;
+      this.#accept(delivery);
+      const view = this.#events.idle();
+      turn.writes = turn.writes.then(async () => {
+        await view;
+        await this.#persist(delivery.inputs.map(({ inputId }) => inputId));
+      });
+      void turn.writes.catch((error) => this.#core.fatal(error));
+      return;
+    }
+    if (durableItems.has(item.type) && !turn.eventBacklog) this.#publish(Kind.CODEX_ITEM, codexItemJson(item));
+    if (item.type === "agentMessage" && (item.phase === "final_answer" || item.phase == null)) turn.answer = clipUtf8(item.text, RESULT_TEXT_BYTES);
+  }
+
+  #complete(turn: ActiveTurn, native: Turn): void {
+    if (turn.terminal) return;
+    // A start acknowledgement alone does not prove the prompt reached the rollout.
+    // An interrupted turn can complete without ever recording its userMessage.
+    for (const item of native.items ?? []) this.#item(turn, item);
+    const message = native.error?.message || native.error?.additionalDetails;
+    if (message) turn.errors.add(message);
+    const interrupted = native.status === "interrupted" || (native.status === "completed" && turn.interruption !== undefined);
+    const outcome = interrupted && turn.userAbort ? TurnOutcome.STOPPED
+      : native.status === "completed" && !interrupted ? TurnOutcome.COMPLETED : TurnOutcome.ERROR;
+    const error = outcome === TurnOutcome.ERROR && !turn.errors.size
+      ? (interrupted ? "Codex interrupted the turn." : "Codex failed to complete the turn.") : undefined;
+    this.#finish(turn, outcome, error, native.durationMs ?? undefined);
+  }
+
+  #finish(turn: ActiveTurn, outcome: TurnOutcome, error?: string, duration?: number): void {
+    if (turn.terminal) return;
+    turn.terminal = true;
+    turn.completed.resolve();
+    turn.native.resolve(undefined);
+    if (error) turn.errors.add(error);
+    if (turn.eventBacklog) outcome = TurnOutcome.ERROR;
+    const durationMs = duration ?? Math.round(performance.now() - turn.startedAt);
+    void this.#settle(turn, outcome, durationMs).catch((failure) => this.#core.fatal(failure)).finally(() => {
+      if (this.#turn === turn) this.#turn = undefined;
+      turn.finished.resolve();
+      if (this.#storageFull) this.#core.release();
+      else if (this.#providerChanged) this.#core.finish({ release: ReleaseLease_Reason.IDLE });
+      else if (this.#retake && this.#canDeliver()) this.#inputs.kick();
+      else this.#idle();
+    });
+  }
+
+  async #settle(turn: ActiveTurn, outcome: TurnOutcome, durationMs: number): Promise<void> {
+    await turn.startReport;
+    if (this.#core.signal.aborted || this.#core.releaseRequired || !turn.report.turnNo) return;
+    if (!turn.steerClosed && turn.steering) await waitForStop(turn.steering, this.#core.signal, this.#core.abortGraceMs);
+    turn.steerClosed = true;
+    await turn.writes;
+    if (this.#core.signal.aborted || this.#core.releaseRequired || !turn.report.turnNo) return;
+    const dropped: string[] = [];
+    const returned: Note[] = [];
+    let retry = false;
+    for (const delivery of turn.deliveries.values()) {
+      if (delivery.recorded) continue;
+      const ids = delivery.inputs.map(({ inputId }) => inputId);
+      if (outcome === TurnOutcome.STOPPED && delivery.pushed) {
+        dropped.push(...ids);
+        continue;
+      }
+      for (const id of ids) this.#inputs.forget(id);
+      returned.push(...delivery.notes);
+      retry = true;
+    }
+    this.#notes.unshift(...returned);
+    if (dropped.length) await this.#persist(dropped);
+    const usage = turn.usage.result();
+    const isError = outcome === TurnOutcome.ERROR;
+    await this.#events.idle();
+    this.#core.publisher.add(Kind.RESULT, {
+      result: turn.answer ?? "", is_error: isError,
+      errors: outcome === TurnOutcome.COMPLETED ? [] : [...turn.errors], duration_ms: durationMs, usage,
+    });
+    await this.#turns.end(turn.report, outcome, { details: () => ({
+      fast: turn.fast, usageJson: JSON.stringify({ ...usage, duration_ms: durationMs }),
+    }) });
+    // A clean end can leave an accepted steer undelivered. Take it again
+    // now. Failed turns leave their unrecorded inputs for the next nudge.
+    if (retry && outcome !== TurnOutcome.ERROR) this.#retake = true;
+  }
+
+  #checkInterrupt(turn: ActiveTurn): void {
+    if (!turn.terminal && turn.report.turnNo && turn.report.turnNo <= this.#core.interruptLevel) void this.#interrupt(turn, true);
+  }
+
+  #interrupt(turn: ActiveTurn, user: boolean): Promise<void> {
+    turn.userAbort ||= user;
+    return turn.interruption ??= this.#interruptTurn(turn);
+  }
+
+  async #interruptTurn(turn: ActiveTurn): Promise<void> {
+    this.#library.interrupt();
+    if (!turn.sent && this.#work.signal.aborted) {
+      this.#finish(turn, TurnOutcome.ERROR);
+      return turn.finished.promise;
+    }
+    void turn.native.promise.then((nativeId) => {
+      if (nativeId && !turn.terminal) void this.#stopNative(turn.thread, nativeId);
+    });
+    await waitForStop(turn.completed.promise, this.#core.signal, this.#core.abortGraceMs);
+    if (!turn.terminal && !this.#core.signal.aborted) {
+      turn.steerClosed = true;
+      this.#finish(turn, turn.userAbort ? TurnOutcome.STOPPED : TurnOutcome.ERROR, "Codex turn interruption timed out.");
+    }
+    if (!this.#core.signal.aborted) await turn.finished.promise;
+  }
+
+  async #stopNative(thread: Thread, nativeId: string): Promise<void> {
+    try {
+      await thread.client.request("turn/interrupt", { threadId: thread.id!, turnId: nativeId });
+    } catch (error) {
+      if (!thread.client.retired) this.deps.log.warn("Codex interrupt request failed", { session_id: this.sessionId, error: String(error) });
+    }
+  }
+
+  #stopWork(): void {
+    this.#core.clearIdle();
+    this.#work.abort(new LeaseLost("Codex session is ending"));
+    this.#mount?.unregister();
+  }
+
+  async #close(how: LeaseEnd): Promise<RunnerEnd> {
+    this.#stopWork();
+    const turn = this.#turn;
+    if ("lost" in how) {
+      if (turn?.nativeId && !turn.terminal && !turn.interruption) void this.#stopNative(turn.thread, turn.nativeId);
+      if (turn) this.#finish(turn, TurnOutcome.ERROR);
+    } else if (turn && !turn.terminal) {
+      await this.#interrupt(turn, false);
+    }
+    if (this.#attaching && !this.#core.signal.aborted) {
+      await whileConnected(this.#attaching, this.#core.signal).catch(() => {});
+    }
+    if (this.#thread) {
+      const detached = this.#detach(this.#thread);
+      if (!this.#core.signal.aborted) await whileConnected(detached, this.#core.signal).catch(() => {});
+    }
+    if (turn && !this.#core.signal.aborted) await turn.finished.promise;
+    if (!this.#core.signal.aborted && !this.#core.deleting) {
+      await whileConnected(this.#events.idle(), this.#core.signal).catch(() => {});
+    }
+    return this.#core.releaseLease(how);
+  }
+}

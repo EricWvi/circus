@@ -13,13 +13,21 @@ export interface ModelChoice {
   effort: Effort
 }
 
-/** The efforts a session can choose, the CLI's default first. */
+/** The efforts a (Claude Code) session can choose, the CLI's default first. */
 export const EFFORTS: readonly Effort[] = ["", "low", "medium", "high", "xhigh", "max"]
 
+/** The efforts Codex knows, in its order. */
+export const CODEX_EFFORTS: readonly Effort[] = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
+
+/** One of Claude Code's efforts (or its default). */
 export const isEffort = (effort: string): effort is Effort => (EFFORTS as readonly string[]).includes(effort)
 
+/** Any effort this client has a name for, Claude Code's or Codex's. */
+export const isKnownEffort = (effort: string): effort is Effort =>
+  isEffort(effort) || (CODEX_EFFORTS as readonly string[]).includes(effort)
+
 /** A session's effort as the server keeps it; one this client doesn't know reads as the default. */
-export const sessionEffort = (effort: string): Effort => (isEffort(effort) ? effort : "")
+export const sessionEffort = (effort: string): Effort => (isKnownEffort(effort) ? effort : "")
 
 /**
  * Claude Code's model aliases: a provider offers one as itself when it

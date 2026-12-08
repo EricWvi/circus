@@ -1,5 +1,5 @@
 // Package fakeworker runs a scripted worker against a real control plane and
-// generates Claude Agent SDK messages locally.
+// generates Claude Agent SDK messages and Codex app-server events locally.
 //
 // The following inputs select a script. Other input, and every note the
 // control plane pushes (KIND_NOTE, a user message whose view event names it
@@ -32,6 +32,9 @@
 //	                        each (see ledgerOp).
 //	[fake fast off]         In a fast agent's first prompt, report OFF with
 //	                        extra_usage_disabled on each turn (default ON).
+//
+// Codex sessions support /fake codex-error for a failed turn and
+// /fake codex-thread-lost for a missing local rollout.
 //
 // Like the real worker, it reports what its scripted CLI learns about the
 // lease's provider (provider.go): after each CLI start, what the aliases
@@ -132,6 +135,11 @@ type Options struct {
 	// uninstalls it once no session is held.
 	ClaudeCode  pb.AgentStatus_State
 	AgentTarget string
+	// EnableCodex advertises Codex as installed and enables its provider and
+	// session scripts. CodexLoginSuccess takes the login ID of a device-code
+	// attempt to complete, after the test has observed its challenge.
+	EnableCodex       bool
+	CodexLoginSuccess <-chan string
 }
 
 // Run starts a new UUIDv7 boot and reconnects until ctx is canceled. It
@@ -185,6 +193,9 @@ func Run(ctx context.Context, o Options) error {
 		changed: make(chan struct{}), sessions: make(map[string]*session), offers: make(map[string]bool),
 		agent: agentState{status: initialAgent(o)},
 	}
+	if o.EnableCodex {
+		w.codexAccounts = make(map[string]bool)
+	}
 	defer w.agents.Wait()
 	defer w.discardSessions(context.Canceled)
 	defer cancel()
@@ -213,6 +224,8 @@ type worker struct {
 	// agents joins the agent goroutines (uninstall, reports), which wait
 	// for connections: never joined with the sessions.
 	agents sync.WaitGroup
+	// Accounts survive reconnect; only the current Codex loop accesses them.
+	codexAccounts map[string]bool
 }
 
 type outage int
@@ -227,6 +240,7 @@ type connection struct {
 	c     *wc.Client
 	ops   chan struct{}
 	calls chan struct{}
+	codex *codexLink
 	// outage is guarded by the worker mutex.
 	outage outage
 }
@@ -277,25 +291,43 @@ func (w *worker) run() error {
 }
 
 func (w *worker) dial(boot string) (*connection, wc.Events, error) {
-	c, err := wc.Dial(w.ctx, wc.Options{
+	opts := wc.Options{
 		URL: w.opts.URL, Token: w.opts.Credential.Token, PrincipalID: w.opts.Credential.PrincipalID,
 		CAFile: w.opts.Credential.CAFile, BootID: boot,
-	})
+	}
+	if w.opts.EnableCodex {
+		return w.dialCodex(opts)
+	}
+	c, err := wc.Dial(w.ctx, opts)
 	if err != nil {
 		return nil, wc.Events{}, err
 	}
-	return w.attach(w.ctx, c)
+	return w.attach(w.ctx, c, nil)
 }
 
 func (w *worker) serve(ctx context.Context, l *connection, events wc.Events, boot string) outage {
 	w.log.Info("worker attached", "boot_id", boot)
+	codexCtx, stopCodex := context.WithCancel(ctx)
+	var codex sync.WaitGroup
+	if l.codex != nil {
+		codex.Go(func() { w.runCodex(codexCtx, l) })
+	}
 	for {
 		event, err := events.NextEvent(ctx)
 		if err != nil {
 			break
 		}
-		w.hint(l, event)
+		if providers := event.GetCodexProviders(); l.codex != nil && providers != nil {
+			select {
+			case l.codex.providers <- providers.GetProviderIds():
+			case <-ctx.Done():
+			}
+		} else {
+			w.hint(l, event)
+		}
 	}
+	stopCodex()
+	codex.Wait()
 	if ctx.Err() != nil {
 		w.discardSessions(errShutdown)
 	}
@@ -310,7 +342,7 @@ func (w *worker) serve(ctx context.Context, l *connection, events wc.Events, boo
 	return mode
 }
 
-func (w *worker) attach(ctx context.Context, c *wc.Client) (*connection, wc.Events, error) {
+func (w *worker) attach(ctx context.Context, c *wc.Client, codex *codexLink) (*connection, wc.Events, error) {
 	w.mu.Lock()
 	agents := w.attachAgents()
 	w.mu.Unlock()
@@ -324,7 +356,7 @@ func (w *worker) attach(ctx context.Context, c *wc.Client) (*connection, wc.Even
 		return nil, wc.Events{}, err
 	}
 	// Reserve call slots independently so long calls never stall session ops.
-	l := &connection{c: c, calls: make(chan struct{}, 48), ops: make(chan struct{}, 15)}
+	l := &connection{c: c, calls: make(chan struct{}, 48), ops: make(chan struct{}, 15), codex: codex}
 	w.mu.Lock()
 	w.setLink(l)
 	w.mu.Unlock()

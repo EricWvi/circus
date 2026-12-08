@@ -54,6 +54,8 @@ type session struct {
 	deleting, releaseBlocked                bool
 	released                                bool
 	providerID                              string
+	codex                                   bool
+	codexThreadID                           string
 	turnRunning, storageFull                bool
 	sdkID, model, effort, device, cwd, root string
 	parent                                  string
@@ -150,6 +152,7 @@ func (s *session) run() error {
 	if lease.GetEpoch() == 0 {
 		return fmt.Errorf("acquire %s: %v", s.id, r)
 	}
+	s.codex = lease.GetConfig().GetAgent() == pb.AgentKind_AGENT_KIND_CODEX
 	if s.w.opts.Acquired != nil {
 		s.w.opts.Acquired(s.id, lease.GetEpoch())
 	}
@@ -184,6 +187,8 @@ func (s *session) run() error {
 
 	reason := pb.ReleaseLease_REASON_IDLE
 	switch {
+	case errors.Is(err, errCodexThreadLost):
+		reason, err = pb.ReleaseLease_REASON_CODEX_THREAD_LOST, nil
 	case errors.Is(err, errReleaseRequired):
 		s.deleting = errors.Is(err, errDeleting)
 		s.releaseBlocked = !errors.Is(err, errStorageFull)
@@ -211,7 +216,9 @@ func (s *session) launch() error {
 	}
 	if err == nil {
 		s.providerID = r.GetLaunchEnv().GetProviderId()
-		s.reportModels(r.GetLaunchEnv())
+		if !s.codex {
+			s.reportModels(r.GetLaunchEnv())
+		}
 	}
 	return err
 }
@@ -276,6 +283,11 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	s.interrupt = lease.GetState().GetInterruptTurnNo()
 	s.gap = lease.GetTranscriptGapTurnNo()
 	s.recovery = lease.GetRecovery()
+	if s.codex {
+		if err := s.startCodexThread(lease.GetState().GetCodexThreadId()); err != nil {
+			return err
+		}
+	}
 	if err := s.takeInputs(); err != nil {
 		return err
 	}
@@ -523,6 +535,9 @@ func (s *session) manualCompactInput(in *input) bool {
 }
 
 func (s *session) runTurn() error {
+	if s.codex {
+		return s.runCodexTurn()
+	}
 	// A notification or another turn under the same lease must pass the
 	// storage check again before it starts.
 	if s.localSeq > 0 || len(s.inputs) == 0 {

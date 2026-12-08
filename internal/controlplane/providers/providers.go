@@ -170,6 +170,9 @@ func (b *Box) OpenDialToken(principalID string, sealed []byte) (string, error) {
 // OpenProvider opens p's secrets and checks that they hold a value for
 // each of p's variables, in p's order; ErrUnreadable otherwise.
 func (b *Box) OpenProvider(p store.Provider) (Secrets, error) {
+	if p.Credential == store.ProviderCredentialCodexChatGPT {
+		return Secrets{}, nil
+	}
 	s, err := b.Open(p.ID, p.Secrets)
 	if err != nil {
 		return Secrets{}, err
@@ -188,9 +191,6 @@ func (b *Box) OpenProvider(p store.Provider) (Secrets, error) {
 // Readable reports whether p's secrets open with this key. A nil Box
 // opens nothing.
 func (b *Box) Readable(p store.Provider) bool {
-	if b == nil {
-		return false
-	}
 	_, err := b.OpenProvider(p)
 	return err == nil
 }

@@ -7,6 +7,8 @@ import { isApiError } from "@/api/errors"
 import { useDeleteModelProvider, useModelProviders, useWorkers } from "@/api/hooks"
 import { queryKeys } from "@/api/query-client"
 import type { ModelProvider, Worker } from "@/api/types"
+import { CodexLoginDialog, CodexLogoutDialog } from "@/components/model-providers/codex-login"
+import { CodexAccountLine, CodexCatalog } from "@/components/model-providers/codex-provider"
 import { AgentMark } from "@/components/model-providers/provider-agent"
 import { ProviderForm } from "@/components/model-providers/provider-dialog"
 import { ProviderUsageBars } from "@/components/model-providers/provider-usage"
@@ -30,6 +32,9 @@ import { maskedSecret, providerErrorMessage } from "@/lib/model-provider-form"
 
 /** What the provider dialog shows: a new provider, or one to edit. */
 type Editing = { kind: "new" } | { kind: "edit"; provider: ModelProvider }
+
+/** A ChatGPT provider's account dialog: a login, or a logout to confirm. */
+type AccountAction = { kind: "login" | "logout"; providerId: string }
 
 /** What the page asks of the section: the new-provider form, opened from `trigger` (where focus returns). */
 export interface ProvidersSectionHandle {
@@ -59,6 +64,9 @@ export const ProvidersSection = memo(function ProvidersSection({
   // collapse mid-animation; the key remounts the form on every open.
   const [shown, setShown] = useState<{ editing: Editing; key: number } | null>(null)
   const [deleting, setDeleting] = useState<ModelProvider | null>(null)
+  const [account, setAccount] = useState<AccountAction | null>(null)
+  // Kept while the dialog closes, so its text doesn't vanish mid-animation.
+  const [accountShown, setAccountShown] = useState<AccountAction | null>(null)
   // Both dialogs return focus to the button that opened them; once that is
   // gone (its provider deleted), to the empty state's Add provider, else the
   // page's.
@@ -77,6 +85,14 @@ export const ProvidersSection = memo(function ProvidersSection({
     focus.opened(trigger)
     setDeleting(next)
   }
+  const openAccount = (next: AccountAction, trigger: HTMLElement) => {
+    focus.opened(trigger)
+    setAccount(next)
+    setAccountShown(next)
+  }
+  // The provider as the list has it now, so the dialog shows the account as it changes.
+  const accountProvider = providers.data?.find((p) => p.providerId === accountShown?.providerId)
+  const accountWorker = workers.data?.find((w) => w.workerId === accountProvider?.codexWorkerId)
   // The provider as the server has it now; undefined once it is gone.
   const reload = async (providerId: string) => {
     const res = await providers.refetch({ throwOnError: true })
@@ -108,6 +124,8 @@ export const ProvidersSection = memo(function ProvidersSection({
             workers={workers.data}
             onEdit={(trigger) => openForm({ kind: "edit", provider: p }, trigger)}
             onDelete={(trigger) => openDelete(p, trigger)}
+            onLogin={(trigger) => openAccount({ kind: "login", providerId: p.providerId }, trigger)}
+            onLogout={(trigger) => openAccount({ kind: "logout", providerId: p.providerId }, trigger)}
           />
         ))}
       </ul>
@@ -153,6 +171,24 @@ export const ProvidersSection = memo(function ProvidersSection({
           )}
         </DialogContent>
       </Dialog>
+      {accountProvider && (
+        <>
+          <CodexLoginDialog
+            provider={accountProvider}
+            worker={accountWorker}
+            open={account?.kind === "login"}
+            onOpenChange={(open) => !open && setAccount(null)}
+            onCloseAutoFocus={restoreFocus}
+          />
+          <CodexLogoutDialog
+            provider={accountProvider}
+            worker={accountWorker}
+            open={account?.kind === "logout"}
+            onOpenChange={(open) => !open && setAccount(null)}
+            onCloseAutoFocus={restoreFocus}
+          />
+        </>
+      )}
       <DeleteDialog
         provider={deleting}
         onClose={() => setDeleting(null)}
@@ -175,12 +211,16 @@ function ProviderRow({
   workers,
   onEdit,
   onDelete,
+  onLogin,
+  onLogout,
 }: {
   provider: ModelProvider
   workers: Worker[] | undefined
   /** Each gets the button pressed, where focus returns. */
   onEdit: (trigger: HTMLElement) => void
   onDelete: (trigger: HTMLElement) => void
+  onLogin: (trigger: HTMLElement) => void
+  onLogout: (trigger: HTMLElement) => void
 }) {
   const { t } = useTranslation()
   const assigned = provider.workerIds.map(
@@ -193,8 +233,7 @@ function ProviderRow({
   return (
     <li className="flex flex-col gap-2 px-4 py-3">
       <div className="flex min-w-0 items-center gap-2">
-        {/* Only Claude Code has providers so far. */}
-        <AgentMark agent="claude_code" className="size-4" />
+        <AgentMark agent={provider.agent} className="size-4" />
         <span className="truncate text-sm font-medium">{provider.name}</span>
         <span className="flex-1" />
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{sessions}</span>
@@ -211,8 +250,11 @@ function ProviderRow({
           <Trash2Icon />
         </Button>
       </div>
-      <p className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        {provider.credential === "oauth" ? (
+      {/* A ChatGPT login's line is its account's, below. */}
+      <p className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground empty:hidden">
+        {provider.credential === "codex_chatgpt" ? null : provider.credential === "codex_api_key" ? (
+          <span className="font-mono">{t("providers.codexKeyLabel", { masked: maskedSecret(provider.keyLast4) })}</span>
+        ) : provider.credential === "oauth" ? (
           <span className="font-mono">{t("providers.tokenLabel", { masked: maskedSecret(provider.tokenLast4) })}</span>
         ) : (
           <>
@@ -227,6 +269,15 @@ function ProviderRow({
           </span>
         )}
       </p>
+      {provider.credential === "codex_chatgpt" && (
+        <CodexAccountLine
+          provider={provider}
+          worker={workers?.find((w) => w.workerId === provider.codexWorkerId)}
+          onLogin={onLogin}
+          onLogout={onLogout}
+        />
+      )}
+      {provider.agent === "codex" && <CodexCatalog provider={provider} />}
       <ProviderUsageBars usage={provider.usage} />
       {assigned.length === 0 ? (
         <p className="text-xs text-muted-foreground">{t("providers.noWorkers")}</p>
@@ -288,9 +339,7 @@ function DeleteDialog({
       <DialogContent showCloseButton={false} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{t("providers.deleteTitle", { name: shown?.name ?? "" })}</DialogTitle>
-          <DialogDescription>
-            {t(shown?.credential === "oauth" ? "providers.deleteDescriptionOAuth" : "providers.deleteDescription")}
-          </DialogDescription>
+          <DialogDescription>{shown && deleteDescription(shown, queryClient.getQueryData<Worker[]>(queryKeys.workers))}</DialogDescription>
         </DialogHeader>
         {error && (
           <p role="alert" className="text-sm text-destructive">
@@ -326,16 +375,38 @@ function DeleteDialog({
   )
 }
 
+/** What deleting the provider deletes, by its credential. */
+function deleteDescription(provider: ModelProvider, workers: Worker[] | undefined): string {
+  switch (provider.credential) {
+    case "oauth":
+      return i18n.t("providers.deleteDescriptionOAuth")
+    case "codex_api_key":
+      return i18n.t("providers.deleteDescriptionCodexKey")
+    case "codex_chatgpt":
+      return i18n.t("providers.deleteDescriptionChatgpt", {
+        worker: workers?.find((w) => w.workerId === provider.codexWorkerId)?.name ?? provider.codexWorkerId,
+      })
+    case "api":
+      return i18n.t("providers.deleteDescription")
+  }
+}
+
 /**
  * Why a delete failed. Refused while in use: the workers that use the
  * provider are named, as the user has to choose another one for them
- * first; with none, sessions still hold leases with it.
+ * first (on the chip of the provider's agent); with none, a ChatGPT login
+ * or logout is under way, or sessions still hold leases with it.
  */
 function deleteErrorMessage(error: unknown, provider: ModelProvider | null, workers: Worker[] | undefined): string {
   if (!isApiError(error, "failed_precondition")) return providerErrorMessage(error)
   const names = (provider?.workerIds ?? []).map((id) => workers?.find((w) => w.workerId === id)?.name ?? id)
-  if (names.length === 0) return i18n.t("providers.deleteBlocked")
-  return i18n.t("providers.deleteInUse", { count: names.length, workers: names.join(i18n.t("common.listSeparator")) })
+  if (names.length === 0) {
+    return i18n.t(provider?.codexAccount?.state === "logging_in" ? "providers.deleteLoginBusy" : "providers.deleteBlocked")
+  }
+  return i18n.t(provider?.agent === "codex" ? "providers.deleteInUseCodex" : "providers.deleteInUse", {
+    count: names.length,
+    workers: names.join(i18n.t("common.listSeparator")),
+  })
 }
 
 function LoadingList() {

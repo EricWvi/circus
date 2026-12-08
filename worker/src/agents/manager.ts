@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { join } from "node:path";
 import type { Logger } from "../log.js";
 import { CLAUDE_CODE_ARTIFACTS, CLAUDE_CODE_VERSION } from "./claude-code.generated.js";
+import { CODEX_ARTIFACTS, CODEX_VERSION } from "./codex.generated.js";
 import { LinkLostError } from "../link/index.js";
 import { install, installedVersions, platformKey, registryBase, removeTemporary, uninstall, type InstallLimits } from "./install.js";
 import { AgentsLock, type AgentsLockTiming } from "./lock.js";
@@ -54,6 +55,15 @@ export function claudeCode(platform = platformKey()): AgentDefinition {
   };
 }
 
+/** Codex's Linux builds are statically linked and shared by glibc and musl workers. */
+export function codex(platform = platformKey()): AgentDefinition {
+  const artifact = platform ? CODEX_ARTIFACTS[platform.replace(/-musl$/, "")] : undefined;
+  return {
+    kind: AgentKind.CODEX, name: "codex", binary: artifact?.binary ?? "codex", version: CODEX_VERSION,
+    artifact: artifact && { path: artifact.path, integrity: artifact.integrity },
+  };
+}
+
 export interface AgentManagerOptions {
   /** The agents directory (agentsDirectory()). */
   dir: string;
@@ -63,6 +73,8 @@ export interface AgentManagerOptions {
   report: (agents: AgentStatus[]) => Promise<void>;
   /** Whether a session the worker holds runs this agent. */
   busy: (kind: AgentKind) => boolean;
+  /** Called when an agent's installation state changes. */
+  changed?: (kind: AgentKind) => void;
   /** The environment: CIRCUS_NPM_REGISTRY and proxy variables; process.env by default. */
   env?: NodeJS.ProcessEnv;
   /** The progress report interval; one second. */
@@ -273,6 +285,7 @@ export class AgentManager {
   #set(agent: Agent, status: Partial<Status>): void {
     agent.status = { ...agent.status, ...status };
     this.#report();
+    this.#opts.changed?.(agent.def.kind);
   }
 
   async #install(agent: Agent, signal: AbortSignal): Promise<void> {

@@ -1,0 +1,84 @@
+import { addAbortListener } from "node:events";
+import { AppServerRpcError, type AppServerClient } from "./client.js";
+import type { AccountLoginCompletedNotification } from "./protocol/v2/AccountLoginCompletedNotification.js";
+
+export const DEVICE_CODE_MS = 15 * 60_000;
+export class DeviceLoginError extends Error {}
+
+interface Challenge {
+  verificationUrl: string;
+  userCode: string;
+  validForMs: number;
+}
+
+function validChallenge(url: string, code: string): boolean {
+  if (!code || Buffer.byteLength(code) > 256 || !url || Buffer.byteLength(url) > 2048) return false;
+  const parsed = URL.parse(url);
+  return parsed?.protocol === "https:" && !parsed.username && !parsed.password;
+}
+
+/** Returns whether this attempt received a successful native completion. */
+export async function deviceLogin(
+  client: AppServerClient, cancel: AbortSignal, send: (challenge: Challenge) => boolean,
+): Promise<boolean> {
+  cancel.throwIfAborted();
+  let loginId: string | undefined;
+  const early = new Map<string, AccountLoginCompletedNotification>();
+  const completion = Promise.withResolvers<AccountLoginCompletedNotification>();
+  const canceled = Promise.withResolvers<undefined>();
+  let completed: AccountLoginCompletedNotification | undefined;
+  const finish = (event: AccountLoginCompletedNotification) => {
+    completed ??= event;
+    completion.resolve(completed);
+  };
+  const off = client.onNotification("account/login/completed", (event) => {
+    if (!event?.loginId) return;
+    if (event.loginId === loginId) finish(event);
+    else if (!loginId && early.size < 16) early.set(event.loginId, event);
+  });
+  const offRetired = client.onRetired(() => canceled.resolve(undefined));
+  using onCancel = addAbortListener(cancel, () => {
+    if (!loginId) client.retire(new Error("Codex sign-in canceled before receiving a login ID"));
+    canceled.resolve(undefined);
+  });
+  try {
+    const start = await client.request("account/login/start", { type: "chatgptDeviceCode" }).catch((error: unknown) => {
+      if (error instanceof AppServerRpcError &&
+          error.matches(/device code login is not enabled|device code request failed with status 40[34]/i)) {
+        throw new DeviceLoginError("ChatGPT refused device-code sign-in. Check the account's device-code sign-in settings.");
+      }
+      throw error;
+    });
+    const received = performance.now();
+    if (start?.type !== "chatgptDeviceCode" || !start.loginId) {
+      client.retire(new Error("Codex returned an invalid sign-in response"));
+      throw client.retired;
+    }
+    loginId = start.loginId;
+    const alreadyFinished = early.get(loginId);
+    if (alreadyFinished) finish(alreadyFinished);
+    if (!cancel.aborted) {
+      const { verificationUrl, userCode } = start;
+      if (!validChallenge(verificationUrl, userCode)) throw new DeviceLoginError("Codex returned an invalid device-code challenge");
+      const validForMs = Math.max(0, DEVICE_CODE_MS - Math.ceil(performance.now() - received));
+      if (!send({ verificationUrl, userCode, validForMs })) throw new Error("Could not deliver the Codex sign-in challenge");
+    }
+    const event = cancel.aborted && !alreadyFinished ? undefined : await Promise.race([completion.promise, canceled.promise]);
+    if (!event) {
+      if (client.retired && !cancel.aborted) throw client.retired;
+    } else if (!event.success && !cancel.aborted) {
+      throw new DeviceLoginError("Codex could not finish ChatGPT sign-in");
+    }
+  } finally {
+    if (!completed && loginId && !client.retired) {
+      try {
+        await client.request("account/login/cancel", { loginId });
+      } catch {
+        client.retire(new Error("Codex could not cancel sign-in"));
+      }
+    }
+    off();
+    offRetired();
+  }
+  return completed?.success === true;
+}

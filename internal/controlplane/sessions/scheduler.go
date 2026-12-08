@@ -163,7 +163,8 @@ type entry struct {
 	// asked again only after the leases never asked.
 	askedAt int64
 	// askedFor is the waiter this request is counted against.
-	askedFor string
+	askedFor         string
+	codexFullWorkers []*Conn
 }
 
 // bit returns the reason value of a one-reason set.
@@ -323,6 +324,9 @@ func (s *Service) forget(id string, e *entry) {
 // one session go out in order.
 func (s *Service) setQueue(id string, e *entry, r circusv1.QueueReason, providers []string) {
 	e.providers = providers
+	if r != circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL {
+		e.codexFullWorkers = nil
+	}
 	if e.queue == r {
 		return
 	}
@@ -475,6 +479,14 @@ func (s *Service) ProvidersChanged(userID string) {
 	defer s.unlock()
 	s.provEpoch++
 	s.scanUsers(userID)
+	for _, c := range s.conns {
+		if c.userID == userID && s.codexCurrent(c) {
+			if a, _ := s.agents[c.workerID].agents.Get(store.AgentCodex); a.Status.State != "" {
+				c.codexDiscoveryDue = true
+				c.kickSender()
+			}
+		}
+	}
 }
 
 // StorageChanged re-evaluates queued sessions after the user's storage charge
@@ -794,7 +806,7 @@ func (s *Service) lost(l store.LeaseLoss, initiator *Conn, mayOffer bool, reason
 	// A boot change announces the interruption now and clears the worker
 	// disconnect mark at Attach. Other loss paths may clear the mark
 	// before announcing the stored interruption.
-	if l.Interrupted && l.Session.LastEventSeq > 0 {
+	if (l.Interrupted || l.StateChanged) && l.Session.LastEventSeq > 0 {
 		s.cfg.Bus.Durable(id, uint64(l.Session.LastEventSeq))
 	}
 	if l.AgentNoteInserted {
@@ -917,7 +929,7 @@ func (s *Service) evaluate(ctx context.Context, id string, rs reasonSet) {
 	s.unlock()
 	now := s.nowMs()
 	tctx, cancel := storeCtx(ctx)
-	st, err := s.cfg.Store.SettleSession(tctx, id, now)
+	st, err := s.cfg.Store.SettleSession(store.WithViewBudget(tctx, s.cfg.MaxViewBytes), id, now)
 	cancel()
 	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrInvalid) {
 		s.mu.Lock()
@@ -1106,7 +1118,8 @@ func (s *Service) requeue(id string, rs reasonSet, interrupt int64) {
 // store for one evaluation; the worker's choice of provider for each
 // agent comes from its agent view (agentProvider).
 type gate struct {
-	storageFull bool
+	storageFull  bool
+	codexWorkers map[string]bool
 	// providers are the user's providers by id.
 	providers map[string]provFacts
 	// epoch is provEpoch before the read: a provider lease that ended or a
@@ -1116,6 +1129,7 @@ type gate struct {
 
 // provFacts is what a gate knows of one provider.
 type provFacts struct {
+	codex            store.Provider
 	models           []string
 	unreadable, full bool
 }
@@ -1157,6 +1171,22 @@ func (s *Service) gateOf(ctx context.Context, sess store.Session, now int64) (ga
 		return g, err
 	}
 	g.providers = s.providerFacts(sess.UserID, ps)
+	if sess.Agent == store.AgentCodex {
+		device, err := s.cfg.Store.GetIdentity(tctx, store.KindDevice, sess.DefaultDeviceID)
+		if err != nil {
+			return g, err
+		}
+		if device.MachineID != "" {
+			workers, err := s.cfg.Store.ListMachineWorkers(tctx, sess.UserID, device.MachineID)
+			if err != nil {
+				return g, err
+			}
+			g.codexWorkers = make(map[string]bool, len(workers))
+			for _, w := range workers {
+				g.codexWorkers[w.ID] = true
+			}
+		}
+	}
 	return g, nil
 }
 
@@ -1175,10 +1205,18 @@ func (s *Service) providerFacts(user string, ps []store.Provider) map[string]pro
 		listed[p.ID] = true
 		r, ok := s.provCache[p.ID]
 		if !ok || r.updatedAt != p.UpdatedAt || r.user != user {
-			r = provRead{user: user, updatedAt: p.UpdatedAt, unreadable: !s.readable(p), models: p.Models()}
+			r = provRead{user: user, updatedAt: p.UpdatedAt, unreadable: !s.readable(p)}
+			if p.Kind != store.ProviderKindCodex {
+				r.models = p.Models()
+			}
 			s.provCache[p.ID] = r
 		}
-		out[p.ID] = provFacts{models: r.models, unreadable: r.unreadable, full: p.MaxSessions > 0 && p.LeasedSessions >= p.MaxSessions}
+		f := provFacts{models: r.models, unreadable: r.unreadable, full: p.MaxSessions > 0 && p.LeasedSessions >= p.MaxSessions}
+		if p.Kind == store.ProviderKindCodex {
+			f.models = p.Models()
+			f.codex = p
+		}
+		out[p.ID] = f
 	}
 	for id, r := range s.provCache {
 		if r.user == user && !listed[id] {
@@ -1306,6 +1344,14 @@ func (s *Service) workerReason(worker string, sess store.Session, g gate, e *ent
 	}
 	id := s.agentProvider(worker, sess.Agent)
 	p, ok := g.providers[id]
+	if sess.Agent == store.AgentCodex {
+		c := s.codexWorker(worker)
+		if !ok || !g.codexWorkers[worker] || c == nil || p.codex.Kind != store.ProviderKindCodex ||
+			p.unreadable || !store.OffersModel(p.models, sess.Model) || !p.codex.OffersEffort(sess.Model, sess.Effort) ||
+			!s.codexAccountAvailable(c, p.codex) {
+			return circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE, id
+		}
+	}
 	switch {
 	case !ok:
 		return circusv1.QueueReason_QUEUE_REASON_NO_PROVIDER, ""
@@ -1340,6 +1386,9 @@ func (s *Service) queueReason(sess store.Session, g gate, e *entry) (circusv1.Qu
 		if !s.attached(c) || c.userID != sess.UserID || !c.runs(sess.PinnedWorkerID) {
 			continue
 		}
+		if sess.Agent == store.AgentCodex && !s.codexCurrent(c) {
+			continue
+		}
 		r, p := s.workerReason(c.workerID, sess, g, e)
 		if sess.AgentInfo.ProviderID != "" && r != circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL && r != 0 {
 			r = circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE
@@ -1347,8 +1396,13 @@ func (s *Service) queueReason(sess store.Session, g gate, e *entry) (circusv1.Qu
 		if r == 0 {
 			workers = append(workers, c)
 		}
-		if r == circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL && !slices.Contains(full, p) {
-			full = append(full, p)
+		if r == circusv1.QueueReason_QUEUE_REASON_PROVIDER_FULL {
+			if sess.Agent == store.AgentCodex {
+				workers = append(workers, c)
+			}
+			if !slices.Contains(full, p) {
+				full = append(full, p)
+			}
 		}
 		if reasonRank[r] > rank {
 			best, rank = r, reasonRank[r]
@@ -1358,7 +1412,7 @@ func (s *Service) queueReason(sess store.Session, g gate, e *entry) (circusv1.Qu
 		return best, nil, workers
 	}
 	slices.Sort(full)
-	return best, full, nil
+	return best, full, workers
 }
 
 // queued records what a session waits for behind gate g. A worker
@@ -1383,6 +1437,10 @@ func (s *Service) queued(id string, e *entry, sess store.Session, r circusv1.Que
 	}
 	// For reclaim, which counts only waiters some connection may run.
 	e.pin, e.agent = sess.PinnedWorkerID, sess.Agent
+	e.codexFullWorkers = nil
+	if sess.Agent == store.AgentCodex && len(full) != 0 {
+		e.codexFullWorkers, workers = workers, nil
+	}
 	e.workers = workers
 	if len(workers) == 0 || e.queue != circusv1.QueueReason_QUEUE_REASON_WORKERS_FULL {
 		s.setQueue(id, e, r, full)
@@ -1442,7 +1500,13 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 		return
 	}
 	now := s.nowMs()
-	runs := func(c *Conn) bool { r, _ := s.workerReason(c.workerID, sess, g, e); return r == 0 }
+	runs := func(c *Conn) bool {
+		if sess.Agent == store.AgentCodex && !s.codexCurrent(c) {
+			return false
+		}
+		r, _ := s.workerReason(c.workerID, sess, g, e)
+		return r == 0
+	}
 	if e != nil && e.offered != nil && !e.offerKeepalive && !e.offered.closed && !s.stale(e.offered) && e.offered.attached && now < e.offeredAt+ScheduleInterval.Milliseconds() &&
 		runs(e.offered) {
 		s.clearQueue(id, e)
@@ -1483,6 +1547,7 @@ func (s *Service) offer(id string, sess store.Session, g gate) {
 // agent; s.mu held.
 func (s *Service) candidate(c *Conn, sess store.Session, e *entry) bool {
 	if !s.attached(c) || c.userID != sess.UserID || !c.runs(sess.PinnedWorkerID) ||
+		sess.Agent == store.AgentCodex && !s.codexCurrent(c) ||
 		!s.runsAgent(c.workerID, sess.Agent) ||
 		(sess.AgentInfo.ProviderID != "" && s.agentProvider(c.workerID, sess.Agent) != sess.AgentInfo.ProviderID) {
 		return false
@@ -1654,7 +1719,7 @@ func (s *Service) fallback(ctx context.Context) {
 func (s *Service) expire(ctx context.Context, at int64) bool {
 	for ctx.Err() == nil {
 		tctx, cancel := storeCtx(ctx)
-		losses, err := s.cfg.Store.ExpireLeases(tctx, at, store.MaxPageSize)
+		losses, err := s.cfg.Store.ExpireLeases(store.WithViewBudget(tctx, s.cfg.MaxViewBytes), at, store.MaxPageSize)
 		cancel()
 		if err != nil {
 			if ctx.Err() == nil {

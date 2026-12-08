@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 
 import { useModelProviders } from "@/api/hooks"
-import type { SessionDetails } from "@/api/types"
+import type { CodexModel, SessionDetails } from "@/api/types"
+import { AgentMark } from "@/components/model-providers/provider-agent"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -23,7 +24,8 @@ import { AgentStateDot } from "./agent-session"
  * count. Hidden while the session has none. It opens the list of them all,
  * each with its state (and why it waits), its model (marked when the agent
  * asked for fast mode), effort and provider (the listing carries each
- * agent's config); choosing one opens its page.
+ * agent's config); choosing one opens its page. A Codex agent is marked
+ * as one, and one whose worker lost its thread says so.
  */
 export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }) {
   const { t } = useTranslation()
@@ -56,8 +58,11 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
         <ul className="flex max-h-[min(24rem,60dvh)] flex-col overflow-y-auto" data-agent-list>
           {agents.map((agent) => {
             const state = agentRowState(agent)
-            const model = agent.model ? nameOf(agent.model).name : ""
-            const provider = providers?.find((p) => p.providerId === agent.agentInfo?.providerId)?.name
+            const providerOf = providers?.find((p) => p.providerId === agent.agentInfo?.providerId)
+            const codex = agent.agent === "codex"
+            const model = codex ? codexModelName(agent.model, providerOf?.codexCatalog) : agent.model ? nameOf(agent.model).name : ""
+            const provider = providerOf?.name
+            const threadLost = agent.agentInfo?.codexThreadLost === true && state === "read_only"
             const fast = agentFastMark(agent)
             const rest = [agent.effort && effortName(agent.effort), provider].filter(Boolean).join(" · ")
             return (
@@ -70,6 +75,12 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <AgentStateDot state={state} />
+                    {codex && (
+                      <span className="flex shrink-0" title={t("session.agents.codexMark")} data-agent-kind="codex">
+                        <AgentMark agent="codex" className="size-3.5" />
+                        <span className="sr-only">{t("session.agents.codexMark")}</span>
+                      </span>
+                    )}
                     <span className="min-w-0 truncate font-mono text-sm">{agent.name}</span>
                     <span className="ml-auto shrink-0 text-xs text-muted-foreground" data-agent-item-state={state}>
                       {t(`session.agents.state.${state}`)}
@@ -78,6 +89,11 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
                   {state === "queued" && agent.queueReason !== "unspecified" && (
                     <span className="pl-4.5 text-xs text-pretty text-muted-foreground" data-agent-item-queue={agent.queueReason}>
                       {queueReasonText(agent.queueReason, model || undefined)}
+                    </span>
+                  )}
+                  {threadLost && (
+                    <span className="pl-4.5 text-xs text-pretty text-muted-foreground" data-agent-item-thread-lost>
+                      {t("session.agents.threadLost")}
                     </span>
                   )}
                   {(model || fast || rest) && (
@@ -95,6 +111,11 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
       </PopoverContent>
     </Popover>
   )
+}
+
+/** A Codex model by its catalog's display name, else its id. */
+function codexModelName(model: string, catalog: readonly CodexModel[] | undefined): string {
+  return catalog?.find((m) => m.modelId === model)?.displayName || model
 }
 
 /**

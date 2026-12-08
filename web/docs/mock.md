@@ -138,6 +138,39 @@ refused. A session waits with `no_provider` while no worker that may run it
 has a provider, and with `model_unavailable` while none of their providers
 offers its model.
 
+### Codex providers and the ChatGPT login
+
+Codex is installed on `devbox` (with "ChatGPT Pro" chosen) and on
+`eric-mbp` (no provider chosen yet, so its chip asks for one); the other
+online workers report it not installed, and `eric-win` never reported it.
+Two Codex providers come with the demo: "ChatGPT Pro", a ChatGPT login
+bound to `devbox`'s worker, logged in as eric@example.com on the Pro plan,
+with the three-model catalog its worker reported (GPT-6.2 Sol, the default,
+Astra and mini, with their efforts and service tiers) and Codex's five-hour
+and weekly windows; and "OpenAI API", an API key whose catalog holds two of
+those models. Main sessions never offer Codex models.
+
+A new Codex provider's API key gets its catalog at once, as if its worker
+had read it. A new ChatGPT provider must be bound to a worker that reports
+Codex (offline, or without Codex installed, is fine; a worker that never
+reported it is refused); it starts not logged in, with no models. The bound
+worker and a Codex provider's credential can't change, Codex providers take
+no environment variables, and a worker's Codex chip offers only Codex
+providers: a ChatGPT login only on its bound worker (elsewhere it is listed,
+disabled, with that worker's name; the mock refuses it as the server does).
+
+The login is scripted (`src/api/mock/codex-login.ts`, in this tab's memory
+only). Log out of "ChatGPT Pro" first (refused while a session holds a
+lease with it), then Log in: after a second and a half the worker "supplies"
+a code for `https://auth.openai.com/codex/device`, valid for 15 minutes,
+and twenty seconds later the login succeeds, bringing the catalog and fresh
+usage back. Canceling (or closing the dialog) ends it as canceled; the
+bound worker going offline before the code or the completion ends it as
+failed; a start while `devbox` is offline, without Codex installed,
+logged in or with another login running is refused, and the dialog says
+which. Deleting a provider is refused while its login runs. An agent with a
+ChatGPT provider that isn't logged in waits with `provider_unavailable`.
+
 ## Sessions
 
 Sessions live in `src/api/mock/sessions.ts`, and each page load
@@ -372,6 +405,8 @@ those not shut down):
 | `e2e-flaky` | queued with `provider_unavailable`: no worker uses "Legacy key" | Legacy key | |
 | `bench-libvips` | queued with no reason while its worktree and setup script are prepared (its page says so); its first message waits | Anthropic | |
 | `spike-quic` | shut down after one turn (read-only, reason `shutdown`) | Claude Max | off, `extra_usage_disabled` |
+| `thumb-cache` | Codex: idle after one turn that holds every Codex item type (below) | ChatGPT Pro | on |
+| `codex-migrate` | Codex: read-only after one turn, its worker having lost the Codex thread (`AgentInfo.codex_thread_lost`, reason `codex_thread_lost`) | ChatGPT Pro | |
 
 The two created with fast mode (`fast` in their `agent_create` call,
 `SessionConfig.fast`) carry the fast mode their CLI reported
@@ -396,6 +431,25 @@ agent's completed turn would. An agent waits while preparing, and while
 no online worker uses its provider (or the provider's secrets can't be
 read) with `provider_unavailable`; otherwise it runs with its own
 provider.
+
+### Codex agents
+
+`thumb-cache` and `codex-migrate` run Codex (`src/api/mock/codex-team.ts`):
+their list rows carry Codex's mark and their model's name from the
+provider's catalog, and their pages draw their events with the Codex
+renderer (`src/components/session/codex-item.tsx`). Their turns are
+recorded as a Codex worker records them: the main session's input
+(`KIND_INPUT_ACCEPTED`), `KIND_CODEX_ITEM` events with app-server's
+item/completed objects, and circus's own `KIND_RESULT` JSON (`result`,
+`is_error`, `errors`, `duration_ms`, `usage`). `thumb-cache`'s turn has a
+reasoning summary, commentary, a plan, a search command, a web search, an
+MCP call and a failed one, a file change that updates, adds and deletes
+files, a test run that fails with long output (exit code 1), an error
+Codex retries (`KIND_CODEX_ERROR` with `willRetry`, a quiet row), a fix,
+the passing run, a context compaction, an `imageView` item the Web has no
+card for (a closed card with its JSON) and the final answer, which its
+`agent_stopped` note carries. `codex-migrate`'s page says why it is
+read-only. The mock streams no Codex deltas: its agents run no live turns.
 
 ## Main sessions
 

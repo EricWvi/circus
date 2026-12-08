@@ -435,6 +435,27 @@ func TestAgentUsageReplyLimitsPerProvider(t *testing.T) {
 	if got := receive(t, receiver); !proto.Equal(got, m) {
 		t.Fatal("usage reply changed in transit")
 	}
+	// The maximum Codex catalog must fit even though the kind field follows
+	// the model list on the wire.
+	codex := proto.CloneOf(m)
+	provider := codex.GetAgentReply().GetProviders().GetProviders()[0]
+	provider.Kind = circusv1.Provider_KIND_CODEX
+	provider.Models = nil
+	provider.CodexCatalog = &circusv1.CodexModelCatalog{}
+	for i := range 32 {
+		id := fmt.Sprintf("codex-model-%02d", i)
+		provider.Models = append(provider.Models, id)
+		provider.CodexCatalog.Models = append(provider.CodexCatalog.Models, &circusv1.CodexModelCatalog_Model{ModelId: id})
+	}
+	send(t, sender, codex)
+	if got := receive(t, receiver); !proto.Equal(got, codex) {
+		t.Fatal("maximum Codex catalog changed in transit")
+	}
+	provider.Models = append(provider.Models, "extra")
+	if err := sender.Send(wait.Ctx(t), codex); !errors.Is(err, wire.ErrTooLarge) {
+		t.Fatalf("33 model ids in one Codex provider: %v", err)
+	}
+
 	for _, field := range []string{"models", "windows"} {
 		bad := proto.CloneOf(m)
 		provider := bad.GetAgentReply().GetProviders().GetProviders()[0]

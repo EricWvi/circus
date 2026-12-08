@@ -307,8 +307,11 @@ export interface HistoryGapEvent extends EventBase {
  */
 export interface SessionReadOnlyEvent extends EventBase {
   kind: "session_read_only"
-  /** Its history filled, or (an agent) its main session shut it down. */
-  reason: "transcript_full" | "shutdown"
+  /**
+   * Its history filled, (an agent) its main session shut it down, or (a
+   * Codex agent) its worker lost the Codex thread's history.
+   */
+  reason: "transcript_full" | "shutdown" | "codex_thread_lost"
 }
 
 /** An event too large for the session's view: its content was dropped. */
@@ -449,6 +452,87 @@ export interface CliNoticeEvent extends EventBase {
   text: string
 }
 
+/**
+ * How far a Codex item came, from its item/completed status; `interrupted`
+ * is the client's own: the turn ended while the item still streamed.
+ */
+export type CodexItemStatus = "in_progress" | "completed" | "failed" | "declined" | "interrupted"
+
+/** One file of a Codex fileChange item. */
+export interface CodexFileChange {
+  path: string
+  kind: "add" | "delete" | "update"
+  /** An update that moved the file: where to; empty otherwise. */
+  movePath: string
+  /** An update's unified diff hunks; an added or deleted file's contents. */
+  diff: string
+}
+
+/**
+ * A Codex item the view shows as a card, by app-server's item type; the
+ * text, reasoning and compaction items become the view's own events.
+ */
+export type CodexItem =
+  | {
+      type: "commandExecution"
+      command: string
+      cwd: string
+      /** What it wrote so far (streaming: only its last `CODEX_OUTPUT_TAIL` characters) or in all. */
+      output: string
+      /** While it streams: earlier output was dropped, `output` is only its tail. */
+      outputCut?: boolean
+      exitCode: number | null
+      durationMs: number | null
+    }
+  | { type: "fileChange"; changes: CodexFileChange[] }
+  | {
+      type: "mcpToolCall"
+      server: string
+      tool: string
+      arguments: unknown
+      /** The result's text (or JSON); null without a result. */
+      result: string | null
+      /** The error's message; null without an error. */
+      error: string | null
+      durationMs: number | null
+    }
+  | {
+      type: "webSearch"
+      query: string
+      action:
+        | { type: "search"; queries: string[] }
+        | { type: "openPage"; url: string }
+        | { type: "findInPage"; url: string; pattern: string }
+        | null
+    }
+  /** Markdown. */
+  | { type: "plan"; text: string }
+  /** An item type this client has no card for: its type and its JSON. */
+  | { type: "unknown"; itemType: string; json: string }
+
+/**
+ * A Codex item (KIND_CODEX_ITEM), or one still streaming its output
+ * (KIND_CODEX_DELTA) until its durable item takes its place.
+ */
+export interface CodexItemEvent extends EventBase {
+  kind: "codex_item"
+  item: CodexItem
+  status: CodexItemStatus
+  streaming?: boolean
+  /**
+   * Its durable item was too large to keep (it arrived truncated): only
+   * what streamed before it is known.
+   */
+  truncated?: boolean
+}
+
+/** Codex hit an error and retries the request (an error notification with willRetry). */
+export interface CodexRetryEvent extends EventBase {
+  kind: "codex_retry"
+  /** Codex's message; not translated. */
+  message: string
+}
+
 export type SessionEvent =
   | UserMessageEvent
   | AssistantTextEvent
@@ -471,3 +555,5 @@ export type SessionEvent =
   | ModelSwitchEvent
   | ModelRefusalEvent
   | CliNoticeEvent
+  | CodexItemEvent
+  | CodexRetryEvent

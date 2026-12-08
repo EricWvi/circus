@@ -42,6 +42,7 @@ func StoreUsage(u *circusv1.ProviderUsage) (store.ProviderUsage, error) {
 		}
 		out.Windows = append(out.Windows, store.UsageWindow{
 			Name: w.GetName(), Utilization: utilization, ResetsAt: w.GetResetsAtUnixMs(), Status: status,
+			CodexLimitID: w.GetCodexLimitId(), DurationMinutes: w.GetDurationMinutes(),
 		})
 	}
 	return out, store.CheckProviderUsage(out)
@@ -75,6 +76,7 @@ func ProtoUsage(u *store.ProviderUsage) *circusv1.ProviderUsage {
 		}
 		out.Windows = append(out.Windows, &circusv1.ProviderUsage_Window{
 			Name: w.Name, Utilization: w.Utilization, ResetsAtUnixMs: w.ResetsAt, Status: status,
+			CodexLimitId: w.CodexLimitID, DurationMinutes: w.DurationMinutes,
 		})
 	}
 	return out

@@ -766,6 +766,32 @@ func testModelQueueCapacity(t *testing.T, b Backend) {
 			must(t, err)
 		}
 	}
+	codex := createProvider(t, s, store.Provider{ID: "codex-only", UserID: sess.UserID, Name: "Codex",
+		Kind: store.ProviderKindCodex, Credential: store.ProviderCredentialCodexAPIKey,
+		Secrets: []byte("sealed"), CreatedAt: t0, UpdatedAt: t0})
+	must(t, errOf(s.SetCodexProviderReport(ctx, codex, store.CodexProviderReport{CatalogAt: t0,
+		Catalog: &store.CodexCatalog{Models: []store.CodexModel{{ID: "codex-model"}}}})))
+	must(t, errOf(s.SetWorkerAgentProvider(ctx, sess.UserID, "w1", store.AgentCodex, codex.ID)))
+	last.Model = ptr("codex-model")
+	mustIs(t, errOf(s.SubmitInput(ctx, last)), store.ErrModelQueueFull)
+
+	// The child names a fixed provider which does not offer "model",
+	// even though the seed provider offers it on w1.
+	fixed := newProvider("fixed", sess.UserID, "Fixed")
+	fixed.OpusModel = "fixed-model"
+	createProvider(t, s, fixed)
+	child := sess
+	child.ID, child.Name, child.ClaudeSessionID = "fixed-child", "fixed-child", "fixed-claude"
+	child.ClientRequestID, child.ParentSessionID, child.Model = "", sess.ID, "model"
+	child.AgentInfo = store.AgentInfo{ProviderID: fixed.ID, Preparing: true}
+	made, err := s.CreateSession(ctx, child, nil, 10)
+	must(t, err)
+	must(t, s.FinishAgentPreparation(ctx, made.Session, store.AgentInfo{Path: "/work"}, "", false, false, t0))
+	for i := range store.MaxOpenInputs - 1 {
+		must(t, errOf(s.SubmitInput(ctx, newInput(child.ID, i+1))))
+	}
+	mustIs(t, errOf(s.SubmitInput(ctx, newInput(child.ID, store.MaxOpenInputs))), store.ErrModelQueueFull)
+
 	last.Model = ptr("model")
 	must(t, errOf(s.SubmitInput(ctx, last)))
 	mustIs(t, errOf(s.SubmitInput(ctx, newInput(sess.ID, store.MaxOpenInputs+1))), store.ErrLimit)

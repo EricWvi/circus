@@ -943,7 +943,15 @@ describe("agents", () => {
     expect(listed.some((s) => s.sessionId === TEAM_MAIN_ID)).toBe(true)
     expect(listed.some((s) => s.parentSessionId !== "")).toBe(false)
     const agents = await client.sessions.listAgents({ parentSessionId: TEAM_MAIN_ID })
-    expect(agents.map((s) => s.name).sort()).toEqual(["bench-libvips", "docs-sweep", "e2e-flaky", "opus-12-review", "spike-quic"])
+    expect(agents.map((s) => s.name).sort()).toEqual([
+      "bench-libvips",
+      "codex-migrate",
+      "docs-sweep",
+      "e2e-flaky",
+      "opus-12-review",
+      "spike-quic",
+      "thumb-cache",
+    ])
     expect(agents.every((s) => s.parentSessionId === TEAM_MAIN_ID && s.agentInfo !== undefined)).toBe(true)
     expect(agents.find((s) => s.name === "e2e-flaky")).toMatchObject({ serverState: "queued", queueReason: "provider_unavailable" })
     // With their config, unlike the other listings.

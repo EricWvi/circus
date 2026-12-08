@@ -1103,8 +1103,11 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			// The stream holds its slot until Unwatch or disconnect; its
 			// events are sent by the session service's sender for this
 			// connection, which ends with op.ctx.
-			err := sc.Attach(op.ctx, v.Attach, func(evCtx context.Context, ev *circusv1.WorkerEvent) error {
+			err := sc.AttachWithCodex(op.ctx, v.Attach, func(evCtx context.Context, ev *circusv1.WorkerEvent) error {
 				m := &circusv1.WorkerDownlink{RequestId: rid, Payload: &circusv1.WorkerDownlink_WorkerEvent{WorkerEvent: ev}}
+				return h.sendWithBusyRetry(evCtx, func(sendCtx context.Context) error { return link.Send(sendCtx, m) })
+			}, func(evCtx context.Context, cmd *circusv1.CodexAccountCommand) error {
+				m := &circusv1.WorkerDownlink{Payload: &circusv1.WorkerDownlink_CodexAccountCommand{CodexAccountCommand: cmd}}
 				return h.sendWithBusyRetry(evCtx, func(sendCtx context.Context) error { return link.Send(sendCtx, m) })
 			})
 			if err != nil {
@@ -1191,6 +1194,22 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			}
 			if op, ok := admit(rid); ok {
 				read(rid, op, sc.ListDevices())
+			}
+		case *circusv1.WorkerUplink_GetLaunchEnv:
+			if sc == nil {
+				protocolError("unexpected launch environment request", rid)
+				return
+			}
+			if op, ok := admit(rid); ok {
+				read(rid, op, sc.CodexLaunchEnv(v.GetLaunchEnv))
+			}
+		case *circusv1.WorkerUplink_CodexProviderReport:
+			if sc != nil && rid == 0 {
+				sc.ReportCodexProvider(ctx, v.CodexProviderReport)
+			}
+		case *circusv1.WorkerUplink_CodexAccountUpdate:
+			if sc != nil && rid == 0 {
+				sc.CodexAccountUpdate(ctx, v.CodexAccountUpdate)
 			}
 		case *circusv1.WorkerUplink_ProviderReport:
 			// One-way telemetry (request_id 0, no reply, no operation): the
@@ -1443,7 +1462,7 @@ func validateAgentRequest(r *circusv1.AgentRequest) string {
 	switch op := r.GetOp().(type) {
 	case *circusv1.AgentRequest_Create_:
 		create := op.Create
-		if !store.ValidModel(create.GetModel()) || !store.ValidEffort(create.GetEffort()) ||
+		if !store.ValidModel(create.GetModel()) || len(create.GetEffort()) > store.MaxIDBytes ||
 			len(create.GetBase()) > 256 || strings.HasPrefix(create.GetBase(), "-") || strings.ContainsRune(create.GetBase(), 0) {
 			return "invalid model, effort, or base"
 		}

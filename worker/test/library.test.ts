@@ -16,6 +16,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { expect, test, vi, type TestContext } from "vitest";
 import type { LibraryLink, LibraryOp } from "../src/link/index.js";
 import { UPLOAD_TOOL } from "../src/library/contract.js";
+import { mountClaudeTools } from "../src/library/claude.js";
 import { LibraryTools } from "../src/library/index.js";
 import { uploadSubject } from "../src/library/upload-approval.js";
 import { LIBRARY_CHUNK_BYTES as CHUNK } from "../src/wire/codec.js";
@@ -57,7 +58,7 @@ function reading(id: string, name: string, data: Buffer): Handler {
   };
 }
 
-async function connectTools(t: TestContext, server: LibraryTools["server"]) {
+async function connectTools(t: TestContext, server: ReturnType<typeof mountClaudeTools>) {
   const [consumer, provider] = InMemoryTransport.createLinkedPair();
   const mcp = new Client({ name: "worker-test", version: "1" });
   await server.instance.connect(provider);
@@ -85,7 +86,7 @@ function fakeLibrary(handler: Handler, session = sessionId) {
 async function setup(t: TestContext, handler: Handler) {
   const fake = fakeLibrary(handler);
   const tools = new LibraryTools(fake.link, sessionId, 1n, new AbortController().signal);
-  return { ...fake, tools, call: await connectTools(t, tools.server) };
+  return { ...fake, tools, call: await connectTools(t, mountClaudeTools(tools.definitions)) };
 }
 
 test("Library list pages and percent-encodes each folder link segment", async (t) => {
@@ -123,7 +124,7 @@ test("Library list and approved upload work when the device cannot prepare .circ
   });
   const preparation = vi.fn(async () => "The device could not prepare the Library workspace.");
   const tools = new LibraryTools(link, sessionId, 1n, new AbortController().signal, preparation);
-  const call = await connectTools(t, tools.server);
+  const call = await connectTools(t, mountClaudeTools(tools.definitions));
   const list = await call("library_list");
   expect(list.isError).toBeUndefined();
   expect(callText(list)).toContain("[ready.txt](circus://library/lib_ready)");

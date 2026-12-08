@@ -140,6 +140,8 @@ export type AgentRowState = "running" | "idle" | "queued" | "preparing" | "shut_
  */
 export function agentRowState(session: Pick<SessionSummary, "serverState" | "agentInfo">): AgentRowState {
   if ((session.agentInfo?.shutdownAtUnixMs ?? 0) > 0) return "shut_down"
+  // Its worker lost the Codex thread: whatever the session says, it runs nothing again.
+  if (session.agentInfo?.codexThreadLost) return "read_only"
   if (session.agentInfo?.preparing) return "preparing"
   switch (session.serverState) {
     case "running":

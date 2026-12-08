@@ -250,7 +250,7 @@ describe("the provider list", () => {
     const state = seedState(NOW)
     await renderProviders(state)
     const names = section().getAllByText(/./, { selector: "li > div > span.font-medium" }).map((e) => e.textContent)
-    expect(names).toEqual(["Anthropic", "Claude Max", "Legacy key", "Team proxy"])
+    expect(names).toEqual(["Anthropic", "ChatGPT Pro", "Claude Max", "Legacy key", "OpenAI API", "Team proxy"])
 
     const anthropic = row("Anthropic")
     expect(anthropic.queryByText("default")).toBeNull()
@@ -372,7 +372,7 @@ describe("the agent of a provider", () => {
       .map((id) => document.getElementById(id)?.textContent ?? "")
       .join(" ")
 
-  it("starts at Claude Code; Codex and opencode say they aren't available yet", async () => {
+  it("starts at Claude Code; opencode says it isn't available yet", async () => {
     const { state } = await renderProviders()
     const before = state.providers.length
     await chooseAdd("Add model provider")
@@ -388,7 +388,14 @@ describe("the agent of a provider", () => {
     type("Name", "Staging")
     type("Key", "sk-staging-0000")
 
-    for (const name of ["Codex", "opencode"]) {
+    // Codex has fields of its own: the name carries over.
+    fireEvent.click(agent("Codex"))
+    expect(checked().textContent).toBe("Codex")
+    expect(fieldsShown()).toBe(true)
+    expect(input("Name").value).toBe("Staging")
+    expect(createButton().disabled).toBe(false)
+
+    for (const name of ["opencode"]) {
       fireEvent.click(agent(name))
       expect(checked().textContent).toBe(name)
       expect(fieldsShown()).toBe(false)
@@ -439,10 +446,11 @@ describe("the agent of a provider", () => {
     await press(agent("Claude Code"), "ArrowRight")
     expect(document.activeElement).toBe(agent("Codex"))
     expect(checked().textContent).toBe("Codex")
-    expect(fieldsShown()).toBe(false)
+    expect(fieldsShown()).toBe(true)
 
     await press(agent("Codex"), "ArrowRight")
     expect(checked().textContent).toBe("opencode")
+    expect(fieldsShown()).toBe(false)
     // It wraps around.
     await press(agent("opencode"), "ArrowRight")
     expect(checked().textContent).toBe("Claude Code")
@@ -505,12 +513,16 @@ describe("the agent of a provider", () => {
     await chooseAdd("添加模型提供方", "添加")
     expect(checked().textContent).toBe("Claude Code")
     fireEvent.click(agent("Codex"))
+    expect(dialog().getByRole("textbox", { name: "名称" })).toBeTruthy()
+    expect(within(dialog().getByRole("radiogroup", { name: "凭据" })).getAllByRole("radio").map((r) => r.textContent)).toEqual([
+      "OpenAI API 密钥",
+      "ChatGPT 登录",
+    ])
+    fireEvent.click(agent("opencode"))
     expect(dialog().queryByRole("textbox", { name: "名称" })).toBeNull()
     expect((dialog().getByRole("button", { name: "创建" }) as HTMLButtonElement).disabled).toBe(true)
-    expect(dialog().getByText("暂不支持为 Codex 添加提供方。")).toBeTruthy()
-    expect(description(agent("Codex"))).toBe("暂不支持为 Codex 添加提供方。")
-    fireEvent.click(agent("opencode"))
     expect(dialog().getByText("暂不支持为 opencode 添加提供方。")).toBeTruthy()
+    expect(description(agent("opencode"))).toBe("暂不支持为 opencode 添加提供方。")
     await i18n.changeLanguage("en")
   })
 })

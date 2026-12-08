@@ -8,6 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { expect, test, vi, type TestContext } from "vitest";
+import { mountClaudeTools } from "../src/library/claude.js";
 import { LibraryTools } from "../src/library/index.js";
 import { type IssueLink, type IssueOp } from "../src/link/index.js";
 import { decodeEnvelope } from "../src/wire/codec.js";
@@ -26,7 +27,7 @@ async function connect(t: TestContext, link: IssueLink, cwd = () => "/project/wo
   const tools = new LibraryTools(undefined, sessionId, epoch, signal, undefined, undefined, undefined, { link, cwd, onFenced });
   const [consumer, provider] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "worker-test", version: "1" });
-  await tools.server.instance.connect(provider);
+  await mountClaudeTools(tools.definitions).instance.connect(provider);
   await client.connect(consumer);
   t.onTestFinished(() => client.close());
   return {

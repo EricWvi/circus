@@ -1,4 +1,3 @@
-import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { create } from "@bufbuild/protobuf";
 import { FastState_State, QueueReason, Session_State, TurnOutcome, type FastState } from "@circus/proto/circus/v1/session_pb";
 import {
@@ -11,6 +10,7 @@ import {
 } from "@circus/proto/circus/v1/worker_link_pb";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { tool } from "./library/tool.js";
 import { issueNumber, ownershipChangeScope, parseIssueNumber } from "./issue-tools.js";
 import { AgentOperationsBusyError, LinkLostError, type AgentLink, type AgentOp } from "./link/index.js";
 import { sessionName } from "./session-name.js";
@@ -95,10 +95,9 @@ function agentErrorText(op: AgentOp, signal: AbortSignal, error: unknown): strin
 
 export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, callSignal: (signal?: AbortSignal) => AbortSignal,
   onFenced?: () => void) {
-  async function call<K extends Success>(extra: unknown, op: AgentOp, expected: K,
+  async function call<K extends Success>(cancellation: AbortSignal | undefined, op: AgentOp, expected: K,
     format: (value: Results[K]) => string): Promise<CallToolResult> {
-    const cancellation = extra && typeof extra === "object" && "signal" in extra ? extra.signal : undefined;
-    const signal = callSignal(cancellation instanceof AbortSignal ? cancellation : undefined);
+    const signal = callSignal(cancellation);
     try {
       const { result } = await link.agent(sessionId, epoch, op, signal);
       if (result.case === "fenced") {
@@ -128,7 +127,7 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
         "Use a commit-ish of up to 256 UTF-8 bytes without a leading hyphen or NUL.").optional()
         .describe("Git commit-ish for the worktree. Omit to start at HEAD of your worktree."),
       issue: issueNumber.optional().describe("Issue number, such as 12 or \"#12\". Registers the new agent as a participant."),
-    }, async ({ name, prompt, provider, model, fast, effort, base, issue }, extra) => {
+    }, async ({ name, prompt, provider, model, fast, effort, base, issue }, signal) => {
       const number = issue === undefined ? 0n : parseIssueNumber(issue);
       const firstMessage = number
         ? `You are a participant of issue #${number}. Use issue_read and issue_updates to follow it.\n\n${prompt}`
@@ -136,7 +135,7 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
       if (Buffer.byteLength(firstMessage) > AGENT_TEXT_BYTES) {
         return failed("Shorten the prompt so it fits in 256 KiB of UTF-8 with the issue introduction.");
       }
-      return call(extra, { case: "create", value: create(AgentRequest_CreateSchema, {
+      return call(signal, { case: "create", value: create(AgentRequest_CreateSchema, {
         name, prompt: firstMessage, providerId: provider, model, fast, effort, base, issueNumber: number,
       }) }, "created", ({ sessionId, agent, setupOutput }) => {
         if (!agent) throw new Error("The control plane did not return the agent's workspace.");
@@ -150,35 +149,35 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
       ...target,
       message: message.describe("Message for the agent."),
       interrupt: z.boolean().optional().describe("Set true to interrupt the running turn and start a new one with this message. Omit for an adjustment in the current turn."),
-    }, ({ name, message, interrupt }, extra) => call(extra, {
+    }, ({ name, message, interrupt }, signal) => call(signal, {
       case: "send", value: create(AgentRequest_SendSchema, { name, text: message, interrupt }),
     }, "ok", () => `Message sent to ${name}.`)),
-    tool("agent_stop", descriptions.agent_stop, target, ({ name }, extra) => call(extra, {
+    tool("agent_stop", descriptions.agent_stop, target, ({ name }, signal) => call(signal, {
       case: "stop", value: create(AgentRequest_StopSchema, { name }),
     }, "ok", () => `Stop requested for ${name}.`)),
-    tool("agent_shutdown", descriptions.agent_shutdown, target, ({ name }, extra) => call(extra, {
+    tool("agent_shutdown", descriptions.agent_shutdown, target, ({ name }, signal) => call(signal, {
       case: "shutdown", value: create(AgentRequest_ShutdownSchema, { name }),
     }, "ok", () => `${name} shut down.`)),
     tool("session_read", descriptions.session_read, {
       name: sessionName.describe("Name of the session or agent in this project."),
       turn: z.number().int().nonnegative().optional().describe("1-based turn number. Omit or use 0 for the latest turn."),
       page_token: z.string().optional().describe("Next page token from the same turn. Use its returned turn number to continue reading."),
-    }, ({ name, turn, page_token }, extra) => call(extra, {
+    }, ({ name, turn, page_token }, signal) => call(signal, {
       case: "read", value: create(AgentRequest_ReadSchema, { name, turn: BigInt(turn ?? 0), pageToken: page_token }),
     }, "transcript", ({ turn, turns, text, nextPageToken }) =>
       `Session ${name}, turn ${turn} of ${turns}${nextPageToken ? ` (next page token: ${nextPageToken})` : ""}\n\n${text}`), readOnly),
     tool("session_send", descriptions.session_send, {
       name: sessionName.describe("Name of another main session in this project."),
       message: message.refine((value) => value.isWellFormed(), "Use valid UTF-8 text.").describe("Message for that session."),
-    }, ({ name, message }, extra) => call(extra, {
+    }, ({ name, message }, signal) => call(signal, {
       case: "sendPeer", value: create(AgentRequest_SendPeerSchema, { name, text: message }),
     }, "peerSent", renderPeerSent)),
     tool("team", descriptions.team, {
       include_archived: z.boolean().optional().describe("Include archived main sessions. The caller is always included."),
-    }, ({ include_archived }, extra) => call(extra, {
+    }, ({ include_archived }, signal) => call(signal, {
       case: "team", value: create(AgentRequest_TeamSchema, { includeArchived: include_archived }),
     }, "team", renderTeam), readOnly),
-    tool("agent_list", descriptions.agent_list, {}, (_input, extra) => call(extra, {
+    tool("agent_list", descriptions.agent_list, {}, (_input, signal) => call(signal, {
       case: "list", value: create(AgentRequest_ListSchema),
     }, "agents", ({ agents }) => agents.length === 0 ? "No agents." : table(
       ["Agent", "State", "Provider", "Model", "Effort", "Turns", "Last outcome", "Directory"],
@@ -191,7 +190,7 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
         ];
       }),
     )), readOnly),
-    tool("usage", descriptions.usage, {}, (_input, extra) => call(extra, {
+    tool("usage", descriptions.usage, {}, (_input, signal) => call(signal, {
       case: "usage", value: create(AgentRequest_UsageSchema),
     }, "providers", ({ providers }) => {
       if (providers.length === 0) return "No providers.";

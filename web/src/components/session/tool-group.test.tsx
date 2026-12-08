@@ -37,7 +37,7 @@ function Group({ items }: { items: ToolGroupItem[] }) {
     <ToolGroup
       id={id}
       items={items}
-      toolCalls={items.filter((i) => i.kind === "tool_call").length}
+      toolCalls={items.filter((i) => i.kind !== "reasoning").length}
       open={groupOpen(cards, group)}
       onOpenChange={(open) => setCards((s) => setGroupOpen(s, id, open))}
       itemOpen={(item) => itemOpen(cards, item, false)}
@@ -137,5 +137,39 @@ describe("ToolGroup", () => {
     render(<Group items={[bash("c", "ls")]} />)
     fireEvent.click(header("ls"))
     expect(toolCallTrigger("c")).toBe(header("ls"))
+  })
+})
+
+describe("a tool group of a Codex turn", () => {
+  const command = (id: string, cmd: string): ToolGroupItem => ({
+    kind: "codex_item",
+    id,
+    at,
+    status: "completed",
+    item: { type: "commandExecution", command: cmd, cwd: "/w", output: "ok", exitCode: 0, durationMs: 10 },
+  })
+  const change: ToolGroupItem = {
+    kind: "codex_item",
+    id: "f",
+    at,
+    status: "completed",
+    item: { type: "fileChange", changes: [{ path: "a.go", kind: "update", movePath: "", diff: "@@ -1 +1 @@\n-a\n+b" }] },
+  }
+
+  it("names a single command by its first line and shows its whole card", () => {
+    render(<Group items={[command("c", "go test ./...\ngo vet ./...")]} />)
+    const trigger = document.querySelector("[data-tool-group-label=single]")!
+    expect(trigger.textContent).toBe("go test ./... …")
+    expect(trigger.getAttribute("title")).toBe("go test ./...\ngo vet ./...")
+    fireEvent.click(trigger)
+    expect(document.querySelector("[data-codex-item=commandExecution]")).not.toBeNull()
+  })
+
+  it("counts Codex calls, and opens to their closed cards", () => {
+    render(<Group items={[command("c", "ls"), thinking, change]} />)
+    expect(screen.getByText("Ran 2 tool calls")).toBeTruthy()
+    fireEvent.click(screen.getByText("Ran 2 tool calls"))
+    const cards = [...document.querySelectorAll<HTMLElement>("[data-codex-item]")].map((c) => c.dataset.codexItem)
+    expect(cards).toEqual(["commandExecution", "fileChange"])
   })
 })

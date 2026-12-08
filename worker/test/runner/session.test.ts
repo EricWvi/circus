@@ -854,6 +854,24 @@ describe("approvals", () => {
     h.runner.shutdown();
     await h.done;
   });
+
+  test("an approval whose grants read finds a deleting session releases before another turn starts", async () => {
+    const h = withInput(new Harness([approvalScript()]), INPUT1);
+    await h.start();
+    await waitFor(() => ended(h).length === 1, "first turn");
+    h.link.interceptors.push(({ op }) => {
+      if (op.case === "getState" && op.value.sections.includes(GetSessionState_Section.GRANTS)) {
+        return reply({ case: "state", value: { state: { deleting: true } } });
+      }
+    });
+    h.link.addInput({ inputId: INPUT2, text: "retry", kind: InputKind.APPROVAL });
+    h.runner.nudge([Reason.APPROVAL], 0n);
+    expect(await h.done).toBe("released");
+    expect(h.link.released).toEqual([ReleaseLease_Reason.RELEASED]);
+    expect(h.link.ops("getState").some(({ sections }) => sections.includes(GetSessionState_Section.GRANTS))).toBe(true);
+    expect(startedCount(h)).toBe(1);
+    expect(h.query.pushed).toHaveLength(1);
+  });
 });
 
 describe("ending the CLI", () => {

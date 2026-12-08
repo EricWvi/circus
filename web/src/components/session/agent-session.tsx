@@ -4,6 +4,7 @@ import { Trans, useTranslation } from "react-i18next"
 import { Link } from "react-router"
 
 import { DisabledReason } from "@/components/disabled-reason"
+import { AgentMark as AgentKindMark } from "@/components/model-providers/provider-agent"
 import { StatusDot } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -86,17 +87,21 @@ export function AgentStateBadge({ state }: { state: AgentRowState }) {
   )
 }
 
-/** Beside an agent's title: it is an agent, not a session the user talks to. */
-export function AgentMark() {
+/**
+ * Beside an agent's title: it is an agent, not a session the user talks
+ * to. A Codex agent shows Codex's mark and says so.
+ */
+export function AgentMark({ codex = false }: { codex?: boolean }) {
   const { t } = useTranslation()
+  const label = t(codex ? "session.agentPage.codexMark" : "session.agentPage.mark")
   return (
     <span
-      title={t("session.agentPage.mark")}
-      data-agent-mark
+      title={label}
+      data-agent-mark={codex ? "codex" : ""}
       className="inline-flex h-6 shrink-0 items-center gap-1.5 border px-1.5 text-xs whitespace-nowrap text-muted-foreground sm:px-2"
     >
-      <BotIcon className="size-3.5" aria-hidden />
-      <span className="max-sm:sr-only">{t("session.agentPage.mark")}</span>
+      {codex ? <AgentKindMark agent="codex" className="size-3.5" /> : <BotIcon className="size-3.5" aria-hidden />}
+      <span className="max-sm:sr-only">{label}</span>
     </span>
   )
 }
@@ -110,6 +115,7 @@ export function AgentComposerNotice({
   mainName,
   mainPath,
   shutDown,
+  threadLost = false,
   readOnly,
   busy,
   stopDisabledReason,
@@ -120,6 +126,8 @@ export function AgentComposerNotice({
   mainPath: string
   /** Its main session shut it down. */
   shutDown: boolean
+  /** A Codex agent whose worker lost its thread's history. */
+  threadLost?: boolean
   /** It runs nothing again (shut down, or its history is full). */
   readOnly: boolean
   /** A turn runs: Stop shows. */
@@ -144,6 +152,8 @@ export function AgentComposerNotice({
         components={{ main }}
       />
     )
+  } else if (threadLost) {
+    text = t("session.agentPage.codexThreadLost")
   } else if (readOnly) {
     text = t("session.agentPage.readOnly")
   } else {
@@ -157,7 +167,7 @@ export function AgentComposerNotice({
   }
   return (
     <div
-      data-agent-notice={shutDown ? "shut_down" : readOnly ? "read_only" : "active"}
+      data-agent-notice={shutDown ? "shut_down" : threadLost ? "codex_thread_lost" : readOnly ? "read_only" : "active"}
       className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md border px-3 py-2 text-sm text-muted-foreground"
     >
       <p className="flex min-w-0 items-center gap-2">

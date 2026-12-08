@@ -61,6 +61,9 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 			if f.Name() == "device_query" || f.Name() == "device_query_result" {
 				body.Set(body.Descriptor().Fields().ByName("request_id"), protoreflect.ValueOfString(queryID))
 			}
+			if id := body.Descriptor().Fields().ByName("provider_id"); id != nil {
+				body.Set(id, protoreflect.ValueOfString("provider-test"))
+			}
 			r.Set(f, protoreflect.ValueOfMessage(body))
 			class, key, err := wire.Classify(m)
 			expected := wire.Data
@@ -94,7 +97,11 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 				if key != "library/transfer-test" {
 					t.Errorf("Library transfer ordering key for %s: %q", f.FullName(), key)
 				}
-			case "attach", "resume_leases", "list_devices", "report_agents", "session_reply", "issue_reply", "raw_file", "raw_file_result", "library_transfer_reply", "library_reply", "worker_event", "update_machine", "update_failed":
+			case "codex_provider_report", "codex_account_update", "codex_account_command":
+				if key != "codex_provider/provider-test" {
+					t.Errorf("Codex provider ordering key for %s: %q", f.FullName(), key)
+				}
+			case "get_launch_env", "attach", "resume_leases", "list_devices", "report_agents", "session_reply", "issue_reply", "raw_file", "raw_file_result", "library_transfer_reply", "library_reply", "worker_event", "update_machine", "update_failed":
 				if key != "" {
 					t.Errorf("unexpected ordering key for %s: %q", f.FullName(), key)
 				}

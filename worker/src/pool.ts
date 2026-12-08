@@ -10,6 +10,7 @@ import { LinkLostError, MAX_KEEPALIVE_LEASES, type ResumeOutcome, type WorkerEve
 import { isKeepaliveHoldNudge, receivedAt } from "./link/hints.js";
 import type { Logger } from "./log.js";
 import type { CliProcessesPort } from "./process.js";
+import { CodexSessionRunner, type CodexRunnerDeps } from "./runner/codex.js";
 import { Semaphore, sleep, type LinkPort } from "./runner/ops.js";
 import { SessionRunner, type RunnerDeps, type RunnerEnd } from "./runner/runner.js";
 
@@ -34,17 +35,31 @@ export interface Runner {
 
 type WorkerEvent_Nudge = Extract<WorkerEvent["event"], { case: "nudge" }>["value"];
 
-export type RunnerFactory = (lease: SessionReply_Lease, sessionId: string, deps: RunnerDeps) => Runner;
+type PoolRunnerDeps = RunnerDeps & Pick<CodexRunnerDeps, "codexProcesses">;
+export type RunnerFactory = (lease: SessionReply_Lease, sessionId: string, deps: PoolRunnerDeps) => Runner;
+
+const runnerTypes: Partial<Record<AgentKind, new (...args: Parameters<RunnerFactory>) => Runner>> = {
+  [AgentKind.CLAUDE_CODE]: SessionRunner,
+  [AgentKind.CODEX]: CodexSessionRunner,
+};
+
+function createRunner(lease: SessionReply_Lease, sessionId: string, deps: PoolRunnerDeps): Runner {
+  // The Claude runner still publishes the error and releases unsupported leases.
+  const RunnerType = runnerTypes[lease.config?.agent ?? AgentKind.UNSPECIFIED] ?? SessionRunner;
+  return new RunnerType(lease, sessionId, deps);
+}
 
 export interface PoolOptions {
   link: LinkPort;
   maxSessions: number;
   log: Logger;
   processes: CliProcessesPort;
-  runner: Omit<RunnerDeps, "link" | "ready" | "slots" | "loadSlots" | "log" | "processes" | "keepaliveReportSlots" | "keepaliveConnection">;
+  runner: Omit<PoolRunnerDeps, "link" | "ready" | "slots" | "loadSlots" | "log" | "processes" | "keepaliveReportSlots" | "keepaliveConnection">;
   createRunner?: RunnerFactory;
   /** AgentsWanted from the control plane. */
   agentsWanted?: (wanted: AgentsWanted) => void;
+  /** The Codex providers to discover on the current attachment. */
+  codexProviders?: (providerIds: string[]) => void;
   /** UpdateMachine from the control plane. */
   updateMachine?: (update: UpdateMachine) => void;
   /** A held session started or ended (agents wait for theirs to end before an uninstall). */
@@ -171,6 +186,10 @@ export class SessionPool {
     const { event } = message;
     if (event.case === "agentsWanted") {
       this.#opts.agentsWanted?.(event.value);
+      return;
+    }
+    if (event.case === "codexProviders") {
+      this.#opts.codexProviders?.(event.value.providerIds);
       return;
     }
     if (event.case === "updateMachine") {
@@ -322,12 +341,12 @@ export class SessionPool {
       this.#admit();
       return;
     }
-    const deps: RunnerDeps = {
+    const deps: PoolRunnerDeps = {
       ...this.#opts.runner, link: this.#opts.link, ready: this.waitReady, slots: this.#slots, loadSlots: this.#loadSlots,
       log: this.#log, processes: this.#opts.processes, keepaliveOnly: keepalive, promote: () => this.#promote(id),
       keepaliveReportSlots: this.#keepaliveReportSlots, keepaliveConnection: () => this.#keepaliveConnection.signal,
     };
-    const runner = (this.#opts.createRunner ?? ((l, s, d) => new SessionRunner(l, s, d)))(lease, id, deps);
+    const runner = (this.#opts.createRunner ?? createRunner)(lease, id, deps);
     this.#runners.set(id, runner);
     if (keepalive) this.#keepaliveOnly.add(id);
     this.#agents.set(id, lease.config?.agent ?? AgentKind.UNSPECIFIED);

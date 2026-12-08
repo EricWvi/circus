@@ -11,11 +11,13 @@ import (
 // (circusv1.AgentKind).
 type AgentKind string
 
-// AgentClaudeCode is Claude Code, the only agent so far.
-const AgentClaudeCode AgentKind = "claude_code"
+const (
+	AgentClaudeCode AgentKind = "claude_code"
+	AgentCodex      AgentKind = "codex"
+)
 
 // AgentKinds lists every agent in circusv1.AgentKind order.
-var AgentKinds = []AgentKind{AgentClaudeCode}
+var AgentKinds = []AgentKind{AgentClaudeCode, AgentCodex}
 
 // Valid reports whether k is a known agent.
 func (k AgentKind) Valid() bool { return slices.Contains(AgentKinds, k) }

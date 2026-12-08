@@ -18,6 +18,7 @@ import { settleEvents, type SettleReason } from "../settle"
 import type {
   AssistantTextEvent,
   BgTaskEndedEvent,
+  CodexItemEvent,
   NoteKind,
   QuestionEvent,
   ReasoningEvent,
@@ -46,6 +47,15 @@ import {
   type LiveContext,
 } from "./sdk-notices"
 import { apiRequestOf } from "./api-requests"
+import {
+  appendOutputTail,
+  codexEventId,
+  isCodexResult,
+  joinParts,
+  readCodexDelta,
+  readCodexError,
+  readCodexItem,
+} from "./codex"
 import { keepaliveAttemptOf, type KeepaliveAttempt } from "./keepalives"
 import { isNarration } from "./narration"
 import { toolResultContent } from "./tool-result"
@@ -199,6 +209,11 @@ interface Internal {
   hideSynthetic: boolean
   /** The texts of the synthetic errors the current turn hid: a failed RESULT repeating one adds no line. */
   hiddenErrors: string[]
+  /**
+   * The parts of the Codex reasoning items still streaming, by event id:
+   * their summary and their raw content, each part by its index.
+   */
+  codexReasoning: Map<string, { summary: string[]; content: string[] }>
   /** The workspace's latest recorded failure, shown once a later change supersedes it. */
   failure: {
     seq: number
@@ -252,6 +267,7 @@ export const emptyTranscript: Transcript = {
     compaction: null,
     hideSynthetic: false,
     hiddenErrors: [],
+    codexReasoning: new Map(),
     failure: null,
     firstSeqs: new Map(),
     requests: new Map(),
@@ -279,7 +295,7 @@ function skippedNotice(key: string) {
 }
 
 /** Kinds whose content lives in the payload; truncated, they show a placeholder. */
-const contentKinds = new Set<RawSessionEvent["kind"]>(["assistant", "user", "input_accepted", "error"])
+const contentKinds = new Set<RawSessionEvent["kind"]>(["assistant", "user", "input_accepted", "error", "codex_item"])
 
 type Json = Record<string, unknown>
 
@@ -422,7 +438,8 @@ const resultFailed = (p: Json) =>
 /** The CLI's internal diagnostics in a RESULT's errors, such as "[ede_diagnostic] result_type=user …". */
 const isDiagnostic = (message: string) => /^\[[a-z_]+_diagnostic\]/.test(message)
 
-const isStreaming = (e: SessionEvent) => (e.kind === "assistant_text" || e.kind === "reasoning") && e.streaming === true
+const isStreaming = (e: SessionEvent) =>
+  (e.kind === "assistant_text" || e.kind === "reasoning" || e.kind === "codex_item") && e.streaming === true
 
 /** A message of a subagent (Task) belongs to its tool call, not to the main conversation. */
 const isSubagent = (p: Json) => typeof p.parent_tool_use_id === "string" && p.parent_tool_use_id !== ""
@@ -505,6 +522,7 @@ class Builder {
       compaction: i.compaction,
       hideSynthetic: i.hideSynthetic,
       hiddenErrors: i.hiddenErrors,
+      codexReasoning: new Map(i.codexReasoning),
       failure: i.failure,
       firstSeqs: new Map(i.firstSeqs),
       requests: new Map(i.requests),
@@ -601,7 +619,7 @@ class Builder {
   }
 
   /** Adds a block that starts streaming, after everything else. */
-  private addStreaming(event: AssistantTextEvent | ReasoningEvent) {
+  private addStreaming(event: AssistantTextEvent | ReasoningEvent | CodexItemEvent) {
     this.internal.order.push(event.id)
     this.internal.byId.set(event.id, event)
     this.addedToTurn(event.id)
@@ -627,9 +645,10 @@ class Builder {
   dropStreaming() {
     const ids = new Set<string>()
     for (const [id, e] of this.internal.byId) {
-      if ((e.kind === "assistant_text" || e.kind === "reasoning") && e.streaming) ids.add(id)
+      if (isStreaming(e)) ids.add(id)
     }
     this.remove(ids)
+    this.internal.codexReasoning = new Map()
   }
 
   /** Ends what nothing will finish: running tool calls end, streamed text stays unsaved. */
@@ -640,6 +659,8 @@ class Builder {
     const marked = events.map((e): SessionEvent => {
       if (e.kind === "assistant_text" && e.streaming) return { ...e, streaming: false, unsaved: true }
       if (e.kind === "reasoning" && e.streaming) return { ...e, streaming: false }
+      // A Codex item whose output streamed: its command never reported completing.
+      if (e.kind === "codex_item" && e.streaming) return { ...e, streaming: false, status: "interrupted" }
       return e
     })
     settleEvents(marked, reason).forEach((settled, i) => {
@@ -649,6 +670,7 @@ class Builder {
       if (e !== events[i]) this.put(e)
     })
     this.internal.streaming = null
+    this.internal.codexReasoning = new Map()
   }
 
   /**
@@ -724,7 +746,10 @@ class Builder {
         // (its result may have been too large for the view).
         this.turnOpen = false
         this.settle(false, "no_result")
-        if (raw.seq > 0 && resultFailed(p)) this.turnFailed(p, raw.seq, at)
+        if (raw.seq > 0 && resultFailed(p)) {
+          if (isCodexResult(p)) this.codexTurnFailed(p, raw.seq, at)
+          else this.turnFailed(p, raw.seq, at)
+        }
         this.turnEnded()
         return
       case "turn_stopped":
@@ -752,7 +777,7 @@ class Builder {
             kind: "session_read_only",
             id: `read-only:${raw.seq}`,
             at,
-            reason: p.reason === "shutdown" ? "shutdown" : "transcript_full",
+            reason: p.reason === "shutdown" || p.reason === "codex_thread_lost" ? p.reason : "transcript_full",
           })
         }
         return
@@ -808,6 +833,15 @@ class Builder {
       }
       case "sdk_notice":
         return this.sdkNotice(p, raw.seq, at)
+      case "codex_item":
+        this.activity = null
+        if (raw.seq > 0) this.codexItem(p, at, raw.tsUnixMs)
+        return
+      case "codex_delta":
+        return this.codexDelta(p, at, raw.tsUnixMs)
+      case "codex_error":
+        if (raw.seq > 0) this.codexError(p, raw.seq, at)
+        return
       default:
         // Progress, notices and kinds this view doesn't know.
         return
@@ -851,6 +885,136 @@ class Builder {
       this.add({ kind: "turn_error", id: lineId, at, message })
     }
     this.internal.failedTurn = { turnNo: this.turnNo, lineId, textId }
+  }
+
+  /**
+   * A Codex turn's RESULT says it failed. Its `result` is the agent's
+   * final reply, not an error, so no text is marked: a failure line carries
+   * the RESULT's errors that no error notification of the turn showed yet,
+   * or says only that the turn failed when nothing did.
+   */
+  private codexTurnFailed(p: Json, seq: number, at: string) {
+    const said = this.internal.turnErrors
+    const errors = Array.isArray(p.errors) ? p.errors.map(str).map((m) => m.trim()).filter((m) => m !== "") : []
+    const unsaid = errors.filter((m) => !said.includes(m))
+    let lineId: string | null = null
+    if (unsaid.length > 0 || said.length === 0) {
+      lineId = `failed:${seq}`
+      this.add({ kind: "turn_error", id: lineId, at, message: unsaid.join("\n") })
+    }
+    this.internal.failedTurn = { turnNo: this.turnNo, lineId, textId: null }
+  }
+
+  /**
+   * A durable Codex item: it takes the place of what streamed under its id.
+   * Text, reasoning and compaction items are the view's own events; the
+   * rest are Codex cards.
+   */
+  private codexItem(p: Json, at: string, ts: number) {
+    const view = readCodexItem(p)
+    if (!view) return
+    const id = codexEventId(view.itemId)
+    const startedAt = this.internal.started.get(id)
+    this.internal.started.delete(id)
+    this.internal.codexReasoning.delete(id)
+    switch (view.kind) {
+      case "text":
+        if (view.text.trim() === "" && !this.get(id)) return
+        this.add({ kind: "assistant_text", id, at, text: view.text, ...(view.commentary ? { narration: true } : {}) })
+        return
+      case "reasoning": {
+        const streamed = this.get(id)
+        const measured =
+          streamed?.kind === "reasoning" && streamed.durationSeconds !== undefined
+            ? streamed.durationSeconds
+            : startedAt !== undefined
+              ? seconds(ts - startedAt)
+              : undefined
+        this.add({ kind: "reasoning", id, at, text: view.text, ...(measured !== undefined ? { durationSeconds: measured } : {}) })
+        return
+      }
+      case "compaction":
+        this.add({ kind: "compaction", id, at, manual: false, preTokens: null, postTokens: null, summary: "", commandOutput: "" })
+        return
+      case "item":
+        this.add({ kind: "codex_item", id, at, item: view.item, status: view.status })
+        return
+    }
+  }
+
+  /**
+   * A live delta of a Codex item: its text, reasoning or command output so
+   * far grows, until its durable item arrives. Deltas of an item already
+   * recorded are late, and change nothing.
+   */
+  private codexDelta(p: Json, at: string, ts: number) {
+    const delta = readCodexDelta(p)
+    if (!delta) return
+    const id = codexEventId(delta.itemId)
+    const existing = this.get(id)
+    if (existing && !isStreaming(existing)) return
+    this.activity = null
+    switch (delta.kind) {
+      case "text":
+        if (existing?.kind === "assistant_text") this.put({ ...existing, text: existing.text + delta.delta })
+        else this.addStreaming({ kind: "assistant_text", id, at, text: delta.delta, streaming: true })
+        return
+      case "summary":
+      case "content": {
+        const parts = this.internal.codexReasoning.get(id) ?? { summary: [], content: [] }
+        const list = [...parts[delta.kind]]
+        list[delta.index] = (list[delta.index] ?? "") + delta.delta
+        const next = { ...parts, [delta.kind]: list }
+        this.internal.codexReasoning.set(id, next)
+        const text = joinParts(next.summary) || joinParts(next.content)
+        if (existing?.kind === "reasoning") this.put({ ...existing, text })
+        else {
+          this.addStreaming({ kind: "reasoning", id, at, text, streaming: true })
+          this.internal.started.set(id, ts)
+        }
+        return
+      }
+      case "output":
+        if (existing?.kind === "codex_item" && existing.item.type === "commandExecution") {
+          const { output, cut } = appendOutputTail(existing.item.output, delta.delta)
+          const outputCut = existing.item.outputCut === true || cut
+          this.put({ ...existing, item: { ...existing.item, output, ...(outputCut ? { outputCut } : {}) } })
+        } else {
+          const { output, cut } = appendOutputTail("", delta.delta)
+          this.addStreaming({
+            kind: "codex_item",
+            id,
+            at,
+            status: "in_progress",
+            streaming: true,
+            item: {
+              type: "commandExecution",
+              command: "",
+              cwd: "",
+              output,
+              ...(cut ? { outputCut: true } : {}),
+              exitCode: null,
+              durationMs: null,
+            },
+          })
+        }
+        return
+    }
+  }
+
+  /**
+   * An app-server error notification. One Codex retries is a quiet row;
+   * any other is the turn's error, which the turn's failed RESULT then
+   * doesn't repeat.
+   */
+  private codexError(p: Json, seq: number, at: string) {
+    const { message, willRetry } = readCodexError(p)
+    if (willRetry) {
+      this.add({ kind: "codex_retry", id: `codex-retry:${seq}`, at, message })
+      return
+    }
+    this.internal.turnErrors = [...this.internal.turnErrors, message]
+    this.add({ kind: "turn_error", id: `error:${seq}`, at, message })
   }
 
   /** What lasts only while a turn runs ends with it (or as the next one starts). */
@@ -1115,6 +1279,21 @@ class Builder {
    */
   private truncated(raw: RawSessionEvent, at: string) {
     const placeholder: SessionEvent = { kind: "truncated", id: `truncated:${raw.seq}`, at }
+    // A Codex item too large to keep names no item: the cards of the turn
+    // still streaming end with what they streamed, said to be cut short,
+    // in place of the placeholder. Their own items never come now.
+    if (raw.kind === "codex_item") {
+      let finished = false
+      for (const id of this.internal.order) {
+        const e = this.get(id)!
+        if (e.kind !== "codex_item" || !e.streaming) continue
+        if (this.turnOpen && !this.internal.turnEvents.has(id)) continue
+        this.noteSeq(id)
+        this.put({ ...e, streaming: false, status: "completed", truncated: true })
+        finished = true
+      }
+      if (finished) return
+    }
     const streaming = this.internal.streaming
     if (raw.kind === "assistant" && streaming !== null) {
       const blockId = `${streaming}:${this.internal.blocks.get(streaming) ?? 0}`

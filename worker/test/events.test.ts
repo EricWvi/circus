@@ -3,9 +3,10 @@ import { SessionEvent_Kind as Kind } from "@circus/proto/circus/v1/session_pb";
 import { SessionReply_Rejected_Code as Code } from "@circus/proto/circus/v1/worker_link_pb";
 import { describe, expect, test } from "vitest";
 import {
-  EventPublisher, MAX_BATCH_EVENTS, bgtaskOutputPayload, closedTaskSummary, endedTaskPayload, errorPayload, gapDetectedPayload, lostTaskPayload, sdkEvent,
+  EventPublisher, MAX_BATCH_EVENTS, bgtaskOutputPayload, closedTaskSummary, endedTaskPayload, errorPayload, gapDetectedPayload, lostTaskPayload,
   turnStartedPayload, userMessagePayload,
 } from "../src/runner/events.js";
+import { sdkEvent } from "../src/runner/sdk-events.js";
 import { bgtaskStoppedText } from "../src/runner/notes.js";
 import { Semaphore, SessionOps } from "../src/runner/ops.js";
 import { FakeLink, rejected } from "./runner/fake-link.js";

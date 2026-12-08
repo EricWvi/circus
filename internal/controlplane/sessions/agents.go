@@ -60,6 +60,8 @@ func AgentKindFromProto(k circusv1.AgentKind) (store.AgentKind, bool) {
 	switch k {
 	case circusv1.AgentKind_AGENT_KIND_CLAUDE_CODE:
 		return store.AgentClaudeCode, true
+	case circusv1.AgentKind_AGENT_KIND_CODEX:
+		return store.AgentCodex, true
 	}
 	return "", false
 }
@@ -69,6 +71,8 @@ func AgentKindProto(k store.AgentKind) circusv1.AgentKind {
 	switch k {
 	case store.AgentClaudeCode:
 		return circusv1.AgentKind_AGENT_KIND_CLAUDE_CODE
+	case store.AgentCodex:
+		return circusv1.AgentKind_AGENT_KIND_CODEX
 	}
 	return circusv1.AgentKind_AGENT_KIND_UNSPECIFIED
 }
@@ -251,6 +255,15 @@ func (s *Service) applyAgents(workerID string, wa store.WorkerAgents) {
 	}
 	if wishes {
 		s.pushWanted(workerID)
+	}
+	oldCodex, _ := old.agents.Get(store.AgentCodex)
+	codex, _ := wa.Get(store.AgentCodex)
+	if oldCodex.ProviderID != codex.ProviderID || oldCodex.Status.Runs() != codex.Status.Runs() ||
+		(oldCodex.Status.State == "") != (codex.Status.State == "") {
+		if c := s.codexWorker(workerID); c != nil {
+			c.codexDiscoveryDue = true
+			c.kickSender()
+		}
 	}
 	if !gained && !lost && !providers {
 		return

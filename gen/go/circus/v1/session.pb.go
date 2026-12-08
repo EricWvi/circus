@@ -402,6 +402,9 @@ const (
 	// An agent (AgentInfo.provider_id): no online worker that may run it
 	// uses the agent's provider for its agent kind, or that provider no
 	// longer offers the session's model or its secrets cannot be decrypted.
+	// Also used if no eligible Codex worker on the default device's machine
+	// (the pinned worker once chosen) can run the provider, including when a
+	// ChatGPT provider is not logged in or Codex no longer offers the effort.
 	// QUEUE_REASON_PROVIDER_FULL when the provider's max_sessions sessions
 	// hold leases.
 	QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE QueueReason = 13
@@ -544,7 +547,8 @@ const (
 	Session_STATE_BROKEN Session_State = 5
 	// The session's transcript is full: one entry was over the entry cap or
 	// the session reached its transcript cap (AppendTranscript), or the
-	// session is an agent its main session shut down. Final: it
+	// session is an agent its main session shut down or a Codex agent whose
+	// local thread history is missing. Final: it
 	// runs no turn again and refuses new messages, approvals and calls; it
 	// can still be read, renamed and deleted.
 	Session_STATE_READ_ONLY Session_State = 6
@@ -603,7 +607,8 @@ const (
 	FastState_STATE_UNSPECIFIED FastState_State = 0
 	FastState_STATE_ON          FastState_State = 1
 	FastState_STATE_OFF         FastState_State = 2
-	// Paused after a rate limit; requests run at standard speed meanwhile.
+	// Claude Code only: paused after a rate limit; requests run at standard
+	// speed meanwhile.
 	FastState_STATE_COOLDOWN FastState_State = 3
 )
 
@@ -662,8 +667,21 @@ const (
 	SessionEvent_KIND_ASSISTANT    SessionEvent_Kind = 2
 	// An SDK user message a worker publishes. The user's own messages enter
 	// the view as INPUT_ACCEPTED.
-	SessionEvent_KIND_USER              SessionEvent_Kind = 3
-	SessionEvent_KIND_TOOL_PROGRESS     SessionEvent_Kind = 4
+	SessionEvent_KIND_USER          SessionEvent_Kind = 3
+	SessionEvent_KIND_TOOL_PROGRESS SessionEvent_Kind = 4
+	// For Claude Code, the SDK result. A Codex worker publishes one durable
+	// RESULT at the end of each turn, before ReportTurn ENDED. If the
+	// control plane ends a Codex turn after lease loss without a worker
+	// result, it records an interrupted turn's RESULT before its boundary.
+	// The JSON contains "result" (final agent reply, or ""), "is_error"
+	// (true for ERROR), "errors" (list of error messages, empty on success),
+	// "duration_ms" (elapsed turn time), and "usage" (input_tokens,
+	// output_tokens, cache_read_input_tokens, cache_creation_input_tokens).
+	// The reply is the final-answer agentMessage text. Counters and duration
+	// are JSON numbers with the same values as in the flat ReportTurn.usage_json.
+	// Omit unknown counters and include top-level "total_cost_usd" only
+	// with a known turn cost. The control plane uses result and errors for
+	// the agent_stopped note.
 	SessionEvent_KIND_RESULT            SessionEvent_Kind = 5
 	SessionEvent_KIND_PERMISSION_DENIED SessionEvent_Kind = 6
 	// Recorded by the control plane only, in the RequestApproval
@@ -681,7 +699,7 @@ const (
 	SessionEvent_KIND_TURN_INTERRUPTED SessionEvent_Kind = 9
 	// Recorded by the control plane only, when the session becomes
 	// read-only: {"state":"read_only","reason":"transcript_full"|
-	// "shutdown"}.
+	// "shutdown"|"codex_thread_lost"}.
 	SessionEvent_KIND_SESSION_STATE SessionEvent_Kind = 10
 	// Published by a worker when a CLI background task starts in, or moves
 	// to, the background: the CLI's task_started message.
@@ -787,6 +805,19 @@ const (
 	// with int64 values as strings and the enum values' lower-case names
 	// without prefix (for example "5m", "scheduled", "prefix_changed").
 	SessionEvent_KIND_CACHE SessionEvent_Kind = 27
+	// Codex only, durable: the raw item object from item/completed for
+	// agentMessage, reasoning, commandExecution, fileChange, mcpToolCall,
+	// webSearch, plan or contextCompaction. The object's type selects its
+	// renderer, and its id identifies the item whose deltas it replaces.
+	SessionEvent_KIND_CODEX_ITEM SessionEvent_Kind = 28
+	// Codex only, ephemeral: {"method": <app-server method>, "params":
+	// <raw notification params>} for item/agentMessage/delta,
+	// item/reasoning/summaryTextDelta, item/reasoning/textDelta or
+	// item/commandExecution/outputDelta. Correlate by turnId and itemId.
+	SessionEvent_KIND_CODEX_DELTA SessionEvent_Kind = 29
+	// Codex only, durable: the raw params of an app-server error
+	// notification. A terminal error also goes in the turn's RESULT.errors.
+	SessionEvent_KIND_CODEX_ERROR SessionEvent_Kind = 30
 )
 
 // Enum value maps for SessionEvent_Kind.
@@ -820,6 +851,9 @@ var (
 		25: "KIND_SDK_NOTICE",
 		26: "KIND_KEEPALIVE",
 		27: "KIND_CACHE",
+		28: "KIND_CODEX_ITEM",
+		29: "KIND_CODEX_DELTA",
+		30: "KIND_CODEX_ERROR",
 	}
 	SessionEvent_Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED":             0,
@@ -850,6 +884,9 @@ var (
 		"KIND_SDK_NOTICE":              25,
 		"KIND_KEEPALIVE":               26,
 		"KIND_CACHE":                   27,
+		"KIND_CODEX_ITEM":              28,
+		"KIND_CODEX_DELTA":             29,
+		"KIND_CODEX_ERROR":             30,
 	}
 )
 
@@ -894,50 +931,50 @@ type SessionConfig struct {
 	// default device's entry is the start folder (BashRequest.working_dirs[0]);
 	// the current directory comes from the session state's cwds.
 	Cwds []*SessionConfig_Cwd `protobuf:"bytes,2,rep,name=cwds,proto3" json:"cwds,omitempty"`
-	// Required at CreateSession, 1 to 256 bytes without whitespace or
-	// control characters (as Provider.ApiEndpoint's model ids): one of the
-	// models a provider offers
-	// (Provider.models). The session runs only on a worker whose agent's
-	// provider offers it (QUEUE_REASON_MODEL_UNAVAILABLE otherwise); the CLI
-	// starts with it as its model. After CreateSession it is the model of the
-	// last SendMessage that named one (the selection the next CLI starts
-	// with, and the one clients show after a reload).
+	// Required at CreateSession and AgentRequest.Create, 1 to 256 bytes
+	// without whitespace or control characters. The worker's provider must
+	// offer it (Provider.models). Otherwise main sessions queue with
+	// QUEUE_REASON_MODEL_UNAVAILABLE and agents with
+	// QUEUE_REASON_PROVIDER_UNAVAILABLE. Main sessions use the model from the
+	// last SendMessage that named one; an agent's model is fixed at creation.
 	Model string `protobuf:"bytes,3,opt,name=model,proto3" json:"model,omitempty"`
-	// SDK permission mode, at most 128 bytes; empty selects auto. "plan" is
+	// Claude SDK permission mode, at most 128 bytes; empty selects auto. "plan" is
 	// refused (INVALID_ARGUMENT at CreateSession): plan mode needs a plan
-	// approval, which does not exist yet.
+	// approval, which does not exist yet. Empty for Codex, which uses the
+	// agent's native full-access configuration.
 	PermissionMode string `protobuf:"bytes,4,opt,name=permission_mode,json=permissionMode,proto3" json:"permission_mode,omitempty"`
-	// Local mode: the session is pinned to a worker on the same machine as
-	// default_device, and the worker runs Claude Code's built-in tools there
-	// directly, in cwds' entry for default_device, instead of calling the
-	// device. Set by the control plane when it creates the session and never
-	// changed; CreateSession refuses it set by the client. It is set when a
-	// worker of the session's user shares the device's machine and offers the
-	// session's model through one of its providers at that moment; otherwise
-	// the session is remote mode: unpinned (unless the client pinned a worker),
-	// offered to any worker of the user by the usual scheduling, and its
-	// file and shell tools run on default_device through device calls, with
-	// cwds' entry for default_device as the daemon's working directory.
+	// Local mode: the worker runs the agent's built-in tools on the machine
+	// of default_device, in that device's cwds entry. The control plane sets
+	// local at creation and never changes it; CreateSession refuses it set
+	// by the client. Claude Code selects local mode and pins an eligible
+	// worker when one shares the device's machine then. In remote mode its
+	// file and shell tools run through device calls, and a client pin, if any,
+	// limits scheduling. Codex always uses local mode. It pins
+	// to one eligible worker on that machine on first lease acquisition and
+	// retains that pin across leases. If none qualifies, or the pinned worker
+	// stops qualifying, it queues with QUEUE_REASON_PROVIDER_UNAVAILABLE
+	// (PROVIDER_FULL for provider capacity) without remote fallback.
 	Local bool `protobuf:"varint,5,opt,name=local,proto3" json:"local,omitempty"`
-	// The agent that runs the session; CreateSession sets UNSPECIFIED to
-	// AGENT_KIND_CLAUDE_CODE (the only agent so far). Never changes. Only a
-	// worker with this agent INSTALLED (at its own target version) is
-	// offered the session.
+	// The agent that runs the session. CreateSession defaults UNSPECIFIED to
+	// AGENT_KIND_CLAUDE_CODE and refuses other kinds (INVALID_ARGUMENT with
+	// field "config.agent"). AgentRequest.Create derives it from the chosen
+	// provider's kind. It never changes. Offers require this agent INSTALLED
+	// at the worker's target version and a provider of the same kind.
 	Agent AgentKind `protobuf:"varint,6,opt,name=agent,proto3,enum=circus.v1.AgentKind" json:"agent,omitempty"`
-	// The reasoning effort the CLI starts with: "" (the CLI's default),
-	// "low", "medium", "high", "xhigh" or "max" (INVALID_ARGUMENT with field
-	// "config.effort" otherwise). The CLI lowers a level its model does not
-	// support. After CreateSession it is the effort of the last SendMessage
-	// that named one, as model.
+	// Reasoning effort; empty uses the model's default. Claude Code accepts
+	// low, medium, high, xhigh or max and may lower an unsupported level.
+	// Codex accepts none, minimal, low, medium, high, xhigh, max or ultra when
+	// listed in the selected model's supported_efforts. Invalid effort is
+	// INVALID_ARGUMENT ("config.effort") at CreateSession or Rejected INVALID
+	// at AgentRequest.Create. Main sessions use the last effort named by
+	// SendMessage; an agent's effort is fixed at creation.
 	Effort string `protobuf:"bytes,7,opt,name=effort,proto3" json:"effort,omitempty"`
-	// Fast mode requested (D135). Set only for an agent, from
-	// AgentRequest.Create.fast, and never changed; CreateSession refuses it set
-	// (INVALID_ARGUMENT with field "config.fast"). Every CLI the worker starts
-	// or resumes for the session gets the flag-tier setting fastMode: true
-	// (Options.settings); without it the key is left out, which keeps the
-	// SDK's default (off). The control plane does not check that the model
-	// supports fast mode: whether the CLI actually runs fast depends on the
-	// model and the provider's account, and is reported as AgentInfo.fast.
+	// Fast mode requested by AgentRequest.Create.fast, fixed at creation.
+	// CreateSession refuses true (INVALID_ARGUMENT with field "config.fast").
+	// Claude Code starts or resumes with the flag-tier setting fastMode: true
+	// (Options.settings); otherwise the key is omitted. Codex requests
+	// serviceTier "priority" when true and uses the default tier when false.
+	// Fast support does not gate creation. See AgentInfo.fast.
 	Fast          bool `protobuf:"varint,8,opt,name=fast,proto3" json:"fast,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1053,7 +1090,9 @@ type Session struct {
 	Config *SessionConfig `protobuf:"bytes,7,opt,name=config,proto3" json:"config,omitempty"`
 	// The 64 MiB durable view filled; only turn boundaries continue to be stored.
 	ViewTruncated bool `protobuf:"varint,8,opt,name=view_truncated,json=viewTruncated,proto3" json:"view_truncated,omitempty"`
-	// Empty permits scheduling on any attached worker belonging to the user.
+	// Limits scheduling to this worker. Empty permits scheduling on eligible
+	// workers of the user; for Codex they must share the default device's
+	// machine. The first Codex lease fixes this field for later acquisitions.
 	PinnedWorkerId string `protobuf:"bytes,9,opt,name=pinned_worker_id,json=pinnedWorkerId,proto3" json:"pinned_worker_id,omitempty"`
 	// The project the session was created in.
 	ProjectId string `protobuf:"bytes,10,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
@@ -1400,12 +1439,16 @@ type AgentInfo struct {
 	// Nonzero once the main session shut it down (AgentRequest.Shutdown):
 	// the agent is READ_ONLY from then on.
 	ShutdownAtUnixMs int64 `protobuf:"varint,7,opt,name=shutdown_at_unix_ms,json=shutdownAtUnixMs,proto3" json:"shutdown_at_unix_ms,omitempty"`
-	// The fast mode the CLI last reported (ReportTurn.fast of the agent's
-	// latest ENDED turn that carried one). Unset when SessionConfig.fast is
-	// off, and until the first such turn ends.
-	Fast          *FastState `protobuf:"bytes,9,opt,name=fast,proto3" json:"fast,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The latest FastState carried by ReportTurn.fast. Claude Code reports
+	// the SDK result's state; for Codex this reflects model support for
+	// priority, since app-server does not report the served tier. Unset when
+	// SessionConfig.fast is off or until a turn reports a state.
+	Fast *FastState `protobuf:"bytes,9,opt,name=fast,proto3" json:"fast,omitempty"`
+	// The worker found the stored Codex thread's rollout missing and released
+	// the lease with REASON_CODEX_THREAD_LOST. The agent is READ_ONLY.
+	CodexThreadLost bool `protobuf:"varint,10,opt,name=codex_thread_lost,json=codexThreadLost,proto3" json:"codex_thread_lost,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AgentInfo) Reset() {
@@ -1494,16 +1537,22 @@ func (x *AgentInfo) GetFast() *FastState {
 	return nil
 }
 
-// FastState is the CLI's fast mode as its SDK result reported it
-// (fast_mode_state and fast_mode_disabled_reason), for a session whose
-// SessionConfig.fast is on (D135).
+func (x *AgentInfo) GetCodexThreadLost() bool {
+	if x != nil {
+		return x.CodexThreadLost
+	}
+	return false
+}
+
+// FastState describes the latest report for an agent with fast requested.
 type FastState struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	State FastState_State        `protobuf:"varint,1,opt,name=state,proto3,enum=circus.v1.FastState_State" json:"state,omitempty"`
 	// Why fast mode cannot serve, as the CLI names it (for example
 	// "extra_usage_disabled", "preference", "not_first_party"), at most 64
 	// bytes; empty when the CLI gave none (a model without fast mode reports
-	// OFF with no reason). Opaque: shown, never interpreted.
+	// OFF with no reason). Codex uses "model_unsupported" with OFF when its
+	// model does not list priority. Opaque: shown, never interpreted.
 	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1687,7 +1736,7 @@ type SessionEvent struct {
 	Seq      uint64                 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
 	TsUnixMs int64                  `protobuf:"varint,2,opt,name=ts_unix_ms,json=tsUnixMs,proto3" json:"ts_unix_ms,omitempty"`
 	Kind     SessionEvent_Kind      `protobuf:"varint,3,opt,name=kind,proto3,enum=circus.v1.SessionEvent_Kind" json:"kind,omitempty"`
-	// Opaque SDK message JSON; durable view payloads over 256 KiB are truncated.
+	// JSON defined by kind. Durable view payloads over 256 KiB are truncated.
 	PayloadJson   string `protobuf:"bytes,4,opt,name=payload_json,json=payloadJson,proto3" json:"payload_json,omitempty"`
 	Ephemeral     bool   `protobuf:"varint,5,opt,name=ephemeral,proto3" json:"ephemeral,omitempty"`
 	Truncated     bool   `protobuf:"varint,6,opt,name=truncated,proto3" json:"truncated,omitempty"`
@@ -3585,7 +3634,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\fSTATE_QUEUED\x10\x02\x12\x11\n" +
 	"\rSTATE_RUNNING\x10\x03\x12\x10\n" +
 	"\fSTATE_BROKEN\x10\x05\x12\x13\n" +
-	"\x0fSTATE_READ_ONLY\x10\x06\"\x04\b\x04\x10\x04*\rSTATE_STOPPEDJ\x04\b\x06\x10\aJ\x04\b\x0f\x10\x10R\x12stopped_at_unix_msR\vprovider_id\"\xa1\x02\n" +
+	"\x0fSTATE_READ_ONLY\x10\x06\"\x04\b\x04\x10\x04*\rSTATE_STOPPEDJ\x04\b\x06\x10\aJ\x04\b\x0f\x10\x10R\x12stopped_at_unix_msR\vprovider_id\"\xcd\x02\n" +
 	"\tAgentInfo\x12\x1f\n" +
 	"\vprovider_id\x18\x01 \x01(\tR\n" +
 	"providerId\x12\x12\n" +
@@ -3596,7 +3645,9 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x10shared_directory\x18\x05 \x01(\bR\x0fsharedDirectory\x12\x1c\n" +
 	"\tpreparing\x18\x06 \x01(\bR\tpreparing\x12-\n" +
 	"\x13shutdown_at_unix_ms\x18\a \x01(\x03R\x10shutdownAtUnixMs\x12(\n" +
-	"\x04fast\x18\t \x01(\v2\x14.circus.v1.FastStateR\x04fastJ\x04\b\b\x10\t\"\xa6\x01\n" +
+	"\x04fast\x18\t \x01(\v2\x14.circus.v1.FastStateR\x04fast\x12*\n" +
+	"\x11codex_thread_lost\x18\n" +
+	" \x01(\bR\x0fcodexThreadLostJ\x04\b\b\x10\t\"\xa6\x01\n" +
 	"\tFastState\x120\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1a.circus.v1.FastState.StateR\x05state\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"O\n" +
@@ -3613,7 +3664,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"stopReason\x128\n" +
 	"\x19next_keepalive_at_unix_ms\x18\x05 \x01(\x03R\x15nextKeepaliveAtUnixMs\x125\n" +
 	"\x17keepalive_until_unix_ms\x18\x06 \x01(\x03R\x14keepaliveUntilUnixMs\x12#\n" +
-	"\rprefix_stable\x18\a \x01(\bR\fprefixStable\"\xd5\x06\n" +
+	"\rprefix_stable\x18\a \x01(\bR\fprefixStable\"\x96\a\n" +
 	"\fSessionEvent\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x1c\n" +
 	"\n" +
@@ -3621,7 +3672,7 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x04kind\x18\x03 \x01(\x0e2\x1c.circus.v1.SessionEvent.KindR\x04kind\x12!\n" +
 	"\fpayload_json\x18\x04 \x01(\tR\vpayloadJson\x12\x1c\n" +
 	"\tephemeral\x18\x05 \x01(\bR\tephemeral\x12\x1c\n" +
-	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\x83\x05\n" +
+	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\xc4\x05\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11KIND_TURN_STARTED\x10\x01\x12\x12\n" +
@@ -3654,7 +3705,10 @@ const file_circus_v1_session_proto_rawDesc = "" +
 	"\x0fKIND_SDK_NOTICE\x10\x19\x12\x12\n" +
 	"\x0eKIND_KEEPALIVE\x10\x1a\x12\x0e\n" +
 	"\n" +
-	"KIND_CACHE\x10\x1b\"\xa9\x02\n" +
+	"KIND_CACHE\x10\x1b\x12\x13\n" +
+	"\x0fKIND_CODEX_ITEM\x10\x1c\x12\x14\n" +
+	"\x10KIND_CODEX_DELTA\x10\x1d\x12\x14\n" +
+	"\x10KIND_CODEX_ERROR\x10\x1e\"\xa9\x02\n" +
 	"\x14CreateSessionRequest\x120\n" +
 	"\x06config\x18\x01 \x01(\v2\x18.circus.v1.SessionConfigR\x06config\x12-\n" +
 	"\x10pinned_worker_id\x18\x02 \x01(\tH\x00R\x0epinnedWorkerId\x88\x01\x01\x12\x1d\n" +

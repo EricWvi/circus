@@ -447,6 +447,8 @@ export type SetWorkerAgentRequest = Message<"circus.v1.SetWorkerAgentRequest"> &
   workerId: string;
 
   /**
+   * A supported kind from the worker's AgentStatus, including Codex.
+   *
    * @generated from field: circus.v1.AgentKind agent = 2;
    */
   agent: AgentKind;
@@ -496,7 +498,7 @@ export type SetWorkerAgentProviderRequest = Message<"circus.v1.SetWorkerAgentPro
   agent: AgentKind;
 
   /**
-   * Required: one of the caller's providers.
+   * Required: one of the caller's providers of the requested agent kind.
    *
    * @generated from field: string provider_id = 3;
    */
@@ -1218,8 +1220,11 @@ export const MachineService: GenService<{
    * is installed, and applies from the next lease the worker acquires:
    * leases it holds keep their provider. Errors: NOT_FOUND for another
    * user's or an unknown worker, and for an unknown provider (field
-   * "provider_id"); INVALID_ARGUMENT for an agent other than
-   * AGENT_KIND_CLAUDE_CODE, or a provider of another kind.
+   * "provider_id"); INVALID_ARGUMENT for an unspecified or unsupported
+   * agent, or a provider whose kind does not match the agent. An attempt to
+   * choose a Codex ChatGPT provider on a worker other than its bound worker
+   * is FAILED_PRECONDITION. A signed-out ChatGPT provider may be selected;
+   * it is unavailable for leases until the worker reports LOGGED_IN.
    *
    * @generated from rpc circus.v1.MachineService.SetWorkerAgentProvider
    */

@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils"
 
 import { LiveDot } from "./bgtask"
 import { useBgTasks } from "./bgtask-context"
+import { CodexItemCard } from "./codex-item"
 import { ThinkingBlock } from "./thinking-block"
 import { TOOL_GROUP_ITEMS_ATTRIBUTE } from "./tool-anchors"
 import { ToolCall } from "./tool-call"
@@ -43,7 +44,7 @@ export function ToolGroup({
   const { t } = useTranslation()
   const bgtasks = useBgTasks()
   const single = toolCalls === 1
-  const call = single ? items.find((item) => item.kind === "tool_call") : undefined
+  const call = single ? items.find((item) => item.kind !== "reasoning") : undefined
   const label = call ? singleCallLabel(call, t) : null
   const running =
     bgtasks !== null &&
@@ -89,6 +90,17 @@ export function ToolGroup({
               open={itemOpen(item)}
               onOpenChange={(next) => onItemOpenChange(item, next)}
             />
+          ) : item.kind === "codex_item" ? (
+            single ? (
+              <CodexItemCard key={item.id} event={item} collapsible={false} />
+            ) : (
+              <CodexItemCard
+                key={item.id}
+                event={item}
+                open={itemOpen(item)}
+                onOpenChange={(next) => onItemOpenChange(item, next)}
+              />
+            )
           ) : single ? (
             <ToolCall key={item.id} event={item} collapsible={false} />
           ) : (

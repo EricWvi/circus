@@ -91,15 +91,24 @@ func protoScheme(s store.ProviderScheme) circusv1.Provider_ApiEndpoint_Scheme {
 // characters.
 func (s *Service) protoProvider(p store.Provider) *circusv1.Provider {
 	out := &circusv1.Provider{
-		ProviderId: p.ID, Name: p.Name, Kind: circusv1.Provider_KIND_CLAUDE_CODE,
+		ProviderId: p.ID, Name: p.Name, Kind: providers.ProtoKind(p.Kind), CodexCatalog: providers.ProtoCodexCatalog(p.CodexCatalog),
 		WorkerIds: append([]string{}, p.WorkerIDs...), MaxSessions: uint32(max(p.MaxSessions, 0)), Models: p.Models(),
 		LeasedSessions: uint32(max(p.LeasedSessions, 0)), SecretsUnreadable: !s.secrets.Readable(p),
 		CreatedAtUnixMs: p.CreatedAt, UpdatedAtUnixMs: p.UpdatedAt,
 		Usage: providers.ProtoUsage(p.Usage), ResolvedModels: providers.ProtoResolved(p), ResolvedAtUnixMs: p.ResolvedAt,
 	}
-	if p.Credential == store.ProviderCredentialOAuth {
+	switch p.Credential {
+	case store.ProviderCredentialCodexAPIKey:
+		out.Credential = &circusv1.Provider_CodexApiKey_{CodexApiKey: &circusv1.Provider_CodexApiKey{KeyLast4: p.KeyLast4}}
+	case store.ProviderCredentialCodexChatGPT:
+		account := providers.ProtoCodexAccount(p.CodexAccount)
+		if accounts, ok := s.scheduler.(codexAccounts); ok && accounts.CodexLoggingIn(p.ID) {
+			account = &circusv1.CodexAccount{State: circusv1.CodexAccount_STATE_LOGGING_IN}
+		}
+		out.Credential = &circusv1.Provider_CodexChatgpt_{CodexChatgpt: &circusv1.Provider_CodexChatgpt{WorkerId: p.CodexWorkerID, Account: account}}
+	case store.ProviderCredentialOAuth:
 		out.Credential = &circusv1.Provider_Oauth{Oauth: &circusv1.Provider_OAuthToken{TokenLast4: p.KeyLast4}}
-	} else {
+	default:
 		out.Credential = &circusv1.Provider_Api{Api: &circusv1.Provider_ApiEndpoint{
 			BaseUrl: p.BaseURL, Scheme: protoScheme(p.Scheme), KeyLast4: p.KeyLast4,
 			FableModel: p.FableModel, OpusModel: p.OpusModel, SonnetModel: p.SonnetModel, HaikuModel: p.HaikuModel,
@@ -335,8 +344,11 @@ func checkKey(k, what string) string {
 // secretField is the request field of the key or token of credential c,
 // and what it is called in messages.
 func secretField(c store.ProviderCredential) (field, what string) {
-	if c == store.ProviderCredentialOAuth {
+	switch c {
+	case store.ProviderCredentialOAuth:
 		return "oauth.token", "token"
+	case store.ProviderCredentialCodexAPIKey:
+		return "codex_api_key.key", "key"
 	}
 	return "api.key", "key"
 }
@@ -360,16 +372,25 @@ func envField(i int, f string) string { return fmt.Sprintf("env[%d].%s", i, f) }
 // checkProvider validates a requested provider for user u, reporting the
 // first problem in field order. On create the key and every value are
 // required.
-func (s *Service) checkProvider(ctx context.Context, u store.User, m *circusv1.Provider, create bool) (providerInput, error) {
+func checkProvider(u store.User, m *circusv1.Provider, create bool) (providerInput, error) {
 	var in providerInput
 	name, problem := checkProviderName(m.GetName())
 	if problem != "" {
 		return in, invalidField("name", problem)
 	}
-	if m.GetKind() != circusv1.Provider_KIND_CLAUDE_CODE {
-		return in, invalidField("kind", "kind must be Claude Code")
+	in.p = store.Provider{UserID: u.ID, Name: name, MaxSessions: int(m.GetMaxSessions())}
+	switch m.GetKind() {
+	case circusv1.Provider_KIND_CODEX:
+		in.p.Kind = store.ProviderKindCodex
+		if err := checkCodexProvider(m, create, &in); err != nil {
+			return in, err
+		}
+		return in, checkProviderCapacity(m.GetMaxSessions())
+	case circusv1.Provider_KIND_CLAUDE_CODE:
+		in.p.Kind = store.ProviderKindClaudeCode
+	default:
+		return in, invalidField("kind", "unknown provider kind")
 	}
-	in.p = store.Provider{UserID: u.ID, Name: name, Kind: store.ProviderKindClaudeCode, MaxSessions: int(m.GetMaxSessions())}
 	switch c := m.GetCredential().(type) {
 	case *circusv1.Provider_Api:
 		if err := checkEndpoint(c.Api, create, &in); err != nil {
@@ -414,10 +435,38 @@ func (s *Service) checkProvider(ctx context.Context, u store.User, m *circusv1.P
 			return in, invalidField("env", problem)
 		}
 	}
-	if m.GetMaxSessions() > store.MaxProviderMaxSessions {
-		return in, invalidField("max_sessions", fmt.Sprintf("max sessions is at most %d", store.MaxProviderMaxSessions))
+	return in, checkProviderCapacity(m.GetMaxSessions())
+}
+
+func checkProviderCapacity(maxSessions uint32) error {
+	if maxSessions > store.MaxProviderMaxSessions {
+		return invalidField("max_sessions", fmt.Sprintf("max sessions is at most %d", store.MaxProviderMaxSessions))
 	}
-	return in, nil
+	return nil
+}
+
+func checkCodexProvider(m *circusv1.Provider, create bool, in *providerInput) error {
+	if len(m.GetEnv()) != 0 {
+		return invalidField("env", "Codex providers have no custom variables")
+	}
+	switch c := m.GetCredential().(type) {
+	case *circusv1.Provider_CodexApiKey_:
+		in.p.Credential, in.key = store.ProviderCredentialCodexAPIKey, c.CodexApiKey.GetKey()
+		if create && in.key == "" || len(in.key) > store.MaxProviderKeyBytes {
+			return invalidField("codex_api_key.key", "enter a key of 1 to 4096 bytes")
+		}
+	case *circusv1.Provider_CodexChatgpt_:
+		in.p.Credential, in.p.CodexWorkerID = store.ProviderCredentialCodexChatGPT, c.CodexChatgpt.GetWorkerId()
+		if len(in.p.CodexWorkerID) > store.MaxIDBytes || !create && in.p.CodexWorkerID == "" {
+			return invalidField("codex_chatgpt.worker_id", "invalid worker id")
+		}
+		if create && in.p.CodexWorkerID == "" {
+			return fieldError(connect.CodeNotFound, "codex_chatgpt.worker_id", "worker not found")
+		}
+	default:
+		return invalidField("credential", "a Codex API key or ChatGPT account is required")
+	}
+	return nil
 }
 
 // checkEndpoint validates a requested API endpoint into in.
@@ -483,6 +532,9 @@ func envBytes(env []envInput, stored providers.Secrets) string {
 func (s *Service) seal(id string, in providerInput, oldCredential store.ProviderCredential, old providers.Secrets, oldSealed []byte, readable bool) (store.Provider, error) {
 	p := in.p
 	p.ID = id
+	if p.Credential == store.ProviderCredentialCodexChatGPT {
+		return p, nil
+	}
 	next := providers.Secrets{Key: in.key}
 	if next.Key == "" {
 		field, what := secretField(p.Credential)
@@ -557,7 +609,7 @@ func (s *Service) CreateProvider(ctx context.Context, req *connect.Request[circu
 	if err != nil {
 		return nil, err
 	}
-	in, err := s.checkProvider(ctx, u, req.Msg.GetProvider(), true)
+	in, err := checkProvider(u, req.Msg.GetProvider(), true)
 	if err != nil {
 		return nil, err
 	}
@@ -573,6 +625,14 @@ func (s *Service) CreateProvider(ctx context.Context, req *connect.Request[circu
 	p.UpdatedAt = p.CreatedAt
 	got, err := s.st.CreateProvider(ctx, p)
 	if err != nil {
+		if p.Credential == store.ProviderCredentialCodexChatGPT {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, fieldError(connect.CodeNotFound, "codex_chatgpt.worker_id", "worker not found")
+			}
+			if errors.Is(err, store.ErrInvalid) {
+				return nil, invalidField("codex_chatgpt.worker_id", "worker does not report Codex support")
+			}
+		}
 		return nil, s.providerError(ctx, "create provider", err)
 	}
 	// No worker uses it yet; the user's queued sessions are evaluated
@@ -622,7 +682,7 @@ func (s *Service) UpdateProvider(ctx context.Context, req *connect.Request[circu
 	if err := providerIDArg(id); err != nil {
 		return nil, err
 	}
-	in, err := s.checkProvider(ctx, u, m, false)
+	in, err := checkProvider(u, m, false)
 	if err != nil {
 		return nil, err
 	}
@@ -640,6 +700,15 @@ func (s *Service) UpdateProvider(ctx context.Context, req *connect.Request[circu
 		}
 		if expected != nil && *expected != cur.UpdatedAt {
 			return store.ErrProviderStale
+		}
+		if cur.Kind != in.p.Kind {
+			return invalidField("kind", "provider kind is fixed")
+		}
+		if cur.Kind == store.ProviderKindCodex && cur.Credential != in.p.Credential {
+			return invalidField("credential", "Codex credential variant is fixed")
+		}
+		if cur.CodexWorkerID != in.p.CodexWorkerID {
+			return invalidField("codex_chatgpt.worker_id", "bound worker is fixed")
 		}
 		old, openErr := s.secrets.OpenProvider(cur)
 		p, err := s.seal(id, in, cur.Credential, old, cur.Secrets, openErr == nil)
@@ -673,9 +742,21 @@ func (s *Service) DeleteProvider(ctx context.Context, req *connect.Request[circu
 	if err := providerIDArg(id); err != nil {
 		return nil, err
 	}
-	if err := s.st.DeleteProvider(ctx, u.ID, id, s.now().UnixMilli()); err != nil {
+	if err := s.st.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+		if _, err := tx.GetProvider(ctx, u.ID, id, s.now().UnixMilli()); err != nil {
+			return err
+		}
+		if accounts, ok := s.scheduler.(codexAccounts); ok && accounts.CodexOperationActive(id) {
+			return connect.NewError(connect.CodeFailedPrecondition, errors.New("a Codex account operation is in progress"))
+		}
+		return tx.DeleteProvider(ctx, u.ID, id, s.now().UnixMilli())
+	}); err != nil {
 		return nil, s.providerError(ctx, "delete provider", err)
 	}
+	if accounts, ok := s.scheduler.(codexAccounts); ok {
+		accounts.ForgetCodexLogin(id)
+	}
+
 	// No worker used it; the user's queued sessions are evaluated again
 	// all the same (a simple rescan).
 	s.scheduler.ProvidersChanged(u.ID)

@@ -1053,10 +1053,11 @@ func (x *SetWorkerGrantResponse) GetWorker() *Worker {
 }
 
 type SetWorkerAgentRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	WorkerId      string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
-	Agent         AgentKind              `protobuf:"varint,2,opt,name=agent,proto3,enum=circus.v1.AgentKind" json:"agent,omitempty"`
-	Install       bool                   `protobuf:"varint,3,opt,name=install,proto3" json:"install,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	WorkerId string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	// A supported kind from the worker's AgentStatus, including Codex.
+	Agent         AgentKind `protobuf:"varint,2,opt,name=agent,proto3,enum=circus.v1.AgentKind" json:"agent,omitempty"`
+	Install       bool      `protobuf:"varint,3,opt,name=install,proto3" json:"install,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1160,7 +1161,7 @@ type SetWorkerAgentProviderRequest struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	WorkerId string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
 	Agent    AgentKind              `protobuf:"varint,2,opt,name=agent,proto3,enum=circus.v1.AgentKind" json:"agent,omitempty"`
-	// Required: one of the caller's providers.
+	// Required: one of the caller's providers of the requested agent kind.
 	ProviderId    string `protobuf:"bytes,3,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

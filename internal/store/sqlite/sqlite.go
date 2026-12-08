@@ -224,37 +224,38 @@ func (d *DB) migrate(ctx context.Context) error {
 }
 
 func (d *DB) migrateSchema(ctx context.Context, ms []migration) error {
-	const rebuild = 38
-	if len(ms) < rebuild {
-		return d.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-			return applyMigrations(ctx, tx.(*ops).q, len(ms), ms)
-		})
-	}
-	var current int
-	if err := d.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		q := tx.(*ops).q
-		if err := applyMigrations(ctx, q, len(ms), ms[:rebuild-1]); err != nil {
+	latest, start := len(ms), 0
+	for _, version := range []int{38, 55} {
+		if version > latest {
+			break
+		}
+		end := version - 1
+		var current int
+		if err := d.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+			q := tx.(*ops).q
+			if err := applyMigrations(ctx, q, latest, ms[start:end]); err != nil {
+				return err
+			}
+			return mapErr(q.QueryRow(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current))
+		}); err != nil {
 			return err
 		}
-		return mapErr(q.QueryRow(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&current))
-	}); err != nil {
-		return err
-	}
-	if current < rebuild {
-		if err := d.rebuildSessionSchema(ctx, ms[rebuild-1], len(ms)); err != nil {
-			return err
+		if current < version {
+			if err := d.rebuildSchema(ctx, ms[end], latest); err != nil {
+				return err
+			}
 		}
-		current = rebuild
+		start = version
 	}
-	if current == len(ms) {
+	if start == latest {
 		return nil
 	}
 	return d.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
-		return applyMigrations(ctx, tx.(*ops).q, len(ms), ms[rebuild:])
+		return applyMigrations(ctx, tx.(*ops).q, latest, ms[start:])
 	})
 }
 
-func (d *DB) rebuildSessionSchema(ctx context.Context, m migration, latest int) (err error) {
+func (d *DB) rebuildSchema(ctx context.Context, m migration, latest int) (err error) {
 	// Rebuilding a referenced table requires disabling foreign keys before
 	// BEGIN. Pin the setting and the transaction to the same connection.
 	conn, err := d.sqldb.Conn(ctx)
@@ -286,7 +287,7 @@ func (d *DB) rebuildSessionSchema(ctx context.Context, m migration, latest int) 
 		return mapErr(err)
 	}
 	if violations {
-		return errors.New("sqlite: foreign key violation after migrating sessions")
+		return errors.New("sqlite: foreign key violation after rebuilding tables")
 	}
 	return mapErr(tx.Commit())
 }

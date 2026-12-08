@@ -21,6 +21,7 @@ type AgentInfo struct {
 	SharedDirectory, Preparing           bool
 	ShutdownAt                           int64
 	Fast                                 *FastState
+	CodexThreadLost                      bool
 }
 
 // FastMode is the mode reported by the CLI. Values match the wire enum.

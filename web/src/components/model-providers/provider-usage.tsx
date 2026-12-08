@@ -54,7 +54,7 @@ export function ProviderUsageBars({
       data-provider-usage
     >
       {windows.map((w, i) => (
-        <UsageWindowItem key={w.name} item={w} now={now} reported={reported} stacked={stacked} first={i === 0} />
+        <UsageWindowItem key={w.key} item={w} now={now} reported={reported} stacked={stacked} first={i === 0} />
       ))}
     </ul>
   )
@@ -98,11 +98,15 @@ function UsageWindowItem({
         stacked ? "col-span-4 grid grid-cols-subgrid" : "flex gap-1.5",
       )}
       title={title}
-      data-usage-window={w.name}
+      data-usage-window={w.key}
       data-tone={w.tone}
     >
       {!stacked && !first && <span aria-hidden className="mr-1 size-1 shrink-0 rounded-full bg-muted-foreground/60" data-usage-dot />}
-      <span>{t(`providers.usage.windows.${w.name}`)}</span>
+      <span>
+        {w.limit
+          ? t("providers.usage.bucket", { limit: w.limit, window: t(`providers.usage.windows.${w.name}`) })
+          : t(`providers.usage.windows.${w.name}`)}
+      </span>
       <span aria-hidden className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted">
         {!unknown && <span className={cn("block h-full rounded-full", barTones[w.tone])} style={{ width: `${w.percent}%` }} />}
       </span>

@@ -1,0 +1,526 @@
+package sessions_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/auth"
+	"github.com/EricWvi/circus/internal/controlplane/providers"
+	"github.com/EricWvi/circus/internal/controlplane/sessions"
+	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/testutil/wait"
+	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
+	"github.com/EricWvi/circus/internal/wire"
+	"github.com/coder/websocket"
+)
+
+const codexTestModel = "codex-test"
+
+func codexAttach() *pb.Attach {
+	return &pb.Attach{MaxSessions: 8, Agents: append(wc.ClaudeInstalled(), &pb.AgentStatus{
+		Agent: pb.AgentKind_AGENT_KIND_CODEX, State: pb.AgentStatus_STATE_INSTALLED, InstalledVersion: "1", TargetVersion: "1",
+	})}
+}
+
+func (f *fixture) codexProvider(id, bound string) store.Provider {
+	f.t.Helper()
+	p := store.Provider{ID: id, UserID: f.user.ID, Name: id, Kind: store.ProviderKindCodex,
+		CodexWorkerID: bound, CreatedAt: ms(f), UpdatedAt: ms(f), MaxSessions: 1}
+	if bound != "" {
+		p.Credential = store.ProviderCredentialCodexChatGPT
+	} else {
+		p.Credential = store.ProviderCredentialCodexAPIKey
+		var err error
+		p.Secrets, err = f.cfg.Secrets.Seal(id, providers.Secrets{Key: "test-key-1234"})
+		must(f.t, err)
+	}
+	got, err := f.st.CreateProvider(f.t.Context(), p)
+	must(f.t, err)
+	return got
+}
+
+func (f *fixture) useCodex(worker, provider string) {
+	f.t.Helper()
+	_, err := f.st.SetWorkerAgentProvider(f.t.Context(), f.user.ID, worker, store.AgentCodex, provider)
+	must(f.t, err)
+	must(f.t, f.svc.RefreshWorkerAgents(f.t.Context(), worker))
+	f.svc.ProvidersChanged(f.user.ID)
+}
+
+func (f *fixture) localCodexWorker(name string) int {
+	f.t.Helper()
+	ctx := f.t.Context()
+	token, _, err := auth.CreateEnrollToken(ctx, f.st, f.user.ID, store.KindWorker, time.Hour, f.clk.Now())
+	must(f.t, err)
+	w, err := auth.Enroll(ctx, f.st, auth.EnrollRequest{Token: token, Kind: store.KindWorker, Name: name, MachineID: f.device.MachineID}, f.clk.Now())
+	must(f.t, err)
+	f.workers = append(f.workers, w)
+	return len(f.workers) - 1
+}
+
+func workerCodexLaunch(t *testing.T, c *wc.Client, provider string) *pb.SessionReply {
+	t.Helper()
+	ctx := wait.Ctx(t)
+	op, err := c.Open(ctx, &pb.WorkerUplink{Payload: &pb.WorkerUplink_GetLaunchEnv{GetLaunchEnv: &pb.GetLaunchEnv{ProviderId: provider}}})
+	must(t, err)
+	reply, err := op.Next(ctx)
+	must(t, err)
+	return reply.GetSessionReply()
+}
+
+func codexReport(t *testing.T, c *wc.Client, r *pb.CodexProviderReport) {
+	t.Helper()
+	must(t, c.SendRaw(wait.Ctx(t), &pb.WorkerUplink{Payload: &pb.WorkerUplink_CodexProviderReport{CodexProviderReport: r}}))
+	// ResumeLeases is a transport barrier and is handled inline.
+	_, err := c.Resume(wait.Ctx(t))
+	must(t, err)
+}
+
+func codexCatalog(effort string) *pb.CodexModelCatalog {
+	return &pb.CodexModelCatalog{Models: []*pb.CodexModelCatalog_Model{{
+		ModelId: codexTestModel, IsDefault: true, SupportedEfforts: []string{effort}, DefaultEffort: effort,
+		ServiceTiers: []string{"priority"},
+	}}}
+}
+
+func codexDiscovery(t *testing.T, ev wc.Events, want ...string) {
+	t.Helper()
+	for {
+		event := next(t, ev)
+		if got := event.GetCodexProviders(); got != nil && slices.Equal(got.GetProviderIds(), want) {
+			return
+		}
+	}
+}
+
+func (f *fixture) codexSession(id, provider string) {
+	f.t.Helper()
+	ctx := f.t.Context()
+	child, err := f.st.CreateSession(ctx, store.Session{
+		ID: id, Name: id, ParentSessionID: "parent", UserID: f.user.ID, ProjectID: "p1", ClaudeSessionID: "unused-" + id,
+		DefaultDeviceID: f.device.ID, Agent: store.AgentCodex, Model: codexTestModel, Effort: "ultra", Fast: true,
+		Local: true, CreatedAt: ms(f), AgentInfo: store.AgentInfo{ProviderID: provider, Preparing: true},
+	}, nil, store.DefaultMaxSessionsPerUser)
+	must(f.t, err)
+	must(f.t, f.st.FinishAgentPreparation(ctx, child.Session, store.AgentInfo{Path: "/work/codex"}, "", true, false, ms(f)))
+	f.input(id, "go", store.InputNormal)
+}
+
+func TestCodexWorkerReportsAndLeases(t *testing.T) {
+	f := newFixture(t)
+	p := f.codexProvider("platform", "")
+	f.useCodex(f.workers[0].Identity.ID, p.ID)
+	far := f.dial(0, "remote")
+	farEvents := f.attachWith(far, codexAttach())
+	codexDiscovery(t, farEvents, p.ID)
+	r := workerCodexLaunch(t, far, p.ID)
+	if env := r.GetLaunchEnv(); env.GetCodexApiKey() != "test-key-1234" || env.GetProviderUpdatedAtUnixMs() != p.UpdatedAt || len(env.GetEnv()) != 0 {
+		t.Fatal("worker launch environment does not contain the expected Codex credential and version")
+	}
+	wantRejected(t, workerCodexLaunch(t, far, baseProvider), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+	wantRejected(t, workerCodexLaunch(t, far, ""), pb.SessionReply_Rejected_CODE_INVALID)
+	wantRejected(t, workerCodexLaunch(t, far, "missing"), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+	report := &pb.CodexProviderReport{ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt, Catalog: codexCatalog("ultra")}
+	codexReport(t, far, report)
+	ctx := t.Context()
+	current, err := f.st.GetProvider(ctx, f.user.ID, p.ID, ms(f))
+	must(t, err)
+	if !slices.Equal(current.Models(), []string{codexTestModel}) || current.UpdatedAt != p.UpdatedAt {
+		t.Fatalf("catalog report = %v, version = %d", current.Models(), current.UpdatedAt)
+	}
+	oversized := &pb.CodexModelCatalog{Models: make([]*pb.CodexModelCatalog_Model, 33)}
+	for i := range oversized.Models {
+		oversized.Models[i] = &pb.CodexModelCatalog_Model{ModelId: fmt.Sprintf("extra-%d", i)}
+	}
+	report.Catalog = oversized
+	codexReport(t, far, report)
+	if got, err := f.st.GetProvider(ctx, f.user.ID, p.ID, ms(f)); err != nil || !slices.Equal(got.Models(), []string{codexTestModel}) {
+		t.Fatalf("oversized catalog report replaced valid models: %v, %v", got.Models(), err)
+	}
+
+	f.session("parent", -1)
+	f.codexSession("codex-first", p.ID)
+	wait.For(t, func() bool {
+		return f.svc.QueueReason("codex-first") == pb.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE
+	})
+	s := f.get("codex-first")
+	if !s.Local || s.PinnedWorkerID != "" {
+		t.Fatalf("queued placement = local %t, pin %q", s.Local, s.PinnedWorkerID)
+	}
+	wantRejected(t, call(t, far, wc.Acquire(s.ID, true)), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+
+	i := f.localCodexWorker("local")
+	localID := f.workers[i].Identity.ID
+	near := f.dial(i, "local")
+	ev := f.attachWith(near, codexAttach())
+	codexDiscovery(t, ev)
+	wantRejected(t, workerCodexLaunch(t, near, p.ID), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+	f.useCodex(localID, p.ID)
+	offerTo(t, ev, s.ID)
+	reply := call(t, near, wc.Acquire(s.ID, true))
+	lease := reply.GetLease()
+	if lease == nil || !lease.GetConfig().GetLocal() || lease.GetConfig().GetAgent() != pb.AgentKind_AGENT_KIND_CODEX ||
+		!lease.GetConfig().GetFast() || lease.GetClaudeSessionId() != "" || lease.GetHasTranscript() || f.get(s.ID).PinnedWorkerID != localID {
+		t.Fatalf("first Codex lease = %v", reply)
+	}
+	epoch := lease.GetEpoch()
+	f.codexSession("codex-second", p.ID)
+	wait.For(t, func() bool { return f.svc.QueueReason("codex-second") == pb.QueueReason_QUEUE_REASON_PROVIDER_FULL })
+
+	wantOk(t, call(t, near, wc.Patch(s.ID, epoch, &pb.PatchSessionState{CodexThreadId: new("thread-1")})), false)
+	wantOk(t, call(t, near, wc.Patch(s.ID, epoch, &pb.PatchSessionState{CodexThreadId: new("thread-1")})), false)
+	for _, id := range []string{"", "thread-2", strings.Repeat("x", 129)} {
+		wantRejected(t, call(t, near, wc.Patch(s.ID, epoch, &pb.PatchSessionState{CodexThreadId: &id})), pb.SessionReply_Rejected_CODE_INVALID)
+	}
+	state := call(t, near, wc.State(s.ID, epoch, pb.GetSessionState_SECTION_NONE)).GetState().GetState()
+	if state.GetCodexThreadId() != "thread-1" {
+		t.Fatalf("scalar state = %v", state)
+	}
+
+	other := f.codexProvider("other", "")
+	f.useCodex(localID, other.ID)
+	if r := workerCodexLaunch(t, near, p.ID); r.GetLaunchEnv() == nil {
+		t.Fatalf("worker could not fetch the provider of its held lease: %v", r.GetRejected())
+	}
+	if r := call(t, near, wc.LaunchEnv(s.ID, epoch)); r.GetLaunchEnv() == nil {
+		t.Fatalf("lease could not fetch its provider after reassignment: %v", r.GetRejected())
+	}
+
+	first := call(t, near, wc.TakeInputs(s.ID, epoch))
+	if len(first.GetInputs().GetInputs()) != 1 {
+		t.Fatalf("first input = %v", first)
+	}
+	if r := call(t, near, wc.Started(s.ID, epoch, 1, pb.TurnOrigin_TURN_ORIGIN_INPUT)); r.GetTurn().GetTurnNo() != 1 {
+		t.Fatalf("start turn = %v", r)
+	}
+	item := &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CODEX_ITEM, Json: `{"type":"agentMessage","text":"partial"}`}
+	delta := &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CODEX_DELTA, Ephemeral: true, Json: `{"method":"item/agentMessage/delta","params":{}}`}
+	wantOk(t, call(t, near, wc.Publish(s.ID, epoch, 1, item, delta)), false)
+	wantRejected(t, call(t, near, wc.Publish(s.ID, epoch, 2, &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CODEX_ERROR, Ephemeral: true})), pb.SessionReply_Rejected_CODE_INVALID)
+	wantOk(t, call(t, near, wc.Publish(s.ID, epoch, 2, item)), true)
+	wantRejected(t, call(t, near, wc.Publish(s.ID, epoch, 3, &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CODEX_DELTA})), pb.SessionReply_Rejected_CODE_INVALID)
+	// Queue hints for the other agent can be emitted after this delta.
+	var deltas int
+	f.bus.mu.Lock()
+	for i, event := range f.bus.ephemeral {
+		if f.bus.ephemeralIDs[i] == s.ID && event.GetKind() == pb.SessionEvent_KIND_CODEX_DELTA &&
+			event.GetEphemeral() && event.GetPayloadJson() == delta.GetJson() {
+			deltas++
+		}
+	}
+	f.bus.mu.Unlock()
+	if deltas != 1 {
+		t.Fatalf("published %d copies of the Codex delta, want 1", deltas)
+	}
+
+	wantOk(t, call(t, near, wc.Release(s.ID, epoch, pb.ReleaseLease_REASON_CODEX_THREAD_LOST)), false)
+	wantOk(t, call(t, near, wc.Release(s.ID, epoch, pb.ReleaseLease_REASON_CODEX_THREAD_LOST)), true)
+	lost := f.get(s.ID)
+	if lost.State != store.SessionReadOnly || !lost.AgentInfo.CodexThreadLost || lost.LastTurnOutcome != store.TurnInterrupted {
+		t.Fatalf("thread-lost state = %v, %v, %v", lost.State, lost.AgentInfo.CodexThreadLost, lost.LastTurnOutcome)
+	}
+	events, err := f.st.ReadEvents(ctx, store.EventFilter{SessionID: s.ID, Limit: 100, MaxBytes: store.MaxTranscriptPageBytes})
+	must(t, err)
+	var tail []store.SessionEvent
+	for _, event := range events.Events {
+		if event.Kind == "RESULT" || event.Kind == store.EventKindTurnInterrupted || event.Kind == "SESSION_STATE" {
+			tail = append(tail, event)
+		}
+	}
+	if len(tail) != 3 || tail[0].Kind != "RESULT" || !strings.Contains(string(tail[0].Payload), `"is_error":false`) ||
+		tail[1].Kind != store.EventKindTurnInterrupted || !strings.Contains(string(tail[2].Payload), "codex_thread_lost") {
+		t.Fatalf("lease loss tail = %v", tail)
+	}
+
+	// A report fetched before a configuration change must not overwrite the catalog.
+	current.Name = "renamed"
+	current, err = f.st.UpdateProvider(ctx, f.user.ID, current, nil)
+	must(t, err)
+	report.Catalog = &pb.CodexModelCatalog{}
+	codexReport(t, far, report)
+	after, err := f.st.GetProvider(ctx, f.user.ID, p.ID, ms(f))
+	must(t, err)
+	if after.UpdatedAt != current.UpdatedAt || !slices.Equal(after.Models(), []string{codexTestModel}) {
+		t.Fatalf("stale report replaced models %v", after.Models())
+	}
+}
+
+func TestCodexChatGPTAttachmentAndReport(t *testing.T) {
+	f := newFixture(t)
+	i := f.localCodexWorker("local")
+	worker := f.workers[i].Identity.ID
+	c := f.dial(i, "initial")
+	ev := f.attachWith(c, codexAttach())
+	codexDiscovery(t, ev)
+	p := f.codexProvider("chatgpt", worker)
+	f.svc.ProvidersChanged(f.user.ID)
+	codexDiscovery(t, ev, p.ID)
+	if r := workerCodexLaunch(t, c, p.ID); r.GetLaunchEnv() == nil || r.GetLaunchEnv().CodexApiKey != nil {
+		t.Fatalf("bound signed-out launch configuration = %v", r)
+	}
+	other := f.dial(0, "other")
+	f.attachWith(other, codexAttach())
+	wantRejected(t, workerCodexLaunch(t, other, p.ID), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+	f.useCodex(worker, p.ID)
+	report := &pb.CodexProviderReport{ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt,
+		Catalog: codexCatalog("ultra"), Account: &pb.CodexAccount{State: pb.CodexAccount_STATE_LOGGED_IN, Email: "codex@example.com"},
+		Usage: &pb.ProviderUsage{ObservedAtUnixMs: 1, Windows: []*pb.ProviderUsage_Window{
+			{Name: "five_hour", CodexLimitId: "codex", DurationMinutes: 300, Utilization: 0.2},
+			{Name: "five_hour", CodexLimitId: "other-bucket", DurationMinutes: 300, Utilization: 1.2},
+		}},
+	}
+	codexReport(t, c, report)
+	f.session("parent", -1)
+	f.codexSession("codex-first", p.ID)
+	offerTo(t, ev, "codex-first")
+	epoch := acquire(t, c, "codex-first")
+	if err := f.svc.LogoutCodex(wait.Ctx(t), f.user.ID, p.ID); !errors.Is(err, sessions.ErrCodexPrecondition) {
+		t.Fatalf("logout with a live lease = %v", err)
+	}
+	wantRejected(t, call(t, c, wc.Release("codex-first", epoch, pb.ReleaseLease_REASON_CODEX_THREAD_LOST)), pb.SessionReply_Rejected_CODE_INVALID)
+	wantOk(t, call(t, c, wc.Release("codex-first", epoch, pb.ReleaseLease_REASON_IDLE)), false)
+
+	d := f.dial(i, "initial")
+	dev := f.attachWith(d, codexAttach())
+	codexDiscovery(t, dev, p.ID)
+	wait.For(t, func() bool {
+		return f.svc.QueueReason("codex-first") == pb.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE
+	})
+	// A report from the old connection cannot confirm the new attachment.
+	codexReport(t, c, report)
+	wantRejected(t, call(t, d, wc.Acquire("codex-first", true)), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+	codexReport(t, d, report)
+	offerTo(t, dev, "codex-first")
+	epoch = acquire(t, d, "codex-first")
+	current, err := f.st.GetProvider(t.Context(), f.user.ID, p.ID, ms(f))
+	must(t, err)
+	if current.Usage == nil || current.Usage.ObservedAt != ms(f) || len(current.Usage.Windows) != 2 ||
+		current.Usage.Windows[1].Utilization != 1 || current.Usage.Windows[1].CodexLimitID != "other-bucket" ||
+		current.Usage.Windows[1].DurationMinutes != 300 {
+		t.Fatalf("stored rate limits = %+v", current.Usage)
+	}
+	report.Account = &pb.CodexAccount{State: pb.CodexAccount_STATE_NEEDS_LOGIN}
+	report.Catalog, report.Usage = nil, nil
+	codexReport(t, d, report)
+	wantRejected(t, call(t, d, wc.LaunchEnv("codex-first", epoch)), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+	current, err = f.st.GetProvider(t.Context(), f.user.ID, p.ID, ms(f))
+	must(t, err)
+	if current.CodexAccount.State != store.CodexNeedsLogin || current.CodexAccount.Email != "" ||
+		current.Usage != nil || current.CodexCatalog != nil || current.UpdatedAt != p.UpdatedAt {
+		t.Fatalf("needs-login state = %+v", current.CodexAccount)
+	}
+}
+
+func TestCodexKindsRejectedForClaudeLease(t *testing.T) {
+	f := newFixture(t)
+	c := f.dial(0, "claude")
+	ev := f.attach(c, 8)
+	f.session("claude", -1)
+	f.input("claude", "prompt", store.InputNormal)
+	offerTo(t, ev, "claude")
+	epoch := acquire(t, c, "claude")
+	wantRejected(t, call(t, c, wc.Patch("claude", epoch, &pb.PatchSessionState{CodexThreadId: new("thread")})), pb.SessionReply_Rejected_CODE_INVALID)
+	for i, kind := range []pb.SessionEvent_Kind{
+		pb.SessionEvent_KIND_CODEX_ITEM, pb.SessionEvent_KIND_CODEX_DELTA, pb.SessionEvent_KIND_CODEX_ERROR,
+	} {
+		event := &pb.PublishEvents_Event{Kind: kind, Ephemeral: kind == pb.SessionEvent_KIND_CODEX_DELTA, Json: "{}"}
+		wantRejected(t, call(t, c, wc.Publish("claude", epoch, uint64(i+1), event)), pb.SessionReply_Rejected_CODE_INVALID)
+	}
+	if got := f.get("claude").DroppedEventBatches; got != 3 {
+		t.Fatalf("dropped batches = %d", got)
+	}
+}
+
+func TestCodexAccountCommandsOnWorkerLink(t *testing.T) {
+	f := newFixture(t)
+	w := f.workers[f.localCodexWorker("codex-local")]
+	ctx := wait.Ctx(t)
+	conn, _, err := wire.DialWebSocket(ctx, "ws"+strings.TrimPrefix(f.srv.URL, "http")+"/v1/link/worker", &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": []string{"Bearer " + w.Token}},
+	})
+	must(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	_, opts, err := wire.DialHello(ctx, conn, wire.WorkerUplink, &pb.Hello{ProtocolVersion: wire.ProtocolVersion, BootId: f.boot("commands")}, w.Identity.ID, wire.Options{})
+	must(t, err)
+	link, err := wire.New(conn, wire.WorkerSide, opts)
+	must(t, err)
+	t.Cleanup(func() { _ = link.Close() })
+	must(t, link.Send(ctx, &pb.WorkerUplink{RequestId: 1, Payload: &pb.WorkerUplink_Attach{Attach: codexAttach()}}))
+	receive := func() *pb.WorkerDownlink {
+		t.Helper()
+		msg, err := link.Receive(ctx)
+		must(t, err)
+		return msg.(*pb.WorkerDownlink)
+	}
+	for receive().GetWorkerEvent().GetCodexProviders() == nil {
+	}
+	p := f.codexProvider("chatgpt", w.Identity.ID)
+	attempt, err := f.svc.StartCodexLogin(ctx, f.user.ID, p.ID)
+	must(t, err)
+	m := receive()
+	if cmd := m.GetCodexAccountCommand(); m.GetRequestId() != 0 || cmd.GetOperationId() != attempt.GetLoginId() ||
+		cmd.GetProviderId() != p.ID || cmd.GetAction() != pb.CodexAccountCommand_ACTION_START_LOGIN {
+		t.Fatalf("account command = %v", m)
+	}
+	must(t, link.Send(ctx, &pb.WorkerUplink{Payload: &pb.WorkerUplink_CodexAccountUpdate{CodexAccountUpdate: &pb.CodexAccountUpdate{
+		ProviderId: p.ID, OperationId: attempt.GetLoginId(), Update: &pb.CodexAccountUpdate_LoginResult_{
+			LoginResult: &pb.CodexAccountUpdate_LoginResult{State: pb.CodexLogin_STATE_SUCCEEDED, Account: &pb.CodexAccount{State: pb.CodexAccount_STATE_LOGGED_IN}},
+		},
+	}}}))
+	wait.For(t, func() bool {
+		a, err := f.svc.GetCodexLogin(ctx, f.user.ID, p.ID, attempt.GetLoginId())
+		return err == nil && a.GetState() == pb.CodexLogin_STATE_SUCCEEDED
+	})
+
+	f.useCodex(w.Identity.ID, p.ID)
+	must(t, link.Send(ctx, &pb.WorkerUplink{Payload: &pb.WorkerUplink_CodexProviderReport{CodexProviderReport: &pb.CodexProviderReport{
+		ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt, Catalog: codexCatalog("ultra"),
+	}}}))
+	wait.For(t, func() bool {
+		current, err := f.st.GetProvider(ctx, f.user.ID, p.ID, ms(f))
+		return err == nil && current.Offers(codexTestModel)
+	})
+	f.session("parent", -1)
+	f.codexSession("codex-logout", p.ID)
+	for receive().GetWorkerEvent().GetOffer().GetSessionId() != "codex-logout" {
+	}
+	loggedOut := make(chan error, 1)
+	go func() { loggedOut <- f.svc.LogoutCodex(ctx, f.user.ID, p.ID) }()
+	var logout *pb.CodexAccountCommand
+	for logout == nil {
+		logout = receive().GetCodexAccountCommand()
+	}
+	if logout.GetAction() != pb.CodexAccountCommand_ACTION_LOGOUT {
+		t.Fatalf("logout command = %v", logout)
+	}
+	must(t, link.Send(ctx, &pb.WorkerUplink{RequestId: 2, Payload: &pb.WorkerUplink_Session{Session: wc.Acquire("codex-logout", true)}}))
+	for {
+		post := receive()
+		if post.GetRequestId() == 2 {
+			wantRejected(t, post.GetSessionReply(), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+			break
+		}
+	}
+	must(t, link.Send(ctx, &pb.WorkerUplink{Payload: &pb.WorkerUplink_CodexAccountUpdate{CodexAccountUpdate: &pb.CodexAccountUpdate{
+		ProviderId: p.ID, OperationId: logout.GetOperationId(), Update: &pb.CodexAccountUpdate_LogoutResult_{
+			LogoutResult: &pb.CodexAccountUpdate_LogoutResult{Error: "app-server refused"},
+		},
+	}}}))
+	if err := wait.Recv(t, loggedOut); !errors.Is(err, sessions.ErrCodexPrecondition) || !strings.Contains(err.Error(), "app-server refused") {
+		t.Fatalf("failed logout = %v", err)
+	}
+	for receive().GetWorkerEvent().GetOffer().GetSessionId() != "codex-logout" {
+	}
+	go func() { loggedOut <- f.svc.LogoutCodex(ctx, f.user.ID, p.ID) }()
+	logout = nil
+	for logout == nil {
+		logout = receive().GetCodexAccountCommand()
+	}
+
+	must(t, link.Send(ctx, &pb.WorkerUplink{Payload: &pb.WorkerUplink_CodexAccountUpdate{CodexAccountUpdate: &pb.CodexAccountUpdate{
+		ProviderId: p.ID, OperationId: logout.GetOperationId(), Update: &pb.CodexAccountUpdate_LogoutResult_{
+			LogoutResult: &pb.CodexAccountUpdate_LogoutResult{},
+		},
+	}}}))
+	must(t, wait.Recv(t, loggedOut))
+	current, err := f.st.GetProvider(ctx, f.user.ID, p.ID, ms(f))
+	must(t, err)
+	if current.CodexCatalog != nil || current.CodexAccount.State != store.CodexNotLoggedIn {
+		t.Fatalf("logout did not clear provider report: %v", current.CodexAccount.State)
+	}
+
+}
+
+type discoveryReadFailure struct {
+	store.Store
+	failed chan struct{}
+	once   atomic.Bool
+}
+
+func (s *discoveryReadFailure) ListProviders(ctx context.Context, user string, now int64) ([]store.Provider, error) {
+	if s.once.CompareAndSwap(false, true) {
+		close(s.failed)
+		return nil, context.DeadlineExceeded
+	}
+	return s.Store.ListProviders(ctx, user, now)
+}
+
+func TestCodexDiscoveryRetriesWithoutReattach(t *testing.T) {
+	failed := make(chan struct{})
+	f := newFixture(t, func(cfg *sessions.Config) {
+		cfg.Store = &discoveryReadFailure{Store: cfg.Store, failed: failed}
+	})
+	p := f.codexProvider("platform", "")
+	f.useCodex(f.workers[0].Identity.ID, p.ID)
+	c := f.dial(0, "discovery")
+	ev := f.attachWith(c, codexAttach())
+	wait.Recv(t, failed)
+	deadline := wait.Ctx(t)
+	for {
+		f.clk.Advance(time.Second)
+		// Leave time for the sender to arm its first backoff and retry.
+		ctx, cancel := context.WithTimeout(deadline, 50*time.Millisecond)
+		event, err := ev.Next(ctx)
+		cancel()
+		if err == nil && slices.Equal(event.GetCodexProviders().GetProviderIds(), []string{p.ID}) {
+			break
+		}
+		if deadline.Err() != nil {
+			t.Fatal("missing Codex discovery retry")
+		}
+		select {
+		case <-c.Done():
+			t.Fatal("worker link closed during discovery retry")
+		default:
+		}
+	}
+}
+
+func TestCodexLeaseLossUsesViewBudget(t *testing.T) {
+	for _, running := range []bool{false, true} {
+		t.Run(fmt.Sprintf("running=%t", running), func(t *testing.T) {
+			f := newFixture(t, func(cfg *sessions.Config) { cfg.MaxViewBytes = 1 })
+			i := f.localCodexWorker("local")
+			p := f.codexProvider("platform", "")
+			f.useCodex(f.workers[i].Identity.ID, p.ID)
+			c := f.dial(i, "budget")
+			ev := f.attachWith(c, codexAttach())
+			codexDiscovery(t, ev, p.ID)
+			codexReport(t, c, &pb.CodexProviderReport{ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt, Catalog: codexCatalog("ultra")})
+			f.session("parent", -1)
+			const id = "budget-agent"
+			f.codexSession(id, p.ID)
+			offerTo(t, ev, id)
+			epoch := acquire(t, c, id)
+			wantOk(t, call(t, c, wc.Patch(id, epoch, &pb.PatchSessionState{CodexThreadId: new("thread")})), false)
+			reason, kind := pb.ReleaseLease_REASON_CODEX_THREAD_LOST, "SESSION_STATE"
+			if running {
+				call(t, c, wc.TakeInputs(id, epoch))
+				if reply := call(t, c, wc.Started(id, epoch, 1, pb.TurnOrigin_TURN_ORIGIN_INPUT)); reply.GetTurn().GetTurnNo() != 1 {
+					t.Fatalf("start turn = %v", reply)
+				}
+				reason, kind = pb.ReleaseLease_REASON_IDLE, "RESULT"
+			}
+			wantOk(t, call(t, c, wc.Release(id, epoch, reason)), false)
+			page, err := f.st.ReadEvents(t.Context(), store.EventFilter{SessionID: id, Limit: 20, MaxBytes: store.MaxTranscriptPageBytes})
+			must(t, err)
+			for _, event := range page.Events {
+				if event.Kind == kind {
+					if !event.Truncated || len(event.Payload) != 0 {
+						t.Fatalf("%s exceeded the configured view budget: %+v", kind, event)
+					}
+					return
+				}
+			}
+			t.Fatalf("missing %s boundary", kind)
+		})
+	}
+}

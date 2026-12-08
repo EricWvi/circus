@@ -15,21 +15,32 @@ import (
 // providerQuery reads providers with their live lease count at ?1.
 const providerQuery = `SELECT p.id, p.user_id, p.name, p.kind, p.credential, p.base_url, p.scheme, p.fable_model, p.opus_model,
 	p.sonnet_model, p.haiku_model, p.max_sessions, p.secrets, p.key_last4, p.env_names, p.env_last4, p.created_at, p.updated_at,
-	p.usage, p.resolved_models, p.resolved_at,
+	p.usage, p.resolved_models, p.resolved_at, p.codex_worker_id, p.codex_catalog, p.codex_account, p.codex_account_conn_id,
 	(SELECT COUNT(*) FROM session_leases l WHERE l.provider_id = p.id AND l.holder_worker_id IS NOT NULL AND l.keepalive_only = 0 AND l.expires_at > ?1)
 	FROM providers p WHERE p.user_id = ?2`
 
 func scanProvider(s scanner) (store.Provider, error) {
 	var p store.Provider
 	var kind, credential, scheme, names, last4, resolved string
-	var usage sql.NullString
+	var usage, catalog, account sql.NullString
 	err := s.Scan(&p.ID, &p.UserID, &p.Name, &kind, &credential, &p.BaseURL, &scheme, &p.FableModel, &p.OpusModel, &p.SonnetModel,
 		&p.HaikuModel, &p.MaxSessions, &p.Secrets, &p.KeyLast4, &names, &last4, &p.CreatedAt, &p.UpdatedAt,
-		&usage, &resolved, &p.ResolvedAt, &p.LeasedSessions)
+		&usage, &resolved, &p.ResolvedAt, &p.CodexWorkerID, &catalog, &account, &p.CodexAccountConnID, &p.LeasedSessions)
 	if err != nil {
 		return p, mapErr(err)
 	}
 	p.Kind, p.Credential, p.Scheme = store.ProviderKind(kind), store.ProviderCredential(credential), store.ProviderScheme(scheme)
+	if catalog.Valid {
+		p.CodexCatalog = new(store.CodexCatalog)
+		if err := json.Unmarshal([]byte(catalog.String), p.CodexCatalog); err != nil {
+			return p, err
+		}
+	}
+	if account.Valid {
+		if err := json.Unmarshal([]byte(account.String), &p.CodexAccount); err != nil {
+			return p, err
+		}
+	}
 	if usage.Valid {
 		p.Usage = new(store.ProviderUsage)
 		if err := json.Unmarshal([]byte(usage.String), p.Usage); err != nil {
@@ -177,15 +188,32 @@ func (o *ops) CreateProvider(ctx context.Context, p store.Provider) (store.Provi
 		if n >= store.MaxProvidersPerUser {
 			return store.ErrLimit
 		}
+		if p.CodexWorkerID != "" {
+			worker, err := tx.GetIdentity(ctx, store.KindWorker, p.CodexWorkerID)
+			if err != nil {
+				return err
+			}
+			if worker.UserID != p.UserID || worker.DeletedAt != 0 {
+				return store.ErrNotFound
+			}
+			agents, err := tx.ListWorkerAgents(ctx, worker.ID)
+			if err != nil {
+				return err
+			}
+			if a, ok := agents.Get(store.AgentCodex); !ok || a.Status.State == "" {
+				return store.ErrInvalid
+			}
+			p.Secrets = []byte{}
+		}
 		key := store.ProjectNameKey(p.Name)
 		if err := tx.providerNameTaken(ctx, p.UserID, key, p.ID); err != nil {
 			return err
 		}
 		if _, err := tx.exec(ctx, `INSERT INTO providers (id, user_id, name, name_key, kind, credential, base_url, scheme, fable_model,
 			opus_model, sonnet_model, haiku_model, max_sessions, secrets, key_last4, env_names, env_last4, created_at,
-			updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			updated_at, codex_worker_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			p.ID, p.UserID, p.Name, key, string(p.Kind), string(p.Credential), p.BaseURL, string(p.Scheme), p.FableModel, p.OpusModel,
-			p.SonnetModel, p.HaikuModel, p.MaxSessions, p.Secrets, p.KeyLast4, jsonList(p.EnvNames), jsonList(p.EnvLast4), p.CreatedAt, p.UpdatedAt); err != nil {
+			p.SonnetModel, p.HaikuModel, p.MaxSessions, p.Secrets, p.KeyLast4, jsonList(p.EnvNames), jsonList(p.EnvLast4), p.CreatedAt, p.UpdatedAt, p.CodexWorkerID); err != nil {
 			return err
 		}
 		out, err = tx.GetProvider(ctx, p.UserID, p.ID, p.CreatedAt)
@@ -232,6 +260,14 @@ func (o *ops) UpdateProvider(ctx context.Context, userID string, p store.Provide
 		if expectedUpdatedAt != nil && *expectedUpdatedAt != cur.UpdatedAt {
 			return store.ErrProviderStale
 		}
+		if cur.Kind != p.Kind || cur.CodexWorkerID != p.CodexWorkerID ||
+			cur.Kind == store.ProviderKindCodex && cur.Credential != p.Credential {
+			return invalid("provider kind, Codex credential variant and worker binding are fixed")
+		}
+		if p.Credential == store.ProviderCredentialCodexChatGPT {
+			p.Secrets = []byte{}
+		}
+		keyChanged := p.Credential == store.ProviderCredentialCodexAPIKey && !bytes.Equal(cur.Secrets, p.Secrets)
 		key := store.ProjectNameKey(p.Name)
 		if err := tx.providerNameTaken(ctx, userID, key, p.ID); err != nil {
 			return err
@@ -242,10 +278,12 @@ func (o *ops) UpdateProvider(ctx context.Context, userID string, p store.Provide
 		}
 		if _, err := tx.exec(ctx, `UPDATE providers SET name = ?, name_key = ?, credential = ?, base_url = ?, scheme = ?, fable_model = ?,
 			opus_model = ?, sonnet_model = ?, haiku_model = ?, max_sessions = ?, secrets = ?, key_last4 = ?, env_names = ?, env_last4 = ?,
-			updated_at = ? WHERE id = ?`,
+			updated_at = ?, codex_catalog = CASE WHEN ? THEN NULL ELSE codex_catalog END,
+            codex_catalog_at = CASE WHEN ? THEN 0 ELSE codex_catalog_at END,
+            usage = CASE WHEN ? THEN NULL ELSE usage END WHERE id = ?`,
 			p.Name, key, string(p.Credential), p.BaseURL, string(p.Scheme), p.FableModel, p.OpusModel, p.SonnetModel, p.HaikuModel, p.MaxSessions,
 			p.Secrets,
-			p.KeyLast4, jsonList(p.EnvNames), jsonList(p.EnvLast4), updatedAt, p.ID); err != nil {
+			p.KeyLast4, jsonList(p.EnvNames), jsonList(p.EnvLast4), updatedAt, keyChanged, keyChanged, keyChanged, p.ID); err != nil {
 			return err
 		}
 		out, err = tx.GetProvider(ctx, userID, p.ID, p.UpdatedAt)
@@ -297,6 +335,12 @@ func (o *ops) SetProviderUsage(ctx context.Context, providerID string, u store.P
 	if err := store.CheckProviderUsage(u); err != nil {
 		return false, err
 	}
+	for _, w := range u.Windows {
+		if w.CodexLimitID != "" || w.DurationMinutes != 0 {
+			return false, invalid("Claude Code usage has no Codex bucket or duration")
+		}
+	}
+
 	if u.Windows == nil {
 		u.Windows = []store.UsageWindow{}
 	}
@@ -306,12 +350,12 @@ func (o *ops) SetProviderUsage(ctx context.Context, providerID string, u store.P
 	}
 	stored := false
 	err = o.unit(ctx, func(tx *ops) error {
-		n, err := tx.count(ctx, `SELECT COUNT(*) FROM providers WHERE id = ?`, providerID)
-		if err != nil {
-			return err
+		var kind store.ProviderKind
+		if err := tx.q.QueryRow(ctx, `SELECT kind FROM providers WHERE id = ?`, providerID).Scan(&kind); err != nil {
+			return mapErr(err)
 		}
-		if n == 0 {
-			return store.ErrNotFound
+		if kind != store.ProviderKindClaudeCode {
+			return store.ErrInvalid
 		}
 		rows, err := tx.exec(ctx, `UPDATE providers SET usage = ?1 WHERE id = ?2
 			AND (usage IS NULL OR json_extract(usage, '$.observed_at') <= ?3)`, string(b), providerID, u.ObservedAt)
@@ -333,11 +377,14 @@ func (o *ops) SetProviderResolvedModels(ctx context.Context, providerID string, 
 	}
 	stored := false
 	err := o.unit(ctx, func(tx *ops) error {
-		var credential, fable, opus, sonnet, haiku string
-		err := tx.q.QueryRow(ctx, `SELECT credential, fable_model, opus_model, sonnet_model, haiku_model FROM providers WHERE id = ?`,
-			providerID).Scan(&credential, &fable, &opus, &sonnet, &haiku)
+		var kind, credential, fable, opus, sonnet, haiku string
+		err := tx.q.QueryRow(ctx, `SELECT kind, credential, fable_model, opus_model, sonnet_model, haiku_model FROM providers WHERE id = ?`,
+			providerID).Scan(&kind, &credential, &fable, &opus, &sonnet, &haiku)
 		if err != nil {
 			return mapErr(err)
+		}
+		if store.ProviderKind(kind) != store.ProviderKindClaudeCode {
+			return store.ErrInvalid
 		}
 		p := store.Provider{Credential: store.ProviderCredential(credential), FableModel: fable, OpusModel: opus, SonnetModel: sonnet, HaikuModel: haiku}
 		offered := p.OfferedModels(ms)

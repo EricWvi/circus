@@ -61,11 +61,12 @@ const rowOf = (name: string) => document.querySelector<HTMLElement>(`[data-agent
 describe("a main session's agents", () => {
   it("counts the agents that are not shut down, and lists them all with state, model and provider", async () => {
     await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
-    expect(indicator()?.getAttribute("aria-label")).toBe("4 agents")
+    // Two of them run Codex; one of those lost its thread and is read-only, still counted.
+    expect(indicator()?.getAttribute("aria-label")).toBe("6 agents")
     fireEvent.click(indicator()!)
     await advance(50)
     expect(rows().map((row) => row.dataset.agentItem).sort()).toEqual(
-      ["bench-libvips", "docs-sweep", "e2e-flaky", "opus-12-review", "spike-quic"].sort(),
+      ["bench-libvips", "codex-migrate", "docs-sweep", "e2e-flaky", "opus-12-review", "spike-quic", "thumb-cache"].sort(),
     )
     const state = (name: string) => rowOf(name).querySelector("[data-agent-item-state]")?.textContent
     expect(state("opus-12-review")).toBe("Running")
@@ -113,18 +114,26 @@ describe("a main session's agents", () => {
 
   it("stays live: a change of an agent shows by the next poll", async () => {
     const { state } = await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
-    expect(indicator()?.getAttribute("aria-label")).toBe("4 agents")
+    expect(indicator()?.getAttribute("aria-label")).toBe("6 agents")
     const docs = state.sessions.find((s) => s.sessionId === "agent-docs-sweep")!
     docs.agentInfo = { ...docs.agentInfo!, shutdownAtUnixMs: Date.now() }
     docs.state = "read_only"
     await advance(5_000)
-    expect(indicator()?.getAttribute("aria-label")).toBe("3 agents")
+    expect(indicator()?.getAttribute("aria-label")).toBe("5 agents")
   })
 
   it("shows each agent_stopped note as a card that links the agent and opens to its result", async () => {
     await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
     const cards = [...document.querySelectorAll<HTMLElement>("[data-agent-note]")]
-    expect(cards.map((card) => card.dataset.agentNote)).toEqual(["error", "completed", "completed", "completed", "setup_failed"])
+    expect(cards.map((card) => card.dataset.agentNote)).toEqual([
+      "error",
+      "completed",
+      "completed",
+      "completed",
+      "completed",
+      "completed",
+      "setup_failed",
+    ])
     // Never the note's raw text.
     expect(document.body.textContent).not.toContain("<agent-notification>")
     const docs = cards[1]!
@@ -138,7 +147,7 @@ describe("a main session's agents", () => {
     expect(result.querySelector("li")).toBeTruthy()
     expect(result.querySelector("code")?.textContent).toBe("docs/architecture.md")
     // An agent whose creation failed has no page: its name is no link.
-    const failed = cards[4]!
+    const failed = cards[6]!
     expect(within(failed).getByText("couldn't be set up")).toBeTruthy()
     expect(within(failed).queryByRole("link")).toBeNull()
     // Only spike-quic's turn ran without the fast mode it asked for.
@@ -147,6 +156,8 @@ describe("a main session's agents", () => {
       null,
       null,
       "Fast mode off: extra_usage_disabled",
+      null,
+      null,
       null,
     ])
   })
@@ -232,7 +243,7 @@ describe("reading a main session's agents", () => {
     await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`, { wrapClient })
     fireEvent.click(indicator()!)
     await advance(200)
-    expect(rows()).toHaveLength(5)
+    expect(rows()).toHaveLength(7)
     expect(count("getSession")).toBe(count("getSession", TEAM_MAIN_ID))
   })
 
@@ -311,7 +322,7 @@ describe("deleting and archiving a main session with agents", () => {
     const dialog = screen.getByRole("dialog")
     // The main session is idle; opus-12-review runs.
     expect(within(dialog).getByText("Delete this running session?")).toBeTruthy()
-    expect(dialog.querySelector('[data-delete-agents="5"]')?.textContent).toBe("Its 5 agents are deleted with it.")
+    expect(dialog.querySelector('[data-delete-agents="7"]')?.textContent).toBe("Its 7 agents are deleted with it.")
   })
 
   it("says nothing of agents for a session without any, and hints at stopping their turns when archiving", async () => {
@@ -333,7 +344,7 @@ describe("deleting and archiving a main session with agents", () => {
     await openMenu("会话操作")
     fireEvent.click(screen.getByRole("menuitem", { name: "删除会话" }))
     await advance(50)
-    expect(screen.getByRole("dialog").querySelector("[data-delete-agents]")?.textContent).toBe("它的 5 个 agent 会一起删除。")
+    expect(screen.getByRole("dialog").querySelector("[data-delete-agents]")?.textContent).toBe("它的 7 个 agent 会一起删除。")
   })
 })
 
@@ -404,5 +415,92 @@ describe("an agent's page, besides its composer", () => {
     const body = card.closest("[data-tool-call]")!
     expect(body.textContent).toContain("Anthropic · Sonnet 5.5")
     expect(body.textContent).not.toContain("provider-anthropic")
+  })
+})
+
+describe("Codex agents", () => {
+  it("are marked as Codex in the list, with their catalog's model name, effort and provider", async () => {
+    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
+    fireEvent.click(indicator()!)
+    await advance(50)
+    const kind = (name: string) => rowOf(name).querySelector<HTMLElement>("[data-agent-kind]")?.dataset.agentKind ?? null
+    expect(kind("thumb-cache")).toBe("codex")
+    expect(kind("codex-migrate")).toBe("codex")
+    for (const name of ["opus-12-review", "docs-sweep", "spike-quic"]) expect(kind(name)).toBeNull()
+    // The marker names Codex for screen readers; the model comes from the provider's catalog.
+    expect(rowOf("thumb-cache").querySelector("[data-agent-kind] .sr-only")?.textContent).toBe("Codex")
+    expect(rowOf("thumb-cache").textContent).toMatch(/GPT-6\.2 Solfast.*· High · ChatGPT Pro/)
+    expect(rowOf("codex-migrate").textContent).toContain("GPT-6.2 Astra")
+  })
+
+  it("say in the list why one whose worker lost its thread is read-only", async () => {
+    await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
+    fireEvent.click(indicator()!)
+    await advance(50)
+    const lost = rowOf("codex-migrate")
+    expect(lost.querySelector("[data-agent-item-state]")?.textContent).toBe("Read-only")
+    expect(lost.querySelector("[data-agent-item-thread-lost]")?.textContent).toBe("Its Codex thread was lost on its worker")
+    expect(rowOf("thumb-cache").querySelector("[data-agent-item-thread-lost]")).toBeNull()
+  })
+
+  it("show their turn through the Codex renderer: every item, the retried error, the reply", async () => {
+    await renderSession("/p/circus/s/agent-thumb-cache")
+    expect(document.querySelector("[data-agent-mark]")?.getAttribute("data-agent-mark")).toBe("codex")
+    expect(document.querySelector("[data-agent-mark]")?.textContent).toBe("Codex agent")
+    const shownItems = () => [...document.querySelectorAll<HTMLElement>("[data-codex-item]")].map((e) => e.dataset.codexItem)
+    // Its turn ended: its commands, file changes and MCP calls fold into
+    // tool groups, like a Claude turn's tool calls; the rest show as they are.
+    expect(shownItems()).toEqual(["plan", "webSearch", "unknown"])
+    const groups = [...document.querySelectorAll<HTMLElement>("[data-tool-group]")]
+    expect(groups.length).toBeGreaterThan(0)
+    for (const group of groups) {
+      fireEvent.click(group.querySelector("button")!)
+      await advance(50)
+    }
+    const items = shownItems()
+    expect(items).toEqual([
+      "plan",
+      "commandExecution",
+      "webSearch",
+      "mcpToolCall",
+      "mcpToolCall",
+      "fileChange",
+      "commandExecution",
+      "fileChange",
+      "commandExecution",
+      // imageView, which has no card of its own.
+      "unknown",
+    ])
+    expect(document.querySelector("[data-codex-retry]")?.textContent).toContain("stream disconnected before completion")
+    expect(document.querySelector("[data-compaction]")).toBeTruthy()
+    // The final reply, as Markdown, and the turn did not fail.
+    expect(screen.getAllByText(/The thumbnail cache is now capped by bytes/).length).toBeGreaterThan(0)
+    expect(document.querySelector("[data-turn-error]")).toBeNull()
+    // Its turn ended: its cards are closed until opened, like a Claude turn's tool groups.
+    const change = document.querySelector<HTMLElement>('[data-codex-item="fileChange"]')!
+    expect(change.dataset.state).toBe("closed")
+    fireEvent.click(within(change).getByRole("button", { name: /Changed 3 files/ }))
+    await advance(50)
+    expect([...change.querySelectorAll<HTMLElement>("[data-codex-file]")].map((f) => f.dataset.codexFile)).toEqual([
+      "update",
+      "add",
+      "delete",
+    ])
+  })
+
+  it("say on the page of one whose worker lost its thread that it can't go on", async () => {
+    await renderSession("/p/circus/s/agent-codex-legacy")
+    expect(document.querySelector("[data-agent-notice]")?.getAttribute("data-agent-notice")).toBe("codex_thread_lost")
+    expect(document.querySelector("[data-agent-notice]")?.textContent).toContain("no longer has this agent's Codex thread")
+    expect(document.querySelector('[data-session-read-only="codex_thread_lost"]')?.textContent).toBe(
+      "Its worker lost this agent's Codex thread: it is read-only from here on",
+    )
+    expect(document.querySelector("[data-agent-state]")?.getAttribute("data-agent-state")).toBe("read_only")
+  })
+
+  it("read in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await renderSession("/p/circus/s/agent-codex-legacy")
+    expect(document.querySelector("[data-agent-notice]")?.textContent).toContain("它的 worker 上已没有这个 agent 的 Codex 线程")
   })
 })

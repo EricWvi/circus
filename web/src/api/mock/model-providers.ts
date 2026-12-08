@@ -8,6 +8,8 @@ import { nanoid } from "nanoid"
 import { ApiError } from "@/api/errors"
 import {
   baseUrlProblem,
+  codexKeyProblem,
+  codexWorkerProblem,
   envNameProblem,
   keyProblem,
   MAX_ENV_BYTES,
@@ -19,13 +21,14 @@ import {
   tokenProblem,
   utf8Length,
 } from "@/api/provider-rules"
-import type { AgentKind, ModelProvider, ModelProviderInput, ProviderVersion, QueueReason, Worker } from "@/api/types"
+import type { AgentKind, CodexLogin, ModelProvider, ModelProviderInput, ProviderVersion, QueueReason, Worker } from "@/api/types"
 import { sameProjectName } from "@/api/validation"
-import { agentOf, DEFAULT_AGENT, runsAgent } from "@/lib/agents"
+import { agentOf, credentialAgent, DEFAULT_AGENT, runsAgent } from "@/lib/agents"
 import { MODEL_ALIASES } from "@/lib/models"
 
+import { createMockCodexLogins, defaultCodexLoginTiming, type MockCodexLoginTiming } from "./codex-login"
 import type { MockSession } from "./sessions"
-import { machineWorker, type MockProvider, type MockState, type MockWorker } from "./state"
+import { machineWorker, MOCK_CODEX_CATALOG, type MockProvider, type MockState, type MockWorker } from "./state"
 
 /** The worker has the sessions' agent installed at its target version. */
 export const runsSessions = (w: Pick<Worker, "agents">) => runsAgent(w, DEFAULT_AGENT)
@@ -49,6 +52,8 @@ export interface MockModelProvidersHost {
   leaseProviderOf(s: MockSession): string | undefined
   /** Something scheduling depends on changed: queued sessions are looked at again. */
   reschedule(): void
+  /** How the scripted Codex logins pace themselves. */
+  codexLoginTiming?: MockCodexLoginTiming
 }
 
 /**
@@ -56,8 +61,9 @@ export interface MockModelProvidersHost {
  * the alias; distinct. An OAuth provider offers the aliases.
  */
 export function providerModels(
-  p: Pick<MockProvider, "credential" | "fableModel" | "opusModel" | "sonnetModel" | "haikuModel">,
+  p: Pick<MockProvider, "credential" | "fableModel" | "opusModel" | "sonnetModel" | "haikuModel" | "codexCatalog">,
 ): string[] {
+  if (credentialAgent(p.credential) === "codex") return (p.codexCatalog ?? []).map((m) => m.modelId)
   const ids = MODEL_ALIASES.map((alias) => (p.credential === "api" && p[`${alias}Model`]) || alias)
   return ids.filter((id, i) => ids.indexOf(id) === i)
 }
@@ -68,6 +74,12 @@ export const workerProvider = (w: Pick<Worker, "agents">, agent: AgentKind = DEF
 
 export function createMockModelProviders(host: MockModelProvidersHost) {
   const { state } = host
+  const logins = createMockCodexLogins({
+    state,
+    now: host.now,
+    timing: host.codexLoginTiming ?? defaultCodexLoginTiming,
+    changed: host.reschedule,
+  })
 
   const leased = (providerId: string) =>
     state.sessions.filter((s) => s.leased && host.leaseProviderOf(s) === providerId).length
@@ -75,15 +87,16 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
   /** The owner's workers whose agent uses the provider, by worker id. */
   const usedBy = (p: MockProvider) =>
     state.workers
-      .filter((w) => w.owner === p.owner && workerProvider(w) === p.providerId)
+      .filter((w) => w.owner === p.owner && workerProvider(w, credentialAgent(p.credential)) === p.providerId)
       .map((w) => w.workerId)
       .sort()
 
   const publicProvider = (p: MockProvider): ModelProvider => {
-    const { owner: _, key, token, env, updatedAtUnixMs, resolvedModels, ...rest } = p
+    const { owner: _, key, token, env, updatedAtUnixMs, resolvedModels, codexAccount, ...rest } = p
     const models = providerModels(p)
     return {
       ...rest,
+      agent: credentialAgent(p.credential),
       keyLast4: last4(key),
       tokenLast4: last4(token),
       // As the server returns one: an OAuth provider has no endpoint, so no scheme.
@@ -92,6 +105,7 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
       workerIds: usedBy(p),
       models,
       leasedSessions: leased(p.providerId),
+      ...(p.credential === "codex_chatgpt" ? { codexAccount: codexAccount ?? { state: "not_logged_in", email: "", plan: "" } } : {}),
       updatedAtUnixMs: String(updatedAtUnixMs),
       // Values it no longer offers are dropped, as on the server.
       resolvedModels: resolvedModels.filter((m) => models.includes(m.value)),
@@ -112,15 +126,24 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
     if (state.providers.some((p) => p.owner === owner && p !== existing && sameProjectName(p.name, name))) {
       throw new ApiError("already_exists", `A provider named "${name}" already exists.`, "name")
     }
-    if (input.credential !== "api" && input.credential !== "oauth") {
-      throw invalid("Choose an API endpoint or an OAuth token.", "credential")
+    if (!["api", "oauth", "codex_api_key", "codex_chatgpt"].includes(input.credential)) {
+      throw invalid("Choose a credential.", "credential")
+    }
+    const codex = credentialAgent(input.credential) === "codex"
+    // The kind is fixed, and so is a Codex provider's credential.
+    if (existing && (credentialAgent(existing.credential) !== credentialAgent(input.credential) || (codex && existing.credential !== input.credential))) {
+      throw invalid("The credential can't change.", "credential")
     }
     // The stored secrets can't be kept once they can't be read.
     const keep = existing && !existing.secretsUnreadable ? existing : undefined
     // Switching to the other credential needs its secret.
     const keepSecret = keep?.credential === input.credential ? keep : undefined
-    const credential =
-      input.credential === "api" ? checkedApi(input, keepSecret) : checkedOAuth(input, keepSecret)
+    let credential
+    if (input.credential === "api") credential = checkedApi(input, keepSecret)
+    else if (input.credential === "oauth") credential = checkedOAuth(input, keepSecret)
+    else if (input.credential === "codex_api_key") credential = checkedCodexKey(input, keepSecret)
+    else credential = checkedChatgpt(owner, input, existing)
+    if (codex && input.env.length > 0) throw invalid("Codex providers take no variables.", "env")
     if (input.env.length > MAX_ENV_VARS) throw invalid(`At most ${MAX_ENV_VARS} variables.`, "env")
     const env: MockProvider["env"] = []
     for (const [i, v] of input.env.entries()) {
@@ -157,6 +180,7 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
       if (problem) throw invalid(problem, `api.${field.replace("Model", "_model")}`)
     }
     return {
+      ...noEndpoint,
       credential: "api" as const,
       baseUrl: input.baseUrl,
       scheme: input.scheme,
@@ -174,15 +198,60 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
     const problem = tokenProblem(input.token, keep === undefined)
     if (problem) throw invalid(problem, "oauth.token")
     return {
+      ...noEndpoint,
       credential: "oauth" as const,
-      baseUrl: "",
-      scheme: "x_api_key" as const,
-      key: "",
-      fableModel: "",
-      opusModel: "",
-      sonnetModel: "",
-      haikuModel: "",
       token: input.token === "" && keep ? keep.token : input.token,
+    }
+  }
+
+  /** The fields no credential but an API endpoint has. */
+  const noEndpoint = {
+    baseUrl: "",
+    scheme: "x_api_key" as const,
+    key: "",
+    fableModel: "",
+    opusModel: "",
+    sonnetModel: "",
+    haikuModel: "",
+    token: "",
+    codexWorkerId: "",
+  }
+
+  /** A Codex API key's stored fields, checked; its worker reports the catalog at once. */
+  function checkedCodexKey(input: ModelProviderInput, keep: MockProvider | undefined) {
+    const problem = codexKeyProblem(input.key, keep === undefined)
+    if (problem) throw invalid(problem, "codex_api_key.key")
+    const key = input.key === "" && keep ? keep.key : input.key
+    return {
+      ...noEndpoint,
+      credential: "codex_api_key" as const,
+      key,
+      // A new key's catalog is read again; the mock's is the same.
+      codexCatalog: keep && key === keep.key ? keep.codexCatalog : MOCK_CODEX_CATALOG.slice(0, 2),
+    }
+  }
+
+  /**
+   * A ChatGPT login's stored fields, checked: one of the owner's workers
+   * that reports Codex, the same on update. A new one isn't logged in.
+   */
+  function checkedChatgpt(owner: string, input: ModelProviderInput, existing: MockProvider | undefined) {
+    const workerId = input.codexWorkerId ?? ""
+    const problem = codexWorkerProblem(workerId)
+    if (problem) throw invalid(problem, "codex_chatgpt.worker_id")
+    if (existing) {
+      if (workerId !== existing.codexWorkerId) throw invalid("The bound worker can't change.", "codex_chatgpt.worker_id")
+      return { ...noEndpoint, credential: "codex_chatgpt" as const, codexWorkerId: workerId }
+    }
+    const worker = state.workers.find((w) => w.owner === owner && w.workerId === workerId)
+    if (!worker) throw new ApiError("not_found", "Worker not found.", "codex_chatgpt.worker_id")
+    const codex = agentOf(worker, "codex")
+    if (!codex || codex.state === "unknown") throw invalid("The worker doesn't support Codex.", "codex_chatgpt.worker_id")
+    return {
+      ...noEndpoint,
+      credential: "codex_chatgpt" as const,
+      codexWorkerId: workerId,
+      codexAccount: { state: "not_logged_in" as const, email: "", plan: "" },
     }
   }
 
@@ -239,6 +308,7 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
     },
     deleteProvider({ providerId }: { providerId: string }): void {
       const provider = owned(host.currentUser(), providerId)
+      if (logins.busy(providerId)) throw new ApiError("failed_precondition", "A Codex login is in progress.")
       if (usedBy(provider).length > 0) {
         throw new ApiError("failed_precondition", "Workers use this provider; choose another one for them first.")
       }
@@ -248,18 +318,49 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
       state.providers = state.providers.filter((p) => p !== provider)
       host.reschedule()
     },
+    startCodexLogin(req: { providerId: string }): CodexLogin {
+      return logins.start(host.currentUser(), req)
+    },
+    getCodexLogin(req: { providerId: string; loginId: string }): CodexLogin {
+      return logins.get(host.currentUser(), req)
+    },
+    cancelCodexLogin(req: { providerId: string; loginId: string }): CodexLogin {
+      return logins.cancel(host.currentUser(), req)
+    },
+    watchCodexLogin(req: { providerId: string; loginId: string; signal: AbortSignal }): AsyncGenerator<CodexLogin> {
+      return logins.watch(host.currentUser(), req)
+    },
+    /** Signs the account out on the bound worker; its catalog and usage go with it. */
+    logoutCodex({ providerId }: { providerId: string }): ModelProvider {
+      const provider = owned(host.currentUser(), providerId)
+      if (provider.credential !== "codex_chatgpt") throw new ApiError("failed_precondition", "The provider has no ChatGPT login.")
+      if (logins.busy(providerId)) throw new ApiError("failed_precondition", "A login is in progress.")
+      if (leased(providerId) > 0) throw new ApiError("failed_precondition", "Sessions using this provider are running.")
+      const worker = state.workers.find((w) => w.owner === provider.owner && w.workerId === provider.codexWorkerId)
+      if (!worker?.online) throw new ApiError("unavailable", "The bound worker is offline.")
+      provider.codexAccount = { state: "not_logged_in", email: "", plan: "" }
+      provider.codexCatalog = undefined
+      provider.usage = undefined
+      provider.updatedAtUnixMs = Math.max(host.now(), provider.updatedAtUnixMs + 1)
+      host.reschedule()
+      return publicProvider(provider)
+    },
   }
 
   /** A provider of the owner's that exists, or undefined. */
   const find = (owner: string, providerId: string) =>
     providerId ? state.providers.find((p) => p.owner === owner && p.providerId === providerId) : undefined
 
-  /** Whether one of the owner's providers offers the model. */
+  /** Whether one of the owner's Claude Code providers offers the model (main sessions run Claude Code). */
   const offered = (owner: string, model: string) =>
-    state.providers.some((p) => p.owner === owner && providerModels(p).includes(model))
+    state.providers.some(
+      (p) => p.owner === owner && credentialAgent(p.credential) === DEFAULT_AGENT && providerModels(p).includes(model),
+    )
 
   return {
     service,
+    /** Stops the scripted logins' timers. */
+    dispose: () => logins.dispose(),
     /**
      * A turn of a session with the provider ended: its CLI reports the
      * provider's usage a little higher, as a reply uses some. A window

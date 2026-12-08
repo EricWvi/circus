@@ -134,7 +134,8 @@ func (o *ops) checkInputCapacity(ctx context.Context, s store.Session, in store.
 		}
 		offers := func(model string) bool {
 			return slices.ContainsFunc(providers, func(p store.Provider) bool {
-				return p.Offers(model) && len(p.WorkerIDs) > 0 && (s.PinnedWorkerID == "" || slices.Contains(p.WorkerIDs, s.PinnedWorkerID))
+				return p.Kind == store.ProviderKind(s.Agent) && (s.AgentInfo.ProviderID == "" || p.ID == s.AgentInfo.ProviderID) &&
+					p.Offers(model) && len(p.WorkerIDs) > 0 && (s.PinnedWorkerID == "" || slices.Contains(p.WorkerIDs, s.PinnedWorkerID))
 			})
 		}
 		if in.Kind == store.InputUser {
@@ -697,7 +698,11 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 			}
 			if fast := r.Fast; fast != nil {
 				switch fast.State {
-				case store.FastOn, store.FastOff, store.FastCooldown:
+				case store.FastOn, store.FastOff:
+				case store.FastCooldown:
+					if s.Agent == store.AgentCodex {
+						return invalid("fast.state COOLDOWN is for Claude Code")
+					}
 				default:
 					return invalid("fast.state must be ON, OFF, or COOLDOWN")
 				}
@@ -764,7 +769,7 @@ func (o *ops) startTurn(ctx context.Context, f store.Fence, r store.TurnReport, 
 	if r.LocalSeq != last+1 {
 		return invalid("STARTED with local_seq %d, the next is %d", r.LocalSeq, last+1)
 	}
-	closed, err := o.interruptOpenTurns(ctx, f.SessionID, r.At, noteInserted)
+	closed, err := o.interruptOpenTurns(ctx, f.SessionID, r.At, noteInserted, false)
 	if err != nil {
 		return err
 	}
@@ -829,7 +834,24 @@ func (o *ops) endTurn(ctx context.Context, f store.Fence, r store.TurnReport, no
 
 // interruptOpenTurns closes every open turn and records its boundary before
 // returning. The caller owns the transaction and updates the session snapshot.
-func (o *ops) interruptOpenTurns(ctx context.Context, sessionID string, at int64, noteInserted *bool) (int, error) {
+func (o *ops) interruptOpenTurns(ctx context.Context, sessionID string, at int64, noteInserted *bool, leaseLost bool) (int, error) {
+	if leaseLost {
+		var startedAt int64
+		err := o.q.QueryRow(ctx, `SELECT t.started_at FROM session_turns t JOIN sessions s USING (session_id)
+            WHERE t.session_id = ? AND t.ended_at IS NULL AND s.agent = 'codex'
+            AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id = t.session_id
+                AND e.seq > t.agent_first_event_seq AND e.kind = 'RESULT')`, sessionID).Scan(&startedAt)
+		if err == nil {
+			if _, err := o.storeEvents(ctx, sessionID, []store.EventInput{{
+				Kind: "RESULT", Format: "codex", At: at, Boundary: true,
+				Payload: fmt.Appendf(nil, `{"result":"","is_error":false,"errors":[],"duration_ms":%d,"usage":{}}`, max(0, at-startedAt)),
+			}}, store.ViewBudget(ctx)); err != nil {
+				return 0, err
+			}
+		} else if !isNotFound(mapErr(err)) {
+			return 0, mapErr(err)
+		}
+	}
 	rows, err := o.q.QueryContext(ctx, `UPDATE session_turns SET ended_at = ?1, outcome = 'interrupted',
 		agent_last_event_seq = (SELECT last_event_seq FROM sessions WHERE session_id = ?2)
 		WHERE session_id = ?2 AND ended_at IS NULL RETURNING turn_no`, at, sessionID)

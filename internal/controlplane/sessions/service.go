@@ -163,6 +163,11 @@ type Service struct {
 	// dbg is whether the debug records collected under s.mu are wanted:
 	// the logger's level as of New (the server's level is fixed at start),
 	// so no handler method runs under s.mu.
+	// codexAttachment records the highest attached connection sequence per worker.
+	codexAttachment map[string]uint64
+	codexLogins     map[string]*codexLogin
+	codexLogouts    map[string]*codexLogout
+
 	dbg           bool
 	conns         map[string]*Conn
 	entries       map[string]*entry
@@ -275,6 +280,10 @@ func New(cfg Config) (*Service, error) {
 	}
 	return &Service{
 		cfg: cfg, clk: cfg.Clock, log: cfg.Logger, quota: q, maxUserBytes: cfg.UserStorageQuotaBytes,
+		codexAttachment: make(map[string]uint64),
+		codexLogins:     make(map[string]*codexLogin),
+		codexLogouts:    make(map[string]*codexLogout),
+
 		dbg:           cfg.Logger.Enabled(context.Background(), slog.LevelDebug),
 		nonce:         uuid.NewString()[:8],
 		reads:         make(chan struct{}, ReadConcurrency),
@@ -597,6 +606,11 @@ func (s *Service) changeBoot(ctx context.Context, c *Conn) ([]logRec, error) {
 	s.mu.Lock()
 	if rec, ok := s.boots[c.workerID]; !ok || bootSeq > rec.seq {
 		s.boots[c.workerID] = bootRec{boot: c.bootID, seq: bootSeq}
+		for _, old := range s.conns {
+			if old.workerID == c.workerID && old.bootID != c.bootID {
+				s.disconnectCodex(old)
+			}
+		}
 		for id, e := range s.entries {
 			if e.offered != nil && s.stale(e.offered) {
 				s.setOffer(id, e, nil, "stale_boot")
@@ -630,7 +644,7 @@ func (s *Service) changeBoot(ctx context.Context, c *Conn) ([]logRec, error) {
 			if err != nil || ident.CurrentBootID != c.bootID {
 				return err
 			}
-			losses, err = tx.ReleaseWorkerLeases(ctx, c.workerID, c.bootID, s.nowMs(), store.MaxPageSize)
+			losses, err = tx.ReleaseWorkerLeases(store.WithViewBudget(ctx, s.cfg.MaxViewBytes), c.workerID, c.bootID, s.nowMs(), store.MaxPageSize)
 			return err
 		})
 		cancel()
@@ -666,7 +680,10 @@ type Conn struct {
 	closed, attached, wasOnce bool
 	// agentsDue: the worker's AgentsWanted is owed on this connection; the
 	// sender builds it from the worker's current agents.
-	agentsDue bool
+	agentsDue         bool
+	codexDiscoveryDue bool
+	sendCodex         func(context.Context, *circusv1.CodexAccountCommand) error
+	codexCommands     []*circusv1.CodexAccountCommand
 	// updatable: the connection accepts UpdateMachine (ConnInfo.Updatable);
 	// update is one owed on it, sent once and never resent.
 	updatable bool
@@ -734,6 +751,7 @@ func (c *Conn) Close() {
 		return
 	}
 	c.closed = true
+	s.disconnectCodex(c)
 	// The disconnect time is taken before the connection leaves s.conns, so
 	// whoever sees it gone sees a disconnect no later than that moment,
 	// although the store write lands after the sender has stopped.
@@ -750,7 +768,7 @@ func (c *Conn) Close() {
 	lastOfCurrent := lastOfBoot && s.boots[c.workerID].boot == c.bootID
 	marked := 0
 	for id, e := range s.entries {
-		if slices.Contains(e.workers, c) {
+		if slices.Contains(e.workers, c) || slices.Contains(e.codexFullWorkers, c) {
 			s.queueWake(id, 0)
 		}
 		if e.offered == c {
@@ -808,6 +826,11 @@ var ErrAttach = errors.New("sessions: invalid attach")
 // for this worker's user is then re-evaluated, Nudges deferred until now are
 // sent, and the connection receives Offers from then on.
 func (c *Conn) Attach(ctx context.Context, a *circusv1.Attach, send func(context.Context, *circusv1.WorkerEvent) error) error {
+	return c.AttachWithCodex(ctx, a, send, nil)
+}
+
+func (c *Conn) AttachWithCodex(ctx context.Context, a *circusv1.Attach, send func(context.Context, *circusv1.WorkerEvent) error,
+	sendCodex func(context.Context, *circusv1.CodexAccountCommand) error) error {
 	if c.bootID == "" {
 		return fmt.Errorf("%w: the connection has no boot id", ErrAttach)
 	}
@@ -849,6 +872,8 @@ func (c *Conn) Attach(ctx context.Context, a *circusv1.Attach, send func(context
 	c.wasOnce, c.attached, c.max, c.send = true, true, int(a.GetMaxSessions()), send
 	// Every Attach gets the worker's wishes first.
 	c.sendAgentsWanted()
+	s.replaceCodexAttachment(c)
+	c.sendCodex, c.codexDiscoveryDue = sendCodex, true
 	c.sending, c.senderDone = stop, make(chan struct{})
 	// Nudges for leases bound here before Attach are already in the
 	// outbox (queue defers them; the sender starts now), so nothing is
@@ -861,12 +886,18 @@ func (c *Conn) Attach(ctx context.Context, a *circusv1.Attach, send func(context
 			s.clearGone(id, e, c)
 			s.forget(id, e)
 		}
-		if e.user == c.userID && (len(e.workers) != 0 || e.queue == circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE) {
+		if e.user == c.userID && (len(e.workers) != 0 || e.queue == circusv1.QueueReason_QUEUE_REASON_WORKER_OFFLINE ||
+			e.agent == store.AgentCodex && e.queue != 0) {
 			s.queueWake(id, 0)
 		}
-		if o := e.offered; o != nil && !e.offerKeepalive && o != c && o.workerID == c.workerID && o.bootID == c.bootID && c.leases+c.offers < c.max && c.runs(e.pin) {
-			s.setOffer(id, e, c, "moved")
-			c.queue(id, func(h *hint) { h.offer = true })
+		if o := e.offered; o != nil && !e.offerKeepalive && o != c && o.workerID == c.workerID && o.bootID == c.bootID && c.runs(e.pin) {
+			if e.agent == store.AgentCodex {
+				s.setOffer(id, e, nil, "attachment_changed")
+				s.queueWake(id, 0)
+			} else if c.leases+c.offers < c.max {
+				s.setOffer(id, e, c, "moved")
+				c.queue(id, func(h *hint) { h.offer = true })
+			}
 		}
 	}
 	s.rescan[c.userID] = struct{}{}
@@ -915,13 +946,26 @@ func (c *Conn) queue(id string, set func(*hint)) {
 func (c *Conn) run(ctx context.Context) {
 	defer close(c.senderDone)
 	s := c.s
+	var retry <-chan time.Time
+	delay := agentRetryFirst
 	for {
+		select {
+		case <-retry:
+			retry = nil
+		default:
+		}
 		s.mu.Lock()
 		var events []*circusv1.WorkerEvent
 		if c.agentsDue {
 			c.agentsDue = false
 			events = append(events, s.agentsWantedEvent(c.workerID))
 		}
+		discover := c.codexDiscoveryDue && retry == nil
+		if discover {
+			c.codexDiscoveryDue = false
+		}
+		commands := c.codexCommands
+		c.codexCommands = nil
 		if c.update != nil {
 			events = append(events, &circusv1.WorkerEvent{Event: &circusv1.WorkerEvent_UpdateMachine{UpdateMachine: c.update}})
 			c.update = nil
@@ -942,9 +986,27 @@ func (c *Conn) run(ctx context.Context) {
 		if !attached {
 			return
 		}
-		if len(events) == 0 {
+		if discover {
+			ev, err := c.codexDiscovery(ctx)
+			if err != nil {
+				s.mu.Lock()
+				c.codexDiscoveryDue = true
+				s.unlock()
+				retry = s.clk.After(delay)
+				delay = retryDelay(delay)
+			} else {
+				delay = agentRetryFirst
+				if ev != nil {
+					events = append(events, ev)
+				}
+			}
+		}
+		if len(events) == 0 && len(commands) == 0 {
 			select {
 			case <-c.kick:
+				continue
+			case <-retry:
+				retry = nil
 				continue
 			case <-ctx.Done():
 				c.detach()
@@ -964,6 +1026,21 @@ func (c *Conn) run(ctx context.Context) {
 					slog.String("reasons", reasonNames(n.GetReasons())))
 			}
 		}
+		for _, command := range commands {
+			s.mu.Lock()
+			current := s.codexCurrent(c)
+			s.unlock()
+			if !current {
+				break
+			}
+			if err := c.sendCodex(ctx, command); err != nil {
+				if ctx.Err() == nil {
+					c.fail("Codex account command could not be sent")
+				}
+				c.detach()
+				return
+			}
+		}
 	}
 }
 
@@ -974,8 +1051,9 @@ func (c *Conn) detach() {
 	s.mu.Lock()
 	defer s.unlock()
 	c.attached = false
+	s.disconnectCodex(c)
 	for id, e := range s.entries {
-		if slices.Contains(e.workers, c) {
+		if slices.Contains(e.workers, c) || slices.Contains(e.codexFullWorkers, c) {
 			s.queueWake(id, 0)
 		}
 		if e.offered == c {

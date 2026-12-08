@@ -37,3 +37,18 @@ func (o *faultyOps) SetProviderResolvedModels(ctx context.Context, providerID st
 	err = o.write(ctx, func(x store.Ops) error { v, err = x.SetProviderResolvedModels(ctx, providerID, ms, at); return err })
 	return
 }
+
+func (o *faultyOps) SetCodexProviderReport(ctx context.Context, p store.Provider, r store.CodexProviderReport) (v bool, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, err = x.SetCodexProviderReport(ctx, p, r); return err })
+	return
+}
+
+func (o *faultyOps) WorkerUsesProvider(ctx context.Context, workerID, providerID string, now int64) (v bool, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.WorkerUsesProvider(ctx, workerID, providerID, now); return err })
+	return
+}
+
+func (o *faultyOps) ProviderHasLease(ctx context.Context, providerID string, now int64) (v bool, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.ProviderHasLease(ctx, providerID, now); return err })
+	return
+}

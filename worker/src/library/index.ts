@@ -1,4 +1,3 @@
-import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { agentTools } from "../agent-tools.js";
@@ -7,6 +6,7 @@ import type { AgentLink, IssueLink, LibraryLink } from "../link/index.js";
 import { LibraryClient } from "./client.js";
 import { LIBRARY_FOLDER, errorText, libraryId, libraryLink, libraryName, libraryPath } from "./contract.js";
 import { readLibrary } from "./read.js";
+import { tool, type ToolDefinition } from "./tool.js";
 import { uploadPlan, type UploadPlan } from "./upload-approval.js";
 
 const text = (text: string): CallToolResult => ({ content: [{ type: "text", text }] });
@@ -72,16 +72,15 @@ export class LibraryTools {
   readonly #permits = new Map<string, { plan: UploadPlan; expires: number }>();
   readonly #listPages = new Map<string, { scope: string; lines: string[]; next: string }>();
   #calls = new AbortController();
-  readonly server;
+  readonly definitions: readonly ToolDefinition[];
 
   constructor(readonly link: LibraryLink | undefined, readonly sessionId: string, readonly epoch: bigint,
     readonly signal: AbortSignal, retryPreparation?: (signal: AbortSignal) => Promise<string | undefined> | undefined,
-    agentLink?: AgentLink, onAgentFenced?: () => void, issues?: IssueToolsContext) {
-    const call = async (extra: unknown, run: (client: LibraryClient) => Promise<CallToolResult>, prepare = true): Promise<CallToolResult> => {
+    agentLink?: AgentLink, onAgentFenced?: () => void, issues?: IssueToolsContext, private readonly onFenced?: () => void) {
+    const call = async (cancellation: AbortSignal | undefined, run: (client: LibraryClient) => Promise<CallToolResult>, prepare = true): Promise<CallToolResult> => {
       try {
         if (this.signal.aborted) throw new Error("The session is ending.");
-        const cancellation = extra && typeof extra === "object" && "signal" in extra ? extra.signal : undefined;
-        const client = this.#client(cancellation instanceof AbortSignal ? cancellation : undefined);
+        const client = this.#client(cancellation);
         client.signal.throwIfAborted();
         const notice = prepare ? await retryPreparation?.(client.signal) : undefined;
         return await withPreparationNotice(notice, async () => {
@@ -92,20 +91,17 @@ export class LibraryTools {
         return errorResult(error);
       }
     };
-    this.server = createSdkMcpServer({
-      name: "circus",
-      tools: [
-        tool("library_list", "List this user's top-level Library items or the entries of one folder directory.", listFields,
-          (input, extra) => call(extra, (client) => this.#list(client, input), false), { annotations: { readOnlyHint: true } }),
-        tool("library_read", "Download an immutable Library item or file to the main working directory, with inline text or image content when possible.",
-          readFields, (input, extra) => call(extra, (client) => readLibrary(client, input)), { annotations: { readOnlyHint: true } }),
-        tool("library_upload", "With the user's approval, upload a local file or folder as a new Library item.", uploadFields,
-          (input, extra) => call(extra, (client) => this.#upload(client, input), false),
-          { annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } }),
-        ...(agentLink ? agentTools(agentLink, sessionId, epoch, (signal) => this.callSignal(signal), onAgentFenced) : []),
-        ...(issues ? issueTools(issues.link, sessionId, epoch, issues.cwd, (signal) => this.callSignal(signal), issues.onFenced) : []),
-      ],
-    });
+    this.definitions = [
+      tool("library_list", "List this user's top-level Library items or the entries of one folder directory.", listFields,
+        (input, signal) => call(signal, (client) => this.#list(client, input), false), { annotations: { readOnlyHint: true } }),
+      tool("library_read", "Download an immutable Library item or file to the main working directory, with inline text or image content when possible.",
+        readFields, (input, signal) => call(signal, (client) => readLibrary(client, input)), { annotations: { readOnlyHint: true } }),
+      tool("library_upload", "With the user's approval, upload a local file or folder as a new Library item.", uploadFields,
+        (input, signal) => call(signal, (client) => this.#upload(client, input), false),
+        { annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false } }),
+      ...(agentLink ? agentTools(agentLink, sessionId, epoch, (signal) => this.callSignal(signal), onAgentFenced) : []),
+      ...(issues ? issueTools(issues.link, sessionId, epoch, issues.cwd, (signal) => this.callSignal(signal), issues.onFenced) : []),
+    ];
   }
 
   callSignal(signal?: AbortSignal): AbortSignal {
@@ -116,7 +112,7 @@ export class LibraryTools {
 
   #client(signal?: AbortSignal): LibraryClient {
     if (!this.link) throw new Error("The session has no Library link.");
-    return new LibraryClient(this.link, this.sessionId, this.epoch, this.callSignal(signal));
+    return new LibraryClient(this.link, this.sessionId, this.epoch, this.callSignal(signal), this.onFenced);
   }
 
   interrupt() {

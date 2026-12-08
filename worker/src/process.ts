@@ -691,21 +691,54 @@ export class CliProcesses implements CliProcessesPort {
   }
 }
 
-function spawnCli(options: SpawnOptions, guard: string | undefined, pidPrefix: string) {
+type StdioOptions = Pick<SpawnOptions, "command" | "args" | "cwd" | "env"> & { signal?: AbortSignal };
+
+function spawnCli(options: StdioOptions, guard: string | undefined, pidPrefix?: string) {
   // The guard's PID is different from its command's. Record the latter
   // and its Linux start time before exec. After the parenthesized command
   // in /proc stat, starttime is the twentieth field.
-  const [command, args] = guard
-    ? [guard, ["internal", "exec-guard", "--parent", String(process.pid), "--", "/bin/sh", "-c",
+  const guardedCommand = pidPrefix === undefined
+    ? [options.command, ...options.args]
+    : ["/bin/sh", "-c",
       '(umask 077; pid_file="$1$PPID.pid"; start=; ' +
       'if [ -r "/proc/$$/stat" ] && IFS= read -r stat < "/proc/$$/stat"; then set -- ${stat##*) }; start=${20}; fi; ' +
       'printf "%s %s\\n" "$$" "$start" > "$pid_file") || exit 126; shift; exec "$@"',
-      "circus-cli", pidPrefix, options.command, ...options.args]]
+      "circus-cli", pidPrefix, options.command, ...options.args];
+  const [command, args] = guard
+    ? [guard, ["internal", "exec-guard", "--parent", String(process.pid), "--", ...guardedCommand]]
     : [options.command, options.args];
   return spawn(command, args, {
     cwd: options.cwd, env: options.env, stdio: ["pipe", "pipe", "pipe"], detached: true,
     signal: options.signal, killSignal: "SIGTERM",
   });
+}
+
+/** Guard a stdio process that does not need the Claude CLI's PID or resume records. */
+export function spawnGuardedStdio(options: StdioOptions, guard?: string) {
+  const child = spawnCli(options, guard);
+  const exited = Promise.withResolvers<void>();
+  let done = false;
+  let kill: NodeJS.Timeout | undefined;
+  const finish = () => {
+    done = true;
+    clearTimeout(kill);
+    exited.resolve();
+  };
+  child.once("exit", finish);
+  child.once("close", finish); // Includes spawn failure.
+  return {
+    child,
+    exited: exited.promise,
+    stop() {
+      const pid = child.pid;
+      if (done || pid === undefined || kill) return;
+      if (guard && killQuietly(pid, "SIGUSR1")) {
+        kill = setTimeout(() => killQuietly(-pid, "SIGKILL"), GUARD_EXIT_WAIT_MS);
+      } else {
+        killQuietly(-pid, "SIGKILL");
+      }
+    },
+  };
 }
 
 function writeProcessRecord(path: string, record: object): void {

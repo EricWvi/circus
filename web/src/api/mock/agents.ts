@@ -4,6 +4,7 @@
 
 import { ApiError } from "@/api/errors"
 import type { AgentKind, WorkerAgent } from "@/api/types"
+import { credentialAgent } from "@/lib/agents"
 
 import { MOCK_AGENT_BYTES, type MockState, type MockWorker } from "./state"
 
@@ -138,7 +139,7 @@ export function createMockAgents({
     set(owner: string, { workerId, agent, install }: { workerId: string; agent: AgentKind; install: boolean }) {
       const w = state.workers.find((x) => x.owner === owner && x.workerId === workerId)
       if (!w) throw new ApiError("not_found", "Worker not found.")
-      if ((agent as string) !== "claude_code") throw new ApiError("invalid_argument", "Unknown agent.", "agent")
+      if (agent !== "claude_code" && agent !== "codex") throw new ApiError("invalid_argument", "Unknown agent.", "agent")
       const reported = w.agents.find((x) => x.agent === agent)
       // A worker that connected has reported every agent it supports.
       if (install && !reported && w.lastSeenUnixMs > 0) {
@@ -163,9 +164,15 @@ export function createMockAgents({
     setProvider(owner: string, { workerId, agent, providerId }: { workerId: string; agent: AgentKind; providerId: string }) {
       const w = state.workers.find((x) => x.owner === owner && x.workerId === workerId)
       if (!w) throw new ApiError("not_found", "Worker not found.")
-      if ((agent as string) !== "claude_code") throw new ApiError("invalid_argument", "This agent has no providers.", "agent")
-      if (!state.providers.some((p) => p.owner === owner && p.providerId === providerId)) {
-        throw new ApiError("not_found", "Provider not found.", "provider_id")
+      if (agent !== "claude_code" && agent !== "codex") throw new ApiError("invalid_argument", "Unknown agent.", "agent")
+      const provider = state.providers.find((p) => p.owner === owner && p.providerId === providerId)
+      if (!provider) throw new ApiError("not_found", "Provider not found.", "provider_id")
+      if (credentialAgent(provider.credential) !== agent) {
+        throw new ApiError("invalid_argument", "The provider is for another agent.", "provider_id")
+      }
+      // A ChatGPT login lives on its bound worker only.
+      if (provider.credential === "codex_chatgpt" && provider.codexWorkerId !== w.workerId) {
+        throw new ApiError("failed_precondition", "The provider is bound to another worker.", "provider_id")
       }
       entry(w, agent).providerId = providerId
       return w

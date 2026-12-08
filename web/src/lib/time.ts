@@ -62,7 +62,21 @@ export function formatTimeAgo(
 
 /** A full date and time for hover text: "Nov 15, 2026, 12:00 PM" (2026年11月15日 12:00). */
 export function formatDateTime(unixMs: number, language: string = currentLanguage()): string {
-  return new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(unixMs)
+  return cachedFormat(`${language} medium`, () => new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" })).format(
+    unixMs,
+  )
+}
+
+const cachedFormats = new Map<string, Intl.DateTimeFormat>()
+
+/** A formatter made once per key: making one costs far more than using it, and lists format many times. */
+function cachedFormat(key: string, make: () => Intl.DateTimeFormat): Intl.DateTimeFormat {
+  let format = cachedFormats.get(key)
+  if (!format) {
+    format = make()
+    cachedFormats.set(key, format)
+  }
+  return format
 }
 
 /**
@@ -96,9 +110,12 @@ function spaceDigits(text: string): string {
  */
 export function formatClock(unixMs: number, now: number = serverNow(), language: string = currentLanguage()): string {
   const sameDay = new Date(unixMs).toDateString() === new Date(now).toDateString()
-  const options: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
-  if (!sameDay) Object.assign(options, { month: "short", day: "numeric" })
-  return spaceDigits(new Intl.DateTimeFormat(language, options).format(unixMs))
+  const format = cachedFormat(`${language} clock ${sameDay}`, () => {
+    const options: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }
+    if (!sameDay) Object.assign(options, { month: "short", day: "numeric" })
+    return new Intl.DateTimeFormat(language, options)
+  })
+  return spaceDigits(format.format(unixMs))
 }
 
 const dateTimeFormats = new Map<string, Intl.DateTimeFormat>()

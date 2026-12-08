@@ -58,7 +58,7 @@ const workspaceBlocked = `(sessions.agent_preparing = 1 OR sessions.storage_stag
 
 const sessionCols = `name, parent_session_id, agent_provider_id, agent_path, agent_branch,
 	agent_base_commit, agent_shared_directory, agent_preparing, agent_shutdown_at, fast, agent_fast_state, agent_fast_reason,
-	start_directory, session_id, user_id, claude_session_id, state, default_device_id, model, permission_mode,
+	start_directory, session_id, user_id, claude_session_id, codex_thread_id, codex_thread_lost, state, default_device_id, model, permission_mode,
 	pinned_worker_id, turn_count, last_turn_outcome, interrupt_turn_no, previous_turn_interrupted, transcript_gap_turn_no, input_tokens, output_tokens,
 	cache_read_tokens, cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, view_bytes,
 	view_truncated, last_event_seq, dropped_event_batches, created_at, updated_at, deleting, deletion_deadline,
@@ -78,7 +78,7 @@ func scanSession(s scanner) (store.Session, error) {
 	aInfo := &x.AgentInfo
 	err := s.Scan(&x.Name, nullStr{&x.ParentSessionID}, &aInfo.ProviderID, &aInfo.Path, &aInfo.Branch,
 		&aInfo.BaseCommit, &aInfo.SharedDirectory, &aInfo.Preparing, &aInfo.ShutdownAt, &x.Fast, &fastState, nullStr{&fastReason},
-		&x.StartDirectory, &x.ID, &x.UserID, &x.ClaudeSessionID, &state, &x.DefaultDeviceID, nullStr{&x.Model},
+		&x.StartDirectory, &x.ID, &x.UserID, &x.ClaudeSessionID, &x.CodexThreadID, &aInfo.CodexThreadLost, &state, &x.DefaultDeviceID, nullStr{&x.Model},
 		nullStr{&x.PermissionMode}, nullStr{&x.PinnedWorkerID}, &x.TurnCount, nullStr{&outcome}, &x.InterruptTurnNo, &x.PreviousTurnInterrupted, &x.TranscriptGapTurnNo,
 		&x.Usage.InputTokens, &x.Usage.OutputTokens, &x.Usage.CacheReadInputTokens,
 		&x.Usage.CacheCreationInputTokens, &x.Usage.CostMicroUSD, &x.Usage.DurationMs,
@@ -158,13 +158,13 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 	if s.CreatedAt == 0 {
 		return out, invalid("session needs a creation time")
 	}
-	if !store.ValidEffort(s.Effort) {
+	if !store.ValidAgentEffort(s.Agent, s.Effort) {
 		return out, invalid("unknown effort %q", s.Effort)
 	}
 	if s.Model != "" && !store.ValidModel(s.Model) {
 		return out, invalid("invalid model")
 	}
-	if s.Local && s.PinnedWorkerID == "" {
+	if s.Local && s.PinnedWorkerID == "" && s.Agent != store.AgentCodex {
 		return out, invalid("a local session needs a pinned worker")
 	}
 	if s.PinDerived && !s.Local {
@@ -172,6 +172,9 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 	}
 	if s.Agent == "" {
 		s.Agent = store.AgentClaudeCode
+	}
+	if s.Agent == store.AgentCodex && (s.ParentSessionID == "" || !s.Local || s.PermissionMode != "" || s.PinnedWorkerID != "") {
+		return out, invalid("Codex sessions start as local agents without a pin")
 	}
 	if !s.Agent.Valid() {
 		return out, invalid("unknown agent %q", s.Agent)
@@ -967,7 +970,7 @@ func (o *ops) loseLease(ctx context.Context, l store.Lease, now int64) (store.Le
 		WHERE session_id = ?`, l.WorkerID, l.BootID, l.SessionID); err != nil {
 		return loss, err
 	}
-	n, err := o.interruptOpenTurns(ctx, l.SessionID, now, &loss.AgentNoteInserted)
+	n, err := o.interruptOpenTurns(ctx, l.SessionID, now, &loss.AgentNoteInserted, true)
 	if err != nil {
 		return loss, err
 	}
@@ -1058,6 +1061,20 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 		if err != nil {
 			return err
 		}
+		if s.Agent == store.AgentCodex {
+			if s.PinnedWorkerID != "" && s.PinnedWorkerID != r.WorkerID {
+				return store.ErrProviderUnavailable
+			}
+			var local bool
+			if err := tx.q.QueryRow(ctx, `SELECT EXISTS (
+                SELECT 1 FROM workers w JOIN devices d ON d.machine_id = w.machine_id AND d.user_id = w.user_id
+                WHERE w.id = ? AND d.id = ? AND d.machine_id <> '')`, r.WorkerID, s.DefaultDeviceID).Scan(&local); err != nil {
+				return mapErr(err)
+			}
+			if !s.Local || !local {
+				return store.ErrProviderUnavailable
+			}
+		}
 		own := l.Live(r.Now) && l.WorkerID == r.WorkerID && l.BootID == r.BootID
 		if own && !r.Fresh {
 			// The holder again: same epoch, now on this connection.
@@ -1142,6 +1159,11 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 			r.WorkerID, r.BootID, r.ConnID, r.Now, r.ExpiresAt, provider, r.KeepaliveOnly, r.KeepaliveOnly, s.UserID, r.SessionID); err != nil {
 			return err
 		}
+		if s.Agent == store.AgentCodex && s.PinnedWorkerID == "" {
+			if _, err := tx.exec(ctx, `UPDATE sessions SET pinned_worker_id = ?, pin_derived = 1 WHERE session_id = ?`, r.WorkerID, s.ID); err != nil {
+				return err
+			}
+		}
 		if !r.KeepaliveOnly {
 			if _, err := tx.exec(ctx, `UPDATE sessions SET state = CASE state WHEN 'queued' THEN 'idle' ELSE state END,
                 updated_at = ? WHERE session_id = ?`, r.Now, r.SessionID); err != nil {
@@ -1185,6 +1207,14 @@ func (o *ops) gateProvider(ctx context.Context, s store.Session, r store.LeaseRe
 			return "", store.ErrProviderUnavailable
 		}
 		return id, nil
+	}
+	if p.Kind != store.ProviderKind(s.Agent) {
+		return "", store.ErrProviderUnavailable
+	}
+	if s.Agent == store.AgentCodex && (!p.OffersEffort(s.Model, s.Effort) ||
+		p.Credential == store.ProviderCredentialCodexChatGPT && (p.CodexWorkerID != r.WorkerID ||
+			p.CodexAccount.State != store.CodexLoggedIn || p.CodexAccountConnID != r.ConnID)) {
+		return "", store.ErrProviderUnavailable
 	}
 	if !p.Offers(s.Model) {
 		return "", fmt.Errorf("%w: provider %q", store.ErrModelNotOffered, id)
@@ -1323,6 +1353,14 @@ func (o *ops) ExtendLeases(ctx context.Context, keys []store.LeaseKey, now, expi
 }
 
 func (o *ops) ReleaseLease(ctx context.Context, f store.Fence) (store.LeaseLoss, error) {
+	return o.releaseLease(ctx, f, false)
+}
+
+func (o *ops) ReleaseCodexThreadLost(ctx context.Context, f store.Fence) (store.LeaseLoss, error) {
+	return o.releaseLease(ctx, f, true)
+}
+
+func (o *ops) releaseLease(ctx context.Context, f store.Fence, threadLost bool) (store.LeaseLoss, error) {
 	if err := checkFence(f); err != nil {
 		return store.LeaseLoss{}, err
 	}
@@ -1346,7 +1384,28 @@ func (o *ops) ReleaseLease(ctx context.Context, f store.Fence) (store.LeaseLoss,
 		if l, err = tx.fence(ctx, f); err != nil {
 			return err
 		}
+		if threadLost {
+			n, err := tx.exec(ctx, `UPDATE sessions SET state = 'read_only', codex_thread_lost = 1
+                WHERE session_id = ? AND agent = 'codex' AND codex_thread_id <> ''`, f.SessionID)
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return invalid("thread-lost release requires a stored Codex thread id")
+			}
+		}
 		loss, err = tx.loseLease(ctx, l, f.Now)
+		if err != nil || !threadLost {
+			return err
+		}
+		seqs, err := tx.storeEvents(ctx, f.SessionID, []store.EventInput{{
+			Kind: "SESSION_STATE", At: f.Now, Boundary: true,
+			Payload: []byte(`{"state":"read_only","reason":"codex_thread_lost"}`),
+		}}, store.ViewBudget(ctx))
+		if err == nil {
+			loss.Session.LastEventSeq = seqs[0]
+			loss.StateChanged = true
+		}
 		return err
 	})
 	return loss, err
@@ -1532,7 +1591,7 @@ func (o *ops) RecoverSession(ctx context.Context, sessionID string, accept bool,
 			return err
 		}
 		if l.WorkerID != "" {
-			loss, err := tx.loseLease(ctx, l, at)
+			loss, err := tx.loseLease(store.WithViewBudget(ctx, maxViewBytes), l, at)
 			if err != nil {
 				return err
 			}

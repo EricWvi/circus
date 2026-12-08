@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/provider.proto.
  */
 export const file_circus_v1_provider: GenFile = /*@__PURE__*/
-  fileDesc("ChhjaXJjdXMvdjEvcHJvdmlkZXIucHJvdG8SCWNpcmN1cy52MSLpBwoIUHJvdmlkZXISEwoLcHJvdmlkZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRImCgRraW5kGAMgASgOMhguY2lyY3VzLnYxLlByb3ZpZGVyLktpbmQSLgoDYXBpGAQgASgLMh8uY2lyY3VzLnYxLlByb3ZpZGVyLkFwaUVuZHBvaW50SAASLwoFb2F1dGgYDiABKAsyHi5jaXJjdXMudjEuUHJvdmlkZXIuT0F1dGhUb2tlbkgAEicKA2VudhgFIAMoCzIaLmNpcmN1cy52MS5Qcm92aWRlci5FbnZWYXISEgoKd29ya2VyX2lkcxgGIAMoCRIUCgxtYXhfc2Vzc2lvbnMYByABKA0SFwoPbGVhc2VkX3Nlc3Npb25zGAkgASgNEhoKEnNlY3JldHNfdW5yZWFkYWJsZRgKIAEoCBIaChJjcmVhdGVkX2F0X3VuaXhfbXMYCyABKAMSGgoSdXBkYXRlZF9hdF91bml4X21zGAwgASgDEg4KBm1vZGVscxgNIAMoCRInCgV1c2FnZRgPIAEoCzIYLmNpcmN1cy52MS5Qcm92aWRlclVzYWdlEjEKD3Jlc29sdmVkX21vZGVscxgQIAMoCzIYLmNpcmN1cy52MS5SZXNvbHZlZE1vZGVsEhsKE3Jlc29sdmVkX2F0X3VuaXhfbXMYESABKAMalgIKC0FwaUVuZHBvaW50EhAKCGJhc2VfdXJsGAEgASgJEjYKBnNjaGVtZRgCIAEoDjImLmNpcmN1cy52MS5Qcm92aWRlci5BcGlFbmRwb2ludC5TY2hlbWUSCwoDa2V5GAMgASgJEhEKCWtleV9sYXN0NBgEIAEoCRISCgpvcHVzX21vZGVsGAUgASgJEhQKDHNvbm5ldF9tb2RlbBgGIAEoCRITCgtoYWlrdV9tb2RlbBgHIAEoCRITCgtmYWJsZV9tb2RlbBgIIAEoCSJJCgZTY2hlbWUSFgoSU0NIRU1FX1VOU1BFQ0lGSUVEEAASFAoQU0NIRU1FX1hfQVBJX0tFWRABEhEKDVNDSEVNRV9CRUFSRVIQAhowCgpPQXV0aFRva2VuEg0KBXRva2VuGAEgASgJEhMKC3Rva2VuX2xhc3Q0GAIgASgJGkkKBkVudlZhchIMCgRuYW1lGAEgASgJEhIKBXZhbHVlGAIgASgJSACIAQESEwoLdmFsdWVfbGFzdDQYAyABKAlCCAoGX3ZhbHVlIjIKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEhQKEEtJTkRfQ0xBVURFX0NPREUQAUIMCgpjcmVkZW50aWFsSgQICBAJUgppc19kZWZhdWx0IsYCCg1Qcm92aWRlclVzYWdlEhsKE29ic2VydmVkX2F0X3VuaXhfbXMYASABKAMSMAoHd2luZG93cxgCIAMoCzIfLmNpcmN1cy52MS5Qcm92aWRlclVzYWdlLldpbmRvdxrlAQoGV2luZG93EgwKBG5hbWUYASABKAkSEwoLdXRpbGl6YXRpb24YAiABKAESGQoRcmVzZXRzX2F0X3VuaXhfbXMYAyABKAMSNgoGc3RhdHVzGAQgASgOMiYuY2lyY3VzLnYxLlByb3ZpZGVyVXNhZ2UuV2luZG93LlN0YXR1cyJlCgZTdGF0dXMSFgoSU1RBVFVTX1VOU1BFQ0lGSUVEEAASEgoOU1RBVFVTX0FMTE9XRUQQARIaChZTVEFUVVNfQUxMT1dFRF9XQVJOSU5HEAISEwoPU1RBVFVTX1JFSkVDVEVEEAMiRgoNUmVzb2x2ZWRNb2RlbBINCgV2YWx1ZRgBIAEoCRIQCghtb2RlbF9pZBgCIAEoCRIUCgxkaXNwbGF5X25hbWUYAyABKAkiPgoVQ3JlYXRlUHJvdmlkZXJSZXF1ZXN0EiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyIj8KFkNyZWF0ZVByb3ZpZGVyUmVzcG9uc2USJQoIcHJvdmlkZXIYASABKAsyEy5jaXJjdXMudjEuUHJvdmlkZXIiFgoUTGlzdFByb3ZpZGVyc1JlcXVlc3QiPwoVTGlzdFByb3ZpZGVyc1Jlc3BvbnNlEiYKCXByb3ZpZGVycxgBIAMoCzITLmNpcmN1cy52MS5Qcm92aWRlciIpChJHZXRQcm92aWRlclJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiPAoTR2V0UHJvdmlkZXJSZXNwb25zZRIlCghwcm92aWRlchgBIAEoCzITLmNpcmN1cy52MS5Qcm92aWRlciKIAQoVVXBkYXRlUHJvdmlkZXJSZXF1ZXN0EiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyEigKG2V4cGVjdGVkX3VwZGF0ZWRfYXRfdW5peF9tcxgCIAEoA0gAiAEBQh4KHF9leHBlY3RlZF91cGRhdGVkX2F0X3VuaXhfbXMiPwoWVXBkYXRlUHJvdmlkZXJSZXNwb25zZRIlCghwcm92aWRlchgBIAEoCzITLmNpcmN1cy52MS5Qcm92aWRlciIsChVEZWxldGVQcm92aWRlclJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiGAoWRGVsZXRlUHJvdmlkZXJSZXNwb25zZTK4AwoPUHJvdmlkZXJTZXJ2aWNlElUKDkNyZWF0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLkNyZWF0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5DcmVhdGVQcm92aWRlclJlc3BvbnNlElIKDUxpc3RQcm92aWRlcnMSHy5jaXJjdXMudjEuTGlzdFByb3ZpZGVyc1JlcXVlc3QaIC5jaXJjdXMudjEuTGlzdFByb3ZpZGVyc1Jlc3BvbnNlEkwKC0dldFByb3ZpZGVyEh0uY2lyY3VzLnYxLkdldFByb3ZpZGVyUmVxdWVzdBoeLmNpcmN1cy52MS5HZXRQcm92aWRlclJlc3BvbnNlElUKDlVwZGF0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLlVwZGF0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5VcGRhdGVQcm92aWRlclJlc3BvbnNlElUKDkRlbGV0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLkRlbGV0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5EZWxldGVQcm92aWRlclJlc3BvbnNlQjVaM2dpdGh1Yi5jb20vRXJpY1d2aS9jaXJjdXMvZ2VuL2dvL2NpcmN1cy92MTtjaXJjdXN2MWIGcHJvdG8z");
+  fileDesc("ChhjaXJjdXMvdjEvcHJvdmlkZXIucHJvdG8SCWNpcmN1cy52MSKfCgoIUHJvdmlkZXISEwoLcHJvdmlkZXJfaWQYASABKAkSDAoEbmFtZRgCIAEoCRImCgRraW5kGAMgASgOMhguY2lyY3VzLnYxLlByb3ZpZGVyLktpbmQSLgoDYXBpGAQgASgLMh8uY2lyY3VzLnYxLlByb3ZpZGVyLkFwaUVuZHBvaW50SAASLwoFb2F1dGgYDiABKAsyHi5jaXJjdXMudjEuUHJvdmlkZXIuT0F1dGhUb2tlbkgAEjgKDWNvZGV4X2FwaV9rZXkYEiABKAsyHy5jaXJjdXMudjEuUHJvdmlkZXIuQ29kZXhBcGlLZXlIABI5Cg1jb2RleF9jaGF0Z3B0GBMgASgLMiAuY2lyY3VzLnYxLlByb3ZpZGVyLkNvZGV4Q2hhdGdwdEgAEicKA2VudhgFIAMoCzIaLmNpcmN1cy52MS5Qcm92aWRlci5FbnZWYXISEgoKd29ya2VyX2lkcxgGIAMoCRIUCgxtYXhfc2Vzc2lvbnMYByABKA0SFwoPbGVhc2VkX3Nlc3Npb25zGAkgASgNEhoKEnNlY3JldHNfdW5yZWFkYWJsZRgKIAEoCBIaChJjcmVhdGVkX2F0X3VuaXhfbXMYCyABKAMSGgoSdXBkYXRlZF9hdF91bml4X21zGAwgASgDEg4KBm1vZGVscxgNIAMoCRInCgV1c2FnZRgPIAEoCzIYLmNpcmN1cy52MS5Qcm92aWRlclVzYWdlEjEKD3Jlc29sdmVkX21vZGVscxgQIAMoCzIYLmNpcmN1cy52MS5SZXNvbHZlZE1vZGVsEhsKE3Jlc29sdmVkX2F0X3VuaXhfbXMYESABKAMSMwoNY29kZXhfY2F0YWxvZxgUIAEoCzIcLmNpcmN1cy52MS5Db2RleE1vZGVsQ2F0YWxvZxqWAgoLQXBpRW5kcG9pbnQSEAoIYmFzZV91cmwYASABKAkSNgoGc2NoZW1lGAIgASgOMiYuY2lyY3VzLnYxLlByb3ZpZGVyLkFwaUVuZHBvaW50LlNjaGVtZRILCgNrZXkYAyABKAkSEQoJa2V5X2xhc3Q0GAQgASgJEhIKCm9wdXNfbW9kZWwYBSABKAkSFAoMc29ubmV0X21vZGVsGAYgASgJEhMKC2hhaWt1X21vZGVsGAcgASgJEhMKC2ZhYmxlX21vZGVsGAggASgJIkkKBlNjaGVtZRIWChJTQ0hFTUVfVU5TUEVDSUZJRUQQABIUChBTQ0hFTUVfWF9BUElfS0VZEAESEQoNU0NIRU1FX0JFQVJFUhACGjAKCk9BdXRoVG9rZW4SDQoFdG9rZW4YASABKAkSEwoLdG9rZW5fbGFzdDQYAiABKAkaLQoLQ29kZXhBcGlLZXkSCwoDa2V5GAEgASgJEhEKCWtleV9sYXN0NBgCIAEoCRpLCgxDb2RleENoYXRncHQSEQoJd29ya2VyX2lkGAEgASgJEigKB2FjY291bnQYAiABKAsyFy5jaXJjdXMudjEuQ29kZXhBY2NvdW50GkkKBkVudlZhchIMCgRuYW1lGAEgASgJEhIKBXZhbHVlGAIgASgJSACIAQESEwoLdmFsdWVfbGFzdDQYAyABKAlCCAoGX3ZhbHVlIkIKBEtpbmQSFAoQS0lORF9VTlNQRUNJRklFRBAAEhQKEEtJTkRfQ0xBVURFX0NPREUQARIOCgpLSU5EX0NPREVYEAJCDAoKY3JlZGVudGlhbEoECAgQCVIKaXNfZGVmYXVsdCL4AgoNUHJvdmlkZXJVc2FnZRIbChNvYnNlcnZlZF9hdF91bml4X21zGAEgASgDEjAKB3dpbmRvd3MYAiADKAsyHy5jaXJjdXMudjEuUHJvdmlkZXJVc2FnZS5XaW5kb3calwIKBldpbmRvdxIMCgRuYW1lGAEgASgJEhMKC3V0aWxpemF0aW9uGAIgASgBEhkKEXJlc2V0c19hdF91bml4X21zGAMgASgDEjYKBnN0YXR1cxgEIAEoDjImLmNpcmN1cy52MS5Qcm92aWRlclVzYWdlLldpbmRvdy5TdGF0dXMSFgoOY29kZXhfbGltaXRfaWQYBSABKAkSGAoQZHVyYXRpb25fbWludXRlcxgGIAEoDSJlCgZTdGF0dXMSFgoSU1RBVFVTX1VOU1BFQ0lGSUVEEAASEgoOU1RBVFVTX0FMTE9XRUQQARIaChZTVEFUVVNfQUxMT1dFRF9XQVJOSU5HEAISEwoPU1RBVFVTX1JFSkVDVEVEEAMiRgoNUmVzb2x2ZWRNb2RlbBINCgV2YWx1ZRgBIAEoCRIQCghtb2RlbF9pZBgCIAEoCRIUCgxkaXNwbGF5X25hbWUYAyABKAki1wEKEUNvZGV4TW9kZWxDYXRhbG9nEjIKBm1vZGVscxgBIAMoCzIiLmNpcmN1cy52MS5Db2RleE1vZGVsQ2F0YWxvZy5Nb2RlbBqNAQoFTW9kZWwSEAoIbW9kZWxfaWQYASABKAkSFAoMZGlzcGxheV9uYW1lGAIgASgJEhIKCmlzX2RlZmF1bHQYAyABKAgSGQoRc3VwcG9ydGVkX2VmZm9ydHMYBCADKAkSFgoOZGVmYXVsdF9lZmZvcnQYBSABKAkSFQoNc2VydmljZV90aWVycxgGIAMoCSLUAQoMQ29kZXhBY2NvdW50EiwKBXN0YXRlGAEgASgOMh0uY2lyY3VzLnYxLkNvZGV4QWNjb3VudC5TdGF0ZRINCgVlbWFpbBgCIAEoCRIMCgRwbGFuGAMgASgJInkKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASFwoTU1RBVEVfTk9UX0xPR0dFRF9JThABEhQKEFNUQVRFX0xPR0dJTkdfSU4QAhITCg9TVEFURV9MT0dHRURfSU4QAxIVChFTVEFURV9ORUVEU19MT0dJThAEItMCCgpDb2RleExvZ2luEhAKCGxvZ2luX2lkGAEgASgJEioKBXN0YXRlGAIgASgOMhsuY2lyY3VzLnYxLkNvZGV4TG9naW4uU3RhdGUSGAoQdmVyaWZpY2F0aW9uX3VybBgDIAEoCRIRCgl1c2VyX2NvZGUYBCABKAkSGgoSZXhwaXJlc19hdF91bml4X21zGAUgASgDEg0KBWVycm9yGAYgASgJIq4BCgVTdGF0ZRIVChFTVEFURV9VTlNQRUNJRklFRBAAEhIKDlNUQVRFX1NUQVJUSU5HEAESFwoTU1RBVEVfQVdBSVRJTkdfVVNFUhACEhMKD1NUQVRFX0NBTkNFTElORxADEhMKD1NUQVRFX1NVQ0NFRURFRBAEEhAKDFNUQVRFX0ZBSUxFRBAFEhIKDlNUQVRFX0NBTkNFTEVEEAYSEQoNU1RBVEVfRVhQSVJFRBAHIi0KFlN0YXJ0Q29kZXhMb2dpblJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiPwoXU3RhcnRDb2RleExvZ2luUmVzcG9uc2USJAoFbG9naW4YASABKAsyFS5jaXJjdXMudjEuQ29kZXhMb2dpbiI9ChRHZXRDb2RleExvZ2luUmVxdWVzdBITCgtwcm92aWRlcl9pZBgBIAEoCRIQCghsb2dpbl9pZBgCIAEoCSI9ChVHZXRDb2RleExvZ2luUmVzcG9uc2USJAoFbG9naW4YASABKAsyFS5jaXJjdXMudjEuQ29kZXhMb2dpbiI/ChZXYXRjaENvZGV4TG9naW5SZXF1ZXN0EhMKC3Byb3ZpZGVyX2lkGAEgASgJEhAKCGxvZ2luX2lkGAIgASgJIj8KF1dhdGNoQ29kZXhMb2dpblJlc3BvbnNlEiQKBWxvZ2luGAEgASgLMhUuY2lyY3VzLnYxLkNvZGV4TG9naW4iQAoXQ2FuY2VsQ29kZXhMb2dpblJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkSEAoIbG9naW5faWQYAiABKAkiQAoYQ2FuY2VsQ29kZXhMb2dpblJlc3BvbnNlEiQKBWxvZ2luGAEgASgLMhUuY2lyY3VzLnYxLkNvZGV4TG9naW4iKQoSTG9nb3V0Q29kZXhSZXF1ZXN0EhMKC3Byb3ZpZGVyX2lkGAEgASgJIjwKE0xvZ291dENvZGV4UmVzcG9uc2USJQoIcHJvdmlkZXIYASABKAsyEy5jaXJjdXMudjEuUHJvdmlkZXIiPgoVQ3JlYXRlUHJvdmlkZXJSZXF1ZXN0EiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyIj8KFkNyZWF0ZVByb3ZpZGVyUmVzcG9uc2USJQoIcHJvdmlkZXIYASABKAsyEy5jaXJjdXMudjEuUHJvdmlkZXIiFgoUTGlzdFByb3ZpZGVyc1JlcXVlc3QiPwoVTGlzdFByb3ZpZGVyc1Jlc3BvbnNlEiYKCXByb3ZpZGVycxgBIAMoCzITLmNpcmN1cy52MS5Qcm92aWRlciIpChJHZXRQcm92aWRlclJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiPAoTR2V0UHJvdmlkZXJSZXNwb25zZRIlCghwcm92aWRlchgBIAEoCzITLmNpcmN1cy52MS5Qcm92aWRlciKIAQoVVXBkYXRlUHJvdmlkZXJSZXF1ZXN0EiUKCHByb3ZpZGVyGAEgASgLMhMuY2lyY3VzLnYxLlByb3ZpZGVyEigKG2V4cGVjdGVkX3VwZGF0ZWRfYXRfdW5peF9tcxgCIAEoA0gAiAEBQh4KHF9leHBlY3RlZF91cGRhdGVkX2F0X3VuaXhfbXMiPwoWVXBkYXRlUHJvdmlkZXJSZXNwb25zZRIlCghwcm92aWRlchgBIAEoCzITLmNpcmN1cy52MS5Qcm92aWRlciIsChVEZWxldGVQcm92aWRlclJlcXVlc3QSEwoLcHJvdmlkZXJfaWQYASABKAkiGAoWRGVsZXRlUHJvdmlkZXJSZXNwb25zZTLtBgoPUHJvdmlkZXJTZXJ2aWNlElUKDkNyZWF0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLkNyZWF0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5DcmVhdGVQcm92aWRlclJlc3BvbnNlElIKDUxpc3RQcm92aWRlcnMSHy5jaXJjdXMudjEuTGlzdFByb3ZpZGVyc1JlcXVlc3QaIC5jaXJjdXMudjEuTGlzdFByb3ZpZGVyc1Jlc3BvbnNlEkwKC0dldFByb3ZpZGVyEh0uY2lyY3VzLnYxLkdldFByb3ZpZGVyUmVxdWVzdBoeLmNpcmN1cy52MS5HZXRQcm92aWRlclJlc3BvbnNlElUKDlVwZGF0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLlVwZGF0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5VcGRhdGVQcm92aWRlclJlc3BvbnNlElUKDkRlbGV0ZVByb3ZpZGVyEiAuY2lyY3VzLnYxLkRlbGV0ZVByb3ZpZGVyUmVxdWVzdBohLmNpcmN1cy52MS5EZWxldGVQcm92aWRlclJlc3BvbnNlElgKD1N0YXJ0Q29kZXhMb2dpbhIhLmNpcmN1cy52MS5TdGFydENvZGV4TG9naW5SZXF1ZXN0GiIuY2lyY3VzLnYxLlN0YXJ0Q29kZXhMb2dpblJlc3BvbnNlElIKDUdldENvZGV4TG9naW4SHy5jaXJjdXMudjEuR2V0Q29kZXhMb2dpblJlcXVlc3QaIC5jaXJjdXMudjEuR2V0Q29kZXhMb2dpblJlc3BvbnNlEloKD1dhdGNoQ29kZXhMb2dpbhIhLmNpcmN1cy52MS5XYXRjaENvZGV4TG9naW5SZXF1ZXN0GiIuY2lyY3VzLnYxLldhdGNoQ29kZXhMb2dpblJlc3BvbnNlMAESWwoQQ2FuY2VsQ29kZXhMb2dpbhIiLmNpcmN1cy52MS5DYW5jZWxDb2RleExvZ2luUmVxdWVzdBojLmNpcmN1cy52MS5DYW5jZWxDb2RleExvZ2luUmVzcG9uc2USTAoLTG9nb3V0Q29kZXgSHS5jaXJjdXMudjEuTG9nb3V0Q29kZXhSZXF1ZXN0Gh4uY2lyY3VzLnYxLkxvZ291dENvZGV4UmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
 
 /**
  * @generated from message circus.v1.Provider
@@ -35,8 +35,9 @@ export type Provider = Message<"circus.v1.Provider"> & {
   kind: Provider_Kind;
 
   /**
-   * Required: one of them. An update may switch between them; switching to
-   * the other needs its secret (api.key or oauth.token).
+   * Required: api or oauth for CLAUDE_CODE, codex_api_key or codex_chatgpt
+   * for CODEX. Kind is fixed. Claude credentials may switch on update with
+   * the new secret; a Codex provider's credential variant is fixed.
    *
    * @generated from oneof circus.v1.Provider.credential
    */
@@ -52,9 +53,24 @@ export type Provider = Message<"circus.v1.Provider"> & {
      */
     value: Provider_OAuthToken;
     case: "oauth";
+  } | {
+    /**
+     * @generated from field: circus.v1.Provider.CodexApiKey codex_api_key = 18;
+     */
+    value: Provider_CodexApiKey;
+    case: "codexApiKey";
+  } | {
+    /**
+     * @generated from field: circus.v1.Provider.CodexChatgpt codex_chatgpt = 19;
+     */
+    value: Provider_CodexChatgpt;
+    case: "codexChatgpt";
   } | { case: undefined; value?: undefined };
 
   /**
+   * Claude Code custom environment variables. Nonempty for Codex is
+   * INVALID_ARGUMENT ("env"); the worker owns its app-server environment.
+   *
    * @generated from field: repeated circus.v1.Provider.EnvVar env = 5;
    */
   env: Provider_EnvVar[];
@@ -99,8 +115,9 @@ export type Provider = Message<"circus.v1.Provider"> & {
 
   /**
    * The version of every field except worker_ids, leased_sessions,
-   * secrets_unreadable, models, usage and resolved_models; moves forward on
-   * each change that changes something.
+   * secrets_unreadable, models, usage, resolved_models, resolved_at_unix_ms,
+   * codex_catalog and codex_chatgpt.account; moves forward on configuration
+   * changes.
    *
    * @generated from field: int64 updated_at_unix_ms = 12;
    */
@@ -108,11 +125,13 @@ export type Provider = Message<"circus.v1.Provider"> & {
 
   /**
    * Output only: the models this provider offers, the values a session's
-   * SessionConfig.model may take to run with it. For each of the fable,
-   * opus, sonnet and haiku aliases in that order: with api, the configured
-   * model id (api.fable_model ...), else the alias itself ("fable", "opus",
+   * SessionConfig.model may take to run with it. For Claude Code, for each
+   * of the fable, opus, sonnet and haiku aliases in that order: with api,
+   * the configured model id (api.fable_model ...), else the alias itself ("fable", "opus",
    * "sonnet", "haiku"), which Claude Code resolves to its default model;
    * with oauth, always the four aliases. Distinct, first occurrence kept.
+   * For Codex, the ids from codex_catalog in catalog order; empty until a
+   * report arrives. The control plane ignores client-supplied models.
    *
    * @generated from field: repeated string models = 13;
    */
@@ -120,7 +139,7 @@ export type Provider = Message<"circus.v1.Provider"> & {
 
   /**
    * Output only: the account's usage windows as a CLI running with this
-   * provider last reported them (worker_link ProviderReport). Unset
+   * provider last reported them (ProviderReport or CodexProviderReport). Unset
    * until one did. Shown as stored, however old: a window whose
    * resets_at_unix_ms has passed is unknown.
    *
@@ -133,7 +152,7 @@ export type Provider = Message<"circus.v1.Provider"> & {
    * last reported them, in the order of models; empty until a CLI started
    * with this provider. Entries for values that are not in models any more
    * are dropped. Different workers' CLIs may resolve differently; the last
-   * report wins.
+   * report wins. Claude Code only.
    *
    * @generated from field: repeated circus.v1.ResolvedModel resolved_models = 16;
    */
@@ -146,6 +165,15 @@ export type Provider = Message<"circus.v1.Provider"> & {
    * @generated from field: int64 resolved_at_unix_ms = 17;
    */
   resolvedAtUnixMs: bigint;
+
+  /**
+   * Output only: the last complete Codex model/list catalog. Unset until a
+   * report arrives and cleared when the API key changes or the ChatGPT
+   * account signs out or needs login. Unset for Claude Code.
+   *
+   * @generated from field: circus.v1.CodexModelCatalog codex_catalog = 20;
+   */
+  codexCatalog?: CodexModelCatalog | undefined;
 };
 
 /**
@@ -290,6 +318,68 @@ export const Provider_OAuthTokenSchema: GenMessage<Provider_OAuthToken> = /*@__P
   messageDesc(file_circus_v1_provider, 0, 1);
 
 /**
+ * An OpenAI Platform API key, sealed by the control plane and delivered
+ * in LaunchEnv.codex_api_key.
+ *
+ * @generated from message circus.v1.Provider.CodexApiKey
+ */
+export type Provider_CodexApiKey = Message<"circus.v1.Provider.CodexApiKey"> & {
+  /**
+   * Write-only: 1 to 4096 bytes on create; empty in responses, and empty
+   * on update keeps the stored key.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * Output only: the key's last four characters.
+   *
+   * @generated from field: string key_last4 = 2;
+   */
+  keyLast4: string;
+};
+
+/**
+ * Describes the message circus.v1.Provider.CodexApiKey.
+ * Use `create(Provider_CodexApiKeySchema)` to create a new message.
+ */
+export const Provider_CodexApiKeySchema: GenMessage<Provider_CodexApiKey> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 0, 2);
+
+/**
+ * Codex-managed ChatGPT login. Credentials and refresh stay in the
+ * bound worker's per-provider CODEX_HOME.
+ *
+ * @generated from message circus.v1.Provider.CodexChatgpt
+ */
+export type Provider_CodexChatgpt = Message<"circus.v1.Provider.CodexChatgpt"> & {
+  /**
+   * Required on create: the caller's worker, at most 128 bytes, that
+   * reports Codex support. A missing or foreign worker is NOT_FOUND;
+   * an unsupported worker or a change on update is INVALID_ARGUMENT.
+   *
+   * @generated from field: string worker_id = 1;
+   */
+  workerId: string;
+
+  /**
+   * Output only: the bound worker's account state, with LOGGING_IN set
+   * by the control plane while a device-code attempt is in flight.
+   *
+   * @generated from field: circus.v1.CodexAccount account = 2;
+   */
+  account?: CodexAccount | undefined;
+};
+
+/**
+ * Describes the message circus.v1.Provider.CodexChatgpt.
+ * Use `create(Provider_CodexChatgptSchema)` to create a new message.
+ */
+export const Provider_CodexChatgptSchema: GenMessage<Provider_CodexChatgpt> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 0, 3);
+
+/**
  * A custom environment variable for the CLI. The name matches
  * [A-Z_][A-Z0-9_]* (at most 128 bytes) and is none of CLAUDE_CONFIG_DIR,
  * HOME, PATH, CIRCUS_*, CLAUDE_CODE_OAUTH_TOKEN,
@@ -331,7 +421,7 @@ export type Provider_EnvVar = Message<"circus.v1.Provider.EnvVar"> & {
  * Use `create(Provider_EnvVarSchema)` to create a new message.
  */
 export const Provider_EnvVarSchema: GenMessage<Provider_EnvVar> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 0, 2);
+  messageDesc(file_circus_v1_provider, 0, 4);
 
 /**
  * @generated from enum circus.v1.Provider.Kind
@@ -348,6 +438,13 @@ export enum Provider_Kind {
    * @generated from enum value: KIND_CLAUDE_CODE = 1;
    */
   CLAUDE_CODE = 1,
+
+  /**
+   * OpenAI Codex, through codex app-server.
+   *
+   * @generated from enum value: KIND_CODEX = 2;
+   */
+  CODEX = 2,
 }
 
 /**
@@ -357,8 +454,8 @@ export const Provider_KindSchema: GenEnum<Provider_Kind> = /*@__PURE__*/
   enumDesc(file_circus_v1_provider, 0, 0);
 
 /**
- * ProviderUsage is a subscription's rate-limit windows, from the CLI's
- * rate_limit_event (its unified windows).
+ * ProviderUsage is a subscription's rate-limit windows, from Claude's
+ * rate_limit_event or Codex's account/rateLimits/read and updates.
  *
  * @generated from message circus.v1.ProviderUsage
  */
@@ -366,14 +463,15 @@ export type ProviderUsage = Message<"circus.v1.ProviderUsage"> & {
   /**
    * When the control plane received the report (its own clock, never the
    * worker's). A report received before the stored one is ignored. Ignored
-   * in a ProviderReport.
+   * in a worker report.
    *
    * @generated from field: int64 observed_at_unix_ms = 1;
    */
   observedAtUnixMs: bigint;
 
   /**
-   * At most 16, distinct names, in the order the CLI gave them.
+   * At most 16 windows in app-server or CLI order; distinct by name for
+   * Claude Code and by (codex_limit_id, name) for Codex.
    *
    * @generated from field: repeated circus.v1.ProviderUsage.Window windows = 2;
    */
@@ -392,9 +490,10 @@ export const ProviderUsageSchema: GenMessage<ProviderUsage> = /*@__PURE__*/
  */
 export type ProviderUsage_Window = Message<"circus.v1.ProviderUsage.Window"> & {
   /**
-   * The CLI's window name, 1 to 64 bytes of [a-z0-9_]: "five_hour",
-   * "seven_day", "seven_day_opus", "seven_day_sonnet" and the like. Names
-   * the Web does not know are not shown.
+   * Window name, 1 to 64 bytes of [a-z0-9_]. Claude Code uses the CLI's
+   * name, such as "five_hour" or "seven_day_opus". Codex uses "five_hour"
+   * and "seven_day" for durations of 300 and 10080 minutes, respectively,
+   * and "primary" or "secondary" for other windows or duplicate durations.
    *
    * @generated from field: string name = 1;
    */
@@ -402,23 +501,41 @@ export type ProviderUsage_Window = Message<"circus.v1.ProviderUsage.Window"> & {
 
   /**
    * The fraction used, 0 to 1 (the CLI's utilization; values above 1 are
-   * stored as 1).
+   * stored as 1). For Codex, usedPercent divided by 100.
    *
    * @generated from field: double utilization = 2;
    */
   utilization: number;
 
   /**
-   * Zero when the CLI gave none.
+   * Zero when no reset was reported. Convert Codex resetsAt from Unix
+   * seconds to Unix milliseconds.
    *
    * @generated from field: int64 resets_at_unix_ms = 3;
    */
   resetsAtUnixMs: bigint;
 
   /**
+   * UNSPECIFIED for Codex; the window reports utilization and reset time.
+   *
    * @generated from field: circus.v1.ProviderUsage.Window.Status status = 4;
    */
   status: ProviderUsage_Window_Status;
+
+  /**
+   * Codex only: the rate-limit bucket id, at most 128 bytes. Use "codex"
+   * for an unnamed top-level bucket. Empty for Claude Code.
+   *
+   * @generated from field: string codex_limit_id = 5;
+   */
+  codexLimitId: string;
+
+  /**
+   * Codex windowDurationMins, zero if absent or for Claude Code.
+   *
+   * @generated from field: uint32 duration_minutes = 6;
+   */
+  durationMinutes: number;
 };
 
 /**
@@ -497,12 +614,467 @@ export const ResolvedModelSchema: GenMessage<ResolvedModel> = /*@__PURE__*/
   messageDesc(file_circus_v1_provider, 2);
 
 /**
+ * One complete picker-visible model/list snapshot, following all cursors.
+ *
+ * @generated from message circus.v1.CodexModelCatalog
+ */
+export type CodexModelCatalog = Message<"circus.v1.CodexModelCatalog"> & {
+  /**
+   * At most 32 models, distinct by model_id, in app-server order, with at
+   * most one is_default. An empty snapshot clears the offered models.
+   *
+   * @generated from field: repeated circus.v1.CodexModelCatalog.Model models = 1;
+   */
+  models: CodexModelCatalog_Model[];
+};
+
+/**
+ * Describes the message circus.v1.CodexModelCatalog.
+ * Use `create(CodexModelCatalogSchema)` to create a new message.
+ */
+export const CodexModelCatalogSchema: GenMessage<CodexModelCatalog> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 3);
+
+/**
+ * @generated from message circus.v1.CodexModelCatalog.Model
+ */
+export type CodexModelCatalog_Model = Message<"circus.v1.CodexModelCatalog.Model"> & {
+  /**
+   * The model/list entry's model value, sent in turn/start.model. Follows
+   * SessionConfig.model's 256-byte limit and character rules.
+   *
+   * @generated from field: string model_id = 1;
+   */
+  modelId: string;
+
+  /**
+   * model/list displayName; at most 128 bytes. Empty uses model_id.
+   *
+   * @generated from field: string display_name = 2;
+   */
+  displayName: string;
+
+  /**
+   * @generated from field: bool is_default = 3;
+   */
+  isDefault: boolean;
+
+  /**
+   * Distinct supportedReasoningEfforts values, in app-server order:
+   * none, minimal, low, medium, high, xhigh, max, ultra.
+   *
+   * @generated from field: repeated string supported_efforts = 4;
+   */
+  supportedEfforts: string[];
+
+  /**
+   * defaultReasoningEffort, one of the same values; empty if unavailable.
+   *
+   * @generated from field: string default_effort = 5;
+   */
+  defaultEffort: string;
+
+  /**
+   * serviceTiers ids (for example "priority"), at most eight distinct
+   * values of 1 to 32 bytes each, without whitespace or control characters.
+   *
+   * @generated from field: repeated string service_tiers = 6;
+   */
+  serviceTiers: string[];
+};
+
+/**
+ * Describes the message circus.v1.CodexModelCatalog.Model.
+ * Use `create(CodexModelCatalog_ModelSchema)` to create a new message.
+ */
+export const CodexModelCatalog_ModelSchema: GenMessage<CodexModelCatalog_Model> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 3, 0);
+
+/**
+ * @generated from message circus.v1.CodexAccount
+ */
+export type CodexAccount = Message<"circus.v1.CodexAccount"> & {
+  /**
+   * @generated from field: circus.v1.CodexAccount.State state = 1;
+   */
+  state: CodexAccount_State;
+
+  /**
+   * From the worker's app-server, only with LOGGED_IN and when available.
+   * At most 320 bytes for email and 64 for plan (the Codex planType value).
+   *
+   * @generated from field: string email = 2;
+   */
+  email: string;
+
+  /**
+   * @generated from field: string plan = 3;
+   */
+  plan: string;
+};
+
+/**
+ * Describes the message circus.v1.CodexAccount.
+ * Use `create(CodexAccountSchema)` to create a new message.
+ */
+export const CodexAccountSchema: GenMessage<CodexAccount> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 4);
+
+/**
+ * @generated from enum circus.v1.CodexAccount.State
+ */
+export enum CodexAccount_State {
+  /**
+   * @generated from enum value: STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: STATE_NOT_LOGGED_IN = 1;
+   */
+  NOT_LOGGED_IN = 1,
+
+  /**
+   * @generated from enum value: STATE_LOGGING_IN = 2;
+   */
+  LOGGING_IN = 2,
+
+  /**
+   * @generated from enum value: STATE_LOGGED_IN = 3;
+   */
+  LOGGED_IN = 3,
+
+  /**
+   * The worker found credentials that require a new login, for example
+   * after a permanent refresh failure.
+   *
+   * @generated from enum value: STATE_NEEDS_LOGIN = 4;
+   */
+  NEEDS_LOGIN = 4,
+}
+
+/**
+ * Describes the enum circus.v1.CodexAccount.State.
+ */
+export const CodexAccount_StateSchema: GenEnum<CodexAccount_State> = /*@__PURE__*/
+  enumDesc(file_circus_v1_provider, 4, 0);
+
+/**
+ * CodexLogin is the control plane's snapshot of a device-code attempt. It
+ * keeps only the latest attempt per provider, in memory. Only one may be in
+ * flight, including during cancellation. Start requires an attached bound
+ * worker with Codex installed, no active login or logout, and an account
+ * that is not logged in (FAILED_PRECONDITION otherwise). The worker has two
+ * minutes to supply a challenge; the attempt lasts at most 15 minutes from
+ * start. A missing challenge or cancellation acknowledgment after two
+ * minutes, the attempt deadline or the code's expiry ends it as EXPIRED
+ * and asks the worker to cancel. Disconnect ends it as FAILED. A replaced
+ * connection cannot complete it later.
+ * The worker stops or cancels its local attempt on link loss or expiry and
+ * rereads the account on reconnect, in case the login had already completed.
+ * For these RPCs, an unknown provider or login is NOT_FOUND, a provider
+ * without codex_chatgpt is FAILED_PRECONDITION, and ids are 1 to 128 bytes.
+ *
+ * @generated from message circus.v1.CodexLogin
+ */
+export type CodexLogin = Message<"circus.v1.CodexLogin"> & {
+  /**
+   * Control-plane-generated attempt id, independent of Codex's loginId.
+   *
+   * @generated from field: string login_id = 1;
+   */
+  loginId: string;
+
+  /**
+   * @generated from field: circus.v1.CodexLogin.State state = 2;
+   */
+  state: CodexLogin_State;
+
+  /**
+   * Set only in AWAITING_USER: app-server verificationUrl and userCode.
+   * HTTPS URL without user info, at most 2048 bytes; code at most 256 bytes.
+   * Visible only through the owner's login RPCs. Never persisted or logged.
+   *
+   * @generated from field: string verification_url = 3;
+   */
+  verificationUrl: string;
+
+  /**
+   * @generated from field: string user_code = 4;
+   */
+  userCode: string;
+
+  /**
+   * Control-plane expiry, set in AWAITING_USER: the earlier of its attempt
+   * deadline and the expiry reported by the worker, measured from receipt.
+   *
+   * @generated from field: int64 expires_at_unix_ms = 5;
+   */
+  expiresAtUnixMs: bigint;
+
+  /**
+   * FAILED or EXPIRED: diagnostic, at most 1024 bytes, without secrets.
+   *
+   * @generated from field: string error = 6;
+   */
+  error: string;
+};
+
+/**
+ * Describes the message circus.v1.CodexLogin.
+ * Use `create(CodexLoginSchema)` to create a new message.
+ */
+export const CodexLoginSchema: GenMessage<CodexLogin> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 5);
+
+/**
+ * @generated from enum circus.v1.CodexLogin.State
+ */
+export enum CodexLogin_State {
+  /**
+   * @generated from enum value: STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: STATE_STARTING = 1;
+   */
+  STARTING = 1,
+
+  /**
+   * @generated from enum value: STATE_AWAITING_USER = 2;
+   */
+  AWAITING_USER = 2,
+
+  /**
+   * A cancel was sent. Completion wins if the worker confirms the account
+   * was already signed in. Otherwise the worker confirms CANCELED.
+   *
+   * @generated from enum value: STATE_CANCELING = 3;
+   */
+  CANCELING = 3,
+
+  /**
+   * @generated from enum value: STATE_SUCCEEDED = 4;
+   */
+  SUCCEEDED = 4,
+
+  /**
+   * @generated from enum value: STATE_FAILED = 5;
+   */
+  FAILED = 5,
+
+  /**
+   * @generated from enum value: STATE_CANCELED = 6;
+   */
+  CANCELED = 6,
+
+  /**
+   * @generated from enum value: STATE_EXPIRED = 7;
+   */
+  EXPIRED = 7,
+}
+
+/**
+ * Describes the enum circus.v1.CodexLogin.State.
+ */
+export const CodexLogin_StateSchema: GenEnum<CodexLogin_State> = /*@__PURE__*/
+  enumDesc(file_circus_v1_provider, 5, 0);
+
+/**
+ * @generated from message circus.v1.StartCodexLoginRequest
+ */
+export type StartCodexLoginRequest = Message<"circus.v1.StartCodexLoginRequest"> & {
+  /**
+   * @generated from field: string provider_id = 1;
+   */
+  providerId: string;
+};
+
+/**
+ * Describes the message circus.v1.StartCodexLoginRequest.
+ * Use `create(StartCodexLoginRequestSchema)` to create a new message.
+ */
+export const StartCodexLoginRequestSchema: GenMessage<StartCodexLoginRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 6);
+
+/**
+ * @generated from message circus.v1.StartCodexLoginResponse
+ */
+export type StartCodexLoginResponse = Message<"circus.v1.StartCodexLoginResponse"> & {
+  /**
+   * @generated from field: circus.v1.CodexLogin login = 1;
+   */
+  login?: CodexLogin | undefined;
+};
+
+/**
+ * Describes the message circus.v1.StartCodexLoginResponse.
+ * Use `create(StartCodexLoginResponseSchema)` to create a new message.
+ */
+export const StartCodexLoginResponseSchema: GenMessage<StartCodexLoginResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 7);
+
+/**
+ * @generated from message circus.v1.GetCodexLoginRequest
+ */
+export type GetCodexLoginRequest = Message<"circus.v1.GetCodexLoginRequest"> & {
+  /**
+   * @generated from field: string provider_id = 1;
+   */
+  providerId: string;
+
+  /**
+   * @generated from field: string login_id = 2;
+   */
+  loginId: string;
+};
+
+/**
+ * Describes the message circus.v1.GetCodexLoginRequest.
+ * Use `create(GetCodexLoginRequestSchema)` to create a new message.
+ */
+export const GetCodexLoginRequestSchema: GenMessage<GetCodexLoginRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 8);
+
+/**
+ * @generated from message circus.v1.GetCodexLoginResponse
+ */
+export type GetCodexLoginResponse = Message<"circus.v1.GetCodexLoginResponse"> & {
+  /**
+   * @generated from field: circus.v1.CodexLogin login = 1;
+   */
+  login?: CodexLogin | undefined;
+};
+
+/**
+ * Describes the message circus.v1.GetCodexLoginResponse.
+ * Use `create(GetCodexLoginResponseSchema)` to create a new message.
+ */
+export const GetCodexLoginResponseSchema: GenMessage<GetCodexLoginResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 9);
+
+/**
+ * @generated from message circus.v1.WatchCodexLoginRequest
+ */
+export type WatchCodexLoginRequest = Message<"circus.v1.WatchCodexLoginRequest"> & {
+  /**
+   * @generated from field: string provider_id = 1;
+   */
+  providerId: string;
+
+  /**
+   * @generated from field: string login_id = 2;
+   */
+  loginId: string;
+};
+
+/**
+ * Describes the message circus.v1.WatchCodexLoginRequest.
+ * Use `create(WatchCodexLoginRequestSchema)` to create a new message.
+ */
+export const WatchCodexLoginRequestSchema: GenMessage<WatchCodexLoginRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 10);
+
+/**
+ * @generated from message circus.v1.WatchCodexLoginResponse
+ */
+export type WatchCodexLoginResponse = Message<"circus.v1.WatchCodexLoginResponse"> & {
+  /**
+   * @generated from field: circus.v1.CodexLogin login = 1;
+   */
+  login?: CodexLogin | undefined;
+};
+
+/**
+ * Describes the message circus.v1.WatchCodexLoginResponse.
+ * Use `create(WatchCodexLoginResponseSchema)` to create a new message.
+ */
+export const WatchCodexLoginResponseSchema: GenMessage<WatchCodexLoginResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 11);
+
+/**
+ * @generated from message circus.v1.CancelCodexLoginRequest
+ */
+export type CancelCodexLoginRequest = Message<"circus.v1.CancelCodexLoginRequest"> & {
+  /**
+   * @generated from field: string provider_id = 1;
+   */
+  providerId: string;
+
+  /**
+   * @generated from field: string login_id = 2;
+   */
+  loginId: string;
+};
+
+/**
+ * Describes the message circus.v1.CancelCodexLoginRequest.
+ * Use `create(CancelCodexLoginRequestSchema)` to create a new message.
+ */
+export const CancelCodexLoginRequestSchema: GenMessage<CancelCodexLoginRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 12);
+
+/**
+ * @generated from message circus.v1.CancelCodexLoginResponse
+ */
+export type CancelCodexLoginResponse = Message<"circus.v1.CancelCodexLoginResponse"> & {
+  /**
+   * @generated from field: circus.v1.CodexLogin login = 1;
+   */
+  login?: CodexLogin | undefined;
+};
+
+/**
+ * Describes the message circus.v1.CancelCodexLoginResponse.
+ * Use `create(CancelCodexLoginResponseSchema)` to create a new message.
+ */
+export const CancelCodexLoginResponseSchema: GenMessage<CancelCodexLoginResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 13);
+
+/**
+ * @generated from message circus.v1.LogoutCodexRequest
+ */
+export type LogoutCodexRequest = Message<"circus.v1.LogoutCodexRequest"> & {
+  /**
+   * @generated from field: string provider_id = 1;
+   */
+  providerId: string;
+};
+
+/**
+ * Describes the message circus.v1.LogoutCodexRequest.
+ * Use `create(LogoutCodexRequestSchema)` to create a new message.
+ */
+export const LogoutCodexRequestSchema: GenMessage<LogoutCodexRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 14);
+
+/**
+ * @generated from message circus.v1.LogoutCodexResponse
+ */
+export type LogoutCodexResponse = Message<"circus.v1.LogoutCodexResponse"> & {
+  /**
+   * The updated provider with its account signed out and usage cleared.
+   *
+   * @generated from field: circus.v1.Provider provider = 1;
+   */
+  provider?: Provider | undefined;
+};
+
+/**
+ * Describes the message circus.v1.LogoutCodexResponse.
+ * Use `create(LogoutCodexResponseSchema)` to create a new message.
+ */
+export const LogoutCodexResponseSchema: GenMessage<LogoutCodexResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_provider, 15);
+
+/**
  * @generated from message circus.v1.CreateProviderRequest
  */
 export type CreateProviderRequest = Message<"circus.v1.CreateProviderRequest"> & {
   /**
-   * provider_id and the output-only fields are ignored. api.key and every
-   * variable value are required (variable values may be empty).
+   * provider_id and output-only fields are ignored. The chosen credential's
+   * key, token or worker_id is required, as is every env value (may be empty).
    *
    * @generated from field: circus.v1.Provider provider = 1;
    */
@@ -514,7 +1086,7 @@ export type CreateProviderRequest = Message<"circus.v1.CreateProviderRequest"> &
  * Use `create(CreateProviderRequestSchema)` to create a new message.
  */
 export const CreateProviderRequestSchema: GenMessage<CreateProviderRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 3);
+  messageDesc(file_circus_v1_provider, 16);
 
 /**
  * @generated from message circus.v1.CreateProviderResponse
@@ -531,7 +1103,7 @@ export type CreateProviderResponse = Message<"circus.v1.CreateProviderResponse">
  * Use `create(CreateProviderResponseSchema)` to create a new message.
  */
 export const CreateProviderResponseSchema: GenMessage<CreateProviderResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 4);
+  messageDesc(file_circus_v1_provider, 17);
 
 /**
  * @generated from message circus.v1.ListProvidersRequest
@@ -544,7 +1116,7 @@ export type ListProvidersRequest = Message<"circus.v1.ListProvidersRequest"> & {
  * Use `create(ListProvidersRequestSchema)` to create a new message.
  */
 export const ListProvidersRequestSchema: GenMessage<ListProvidersRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 5);
+  messageDesc(file_circus_v1_provider, 18);
 
 /**
  * @generated from message circus.v1.ListProvidersResponse
@@ -561,7 +1133,7 @@ export type ListProvidersResponse = Message<"circus.v1.ListProvidersResponse"> &
  * Use `create(ListProvidersResponseSchema)` to create a new message.
  */
 export const ListProvidersResponseSchema: GenMessage<ListProvidersResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 6);
+  messageDesc(file_circus_v1_provider, 19);
 
 /**
  * @generated from message circus.v1.GetProviderRequest
@@ -578,7 +1150,7 @@ export type GetProviderRequest = Message<"circus.v1.GetProviderRequest"> & {
  * Use `create(GetProviderRequestSchema)` to create a new message.
  */
 export const GetProviderRequestSchema: GenMessage<GetProviderRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 7);
+  messageDesc(file_circus_v1_provider, 20);
 
 /**
  * @generated from message circus.v1.GetProviderResponse
@@ -595,16 +1167,16 @@ export type GetProviderResponse = Message<"circus.v1.GetProviderResponse"> & {
  * Use `create(GetProviderResponseSchema)` to create a new message.
  */
 export const GetProviderResponseSchema: GenMessage<GetProviderResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 8);
+  messageDesc(file_circus_v1_provider, 21);
 
 /**
  * UpdateProviderRequest replaces the provider's fields with provider's. An
- * empty api.key keeps the stored key. env replaces the list; a variable
- * without a value keeps the value stored under the same name
+ * empty key or token for the current variant keeps it. env replaces the list;
+ * a variable without a value keeps the value stored under the same name
  * (INVALID_ARGUMENT when there is none). worker_ids is ignored. Changes
- * reach a session's CLI the next time a worker starts one; running CLIs
- * keep the environment they started with. Lowering max_sessions or
- * changing the models revokes no lease.
+ * reach Claude Code the next time a worker launches it and Codex the next
+ * time a worker launches the provider's app-server. Lowering max_sessions
+ * or changing models revokes no lease.
  *
  * @generated from message circus.v1.UpdateProviderRequest
  */
@@ -630,7 +1202,7 @@ export type UpdateProviderRequest = Message<"circus.v1.UpdateProviderRequest"> &
  * Use `create(UpdateProviderRequestSchema)` to create a new message.
  */
 export const UpdateProviderRequestSchema: GenMessage<UpdateProviderRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 9);
+  messageDesc(file_circus_v1_provider, 22);
 
 /**
  * @generated from message circus.v1.UpdateProviderResponse
@@ -647,7 +1219,7 @@ export type UpdateProviderResponse = Message<"circus.v1.UpdateProviderResponse">
  * Use `create(UpdateProviderResponseSchema)` to create a new message.
  */
 export const UpdateProviderResponseSchema: GenMessage<UpdateProviderResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 10);
+  messageDesc(file_circus_v1_provider, 23);
 
 /**
  * @generated from message circus.v1.DeleteProviderRequest
@@ -664,7 +1236,7 @@ export type DeleteProviderRequest = Message<"circus.v1.DeleteProviderRequest"> &
  * Use `create(DeleteProviderRequestSchema)` to create a new message.
  */
 export const DeleteProviderRequestSchema: GenMessage<DeleteProviderRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 11);
+  messageDesc(file_circus_v1_provider, 24);
 
 /**
  * @generated from message circus.v1.DeleteProviderResponse
@@ -677,15 +1249,14 @@ export type DeleteProviderResponse = Message<"circus.v1.DeleteProviderResponse">
  * Use `create(DeleteProviderResponseSchema)` to create a new message.
  */
 export const DeleteProviderResponseSchema: GenMessage<DeleteProviderResponse> = /*@__PURE__*/
-  messageDesc(file_circus_v1_provider, 12);
+  messageDesc(file_circus_v1_provider, 25);
 
 /**
  * ProviderService manages the signed-in browser user's model providers: the
- * credentials and environment a worker gives Claude Code when it starts the
- * CLI for a session (see worker_link GetLaunchEnv). A provider is plain
- * configuration: a worker's agent uses one provider at a time, chosen with
- * MachineService.SetWorkerAgentProvider; a session chooses a model, not a
- * provider.
+ * credentials and environment a worker gives Claude Code or Codex (see
+ * GetLaunchEnv). MachineService.SetWorkerAgentProvider chooses one provider
+ * per worker and agent kind. AgentRequest.Create chooses the agent's provider
+ * and model; CreateSession chooses only the main session's model.
  *
  * Every call needs a browser session cookie (UNAUTHENTICATED without one)
  * and is refused with PERMISSION_DENIED when its Origin header differs from
@@ -693,15 +1264,16 @@ export const DeleteProviderResponseSchema: GenMessage<DeleteProviderResponse> = 
  * unknown one. Invalid input is INVALID_ARGUMENT with a google.rpc.BadRequest
  * field violation naming the field: "name", "kind", "api", "api.base_url",
  * "api.scheme", "api.key", "api.fable_model", "api.opus_model",
- * "api.sonnet_model", "api.haiku_model", "credential" (neither api nor
- * oauth set), "oauth.token", "env", "env[i].name",
- * "env[i].value", "max_sessions" or "provider_id". A name another of the
+ * "api.sonnet_model", "api.haiku_model", "credential" (missing or wrong
+ * kind), "oauth.token", "codex_api_key.key", "codex_chatgpt.worker_id",
+ * "env", "env[i].name", "env[i].value", "max_sessions", "provider_id"
+ * or "login_id". A name another of the
  * user's providers already has is ALREADY_EXISTS with field "name". A user
  * has at most 32 providers; a create past that is RESOURCE_EXHAUSTED.
  *
  * Secrets are write-only: the API key, the OAuth token and every
  * environment variable value are stored encrypted and never returned; a
- * response carries only their last four characters.
+ * provider response carries only their last four characters.
  *
  * @generated from service circus.v1.ProviderService
  */
@@ -742,8 +1314,8 @@ export const ProviderService: GenService<{
   },
   /**
    * Refused with FAILED_PRECONDITION while a worker's agent uses the
-   * provider (worker_ids is not empty) or a session holds a lease with it:
-   * the user first chooses another provider for those workers.
+   * provider (worker_ids is not empty), a session holds a lease with it, or
+   * a Codex login or logout is in flight. Binding alone does not prevent deletion.
    *
    * @generated from rpc circus.v1.ProviderService.DeleteProvider
    */
@@ -751,6 +1323,64 @@ export const ProviderService: GenService<{
     methodKind: "unary";
     input: typeof DeleteProviderRequestSchema;
     output: typeof DeleteProviderResponseSchema;
+  },
+  /**
+   * Starts device-code login on the provider's bound worker. Returns the
+   * new attempt immediately. See CodexLogin for its lifetime and states.
+   *
+   * @generated from rpc circus.v1.ProviderService.StartCodexLogin
+   */
+  startCodexLogin: {
+    methodKind: "unary";
+    input: typeof StartCodexLoginRequestSchema;
+    output: typeof StartCodexLoginResponseSchema;
+  },
+  /**
+   * Reads the current snapshot of the named attempt.
+   *
+   * @generated from rpc circus.v1.ProviderService.GetCodexLogin
+   */
+  getCodexLogin: {
+    methodKind: "unary";
+    input: typeof GetCodexLoginRequestSchema;
+    output: typeof GetCodexLoginResponseSchema;
+  },
+  /**
+   * Sends the current snapshot first, then changes through a terminal state.
+   * Closing the stream does not cancel the login.
+   *
+   * @generated from rpc circus.v1.ProviderService.WatchCodexLogin
+   */
+  watchCodexLogin: {
+    methodKind: "server_streaming";
+    input: typeof WatchCodexLoginRequestSchema;
+    output: typeof WatchCodexLoginResponseSchema;
+  },
+  /**
+   * Records cancellation and returns the current snapshot; repeated calls
+   * are idempotent, including after completion. Watch or read for the outcome.
+   *
+   * @generated from rpc circus.v1.ProviderService.CancelCodexLogin
+   */
+  cancelCodexLogin: {
+    methodKind: "unary";
+    input: typeof CancelCodexLoginRequestSchema;
+    output: typeof CancelCodexLoginResponseSchema;
+  },
+  /**
+   * Runs account/logout on the bound worker and waits for its reply. Refused
+   * with FAILED_PRECONDITION during login or while a session holds a lease with
+   * the provider. No lease is granted during logout. Already signed out is
+   * success. UNAVAILABLE if the link closes and DEADLINE_EXCEEDED after two
+   * minutes; in either case the next worker account report confirms the state.
+   * An app-server failure is FAILED_PRECONDITION with its diagnostic.
+   *
+   * @generated from rpc circus.v1.ProviderService.LogoutCodex
+   */
+  logoutCodex: {
+    methodKind: "unary";
+    input: typeof LogoutCodexRequestSchema;
+    output: typeof LogoutCodexResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_circus_v1_provider, 0);

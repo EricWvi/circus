@@ -29,6 +29,7 @@ import {
   AttachSchema, CallUpdate_Rejected_Code, LibraryReply_Rejected_Code, LibraryRequestSchema, LibraryRequest_CancelTransferSchema,
   GetSessionStateSchema, GetSessionState_Section, ReportAgentsSchema, ResumeLeasesSchema, SessionReply_Rejected_Code, SessionRequestSchema,
   IssueRequestSchema, type IssueReply, type IssueRequest,
+  GetLaunchEnvSchema, type SessionReply_LaunchEnv, type CodexProviderReport, type CodexAccountUpdate, type CodexAccountCommand,
   UnwatchSchema, WorkerUplinkSchema,
   type Attach, type LibraryReply, type LibraryRequest, type SessionReply, type SessionReply_Resumed_Outcome, type SessionRequest,
   type CallUpdate, type SubmitCall, type ProviderReport, type WorkerEvent, type WorkerUplink,
@@ -42,7 +43,7 @@ import { METADATA_BYTES, ProtocolError, TRANSCRIPT_BATCH_BYTES, encodeUplink } f
 import { MAX_LIBRARY_SHORT_REQUESTS, MAX_LIBRARY_TRANSFERS, MAX_UINT64, TerminalLinkError, WireConnection, type WireDial } from "../wire/connection.js";
 import { workerEndpoint, type LinkSocket } from "../wire/socket.js";
 import { SendAdmission, type SendPermit } from "./admission.js";
-import { HintQueue, validSessionId } from "./hints.js";
+import { HintQueue, validCodexId, validSessionId } from "./hints.js";
 
 export { TerminalLinkError };
 export type { SessionReply, WorkerEvent };
@@ -107,6 +108,7 @@ interface WorkerOptions {
     agents?: () => AgentStatus[];
   };
   log: Logger;
+  codexAccountCommand?: (command: CodexAccountCommand) => void;
 }
 
 export class LinkLostError extends Error {
@@ -248,7 +250,8 @@ class Connection {
   #admission?: SendAdmission;
   readonly wire: WireConnection;
 
-  constructor(opts: WorkerOptions, principalId: string, source: WireDial | { socket: LinkSocket }, hint: (event: WorkerEvent) => void) {
+  constructor(opts: WorkerOptions, principalId: string, source: WireDial | { socket: LinkSocket },
+    hint: (event: WorkerEvent) => void, accountCommand: (command: CodexAccountCommand) => void) {
     this.wire = new WireConnection({
       ...source,
       principalId,
@@ -260,6 +263,13 @@ class Connection {
         case "workerEvent":
           if (requestId !== 0n && requestId === this.#attachId) hint(payload.value);
           else if (this.#ops.get(requestId)?.sent || this.#libraryOps.has(requestId)) throw new ProtocolError("worker event for a one-shot operation");
+          break;
+        case "codexAccountCommand":
+          if (requestId !== 0n || !this.#attachId || !validCodexId(payload.value.providerId) ||
+              !validCodexId(payload.value.operationId)) {
+            throw new ProtocolError("invalid Codex account command");
+          }
+          accountCommand(payload.value);
           break;
         case "libraryReply": {
           const op = this.#libraryOps.get(requestId);
@@ -333,11 +343,11 @@ class Connection {
   }
 
   /** Queues a one-way ProviderReport; false (dropped) past MAX_QUEUED_REPORTS or when the queue refuses it. */
-  report(report: ProviderReport): boolean {
+  report(payload: { case: "providerReport"; value: ProviderReport } | { case: "codexProviderReport"; value: CodexProviderReport }): boolean {
     if (this.#reports >= MAX_QUEUED_REPORTS) return false;
     this.#reports++;
     try {
-      this.wire.send(create(WorkerUplinkSchema, { requestId: 0n, payload: { case: "providerReport", value: report } }), undefined,
+      this.wire.send(create(WorkerUplinkSchema, { requestId: 0n, payload }), undefined,
         () => { this.#reports--; });
       return true;
     } catch {
@@ -750,6 +760,7 @@ export class WorkerLink {
   #hints = new HintQueue();
   #listeners = new Set<(outcomes: ResumeOutcome[]) => void>();
   #disconnectListeners = new Set<() => void>();
+  #accountCommands: CodexAccountCommand[] = [];
   #current?: Connection;
   #active?: Connection;
   #readyWaiters = new Set<() => void>();
@@ -800,7 +811,8 @@ export class WorkerLink {
     if (this.#dial || this.#accepted || this.#stop.signal.aborted) {
       throw new Error("worker link cannot accept a socket");
     }
-    const connection = new Connection(this.#opts, principalId, { socket }, (event) => this.#hints.push(event));
+    const connection = new Connection(this.#opts, principalId, { socket },
+      (event) => this.#hints.push(event), this.#accountCommand);
     this.#accepted = this.#connected(connection).then(({ failure }) => {
       if (failure !== undefined && !this.#stop.signal.aborted) {
         this.#opts.log.warn("worker listener link disconnected", { error: String(failure).slice(0, 1024) });
@@ -829,6 +841,16 @@ export class WorkerLink {
     if (!this.#stop.signal.aborted) this.#disconnectListeners.add(listener);
     return () => { this.#disconnectListeners.delete(listener); };
   }
+
+  #accountCommand = (command: CodexAccountCommand): void => {
+    if (this.#active) {
+      this.#opts.codexAccountCommand?.(command);
+    } else {
+      // Commands may arrive after Attach while lease resumption is still running.
+      if (this.#accountCommands.length >= 64) throw new ProtocolError("too many pending Codex account commands");
+      this.#accountCommands.push(command);
+    }
+  };
 
   // Callers must pass a signal that bounds admission and reply time.
   // The caller owns per-epoch idempotency keys and retries. After aborting
@@ -1047,7 +1069,36 @@ export class WorkerLink {
   report(report: ProviderReport): boolean {
     const connection = this.#active;
     if (!connection?.wire.active) return false;
-    return connection.report(report);
+    return connection.report({ case: "providerReport", value: report });
+  }
+
+  async codexLaunchEnv(providerId: string, signal: AbortSignal): Promise<SessionReply_LaunchEnv> {
+    const connection = this.#active;
+    if (!connection?.wire.active) throw new LinkLostError("worker link is disconnected or resuming");
+    if (!validCodexId(providerId)) throw new RangeError("invalid Codex provider ID");
+    const reply = await connection.request({ case: "getLaunchEnv", value: create(GetLaunchEnvSchema, { providerId }) },
+      "launchEnv", signal);
+    if (reply.result.case !== "launchEnv" || reply.result.value.providerId !== providerId) {
+      throw new Error("Codex launch configuration is unavailable");
+    }
+    return reply.result.value;
+  }
+
+  reportCodexProvider(report: CodexProviderReport): boolean {
+    return this.#active?.wire.active === true && this.#active.report({ case: "codexProviderReport", value: report });
+  }
+
+  updateCodexAccount(update: CodexAccountUpdate): boolean {
+    const connection = this.#active;
+    if (!connection?.wire.active) return false;
+    try {
+      connection.wire.send(create(WorkerUplinkSchema, { payload: { case: "codexAccountUpdate", value: update } }));
+      return true;
+    } catch {
+      // The control plane ends outstanding account operations on disconnect.
+      connection.wire.fail(new LinkLostError("could not send Codex account update"));
+      return false;
+    }
   }
 
   setHeld(sessionId: string, epoch: bigint | null, keepaliveOnly = false): void {
@@ -1124,7 +1175,10 @@ export class WorkerLink {
               this.#opts.log.error("worker readiness listener failed", { error: String(error).slice(0, 1024) });
             }
           }
-          if (!this.#stop.signal.aborted) this.#hints.ready();
+          if (!this.#stop.signal.aborted) {
+            for (const command of this.#accountCommands.splice(0)) this.#accountCommand(command);
+            this.#hints.ready();
+          }
         }
       }
       return { failure: await connection.wire.done, readyAt };
@@ -1137,6 +1191,7 @@ export class WorkerLink {
       this.#active = undefined;
       this.#current = undefined;
       this.#hints.reset();
+      this.#accountCommands.length = 0;
       if (readyAt !== undefined) {
         for (const listener of this.#disconnectListeners) {
           try {
@@ -1157,7 +1212,8 @@ export class WorkerLink {
       try {
         const ca = caFile ? readBoundedFile(caFile, MAX_CA_BYTES) : undefined;
         ({ failure, readyAt } = await this.#connected(
-          new Connection(this.#opts, principalId, { endpoint, token, ca }, (event) => this.#hints.push(event)),
+          new Connection(this.#opts, principalId, { endpoint, token, ca },
+            (event) => this.#hints.push(event), this.#accountCommand),
         ));
       } catch (error) {
         failure = error;

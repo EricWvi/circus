@@ -4,9 +4,9 @@ import { useId, useRef, useState, type FormEvent } from "react"
 import { Trans, useTranslation } from "react-i18next"
 
 import { isApiError } from "@/api/errors"
-import { useCreateModelProvider, useUpdateModelProvider } from "@/api/hooks"
+import { useCreateModelProvider, useUpdateModelProvider, useWorkers } from "@/api/hooks"
 import { MAX_ENV_VARS } from "@/api/provider-rules"
-import type { ModelProvider, ProviderCredential } from "@/api/types"
+import type { ModelProvider, Worker } from "@/api/types"
 import { InfoTip } from "@/components/info-tip"
 import { busyClass } from "@/components/projects/busy"
 import { Button } from "@/components/ui/button"
@@ -17,12 +17,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
 import { useQuietAutoFocus } from "@/hooks/use-quiet-autofocus"
+import { agentOf } from "@/lib/agents"
 import {
+  codexWorkers,
   maskedSecret,
   newEnvRow,
   providerFormChanged,
   providerErrorMessage,
   storedVariable,
+  type ClaudeCredential,
+  type CodexCredential,
 } from "@/lib/model-provider-form"
 import { cn } from "@/lib/utils"
 
@@ -31,7 +35,11 @@ import { SecretInput } from "./secret-input"
 import { useProviderForm } from "./use-provider-form"
 
 const SCHEMES = ["x_api_key", "bearer"] as const
-const CREDENTIALS: readonly ProviderCredential[] = ["api", "oauth"]
+const CREDENTIALS: readonly ClaudeCredential[] = ["api", "oauth"]
+const CODEX_CREDENTIALS: readonly CodexCredential[] = ["codex_api_key", "codex_chatgpt"]
+const CODEX_KEY_HELP_ID = "provider-codex-key-help"
+const CODEX_KEY_HINT_ID = "provider-codex-key-hint"
+const CODEX_WORKER_HELP_ID = "provider-codex-worker-help"
 const KEY_HINT_ID = "provider-key-hint"
 const TOKEN_HINT_ID = "provider-token-hint"
 const TOKEN_HELP_ID = "provider-token-help"
@@ -44,11 +52,14 @@ const MODEL_FIELDS = ["fableModel", "opusModel", "sonnetModel", "haikuModel"] as
  * with the dialog content, so every opening starts from the saved state.
  * Secrets start empty: leaving them so keeps what is stored.
  *
- * A new provider starts by choosing its agent. Only Claude Code has
- * providers so far: Codex and opencode are offered for later, with no
- * fields and nothing to create. A saved provider's agent can't change.
- * Its credential is an API endpoint or an OAuth token, which editing may
- * switch; each kind's fields stay as typed while the other is shown.
+ * A new provider starts by choosing its agent: Claude Code or Codex
+ * (opencode is offered for later, with no fields and nothing to create). A
+ * saved provider's agent can't change. Claude Code's credential is an API
+ * endpoint or an OAuth token, which editing may switch; each kind's fields
+ * stay as typed while the other is shown. Codex's is an OpenAI API key or
+ * a ChatGPT login bound to a worker, fixed once saved; it has no
+ * environment variables, and a ChatGPT login is logged in from the
+ * provider's row once it exists.
  */
 export function ProviderForm({
   editing,
@@ -77,9 +88,9 @@ export function ProviderForm({
   const [reloading, setReloading] = useState(false)
   const [reloadError, setReloadError] = useState<unknown>(null)
   const busy = create.isPending || update.isPending || reloading
-  // Every saved provider is for Claude Code.
-  const [agent, setAgent] = useState<ProviderAgent>("claude_code")
-  const unavailable = agent !== "claude_code"
+  const workers = useWorkers()
+  const [agent, setAgent] = useState<ProviderAgent>(editing?.agent ?? "claude_code")
+  const unavailable = agent === "opencode"
   const unavailableId = useId()
   const formRef = useRef<HTMLFormElement>(null)
   // An agent without providers yet shows only a message. The form keeps the
@@ -98,6 +109,7 @@ export function ProviderForm({
       setHeldHeight(`min(${element.offsetHeight}px, calc(var(--provider-dialog-max, 100svh) - ${padding}px))`)
     }
     setAgent(next)
+    if (next !== "opencode") form.set("agent", next)
   }
 
   const submit = (event: FormEvent) => {
@@ -156,15 +168,26 @@ export function ProviderForm({
   const baseUrlProps = fieldProps("baseUrl", errors.fields.baseUrl)
   const keyProps = fieldProps("key", errors.fields.key)
   const tokenProps = fieldProps("token", errors.fields.token)
+  const codexKeyProps = fieldProps("codexKey", errors.fields.codexKey)
   const maxSessionsProps = fieldProps("maxSessions", errors.fields.maxSessions)
   const oauth = values.credential === "oauth"
+  const codex = values.agent === "codex"
 
   // The chosen credential's secret: kept when left empty, unless it can't
   // be read or the provider switches to this kind.
   let secretPlaceholder: string | undefined
   let secretHint: string | undefined
   let secretHintAlert = false
-  if (base && base.credential !== values.credential) {
+  if (codex) {
+    // A Codex provider's credential never switches: only its key can be kept.
+    if (base?.credential === "codex_api_key" && unreadable) {
+      secretHint = t("providers.form.keyReenterHint")
+      secretHintAlert = true
+    } else if (base?.credential === "codex_api_key") {
+      secretPlaceholder = t("providers.form.keyStored", { masked: maskedSecret(base.keyLast4) })
+      secretHint = t("providers.form.keyKeepHint")
+    }
+  } else if (base && base.credential !== values.credential) {
     secretHint = t(oauth ? "providers.form.tokenSwitchHint" : "providers.form.keySwitchHint")
   } else if (unreadable) {
     secretHint = t(oauth ? "providers.form.tokenReenterHint" : "providers.form.keyReenterHint")
@@ -195,7 +218,7 @@ export function ProviderForm({
       </DialogHeader>
 
       {base ? (
-        <AgentLabel agent="claude_code" />
+        <AgentLabel agent={base.agent} />
       ) : (
         <AgentChoice
           value={agent}
@@ -207,12 +230,25 @@ export function ProviderForm({
 
       {/* Hidden rather than unmounted: switching back finds them as left. */}
       <div hidden={unavailable} className="flex flex-col gap-6">
-        <CredentialChoice
-          value={values.credential}
-          onChange={(credential) => form.set("credential", credential)}
-          disabled={busy}
-          error={errors.fields.credential}
-        />
+        {!codex ? (
+          <CredentialChoice
+            options={CREDENTIALS}
+            value={values.credential}
+            onChange={(credential) => form.set("credential", credential)}
+            disabled={busy}
+            error={errors.fields.credential}
+          />
+        ) : base ? (
+          <FixedCredential credential={values.codexCredential} error={errors.fields.credential} />
+        ) : (
+          <CredentialChoice
+            options={CODEX_CREDENTIALS}
+            value={values.codexCredential}
+            onChange={(credential) => form.set("codexCredential", credential)}
+            disabled={busy}
+            error={errors.fields.credential}
+          />
+        )}
 
         <Field>
           <FieldLabel htmlFor="provider-name">{t("common.name")}</FieldLabel>
@@ -234,7 +270,35 @@ export function ProviderForm({
           {errors.fields.name && <FieldError>{errors.fields.name}</FieldError>}
         </Field>
 
-        {oauth ? (
+        {codex ? (
+          values.codexCredential === "codex_api_key" ? (
+            <Field>
+              <FieldLabel htmlFor="provider-codex-key">{t("providers.form.codexKey")}</FieldLabel>
+              <SecretInput
+                id="provider-codex-key"
+                placeholder={secretPlaceholder}
+                value={values.codexKey}
+                aria-describedby={secretHint ? `${CODEX_KEY_HELP_ID} ${CODEX_KEY_HINT_ID}` : CODEX_KEY_HELP_ID}
+                onChange={(e) => form.set("codexKey", e.target.value)}
+                {...codexKeyProps}
+              />
+              {errors.fields.codexKey ? <FieldError>{errors.fields.codexKey}</FieldError> : secretHintLine(CODEX_KEY_HINT_ID)}
+              <FieldDescription id={CODEX_KEY_HELP_ID} className="text-xs">
+                {t("providers.form.codexKeyHelp")}
+              </FieldDescription>
+            </Field>
+          ) : (
+            <CodexWorkerField
+              value={values.codexWorkerId}
+              workers={workers.data}
+              fixed={base !== undefined}
+              busy={busy}
+              error={errors.fields.codexWorkerId}
+              onChange={(workerId) => form.set("codexWorkerId", workerId)}
+              onBlur={() => form.touch("codexWorkerId")}
+            />
+          )
+        ) : oauth ? (
           <Field>
             <FieldLabel htmlFor="provider-token">{t("providers.form.token")}</FieldLabel>
             <SecretInput
@@ -320,7 +384,7 @@ export function ProviderForm({
           </>
         )}
 
-        <VariablesField form={form} editing={base} busy={busy} />
+        {!codex && <VariablesField form={form} editing={base} busy={busy} />}
 
         <Field>
           <div className="flex items-center gap-1">
@@ -403,14 +467,16 @@ export function ProviderForm({
  * like the agent choice above it. Arrow keys move and select; Enter
  * selects too and never submits the form.
  */
-function CredentialChoice({
+function CredentialChoice<C extends ClaudeCredential | CodexCredential>({
+  options,
   value,
   onChange,
   disabled,
   error,
 }: {
-  value: ProviderCredential
-  onChange: (credential: ProviderCredential) => void
+  options: readonly C[]
+  value: C
+  onChange: (credential: C) => void
   disabled: boolean
   error: string | undefined
 }) {
@@ -432,13 +498,13 @@ function CredentialChoice({
         value={value}
         disabled={disabled}
         onValueChange={(v) => {
-          const credential = CREDENTIALS.find((c) => c === v)
+          const credential = options.find((c) => c === v)
           if (credential) onChange(credential)
         }}
         loop
         className="grid grid-cols-2 gap-2"
       >
-        {CREDENTIALS.map((credential) => (
+        {options.map((credential) => (
           <RadioGroupPrimitive.Item
             key={credential}
             value={credential}
@@ -457,12 +523,123 @@ function CredentialChoice({
                 : "text-muted-foreground enabled:hover:border-muted-foreground enabled:hover:text-foreground focus-visible:text-foreground",
             )}
           >
-            {t(`providers.form.credentials.${credential}`)}
+            {t(`providers.form.credentials.${credential as ClaudeCredential | CodexCredential}`)}
           </RadioGroupPrimitive.Item>
         ))}
       </RadioGroupPrimitive.Root>
       {error && <FieldError id={errorId}>{error}</FieldError>}
     </div>
+  )
+}
+
+/** A saved Codex provider's credential, which can't change: shown, not offered. */
+function FixedCredential({ credential, error }: { credential: CodexCredential; error: string | undefined }) {
+  const { t } = useTranslation()
+  const labelId = useId()
+  return (
+    <div role="group" aria-labelledby={labelId} className="flex flex-col gap-2">
+      <span id={labelId} className="text-sm leading-snug font-medium">
+        {t("providers.form.credential")}
+      </span>
+      <span className="text-sm" title={t("providers.form.codexCredentialFixed")}>
+        {t(`providers.form.credentials.${credential}`)}
+      </span>
+      {error && <FieldError>{error}</FieldError>}
+    </div>
+  )
+}
+
+/** What the worker list says beside a worker that can't log in now. */
+function workerNote(worker: Worker): "offline" | "notInstalled" | null {
+  if (!worker.online) return "offline"
+  return agentOf(worker, "codex")?.state === "installed" ? null : "notInstalled"
+}
+
+/**
+ * The worker a ChatGPT login is bound to: chosen among the user's workers
+ * that report Codex (an offline one, or one without Codex installed yet,
+ * can be chosen and logs in later); shown, not offered, once saved.
+ */
+function CodexWorkerField({
+  value,
+  workers,
+  fixed,
+  busy,
+  error,
+  onChange,
+  onBlur,
+}: {
+  value: string
+  workers: Worker[] | undefined
+  fixed: boolean
+  busy: boolean
+  error: string | undefined
+  onChange: (workerId: string) => void
+  onBlur: () => void
+}) {
+  const { t } = useTranslation()
+  const { triggerRef, onOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
+  const eligible = codexWorkers(workers ?? [])
+  const nameOf = (id: string) => workers?.find((w) => w.workerId === id)?.name ?? id
+  if (fixed) {
+    return (
+      <Field>
+        <FieldLabel htmlFor="provider-codex-worker">{t("providers.form.codexWorker")}</FieldLabel>
+        <Input id="provider-codex-worker" readOnly value={nameOf(value)} aria-describedby={CODEX_WORKER_HELP_ID} className="max-w-64" />
+        {error && <FieldError>{error}</FieldError>}
+        <FieldDescription id={CODEX_WORKER_HELP_ID} className="text-xs">
+          {t("providers.form.codexWorkerFixedHelp")}
+        </FieldDescription>
+      </Field>
+    )
+  }
+  const none = workers !== undefined && eligible.length === 0
+  return (
+    <Field>
+      <FieldLabel htmlFor="provider-codex-worker">{t("providers.form.codexWorker")}</FieldLabel>
+      <Select
+        value={value}
+        disabled={busy || none}
+        onValueChange={(v) => {
+          onChange(v)
+          onBlur()
+        }}
+        onOpenChange={(open) => {
+          onOpenChange(open)
+          if (!open) onBlur()
+        }}
+      >
+        <SelectTrigger
+          id="provider-codex-worker"
+          ref={triggerRef}
+          className="w-full max-w-80"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={CODEX_WORKER_HELP_ID}
+        >
+          <SelectValue placeholder={t("providers.form.codexWorkerPlaceholder")} />
+        </SelectTrigger>
+        <SelectContent position="popper" onCloseAutoFocus={onCloseAutoFocus}>
+          {eligible.map((w) => {
+            const note = workerNote(w)
+            return (
+              <SelectItem key={w.workerId} value={w.workerId}>
+                <span className="truncate">{w.name}</span>
+                {note && (
+                  <span className="text-muted-foreground">
+                    {t(note === "offline" ? "providers.form.codexWorkerOffline" : "providers.form.codexWorkerNotInstalled")}
+                  </span>
+                )}
+              </SelectItem>
+            )
+          })}
+        </SelectContent>
+      </Select>
+      {error && <FieldError>{error}</FieldError>}
+      <FieldDescription id={CODEX_WORKER_HELP_ID} className="text-xs">
+        {none ? t("providers.form.codexWorkerNone") : t("providers.form.codexWorkerHelp")}
+      </FieldDescription>
+      {!none && <FieldDescription className="text-xs">{t("providers.form.codexLoginLater")}</FieldDescription>}
+    </Field>
   )
 }
 

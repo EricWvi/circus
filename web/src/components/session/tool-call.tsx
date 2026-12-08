@@ -65,7 +65,7 @@ function toDiff(oldText: string, newText: string): string {
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "")
 
-function Section({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
+export function Section({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
   const heading = <h4 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</h4>
   return (
     <div className="space-y-2">

@@ -151,6 +151,9 @@ type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
   // The code grows at its end (a running task's output): a capped box
   // shows its end and keeps showing it, unless scrolled away from it.
   followTail?: boolean;
+  // Plain text, never highlighted: for code that changes too often to be
+  // highlighted each time (output still streaming). Nothing is cached.
+  plain?: boolean;
 };
 
 export interface CodeBlockPreview {
@@ -185,8 +188,64 @@ const highlighterCache = new Map<
   Promise<HighlighterGeneric<BundledLanguage, BundledTheme>>
 >();
 
-// Token cache
-const tokensCache = new Map<string, TokenizedCode>();
+/**
+ * The highlighted tokens of code already highlighted, least recently used
+ * first, bounded by entry count and by the code's total length, so a long
+ * session's blocks can't grow it without limit. Code longer than the whole
+ * budget isn't kept at all.
+ */
+export class TokenCache {
+  private readonly entries = new Map<string, { tokens: TokenizedCode; size: number }>();
+  private total = 0;
+
+  constructor(
+    readonly maxEntries: number,
+    readonly maxChars: number
+  ) {}
+
+  get(key: string): TokenizedCode | undefined {
+    const entry = this.entries.get(key);
+    if (!entry) {
+      return undefined;
+    }
+    // Used again: it is the most recent now.
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return entry.tokens;
+  }
+
+  /** Keeps `tokens` for code of `size` characters, dropping the least recently used to make room. */
+  set(key: string, tokens: TokenizedCode, size: number) {
+    const old = this.entries.get(key);
+    if (old) {
+      this.entries.delete(key);
+      this.total -= old.size;
+    }
+    if (size > this.maxChars) {
+      return;
+    }
+    this.entries.set(key, { tokens, size });
+    this.total += size;
+    for (const [oldest, entry] of this.entries) {
+      if (this.entries.size <= this.maxEntries && this.total <= this.maxChars) {
+        break;
+      }
+      this.entries.delete(oldest);
+      this.total -= entry.size;
+    }
+  }
+
+  get size() {
+    return this.entries.size;
+  }
+
+  get chars() {
+    return this.total;
+  }
+}
+
+// Token cache: a few hundred blocks, 8 Mi characters of code in all.
+export const tokensCache = new TokenCache(300, 8 * 1024 * 1024);
 
 // Subscribers for async token updates
 const subscribers = new Map<string, Set<(result: TokenizedCode) => void>>();
@@ -300,7 +359,7 @@ export const highlightCode = (
       };
 
       // Cache the result
-      tokensCache.set(tokensCacheKey, tokenized);
+      tokensCache.set(tokensCacheKey, tokenized, code.length);
 
       // Notify all subscribers
       const subs = subscribers.get(tokensCacheKey);
@@ -461,15 +520,17 @@ const CAPPED_HEIGHT = "max-h-[calc(var(--code-font-size)*100/7+2rem)]";
  */
 export const useTokenizedCode = (
   code: string,
-  language: BundledLanguage
+  language: BundledLanguage,
+  // Never highlighted (see CodeBlockProps.plain).
+  plain = false
 ): TokenizedCode => {
   // Memoized raw tokens for immediate display
   const rawTokens = useMemo(() => createRawTokens(code), [code]);
 
   // Synchronous cache lookup — avoids setState in effect for cached results
   const syncTokens = useMemo(
-    () => highlightCode(code, language) ?? rawTokens,
-    [code, language, rawTokens]
+    () => (plain ? rawTokens : (highlightCode(code, language) ?? rawTokens)),
+    [code, language, rawTokens, plain]
   );
 
   // Async highlighting result (populated after shiki loads)
@@ -486,6 +547,9 @@ export const useTokenizedCode = (
   }
 
   useEffect(() => {
+    if (plain) {
+      return;
+    }
     let cancelled = false;
 
     highlightCode(code, language, (result) => {
@@ -497,9 +561,9 @@ export const useTokenizedCode = (
     return () => {
       cancelled = true;
     };
-  }, [code, language]);
+  }, [code, language, plain]);
 
-  return asyncTokens ?? syncTokens;
+  return plain ? rawTokens : (asyncTokens ?? syncTokens);
 };
 
 // Fractional layout sizes leave a pixel of slack.
@@ -638,6 +702,7 @@ export const CodeBlockContent = ({
   scrollLabel,
   preview,
   followTail = false,
+  plain = false,
 }: {
   code: string;
   language: BundledLanguage;
@@ -646,9 +711,10 @@ export const CodeBlockContent = ({
   scrollLabel?: string;
   preview?: CodeBlockPreview;
   followTail?: boolean;
+  plain?: boolean;
 }) => {
   const { t } = useTranslation();
-  const tokenized = useTokenizedCode(code, language);
+  const tokenized = useTokenizedCode(code, language, plain);
   const openPreview = useContext(CodePreviewContext);
   const enlargeable = preview !== undefined && openPreview !== null;
   const [boxElement, boxRef, overflowing] = useOverflows(enlargeable);
@@ -671,9 +737,9 @@ export const CodeBlockContent = ({
   const refreshPreview = useContext(CodePreviewRefreshContext);
   useEffect(() => {
     if (previewId) {
-      refreshPreview?.(previewId, code);
+      refreshPreview?.(previewId, code, plain);
     }
-  }, [refreshPreview, previewId, code]);
+  }, [refreshPreview, previewId, code, plain]);
   const body = (
     <CodeBlockBody
       // As wide as its longest line: its size tells when the code grows sideways.
@@ -711,6 +777,7 @@ export const CodeBlockContent = ({
             showLineNumbers,
             focusFallback: preview.focusFallback,
             followTail,
+            plain,
           });
         }}
         size="icon-xs"
@@ -733,6 +800,7 @@ export const CodeBlock = ({
   scrollLabel,
   preview,
   followTail,
+  plain,
   className,
   children,
   ...props
@@ -756,6 +824,7 @@ export const CodeBlock = ({
           scrollLabel={scrollLabel}
           preview={preview}
           followTail={followTail}
+          plain={plain}
         />
       </CodeBlockContainer>
     </CodeBlockContext.Provider>

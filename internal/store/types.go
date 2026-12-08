@@ -994,6 +994,7 @@ type Session struct {
 	// ClaudeSessionID is the CLI's session id, generated at creation.
 	// Unique.
 	ClaudeSessionID string
+	CodexThreadID   string
 	State           SessionState
 	DefaultDeviceID string // a device of UserID
 	StartDirectory  string // default device's starting directory
@@ -1011,10 +1012,9 @@ type Session struct {
 	// whose client asked for no worker), so the client's request named
 	// none. It requires Local.
 	PinDerived bool
-	// Local: the session runs in local mode on its pinned worker, which
-	// shares the default device's machine. It requires PinnedWorkerID.
-	// Local, PinnedWorkerID and PinDerived are set at creation and never
-	// change.
+	// Local sessions run on the default device's machine. Claude Code pins
+	// its local worker during placement. Codex pins its worker during the
+	// first acquisition and retains that pin for every later lease.
 	Local bool
 	// Agent is the agent that runs the session, set at creation and never
 	// changed; CreateSession stores AgentClaudeCode for an empty one.
@@ -1257,6 +1257,7 @@ type LeaseLoss struct {
 	Session Session
 	// Interrupted reports that a running turn ended as interrupted.
 	Interrupted       bool
+	StateChanged      bool
 	AgentNoteInserted bool
 	// Repeated reports a resent ReleaseLease of a lease already gone: nothing
 	// was applied.
@@ -1677,6 +1678,7 @@ type RecordsPatch struct {
 	BgTasksStarted  []BgTask
 	BgTasksEnded    []string // task ids
 	Persisted       TurnPersisted
+	CodexThreadID   *string
 }
 
 // RecordSections selects the sections GetSessionRecords returns.
@@ -1784,10 +1786,20 @@ func ControlPlaneOnlyKind(kind string) bool {
 // worker batch with a durable one is dropped as invalid.
 const EventKindBgTaskOutput = "BGTASK_OUTPUT"
 
+const (
+	EventKindCodexItem  = "CODEX_ITEM"
+	EventKindCodexDelta = "CODEX_DELTA"
+	EventKindCodexError = "CODEX_ERROR"
+)
+
+func IsCodexEvent(kind string) bool {
+	return kind == EventKindCodexItem || kind == EventKindCodexDelta || kind == EventKindCodexError
+}
+
 // EphemeralOnlyKind reports kinds a worker may publish only as ephemeral
 // events: a worker batch storing one is dropped as invalid.
 func EphemeralOnlyKind(kind string) bool {
-	return kind == EventKindBgTaskOutput || kind == EventKindCache
+	return kind == EventKindBgTaskOutput || kind == EventKindCache || kind == EventKindCodexDelta
 }
 
 // EventPublish marks events a worker publishes: the fence of its

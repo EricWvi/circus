@@ -82,6 +82,7 @@ describe("model providers over Connect", () => {
     expect(p).toEqual({
       providerId: "prov-1",
       name: "Proxy",
+      agent: "claude_code",
       credential: "api",
       baseUrl: "https://proxy.example.com",
       scheme: "bearer",
@@ -91,6 +92,7 @@ describe("model providers over Connect", () => {
       sonnetModel: "",
       haikuModel: "small",
       tokenLast4: "",
+      codexWorkerId: "",
       env: [{ name: "TEAM", valueLast4: "-web" }],
       workerIds: ["w1"],
       maxSessions: 2,

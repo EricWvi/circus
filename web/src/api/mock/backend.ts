@@ -56,6 +56,7 @@ import {
   type MockUploadTiming,
 } from "./library"
 import { createMockAgents, defaultAgentTiming, type MockAgentTiming } from "./agents"
+import { defaultCodexLoginTiming, type MockCodexLoginTiming } from "./codex-login"
 import { createMockListen } from "./listen"
 import { sessionName } from "./names"
 import { createMockMachineUpdates, defaultUpdateTiming, type MockUpdateTiming } from "./machine-updates"
@@ -130,6 +131,8 @@ export interface MockBackendOptions {
   workspaceTiming?: MockWorkspaceTiming
   /** How the simulated agent installs and uninstalls pace themselves. */
   agentTiming?: MockAgentTiming
+  /** How the scripted Codex ChatGPT logins pace themselves. */
+  codexLoginTiming?: MockCodexLoginTiming
   /** How the simulated machine updates pace themselves. */
   updateTiming?: MockUpdateTiming
   /**
@@ -198,6 +201,7 @@ export function createMockBackend({
   sessionTiming = defaultSessionTiming,
   workspaceTiming = defaultWorkspaceTiming,
   agentTiming = defaultAgentTiming,
+  codexLoginTiming = defaultCodexLoginTiming,
   updateTiming = defaultUpdateTiming,
   updatesDemo = false,
   note = () => {},
@@ -512,7 +516,7 @@ export function createMockBackend({
   })
   if (storageFill !== "seed") library.fill(SEED_OWNER_ID, storageFill)
 
-  const providers = createMockModelProviders({ state, currentUser, now, ownerOf, leaseProviderOf, reschedule })
+  const providers = createMockModelProviders({ state, currentUser, now, ownerOf, leaseProviderOf, reschedule, codexLoginTiming })
 
   /** Refuses an effort the server doesn't know. */
   const checkEffort = (effort: string, field: string) => {
@@ -683,7 +687,9 @@ export function createMockBackend({
         const providerId = s.agentInfo.providerId
         const provider = state.providers.find((p) => p.providerId === providerId)
         const used = state.workers.some((w) => w.online && w.agents.some((a) => a.providerId === providerId))
-        if (!provider || provider.secretsUnreadable || !used) {
+        // A ChatGPT login runs nothing until its worker reports it logged in.
+        const signedOut = provider?.credential === "codex_chatgpt" && provider.codexAccount?.state !== "logged_in"
+        if (!provider || provider.secretsUnreadable || !used || signedOut) {
           setQueueReason(s, "provider_unavailable")
           return false
         }
@@ -1262,6 +1268,15 @@ export function createMockBackend({
           providers.service.updateProvider(req),
       ),
       deleteProvider: call((req: { providerId: string }) => providers.service.deleteProvider(req)),
+      startCodexLogin: call((req: { providerId: string }) => providers.service.startCodexLogin(req)),
+      getCodexLogin: call((req: { providerId: string; loginId: string }) => providers.service.getCodexLogin(req)),
+      cancelCodexLogin: call((req: { providerId: string; loginId: string }) => providers.service.cancelCodexLogin(req)),
+      // The stream's own snapshot comes after a request's delay, like any answer.
+      watchCodexLogin: async function* (req: { providerId: string; loginId: string; signal: AbortSignal }) {
+        await sleep(latency())
+        yield* providers.service.watchCodexLogin(req)
+      },
+      logoutCodex: call((req: { providerId: string }) => providers.service.logoutCodex(req)),
     },
 
     library: library.service,

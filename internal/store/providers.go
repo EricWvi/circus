@@ -53,8 +53,10 @@ const (
 // ProviderKind is what runs with a provider's credentials.
 type ProviderKind string
 
-// ProviderKindClaudeCode is Claude Code through the Agent SDK, the only kind.
-const ProviderKindClaudeCode ProviderKind = "claude_code"
+const (
+	ProviderKindClaudeCode ProviderKind = "claude_code"
+	ProviderKindCodex      ProviderKind = "codex"
+)
 
 // ProviderCredential is what a provider's CLI authenticates with.
 type ProviderCredential string
@@ -67,7 +69,9 @@ const (
 	// token (CLAUDE_CODE_OAUTH_TOKEN) against Anthropic's endpoint. Such a
 	// provider has no base URL, scheme or alias models, and offers the
 	// four aliases.
-	ProviderCredentialOAuth ProviderCredential = "oauth"
+	ProviderCredentialOAuth        ProviderCredential = "oauth"
+	ProviderCredentialCodexAPIKey  ProviderCredential = "codex_api_key"
+	ProviderCredentialCodexChatGPT ProviderCredential = "codex_chatgpt"
 )
 
 // ProviderScheme is how the API key is sent.
@@ -135,9 +139,13 @@ type Provider struct {
 	ID     string
 	UserID string
 	// Name is unique per user ignoring case (ProjectNameKey).
-	Name       string
-	Kind       ProviderKind
-	Credential ProviderCredential
+	Name               string
+	Kind               ProviderKind
+	Credential         ProviderCredential
+	CodexWorkerID      string
+	CodexCatalog       *CodexCatalog
+	CodexAccount       CodexAccount
+	CodexAccountConnID string
 	// BaseURL, Scheme and the alias models are the API endpoint's; empty
 	// with an OAuth token.
 	BaseURL string
@@ -192,8 +200,10 @@ type UsageWindow struct {
 	// Utilization is the fraction used, 0 to 1.
 	Utilization float64 `json:"utilization"`
 	// ResetsAt is when the window resets (Unix ms), 0 when unknown.
-	ResetsAt int64       `json:"resets_at"`
-	Status   UsageStatus `json:"status"`
+	ResetsAt        int64       `json:"resets_at"`
+	Status          UsageStatus `json:"status"`
+	CodexLimitID    string      `json:"codex_limit_id,omitempty"`
+	DurationMinutes uint32      `json:"duration_minutes,omitempty"`
 }
 
 // UsageStatus is a window's status; "" when the CLI gave none the store
@@ -226,16 +236,17 @@ func CheckProviderUsage(u ProviderUsage) error {
 	if len(u.Windows) > MaxUsageWindows {
 		return invalid("at most %d usage windows", MaxUsageWindows)
 	}
-	names := make(map[string]bool, len(u.Windows))
+	names := make(map[[2]string]bool, len(u.Windows))
 	for _, w := range u.Windows {
 		if w.Name == "" || len(w.Name) > MaxUsageWindowNameBytes ||
 			strings.ContainsFunc(w.Name, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') }) {
 			return invalid("a usage window name must be 1 to %d bytes of [a-z0-9_]", MaxUsageWindowNameBytes)
 		}
-		if names[w.Name] {
+		key := [2]string{w.CodexLimitID, w.Name}
+		if names[key] {
 			return invalid("usage window %q listed twice", w.Name)
 		}
-		names[w.Name] = true
+		names[key] = true
 		// NaN fails both comparisons.
 		if !(w.Utilization >= 0 && w.Utilization <= 1) {
 			return invalid("usage window utilization must be 0 to 1")
@@ -300,6 +311,12 @@ func ValidModel(m string) bool {
 // An OAuth token provider has no alias models: it offers the four aliases.
 // Distinct, first occurrence kept.
 func (p Provider) Models() []string {
+	if p.Kind == ProviderKindCodex {
+		if p.CodexCatalog == nil {
+			return nil
+		}
+		return p.CodexCatalog.ModelIDs()
+	}
 	out := make([]string, 0, 4)
 	for _, m := range [...]struct{ id, alias string }{
 		{p.FableModel, "fable"}, {p.OpusModel, "opus"}, {p.SonnetModel, "sonnet"}, {p.HaikuModel, "haiku"},
@@ -361,6 +378,12 @@ type ProviderOps interface {
 	// it did. UpdatedAt does not move. ErrNotFound for an unknown
 	// provider.
 	SetProviderUsage(ctx context.Context, providerID string, u ProviderUsage) (bool, error)
+	// SetCodexProviderReport applies observations from the current configuration.
+	SetCodexProviderReport(ctx context.Context, p Provider, r CodexProviderReport) (bool, error)
+	// WorkerUsesProvider reports whether the worker holds any current lease with the provider.
+	WorkerUsesProvider(ctx context.Context, workerID, providerID string, now int64) (bool, error)
+	// ProviderHasLease includes all current leases, regardless of capacity accounting.
+	ProviderHasLease(ctx context.Context, providerID string, now int64) (bool, error)
 	// SetProviderResolvedModels stores those of ms (CheckResolvedModels)
 	// the provider offers (OfferedModels) as its resolved models, received
 	// at at, replacing the stored ones unless those were received later, and
@@ -387,15 +410,39 @@ func CheckProvider(p Provider) error {
 	if p.Name == "" || !utf8.ValidString(p.Name) || utf8.RuneCountInString(p.Name) > MaxProviderNameRunes {
 		return invalid("provider name must be 1 to %d code points of valid UTF-8", MaxProviderNameRunes)
 	}
-	if p.Kind != ProviderKindClaudeCode {
+	if p.Kind != ProviderKindClaudeCode && p.Kind != ProviderKindCodex {
 		return invalid("unknown provider kind %q", p.Kind)
 	}
+	if p.Kind == ProviderKindCodex {
+		if p.Scheme != "" || p.BaseURL != "" || p.FableModel != "" || p.OpusModel != "" || p.SonnetModel != "" || p.HaikuModel != "" || len(p.EnvNames) != 0 {
+			return invalid("a Codex provider has no endpoint, alias models or environment variables")
+		}
+	} else if p.CodexWorkerID != "" {
+		return invalid("only a Codex ChatGPT provider binds a worker")
+	}
 	switch p.Credential {
+	case ProviderCredentialCodexAPIKey:
+		if p.Kind != ProviderKindCodex || p.CodexWorkerID != "" {
+			return invalid("invalid Codex API-key credential")
+		}
+	case ProviderCredentialCodexChatGPT:
+		if p.Kind != ProviderKindCodex || len(p.Secrets) != 0 || p.KeyLast4 != "" {
+			return invalid("invalid Codex ChatGPT credential")
+		}
+		if err := CheckID("bound worker id", p.CodexWorkerID); err != nil {
+			return err
+		}
 	case ProviderCredentialAPI:
+		if p.Kind != ProviderKindClaudeCode {
+			return invalid("invalid Claude API credential")
+		}
 		if p.Scheme != ProviderSchemeXAPIKey && p.Scheme != ProviderSchemeBearer {
 			return invalid("unknown provider scheme %q", p.Scheme)
 		}
 	case ProviderCredentialOAuth:
+		if p.Kind != ProviderKindClaudeCode {
+			return invalid("invalid Claude OAuth credential")
+		}
 		if p.Scheme != "" || p.BaseURL != "" || p.FableModel != "" || p.OpusModel != "" || p.SonnetModel != "" || p.HaikuModel != "" {
 			return invalid("an OAuth token provider has no base URL, scheme or alias models")
 		}
@@ -413,7 +460,7 @@ func CheckProvider(p Provider) error {
 	if err := CheckText("key last four", p.KeyLast4, MaxLast4Bytes, true); err != nil {
 		return err
 	}
-	if len(p.Secrets) == 0 || len(p.Secrets) > MaxProviderSecretsBytes {
+	if p.Credential != ProviderCredentialCodexChatGPT && (len(p.Secrets) == 0 || len(p.Secrets) > MaxProviderSecretsBytes) {
 		return invalid("sealed secrets must be 1 to %d bytes", MaxProviderSecretsBytes)
 	}
 	if len(p.EnvNames) > MaxProviderEnv || len(p.EnvLast4) != len(p.EnvNames) {

@@ -429,6 +429,8 @@ type SessionOps interface {
 	// Repeated set, on any connection. Once another epoch is acquired the
 	// resend is fenced.
 	ReleaseLease(ctx context.Context, f Fence) (LeaseLoss, error)
+	// ReleaseCodexThreadLost releases the fenced lease and makes the agent read-only.
+	ReleaseCodexThreadLost(ctx context.Context, f Fence) (LeaseLoss, error)
 	// ExtendLeasesAfterRestart extends at most limit (1..MaxPageSize) held
 	// leases to at least expiresAt (now + the lease lifetime) and returns
 	// how many and where the next page resumes (nil when the run is done).

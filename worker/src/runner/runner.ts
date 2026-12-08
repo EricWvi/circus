@@ -1,29 +1,30 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, statSync } from "node:fs";
 import { isMainThread } from "node:worker_threads";
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 import {
   type CanUseTool, type HookCallback, type HookJSONOutput, type Options, type PermissionMode, type PermissionResult, type Query,
   type SDKMessage, type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
-  ApprovalKind, FastStateSchema, FastState_State, InputPriority, TurnOrigin, TurnOutcome, type FastState, type SessionConfig,
+  ApprovalKind, FastStateSchema, FastState_State, InputPriority, TurnOutcome, type FastState, type SessionConfig,
 } from "@circus/proto/circus/v1/session_pb";
 import { ProjectContextRequestSchema } from "@circus/proto/circus/v1/device_pb";
 import {
-  CallUpdate_Rejected_Code as CallCode, ConsumeGrantSchema, GetLaunchEnvSchema, GetSessionStateSchema, GetSessionState_Section, PatchSessionStateSchema,
-  PatchSessionState_BackgroundTaskSchema, ReleaseLeaseSchema, ReleaseLease_Reason, ReportTurnSchema,
-  ProviderReportSchema, ReportTurn_PersistedSchema, ReportTurn_Phase, RequestApprovalSchema, SessionReply_Inputs_Input_Kind as InputKind,
+  CallUpdate_Rejected_Code as CallCode, GetLaunchEnvSchema, GetSessionStateSchema, GetSessionState_Section, PatchSessionStateSchema,
+  PatchSessionState_BackgroundTaskSchema, ReleaseLease_Reason,
+  ProviderReportSchema, ReportTurn_PersistedSchema, SessionReply_Inputs_Input_Kind as InputKind,
   SessionReply_Rejected_Code as RejectCode,
-  ReportKeepaliveSchema, TakeInputsSchema, TranscriptRepairedSchema, WorkerEvent_Nudge_Reason as Reason,
+  ReportKeepaliveSchema, TranscriptRepairedSchema, WorkerEvent_Nudge_Reason as Reason,
   type PatchSessionState_BackgroundTask, type ReportTurn_Persisted, type SessionReply_Inputs_Input, type SessionReply_Lease, type SessionState_Call, type WorkerEvent_Keepalive,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import { agentToolNames, identityPrompt } from "../agent-tools.js";
 import { issueToolNames } from "../issue-tools.js";
-import type { AgentLink, IssueLink, LibraryLink } from "../link/index.js";
+import type { AgentLink, IssueLink } from "../link/index.js";
 import { LibraryClient } from "../library/client.js";
 import { READ_TOOLS, UPLOAD_TOOL, errorText } from "../library/contract.js";
+import { mountClaudeTools } from "../library/claude.js";
 import { agentLibraryPrompt, LibraryTools, libraryPrompt } from "../library/index.js";
 import { uploadSubject } from "../library/upload-approval.js";
 import type { Logger } from "../log.js";
@@ -32,25 +33,29 @@ import {
   DISALLOWED_TOOLS, PublishedToolUses, QUESTION_INPUT_BYTES, QUESTION_TOOL, ToolUses, approvalReason, approvalSubject, clipUtf8, denials,
   questionDisplay, toolUsesOf, type ApprovalSubject,
 } from "./approvals.js";
+import { ApprovalRpc } from "./approval-rpc.js";
 import { TASK_OUTPUT_BUDGET_MS, TASK_OUTPUT_INTERVAL_MS, TaskOutputPoller, readTaskOutput, type TaskOutput } from "./bgtasks.js";
 import {
-  EventPublisher, Kind, QUESTION_ANSWER_NOTE, bgtaskOutputPayload, closedTaskSummary, endedTaskPayload, errorPayload, gapDetectedPayload, lostTaskPayload, sdkEvent,
-  turnStartedPayload, userMessagePayload, type NoteKind, type TurnOriginName,
+  type EventPublisher, Kind, bgtaskOutputPayload, closedTaskSummary, endedTaskPayload, errorPayload, gapDetectedPayload,
+  userMessagePayload, type TurnOriginName,
 } from "./events.js";
+import { sdkEvent } from "./sdk-events.js";
 import {
-  bgtaskStoppedText, historyMissingText, lostTaskSummary, lostTaskText, previousTurnInterruptedText, systemReminder,
-  undeliveredTaskText,
+  bgtaskStoppedText, lostTaskText, markDelivered, noteEvents, recoveryNotes, systemReminder, undeliveredTaskText, type Note,
 } from "./notes.js";
 import {
-  BrokenError, FencedError, RejectedError, SessionOps, ReleaseRequiredError, type LinkPort, type ReadyWaiter, Semaphore, sleep,
+  BrokenError, FencedError, RejectedError, SessionOps, ReleaseRequiredError, Semaphore, sleep,
 } from "./ops.js";
 import { isEffortLevel, launchPlan, type LaunchOptions } from "./launch.js";
 import { CacheReporter } from "./cache.js";
 import { elapsedMs, type AttemptResult, type Keepalives } from "./keepalive.js";
-import { ledgerNoteKinds, ledgerPrompt } from "./ledger.js";
+import { ledgerPrompt } from "./ledger.js";
+import { SessionInputs, inputView } from "./inputs.js";
 import { modelsOf, offeredModels, usageOf, type Resolved, type UsageWindow } from "./provider-state.js";
+import { LeaseLost, SessionCore, isLeaseAbort, type LeaseEnd, type LeaseStart, type RunnerEnd, type SessionCoreDeps } from "./session-core.js";
 import { PushQueue } from "./push.js";
 import { RetainedBudget, TranscriptLostError, TranscriptStore } from "./store.js";
+import { TurnReporter, type ReportedTurn } from "./turns.js";
 import { isResult, triage } from "./triage.js";
 import { DeviceOfflineError, RemoteDevice, denyReadOnlyMutation, deviceAliases, deviceOutput, isReadOnlyMutation, keepaliveDeviceServer,
   nativeDeviceTool, outputText, readOnlyAgentMatcher, readOnlyDeviceMatcher, readOnlyIssueMatcher, taskStopNotFound, taskStopResult, type RecoveryLink } from "./device.js";
@@ -59,18 +64,12 @@ import { RemoteTasks, type RemoteNote } from "./remote-tasks.js";
 
 export type QueryFactory = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => Query;
 
-export interface RunnerDeps {
-  link: LinkPort;
-  ready: ReadyWaiter;
-  /** Shared by every session: bounds open link operations. */
-  slots: Semaphore;
+export type { RunnerEnd } from "./session-core.js";
+
+export interface RunnerDeps extends SessionCoreDeps {
   /** Shared by every session: bounds concurrent transcript loads (memory). */
   loadSlots: Semaphore;
-  log: Logger;
   query: QueryFactory;
-  libraryLink?: LibraryLink;
-  agentLink?: AgentLink;
-  issueLink?: IssueLink;
   remote?: { link: RecoveryLink; root: string; tools: (executable: string) => Promise<string[]> };
   keepalives?: Pick<Keepalives, "run" | "rememberLaunch" | "lastLaunch" | "rememberTtl" | "lastTtl">;
   keepaliveOnly?: boolean;
@@ -85,14 +84,8 @@ export interface RunnerDeps {
    * (AgentManager.executable); undefined otherwise. Never the SDK's own.
    */
   agentExecutable: (agent: AgentKind) => string | undefined;
-  /** Idle time before an idle release. Defaults to one hour. */
-  idleMs?: number;
-  /** Longest wait for running background tasks; two hours. */
-  taskHoldMs?: number;
   /** How long a worker-initiated interrupt may take before the query is closed; also bounds a graceful end. */
   abortGraceMs?: number;
-  /** How long a deferred ReleaseIdle stays wanted; the control plane's 30 s by default. */
-  releaseWantedMs?: number;
   /** How long a shutdown waits for the running turn to end; ten seconds. */
   shutdownGraceMs?: number;
   /** Retry budget of one SessionStore append; 20 seconds. */
@@ -111,59 +104,17 @@ export interface RunnerDeps {
   taskOutputBudgetMs?: number;
 }
 
-/** released: the lease was released; failed: released with ERROR; lost: dropped without a release. */
-export type RunnerEnd = "released" | "failed" | "lost";
-
-// Real turns and user actions reset the idle timer. An INPUT re-sent after
-// a control-plane restart also resets it, even if there is no input to take.
-//
-// Cache keepalive requests leave the idle timer unchanged.
-const IDLE_MS = 60 * 60_000;
 const RECENT_KEEPALIVE_REPORTS = 256;
-/**
- * How long a ReleaseIdle refused while the session was busy stays
- * wanted: the control plane's ReleaseIdleTimeout, after which it counts
- * the request as declined and may ask another session instead.
- */
-const RELEASE_WANTED_MS = 30_000;
-const TASK_HOLD_MS = 2 * 60 * 60_000;
-const ABORT_GRACE_MS = 10_000;
 const SHUTDOWN_GRACE_MS = 10_000;
 const REPAIR_ATTEMPTS = 3;
 /** A foreground task's task_started is kept (to publish if it is backgrounded) up to this size. */
 const MAX_HELD_TASK_EVENT = 64 << 10;
-const GRANT_BUDGET_MS = 20_000;
 const MAX_TRACKED = 256;
 const USAGE_BYTES = 4096;
 // "plan" is not offered: ExitPlanMode is disallowed until plan approval exists.
 const permissionModes = new Set<PermissionMode>(["default", "acceptEdits", "bypassPermissions", "dontAsk", "auto"]);
 
-class LeaseLost extends Error {
-  override name = "LeaseLost";
-}
-
 class ProjectContextError extends Error {}
-
-interface Note extends Partial<Omit<RemoteNote, "kind" | "text">> {
-  kind: NoteKind;
-  text: string;
-  gap?: bigint;
-  task?: PatchSessionState_BackgroundTask;
-  /**
-   * Only this worker knows of it (a task notice the closed CLI never
-   * delivered): the control plane would not tell the next holder, so the
-   * session is not released on request while it is owed.
-   */
-  workerOnly?: boolean;
-  /**
-   * A task whose record waits for this note: an undelivered notice of a
-   * task that ended, its bgtasks_ended sent once the note is persisted
-   * (no loss event of its own: the task's end is published already).
-   */
-  rowTask?: string;
-  /** A device job or a late call can start a notification-only turn. */
-  notify?: boolean;
-}
 
 /** An input pushed to the SDK, until a turn takes it. */
 interface Delivery {
@@ -188,32 +139,19 @@ interface Delivery {
   worker?: boolean;
 }
 
-class Turn {
-  turnNo = 0n;
-  readonly started: Promise<bigint>;
-  resolveStarted!: (turnNo: bigint) => void;
-  rejectStarted!: (error: unknown) => void;
-  noteMarks = create(ReportTurn_PersistedSchema);
-  lostTasks: string[] = [];
+interface Turn extends ReportedTurn {
+  lostTasks: string[];
   /** Tasks whose notice, owed by the CLI while idle, this turn delivers: their records end when it is persisted. */
-  endedTasks: string[] = [];
+  endedTasks: string[];
   /** A user Interrupt or NOW input was applied to this turn. */
-  userAbort = false;
-  interruptSent = false;
+  userAbort: boolean;
+  interruptSent: boolean;
   /** The worker interrupted this turn itself (mirror_error): not the user's stop. */
-  workerAbort = false;
+  workerAbort: boolean;
   /** The model call failed authentication. */
-  authFailed = false;
+  authFailed: boolean;
   /** mirror_error: the transcript of this turn is incomplete. */
-  incomplete = false;
-
-  constructor(readonly localSeq: bigint, readonly origin: TurnOriginName) {
-    this.started = new Promise((resolve, reject) => {
-      this.resolveStarted = resolve;
-      this.rejectStarted = reject;
-    });
-    this.started.catch(() => {});
-  }
+  incomplete: boolean;
 }
 
 interface Generation {
@@ -277,14 +215,6 @@ interface Task {
 /** The task kind whose output is polled and attached to its end: background Bash. */
 const SHELL_TASK = "local_bash";
 
-const origins: Record<TurnOriginName, TurnOrigin> = {
-  input: TurnOrigin.INPUT, notification: TurnOrigin.NOTIFICATION, cli: TurnOrigin.CLI,
-};
-
-function isLeaseAbort(error: unknown): boolean {
-  return error instanceof LeaseLost || (error instanceof Error && error.name === "AbortError");
-}
-
 /**
  * SessionRunner drives one held session in local mode: one Claude Agent SDK
  * query with Claude Code's own tools in the session's working directory,
@@ -297,7 +227,8 @@ export class SessionRunner {
   readonly sessionId: string;
   readonly epoch: bigint;
   readonly ops: SessionOps;
-  readonly #abort = new AbortController();
+  readonly #core: SessionCore;
+  readonly #approvalRpc: ApprovalRpc;
   readonly #log: Logger;
   readonly #publisher: EventPublisher;
   readonly #store: TranscriptStore;
@@ -308,8 +239,6 @@ export class SessionRunner {
   readonly #reportedAttempts = new Set<string>();
   readonly #attempts = new Map<string, { cancel: AbortController; report: AbortController; cleaned: Promise<void> }>();
   readonly #claudeSessionId: string;
-  readonly #idleMs: number;
-  readonly #taskHoldMs: number;
   readonly #abortGraceMs: number;
   readonly #shutdownGraceMs: number;
   readonly #config?: SessionConfig;
@@ -318,10 +247,7 @@ export class SessionRunner {
   readonly #gapAtLease: bigint;
   /** The session's ledger snapshot, empty when none; fixed for the lease. */
   readonly #ledgerPath: string;
-  readonly #isAgent: boolean;
   readonly #identityPrompt: string;
-  /** The Lease's state and recovery, until #begin has used them. */
-  #initial?: Pick<SessionReply_Lease, "state" | "recovery">;
 
   #cwd: string;
   #localCwd?: string;
@@ -344,10 +270,8 @@ export class SessionRunner {
   #exited?: Promise<void>;
   #hasTranscript: boolean;
   #turn?: Turn;
-  #localSeq = 0n;
-  #interruptLevel = 0n;
+  readonly #turns: TurnReporter;
   #gapMark = 0n;
-  #pushed = new Set<string>();
   /**
    * Notes pushed with shouldQuery false, until persisted: idle, the CLI
    * records each with a system/init and a result of its own but no model
@@ -375,15 +299,11 @@ export class SessionRunner {
   /** Background tasks that ended between turns: the CLI has yet to start the turn telling the model. */
   #undelivered = new Map<string, { toolUseId: string; status: string; summary: string; patched: boolean }>();
   #stopping = false;
-  #deleting = false;
-  #releaseRequired = false;
-  #checkingRelease = false;
   #storageFull = false;
   /** The CLI ended on its own: the session ends with ERROR and no other CLI starts. */
   #cliFailed = false;
   /** The query's login failed: replace the query when nothing of it is still needed. */
   #closeAfterAuth = false;
-  #releasing = false;
   #toolUses = new ToolUses();
   #handledDenials = new Set<string>();
   #grants = new Map<string, true>();
@@ -395,34 +315,20 @@ export class SessionRunner {
    * canUseTool after the hook allowed it; canUseTool then allows it too.
    */
   #granted = new Map<string, string>();
-  #inputsBusy = false;
-  #inputsAgain = false;
+  readonly #inputs: SessionInputs;
   #stopsBusy = false;
   #stopsAgain = false;
   /** A turn's ENDED is being reported and its marks applied. */
   #settling = false;
-  /** When a ReleaseIdle refused because the session was busy arrived (0: none wanted). */
-  #releaseWantedAt = 0;
-  readonly #releaseWantedMs: number;
   /** The CLI's input has ended for a graceful end: no turn may start and every tool use is denied. */
   #exiting = false;
-  /** Cuts a graceful end short: a stop, a shutdown or a lost lease arrived during it. */
-  readonly #cutShort = Promise.withResolvers<void>();
-  /** The release reason of a stop or error that cut a graceful end short. */
-  #lateReason?: ReleaseLease_Reason;
-  #idleTimer?: ReturnType<typeof setTimeout>;
-  #idleExpired = false;
-  /** A full idle period after the hold clears, even if a task's hold limit has elapsed. */
-  #idleNotBefore = 0;
   #keepaliveHold: boolean;
   #linkConnected = true;
   #holdRefresh?: Promise<void>;
   #holdRefreshAgain = false;
-  #ending?: Promise<void>;
-  #end = Promise.withResolvers<RunnerEnd>();
 
   /** Resolves when the runner has released or dropped the lease. */
-  readonly done = this.#end.promise;
+  readonly done: Promise<RunnerEnd>;
 
   constructor(lease: SessionReply_Lease, sessionId: string, readonly deps: RunnerDeps) {
     this.sessionId = sessionId;
@@ -435,30 +341,52 @@ export class SessionRunner {
     this.#cwd = lease.state?.cwds.find((entry) => entry.device === this.#device && !entry.agentId)?.cwd ?? this.#startCwd;
     this.#gapAtLease = lease.transcriptGapTurnNo;
     this.#ledgerPath = lease.ledgerPath;
-    this.#isAgent = Boolean(lease.identity?.parentSessionName);
     this.#identityPrompt = lease.identity ? identityPrompt(lease.identity) : "";
-    this.#initial = { state: lease.state, recovery: lease.recovery };
     this.#shutdownGraceMs = deps.shutdownGraceMs ?? SHUTDOWN_GRACE_MS;
     this.epoch = lease.epoch;
     this.#log = deps.log;
     this.#claudeSessionId = lease.claudeSessionId;
     this.#hasTranscript = lease.hasTranscript;
-    this.#idleMs = deps.idleMs ?? IDLE_MS;
-    this.#taskHoldMs = deps.taskHoldMs ?? TASK_HOLD_MS;
-    this.#abortGraceMs = deps.abortGraceMs ?? ABORT_GRACE_MS;
-    this.#releaseWantedMs = deps.releaseWantedMs ?? RELEASE_WANTED_MS;
-    this.ops = new SessionOps(deps.link, sessionId, lease.epoch, this.#abort.signal, deps.ready, deps.slots);
+    this.#core = new SessionCore(lease, sessionId, deps, {
+      begin: (initial) => this.#begin(initial),
+      close: (how) => this.#close(how),
+      cleanup: () => {
+        if (this.#remoteCwd) rmSync(this.#remoteCwd, { recursive: true, force: true });
+      },
+      onLost: () => { void this.#cancelKeepalives(true); },
+      nudge: (reasons, inputs) => this.#onNudge(reasons, inputs),
+      busy: () => this.#busy(),
+      keptBy: () => this.#keeps(),
+      runningTaskStarts: () => this.#runningTaskStarts(),
+      idleHeld: () => this.#keepaliveHold,
+      idleHoldPending: () => this.#linkConnected && this.#holdRefresh !== undefined,
+    });
+    this.ops = this.#core.ops;
+    this.#approvalRpc = new ApprovalRpc(this.#core, this.#device, deps.grantBudgetMs);
+    this.#inputs = new SessionInputs(this.ops, {
+      take: () => this.#takeInputs(),
+      started: () => this.#core.clearIdle(),
+      failed: (error) => this.#inputFailed(error),
+      settled: () => {
+        this.#armCallPoll();
+        this.#core.armIdle();
+      },
+      ending: () => this.#core.ending,
+    });
+    this.done = this.#core.done;
+    this.#abortGraceMs = this.#core.abortGraceMs;
     this.#cache = new CacheReporter(async (value) => {
       try {
         const { result } = await deps.link.session(this.sessionId, this.epoch, { case: "reportCache", value },
-          AbortSignal.any([this.#abort.signal, AbortSignal.timeout(2_000)]));
+          AbortSignal.any([this.#core.signal, AbortSignal.timeout(2_000)]));
         if (result.case === "fenced") this.lose("fenced on cache report");
       } catch {
         // The next observation or turn boundary reports the current estimate.
       }
     }, deps.keepalives?.lastTtl(lease.claudeSessionId),
     (ttl) => deps.keepalives?.rememberTtl(lease.claudeSessionId, ttl));
-    this.#publisher = new EventPublisher(this.ops, deps.log, (error) => this.#fatal(error));
+    this.#publisher = this.#core.publisher;
+    this.#turns = new TurnReporter(this.ops, this.#publisher);
     this.#store = new TranscriptStore(this.ops, lease.claudeSessionId, {
       mainEntries: (entries, loaded) => this.#cache.transcript(entries, loaded),
       fenced: () => this.lose("fenced on append"),
@@ -466,43 +394,36 @@ export class SessionRunner {
       gap: (subpath, unknown) => {
         if (this.#gapAtLease !== 0n) this.#publisher.add(Kind.TRANSCRIPT_GAP_DETECTED, gapDetectedPayload(subpath, unknown));
       },
-      settled: () => this.#retryRelease(),
+      settled: () => this.#core.retryRelease(),
     }, deps.loadSlots, deps.appendBudgetMs, undefined, deps.retained);
   }
 
   /** Starts serving the lease; resolves like done. */
   start(): Promise<RunnerEnd> {
-    if (this.#keepaliveOnly) {
-      const state = this.#initial?.state;
-      if (state?.readOnly || state?.deleting) this.release(state.deleting);
-    } else {
-      void this.#begin().catch((error: unknown) => this.#fatal(error));
-    }
+    const done = this.#core.start(this.#keepaliveOnly);
     this.#refreshKeepaliveHold();
-    return this.done;
+    return done;
   }
+
+  get ending(): boolean { return this.#core.ending; }
+  get releasing(): boolean { return this.#core.releasing; }
+
+  releaseIdle(): boolean { return this.#core.releaseIdle(); }
+  release(deleting = false): void { this.#core.release(deleting); }
+  lose(reason: string): void { this.#core.lose(reason); }
 
   get keepaliveHold(): boolean {
     return this.#keepaliveHold;
   }
 
-  get ending(): boolean {
-    return this.#ending !== undefined;
-  }
-
-  /** ReleaseLease has been sent: the lease is being given back. */
-  get releasing(): boolean {
-    return this.#releasing;
-  }
-
   keepalive(request: WorkerEvent_Keepalive, received: number): void {
     const attempts = this.deps.keepalives;
     const id = request.attemptId;
-    if (!attempts || this.#ending || this.#stopping || this.#attempts.has(id) || this.#reportedAttempts.has(id)) return;
+    if (!attempts || this.#core.ending || this.#stopping || this.#attempts.has(id) || this.#reportedAttempts.has(id)) return;
     const cancel = new AbortController();
     const report = new AbortController();
     const connection = this.deps.keepaliveConnection?.();
-    if (this.#inputsBusy || this.#promoting) cancel.abort();
+    if (this.#inputs.busy || this.#promoting) cancel.abort();
     const attemptWork = attempts.run(request, received, cancel.signal, async (signal) => {
       const ops = new SessionOps(this.deps.link, this.sessionId, this.epoch, signal, this.deps.ready, this.deps.slots);
       const reply = await ops.call({ case: "getLaunchEnv", value: create(GetLaunchEnvSchema) }).catch((error: unknown) => {
@@ -524,7 +445,7 @@ export class SessionRunner {
           this.#remoteCwd = launch.cwd;
         }
       }
-      const agentLink: AgentLink | undefined = !this.#isAgent && this.deps.agentLink
+      const agentLink: AgentLink | undefined = !this.#core.isAgent && this.deps.agentLink
         ? { async agent() { throw new Error("Keepalive does not run agent tools."); } } : undefined;
       const issueLink: IssueLink = { async issue() { throw new Error("Keepalive does not run issue tools."); } };
       return {
@@ -532,8 +453,8 @@ export class SessionRunner {
         options: {
           ...launch, env,
           mcpServers: {
-            circus: new LibraryTools(undefined, this.sessionId, this.epoch, signal, undefined, agentLink, undefined,
-              this.deps.issueLink ? { link: issueLink, cwd: () => this.#workingDirectory() } : undefined).server,
+            circus: mountClaudeTools(new LibraryTools(undefined, this.sessionId, this.epoch, signal, undefined, agentLink, undefined,
+              this.deps.issueLink ? { link: issueLink, cwd: () => this.#workingDirectory() } : undefined).definitions),
             ...(remote ? { device: keepaliveDeviceServer() } : {}),
           },
           // Keep the callback and tool surface of the main CLI. A fork has
@@ -546,8 +467,8 @@ export class SessionRunner {
     const endAttempt = () => {
       this.#attempts.delete(id);
       // Only the keepalive-only lease's own release waits for the report.
-      if (this.#keepaliveOnly && !this.#promoting && !this.#ending && this.#attempts.size === 0) {
-        this.#finish({ release: ReleaseLease_Reason.IDLE });
+      if (this.#keepaliveOnly && !this.#promoting && !this.#core.ending && this.#attempts.size === 0) {
+        this.#core.finish({ release: ReleaseLease_Reason.IDLE });
       }
     };
     const cleaned = attemptWork.then((result) => {
@@ -576,7 +497,7 @@ export class SessionRunner {
       }
     } catch (error) {
       if (error instanceof FencedError) {
-        if (!this.#ending) this.lose("fenced on keepalive report");
+        if (!this.#core.ending) this.lose("fenced on keepalive report");
       } else if (!signal.aborted) {
         this.#log.warn("keepalive attempt could not be reported", { session_id: this.sessionId, attempt_id: id });
       }
@@ -590,9 +511,9 @@ export class SessionRunner {
   linkLost(): void {
     this.#linkConnected = false;
     void this.#cancelKeepalives(true);
-    if (this.#keepaliveOnly && !this.#promoting) this.#finish({ release: ReleaseLease_Reason.IDLE });
+    if (this.#keepaliveOnly && !this.#promoting) this.#core.finish({ release: ReleaseLease_Reason.IDLE });
     else if (this.#keepaliveHold) this.#setKeepaliveHold(false);
-    else this.#releaseExpiredIdle();
+    else this.#core.releaseExpiredIdle();
   }
 
   linkResumed(): void {
@@ -618,28 +539,21 @@ export class SessionRunner {
     this.#promoting = true;
     void (async () => {
       await this.#cancelKeepalives();
-      if (this.#ending) return;
+      if (this.#core.ending) return;
       if (this.deps.promote?.() === false) {
-        this.#finish({ release: ReleaseLease_Reason.IDLE });
+        this.#core.finish({ release: ReleaseLease_Reason.IDLE });
         return;
       }
-      await this.#begin();
-    })().catch((error: unknown) => this.#fatal(error));
+      await this.#core.begin();
+    })().catch((error: unknown) => this.#core.fatal(error));
   }
 
   /** A Nudge for this session. */
   nudge(reasons: readonly Reason[], interruptTurnNo: bigint): void {
-    if (this.#ending) return;
-    if (interruptTurnNo > this.#interruptLevel) this.#interruptLevel = interruptTurnNo;
-    if (reasons.includes(Reason.RELEASE)) {
-      if (this.#keepaliveOnly) {
-        this.release();
-        return;
-      }
-      if (!this.#checkingRelease) void this.#releaseOnNudge();
-      return;
-    }
-    const inputs = reasons.includes(Reason.INPUT) || reasons.includes(Reason.APPROVAL);
+    this.#core.nudge(reasons, interruptTurnNo, this.#keepaliveOnly);
+  }
+
+  #onNudge(reasons: readonly Reason[], inputs: boolean): void {
     const jobs = reasons.includes(Reason.JOB);
     if (jobs && this.#config?.local === false) this.#jobsWanted = true;
     if (reasons.includes(Reason.KEEPALIVE)) this.#refreshKeepaliveHold();
@@ -664,18 +578,18 @@ export class SessionRunner {
     if (jobs) {
       if (this.#config?.local === false) {
         this.#kickInputs();
-      } else void this.#readJobs().catch((error: unknown) => this.#fatal(error));
+      } else void this.#readJobs().catch((error: unknown) => this.#core.fatal(error));
     }
   }
 
   /** Read the scalar state at lease start, after reconnect, and on a KEEPALIVE nudge. */
   #refreshKeepaliveHold(): void {
-    if (this.#ending || !this.#linkConnected) return;
+    if (this.#core.ending || !this.#linkConnected) return;
     this.#holdRefreshAgain = true;
-    this.#holdRefresh ??= this.#readKeepaliveHold().catch((error: unknown) => this.#fatal(error)).finally(() => {
+    this.#holdRefresh ??= this.#readKeepaliveHold().catch((error: unknown) => this.#core.fatal(error)).finally(() => {
       this.#holdRefresh = undefined;
       if (this.#holdRefreshAgain) this.#refreshKeepaliveHold();
-      this.#releaseExpiredIdle();
+      this.#core.releaseExpiredIdle();
     });
   }
 
@@ -685,7 +599,7 @@ export class SessionRunner {
       const { state } = await this.ops.call({
         case: "getState", value: create(GetSessionStateSchema, { sections: [GetSessionState_Section.NONE] }),
       });
-      if (this.#ending) return;
+      if (this.#core.ending) return;
       if (state?.readOnly || state?.deleting) {
         this.release(state.deleting);
         return;
@@ -697,24 +611,8 @@ export class SessionRunner {
   #setKeepaliveHold(held: boolean): void {
     if (held === this.#keepaliveHold) return;
     this.#keepaliveHold = held;
-    if (held) this.#clearIdle();
-    else if (!this.#keepaliveOnly) {
-      this.#idleNotBefore = performance.now() + this.#idleMs;
-      this.#armIdle();
-    }
-  }
-
-  async #releaseOnNudge(): Promise<void> {
-    this.#checkingRelease = true;
-    try {
-      const { state } = await this.ops.call({ case: "getState", value: create(GetSessionStateSchema, { sections: [GetSessionState_Section.NONE] }) }, {
-        budgetMs: this.#abortGraceMs,
-      });
-      this.release(state?.deleting);
-    } catch (error) {
-      if (error instanceof FencedError || error instanceof ReleaseRequiredError) this.#fatal(error);
-      else if (!this.#abort.signal.aborted) this.release();
-    }
+    if (held) this.#core.clearIdle();
+    else if (!this.#keepaliveOnly) this.#core.idleHoldCleared();
   }
 
   /**
@@ -724,7 +622,7 @@ export class SessionRunner {
    * plane.
    */
   async #readJobs(): Promise<void> {
-    if (this.#ending) return;
+    if (this.#core.ending) return;
     const reply = await this.ops.call({
       case: "getState", value: create(GetSessionStateSchema, { sections: [GetSessionState_Section.JOBS] }),
     });
@@ -737,44 +635,7 @@ export class SessionRunner {
     else if (jobs.length) this.#log.error("device jobs listed for a local session; ignoring them", { session_id: this.sessionId, jobs: jobs.length });
   }
 
-  /**
-   * ReleaseIdle asks for the lease back to free a worker or provider slot
-   * for a queued session. An idle session is
-   * released exactly as by the idle timer (IDLE, the CLI closed first); a
-   * busy one is kept and the request is a no-op. Busy here is more than
-   * the idle timer's notion: a background task still running or ended and
-   * not yet told to the model, a turn's end still being reported, or a
-   * broken transcript also keep it. Reports whether the release started.
-   */
-  releaseIdle(): boolean {
-    if (this.#ending) return false;
-    if (!this.#releasable()) {
-      // Kept for a while: a session that turns idle without starting a
-      // turn (its ENDED reported, the CLI's last writes stored, no inputs
-      // after all) is released then; a turn's start drops it, since the
-      // control plane asks again after that turn.
-      this.#releaseWantedAt = performance.now();
-      this.#log.info("release request deferred; the session is busy", { session_id: this.sessionId, kept_by: this.#keeps() });
-      return false;
-    }
-    this.#idleRelease(true);
-    return true;
-  }
-
-  /**
-   * Whether a requested release may start now. Beyond the idle timer's
-   * notion of busy (#busy): a turn's end still being reported, the CLI's
-   * writes after its last result not yet stored, a broken transcript, a
-   * background task running or ended and not yet told to the model, and
-   * a task notice only this worker holds. (#stopping needs no check: a
-   * shutdown either finishes at once or waits for the running turn, which
-   * #busy and #settling cover.)
-   */
-  #releasable(): boolean {
-    return this.#keeps() === "";
-  }
-
-  /** What keeps the session from a requested release, "" when nothing does (for #releasable and the log). */
+  /** What keeps the session from a requested release, "" when nothing does. */
   #keeps(): string {
     if (this.#busy() || this.#promoting || this.#beginning && !this.#keepaliveOnly) return "busy";
     if (this.#settling) return "turn_ending";
@@ -784,33 +645,6 @@ export class SessionRunner {
     if (this.#notes.some((note) => note.workerOnly || note.notify)) return "worker_note";
     if (!this.#store.idle) return "transcript_unacknowledged";
     return "";
-  }
-
-  /** A deferred ReleaseIdle, at a moment the session may have turned idle. */
-  #retryRelease(): void {
-    if (this.#ending) return;
-    if (this.#releaseWantedAt) {
-      if (performance.now() - this.#releaseWantedAt > this.#releaseWantedMs) {
-        this.#releaseWantedAt = 0;
-      } else if (this.#releasable()) {
-        this.#releaseWantedAt = 0;
-        this.#idleRelease(true);
-        return;
-      }
-    }
-  }
-
-  /** Interrupt the turn, close the query and give back the lease. */
-  release(deleting = false): void {
-    this.#deleting ||= deleting;
-    this.#releaseRequired = true;
-    this.#finish({ release: ReleaseLease_Reason.RELEASED });
-  }
-
-  /** The lease is gone (Fenced, LeaseRevoked, resume not ok): drop everything. */
-  lose(reason: string): void {
-    if (!this.#abort.signal.aborted) this.#log.warn("session lease lost", { session_id: this.sessionId, reason });
-    this.#finish({ lost: true });
   }
 
   /**
@@ -826,28 +660,22 @@ export class SessionRunner {
     this.#stopping = true;
     void this.#cancelKeepalives();
     // A graceful end in progress closes the CLI at once (the pool's deadline).
-    this.#cutShort.resolve();
+    this.#core.cutShortClose();
     if (!this.#turn) {
-      this.#finish({ release: ReleaseLease_Reason.IDLE });
+      this.#core.finish({ release: ReleaseLease_Reason.IDLE });
       return;
     }
-    setTimeout(() => this.#finish({ release: ReleaseLease_Reason.IDLE }), this.#shutdownGraceMs).unref?.();
+    setTimeout(() => this.#core.finish({ release: ReleaseLease_Reason.IDLE }), this.#shutdownGraceMs).unref?.();
   }
 
-  async #begin(): Promise<void> {
+  async #begin({ state, recovery }: LeaseStart): Promise<void> {
     const config = this.#config;
-    const { state, recovery } = this.#initial ?? {};
-    this.#initial = undefined;
-    if (state?.readOnly || state?.deleting) {
-      this.release(state.deleting);
-      return;
-    }
     if (config?.agent !== AgentKind.CLAUDE_CODE) {
       this.#log.error("lease of a session for an agent this worker does not run; releasing it", {
         session_id: this.sessionId, agent: config?.agent ?? AgentKind.UNSPECIFIED,
       });
       this.#publisher.add(Kind.ERROR, errorPayload("This worker runs only Claude Code sessions."));
-      this.#finish({ release: ReleaseLease_Reason.ERROR });
+      this.#core.finish({ release: ReleaseLease_Reason.ERROR });
       return;
     }
     if (!this.#claudeExecutable()) return;
@@ -862,7 +690,7 @@ export class SessionRunner {
       if (!isDirectory) {
         this.#log.error("session working directory is missing", { session_id: this.sessionId, cwd: cwd.slice(0, 1024) });
         this.#publisher.add(Kind.ERROR, errorPayload(`The session's working directory ${JSON.stringify(cwd)} is not a directory on this machine.`));
-        this.#finish({ release: ReleaseLease_Reason.ERROR });
+        this.#core.finish({ release: ReleaseLease_Reason.ERROR });
         return;
       }
     } else {
@@ -877,35 +705,35 @@ export class SessionRunner {
         },
         (callId) => this.#returnedCalls.add(callId));
       try {
-        this.#remotePrompt = await this.#loadDevicePrompt(device, this.#abort.signal);
+        this.#remotePrompt = await this.#loadDevicePrompt(device, this.#core.signal);
       } catch (error) {
         if (error instanceof DeviceOfflineError) {
           this.#offlineAtStart = true;
-          this.#finish({ release: ReleaseLease_Reason.IDLE });
+          this.#core.finish({ release: ReleaseLease_Reason.IDLE });
           return;
         }
         if (!(error instanceof ProjectContextError)) throw error;
-        if (!this.#ending) {
+        if (!this.#core.ending) {
           this.#publisher.add(Kind.ERROR, errorPayload(error.message));
-          this.#finish({ release: ReleaseLease_Reason.ERROR });
+          this.#core.finish({ release: ReleaseLease_Reason.ERROR });
         }
         return;
       }
-      if (this.#ending) return;
+      if (this.#core.ending) return;
       this.#deviceTools = device;
       this.#remoteTasks = new RemoteTasks(device, remote.link, this.#claudeSessionId, this.#publisher, this.#log,
-        this.#abort.signal, (error) => this.#fatal(error), this.deps.taskOutputIntervalMs ?? TASK_OUTPUT_INTERVAL_MS,
-        () => this.#linkConnected && !this.#beginning && !this.#busy() && !this.#settling && !this.#ending);
+        this.#core.signal, (error) => this.#core.fatal(error), this.deps.taskOutputIntervalMs ?? TASK_OUTPUT_INTERVAL_MS,
+        () => this.#linkConnected && !this.#beginning && !this.#busy() && !this.#settling && !this.#core.ending);
       await this.#remoteTasks.observeJobs(state?.jobs ?? []);
       this.#recoveredCalls = recovery?.calls ?? [];
     }
     const mode = config.permissionMode || "auto";
     if (!permissionModes.has(mode as PermissionMode)) {
       this.#publisher.add(Kind.ERROR, errorPayload(`Unknown permission mode ${JSON.stringify(mode)}.`));
-      this.#finish({ release: ReleaseLease_Reason.ERROR });
+      this.#core.finish({ release: ReleaseLease_Reason.ERROR });
       return;
     }
-    if ((state?.interruptTurnNo ?? 0n) > this.#interruptLevel) this.#interruptLevel = state!.interruptTurnNo;
+    this.#core.observeInterrupt(state?.interruptTurnNo ?? 0n);
     for (const grant of state?.grants ?? []) {
       if (grant.device !== this.#device) continue;
       if (grant.tool === UPLOAD_TOOL) this.#observeUploadGrant(grant.matchKey, grant.expiresAtUnixMs, false);
@@ -917,16 +745,15 @@ export class SessionRunner {
       });
     }
     this.#gapMark = this.#gapAtLease;
-    if (this.#gapMark) this.#notes.push({ kind: "history_missing", text: historyMissingText, gap: this.#gapMark });
-    if (recovery?.previousTurnInterrupted) this.#notes.push({ kind: "previous_turn_interrupted", text: previousTurnInterruptedText });
-    for (const task of recovery?.lostBgtasks ?? []) {
-      if (this.#remoteTasks?.owns(task.taskId) || this.#recoveredCalls.some((call) => call.noticeOwed && call.callId === task.taskId)) continue;
-      this.#notes.push({ kind: "lost_bgtask", text: lostTaskText(task.taskId, task.toolUseId, task.description), task });
-      this.#owedLost.add(task.taskId);
+    const notes = recoveryNotes(this.#gapMark, recovery, (taskId) =>
+      this.#remoteTasks?.owns(taskId) || this.#recoveredCalls.some((call) => call.noticeOwed && call.callId === taskId));
+    for (const note of notes) {
+      this.#notes.push(note);
+      if (note.task) this.#owedLost.add(note.task.taskId);
     }
     this.#beginning = false;
     this.#stopsAgain ||= !!state?.bgtaskStopIds.length;
-    void this.#prepareLibraryDevice(this.#abort.signal);
+    void this.#prepareLibraryDevice(this.#core.signal);
     this.#kickInputs();
   }
 
@@ -996,51 +823,13 @@ export class SessionRunner {
       session_id: this.sessionId,
     });
     this.#publisher.add(Kind.ERROR, errorPayload("Claude Code is not installed on this worker. Install it from the worker's page in the Web UI."));
-    this.#finish({ release: ReleaseLease_Reason.ERROR });
+    this.#core.finish({ release: ReleaseLease_Reason.ERROR });
     return undefined;
   }
 
-  // ---- Errors and endings ----
-
-  #fatal(error: unknown): void {
-    if (this.#abort.signal.aborted && isLeaseAbort(error)) return;
-    if (error instanceof FencedError) this.lose(error.message);
-    else if (error instanceof ReleaseRequiredError) this.release(error.code === RejectCode.DELETING);
-    else if (isLeaseAbort(error)) return;
-    else {
-      this.#log.error("session runner failed", { session_id: this.sessionId, error: String(error).slice(0, 1024) });
-      this.#publisher.add(Kind.ERROR, errorPayload(`The worker failed: ${String(error).slice(0, 1024)}`));
-      this.#finish({ release: ReleaseLease_Reason.ERROR });
-    }
-  }
-
-  #finish(how: { lost: true } | { release: ReleaseLease_Reason }): void {
-    if ("lost" in how) {
-      this.#abort.abort(new LeaseLost("session lease lost"));
-      void this.#cancelKeepalives(true);
-    }
-    if (this.#ending) {
-      // Already ending (an idle release's graceful end): a stop or an
-      // error closes the CLI at once and gives its reason to the release.
-      if ("lost" in how || how.release !== ReleaseLease_Reason.IDLE) {
-        if ("release" in how) this.#lateReason ??= how.release;
-        this.#cutShort.resolve();
-      }
-      return;
-    }
-    this.#ending = this.#close(how).finally(() => {
-      if (this.#remoteCwd) rmSync(this.#remoteCwd, { recursive: true, force: true });
-    }).then(
-      (end) => this.#end.resolve(end),
-      (error: unknown) => {
-        this.#log.error("session ending failed", { session_id: this.sessionId, error: String(error).slice(0, 1024) });
-        this.#end.resolve("lost");
-      });
-  }
-
-  async #close(how: { lost: true } | { release: ReleaseLease_Reason }): Promise<RunnerEnd> {
+  async #close(how: LeaseEnd): Promise<RunnerEnd> {
     this.#gen?.device?.abandon();
-    this.#clearIdle();
+    this.#core.clearIdle();
     if (this.#remotePoll) clearTimeout(this.#remotePoll);
     const keepalives = this.#cancelKeepalives("lost" in how);
     // An idle release lets the CLI finish on its own: it still writes
@@ -1049,7 +838,7 @@ export class SessionRunner {
     // no background task, no task notice to deliver), and never for a
     // stop, an error or a shutdown, which close it at once (a shutdown has
     // the pool's deadline to keep). The end and the drain share one grace.
-    const graceful = "release" in how && how.release === ReleaseLease_Reason.IDLE && !this.#stopping && !this.#abort.signal.aborted &&
+    const graceful = "release" in how && how.release === ReleaseLease_Reason.IDLE && !this.#stopping && !this.#core.signal.aborted &&
       this.#cliIdle();
     const deadline = performance.now() + this.#abortGraceMs;
     // The background tasks the close kills: their last output, read while
@@ -1065,43 +854,17 @@ export class SessionRunner {
         return state?.readOnly || state?.deleting ? [] : state?.jobs ?? [];
       });
     if (releaseRequired && this.#turn) await this.#interrupt();
-    if ("release" in how && !this.#deleting && !this.#abort.signal.aborted) await this.#readClosingTasks();
+    if ("release" in how && !this.#core.deleting && !this.#core.signal.aborted) await this.#readClosingTasks();
     await this.#closeQuery(true, graceful ? deadline : undefined);
     // Give outstanding writes a bounded chance to finish after the query closes.
-    if (graceful || (releaseRequired && !this.#deleting)) {
-      await within(Promise.race([this.#store.drained(), this.#cutShort.promise]), deadline);
+    if (graceful || (releaseRequired && !this.#core.deleting)) {
+      await within(Promise.race([this.#store.drained(), this.#core.cutShort]), deadline);
     }
     // What is still unacknowledged can no longer be repaired by this worker.
     this.#store.dispose();
     this.#cache.close();
     await keepalives;
-    if ("lost" in how || this.#abort.signal.aborted) {
-      this.#publisher.close();
-      return "lost";
-    }
-    if (!this.#deleting) {
-      this.#publishClosedTasks(poller);
-      try {
-        await this.#publisher.flush();
-      } catch (error) {
-        if (!isLeaseAbort(error)) this.#log.warn("session events not flushed before release", { session_id: this.sessionId, error: String(error).slice(0, 512) });
-      }
-    }
-    this.#publisher.close();
-    this.#releasing = true;
-    // A stop or an error that cut the graceful end short names the release.
-    const reason = this.#lateReason ?? how.release;
-    try {
-      await this.ops.call({ case: "releaseLease", value: create(ReleaseLeaseSchema, { reason }) });
-      this.#log.info("session lease released", { session_id: this.sessionId, reason: ReleaseLease_Reason[reason] });
-    } catch (error) {
-      if (error instanceof FencedError) return "lost";
-      if (isLeaseAbort(error)) return "lost";
-      throw error;
-    } finally {
-      this.#abort.abort(new LeaseLost("session released"));
-    }
-    return reason === ReleaseLease_Reason.ERROR ? "failed" : "released";
+    return this.#core.releaseLease(how, () => this.#publishClosedTasks(poller));
   }
 
   // ---- The query ----
@@ -1129,7 +892,7 @@ export class SessionRunner {
       this.#log.warn("the session's provider is unavailable to this worker; releasing", {
         session_id: this.sessionId, reason: error.message.slice(0, 512),
       });
-      this.#finish({ release: ReleaseLease_Reason.PROVIDER });
+      this.#core.finish({ release: ReleaseLease_Reason.PROVIDER });
       return undefined;
     }
     // Release required, lost or failed while asking: no CLI.
@@ -1168,15 +931,10 @@ export class SessionRunner {
     const prompt = new PushQueue();
     const published = new PublishedToolUses(undefined, this.deps.publishWaitMs);
     const libraryAbort = new AbortController();
-    const agentLink = this.#isAgent ? undefined : this.deps.agentLink;
-    const library = new LibraryTools(this.deps.libraryLink, this.sessionId, this.epoch,
-      AbortSignal.any([libraryAbort.signal, this.#abort.signal]), (signal) => this.#retryLibraryPreparation(signal),
-      agentLink, () => this.lose("fenced on agent request"),
-      this.deps.issueLink && {
-        link: this.deps.issueLink, cwd: () => this.#workingDirectory(), onFenced: () => this.lose("fenced on issue request"),
-      });
-    const device = this.#deviceTools?.mount(AbortSignal.any([libraryAbort.signal, this.#abort.signal]),
-      (toolUseId) => this.#toolUses.get(toolUseId)?.agentId, (error) => this.#fatal(error),
+    const library = this.#core.tools(() => this.#workingDirectory(),
+      AbortSignal.any([libraryAbort.signal, this.#core.signal]), (signal) => this.#retryLibraryPreparation(signal));
+    const device = this.#deviceTools?.mount(AbortSignal.any([libraryAbort.signal, this.#core.signal]),
+      (toolUseId) => this.#toolUses.get(toolUseId)?.agentId, (error) => this.#core.fatal(error),
       (agentId) => this.#foregroundDeviceAgent(agentId), {
         start: (bash, toolUseId, callId, description) => this.#remoteTasks!.startJob(bash, toolUseId, callId, description),
         stop: async (taskId, signal) => {
@@ -1209,12 +967,12 @@ export class SessionRunner {
           decision.behavior === "allow" ? { behavior: "allow", updatedInput: input } : decision)
         : this.#canUseTool(published, tool, input, toolUseID, agentID ?? "", decisionReason, signal, device);
     const remotePrompt = this.#remotePrompt;
-    const subagentContext = remotePrompt && this.#isAgent ? `${remotePrompt}\n\n${this.#identityPrompt}` : remotePrompt;
+    const subagentContext = remotePrompt && this.#core.isAgent ? `${remotePrompt}\n\n${this.#identityPrompt}` : remotePrompt;
     const launch = this.#launchOptions(executable, tools, remotePrompt);
     const options: Options = {
       ...launch,
       ...(this.#config?.fast ? { settings: { fastMode: true } } : {}),
-      mcpServers: { circus: library.server, ...(device ? { device: device.server } : {}) },
+      mcpServers: { circus: mountClaudeTools(library.definitions), ...(device ? { device: device.server } : {}) },
       includePartialMessages: true,
       ...(this.#hasTranscript ? { resume: this.#claudeSessionId } : { sessionId: this.#claudeSessionId }),
       sessionStore: this.#store,
@@ -1225,7 +983,7 @@ export class SessionRunner {
         { hooks: [hook] },
         ...(device ? [{ matcher: readOnlyDeviceMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
         ...(this.deps.issueLink ? [{ matcher: readOnlyIssueMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
-        ...(agentLink ? [{ matcher: readOnlyAgentMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
+        ...(!this.#core.isAgent && this.deps.agentLink ? [{ matcher: readOnlyAgentMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
         { matcher: UPLOAD_TOOL, hooks: [uploadHook], onFailure: "block" },
       ] },
       // With canUseTool, a call the permission mode asks about reaches the
@@ -1266,20 +1024,20 @@ export class SessionRunner {
       cwd: this.#remoteCwd ?? (this.#cwd || undefined),
       settingSources: tools ? [] : ["user", "project", "local"],
       systemPrompt: { type: "preset", preset: "claude_code", append: [
-        this.#ledgerPath ? ledgerPrompt(this.#ledgerPath) : "", this.#isAgent ? agentLibraryPrompt : libraryPrompt,
+        this.#ledgerPath ? ledgerPrompt(this.#ledgerPath) : "", this.#core.isAgent ? agentLibraryPrompt : libraryPrompt,
         remotePrompt, this.#identityPrompt,
       ].filter(Boolean).join("\n\n") },
       ...(tools ? { tools: [...tools], toolAliases: deviceAliases, strictMcpConfig: true } : {}),
       allowedTools: [
         ...READ_TOOLS,
-        ...(!this.#isAgent && this.deps.agentLink ? agentToolNames : []),
+        ...(!this.#core.isAgent && this.deps.agentLink ? agentToolNames : []),
         ...(this.deps.issueLink ? issueToolNames : []),
       ],
       permissionMode: mode,
       ...(mode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
       model: this.#config?.model ?? "",
       ...(isEffortLevel(effort) ? { effort } : {}),
-      disallowedTools: this.#isAgent ? [...DISALLOWED_TOOLS, QUESTION_TOOL, UPLOAD_TOOL] : DISALLOWED_TOOLS,
+      disallowedTools: this.#core.isAgent ? [...DISALLOWED_TOOLS, QUESTION_TOOL, UPLOAD_TOOL] : DISALLOWED_TOOLS,
       pathToClaudeCodeExecutable: executable,
     };
   }
@@ -1305,7 +1063,7 @@ export class SessionRunner {
         const resolved = modelsOf(models, gen.offered);
         if (resolved) this.#report({ models: resolved });
       } catch (error) {
-        const log = gen.closing || this.#ending ? this.#log.debug : this.#log.warn;
+        const log = gen.closing || this.#core.ending ? this.#log.debug : this.#log.warn;
         log("listing Claude Code's models failed; their resolution is not reported", {
           session_id: this.sessionId, error: String(error).slice(0, 512),
         });
@@ -1343,7 +1101,7 @@ export class SessionRunner {
    * one on the transcript being repaired; the repair takes the inputs again.
    */
   #mayStart(): boolean {
-    return !this.#ending && !this.#stopping && !this.#cliFailed && !this.#repair;
+    return !this.#core.ending && !this.#stopping && !this.#cliFailed && !this.#repair;
   }
 
   /** Closes the query and confirms its CLI exited (also one closed by another path). */
@@ -1380,7 +1138,7 @@ export class SessionRunner {
     if (graceful !== undefined && gen.done) {
       this.#exiting = true;
       gen.prompt.end();
-      await within(Promise.race([gen.done, this.#cutShort.promise]), graceful);
+      await within(Promise.race([gen.done, this.#core.cutShort]), graceful);
     }
     gen.prompt.end();
     gen.closing = true;
@@ -1398,7 +1156,7 @@ export class SessionRunner {
     await this.#settleRecorded();
     // Inputs pushed and never taken by a turn go to the next query.
     for (const delivery of [...this.#nextTurn, ...this.#deliveries.values()]) {
-      this.#pushed.delete(delivery.inputId);
+      this.#inputs.forget(delivery.inputId);
       this.#notes.unshift(...delivery.notes);
     }
     this.#nextTurn = [];
@@ -1434,16 +1192,16 @@ export class SessionRunner {
     }
     gen.published.end();
     if (handlerError !== undefined) {
-      this.#fatal(handlerError);
+      this.#core.fatal(handlerError);
       return;
     }
-    if (gen.closing || this.#ending) return;
+    if (gen.closing || this.#core.ending) return;
     try {
       // The CLI ended before the broken turn did: report and repair now.
       if (this.#repair) await this.#repairTranscript();
       else await this.#cliEnded(failure);
     } catch (error) {
-      this.#fatal(error);
+      this.#core.fatal(error);
     }
   }
 
@@ -1474,7 +1232,7 @@ export class SessionRunner {
     if (key === "command_lifecycle") {
       const uuid = (message.command_uuid ?? message.uuid) as string | undefined;
       if (uuid) gen.modelEchoes.delete(uuid);
-      if (uuid && this.#pushed.has(uuid) && (message.state === "queued" || message.state === "started")) this.#announced.add(uuid);
+      if (uuid && this.#inputs.has(uuid) && (message.state === "queued" || message.state === "started")) this.#announced.add(uuid);
       // A cancelled input runs no turn: it no longer holds off the bound,
       // which starts again for recorded notes still waiting.
       if (uuid && message.state === "cancelled" && this.#announced.delete(uuid) && !this.#silent.has(uuid) &&
@@ -1581,7 +1339,7 @@ export class SessionRunner {
     const selectedModel = gen.selectedModel;
     const ticket = ++gen.contextIssued;
     const context = await this.#readContext(gen);
-    if (!context || this.#abort.signal.aborted || this.#releasing || gen.cli !== this.#cli) return;
+    if (!context || this.#core.signal.aborted || this.#core.releasing || gen.cli !== this.#cli) return;
     if (ticket > gen.contextWindowTicket) {
       gen.contextWindowTicket = ticket;
       gen.context = context.window;
@@ -1646,7 +1404,7 @@ export class SessionRunner {
         const { priority: _promoted, ...again } = delivery.message;
         gen.prompt.push(again);
       } else {
-        this.#pushed.delete(delivery.inputId);
+        this.#inputs.forget(delivery.inputId);
         this.#silent.delete(delivery.inputId);
         this.#notes.unshift(...delivery.notes);
       }
@@ -1669,12 +1427,12 @@ export class SessionRunner {
       .some((d) => !this.#silent.has(d.inputId) && this.#announced.has(d.inputId));
     this.#silentTimer = setTimeout(() => {
       this.#silentTimer = undefined;
-      if (this.#turn || this.#ending || coming() || !this.#nextTurn.some((d) => d.recorded)) return;
+      if (this.#turn || this.#core.ending || coming() || !this.#nextTurn.some((d) => d.recorded)) return;
       this.#log.warn("no turn followed silent notes; marking them delivered", { session_id: this.sessionId });
       for (const delivery of this.#nextTurn.filter((d) => !d.recorded)) this.#deliveries.set(delivery.inputId, delivery);
       this.#nextTurn = this.#nextTurn.filter((d) => d.recorded);
       for (const delivery of this.#deliveries.values()) delivery.unnamed = true;
-      void this.#settleRecorded().then(() => this.#armIdle(), (error: unknown) => this.#fatal(error));
+      void this.#settleRecorded().then(() => this.#core.armIdle(), (error: unknown) => this.#core.fatal(error));
     }, this.#abortGraceMs);
     this.#silentTimer.unref?.();
   }
@@ -1689,34 +1447,21 @@ export class SessionRunner {
     if (this.#silentTimer) clearTimeout(this.#silentTimer);
     this.#silentTimer = undefined;
     const recorded = this.#nextTurn.filter((d) => d.recorded);
-    if (!recorded.length || this.#broken || this.#abort.signal.aborted) return;
+    if (!recorded.length || this.#broken || this.#core.signal.aborted) return;
     this.#nextTurn = this.#nextTurn.filter((d) => !d.recorded);
     const marks = create(ReportTurn_PersistedSchema);
     const lostTasks: string[] = [];
     for (const delivery of recorded) {
-      this.#markDelivered(delivery, marks, lostTasks);
+      markDelivered(delivery.worker ? undefined : delivery.inputId, delivery.notes, marks, lostTasks);
       for (const event of delivery.events) this.#publisher.add(event.kind, event.payload);
     }
     try {
       await this.#endDeliveredRecords(lostTasks);
-      await this.ops.call({ case: "patchState", value: create(PatchSessionStateSchema, { persisted: await this.#splitMarks(marks) }) });
+      await this.#turns.patchPersisted(marks);
       this.#persisted(marks);
     } catch (error) {
       // A lost lease: the transcript holds them, which the lease-loss rule reads.
       if (!isLeaseAbort(error) && !(error instanceof FencedError)) throw error;
-    }
-  }
-
-  /** Adds what delivery carried to a persisted set. */
-  #markDelivered(delivery: Delivery, marks: ReportTurn_Persisted, lostTasks: string[]): void {
-    if (!delivery.worker) marks.inputIds.push(delivery.inputId);
-    for (const note of delivery.notes) {
-      if (note.gap) marks.gapNoticeTurnNo = note.gap;
-      if (note.task) lostTasks.push(note.task.taskId);
-      if (note.rowTask) lostTasks.push(note.rowTask);
-      if (note.callId) marks.callIds.push(note.callId);
-      if (note.lateCallId) marks.lateCallIds.push(note.lateCallId);
-      if (note.job) marks.jobs.push(note.job);
     }
   }
 
@@ -1737,7 +1482,7 @@ export class SessionRunner {
     // A graceful end: the CLI started a turn after all; leaving the loop
     // ends the wait, and the query is closed at once.
     void this.#cancelKeepalives();
-    if (this.#exiting || this.#releaseRequired) throw new LeaseLost("the CLI is ending; no turn starts");
+    if (this.#exiting || this.#core.releaseRequired) throw new LeaseLost("the CLI is ending; no turn starts");
     // The SDK announces each input it takes (command_lifecycle "started")
     // before the system/init of the turn that takes it.
     // The init names the inputs it starts with: they are this turn's even
@@ -1750,47 +1495,33 @@ export class SessionRunner {
     // their records end once it is persisted.
     const delivers = [...this.#undelivered].filter(([, notice]) => notice.patched).map(([taskId]) => taskId);
     this.#undelivered.clear();
-    const turn = new Turn(++this.#localSeq, origin);
-    turn.endedTasks = delivers;
+    const turn: Turn = {
+      ...this.#turns.next(origin), lostTasks: [], endedTasks: delivers,
+      userAbort: false, interruptSent: false, workerAbort: false, authFailed: false, incomplete: false,
+    };
     this.#turn = turn;
     this.#quiet = false;
     if (this.#silentTimer) clearTimeout(this.#silentTimer);
     this.#silentTimer = undefined;
-    this.#releaseWantedAt = 0;
-    this.#clearIdle();
+    this.#core.turnStarted();
     let moreInputs = false;
-    try {
-      // The preceding turn's events go first (docs/wire.md, "Inputs and turns").
-      await this.#publisher.flush();
+    await this.#turns.start(turn, {
       // Initial input already passed TakeInputs. A later or autonomous turn
       // can arrive with an open query, after the user's transcript filled.
-      if (turn.localSeq > 1n || origin !== "input") {
-        const { inputs } = await this.ops.call({ case: "takeInputs", value: create(TakeInputsSchema) });
-        moreInputs = inputs.some((input) => !this.#pushed.has(input.inputId));
-      }
-      if (this.#releaseRequired) throw new LeaseLost("the CLI is ending; no turn starts");
-      const reply = await this.ops.call({
-        case: "reportTurn",
-        value: create(ReportTurnSchema, { localSeq: turn.localSeq, phase: ReportTurn_Phase.STARTED, origin: origins[origin] }),
-      });
-      turn.turnNo = reply.turnNo;
-      turn.resolveStarted(reply.turnNo);
-    } catch (error) {
-      turn.rejectStarted(error);
-      throw error;
-    }
-    this.#publisher.add(Kind.TURN_STARTED, turnStartedPayload(turn.turnNo, origin));
-    // Inputs the SDK announced for this turn. One it has not announced is
-    // not this turn's (it may be racing a turn the CLI started by itself);
-    // it is attributed when announced or when a result names it.
-    for (const delivery of this.#nextTurn) this.#deliver(turn, delivery);
-    this.#nextTurn = [];
-    void this.#checkInterrupt();
-    // Publish the turn's start and its inputs now rather than with the next
-    // batch: a worker that dies early in the turn then leaves the boundary
-    // and the inputs' delivery in the view (it still can die before the
-    // acknowledgement).
-    await this.#publisher.flush();
+      beforeReport: turn.localSeq > 1n || origin !== "input" ? async () => {
+        moreInputs = (await this.#inputs.read()).length > 0;
+      } : undefined,
+      check: () => {
+        if (this.#core.releaseRequired) throw new LeaseLost("the CLI is ending; no turn starts");
+      },
+      onStarted: () => {
+        // An input the SDK has not announced may be racing an autonomous
+        // turn. Attribute it when announced or when a result names it.
+        for (const delivery of this.#nextTurn) this.#deliver(turn, delivery);
+        this.#nextTurn = [];
+        void this.#checkInterrupt();
+      },
+    });
     if (moreInputs) this.#kickInputs();
   }
 
@@ -1805,15 +1536,15 @@ export class SessionRunner {
   #deliver(turn: Turn, delivery: Delivery): void {
     if (delivery.worker) {
       // Never marked: delivered once a turn takes it.
-      this.#pushed.delete(delivery.inputId);
+      this.#inputs.forget(delivery.inputId);
       this.#announced.delete(delivery.inputId);
     }
-    this.#markDelivered(delivery, turn.noteMarks, turn.lostTasks);
+    markDelivered(delivery.worker ? undefined : delivery.inputId, delivery.notes, turn.noteMarks, turn.lostTasks);
     for (const event of delivery.events) this.#publisher.add(event.kind, event.payload);
   }
 
   async #endTurn(result: Record<string, unknown>): Promise<void> {
-    if (this.#releaseRequired) return; // ReleaseLease closes the interrupted turn.
+    if (this.#core.releaseRequired) return; // ReleaseLease closes the interrupted turn.
     const turn = this.#turn;
     if (!turn) return;
     // The result names the inputs the turn answered.
@@ -1862,38 +1593,25 @@ export class SessionRunner {
       return;
     }
     if (this.#stopping) {
-      this.#finish({ release: ReleaseLease_Reason.IDLE });
+      this.#core.finish({ release: ReleaseLease_Reason.IDLE });
       return;
     }
     if (this.#remoteTasks && (this.#remoteTasks.hasEndedJobs || this.#pollCalls || this.#notes.some((note) => note.notify))) {
       this.#kickInputs();
     }
-    this.#armIdle();
+    this.#core.armIdle();
   }
 
   async #settle(turn: Turn, outcome: TurnOutcome, result: Record<string, unknown> | undefined, marks?: ReportTurn_Persisted): Promise<void> {
-    await this.#publisher.flush();
-    // Never mark the items of a turn whose transcript is incomplete.
-    if (turn.incomplete && marks) {
-      this.#brokenItems ??= create(ReportTurn_PersistedSchema);
-      this.#brokenItems.inputIds.push(...marks.inputIds);
-      this.#brokenItems.callIds.push(...marks.callIds);
-      this.#brokenItems.jobs.push(...marks.jobs);
-      this.#brokenItems.lateCallIds.push(...marks.lateCallIds);
-      if (marks.gapNoticeTurnNo) this.#brokenItems.gapNoticeTurnNo = marks.gapNoticeTurnNo;
-      this.#brokenLostTasks.push(...turn.lostTasks);
-    }
-    if (turn.incomplete) this.#brokenLostTasks.push(...turn.endedTasks);
-    if (!turn.incomplete && marks) await this.#endDeliveredRecords(turn.lostTasks);
-    const persisted = turn.incomplete || !marks ? undefined : await this.#splitMarks(marks);
-    await this.ops.call({
-      case: "reportTurn",
-      value: create(ReportTurnSchema, {
-        localSeq: turn.localSeq, phase: ReportTurn_Phase.ENDED, outcome, usageJson: result ? usageJson(result) : "",
-        persisted, transcriptIncomplete: turn.incomplete, fast: this.#config?.fast && result ? fastState(result) : undefined,
+    await this.#turns.end(turn, outcome, {
+      marks, transcriptIncomplete: turn.incomplete,
+      beforeReport: () => this.#beforeTurnEnd(turn, marks),
+      details: () => ({
+        usageJson: result ? usageJson(result) : "",
+        fast: this.#config?.fast && result ? fastState(result) : undefined,
       }),
+      onPersisted: (persisted) => this.#persisted(persisted),
     });
-    if (persisted && marks) this.#persisted(marks);
     // The notices this turn delivered are in the transcript: their tasks' records end.
     if (!turn.incomplete && turn.endedTasks.length) await this.#endTaskRecords(turn.endedTasks);
     if (turn.authFailed && !this.#repair && !this.#stopping) {
@@ -1907,6 +1625,21 @@ export class SessionRunner {
     for (const [id, task] of this.#tasks) if (!task.backgrounded) this.#tasks.delete(id);
   }
 
+  #beforeTurnEnd(turn: Turn, marks?: ReportTurn_Persisted): Promise<void> | void {
+    // Never mark the items of a turn whose transcript is incomplete.
+    if (turn.incomplete && marks) {
+      this.#brokenItems ??= create(ReportTurn_PersistedSchema);
+      this.#brokenItems.inputIds.push(...marks.inputIds);
+      this.#brokenItems.callIds.push(...marks.callIds);
+      this.#brokenItems.jobs.push(...marks.jobs);
+      this.#brokenItems.lateCallIds.push(...marks.lateCallIds);
+      if (marks.gapNoticeTurnNo) this.#brokenItems.gapNoticeTurnNo = marks.gapNoticeTurnNo;
+      this.#brokenLostTasks.push(...turn.lostTasks);
+    }
+    if (turn.incomplete) this.#brokenLostTasks.push(...turn.endedTasks);
+    if (!turn.incomplete && marks) return this.#endDeliveredRecords(turn.lostTasks);
+  }
+
   #marks(turn: Turn, sdkResult: boolean): ReportTurn_Persisted | undefined {
     const callIds = sdkResult ? [...new Set([...this.#returnedCalls, ...turn.noteMarks.callIds])] : [];
     if (sdkResult) this.#returnedCalls.clear();
@@ -1917,27 +1650,10 @@ export class SessionRunner {
     return create(ReportTurn_PersistedSchema, { inputIds, gapNoticeTurnNo, callIds, jobs, lateCallIds });
   }
 
-  async #splitMarks(marks: ReportTurn_Persisted): Promise<ReportTurn_Persisted> {
-    const remainder = create(ReportTurn_PersistedSchema, {
-      ...marks, inputIds: [...new Set(marks.inputIds)], callIds: [...new Set(marks.callIds)],
-      jobs: [...marks.jobs], lateCallIds: [...new Set(marks.lateCallIds)],
-    });
-    while (remainder.inputIds.length > 32 ||
-      remainder.inputIds.length + remainder.callIds.length + remainder.jobs.length + remainder.lateCallIds.length > 1024 ||
-      remainder.lateCallIds.length > 16 || toBinary(ReportTurn_PersistedSchema, remainder).length > (56 << 10)) {
-      const part = create(ReportTurn_PersistedSchema, {
-        inputIds: remainder.inputIds.splice(0, 32),
-        callIds: remainder.callIds.splice(0, 192), jobs: remainder.jobs.splice(0, 64), lateCallIds: remainder.lateCallIds.splice(0, 16),
-      });
-      await this.ops.call({ case: "patchState", value: create(PatchSessionStateSchema, { persisted: part }) });
-    }
-    return remainder;
-  }
-
   /** After the control plane recorded the marks: forget them locally. */
   #persisted(marks: ReportTurn_Persisted): void {
     for (const id of marks.inputIds) {
-      this.#pushed.delete(id);
+      this.#inputs.forget(id);
       this.#silent.delete(id);
       this.#announced.delete(id);
     }
@@ -1954,7 +1670,7 @@ export class SessionRunner {
   }
 
   async #checkInterrupt(): Promise<void> {
-    if (this.#stopping || this.#ending || this.#repair) return;
+    if (this.#stopping || this.#core.ending || this.#repair) return;
     const turn = this.#turn;
     if (!turn) return; // An idle interrupt changes nothing.
     let turnNo: bigint;
@@ -1963,7 +1679,7 @@ export class SessionRunner {
     } catch {
       return;
     }
-    if (turn !== this.#turn || turn.interruptSent || turnNo > this.#interruptLevel || this.#stopping || this.#ending || this.#repair) return;
+    if (turn !== this.#turn || turn.interruptSent || turnNo > this.#core.interruptLevel || this.#stopping || this.#core.ending || this.#repair) return;
     turn.interruptSent = true;
     turn.userAbort = true;
     this.#log.info("interrupting turn", { session_id: this.sessionId, turn_no: Number(turnNo) });
@@ -2002,7 +1718,7 @@ export class SessionRunner {
       await this.#reportEnded(turn, TurnOutcome.ERROR);
     }
     this.#turn = undefined;
-    this.#finish({ release: ReleaseLease_Reason.ERROR });
+    this.#core.finish({ release: ReleaseLease_Reason.ERROR });
   }
 
   #mirrorError(message: Record<string, unknown>): void {
@@ -2048,13 +1764,13 @@ export class SessionRunner {
     this.#nextTurn = this.#nextTurn.filter((d) => !taken.includes(d));
     this.#brokenItems ??= create(ReportTurn_PersistedSchema);
     for (const delivery of taken) {
-      this.#markDelivered(delivery, this.#brokenItems, this.#brokenLostTasks);
+      markDelivered(delivery.worker ? undefined : delivery.inputId, delivery.notes, this.#brokenItems, this.#brokenLostTasks);
       for (const event of delivery.events) this.#publisher.add(event.kind, event.payload);
     }
   }
 
   async #repairAfterTimeout(gen: Generation): Promise<void> {
-    if (this.#ending) return;
+    if (this.#core.ending) return;
     try {
       gen.query.close();
     } catch {
@@ -2064,7 +1780,7 @@ export class SessionRunner {
       await gen.done;
       await this.#repairTranscript();
     } catch (error) {
-      this.#fatal(error);
+      this.#core.fatal(error);
     }
   }
 
@@ -2084,7 +1800,7 @@ export class SessionRunner {
       await this.#reportEnded(turn, TurnOutcome.ERROR);
     }
     this.#turn = undefined;
-    if (this.#ending) return;
+    if (this.#core.ending) return;
     await this.#closeQuery(false);
     this.#tasksLost();
     let failure: unknown;
@@ -2102,13 +1818,13 @@ export class SessionRunner {
     if (failure !== undefined) {
       this.#log.error("transcript repair failed", { session_id: this.sessionId, error: String(failure).slice(0, 1024) });
       this.#publisher.add(Kind.ERROR, errorPayload(`Repairing the transcript failed: ${String(failure).slice(0, 1024)}`));
-      this.#finish({ release: ReleaseLease_Reason.ERROR });
+      this.#core.finish({ release: ReleaseLease_Reason.ERROR });
       return;
     }
     const items = this.#brokenItems;
     const lostTasks = this.#brokenLostTasks;
     await this.#endDeliveredRecords(lostTasks);
-    if (items) await this.ops.call({ case: "patchState", value: create(PatchSessionStateSchema, { persisted: await this.#splitMarks(items) }) });
+    if (items) await this.#turns.patchPersisted(items);
     await this.ops.call({ case: "transcriptRepaired", value: create(TranscriptRepairedSchema) });
     this.#brokenItems = undefined;
     this.#brokenLostTasks = [];
@@ -2150,44 +1866,31 @@ export class SessionRunner {
   // ---- Inputs ----
 
   #kickInputs(): void {
-    if (this.#beginning || this.#ending || this.#stopping || this.#checkingRelease || this.#storageFull) return;
-    if (this.#inputsBusy) {
-      this.#inputsAgain = true;
+    if (this.#beginning || this.#core.ending || this.#stopping || this.#core.checkingRelease || this.#storageFull) return;
+    this.#inputs.kick();
+  }
+
+  #inputFailed(error: unknown): Promise<void> | void {
+    if (error instanceof DeviceOfflineError) {
+      this.#offlineAtStart = true;
+      this.#core.finish({ release: ReleaseLease_Reason.IDLE });
       return;
     }
-    this.#inputsBusy = true;
-    this.#clearIdle();
-    void (async () => {
-      try {
-        do {
-          this.#inputsAgain = false;
-          await this.#takeInputs();
-        } while (this.#inputsAgain && !this.#ending);
-      } catch (error) {
-        if (error instanceof DeviceOfflineError) {
-          this.#offlineAtStart = true;
-          this.#finish({ release: ReleaseLease_Reason.IDLE });
-          return;
-        }
-        if (this.#promoting && error instanceof RejectedError && error.code === RejectCode.PROVIDER_FULL) {
-          this.#finish({ release: ReleaseLease_Reason.IDLE });
-          return;
-        }
-        if (error instanceof ReleaseRequiredError && error.code === RejectCode.STORAGE_FULL) {
-          // STARTED can commit before its reply reaches the runner.
-          await this.#turn?.started.catch(() => {});
-          if (this.#turn?.turnNo || this.#settling) {
-            this.#storageFull = true;
-            return;
-          }
-        }
-        this.#fatal(error);
-      } finally {
-        this.#inputsBusy = false;
-        this.#armCallPoll();
-        this.#armIdle();
-      }
-    })();
+    if (this.#promoting && error instanceof RejectedError && error.code === RejectCode.PROVIDER_FULL) {
+      this.#core.finish({ release: ReleaseLease_Reason.IDLE });
+      return;
+    }
+    if (error instanceof ReleaseRequiredError && error.code === RejectCode.STORAGE_FULL) {
+      // STARTED can commit before its reply reaches the runner.
+      return this.#inputStorageFull(error);
+    }
+    this.#core.fatal(error);
+  }
+
+  async #inputStorageFull(error: ReleaseRequiredError): Promise<void> {
+    await this.#turn?.started.catch(() => {});
+    if (this.#turn?.turnNo || this.#settling) this.#storageFull = true;
+    else this.#core.fatal(error);
   }
 
   #backgroundRunning(): boolean {
@@ -2209,8 +1912,8 @@ export class SessionRunner {
       this.#jobsWanted = false;
       await this.#readJobs();
     }
-    if (this.#ending) return;
-    if (this.#remoteTasks && !this.#turn && !this.#settling && !this.#ending) {
+    if (this.#core.ending) return;
+    if (this.#remoteTasks && !this.#turn && !this.#settling && !this.#core.ending) {
       for (const call of this.#recoveredCalls) {
         const note = await this.#remoteTasks.recover(call);
         if (note?.lateCallId) this.#queueRemoteNotices([note]);
@@ -2224,26 +1927,25 @@ export class SessionRunner {
       }
       this.#queueRemoteNotices(await this.#remoteTasks.finishJobs());
     } else if (!this.#remoteTasks && this.#stopsAgain) this.#kickStops();
-    if (this.#ending) return;
-    const reply = await this.ops.call({ case: "takeInputs", value: create(TakeInputsSchema) });
-    const inputs = reply.inputs.filter((input) => !this.#pushed.has(input.inputId));
+    if (this.#core.ending) return;
+    const inputs = await this.#inputs.read();
     const notification = !inputs.length && !this.#turn && !this.#settling &&
       ![...this.#deliveries.values()].some((d) => !d.unnamed) && !this.#nextTurn.length && this.#notes.some((note) => note.notify);
     if (!inputs.length && !notification) {
-      if (this.#promoting && !this.#inputsAgain) this.#finish({ release: ReleaseLease_Reason.IDLE });
+      if (this.#promoting && !this.#inputs.again) this.#core.finish({ release: ReleaseLease_Reason.IDLE });
       return;
     }
     this.#promoting = false;
     this.#keepaliveOnly = false;
-    if (this.#ending || this.#repair) return;
+    if (this.#core.ending || this.#repair) return;
     await this.#cancelKeepalives();
-    if (this.#ending) return;
+    if (this.#core.ending) return;
     if (inputs.some((input) => input.kind === InputKind.APPROVAL)) await this.#refreshGrants();
     // The next input replaces a query whose login failed (its background tasks are told lost).
     await this.#replaceAfterAuth(false);
-    if (this.#ending) return;
+    if (this.#core.ending) return;
     const gen = await this.#ensureQuery(inputs);
-    if (!gen || this.#ending) return;
+    if (!gen || this.#core.ending) return;
     if (notification) {
       await this.#inInputOrder(gen, async () => this.#pushNotification(gen));
       return;
@@ -2259,7 +1961,7 @@ export class SessionRunner {
       for (const [i, input] of inputs.entries()) {
         if (input.kind === InputKind.USER) {
           await this.#select(gen, input);
-          if (this.#ending || gen.closing) return;
+          if (this.#core.ending || gen.closing) return;
         }
         const silent = input.kind === InputKind.NOTE && i < inputs.length - 1;
         this.#push(gen, input, silent, silent && now.slice(i + 1).some(Boolean));
@@ -2281,7 +1983,7 @@ export class SessionRunner {
   }
 
   #armCallPoll(): void {
-    if (this.#remotePoll || this.#pollCalls || this.#ending || !this.#remoteTasks?.hasOwedCalls) return;
+    if (this.#remotePoll || this.#pollCalls || this.#core.ending || !this.#remoteTasks?.hasOwedCalls) return;
     this.#remotePoll = setTimeout(() => {
       this.#remotePoll = undefined;
       this.#pollCalls = true;
@@ -2313,7 +2015,7 @@ export class SessionRunner {
 
   #inInputOrder(gen: Generation, action: () => Promise<void>): Promise<void> {
     const next = gen.inputTail.then(() => {
-      if (!gen.closing && !this.#ending) return action();
+      if (!gen.closing && !this.#core.ending) return action();
     });
     gen.inputTail = next.catch(() => {});
     return next;
@@ -2343,7 +2045,7 @@ export class SessionRunner {
     let timedOut = false;
     try {
       await gen.prompt.delivered(this.#abortGraceMs);
-      if (gen.closing || this.#ending) return;
+      if (gen.closing || this.#core.ending) return;
       gen.setterPending = true;
       const request = Promise.resolve().then(apply).then(() => {
         if (gen.selectionRevision[field] === revision) {
@@ -2375,22 +2077,9 @@ export class SessionRunner {
   #push(gen: Generation, input: SessionReply_Inputs_Input, silent = false, nowAfter = false): void {
     const timestamp = new Date().toISOString();
     const notes = this.#notes.splice(0);
-    const events = this.#noteEvents(notes, timestamp);
-    // A control-plane note keeps its category as given, empty included. A
-    // ledger note goes to the CLI as an ordinary user message; its view
-    // event still names its category, so the view shows it as a note.
-    // The user's answers to a question are the user's message too: an
-    // ordinary user message, its view event naming it.
-    const isNote = input.kind === InputKind.NOTE;
-    const answer = input.kind === InputKind.ANSWER;
-    const ledger = isNote && ledgerNoteKinds.has(input.note);
-    const synthetic = isNote && !ledger;
-    const note: string | undefined = input.kind === InputKind.APPROVAL ? "approval_retry" : isNote ? input.note
-      : answer ? QUESTION_ANSWER_NOTE : undefined;
-    events.push({
-      kind: Kind.USER,
-      payload: userMessagePayload(this.#claudeSessionId, input.inputId, input.text, note, timestamp, note !== undefined && !ledger && !answer),
-    });
+    const events = noteEvents(this.#claudeSessionId, notes, timestamp);
+    const { event, synthetic } = inputView(this.#claudeSessionId, input, timestamp);
+    events.push(event);
     const content = notes.length
       ? [...this.#noteContent(notes), { type: "text" as const, text: input.text }]
       : input.text;
@@ -2402,33 +2091,15 @@ export class SessionRunner {
       ...(now ? { priority: "now" as const } : {}),
       ...(silent ? { shouldQuery: false } : {}),
     };
-    this.#pushed.add(input.inputId);
+    this.#inputs.pushed(input.inputId);
     if (silent) this.#silent.add(input.inputId);
-    this.#deliveries.set(input.inputId, { inputId: input.inputId, notes, events, pushedAtSeq: this.#localSeq, message });
+    this.#deliveries.set(input.inputId, { inputId: input.inputId, notes, events, pushedAtSeq: this.#turns.localSeq, message });
     // A NOW input aborts the turn running at its delivery, not its replacement.
     if (now && this.#turn) {
       this.#turn.userAbort = true;
-      if (!this.#stopping && !this.#ending && !this.#repair) gen.device?.interrupt();
+      if (!this.#stopping && !this.#core.ending && !this.#repair) gen.device?.interrupt();
     }
     gen.prompt.push(message);
-  }
-
-  #noteEvents(notes: Note[], timestamp: string): Delivery["events"] {
-    const events: Delivery["events"] = [];
-    for (const note of notes) {
-      // A retained call can contain a whole file. Keep the model's full
-      // result independently of the view event's smaller payload limit.
-      const text = note.callId ? clipUtf8(note.text, 32 << 10) : note.text;
-      events.push({ kind: Kind.USER, payload: userMessagePayload(this.#claudeSessionId, randomUUID(), text, note.kind, timestamp) });
-      if (note.task) {
-        events.push({
-          kind: Kind.BGTASK_ENDED,
-          payload: lostTaskPayload(this.#claudeSessionId, randomUUID(), note.task, lostTaskSummary(note.task.taskId)),
-        });
-      }
-      if (note.jobEvent) events.push({ kind: Kind.NOTIFICATION_DELIVERED, payload: note.jobEvent });
-    }
-    return events;
   }
 
   #noteContent(notes: Note[]) {
@@ -2447,12 +2118,12 @@ export class SessionRunner {
       type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid: uuid as SDKUserMessage["uuid"],
       priority: "later", origin: { kind: "task-notification" },
     };
-    this.#pushed.add(uuid);
+    this.#inputs.pushed(uuid);
     this.#deliveries.set(uuid, {
-      inputId: uuid, worker: true, notes, events: this.#noteEvents(notes, new Date().toISOString()),
-      pushedAtSeq: this.#localSeq, message,
+      inputId: uuid, worker: true, notes, events: noteEvents(this.#claudeSessionId, notes, new Date().toISOString()),
+      pushedAtSeq: this.#turns.localSeq, message,
     });
-    this.#clearIdle();
+    this.#core.clearIdle();
     gen.prompt.push(message);
   }
 
@@ -2473,16 +2144,7 @@ export class SessionRunner {
 
   async #refreshGrants(): Promise<void> {
     if (this.#broken) return;
-    const reply = await this.ops.call({
-      case: "getState", value: create(GetSessionStateSchema, { sections: [GetSessionState_Section.GRANTS] }),
-    });
-    const state = reply.state;
-    if (state?.readOnly || state?.deleting) {
-      this.release(state.deleting);
-      return;
-    }
-    for (const grant of state?.grants ?? []) {
-      if (grant.device !== this.#device) continue;
+    for (const grant of await this.#approvalRpc.readGrants()) {
       if (grant.tool === UPLOAD_TOOL) this.#observeUploadGrant(grant.matchKey, grant.expiresAtUnixMs, true);
       else this.#rememberGrant(grant.tool, grant.matchKey);
     }
@@ -2503,11 +2165,11 @@ export class SessionRunner {
     // The session is ending (its CLI may still run while it closes, or
     // during a graceful end, which only an ending session starts): no tool
     // runs any more.
-    if (this.#ending) {
+    if (this.#core.ending) {
       return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "The session is ending." } };
     }
     if ((device && isReadOnlyMutation(input, "device")) || (this.deps.issueLink && isReadOnlyMutation(input, "issue")) ||
-      (!this.#isAgent && this.deps.agentLink && isReadOnlyMutation(input, "agent"))) return {};
+      (!this.#core.isAgent && this.deps.agentLink && isReadOnlyMutation(input, "agent"))) return {};
     const subject = this.#approvalSubject(input.tool_name, input.tool_input);
     const granted = subject && await this.#consumeGrant(subject, input.tool_use_id, signal);
     if (granted) device?.allowGrant(input.tool_use_id);
@@ -2539,12 +2201,7 @@ export class SessionRunner {
       : this.#grants.has(key);
     if (this.#broken || !eligible || signal.aborted) return false;
     try {
-      const reply = await this.ops.call({
-        case: "consumeGrant",
-        value: create(ConsumeGrantSchema, {
-          tool: subject.tool, device: this.#device, matchKey: subject.matchKey, toolUseId,
-        }),
-      }, { budgetMs: this.deps.grantBudgetMs ?? GRANT_BUDGET_MS });
+      const reply = await this.#approvalRpc.consumeGrant(subject, toolUseId);
       if (!reply.allowed || signal.aborted) return false;
       if (subject.tool === UPLOAD_TOOL) this.#uploadRequests.delete(subject.matchKey);
       else this.#grants.delete(key);
@@ -2553,14 +2210,14 @@ export class SessionRunner {
       return true;
     } catch (error) {
       if (error instanceof BrokenError) this.#broken = true;
-      else if (error instanceof FencedError || error instanceof ReleaseRequiredError) this.#fatal(error);
+      else if (error instanceof FencedError || error instanceof ReleaseRequiredError) this.#core.fatal(error);
       else if (!isLeaseAbort(error)) this.#log.warn("ConsumeGrant failed", { session_id: this.sessionId, error: String(error).slice(0, 512) });
       return false;
     }
   }
 
   async #denied(message: Record<string, unknown>): Promise<void> {
-    if (this.#isAgent) return;
+    if (this.#core.isAgent) return;
     const toolUseId = typeof message.tool_use_id === "string" ? message.tool_use_id : "";
     const tool = typeof message.tool_name === "string" ? message.tool_name : "";
     // A question is never a tool approval: canUseTool asks it, or it was refused.
@@ -2590,8 +2247,8 @@ export class SessionRunner {
    */
   async #canUseTool(published: PublishedToolUses, tool: string, input: Record<string, unknown>, toolUseId: string, agentId: string,
     decisionReason: string | undefined, signal: AbortSignal, device: Generation["device"]): Promise<PermissionResult> {
-    if (this.#ending) return { behavior: "deny", message: denials.ending };
-    if (this.#isAgent && tool === QUESTION_TOOL) return { behavior: "deny", message: "Agents cannot ask the user questions." };
+    if (this.#core.ending) return { behavior: "deny", message: denials.ending };
+    if (this.#core.isAgent && tool === QUESTION_TOOL) return { behavior: "deny", message: "Agents cannot ask the user questions." };
     const subject = tool === QUESTION_TOOL ? undefined : this.#approvalSubject(tool, input);
     if (subject && await this.#consumeGrant(subject, toolUseId, signal)) {
       device?.allowGrant(toolUseId);
@@ -2600,7 +2257,7 @@ export class SessionRunner {
     if (!signal.aborted && device?.allowLexically(toolUseId, tool, input, this.#config?.permissionMode || "auto")) {
       return { behavior: "allow", updatedInput: input };
     }
-    if (this.#isAgent) return { behavior: "deny", message: "Agents cannot request user approval." };
+    if (this.#core.isAgent) return { behavior: "deny", message: "Agents cannot request user approval." };
     // The turn's result lists this denial again (permission_denials): it
     // is handled here, once.
     const handled = this.#handledDenials.has(toolUseId);
@@ -2621,13 +2278,13 @@ export class SessionRunner {
           session_id: this.sessionId, tool: tool.slice(0, 256), tool_use_id: toolUseId.slice(0, 256),
         });
       }
-      if (this.#ending) return { behavior: "deny", message: denials.ending };
+      if (this.#core.ending) return { behavior: "deny", message: denials.ending };
       if (question) return { behavior: "deny", message: await this.#askQuestion(toolUseId, input) };
       const asked = await this.#requestApproval(toolUseId, tool, decisionReason, agentId);
       return { behavior: "deny", message: asked ? denials.toolSent : denials.toolFailed };
     } catch (error) {
       // As for a failure in the message loop: fenced, release required or a worker failure.
-      this.#fatal(error);
+      this.#core.fatal(error);
       return { behavior: "deny", message: question ? denials.questionFailed : denials.toolFailed };
     }
   }
@@ -2642,13 +2299,7 @@ export class SessionRunner {
     if (this.#broken) return denials.questionFailed;
     const display = questionDisplay(input);
     try {
-      // The control plane records APPROVAL_PENDING with the approval: the
-      // call's tool_use goes to the view first.
-      await this.#publisher.flush();
-      await this.ops.call({
-        case: "requestApproval",
-        value: create(RequestApprovalSchema, { kind: ApprovalKind.QUESTION, toolUseId, tool: QUESTION_TOOL, display, inputJson }),
-      });
+      await this.#approvalRpc.requestApproval({ kind: ApprovalKind.QUESTION, toolUseId, tool: QUESTION_TOOL, display, inputJson });
       return denials.questionAsked;
     } catch (error) {
       if (error instanceof BrokenError) {
@@ -2678,8 +2329,8 @@ export class SessionRunner {
   async #authorizeUpload(library: LibraryTools, published: PublishedToolUses, input: unknown, toolUseId: string, agentId: string,
     signal: AbortSignal): Promise<{ behavior: "allow" | "deny"; message: string }> {
     const deny = (message: string) => ({ behavior: "deny" as const, message });
-    if (this.#isAgent) return deny("Agents cannot ask the user for upload approval. Tell your main session what to upload.");
-    if (this.#ending || library.signal.aborted) return deny(denials.ending);
+    if (this.#core.isAgent) return deny("Agents cannot ask the user for upload approval. Tell your main session what to upload.");
+    if (this.#core.ending || library.signal.aborted) return deny(denials.ending);
     signal = library.callSignal(signal);
     let plan;
     try {
@@ -2690,11 +2341,11 @@ export class SessionRunner {
     }
     const subject = uploadSubject(plan);
     const approval = `${subject.tool}\n${subject.matchKey}\n${subject.display}`;
-    if (this.#ending || library.signal.aborted) return deny(denials.ending);
+    if (this.#core.ending || library.signal.aborted) return deny(denials.ending);
     if (signal.aborted) return deny(denials.toolFailed);
     if (this.#granted.get(toolUseId) === approval) return { behavior: "allow", message: "The user approved this upload once." };
     if (await this.#consumeGrant(subject, toolUseId, signal)) {
-      if (signal.aborted || library.signal.aborted || this.#ending) return deny(denials.ending);
+      if (signal.aborted || library.signal.aborted || this.#core.ending) return deny(denials.ending);
       try {
         library.permit(input, plan);
       } catch (error) {
@@ -2707,7 +2358,7 @@ export class SessionRunner {
     this.#trackDenial(toolUseId);
     try {
       const waited = agentId ? "published" : await published.wait(toolUseId, signal);
-      if (waited === "cancelled" || signal.aborted || library.signal.aborted || this.#ending) return deny(denials.toolFailed);
+      if (waited === "cancelled" || signal.aborted || library.signal.aborted || this.#core.ending) return deny(denials.toolFailed);
       const previous = this.#uploadRequests.get(subject.matchKey);
       const pending = previous && previous.expires > Date.now() ? previous :
         { display: subject.display, expires: Date.now() + 10 * 60_000, granted: false, confirmed: false };
@@ -2719,7 +2370,7 @@ export class SessionRunner {
       }
       return deny(asked ? `Upload denied pending user approval. ${denials.toolSent}` : denials.toolFailed);
     } catch (error) {
-      this.#fatal(error);
+      this.#core.fatal(error);
       return deny(denials.toolFailed);
     }
   }
@@ -2727,7 +2378,7 @@ export class SessionRunner {
   /** Requests a tool approval; false when none was requested. */
   async #requestApproval(toolUseId: string, tool: string, reason: string | undefined, agentId?: string,
     prepared?: ApprovalSubject): Promise<boolean> {
-    if (this.#isAgent || this.#broken) return false;
+    if (this.#core.isAgent || this.#broken) return false;
     const use = this.#toolUses.get(toolUseId);
     const subject = prepared ?? (use ? this.#approvalSubject(tool, use.input) : undefined);
     if (!subject) {
@@ -2736,17 +2387,10 @@ export class SessionRunner {
     }
     const why = approvalReason(reason);
     try {
-      // The control plane records APPROVAL_PENDING with the approval (a
-      // grant exists only once the user approves): what the CLI reported of
-      // the call goes to the view first.
-      await this.#publisher.flush();
-      const reply = await this.ops.call({
-        case: "requestApproval",
-        value: create(RequestApprovalSchema, {
-          toolUseId, agentId: agentId ?? use?.agentId ?? "", tool: subject.tool, device: this.#device,
-          matchKey: subject.matchKey, display: subject.display, reason: why,
-          ...(prepared ? { kind: ApprovalKind.TOOL } : {}),
-        }),
+      const reply = await this.#approvalRpc.requestApproval({
+        toolUseId, agentId: agentId ?? use?.agentId ?? "", tool: subject.tool, device: this.#device,
+        matchKey: subject.matchKey, display: subject.display, reason: why,
+        ...(prepared ? { kind: ApprovalKind.TOOL } : {}),
       });
       if (prepared && !reply.deduplicated) {
         const request = this.#uploadRequests.get(subject.matchKey);
@@ -2847,7 +2491,7 @@ export class SessionRunner {
       }
       poller?.remove(taskId);
       if (task?.patched && !owed) await this.#patchTasks({ bgtasksEnded: [taskId] });
-      this.#armIdle();
+      this.#core.armIdle();
       return;
     }
     if (task.backgrounded && !task.patched) {
@@ -2937,9 +2581,9 @@ export class SessionRunner {
         do {
           this.#stopsAgain = false;
           await this.#readStops();
-        } while (this.#stopsAgain && !this.#ending);
+        } while (this.#stopsAgain && !this.#core.ending);
       } catch (error) {
-        this.#fatal(error);
+        this.#core.fatal(error);
       } finally {
         this.#stopsBusy = false;
       }
@@ -2956,7 +2600,7 @@ export class SessionRunner {
    * left to that notice, whose delivery ends it.
    */
   async #readStops(): Promise<void> {
-    if (this.#ending) return;
+    if (this.#core.ending) return;
     const reply = await this.ops.call({
       case: "getState", value: create(GetSessionStateSchema, { sections: [GetSessionState_Section.BGTASK_STOPS] }),
     });
@@ -2966,7 +2610,7 @@ export class SessionRunner {
     }
     const ended: string[] = [];
     for (const taskId of reply.state?.bgtaskStopIds ?? []) {
-      if (this.#ending) return;
+      if (this.#core.ending) return;
       const task = this.#tasks.get(taskId);
       if (this.#remoteTasks?.owns(taskId)) {
         await this.#remoteTasks.stopFromWeb(taskId);
@@ -2976,7 +2620,7 @@ export class SessionRunner {
         ended.push(taskId);
       }
     }
-    if (ended.length && !this.#ending) {
+    if (ended.length && !this.#core.ending) {
       this.#log.info("stop requested for background tasks this worker does not run; ending them", {
         session_id: this.sessionId, tasks: ended.length,
       });
@@ -3004,7 +2648,7 @@ export class SessionRunner {
    */
   async #stopTask(taskId: string, task: Task): Promise<void> {
     const gen = this.#gen;
-    if (!gen || gen.closing || this.#ending || this.#exiting) return;
+    if (!gen || gen.closing || this.#core.ending || this.#exiting) return;
     task.stopRequested = true;
     this.#log.info("stopping a background task at the user's request", { session_id: this.sessionId, task_id: taskId.slice(0, 128) });
     // The note goes first, so it is queued in the CLI before the stopped
@@ -3018,7 +2662,7 @@ export class SessionRunner {
         }
         const deadline = performance.now() + this.#abortGraceMs;
         await gen.prompt.delivered(this.#abortGraceMs);
-        if (!gen.closing && !this.#ending) await withTimeout(gen.query.stopTask(taskId), deadline - performance.now());
+        if (!gen.closing && !this.#core.ending) await withTimeout(gen.query.stopTask(taskId), deadline - performance.now());
       });
     } catch (error) {
       task.stopRequested = false;
@@ -3046,11 +2690,11 @@ export class SessionRunner {
       uuid: uuid as SDKUserMessage["uuid"],
     };
     const payload = userMessagePayload(this.#claudeSessionId, uuid, note.text, note.kind, new Date().toISOString());
-    this.#pushed.add(uuid);
+    this.#inputs.pushed(uuid);
     this.#deliveries.set(uuid, {
-      inputId: uuid, worker: true, notes: [note], events: [{ kind: Kind.USER, payload }], pushedAtSeq: this.#localSeq, message,
+      inputId: uuid, worker: true, notes: [note], events: [{ kind: Kind.USER, payload }], pushedAtSeq: this.#turns.localSeq, message,
     });
-    this.#clearIdle();
+    this.#core.clearIdle();
     gen.prompt.push(message);
   }
 
@@ -3071,45 +2715,9 @@ export class SessionRunner {
 
   // ---- Idle release ----
 
-  #clearIdle(): void {
-    if (this.#idleTimer) clearTimeout(this.#idleTimer);
-    this.#idleTimer = undefined;
-    this.#idleExpired = false;
-  }
-
   #busy(): boolean {
     return this.#turn !== undefined || [...this.#deliveries.values()].some((d) => !d.unnamed) || this.#nextTurn.length > 0 ||
-      this.#inputsBusy || this.#repair;
-  }
-
-  #armIdle(): void {
-    this.#clearIdle();
-    this.#retryRelease();
-    if (this.#ending || this.#busy() || this.#keepaliveHold) return;
-    const startedAt = this.#runningTaskStarts();
-    const now = performance.now();
-    const delay = startedAt.length
-      ? Math.max(0, this.#idleNotBefore - now, Math.min(...startedAt) + this.#taskHoldMs - now)
-      : this.#idleMs;
-    this.#idleTimer = setTimeout(() => {
-      this.#idleTimer = undefined;
-      this.#idleExpired = true;
-      this.#releaseExpiredIdle();
-    }, delay);
-  }
-
-  #releaseExpiredIdle(): void {
-    // An in-flight state read can still suspend the timer while the link is up.
-    if (!this.#idleExpired || (this.#linkConnected && this.#holdRefresh)) return;
-    this.#idleExpired = false;
-    if (this.#ending || this.#busy()) return;
-    const left = this.#runningTaskStarts();
-    if (left.length && Math.min(...left) + this.#taskHoldMs > performance.now()) {
-      this.#armIdle();
-      return;
-    }
-    if (left.length) this.#log.warn("releasing with background tasks still running; they will count as lost", { session_id: this.sessionId, tasks: left.length });
-    this.#idleRelease(false);
+      this.#inputs.busy || this.#repair;
   }
 
   #runningTaskStarts(): number[] {
@@ -3117,12 +2725,6 @@ export class SessionRunner {
       ...[...this.#tasks.values()].filter((task) => task.backgrounded).map((task) => task.startedAt),
       ...this.#remoteTasks?.running.map((task) => task.startedAt) ?? [],
     ];
-  }
-
-  /** The idle release, by the idle timer or on the control plane's request. */
-  #idleRelease(requested: boolean): void {
-    this.#log.info("session idle; releasing", { session_id: this.sessionId, requested });
-    this.#finish({ release: ReleaseLease_Reason.IDLE });
   }
 }
 

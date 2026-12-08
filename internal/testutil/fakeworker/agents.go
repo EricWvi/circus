@@ -42,7 +42,14 @@ func initialAgent(o Options) *pb.AgentStatus {
 
 // attachAgents is Attach.agents: the current status; w.mu held.
 func (w *worker) attachAgents() []*pb.AgentStatus {
-	return []*pb.AgentStatus{proto.Clone(w.agent.status).(*pb.AgentStatus)}
+	agents := []*pb.AgentStatus{proto.CloneOf(w.agent.status)}
+	if w.opts.EnableCodex {
+		agents = append(agents, &pb.AgentStatus{
+			Agent: pb.AgentKind_AGENT_KIND_CODEX, State: pb.AgentStatus_STATE_INSTALLED,
+			TargetVersion: AgentVersion, InstalledVersion: AgentVersion,
+		})
+	}
+	return agents
 }
 
 // wanted reconciles Claude Code with the user's wishes, minimally: a wish

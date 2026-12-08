@@ -8,10 +8,18 @@
 // card, a note, a user message, the turn's end. A stretch with thinking
 // only stays as it is.
 
-import type { ReasoningEvent, SessionEvent, ToolCallEvent } from "../types"
+import type { CodexItemEvent, ReasoningEvent, SessionEvent, ToolCallEvent } from "../types"
 
-/** What a group holds, in the order it happened. */
-export type ToolGroupItem = ToolCallEvent | ReasoningEvent
+import { codexCardOpens } from "./codex"
+
+/**
+ * What a group holds, in the order it happened: tool calls (Claude Code's,
+ * and Codex's commands, file changes and MCP calls) and thinking.
+ */
+export type ToolGroupItem = ToolCallEvent | ReasoningEvent | CodexItemEvent
+
+/** Whether an item of a group is a tool call (not thinking). */
+export const isGroupCall = (item: ToolGroupItem): item is ToolCallEvent | CodexItemEvent => item.kind !== "reasoning"
 
 export type ConversationRow =
   | {
@@ -36,7 +44,8 @@ export type ConversationRow =
  */
 const groupable = (e: SessionEvent, standalone: ReadonlySet<string>): e is ToolGroupItem =>
   e.kind === "reasoning" ||
-  (e.kind === "tool_call" && !(e.status === "awaiting_approval" && e.approval) && !standalone.has(e.id))
+  (e.kind === "tool_call" && !(e.status === "awaiting_approval" && e.approval) && !standalone.has(e.id)) ||
+  (e.kind === "codex_item" && codexCardOpens(e) && e.streaming !== true)
 
 /** Text with nothing in it shows nothing, so it doesn't split a stretch either. */
 const blank = (e: SessionEvent) => e.kind === "assistant_text" && e.text === ""
@@ -56,7 +65,7 @@ export function conversationRows(
   let stretch: SessionEvent[] = []
   const flush = () => {
     const items = stretch.filter((e) => groupable(e, standalone))
-    const toolCalls = items.filter((e) => e.kind === "tool_call").length
+    const toolCalls = items.filter(isGroupCall).length
     if (toolCalls > 0) rows.push({ kind: "tool_group", id: `tools:${items[0].id}`, items, toolCalls })
     else for (const event of stretch) rows.push({ kind: "event", event, live: false })
     stretch = []

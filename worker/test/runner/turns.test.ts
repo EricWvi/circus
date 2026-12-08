@@ -290,8 +290,25 @@ describe("attribution of inputs to turns", () => {
 
   test("events between turns are acknowledged before the next STARTED", async () => {
     const h = new Harness([steps("cli-turn")]);
+    const sent = Promise.withResolvers<void>();
+    const ack = Promise.withResolvers<void>();
+    h.link.interceptors.push(async ({ op }) => {
+      if (op.case === "publishEvents" && op.value.events.some(({ kind }) => kind === Kind.BGTASK_ENDED)) {
+        sent.resolve();
+        await ack.promise;
+      }
+    });
     h.link.addInput({ inputId: ID, text: "go" });
     await h.start();
+    try {
+      await sent.promise;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(ended(h)).toHaveLength(1);
+      expect(started(h)).toHaveLength(1);
+      expect(h.link.events.some(({ kind }) => kind === Kind.BGTASK_ENDED)).toBe(false);
+    } finally {
+      ack.resolve();
+    }
     await waitFor(() => ended(h).length === 2, "two turns");
     const endedBatch = h.link.events.find((e) => e.kind === Kind.BGTASK_ENDED)!.batchSeq;
     const publishAt = h.link.indexOf((c) => c.op.case === "publishEvents" && c.op.value.batchSeq === endedBatch);

@@ -13,6 +13,7 @@ export function receivedAt(message: WorkerEvent): number {
 export const validSessionId = (id: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(id);
 /** UpdateMachine.update_id: 1-128 bytes of [A-Za-z0-9_-]. */
 export const validUpdateId = (id: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(id);
+export const validCodexId = (id: string): boolean => id !== "" && Buffer.byteLength(id) <= 128;
 
 export function isKeepaliveHoldNudge(reasons: readonly Reason[]): boolean {
   return reasons.length === 1 && reasons[0] === Reason.KEEPALIVE;
@@ -31,7 +32,13 @@ export class HintQueue {
     if (event.case === "updateMachine" && !validUpdateId(event.value.updateId)) {
       throw new ProtocolError("invalid UpdateMachine");
     }
-    if (event.case === "agentsWanted" || event.case === "updateMachine") {
+    if (event.case === "codexProviders") {
+      const ids = event.value.providerIds;
+      if (ids.length > 32 || new Set(ids).size !== ids.length || !ids.every(validCodexId)) {
+        throw new ProtocolError("invalid CodexProviders");
+      }
+    }
+    if (event.case === "agentsWanted" || event.case === "updateMachine" || event.case === "codexProviders") {
       // The latest wishes, or update command, replace any not yet consumed.
       if (!this.#events.has(event.case) && this.#events.size >= MAX_HINTS) throw new Error("worker hint queue full");
       this.#events.set(event.case, message);

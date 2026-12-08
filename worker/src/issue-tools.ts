@@ -1,5 +1,4 @@
 import { posix, win32 } from "node:path";
-import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { create } from "@bufbuild/protobuf";
 import { QueueReason, Session_State } from "@circus/proto/circus/v1/session_pb";
 import {
@@ -12,6 +11,7 @@ import {
 } from "@circus/proto/circus/v1/worker_link_pb";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { tool } from "./library/tool.js";
 import { LinkLostError, type IssueLink, type IssueOp } from "./link/index.js";
 import { sessionName } from "./session-name.js";
 
@@ -94,10 +94,9 @@ type Success = Exclude<keyof Results, "fenced" | "rejected">;
 
 export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cwd: () => string,
   callSignal: (signal?: AbortSignal) => AbortSignal, onFenced?: () => void) {
-  async function call<K extends Success>(extra: unknown, request: () => IssueOp, expected: K,
+  async function call<K extends Success>(cancellation: AbortSignal | undefined, request: () => IssueOp, expected: K,
     format: (reply: Results[K]) => string): Promise<CallToolResult> {
-    const cancellation = extra && typeof extra === "object" && "signal" in extra ? extra.signal : undefined;
-    const signal = callSignal(cancellation instanceof AbortSignal ? cancellation : undefined);
+    const signal = callSignal(cancellation);
     let text: string;
     try {
       signal.throwIfAborted();
@@ -124,7 +123,7 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
     tool("issue_create", "Create an open issue in this project. Main sessions only.", {
       title, body, body_file: bodyFile, type: issueType, priority: issuePriority,
       parent: issueNumber.optional(), depends_on: dependencies,
-    }, (input, extra) => call(extra, () => ({
+    }, (input, signal) => call(signal, () => ({
       case: "create", value: create(IssueRequest_CreateSchema, {
         title: input.title, ...bodySource(input.body, input.body_file, cwd),
         type: types[input.type], priority: priorities[input.priority],
@@ -138,7 +137,7 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
       owner: sessionName.optional().describe(`Hand over to this non-archived main session in the project. ${ownershipChangeScope}`),
       take_over: z.boolean().optional().describe(`Take over an unowned issue or one whose owner's CLI is no longer alive. ${ownershipChangeScope}`),
       release: z.boolean().optional().describe(`Release ownership, leaving the issue unowned. ${ownershipChangeScope}`),
-    }, (input, extra) => call(extra, () => {
+    }, (input, signal) => call(signal, () => {
       const ownershipActions = Number(input.owner !== undefined) + Number(input.take_over === true) + Number(input.release === true);
       if (ownershipActions > 1) throw new Error("Use at most one of owner, take_over=true, or release=true.");
       const addDependsOn = input.add_depends_on?.map(parseIssueNumber);
@@ -164,7 +163,7 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
     })),
     tool("issue_comment", "Add a comment without notifying anyone. An agent joins the issue on its first comment.", {
       ...target, body, body_file: bodyFile,
-    }, (input, extra) => call(extra, () => {
+    }, (input, signal) => call(signal, () => {
       if (input.body === "") throw new Error("Comment body must contain at least one byte.");
       return {
         case: "comment", value: create(IssueRequest_CommentSchema, {
@@ -173,35 +172,35 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
       };
     }, "commented", ({ commentId }) => `Added comment ${commentId} to #${parseIssueNumber(input.issue)}.`)),
     tool("issue_close", "Close an issue after adding a summary and closing its direct children. Main sessions only.", target,
-      ({ issue }, extra) => call(extra, () => ({
+      ({ issue }, signal) => call(signal, () => ({
         case: "close", value: create(IssueRequest_CloseSchema, { number: parseIssueNumber(issue) }),
       }), "ok", () => `Closed #${parseIssueNumber(issue)}.`)),
     tool("issue_reopen", "Reopen a closed issue. Main sessions only.", target,
-      ({ issue }, extra) => call(extra, () => ({
+      ({ issue }, signal) => call(signal, () => ({
         case: "reopen", value: create(IssueRequest_ReopenSchema, { number: parseIssueNumber(issue) }),
       }), "ok", () => `Reopened #${parseIssueNumber(issue)}.`)),
     tool("issue_read", "Read an issue with its owner, relations, participants and timeline previews. With to_file, export only the verbatim body.",
       { ...target, to_file: toFile.describe("Write only the issue body to this path, absolute or relative to the main working directory.") },
-      ({ issue, to_file }, extra) => {
+      ({ issue, to_file }, signal) => {
         const request = () => ({
           case: "read", value: create(IssueRequest_ReadSchema, { number: parseIssueNumber(issue), toPath: filePath(to_file, cwd) }),
         } as const);
-        return call(extra, request, "read", renderReadReply);
+        return call(signal, request, "read", renderReadReply);
       }),
     tool("issue_comments", "Read full comments by ID.", { ...target, comment_ids: commentIds, to_file: toFile },
-      ({ issue, comment_ids, to_file }, extra) => {
+      ({ issue, comment_ids, to_file }, signal) => {
         const request = () => ({
           case: "comments", value: create(IssueRequest_CommentsSchema, {
             number: parseIssueNumber(issue), commentIds: comment_ids, toPath: filePath(to_file, cwd),
           }),
         } as const);
-        return to_file === undefined ? call(extra, request, "comments", ({ comments }) => comments.map((comment) =>
-          renderComment(comment.id, comment.authorSessionName, comment.body)).join("\n\n")) : call(extra, request, "written", renderWritten);
+        return to_file === undefined ? call(signal, request, "comments", ({ comments }) => comments.map((comment) =>
+          renderComment(comment.id, comment.authorSessionName, comment.body)).join("\n\n")) : call(signal, request, "written", renderWritten);
       }),
     tool("issue_updates", "See what changed in issues you joined since your last comment or registration. Agent sessions only.", {
       issue: issueNumber.optional(),
       page_token: z.string().optional().describe("Next page token from an earlier issue_updates result. Omit issue to page."),
-    }, ({ issue, page_token }, extra) => call(extra, () => {
+    }, ({ issue, page_token }, signal) => call(signal, () => {
       if (issue !== undefined && page_token) throw new Error("Use page_token without an issue number.");
       return {
         case: "updates", value: create(IssueRequest_UpdatesSchema, {
@@ -210,10 +209,10 @@ export function issueTools(link: IssueLink, sessionId: string, epoch: bigint, cw
       };
     }, "updates", renderUpdates), readOnly),
     tool("issue_brief", "Show your open issues as a tree with new comment counts, plus issues without an active owner (open issues with no owner or with an archived or deleted owner). Main sessions only.", {},
-      (_, extra) => call(extra, () => ({ case: "brief", value: create(IssueRequest_BriefSchema) }), "brief", renderBrief), readOnly),
+      (_, signal) => call(signal, () => ({ case: "brief", value: create(IssueRequest_BriefSchema) }), "brief", renderBrief), readOnly),
     tool("issue_search", "Search issue titles, bodies and comments for a literal substring.", {
       query, include_closed: z.boolean().optional().describe("Include closed issues. Defaults to open issues only."),
-    }, (input, extra) => call(extra, () => ({
+    }, (input, signal) => call(signal, () => ({
       case: "search", value: create(IssueRequest_SearchSchema, { query: input.query, includeClosed: input.include_closed }),
     }), "search", ({ hits }) => hits.map((hit) =>
       `- ${reference(hit)} — ${oneLine(hit.snippet)}`).join("\n") || "No matching issues."), readOnly),

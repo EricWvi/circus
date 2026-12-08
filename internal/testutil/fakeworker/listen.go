@@ -25,11 +25,7 @@ func (w *worker) listen() error {
 		Path: w.opts.CredentialPath, Credential: w.opts.Credential, MachineID: machine,
 		ClientVersion: "dev", Logger: w.log,
 		Link: func(ctx context.Context, raw wire.Conn, file credfile.File) error {
-			c, err := wc.Accept(ctx, raw, wc.Options{PrincipalID: file.PrincipalID, BootID: boot.String(), ClientVersion: "dev"})
-			if err != nil {
-				return err
-			}
-			link, events, err := w.attach(ctx, c)
+			link, events, err := w.accept(ctx, raw, wc.Options{PrincipalID: file.PrincipalID, BootID: boot.String(), ClientVersion: "dev"})
 			if err != nil {
 				return err
 			}

@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { ClockIcon, TriangleAlertIcon } from "lucide-react"
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
@@ -12,7 +13,8 @@ import {
   useSetWorkerAgentProvider,
   useWorkerAgentStates,
 } from "@/api/hooks"
-import type { AgentKind, AgentState, Worker, WorkerAgent } from "@/api/types"
+import { queryKeys } from "@/api/query-client"
+import type { AgentKind, AgentState, ModelProvider, Worker, WorkerAgent } from "@/api/types"
 import { InfoTip } from "@/components/info-tip"
 import { AgentMark } from "@/components/model-providers/provider-agent"
 import { Button } from "@/components/ui/button"
@@ -585,8 +587,10 @@ function AgentItem({ worker, agent: a, alerts }: { worker: Worker; agent: Worker
 
 /**
  * The Provider button beside a chip, and the menu it opens: the user's
- * providers of the agent's kind, one of them chosen. There is no way back
- * to none. A failure shows under the chips until the next choice.
+ * providers of the agent's kind, one of them chosen. A Codex ChatGPT
+ * provider can be chosen only on the worker its login is bound to; on the
+ * others it is listed, disabled, with that worker's name. There is no way
+ * back to none. A failure shows under the chips until the next choice.
  */
 function ProviderMenu({
   worker,
@@ -606,8 +610,15 @@ function ProviderMenu({
 }) {
   const { t } = useTranslation()
   const providers = useModelProviders()
+  // Read, not followed: the names of bound workers only matter while the
+  // menu is open, and a subscription per chip would render every chip again
+  // with each poll of the workers.
+  const queryClient = useQueryClient()
+  const workerName = (id: string) => queryClient.getQueryData<Worker[]>(queryKeys.workers)?.find((w) => w.workerId === id)?.name ?? id
   const set = useSetWorkerAgentProvider(worker.workerId, agent)
   const failure = set.error && providerErrorMessage(set.error)
+  const own = providers.data?.filter((p) => p.agent === agent)
+  const boundElsewhere = (p: ModelProvider) => p.credential === "codex_chatgpt" && p.codexWorkerId !== worker.workerId
   // Closed with the pointer, focus goes back to the button without the
   // keyboard ring, so the chip folds its buttons away again.
   const { triggerRef, onOpenChange, onCloseAutoFocus } = useOverlayFocus<HTMLButtonElement>()
@@ -635,7 +646,7 @@ function ProviderMenu({
           <DropdownMenuLabel className="text-xs text-muted-foreground">
             {t("devices.agents.provider.menuTitle", { agent: name })}
           </DropdownMenuLabel>
-          {providers.data?.length === 0 ? (
+          {own?.length === 0 ? (
             <p className="px-2 pb-1.5 text-xs text-muted-foreground">
               {t("devices.agents.provider.noProviders", { agent: name })}
             </p>
@@ -647,11 +658,25 @@ function ProviderMenu({
                 set.mutate({ providerId: next })
               }}
             >
-              {providers.data?.map((p) => (
-                <DropdownMenuRadioItem key={p.providerId} value={p.providerId} className="text-xs">
-                  <span className="truncate">{p.name}</span>
-                </DropdownMenuRadioItem>
-              ))}
+              {own?.map((p) => {
+                const elsewhere = boundElsewhere(p)
+                return (
+                  <DropdownMenuRadioItem
+                    key={p.providerId}
+                    value={p.providerId}
+                    disabled={elsewhere}
+                    className="text-xs"
+                    data-provider-option={p.providerId}
+                  >
+                    <span className="truncate">{p.name}</span>
+                    {elsewhere && (
+                      <span className="ml-auto shrink-0 text-muted-foreground">
+                        {t("devices.agents.provider.boundElsewhere", { worker: workerName(p.codexWorkerId) })}
+                      </span>
+                    )}
+                  </DropdownMenuRadioItem>
+                )
+              })}
             </DropdownMenuRadioGroup>
           )}
           {providers.isPending && (
@@ -676,6 +701,8 @@ function ProviderMenu({
 /** Why choosing a provider failed, as one line. */
 function providerErrorMessage(error: unknown): string {
   if (isApiError(error, "not_found")) return i18n.t("devices.agents.provider.gone")
+  if (isApiError(error, "failed_precondition")) return i18n.t("devices.agents.provider.boundError")
+  if (isApiError(error, "invalid_argument") && error.field === "provider_id") return i18n.t("devices.agents.provider.otherAgent")
   return errorMessage(error)
 }
 

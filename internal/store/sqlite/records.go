@@ -98,6 +98,20 @@ func (o *ops) PatchSessionRecords(ctx context.Context, f store.Fence, p store.Re
 	}
 	return o.fenced(ctx, f, func(tx *ops) error {
 		sid, now := f.SessionID, f.Now
+		if p.CodexThreadID != nil {
+			id := *p.CodexThreadID
+			if err := store.CheckID("Codex thread id", id); err != nil {
+				return err
+			}
+			n, err := tx.exec(ctx, `UPDATE sessions SET codex_thread_id = ?
+                WHERE session_id = ? AND agent = 'codex' AND codex_thread_id IN ('', ?)`, id, sid, id)
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return invalid("the Codex thread id is fixed")
+			}
+		}
 		for _, c := range p.Cwds {
 			at := c.UpdatedAt
 			if at == 0 {

@@ -109,8 +109,11 @@ type MachineServiceClient interface {
 	// is installed, and applies from the next lease the worker acquires:
 	// leases it holds keep their provider. Errors: NOT_FOUND for another
 	// user's or an unknown worker, and for an unknown provider (field
-	// "provider_id"); INVALID_ARGUMENT for an agent other than
-	// AGENT_KIND_CLAUDE_CODE, or a provider of another kind.
+	// "provider_id"); INVALID_ARGUMENT for an unspecified or unsupported
+	// agent, or a provider whose kind does not match the agent. An attempt to
+	// choose a Codex ChatGPT provider on a worker other than its bound worker
+	// is FAILED_PRECONDITION. A signed-out ChatGPT provider may be selected;
+	// it is unavailable for leases until the worker reports LOGGED_IN.
 	SetWorkerAgentProvider(context.Context, *connect.Request[v1.SetWorkerAgentProviderRequest]) (*connect.Response[v1.SetWorkerAgentProviderResponse], error)
 	// Lists the subdirectories of a directory on one of the caller's devices,
 	// asking its daemon live. Errors: NOT_FOUND for an unknown device;
@@ -409,8 +412,11 @@ type MachineServiceHandler interface {
 	// is installed, and applies from the next lease the worker acquires:
 	// leases it holds keep their provider. Errors: NOT_FOUND for another
 	// user's or an unknown worker, and for an unknown provider (field
-	// "provider_id"); INVALID_ARGUMENT for an agent other than
-	// AGENT_KIND_CLAUDE_CODE, or a provider of another kind.
+	// "provider_id"); INVALID_ARGUMENT for an unspecified or unsupported
+	// agent, or a provider whose kind does not match the agent. An attempt to
+	// choose a Codex ChatGPT provider on a worker other than its bound worker
+	// is FAILED_PRECONDITION. A signed-out ChatGPT provider may be selected;
+	// it is unavailable for leases until the worker reports LOGGED_IN.
 	SetWorkerAgentProvider(context.Context, *connect.Request[v1.SetWorkerAgentProviderRequest]) (*connect.Response[v1.SetWorkerAgentProviderResponse], error)
 	// Lists the subdirectories of a directory on one of the caller's devices,
 	// asking its daemon live. Errors: NOT_FOUND for an unknown device;

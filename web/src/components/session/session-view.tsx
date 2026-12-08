@@ -59,6 +59,7 @@ import { requestLines } from "@/lib/session-events/api-requests"
 import { keepaliveLines } from "@/lib/session-events/keepalives"
 import { conversationRows } from "@/lib/session-events/tool-groups"
 import { firstSeqOf } from "@/lib/session-events/transcript"
+import { codexCardOpens } from "@/lib/session-events/codex"
 import { unreadLineRow } from "@/lib/unread-line"
 import { serverNow } from "@/lib/server-clock"
 import { approvalLapsed, showsTurnFailure, turnRunning } from "@/lib/session-state"
@@ -84,6 +85,7 @@ import { AgentComposerNotice, AgentMark, AgentStateBadge, SessionNameChip } from
 import { BgTaskIndicator } from "./bgtask-indicator"
 import { ConnectionBanner } from "./connection-banner"
 import { ContextRing } from "./context-ring"
+import { CodexEventItem } from "./codex-item"
 import { EventItem, TurnErrorRow } from "./event-list"
 import { KeepPlaceOnRegroup } from "./keep-place"
 import { AlwaysShowMessageActions, CONVERSATION_COLUMN } from "./message-actions"
@@ -592,7 +594,7 @@ export function SessionView({
               </h1>
             )}
             {session.name && <SessionNameChip name={session.name} />}
-            {agent && <AgentMark />}
+            {agent && <AgentMark codex={session.agent === "codex"} />}
             {session.archivedAtUnixMs > 0 && <ArchivedMark />}
             {waitsForFolder && session.state !== "broken" ? (
               <WorkspaceBadge workspace={workspace} />
@@ -674,10 +676,13 @@ export function SessionView({
                         ]
                       }
                       const { event, live } = row
-                      const card = event.kind === "tool_call" || event.kind === "reasoning"
+                      const card =
+                        event.kind === "tool_call" || event.kind === "reasoning" || codexCardOpens(event)
+                      // A Codex session's events go through the Codex renderer.
+                      const Item = session.agent === "codex" ? CodexEventItem : EventItem
                       return [
                         ...before,
-                        <EventItem
+                        <Item
                           key={event.id}
                           event={event}
                           open={card ? itemOpen(cards, event, live) : undefined}
@@ -770,6 +775,10 @@ export function SessionView({
                 shutDown={
                   agentRowState(session) === "shut_down" ||
                   transcript.events.some((e) => e.kind === "session_read_only" && e.reason === "shutdown")
+                }
+                threadLost={
+                  session.agentInfo?.codexThreadLost === true ||
+                  transcript.events.some((e) => e.kind === "session_read_only" && e.reason === "codex_thread_lost")
                 }
                 readOnly={readOnly}
                 busy={busy}

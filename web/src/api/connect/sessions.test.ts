@@ -355,7 +355,8 @@ describe("the Connect session client", () => {
 
   it("reads an effort this client doesn't know as the default", async () => {
     const client = sessions({
-      getSession: () => ({ ...protoSession, config: { defaultDevice: "box", cwds: [], model: "opus", effort: "ultra" } }),
+      // Codex's levels (ultra, minimal, ...) are known; this one isn't.
+      getSession: () => ({ ...protoSession, config: { defaultDevice: "box", cwds: [], model: "opus", effort: "turbo" } }),
     })
     expect((await client.getSession({ sessionId: "s1" })).effort).toBe("")
   })

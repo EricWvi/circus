@@ -6,7 +6,7 @@ import type { TFunction } from "i18next"
 import { agentToolOf } from "@/lib/agent-sessions"
 import { peerSendOutcome } from "@/lib/peer-sessions"
 import type { ToolGroupItem } from "@/lib/session-events/tool-groups"
-import type { ToolCallEvent } from "@/lib/types"
+import type { CodexItem, ToolCallEvent } from "@/lib/types"
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "")
 
@@ -18,6 +18,11 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "")
  * header shows.
  */
 export function singleCallLabel(item: ToolGroupItem, t: TFunction): { text: string; full: string } | null {
+  if (item.kind === "codex_item") {
+    const text = codexItemTitle(item.item, t)
+    const full = item.item.type === "commandExecution" && item.item.command ? item.item.command : text
+    return { text, full }
+  }
   if (item.kind !== "tool_call") return null
   const { tool, input } = item
   const agent = agentToolLabel(item, t)
@@ -137,5 +142,35 @@ export function agentToolLabel(
         ? t(`session.tool.agent.read.${form}`, { name, turn })
         : t(`session.tool.agent.readLast.${form}`, { name })
     }
+  }
+}
+
+/** The first line of a command, marked when more follow. */
+const firstLine = (text: string) => {
+  const line = text.split("\n")[0]?.trim() ?? ""
+  return line !== text.trim() ? `${line} …` : line
+}
+
+/**
+ * What a Codex item's card is called: a command's first line, the file a
+ * change touched (or how many), an MCP call's server and tool, or the type
+ * of an item this client has no card for.
+ */
+export function codexItemTitle(item: CodexItem, t: TFunction): string {
+  switch (item.type) {
+    case "commandExecution":
+      return item.command ? firstLine(item.command) : t("session.codex.command.running")
+    case "fileChange":
+      return item.changes.length === 1
+        ? t("session.codex.fileChange.one", { path: item.changes[0].path })
+        : t("session.codex.fileChange.title", { count: item.changes.length })
+    case "mcpToolCall":
+      return `${item.server} · ${item.tool}`
+    case "unknown":
+      return t("session.codex.unknown", { type: item.itemType || "?" })
+    case "webSearch":
+      return item.query
+    case "plan":
+      return t("session.codex.plan")
   }
 }

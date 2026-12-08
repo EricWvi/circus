@@ -206,8 +206,8 @@ func (o *ops) SetWorkerAgentProvider(ctx context.Context, userID, workerID strin
 		if n == 0 {
 			return store.ErrNotFound
 		}
-		var kind string
-		if err := tx.q.QueryRow(ctx, `SELECT kind FROM providers WHERE id = ? AND user_id = ?`, providerID, userID).Scan(&kind); err != nil {
+		var kind, boundWorker string
+		if err := tx.q.QueryRow(ctx, `SELECT kind, codex_worker_id FROM providers WHERE id = ? AND user_id = ?`, providerID, userID).Scan(&kind, &boundWorker); err != nil {
 			if isNotFound(mapErr(err)) {
 				return store.ErrUnknownProvider
 			}
@@ -215,6 +215,9 @@ func (o *ops) SetWorkerAgentProvider(ctx context.Context, userID, workerID strin
 		}
 		if kind != string(agent) {
 			return invalid("provider %q is not of agent %q", providerID, agent)
+		}
+		if boundWorker != "" && boundWorker != workerID {
+			return store.ErrProviderUnavailable
 		}
 		n, err = tx.exec(ctx, `INSERT INTO worker_agents (worker_id, agent, provider_id) VALUES (?1, ?2, ?3)
 			ON CONFLICT (worker_id, agent) DO UPDATE SET provider_id = excluded.provider_id

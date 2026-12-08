@@ -1,8 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { query } from "@anthropic-ai/claude-agent-sdk";
+import { AgentKind, AgentStatus_State } from "@circus/proto/circus/v1/agent_pb";
 import { agentsDirectory, registryBase } from "./agents/install.js";
-import { AgentManager, claudeCode } from "./agents/manager.js";
+import { AgentManager, claudeCode, codex } from "./agents/manager.js";
+import { CodexProcesses } from "./codex/processes.js";
+import { CodexProviders } from "./codex/providers.js";
 import { loadConfig } from "./config.js";
 import { TerminalLinkError, WorkerLink } from "./link/index.js";
 import { listenWorker } from "./listener.js";
@@ -43,7 +46,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
   const guard = await findExecGuard();
   if (!guard) {
     log.warn("circus internal exec-guard is unavailable (set CIRCUS_BIN or put circus on PATH); " +
-      "a Claude Code process may outlive the worker");
+      "an agent process may outlive the worker");
   }
   const processes = new CliProcesses(dir, guard, log);
   processes.cleanupAll();
@@ -54,11 +57,28 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
 
   registryBase(); // Refuses an invalid CIRCUS_NPM_REGISTRY at start.
   // The manager reports through the link and asks the pool, both made below.
-  const late: { link?: WorkerLink; pool?: SessionPool } = {};
+  const late: { link?: WorkerLink; pool?: SessionPool; codex?: CodexProviders } = {};
+  let codexReported = false;
+  const codexProcesses = new CodexProcesses({
+    guard, clientVersion: version,
+    executable: () => agents.executable(AgentKind.CODEX), usageChanged: () => agents.sessionsChanged(),
+  });
   const agents = new AgentManager({
-    dir: agentsDirectory(), agents: [claudeCode()], log,
-    report: (statuses) => late.link!.reportAgents(statuses, AbortSignal.timeout(REPORT_TIMEOUT_MS)),
-    busy: (kind) => late.pool?.runs(kind) ?? false,
+    dir: agentsDirectory(), agents: [claudeCode(), codex()], log,
+    report: async (statuses) => {
+      await late.link!.reportAgents(statuses, AbortSignal.timeout(REPORT_TIMEOUT_MS));
+      const installed = !!agents.executable(AgentKind.CODEX) &&
+        statuses.some(({ agent, state }) => agent === AgentKind.CODEX && state === AgentStatus_State.INSTALLED);
+      if (installed && !codexReported) late.codex?.refresh();
+      codexReported = installed;
+    },
+    busy: (kind) => (late.pool?.runs(kind) ?? false) || (kind === AgentKind.CODEX && codexProcesses.busy),
+    changed: (kind) => {
+      if (kind === AgentKind.CODEX && !agents.executable(kind)) {
+        codexReported = false;
+        codexProcesses.stopIdle();
+      }
+    },
   });
   await agents.start();
 
@@ -69,14 +89,20 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
   const linkOptions = {
     bootId: bootID(), clientVersion: version, log,
     features,
+    codexAccountCommand: (command: Parameters<CodexProviders["command"]>[0]) => late.codex?.command(command),
     // The account and auto-mode fields are not reported.
-    attach: { maxSessions: config.maxSessions, sdkVersion: sdkVersion(), agents: () => agents.forAttach() },
+    attach: { maxSessions: config.maxSessions, sdkVersion: sdkVersion(), agents: () => {
+      const statuses = agents.forAttach();
+      codexReported = statuses.some(({ agent, state }) => agent === AgentKind.CODEX && state === AgentStatus_State.INSTALLED);
+      return statuses;
+    } },
   };
   const link = new WorkerLink(config.credential ? linkOptions : { ...config, ...linkOptions });
+  const codexProviders = new CodexProviders(link, codexProcesses, () => !!agents.executable(AgentKind.CODEX), log);
   const pool = new SessionPool({
     link, maxSessions: config.maxSessions, log, processes,
     runner: {
-      query, libraryLink: link, agentLink: link, issueLink: link,
+      query, codexProcesses, libraryLink: link, agentLink: link, issueLink: link,
       remote: { link, root: dir, tools: remotePresetTools(query, processes, dir) },
       idleMs: config.idleMs, agentExecutable: (kind) => agents.executable(kind),
       keepalives: new Keepalives(dir, query, (attemptDir, options, resume) => {
@@ -85,6 +111,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
       }, undefined, log),
     },
     agentsWanted: (wanted) => agents.want(wanted),
+    codexProviders: (providerIds) => codexProviders.want(providerIds),
     updateMachine: (update) => {
       if (service) updater.update(update);
       else log.warn("UpdateMachine ignored: the worker does not run as the installed service", { update_id: update.updateId });
@@ -93,10 +120,13 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
   });
   late.link = link;
   late.pool = pool;
+  late.codex = codexProviders;
   link.onReady((outcomes) => {
     log.info("worker attached", { resumed: outcomes.length });
+    codexProviders.ready();
     agents.ready();
   });
+  link.onDisconnect(() => codexProviders.disconnect());
 
   let stopping: Promise<void> | undefined;
   let listener: Awaited<ReturnType<typeof listenWorker>> | undefined;
@@ -106,6 +136,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
       log.info("worker shutting down", { signal });
       const listenerClosed = listener?.close();
       await Promise.all([agents.close(), pool.shutdown(SHUTDOWN_MS)]);
+      await codexProviders.close();
       await link.close();
       await listenerClosed;
     })();
@@ -138,6 +169,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
     await listener?.close();
     if (!stopping) {
       await Promise.all([agents.close(), pool.shutdown(SHUTDOWN_MS)]);
+      await codexProviders.close();
     }
     await link.close();
     processes.flush();

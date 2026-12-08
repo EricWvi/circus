@@ -343,6 +343,23 @@ test("a Fenced agent reply drops the runner's lease and aborts its other agent c
   expect(h.link.released).toEqual([]);
 });
 
+test("a fenced issue call through the Claude mount drops the lease", async (t) => {
+  const h = startHarness(t, {
+    deps: { issueLink: {
+      async issue() { return create(IssueReplySchema, { result: { case: "fenced", value: { epoch: 9n } } }); },
+    } },
+  });
+  h.link.addInput({ inputId, text: "hello" });
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "turn to end");
+  const client = await connectCircus(t, h);
+  expect(await client.callTool({ name: "issue_read", arguments: { issue: 12 } })).toMatchObject({
+    isError: true, content: [{ type: "text", text: "Issue access ended because the session lease was lost." }],
+  });
+  expect(await h.done).toBe("lost");
+  expect(h.link.released).toEqual([]);
+});
+
 test("a remote agent includes its identity in the existing SubagentStart context", async (t) => {
   const identity = { ...child, agent: worktree };
   const deps: NonNullable<HarnessOptions["deps"]> = {};

@@ -56,7 +56,8 @@ const protocolNames = [...Object.values(DeviceCode), ...Object.values(Code)].fil
 const protocolCode = new RegExp(`\\b(?:CODE_[A-Z_]+|${protocolNames.join("|")})\\b`);
 
 export class LibraryClient {
-  constructor(readonly link: LibraryLink, readonly sessionId: string, readonly epoch: bigint, readonly signal: AbortSignal) {}
+  constructor(readonly link: LibraryLink, readonly sessionId: string, readonly epoch: bigint, readonly signal: AbortSignal,
+    private readonly onFenced?: () => void) {}
 
   async #request<K extends keyof Results>(request: LibraryOp | ((peer: LibraryConnection) => LibraryOp),
     expected: K, target: string, { onDevice = false, retryOnLimit = true } = {}): Promise<Results[K]> {
@@ -64,6 +65,7 @@ export class LibraryClient {
     let unavailable = 0;
     let limitWait = 0;
     const fail = (message: string, cause?: unknown) => new Error(`Library request for ${JSON.stringify(target)}: ${message}`, { cause });
+    let fenced = false;
     try {
       for (;;) {
         // Bound waiting for a ready connection separately from admission on
@@ -90,7 +92,10 @@ export class LibraryClient {
           }
           throw fail(error instanceof Error ? error.message : "The request could not be sent. Try again later.", error);
         }
-        if (result.case === "fenced") throw fail("Library access ended because the session lease was lost. Retry in an active session.");
+        if (result.case === "fenced") {
+          fenced = true;
+          throw fail("Library access ended because the session lease was lost. Retry in an active session.");
+        }
         if (result.case === "deviceFailed") {
           const { code, message } = result.value;
           const detail = message.replace(/\p{Cc}+/gu, " ").trim();
@@ -114,6 +119,10 @@ export class LibraryClient {
         return result.value as Results[K];
       }
     } catch (error) {
+      if (fenced) {
+        this.onFenced?.();
+        throw error;
+      }
       if (this.signal.aborted) throw fail(rejected[Code.CANCELED], error);
       throw error;
     }

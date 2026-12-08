@@ -228,13 +228,15 @@ Each envelope has a single `oneof payload`.
 | --- | --- |
 | `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16 |
 | `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16 |
-| `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, library 22, agent 23 |
-| `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, library_reply 14, agent_reply 15 (11 and `job_event` reserved) |
+| `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, library 22, agent 23, codex_provider_report 25, get_launch_env 26, codex_account_update 27 |
+| `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, library_reply 14, agent_reply 15, codex_account_command 17 (11 and `job_event` reserved) |
 
 Both worker envelopes also have `uint64 request_id = 20` beside the oneof
 (section 7). It is 0 (absent) on hello, welcome, reject, heartbeat and
-fragment frames, and on the one-way provider_report; receivers ignore it
-there.
+fragment frames. The one-way provider_report, codex_provider_report and
+codex_account_update uplinks and the unsolicited codex_account_command
+downlink also carry 0. Worker-level get_launch_env opens an operation with
+a nonzero request_id.
 
 A received envelope MUST contain exactly one field of its `payload` oneof,
 encoded as a length-delimited field (`scan`). Other known fields
@@ -266,7 +268,8 @@ scheduling metadata; nothing about them is on the wire.
 | library (worker uplink) | Data | `library/<session_id>` |
 | library_transfer, cancel_library_transfer, library_transfer_request, library_transfer_result | Data | `library/<transfer_id>` |
 | library_transfer_reply | Data | `library/<transfer_id>` resolved from its request |
-| list_devices, report_agents, session_reply, library_reply, agent_reply, worker_event, update_machine, update_failed, provider_report | Data | none |
+| codex_provider_report, codex_account_update, codex_account_command | Data | `codex_provider/<provider_id>` for valid IDs |
+| list_devices, report_agents, get_launch_env, session_reply, library_reply, agent_reply, worker_event, update_machine, update_failed, provider_report | Data | none |
 | result, call_status, job_snapshot (and hello, welcome, reject) | Data | none |
 
 Independently of the class, a message is **small** if its serialized
@@ -463,7 +466,7 @@ Further size rules:
 | `AgentReply.Team.Entry.busy_agents` | 8 per session |
 | `AgentReply.Team.BusyAgent.issue_numbers` | 16 per agent |
 | `IssueReply.BriefResult.unowned_issues` | 50 |
-| `AgentReply.Providers.providers`, `AgentReply.Providers.Entry.models` | 64 and 16 respectively |
+| `AgentReply.Providers.providers`, `AgentReply.Providers.Entry.models` | 64 providers, 16 model ids per Claude Code provider or 32 per Codex provider |
 | `LibraryReply.Items.items`, `LibraryReply.Entries.entries`, `ListFolderEntriesResponse.entries` | 100, 200 and 200 respectively |
 | `ToolOutput.content` elements | 128 |
 | `ProjectContextResult.files` | 8185 (8192 nodes minus the seven nodes in a replay acknowledgment with environment and output) |
@@ -490,6 +493,8 @@ Further size rules:
 | `SessionReply.Devices.devices` | 256 |
 | `SessionReply.LaunchEnv.env` | 72 |
 | `ProviderReport.models`, `ProviderUsage.windows` | 16 each (a frame past them does not fit the transport limits) |
+| `CodexModelCatalog.models`, `WorkerEvent.CodexProviders.provider_ids` | 32 each, checked by the report handler for `CodexProviderReport` |
+| `CodexModelCatalog.Model.supported_efforts`, `CodexModelCatalog.Model.service_tiers` | 8 each per model, checked by the report handler for `CodexProviderReport` |
 | `PrepareLedgerRequest.files`, `CollectLedgerRequest.known`, `CollectLedgerResult.changes`, `CollectLedgerResult.reverted`, `RebaseLedgerRequest.edits`, `RebaseLedgerRequest.known` | 4096 each (`MaxLedgerSnapshotFiles`) |
 | `CollectLedgerResult.problems` | 1024 |
 
@@ -1296,14 +1301,14 @@ the ID lives only on the worker envelope.
   end it locally while the server still holds its slot, so the client's
   count of open operations would fall below the server's and a later
   operation would trip the cap and close the link.
-- On any business uplink payload but ProviderReport, `request_id = 0` closes the link;
+- An opening business uplink with `request_id = 0` closes the link. ProviderReport, CodexProviderReport and CodexAccountUpdate are one-way and carry 0;
   so does an opening payload whose ID names an operation that is
   still open (the server can only detect reuse of an open id).
 - Every `CallUpdate`, `SessionReply`, `LibraryReply` and `WorkerEvent` carries the `request_id` of the
   operation it answers (two operations on the same call get separate
   updates). WorkerEvent uses the Attach request_id. Hello, Welcome, Reject,
-  Heartbeat and Fragment frames carry 0.
-- A client drops any business downlink whose `request_id` is not an operation it
+  Heartbeat, Fragment and CodexAccountCommand frames carry 0.
+- Except for unsolicited CodexAccountCommand, a client drops any business downlink whose `request_id` is not an operation it
   has open (unwatched, already answered, or never opened).
 
 | Uplink payload | Effect | Replies (each with the operation's `request_id`) | Operation ends |
@@ -1311,7 +1316,7 @@ the ID lives only on the worker envelope.
 | `SubmitCall{device, call, session_epoch, tool_use_id}` | Submit a `DeviceCall` to the user's device named `device` (1-128 bytes). `call.call_id` and `call.session_id`: 1-128 bytes of `[A-Za-z0-9_-]`; `agent_id`: empty or the same grammar; exactly one tool. | A stream of `CallUpdate`s: zero or more nonterminal updates, then one terminal update (unless the link closes or the operation is unwatched first). | At its terminal update, or at Unwatch. |
 | `CallQuery{call_id}` | Read the call's current state. | Exactly one `CallUpdate` (may be nonterminal, e.g. `unknown`, or `rejected NOT_FOUND`). | At that reply (or Unwatch). |
 | `CancelCall{call_id}` | Cancel before dispatch; after dispatch record the intent (the daemon's result wins). The intent is recorded in receive order, so it cannot overtake an earlier Submit of the same call. | Exactly one `CallUpdate`: the call's state read after the intent was recorded (the call may have finished in between). `cancelled`: cancelled before dispatch. `dispatched` or `unknown`: intent recorded, the daemon's result decides. A terminal outcome (`result`, `lost`, ...): the call had already finished; `unknown` with reason `DEVICE_OFFLINE` when it finished but its result cannot be read now. `rejected NOT_FOUND`: no such call for this user; `rejected INVALID`: invalid id. | At that reply (or Unwatch). The intent stays recorded either way. |
-| `Attach` | Advertise 1..64 session capacity, SDK/account/check metadata and the state of every agent the worker supports (`agents`, at most 16, one per kind); at most once per connection, even after Unwatch. | WorkerEvent stream: first AgentsWanted (the user's wishes for the worker's agents, complete, each with the count of the user's install requests, `attempt`; sent again whenever they change; a worker retries a FAILED install only for a greater attempt), then Offer, Nudge, LeaseRevoked, ReleaseIdle and UpdateMachine (only on a connection whose Hello listed `machine_update`; see "Machine updates"), starting with every Offer still pending for this worker. Hints (every event except UpdateMachine) are level-triggered, may repeat or coalesce, and carry no authoritative state; UpdateMachine is a one-shot command, sent once and never repeated. Account is recorded only. | Unwatch or disconnect. |
+| `Attach` | Advertise 1..64 session capacity, SDK/account/check metadata and the state of every agent the worker supports (`agents`, at most 16, one per kind); at most once per connection, even after Unwatch. | WorkerEvent stream: first AgentsWanted (the user's wishes for the worker's agents, complete, each with the count of the user's install requests, `attempt`; sent again whenever they change; a worker retries a FAILED install only for a greater attempt), then CodexProviders (on a Codex-capable worker), Offer, Nudge, LeaseRevoked, ReleaseIdle and UpdateMachine (only on a connection whose Hello listed `machine_update`; see "Machine updates"), starting with every Offer still pending for this worker. Hints (every event except UpdateMachine) are level-triggered, may repeat or coalesce, and carry no authoritative state; UpdateMachine is a one-shot command, sent once and never repeated. Account is recorded only. | Unwatch or disconnect. |
 | `SessionRequest{session_id, epoch, op}` | One of the session operations below; Data with key `session/<session_id>`. | Exactly one SessionReply, success, Fenced or Rejected. | At that reply (or Unwatch). |
 | `LibraryRequest{session_id, epoch, op}` | A Library operation for the leased session with key `library/<session_id>`. | Exactly one LibraryReply. | At that reply or Unwatch. |
 | `ResumeLeases{leases}` | Reattach up to 64 (session_id, epoch) leases on the same worker boot before expiry, rebinding each to this connection. | One SessionReply.resumed, one outcome per requested lease, with retained epoch (and `read_only` or `deleting`) on success or current epoch when fenced. | At that reply (or Unwatch). |
@@ -1319,6 +1324,9 @@ the ID lives only on the worker envelope.
 | `ReportAgents{agents}` | Replace the worker's reported agent states (same rules as `Attach.agents`); sent on every change, at most once a second for install progress. A session is offered to a worker only while it reports the session's agent INSTALLED at its target version and the user still wants it. | One SessionReply: ok, or `rejected INVALID` for a field rule, a replaced boot, or a connection older than the worker's latest attached one (a late report there is older than that Attach's). An Attach of a replaced boot closes the link. | At that reply (or Unwatch). |
 | `UpdateFailed{update_id, error}` | Report that `circus update` run for the UpdateMachine `update_id` failed (see "Machine updates"). | One SessionReply: ok once recorded, or ignored as not the machine's running attempt; `rejected INVALID` for an `update_id` that is not 1-128 bytes of `[A-Za-z0-9_-]`; `rejected STORE_UNAVAILABLE` when it could not be recorded. | At that reply (or Unwatch). |
 | `ProviderReport{session_id, epoch, usage, models}` | One-way telemetry about the lease's provider ("What the CLI reports" under "Providers and the launch environment"): `request_id` 0, opens no operation and does not count toward the cap. A report the control plane cannot use is dropped (logged at debug); one that fits the transport limits never closes the link. | **None.** | Not an operation. |
+| `GetLaunchEnv{provider_id}` | Read a Codex provider's launch configuration without a lease. Requires a current attachment with Codex installed. | One SessionReply with launch_env or a rejection. | At that reply (or Unwatch). |
+| `CodexProviderReport` | Worker-level catalog, account and rate-limit observations. Carries request_id 0. | **None.** | Not an operation. |
+| `CodexAccountUpdate` | Challenge or result for the current Codex account operation on the bound worker's attachment. Carries request_id 0. | **None.** | Not an operation. |
 | `Unwatch{}` | Stop delivery for the open operation named by `request_id` (normally a Submit; on a Query or Cancel it abandons the reply). Never cancels the call. Unknown or finished ids: no-op. | **None.** Updates already in flight may still arrive and are dropped. | Immediately. |
 
 `CallUpdate` variants:
@@ -1424,12 +1432,12 @@ by `internal/controlplane/webapi`.
 
 #### Local mode
 
-A session is local (`SessionConfig.local`) when it is pinned to a worker
-on the same machine as its default device: the worker runs Claude Code's
-built-in tools there, directly, in the `cwds` entry of `default_device`,
-instead of submitting device calls. CreateSession decides it (user-side API
-below); local mode and the pin are stored with the session and never
-change, and `Lease.config` carries `local`. The control plane expects no
+A worker runs a local session's native tools on the default device's
+machine, in that device's `cwds` entry. The control plane selects the mode
+on creation and sends it in `Lease.config.local`. Claude Code sessions
+select their local worker during placement. Codex agents are always local
+and pin the worker in `Session.pinned_worker_id` on their first lease. The pin
+survives subsequent leases. The control plane expects no
 SubmitCall from a local session but does not refuse one: it passes the
 same fence and admission as any session call. Everything else in this
 contract (leases, fencing, transcript, events, inputs, turns, approvals,
@@ -1439,7 +1447,12 @@ serves the path picker.
 
 #### Providers and the launch environment
 
-A provider belongs to a Web user and carries one credential plus custom
+Each provider belongs to a Web user. A worker selects one provider per agent kind.
+Agent creation derives the kind from the selected provider. Main sessions use Claude Code.
+
+##### Claude Code providers
+
+A Claude Code provider belongs to a Web user and carries one credential plus custom
 variables: an API endpoint (`ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` or
 `ANTHROPIC_AUTH_TOKEN`, and the
 `ANTHROPIC_DEFAULT_{FABLE,OPUS,SONNET,HAIKU}_MODEL` aliases), or a Claude
@@ -1592,6 +1605,95 @@ always offers the four aliases.
   approval and answer inputs also leave the last ordinary slot available.
   Non-deferred notes can use their eight overflow slots while a user message
   selecting an offered model can still fill the reserved slot.
+
+##### Codex providers
+
+The credential variant and the worker binding are fixed. An API-key
+provider stores the encrypted OpenAI Platform key and exposes its last
+four characters to the browser. A ChatGPT provider is bound to a worker
+of the same user that reports Codex support. ChatGPT credentials and
+refresh stay in that provider's worker-side `CODEX_HOME`. Codex providers
+have an empty `env`. A ChatGPT provider may only be assigned on its bound
+worker, including while signed out. Deletion is refused during an
+assignment, a lease or a login or logout operation.
+
+The Attach stream sends `CodexProviders` with the selected Codex provider
+and any ChatGPT providers bound to the worker. It sends the full set
+again as assignments, bindings or configurations change. A worker with
+Codex installed can use worker-level `GetLaunchEnv` for these providers
+or the provider of a current Codex lease it holds. The reply includes the
+configuration version and, for an API-key provider, `codex_api_key`. A
+leased `GetLaunchEnv` leaves `provider_id` empty and additionally checks
+the session's model and effort and the ChatGPT account's current login.
+The worker starts or resumes no thread after a provider refusal and
+releases with `REASON_PROVIDER`.
+
+The worker echoes the configuration version in one-way
+`CodexProviderReport` messages. The control plane validates the worker's
+access, configuration version, credential variant and each supplied part
+before storing the report. Omitted parts retain the previous observations.
+The catalog contains up to 32 distinct models in app-server order with
+the model id, optional display name, supported and default reasoning
+efforts, optional default model and service tiers. `Provider.models` is
+the catalog's model ids in the same order. ChatGPT usage carries up to
+16 windows by `(codex_limit_id, name)`, including the duration in minutes
+when available. The control plane stamps usage on receipt. Changing the
+API key, signing out or reporting that the account needs login clears
+the catalog and usage. Observations leave the configuration version intact.
+
+A Codex lease requires an assigned, installed worker on the default
+device's machine, respecting the session's pin once set. Model and effort
+must be available in the catalog. ChatGPT also requires a `LOGGED_IN`
+confirmation from the worker's current attachment. A provider at capacity
+queues with `PROVIDER_FULL`. A missing eligible worker or unavailable
+provider queues with `PROVIDER_UNAVAILABLE` in local mode.
+
+##### Codex account operations
+
+The browser starts a device-code attempt with `StartCodexLogin` and can
+read or stream snapshots with `GetCodexLogin` or `WatchCodexLogin`. The
+control plane retains the latest attempt per provider in memory. The
+bound worker must be attached with Codex installed and the account must
+be signed out. Only one account operation may be active per provider.
+The control plane sends `CodexAccountCommand` with request_id 0 to that
+connection. It accepts `CodexAccountUpdate` for the same operation id
+and attachment in receive order with provider reports.
+
+The worker has two minutes to issue the challenge. The attempt expires
+at the earlier of the device-code expiry or 15 minutes from its start.
+The verification URL and code appear only in awaiting-user snapshots
+and are never persisted or logged. `CancelCodexLogin` requests cancellation
+and returns the current snapshot. A confirmed login may succeed during
+cancellation. A missing cancellation acknowledgment after two minutes
+expires the attempt. Expiry asks the worker to cancel, and disconnect
+ends the attempt as failed. Closing a watch leaves the attempt running.
+
+`LogoutCodex` waits for the account command's reply for up to two minutes.
+It refuses a provider in use by a lease or login. Acquisitions cannot use
+the provider during logout. On success the control plane clears the
+account details, catalog and usage. After timeout or disconnect, a new
+account report is required to confirm the account state.
+
+##### Codex thread state and events
+
+`PatchSessionState.codex_thread_id` records the local app-server thread
+id before the first input. Repeating the id is idempotent. An explicit
+empty value, a different id or a write for another agent kind is invalid.
+`SessionState` returns it with the scalar fields, including on a lease.
+Codex stores its rollout on the worker. If the recorded thread cannot be
+resumed, a fenced `REASON_CODEX_THREAD_LOST` release sets the agent read-only
+with `AgentInfo.codex_thread_lost` and a `KIND_SESSION_STATE` event with
+reason `codex_thread_lost`.
+
+`CODEX_ITEM` and `CODEX_ERROR` are durable and `CODEX_DELTA` is ephemeral.
+A mismatched flag or use on a different agent kind consumes and rejects
+the batch. Items carry the raw app-server item object and errors carry
+the raw notification parameters. The worker publishes a durable `RESULT`
+before ending the turn, with its final reply, error strings, duration,
+usage counters and any known cost. If a lease ends an open turn before
+its result arrives, the control plane records an interrupted result
+before the turn boundary. `session_read` renders durable Codex items
+and errors within the existing transcript page limits.
 
 #### Fencing and leases
 
@@ -2687,7 +2789,7 @@ names within its project.
 | Create | created | Reserve the agent name within the project. |
 | Send, Stop, Shutdown | ok | The caller's own agents. |
 | Read | transcript | Any project agent, the caller itself, or another project main session whose CLI is not alive. Check visibility and liveness on every page. |
-| Usage | providers | The caller's user and agent kind. |
+| Usage | providers | All provider kinds for the caller, with catalog and usage where available. |
 | List | agents | The caller's own agents. |
 | Team | team | The project's main sessions and their busy agents. The caller comes first. Archived peers are opt-in, and deleting sessions are excluded. At most 100 sessions within the 512 KiB envelope or the lower negotiated limit. |
 | SendPeer | peer_sent | Another main session in the project. Enqueue a normal `peer_message` note and report the scheduling disposition. |
@@ -3159,7 +3261,7 @@ consumer-stall pauses). Its own memory bound is one partial message
 - [ ] Sends heartbeats every `heartbeat_interval_ms` regardless of traffic; closes after `heartbeat_timeout_ms` with no received frame.
 - [ ] Never sends an envelope that violates section 5 (sizes, repeated caps, nodes, fields, depth, groups, UTF-8).
 - [ ] Shuts down by flushing and closing with 1000; treats other closes as errors.
-- [ ] Worker link: sends a nonzero `request_id` on every business payload and never reuses one on a connection (a counter from 1); routes CallUpdate/SessionReply/LibraryReply/WorkerEvent by `request_id` and drops unknown ids; keeps at most 64 operations open including Attach and all session operations; ends an operation at its last reply (Submit: terminal update; Query, Cancel, SessionRequest, ResumeLeases, ListDevices and LibraryRequest: their one reply; Attach: stream until Unwatch/disconnect) or by sending `Unwatch`, which frees the slot at once and gets no reply; keeps `Unwatch` before any later operation; treats `unknown` and `NOT_FOUND` as nonterminal call states; recovers by reconnecting and querying.
+- [ ] Worker link: sends a nonzero `request_id` on operations and never reuses one on a connection (a counter from 1). One-way provider reports and Codex account updates carry 0. Routes CallUpdate/SessionReply/LibraryReply/WorkerEvent by `request_id`, handles unsolicited CodexAccountCommand separately and drops unknown operation ids; keeps at most 64 operations open including Attach and all session operations; ends an operation at its last reply (Submit: terminal update; Query, Cancel, SessionRequest, ResumeLeases, ListDevices and LibraryRequest: their one reply; Attach: stream until Unwatch/disconnect) or by sending `Unwatch`, which frees the slot at once and gets no reply; keeps `Unwatch` before any later operation; treats `unknown` and `NOT_FOUND` as nonterminal call states; recovers by reconnecting and querying.
 - [ ] Worker sessions: Attach at most once per connection; advertise capacity 1..64; treat WorkerEvent hints (all but UpdateMachine) as repeatable/coalescible and fetch authoritative state, and act on each UpdateMachine it receives, since it is sent once; answer an Offer or Nudge for a session it does not hold with AcquireLease; interrupt only a turn whose `turn_no` ≤ `interrupt_turn_no`; interrupt and release with RELEASED on Nudge RELEASE or a READ_ONLY or DELETING refusal. On STORAGE_FULL from TakeInputs stop taking inputs and release with RELEASED after the active turn ends.
 - [ ] Keeps at most 48 call operations (Submit, Query, Cancel) open per connection, so session operations always find a slot.
 - [ ] Uses epoch 0 only for AcquireLease, sets `fresh` whenever it holds no local state, and retries a lost AcquireLease reply with AcquireLease; after a reconnect sends Attach, then ResumeLeases, then resent operations; fences every other session read/write and SubmitCall; sends session operations only on its newest connection; carries opaque tool_use_id; treats SESSION_FENCED, SESSION_READ_ONLY and SESSION_DELETING as terminal and unrecorded.

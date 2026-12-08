@@ -2,20 +2,27 @@
 // worker's last report and the user's wish (Worker.agents), and what the
 // user can do about them.
 
-import type { AgentKind, AgentState, Worker, WorkerAgent } from "@/api/types"
+import type { AgentKind, AgentState, ProviderCredential, Worker, WorkerAgent } from "@/api/types"
 import { currentLanguage } from "@/i18n/i18n"
 
 /** The agents this client knows, in the order the UI lists them. */
-export const AGENT_KINDS: readonly AgentKind[] = ["claude_code"]
+export const AGENT_KINDS: readonly AgentKind[] = ["claude_code", "codex"]
 
 /**
  * Agents shown after those, as coming: no worker reports them yet, and the
  * server refuses to install them.
  */
-export const LATER_AGENTS = ["codex", "opencode"] as const
+export const LATER_AGENTS = ["opencode"] as const
 
-/** The agent a session runs when it names none: the only one so far. */
+/**
+ * The agent a session runs when it names none. Main sessions are always
+ * Claude Code; an agent runs its provider's agent.
+ */
 export const DEFAULT_AGENT: AgentKind = "claude_code"
+
+/** The agent a provider's credential is for. */
+export const credentialAgent = (credential: ProviderCredential): AgentKind =>
+  credential === "codex_api_key" || credential === "codex_chatgpt" ? "codex" : "claude_code"
 
 /**
  * The worker's entry for an agent; none when the worker never reported it
@@ -171,8 +178,8 @@ export function formatBytes(bytes: number, language: string = currentLanguage())
   }).format(value)
 }
 
-/** Agents that run with a provider the user chooses per worker: only Claude Code so far. */
-export const hasProviders = (agent: AgentKind) => agent === "claude_code"
+/** Agents that run with a provider the user chooses per worker: every agent this client knows. */
+export const hasProviders = (agent: AgentKind) => agent === "claude_code" || agent === "codex"
 
 /**
  * The worker's agent is one whose provider matters: it has providers, and

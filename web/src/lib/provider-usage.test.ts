@@ -76,4 +76,17 @@ describe("a provider's usage windows", () => {
     )
     expect(shown.map((w) => w.tone)).toEqual(["neutral", "warning", "danger", "neutral"])
   })
+
+  it("take their tone from how much is used when they have no status, as Codex's windows never do", () => {
+    const codex = (utilization: number, name = "five_hour") =>
+      window(name, { utilization, status: "unspecified", codexLimitId: "codex", durationMinutes: 300 })
+    const shown = usageWindows(usage(codex(0.5), codex(0.8, "seven_day"), codex(1, "primary"), codex(0.79, "secondary")), NOW)
+    expect(shown.map((w) => w.tone)).toEqual(["neutral", "warning", "danger", "neutral"])
+    // A status, when there is one, still decides; a window past its reset is neutral.
+    expect(usageWindows(usage(window("five_hour", { utilization: 0.95, status: "allowed" })), NOW)[0].tone).toBe("neutral")
+    expect(usageWindows(usage(codex(1, "seven_day"), { ...codex(1), resetsAtUnixMs: NOW - 1 }), NOW).map((w) => w.tone)).toEqual([
+      "danger",
+      "neutral",
+    ])
+  })
 })

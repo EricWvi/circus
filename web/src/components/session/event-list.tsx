@@ -30,6 +30,7 @@ import type {
   QuestionEvent,
   SendFailure,
   SessionEvent,
+  SessionReadOnlyEvent,
   UserMessageEvent,
 } from "@/lib/types"
 import { parseAgentNotification } from "@/lib/agent-sessions"
@@ -187,6 +188,12 @@ export function LedgerRow({ event, projectId }: { event: LedgerEvent; projectId:
     </DecisionRefArea>
   )
 }
+
+const readOnlyLines = {
+  transcript_full: "session.readOnly.line",
+  shutdown: "session.readOnly.shutdownLine",
+  codex_thread_lost: "session.readOnly.codexThreadLostLine",
+} as const satisfies Record<SessionReadOnlyEvent["reason"], string>
 
 const failureKeys = {
   too_many: "session.delivery.tooMany",
@@ -368,7 +375,7 @@ export function EventItem({
       return (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-session-read-only={event.reason}>
           <LockIcon className="size-3 shrink-0" aria-hidden />
-          {t(event.reason === "shutdown" ? "session.readOnly.shutdownLine" : "session.readOnly.line")}
+          {t(readOnlyLines[event.reason])}
         </p>
       )
     case "history_gap":
@@ -435,5 +442,9 @@ export function EventItem({
       return <ModelRefusalRow event={event} />
     case "cli_notice":
       return <CliNoticeRow event={event} />
+    case "codex_item":
+    case "codex_retry":
+      // Only a Codex session has these; its renderer (`CodexEventItem`) shows them.
+      return null
   }
 }

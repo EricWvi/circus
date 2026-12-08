@@ -180,8 +180,11 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 			}
 			if agent.State == store.SessionReadOnly {
 				message := "agent transcript is full"
-				if agent.AgentInfo.ShutdownAt != 0 {
+				switch {
+				case agent.AgentInfo.ShutdownAt != 0:
 					message = "agent has been shut down"
+				case agent.AgentInfo.CodexThreadLost:
+					message = "the agent's Codex thread was lost"
 				}
 				return agentRejection{pb.AgentReply_Rejected_CODE_SHUT_DOWN, message}
 			}
@@ -301,7 +304,7 @@ func (a *AgentService) listAgents(ctx context.Context, tx store.Ops, parent stor
 			e := &pb.AgentReply_Agents_Entry{Name: row.Name, SessionId: row.ID, State: protoState(row.State), Model: row.Model,
 				Effort: row.Effort, Agent: sessions.ProtoAgentInfo(row), ProviderName: names[row.AgentInfo.ProviderID],
 				TurnCount: uint64(row.TurnCount), LastTurnOutcome: protoOutcome(row.LastTurnOutcome),
-				CreatedAtUnixMs: row.CreatedAt, LastActivityAtUnixMs: row.LastActivityAt, Fast: row.Fast}
+				CreatedAtUnixMs: row.CreatedAt, LastActivityAtUnixMs: row.LastActivityAt, Fast: row.Fast, AgentKind: sessions.AgentKindProto(row.Agent)}
 			if row.State == store.SessionQueued {
 				e.QueueReason = a.cfg.Sessions.QueueReason(row.ID)
 			}
@@ -321,20 +324,26 @@ func (a *AgentService) agentUsage(ctx context.Context, tx store.Ops, parent stor
 	if err != nil {
 		return nil, err
 	}
-	online, err := a.cfg.Sessions.OnlineWorkers(ctx, parent.UserID)
-	if err != nil {
-		return nil, err
+	var localWorkers []store.Identity
+	for _, p := range ps {
+		if p.Kind != store.ProviderKindCodex {
+			continue
+		}
+		device, err := tx.GetIdentity(ctx, store.KindDevice, parent.DefaultDeviceID)
+		if err == nil && device.MachineID != "" {
+			localWorkers, err = tx.ListMachineWorkers(ctx, parent.UserID, device.MachineID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		break
 	}
 	out := &pb.AgentReply_Providers{}
 	for _, p := range ps {
-		if p.Kind != store.ProviderKind(parent.Agent) {
-			continue
-		}
 		e := &pb.AgentReply_Providers_Entry{ProviderId: p.ID, Name: p.Name, Models: p.Models(),
-			MaxSessions: uint32(p.MaxSessions), LeasedSessions: uint32(p.LeasedSessions), Usage: providers.ProtoUsage(p.Usage)}
-		for _, worker := range p.WorkerIDs {
-			e.Online = e.Online || online[worker]
-		}
+			MaxSessions: uint32(p.MaxSessions), LeasedSessions: uint32(p.LeasedSessions), Usage: providers.ProtoUsage(p.Usage),
+			Kind: providers.ProtoKind(p.Kind), CodexCatalog: providers.ProtoCodexCatalog(p.CodexCatalog)}
+		e.Online = a.cfg.Sessions.ProviderOnline(p, localWorkers)
 		out.Providers = append(out.Providers, e)
 	}
 	return &pb.AgentReply{Result: &pb.AgentReply_Providers_{Providers: out}}, nil
@@ -379,12 +388,21 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		}
 		provider, err := tx.GetProvider(ctx, userID, create.GetProviderId(), now)
 		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrInvalid) ||
-			(err == nil && (provider.Kind != store.ProviderKind(parent.Agent) || !provider.Offers(create.GetModel()))) {
-			return agentRejection{pb.AgentReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "provider does not offer this agent kind and model"}
+			(err == nil && !provider.Offers(create.GetModel())) {
+			return agentRejection{pb.AgentReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "provider does not offer this model"}
 		}
 		if err != nil {
 			return err
 		}
+		kind := store.AgentKind(provider.Kind)
+		if !provider.OffersEffort(create.GetModel(), create.GetEffort()) {
+			return agentRejection{pb.AgentReply_Rejected_CODE_INVALID, "effort is unavailable for this provider and model"}
+		}
+		permissionMode := ""
+		if kind == store.AgentClaudeCode {
+			permissionMode = "bypassPermissions"
+		}
+
 		online, _ := a.cfg.Supports(parent.DefaultDeviceID, wire.FeaturePrepareWorkspace)
 		if !online {
 			return agentRejection{pb.AgentReply_Rejected_CODE_DEVICE_UNAVAILABLE, "the main session's device is offline"}
@@ -395,8 +413,8 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		}
 		created, err := tx.CreateSession(ctx, store.Session{
 			ID: id, Name: create.GetName(), ParentSessionID: parent.ID, UserID: userID, ProjectID: parent.ProjectID,
-			ClaudeSessionID: claudeID, CreatedAt: now, DefaultDeviceID: parent.DefaultDeviceID, Agent: parent.Agent,
-			Model: create.GetModel(), Effort: create.GetEffort(), Fast: create.GetFast(), PermissionMode: "bypassPermissions",
+			ClaudeSessionID: claudeID, CreatedAt: now, DefaultDeviceID: parent.DefaultDeviceID, Agent: kind, Local: kind == store.AgentCodex,
+			Model: create.GetModel(), Effort: create.GetEffort(), Fast: create.GetFast(), PermissionMode: permissionMode,
 			AgentInfo: store.AgentInfo{ProviderID: provider.ID, Preparing: true},
 		}, nil, store.DefaultMaxSessionsPerUser)
 		if err != nil {

@@ -16,6 +16,7 @@ import {
 const stored: ModelProvider = {
   providerId: "p1",
   name: "Proxy",
+  agent: "claude_code",
   credential: "api",
   baseUrl: "https://proxy.example.com/v1",
   scheme: "bearer",
@@ -25,6 +26,7 @@ const stored: ModelProvider = {
   sonnetModel: "",
   haikuModel: "",
   tokenLast4: "",
+  codexWorkerId: "",
   env: [
     { name: "TEAM", valueLast4: "-web" },
     { name: "EMPTY", valueLast4: "" },
@@ -492,5 +494,100 @@ describe("base URLs, as the server parses them", () => {
     ["http://[::1]:8080/anthropic", true],
   ])("%s accepted: %s", (url, accepted) => {
     expect(problem(url) === undefined).toBe(accepted)
+  })
+})
+
+describe("a Codex provider's form", () => {
+  const codex = (fields: Partial<ProviderFormValues>): ProviderFormValues => ({
+    ...providerFormValues(),
+    agent: "codex",
+    name: "Platform",
+    ...fields,
+  })
+  const storedKey: ModelProvider = {
+    ...stored,
+    providerId: "c1",
+    name: "OpenAI API",
+    agent: "codex",
+    credential: "codex_api_key",
+    baseUrl: "",
+    scheme: "unspecified",
+    keyLast4: "Vb7n",
+    fableModel: "",
+    opusModel: "",
+    env: [],
+  }
+  const storedLogin: ModelProvider = { ...storedKey, providerId: "c2", name: "ChatGPT", credential: "codex_chatgpt", keyLast4: "", codexWorkerId: "w1" }
+
+  it("needs the key of a new API key provider, and keeps a stored one left empty", () => {
+    expect(validateProviderForm(codex({}), { others: [] }).fields.codexKey).toBe("Enter the key.")
+    expect(validateProviderForm(codex({ codexKey: "x".repeat(4097) }), { others: [] }).fields.codexKey).toBe(
+      "Keys are at most 4096 bytes.",
+    )
+    const editing = providerFormValues(storedKey)
+    expect(editing).toMatchObject({ agent: "codex", codexCredential: "codex_api_key", codexKey: "" })
+    expect(validateProviderForm(editing, { others: [], editing: storedKey }).fields.codexKey).toBeUndefined()
+    // Unreadable, it must be typed again.
+    expect(
+      validateProviderForm(editing, { others: [], editing: { ...storedKey, secretsUnreadable: true } }).fields.codexKey,
+    ).toBe("Enter the key.")
+  })
+
+  it("needs a worker for a ChatGPT login, and checks neither the Claude fields nor variables", () => {
+    const values = codex({ codexCredential: "codex_chatgpt", baseUrl: "not a url", env: [{ key: "r", name: "bad name", value: "" }] })
+    const errors = validateProviderForm(values, { others: [] })
+    expect(errors.fields.codexWorkerId).toBe("Choose a worker.")
+    expect(errors.fields.baseUrl).toBeUndefined()
+    expect(errors.fields.key).toBeUndefined()
+    expect(errors.env).toEqual({})
+    expect(validateProviderForm({ ...values, codexWorkerId: "w1" }, { others: [] }).fields.codexWorkerId).toBeUndefined()
+  })
+
+  it("sends only the chosen credential, without variables", () => {
+    expect(toProviderInput(codex({ codexKey: " sk-proj-1 ", key: "claude-key", env: [{ key: "r", name: "A", value: "1" }] }))).toEqual({
+      name: "Platform",
+      credential: "codex_api_key",
+      baseUrl: "",
+      scheme: "x_api_key",
+      key: "sk-proj-1",
+      fableModel: "",
+      opusModel: "",
+      sonnetModel: "",
+      haikuModel: "",
+      token: "",
+      env: [],
+      maxSessions: 0,
+    })
+    expect(toProviderInput(codex({ codexCredential: "codex_chatgpt", codexWorkerId: "w1", codexKey: "sk" }))).toMatchObject({
+      credential: "codex_chatgpt",
+      key: "",
+      codexWorkerId: "w1",
+      env: [],
+    })
+  })
+
+  it("changes the provider only with a new name, limit or key", () => {
+    const values = providerFormValues(storedLogin)
+    expect(values).toMatchObject({ codexCredential: "codex_chatgpt", codexWorkerId: "w1" })
+    expect(providerFormChanged(storedLogin, values)).toBe(false)
+    expect(providerFormChanged(storedLogin, { ...values, maxSessions: "3" })).toBe(true)
+    expect(providerFormChanged(storedKey, { ...providerFormValues(storedKey), codexKey: "sk-new" })).toBe(true)
+  })
+
+  it("puts the server's violations on the Codex fields", () => {
+    const values = codex({ codexKey: "sk-proj-1" })
+    const map = (error: ApiError, v = values) => mapProviderServerError(error, v, { others: [] })
+    expect(map(new ApiError("invalid_argument", "x", "codex_api_key.key")).fields).toEqual({ codexKey: "This key can't be used." })
+    expect(map(new ApiError("invalid_argument", "x", "codex_api_key.key"), codex({})).fields).toEqual({ codexKey: "Enter the key." })
+    const login = codex({ codexCredential: "codex_chatgpt", codexWorkerId: "w9" })
+    expect(map(new ApiError("not_found", "x", "codex_chatgpt.worker_id"), login).fields).toEqual({
+      codexWorkerId: "That worker no longer exists.",
+    })
+    expect(map(new ApiError("invalid_argument", "x", "codex_chatgpt.worker_id"), login).fields).toEqual({
+      codexWorkerId: "This worker can't take a ChatGPT login. Choose one that reports Codex.",
+    })
+    expect(map(new ApiError("invalid_argument", "x", "credential")).fields).toEqual({
+      credential: "Choose an OpenAI API key or a ChatGPT login.",
+    })
   })
 })

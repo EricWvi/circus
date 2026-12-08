@@ -137,6 +137,7 @@ function toAgentInfo(agent: ProtoAgentInfo): AgentInfo {
     preparing: agent.preparing,
     shutdownAtUnixMs: Number(agent.shutdownAtUnixMs),
     ...(fast ? { fast: { state: fast, reason: agent.fast!.reason } } : {}),
+    codexThreadLost: agent.codexThreadLost,
   }
 }
 
@@ -181,7 +182,7 @@ export function toDetails(session: ProtoSession | undefined, rpc: string): Sessi
     device,
     cwd: session.config.cwds.find((c) => c.device === device)?.cwd ?? "",
     permissionMode: sessionPermissionMode(session.config.permissionMode),
-    // Unspecified is the only agent so far.
+    // Unspecified (or an agent this client doesn't know) reads as Claude Code.
     agent: agentKindOf(session.config.agent) ?? DEFAULT_AGENT,
     model: session.config.model,
     effort: sessionEffort(session.config.effort),

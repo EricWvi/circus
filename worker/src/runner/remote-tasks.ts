@@ -1,33 +1,22 @@
 import { randomUUID } from "node:crypto";
-import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { create } from "@bufbuild/protobuf";
 import {
   BashRequestSchema, DaemonFault_Code, JobEvent_State as State, TaskStopRequestSchema, type BashResult,
 } from "@circus/proto/circus/v1/device_pb";
 import {
   CallOutcome, CallUpdateSchema, CallUpdate_Rejected_Code as Code, PatchSessionState_BackgroundTaskSchema, SessionReply_Rejected_Code,
-  type CallUpdate, type JobKey, type SessionState_Call, type SessionState_Job,
+  type CallUpdate, type SessionState_Call, type SessionState_Job,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import type { Logger } from "../log.js";
 import { clipUtf8 } from "./approvals.js";
 import { TASK_OUTPUT_BYTES, TaskOutputPoller, tailUtf8, type TaskOutput } from "./bgtasks.js";
 import { checkCallFence, DeviceOfflineError, deviceOutput, outputText, taskStopNotFound, type RecoveryLink, type RemoteDevice } from "./device.js";
 import { bgtaskOutputPayload, closedTaskSummary, endedTaskPayload, Kind, type EventPublisher } from "./events.js";
-import { bgtaskStoppedText, lostTaskSummary, lostTaskText, taskNotification } from "./notes.js";
+import { bgtaskStoppedText, lostTaskSummary, lostTaskText, taskNotification, type Note, type NoteImage } from "./notes.js";
 import { FencedError, RejectedError, ReleaseRequiredError } from "./ops.js";
 
-type ContentBlock = Exclude<SDKUserMessage["message"]["content"], string>[number];
-
-export interface RemoteNote {
+export interface RemoteNote extends Note {
   kind: "job_notice" | "call_notice" | "recovered_call" | "lost_bgtask" | "bgtask_stopped";
-  text: string;
-  images?: ContentBlock[];
-  callId?: string;
-  lateCallId?: string;
-  job?: JobKey;
-  jobEvent?: object;
-  rowTask?: string;
-  taskNotification?: boolean;
 }
 
 const SHELL = "local_bash";
@@ -291,7 +280,7 @@ export class RemoteTasks {
       ? (retained.isError ? "The device returned a tool error." : known)
       : missing && late ? "Result unavailable."
         : missing && !call.returned ? `Result unavailable. ${known}` : known;
-    const images: ContentBlock[] = [];
+    const images: NoteImage[] = [];
     for (const block of output?.content ?? []) {
       if (block.type !== "image") continue;
       const { data, mimeType } = block;

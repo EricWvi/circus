@@ -20,9 +20,11 @@ circus has three programs and a Web UI:
   Library files, and keeps ledger snapshots. It keeps no conversation
   state.
 - The **worker** (TypeScript, `worker/`) runs the agent of each session:
-  today Claude Code, through the Claude Agent SDK. It leases sessions from
-  the control plane, runs one Claude Code CLI per held session, mirrors
-  the transcript to the control plane and publishes view events.
+  Claude Code through the Claude Agent SDK and Codex through app-server.
+  It leases sessions from the control plane and publishes view events.
+  Claude Code has one CLI per held session and mirrors its transcript.
+  Codex agents share one app-server per worker and provider and store
+  rollouts in the provider's local state directory.
 - The **Web UI** (React, `web/`) is how the user works: projects,
   sessions, devices and workers, model providers, the Library and the
   Ledger. It talks only to the control plane.
@@ -72,7 +74,7 @@ dials the machine instead (`internal/controlplane/machinedial`,
 | --- | --- | --- |
 | Server | `circus server` | users, browser sessions, machine identities and credential hashes, projects, sessions (leases, inputs, transcripts, view events, approvals, grants), call metadata, provider secrets (encrypted), Library objects, Ledger repositories |
 | User's machine | `circus daemon` | its credential; running calls and recent results in memory; background jobs; workspaces under `~/circus/projects/`; Library copies under `<cwd>/.circus/`; ledger snapshots under the state directory |
-| User's machine | worker and its Claude Code CLIs | its credential; installed Claude Code under `<data>/agents/`; one CLI per held session, whose transcript it mirrors to the control plane |
+| User's machine | worker and its agents | its credential; agents installed under `<data>/agents/`; Claude Code CLIs and Codex app-servers, with Codex rollouts and ChatGPT credentials stored locally |
 | Browser | Web UI | nothing durable but a few preferences in `localStorage` |
 
 ### Local mode
@@ -81,7 +83,8 @@ The protocol lets a worker run anywhere and execute each tool on the
 session's device through the daemon link (a `SubmitCall`, below). The
 Claude Code runner currently supports **local** sessions. Those sessions
 are pinned to a worker on the device's machine, where Claude Code runs its
-built-in tools directly.
+built-in tools directly. Codex agents always use local mode and pin the
+eligible worker when they acquire their first lease.
 The daemon on the same machine still prepares the workspace, moves
 Library files, keeps the ledger snapshot and serves the path picker. The
 remote path is used by `circus call`, by the scripted test worker
@@ -102,9 +105,10 @@ calls. See [wire.md, "Local mode"](wire.md#local-mode).
   control plane offers it, and submit device calls to any device of the
   same user (that is what `circus call` does with it). It cannot reach
   another user's devices or sessions.
-- The **model provider** receives the conversation; its credential is
-  stored encrypted on the control plane and handed to the worker per CLI
-  start.
+- The **model provider** receives the conversation. The control plane
+  encrypts API keys and Claude OAuth tokens and sends them to eligible
+  workers over the worker link. Codex manages ChatGPT credentials on
+  the bound worker.
 - Identity fields a machine reports (machine id, host name, OS) are never
   used for authorization.
 
@@ -113,8 +117,10 @@ approvals and grants, transport and secrets at rest.
 
 ## A session, end to end
 
-A **session** is one Claude Code conversation in a project location. Its
-**turns** run on a worker that holds the session's **lease**.
+A **session** is one agent conversation in a project location. Its
+**turns** run on a worker that holds the session's **lease**. Main sessions
+use Claude Code and can create Claude Code or Codex agents. The sequence
+below shows Claude Code.
 
 ```mermaid
 sequenceDiagram

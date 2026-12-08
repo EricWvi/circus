@@ -48,6 +48,21 @@ const (
 	// ProviderServiceDeleteProviderProcedure is the fully-qualified name of the ProviderService's
 	// DeleteProvider RPC.
 	ProviderServiceDeleteProviderProcedure = "/circus.v1.ProviderService/DeleteProvider"
+	// ProviderServiceStartCodexLoginProcedure is the fully-qualified name of the ProviderService's
+	// StartCodexLogin RPC.
+	ProviderServiceStartCodexLoginProcedure = "/circus.v1.ProviderService/StartCodexLogin"
+	// ProviderServiceGetCodexLoginProcedure is the fully-qualified name of the ProviderService's
+	// GetCodexLogin RPC.
+	ProviderServiceGetCodexLoginProcedure = "/circus.v1.ProviderService/GetCodexLogin"
+	// ProviderServiceWatchCodexLoginProcedure is the fully-qualified name of the ProviderService's
+	// WatchCodexLogin RPC.
+	ProviderServiceWatchCodexLoginProcedure = "/circus.v1.ProviderService/WatchCodexLogin"
+	// ProviderServiceCancelCodexLoginProcedure is the fully-qualified name of the ProviderService's
+	// CancelCodexLogin RPC.
+	ProviderServiceCancelCodexLoginProcedure = "/circus.v1.ProviderService/CancelCodexLogin"
+	// ProviderServiceLogoutCodexProcedure is the fully-qualified name of the ProviderService's
+	// LogoutCodex RPC.
+	ProviderServiceLogoutCodexProcedure = "/circus.v1.ProviderService/LogoutCodex"
 )
 
 // ProviderServiceClient is a client for the circus.v1.ProviderService service.
@@ -58,9 +73,27 @@ type ProviderServiceClient interface {
 	GetProvider(context.Context, *connect.Request[v1.GetProviderRequest]) (*connect.Response[v1.GetProviderResponse], error)
 	UpdateProvider(context.Context, *connect.Request[v1.UpdateProviderRequest]) (*connect.Response[v1.UpdateProviderResponse], error)
 	// Refused with FAILED_PRECONDITION while a worker's agent uses the
-	// provider (worker_ids is not empty) or a session holds a lease with it:
-	// the user first chooses another provider for those workers.
+	// provider (worker_ids is not empty), a session holds a lease with it, or
+	// a Codex login or logout is in flight. Binding alone does not prevent deletion.
 	DeleteProvider(context.Context, *connect.Request[v1.DeleteProviderRequest]) (*connect.Response[v1.DeleteProviderResponse], error)
+	// Starts device-code login on the provider's bound worker. Returns the
+	// new attempt immediately. See CodexLogin for its lifetime and states.
+	StartCodexLogin(context.Context, *connect.Request[v1.StartCodexLoginRequest]) (*connect.Response[v1.StartCodexLoginResponse], error)
+	// Reads the current snapshot of the named attempt.
+	GetCodexLogin(context.Context, *connect.Request[v1.GetCodexLoginRequest]) (*connect.Response[v1.GetCodexLoginResponse], error)
+	// Sends the current snapshot first, then changes through a terminal state.
+	// Closing the stream does not cancel the login.
+	WatchCodexLogin(context.Context, *connect.Request[v1.WatchCodexLoginRequest]) (*connect.ServerStreamForClient[v1.WatchCodexLoginResponse], error)
+	// Records cancellation and returns the current snapshot; repeated calls
+	// are idempotent, including after completion. Watch or read for the outcome.
+	CancelCodexLogin(context.Context, *connect.Request[v1.CancelCodexLoginRequest]) (*connect.Response[v1.CancelCodexLoginResponse], error)
+	// Runs account/logout on the bound worker and waits for its reply. Refused
+	// with FAILED_PRECONDITION during login or while a session holds a lease with
+	// the provider. No lease is granted during logout. Already signed out is
+	// success. UNAVAILABLE if the link closes and DEADLINE_EXCEEDED after two
+	// minutes; in either case the next worker account report confirms the state.
+	// An app-server failure is FAILED_PRECONDITION with its diagnostic.
+	LogoutCodex(context.Context, *connect.Request[v1.LogoutCodexRequest]) (*connect.Response[v1.LogoutCodexResponse], error)
 }
 
 // NewProviderServiceClient constructs a client for the circus.v1.ProviderService service. By
@@ -104,16 +137,51 @@ func NewProviderServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(providerServiceMethods.ByName("DeleteProvider")),
 			connect.WithClientOptions(opts...),
 		),
+		startCodexLogin: connect.NewClient[v1.StartCodexLoginRequest, v1.StartCodexLoginResponse](
+			httpClient,
+			baseURL+ProviderServiceStartCodexLoginProcedure,
+			connect.WithSchema(providerServiceMethods.ByName("StartCodexLogin")),
+			connect.WithClientOptions(opts...),
+		),
+		getCodexLogin: connect.NewClient[v1.GetCodexLoginRequest, v1.GetCodexLoginResponse](
+			httpClient,
+			baseURL+ProviderServiceGetCodexLoginProcedure,
+			connect.WithSchema(providerServiceMethods.ByName("GetCodexLogin")),
+			connect.WithClientOptions(opts...),
+		),
+		watchCodexLogin: connect.NewClient[v1.WatchCodexLoginRequest, v1.WatchCodexLoginResponse](
+			httpClient,
+			baseURL+ProviderServiceWatchCodexLoginProcedure,
+			connect.WithSchema(providerServiceMethods.ByName("WatchCodexLogin")),
+			connect.WithClientOptions(opts...),
+		),
+		cancelCodexLogin: connect.NewClient[v1.CancelCodexLoginRequest, v1.CancelCodexLoginResponse](
+			httpClient,
+			baseURL+ProviderServiceCancelCodexLoginProcedure,
+			connect.WithSchema(providerServiceMethods.ByName("CancelCodexLogin")),
+			connect.WithClientOptions(opts...),
+		),
+		logoutCodex: connect.NewClient[v1.LogoutCodexRequest, v1.LogoutCodexResponse](
+			httpClient,
+			baseURL+ProviderServiceLogoutCodexProcedure,
+			connect.WithSchema(providerServiceMethods.ByName("LogoutCodex")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // providerServiceClient implements ProviderServiceClient.
 type providerServiceClient struct {
-	createProvider *connect.Client[v1.CreateProviderRequest, v1.CreateProviderResponse]
-	listProviders  *connect.Client[v1.ListProvidersRequest, v1.ListProvidersResponse]
-	getProvider    *connect.Client[v1.GetProviderRequest, v1.GetProviderResponse]
-	updateProvider *connect.Client[v1.UpdateProviderRequest, v1.UpdateProviderResponse]
-	deleteProvider *connect.Client[v1.DeleteProviderRequest, v1.DeleteProviderResponse]
+	createProvider   *connect.Client[v1.CreateProviderRequest, v1.CreateProviderResponse]
+	listProviders    *connect.Client[v1.ListProvidersRequest, v1.ListProvidersResponse]
+	getProvider      *connect.Client[v1.GetProviderRequest, v1.GetProviderResponse]
+	updateProvider   *connect.Client[v1.UpdateProviderRequest, v1.UpdateProviderResponse]
+	deleteProvider   *connect.Client[v1.DeleteProviderRequest, v1.DeleteProviderResponse]
+	startCodexLogin  *connect.Client[v1.StartCodexLoginRequest, v1.StartCodexLoginResponse]
+	getCodexLogin    *connect.Client[v1.GetCodexLoginRequest, v1.GetCodexLoginResponse]
+	watchCodexLogin  *connect.Client[v1.WatchCodexLoginRequest, v1.WatchCodexLoginResponse]
+	cancelCodexLogin *connect.Client[v1.CancelCodexLoginRequest, v1.CancelCodexLoginResponse]
+	logoutCodex      *connect.Client[v1.LogoutCodexRequest, v1.LogoutCodexResponse]
 }
 
 // CreateProvider calls circus.v1.ProviderService.CreateProvider.
@@ -141,6 +209,31 @@ func (c *providerServiceClient) DeleteProvider(ctx context.Context, req *connect
 	return c.deleteProvider.CallUnary(ctx, req)
 }
 
+// StartCodexLogin calls circus.v1.ProviderService.StartCodexLogin.
+func (c *providerServiceClient) StartCodexLogin(ctx context.Context, req *connect.Request[v1.StartCodexLoginRequest]) (*connect.Response[v1.StartCodexLoginResponse], error) {
+	return c.startCodexLogin.CallUnary(ctx, req)
+}
+
+// GetCodexLogin calls circus.v1.ProviderService.GetCodexLogin.
+func (c *providerServiceClient) GetCodexLogin(ctx context.Context, req *connect.Request[v1.GetCodexLoginRequest]) (*connect.Response[v1.GetCodexLoginResponse], error) {
+	return c.getCodexLogin.CallUnary(ctx, req)
+}
+
+// WatchCodexLogin calls circus.v1.ProviderService.WatchCodexLogin.
+func (c *providerServiceClient) WatchCodexLogin(ctx context.Context, req *connect.Request[v1.WatchCodexLoginRequest]) (*connect.ServerStreamForClient[v1.WatchCodexLoginResponse], error) {
+	return c.watchCodexLogin.CallServerStream(ctx, req)
+}
+
+// CancelCodexLogin calls circus.v1.ProviderService.CancelCodexLogin.
+func (c *providerServiceClient) CancelCodexLogin(ctx context.Context, req *connect.Request[v1.CancelCodexLoginRequest]) (*connect.Response[v1.CancelCodexLoginResponse], error) {
+	return c.cancelCodexLogin.CallUnary(ctx, req)
+}
+
+// LogoutCodex calls circus.v1.ProviderService.LogoutCodex.
+func (c *providerServiceClient) LogoutCodex(ctx context.Context, req *connect.Request[v1.LogoutCodexRequest]) (*connect.Response[v1.LogoutCodexResponse], error) {
+	return c.logoutCodex.CallUnary(ctx, req)
+}
+
 // ProviderServiceHandler is an implementation of the circus.v1.ProviderService service.
 type ProviderServiceHandler interface {
 	CreateProvider(context.Context, *connect.Request[v1.CreateProviderRequest]) (*connect.Response[v1.CreateProviderResponse], error)
@@ -149,9 +242,27 @@ type ProviderServiceHandler interface {
 	GetProvider(context.Context, *connect.Request[v1.GetProviderRequest]) (*connect.Response[v1.GetProviderResponse], error)
 	UpdateProvider(context.Context, *connect.Request[v1.UpdateProviderRequest]) (*connect.Response[v1.UpdateProviderResponse], error)
 	// Refused with FAILED_PRECONDITION while a worker's agent uses the
-	// provider (worker_ids is not empty) or a session holds a lease with it:
-	// the user first chooses another provider for those workers.
+	// provider (worker_ids is not empty), a session holds a lease with it, or
+	// a Codex login or logout is in flight. Binding alone does not prevent deletion.
 	DeleteProvider(context.Context, *connect.Request[v1.DeleteProviderRequest]) (*connect.Response[v1.DeleteProviderResponse], error)
+	// Starts device-code login on the provider's bound worker. Returns the
+	// new attempt immediately. See CodexLogin for its lifetime and states.
+	StartCodexLogin(context.Context, *connect.Request[v1.StartCodexLoginRequest]) (*connect.Response[v1.StartCodexLoginResponse], error)
+	// Reads the current snapshot of the named attempt.
+	GetCodexLogin(context.Context, *connect.Request[v1.GetCodexLoginRequest]) (*connect.Response[v1.GetCodexLoginResponse], error)
+	// Sends the current snapshot first, then changes through a terminal state.
+	// Closing the stream does not cancel the login.
+	WatchCodexLogin(context.Context, *connect.Request[v1.WatchCodexLoginRequest], *connect.ServerStream[v1.WatchCodexLoginResponse]) error
+	// Records cancellation and returns the current snapshot; repeated calls
+	// are idempotent, including after completion. Watch or read for the outcome.
+	CancelCodexLogin(context.Context, *connect.Request[v1.CancelCodexLoginRequest]) (*connect.Response[v1.CancelCodexLoginResponse], error)
+	// Runs account/logout on the bound worker and waits for its reply. Refused
+	// with FAILED_PRECONDITION during login or while a session holds a lease with
+	// the provider. No lease is granted during logout. Already signed out is
+	// success. UNAVAILABLE if the link closes and DEADLINE_EXCEEDED after two
+	// minutes; in either case the next worker account report confirms the state.
+	// An app-server failure is FAILED_PRECONDITION with its diagnostic.
+	LogoutCodex(context.Context, *connect.Request[v1.LogoutCodexRequest]) (*connect.Response[v1.LogoutCodexResponse], error)
 }
 
 // NewProviderServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -191,6 +302,36 @@ func NewProviderServiceHandler(svc ProviderServiceHandler, opts ...connect.Handl
 		connect.WithSchema(providerServiceMethods.ByName("DeleteProvider")),
 		connect.WithHandlerOptions(opts...),
 	)
+	providerServiceStartCodexLoginHandler := connect.NewUnaryHandler(
+		ProviderServiceStartCodexLoginProcedure,
+		svc.StartCodexLogin,
+		connect.WithSchema(providerServiceMethods.ByName("StartCodexLogin")),
+		connect.WithHandlerOptions(opts...),
+	)
+	providerServiceGetCodexLoginHandler := connect.NewUnaryHandler(
+		ProviderServiceGetCodexLoginProcedure,
+		svc.GetCodexLogin,
+		connect.WithSchema(providerServiceMethods.ByName("GetCodexLogin")),
+		connect.WithHandlerOptions(opts...),
+	)
+	providerServiceWatchCodexLoginHandler := connect.NewServerStreamHandler(
+		ProviderServiceWatchCodexLoginProcedure,
+		svc.WatchCodexLogin,
+		connect.WithSchema(providerServiceMethods.ByName("WatchCodexLogin")),
+		connect.WithHandlerOptions(opts...),
+	)
+	providerServiceCancelCodexLoginHandler := connect.NewUnaryHandler(
+		ProviderServiceCancelCodexLoginProcedure,
+		svc.CancelCodexLogin,
+		connect.WithSchema(providerServiceMethods.ByName("CancelCodexLogin")),
+		connect.WithHandlerOptions(opts...),
+	)
+	providerServiceLogoutCodexHandler := connect.NewUnaryHandler(
+		ProviderServiceLogoutCodexProcedure,
+		svc.LogoutCodex,
+		connect.WithSchema(providerServiceMethods.ByName("LogoutCodex")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/circus.v1.ProviderService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ProviderServiceCreateProviderProcedure:
@@ -203,6 +344,16 @@ func NewProviderServiceHandler(svc ProviderServiceHandler, opts ...connect.Handl
 			providerServiceUpdateProviderHandler.ServeHTTP(w, r)
 		case ProviderServiceDeleteProviderProcedure:
 			providerServiceDeleteProviderHandler.ServeHTTP(w, r)
+		case ProviderServiceStartCodexLoginProcedure:
+			providerServiceStartCodexLoginHandler.ServeHTTP(w, r)
+		case ProviderServiceGetCodexLoginProcedure:
+			providerServiceGetCodexLoginHandler.ServeHTTP(w, r)
+		case ProviderServiceWatchCodexLoginProcedure:
+			providerServiceWatchCodexLoginHandler.ServeHTTP(w, r)
+		case ProviderServiceCancelCodexLoginProcedure:
+			providerServiceCancelCodexLoginHandler.ServeHTTP(w, r)
+		case ProviderServiceLogoutCodexProcedure:
+			providerServiceLogoutCodexHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -230,4 +381,24 @@ func (UnimplementedProviderServiceHandler) UpdateProvider(context.Context, *conn
 
 func (UnimplementedProviderServiceHandler) DeleteProvider(context.Context, *connect.Request[v1.DeleteProviderRequest]) (*connect.Response[v1.DeleteProviderResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.ProviderService.DeleteProvider is not implemented"))
+}
+
+func (UnimplementedProviderServiceHandler) StartCodexLogin(context.Context, *connect.Request[v1.StartCodexLoginRequest]) (*connect.Response[v1.StartCodexLoginResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.ProviderService.StartCodexLogin is not implemented"))
+}
+
+func (UnimplementedProviderServiceHandler) GetCodexLogin(context.Context, *connect.Request[v1.GetCodexLoginRequest]) (*connect.Response[v1.GetCodexLoginResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.ProviderService.GetCodexLogin is not implemented"))
+}
+
+func (UnimplementedProviderServiceHandler) WatchCodexLogin(context.Context, *connect.Request[v1.WatchCodexLoginRequest], *connect.ServerStream[v1.WatchCodexLoginResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.ProviderService.WatchCodexLogin is not implemented"))
+}
+
+func (UnimplementedProviderServiceHandler) CancelCodexLogin(context.Context, *connect.Request[v1.CancelCodexLoginRequest]) (*connect.Response[v1.CancelCodexLoginResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.ProviderService.CancelCodexLogin is not implemented"))
+}
+
+func (UnimplementedProviderServiceHandler) LogoutCodex(context.Context, *connect.Request[v1.LogoutCodexRequest]) (*connect.Response[v1.LogoutCodexResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.ProviderService.LogoutCodex is not implemented"))
 }

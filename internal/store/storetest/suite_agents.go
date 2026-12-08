@@ -121,7 +121,7 @@ func testWorkerAgentValidation(t *testing.T, b Backend) {
 	connectWorker(t, s, "w1")
 	ok := claudeStatus(store.AgentInstalled, "1", "1")
 	for name, report := range map[string][]store.AgentStatus{
-		"unknown agent":    {{Agent: "codex", State: store.AgentInstalled}},
+		"unknown agent":    {{Agent: "unknown", State: store.AgentInstalled}},
 		"twice":            {ok, ok},
 		"unknown state":    {{Agent: store.AgentClaudeCode, State: "done"}},
 		"no state":         {{Agent: store.AgentClaudeCode}},
@@ -145,11 +145,11 @@ func testWorkerAgentValidation(t *testing.T, b Backend) {
 	must(t, errOf(s.ReportWorkerAgents(ctx, "w1", reporter("w1"), []store.AgentStatus{edge}, t0)))
 
 	for name, err := range map[string]error{
-		"unknown agent":        errOf(s.SetWorkerAgentWish(ctx, "w1", "codex", true, "1")),
+		"unknown agent":        errOf(s.SetWorkerAgentWish(ctx, "w1", "unknown", true, "1")),
 		"wanted no version":    errOf(s.SetWorkerAgentWish(ctx, "w1", store.AgentClaudeCode, true, "")),
 		"unwanted, a version":  errOf(s.SetWorkerAgentWish(ctx, "w1", store.AgentClaudeCode, false, "1")),
 		"long version":         errOf(s.SetWorkerAgentWish(ctx, "w1", store.AgentClaudeCode, true, strings.Repeat("v", 65))),
-		"lease, unknown agent": errOf(s.HasAgentLease(ctx, "w1", "codex", t0)),
+		"lease, unknown agent": errOf(s.HasAgentLease(ctx, "w1", "unknown", t0)),
 		"lease, no time":       errOf(s.HasAgentLease(ctx, "w1", store.AgentClaudeCode, 0)),
 	} {
 		if !isInvalid(err) {

@@ -11,7 +11,7 @@
 // - Choices made after the turn ended are kept as they are: nothing closes
 //   on its own any more.
 
-import type { ToolGroupItem } from "./tool-groups"
+import type { SessionEvent } from "../types"
 
 export interface ToolCardsState {
   /** What the reader opened or closed while the item's turn ran, by event id. */
@@ -31,10 +31,11 @@ export const emptyToolCards: ToolCardsState = {
   kept: new Set(),
 }
 
-type Item = Pick<ToolGroupItem, "id" | "kind">
+type Item = Pick<SessionEvent, "id" | "kind">
 
-/** Open by default while its turn runs: a tool card is, thinking isn't. */
-const liveOpen = (s: ToolCardsState, item: Item) => s.live.get(item.id) ?? item.kind === "tool_call"
+/** Open by default while its turn runs: a tool card (Claude Code's or Codex's) is, thinking isn't. */
+const liveOpen = (s: ToolCardsState, item: Item) =>
+  s.live.get(item.id) ?? (item.kind === "tool_call" || item.kind === "codex_item")
 
 /** Whether an item is open; `live`: its turn runs (it isn't in a group). */
 export function itemOpen(s: ToolCardsState, item: Item, live: boolean): boolean {

@@ -339,3 +339,8 @@ func (o *faultyOps) PeerInputBacklog(ctx context.Context, id string, noteBytes i
 	err = o.read(ctx, func(x store.Ops) error { v, err = x.PeerInputBacklog(ctx, id, noteBytes); return err })
 	return
 }
+
+func (o *faultyOps) ReleaseCodexThreadLost(ctx context.Context, f store.Fence) (v store.LeaseLoss, err error) {
+	err = o.write(ctx, func(x store.Ops) error { v, err = x.ReleaseCodexThreadLost(ctx, f); return err })
+	return
+}

@@ -18,9 +18,10 @@ option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 // Frames are FIFO; fragment/control scheduling follows
 // Fragment's rules. A submission must precede its same-call cancellation.
 //
-// Every business payload carries a request_id. Attach opens a stream, at most
-// once per connection; SessionRequest, ResumeLeases and ListDevices each receive
-// exactly one SessionReply. All open operations share the 64-slot cap.
+// Operations carry a request_id; one-way reports carry 0. Attach opens a
+// stream, at most once per connection. SessionRequest, ResumeLeases,
+// ListDevices and GetLaunchEnv each receive one SessionReply. All open
+// operations share the 64-slot cap.
 // Submit, Query and Cancel also open operations; Unwatch names an open
 // operation. The ID is chosen by the client, must be nonzero
 // and must never be reused on the connection (a per-connection counter
@@ -77,15 +78,22 @@ message WorkerUplink {
     // Opens one issue operation for a session this worker holds, answered
     // by exactly one IssueReply (see IssueRequest).
     IssueRequest issue = 24;
+    // One-way worker-level telemetry; see CodexProviderReport.
+    CodexProviderReport codex_provider_report = 25;
+    // Answered by one SessionReply (LaunchEnv or Rejected). With provider_id
+    // for Codex setup before a session can acquire a lease.
+    GetLaunchEnv get_launch_env = 26;
+    // One-way progress for an account command; see CodexAccountUpdate.
+    CodexAccountUpdate codex_account_update = 27;
   }
-  // Nonzero on every business payload except ProviderReport; 0 on Hello,
-  // Heartbeat, Fragment and ProviderReport.
+  // Nonzero for operations; 0 for Hello, Heartbeat, Fragment, ProviderReport,
+  // CodexProviderReport and CodexAccountUpdate.
   uint64 request_id = 20;
 }
 
-// ProviderReport tells the control plane what a CLI started with a lease's
-// provider learned about that provider; the control plane stores it on the
-// provider (Provider.usage, resolved_models, resolved_at_unix_ms), not on
+// ProviderReport tells the control plane what a Claude Code CLI started with
+// a lease's provider learned about that provider; the control plane stores
+// it on the provider (Provider.usage, resolved_models, resolved_at_unix_ms), not on
 // the session. It is telemetry: one-way, best effort, never blocking a
 // session.
 //
@@ -123,7 +131,98 @@ message ProviderReport {
   repeated ResolvedModel models = 5;
 }
 
-// WorkerDownlink carries replies and hints for open worker operations.
+// CodexProviderReport carries provider state without a session lease: the
+// catalog is needed before sessions can be offered. Send after fetching a
+// provider's launch configuration, on attach and as its account, catalog or
+// usage changes. Reports are one-way, best effort, with request_id 0. At
+// least one part is required; absent parts leave previous values alone.
+// The control plane validates against the attached worker, current provider
+// configuration, credential type, and the same access rules as GetLaunchEnv.
+// It drops invalid or superseded reports, stamps valid parts on receipt and
+// keeps the latest per provider and part. Apply reports and account updates
+// in receive order per provider and connection. The worker discards pending
+// observations of an account when the account changes, including at logout.
+message CodexProviderReport {
+  // A Codex provider of this worker's user, at most 128 bytes.
+  string provider_id = 1;
+  // The configuration version from LaunchEnv.
+  int64 provider_updated_at_unix_ms = 2;
+  // Present after successful model/list for the authenticated provider.
+  CodexModelCatalog catalog = 3;
+  // ChatGPT only: a window snapshot from account/rateLimits/read, refreshed
+  // or merged on account/rateLimits/updated. Use rateLimitsByLimitId when
+  // present, otherwise rateLimits. Omit unavailable windows; put the main
+  // Codex bucket first and keep up to the ProviderUsage limit. API-key
+  // providers send no usage.
+  ProviderUsage usage = 4;
+  // ChatGPT only: from the bound worker after account/read or account/updated,
+  // or a permanent auth failure. Send NOT_LOGGED_IN, LOGGED_IN or NEEDS_LOGIN.
+  // Account updates are also sent on attach and after each login or logout.
+  // Lease eligibility requires LOGGED_IN confirmed on the current attachment.
+  CodexAccount account = 5;
+}
+
+// The control plane sends these commands only to the current attached
+// connection of the provider's bound worker, without a session lease. The
+// worker serializes account operations per provider and uses that provider's
+// CODEX_HOME. Login and logout use account/login/start with type
+// "chatgptDeviceCode" and account/logout, respectively. Cancel uses
+// account/login/cancel with the native loginId, or stops the login process
+// if the native id is not yet known. A connect or retry never replays a
+// previous connection's commands. The worker validates its binding via
+// GetLaunchEnv before starting login or logout.
+message CodexAccountCommand {
+  string provider_id = 1;
+  // Control-plane id, 1 to 128 bytes. For START_LOGIN and CANCEL_LOGIN this
+  // is CodexLogin.login_id; LOGOUT has a distinct id for each operation.
+  string operation_id = 2;
+  Action action = 3;
+  enum Action {
+    ACTION_UNSPECIFIED = 0;
+    ACTION_START_LOGIN = 1;
+    ACTION_CANCEL_LOGIN = 2;
+    ACTION_LOGOUT = 3;
+  }
+}
+
+// The bound worker's update for a CodexAccountCommand, with request_id 0.
+// The control plane applies it only for the current operation on the same
+// connection. A terminal update ends the operation; stale updates are dropped.
+message CodexAccountUpdate {
+  string provider_id = 1;
+  string operation_id = 2;
+  oneof update {
+    DeviceCode device_code = 3;
+    LoginResult login_result = 4;
+    LogoutResult logout_result = 5;
+  }
+  message DeviceCode {
+    // Limits and visibility as in CodexLogin. Never log either field.
+    string verification_url = 1;
+    string user_code = 2;
+    // Remaining validity in milliseconds at send time. Codex returns no
+    // expiry field; use the native 15-minute device-code lifetime less time
+    // elapsed since receipt of the challenge. At most 900000.
+    uint32 valid_for_ms = 3;
+  }
+  message LoginResult {
+    // SUCCEEDED, FAILED or CANCELED only. Use the matching native loginId
+    // from account/login/completed. Confirm a successful result with
+    // account/read before reporting it.
+    CodexLogin.State state = 1;
+    // With SUCCEEDED, the authenticated ChatGPT account (LOGGED_IN).
+    CodexAccount account = 2;
+    // With FAILED, a diagnostic of at most 1024 bytes, without secrets.
+    string error = 3;
+  }
+  message LogoutResult {
+    // Empty on success. Otherwise a diagnostic of at most 1024 bytes,
+    // without secrets. Success clears the stored account details and usage.
+    string error = 1;
+  }
+}
+
+// WorkerDownlink carries replies, hints and account commands.
 message WorkerDownlink {
   reserved 11;
   reserved "job_event";
@@ -138,9 +237,12 @@ message WorkerDownlink {
     LibraryReply library_reply = 14;
     AgentReply agent_reply = 15;
     IssueReply issue_reply = 16;
+    // Unsolicited, with request_id 0.
+    CodexAccountCommand codex_account_command = 17;
   }
   // On business payloads: the request_id of the operation answered.
-  // WorkerEvent carries the Attach request_id; transport payloads carry 0.
+  // WorkerEvent carries the Attach request_id; transport payloads and
+  // CodexAccountCommand carry 0.
   // A client drops updates for request IDs it no longer has open.
   uint64 request_id = 20;
 }
@@ -268,7 +370,7 @@ enum CallOutcome {
 message Attach {
   reserved 3;
   reserved "claude_version";
-  // Every worker runs both local and remote sessions.
+  // Workers support both local and remote Claude Code sessions.
   reserved 6;
   reserved "local_only";
   // Required, 1..64 concurrent sessions. The stream itself holds one slot.
@@ -277,8 +379,8 @@ message Attach {
   Account account = 4;
   AutoModeCheck auto_mode_check = 5;
   // Every agent this worker build supports, with its state on this
-  // machine; at most 16, one per AgentKind. Later changes go in
-  // ReportAgents.
+  // machine, including Codex when supported; at most 16, one per AgentKind.
+  // Later changes go in ReportAgents.
   repeated AgentStatus agents = 7;
   message Account {
     string email = 1;
@@ -311,6 +413,17 @@ message WorkerEvent {
     Keepalive keepalive = 7;
     // Withdraws a Keepalive not yet reported.
     KeepaliveCancel keepalive_cancel = 8;
+    CodexProviders codex_providers = 9;
+  }
+  // Full set a Codex-capable worker should discover without a lease: its selected
+  // Codex provider and any ChatGPT providers bound to it. Sent on Attach
+  // and on assignment, binding, or provider configuration changes. The
+  // worker fetches GetLaunchEnv and reports each provider once Codex is
+  // installed, then refreshes on changes. Dropping a provider here does
+  // not affect a held lease using it.
+  message CodexProviders {
+    // Distinct provider ids, at most 32, each at most 128 bytes.
+    repeated string provider_ids = 1;
   }
   message Offer {
     string session_id = 1;
@@ -475,8 +588,9 @@ message WorkerEvent {
   //   nothing; the agent stays OUTDATED or NOT_INSTALLED;
   // - not wanted and on disk: uninstall it once no session it holds runs
   //   this agent (the control plane stops offering such sessions at once).
-  // Uninstalling removes only the installed files, never the user's own
-  // agent configuration or login (e.g. ~/.claude).
+  // Uninstalling removes only the installed files. It preserves the user's
+  // agent configuration or login (e.g. ~/.claude) and the worker's Codex
+  // provider homes, including their login and rollouts.
   message AgentsWanted {
     repeated Wanted agents = 1;
     message Wanted {
@@ -496,9 +610,9 @@ message WorkerEvent {
 // unexpired lease at epoch held by this connection's worker and boot and
 // bound to this connection: the fence is (session, epoch, worker, boot,
 // connection). Checking and writing are atomic; a mismatch returns Fenced
-// without mutation. Fencing requires closing the SDK query and its CLI
-// process, Unwatching calls without Cancel, and discarding local session
-// state.
+// without mutation. On fencing, close the Claude SDK query and its CLI, or
+// stop and detach the Codex thread; Unwatch calls without Cancel and discard
+// the local lease state. Other threads can keep using the Codex app-server.
 //
 // Every op except AppendTranscript and PublishEvents must fit 64 KiB including
 // its envelope. That limit binds before the repeated-field caps, which are
@@ -563,10 +677,13 @@ message SessionRequest {
 //
 // The provider this worker chose for the session's agent
 // (MachineService.SetWorkerAgentProvider) gates acquisition in the same
-// transaction: no provider chosen, one that does not offer the session's
-// model (Provider.models) or one whose secrets cannot be decrypted is
-// Rejected PROVIDER_UNAVAILABLE, and a provider whose max_sessions sessions
-// already hold leases is Rejected PROVIDER_FULL; either leaves the session
+// transaction: no provider chosen, wrong kind, model not offered, or secrets
+// unreadable is Rejected PROVIDER_UNAVAILABLE. For Codex, check the model's
+// effort, a ChatGPT provider's binding and login state, and the worker's
+// machine and session pin in the same transaction; a mismatch is also
+// PROVIDER_UNAVAILABLE. The first Codex acquisition sets the worker pin.
+// A provider whose max_sessions sessions already hold leases is Rejected
+// PROVIDER_FULL; either leaves the session
 // queued with its queue_reason. The lease records that provider: it counts
 // toward the provider's max_sessions, and GetLaunchEnv uses it, until the
 // lease is released, revoked or expires. Choosing another provider for the
@@ -583,8 +700,9 @@ message AcquireLease {
   bool fresh = 1;
 }
 
-// ReleaseLease relinquishes ownership. Close the SDK query and confirm its CLI
-// has exited before releasing. Repeating it at the released epoch returns
+// ReleaseLease relinquishes ownership. Before releasing, close the Claude
+// SDK query and confirm its CLI has exited, or stop and detach the Codex
+// thread. Repeating it at the released epoch returns
 // ok.deduplicated=true until another epoch is acquired, Fenced afterwards;
 // both mean the lease is gone.
 message ReleaseLease {
@@ -599,6 +717,13 @@ message ReleaseLease {
     REASON_FENCED = 4;
     // GetLaunchEnv returned PROVIDER_UNAVAILABLE; the session queues again.
     REASON_PROVIDER = 5;
+    // Codex only: the recorded thread cannot be resumed because its local
+    // rollout is missing. Flush any final events and ReportTurn ENDED if a
+    // turn started. In the fenced release transaction the control plane
+    // requires a stored thread id (else INVALID), sets the agent READ_ONLY
+    // with AgentInfo.codex_thread_lost and records KIND_SESSION_STATE with
+    // reason "codex_thread_lost". The durable view remains readable.
+    REASON_CODEX_THREAD_LOST = 6;
   }
 }
 
@@ -663,8 +788,8 @@ message TakeInputs {}
 // STARTED must use the next local_seq; it makes the session RUNNING and
 // increments its turn count. A STARTED whose predecessor never ENDED closes
 // that turn as INTERRUPTED; a later ENDED for it still applies its persisted
-// marks. ENDED for a local_seq never STARTED is INVALID. ENDED follows the SDK
-// result and makes the session IDLE (or QUEUED with work and no lease). Lease
+// marks. ENDED for a local_seq never STARTED is INVALID. ENDED follows RESULT
+// and makes the session IDLE (or QUEUED with work and no lease). Lease
 // loss during a turn records INTERRUPTED without automatically resuming.
 // Before sending ENDED or a successor's STARTED, flush every queued
 // PublishEvents batch of the preceding turn and wait for acknowledgment (or
@@ -680,21 +805,32 @@ message ReportTurn {
   // loss, shutdown, deletion or the session becoming read-only is not a user
   // stop-turn action.
   TurnOutcome outcome = 4;
-  // ENDED only: opaque SDK result usage JSON, at most 4 KiB.
+  // ENDED only, at most 4 KiB: flat JSON with nonnegative numeric fields
+  // input_tokens, output_tokens, cache_read_input_tokens,
+  // cache_creation_input_tokens, total_cost_usd and duration_ms. Claude
+  // Code takes these from the SDK result. For Codex the worker differences
+  // thread/tokenUsage/updated cumulative totals against the pre-turn
+  // baseline, counting only this turn. Map cachedInputTokens and
+  // cacheWriteInputTokens to their cache fields and subtract them from
+  // inputTokens, so cache tokens are counted once. outputTokens includes
+  // reasoning. Preserve observed partial usage on failed or stopped turns;
+  // omit unknown counts or cost, including when no reliable delta is known.
   string usage_json = 5;
   // ENDED only: items delivered before this turn's SDK result and not yet
   // marked through PatchSessionState.persisted. Omit after mirror_error or a
-  // CLI failure.
+  // CLI failure. For Codex, input ids are marked via PatchSessionState after
+  // their userMessage items complete.
   Persisted persisted = 6;
   // ENDED only: the transcript lacks batches of this turn (mirror_error). The
   // session becomes BROKEN until TranscriptRepaired. A CLI failure without
   // mirror_error is ERROR without this flag.
   bool transcript_incomplete = 7;
   // ENDED only, and only for a session whose SessionConfig.fast is on: the
-  // fast mode in the turn's SDK result (fast_mode_state, and
-  // fast_mode_disabled_reason cut to 64 bytes at a UTF-8 boundary). Unset
-  // when the result carried no fast_mode_state (a CLI failure, say). The
-  // control plane stores it as AgentInfo.fast, replacing the previous one,
+  // Claude SDK result's fast_mode_state and fast_mode_disabled_reason (cut
+  // to 64 bytes at a UTF-8 boundary), unset if the result has no state.
+  // For Codex, ON when the turn's model catalog entry lists priority;
+  // otherwise OFF with reason "model_unsupported". Codex does not report
+  // which tier served the turn. The control plane stores AgentInfo.fast,
   // and uses it in this turn's agent_stopped note. Ignored for other
   // sessions.
   FastState fast = 8;
@@ -746,9 +882,11 @@ message PatchSessionState {
   repeated string bgtasks_ended = 5;
   // At most 1024 jobs per session.
   repeated JobKey handed_jobs = 6;
-  // Splits the persisted set of a turn whose SDK result the worker has seen
-  // (reported ENDED, or about to be). Never marks items of a turn whose
-  // transcript is incomplete until it has been repaired.
+  // For Claude Code, splits the persisted set of a turn whose SDK result the
+  // worker has seen (reported ENDED, or about to be). Never marks items whose
+  // transcript is incomplete until it has been repaired. For Codex, mark
+  // input_ids when the corresponding userMessage item completes in the
+  // local rollout, including inputs delivered by turn/steer.
   ReportTurn.Persisted persisted = 7;
   // At most 16 per request and per session (else LIMIT). Calls returned to the
   // model with a nonterminal outcome whose completion notice is owed. Mark the
@@ -757,6 +895,11 @@ message PatchSessionState {
   // stay in SessionState.calls and Recovery.calls with notice_owed, even
   // after persisted, until Persisted.late_call_ids clears them.
   repeated string awaiting_call_ids = 8;
+  // Codex only, 1 to 128 bytes. Set the app-server thread id after
+  // thread/start and before sending the first input. Unset leaves it alone.
+  // Repeating the same id is idempotent; a different id, an explicit empty
+  // id, or a write for another agent kind is Rejected INVALID.
+  optional string codex_thread_id = 9;
   message Cwd {
     // Empty for the main thread; at most 128 bytes.
     string agent_id = 1;
@@ -803,8 +946,8 @@ message GetSessionState {
 
 // SessionState is returned on acquisition or by selected sections. It carries
 // metadata, never full call output; use CallQuery for authoritative outcomes.
-// read_only, deleting and interrupt_turn_no are set whatever the sections;
-// SECTION_NONE returns only them.
+// Scalar fields are returned whatever the sections; SECTION_NONE returns
+// only scalar fields.
 message SessionState {
   repeated PatchSessionState.Cwd cwds = 1; // At most 256.
   repeated PatchSessionState.FileRecord files = 2; // At most 4096.
@@ -833,6 +976,11 @@ message SessionState {
   // session without keepalive_hold first, one with it only when no other
   // idle session is left. Nudge KEEPALIVE says it changed.
   bool keepalive_hold = 10;
+  // Set for a Codex session after PatchSessionState sets the id. The pinned
+  // worker uses it with thread/resume, including after restart. Rollouts
+  // stay in that provider's CODEX_HOME; they are not uploaded as transcripts.
+  // A missing rollout ends the session (ReleaseLease.REASON_CODEX_THREAD_LOST).
+  string codex_thread_id = 11;
   message Job {
     JobKey key = 1;
     // At most 128 bytes each: call_id, tool_use_id and device.
@@ -916,6 +1064,9 @@ message PublishEvents {
   // and Fenced consume nothing. Retrying must preserve content.
   uint64 batch_seq = 2;
   message Event {
+    // CODEX_ITEM and CODEX_ERROR are durable and CODEX_DELTA is ephemeral.
+    // The control plane consumes the batch as INVALID if a Codex kind is
+    // used for another agent kind or its ephemeral flag disagrees.
     SessionEvent.Kind kind = 1;
     string json = 2;
     bool ephemeral = 3;
@@ -993,22 +1144,43 @@ message TranscriptRepaired {}
 // connection. Failure for one lease does not reject the others. A read-only
 // or deleting session still resumes, with read_only or deleting set, so the
 // holder can wind down and release.
-// GetLaunchEnv returns the environment for the next Claude Code CLI the
-// worker starts for this session. The worker calls it before every CLI start
-// (a new session, a resume, a replacement query) and never caches it across
-// starts, so edits of the lease's provider reach the next CLI. The worker
+// GetLaunchEnv returns the configuration the worker uses to start an agent.
+// In SessionRequest it uses the lease's provider. For Claude Code the worker
+// calls it before every CLI start (a new session, a resume, a replacement
+// query) and never caches it across starts, so edits of the lease's provider
+// reach the next CLI. The worker
 // first removes every inherited authentication and endpoint variable
 // (ANTHROPIC_*, CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_USE_BEDROCK,
 // CLAUDE_CODE_USE_VERTEX, CLAUDE_CODE_USE_FOUNDRY, AWS_BEARER_TOKEN_BEDROCK
 // and the like; the list is the worker's) and then sets env. There is no
-// local login: every CLI starts with the lease's provider.
+// local Claude login: every CLI starts with the lease's provider.
 //
-// Rejected PROVIDER_UNAVAILABLE when the lease's provider's secrets cannot
-// be decrypted or it no longer offers the session's model: the worker
-// starts no CLI, closes the query and releases with REASON_PROVIDER. A
-// provider at max_sessions does not refuse it: the lease already counts.
-// The reply holds secrets: the worker never logs it or publishes it.
-message GetLaunchEnv {}
+// Codex calls it before starting or resuming a leased thread and before any
+// worker-level discovery or login. The worker uses an isolated CODEX_HOME
+// and one app-server per provider. An app-server request times out after two
+// minutes. On timeout or process exit the worker retires the process and
+// ends its active turns with ERROR. With a key, it sets
+// cli_auth_credentials_store=ephemeral and passes the key as apiKey to
+// account/login/start with type "apiKey". Standalone app-server ignores
+// CODEX_API_KEY. ChatGPT uses the Codex-managed local credential store.
+//
+// WorkerUplink.GetLaunchEnv is for an attached worker with Codex installed
+// and access to its chosen Codex provider, a ChatGPT provider bound to it,
+// or the provider of a current Codex lease it holds. It needs no lease; a
+// ChatGPT provider can be fetched even when signed out. An unknown provider,
+// a different user's provider, a wrong kind or binding, or a provider the
+// worker cannot use is Rejected PROVIDER_UNAVAILABLE.
+//
+// Both forms refuse unreadable secrets with PROVIDER_UNAVAILABLE. The leased
+// form also refuses an unavailable model or effort or a ChatGPT account not
+// logged in. On refusal the session worker starts no thread or CLI and
+// releases with REASON_PROVIDER. max_sessions does not gate this call.
+// The reply holds secrets; never log or publish them.
+message GetLaunchEnv {
+  // Required in WorkerUplink, at most 128 bytes; must be empty in
+  // SessionRequest (Rejected INVALID on a malformed request).
+  string provider_id = 1;
+}
 
 // ReportCache tells the control plane about the main thread's prompt cache
 // (subagents excluded), answered Ok. The worker sends it after a main-thread
@@ -1136,8 +1308,8 @@ message SessionReply {
       // RecoverSession ends its lease.
       CODE_BROKEN = 8;
       // AcquireLease or GetLaunchEnv: this worker has no provider for the
-      // session's agent, it does not offer the session's model, or its
-      // secrets cannot be decrypted. Not retryable for this lease.
+      // session's agent, or the provider cannot be used under the checks
+      // of AcquireLease and GetLaunchEnv. Not retryable for this lease.
       CODE_PROVIDER_UNAVAILABLE = 9;
       // AcquireLease: the provider's max_sessions sessions hold leases.
       // Nothing was written; the control plane offers the session again
@@ -1155,8 +1327,9 @@ message SessionReply {
   // caps exceeds the 8192-node decode limit and the worker closes the link.
   message Lease {
     uint64 epoch = 1;
-    // At most 128 bytes.
+    // Claude Code only; at most 128 bytes. Codex uses state.codex_thread_id.
     string claude_session_id = 2;
+    // Claude Code transcript held by the control plane. False for Codex.
     bool has_transcript = 3;
     SessionState state = 4;
     Recovery recovery = 5;
@@ -1176,10 +1349,13 @@ message SessionReply {
     // worker tells the model about it in the system prompt: the directory,
     // the decision file format, and "D?<letters>" for new decisions.
     string ledger_path = 9;
-    // Who the session is, for its prompt (D131). Always set.
+    // Who the session is, for its prompt. Always set. Codex puts the circus
+    // identity, Library and issue instructions in turn/start.additionalContext,
+    // at most 4000 UTF-8 bytes per entry. Codex reads project AGENTS.md from
+    // the session's local working directory.
     Identity identity = 10;
   }
-  // The worker adds a short section to the system prompt:
+  // The worker gives the model these identity instructions:
   //   - a main session (parent_session_name empty): its name and the
   //     user's, and how to run agents with the circus MCP tools
   //     (agent_create, agent_send, agent_stop, agent_shutdown, session_read,
@@ -1203,9 +1379,10 @@ message SessionReply {
   //     anything, that every message comes from its main session, and that
   //     ending its turn hands its final reply to its main session, so it
   //     ends the turn to report, to ask, or when it is stuck.
-  // Only a main session gets these tools. An agent runs with permission
-  // mode bypassPermissions (SessionConfig.permission_mode,
-  // set at creation) and without AskUserQuestion.
+  // Only a main session gets the agent and peer-session tools above. An
+  // agent runs without interactive approvals or questions. Codex attaches
+  // the circus Library and issue tools through a loopback Streamable HTTP
+  // MCP endpoint; a per-session bearer token routes calls to its lease.
   message Identity {
     // Session.name.
     string session_name = 1;
@@ -1283,12 +1460,12 @@ message SessionReply {
         //   </agent-notification>
         // status: the turn's TurnOutcome (stopped: interrupted by its main
         // session or the user; interrupted: lost with its worker), or
-        // setup_failed. RESULT is the turn's final reply (the SDK result's
-        // text; the error for error; for setup_failed the error and the
+        // setup_failed. RESULT is the turn's final reply (KIND_RESULT's
+        // result; its errors for error; for setup_failed the error and the
         // setup script's output tail), cut to 8 KiB at a UTF-8 boundary and
         // then ending with "[truncated: N more bytes; session_read shows the
         // whole turn]". Characters "<" and "&" in RESULT are kept as they
-        // are. The <fast> line (D135) is present only when the agent's
+        // are. The <fast> line is present only when the agent's
         // SessionConfig.fast is on and this turn's ReportTurn.fast is OFF or
         // COOLDOWN; FAST is "off" or "cooldown", followed by " (REASON)" when
         // FastState.reason is not empty, for example
@@ -1366,13 +1543,18 @@ message SessionReply {
   message LaunchEnv {
     reserved 1;
     reserved "local_login";
-    // The provider the variables come from (the lease's), for logs.
+    // The provider selected by GetLaunchEnv.
     string provider_id = 2;
     // Distinct names. The credential's variables (ANTHROPIC_* for api,
     // CLAUDE_CODE_OAUTH_TOKEN for oauth: the worker sets it although it is
     // reserved for custom variables), then the provider's custom
-    // variables, decrypted.
+    // variables, decrypted. Empty for Codex.
     repeated Var env = 3;
+    // Decrypted OpenAI API key, present only for a Codex API-key provider.
+    // Absence for a Codex provider selects Codex-managed ChatGPT auth.
+    optional string codex_api_key = 4;
+    // Codex only: Provider.updated_at_unix_ms, echoed in CodexProviderReport.
+    int64 provider_updated_at_unix_ms = 5;
     message Var {
       string name = 1;
       string value = 2;
@@ -1625,20 +1807,24 @@ message AgentRequest {
     SendPeer send_peer = 18;
   }
   // Creates the agent and gives it its first message. In one transaction
-  // the control plane checks the name (format, not taken in the project:
-  // Rejected NAME_TAKEN), the provider (one of the user's providers for
-  // the main session's agent kind that offers model, else
-  // PROVIDER_UNAVAILABLE), effort (SessionConfig.effort rules) and the
-  // busy limit, and creates the agent session: same project, user,
-  // default_device and agent kind as the main session; permission mode
-  // bypassPermissions; keepalive off; preparing set; the prompt held as its
-  // first input (shown in its view as from the main session). It then
+  // the control plane checks the name (format and availability in the project;
+  // Rejected INVALID or NAME_TAKEN), the provider (owned by the user and
+  // offers model, else PROVIDER_UNAVAILABLE), effort for that provider's
+  // kind and model (SessionConfig.effort, else INVALID), and the busy limit.
+  // The agent takes its kind from the provider and shares the main session's
+  // project, user and default_device. Keepalive is off, preparing is set,
+  // and the prompt is held as its first input (shown as from the main
+  // session). Claude Code uses bypassPermissions; Codex uses sandboxPolicy
+  // dangerFullAccess with automatic approval. The control plane then
   // prepares the agent's directory on the main session's default device
   // (PrepareWorkspaceRequest.Worktree, dir = the main session's start
   // directory, the project's setup_script), only while that device is
   // connected (else Rejected DEVICE_UNAVAILABLE at once, and the agent
-  // is removed). Placement then follows the usual rules (D132) restricted to
-  // the agent's provider.
+  // is removed). Placement uses only workers assigned to the chosen
+  // provider for this kind. Codex requires an eligible worker on the
+  // default device's machine (only the bound worker for ChatGPT). If none
+  // can run it, the agent queues with QUEUE_REASON_PROVIDER_UNAVAILABLE
+  // and remains in local mode. Provider capacity uses PROVIDER_FULL.
   //
   // Create answers when the preparation ends, or 10 minutes after it
   // began with Created.preparing set (it continues; see AgentInfo).
@@ -1658,9 +1844,8 @@ message AgentRequest {
     string effort = 5;
     // PrepareWorkspaceRequest.Worktree.base; "" for HEAD.
     string base = 6;
-    // Fast mode (D135): stored as the agent's SessionConfig.fast and never
-    // changed. Any model is accepted; whether the CLI actually runs fast
-    // shows in AgentInfo.fast and the agent_stopped notes.
+    // Stored as the agent's immutable SessionConfig.fast. Fast support
+    // does not gate creation; see AgentInfo.fast and agent_stopped notes.
     bool fast = 7;
     // 0 means no issue. Otherwise the issue must exist in this project (open
     // or closed), else Rejected NOT_FOUND. Register the agent as a participant
@@ -1669,15 +1854,14 @@ message AgentRequest {
     uint64 issue_number = 8;
   }
   // Sends the agent a message (1 byte to 256 KiB), in any state but
-  // READ_ONLY (Rejected SHUT_DOWN, whose message says whether it was shut
-  // down or its transcript is full). Without interrupt it is an
-  // INPUT_PRIORITY_NORMAL input: it starts a turn when the agent is idle,
+  // READ_ONLY (Rejected SHUT_DOWN, whose message names the reason). Without
+  // interrupt it is INPUT_PRIORITY_NORMAL: it starts a turn when the agent is idle,
   // is taken into the running turn otherwise (the CLI hands it to the model
-  // between tool calls, as when a user types during a native turn), and
+  // between tool calls, or the Codex worker uses turn/steer), and
   // waits behind earlier inputs while the agent is queued or preparing. With
-  // interrupt it is INPUT_PRIORITY_NOW: the running turn is interrupted and
-  // the message starts the next one; the interrupted turn sends no
-  // agent_stopped note (the main session asked for it), the new one does.
+  // interrupt it is INPUT_PRIORITY_NOW: the running turn is interrupted
+  // (turn/interrupt for Codex) and the message starts the next one. Only the
+  // new turn sends an agent_stopped note (the main session asked to interrupt).
   // Several messages taken into one turn end with one note.
   message Send {
     string name = 1;
@@ -1701,7 +1885,10 @@ message AgentRequest {
   // session_read reads one turn of a session's durable view as text: the
   // messages it got, its assistant text, each tool call as one line (tool
   // name and input, cut to 256 bytes), each tool result cut to 1 KiB, and
-  // the turn's end. Pages of at most 32 KiB. Check visibility and CLI alive
+  // the turn's end. For Codex, render durable CODEX_ITEM and CODEX_ERROR
+  // payloads as text, including reply, reasoning, tools, command output,
+  // changes, search, plan and compaction, subject to the same output limits.
+  // Pages of at most 32 KiB. Check visibility and CLI alive
   // from the store snapshot for every page. For a live peer, reply
   // SESSION_ALIVE, name the session and say to ask it with session_send.
   message Read {
@@ -1714,8 +1901,8 @@ message AgentRequest {
     // From an earlier Transcript of the same turn.
     string page_token = 3;
   }
-  // The user's providers for the main session's agent kind, with their
-  // usage windows (Provider.usage), for choosing one.
+  // The user's providers of any supported agent kind, with their models
+  // and usage windows, for choosing the agent's provider, model and effort.
   message Usage {}
   // The main session's agents, shut down ones included, newest first: for
   // a main session that lost track of them (after a compaction, say).
@@ -1829,6 +2016,8 @@ message AgentReply {
       // agent.fast ("on", "off", "cooldown", "unknown" while unset), with
       // " (REASON)" when the reason is not empty.
       bool fast = 13;
+      // The agent's SessionConfig.agent, derived from its provider.
+      AgentKind agent_kind = 14;
     }
   }
   message Team {
@@ -1914,9 +2103,14 @@ message AgentReply {
       uint32 max_sessions = 4;
       // Sessions holding leases with it now.
       uint32 leased_sessions = 5;
-      // A connected worker uses it for the agent kind.
+      // A connected worker can use it for the agent kind, ignoring lease
+      // capacity. For Codex, check only workers on the caller's default
+      // device's machine, and require LOGGED_IN for ChatGPT.
       bool online = 6;
       ProviderUsage usage = 7;
+      Provider.Kind kind = 8;
+      // Codex only: provider's catalog for choosing model and effort.
+      CodexModelCatalog codex_catalog = 9;
     }
   }
 }

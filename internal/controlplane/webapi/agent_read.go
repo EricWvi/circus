@@ -71,6 +71,11 @@ func (a *AgentService) readSession(ctx context.Context, tx store.Ops, parent sto
 	)
 	eventsLeft, bytesLeft := maxScannedEvents, int64(maxScannedBytes)
 	var text strings.Builder
+	var previous store.SessionEvent
+	var codexErrors map[string]bool
+	if target.Agent == store.AgentCodex {
+		codexErrors = make(map[string]bool)
+	}
 	more := func(seq int64, offset int) (*pb.AgentReply, error) {
 		cursor.Seq, cursor.Offset = seq, offset
 		raw, err := json.Marshal(cursor)
@@ -91,18 +96,35 @@ func (a *AgentService) readSession(ctx context.Context, tx store.Ops, parent sto
 		for _, event := range batch.Events {
 			eventsLeft--
 			bytesLeft -= int64(len(event.Payload))
-			line := agentEventText(event)
+			var line string
+			var filtered bool
+			if target.Agent == store.AgentCodex && event.Kind == "RESULT" && !event.Truncated {
+				line, filtered = codexResultText(event, previous, codexErrors)
+			} else {
+				line = agentEventText(event)
+			}
 			offset := cursor.Offset
 			if offset > len(line) || (offset < len(line) && !utf8.RuneStart(line[offset])) {
 				return nil, agentRejection{pb.AgentReply_Rejected_CODE_INVALID, "invalid page offset"}
 			}
 			line = line[offset:]
 			if space := pageSize - text.Len(); len(line) > space {
+				// A filtered result would render differently on the next
+				// page. Restart that event there with an unfiltered offset.
+				if filtered {
+					return more(cursor.Seq, 0)
+				}
 				part := clipAgentText(line, space)
 				text.WriteString(part)
 				return more(event.Seq-1, offset+len(part))
 			}
 			text.WriteString(line)
+			previous = event
+			if target.Agent == store.AgentCodex {
+				if message := codexErrorMessage(event); message != "" {
+					codexErrors[message] = true
+				}
+			}
 			cursor.Seq, cursor.Offset = event.Seq, 0
 		}
 		if batch.ByteLimit {
@@ -131,6 +153,15 @@ func transcriptReply(turn, turns uint64, text, token string) *pb.AgentReply {
 func agentEventText(event store.SessionEvent) string {
 	if event.Truncated {
 		return "[view event " + strconv.FormatInt(event.Seq, 10) + " truncated]\n"
+	}
+	switch event.Kind {
+	case store.EventKindCodexItem:
+		return codexItemText(event.Payload)
+	case store.EventKindCodexError:
+		if message := codexErrorMessage(event); message != "" {
+			return "[error] " + clipAgentText(message, 1<<10) + "\n"
+		}
+		return ""
 	}
 	var payload struct {
 		Result  string          `json:"result"`

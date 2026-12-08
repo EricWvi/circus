@@ -13,6 +13,8 @@ import { nanoid } from "nanoid"
 
 import type { AgentInfo, FastState } from "@/api/types"
 
+import { codexTurn, CODEX_REPLY, CODEX_THREAD_LOST_REPLY, codexThreadLostTurn } from "./codex-team"
+
 import {
   agentStoppedNote,
   assistantMessage,
@@ -37,6 +39,9 @@ export const TEAM_LYNX_ID = "team-lynx"
 /** The display name of the user both main sessions talk with (the demo owner's). */
 const TEAM_USER = "Eric"
 
+/** The demo's ChatGPT provider of Codex (state.ts's MOCK_CODEX_CHATGPT_ID; state.ts imports this module). */
+const CODEX_CHATGPT = "provider-codex-chatgpt"
+
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
 
@@ -48,12 +53,15 @@ export interface TeamPlace {
   local: boolean
 }
 
-type AgentState = "running" | "idle" | "queued" | "preparing" | "shut_down"
+/** `thread_lost`: a Codex agent whose worker lost its thread (read-only). */
+type AgentState = "running" | "idle" | "queued" | "preparing" | "shut_down" | "thread_lost"
 
 interface TeamAgent {
   id: string
   name: string
   state: AgentState
+  /** Runs Codex (its provider is a Codex one); Claude Code otherwise. */
+  codex?: true
   providerId: string
   model: string
   effort?: "high" | "medium"
@@ -121,6 +129,30 @@ const AGENTS: TeamAgent[] = [
     reply:
       "It works with two changes:\n\n1. The framing assumes one ordered stream; QUIC needs **one stream per session** or a mux on top.\n2. Keepalives must move from TCP to QUIC's own `PING` frames.\n\nI'd not switch before v0.3: the gain is small for our workers, which mostly sit next to the control plane.",
   },
+  {
+    id: "agent-thumb-cache",
+    name: "thumb-cache",
+    state: "idle",
+    codex: true,
+    providerId: CODEX_CHATGPT,
+    model: "gpt-6.2-sol",
+    effort: "high",
+    fast: { state: "on", reason: "" },
+    prompt:
+      "The thumbnail cache in `internal/thumbs` grows without bound on long-running workers. Cap it by bytes with LRU eviction, add a test, and keep the public API as it is.",
+    reply: CODEX_REPLY,
+  },
+  {
+    id: "agent-codex-legacy",
+    name: "codex-migrate",
+    state: "thread_lost",
+    codex: true,
+    providerId: CODEX_CHATGPT,
+    model: "gpt-6.2-astra",
+    effort: "medium",
+    prompt: "Move the old `config.yaml` loader to the new config package and delete the old one.",
+    reply: CODEX_THREAD_LOST_REPLY,
+  },
 ]
 
 /** An agent_list line's fast part: "  fast: off (extra_usage_disabled)" for an agent created with fast mode. */
@@ -148,6 +180,7 @@ function agentInfoOf(agent: TeamAgent, cwd: string, at: number): AgentInfo {
     preparing,
     shutdownAtUnixMs: agent.state === "shut_down" ? at : 0,
     ...(agent.fast ? { fast: { ...agent.fast } } : {}),
+    ...(agent.state === "thread_lost" ? { codexThreadLost: true } : {}),
   }
 }
 
@@ -212,7 +245,9 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
       model: agent.model,
       effort: agent.effort ?? "",
       ...(agent.fast ? { fast: true as const } : {}),
-      permissionMode: "bypassPermissions",
+      ...(agent.codex ? { agent: "codex" as const } : {}),
+      // Codex runs with its own full access, no permission mode.
+      permissionMode: agent.codex ? "" : "bypassPermissions",
       cwd: agent.state === "preparing" ? place.cwd : worktreeOf(place.cwd, agent.name),
     })
     call(
@@ -230,7 +265,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
     `The agent ${SETUP_FAILED_NAME} is still being prepared after 10 minutes; an agent_stopped note will say when it is ready or why it failed.`,
   )
   m.text(
-    "Five agents are on it: **opus-12-review** reviews the leases, **docs-sweep** updates the docs, **e2e-flaky** hunts flaky specs, **bench-libvips** benchmarks the thumbnailer and **spike-quic** tries QUIC. The review is #1, with the leases in #2 and the docs in #3; #4 tracks the flaky specs. I'll report as they finish.",
+    "Seven agents are on it: **opus-12-review** reviews the leases, **docs-sweep** updates the docs, **e2e-flaky** hunts flaky specs, **bench-libvips** benchmarks the thumbnailer, **spike-quic** tries QUIC, and on Codex **thumb-cache** caps the thumbnail cache while **codex-migrate** moves the config loader. The review is #1, with the leases in #2 and the docs in #3; #4 tracks the flaky specs. I'll report as they finish.",
   )
   m.durable("result", result("Five agents are on it.", first))
 
@@ -250,7 +285,34 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
       session.state = "idle"
       session.lastTurnOutcome = "completed"
     }
+    if (agent.codex) {
+      // Codex records no user message: the input's acceptance shows it.
+      r.input(agent.prompt, undefined, TEAM_MAIN_NAME)
+      const reply = agent.state === "thread_lost" ? codexThreadLostTurn(r) : codexTurn(r)
+      session.state = "idle"
+      session.lastTurnOutcome = "completed"
+      noteTurn(
+        own,
+        agent.name,
+        "completed",
+        reply,
+        agent.state === "thread_lost"
+          ? "codex-migrate moved the loader. I'll review it before asking for the deletion."
+          : "thumb-cache capped the thumbnail cache with LRU eviction and a test; one flaky test run on the way. I'll review the diff.",
+      )
+      own = Math.max(own, clock)
+      if (agent.state === "thread_lost") {
+        // Its worker's state directory was lost: the Codex thread can't be resumed.
+        r.durable("session_state", { state: "read_only", reason: "codex_thread_lost" })
+        session.state = "read_only"
+      }
+      session.lastActivityAtUnixMs = Math.min(session.lastActivityAtUnixMs, loadedAt - MINUTE)
+      session.readSeq = session.events.at(-1)?.seq ?? 0
+      continue
+    }
     switch (agent.state) {
+      case "thread_lost":
+        break
       case "queued":
       case "preparing": {
         const inputId = r.input(agent.prompt, undefined, TEAM_MAIN_NAME)

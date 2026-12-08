@@ -488,10 +488,10 @@ func (s *Service) SetWorkerAgentProvider(ctx context.Context, req *connect.Reque
 	if store.CheckID("worker id", id) != nil {
 		return nil, invalidField("worker_id", "invalid worker id")
 	}
-	if req.Msg.GetAgent() != circusv1.AgentKind_AGENT_KIND_CLAUDE_CODE {
-		return nil, invalidField("agent", "only Claude Code has providers")
+	kind, ok := sessions.AgentKindFromProto(req.Msg.GetAgent())
+	if !ok {
+		return nil, invalidField("agent", "unknown agent kind")
 	}
-	kind := store.AgentClaudeCode
 	providerID := req.Msg.GetProviderId()
 	unknownProvider := fieldError(connect.CodeNotFound, "provider_id", "unknown provider")
 	if store.CheckID("provider id", providerID) != nil {
@@ -517,6 +517,9 @@ func (s *Service) SetWorkerAgentProvider(ctx context.Context, req *connect.Reque
 		}
 		if string(p.Kind) != string(kind) {
 			return invalidField("provider_id", "the provider is not one of this agent")
+		}
+		if p.CodexWorkerID != "" && p.CodexWorkerID != id {
+			return connect.NewError(connect.CodeFailedPrecondition, errors.New("this Codex account is bound to another worker"))
 		}
 		changed, err = tx.SetWorkerAgentProvider(ctx, u.ID, id, kind, providerID)
 		return err

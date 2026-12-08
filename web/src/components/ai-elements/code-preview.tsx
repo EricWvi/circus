@@ -51,12 +51,12 @@ export const CodePreviewProvider = ({
     setPreview((last) => ({ block: next, opening: (last?.opening ?? 0) + 1 }));
     setOpen(true);
   }, []);
-  const refreshPreview = useCallback((id: string, code: string) => {
+  const refreshPreview = useCallback((id: string, code: string, plain = false) => {
     const block = shown.current;
-    if (block === null || block.id !== id || block.code === code) {
+    if (block === null || block.id !== id || (block.code === code && (block.plain ?? false) === plain)) {
       return;
     }
-    const next = { ...block, code };
+    const next = { ...block, code, plain };
     shown.current = next;
     setPreview((last) => (last && last.block.id === id ? { ...last, block: next } : last));
   }, []);
@@ -106,7 +106,7 @@ const CodePreviewDialog = ({
   onCloseAutoFocus: (event: Event) => void;
 }) => {
   const { t } = useTranslation();
-  const tokenized = useTokenizedCode(preview.code, preview.language);
+  const tokenized = useTokenizedCode(preview.code, preview.language, preview.plain === true);
   // Off at first: long lines scroll sideways, as the code is.
   const [wrap, setWrap] = useState(false);
   const wrapId = useId();

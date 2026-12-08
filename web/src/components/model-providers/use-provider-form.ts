@@ -27,9 +27,13 @@ interface ServerState {
 /** The ids of what changed between two versions of the form; any change dismisses the form-wide error. */
 function changedIds(before: ProviderFormValues, after: ProviderFormValues): string[] {
   const ids: string[] = []
+  // The agent and Codex's credential are what the credential's error is about.
+  if (before.agent !== after.agent || before.codexCredential !== after.codexCredential) ids.push("credential")
   for (const field of [
     "name",
     "credential",
+    "codexKey",
+    "codexWorkerId",
     "baseUrl",
     "scheme",
     "key",

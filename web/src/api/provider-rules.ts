@@ -12,6 +12,7 @@ export const HOST_MAX_BYTES = 253
 export const KEY_MAX_BYTES = 4096
 export const TOKEN_MAX_BYTES = 4096
 export const MODEL_MAX_BYTES = 256
+export const CODEX_WORKER_ID_MAX_BYTES = 128
 export const ENV_NAME_MAX_BYTES = 128
 export const MAX_ENV_VARS = 64
 /** Names and values together. */
@@ -170,6 +171,23 @@ export function tokenProblem(token: string, required: boolean): string | null {
   if (token === "") return required ? i18n.t("validation.tokenRequired") : null
   if (utf8Length(token) > TOKEN_MAX_BYTES) return i18n.t("validation.tokenTooLong", { max: TOKEN_MAX_BYTES })
   if (!/^[\x21-\x7e]*$/.test(token)) return i18n.t("validation.tokenChars")
+  return null
+}
+
+/**
+ * Why a Codex API key is refused, or null. Empty is refused only when
+ * `required`; otherwise at most 4096 bytes (the server checks nothing more).
+ */
+export function codexKeyProblem(key: string, required: boolean): string | null {
+  if (key === "") return required ? i18n.t("validation.keyRequired") : null
+  if (utf8Length(key) > KEY_MAX_BYTES) return i18n.t("validation.keyTooLong", { max: KEY_MAX_BYTES })
+  return null
+}
+
+/** Why a Codex ChatGPT provider's bound worker is refused, or null: one must be chosen. */
+export function codexWorkerProblem(workerId: string): string | null {
+  if (workerId === "") return i18n.t("validation.codexWorkerRequired")
+  if (utf8Length(workerId) > CODEX_WORKER_ID_MAX_BYTES) return i18n.t("validation.codexWorkerRejected")
   return null
 }
 

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
-	"github.com/EricWvi/circus/internal/controlplane/providers"
 	"github.com/EricWvi/circus/internal/controlplane/questions"
 	"github.com/EricWvi/circus/internal/identifier"
 	"github.com/EricWvi/circus/internal/store"
@@ -61,7 +60,7 @@ func (c *Conn) Handle(ctx context.Context, rid uint64, req *circusv1.SessionRequ
 	case *circusv1.SessionRequest_AcquireLease:
 		return c.acquire(ctx, rid, id, op.AcquireLease.GetFresh())
 	case *circusv1.SessionRequest_ReleaseLease:
-		return c.release(ctx, f), nil
+		return c.release(ctx, f, op.ReleaseLease.GetReason()), nil
 	case *circusv1.SessionRequest_LoadTranscript:
 		return nil, plain(func(ctx context.Context) *circusv1.SessionReply {
 			return c.load(ctx, c.fence(id, epoch), op.LoadTranscript)
@@ -93,6 +92,9 @@ func (c *Conn) Handle(ctx context.Context, rid uint64, req *circusv1.SessionRequ
 	case *circusv1.SessionRequest_ReportKeepalive:
 		return c.reportKeepalive(ctx, f, op.ReportKeepalive), nil
 	case *circusv1.SessionRequest_GetLaunchEnv:
+		if op.GetLaunchEnv.GetProviderId() != "" {
+			return invalidReply("leased launch requests must omit provider_id"), nil
+		}
 		return nil, plain(func(ctx context.Context) *circusv1.SessionReply { return c.launchEnv(ctx, c.fence(id, epoch)) })
 	}
 	return invalidReply("missing operation"), nil
@@ -106,7 +108,7 @@ func (c *Conn) fence(id string, epoch int64) store.Fence {
 func (c *Conn) tx(ctx context.Context, fn func(ctx context.Context, tx store.Ops) error) error {
 	tctx, cancel := storeCtx(ctx)
 	defer cancel()
-	return c.s.cfg.Store.Tx(tctx, fn)
+	return c.s.cfg.Store.Tx(store.WithViewBudget(tctx, c.s.cfg.MaxViewBytes), fn)
 }
 
 // failed maps err and, for a fenced operation on the lease this process
@@ -188,6 +190,34 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 			}
 			res, err = tx.AcquireLease(ctx, req)
 			return err
+		}
+		if sess.Agent == store.AgentCodex && (!own || fresh) {
+			agents, err = tx.ListWorkerAgents(ctx, c.workerID)
+			if err != nil {
+				return err
+			}
+			a, _ := agents.Get(store.AgentCodex)
+			p, err := tx.GetProvider(ctx, sess.UserID, sess.AgentInfo.ProviderID, now)
+			if errors.Is(err, store.ErrNotFound) {
+				return store.ErrProviderUnavailable
+			}
+			if err != nil {
+				return err
+			}
+			if !a.Runs() || a.ProviderID != p.ID || !c.codexLeaseAvailable(p, sess) {
+				return store.ErrProviderUnavailable
+			}
+			device, err := tx.GetIdentity(ctx, store.KindDevice, sess.DefaultDeviceID)
+			if err != nil {
+				return err
+			}
+			worker, err := tx.GetIdentity(ctx, store.KindWorker, c.workerID)
+			if err != nil {
+				return err
+			}
+			if worker.MachineID == "" || worker.MachineID != device.MachineID || !c.runs(sess.PinnedWorkerID) || worker.UserID != sess.UserID {
+				return store.ErrProviderUnavailable
+			}
 		}
 		if sess.AgentInfo.ProviderID != "" && (!own || fresh) {
 			chosen, err := tx.ListWorkerAgents(ctx, c.workerID)
@@ -539,13 +569,17 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 			lease.Recovery.LostBgtasks = append(lease.Recovery.LostBgtasks, &circusv1.PatchSessionState_BackgroundTask{
 				TaskId: b.TaskID, ToolUseId: b.ToolUseID, Kind: b.Kind, Description: b.Description})
 		}
-		subpaths, err := tx.ListTranscriptSubpaths(ctx, f)
-		if err != nil {
-			return err
-		}
-		for _, sp := range subpaths {
-			if sp.Subpath == "" && sp.LastSeq > 0 {
-				lease.HasTranscript = true
+		if sess.Agent == store.AgentClaudeCode {
+			lease.ClaudeSessionId = sess.ClaudeSessionID
+
+			subpaths, err := tx.ListTranscriptSubpaths(ctx, f)
+			if err != nil {
+				return err
+			}
+			for _, sp := range subpaths {
+				if sp.Subpath == "" && sp.LastSeq > 0 {
+					lease.HasTranscript = true
+				}
 			}
 		}
 		def, err := d.name(ctx, sess.DefaultDeviceID)
@@ -557,7 +591,6 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 		if lease.Config.Cwds, err = leaseStartDirs(ctx, tx, d, sess); err != nil {
 			return err
 		}
-		lease.ClaudeSessionId = sess.ClaudeSessionID
 		lease.TranscriptGapTurnNo = uint64(max(sess.TranscriptGapTurnNo, 0))
 		switch l, err := tx.GetSessionLedger(ctx, id); {
 		case err == nil && l.State == store.SessionLedgerReady:
@@ -630,6 +663,10 @@ func (c *Conn) launchEnv(ctx context.Context, f store.Fence) *circusv1.SessionRe
 			return nil
 		case err != nil:
 			return err
+		case p.Kind != store.ProviderKind(sess.Agent):
+			unavailable = "the lease's provider does not match the session's agent"
+		case sess.Agent == store.AgentCodex && !c.codexLeaseAvailable(p, sess):
+			unavailable = "the Codex provider, model or effort is unavailable"
 		case !fork && !p.Offers(sess.Model):
 			unavailable = "the lease's provider does not offer the session's model"
 		}
@@ -641,25 +678,18 @@ func (c *Conn) launchEnv(ctx context.Context, f store.Fence) *circusv1.SessionRe
 	case unavailable != "":
 		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, unavailable)
 	}
-	if c.s.cfg.Secrets == nil {
-		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "the lease's provider secrets cannot be decrypted")
-	}
-	secrets, err := c.s.cfg.Secrets.OpenProvider(p)
-	if err != nil {
-		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, "the lease's provider secrets cannot be decrypted")
-	}
-	env := &circusv1.SessionReply_LaunchEnv{ProviderId: p.ID}
-	for _, v := range providers.LaunchEnv(p, secrets) {
-		env.Env = append(env.Env, &circusv1.SessionReply_LaunchEnv_Var{Name: v.Name, Value: v.Value})
-	}
-	return &circusv1.SessionReply{Result: &circusv1.SessionReply_LaunchEnv_{LaunchEnv: env}}
+	return c.providerLaunchEnv(p)
 }
 
-func (c *Conn) release(ctx context.Context, f store.Fence) *circusv1.SessionReply {
+func (c *Conn) release(ctx context.Context, f store.Fence, reason circusv1.ReleaseLease_Reason) *circusv1.SessionReply {
 	var loss store.LeaseLoss
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		var err error
-		loss, err = tx.ReleaseLease(ctx, f)
+		if reason == circusv1.ReleaseLease_REASON_CODEX_THREAD_LOST {
+			loss, err = tx.ReleaseCodexThreadLost(ctx, f)
+		} else {
+			loss, err = tx.ReleaseLease(ctx, f)
+		}
 		return err
 	})
 	if err != nil {
@@ -909,7 +939,7 @@ func (s *Service) updateInterrupt(id string, epoch, level int64) {
 }
 
 func (c *Conn) patch(ctx context.Context, f store.Fence, r *circusv1.PatchSessionState) *circusv1.SessionReply {
-	p := store.RecordsPatch{ReturnedCallIDs: r.GetReturnedCallIds(), AwaitingCallIDs: r.GetAwaitingCallIds(), BgTasksEnded: r.GetBgtasksEnded()}
+	p := store.RecordsPatch{ReturnedCallIDs: r.GetReturnedCallIds(), AwaitingCallIDs: r.GetAwaitingCallIds(), BgTasksEnded: r.GetBgtasksEnded(), CodexThreadID: r.CodexThreadId}
 	for _, b := range r.GetBgtasksStarted() {
 		p.BgTasksStarted = append(p.BgTasksStarted, store.BgTask{TaskID: b.GetTaskId(), ToolUseID: b.GetToolUseId(), Kind: b.GetKind(), Description: b.GetDescription()})
 	}
@@ -1023,18 +1053,38 @@ func (c *Conn) publish(ctx context.Context, f store.Fence, r *circusv1.PublishEv
 		return invalidReply("batch_seq out of range")
 	}
 	var durable []store.EventInput
-	for _, ev := range r.GetEvents() {
-		kind := eventKind(ev.GetKind())
-		if ev.GetEphemeral() && kind != "" && !controlPlaneOnly(kind) {
-			continue
-		}
-		// Durable events, and ephemeral ones the store would refuse: those
-		// make the store consume the batch as dropped, all or nothing.
-		durable = append(durable, store.EventInput{Kind: kind, Format: "claude-sdk", Payload: []byte(ev.GetJson()), At: f.Now,
-			Boundary: kind == "TURN_STARTED" || kind == "RESULT"})
-	}
 	var res store.EventsAppended
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
+		var codex bool
+		for _, ev := range r.GetEvents() {
+			if store.IsCodexEvent(eventKind(ev.GetKind())) || ev.GetKind() == circusv1.SessionEvent_KIND_RESULT {
+				if _, err := tx.CheckFence(ctx, f); err != nil {
+					return err
+				}
+				sess, err := tx.GetSessionIncludingDeleting(ctx, f.SessionID, f.Now)
+				if err != nil {
+					return err
+				}
+				codex = sess.Agent == store.AgentCodex
+				break
+			}
+		}
+		for _, ev := range r.GetEvents() {
+			kind, format := eventKind(ev.GetKind()), "claude-sdk"
+			if codex {
+				format = "codex"
+			}
+			if store.IsCodexEvent(kind) {
+				if !codex || ev.GetEphemeral() != (kind == store.EventKindCodexDelta) {
+					kind = "" // Consume the invalid batch through AppendEvents.
+				}
+			}
+			if ev.GetEphemeral() && kind != "" && !controlPlaneOnly(kind) {
+				continue
+			}
+			durable = append(durable, store.EventInput{Kind: kind, Format: format, Payload: []byte(ev.GetJson()), At: f.Now,
+				Boundary: kind == "TURN_STARTED" || kind == "RESULT"})
+		}
 		var err error
 		res, err = tx.AppendEvents(ctx, f.SessionID, &store.EventPublish{Fence: f, BatchSeq: int64(r.GetBatchSeq())}, durable, c.s.cfg.MaxViewBytes)
 		return err

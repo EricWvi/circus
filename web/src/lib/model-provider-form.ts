@@ -1,7 +1,10 @@
 // Form state and checks for creating and editing a model provider.
 //
-// A provider authenticates with an API endpoint and key or with an OAuth
-// token; the form keeps both kinds' fields and sends the chosen one's.
+// A provider is for Claude Code or Codex. Claude Code's authenticates with
+// an API endpoint and key or with an OAuth token; Codex's with an OpenAI
+// API key or a ChatGPT login bound to one worker. The form keeps every
+// kind's fields and sends the chosen one's. A Codex provider has no
+// environment variables, and its credential can't change once saved.
 //
 // Secrets are write-only: editing starts with the key, the token and every
 // variable value empty. An empty key (or token) keeps the stored one, as
@@ -16,6 +19,8 @@ import { nanoid } from "nanoid"
 import { errorMessage, isApiError } from "@/api/errors"
 import {
   baseUrlProblem,
+  codexKeyProblem,
+  codexWorkerProblem,
   envNameProblem,
   keyProblem,
   MAX_ENV_BYTES,
@@ -27,9 +32,10 @@ import {
   tokenProblem,
   utf8Length,
 } from "@/api/provider-rules"
-import type { ModelProvider, ModelProviderInput, ProviderCredential, ProviderScheme } from "@/api/types"
+import type { AgentKind, ModelProvider, ModelProviderInput, ProviderScheme, Worker } from "@/api/types"
 import { sameProjectName } from "@/api/validation"
 import { i18n } from "@/i18n/i18n"
+import { agentOf } from "@/lib/agents"
 
 export interface EnvRow {
   /** Stable React key; not sent. */
@@ -44,9 +50,17 @@ export interface EnvRow {
   empty?: boolean
 }
 
+/** Claude Code's credentials. */
+export type ClaudeCredential = "api" | "oauth"
+/** Codex's credentials. */
+export type CodexCredential = "codex_api_key" | "codex_chatgpt"
+
 export interface ProviderFormValues {
+  /** The agent the provider is for; a saved provider's can't change. */
+  agent: AgentKind
   name: string
-  credential: ProviderCredential
+  /** Claude Code's credential. */
+  credential: ClaudeCredential
   baseUrl: string
   /** "unspecified" for a scheme this client doesn't know: the user must choose. */
   scheme: ProviderScheme | "unspecified"
@@ -58,6 +72,12 @@ export interface ProviderFormValues {
   haikuModel: string
   /** Empty keeps the stored token, when editing an OAuth provider. */
   token: string
+  /** Codex's credential; a saved provider's can't change. */
+  codexCredential: CodexCredential
+  /** The OpenAI API key; empty keeps the stored one, when editing such a provider. */
+  codexKey: string
+  /** The worker a ChatGPT login is bound to; fixed once saved. */
+  codexWorkerId: string
   env: readonly EnvRow[]
   /** As typed; empty means unlimited. */
   maxSessions: string
@@ -74,6 +94,8 @@ export type ProviderField =
   | "sonnetModel"
   | "haikuModel"
   | "token"
+  | "codexKey"
+  | "codexWorkerId"
   | "env"
   | "maxSessions"
 
@@ -106,6 +128,7 @@ export const newEnvRow = (): EnvRow => ({ key: nanoid(), name: "", value: "" })
  */
 export function providerFormValues(provider?: ModelProvider): ProviderFormValues {
   const fresh: ProviderFormValues = {
+    agent: "claude_code",
     name: "",
     credential: "api",
     baseUrl: "",
@@ -116,18 +139,24 @@ export function providerFormValues(provider?: ModelProvider): ProviderFormValues
     sonnetModel: "",
     haikuModel: "",
     token: "",
+    codexCredential: "codex_api_key",
+    codexKey: "",
+    codexWorkerId: "",
     env: [],
     maxSessions: "",
   }
   if (!provider) return fresh
   const values: ProviderFormValues = {
     ...fresh,
+    agent: provider.agent,
     name: provider.name,
-    credential: provider.credential,
     env: provider.env.map((v) => ({ key: nanoid(), name: v.name, value: "" })),
     maxSessions: provider.maxSessions === 0 ? "" : String(provider.maxSessions),
   }
-  if (provider.credential === "oauth") return values
+  if (provider.credential === "codex_api_key" || provider.credential === "codex_chatgpt") {
+    return { ...values, codexCredential: provider.credential, codexWorkerId: provider.codexWorkerId }
+  }
+  if (provider.credential === "oauth") return { ...values, credential: "oauth" }
   return {
     ...values,
     baseUrl: provider.baseUrl,
@@ -139,13 +168,29 @@ export function providerFormValues(provider?: ModelProvider): ProviderFormValues
   }
 }
 
+/** The credential the form sends: the chosen agent's. */
+export const formCredential = (values: Pick<ProviderFormValues, "agent" | "credential" | "codexCredential">) =>
+  values.agent === "codex" ? values.codexCredential : values.credential
+
 /**
  * Whether the form needs the chosen credential's secret typed: always for a
  * new provider, one switching to the other kind, or secrets that can't be
  * read; otherwise an empty one keeps the stored secret.
  */
-export const secretRequired = (values: Pick<ProviderFormValues, "credential">, editing: ModelProvider | undefined) =>
-  !editing || editing.secretsUnreadable || editing.credential !== values.credential
+export const secretRequired = (
+  values: Pick<ProviderFormValues, "agent" | "credential" | "codexCredential">,
+  editing: ModelProvider | undefined,
+) => !editing || editing.secretsUnreadable || editing.credential !== formCredential(values)
+
+/**
+ * The workers a ChatGPT login can be bound to: the user's workers that
+ * report Codex (in any state); a worker that never reported it can't take one.
+ */
+export const codexWorkers = <W extends Pick<Worker, "agents">>(workers: readonly W[]): W[] =>
+  workers.filter((w) => {
+    const codex = agentOf(w, "codex")
+    return codex !== undefined && codex.state !== "unknown"
+  })
 
 /**
  * The stored variable a row keeps the value of: the one of the same name,
@@ -159,8 +204,12 @@ export function storedVariable(row: Pick<EnvRow, "name">, editing: ModelProvider
 /** Rows left blank (no name, no value) are dropped, not sent. */
 const isBlank = (row: EnvRow) => row.name.trim() === "" && row.value === "" && !row.empty
 
-/** The rows a request sends, in order: `env[i]` in a server error is the i-th of these. */
-export const sentRows = (values: ProviderFormValues) => values.env.filter((r) => !isBlank(r))
+/**
+ * The rows a request sends, in order: `env[i]` in a server error is the
+ * i-th of these. A Codex provider sends none.
+ */
+export const sentRows = (values: ProviderFormValues) =>
+  values.agent === "codex" ? [] : values.env.filter((r) => !isBlank(r))
 
 /** The session limit typed, or NaN when it isn't a whole number. Empty is 0 (unlimited). */
 export function parseMaxSessions(text: string): number {
@@ -217,8 +266,11 @@ export function validateProviderForm(
     fields.name = i18n.t("validation.providerNameTaken", { name: values.name.trim() })
   }
   const required = secretRequired(values, editing)
-  // Only the chosen credential's fields are checked; the other's aren't sent.
-  if (values.credential === "api") {
+  // Only the chosen credential's fields are checked; the others aren't sent.
+  if (values.agent === "codex") {
+    if (values.codexCredential === "codex_api_key") fields.codexKey = codexKeyProblem(values.codexKey.trim(), required) ?? undefined
+    else fields.codexWorkerId = codexWorkerProblem(values.codexWorkerId) ?? undefined
+  } else if (values.credential === "api") {
     fields.baseUrl = baseUrlProblem(values.baseUrl.trim()) ?? undefined
     fields.key = keyProblem(values.key.trim(), required) ?? undefined
     for (const field of ["fableModel", "opusModel", "sonnetModel", "haikuModel"] as const) {
@@ -235,6 +287,24 @@ export function validateProviderForm(
 
 /** The request for a valid form. */
 export function toProviderInput(values: ProviderFormValues, editing?: ModelProvider): ModelProviderInput {
+  if (values.agent === "codex") {
+    const chatgpt = values.codexCredential === "codex_chatgpt"
+    return {
+      name: values.name.trim(),
+      credential: values.codexCredential,
+      baseUrl: "",
+      scheme: "x_api_key",
+      key: chatgpt ? "" : values.codexKey.trim(),
+      fableModel: "",
+      opusModel: "",
+      sonnetModel: "",
+      haikuModel: "",
+      token: "",
+      ...(chatgpt ? { codexWorkerId: values.codexWorkerId } : {}),
+      env: [],
+      maxSessions: parseMaxSessions(values.maxSessions),
+    }
+  }
   const api = values.credential === "api"
   if (api && values.scheme === "unspecified") throw new Error("no scheme chosen")
   return {
@@ -261,7 +331,16 @@ export function toProviderInput(values: ProviderFormValues, editing?: ModelProvi
 
 /** Whether the form would change the provider; a typed secret always does. */
 export function providerFormChanged(provider: ModelProvider, values: ProviderFormValues): boolean {
-  if (values.credential !== provider.credential) return true
+  if (formCredential(values) !== provider.credential) return true
+  if (values.agent === "codex") {
+    const input = toProviderInput(values, provider)
+    return (
+      input.name !== provider.name ||
+      input.maxSessions !== provider.maxSessions ||
+      input.key !== "" ||
+      (input.codexWorkerId ?? "") !== provider.codexWorkerId
+    )
+  }
   if (values.credential === "api" && values.scheme === "unspecified") return true
   const input = toProviderInput(values, provider)
   const sameEnv =
@@ -286,6 +365,7 @@ export function providerFormChanged(provider: ModelProvider, values: ProviderFor
  * but a missing provider, the per-user limit and a concurrent edit say so.
  */
 export function providerErrorMessage(error: unknown): string {
+  if (isApiError(error, "not_found") && error.field === "codex_chatgpt.worker_id") return i18n.t("validation.codexWorkerGone")
   if (isApiError(error, "not_found")) return i18n.t("providers.form.gone")
   if (isApiError(error, "resource_exhausted")) return i18n.t("providers.form.limitReached", { max: MAX_PROVIDERS })
   if (isApiError(error, "aborted")) return i18n.t("providers.form.changedElsewhere")
@@ -320,9 +400,28 @@ export function mapProviderServerError(
   if (field === "name" && error.code === "already_exists") {
     return only({ name: i18n.t("validation.providerNameTaken", { name: values.name.trim() }) })
   }
+  // The bound worker is gone, or isn't one that may take the login.
+  if (field === "codex_chatgpt.worker_id" && (error.code === "not_found" || error.code === "invalid_argument")) {
+    return only({
+      codexWorkerId:
+        local.fields.codexWorkerId ??
+        i18n.t(error.code === "not_found" ? "validation.codexWorkerGone" : "validation.codexWorkerRejected"),
+    })
+  }
   if (error.code === "invalid_argument") {
     if (field === "name") return only({ name: local.fields.name ?? i18n.t("validation.providerNameRejected") })
-    if (field === "credential") return only({ credential: i18n.t("validation.credentialRequired") })
+    if (field === "credential") {
+      return only({
+        credential: i18n.t(values.agent === "codex" ? "validation.codexCredentialRequired" : "validation.credentialRequired"),
+      })
+    }
+    if (field === "codex_api_key.key") {
+      // An empty key the server wants is one it couldn't keep.
+      const message =
+        local.fields.codexKey ??
+        (values.codexKey.trim() === "" ? i18n.t("validation.keyRequired") : i18n.t("validation.keyRejected"))
+      return only({ codexKey: message })
+    }
     if (field === "oauth.token") {
       // An empty token the server wants is one it couldn't keep.
       const message =

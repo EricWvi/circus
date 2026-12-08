@@ -26,6 +26,8 @@ export interface CodePreview {
    * at the end and stays there while it grows, unless scrolled away.
    */
   followTail?: boolean;
+  /** Plain text, never highlighted (see CodeBlockProps.plain): it still changes. */
+  plain?: boolean;
   /** Said in place of the code while it is empty; the empty code otherwise. */
   placeholder?: string;
   /** Shown under the code (what it is short of, say). */
@@ -44,7 +46,7 @@ export const CodePreviewContext = createContext<
  * dialog showing it shows the new code; null where no dialog is provided.
  */
 export const CodePreviewRefreshContext = createContext<
-  ((id: string, code: string) => void) | null
+  ((id: string, code: string, plain?: boolean) => void) | null
 >(null);
 
 /** The attribute that marks a block's enlarge button with the block's preview id. */

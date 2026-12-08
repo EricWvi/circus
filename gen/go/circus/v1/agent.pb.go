@@ -30,6 +30,8 @@ const (
 	AgentKind_AGENT_KIND_UNSPECIFIED AgentKind = 0
 	// Claude Code, driven through the Claude Agent SDK.
 	AgentKind_AGENT_KIND_CLAUDE_CODE AgentKind = 1
+	// OpenAI Codex, driven through codex app-server. Local-mode agents only.
+	AgentKind_AGENT_KIND_CODEX AgentKind = 2
 )
 
 // Enum value maps for AgentKind.
@@ -37,10 +39,12 @@ var (
 	AgentKind_name = map[int32]string{
 		0: "AGENT_KIND_UNSPECIFIED",
 		1: "AGENT_KIND_CLAUDE_CODE",
+		2: "AGENT_KIND_CODEX",
 	}
 	AgentKind_value = map[string]int32{
 		"AGENT_KIND_UNSPECIFIED": 0,
 		"AGENT_KIND_CLAUDE_CODE": 1,
+		"AGENT_KIND_CODEX":       2,
 	}
 )
 
@@ -139,7 +143,8 @@ func (AgentStatus_State) EnumDescriptor() ([]byte, []int) {
 // AgentStatus is what a worker reports about one agent it supports.
 //
 // Each worker build pins one version per agent (target_version): for Claude
-// Code, the CLI version the worker's Agent SDK was released with. The worker
+// Code, the CLI version the worker's Agent SDK was released with; for Codex,
+// the native package version matching the worker's app-server bindings. The worker
 // downloads that version for its platform, verifies it against a digest
 // built into the worker, and installs it under its own data directory. It
 // never runs another version: an install of an older version (left by a
@@ -261,8 +266,10 @@ type WorkerAgent struct {
 	ReportedAtUnixMs int64 `protobuf:"varint,4,opt,name=reported_at_unix_ms,json=reportedAtUnixMs,proto3" json:"reported_at_unix_ms,omitempty"`
 	// The provider the user chose for this agent on this worker
 	// (MachineService.SetWorkerAgentProvider); empty when none was ever
-	// chosen. Only AGENT_KIND_CLAUDE_CODE has providers. The worker runs no
-	// session of this agent without one (QUEUE_REASON_NO_PROVIDER).
+	// chosen. The provider must match the agent kind. A Codex ChatGPT provider
+	// can be chosen only on its bound worker. The worker runs no session of
+	// this kind without a provider (QUEUE_REASON_NO_PROVIDER for main sessions,
+	// QUEUE_REASON_PROVIDER_UNAVAILABLE for agents).
 	ProviderId    string `protobuf:"bytes,5,opt,name=provider_id,json=providerId,proto3" json:"provider_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -361,10 +368,11 @@ const file_circus_v1_agent_proto_rawDesc = "" +
 	"\x0ewanted_version\x18\x03 \x01(\tR\rwantedVersion\x12-\n" +
 	"\x13reported_at_unix_ms\x18\x04 \x01(\x03R\x10reportedAtUnixMs\x12\x1f\n" +
 	"\vprovider_id\x18\x05 \x01(\tR\n" +
-	"providerId*C\n" +
+	"providerId*Y\n" +
 	"\tAgentKind\x12\x1a\n" +
 	"\x16AGENT_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
-	"\x16AGENT_KIND_CLAUDE_CODE\x10\x01B5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
+	"\x16AGENT_KIND_CLAUDE_CODE\x10\x01\x12\x14\n" +
+	"\x10AGENT_KIND_CODEX\x10\x02B5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
 
 var (
 	file_circus_v1_agent_proto_rawDescOnce sync.Once

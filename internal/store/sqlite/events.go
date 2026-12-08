@@ -95,6 +95,21 @@ func (o *ops) AppendEvents(ctx context.Context, sessionID string, pub *store.Eve
 			case pub.BatchSeq != last+1:
 				return invalid("event batch %d after %d: a batch is missing", pub.BatchSeq, last)
 			}
+			if eventsErr == nil {
+				for _, event := range events {
+					if !store.IsCodexEvent(event.Kind) {
+						continue
+					}
+					var kind store.AgentKind
+					if err := tx.q.QueryRow(ctx, `SELECT agent FROM sessions WHERE session_id = ?`, sessionID).Scan(&kind); err != nil {
+						return mapErr(err)
+					}
+					if kind != store.AgentCodex {
+						eventsErr = invalid("Codex events require a Codex session")
+					}
+					break
+				}
+			}
 			if _, err := tx.exec(ctx, `UPDATE sessions SET event_batch_epoch = ?, event_batch_seq = ?,
 				dropped_event_batches = dropped_event_batches + ? WHERE session_id = ?`,
 				f.Epoch, pub.BatchSeq, b2i(eventsErr != nil), sessionID); err != nil {

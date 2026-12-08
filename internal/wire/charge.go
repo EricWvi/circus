@@ -59,7 +59,11 @@ var repeatedLimits = [...]struct {
 	{"circus.v1.LibraryTransferRequest.DeclareFiles.files", 1000},
 	{"circus.v1.LibraryReply.Items.items", 100},
 	{"circus.v1.AgentReply.Providers.providers", 64},
-	{"circus.v1.AgentReply.Providers.Entry.models", 16},
+	{providerModelsField, maxClaudeProviderModels},
+	{"circus.v1.CodexModelCatalog.models", maxCodexProviderModels},
+	{"circus.v1.CodexModelCatalog.Model.supported_efforts", 8},
+	{"circus.v1.CodexModelCatalog.Model.service_tiers", 8},
+	{"circus.v1.WorkerEvent.CodexProviders.provider_ids", 32},
 	{"circus.v1.AgentReply.Agents.agents", 1000},
 	{"circus.v1.AgentReply.Team.sessions", 100},
 	{"circus.v1.AgentReply.Team.Entry.busy_agents", 8},
@@ -99,6 +103,13 @@ var repeatedLimits = [...]struct {
 	{"circus.v1.IssueReply.SearchResult.hits", 50},
 	{"circus.v1.RebaseLedgerRequest.known", MaxLedgerSnapshotFiles},
 }
+
+const (
+	providerModelsField     = "circus.v1.AgentReply.Providers.Entry.models"
+	providerKindField       = "circus.v1.AgentReply.Providers.Entry.kind"
+	maxClaudeProviderModels = 16
+	maxCodexProviderModels  = 32
+)
 
 // repeatedLimit returns the slot of a capped repeated field in
 // repeatedLimits and its cap, or -1 and MaxDecodeFields for any other field.
@@ -142,6 +153,10 @@ func Charge(m proto.Message, maxBytes int) (int64, error) {
 			}
 			fields += int64(count)
 			_, limit := repeatedLimit(f.FullName())
+			if f.FullName() == providerModelsField &&
+				msg.Get(msg.Descriptor().Fields().ByName("kind")).Enum() == protoreflect.EnumNumber(circusv1.Provider_KIND_CODEX) {
+				limit = maxCodexProviderModels
+			}
 			if count > limit || fields > MaxDecodeFields || f.IsMap() {
 				failure = fmt.Errorf("charge: repeated field limit: %s", f.FullName())
 				return false
