@@ -139,6 +139,7 @@ export function toModelProvider(provider: ProtoProvider | undefined, rpc: string
     haikuModel: api?.haikuModel ?? "",
     tokenLast4: oauth?.tokenLast4 ?? "",
     codexWorkerId: chatgpt?.workerId ?? "",
+    codexLoginId: chatgpt?.loginId ?? "",
     ...(chatgpt ? { codexAccount: chatgpt.account ? toAccount(chatgpt.account) : { state: "unspecified", email: "", plan: "" } } : {}),
     ...(provider.codexCatalog
       ? {

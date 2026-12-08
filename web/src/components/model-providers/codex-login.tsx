@@ -28,6 +28,7 @@ import {
   loginRefusal,
   loginStep,
   logoutRefusal,
+  type LoginRefusal,
   type LoginStep,
 } from "@/lib/codex-login"
 import { serverNow } from "@/lib/server-clock"
@@ -60,7 +61,8 @@ const wait = (ms: number, signal: AbortSignal) =>
   })
 
 /**
- * One device-code login of a ChatGPT provider: started, followed with
+ * One device-code login of a ChatGPT provider: started (or, reopened, the
+ * one a page left running), followed with
  * WatchCodexLogin (opened again when it breaks) through its end, and
  * canceled on request; a Cancel pressed while the start is under way is
  * sent once it returns. A new start lets the earlier attempt's watch go,
@@ -155,38 +157,53 @@ function useCodexLoginFlow(provider: Pick<ModelProvider, "providerId" | "codexAc
   }
 
   const [startError, setStartError] = useState<unknown>(null)
+  /**
+   * Starts over with the attempt `request` brings (a new one, or one
+   * already running): it is followed, and canceled when Cancel was pressed
+   * or the dialog closed while the request was under way.
+   */
+  const begin = async (request: () => Promise<CodexLogin>, refusalOf: (error: unknown) => LoginRefusal | null) => {
+    // The earlier attempt is no longer followed.
+    watching.current?.abort()
+    watching.current = null
+    current.current = null
+    cancelPending.current = false
+    const mine = ++starts.current
+    startedAt.current = serverNow()
+    dispatch({ type: "start" })
+    setStartError(null)
+    try {
+      const login = await request()
+      if (mine !== starts.current) return
+      current.current = login
+      dispatch({ type: "started", login })
+      refresh()
+      if (isTerminal(login.state)) return
+      watch(login)
+      // Cancel was pressed, or the dialog closed, while the request was under way.
+      if (cancelPending.current || abandoned.current) void cancelLogin(login)
+      if (abandoned.current) limitBackground()
+    } catch (error) {
+      if (mine !== starts.current) return
+      const refusal = refusalOf(error)
+      if (refusal === null) setStartError(error)
+      dispatch({ type: "refused", refusal: refusal ?? "other" })
+      refresh()
+    }
+  }
   return {
     flow,
     startError,
-    start: async () => {
-      // The earlier attempt is no longer followed.
-      watching.current?.abort()
-      watching.current = null
-      current.current = null
-      cancelPending.current = false
-      const mine = ++starts.current
-      startedAt.current = serverNow()
-      dispatch({ type: "start" })
-      setStartError(null)
-      try {
-        const login = await client.modelProviders.startCodexLogin({ providerId: provider.providerId })
-        if (mine !== starts.current) return
-        current.current = login
-        dispatch({ type: "started", login })
-        refresh()
-        if (isTerminal(login.state)) return
-        watch(login)
-        // Cancel was pressed, or the dialog closed, while the start was under way.
-        if (cancelPending.current || abandoned.current) void cancelLogin(login)
-        if (abandoned.current) limitBackground()
-      } catch (error) {
-        if (mine !== starts.current) return
-        const refusal = loginRefusal(error, provider, worker)
-        if (refusal === null) setStartError(error)
-        dispatch({ type: "refused", refusal: refusal ?? "other" })
-        refresh()
-      }
-    },
+    start: () => begin(() => client.modelProviders.startCodexLogin({ providerId: provider.providerId }), (error) => loginRefusal(error, provider, worker)),
+    /**
+     * Follows the attempt in flight (the provider's loginId), which a page
+     * left running: as a started one, from its current state.
+     */
+    resume: (loginId: string) =>
+      begin(
+        () => client.modelProviders.getCodexLogin({ providerId: provider.providerId, loginId }),
+        (error) => (isApiError(error, "not_found") ? "gone" : null),
+      ),
     /** Asks for the attempt to end; the watch brings the outcome. Pressed during the start, it is sent once that returns. */
     cancel: async () => {
       if (flow.phase === "starting") {
@@ -218,19 +235,23 @@ function useCodexLoginFlow(provider: Pick<ModelProvider, "providerId" | "codexAc
 
 /**
  * The login dialog of a ChatGPT provider. Opening it starts a login on the
- * bound worker; it shows the page to open and the code to enter there, with
- * the time left on the code, and follows the attempt to its end. Closing
- * it while the attempt runs cancels it.
+ * bound worker, or with `loginId` follows the attempt in flight that a page
+ * left running; it shows the page to open and the code to enter there,
+ * with the time left on the code, and follows the attempt to its end.
+ * Closing it while the attempt runs cancels it.
  */
 export function CodexLoginDialog({
   provider,
   worker,
+  loginId,
   open,
   onOpenChange,
   onCloseAutoFocus,
 }: {
   provider: ModelProvider
   worker: Worker | undefined
+  /** The attempt in flight to reopen (the provider's codexLoginId); unset to start one. */
+  loginId?: string
   open: boolean
   onOpenChange: (open: boolean) => void
   onCloseAutoFocus?: (event: Event) => void
@@ -239,21 +260,31 @@ export function CodexLoginDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
         {/* Mounted while open: every opening is a new attempt. */}
-        {open && <LoginContent provider={provider} worker={worker} onClose={() => onOpenChange(false)} />}
+        {open && <LoginContent provider={provider} worker={worker} loginId={loginId} onClose={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-function LoginContent({ provider, worker, onClose }: { provider: ModelProvider; worker: Worker | undefined; onClose: () => void }) {
+function LoginContent({
+  provider,
+  worker,
+  loginId,
+  onClose,
+}: {
+  provider: ModelProvider
+  worker: Worker | undefined
+  loginId: string | undefined
+  onClose: () => void
+}) {
   const { t } = useTranslation()
   const login = useCodexLoginFlow(provider, worker)
   const started = useRef(false)
-  // Started once per opening (a strict-mode remount keeps the ref).
+  // Started (or reopened) once per opening (a strict-mode remount keeps the ref).
   useEffect(() => {
     if (started.current) return
     started.current = true
-    void login.start()
+    void (loginId ? login.resume(loginId) : login.start())
   })
   // Closing (the dialog's own close, Escape, a click outside) cancels a running attempt.
   const latest = useRef(login)

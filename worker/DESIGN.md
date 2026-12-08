@@ -284,6 +284,21 @@ the session ends with ERROR.
   by name only). `CLAUDE_CODE_OAUTH_TOKEN` is applied wherever it appears:
   the reply does not tell the credential's variables from the custom ones,
   and the control plane refuses it as a custom variable.
+- Both Claude Code and the Codex app-server remove inherited Claude Code
+  parent-session variables. The list in `src/agents/claude-env.ts` covers
+  the lineage passed to shell and hook children, SDK and IDE launch
+  capabilities, messaging sockets and tokens, delegated-session flags, and
+  background and remote session handoffs such as `CLAUDE_CODE_SSE_PORT`
+  and `CLAUDE_CODE_RESUME_SOURCE_ALIVE`. Hook context includes
+  `CLAUDE_CODE_TOOL_USE_ID` and all inherited `CLAUDE_PLUGIN_OPTION_*`
+  variables (matched case-insensitively). The list follows the child
+  environment builders and startup checks in the Claude Code 2.1.330 bundle
+  and the SDK launch environment.
+  With `CLAUDE_CODE_ENTRYPOINT` absent, SDK 0.3.330 sets it to `sdk-ts`
+  for the Claude Code subprocess. An inherited IDE entrypoint can make the
+  CLI reject the worker's API-key authentication. Machine settings such as
+  `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, `API_TIMEOUT_MS`,
+  `CLAUDE_CODE_ENABLE_TASKS`, and `MCP_CONNECTION_NONBLOCKING` still apply.
 - The model: `SessionConfig.model`, always set (a model id the provider
   offers, or an alias such as `opus` that the provider's
   `ANTHROPIC_DEFAULT_*_MODEL` variables may map), is passed as it is, so no

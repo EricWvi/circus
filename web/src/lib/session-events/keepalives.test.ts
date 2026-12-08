@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { RawSessionEvent } from "@/api/types"
 import { fakeWorkerEvents } from "@/test/fake-worker-events"
 
-import { keepaliveAttemptOf, keepaliveLines, type KeepaliveAttempt } from "./keepalives"
+import { keepaliveAttemptOf, anchoredLines, type KeepaliveAttempt } from "./keepalives"
 import { conversationRows } from "./tool-groups"
 import { applyEvents, emptyTranscript } from "./transcript"
 
@@ -121,7 +121,7 @@ describe("where keepalive lines go", () => {
 
   it("puts each after the row of the event before it, in their order, before every row without one", () => {
     const [first, second] = rows.map((row) => (row.kind === "event" ? row.event.id : row.id))
-    const lines = keepaliveLines(rows, [attempt(1, null), attempt(2, first), attempt(3, second), attempt(4, second)])
+    const lines = anchoredLines(rows, [attempt(1, null), attempt(2, first), attempt(3, second), attempt(4, second)])
     expect([...lines].map(([row, list]) => [row, list.map((a) => a.seq)])).toEqual([
       [-1, [1]],
       [0, [2]],
@@ -130,7 +130,7 @@ describe("where keepalive lines go", () => {
   })
 
   it("puts one after an event no longer shown at the end", () => {
-    expect([...keepaliveLines(rows, [attempt(1, "gone")]).keys()]).toEqual([rows.length - 1])
-    expect(keepaliveLines(rows, []).size).toBe(0)
+    expect([...anchoredLines(rows, [attempt(1, "gone")]).keys()]).toEqual([rows.length - 1])
+    expect(anchoredLines(rows, []).size).toBe(0)
   })
 })

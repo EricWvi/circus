@@ -399,6 +399,15 @@ export const MOCK_CODEX_CATALOG: CodexModel[] = [
     defaultEffort: "low",
     serviceTiers: [],
   },
+  // Older models, without display names, as a real catalog lists them.
+  ...["gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-5.6-luna"].map((modelId) => ({
+    modelId,
+    displayName: "",
+    isDefault: false,
+    supportedEfforts: ["low", "medium", "high"],
+    defaultEffort: "medium",
+    serviceTiers: ["priority"],
+  })),
 ]
 
 /**

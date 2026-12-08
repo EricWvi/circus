@@ -101,11 +101,14 @@ func (s *Service) protoProvider(p store.Provider) *circusv1.Provider {
 	case store.ProviderCredentialCodexAPIKey:
 		out.Credential = &circusv1.Provider_CodexApiKey_{CodexApiKey: &circusv1.Provider_CodexApiKey{KeyLast4: p.KeyLast4}}
 	case store.ProviderCredentialCodexChatGPT:
-		account := providers.ProtoCodexAccount(p.CodexAccount)
-		if accounts, ok := s.scheduler.(codexAccounts); ok && accounts.CodexLoggingIn(p.ID) {
-			account = &circusv1.CodexAccount{State: circusv1.CodexAccount_STATE_LOGGING_IN}
+		chatgpt := &circusv1.Provider_CodexChatgpt{WorkerId: p.CodexWorkerID, Account: providers.ProtoCodexAccount(p.CodexAccount)}
+		if accounts, ok := s.scheduler.(codexAccounts); ok {
+			chatgpt.LoginId = accounts.ActiveCodexLoginID(p.ID)
+			if chatgpt.LoginId != "" {
+				chatgpt.Account = &circusv1.CodexAccount{State: circusv1.CodexAccount_STATE_LOGGING_IN}
+			}
 		}
-		out.Credential = &circusv1.Provider_CodexChatgpt_{CodexChatgpt: &circusv1.Provider_CodexChatgpt{WorkerId: p.CodexWorkerID, Account: account}}
+		out.Credential = &circusv1.Provider_CodexChatgpt_{CodexChatgpt: chatgpt}
 	case store.ProviderCredentialOAuth:
 		out.Credential = &circusv1.Provider_Oauth{Oauth: &circusv1.Provider_OAuthToken{TokenLast4: p.KeyLast4}}
 	default:

@@ -806,6 +806,8 @@ export class WorkerLink {
     );
   }
 
+  get ready(): boolean { return this.#active?.wire.active === true; }
+
   /** Run the shared link protocol on an already authenticated inbound socket. */
   async accept(socket: LinkSocket, principalId: string): Promise<void> {
     if (this.#dial || this.#accepted || this.#stop.signal.aborted) {

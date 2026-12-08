@@ -686,6 +686,12 @@ export const zhCN = {
       loginFor: "为 {{name}} 登录 ChatGPT",
       logout: "退出登录",
       logoutFor: "为 {{name}} 退出 ChatGPT 登录",
+      showCode: "查看验证码",
+      showCodeFor: "查看 {{name}} 的登录验证码",
+      cancelLogin: "取消登录",
+      cancelLoginFor: "取消 {{name}} 的 ChatGPT 登录",
+      canceling: "正在取消",
+      cancelFailed: "未能取消登录，请重试。",
     },
     catalog: {
       label: "模型",
@@ -854,6 +860,7 @@ export const zhCN = {
         busy: "此提供方已在登录或退出，请在完成后再试。",
         loggedIn: "这个账号已经登录。",
         other: "无法开始登录。",
+        gone: "这次登录已经结束。",
       },
     },
     logout: {
@@ -907,7 +914,6 @@ export const zhCN = {
   models: {
     label: "模型和推理强度",
     triggerLabel: "模型：{{model}}。推理强度：{{effort}}。更改",
-    agent: "Agent",
     model: "模型",
     effort: "推理强度",
     aliases: {
@@ -1152,6 +1158,8 @@ export const zhCN = {
       cacheWrite: "缓存写入",
       uncachedInput: "未缓存的输入",
       totalInput: "全部输入",
+      seconds: "{{seconds}} 秒",
+      duration: "耗时",
     },
     keepaliveAttempt: {
       label: "保活",

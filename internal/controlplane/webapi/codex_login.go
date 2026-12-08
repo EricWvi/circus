@@ -11,7 +11,7 @@ import (
 )
 
 type codexAccounts interface {
-	CodexLoggingIn(string) bool
+	ActiveCodexLoginID(string) string
 	CodexOperationActive(string) bool
 	ForgetCodexLogin(string)
 	StartCodexLogin(context.Context, string, string) (*pb.CodexLogin, error)

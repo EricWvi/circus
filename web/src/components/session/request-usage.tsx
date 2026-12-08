@@ -9,6 +9,7 @@ import {
   totalInput,
   type RequestLine,
 } from "@/lib/session-events/api-requests"
+import type { CodexTurnUsage } from "@/lib/session-events/codex-usage"
 import type { KeepaliveAttempt } from "@/lib/session-events/keepalives"
 import { formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -85,6 +86,49 @@ function RequestUsageLineView({ line, className }: LineProps) {
   ]
   return <UsageLine parts={parts} rows={rows} className={className} data={{ "data-request-usage": line.id }} />
 }
+
+/**
+ * One Codex turn's usage in developer mode, in the line of an API request:
+ * the session's model, the share of the input read from the cache, the
+ * tokens read, written (only when Codex reported any) and not cached, and
+ * how long the turn took. The full numbers are in its tooltip.
+ */
+export const CodexTurnUsageLine = memo(function CodexTurnUsageLine({
+  turn,
+  model,
+  className,
+}: {
+  turn: CodexTurnUsage
+  model: string
+  className?: string
+}) {
+  const { t, i18n } = useTranslation()
+  const { usage } = turn
+  const hit = percent(hitPercent(usage))
+  const full = (value: number) => fullNumber(value, i18n.language)
+  const writes = usage.write > 0
+  const seconds =
+    turn.durationMs === null ? null : t("session.requestUsage.seconds", { seconds: (turn.durationMs / 1000).toFixed(1) })
+  const parts = [
+    shortModel(model) || t("session.requestUsage.unknownModel"),
+    t("session.requestUsage.hit", { ratio: hit }),
+    t("session.requestUsage.read", { tokens: compactTokens(usage.read) }),
+    // Codex reports cache writes rarely, and never split by lifetime.
+    ...(writes ? [t("session.requestUsage.write", { tokens: compactTokens(usage.write) })] : []),
+    t("session.requestUsage.uncached", { tokens: compactTokens(usage.uncached) }),
+    ...(seconds === null ? [] : [seconds]),
+  ]
+  const rows: [string, string][] = [
+    [t("session.requestUsage.model"), model || t("session.requestUsage.unknownModel")],
+    [t("session.requestUsage.hitRatio"), hit],
+    [t("session.requestUsage.cacheRead"), full(usage.read)],
+    ...(writes ? ([[t("session.requestUsage.cacheWrite"), full(usage.write)]] as [string, string][]) : []),
+    [t("session.requestUsage.uncachedInput"), full(usage.uncached)],
+    [t("session.requestUsage.totalInput"), full(totalInput(usage))],
+    ...(seconds === null ? [] : ([[t("session.requestUsage.duration"), seconds]] as [string, string][])),
+  ]
+  return <UsageLine parts={parts} rows={rows} className={className} data={{ "data-codex-turn-usage": String(turn.seq) }} />
+})
 
 /**
  * One line of parts with their full numbers in its tooltip (focus and a

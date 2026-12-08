@@ -13,7 +13,7 @@ import { nanoid } from "nanoid"
 
 import type { AgentInfo, FastState } from "@/api/types"
 
-import { codexTurn, CODEX_REPLY, CODEX_THREAD_LOST_REPLY, codexThreadLostTurn } from "./codex-team"
+import { codexTurn, codexTurnRead, CODEX_REPLY, CODEX_THREAD_LOST_REPLY, codexThreadLostTurn } from "./codex-team"
 
 import {
   agentStoppedNote,
@@ -252,7 +252,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
     })
     call(
       "agent_create",
-      { name: agent.name, prompt: agent.prompt, provider_id: agent.providerId, model: agent.model, ...(agent.effort ? { effort: agent.effort } : {}), ...(agent.fast ? { fast: true } : {}) },
+      { name: agent.name, prompt: agent.prompt, provider: agent.providerId, model: agent.model, ...(agent.effort ? { effort: agent.effort } : {}), ...(agent.fast ? { fast: true } : {}) },
       agent.state === "preparing"
         ? `Created agent ${agent.name} (session ${agent.id}). Its worktree and setup script are still being prepared; it starts once they are ready, and an agent_stopped note says so if they fail.`
         : `Created agent ${agent.name} (session ${agent.id}) in the worktree ${worktreeOf(place.cwd, agent.name)} on branch agent/${agent.name}. Its agent_stopped note comes when its turn ends.`,
@@ -261,7 +261,7 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
   })
   call(
     "agent_create",
-    { name: SETUP_FAILED_NAME, prompt: "Fix every oxlint warning in web/.", provider_id: "provider-anthropic", model: "sonnet" },
+    { name: SETUP_FAILED_NAME, prompt: "Fix every oxlint warning in web/.", provider: "provider-anthropic", model: "sonnet" },
     `The agent ${SETUP_FAILED_NAME} is still being prepared after 10 minutes; an agent_stopped note will say when it is ready or why it failed.`,
   )
   m.text(
@@ -299,6 +299,8 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
         agent.state === "thread_lost"
           ? "codex-migrate moved the loader. I'll review it before asking for the deletion."
           : "thumb-cache capped the thumbnail cache with LRU eviction and a test; one flaky test run on the way. I'll review the diff.",
+        // The main session reads the Codex turn, as session_read renders one.
+        agent.state === "thread_lost" ? undefined : () => call("session_read", { name: agent.name }, codexTurnRead(agent.name, agent.prompt)),
       )
       own = Math.max(own, clock)
       if (agent.state === "thread_lost") {

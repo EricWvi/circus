@@ -9,7 +9,6 @@ import { DisabledReason } from "@/components/disabled-reason"
 import { AgentMark } from "@/components/model-providers/provider-agent"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useOverlayFocus } from "@/hooks/use-overlay-focus"
-import { AGENT_KINDS } from "@/lib/agents"
 import { useEffortName, useModelNames } from "@/hooks/use-models"
 import { EFFORTS, isModelAlias } from "@/lib/models"
 import { cn } from "@/lib/utils"
@@ -18,10 +17,11 @@ import { cn } from "@/lib/utils"
 const ITEM_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 
 /**
- * The agent, model and effort of a session, in the composer's bottom left:
- * a quiet trigger with the agent's mark, the model and the effort (left
- * out while it is the default), opening one popover with the agents (only
- * when there is more than one), the models and the efforts. `models` is
+ * The model and effort of a session, in the composer's bottom left: a
+ * quiet trigger with the agent's mark, the model and the effort (left out
+ * while it is the default), opening one popover with the models and the
+ * efforts. The agent isn't chosen here: a main session is always Claude
+ * Code, and an agent runs its provider's agent. `models` is
  * what the session can choose from; `model` is kept and shown, marked as
  * not offered, when the list lacks it. With no models the trigger says so,
  * and the popover says how to get some. A model a provider's CLI resolved
@@ -42,7 +42,6 @@ export function ModelPanel({
   onOpenChange,
   onModelChange,
   onEffortChange,
-  onAgentChange,
 }: {
   agent: AgentKind
   /** Empty while there is none. */
@@ -59,7 +58,6 @@ export function ModelPanel({
   onOpenChange?: (open: boolean) => void
   onModelChange: (model: string) => void
   onEffortChange: (effort: Effort) => void
-  onAgentChange?: (agent: AgentKind) => void
 }) {
   const { t } = useTranslation()
   const effortName = useEffortName()
@@ -141,34 +139,6 @@ export function ModelPanel({
         onCloseAutoFocus={onCloseAutoFocus}
         aria-label={t("models.label")}
       >
-        {AGENT_KINDS.length > 1 && (
-          <Section title={t("models.agent")} id={`${id}-agent`}>
-            <RadioGroupPrimitive.Root
-              aria-labelledby={`${id}-agent`}
-              value={agent}
-              onValueChange={(v) => {
-                const next = AGENT_KINDS.find((a) => a === v)
-                if (next) onAgentChange?.(next)
-              }}
-              className="flex flex-wrap gap-1"
-            >
-              {AGENT_KINDS.map((a) => (
-                <RadioGroupPrimitive.Item
-                  key={a}
-                  value={a}
-                  className={cn(
-                    "flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs data-[state=checked]:border-foreground/40 data-[state=checked]:bg-muted",
-                    ITEM_FOCUS,
-                  )}
-                >
-                  <AgentMark agent={a} className="size-3.5" />
-                  {t(`devices.agents.names.${a}`)}
-                </RadioGroupPrimitive.Item>
-              ))}
-            </RadioGroupPrimitive.Root>
-          </Section>
-        )}
-
         <Section title={t("models.model")} id={`${id}-model`}>
           {listed.length === 0 ? (
             noModels

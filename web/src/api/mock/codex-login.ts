@@ -128,8 +128,19 @@ export function createMockCodexLogins({
     )
   }
 
+  /** The loginId of the provider's attempt in flight; empty when none is. */
+  const inFlight = (providerId: string): string => {
+    const a = attempts.get(providerId)
+    return a !== undefined && !isTerminalLogin(a.login.state) ? a.login.loginId : ""
+  }
+
   return {
-    start(owner: string, { providerId }: { providerId: string }): CodexLogin {
+    /**
+     * `entered`: the user enters the code a little later (the login
+     * succeeds); false for an attempt nobody follows, which runs until it
+     * is canceled or its code expires.
+     */
+    start(owner: string, { providerId }: { providerId: string }, { entered = true }: { entered?: boolean } = {}): CodexLogin {
       const p = chatgpt(owner, providerId)
       const worker = workerOf(p)
       const current = attempts.get(providerId)
@@ -165,7 +176,7 @@ export function createMockCodexLogins({
         later(a, Math.max(0, deadline - now()), () =>
           update(a, { state: "expired", verificationUrl: "", userCode: "", error: "The code expired." }),
         )
-        later(a, timing.completeMs, () => {
+        if (entered) later(a, timing.completeMs, () => {
           if (!workerOf(p)?.online) update(a, { state: "failed", verificationUrl: "", userCode: "", error: "The worker disconnected." })
           else update(a, { state: "succeeded", verificationUrl: "", userCode: "" })
         })
@@ -213,10 +224,8 @@ export function createMockCodexLogins({
       }
     },
     /** A login or a logout is in flight for the provider. */
-    busy(providerId: string): boolean {
-      const a = attempts.get(providerId)
-      return a !== undefined && !isTerminalLogin(a.login.state)
-    },
+    busy: (providerId: string): boolean => inFlight(providerId) !== "",
+    inFlight,
     /** Stops every timer (a test's teardown). */
     dispose() {
       for (const a of attempts.values()) for (const t of a.timers) clearTimeout(t)

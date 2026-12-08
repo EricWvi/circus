@@ -87,6 +87,37 @@ describe("launch plan", () => {
     expect(plan.providerId).toBe("prov-1");
   });
 
+  test("strips parent Claude session and host variables while preserving machine tuning", () => {
+    const parentNames = [
+      "AI_AGENT", "CLAUDECODE", "CLAUDE_AGENT_SDK_VERSION", "CLAUDE_CODE_CHILD_NOTES_DIR", "CLAUDE_CODE_CHILD_SESSION",
+      "CLAUDE_CODE_EMIT_STARTUP_TIMING", "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",
+      "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_HOST_HONORS_DEFAULT_TO_NO_IN_DIFF",
+      "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+      "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS",
+      "CLAUDE_CODE_STARTUP_FAILURE_RESULTS", "CLAUDE_EFFORT", "CLAUDE_PID",
+      "claude_code_launched_by_session_ids", "CLAUDE_CODE_STARTER_MAY_HOLD_CONNECTOR_FILE", "CLAUDE_PROJECT_DIR",
+      "CLAUDE_CODE_SDK_READS_SESSION_STATE", "CLAUDE_CODE_SDK_READS_STARTUP_MARKS",
+      "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID",
+      "CLAUDE_CODE_USER_DELEGATED_SESSION", "CLAUDE_CODE_USER_DELEGATED_SESSION_ALLOWED_CHECK_MODELS",
+      "CLAUDE_CODE_USER_DELEGATED_SESSION_ANY_CHECK_MODEL", "CLAUDE_CODE_USER_DELEGATED_SESSION_DIRECT_API",
+      "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_RESUME_SOURCE_ALIVE", "CLAUDE_CODE_TOOL_USE_ID",
+      "CLAUDE_PLUGIN_OPTION_TOKEN", "claude_plugin_option_mode",
+    ];
+    const tuning = {
+      CLAUDE_CODE_MAX_OUTPUT_TOKENS: "4096", CLAUDE_CODE_TMPDIR: "/var/tmp/worker", API_TIMEOUT_MS: "120000",
+      CLAUDE_CODE_SDK_MCP_TOOL_IDLE_TIMEOUT: "30000", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      CLAUDE_CODE_ENABLE_TASKS: "0", MCP_CONNECTION_NONBLOCKING: "1",
+    };
+    const plan = launchPlan(create(SessionReply_LaunchEnvSchema, provider("provider-key")), {
+      ...Object.fromEntries(parentNames.map((name) => [name, "parent"])),
+      ...tuning,
+    });
+    expect(plan.env).toEqual({
+      ...tuning, [MANAGED_BY_HOST]: "1",
+      ANTHROPIC_API_KEY: "provider-key", ANTHROPIC_BASE_URL: "http://127.0.0.1:9/provider", ANTHROPIC_DEFAULT_OPUS_MODEL: "provider-opus",
+    });
+  });
+
   test("the cleared names (worker/README.md lists them)", () => {
     const cleared = [
       "ANTHROPIC_UNIX_SOCKET", "anthropic_api_key", "ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",

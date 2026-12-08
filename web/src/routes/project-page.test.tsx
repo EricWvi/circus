@@ -554,6 +554,16 @@ describe("the model of a new session", () => {
     expect(state.sessions.find((s) => !before.has(s.sessionId))).toMatchObject({ model: "sonnet", effort: "high" })
   })
 
+  it("offers no agent to choose: a main session runs Claude Code, never Codex", async () => {
+    await renderProject("circus", onMbp())
+    await open()
+    const panel = screen.getByRole("dialog", { name: "Model and effort" })
+    expect(within(panel).queryByRole("radiogroup", { name: "Agent" })).toBeNull()
+    expect(within(panel).queryByText("Codex")).toBeNull()
+    // devbox's Codex provider offers its catalog to agents, not to a new session.
+    expect(models()).not.toContain("gpt-6.2-sol")
+  })
+
   it("starts from the stored choice, or the first model when the stored one isn't offered here", async () => {
     window.localStorage.setItem("circus.modelSelection", JSON.stringify({ agent: "claude_code", model: "opus", effort: "max" }))
     await renderProject("circus", onMbp())

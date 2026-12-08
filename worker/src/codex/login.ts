@@ -20,6 +20,7 @@ function validChallenge(url: string, code: string): boolean {
 /** Returns whether this attempt received a successful native completion. */
 export async function deviceLogin(
   client: AppServerClient, cancel: AbortSignal, send: (challenge: Challenge) => boolean,
+  debug: (message: string) => void,
 ): Promise<boolean> {
   cancel.throwIfAborted();
   let loginId: string | undefined;
@@ -28,7 +29,9 @@ export async function deviceLogin(
   const canceled = Promise.withResolvers<undefined>();
   let completed: AccountLoginCompletedNotification | undefined;
   const finish = (event: AccountLoginCompletedNotification) => {
-    completed ??= event;
+    if (completed) return;
+    completed = event;
+    debug("Codex account/login/completed notification received");
     completion.resolve(completed);
   };
   const off = client.onNotification("account/login/completed", (event) => {
@@ -42,13 +45,16 @@ export async function deviceLogin(
     canceled.resolve(undefined);
   });
   try {
+    debug("Sending Codex account/login/start");
     const start = await client.request("account/login/start", { type: "chatgptDeviceCode" }).catch((error: unknown) => {
+      debug("Codex account/login/start failed");
       if (error instanceof AppServerRpcError &&
           error.matches(/device code login is not enabled|device code request failed with status 40[34]/i)) {
         throw new DeviceLoginError("ChatGPT refused device-code sign-in. Check the account's device-code sign-in settings.");
       }
       throw error;
     });
+    debug("Codex account/login/start returned");
     const received = performance.now();
     if (start?.type !== "chatgptDeviceCode" || !start.loginId) {
       client.retire(new Error("Codex returned an invalid sign-in response"));
@@ -72,8 +78,11 @@ export async function deviceLogin(
   } finally {
     if (!completed && loginId && !client.retired) {
       try {
+        debug("Sending Codex account/login/cancel");
         await client.request("account/login/cancel", { loginId });
+        debug("Codex account/login/cancel returned");
       } catch {
+        debug("Codex account/login/cancel failed");
         client.retire(new Error("Codex could not cancel sign-in"));
       }
     }

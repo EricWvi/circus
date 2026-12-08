@@ -42,6 +42,7 @@ the next page load.
 | `?mock=cache` | Sessions with the prompt cache and keepalive in each state ([Sessions](#sessions)) |
 | `?mock=remote` | A remote-mode session, whose file and shell tools ran on the device ([Remote mode](#remote-mode)) |
 | `?mock=team` | A main session with agents in every state, the notes and agent tool calls between them, a second main session with the messages between the two, and their issues with different owners ([Agents](#agents), [Main sessions](#main-sessions), [Issues](#issues)) |
+| `?mock=codexlogin` | "ChatGPT Pro" left logging in, as a page closed during its login leaves it ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
 | `?mock=stress` | Ledger decisions at the size limits ([Ledgers](#ledgers)) |
 | `?mock=storagehigh`, `?mock=storagefull` | The demo owner's storage past 80 % or past the quota ([Library](#library)) |
 | `?mockClockSkew=<seconds>` | Puts the mock server's clock that far ahead of this browser's (negative: behind), read once at load; the mock's timestamps and the server time every call reports (the real server's `Circus-Server-Time` header) come from it, so relative times, countdowns and approval expiry can be checked against a browser clock that is off. Combines with `?mock=`. Times saved by an earlier load keep the clock they were made with. |
@@ -145,8 +146,9 @@ Codex is installed on `devbox` (with "ChatGPT Pro" chosen) and on
 online workers report it not installed, and `eric-win` never reported it.
 Two Codex providers come with the demo: "ChatGPT Pro", a ChatGPT login
 bound to `devbox`'s worker, logged in as eric@example.com on the Pro plan,
-with the three-model catalog its worker reported (GPT-6.2 Sol, the default,
-Astra and mini, with their efforts and service tiers) and Codex's five-hour
+with the eight-model catalog its worker reported (GPT-6.2 Sol, the default,
+Astra and mini, with their efforts and service tiers, and five older models
+known only by their ids, enough to wrap on the row) and Codex's five-hour
 and weekly windows; and "OpenAI API", an API key whose catalog holds two of
 those models. Main sessions never offer Codex models.
 
@@ -170,6 +172,12 @@ failed; a start while `devbox` is offline, without Codex installed,
 logged in or with another login running is refused, and the dialog says
 which. Deleting a provider is refused while its login runs. An agent with a
 ChatGPT provider that isn't logged in waits with `provider_unavailable`.
+While a login runs the provider carries its `login_id` (`codexLoginId`).
+`?mock=codexlogin` signs "ChatGPT Pro" out and leaves a login running that
+nobody follows, as a page reloaded during its login does: its row offers
+to show the code again (the dialog watches that attempt; closing it
+cancels it) or to cancel it. That attempt never completes on its own: it
+runs until it is canceled or its code expires.
 
 ## Sessions
 
@@ -450,6 +458,12 @@ the passing run, a context compaction, an `imageView` item the Web has no
 card for (a closed card with its JSON) and the final answer, which its
 `agent_stopped` note carries. `codex-migrate`'s page says why it is
 read-only. The mock streams no Codex deltas: its agents run no live turns.
+In developer mode each Codex turn ends with its usage line (the session's
+model, the cache hit ratio, tokens read and not cached, and the turn's
+duration, from its RESULT). `brave-otter` reads `thumb-cache`'s turn with
+`session_read`, whose result is the text the control plane renders for a
+Codex turn (`[reasoning]`, `[tool]`, `[tool result]` lines and
+`[completed]`).
 
 ## Main sessions
 

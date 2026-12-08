@@ -33,8 +33,11 @@ import { maskedSecret, providerErrorMessage } from "@/lib/model-provider-form"
 /** What the provider dialog shows: a new provider, or one to edit. */
 type Editing = { kind: "new" } | { kind: "edit"; provider: ModelProvider }
 
-/** A ChatGPT provider's account dialog: a login, or a logout to confirm. */
-type AccountAction = { kind: "login" | "logout"; providerId: string }
+/**
+ * A ChatGPT provider's account dialog: a login (a new one, or with
+ * `loginId` the attempt in flight, reopened), or a logout to confirm.
+ */
+type AccountAction = { kind: "login" | "logout"; providerId: string; loginId?: string }
 
 /** What the page asks of the section: the new-provider form, opened from `trigger` (where focus returns). */
 export interface ProvidersSectionHandle {
@@ -125,6 +128,7 @@ export const ProvidersSection = memo(function ProvidersSection({
             onEdit={(trigger) => openForm({ kind: "edit", provider: p }, trigger)}
             onDelete={(trigger) => openDelete(p, trigger)}
             onLogin={(trigger) => openAccount({ kind: "login", providerId: p.providerId }, trigger)}
+            onReopen={(trigger, loginId) => openAccount({ kind: "login", providerId: p.providerId, loginId }, trigger)}
             onLogout={(trigger) => openAccount({ kind: "logout", providerId: p.providerId }, trigger)}
           />
         ))}
@@ -176,6 +180,7 @@ export const ProvidersSection = memo(function ProvidersSection({
           <CodexLoginDialog
             provider={accountProvider}
             worker={accountWorker}
+            loginId={account?.loginId}
             open={account?.kind === "login"}
             onOpenChange={(open) => !open && setAccount(null)}
             onCloseAutoFocus={restoreFocus}
@@ -212,6 +217,7 @@ function ProviderRow({
   onEdit,
   onDelete,
   onLogin,
+  onReopen,
   onLogout,
 }: {
   provider: ModelProvider
@@ -220,6 +226,7 @@ function ProviderRow({
   onEdit: (trigger: HTMLElement) => void
   onDelete: (trigger: HTMLElement) => void
   onLogin: (trigger: HTMLElement) => void
+  onReopen: (trigger: HTMLElement, loginId: string) => void
   onLogout: (trigger: HTMLElement) => void
 }) {
   const { t } = useTranslation()
@@ -274,6 +281,7 @@ function ProviderRow({
           provider={provider}
           worker={workers?.find((w) => w.workerId === provider.codexWorkerId)}
           onLogin={onLogin}
+          onReopen={onReopen}
           onLogout={onLogout}
         />
       )}

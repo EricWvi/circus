@@ -3,7 +3,7 @@ import { cleanup, fireEvent, screen } from "@testing-library/react"
 import { createMemoryRouter, RouterProvider } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { SEED_OWNER_ID, seedState } from "@/api/mock/state"
+import { addTeamDemo, SEED_OWNER_ID, seedState } from "@/api/mock/state"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { i18n } from "@/i18n/i18n"
 import { SessionPage } from "@/routes/session-page"
@@ -11,9 +11,10 @@ import { resetModelSelections } from "@/state/model-selections"
 import { resetToolCards } from "@/state/tool-cards"
 import { advance, renderWithBackend } from "@/test/render"
 
-/** The demo's idle session, its owner's developer mode as `developerMode` says. */
-async function renderSession(developerMode: boolean) {
+/** The demo's idle session (or `sessionId` of the team demo), its owner's developer mode as `developerMode` says. */
+async function renderSession(developerMode: boolean, sessionId = "web-vite") {
   const state = seedState()
+  if (sessionId !== "web-vite") addTeamDemo(state, Date.now())
   state.users.find((u) => u.userId === SEED_OWNER_ID)!.developerMode = developerMode
   const router = createMemoryRouter(
     [
@@ -26,7 +27,7 @@ async function renderSession(developerMode: boolean) {
         ),
       },
     ],
-    { initialEntries: ["/p/circus/s/web-vite"] },
+    { initialEntries: [`/p/circus/s/${sessionId}`] },
   )
   const result = await renderWithBackend(<RouterProvider router={router} />, { state })
   await advance(50)
@@ -114,5 +115,28 @@ describe("developer mode in a session", () => {
     expect(conversation()).toContain("tools")
     expect(actionBars().length).toBeGreaterThan(0)
     for (const bar of actionBars()) expect(bar.hasAttribute("data-always")).toBe(false)
+  })
+})
+
+describe("developer mode in a Codex agent's session", () => {
+  const lines = () => [...document.querySelectorAll<HTMLElement>("[data-codex-turn-usage]")]
+
+  it("puts each turn's usage under its last row: the session's model, the hit ratio, read and uncached tokens, the time", async () => {
+    await renderSession(true, "agent-thumb-cache")
+    expect(lines()).toHaveLength(1)
+    // 41,600 read of 89,810 in all; Codex writes no cache, so no write part.
+    expect(lines()[0]!.textContent).toBe("gpt-6.2-sol · 46.3% hit · read 42k · uncached 48k · 184.0s")
+    // Its line follows the turn's last row: nothing comes after it.
+    expect(lines()[0]!.nextElementSibling).toBeNull()
+    expect(document.querySelector("[data-request-usage]")).toBeNull()
+  })
+
+  it("reads in Chinese, and shows nothing outside developer mode", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await renderSession(true, "agent-thumb-cache")
+    expect(lines()[0]!.textContent).toBe("gpt-6.2-sol · 命中 46.3% · 读出 42k · 未缓存 48k · 184.0 秒")
+    cleanup()
+    await renderSession(false, "agent-thumb-cache")
+    expect(lines()).toHaveLength(0)
   })
 })

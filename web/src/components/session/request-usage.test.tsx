@@ -7,7 +7,7 @@ import { i18n } from "@/i18n/i18n"
 import { compactTokens, type RequestLine } from "@/lib/session-events/api-requests"
 import type * as ApiRequests from "@/lib/session-events/api-requests"
 
-import { RequestUsageLine } from "./request-usage"
+import { CodexTurnUsageLine, RequestUsageLine } from "./request-usage"
 
 // Counted, to tell whether a line rendered again.
 vi.mock("@/lib/session-events/api-requests", async (importOriginal) => {
@@ -126,5 +126,48 @@ describe("RequestUsageLine", () => {
     fireEvent.click(lineEl())
     await screen.findAllByRole("tooltip")
     expect(tooltipText()[0]).toContain("缓存写入（5 分钟）2,100")
+  })
+})
+
+describe("CodexTurnUsageLine", () => {
+  const showTurn = (write: number) =>
+    render(
+      <TooltipProvider>
+        <CodexTurnUsageLine
+          turn={{ seq: 9, usage: { read: 28_928, write, write5m: null, write1h: null, uncached: 9_439 }, durationMs: 14_656, after: null }}
+          model="gpt-5.6-luna"
+        />
+      </TooltipProvider>,
+    )
+  const turnEl = () => document.querySelector<HTMLElement>("[data-codex-turn-usage]")!
+
+  it("leaves the cache writes out while Codex reports none", async () => {
+    showTurn(0)
+    // 28,928 ÷ (28,928 + 9,439) = 75.39…%
+    expect(turnEl().textContent).toBe("gpt-5.6-luna · 75.3% hit · read 29k · uncached 9.4k · 14.7s")
+    fireEvent.click(turnEl())
+    const [tip] = await screen.findAllByRole("tooltip")
+    expect(tip.textContent).toBe(
+      ["Modelgpt-5.6-luna", "Cache hit ratio75.3%", "Cache read28,928", "Uncached input9,439", "All input38,367", "Duration14.7s"].join(""),
+    )
+  })
+
+  it("shows them, as one number, when it reports some: the hit ratio and the total count them", async () => {
+    showTurn(1_633)
+    // 28,928 ÷ (28,928 + 1,633 + 9,439) = 72.32%
+    expect(turnEl().textContent).toBe("gpt-5.6-luna · 72.3% hit · read 29k · write 1.6k · uncached 9.4k · 14.7s")
+    fireEvent.click(turnEl())
+    const [tip] = await screen.findAllByRole("tooltip")
+    expect(tip.textContent).toBe(
+      [
+        "Modelgpt-5.6-luna",
+        "Cache hit ratio72.3%",
+        "Cache read28,928",
+        "Cache write1,633",
+        "Uncached input9,439",
+        "All input40,000",
+        "Duration14.7s",
+      ].join(""),
+    )
   })
 })

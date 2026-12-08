@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { EffortLevel, Options } from "@anthropic-ai/claude-agent-sdk";
 import type { SessionReply_LaunchEnv } from "@circus/proto/circus/v1/worker_link_pb";
+import { isParentClaudeSessionVariable } from "../agents/claude-env.js";
 
 // The environment of a Claude Code CLI, which always starts with the lease's
 // provider.
@@ -46,7 +47,7 @@ export function isEffortLevel(effort: string): effort is EffortLevel {
 const CLEARED = new Set([
   "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
   "CLAUDE_CODE_OAUTH_SCOPES", "CLAUDE_CODE_OAUTH_CLIENT_ID", "CLAUDE_CODE_CUSTOM_OAUTH_URL",
-  "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR", "CLAUDE_CODE_API_BASE_URL", "CLAUDE_CODE_SESSION_ACCESS_TOKEN",
+  "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR", "CLAUDE_CODE_API_BASE_URL",
   "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_ANTHROPIC_AWS",
   "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_GATEWAY",
   "CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
@@ -54,7 +55,7 @@ const CLEARED = new Set([
   "AWS_BEARER_TOKEN_BEDROCK", "CLOUD_ML_REGION",
   "CLAUDE_CODE_GATEWAY_TOKEN", "CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR",
   "CLAUDE_CODE_HOST_AUTH_ENV_VAR", "CLAUDE_CODE_HOST_AUTH_ASK_AT_START", "CLAUDE_CODE_HOST_AUTH_REFRESH_TIMEOUT_MS",
-  "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH", "CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH", "CLAUDE_CODE_HOST_CREDS_FILE",
+  "CLAUDE_CODE_HOST_CREDS_FILE",
   "CLAUDE_CODE_LAUNCHER_RUNS_API_KEY_HELPER", MANAGED_BY_HOST,
   "CLAUDE_CODE_CLIENT_CERT", "CLAUDE_CODE_CLIENT_KEY", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
   "CLAUDE_CODE_RUNNER_MODEL_SOCKET", "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL",
@@ -66,7 +67,8 @@ const CLEARED = new Set([
 /** Whether an inherited variable is removed before the provider's are set. */
 export function isCleared(name: string): boolean {
   const upper = name.toUpperCase();
-  return upper.startsWith("ANTHROPIC_") || upper.startsWith("CLAUDE_CODE_3P_") || CLEARED.has(upper);
+  return upper.startsWith("ANTHROPIC_") || upper.startsWith("CLAUDE_CODE_3P_") || CLEARED.has(upper) ||
+    isParentClaudeSessionVariable(upper);
 }
 
 const NAME = /^[A-Z_][A-Z0-9_]*$/;

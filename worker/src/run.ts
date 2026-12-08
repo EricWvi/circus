@@ -22,6 +22,8 @@ import { sdkVersion } from "./versions.js";
 
 /** Graceful shutdown: turns end, leases are released, the link closes. */
 const SHUTDOWN_MS = 15_000;
+/** Time for held leases to resume if the link is down during shutdown. */
+const SHUTDOWN_RECONNECT_MS = 3_000;
 /** How long one ReportAgents may wait for its reply. */
 const REPORT_TIMEOUT_MS = 30_000;
 
@@ -121,21 +123,53 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
   late.link = link;
   late.pool = pool;
   late.codex = codexProviders;
+  let stopping: Promise<void> | undefined;
+  let shutdownDeadline: number | undefined;
+  let reconnectGrace: NodeJS.Timeout | undefined;
+  let listener: Awaited<ReturnType<typeof listenWorker>> | undefined;
+  let revoked: RunningCredential | undefined;
+  const clearReconnectGrace = () => {
+    clearTimeout(reconnectGrace);
+    reconnectGrace = undefined;
+  };
+  const waitForShutdownReconnect = () => {
+    if (shutdownDeadline === undefined || reconnectGrace) return;
+    pool.stopAcquiring();
+    const stopOffline = () => {
+      reconnectGrace = undefined;
+      if (link.ready) return;
+      shutdownDeadline = undefined;
+      pool.stopWaitingForLink();
+      void listener?.close();
+      void link.close();
+    };
+    const remaining = shutdownDeadline - performance.now();
+    if (remaining < 1) stopOffline();
+    else reconnectGrace = setTimeout(stopOffline, Math.min(SHUTDOWN_RECONNECT_MS, remaining));
+  };
   link.onReady((outcomes) => {
+    clearReconnectGrace();
     log.info("worker attached", { resumed: outcomes.length });
     codexProviders.ready();
     agents.ready();
   });
-  link.onDisconnect(() => codexProviders.disconnect());
-
-  let stopping: Promise<void> | undefined;
-  let listener: Awaited<ReturnType<typeof listenWorker>> | undefined;
-  let revoked: RunningCredential | undefined;
+  link.onDisconnect(() => {
+    codexProviders.disconnect();
+    waitForShutdownReconnect();
+  });
   const stop = (signal: string) => {
     stopping ??= (async () => {
       log.info("worker shutting down", { signal });
+      shutdownDeadline = performance.now() + SHUTDOWN_MS;
+      try {
+        if (!link.ready) waitForShutdownReconnect();
+        await Promise.all([agents.close(), pool.shutdown(SHUTDOWN_MS)]);
+      } finally {
+        shutdownDeadline = undefined;
+        clearReconnectGrace();
+      }
+      // Keep accepting inbound reconnects while held leases can still be released.
       const listenerClosed = listener?.close();
-      await Promise.all([agents.close(), pool.shutdown(SHUTDOWN_MS)]);
       await codexProviders.close();
       await link.close();
       await listenerClosed;

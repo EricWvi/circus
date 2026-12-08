@@ -72,12 +72,15 @@ func chatGPTProvider(ctx context.Context, ops store.Ops, user, provider string, 
 	return p, err
 }
 
-func (s *Service) CodexLoggingIn(provider string) bool {
+func (s *Service) ActiveCodexLoginID(provider string) string {
 	s.mu.Lock()
 	defer s.unlock()
 	login := s.codexLogins[provider]
 	s.expireCodexLogin(provider, login)
-	return login.active()
+	if login.active() {
+		return login.snapshot().GetLoginId()
+	}
+	return ""
 }
 
 func (s *Service) CodexOperationActive(provider string) bool {
@@ -120,6 +123,19 @@ func (c *Conn) codexCommand(provider, id string, action pb.CodexAccountCommand_A
 	c.kickSender()
 }
 
+func (c *Conn) sendCodexCommand(ctx context.Context, command *pb.CodexAccountCommand) error {
+	if err := c.sendCodex(ctx, command); err != nil {
+		return err
+	}
+	if command.GetAction() == pb.CodexAccountCommand_ACTION_LOGOUT {
+		c.s.log.DebugContext(ctx, "Codex logout command sent", "provider_id", command.GetProviderId(), "operation_id", command.GetOperationId())
+	} else {
+		c.s.log.DebugContext(ctx, "Codex login command sent", "provider_id", command.GetProviderId(),
+			"login_id", command.GetOperationId(), "action", command.GetAction().String())
+	}
+	return nil
+}
+
 func (s *Service) StartCodexLogin(ctx context.Context, user, provider string) (*pb.CodexLogin, error) {
 	var login *codexLogin
 	var first *pb.CodexLogin
@@ -156,6 +172,7 @@ func (s *Service) StartCodexLogin(ctx context.Context, user, provider string) (*
 		return nil, err
 	}
 	s.codexLogins[provider] = login
+	s.log.DebugContext(ctx, "Codex login started", "provider_id", provider, "login_id", first.GetLoginId())
 	login.conn.codexCommand(provider, first.GetLoginId(), pb.CodexAccountCommand_ACTION_START_LOGIN)
 	go s.watchCodexDeadline(provider, login)
 	return first, nil
@@ -163,15 +180,29 @@ func (s *Service) StartCodexLogin(ctx context.Context, user, provider string) (*
 
 func (s *Service) expireCodexLogin(provider string, l *codexLogin) {
 	if l.active() && !s.clk.Now().Before(l.deadline) {
-		s.cancelAndFinishCodexLogin(provider, l, pb.CodexLogin_STATE_EXPIRED, "the device-code login expired")
+		reason := "device-code deadline elapsed"
+		switch l.snapshot().GetState() {
+		case pb.CodexLogin_STATE_STARTING:
+			reason = "no device-code challenge received within two minutes"
+		case pb.CodexLogin_STATE_CANCELING:
+			reason = "deadline elapsed while waiting for cancellation"
+		}
+		s.cancelAndFinishCodexLogin(provider, l, pb.CodexLogin_STATE_EXPIRED, "the device-code login expired", reason)
 	}
 }
 
 // cancelAndFinishCodexLogin queues cancellation before releasing the operation.
-func (s *Service) cancelAndFinishCodexLogin(provider string, l *codexLogin, state pb.CodexLogin_State, diagnostic string) {
+func (s *Service) cancelAndFinishCodexLogin(provider string, l *codexLogin, state pb.CodexLogin_State, diagnostic, reason string) {
 	if s.codexCurrent(l.conn) {
 		l.conn.codexCommand(provider, l.snapshot().GetLoginId(), pb.CodexAccountCommand_ACTION_CANCEL_LOGIN)
 	}
+	s.finishCodexLogin(provider, l, state, diagnostic, reason)
+}
+
+func (s *Service) finishCodexLogin(provider string, l *codexLogin, state pb.CodexLogin_State, diagnostic, reason string) {
+	// Worker diagnostics are returned to the caller. Log only the reason selected here.
+	s.log.Debug("Codex login finished", "provider_id", provider, "login_id", l.snapshot().GetLoginId(),
+		"state", state.String(), "reason", reason)
 	l.record(state, diagnostic)
 }
 
@@ -339,15 +370,25 @@ func (s *Service) LogoutCodex(ctx context.Context, user, provider string) error 
 }
 
 func (s *Service) finishCodexLogout(provider string, op *codexLogout, err error) {
+	reason := "account signed out"
+	switch {
+	case errors.Is(err, ErrCodexTimeout):
+		reason = "worker did not confirm logout before the deadline"
+	case errors.Is(err, ErrCodexDisconnected):
+		reason = "the bound worker disconnected"
+	case err != nil:
+		reason = "worker reported a logout failure"
+	}
+	s.log.Debug("Codex logout finished", "provider_id", provider, "operation_id", op.id, "reason", reason)
 	delete(s.codexLogouts, provider)
 	op.err = err
 	close(op.done)
 }
 
 func (s *Service) disconnectCodex(c *Conn) {
-	for _, l := range s.codexLogins {
+	for provider, l := range s.codexLogins {
 		if l.conn == c && l.active() {
-			l.record(pb.CodexLogin_STATE_FAILED, "the bound worker disconnected")
+			s.finishCodexLogin(provider, l, pb.CodexLogin_STATE_FAILED, "the bound worker disconnected", "the bound worker disconnected")
 		}
 	}
 	for id, op := range s.codexLogouts {
@@ -377,8 +418,9 @@ func (c *Conn) CodexAccountUpdate(ctx context.Context, u *pb.CodexAccountUpdate)
 			return
 		}
 		if code := u.GetDeviceCode(); code != nil {
+			s.log.DebugContext(ctx, "Codex login challenge received", "provider_id", provider, "login_id", u.GetOperationId())
 			if !validCodexChallenge(code) {
-				s.cancelAndFinishCodexLogin(provider, l, pb.CodexLogin_STATE_FAILED, "invalid worker update")
+				s.cancelAndFinishCodexLogin(provider, l, pb.CodexLogin_STATE_FAILED, "invalid worker update", "invalid device-code challenge")
 			} else if l.snapshot().GetState() == pb.CodexLogin_STATE_STARTING {
 				l.codeEnd = s.clk.Now().Add(time.Duration(code.GetValidForMs()) * time.Millisecond)
 				l.deadline = minTime(l.attemptEnd, l.codeEnd)
@@ -395,9 +437,9 @@ func (c *Conn) CodexAccountUpdate(ctx context.Context, u *pb.CodexAccountUpdate)
 		state, message := result.GetState(), result.GetError()
 		switch {
 		case state == pb.CodexLogin_STATE_FAILED && result.GetAccount() == nil && len(message) <= 1024:
-			l.record(state, message)
+			s.finishCodexLogin(provider, l, state, message, "worker reported a login failure")
 		case state == pb.CodexLogin_STATE_CANCELED && result.GetAccount() == nil && message == "":
-			l.record(state, "")
+			s.finishCodexLogin(provider, l, state, "", "worker confirmed cancellation")
 		default:
 			account := providers.StoreCodexAccount(result.GetAccount())
 			if state == pb.CodexLogin_STATE_SUCCEEDED && account.State == store.CodexLoggedIn && account.Validate() == nil && message == "" {
@@ -405,7 +447,7 @@ func (c *Conn) CodexAccountUpdate(ctx context.Context, u *pb.CodexAccountUpdate)
 				c.completeCodexCommand(ctx, provider, l, nil, account, nil)
 				return
 			}
-			s.cancelAndFinishCodexLogin(provider, l, pb.CodexLogin_STATE_FAILED, "invalid worker update")
+			s.cancelAndFinishCodexLogin(provider, l, pb.CodexLogin_STATE_FAILED, "invalid worker update", "invalid worker result")
 		}
 	} else if op != nil && op.conn == c && op.id == u.GetOperationId() {
 		if result := u.GetLogoutResult(); result != nil && len(result.GetError()) <= 1024 {
@@ -464,7 +506,7 @@ func (c *Conn) completeCodexCommand(ctx context.Context, provider string, l *cod
 	})
 	if err == nil && applied {
 		if l != nil {
-			l.record(pb.CodexLogin_STATE_SUCCEEDED, "")
+			s.finishCodexLogin(provider, l, pb.CodexLogin_STATE_SUCCEEDED, "", "account confirmed and stored")
 		} else {
 			s.finishCodexLogout(provider, op, logoutErr)
 		}

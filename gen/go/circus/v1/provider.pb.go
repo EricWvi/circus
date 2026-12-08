@@ -2064,7 +2064,11 @@ type Provider_CodexChatgpt struct {
 	WorkerId string `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
 	// Output only: the bound worker's account state, with LOGGING_IN set
 	// by the control plane while a device-code attempt is in flight.
-	Account       *CodexAccount `protobuf:"bytes,2,opt,name=account,proto3" json:"account,omitempty"`
+	Account *CodexAccount `protobuf:"bytes,2,opt,name=account,proto3" json:"account,omitempty"`
+	// Output only: CodexLogin.login_id of the attempt in flight (STARTING,
+	// AWAITING_USER or CANCELING), empty otherwise. Lets a client that lost
+	// its dialog (page reload, another tab) watch or cancel that attempt.
+	LoginId       string `protobuf:"bytes,3,opt,name=login_id,json=loginId,proto3" json:"login_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2111,6 +2115,13 @@ func (x *Provider_CodexChatgpt) GetAccount() *CodexAccount {
 		return x.Account
 	}
 	return nil
+}
+
+func (x *Provider_CodexChatgpt) GetLoginId() string {
+	if x != nil {
+		return x.LoginId
+	}
+	return ""
 }
 
 // A custom environment variable for the CLI. The name matches
@@ -2379,7 +2390,7 @@ var File_circus_v1_provider_proto protoreflect.FileDescriptor
 
 const file_circus_v1_provider_proto_rawDesc = "" +
 	"\n" +
-	"\x18circus/v1/provider.proto\x12\tcircus.v1\"\x9d\r\n" +
+	"\x18circus/v1/provider.proto\x12\tcircus.v1\"\xb8\r\n" +
 	"\bProvider\x12\x1f\n" +
 	"\vprovider_id\x18\x01 \x01(\tR\n" +
 	"providerId\x12\x12\n" +
@@ -2426,10 +2437,11 @@ const file_circus_v1_provider_proto_rawDesc = "" +
 	"tokenLast4\x1a<\n" +
 	"\vCodexApiKey\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1b\n" +
-	"\tkey_last4\x18\x02 \x01(\tR\bkeyLast4\x1a^\n" +
+	"\tkey_last4\x18\x02 \x01(\tR\bkeyLast4\x1ay\n" +
 	"\fCodexChatgpt\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x121\n" +
-	"\aaccount\x18\x02 \x01(\v2\x17.circus.v1.CodexAccountR\aaccount\x1ab\n" +
+	"\aaccount\x18\x02 \x01(\v2\x17.circus.v1.CodexAccountR\aaccount\x12\x19\n" +
+	"\blogin_id\x18\x03 \x01(\tR\aloginId\x1ab\n" +
 	"\x06EnvVar\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
 	"\x05value\x18\x02 \x01(\tH\x00R\x05value\x88\x01\x01\x12\x1f\n" +

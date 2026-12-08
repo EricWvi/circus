@@ -271,6 +271,31 @@ describe("Codex errors and the RESULT", () => {
   })
 })
 
+describe("a Codex turn's usage", () => {
+  it("is kept from its RESULT, after the turn's last event", () => {
+    const usage = { input_tokens: 9439, output_tokens: 309, cache_read_input_tokens: 28928, cache_creation_input_tokens: 0 }
+    const t = run([
+      started(),
+      item({ id: "m1", type: "agentMessage", phase: "final_answer", text: "Done." }),
+      result({ duration_ms: 14656, usage }),
+    ])
+    const last = t.events.at(-1)!.id
+    expect(t.codexTurns).toEqual([
+      { seq: expect.any(Number), usage: { read: 28928, write: 0, write5m: null, write1h: null, uncached: 9439 }, durationMs: 14656, after: last },
+    ])
+  })
+
+  it("is kept for a failed turn too, after its failure line; a RESULT without usage or a Claude one has none", () => {
+    const failed = run([started(), item({ id: "m1", type: "agentMessage", text: "Trying." }), result({ is_error: true, errors: ["stream disconnected"] })])
+    expect(failed.codexTurns.map((u) => u.after)).toEqual([failed.events.at(-1)!.id])
+    expect(failed.events.at(-1)!.kind).toBe("turn_error")
+    expect(run([started(), result({ usage: {} })]).codexTurns).toEqual([])
+    expect(run([started(), result({ usage: undefined, duration_ms: undefined })]).codexTurns).toEqual([])
+    const claude = run([started(), durable("result", { type: "result", subtype: "success", is_error: false, usage: { input_tokens: 10, cache_read_input_tokens: 90 } })])
+    expect(claude.codexTurns).toEqual([])
+  })
+})
+
 describe("a Codex agent's thread lost", () => {
   it("is read-only from there, saying why", () => {
     const t = run([durable("session_state", { state: "read_only", reason: "codex_thread_lost" })])

@@ -1033,7 +1033,7 @@ func (c *Conn) run(ctx context.Context) {
 			if !current {
 				break
 			}
-			if err := c.sendCodex(ctx, command); err != nil {
+			if err := c.sendCodexCommand(ctx, command); err != nil {
 				if ctx.Err() == nil {
 					c.fail("Codex account command could not be sent")
 				}

@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import { FastState_State, QueueReason, Session_State, TurnOutcome, type FastState } from "@circus/proto/circus/v1/session_pb";
 import {
   AgentReply_PeerSent_Disposition as Disposition, AgentReply_PeerSent_HoldReason as HoldReason,
@@ -29,7 +30,7 @@ const descriptions = {
     "For a live main session, use session_send. Returns messages, tool calls and results in pages.",
   session_send: "Send a message to another main session in this project. The result reports its disposition at acceptance.",
   team: "List the project's main sessions and their busy agents. Call before assigning work in a shared directory.",
-  agent_list: "List your agents, newest first, including shut-down agents. Use this to recover their names and current status.",
+  agent_list: "List your agents, newest first, including shut-down agents. Shows names, kind (Claude Code or Codex), and current status.",
   usage: "List provider IDs, available models, session capacity and reported usage windows. Use these to choose a provider and model for agent_create.",
 };
 
@@ -41,6 +42,7 @@ const target = { name: sessionName.describe("Name of one of your agents.") };
 const message = z.string().min(1).refine((value) => Buffer.byteLength(value) <= AGENT_TEXT_BYTES, "Use at most 256 KiB of UTF-8 text.");
 const readOnly = { annotations: { readOnlyHint: true } };
 const usageStatus = ["", "allowed", "allowed warning", "rejected"];
+const agentKinds: Partial<Record<AgentKind, string>> = { [AgentKind.CLAUDE_CODE]: "Claude Code", [AgentKind.CODEX]: "Codex" };
 
 type Result = Exclude<AgentReply["result"], { case: undefined }>;
 type Results = { [R in Result as R["case"]]: R["value"] };
@@ -180,11 +182,11 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
     tool("agent_list", descriptions.agent_list, {}, (_input, signal) => call(signal, {
       case: "list", value: create(AgentRequest_ListSchema),
     }, "agents", ({ agents }) => agents.length === 0 ? "No agents." : table(
-      ["Agent", "State", "Provider", "Model", "Effort", "Turns", "Last outcome", "Directory"],
-      agents.map(({ name, state, queueReason, providerName, model, effort, turnCount, lastTurnOutcome, agent, fast }) => {
+      ["Agent", "Kind", "State", "Provider", "Model", "Effort", "Turns", "Last outcome", "Directory"],
+      agents.map(({ name, agentKind, state, queueReason, providerName, model, effort, turnCount, lastTurnOutcome, agent, fast }) => {
         const status = agent?.preparing ? "preparing" : agent?.shutdownAtUnixMs ? "shut down" : sessionState(state, queueReason);
         return [
-          name, fast ? `${status}, ${renderFast(agent?.fast)}` : status,
+          name, agentKinds[agentKind] ?? "", fast ? `${status}, ${renderFast(agent?.fast)}` : status,
           providerName || agent?.providerId || "", model, effort, String(turnCount), lastTurnOutcome ? label(TurnOutcome[lastTurnOutcome]) : "",
           agent?.path ?? "",
         ];
@@ -308,7 +310,7 @@ export function identityPrompt(identity: SessionReply_Identity): string {
     "Agents are named background workers that cannot talk to the user. An agent's turn ends with an agent_stopped note to you.",
     "The note starts a new turn when you are idle, so end your turn instead of polling or sleeping.",
     "Use `mcp__circus__usage` to choose a provider and model, then `mcp__circus__agent_create` to start an agent with a task. " +
-      "Use `mcp__circus__agent_list` for status and `mcp__circus__session_read` to read yourself, any agent of the project, or another main session whose CLI is not alive.",
+      "Use `mcp__circus__agent_list` for agent kind and status and `mcp__circus__session_read` to read yourself, any agent of the project, or another main session whose CLI is not alive.",
     "Use `fast` with `agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.",
     "Agents get their own Git worktrees under `.circus/worktrees/<name>`. Outside Git they share the project directory, " +
       "so keep their work apart. The create result says which applies.",

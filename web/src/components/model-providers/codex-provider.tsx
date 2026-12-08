@@ -1,8 +1,9 @@
-import { ChevronRightIcon, LogInIcon, LogOutIcon, TriangleAlertIcon } from "lucide-react"
+import { ChevronRightIcon, KeyRoundIcon, LogInIcon, LogOutIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 import { useId, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import type { CodexModel, ModelProvider, Worker } from "@/api/types"
+import { useCancelCodexLogin } from "@/components/model-providers/use-cancel-codex-login"
 import { DeviceStatusDot } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -16,21 +17,27 @@ const catalogName = (m: Pick<CodexModel, "modelId" | "displayName">) => m.displa
 /**
  * A ChatGPT provider's account on its bound worker, as one line of its row:
  * the worker (with whether it is online), the state (the email and plan
- * once logged in), and Log in or Log out.
+ * once logged in), and Log in or Log out. While a login runs that no
+ * dialog here follows (a page closed during it), its code can be shown
+ * again or the login canceled.
  */
 export function CodexAccountLine({
   provider,
   worker,
   onLogin,
+  onReopen,
   onLogout,
 }: {
   provider: ModelProvider
   worker: Pick<Worker, "name" | "online"> | undefined
   /** Each gets the button pressed, where focus returns. */
   onLogin: (trigger: HTMLElement) => void
+  /** Opens the login dialog on the attempt in flight. */
+  onReopen: (trigger: HTMLElement, loginId: string) => void
   onLogout: (trigger: HTMLElement) => void
 }) {
   const { t } = useTranslation()
+  const cancelLogin = useCancelCodexLogin(provider.providerId)
   const account = provider.codexAccount ?? { state: "unspecified" as const, email: "", plan: "" }
   const workerName = worker?.name ?? provider.codexWorkerId
   let status
@@ -69,6 +76,7 @@ export function CodexAccountLine({
       status = <span>{t(`providers.account.${account.state}`)}</span>
   }
   const canLogin = account.state === "not_logged_in" || account.state === "needs_login" || account.state === "unspecified"
+  const loginId = account.state === "logging_in" ? provider.codexLoginId : ""
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground" data-codex-account={account.state}>
       <span className="flex min-w-0 items-center gap-1.5">
@@ -89,6 +97,38 @@ export function CodexAccountLine({
           <LogInIcon aria-hidden />
           {t("providers.account.login")}
         </Button>
+      )}
+      {loginId && (
+        <span className="flex items-center gap-1">
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={cancelLogin.canceling}
+            aria-label={t("providers.account.showCodeFor", { name: provider.name })}
+            onClick={(e) => onReopen(e.currentTarget, loginId)}
+            data-codex-reopen-button
+          >
+            <KeyRoundIcon aria-hidden />
+            {t("providers.account.showCode")}
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={cancelLogin.canceling}
+            aria-label={t("providers.account.cancelLoginFor", { name: provider.name })}
+            onClick={() => void cancelLogin.cancel(loginId)}
+            data-codex-cancel-login-button
+          >
+            {cancelLogin.canceling ? <Spinner aria-hidden /> : <XIcon aria-hidden />}
+            {t(cancelLogin.canceling ? "providers.account.canceling" : "providers.account.cancelLogin")}
+          </Button>
+        </span>
+      )}
+      {/* Only while that attempt is still the one in flight. */}
+      {loginId !== "" && cancelLogin.failedFor === loginId && (
+        <p role="alert" className="basis-full text-destructive" data-codex-cancel-login-error>
+          {t("providers.account.cancelFailed")}
+        </p>
       )}
       {account.state === "logged_in" && (
         <Button
@@ -129,17 +169,27 @@ export function CodexCatalog({ provider }: { provider: ModelProvider }) {
   const effort = (e: string) => (isKnownEffort(e) ? effortName(e) : e)
   return (
     <div className="flex min-w-0 flex-col gap-1.5 text-xs text-muted-foreground" data-codex-catalog={models.length}>
+      {/* The names wrap: a long catalog stays inside the row, at any width. */}
       <button
         type="button"
-        className="flex min-w-0 items-center gap-1 self-start rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="flex max-w-full min-w-0 items-start gap-1 self-start rounded-sm text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
         aria-expanded={open}
         aria-controls={listId}
         aria-label={t("providers.catalog.show", { name: provider.name })}
         onClick={() => setOpen(!open)}
       >
-        <ChevronRightIcon className={cn("size-3 shrink-0 transition-transform", open && "rotate-90")} aria-hidden />
+        {/* On the first line's middle (the text's line height is 1rem). */}
+        <ChevronRightIcon className={cn("mt-0.5 size-3 shrink-0 transition-transform", open && "rotate-90")} aria-hidden />
         <span className="shrink-0 font-medium">{t("providers.catalog.count", { count: models.length })}</span>
-        <span className="min-w-0 truncate">{models.map(catalogName).join(t("common.listSeparator"))}</span>
+        <span className="min-w-0">
+          {/* Each name whole on a line, unless it is wider than the row. */}
+          {models.map((m, i) => (
+            <span key={m.modelId} className="inline-block max-w-full whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {catalogName(m)}
+              {i < models.length - 1 && t("common.listSeparator")}
+            </span>
+          ))}
+        </span>
       </button>
       <ul id={listId} hidden={!open} className="flex flex-col divide-y border" aria-label={t("providers.catalog.label")}>
         {models.map((m) => (

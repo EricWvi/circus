@@ -277,8 +277,9 @@ type PreviewOf = (
 
 /**
  * A call of the main session's agent tools: the agent it names (linked to
- * its page), the prompt or message it sent as Markdown, the provider and
- * model it chose, then the result Claude got. A team call lists the main
+ * its page), the prompt or message it sent as Markdown, the provider (by
+ * name) and model it chose, then the result Claude got; a session_read's
+ * turn as plain text. A team call lists the main
  * sessions, a session_send call says what became of the message.
  */
 function AgentToolBody({ event, recorded, preview }: { event: ToolCallEvent; recorded: ToolCallEvent; preview: PreviewOf }) {
@@ -300,9 +301,10 @@ function AgentCallBody({ event, preview }: { event: ToolCallEvent; preview: Prev
   const text = (create ? [input.prompt, input.message, input.text] : [input.text, input.message])
     .map((v) => str(v).trim())
     .find(Boolean) ?? ""
-  // A provider by its id (shown by its name, as the agent list does), or by its name.
-  const providerId = str(input.provider_id)
-  const provider = providerId ? (providers?.find((p) => p.providerId === providerId)?.name ?? providerId) : str(input.provider)
+  // The provider's id (the worker's tool calls it `provider`), shown by its
+  // name as the agent list does; by the id while the provider is unknown.
+  const providerId = str(input.provider)
+  const provider = providers?.find((p) => p.providerId === providerId)?.name ?? providerId
   const model = str(input.model)
   const choice = [provider, model && nameOf(model).name, str(input.effort)].filter(Boolean).join(" · ")
   return (
@@ -323,7 +325,22 @@ function AgentCallBody({ event, preview }: { event: ToolCallEvent; preview: Prev
           </div>
         </Section>
       )}
-      <ToolOutput output={output} errorText={error} preview={preview("output", t("session.tool.result"))} />
+      {tool === "session_read" && output && error === undefined ? (
+        // A turn as text (a Claude or a Codex one), not JSON: shown as it is.
+        <Section label={t("session.tool.result")}>
+          <CodeBlock
+            code={output}
+            language="log"
+            plain
+            capHeight
+            scrollLabel={t("session.tool.result")}
+            preview={preview("output", t("session.tool.result"))}
+            data-session-read-result
+          />
+        </Section>
+      ) : (
+        <ToolOutput output={output} errorText={error} preview={preview("output", t("session.tool.result"))} />
+      )}
     </>
   )
 }

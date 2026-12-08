@@ -7,13 +7,19 @@ import { isApiError } from "@/api/errors"
 import type { CodexLogin, CodexLoginState, ModelProvider, Worker } from "@/api/types"
 import { agentOf } from "@/lib/agents"
 
-/** Why StartCodexLogin was refused, as the dialog explains it. */
-export type LoginRefusal = "offline" | "notInstalled" | "busy" | "loggedIn" | "other"
+/**
+ * Why StartCodexLogin was refused, as the dialog explains it; `gone`: the
+ * attempt the dialog was reopened for has ended (or another replaced it).
+ */
+export type LoginRefusal = "offline" | "notInstalled" | "busy" | "loggedIn" | "other" | "gone"
 
 export type LoginFlow =
   /** Nothing asked yet (or started over). */
   | { phase: "idle" }
-  /** StartCodexLogin is under way; `cancel`: Cancel was pressed meanwhile, to be sent once it returns. */
+  /**
+   * StartCodexLogin (or, reopened, GetCodexLogin) is under way; `cancel`:
+   * Cancel was pressed meanwhile, to be sent once it returns.
+   */
   | { phase: "starting"; cancel?: boolean }
   /** StartCodexLogin was refused. */
   | { phase: "refused"; refusal: LoginRefusal }
@@ -22,7 +28,7 @@ export type LoginFlow =
 
 export type LoginAction =
   | { type: "start" }
-  /** StartCodexLogin's reply: the only way out of starting. */
+  /** StartCodexLogin's (or GetCodexLogin's) reply: the only way out of starting. */
   | { type: "started"; login: CodexLogin }
   | { type: "refused"; refusal: LoginRefusal }
   /** Cancel pressed while StartCodexLogin is under way. */

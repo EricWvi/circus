@@ -1395,6 +1395,13 @@ export interface ModelProvider {
   codexWorkerId: string
   /** Codex ChatGPT only: the bound worker's account state. */
   codexAccount?: CodexAccount
+  /**
+   * Codex ChatGPT only: the loginId of the device-code attempt in flight
+   * (starting, awaiting the user or canceling: while the account shows
+   * logging_in); empty otherwise. Lets a page that lost the attempt's
+   * dialog (a reload) watch or cancel it.
+   */
+  codexLoginId: string
   /** Codex only: the last model catalog its worker reported; unset until one did. */
   codexCatalog?: CodexModel[]
   /** Claude Code only. */

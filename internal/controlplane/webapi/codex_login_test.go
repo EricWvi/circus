@@ -130,8 +130,38 @@ func TestCodexLoginRPCs(t *testing.T) {
 		return conn
 	}
 	conn := attach()
-	p := browser.mustProvider(t, codexAccount("ChatGPT", "bound"))
+	in := codexAccount("ChatGPT", "bound")
+	in.GetCodexChatgpt().LoginId = "client-supplied"
+	p := browser.mustProvider(t, in)
 	id := p.GetProviderId()
+	checkAccount := func(p *pb.Provider, login string, state pb.CodexAccount_State) {
+		t.Helper()
+		account := p.GetCodexChatgpt()
+		if account.GetLoginId() != login || account.GetAccount().GetState() != state {
+			t.Fatalf("provider login = %q, account state = %v; want %q, %v",
+				account.GetLoginId(), account.GetAccount().GetState(), login, state)
+		}
+	}
+	checkAccount(p, "", pb.CodexAccount_STATE_NOT_LOGGED_IN)
+	checkProviders := func(login string, state pb.CodexAccount_State) {
+		t.Helper()
+		got, err := browser.getProvider(t, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkAccount(got, login, state)
+		list, err := browser.provs.ListProviders(ctx, connect.NewRequest(&pb.ListProvidersRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range list.Msg.GetProviders() {
+			if row.GetProviderId() == id {
+				checkAccount(row, login, state)
+				return
+			}
+		}
+		t.Fatal("provider missing from ListProviders")
+	}
 	start := func() string {
 		t.Helper()
 		reply, err := browser.provs.StartCodexLogin(ctx, connect.NewRequest(&pb.StartCodexLoginRequest{ProviderId: id}))
@@ -190,9 +220,17 @@ func TestCodexLoginRPCs(t *testing.T) {
 		if got := read(update.OperationId); got.GetState() != pb.CodexLogin_STATE_FAILED || got.GetError() != "invalid worker update" {
 			t.Fatalf("invalid update produced %v", got)
 		}
+		checkProviders("", pb.CodexAccount_STATE_NOT_LOGGED_IN)
 	}
 
 	login := start()
+	checkProviders(login, pb.CodexAccount_STATE_LOGGING_IN)
+	p.GetCodexChatgpt().LoginId = "client-supplied"
+	updated, err := browser.updateProvider(t, p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkAccount(updated, login, pb.CodexAccount_STATE_LOGGING_IN)
 	_, err = browser.provs.StartCodexLogin(ctx, connect.NewRequest(&pb.StartCodexLoginRequest{ProviderId: id}))
 	wantCode(t, err, connect.CodeFailedPrecondition)
 	wantCode(t, browser.deleteProvider(t, id), connect.CodeFailedPrecondition)
@@ -207,6 +245,7 @@ func TestCodexLoginRPCs(t *testing.T) {
 		t.Fatalf("initial watch snapshot = %v, %v", stream.Msg(), stream.Err())
 	}
 	challenge(conn, login, 60_000)
+	checkProviders(login, pb.CodexAccount_STATE_LOGGING_IN)
 	if !stream.Receive() || stream.Msg().GetLogin().GetUserCode() != "device-code" ||
 		stream.Msg().GetLogin().GetExpiresAtUnixMs() != clk.Now().Add(time.Minute).UnixMilli() {
 		t.Fatalf("challenge = %v, %v", stream.Msg(), stream.Err())
@@ -214,6 +253,7 @@ func TestCodexLoginRPCs(t *testing.T) {
 	if got := cancel(login); got.GetState() != pb.CodexLogin_STATE_CANCELING || got.GetUserCode() != "" {
 		t.Fatalf("cancel snapshot = %v", got)
 	}
+	checkProviders(login, pb.CodexAccount_STATE_LOGGING_IN)
 	if cmd := wait.Recv(t, commands); cmd.GetAction() != pb.CodexAccountCommand_ACTION_CANCEL_LOGIN {
 		t.Fatalf("cancel command = %v", cmd)
 	}
@@ -229,6 +269,7 @@ func TestCodexLoginRPCs(t *testing.T) {
 	if got := cancel(login); got.GetState() != pb.CodexLogin_STATE_SUCCEEDED {
 		t.Fatalf("repeated cancel = %v", got)
 	}
+	checkProviders("", pb.CodexAccount_STATE_LOGGED_IN)
 
 	logout := func() <-chan error {
 		done := make(chan error, 1)
@@ -274,6 +315,7 @@ func TestCodexLoginRPCs(t *testing.T) {
 			duration -= time.Minute
 		}
 		clk.Advance(duration)
+		checkProviders("", pb.CodexAccount_STATE_NOT_LOGGED_IN)
 		if got := read(login); got.GetState() != pb.CodexLogin_STATE_EXPIRED || got.GetUserCode() != "" {
 			t.Fatalf("expired snapshot = %v", got)
 		}

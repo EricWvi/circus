@@ -20,6 +20,7 @@ import {
   addUnreadDemo,
   addWorkerDemo,
   freshState,
+  MOCK_CODEX_CHATGPT_ID,
   removeAgents,
   seedState,
   type MockState,
@@ -69,7 +70,9 @@ function save(state: MockState) {
  * instead of a development build, for the setup commands of the add
  * device dialog; `?mock=storagehigh` and `?mock=storagefull` fill the
  * demo owner's storage past 80 % and past the quota (see `library.ts` for
- * the Library and the words that make uploads fail). The demo owner's machines show each state of a
+ * the Library and the words that make uploads fail), and `?mock=codexlogin`
+ * leaves the ChatGPT provider logging in with nobody following the attempt,
+ * as a page closed during its login does. The demo owner's machines show each state of a
  * machine update (see `machine-updates.ts`): offered, running and failed.
  * Modes combine with commas (`?mock=reset,nooidc`); the query parameter is
  * removed afterwards. `?mockClockSkew=<seconds>` (negative: behind) puts the
@@ -125,6 +128,7 @@ export function startMockBackend(): MockBackend {
     updatesDemo: true,
     ...(modes.has("release") ? { serverVersion: "v0.2.0" } : {}),
     ...(modes.has("team") ? { issues: teamIssues(now()) } : {}),
+    ...(modes.has("codexlogin") ? { codexLoginsLeft: [MOCK_CODEX_CHATGPT_ID] } : {}),
     ...(modes.has("stress") ? { ledgers: stressLedgers(now()), largeSnapshotChange: true } : {}),
     ...(modes.has("storagefull") ? { storageFill: "full" as const } : modes.has("storagehigh") ? { storageFill: "high" as const } : {}),
   })

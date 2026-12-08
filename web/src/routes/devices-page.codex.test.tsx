@@ -23,7 +23,16 @@ const timing: MockCodexLoginTiming = { challengeMs: 1_000, completeMs: 30_000, c
 
 async function renderPage(
   state: MockState = seedState(NOW),
-  { wrap, loginTiming = timing }: { wrap?: (real: ModelProviderService) => Partial<ModelProviderService>; loginTiming?: MockCodexLoginTiming } = {},
+  {
+    wrap,
+    loginTiming = timing,
+    loginLeft = false,
+  }: {
+    wrap?: (real: ModelProviderService) => Partial<ModelProviderService>
+    loginTiming?: MockCodexLoginTiming
+    /** ChatGPT Pro's account is left logging in, as a page closed during its login leaves it. */
+    loginLeft?: boolean
+  } = {},
 ) {
   const router = createMemoryRouter(
     [{ path: "/devices", element: <SidebarProvider><DevicesPage /></SidebarProvider> }],
@@ -36,7 +45,7 @@ async function renderPage(
   const result = await renderWithBackend(<RouterProvider router={router} />, {
     state,
     wrapClient,
-    options: { now: () => Date.now(), codexLoginTiming: loginTiming },
+    options: { now: () => Date.now(), codexLoginTiming: loginTiming, ...(loginLeft ? { codexLoginsLeft: [MOCK_CODEX_CHATGPT_ID] } : {}) },
   })
   await advance(50)
   return result
@@ -191,7 +200,7 @@ describe("a Codex provider's row", () => {
     expect(pro.getAllByRole("listitem").some((li) => li.textContent === "devbox")).toBe(true)
 
     const toggle = pro.getByRole("button", { name: "Show the models of ChatGPT Pro" })
-    expect(toggle.textContent).toContain("3 models")
+    expect(toggle.textContent).toContain("8 models")
     expect(toggle.getAttribute("aria-expanded")).toBe("false")
     fireEvent.click(toggle)
     expect(toggle.getAttribute("aria-expanded")).toBe("true")
@@ -272,7 +281,7 @@ describe("the ChatGPT login", () => {
     await advance(50)
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(row("ChatGPT Pro").getByText("Logged in as eric@example.com")).toBeTruthy()
-    expect(row("ChatGPT Pro").getByText("3 models")).toBeTruthy()
+    expect(row("ChatGPT Pro").getByText("8 models")).toBeTruthy()
   })
 
   it("cancels the login on request, and when the dialog closes", async () => {
@@ -453,6 +462,124 @@ describe("the ChatGPT login", () => {
     expect(dialog().getByText("打开这个页面并输入验证码：")).toBeTruthy()
     expect(document.querySelector("[data-codex-login-countdown]")?.textContent).toBe("验证码将在 14:59 后过期。")
     expect(dialog().getByRole("button", { name: "取消登录" })).toBeTruthy()
+  })
+})
+
+describe("a login a page left running", () => {
+  const showCode = () => row("ChatGPT Pro").getByRole("button", { name: "Show the login code for ChatGPT Pro" })
+  const cancel = () => row("ChatGPT Pro").getByRole("button", { name: "Cancel the ChatGPT login for ChatGPT Pro" })
+
+  it("is shown on the row, which reopens its dialog: its code and the time left, and closing cancels it", async () => {
+    const { state } = await renderPage(seedState(NOW), { loginLeft: true })
+    expect(row("ChatGPT Pro").getByText("Logging in")).toBeTruthy()
+    expect(row("ChatGPT Pro").queryByRole("button", { name: "Log in to ChatGPT for ChatGPT Pro" })).toBeNull()
+    expect(cancel().textContent).toBe("Cancel login")
+    await advance(timing.challengeMs)
+
+    fireEvent.click(showCode())
+    await advance(50)
+    expect(dialog().getByRole("heading").textContent).toBe("Log in to ChatGPT")
+    expect(loginStep()).toBe("awaiting")
+    expect(document.querySelector("[data-codex-login-code]")!.textContent).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
+    // The code's time as the attempt has it, not from the reopening.
+    expect(document.querySelector("[data-codex-login-countdown]")?.textContent).toBe("The code expires in 14:59.")
+    // It is the same attempt: nothing new started.
+    expect(stored(state, "ChatGPT Pro")!.codexAccount!.state).toBe("logging_in")
+
+    // Escape closes the dialog, which cancels the login.
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    await advance(timing.cancelMs + 100)
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(stored(state, "ChatGPT Pro")!.codexAccount!.state).toBe("not_logged_in")
+    expect(row("ChatGPT Pro").getByText("Not logged in")).toBeTruthy()
+    expect(row("ChatGPT Pro").queryByRole("button", { name: "Show the login code for ChatGPT Pro" })).toBeNull()
+  })
+
+  it("is canceled from the row, which follows it to its end", async () => {
+    const { state } = await renderPage(seedState(NOW), { loginLeft: true })
+    fireEvent.click(cancel())
+    await advance(0)
+    expect(cancel().textContent).toBe("Canceling")
+    expect(cancel()).toHaveProperty("disabled", true)
+    expect(showCode()).toHaveProperty("disabled", true)
+    await advance(timing.cancelMs + 100)
+    expect(stored(state, "ChatGPT Pro")!.codexAccount!.state).toBe("not_logged_in")
+    expect(row("ChatGPT Pro").getByText("Not logged in")).toBeTruthy()
+    expect(row("ChatGPT Pro").getByRole("button", { name: "Log in to ChatGPT for ChatGPT Pro" })).toBeTruthy()
+    expect(document.querySelector("[data-codex-cancel-login-error]")).toBeNull()
+  })
+
+  it("says so when the login to reopen has ended meanwhile, and when a cancel fails", async () => {
+    await renderPage(seedState(NOW), {
+      loginLeft: true,
+      wrap: () => ({
+        getCodexLogin: () => Promise.reject(new ApiError("not_found", "Login not found.")),
+        cancelCodexLogin: () => Promise.reject(new ApiError("unavailable", "The worker is offline.")),
+      }),
+    })
+    fireEvent.click(showCode())
+    await advance(50)
+    expect(loginStep()).toBe("refused")
+    expect(dialog().getByText("This login has already ended.")).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    await advance(50)
+    expect(screen.queryByRole("dialog")).toBeNull()
+
+    fireEvent.click(cancel())
+    await advance(50)
+    expect(document.querySelector("[data-codex-cancel-login-error]")?.textContent).toBe("Couldn't cancel the login. Try again.")
+    expect(cancel()).toHaveProperty("disabled", false)
+  })
+
+  it("drops a failed cancel's message once that login ended by itself", async () => {
+    const { state } = await renderPage(seedState(NOW), {
+      loginLeft: true,
+      loginTiming: { ...timing, codeMs: 2 * MINUTE },
+      wrap: () => ({ cancelCodexLogin: () => Promise.reject(new ApiError("unavailable", "The worker is offline.")) }),
+    })
+    fireEvent.click(cancel())
+    await advance(50)
+    expect(document.querySelector("[data-codex-cancel-login-error]")).toBeTruthy()
+    // Its code expires; the list's next read shows the account signed out.
+    await advance(2 * MINUTE + 10_000)
+    expect(stored(state, "ChatGPT Pro")!.codexAccount!.state).toBe("not_logged_in")
+    expect(row("ChatGPT Pro").getByText("Not logged in")).toBeTruthy()
+    expect(row("ChatGPT Pro").queryByRole("button", { name: "Cancel the ChatGPT login for ChatGPT Pro" })).toBeNull()
+    expect(document.querySelector("[data-codex-cancel-login-error]")).toBeNull()
+  })
+
+  it("keeps canceling until the list read again shows the account as it is then", async () => {
+    let release = () => {}
+    const { state } = await renderPage(seedState(NOW), {
+      loginLeft: true,
+      wrap: (real) => ({
+        listProviders: async () => {
+          const list = await real.listProviders()
+          // Once the login ended, the list's read waits until released.
+          if (list.some((p) => p.providerId === MOCK_CODEX_CHATGPT_ID && p.codexAccount?.state === "not_logged_in")) {
+            await new Promise<void>((resolve) => (release = resolve))
+          }
+          return list
+        },
+      }),
+    })
+    fireEvent.click(cancel())
+    await advance(timing.cancelMs + 100)
+    expect(stored(state, "ChatGPT Pro")!.codexAccount!.state).toBe("not_logged_in")
+    // The attempt ended, the list's read is under way: the row still says canceling.
+    expect(cancel().textContent).toBe("Canceling")
+    expect(cancel()).toHaveProperty("disabled", true)
+    expect(showCode()).toHaveProperty("disabled", true)
+    release()
+    await advance(50)
+    expect(row("ChatGPT Pro").getByText("Not logged in")).toBeTruthy()
+  })
+
+  it("reads in Chinese", async () => {
+    await i18n.changeLanguage("zh-CN")
+    await renderPage(seedState(NOW), { loginLeft: true })
+    expect(row("ChatGPT Pro").getByRole("button", { name: "查看 ChatGPT Pro 的登录验证码" }).textContent).toBe("查看验证码")
+    expect(row("ChatGPT Pro").getByRole("button", { name: "取消 ChatGPT Pro 的 ChatGPT 登录" }).textContent).toBe("取消登录")
   })
 })
 

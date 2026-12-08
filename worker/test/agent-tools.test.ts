@@ -1,5 +1,6 @@
 import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { BinaryReader } from "@bufbuild/protobuf/wire";
+import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import type { WelcomeSchema } from "@circus/proto/circus/v1/link_pb";
 import { FastState_State, QueueReason, Session_State, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
@@ -282,9 +283,9 @@ test("agent_list and usage report status, capacity and usage", async (t) => {
   t.onTestFinished(() => { clock.mockRestore(); });
   const { call, requests } = await fake(t,
     { case: "agents", value: { agents: [
-      { ...target, state: Session_State.QUEUED, queueReason: QueueReason.PROVIDER_FULL, model: "opus", effort: "high",
+      { ...target, agentKind: AgentKind.CLAUDE_CODE, state: Session_State.QUEUED, queueReason: QueueReason.PROVIDER_FULL, model: "opus", effort: "high",
         providerName: "Personal", turnCount: 2n, lastTurnOutcome: TurnOutcome.COMPLETED, agent: { path: "/cwd" } },
-      { name: "retired", state: Session_State.READ_ONLY, agent: { shutdownAtUnixMs: 1n } },
+      { name: "retired", agentKind: AgentKind.CODEX, state: Session_State.READ_ONLY, agent: { shutdownAtUnixMs: 1n } },
     ] } },
     { case: "providers", value: { providers: [
       { providerId: "prov-1", name: "Personal | API", online: true, models: ["opus", "sonnet"], maxSessions: 4, leasedSessions: 2,
@@ -298,7 +299,7 @@ test("agent_list and usage report status, capacity and usage", async (t) => {
     ] } },
     { case: "agents", value: {} }, { case: "providers", value: {} });
   expect((await call("agent_list")).content[0]).toMatchObject({ text: expect.stringContaining(
-    "| swift-otter | queued (provider full) | Personal | opus | high | 2 | completed | /cwd |\n| retired | shut down |",
+    "| swift-otter | Claude Code | queued (provider full) | Personal | opus | high | 2 | completed | /cwd |\n| retired | Codex | shut down |",
   ) });
   expect((await call("usage")).content[0]).toMatchObject({ text: expect.stringContaining(
     "| prov-1 | Personal \\| API | opus, sonnet | 2/4 | yes | five_hour: 25% (allowed), resets 1970-01-01T01:00:00.000Z; " +
@@ -317,15 +318,15 @@ test("agent_list shows the reported fast state and reason for agents that opted 
     { name: "paused", fast: true, agent: { fast: { state: FastState_State.COOLDOWN } } },
     { name: "pending", fast: true, agent: { preparing: true } },
     { name: "standard", agent: { fast: { state: FastState_State.OFF } } },
-  ].map((entry) => ({ state: Session_State.RUNNING, ...entry })) } });
+  ].map((entry) => ({ agentKind: AgentKind.CLAUDE_CODE, state: Session_State.RUNNING, ...entry })) } });
   expect((await call("agent_list")).content).toEqual(content([
-    "| Agent | State | Provider | Model | Effort | Turns | Last outcome | Directory |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- |",
-    "| enabled | running, fast: on |  |  |  | 0 |  |  |",
-    "| disabled | running, fast: off (extra_usage_disabled) |  |  |  | 0 |  |  |",
-    "| paused | running, fast: cooldown |  |  |  | 0 |  |  |",
-    "| pending | preparing, fast: unknown |  |  |  | 0 |  |  |",
-    "| standard | running |  |  |  | 0 |  |  |",
+    "| Agent | Kind | State | Provider | Model | Effort | Turns | Last outcome | Directory |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| enabled | Claude Code | running, fast: on |  |  |  | 0 |  |  |",
+    "| disabled | Claude Code | running, fast: off (extra_usage_disabled) |  |  |  | 0 |  |  |",
+    "| paused | Claude Code | running, fast: cooldown |  |  |  | 0 |  |  |",
+    "| pending | Claude Code | preparing, fast: unknown |  |  |  | 0 |  |  |",
+    "| standard | Claude Code | running |  |  |  | 0 |  |  |",
   ].join("\n")));
 });
 

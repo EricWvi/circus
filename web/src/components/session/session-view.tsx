@@ -56,7 +56,7 @@ import { listedTasks } from "@/lib/session-events/bgtasks"
 import { withOutbox } from "@/lib/session-events/outbox"
 import { groupOpen, itemOpen, previewOpened, setGroupOpen, setItemOpen } from "@/lib/session-events/tool-cards"
 import { requestLines } from "@/lib/session-events/api-requests"
-import { keepaliveLines } from "@/lib/session-events/keepalives"
+import { anchoredLines } from "@/lib/session-events/keepalives"
 import { conversationRows } from "@/lib/session-events/tool-groups"
 import { firstSeqOf } from "@/lib/session-events/transcript"
 import { codexCardOpens } from "@/lib/session-events/codex"
@@ -89,7 +89,7 @@ import { CodexEventItem } from "./codex-item"
 import { EventItem, TurnErrorRow } from "./event-list"
 import { KeepPlaceOnRegroup } from "./keep-place"
 import { AlwaysShowMessageActions, CONVERSATION_COLUMN } from "./message-actions"
-import { KeepaliveAttemptLine, RequestUsageLine } from "./request-usage"
+import { CodexTurnUsageLine, KeepaliveAttemptLine, RequestUsageLine } from "./request-usage"
 import type { DeleteSessionTarget } from "./delete-session-dialog"
 import { SessionMenu } from "./session-menu"
 import { CONVERSATION_GAP, ScrollToUnreadLine, UnreadLine } from "./unread-line"
@@ -342,8 +342,13 @@ export function SessionView({
   const lines = useMemo(() => (developerMode ? requestLines(rows) : null), [developerMode, rows])
   // And each keepalive attempt, after the row it followed.
   const keepalives = useMemo(
-    () => (developerMode ? keepaliveLines(rows, transcript.keepalives) : null),
+    () => (developerMode ? anchoredLines(rows, transcript.keepalives) : null),
     [developerMode, rows, transcript.keepalives],
+  )
+  // And each Codex turn's usage (Codex reports it per turn, not per request).
+  const codexTurns = useMemo(
+    () => (developerMode ? anchoredLines(rows, transcript.codexTurns) : null),
+    [developerMode, rows, transcript.codexTurns],
   )
   const keepaliveRows = (at: number) =>
     (keepalives?.get(at) ?? []).map((attempt) => (
@@ -651,6 +656,9 @@ export function SessionView({
                       const after = [
                         ...(lines?.get(index) ?? []).map((line) => (
                           <RequestUsageLine key={`request:${line.id}`} line={line} className="-mt-4" />
+                        )),
+                        ...(codexTurns?.get(index) ?? []).map((turn) => (
+                          <CodexTurnUsageLine key={`codex-turn:${turn.seq}`} turn={turn} model={session.model} className="-mt-4" />
                         )),
                         ...keepaliveRows(index),
                       ]

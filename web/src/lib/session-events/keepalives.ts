@@ -72,27 +72,27 @@ export function keepaliveAttemptOf(p: Json, seq: number, atUnixMs: number, after
 const rowEvents = (row: ConversationRow) => (row.kind === "tool_group" ? row.items : [row.event])
 
 /**
- * Where each attempt's line goes: row index → the attempts to show after
- * that row's own lines, in the order they were recorded; -1 for those
- * before every row. An attempt goes after the row that holds the event
- * recorded last before it; when that event is no longer shown, after the
- * last row.
+ * Where each line goes (a keepalive attempt's, a Codex turn's usage): row
+ * index → the lines to show after that row's own lines, in the order they
+ * were recorded; -1 for those before every row. A line goes after the row
+ * that holds the event recorded last before it; when that event is no
+ * longer shown, after the last row.
  */
-export function keepaliveLines(
+export function anchoredLines<T extends { after: string | null }>(
   rows: readonly ConversationRow[],
-  attempts: readonly KeepaliveAttempt[],
-): Map<number, KeepaliveAttempt[]> {
-  const lines = new Map<number, KeepaliveAttempt[]>()
-  if (attempts.length === 0) return lines
+  lines: readonly T[],
+): Map<number, T[]> {
+  const placed = new Map<number, T[]>()
+  if (lines.length === 0) return placed
   const rowOf = new Map<string, number>()
   rows.forEach((row, index) => {
     for (const event of rowEvents(row)) rowOf.set(event.id, index)
   })
-  for (const attempt of attempts) {
-    const at = attempt.after === null ? -1 : (rowOf.get(attempt.after) ?? rows.length - 1)
-    const list = lines.get(at) ?? []
-    list.push(attempt)
-    lines.set(at, list)
+  for (const line of lines) {
+    const at = line.after === null ? -1 : (rowOf.get(line.after) ?? rows.length - 1)
+    const list = placed.get(at) ?? []
+    list.push(line)
+    placed.set(at, list)
   }
-  return lines
+  return placed
 }

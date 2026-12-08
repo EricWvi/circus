@@ -697,6 +697,12 @@ export const en = {
       loginFor: "Log in to ChatGPT for {{name}}",
       logout: "Log out",
       logoutFor: "Log out of ChatGPT for {{name}}",
+      showCode: "Show code",
+      showCodeFor: "Show the login code for {{name}}",
+      cancelLogin: "Cancel login",
+      cancelLoginFor: "Cancel the ChatGPT login for {{name}}",
+      canceling: "Canceling",
+      cancelFailed: "Couldn't cancel the login. Try again.",
     },
     catalog: {
       label: "Models",
@@ -867,6 +873,7 @@ export const en = {
         busy: "A login or logout of this provider is already in progress. Try again once it has ended.",
         loggedIn: "This account is already logged in.",
         other: "The login couldn't start.",
+        gone: "This login has already ended.",
       },
     },
     logout: {
@@ -920,7 +927,6 @@ export const en = {
   models: {
     label: "Model and effort",
     triggerLabel: "Model: {{model}}. Effort: {{effort}}. Change",
-    agent: "Agent",
     model: "Model",
     effort: "Effort",
     aliases: {
@@ -1193,6 +1199,8 @@ export const en = {
       cacheWrite: "Cache write",
       uncachedInput: "Uncached input",
       totalInput: "All input",
+      seconds: "{{seconds}}s",
+      duration: "Duration",
     },
     // A keepalive attempt's line in developer mode.
     keepaliveAttempt: {

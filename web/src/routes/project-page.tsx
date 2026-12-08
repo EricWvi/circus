@@ -74,9 +74,9 @@ function ProjectHome({ project }: { project: Project }) {
         : "projects.allRevokedNotice"
   // Kept as the error itself; its message is chosen at render time.
   const [error, setError] = useState<unknown>(null)
-  // The agent, model and effort: the latest choice, in this browser. A
-  // model the location's workers no longer offer gives way to the first
-  // one they do.
+  // The model and effort: the latest choice, in this browser. A model the
+  // location's workers no longer offer gives way to the first one they do.
+  // A main session is always Claude Code (selection.agent).
   const [selection, setSelection] = useModelSelection()
   const available = useAvailableModels(project.locations.at(locationIndex)?.device ?? "", selection.agent)
   const models = available.models
@@ -248,7 +248,6 @@ function ProjectHome({ project }: { project: Project }) {
                   onModelChange={(next) => setSelection({ ...selection, model: next })}
                   // A model the list fell back to is the one stored with the effort.
                   onEffortChange={(next) => setSelection({ ...selection, model, effort: next })}
-                  onAgentChange={(next) => setSelection({ ...selection, agent: next })}
                 />
               )
             ))

@@ -157,6 +157,8 @@ export interface MockBackendOptions {
   issues?: MockIssues
   /** `web-vite`'s snapshot also adds a decision at the size limit (256 KiB), for large diffs. */
   largeSnapshotChange?: boolean
+  /** Leaves these ChatGPT providers' accounts logging in, with nobody following the attempt (`?mock=codexlogin`). */
+  codexLoginsLeft?: string[]
   /** The version the mock server reports, with its links and on its own (default "dev"). */
   serverVersion?: string
   /** How the Library's uploads pace themselves. */
@@ -209,6 +211,7 @@ export function createMockBackend({
   ledgers = seedLedgers(now()),
   issues = new Map(),
   largeSnapshotChange = false,
+  codexLoginsLeft = [],
   serverVersion = "dev",
   uploadTiming = defaultUploadTiming,
   quotaBytes = MOCK_QUOTA_BYTES,
@@ -517,6 +520,7 @@ export function createMockBackend({
   if (storageFill !== "seed") library.fill(SEED_OWNER_ID, storageFill)
 
   const providers = createMockModelProviders({ state, currentUser, now, ownerOf, leaseProviderOf, reschedule, codexLoginTiming })
+  for (const providerId of codexLoginsLeft) providers.leaveCodexLogin(providerId)
 
   /** Refuses an effort the server doesn't know. */
   const checkEffort = (effort: string, field: string) => {

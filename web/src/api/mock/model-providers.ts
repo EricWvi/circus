@@ -106,6 +106,7 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
       models,
       leasedSessions: leased(p.providerId),
       ...(p.credential === "codex_chatgpt" ? { codexAccount: codexAccount ?? { state: "not_logged_in", email: "", plan: "" } } : {}),
+      codexLoginId: p.credential === "codex_chatgpt" ? logins.inFlight(p.providerId) : "",
       updatedAtUnixMs: String(updatedAtUnixMs),
       // Values it no longer offers are dropped, as on the server.
       resolvedModels: resolvedModels.filter((m) => models.includes(m.value)),
@@ -359,6 +360,20 @@ export function createMockModelProviders(host: MockModelProvidersHost) {
 
   return {
     service,
+    /**
+     * Leaves a ChatGPT provider's account logging in, as a page closed
+     * while its login dialog was open does (`?mock=codexlogin`): signed
+     * out, with an attempt nobody follows, which runs until it is canceled
+     * or its code expires.
+     */
+    leaveCodexLogin(providerId: string) {
+      const provider = state.providers.find((p) => p.providerId === providerId)
+      if (provider?.credential !== "codex_chatgpt") return
+      provider.codexAccount = { state: "not_logged_in", email: "", plan: "" }
+      provider.codexCatalog = undefined
+      provider.usage = undefined
+      logins.start(provider.owner, { providerId }, { entered: false })
+    },
     /** Stops the scripted logins' timers. */
     dispose: () => logins.dispose(),
     /**

@@ -126,6 +126,10 @@ message Provider {
     // Output only: the bound worker's account state, with LOGGING_IN set
     // by the control plane while a device-code attempt is in flight.
     CodexAccount account = 2;
+    // Output only: CodexLogin.login_id of the attempt in flight (STARTING,
+    // AWAITING_USER or CANCELING), empty otherwise. Lets a client that lost
+    // its dialog (page reload, another tab) watch or cancel that attempt.
+    string login_id = 3;
   }
   // A custom environment variable for the CLI. The name matches
   // [A-Z_][A-Z0-9_]* (at most 128 bytes) and is none of CLAUDE_CONFIG_DIR,

@@ -118,6 +118,7 @@ export class SessionPool {
   readonly #unavailable = new Map<string, number>();
   #readyWaiters = new Set<() => void>();
   #stopping = false;
+  readonly #acquisitionStop = new AbortController();
   readonly #ended = new Set<Promise<unknown>>();
 
   constructor(opts: PoolOptions) {
@@ -303,6 +304,16 @@ export class SessionPool {
     }
   }
 
+  /** Abandons pending acquisitions when shutdown is waiting for the link. */
+  stopAcquiring(): void {
+    this.#acquisitionStop.abort();
+  }
+
+  /** Once shutdown gives up on the link, the remaining leases expire on the control plane. */
+  stopWaitingForLink(): void {
+    for (const runner of this.#runners.values()) runner.lose("worker stopped with the link disconnected");
+  }
+
   #ready(outcomes: ResumeOutcome[]): void {
     for (const outcome of outcomes) {
       const runner = this.#runners.get(outcome.sessionId);
@@ -337,7 +348,7 @@ export class SessionPool {
     const earlyNudge = this.#earlyNudges.get(id);
     this.#earlyKeepalives.delete(id);
     this.#earlyNudges.delete(id);
-    if (!lease) {
+    if (!lease || this.#acquisitionStop.signal.aborted) {
       this.#admit();
       return;
     }
@@ -380,24 +391,26 @@ export class SessionPool {
    */
   async #acquireLease(id: string): Promise<SessionReply_Lease | undefined> {
     const op = { case: "acquireLease" as const, value: create(AcquireLeaseSchema, { fresh: true }) };
+    const stop = this.#acquisitionStop.signal;
     let unwatched = false;
     let backoff = 100;
     for (let attempt = 0; attempt < ACQUIRE_ATTEMPTS; attempt++) {
-      if (this.#stopping && !unwatched) return undefined;
-      const signal = AbortSignal.timeout(ACQUIRE_TIMEOUT_MS);
+      if (stop.aborted || (this.#stopping && !unwatched)) return undefined;
+      const signal = AbortSignal.any([stop, AbortSignal.timeout(ACQUIRE_TIMEOUT_MS)]);
       let reply;
       try {
         reply = await this.#opts.link.session(id, 0n, op, signal);
       } catch (error) {
+        if (stop.aborted) return undefined;
         if (error instanceof LinkLostError) {
           // The reply, if any, is lost; the retry after readiness is fresh.
           unwatched = true;
-          await this.waitReady(AbortSignal.timeout(ACQUIRE_TIMEOUT_MS)).catch(() => {});
+          await this.waitReady(AbortSignal.any([stop, AbortSignal.timeout(ACQUIRE_TIMEOUT_MS)])).catch(() => {});
           continue;
         }
         if (signal.aborted) unwatched = true;
         else if (!(error instanceof RangeError)) throw error;
-        await sleep(backoff, AbortSignal.timeout(MAX_FAILURE_BACKOFF_MS)).catch(() => {});
+        await sleep(backoff, AbortSignal.any([stop, AbortSignal.timeout(MAX_FAILURE_BACKOFF_MS)])).catch(() => {});
         backoff = Math.min(backoff * 2, 2_000);
         continue;
       }
@@ -406,7 +419,7 @@ export class SessionPool {
       if (result.case === "rejected") {
         const { code, message } = result.value;
         if (code === Code.STORE_UNAVAILABLE) {
-          await sleep(backoff, AbortSignal.timeout(MAX_FAILURE_BACKOFF_MS)).catch(() => {});
+          await sleep(backoff, AbortSignal.any([stop, AbortSignal.timeout(MAX_FAILURE_BACKOFF_MS)])).catch(() => {});
           backoff = Math.min(backoff * 2, 2_000);
           continue;
         }
@@ -423,19 +436,20 @@ export class SessionPool {
       }
       throw new Error(`unexpected AcquireLease reply ${result.case}`);
     }
-    if (unwatched) await this.#releaseUnknown(id);
+    if (unwatched && !stop.aborted) await this.#releaseUnknown(id);
     return undefined;
   }
 
   /** After giving up on unwatched acquisitions: acquire fresh once and release it. */
   async #releaseUnknown(id: string): Promise<void> {
     try {
-      const signal = AbortSignal.timeout(ACQUIRE_TIMEOUT_MS);
+      const stop = this.#acquisitionStop.signal;
+      const signal = AbortSignal.any([stop, AbortSignal.timeout(ACQUIRE_TIMEOUT_MS)]);
       const reply = await this.#opts.link.session(id, 0n, { case: "acquireLease", value: create(AcquireLeaseSchema, { fresh: true }) }, signal);
       if (reply.result.case !== "lease") return;
       await this.#opts.link.session(id, reply.result.value.epoch, {
         case: "releaseLease", value: create(ReleaseLeaseSchema, { reason: ReleaseLease_Reason.ERROR }),
-      }, AbortSignal.timeout(ACQUIRE_TIMEOUT_MS));
+      }, AbortSignal.any([stop, AbortSignal.timeout(ACQUIRE_TIMEOUT_MS)]));
     } catch (error) {
       this.#log.warn("could not release an unconfirmed lease; it expires", { session_id: id, error: String(error).slice(0, 512) });
     }

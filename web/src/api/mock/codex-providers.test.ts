@@ -5,7 +5,7 @@ import type { CodexLogin, ModelProviderInput } from "@/api/types"
 
 import { createMockBackend } from "./backend"
 import type { MockCodexLoginTiming } from "./codex-login"
-import { MOCK_CODEX_API_KEY_ID, MOCK_CODEX_CHATGPT_ID, SEED_OWNER_ID, seedState, type MockState } from "./state"
+import { MOCK_CODEX_API_KEY_ID, MOCK_CODEX_CATALOG, MOCK_CODEX_CHATGPT_ID, SEED_OWNER_ID, seedState, type MockState } from "./state"
 
 const NOW = Date.parse("2026-12-08T12:00:00Z")
 const timing: MockCodexLoginTiming = { challengeMs: 1_000, completeMs: 10_000, cancelMs: 500, codeMs: 60_000 }
@@ -104,6 +104,8 @@ describe("Codex providers in the mock", () => {
     const started = await settle(providers.startCodexLogin({ providerId: MOCK_CODEX_CHATGPT_ID }))
     expect(started.state).toBe("starting")
     expect(state.providers.find((p) => p.providerId === MOCK_CODEX_CHATGPT_ID)!.codexAccount!.state).toBe("logging_in")
+    // The provider names the attempt in flight, for a page that lost its dialog.
+    expect((await settle(providers.getProvider({ providerId: MOCK_CODEX_CHATGPT_ID }))).codexLoginId).toBe(started.loginId)
     // A second start is refused while it runs, and so is a delete or a logout.
     await expectRefused(providers.startCodexLogin({ providerId: MOCK_CODEX_CHATGPT_ID }), "failed_precondition")
     await expectRefused(providers.logoutCodex({ providerId: MOCK_CODEX_CHATGPT_ID }), "failed_precondition")
@@ -130,7 +132,8 @@ describe("Codex providers in the mock", () => {
     expect(seen.map((l) => l.state)).toEqual(["starting", "awaiting_user", "succeeded"])
     const after = await settle(providers.getProvider({ providerId: MOCK_CODEX_CHATGPT_ID }))
     expect(after.codexAccount).toMatchObject({ state: "logged_in", email: "eric@example.com" })
-    expect(after.models.length).toBe(3)
+    expect(after.codexLoginId).toBe("")
+    expect(after.models.length).toBe(MOCK_CODEX_CATALOG.length)
     // Logged in: no new login; a logout drops its models and usage.
     await expectRefused(providers.startCodexLogin({ providerId: MOCK_CODEX_CHATGPT_ID }), "failed_precondition")
     const out = await settle(providers.logoutCodex({ providerId: MOCK_CODEX_CHATGPT_ID }))

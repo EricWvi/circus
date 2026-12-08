@@ -1,6 +1,7 @@
 import { Code, ConnectError, createRouterTransport, type ServiceImpl } from "@connectrpc/connect"
 import { BinaryWriter, WireType } from "@bufbuild/protobuf/wire"
 import {
+  CodexAccount_State,
   ProviderService,
   Provider_ApiEndpoint_Scheme,
   Provider_Kind,
@@ -77,6 +78,20 @@ function badRequest(field: string) {
 }
 
 describe("model providers over Connect", () => {
+  it("maps a ChatGPT login's account and the attempt in flight, if any", async () => {
+    const chatgpt = (loginId: string, state: CodexAccount_State) => ({
+      ...protoProvider,
+      kind: Provider_Kind.CODEX,
+      models: [],
+      credential: { case: "codexChatgpt" as const, value: { workerId: "w1", account: { state, email: "", plan: "" }, loginId } },
+    })
+    const [logging, idle] = await providers({
+      listProviders: () => ({ providers: [chatgpt("login-7", CodexAccount_State.LOGGING_IN), chatgpt("", CodexAccount_State.NOT_LOGGED_IN)] }),
+    }).listProviders()
+    expect(logging).toMatchObject({ credential: "codex_chatgpt", codexWorkerId: "w1", codexAccount: { state: "logging_in" }, codexLoginId: "login-7" })
+    expect(idle).toMatchObject({ codexAccount: { state: "not_logged_in" }, codexLoginId: "" })
+  })
+
   it("maps a provider: secrets only by their last four characters, the version exact", async () => {
     const [p] = await providers({ listProviders: () => ({ providers: [protoProvider] }) }).listProviders()
     expect(p).toEqual({
@@ -93,6 +108,7 @@ describe("model providers over Connect", () => {
       haikuModel: "small",
       tokenLast4: "",
       codexWorkerId: "",
+      codexLoginId: "",
       env: [{ name: "TEAM", valueLast4: "-web" }],
       workerIds: ["w1"],
       maxSessions: 2,

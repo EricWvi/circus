@@ -38,6 +38,10 @@ function setup(options: { mode?: string; deadlineMs?: number; idleMs?: number; i
     env: {
       PATH: process.env.PATH, HOME: "/user-home", XDG_RUNTIME_DIR: join(root, "runtime"), CIRCUS_HOME: data,
       OPENAI_API_KEY: "inherited", CODEX_HOME: "~/.codex", CODEX_ANYTHING: "inherited",
+      CLAUDECODE: "1", claude_code_entrypoint: "claude-vscode", CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS: "parent",
+      CLAUDE_CODE_MESSAGING_TOKEN: "inherited", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "4096", API_TIMEOUT_MS: "120000",
+      CLAUDE_CODE_USER_DELEGATED_SESSION_DIRECT_API: "1", claude_plugin_option_key: "inherited",
+      CLAUDE_CODE_ENABLE_TASKS: "0", MCP_CONNECTION_NONBLOCKING: "1",
     },
     spawn: (opts, guard) => {
       spawned.push(opts);
@@ -52,6 +56,7 @@ function setup(options: { mode?: string; deadlineMs?: number; idleMs?: number; i
   });
   const reports: CodexProviderReport[] = [];
   const updates: CodexAccountUpdate[] = [];
+  const debug = vi.fn<(message: string, fields?: Record<string, string | number | boolean>) => void>();
   const report = vi.fn((report: CodexProviderReport) => { reports.push(report); return true; });
   let version = 1n;
   const launch: CodexLaunch = { providerId: "chat", providerUpdatedAtUnixMs: version };
@@ -62,7 +67,7 @@ function setup(options: { mode?: string; deadlineMs?: number; idleMs?: number; i
     codexLaunchEnv: getLaunch,
     reportCodexProvider: report,
     updateCodexAccount: (update) => { updates.push(update); return true; },
-  }, processes, () => installed, quiet);
+  }, processes, () => installed, { ...quiet, debug });
   cleanup.push(async () => {
     await providers.close();
     rmSync(root, { recursive: true, force: true });
@@ -71,7 +76,7 @@ function setup(options: { mode?: string; deadlineMs?: number; idleMs?: number; i
   const command = (action: Action, operationId = "op", providerId = "chat") =>
     providers.command(create(CodexAccountCommandSchema, { action, operationId, providerId }));
   return {
-    root, data, processes, providers, launch, spawned, detectVersion, reports, report, updates, getLaunch, messages, command,
+    root, data, processes, providers, launch, spawned, detectVersion, reports, report, updates, getLaunch, messages, command, debug,
     install: () => { installed = true; providers.refresh(); },
     uninstall: () => { installed = false; processes.stopIdle(); },
     version: (next: bigint) => { version = next; },
@@ -128,6 +133,8 @@ it("initializes once per process with an isolated home and performs ephemeral AP
   expect(env).toEqual({
     PATH: process.env.PATH, HOME: "/user-home", XDG_RUNTIME_DIR: join(t.root, "runtime"), CIRCUS_HOME: t.data,
     CODEX_HOME: cwd, CODEX_INTERNAL_ORIGINATOR_OVERRIDE: "circus",
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: "4096", API_TIMEOUT_MS: "120000",
+    CLAUDE_CODE_ENABLE_TASKS: "0", MCP_CONNECTION_NONBLOCKING: "1",
   });
   expect(args).toEqual(["app-server", "-c", "thread_unload_delay_secs=0", "-c", 'cli_auth_credentials_store="ephemeral"']);
   expect(t.messages()).toEqual([
@@ -312,6 +319,19 @@ it("registers completion before start and confirms early completion with account
   await waitFor(() => expect(t.updates.map((message) => message.update.case)).toEqual(["deviceCode", "loginResult"]));
   expect(t.updates[1]?.update).toMatchObject({ value: { state: 4 } });
   expect(t.messages().map((message) => message.method)).toContain("account/read");
+  expect(t.debug.mock.calls).toEqual([
+    "Codex login command received",
+    "Requesting Codex account launch environment",
+    "Received Codex account launch environment",
+    "Starting a new Codex app-server",
+    "Codex app-server spawned",
+    "Codex app-server ready",
+    "Sending Codex account/login/start",
+    "Codex account/login/start returned",
+    "Codex account/login/completed notification received",
+    "Codex login challenge sent to the control plane",
+    "Codex login result sent to the control plane",
+  ].map((message) => [message, { provider_id: "chat", login_id: "op" }]));
 });
 
 it("reports a permanent ChatGPT auth failure and discards subsequent usage from that account", async () => {

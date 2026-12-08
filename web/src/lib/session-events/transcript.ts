@@ -57,6 +57,7 @@ import {
   readCodexItem,
 } from "./codex"
 import { keepaliveAttemptOf, type KeepaliveAttempt } from "./keepalives"
+import { codexTurnUsageOf, type CodexTurnUsage } from "./codex-usage"
 import { isNarration } from "./narration"
 import { toolResultContent } from "./tool-result"
 
@@ -95,6 +96,8 @@ export interface Transcript {
   readonly cache: LiveCache | null
   /** The keepalive attempts recorded (KIND_KEEPALIVE), oldest first; developer mode shows them. */
   readonly keepalives: readonly KeepaliveAttempt[]
+  /** Each Codex turn's usage, from its RESULT, oldest first; developer mode shows them. */
+  readonly codexTurns: readonly CodexTurnUsage[]
   /**
    * The session's background Bash tasks, from their recorded starts and
    * ends and their live output (`bgtasks.ts`); their calls link to them
@@ -241,6 +244,7 @@ export const emptyTranscript: Transcript = {
   worker: null,
   cache: null,
   keepalives: [],
+  codexTurns: [],
   bgtasks: emptyBgTasks,
   context: null,
   activity: null,
@@ -492,6 +496,7 @@ class Builder {
   worker: LiveWorkerLink | null
   cache: LiveCache | null
   keepalives: readonly KeepaliveAttempt[]
+  codexTurns: readonly CodexTurnUsage[]
   bgtasks: BgTasks
   context: LiveContext | null
   activity: LiveActivity | null
@@ -535,6 +540,7 @@ class Builder {
     this.worker = base.worker
     this.cache = base.cache
     this.keepalives = base.keepalives
+    this.codexTurns = base.codexTurns
     this.bgtasks = base.bgtasks
     this.context = base.context
     this.activity = base.activity
@@ -554,6 +560,7 @@ class Builder {
       worker: this.worker,
       cache: this.cache,
       keepalives: this.keepalives,
+      codexTurns: this.codexTurns,
       bgtasks: this.bgtasks,
       context: this.context,
       activity: this.activity,
@@ -750,6 +757,10 @@ class Builder {
           if (isCodexResult(p)) this.codexTurnFailed(p, raw.seq, at)
           else this.turnFailed(p, raw.seq, at)
         }
+        if (raw.seq > 0 && isCodexResult(p)) {
+          const turn = codexTurnUsageOf(p, raw.seq, this.lastShown())
+          if (turn) this.codexTurns = [...this.codexTurns, turn]
+        }
         this.turnEnded()
         return
       case "turn_stopped":
@@ -809,12 +820,7 @@ class Builder {
       case "keepalive": {
         // Recorded only; after the view event recorded last, streamed ones aside.
         if (raw.seq === 0) return
-        const { order } = this.internal
-        let after: string | null = null
-        for (let i = order.length - 1; i >= 0 && after === null; i--) {
-          if (!isStreaming(this.get(order[i])!)) after = order[i]
-        }
-        this.keepalives = [...this.keepalives, keepaliveAttemptOf(p, raw.seq, raw.tsUnixMs, after)]
+        this.keepalives = [...this.keepalives, keepaliveAttemptOf(p, raw.seq, raw.tsUnixMs, this.lastShown())]
         return
       }
       case "bgtask_started":
@@ -885,6 +891,13 @@ class Builder {
       this.add({ kind: "turn_error", id: lineId, at, message })
     }
     this.internal.failedTurn = { turnNo: this.turnNo, lineId, textId }
+  }
+
+  /** The view event recorded last, streamed ones aside; null when there is none. */
+  private lastShown(): string | null {
+    const { order } = this.internal
+    for (let i = order.length - 1; i >= 0; i--) if (!isStreaming(this.get(order[i])!)) return order[i]!
+    return null
   }
 
   /**

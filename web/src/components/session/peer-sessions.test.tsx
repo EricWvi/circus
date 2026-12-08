@@ -10,6 +10,8 @@ import { i18n } from "@/i18n/i18n"
 import { en } from "@/i18n/locales/en"
 import { zhCN } from "@/i18n/locales/zh-CN"
 import { NO_RESULT_TOOL_ERROR } from "@/lib/settle"
+import type { RawSessionEvent } from "@/api/types"
+import { applyEvents, emptyTranscript } from "@/lib/session-events/transcript"
 import type { ToolCallEvent } from "@/lib/types"
 import { SessionPage } from "@/routes/session-page"
 import { resetBgTaskStops } from "@/state/bgtask-stops"
@@ -309,9 +311,100 @@ describe("a session_read card", () => {
     expect(within(screen.getByText("Session").parentElement!).getByRole("link").getAttribute("href")).toBe(`/p/circus/s/${TEAM_PEER_ID}`)
   })
 
+  /** The card of a session_read whose result came as the worker's MCP tool returns it, through the transcript. */
+  const recordedRead = (name: string, text: string): ToolCallEvent => {
+    const raw = (seq: number, kind: RawSessionEvent["kind"], payload: object): RawSessionEvent => ({
+      seq,
+      tsUnixMs: Date.parse("2026-12-07T12:00:00Z"),
+      kind,
+      payloadJson: JSON.stringify(payload),
+      ephemeral: false,
+      truncated: false,
+    })
+    const events = [
+      raw(1, "turn_started", { turn_no: "1", origin: "input" }),
+      raw(2, "assistant", {
+        type: "assistant",
+        uuid: "a1",
+        message: { id: "msg_1", role: "assistant", content: [{ type: "tool_use", id: "toolu_read", name: "mcp__circus__session_read", input: { name } }] },
+      }),
+      raw(3, "user", {
+        type: "user",
+        uuid: "u1",
+        message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_read", content: [{ type: "text", text }] }] },
+      }),
+    ]
+    const event = applyEvents(emptyTranscript, events).events.find((e) => e.kind === "tool_call")
+    if (event?.kind !== "tool_call") throw new Error("no tool call")
+    return event
+  }
+  const shownLines = () => {
+    const result = document.querySelector("[data-session-read-result]")
+    return [...(result?.querySelectorAll("code > span") ?? [])].map((line) => line.textContent)
+  }
+
+  it("shows a Codex agent's turn in full, as text", async () => {
+    const text = [
+      "Session codex-probe, turn 1 of 1",
+      "",
+      "User: Read README.md and the two shell scripts in this repository and reply with three short bullet points describing them. Do not modify files.",
+      "[reasoning] **Planning file inspection approach**",
+      "I\u2019ll inspect `README.md` and both shell scripts, then summarize each in three concise bullets without changing files.",
+      `[tool] command /bin/bash -lc "printf '%s\\n' '--- files ---'; rg --files -g 'README.md' -g '*.sh'"`,
+      "[tool result] --- files ---",
+      "count.sh",
+      "README.md",
+      "greet.sh",
+      "[reasoning] **Drafting final summary bullets**",
+      "- `README.md` describes a tiny Circus-agent test project; tests are not yet set up.",
+      "- `greet.sh` prints `hello, <name>`, defaulting to `world`.",
+      "[completed]",
+      "",
+    ].join("\n")
+    await renderInView(<ToolCall event={recordedRead("codex-probe", text)} />)
+    expect(header()).toContain("Read the last turn of codex-probe")
+    expect(screen.getByText("Session").parentElement!.textContent).toContain("codex-probe")
+    // Every line as it came (an empty line shows as one), not highlighted as JSON.
+    expect(shownLines()).toEqual(text.split("\n").map((line) => line || "\n"))
+    expect(document.querySelector("[data-session-read-result] pre")?.textContent).toContain("[tool result] --- files ---")
+  })
+
+  it("shows a Claude agent's turn the same way", async () => {
+    const text = "Session docs-sweep, turn 2 of 2\n\nUser: Commit them on your branch with one commit per page.\nBash git log --oneline -4\nDone: four commits on `agent/docs-sweep`."
+    await renderInView(<ToolCall event={recordedRead("docs-sweep", text)} />)
+    expect(header()).toContain("Read the last turn of docs-sweep")
+    expect(shownLines()).toEqual(text.split("\n").map((line) => line || "\n"))
+  })
+
+  it("shows a failed read's error", async () => {
+    await renderInView(<ToolCall event={call("session_read", { name: "brave-otter" }, { status: "error", error: "brave-otter's CLI is alive. Use session_send to ask it." })} />)
+    expect(document.querySelector("[data-session-read-result]")).toBeNull()
+    expect(screen.getByText("brave-otter's CLI is alive. Use session_send to ask it.")).toBeTruthy()
+  })
+
   it("no longer knows agent_read", async () => {
     await renderInView(<ToolCall event={call("agent_read", { name: "docs-sweep" }, { output: "x" })} />)
     expect(header()).toContain("mcp__circus__agent_read")
+  })
+})
+
+describe("an agent_create card", () => {
+  const create = (provider: string) =>
+    call("agent_create", { name: "codex-probe", prompt: "Read README.md.", provider, model: "gpt-5.6-luna", effort: "low" }, { output: "Agent codex-probe created." })
+  const choice = () => screen.getByText("Agent").parentElement!.textContent
+
+  it("names the provider the worker's tool got by id", async () => {
+    await renderInView(<ToolCall event={create("provider-anthropic")} />)
+    // The providers load.
+    await advance(50)
+    expect(choice()).toContain("Anthropic · gpt-5.6-luna · low")
+    expect(choice()).not.toContain("provider-anthropic")
+  })
+
+  it("shows the id of a provider it doesn't know", async () => {
+    await renderInView(<ToolCall event={create("01a253eb-d6da-7e3e-91d2-aa2ee1dafa93")} />)
+    await advance(50)
+    expect(choice()).toContain("01a253eb-d6da-7e3e-91d2-aa2ee1dafa93 · gpt-5.6-luna · low")
   })
 })
 

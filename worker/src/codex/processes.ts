@@ -5,6 +5,7 @@ import { constants, existsSync, fchmodSync, fstatSync, mkdirSync, openSync, clos
 import { delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { SessionReply_LaunchEnv } from "@circus/proto/circus/v1/worker_link_pb";
+import { isParentClaudeSessionVariable } from "../agents/claude-env.js";
 import { CODEX_VERSION } from "../agents/codex.generated.js";
 import { dataDirectory } from "../agents/install.js";
 import { ensureStateDirectory, spawnGuardedStdio } from "../process.js";
@@ -79,7 +80,7 @@ export class CodexProcesses {
   }
 
   /** Uses the provider configuration returned by GetLaunchEnv for this operation. */
-  async acquire(launch: CodexLaunch, signal?: AbortSignal): Promise<CodexAppServer> {
+  async acquire(launch: CodexLaunch, signal?: AbortSignal, debug?: (message: string) => void): Promise<CodexAppServer> {
     const id = launch.providerId;
     const version = launch.providerUpdatedAtUnixMs;
     if (!id || Buffer.byteLength(id) > 128) throw new Error("Invalid Codex provider ID");
@@ -87,14 +88,14 @@ export class CodexProcesses {
     if (!provider) this.#providers.set(id, provider = { latestVersion: version, acquiring: 0 });
     provider.acquiring++;
     try {
-      return await this.#acquire(provider, launch, signal);
+      return await this.#acquire(provider, launch, signal, debug);
     } finally {
       provider.acquiring--;
       if (!provider.process && !provider.acquiring) this.#providers.delete(id);
     }
   }
 
-  async #acquire(provider: Provider, launch: CodexLaunch, signal?: AbortSignal): Promise<CodexAppServer> {
+  async #acquire(provider: Provider, launch: CodexLaunch, signal?: AbortSignal, debug?: (message: string) => void): Promise<CodexAppServer> {
     const version = launch.providerUpdatedAtUnixMs;
     for (;;) {
       signal?.throwIfAborted();
@@ -105,16 +106,21 @@ export class CodexProcesses {
       provider.latestVersion = version;
       const slot = provider.process;
       if (slot?.client.retired) {
+        debug?.("Waiting for a retired Codex app-server to exit");
         await whileConnected(slot.exited, signal);
         continue;
       }
       if (slot && version !== slot.version) {
         slot.superseded.abort();
         if (slot.users === 0) slot.client.retire(new Error("Codex provider configuration changed"));
-        else await whileConnected(Promise.race([slot.unused.promise, slot.exited]), signal);
+        else {
+          debug?.("Waiting for a superseded Codex app-server to become unused");
+          await whileConnected(Promise.race([slot.unused.promise, slot.exited]), signal);
+        }
         continue;
       }
-      const process = slot ?? (provider.process = this.#start(launch, binary, provider));
+      debug?.(slot ? "Waiting for an existing Codex app-server to be ready" : "Starting a new Codex app-server");
+      const process = slot ?? (provider.process = this.#start(launch, binary, provider, debug));
       clearTimeout(process.idle);
       if (process.users++ === 0) process.unused = Promise.withResolvers<void>();
       let released = false;
@@ -131,6 +137,7 @@ export class CodexProcesses {
         await whileConnected(process.ready, signal);
         signal?.throwIfAborted();
         if (process.client.retired) throw process.client.retired;
+        debug?.("Codex app-server ready");
         return { client: process.client, superseded: process.superseded.signal, release };
       } catch (error) {
         release();
@@ -169,7 +176,7 @@ export class CodexProcesses {
     process.idle.unref();
   }
 
-  #start(launch: CodexLaunch, binary: string, provider: Provider): Process {
+  #start(launch: CodexLaunch, binary: string, provider: Provider, debug?: (message: string) => void): Process {
     const data = dataDirectory(this.options.env);
     const root = join(data, "codex");
     const home = join(root, createHash("sha256").update(launch.providerId).digest("hex"));
@@ -184,7 +191,7 @@ export class CodexProcesses {
       closeSync(fd);
     }
     const env = Object.fromEntries(Object.entries(this.options.env ?? process.env)
-      .filter(([name]) => !/^(OPENAI|CODEX)_/i.test(name)));
+      .filter(([name]) => !/^(OPENAI|CODEX)_/i.test(name) && !isParentClaudeSessionVariable(name)));
     env.CODEX_HOME = home;
     env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE = ORIGINATOR;
     const bundledPath = join(dirname(binary), "..", "codex-path");
@@ -193,6 +200,7 @@ export class CodexProcesses {
     if (launch.codexApiKey !== undefined) args.push("-c", 'cli_auth_credentials_store="ephemeral"');
     const spawn = this.options.spawn ?? spawnGuardedStdio;
     const { child, stop, exited } = spawn({ command: binary, args, cwd: home, env }, this.options.guard);
+    debug?.("Codex app-server spawned");
     const client = new AppServerClient(child, stop, this.options.deadlineMs);
     const detectVersion = this.options.detectVersion ?? (async () => {
       const { stdout } = await runFile(binary, ["--version"], { cwd: home, env, timeout: REQUEST_MS });

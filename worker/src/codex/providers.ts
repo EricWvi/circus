@@ -150,6 +150,7 @@ export class CodexProviders {
     const { providerId, operationId, action } = command;
     const previous = this.#operations.get(providerId);
     if (action === Action.CANCEL_LOGIN) {
+      this.#debug(command, "Codex login cancel command received");
       if (previous?.connection === connection && previous.command.action === Action.START_LOGIN &&
           previous.command.operationId === operationId) {
         previous.cancel.abort();
@@ -157,6 +158,7 @@ export class CodexProviders {
       return;
     }
     if (action !== Action.START_LOGIN && action !== Action.LOGOUT) return;
+    this.#debug(command, action === Action.START_LOGIN ? "Codex login command received" : "Codex logout command received");
     if (previous?.connection === connection) {
       if (previous.command.operationId !== operationId) {
         this.#sendFailure({ command, connection }, "A Codex account operation is already running");
@@ -182,10 +184,21 @@ export class CodexProviders {
     });
   }
 
+  #debug({ providerId, operationId, action }: CodexAccountCommand, message: string): void {
+    this.log.debug(message, action === Action.LOGOUT
+      ? { provider_id: providerId, operation_id: operationId }
+      : { provider_id: providerId, login_id: operationId });
+  }
+
   #send(operation: Pick<Operation, "command" | "connection">, update: AccountUpdate): boolean {
-    if (this.#connection !== operation.connection) return false;
-    const { providerId, operationId } = operation.command;
-    return this.link.updateCodexAccount(create(CodexAccountUpdateSchema, { providerId, operationId, update }));
+    const { command, connection } = operation;
+    const { providerId, operationId } = command;
+    const sent = this.#connection === connection &&
+      this.link.updateCodexAccount(create(CodexAccountUpdateSchema, { providerId, operationId, update }));
+    const stage = update.case === "deviceCode" ? "Codex login challenge"
+      : update.case === "loginResult" ? "Codex login result" : "Codex logout result";
+    this.#debug(command, sent ? `${stage} sent to the control plane` : `${stage} could not be sent to the control plane`);
+    return sent;
   }
 
   #sendFailure(operation: Pick<Operation, "command" | "connection">, error: string): void {
@@ -204,9 +217,13 @@ export class CodexProviders {
   }
 
   async #accountProcess(operation: Operation, signal: AbortSignal): Promise<CodexAppServer> {
-    const launch = await this.#launch(operation.command.providerId, signal);
+    const { command } = operation;
+    const debug = (message: string) => this.#debug(command, message);
+    debug("Requesting Codex account launch environment");
+    const launch = await this.#launch(command.providerId, signal);
+    debug("Received Codex account launch environment");
     if (launch.codexApiKey !== undefined) throw new Error("This Codex provider does not use ChatGPT sign-in");
-    return this.processes.acquire(launch, signal);
+    return this.processes.acquire(launch, signal, debug);
   }
 
   async #login(operation: Operation): Promise<void> {
@@ -221,14 +238,20 @@ export class CodexProviders {
     try {
       handle = await this.#accountProcess(operation, starting);
       disconnected.throwIfAborted();
-      completed = await deviceLogin(handle.client, cancel.signal, (challenge) =>
-        this.#send(operation, { case: "deviceCode", value: challenge }));
+      completed = await deviceLogin(
+        handle.client, cancel.signal,
+        (challenge) => this.#send(operation, { case: "deviceCode", value: challenge }),
+        (message) => this.#debug(operation.command, message),
+      );
     } catch (error) {
       // Native RPC errors expose only the method and code. Other native output stays local.
       failure = error instanceof AppServerRpcError || error instanceof DeviceLoginError ? error.message : "Could not finish Codex sign-in";
     }
     try {
-      if (disconnected.aborted) return;
+      if (disconnected.aborted) {
+        this.#debug(operation.command, "Codex login ended after the worker link disconnected");
+        return;
+      }
       if (completed) {
         if (!handle || handle.client.retired) {
           handle?.release();
@@ -261,7 +284,9 @@ export class CodexProviders {
       const signal = operation.connection.abort.signal;
       handle = await this.#accountProcess(operation, signal);
       signal.throwIfAborted();
+      this.#debug(operation.command, "Sending Codex account/logout");
       await handle.client.request("account/logout");
+      this.#debug(operation.command, "Codex account/logout returned");
       this.#relogin.delete(operation.command.providerId);
       this.#send(operation, { case: "logoutResult", value: {} });
     } catch (error) {

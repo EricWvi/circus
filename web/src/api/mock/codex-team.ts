@@ -24,6 +24,29 @@ export const CODEX_REPLY = [
 export const CODEX_THREAD_LOST_REPLY =
   "The loader now lives in `internal/config/load.go`, and every caller uses it. I left the old `pkg/legacyconfig` in place, since `cmd/importer` still imports it."
 
+/**
+ * A Codex agent's turn as session_read gives it to the main session: the
+ * user's message, then one line per item, with a tool's result after it.
+ */
+export const codexTurnRead = (name: string, prompt: string) =>
+  [
+    `Session ${name}, turn 1 of 1`,
+    "",
+    `User: ${prompt}`,
+    "[reasoning] **Looking at the cache**",
+    "The cache is a plain map guarded by a mutex; nothing ever removes an entry.",
+    "I’ll read the cache and its callers first, then add the cap.",
+    `[tool] command /bin/bash -lc "rg -n 'thumbs\\.(New|Cache)' --type go"`,
+    "[tool result] internal/worker/thumbs.go:22:\tcache := thumbs.New()",
+    "[tool] command /bin/bash -lc \"go test ./internal/thumbs/...\"",
+    "[tool result] --- FAIL: TestCacheEvictsOldestFirst (0.01s)",
+    "FAIL",
+    "[tool] command /bin/bash -lc \"go test ./internal/thumbs/...\"",
+    "[tool result] ok  \tgithub.com/EricWvi/circus/internal/thumbs\t0.198s",
+    CODEX_REPLY,
+    "[completed]",
+  ].join("\n")
+
 /** A durable Codex item. */
 const item = (r: Recorder, payload: object) => r.durable("codex_item", { id: `item_${nanoid(10)}`, ...payload })
 
@@ -33,7 +56,7 @@ const codexResult = (reply: string, durationMs: number, errors: string[] = []) =
   is_error: errors.length > 0,
   errors,
   duration_ms: durationMs,
-  usage: { input_tokens: 48_210, output_tokens: 3_904, cache_read_input_tokens: 41_600 },
+  usage: { input_tokens: 48_210, output_tokens: 3_904, cache_read_input_tokens: 41_600, cache_creation_input_tokens: 0 },
 })
 
 const TEST_FAIL_OUTPUT = [

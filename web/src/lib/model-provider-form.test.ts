@@ -27,6 +27,7 @@ const stored: ModelProvider = {
   haikuModel: "",
   tokenLast4: "",
   codexWorkerId: "",
+  codexLoginId: "",
   env: [
     { name: "TEAM", valueLast4: "-web" },
     { name: "EMPTY", valueLast4: "" },
