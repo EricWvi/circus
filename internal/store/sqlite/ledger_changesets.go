@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -23,19 +24,22 @@ func (o *ops) GetLedgerNextNumber(ctx context.Context, projectID string) (uint32
 }
 
 const changesetCols = `id, project_id, state, base_commit, opener_worker_id, created_at, updated_at,
-	merge_commit, merge_parent, code_commit, numbers, discard_reason, archived, session_id`
+	merge_commit, merge_parent, code_commit, numbers, discard_reason, archived, session_id, kind, conflict_files, automatic`
 
 func scanChangeset(s scanner) (store.LedgerChangeset, error) {
 	var c store.LedgerChangeset
-	var state, numbers string
+	var state, numbers, conflicts string
 	err := s.Scan(&c.ID, &c.ProjectID, &state, &c.BaseCommit, &c.OpenerWorkerID, &c.CreatedAt, &c.UpdatedAt,
-		&c.Merge.Commit, &c.Merge.Parent, &c.Merge.CodeCommit, &numbers, &c.DiscardReason, &c.Archived, &c.SessionID)
+		&c.Merge.Commit, &c.Merge.Parent, &c.Merge.CodeCommit, &numbers, &c.DiscardReason, &c.Archived, &c.SessionID, &c.Kind, &conflicts, &c.Merge.Automatic)
 	if err != nil {
 		return c, mapErr(err)
 	}
 	c.State = store.LedgerChangesetState(state)
 	c.Merge.Numbers, err = decodeLedgerNumbers(numbers)
-	return c, err
+	if conflicts == "[]" {
+		return c, err
+	}
+	return c, errors.Join(err, json.Unmarshal([]byte(conflicts), &c.Merge.ConflictFiles))
 }
 
 // encodeLedgerNumbers writes the letters in order: "a=12,b=13".
@@ -69,9 +73,15 @@ func decodeLedgerNumbers(s string) (map[string]uint32, error) {
 }
 
 func checkLedgerMerge(m store.LedgerMerge) error {
-	if !store.IsLedgerCommitID(m.Commit) || m.Parent != "" && !store.IsLedgerCommitID(m.Parent) ||
+	if len(m.ConflictFiles) > 2*store.MaxLedgerDecisions || !store.IsLedgerCommitID(m.Commit) || m.Parent != "" && !store.IsLedgerCommitID(m.Parent) ||
 		m.CodeCommit != "" && !store.IsLedgerCommitID(m.CodeCommit) || len(m.Numbers) > store.MaxLedgerDecisions {
 		return invalid("invalid ledger merge")
+	}
+	for i, path := range m.ConflictFiles {
+		if path == "" || len(path) > store.MaxSessionLedgerPathBytes || !utf8.ValidString(path) ||
+			strings.ContainsRune(path, 0) || i > 0 && path <= m.ConflictFiles[i-1] {
+			return invalid("invalid ledger merge conflict file")
+		}
 	}
 	for letters, n := range m.Numbers {
 		if !store.ValidTemporaryLetters(letters) || n > store.MaxLedgerNumber {
@@ -82,6 +92,10 @@ func checkLedgerMerge(m store.LedgerMerge) error {
 }
 
 func (o *ops) CreateLedgerChangeset(ctx context.Context, c store.LedgerChangeset) error {
+	c.Kind = store.RepositoryKindOrLedger(c.Kind)
+	if !c.Kind.Valid() {
+		return invalid("invalid repository kind")
+	}
 	if err := store.CheckID("changeset id", c.ID); err != nil {
 		return err
 	}
@@ -113,15 +127,15 @@ func (o *ops) CreateLedgerChangeset(ctx context.Context, c store.LedgerChangeset
 		if !exists {
 			return store.ErrNotFound
 		}
-		open, err := tx.count(ctx, "SELECT COUNT(*) FROM ledger_changesets WHERE project_id = ? AND state = 'open'", c.ProjectID)
+		open, err := tx.count(ctx, "SELECT COUNT(*) FROM ledger_changesets WHERE project_id = ? AND kind = ? AND state = 'open'", c.ProjectID, c.Kind)
 		if err != nil {
 			return err
 		}
 		if open >= store.MaxOpenLedgerChangesets {
-			return store.ErrLimit
+			return &store.OpenChangesetLimitError{Kind: c.Kind}
 		}
-		_, err = tx.exec(ctx, `INSERT INTO ledger_changesets (id, project_id, state, base_commit, opener_worker_id, created_at, updated_at, session_id)
-			VALUES (?,?,'open',?,?,?,?,?)`, c.ID, c.ProjectID, c.BaseCommit, c.OpenerWorkerID, c.CreatedAt, c.UpdatedAt, c.SessionID)
+		_, err = tx.exec(ctx, `INSERT INTO ledger_changesets (id, project_id, state, base_commit, opener_worker_id, created_at, updated_at, session_id, kind)
+			VALUES (?,?,'open',?,?,?,?,?,?)`, c.ID, c.ProjectID, c.BaseCommit, c.OpenerWorkerID, c.CreatedAt, c.UpdatedAt, c.SessionID, c.Kind)
 		return err
 	})
 }
@@ -140,8 +154,8 @@ func (o *ops) ListLedgerChangesets(ctx context.Context, f store.LedgerChangesetF
 	if f.State != "" && !f.State.Valid() || f.Limit < 1 || f.Limit > store.MaxLedgerChangesetPage {
 		return nil, false, invalid("invalid ledger changeset filter")
 	}
-	query := `SELECT ` + changesetCols + ` FROM ledger_changesets WHERE project_id = ?`
-	args := []any{f.ProjectID}
+	query := `SELECT ` + changesetCols + ` FROM ledger_changesets WHERE project_id = ? AND kind = ?`
+	args := []any{f.ProjectID, store.RepositoryKindOrLedger(f.Kind)}
 	if f.SessionID != "" {
 		if err := store.CheckID("session id", f.SessionID); err != nil {
 			return nil, false, err
@@ -174,13 +188,13 @@ func (o *ops) ListLedgerChangesets(ctx context.Context, f store.LedgerChangesetF
 	return out, false, nil
 }
 
-func (o *ops) ListLedgerRepairs(ctx context.Context, projectID string) ([]store.LedgerChangeset, error) {
+func (o *ops) ListLedgerRepairs(ctx context.Context, projectID string, kind ...store.RepositoryKind) ([]store.LedgerChangeset, error) {
 	if err := store.CheckID("project id", projectID); err != nil {
 		return nil, err
 	}
 	rows, err := o.q.QueryContext(ctx, `SELECT `+changesetCols+` FROM ledger_changesets
-		WHERE project_id = ? AND ((state = 'open' AND merge_commit <> '') OR archived = 0) ORDER BY id LIMIT ?`,
-		projectID, store.MaxLedgerRepairs)
+		WHERE project_id = ? AND kind = ? AND ((state = 'open' AND merge_commit <> '') OR archived = 0) ORDER BY id LIMIT ?`,
+		projectID, store.RepositoryKindOrLedger(kind...), store.MaxLedgerRepairs)
 	if err != nil {
 		return nil, mapErr(err)
 	}
@@ -229,15 +243,19 @@ func (o *ops) PrepareLedgerMerge(ctx context.Context, id string, m store.LedgerM
 	if at <= 0 {
 		return false, invalid("PrepareLedgerMerge needs a time")
 	}
+	conflicts, err := encodeList(m.ConflictFiles)
+	if err != nil {
+		return false, err
+	}
 	var ok bool
-	err := o.unit(ctx, func(tx *ops) error {
+	err = o.unit(ctx, func(tx *ops) error {
 		if err := tx.sessionIdle(ctx, id, at); err != nil {
 			return err
 		}
 		var err error
-		ok, err = tx.changesetUpdate(ctx, id, `UPDATE ledger_changesets SET merge_commit = ?, merge_parent = ?, code_commit = ?, numbers = ?,
+		ok, err = tx.changesetUpdate(ctx, id, `UPDATE ledger_changesets SET merge_commit = ?, merge_parent = ?, code_commit = ?, numbers = ?, conflict_files = ?, automatic = ?,
 			updated_at = MAX(updated_at, ?) WHERE id = ? AND state = 'open' AND merge_commit = ''`,
-			m.Commit, m.Parent, m.CodeCommit, encodeLedgerNumbers(m.Numbers), at, id)
+			m.Commit, m.Parent, m.CodeCommit, encodeLedgerNumbers(m.Numbers), conflicts, m.Automatic, at, id)
 		return err
 	})
 	return ok, err
@@ -280,7 +298,7 @@ func (o *ops) ClearLedgerMerge(ctx context.Context, id, commit string) (bool, er
 	if !store.IsLedgerCommitID(commit) {
 		return false, invalid("invalid ledger merge commit")
 	}
-	return o.changesetUpdate(ctx, id, `UPDATE ledger_changesets SET merge_commit = '', merge_parent = '', code_commit = '', numbers = ''
+	return o.changesetUpdate(ctx, id, `UPDATE ledger_changesets SET merge_commit = '', merge_parent = '', code_commit = '', numbers = '', conflict_files = '[]', automatic = 0
 		WHERE id = ? AND state = 'open' AND merge_commit = ?`, id, commit)
 }
 

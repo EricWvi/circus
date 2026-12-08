@@ -71,6 +71,12 @@ func openParent(dir *os.File, p string, create bool) (int, string, error) {
 				next, err = unix.Openat(fd, seg, dirFlags, 0)
 			}
 		}
+		if err == nil {
+			err = CheckMount(fd, next, "")
+			if err != nil {
+				_ = unix.Close(next)
+			}
+		}
 		_ = unix.Close(fd)
 		if err != nil {
 			return -1, "", &os.PathError{Op: "open", Path: strings.Join(segments[:i+1], "/"), Err: err}
@@ -94,6 +100,9 @@ func readRegular(dirFd int, name string, buf []byte, limit int) (unix.Stat_t, []
 		return st, buf, err
 	}
 	defer unix.Close(fd)
+	if err := CheckMount(dirFd, fd, ""); err != nil {
+		return st, buf, err
+	}
 	if err := unix.Fstat(fd, &st); err != nil {
 		return st, buf, err
 	}

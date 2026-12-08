@@ -51,7 +51,7 @@ func (r *repository) walkTree(ctx context.Context, hash plumbing.Hash, dir strin
 	if err != nil {
 		return err
 	}
-	if len(tree.Entries) == 0 || len(tree.Entries) > store.MaxLedgerDecisions+1 {
+	if len(tree.Entries) == 0 && r.kind != store.MemoryKind || len(tree.Entries) > store.MaxLedgerDecisions+1 {
 		return fmt.Errorf("ledger: invalid tree size at %q", dir)
 	}
 	if trees != nil {
@@ -69,6 +69,9 @@ func (r *repository) walkTree(ctx context.Context, hash plumbing.Hash, dir strin
 		seen[entry.Name] = struct{}{}
 		switch entry.Mode {
 		case filemode.Dir:
+			if r.kind == store.MemoryKind && !lenient {
+				return fmt.Errorf("memory: unexpected directory %q", p)
+			}
 			var v validation
 			if !lenient {
 				v.checkDir(p, p)

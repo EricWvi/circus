@@ -70,7 +70,8 @@ func openFakeSession(t *testing.T, api circusv1connect.SessionServiceClient, pro
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), testwait.Timeout)
 		defer cancel()
-		_, err := api.DeleteSession(ctx, connect.NewRequest(&pb.DeleteSessionRequest{SessionId: s.id}))
+		// Fixture cleanup can run while a turn's snapshot collection is due.
+		_, err := api.DeleteSession(ctx, connect.NewRequest(&pb.DeleteSessionRequest{SessionId: s.id, DiscardLedgerChanges: true}))
 		if connect.CodeOf(err) != connect.CodeNotFound {
 			must(t, err)
 		}

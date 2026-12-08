@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"math"
 	"strings"
@@ -25,7 +26,7 @@ var ErrLedgerCursor = errors.New("store: ledger history cursor not found")
 
 // Changeset bounds.
 const (
-	// MaxOpenLedgerChangesets open changesets per project at a time.
+	// MaxOpenLedgerChangesets open changesets per project and kind.
 	MaxOpenLedgerChangesets = 64
 	// MaxLedgerDiscardReasonBytes bounds a discard reason.
 	MaxLedgerDiscardReasonBytes = 1024
@@ -34,6 +35,42 @@ const (
 	// MaxLedgerRepairs bounds one ListLedgerRepairs answer.
 	MaxLedgerRepairs = 256
 )
+
+// RepositoryKind is the repository that owns a changeset or snapshot.
+type RepositoryKind int32
+
+const (
+	LedgerKind RepositoryKind = 1
+	MemoryKind RepositoryKind = 2
+)
+
+func (k RepositoryKind) Valid() bool { return k == LedgerKind || k == MemoryKind }
+
+func (k RepositoryKind) String() string {
+	if k == MemoryKind {
+		return "memory"
+	}
+	return "ledger"
+}
+
+// RepositoryKindOrLedger selects Ledger for internal callers that omit a kind.
+func RepositoryKindOrLedger(kinds ...RepositoryKind) RepositoryKind {
+	if len(kinds) == 0 || kinds[0] == 0 {
+		return LedgerKind
+	}
+	return kinds[0]
+}
+
+// OpenChangesetLimitError is returned when a project has filled one kind's quota.
+type OpenChangesetLimitError struct {
+	Kind RepositoryKind
+}
+
+func (e *OpenChangesetLimitError) Error() string {
+	return fmt.Sprintf("a project has at most %d open %s changesets", MaxOpenLedgerChangesets, e.Kind)
+}
+
+func (e *OpenChangesetLimitError) Unwrap() error { return ErrLimit }
 
 // LedgerChangesetState is where a changeset is in its life.
 type LedgerChangesetState string
@@ -53,6 +90,7 @@ func (s LedgerChangesetState) Valid() bool {
 // ledger's Git repository.
 type LedgerChangeset struct {
 	ID, ProjectID string
+	Kind          RepositoryKind
 	State         LedgerChangesetState
 	// BaseCommit is the main-line commit it started from, empty for an
 	// empty ledger.
@@ -82,6 +120,10 @@ type LedgerMerge struct {
 	// Numbers maps each temporary number's letters ("a" for D?a) to the
 	// number assigned to it.
 	Numbers map[string]uint32
+	// ConflictFiles holds paths whose resolved content differs from the collected version.
+	ConflictFiles []string
+	// Automatic records a memory merge made by the snapshot manager.
+	Automatic bool
 }
 
 // Pending reports whether c is open with a merge in progress.
@@ -99,6 +141,7 @@ type LedgerChangesetCursor struct {
 // LedgerChangesetFilter selects a page of a project's changesets.
 type LedgerChangesetFilter struct {
 	ProjectID string
+	Kind      RepositoryKind
 	// State is empty for every state.
 	State LedgerChangesetState
 	// SessionID, when set, selects that session's changesets.
@@ -187,20 +230,20 @@ type LedgerOps interface {
 	// CreateLedgerChangeset inserts an open changeset with no merge.
 	// ErrNotFound if the project does not exist; ErrExists if the id is
 	// taken or c.SessionID names a session with an open changeset already;
-	// ErrLimit if the project already has MaxOpenLedgerChangesets open
+	// ErrLimit if the project already has MaxOpenLedgerChangesets open for the kind
 	// changesets, sessions' included, checked atomically with the insert.
 	CreateLedgerChangeset(ctx context.Context, c LedgerChangeset) error
 	// GetLedgerChangeset returns the changeset, or ErrNotFound.
 	GetLedgerChangeset(ctx context.Context, id string) (LedgerChangeset, error)
 	// GetOpenSessionChangeset returns the session's open changeset, or
 	// ErrNotFound.
-	GetOpenSessionChangeset(ctx context.Context, sessionID string) (LedgerChangeset, error)
+	GetOpenSessionChangeset(ctx context.Context, sessionID string, kind ...RepositoryKind) (LedgerChangeset, error)
 	// ListLedgerChangesets returns one page of a project's changesets,
 	// newest first (by creation time, then id), and whether more follow.
 	ListLedgerChangesets(ctx context.Context, f LedgerChangesetFilter) ([]LedgerChangeset, bool, error)
 	// ListLedgerRepairs returns at most MaxLedgerRepairs changesets of the
 	// project that have a merge in progress or a branch still to archive.
-	ListLedgerRepairs(ctx context.Context, projectID string) ([]LedgerChangeset, error)
+	ListLedgerRepairs(ctx context.Context, projectID string, kind ...RepositoryKind) ([]LedgerChangeset, error)
 	// TouchLedgerChangeset sets UpdatedAt of an open changeset and reports
 	// whether it was open. ErrNotFound if absent.
 	TouchLedgerChangeset(ctx context.Context, id string, at int64) (bool, error)

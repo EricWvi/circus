@@ -92,7 +92,10 @@ class Harness {
   }
 
   messages(method?: string) {
-    const all = readFileSync(this.trace, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    // The fake app-server appends to the trace while the test reads it: parse
+    // only complete (newline-terminated) lines.
+    const text = readFileSync(this.trace, "utf8");
+    const all = text.slice(0, text.lastIndexOf("\n") + 1).split("\n").filter(Boolean).map((line) => JSON.parse(line));
     return method ? all.filter((message) => message.method === method) : all;
   }
 

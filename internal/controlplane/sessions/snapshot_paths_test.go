@@ -1,0 +1,109 @@
+package sessions_test
+
+import (
+	"path"
+	"testing"
+
+	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/controlplane/sessions"
+	"github.com/EricWvi/circus/internal/store"
+	wc "github.com/EricWvi/circus/internal/testutil/workerclient"
+)
+
+func TestAgentSnapshotPathsAndLaunchBinding(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	f.session("parent", -1)
+	parent := f.get("parent")
+	var ledgerPath, memoryPath string
+	for _, kind := range []store.RepositoryKind{store.LedgerKind, store.MemoryKind} {
+		p := path.Join("/work", ".circus", parent.Name, kind.String())
+		must(t, f.st.CreateSessionLedger(ctx, store.SessionLedger{SessionID: parent.ID, ProjectID: parent.ProjectID,
+			UserID: parent.UserID, DeviceID: parent.DefaultDeviceID, Kind: kind, WorkRoot: "/work", SessionName: parent.Name,
+			State: store.SessionLedgerReady, Path: p, CreatedAt: ms(f), UpdatedAt: ms(f)}))
+		if kind == store.LedgerKind {
+			ledgerPath = p
+		} else {
+			memoryPath = p
+		}
+	}
+	child := store.Session{ID: "child", Name: "helper", ParentSessionID: parent.ID, ProjectID: parent.ProjectID,
+		UserID: parent.UserID, DefaultDeviceID: parent.DefaultDeviceID, ClaudeSessionID: "claude-child",
+		Model: parent.Model, CreatedAt: ms(f), AgentInfo: store.AgentInfo{ProviderID: baseProvider, Preparing: true}}
+	res, err := f.st.CreateSession(ctx, child, nil, store.DefaultMaxSessionsPerUser)
+	must(t, err)
+	must(t, f.st.FinishAgentPreparation(ctx, res.Session, store.AgentInfo{Path: "/agent-worktree"}, "", false, false, ms(f)))
+	c := f.dial(0, "boot")
+	ev := f.attach(c, 8)
+	f.input(child.ID, "1", store.InputNormal)
+	offerTo(t, ev, child.ID)
+	reply := call(t, c, wc.Acquire(child.ID, true))
+	assign := reply.GetLease()
+	if !assign.GetSnapshotPathsReadOnly() || assign.GetLedgerPath() != ledgerPath || assign.GetMemoryPath() != memoryPath {
+		t.Fatalf("agent snapshot paths: %v", assign)
+	}
+	l := f.lease(child.ID)
+	fence := store.Fence{SessionID: child.ID, WorkerID: l.WorkerID, BootID: l.BootID, ConnID: l.ConnID, Epoch: l.Epoch, Now: ms(f)}
+	projectContext := func(path string) *pb.DeviceCall {
+		return &pb.DeviceCall{Tool: &pb.DeviceCall_ProjectContext{ProjectContext: &pb.ProjectContextRequest{MemoryDir: path}}}
+	}
+	scopedRead := func(path string) *pb.DeviceCall {
+		return &pb.DeviceCall{Tool: &pb.DeviceCall_Read{Read: &pb.ReadRequest{AllowedRoot: path}}}
+	}
+	assert := func(dev string, req *pb.DeviceCall, expected bool) {
+		t.Helper()
+		ok, err := sessions.AllowSnapshotRead(ctx, f.st, fence, dev, req)
+		if err != nil || ok != expected {
+			t.Fatalf("scoped call %v to %s: %v %v, want %v", req, dev, ok, err, expected)
+		}
+	}
+	device := f.device.Name
+	assert(device, projectContext(memoryPath), true)
+	assert(device, projectContext(ledgerPath), false)
+	assert("other-device", projectContext(memoryPath), false)
+	assert(device, scopedRead(ledgerPath), true)
+	assert(device, scopedRead(memoryPath), true)
+	assert(device, scopedRead("/agent-worktree"), true)
+	assert(device, scopedRead("/work"), false)
+	assert("other-device", scopedRead(memoryPath), false)
+	_, err = f.st.UpdateProject(ctx, parent.UserID, parent.ProjectID, store.ProjectPatch{AutoMemory: new(false), UpdatedAt: ms(f)})
+	must(t, err)
+	launch := call(t, c, wc.LaunchEnv(child.ID, assign.GetEpoch())).GetLaunchEnv()
+	if launch == nil || launch.GetMemoryPath() != "" {
+		t.Fatalf("disabled launch memory assignment: %v", launch)
+	}
+	assert(device, projectContext(memoryPath), false)
+	assert(device, scopedRead(memoryPath), false)
+	assert(device, scopedRead(ledgerPath), true)
+	_, err = f.st.UpdateProject(ctx, parent.UserID, parent.ProjectID, store.ProjectPatch{AutoMemory: new(true), UpdatedAt: ms(f)})
+	must(t, err)
+	launch = call(t, c, wc.LaunchEnv(child.ID, assign.GetEpoch())).GetLaunchEnv()
+	if launch == nil || launch.GetMemoryPath() != memoryPath {
+		t.Fatalf("enabled launch memory assignment: %v", launch)
+	}
+	assert(device, projectContext(memoryPath), true)
+}
+
+func TestMainReadAllowsLeaseStartDirectoryAfterLocationChange(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	f.session("parent", -1)
+	c := f.dial(0, "boot")
+	ev := f.attach(c, 8)
+	f.input("parent", "1", store.InputNormal)
+	offerTo(t, ev, "parent")
+	call(t, c, wc.Acquire("parent", true))
+	lease := f.lease("parent")
+	_, err := f.st.UpdateProject(ctx, f.user.ID, "p1", store.ProjectPatch{
+		Locations: []store.ProjectLocation{{DeviceID: f.device.ID, Path: "/new-location"}}, UpdatedAt: ms(f),
+	})
+	must(t, err)
+	fence := store.Fence{SessionID: "parent", WorkerID: lease.WorkerID, BootID: lease.BootID,
+		ConnID: lease.ConnID, Epoch: lease.Epoch, Now: ms(f)}
+	// The daemon still checks containment under the root the worker used.
+	ok, err := sessions.AllowSnapshotRead(ctx, f.st, fence, f.device.Name,
+		&pb.DeviceCall{Tool: &pb.DeviceCall_Read{Read: &pb.ReadRequest{AllowedRoot: "/work"}}})
+	if err != nil || !ok {
+		t.Fatalf("main read in its original start directory: %v %v", ok, err)
+	}
+}

@@ -496,6 +496,9 @@ type SessionOps interface {
 	// with the current epoch. ErrNotFound if the session does not exist. It
 	// writes nothing.
 	CheckFence(ctx context.Context, f Fence) (Lease, error)
+	// BindLeaseSnapshotPaths records the paths assigned to the current lease.
+	// A nil Ledger path keeps its initial assignment during a CLI launch.
+	BindLeaseSnapshotPaths(ctx context.Context, f Fence, ledgerPath *string, memoryPath string) error
 	// AdmitSessionCall is the admission check of a session's device call.
 	// The call router runs it, in the same Tx, on every path that lets a
 	// session call run or be observed by a worker: before CreateCall of a

@@ -8,7 +8,7 @@ import { cjk } from "@streamdown/cjk"
 import { code } from "@streamdown/code"
 import { math } from "@streamdown/math"
 import { ImageIcon } from "lucide-react"
-import { memo, type ComponentProps } from "react"
+import { memo, useMemo, type ComponentProps, type ComponentType, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { Streamdown, type Components } from "streamdown"
 
@@ -40,8 +40,19 @@ const components = { a: SafeLink, [PREVIEW_IMAGE_TAG]: ImageAsText } as unknown 
 const plugins = { cjk, code, math }
 type PluggableList = NonNullable<ComponentProps<typeof Streamdown>["rehypePlugins"]>
 
-export const PreviewMarkdown = memo(function PreviewMarkdown({ children }: { children: string }) {
+/** What a link component gets: the sanitized href and the link's content. */
+export type PreviewLinkProps = { href?: string; children?: ReactNode } & Record<string, unknown>
+
+export const PreviewMarkdown = memo(function PreviewMarkdown({
+  children,
+  link,
+}: {
+  children: string
+  /** Renders links in place of `SafeLink`; it must keep `SafeLink`'s rules for what it doesn't handle itself. */
+  link?: ComponentType<PreviewLinkProps>
+}) {
   const translations = useStreamdownTranslations()
+  const shown = useMemo(() => (link ? ({ ...components, a: link } as unknown as Components) : components), [link])
   return (
     <Streamdown
       mode="static"
@@ -49,7 +60,7 @@ export const PreviewMarkdown = memo(function PreviewMarkdown({ children }: { chi
       className="size-full text-sm [overflow-wrap:anywhere] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
       plugins={plugins}
       rehypePlugins={previewRehypePlugins as PluggableList}
-      components={components}
+      components={shown}
       translations={translations}
     >
       {children}

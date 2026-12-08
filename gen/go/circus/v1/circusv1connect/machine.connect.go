@@ -88,7 +88,8 @@ type MachineServiceClient interface {
 	// stores only their hashes.
 	CreateEnrollLink(context.Context, *connect.Request[v1.CreateEnrollLinkRequest]) (*connect.Response[v1.CreateEnrollLinkResponse], error)
 	// Turns a grant of one of the caller's workers on or off and returns the
-	// worker. NOT_FOUND for another user's or an unknown worker.
+	// worker. The integrator grant covers both Ledger and memory changesets.
+	// NOT_FOUND for another user's or an unknown worker.
 	SetWorkerGrant(context.Context, *connect.Request[v1.SetWorkerGrantRequest]) (*connect.Response[v1.SetWorkerGrantResponse], error)
 	// Installs or uninstalls an agent on one of the caller's workers and
 	// returns the worker. The wish is stored and pushed to the worker when it
@@ -391,7 +392,8 @@ type MachineServiceHandler interface {
 	// stores only their hashes.
 	CreateEnrollLink(context.Context, *connect.Request[v1.CreateEnrollLinkRequest]) (*connect.Response[v1.CreateEnrollLinkResponse], error)
 	// Turns a grant of one of the caller's workers on or off and returns the
-	// worker. NOT_FOUND for another user's or an unknown worker.
+	// worker. The integrator grant covers both Ledger and memory changesets.
+	// NOT_FOUND for another user's or an unknown worker.
 	SetWorkerGrant(context.Context, *connect.Request[v1.SetWorkerGrantRequest]) (*connect.Response[v1.SetWorkerGrantResponse], error)
 	// Installs or uninstalls an agent on one of the caller's workers and
 	// returns the worker. The wish is stored and pushed to the worker when it

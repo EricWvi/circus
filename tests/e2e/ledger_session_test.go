@@ -136,6 +136,10 @@ func (s *sessionLedgerHarness) events() []store.SessionEvent {
 // notes returns the notes of a category the worker published: ledger
 // notes, which name their category and are not synthetic.
 func (s *sessionLedgerHarness) notes(category string) []store.SessionEvent {
+	return s.snapshotNotes(category, "[circus ledger] ")
+}
+
+func (s *sessionLedgerHarness) snapshotNotes(category, prefix string) []store.SessionEvent {
 	s.t.Helper()
 	var out []store.SessionEvent
 	for _, e := range s.events() {
@@ -149,9 +153,9 @@ func (s *sessionLedgerHarness) notes(category string) []store.SessionEvent {
 				Content string `json:"content"`
 			} `json:"message"`
 		}
-		if json.Unmarshal(e.Payload, &p) == nil && p.Note == category {
-			if p.IsSynthetic || !strings.HasPrefix(p.Message.Content, "[circus ledger] ") {
-				s.t.Fatalf("ledger note %s: %s", category, e.Payload)
+		if json.Unmarshal(e.Payload, &p) == nil && p.Note == category && strings.HasPrefix(p.Message.Content, prefix) {
+			if p.IsSynthetic {
+				s.t.Fatalf("synthetic snapshot note %s: %s", category, e.Payload)
 			}
 			out = append(out, e)
 		}
@@ -334,6 +338,8 @@ func TestSessionWithoutLedger(t *testing.T) {
 	}))
 	must(t, err)
 	id := project.Msg.GetProject().GetProjectId()
+	_, err = projects.UpdateProject(ctx, connect.NewRequest(&pb.UpdateProjectRequest{ProjectId: id, AutoMemory: new(false)}))
+	must(t, err)
 
 	s := openFakeSession(t, sessions, id)
 	if created := s.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_UNSPECIFIED); !created.GetConfig().GetLocal() {
@@ -424,6 +430,11 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 		}
 		return &sessionLedgerHarness{t: t, h: h, ctx: ctx, sessions: sessions, ledger: ledgerAPI, id: res.Msg.GetSession().GetSessionId()}
 	}
+	waitMemorySettled := func(s *sessionLedgerHarness) {
+		s.waitMemory("the memory snapshot ready and collected", func(row store.SessionLedger) bool {
+			return row.State == store.SessionLedgerReady && !row.CollectionDue() && row.Pending == ""
+		})
+	}
 
 	// Creating a session prepares its snapshot on the device; the agent
 	// learns its path from the lease.
@@ -431,7 +442,7 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	s.waitFor("the snapshot", func() bool {
 		return s.session().GetLedger().GetState() == pb.SessionLedgerStatus_STATE_READY
 	})
-	snapshot := filepath.Join(h.dir, "state", "circus", "ledger", s.id)
+	snapshot := filepath.Join(h.dir, ".circus", s.session().GetName(), "ledger")
 	if got := s.path(); got != snapshot {
 		t.Fatalf("snapshot at %s, want %s", got, snapshot)
 	}
@@ -541,6 +552,7 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	// fast-forwards, and only an integrator merges it.
 	other, otherDir := h.ledgerOpen(nil, "Plans")
 	editInPlace(t, filepath.Join(otherDir, "D0-Storage.md"), "WAL mode.", "WAL mode, checkpointed hourly.")
+	editInPlace(t, filepath.Join(otherDir, "D1-Backups.md"), "hourly", "twice an hour")
 	h.ledgerCLI(nil, 0, "merge", other)
 	r = s.edit(edit("D1-Backups.md", "hourly", "every hour"))
 	if r.GetFastForward() {
@@ -559,13 +571,18 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	if !strings.Contains(errOut, "integrator grant") {
 		t.Fatalf("check without the grant:\n%s", errOut)
 	}
-	out, _ = h.ledgerCLI(integratorEnv, 0, "check", changeset)
-	if !strings.Contains(out, "session: "+s.id) || !strings.Contains(out, "fast-forward: no") || strings.Contains(out, "conflict") {
+	out, _ = h.ledgerCLI(integratorEnv, 3, "check", changeset)
+	if !strings.Contains(out, "session: "+s.id) || !strings.Contains(out, "fast-forward: no") || !strings.Contains(out, "conflict: D1-Backups.md") {
 		t.Fatalf("integrator check:\n%s", out)
 	}
-	h.ledgerCLI(integratorEnv, 0, "merge", changeset)
-	s.heldNote("ledger_merged", 3, "and on")
-	if body, _ := s.file("D1-Backups.md"); !strings.Contains(body, "every hour") {
+	resolved := filepath.Join(h.dir, "resolved")
+	writeLedgerFile(t, filepath.Join(resolved, "D1-Backups.md"), ledgerDecision("D1", "Backups", "Back up every hour and at shutdown; storage per D0.\n"))
+	h.ledgerCLI(integratorEnv, 0, "merge", changeset, "--resolved", resolved)
+	note = s.heldNote("ledger_merged", 3, "and on")
+	if !strings.Contains(string(note.Payload), "Re-read these files") || !strings.Contains(string(note.Payload), "D1-Backups.md") {
+		t.Fatalf("conflict resolution note %s", note.Payload)
+	}
+	if body, _ := s.file("D1-Backups.md"); !strings.Contains(body, "every hour and at shutdown") {
 		t.Fatalf("D1 after the integrator's merge %q", body)
 	}
 	if body, _ := s.file("D0-Storage.md"); strings.Contains(body, "checkpointed") {
@@ -596,6 +613,7 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	// collection takes it into the next changeset.
 	r = s.edit(write("D?c-Cache.md", ledgerDecision("D?c", "Cache", "Cache reads.\n")))
 	pending := r.GetStatus().GetChangesetId()
+	waitMemorySettled(s)
 	h.stopDaemon()
 	s.turn("while the device is away")
 	r = s.waitLedger("the collection due", func(r *pb.GetSessionLedgerResponse) bool { return r.GetStatus().GetCollectionDue() })
@@ -653,6 +671,8 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	s2.waitFor("the second snapshot", func() bool {
 		return s2.session().GetLedger().GetState() == pb.SessionLedgerStatus_STATE_READY
 	})
+	// The first turn stays held if either kind is still preparing.
+	waitMemorySettled(s2)
 	second := s2.path()
 	h.stopDaemon()
 	// The agent's tools reach the device through its daemon: the file is
@@ -676,6 +696,7 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 
 	// Deleted while its device is offline, with its changes discarded, a
 	// session's snapshot is removed when the device returns.
+	waitMemorySettled(s2)
 	h.stopDaemon()
 	_, err = sessions.DeleteSession(ctx, connect.NewRequest(&pb.DeleteSessionRequest{SessionId: s2.id, DiscardLedgerChanges: true}))
 	must(t, err)

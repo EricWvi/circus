@@ -320,6 +320,9 @@ func (s *daemonAgentStack) testIssueFiles(t *testing.T) {
 	const relative = ".circus/tmp/export/issue.md"
 	export := filepath.Join(dir, relative)
 	ignorePath := filepath.Join(dir, ".circus", ".gitignore")
+	// Snapshot preparation already installed the ignore file. Remove it
+	// to verify that exporting the issue restores it.
+	must(t, os.Remove(ignorePath))
 	requireAgentPathMissing(t, ignorePath)
 	read := readIssue(a, number, proto.String(relative))
 	if read.GetIssue().GetBody() != "" || read.GetWritten().GetPath() != export ||
@@ -374,6 +377,13 @@ func (s *daemonAgentStack) testIssueFiles(t *testing.T) {
 		}
 	}
 
+	// Let snapshot collection finish before taking the device offline for
+	// the issue call. Session cleanup waits for any in-flight collection.
+	testwait.For(t, func() bool {
+		row, err := s.h.st.GetSessionLedger(t.Context(), a.main.id, store.MemoryKind)
+		must(t, err)
+		return !row.CollectionDue()
+	})
 	s.h.stopDaemon()
 	requireIssueRejection(t, update(relative), pb.IssueReply_Rejected_CODE_DEVICE_UNAVAILABLE)
 	read = readIssue(a, number, nil)

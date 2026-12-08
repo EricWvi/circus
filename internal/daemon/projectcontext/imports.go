@@ -22,17 +22,18 @@ const (
 )
 
 type contextFiles struct {
-	ctx       context.Context
-	home, cwd string
-	seen      map[string]bool
-	files     []*circusv1.ProjectContextResult_ContextFile
-	remaining int
-	stopped   bool
+	ctx         context.Context
+	home, cwd   string
+	seen        map[string]bool
+	files       []*circusv1.ProjectContextResult_ContextFile
+	remaining   int
+	stopped     bool
+	memoryIndex bool
 }
 
-func collectContextFiles(ctx context.Context, home, cwd string) []*circusv1.ProjectContextResult_ContextFile {
+func collectContextFiles(ctx context.Context, home, cwd string, memoryIndex bool) []*circusv1.ProjectContextResult_ContextFile {
 	realCwd, _ := filepath.EvalSymlinks(cwd)
-	c := contextFiles{ctx: ctx, home: home, cwd: realCwd, seen: make(map[string]bool), remaining: contextLimit}
+	c := contextFiles{ctx: ctx, home: home, cwd: realCwd, seen: make(map[string]bool), remaining: contextLimit, memoryIndex: memoryIndex}
 	if home != "" {
 		c.file(filepath.Join(home, ".claude", "CLAUDE.md"), "", circusv1.ProjectContextResult_ContextFile_SCOPE_USER, 0)
 	}
@@ -48,7 +49,12 @@ func (c *contextFiles) file(path, parent string, scope circusv1.ProjectContextRe
 	}
 	top := parent == ""
 	entry := &circusv1.ProjectContextResult_ContextFile{Path: path, ImportedBy: parent, Scope: scope}
-	atFileLimit := len(c.files) == wire.MaxProjectContextFiles
+	maxFiles := wire.MaxProjectContextFiles
+	if c.memoryIndex {
+		// Reserve one node in the device replay acknowledgment.
+		maxFiles--
+	}
+	atFileLimit := len(c.files) >= maxFiles
 	recordError := func(err error) {
 		if top && !errors.Is(err, os.ErrNotExist) && c.ctx.Err() == nil {
 			if atFileLimit {

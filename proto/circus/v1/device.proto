@@ -43,13 +43,13 @@ message DeviceCall {
     PrepareWorkspaceRequest prepare_workspace = 15;
     // Project default directory removal (control plane only).
     RemoveWorkspaceRequest remove_workspace = 16;
-    // Session ledger snapshot calls (control plane only).
+    // Session Ledger and memory snapshot calls (control plane only).
     PrepareLedgerRequest prepare_ledger = 17;
     CollectLedgerRequest collect_ledger = 18;
     RebaseLedgerRequest rebase_ledger = 19;
     RemoveLedgerRequest remove_ledger = 20;
     // Remote-mode session context: the device's environment and its
-    // CLAUDE.md files, read when a lease starts.
+    // CLAUDE.md files and an optional memory index, read at lease start.
     ProjectContextRequest project_context = 21;
   }
 }
@@ -79,7 +79,7 @@ message DeviceResult {
     PrepareWorkspaceResult prepare_workspace = 15;
     // Workspace removal outcome.
     RemoveWorkspaceResult remove_workspace = 16;
-    // Session ledger snapshot outcomes.
+    // Session Ledger and memory snapshot outcomes.
     PrepareLedgerResult prepare_ledger = 17;
     CollectLedgerResult collect_ledger = 18;
     RebaseLedgerResult rebase_ledger = 19;
@@ -212,12 +212,16 @@ message ReadRequest {
   // process's working directory.
   string cwd = 4;
   // Set by the worker only for a call it auto-allowed because the path is
-  // lexically inside this directory (the session's start folder). The daemon
+  // lexically inside this directory. A remote-mode agent may read under
+  // its lease's main-session Ledger or memory path even outside its own
+  // start directory; for such a read use that snapshot path as allowed_root.
+  // Otherwise use the session's start directory. The daemon
   // then requires the resolved real path (symlinks followed; for a new file,
   // its nearest existing parent) to be inside the resolved real root, and
   // otherwise refuses with an error naming the real path and saying it is
   // outside the working directory, so a retry with that path goes through
   // the approval the worker asks for paths outside it. Empty: no check.
+  // The snapshot allowance applies only to reads.
   string allowed_root = 5;
 }
 
@@ -241,6 +245,16 @@ message ProjectContextRequest {
   // is an is_error text naming it (the worker shows it as the session's
   // error and releases the lease), and no files are returned.
   string cwd = 1;
+  // Optional absolute directory from Lease.memory_path, for reading
+  // MEMORY.md. Empty skips the read. The control plane forwards this only
+  // for a current fenced lease and only if it equals that lease's assigned
+  // memory path on the addressed device, including the main session's
+  // path for an agent. A mismatch is refused before forwarding with
+  // CallUpdate.Rejected INVALID. For an owned memory snapshot the daemon
+  // accepts its original locator path and opens it through the recorded
+  // real work root, checking ownership and the work-root binding. Other
+  // directories are opened without following symlinks in any component.
+  string memory_dir = 2;
 }
 
 // ProjectContextResult carries the device environment and its CLAUDE.md
@@ -266,7 +280,7 @@ message ProjectContextResult {
     // The user's home directory on the device.
     string home = 6;
   }
-  // One memory file. Imports follow Claude Code's rules: an "@path" token in
+  // One instruction file. Imports follow Claude Code's rules: an "@path" token in
   // Markdown text (not in code spans, code blocks or HTML comments), a
   // "#fragment" stripped, relative to the importing file's real directory,
   // "~/" for the home directory, or absolute; only text file extensions
@@ -305,6 +319,34 @@ message ProjectContextResult {
   // contents of all entries together are at most 256 KiB; entries past the
   // budget are omitted and the last kept one is marked truncated.
   repeated ContextFile files = 2;
+  // Set when memory_dir was requested and cwd passed validation. An index
+  // failure does not fail the other parts of the context.
+  MemoryIndex memory_index = 3;
+  message MemoryIndex {
+    enum Outcome {
+      OUTCOME_UNSPECIFIED = 0;
+      // A regular UTF-8 file was read, including a zero-byte file.
+      OUTCOME_READ = 1;
+      // The memory directory exists, but MEMORY.md is absent.
+      OUTCOME_ABSENT = 2;
+      // The directory is missing or invalid, or the index could not be
+      // read (including a symlink, non-regular file or invalid UTF-8).
+      OUTCOME_FAILED = 3;
+    }
+    Outcome outcome = 1;
+    // READ only. Open each component relative to its parent directory
+    // descriptor without following symlinks. Read only the regular file
+    // MEMORY.md and follow no imports. Return its original bytes, at most
+    // 64 KiB, ending at a complete UTF-8 code point. Read at most one extra
+    // byte to detect truncation. Invalid UTF-8 is FAILED. If there are
+    // more bytes beyond the limit, drop an incomplete terminal code point
+    // before validating the prefix.
+    bytes content = 2;
+    // READ only: the file contained more bytes than returned.
+    bool truncated = 3;
+    // FAILED only: at most 1024 bytes of valid UTF-8.
+    string error_detail = 4;
+  }
 }
 
 // WriteRequest asks the daemon to create or overwrite a file.
@@ -723,44 +765,109 @@ enum WorkspaceError {
   WORKSPACE_ERROR_DAEMON_FAULT = 102;
 }
 
-// Session ledger snapshots. A snapshot is a plain directory holding a copy
-// of a project's ledger for one session, at
-// "<state>/circus/ledger/<snapshot_id>/", where <state> is the daemon's
-// state directory ($XDG_STATE_HOME, following CIRCUS_HOME). Its manifest
-// lives outside it, at "<state>/circus/ledger/.manifests/<snapshot_id>.json":
-// for each base file its path, size, modification time (ns), inode and
-// SHA-256, and the base commit. The control plane sends these calls, never
-// a worker, with session_id "ledger-<snapshot_id>"; snapshot_id is the
-// circus session id (1-128 bytes, charset [A-Za-z0-9_-]). Calls on one
-// snapshot are serialized by a lock beside it (BUSY when held); at most two
-// ledger calls run at once on a daemon (BUSY beyond). The daemon never
-// follows a symlink inside or at the snapshot.
+// RepositoryKind selects a project's bare Git repository and its file rules.
+enum RepositoryKind {
+  REPOSITORY_KIND_UNSPECIFIED = 0;
+  // Numbered decisions with a generated INDEX.md.
+  REPOSITORY_KIND_LEDGER = 1;
+  // A flat directory of regular UTF-8 files, named [A-Za-z0-9._-]+\.md
+  // (the whole name must match). Names must be distinct under ASCII case
+  // folding on every device. At most 200 files, 64 KiB per file and 2 MiB
+  // total, measured in bytes. No numbering, temporary-number rewriting
+  // or generated index. MEMORY.md is an ordinary file and can be added,
+  // modified or deleted. Empty memory contains zero files.
+  REPOSITORY_KIND_MEMORY = 2;
+}
+
+// SnapshotLocator identifies a snapshot on the main session's default
+// device. The control plane creates Ledger snapshots for main sessions
+// created while Project.ledger_enabled is on. For main sessions, memory
+// snapshots are enabled independently by Project.auto_memory. Agents
+// have no snapshots.
+// The paths are <work_root>/.circus/<session_name>/ledger/ and
+// <work_root>/.circus/<session_name>/memory/.
 //
-// Comparison works as git's index does: a file whose size, modification
-// time and inode equal its manifest entry is unchanged without being read;
-// otherwise it is read and hashed. A file whose modification time is not
-// earlier than the manifest's write time (racy) is always hashed.
+// Only the control plane may send the four snapshot calls. Before the
+// first prepare it stores the locator and device after resolving the
+// session's start directory. Every call, including retries and removal
+// after session deletion, uses those stored values. The control plane
+// verifies the call matches that binding and accepts a READY path only
+// when it matches the locator. The outer DeviceCall.session_id is
+// "ledger-<session_id>" for both kinds.
+//
+// The daemon keeps locks, durable ownership records and manifests in
+// its state directory, keyed by (session_id, kind). A manifest records
+// the base commit and each base file's path, size, modification and inode
+// change times, inode and SHA-256. Calls on one snapshot are serialized
+// (BUSY when locked); at most two snapshot calls of either kind run at
+// once per daemon (BUSY beyond). The daemon stages under the reserved
+// <work_root>/.circus/.snapshot-staging/ on the snapshot's filesystem,
+// with separate entries for each (session_id, kind), and ensures
+// <work_root>/.circus/.gitignore ignores everything in .circus/ with
+// the pattern "*".
+//
+// On the first prepare the daemon resolves and records the real work root.
+// Later calls open that recorded path and refuse with NOT_OWNED if the
+// locator's work_root now resolves elsewhere. READY reports the path in
+// the locator's original form. Open each component of the real path and
+// the layout relative to its open parent, without following symlinks.
+// Pin the directories, and revalidate
+// their device and inode identities before publishing a snapshot path or
+// removing it. Refuse a symlink or unexpected file in the layout with
+// PATH_CONFLICT and an unexpected mount crossing below work_root with
+// CROSS_DEVICE. A target directory that exists without matching durable
+// ownership (the locator and directory identity), or is owned by
+// another snapshot, is NOT_OWNED on every call, including reset and
+// removal. A request that disagrees with an already stored locator for
+// the key is INVALID_REQUEST. These refusals leave the conflicting
+// entries untouched. Create staging entries exclusively. Record ownership
+// of the staged directory durably before installing it so a retry can
+// recognize its identity even if the manifest write was interrupted.
+// Use a no-replace install so a concurrent creation at the destination
+// cannot be overwritten. Remove only owned staging and snapshots.
+message SnapshotLocator {
+  // Required. The main session's circus id, 1 to 128 bytes matching
+  // [A-Za-z0-9_-]+.
+  string session_id = 1;
+  // Required. The main session's absolute start directory on its
+  // default device, at most 4096 bytes, lexically clean. A worktree
+  // start uses that worktree's start directory.
+  string work_root = 2;
+  // Required. The immutable main Session.name, 1 to 48 bytes matching
+  // [a-z0-9]+(-[a-z0-9]+)*.
+  string session_name = 3;
+  // Required. UNSPECIFIED or an unknown kind is INVALID_REQUEST.
+  RepositoryKind kind = 4;
+}
 
 // SnapshotFile is a file sent to or from a snapshot.
 message SnapshotFile {
   // Relative, '/'-separated, no "." or ".." segments, at most 4096 bytes.
   string path = 1;
-  // Complete content, valid UTF-8, at most 256 KiB.
+  // Complete UTF-8 content. Ledger files are at most 256 KiB, except its
+  // generated INDEX.md (at most 64 + 4096 * 2848 bytes). Memory paths and
+  // bytes follow REPOSITORY_KIND_MEMORY, including MEMORY.md.
   string content = 2;
 }
 
 // PrepareLedgerRequest writes a snapshot from a base commit's files, sent
-// in chunks of at most 8 MiB of content and 4096 files. Chunks go into a hidden staging
-// directory beside the snapshot, in order from 0 (a repeated chunk is
-// accepted again; any other index restarts nothing and is
-// INVALID_REQUEST); the last chunk checks total_files, writes the manifest
-// and renames the staging directory onto the snapshot, replacing an
-// existing one only with reset. Idempotent: when the snapshot exists with
+// in chunks of at most 8 MiB of content and 4096 files. Chunks go into the
+// staging directory, in order from 0 (the last accepted chunk can be
+// repeated; any other index is INVALID_REQUEST and changes nothing).
+// The Ledger's generated INDEX.md is outside the chunk's byte budget.
+// The last chunk validates the complete tree, checks total_files, renames
+// the staged directory onto the snapshot and writes the manifest last.
+// Only reset may replace an owned snapshot. When an owned snapshot has
 // the same base_commit and reset is false, it reports READY at once.
-// Staging left for an hour is removed.
+// Preparing a memory repository with no commits uses the Git empty tree
+// id as base_commit and one final chunk with zero files. Invalid
+// trees and content limits are INVALID_REQUEST. Owned staging left for
+// an hour is removed.
 message PrepareLedgerRequest {
-  string snapshot_id = 1;
-  // Full hex commit the files come from; recorded in the manifest.
+  reserved 1;
+  reserved "snapshot_id";
+  // The base commit (or Git empty tree) as 40 or 64 lowercase hex digits;
+  // recorded in the manifest.
   string base_commit = 2;
   uint32 chunk_index = 3;
   repeated SnapshotFile files = 4;
@@ -771,6 +878,8 @@ message PrepareLedgerRequest {
   // Replace an existing snapshot (after its changeset was discarded): its
   // changes are lost.
   bool reset = 7;
+  // Required.
+  SnapshotLocator locator = 8;
 }
 
 message PrepareLedgerResult {
@@ -794,11 +903,17 @@ message PrepareLedgerResult {
 // CollectLedgerRequest compares a snapshot with its manifest. The daemon
 // keeps no record of earlier collections: known is what the control plane
 // already holds, and the result sends contents only where they differ.
+// A file whose size, modification time, inode change time and inode
+// match its manifest entry is unchanged unless its modification time is
+// at or after the manifest's write time. Other files are read and hashed.
 message CollectLedgerRequest {
-  string snapshot_id = 1;
+  reserved 1;
+  reserved "snapshot_id";
   // The changes the control plane holds for the snapshot relative to its
   // base, at most 4096.
   repeated KnownChange known = 2;
+  // Required.
+  SnapshotLocator locator = 3;
   message KnownChange {
     string path = 1;
     oneof change {
@@ -824,11 +939,19 @@ message CollectLedgerResult {
   // Known paths that are no longer changed (back to their base content),
   // at most 4096.
   repeated string reverted = 3;
-  // What the daemon could not collect: non-regular files, files over
-  // 256 KiB, invalid UTF-8, more than 8192 entries. At most 1024.
+  // Content violations in path order, at most 1024. For Ledger these
+  // include non-regular files, files over their size limit, invalid
+  // UTF-8 and more than 8192 entries. For memory these include any
+  // REPOSITORY_KIND_MEMORY violation, such as a directory, a case-fold
+  // collision, an invalid filename or a file over 64 KiB. An invalid
+  // entry is not reported as a deletion of the corresponding base file.
   repeated Problem problems = 4;
-  // The changed content exceeds 8 MiB: changes carry paths and sizes but
-  // no content, and nothing of this collection is used.
+  // Ledger changed content exceeds 8 MiB: changes carry paths and sizes
+  // but no content. More than 4096 changes or 8192 scanned entries also
+  // sets this flag and returns no changes or reversions. Memory sets this
+  // flag and returns a whole-snapshot problem, no changes and no
+  // reversions when the tree exceeds 200 files or 2 MiB. The control
+  // plane does not use an oversized collection to update a changeset.
   bool too_large = 5;
   // FAILED only.
   LedgerSnapshotError error = 6;
@@ -860,31 +983,38 @@ message CollectLedgerResult {
 
 // RebaseLedgerRequest applies edits to a snapshot and then makes its whole
 // current content the new base (manifest rewritten with base_commit). The
-// control plane sends it after merging the snapshot's changeset, to rename
-// new decisions ("D?a-x.md" to "D92-x.md") and rewrite their temporary
-// references, so the snapshot equals the merged view.
+// control plane sends it after merging the snapshot's changeset so the
+// snapshot equals the merged session view. For Ledger the edits include
+// renaming new decisions and rewriting temporary references. For memory
+// it uses the same rebase after the control plane fast-forwards a
+// collection in the session's name, or after an integrator merges the
+// whole changeset. A non-fast-forward collection stays open for an
+// integrator and causes no rebase or partial publication.
 //
 // Before changing anything the daemon compares the snapshot with its
 // manifest and requires the result to be exactly known, path by path,
 // except that a path of an edit may already hold the edit's target (its
 // content, or nothing for a deletion), so a rebase interrupted after some
 // edits finishes when sent again. Every edit must find expected_sha256 or
-// its target. Anything else, including any problem a collection would
-// report (a non-regular file, a file over 256 KiB, ...), is STALE and
-// changes nothing: the agent changed the snapshot after the collection the
-// merge used, and the control plane collects again. After applying the
+// its target. Any other snapshot content, including a problem a collection
+// would report under that kind's rules, is STALE and leaves the snapshot
+// untouched. The control plane collects again. After applying the
 // edits the daemon requires the rebuilt base to be exactly the merged view
 // (the base, then known, then the edits) before writing the manifest; a
 // file the agent wrote meanwhile makes it STALE with the edits applied and
 // the old base kept, which the next collection reports.
 message RebaseLedgerRequest {
-  string snapshot_id = 1;
+  reserved 1;
+  reserved "snapshot_id";
   string base_commit = 2;
   // At most 4096, at most 8 MiB of content.
   repeated Edit edits = 3;
   // The complete set of changes relative to the current base that the
   // control plane collected and merged, at most 4096.
   repeated CollectLedgerRequest.KnownChange known = 4;
+  // Required. Edits and the resulting tree obey the selected kind's
+  // rules; invalid requested content is INVALID_REQUEST.
+  SnapshotLocator locator = 5;
   message Edit {
     string path = 1;
     // Lowercase hex SHA-256 the file must have now; empty: it must not
@@ -913,11 +1043,15 @@ message RebaseLedgerResult {
   string current_base_commit = 4;
 }
 
-// RemoveLedgerRequest deletes a snapshot, its manifest and any staging of
-// it, when its session is deleted. It refuses anything but a real
-// directory directly under "<state>/circus/ledger/".
+// RemoveLedgerRequest deletes an owned snapshot, its manifest and its
+// owned staging when the main session is deleted. Removal never follows
+// symlinks or enters another mount. If the work root is missing, removal
+// clears the state records under the snapshot lock and returns ABSENT.
 message RemoveLedgerRequest {
-  string snapshot_id = 1;
+  reserved 1;
+  reserved "snapshot_id";
+  // Required.
+  SnapshotLocator locator = 2;
 }
 
 message RemoveLedgerResult {
@@ -932,12 +1066,13 @@ message RemoveLedgerResult {
   string error_detail = 3;
 }
 
-// LedgerSnapshotError classifies ledger snapshot failures on a device.
+// LedgerSnapshotError classifies Ledger and memory snapshot failures.
 // Daemons send values up to 99; values from 100 are set by the control
 // plane only.
 enum LedgerSnapshotError {
   LEDGER_SNAPSHOT_ERROR_UNSPECIFIED = 0;
-  // Bad snapshot id, chunk order, path or content.
+  // Missing, invalid or inconsistent locator; bad chunk order, path or
+  // content in a request.
   LEDGER_SNAPSHOT_ERROR_INVALID_REQUEST = 1;
   // The daemon's state directory cannot be resolved.
   LEDGER_SNAPSHOT_ERROR_STATE_DIR_UNKNOWN = 2;
@@ -947,7 +1082,8 @@ enum LedgerSnapshotError {
   LEDGER_SNAPSHOT_ERROR_PATH_CONFLICT = 4;
   LEDGER_SNAPSHOT_ERROR_PERMISSION_DENIED = 5;
   LEDGER_SNAPSHOT_ERROR_NO_SPACE = 6;
-  // No snapshot (or no manifest) exists for the id.
+  // Collect or rebase found no snapshot or no manifest for the key. An
+  // existing target without proof of ownership is NOT_OWNED instead.
   LEDGER_SNAPSHOT_ERROR_ABSENT = 7;
   // rebase_ledger: the snapshot holds a change the control plane has not
   // collected (or a file to change differs from what it expected). The
@@ -955,9 +1091,18 @@ enum LedgerSnapshotError {
   // nothing was changed; when the change appeared while the edits were
   // applied, the edits stay applied and show up in that collection.
   LEDGER_SNAPSHOT_ERROR_STALE = 8;
-  // Another call on the same snapshot holds its lock.
+  // Another call holds the snapshot lock, or both daemon slots are taken.
   LEDGER_SNAPSHOT_ERROR_BUSY = 9;
   LEDGER_SNAPSHOT_ERROR_IO = 10;
+  // The target exists but its durable ownership does not match the
+  // requested session, kind, locator and directory identity.
+  LEDGER_SNAPSHOT_ERROR_NOT_OWNED = 11;
+  // A path below work_root crosses a mount boundary, or staging and
+  // destination directories are on different filesystems.
+  LEDGER_SNAPSHOT_ERROR_CROSS_DEVICE = 12;
+  // The work root does not exist. The daemon never creates it. Remove
+  // returns ABSENT after clearing the state records in this case.
+  LEDGER_SNAPSHOT_ERROR_WORK_ROOT_MISSING = 13;
   // The device did not answer within the call's deadline.
   LEDGER_SNAPSHOT_ERROR_TIMEOUT = 101;
 }

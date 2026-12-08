@@ -11,7 +11,6 @@ const replaced = new Set(["Bash", "Read", "Write", "Edit", "NotebookEdit", "Moni
 
 export const remoteEnvironment = {
   CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: "1",
-  CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
   CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: "0",
 };
 
@@ -73,14 +72,14 @@ async function discover(query: QueryFactory, processes: CliProcessesPort, root: 
     PATH: base.PATH, HOME: base.HOME, SHELL: base.SHELL, LANG: base.LANG,
     CLAUDE_CONFIG_DIR: join(dir, "config"),
     ANTHROPIC_API_KEY: "preset-probe", ANTHROPIC_BASE_URL: "http://127.0.0.1:1",
-    DISABLE_TELEMETRY: "1", ...remoteEnvironment,
+    DISABLE_TELEMETRY: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ...remoteEnvironment,
   };
   let cli: Query | undefined;
   try {
     cli = query({ prompt, options: {
       cwd: dir, env, pathToClaudeCodeExecutable: executable,
       tools: { type: "preset", preset: "claude_code" }, persistSession: false,
-      settingSources: [], strictMcpConfig: true, abortController: controller,
+      settingSources: [], settings: { autoMemoryEnabled: false }, strictMcpConfig: true, abortController: controller,
       // AskUserQuestion is registered in SDK sessions with a permission callback.
       canUseTool: async () => ({ behavior: "deny", message: "Tool discovery does not run tools." }),
       spawnClaudeCodeProcess: processes.spawner(id, env),

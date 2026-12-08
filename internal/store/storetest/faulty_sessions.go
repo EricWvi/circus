@@ -153,6 +153,10 @@ func (o *faultyOps) ListUserIdleLeases(ctx context.Context, userID string, now i
 	return v, err
 }
 
+func (o *faultyOps) BindLeaseSnapshotPaths(ctx context.Context, f store.Fence, ledgerPath *string, memoryPath string) error {
+	return o.write(ctx, func(x store.Ops) error { return x.BindLeaseSnapshotPaths(ctx, f, ledgerPath, memoryPath) })
+}
+
 func (o *faultyOps) CheckFence(ctx context.Context, f store.Fence) (v store.Lease, err error) {
 	err = o.read(ctx, func(x store.Ops) error { v, err = x.CheckFence(ctx, f); return err })
 	return v, err

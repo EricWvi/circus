@@ -12,6 +12,7 @@ import (
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
+	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/controlplane/timers"
 	"github.com/EricWvi/circus/internal/identifier"
 	"github.com/EricWvi/circus/internal/store"
@@ -101,9 +102,15 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 	}
 	// A ledger snapshot call comes from the control plane only, under the
 	// session id "ledger-<snapshot id>" with a call id of its own prefix.
-	snapshotID, snapshotCall := ledgerSnapshotID(call)
-	if snapshotCall && (!internal || call.SessionId != store.LedgerSnapshotSessionPrefix+snapshotID || snapshotID == "" ||
+	loc, snapshotCall := snapshotLocator(call)
+	snapshotID := loc.GetSessionId()
+	kind := store.RepositoryKind(loc.GetKind())
+	if snapshotCall && (!internal || call.SessionId != store.LedgerSnapshotSessionPrefix+snapshotID ||
+		store.CheckSnapshotLocator(snapshotID, loc.GetWorkRoot(), loc.GetSessionName(), kind) != nil ||
 		!strings.HasPrefix(id, store.LedgerSnapshotCallPrefix)) {
+		return r.once(ctx, user, rejected(id, circusv1.CallUpdate_Rejected_CODE_INVALID))
+	}
+	if a == (Admission{}) && call.GetProjectContext().GetMemoryDir() != "" {
 		return r.once(ctx, user, rejected(id, circusv1.CallUpdate_Rejected_CODE_INVALID))
 	}
 	// admit runs the session admission in the caller's Tx (or on its own
@@ -121,6 +128,13 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 			err := tx.AdmitSessionCall(ctx, f, id, MaxActiveSessionCalls, tool == "project_context" || store.IsOutputSample(tool, a.ToolUseID))
 			if code, ok := admissionCode(err); ok {
 				return refusal{code}
+			}
+			if err != nil {
+				return err
+			}
+			allowed, err := sessions.AllowSnapshotRead(ctx, tx, f, name, call)
+			if err == nil && !allowed {
+				return refusal{circusv1.CallUpdate_Rejected_CODE_INVALID}
 			}
 			return err
 		}
@@ -144,17 +158,21 @@ func (r *router) submit(ctx context.Context, user, name string, call *circusv1.D
 		// The snapshot is of a session of the user (or of a deleted one
 		// whose removal waits) on the named device.
 		admit = func(ctx context.Context, tx store.Ops) error {
-			owner, deviceID := "", ""
-			if l, err := tx.GetSessionLedger(ctx, snapshotID); err == nil {
-				owner, deviceID = l.UserID, l.DeviceID
-			} else if !errors.Is(err, store.ErrNotFound) {
-				return err
-			} else if r, err := tx.GetLedgerSnapshotRemoval(ctx, snapshotID); err == nil {
-				owner, deviceID = r.UserID, r.DeviceID
-			} else if !errors.Is(err, store.ErrNotFound) {
-				return err
+			var owner, deviceID, workRoot, sessionName string
+			if tool == "remove_ledger" {
+				r, err := tx.GetLedgerSnapshotRemoval(ctx, snapshotID, kind)
+				if err != nil && !errors.Is(err, store.ErrNotFound) {
+					return err
+				}
+				owner, deviceID, workRoot, sessionName = r.UserID, r.DeviceID, r.WorkRoot, r.SessionName
+			} else {
+				l, err := tx.GetSessionLedger(ctx, snapshotID, kind)
+				if err != nil && !errors.Is(err, store.ErrNotFound) {
+					return err
+				}
+				owner, deviceID, workRoot, sessionName = l.UserID, l.DeviceID, l.WorkRoot, l.SessionName
 			}
-			if owner != user {
+			if owner != user || workRoot != loc.GetWorkRoot() || sessionName != loc.GetSessionName() {
 				return refusal{circusv1.CallUpdate_Rejected_CODE_INVALID}
 			}
 			d, err := tx.GetIdentityByName(ctx, store.KindDevice, user, name)

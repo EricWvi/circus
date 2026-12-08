@@ -11,6 +11,23 @@ import (
 
 const contextWindow = 1_000_000
 
+// memoryIndex asks the daemon for the index using the path from the lease,
+// as a remote Claude worker does when it prepares to launch.
+func (s *session) memoryIndex(t *turn) error {
+	call := &pb.DeviceCall{CallId: uuid.NewString(), SessionId: s.id, Tool: &pb.DeviceCall_ProjectContext{
+		ProjectContext: &pb.ProjectContextRequest{Cwd: s.cwd, MemoryDir: s.memoryPath},
+	}}
+	update, _, err := s.submit(t, &pb.SubmitCall{Device: s.device, Call: call, SessionEpoch: s.epoch, ToolUseId: uuid.NewString()})
+	if err != nil {
+		return err
+	}
+	index := update.GetResult().GetProjectContext().GetMemoryIndex()
+	if index.GetOutcome() != pb.ProjectContextResult_MemoryIndex_OUTCOME_READ {
+		return s.stream(t, "memory index read failed: "+update.String(), s.w.opts.StreamDelay, plainText)
+	}
+	return s.stream(t, "memory index: "+string(index.GetContent()), s.w.opts.StreamDelay, plainText)
+}
+
 func (s *session) publishContext(ephemeral bool) {
 	if !ephemeral {
 		s.contextKnown = true

@@ -118,23 +118,20 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 	s.library.SetDeviceLibrary(g.DeviceLibrary)
 	s.ledgerSlots = ledgerslots.New(ledgerslots.Writes, ledgerslots.WritesPerUser, ledgerslots.MaxWaiters)
 	if s.ledger != nil {
-		snapshots = ledgersnaps.New(ledgersnaps.Config{Store: s.st, Ledger: s.ledger, Clock: clk, Submit: workspaces.SubmitThrough(r),
+		snapshots = ledgersnaps.New(ledgersnaps.Config{Store: s.st, Ledger: s.ledger, Memory: s.memory, Clock: clk, Submit: workspaces.SubmitThrough(r),
 			Online: func(deviceID string) bool {
 				online, _ := g.Supports(deviceID, "")
 				return online
 			}, Slots: s.ledgerSlots, Bus: bus, Waker: svc, Logger: s.logger, MaxMessageBytes: c.MaxMessageBytes})
 		s.snapshots = snapshots
 	}
-	var kickLedger func(string)
-	if snapshots != nil {
-		kickLedger = snapshots.Kick
-	}
+
 	agentClock := c.agentClock
 	if agentClock == nil {
 		agentClock = clk
 	}
 	s.agentLinks = webapi.NewAgentService(webapi.AgentConfig{Store: s.st, Clock: agentClock, Submit: workspaces.SubmitThrough(r),
-		Supports: g.Supports, Sessions: svc, Bus: bus, Logger: s.logger, KickLedger: kickLedger})
+		Supports: g.Supports, Sessions: svc, Bus: bus, Logger: s.logger})
 	issues := webapi.IssueLink{Store: s.st, Clock: clk, Files: g, QueueReason: svc.QueueReason, Logger: s.logger}
 	w, err := workerlink.New(workerlink.Config{Auth: s.authn, MetadataStore: metadata, Router: r, InstanceID: s.instanceID, Clock: clk, Wire: opts, Logger: s.logger, MaxConnections: c.WorkerConnections, Sessions: svc, Library: s.library.LinkLibrary, Agent: s.agentLinks.LinkAgent, Issue: issues.LinkIssue,
 		UpdateFailed: func(ctx context.Context, workerID string, f *circusv1.UpdateFailed) error {
@@ -150,6 +147,11 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 	s.workspaces = workspaces.New(workspaces.Config{
 		Store: s.st, Clock: clk, Submit: workspaces.SubmitThrough(r), Supports: g.Supports,
 		Cancel: r.Cancel, StopJobs: r.StopSessionJobs, Bus: bus, Waker: svc, Logger: s.logger,
+		WorkspaceReady: func(id string) {
+			if snapshots != nil {
+				snapshots.Kick(id)
+			}
+		},
 	})
 	if err := svc.Start(ctx); err != nil {
 		_ = g.Shutdown(ctx)
@@ -339,7 +341,7 @@ func (s *Server) removeDeletingProject(ctx context.Context, p store.Project, now
 		return err
 	}
 	if s.ledger != nil {
-		return s.ledger.Remove(ctx, p.ID)
+		return errors.Join(s.ledger.Remove(ctx, p.ID), s.memory.Remove(ctx, p.ID))
 	}
 	return nil
 }

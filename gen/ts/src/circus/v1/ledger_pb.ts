@@ -4,7 +4,7 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { LedgerSnapshotError } from "./device_pb.js";
+import type { LedgerSnapshotError, RepositoryKind } from "./device_pb.js";
 import { file_circus_v1_device } from "./device_pb.js";
 import type { Message } from "@bufbuild/protobuf";
 
@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/ledger.proto.
  */
 export const file_circus_v1_ledger: GenFile = /*@__PURE__*/
-  fileDesc("ChZjaXJjdXMvdjEvbGVkZ2VyLnByb3RvEgljaXJjdXMudjEiYwoLTGVkZ2VyRW50cnkSDgoGbnVtYmVyGAEgASgNEg0KBXRpdGxlGAIgASgJEgsKA2RpchgDIAEoCRIMCgRwYXRoGAQgASgJEhoKEnVwZGF0ZWRfYXRfdW5peF9tcxgFIAEoAyImChBHZXRMZWRnZXJSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkiZgoRR2V0TGVkZ2VyUmVzcG9uc2USEwoLaGVhZF9jb21taXQYASABKAkSJwoHZW50cmllcxgCIAMoCzIWLmNpcmN1cy52MS5MZWRnZXJFbnRyeRITCgtuZXh0X251bWJlchgDIAEoDSKAAQoIRGVjaXNpb24SDgoGbnVtYmVyGAEgASgNEg0KBXRpdGxlGAIgASgJEgsKA2RpchgDIAEoCRIMCgRwYXRoGAQgASgJEgwKBGJvZHkYBSABKAkSDgoGY29tbWl0GAYgASgJEhwKFGNvbW1pdHRlZF9hdF91bml4X21zGAcgASgDIkgKEkdldERlY2lzaW9uUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEg4KBm51bWJlchgCIAEoDRIOCgZjb21taXQYAyABKAkiPAoTR2V0RGVjaXNpb25SZXNwb25zZRIlCghkZWNpc2lvbhgBIAEoCzITLmNpcmN1cy52MS5EZWNpc2lvbiLbAQoPRGVjaXNpb25WZXJzaW9uEg4KBmNvbW1pdBgBIAEoCRIcChRjb21taXR0ZWRfYXRfdW5peF9tcxgCIAEoAxIOCgZhdXRob3IYAyABKAkSDwoHc3VtbWFyeRgEIAEoCRIMCgRwYXRoGAUgASgJEg0KBXRpdGxlGAYgASgJEg0KBWFkZGVkGAcgASgIEhcKD2NvbnRlbnRfY2hhbmdlZBgIIAEoCBINCgVtb3ZlZBgJIAEoCBIQCghyZXRpdGxlZBgKIAEoCBITCgtjb2RlX2NvbW1pdBgLIAEoCSJnChpMaXN0RGVjaXNpb25IaXN0b3J5UmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEg4KBm51bWJlchgCIAEoDRIRCglwYWdlX3NpemUYAyABKA0SEgoKcGFnZV90b2tlbhgEIAEoCSJkChtMaXN0RGVjaXNpb25IaXN0b3J5UmVzcG9uc2USLAoIdmVyc2lvbnMYASADKAsyGi5jaXJjdXMudjEuRGVjaXNpb25WZXJzaW9uEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSKOAwoJQ2hhbmdlc2V0EhQKDGNoYW5nZXNldF9pZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEikKBXN0YXRlGAMgASgOMhouY2lyY3VzLnYxLkNoYW5nZXNldC5TdGF0ZRITCgtiYXNlX2NvbW1pdBgEIAEoCRIYChBvcGVuZXJfd29ya2VyX2lkGAUgASgJEhoKEmNyZWF0ZWRfYXRfdW5peF9tcxgGIAEoAxIaChJ1cGRhdGVkX2F0X3VuaXhfbXMYByABKAMSFQoNbWVyZ2VkX2NvbW1pdBgIIAEoCRITCgtjb2RlX2NvbW1pdBgJIAEoCRIWCg5kaXNjYXJkX3JlYXNvbhgKIAEoCRIWCg5yZXBhaXJfZmFpbHVyZRgLIAEoCRISCgpzZXNzaW9uX2lkGAwgASgJIlUKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASDgoKU1RBVEVfT1BFThABEhAKDFNUQVRFX01FUkdFRBACEhMKD1NUQVRFX0RJU0NBUkRFRBADIisKCkxlZGdlckZpbGUSDAoEcGF0aBgBIAEoCRIPCgdjb250ZW50GAIgASgJIkoKCkZpbGVDaGFuZ2USDAoEcGF0aBgBIAEoCRIRCgdjb250ZW50GAIgASgJSAASEQoHZGVsZXRlZBgDIAEoCEgAQggKBmNoYW5nZSInChRPcGVuQ2hhbmdlc2V0UmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJIkAKFU9wZW5DaGFuZ2VzZXRSZXNwb25zZRInCgljaGFuZ2VzZXQYASABKAsyFC5jaXJjdXMudjEuQ2hhbmdlc2V0IkQKGFJlYWRDaGFuZ2VzZXRCYXNlUmVxdWVzdBIUCgxjaGFuZ2VzZXRfaWQYASABKAkSEgoKcGFnZV90b2tlbhgCIAEoCSJaChlSZWFkQ2hhbmdlc2V0QmFzZVJlc3BvbnNlEiQKBWZpbGVzGAEgAygLMhUuY2lyY3VzLnYxLkxlZGdlckZpbGUSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIkoKE1JlYWRNYWluTGluZVJlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIOCgZjb21taXQYAiABKAkSEgoKcGFnZV90b2tlbhgDIAEoCSJ5ChRSZWFkTWFpbkxpbmVSZXNwb25zZRIOCgZjb21taXQYASABKAkSJAoFZmlsZXMYAiADKAsyFS5jaXJjdXMudjEuTGVkZ2VyRmlsZRIXCg9uZXh0X3BhZ2VfdG9rZW4YAyABKAkSEgoKcHJvamVjdF9pZBgEIAEoCSIuCg1MZWRnZXJQcm9ibGVtEgwKBHBhdGgYASABKAkSDwoHbWVzc2FnZRgCIAEoCSKqAQoOTGVkZ2VyQ29uZmxpY3QSDAoEcGF0aBgBIAEoCRITCgtiYXNlX2V4aXN0cxgCIAEoCBIMCgRiYXNlGAMgASgJEhgKEGNoYW5nZXNldF9leGlzdHMYBCABKAgSEQoJY2hhbmdlc2V0GAUgASgJEhMKC21haW5fZXhpc3RzGAYgASgIEgwKBG1haW4YByABKAkSFwoPY29udGVudF9vbWl0dGVkGAggASgIIlUKFUNoZWNrQ2hhbmdlc2V0UmVxdWVzdBIUCgxjaGFuZ2VzZXRfaWQYASABKAkSJgoHY2hhbmdlcxgCIAMoCzIVLmNpcmN1cy52MS5GaWxlQ2hhbmdlIvIBChZDaGVja0NoYW5nZXNldFJlc3BvbnNlEicKCWNoYW5nZXNldBgBIAEoCzIULmNpcmN1cy52MS5DaGFuZ2VzZXQSKgoIcHJvYmxlbXMYAiADKAsyGC5jaXJjdXMudjEuTGVkZ2VyUHJvYmxlbRIUCgxmYXN0X2ZvcndhcmQYAyABKAgSEwoLbWFpbl9jb21taXQYBCABKAkSLAoJY29uZmxpY3RzGAUgAygLMhkuY2lyY3VzLnYxLkxlZGdlckNvbmZsaWN0EioKCHdhcm5pbmdzGAYgAygLMhguY2lyY3VzLnYxLkxlZGdlclByb2JsZW0iXgodUmVhZENoYW5nZXNldENvbmZsaWN0c1JlcXVlc3QSFAoMY2hhbmdlc2V0X2lkGAEgASgJEhMKC21haW5fY29tbWl0GAIgASgJEhIKCnBhZ2VfdG9rZW4YAyABKAkiZwoeUmVhZENoYW5nZXNldENvbmZsaWN0c1Jlc3BvbnNlEiwKCWNvbmZsaWN0cxgBIAMoCzIZLmNpcmN1cy52MS5MZWRnZXJDb25mbGljdBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiawoVTWVyZ2VDaGFuZ2VzZXRSZXF1ZXN0EhQKDGNoYW5nZXNldF9pZBgBIAEoCRITCgtjb2RlX2NvbW1pdBgCIAEoCRInCghyZXNvbHZlZBgDIAMoCzIVLmNpcmN1cy52MS5GaWxlQ2hhbmdlIrIBChZNZXJnZUNoYW5nZXNldFJlc3BvbnNlEicKCWNoYW5nZXNldBgBIAEoCzIULmNpcmN1cy52MS5DaGFuZ2VzZXQSPwoHbnVtYmVycxgCIAMoCzIuLmNpcmN1cy52MS5NZXJnZUNoYW5nZXNldFJlc3BvbnNlLk51bWJlcnNFbnRyeRouCgxOdW1iZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgNOgI4ASI/ChdEaXNjYXJkQ2hhbmdlc2V0UmVxdWVzdBIUCgxjaGFuZ2VzZXRfaWQYASABKAkSDgoGcmVhc29uGAIgASgJIkMKGERpc2NhcmRDaGFuZ2VzZXRSZXNwb25zZRInCgljaGFuZ2VzZXQYASABKAsyFC5jaXJjdXMudjEuQ2hhbmdlc2V0Io4BChVMaXN0Q2hhbmdlc2V0c1JlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIpCgVzdGF0ZRgCIAEoDjIaLmNpcmN1cy52MS5DaGFuZ2VzZXQuU3RhdGUSEQoJcGFnZV9zaXplGAMgASgNEhIKCnBhZ2VfdG9rZW4YBCABKAkSEgoKc2Vzc2lvbl9pZBgFIAEoCSJbChZMaXN0Q2hhbmdlc2V0c1Jlc3BvbnNlEigKCmNoYW5nZXNldHMYASADKAsyFC5jaXJjdXMudjEuQ2hhbmdlc2V0EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSIrChNHZXRDaGFuZ2VzZXRSZXF1ZXN0EhQKDGNoYW5nZXNldF9pZBgBIAEoCSI/ChRHZXRDaGFuZ2VzZXRSZXNwb25zZRInCgljaGFuZ2VzZXQYASABKAsyFC5jaXJjdXMudjEuQ2hhbmdlc2V0IqgEChNTZXNzaW9uTGVkZ2VyU3RhdHVzEjMKBXN0YXRlGAEgASgOMiQuY2lyY3VzLnYxLlNlc3Npb25MZWRnZXJTdGF0dXMuU3RhdGUSDAoEcGF0aBgCIAEoCRItCgVlcnJvchgDIAEoDjIeLmNpcmN1cy52MS5MZWRnZXJTbmFwc2hvdEVycm9yEhQKDGVycm9yX2RldGFpbBgEIAEoCRIcChRjb2xsZWN0ZWRfYXRfdW5peF9tcxgFIAEoAxIWCg5jb2xsZWN0aW9uX2R1ZRgGIAEoCBIUCgxjaGFuZ2VzZXRfaWQYByABKAkSFAoMY2hhbmdlX2NvdW50GAggASgNEhUKDXByb2JsZW1fY291bnQYCSABKA0SGgoSdXBkYXRlZF9hdF91bml4X21zGAogASgDEjkKCGFwcGx5aW5nGAsgASgOMicuY2lyY3VzLnYxLlNlc3Npb25MZWRnZXJTdGF0dXMuQXBwbHlpbmciaQoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABIRCg1TVEFURV9QRU5ESU5HEAESEwoPU1RBVEVfUFJFUEFSSU5HEAISDwoLU1RBVEVfUkVBRFkQAxIQCgxTVEFURV9GQUlMRUQQBCJOCghBcHBseWluZxIYChRBUFBMWUlOR19VTlNQRUNJRklFRBAAEhIKDkFQUExZSU5HX01FUkdFEAESFAoQQVBQTFlJTkdfRElTQ0FSRBACItQBChJTZXNzaW9uTGVkZ2VyRW50cnkSDAoEcGF0aBgBIAEoCRIRCgliYXNlX3BhdGgYAiABKAkSDgoGbnVtYmVyGAMgASgJEg0KBXRpdGxlGAQgASgJEhIKCmJhc2VfdGl0bGUYBSABKAkSDQoFYWRkZWQYBiABKAgSFwoPY29udGVudF9jaGFuZ2VkGAcgASgIEg0KBW1vdmVkGAggASgIEhAKCHJldGl0bGVkGAkgASgIEg8KB2RlbGV0ZWQYCiABKAgSEAoIcHJvYmxlbXMYCyADKAkiLQoXR2V0U2Vzc2lvbkxlZGdlclJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCSLEAgoYR2V0U2Vzc2lvbkxlZGdlclJlc3BvbnNlEi4KBnN0YXR1cxgBIAEoCzIeLmNpcmN1cy52MS5TZXNzaW9uTGVkZ2VyU3RhdHVzEicKCWNoYW5nZXNldBgCIAEoCzIULmNpcmN1cy52MS5DaGFuZ2VzZXQSLgoHZW50cmllcxgDIAMoCzIdLmNpcmN1cy52MS5TZXNzaW9uTGVkZ2VyRW50cnkSKgoIcHJvYmxlbXMYBCADKAsyGC5jaXJjdXMudjEuTGVkZ2VyUHJvYmxlbRIqCgh3YXJuaW5ncxgFIAMoCzIYLmNpcmN1cy52MS5MZWRnZXJQcm9ibGVtEhQKDGZhc3RfZm9yd2FyZBgGIAEoCBIxCgZtZXJnZWQYByADKAsyIS5jaXJjdXMudjEuTWVyZ2VkU2Vzc2lvbkNoYW5nZXNldCKyAQoWTWVyZ2VkU2Vzc2lvbkNoYW5nZXNldBInCgljaGFuZ2VzZXQYASABKAsyFC5jaXJjdXMudjEuQ2hhbmdlc2V0Ej8KB251bWJlcnMYAiADKAsyLi5jaXJjdXMudjEuTWVyZ2VkU2Vzc2lvbkNoYW5nZXNldC5OdW1iZXJzRW50cnkaLgoMTnVtYmVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoDToCOAEiPwobR2V0U2Vzc2lvbkxlZGdlckRpZmZSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSDAoEcGF0aBgCIAEoCSKjAQocR2V0U2Vzc2lvbkxlZGdlckRpZmZSZXNwb25zZRITCgtiYXNlX2V4aXN0cxgBIAEoCBIMCgRiYXNlGAIgASgJEhYKDmJhc2VfdHJ1bmNhdGVkGAMgASgIEhgKEGNoYW5nZXNldF9leGlzdHMYBCABKAgSEQoJY2hhbmdlc2V0GAUgASgJEhsKE2NoYW5nZXNldF90cnVuY2F0ZWQYBiABKAgiTgoZTWVyZ2VTZXNzaW9uTGVkZ2VyUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEh0KFWV4cGVjdGVkX2NoYW5nZXNldF9pZBgCIAEoCSK6AQoaTWVyZ2VTZXNzaW9uTGVkZ2VyUmVzcG9uc2USJwoJY2hhbmdlc2V0GAEgASgLMhQuY2lyY3VzLnYxLkNoYW5nZXNldBJDCgdudW1iZXJzGAIgAygLMjIuY2lyY3VzLnYxLk1lcmdlU2Vzc2lvbkxlZGdlclJlc3BvbnNlLk51bWJlcnNFbnRyeRouCgxOdW1iZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgNOgI4ATK0BAoNTGVkZ2VyU2VydmljZRJGCglHZXRMZWRnZXISGy5jaXJjdXMudjEuR2V0TGVkZ2VyUmVxdWVzdBocLmNpcmN1cy52MS5HZXRMZWRnZXJSZXNwb25zZRJMCgtHZXREZWNpc2lvbhIdLmNpcmN1cy52MS5HZXREZWNpc2lvblJlcXVlc3QaHi5jaXJjdXMudjEuR2V0RGVjaXNpb25SZXNwb25zZRJkChNMaXN0RGVjaXNpb25IaXN0b3J5EiUuY2lyY3VzLnYxLkxpc3REZWNpc2lvbkhpc3RvcnlSZXF1ZXN0GiYuY2lyY3VzLnYxLkxpc3REZWNpc2lvbkhpc3RvcnlSZXNwb25zZRJbChBHZXRTZXNzaW9uTGVkZ2VyEiIuY2lyY3VzLnYxLkdldFNlc3Npb25MZWRnZXJSZXF1ZXN0GiMuY2lyY3VzLnYxLkdldFNlc3Npb25MZWRnZXJSZXNwb25zZRJnChRHZXRTZXNzaW9uTGVkZ2VyRGlmZhImLmNpcmN1cy52MS5HZXRTZXNzaW9uTGVkZ2VyRGlmZlJlcXVlc3QaJy5jaXJjdXMudjEuR2V0U2Vzc2lvbkxlZGdlckRpZmZSZXNwb25zZRJhChJNZXJnZVNlc3Npb25MZWRnZXISJC5jaXJjdXMudjEuTWVyZ2VTZXNzaW9uTGVkZ2VyUmVxdWVzdBolLmNpcmN1cy52MS5NZXJnZVNlc3Npb25MZWRnZXJSZXNwb25zZTK/BgoWTGVkZ2VyQ2hhbmdlc2V0U2VydmljZRJSCg1PcGVuQ2hhbmdlc2V0Eh8uY2lyY3VzLnYxLk9wZW5DaGFuZ2VzZXRSZXF1ZXN0GiAuY2lyY3VzLnYxLk9wZW5DaGFuZ2VzZXRSZXNwb25zZRJeChFSZWFkQ2hhbmdlc2V0QmFzZRIjLmNpcmN1cy52MS5SZWFkQ2hhbmdlc2V0QmFzZVJlcXVlc3QaJC5jaXJjdXMudjEuUmVhZENoYW5nZXNldEJhc2VSZXNwb25zZRJPCgxSZWFkTWFpbkxpbmUSHi5jaXJjdXMudjEuUmVhZE1haW5MaW5lUmVxdWVzdBofLmNpcmN1cy52MS5SZWFkTWFpbkxpbmVSZXNwb25zZRJVCg5DaGVja0NoYW5nZXNldBIgLmNpcmN1cy52MS5DaGVja0NoYW5nZXNldFJlcXVlc3QaIS5jaXJjdXMudjEuQ2hlY2tDaGFuZ2VzZXRSZXNwb25zZRJtChZSZWFkQ2hhbmdlc2V0Q29uZmxpY3RzEiguY2lyY3VzLnYxLlJlYWRDaGFuZ2VzZXRDb25mbGljdHNSZXF1ZXN0GikuY2lyY3VzLnYxLlJlYWRDaGFuZ2VzZXRDb25mbGljdHNSZXNwb25zZRJVCg5NZXJnZUNoYW5nZXNldBIgLmNpcmN1cy52MS5NZXJnZUNoYW5nZXNldFJlcXVlc3QaIS5jaXJjdXMudjEuTWVyZ2VDaGFuZ2VzZXRSZXNwb25zZRJbChBEaXNjYXJkQ2hhbmdlc2V0EiIuY2lyY3VzLnYxLkRpc2NhcmRDaGFuZ2VzZXRSZXF1ZXN0GiMuY2lyY3VzLnYxLkRpc2NhcmRDaGFuZ2VzZXRSZXNwb25zZRJVCg5MaXN0Q2hhbmdlc2V0cxIgLmNpcmN1cy52MS5MaXN0Q2hhbmdlc2V0c1JlcXVlc3QaIS5jaXJjdXMudjEuTGlzdENoYW5nZXNldHNSZXNwb25zZRJPCgxHZXRDaGFuZ2VzZXQSHi5jaXJjdXMudjEuR2V0Q2hhbmdlc2V0UmVxdWVzdBofLmNpcmN1cy52MS5HZXRDaGFuZ2VzZXRSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw", [file_circus_v1_device]);
+  fileDesc("ChZjaXJjdXMvdjEvbGVkZ2VyLnByb3RvEgljaXJjdXMudjEiYwoLTGVkZ2VyRW50cnkSDgoGbnVtYmVyGAEgASgNEg0KBXRpdGxlGAIgASgJEgsKA2RpchgDIAEoCRIMCgRwYXRoGAQgASgJEhoKEnVwZGF0ZWRfYXRfdW5peF9tcxgFIAEoAyImChBHZXRMZWRnZXJSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkiZgoRR2V0TGVkZ2VyUmVzcG9uc2USEwoLaGVhZF9jb21taXQYASABKAkSJwoHZW50cmllcxgCIAMoCzIWLmNpcmN1cy52MS5MZWRnZXJFbnRyeRITCgtuZXh0X251bWJlchgDIAEoDSKAAQoIRGVjaXNpb24SDgoGbnVtYmVyGAEgASgNEg0KBXRpdGxlGAIgASgJEgsKA2RpchgDIAEoCRIMCgRwYXRoGAQgASgJEgwKBGJvZHkYBSABKAkSDgoGY29tbWl0GAYgASgJEhwKFGNvbW1pdHRlZF9hdF91bml4X21zGAcgASgDIkgKEkdldERlY2lzaW9uUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEg4KBm51bWJlchgCIAEoDRIOCgZjb21taXQYAyABKAkiPAoTR2V0RGVjaXNpb25SZXNwb25zZRIlCghkZWNpc2lvbhgBIAEoCzITLmNpcmN1cy52MS5EZWNpc2lvbiLbAQoPRGVjaXNpb25WZXJzaW9uEg4KBmNvbW1pdBgBIAEoCRIcChRjb21taXR0ZWRfYXRfdW5peF9tcxgCIAEoAxIOCgZhdXRob3IYAyABKAkSDwoHc3VtbWFyeRgEIAEoCRIMCgRwYXRoGAUgASgJEg0KBXRpdGxlGAYgASgJEg0KBWFkZGVkGAcgASgIEhcKD2NvbnRlbnRfY2hhbmdlZBgIIAEoCBINCgVtb3ZlZBgJIAEoCBIQCghyZXRpdGxlZBgKIAEoCBITCgtjb2RlX2NvbW1pdBgLIAEoCSJnChpMaXN0RGVjaXNpb25IaXN0b3J5UmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEg4KBm51bWJlchgCIAEoDRIRCglwYWdlX3NpemUYAyABKA0SEgoKcGFnZV90b2tlbhgEIAEoCSJkChtMaXN0RGVjaXNpb25IaXN0b3J5UmVzcG9uc2USLAoIdmVyc2lvbnMYASADKAsyGi5jaXJjdXMudjEuRGVjaXNpb25WZXJzaW9uEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSK3AwoJQ2hhbmdlc2V0EhQKDGNoYW5nZXNldF9pZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEikKBXN0YXRlGAMgASgOMhouY2lyY3VzLnYxLkNoYW5nZXNldC5TdGF0ZRITCgtiYXNlX2NvbW1pdBgEIAEoCRIYChBvcGVuZXJfd29ya2VyX2lkGAUgASgJEhoKEmNyZWF0ZWRfYXRfdW5peF9tcxgGIAEoAxIaChJ1cGRhdGVkX2F0X3VuaXhfbXMYByABKAMSFQoNbWVyZ2VkX2NvbW1pdBgIIAEoCRITCgtjb2RlX2NvbW1pdBgJIAEoCRIWCg5kaXNjYXJkX3JlYXNvbhgKIAEoCRIWCg5yZXBhaXJfZmFpbHVyZRgLIAEoCRISCgpzZXNzaW9uX2lkGAwgASgJEicKBGtpbmQYDSABKA4yGS5jaXJjdXMudjEuUmVwb3NpdG9yeUtpbmQiVQoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABIOCgpTVEFURV9PUEVOEAESEAoMU1RBVEVfTUVSR0VEEAISEwoPU1RBVEVfRElTQ0FSREVEEAMiKwoKTGVkZ2VyRmlsZRIMCgRwYXRoGAEgASgJEg8KB2NvbnRlbnQYAiABKAkiSgoKRmlsZUNoYW5nZRIMCgRwYXRoGAEgASgJEhEKB2NvbnRlbnQYAiABKAlIABIRCgdkZWxldGVkGAMgASgISABCCAoGY2hhbmdlIlAKFE9wZW5DaGFuZ2VzZXRSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSJwoEa2luZBgCIAEoDjIZLmNpcmN1cy52MS5SZXBvc2l0b3J5S2luZCJAChVPcGVuQ2hhbmdlc2V0UmVzcG9uc2USJwoJY2hhbmdlc2V0GAEgASgLMhQuY2lyY3VzLnYxLkNoYW5nZXNldCJEChhSZWFkQ2hhbmdlc2V0QmFzZVJlcXVlc3QSFAoMY2hhbmdlc2V0X2lkGAEgASgJEhIKCnBhZ2VfdG9rZW4YAiABKAkiWgoZUmVhZENoYW5nZXNldEJhc2VSZXNwb25zZRIkCgVmaWxlcxgBIAMoCzIVLmNpcmN1cy52MS5MZWRnZXJGaWxlEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJzChNSZWFkTWFpbkxpbmVSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDgoGY29tbWl0GAIgASgJEhIKCnBhZ2VfdG9rZW4YAyABKAkSJwoEa2luZBgEIAEoDjIZLmNpcmN1cy52MS5SZXBvc2l0b3J5S2luZCJ5ChRSZWFkTWFpbkxpbmVSZXNwb25zZRIOCgZjb21taXQYASABKAkSJAoFZmlsZXMYAiADKAsyFS5jaXJjdXMudjEuTGVkZ2VyRmlsZRIXCg9uZXh0X3BhZ2VfdG9rZW4YAyABKAkSEgoKcHJvamVjdF9pZBgEIAEoCSIuCg1MZWRnZXJQcm9ibGVtEgwKBHBhdGgYASABKAkSDwoHbWVzc2FnZRgCIAEoCSKqAQoOTGVkZ2VyQ29uZmxpY3QSDAoEcGF0aBgBIAEoCRITCgtiYXNlX2V4aXN0cxgCIAEoCBIMCgRiYXNlGAMgASgJEhgKEGNoYW5nZXNldF9leGlzdHMYBCABKAgSEQoJY2hhbmdlc2V0GAUgASgJEhMKC21haW5fZXhpc3RzGAYgASgIEgwKBG1haW4YByABKAkSFwoPY29udGVudF9vbWl0dGVkGAggASgIIowBChVDaGVja0NoYW5nZXNldFJlcXVlc3QSFAoMY2hhbmdlc2V0X2lkGAEgASgJEiYKB2NoYW5nZXMYAiADKAsyFS5jaXJjdXMudjEuRmlsZUNoYW5nZRIsCgRraW5kGAMgASgOMhkuY2lyY3VzLnYxLlJlcG9zaXRvcnlLaW5kSACIAQFCBwoFX2tpbmQi8gEKFkNoZWNrQ2hhbmdlc2V0UmVzcG9uc2USJwoJY2hhbmdlc2V0GAEgASgLMhQuY2lyY3VzLnYxLkNoYW5nZXNldBIqCghwcm9ibGVtcxgCIAMoCzIYLmNpcmN1cy52MS5MZWRnZXJQcm9ibGVtEhQKDGZhc3RfZm9yd2FyZBgDIAEoCBITCgttYWluX2NvbW1pdBgEIAEoCRIsCgljb25mbGljdHMYBSADKAsyGS5jaXJjdXMudjEuTGVkZ2VyQ29uZmxpY3QSKgoId2FybmluZ3MYBiADKAsyGC5jaXJjdXMudjEuTGVkZ2VyUHJvYmxlbSJeCh1SZWFkQ2hhbmdlc2V0Q29uZmxpY3RzUmVxdWVzdBIUCgxjaGFuZ2VzZXRfaWQYASABKAkSEwoLbWFpbl9jb21taXQYAiABKAkSEgoKcGFnZV90b2tlbhgDIAEoCSJnCh5SZWFkQ2hhbmdlc2V0Q29uZmxpY3RzUmVzcG9uc2USLAoJY29uZmxpY3RzGAEgAygLMhkuY2lyY3VzLnYxLkxlZGdlckNvbmZsaWN0EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSKiAQoVTWVyZ2VDaGFuZ2VzZXRSZXF1ZXN0EhQKDGNoYW5nZXNldF9pZBgBIAEoCRITCgtjb2RlX2NvbW1pdBgCIAEoCRInCghyZXNvbHZlZBgDIAMoCzIVLmNpcmN1cy52MS5GaWxlQ2hhbmdlEiwKBGtpbmQYBCABKA4yGS5jaXJjdXMudjEuUmVwb3NpdG9yeUtpbmRIAIgBAUIHCgVfa2luZCKyAQoWTWVyZ2VDaGFuZ2VzZXRSZXNwb25zZRInCgljaGFuZ2VzZXQYASABKAsyFC5jaXJjdXMudjEuQ2hhbmdlc2V0Ej8KB251bWJlcnMYAiADKAsyLi5jaXJjdXMudjEuTWVyZ2VDaGFuZ2VzZXRSZXNwb25zZS5OdW1iZXJzRW50cnkaLgoMTnVtYmVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoDToCOAEidgoXRGlzY2FyZENoYW5nZXNldFJlcXVlc3QSFAoMY2hhbmdlc2V0X2lkGAEgASgJEg4KBnJlYXNvbhgCIAEoCRIsCgRraW5kGAMgASgOMhkuY2lyY3VzLnYxLlJlcG9zaXRvcnlLaW5kSACIAQFCBwoFX2tpbmQiQwoYRGlzY2FyZENoYW5nZXNldFJlc3BvbnNlEicKCWNoYW5nZXNldBgBIAEoCzIULmNpcmN1cy52MS5DaGFuZ2VzZXQitwEKFUxpc3RDaGFuZ2VzZXRzUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEikKBXN0YXRlGAIgASgOMhouY2lyY3VzLnYxLkNoYW5nZXNldC5TdGF0ZRIRCglwYWdlX3NpemUYAyABKA0SEgoKcGFnZV90b2tlbhgEIAEoCRISCgpzZXNzaW9uX2lkGAUgASgJEicKBGtpbmQYBiABKA4yGS5jaXJjdXMudjEuUmVwb3NpdG9yeUtpbmQiWwoWTGlzdENoYW5nZXNldHNSZXNwb25zZRIoCgpjaGFuZ2VzZXRzGAEgAygLMhQuY2lyY3VzLnYxLkNoYW5nZXNldBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiKwoTR2V0Q2hhbmdlc2V0UmVxdWVzdBIUCgxjaGFuZ2VzZXRfaWQYASABKAkiPwoUR2V0Q2hhbmdlc2V0UmVzcG9uc2USJwoJY2hhbmdlc2V0GAEgASgLMhQuY2lyY3VzLnYxLkNoYW5nZXNldCKoBAoTU2Vzc2lvbkxlZGdlclN0YXR1cxIzCgVzdGF0ZRgBIAEoDjIkLmNpcmN1cy52MS5TZXNzaW9uTGVkZ2VyU3RhdHVzLlN0YXRlEgwKBHBhdGgYAiABKAkSLQoFZXJyb3IYAyABKA4yHi5jaXJjdXMudjEuTGVkZ2VyU25hcHNob3RFcnJvchIUCgxlcnJvcl9kZXRhaWwYBCABKAkSHAoUY29sbGVjdGVkX2F0X3VuaXhfbXMYBSABKAMSFgoOY29sbGVjdGlvbl9kdWUYBiABKAgSFAoMY2hhbmdlc2V0X2lkGAcgASgJEhQKDGNoYW5nZV9jb3VudBgIIAEoDRIVCg1wcm9ibGVtX2NvdW50GAkgASgNEhoKEnVwZGF0ZWRfYXRfdW5peF9tcxgKIAEoAxI5CghhcHBseWluZxgLIAEoDjInLmNpcmN1cy52MS5TZXNzaW9uTGVkZ2VyU3RhdHVzLkFwcGx5aW5nImkKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASEQoNU1RBVEVfUEVORElORxABEhMKD1NUQVRFX1BSRVBBUklORxACEg8KC1NUQVRFX1JFQURZEAMSEAoMU1RBVEVfRkFJTEVEEAQiTgoIQXBwbHlpbmcSGAoUQVBQTFlJTkdfVU5TUEVDSUZJRUQQABISCg5BUFBMWUlOR19NRVJHRRABEhQKEEFQUExZSU5HX0RJU0NBUkQQAiLUAQoSU2Vzc2lvbkxlZGdlckVudHJ5EgwKBHBhdGgYASABKAkSEQoJYmFzZV9wYXRoGAIgASgJEg4KBm51bWJlchgDIAEoCRINCgV0aXRsZRgEIAEoCRISCgpiYXNlX3RpdGxlGAUgASgJEg0KBWFkZGVkGAYgASgIEhcKD2NvbnRlbnRfY2hhbmdlZBgHIAEoCBINCgVtb3ZlZBgIIAEoCBIQCghyZXRpdGxlZBgJIAEoCBIPCgdkZWxldGVkGAogASgIEhAKCHByb2JsZW1zGAsgAygJIi0KF0dldFNlc3Npb25MZWRnZXJSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkixAIKGEdldFNlc3Npb25MZWRnZXJSZXNwb25zZRIuCgZzdGF0dXMYASABKAsyHi5jaXJjdXMudjEuU2Vzc2lvbkxlZGdlclN0YXR1cxInCgljaGFuZ2VzZXQYAiABKAsyFC5jaXJjdXMudjEuQ2hhbmdlc2V0Ei4KB2VudHJpZXMYAyADKAsyHS5jaXJjdXMudjEuU2Vzc2lvbkxlZGdlckVudHJ5EioKCHByb2JsZW1zGAQgAygLMhguY2lyY3VzLnYxLkxlZGdlclByb2JsZW0SKgoId2FybmluZ3MYBSADKAsyGC5jaXJjdXMudjEuTGVkZ2VyUHJvYmxlbRIUCgxmYXN0X2ZvcndhcmQYBiABKAgSMQoGbWVyZ2VkGAcgAygLMiEuY2lyY3VzLnYxLk1lcmdlZFNlc3Npb25DaGFuZ2VzZXQisgEKFk1lcmdlZFNlc3Npb25DaGFuZ2VzZXQSJwoJY2hhbmdlc2V0GAEgASgLMhQuY2lyY3VzLnYxLkNoYW5nZXNldBI/CgdudW1iZXJzGAIgAygLMi4uY2lyY3VzLnYxLk1lcmdlZFNlc3Npb25DaGFuZ2VzZXQuTnVtYmVyc0VudHJ5Gi4KDE51bWJlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKA06AjgBIj8KG0dldFNlc3Npb25MZWRnZXJEaWZmUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEgwKBHBhdGgYAiABKAkiowEKHEdldFNlc3Npb25MZWRnZXJEaWZmUmVzcG9uc2USEwoLYmFzZV9leGlzdHMYASABKAgSDAoEYmFzZRgCIAEoCRIWCg5iYXNlX3RydW5jYXRlZBgDIAEoCBIYChBjaGFuZ2VzZXRfZXhpc3RzGAQgASgIEhEKCWNoYW5nZXNldBgFIAEoCRIbChNjaGFuZ2VzZXRfdHJ1bmNhdGVkGAYgASgIIk4KGU1lcmdlU2Vzc2lvbkxlZGdlclJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIdChVleHBlY3RlZF9jaGFuZ2VzZXRfaWQYAiABKAkiugEKGk1lcmdlU2Vzc2lvbkxlZGdlclJlc3BvbnNlEicKCWNoYW5nZXNldBgBIAEoCzIULmNpcmN1cy52MS5DaGFuZ2VzZXQSQwoHbnVtYmVycxgCIAMoCzIyLmNpcmN1cy52MS5NZXJnZVNlc3Npb25MZWRnZXJSZXNwb25zZS5OdW1iZXJzRW50cnkaLgoMTnVtYmVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoDToCOAEiLAoWTGlzdE1lbW9yeUZpbGVzUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJIlQKF0xpc3RNZW1vcnlGaWxlc1Jlc3BvbnNlEhMKC2hlYWRfY29tbWl0GAEgASgJEiQKBWZpbGVzGAIgAygLMhUuY2lyY3VzLnYxLk1lbW9yeUZpbGUi1gEKCk1lbW9yeUZpbGUSDAoEcGF0aBgBIAEoCRISCgpzaXplX2J5dGVzGAIgASgEEhEKBG5hbWUYAyABKAlIAIgBARIYCgtkZXNjcmlwdGlvbhgEIAEoCUgBiAEBEhEKBHR5cGUYBSABKAlIAogBARIaChJ1cGRhdGVkX2F0X3VuaXhfbXMYBiABKAMSEgoKc2Vzc2lvbl9pZBgHIAEoCRIUCgxzZXNzaW9uX25hbWUYCCABKAlCBwoFX25hbWVCDgoMX2Rlc2NyaXB0aW9uQgcKBV90eXBlIkgKFEdldE1lbW9yeUZpbGVSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSDAoEcGF0aBgCIAEoCRIOCgZjb21taXQYAyABKAkiOAoVR2V0TWVtb3J5RmlsZVJlc3BvbnNlEg4KBmNvbW1pdBgBIAEoCRIPCgdjb250ZW50GAIgASgJIlUKGExpc3RNZW1vcnlIaXN0b3J5UmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoDRISCgpwYWdlX3Rva2VuGAMgASgJIl4KGUxpc3RNZW1vcnlIaXN0b3J5UmVzcG9uc2USKAoHY29tbWl0cxgBIAMoCzIXLmNpcmN1cy52MS5NZW1vcnlDb21taXQSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIn0KDE1lbW9yeUNvbW1pdBIOCgZjb21taXQYASABKAkSHAoUY29tbWl0dGVkX2F0X3VuaXhfbXMYAiABKAMSEgoKc2Vzc2lvbl9pZBgDIAEoCRIUCgxzZXNzaW9uX25hbWUYBSABKAkSFQoNY2hhbmdlZF9wYXRocxgEIAMoCTK0BAoNTGVkZ2VyU2VydmljZRJGCglHZXRMZWRnZXISGy5jaXJjdXMudjEuR2V0TGVkZ2VyUmVxdWVzdBocLmNpcmN1cy52MS5HZXRMZWRnZXJSZXNwb25zZRJMCgtHZXREZWNpc2lvbhIdLmNpcmN1cy52MS5HZXREZWNpc2lvblJlcXVlc3QaHi5jaXJjdXMudjEuR2V0RGVjaXNpb25SZXNwb25zZRJkChNMaXN0RGVjaXNpb25IaXN0b3J5EiUuY2lyY3VzLnYxLkxpc3REZWNpc2lvbkhpc3RvcnlSZXF1ZXN0GiYuY2lyY3VzLnYxLkxpc3REZWNpc2lvbkhpc3RvcnlSZXNwb25zZRJbChBHZXRTZXNzaW9uTGVkZ2VyEiIuY2lyY3VzLnYxLkdldFNlc3Npb25MZWRnZXJSZXF1ZXN0GiMuY2lyY3VzLnYxLkdldFNlc3Npb25MZWRnZXJSZXNwb25zZRJnChRHZXRTZXNzaW9uTGVkZ2VyRGlmZhImLmNpcmN1cy52MS5HZXRTZXNzaW9uTGVkZ2VyRGlmZlJlcXVlc3QaJy5jaXJjdXMudjEuR2V0U2Vzc2lvbkxlZGdlckRpZmZSZXNwb25zZRJhChJNZXJnZVNlc3Npb25MZWRnZXISJC5jaXJjdXMudjEuTWVyZ2VTZXNzaW9uTGVkZ2VyUmVxdWVzdBolLmNpcmN1cy52MS5NZXJnZVNlc3Npb25MZWRnZXJSZXNwb25zZTK/BgoWTGVkZ2VyQ2hhbmdlc2V0U2VydmljZRJSCg1PcGVuQ2hhbmdlc2V0Eh8uY2lyY3VzLnYxLk9wZW5DaGFuZ2VzZXRSZXF1ZXN0GiAuY2lyY3VzLnYxLk9wZW5DaGFuZ2VzZXRSZXNwb25zZRJeChFSZWFkQ2hhbmdlc2V0QmFzZRIjLmNpcmN1cy52MS5SZWFkQ2hhbmdlc2V0QmFzZVJlcXVlc3QaJC5jaXJjdXMudjEuUmVhZENoYW5nZXNldEJhc2VSZXNwb25zZRJPCgxSZWFkTWFpbkxpbmUSHi5jaXJjdXMudjEuUmVhZE1haW5MaW5lUmVxdWVzdBofLmNpcmN1cy52MS5SZWFkTWFpbkxpbmVSZXNwb25zZRJVCg5DaGVja0NoYW5nZXNldBIgLmNpcmN1cy52MS5DaGVja0NoYW5nZXNldFJlcXVlc3QaIS5jaXJjdXMudjEuQ2hlY2tDaGFuZ2VzZXRSZXNwb25zZRJtChZSZWFkQ2hhbmdlc2V0Q29uZmxpY3RzEiguY2lyY3VzLnYxLlJlYWRDaGFuZ2VzZXRDb25mbGljdHNSZXF1ZXN0GikuY2lyY3VzLnYxLlJlYWRDaGFuZ2VzZXRDb25mbGljdHNSZXNwb25zZRJVCg5NZXJnZUNoYW5nZXNldBIgLmNpcmN1cy52MS5NZXJnZUNoYW5nZXNldFJlcXVlc3QaIS5jaXJjdXMudjEuTWVyZ2VDaGFuZ2VzZXRSZXNwb25zZRJbChBEaXNjYXJkQ2hhbmdlc2V0EiIuY2lyY3VzLnYxLkRpc2NhcmRDaGFuZ2VzZXRSZXF1ZXN0GiMuY2lyY3VzLnYxLkRpc2NhcmRDaGFuZ2VzZXRSZXNwb25zZRJVCg5MaXN0Q2hhbmdlc2V0cxIgLmNpcmN1cy52MS5MaXN0Q2hhbmdlc2V0c1JlcXVlc3QaIS5jaXJjdXMudjEuTGlzdENoYW5nZXNldHNSZXNwb25zZRJPCgxHZXRDaGFuZ2VzZXQSHi5jaXJjdXMudjEuR2V0Q2hhbmdlc2V0UmVxdWVzdBofLmNpcmN1cy52MS5HZXRDaGFuZ2VzZXRSZXNwb25zZTKdAgoNTWVtb3J5U2VydmljZRJYCg9MaXN0TWVtb3J5RmlsZXMSIS5jaXJjdXMudjEuTGlzdE1lbW9yeUZpbGVzUmVxdWVzdBoiLmNpcmN1cy52MS5MaXN0TWVtb3J5RmlsZXNSZXNwb25zZRJSCg1HZXRNZW1vcnlGaWxlEh8uY2lyY3VzLnYxLkdldE1lbW9yeUZpbGVSZXF1ZXN0GiAuY2lyY3VzLnYxLkdldE1lbW9yeUZpbGVSZXNwb25zZRJeChFMaXN0TWVtb3J5SGlzdG9yeRIjLmNpcmN1cy52MS5MaXN0TWVtb3J5SGlzdG9yeVJlcXVlc3QaJC5jaXJjdXMudjEuTGlzdE1lbW9yeUhpc3RvcnlSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw", [file_circus_v1_device]);
 
 /**
  * @generated from message circus.v1.LedgerEntry
@@ -431,6 +431,13 @@ export type Changeset = Message<"circus.v1.Changeset"> & {
    * @generated from field: string session_id = 12;
    */
   sessionId: string;
+
+  /**
+   * The repository that owns this changeset. Always set.
+   *
+   * @generated from field: circus.v1.RepositoryKind kind = 13;
+   */
+  kind: RepositoryKind;
 };
 
 /**
@@ -517,8 +524,8 @@ export type FileChange = Message<"circus.v1.FileChange"> & {
     case: "content";
   } | {
     /**
-     * The file of the base is removed (decisions cannot be removed; this
-     * is for moving or renaming one, together with its new path).
+     * The file of the base is removed. For Ledger this is only for a move
+     * or rename, together with the decision's new path.
      *
      * @generated from field: bool deleted = 3;
      */
@@ -544,6 +551,13 @@ export type OpenChangesetRequest = Message<"circus.v1.OpenChangesetRequest"> & {
    * @generated from field: string project = 1;
    */
   project: string;
+
+  /**
+   * Required. Selects the repository and its current head.
+   *
+   * @generated from field: circus.v1.RepositoryKind kind = 2;
+   */
+  kind: RepositoryKind;
 };
 
 /**
@@ -647,6 +661,15 @@ export type ReadMainLineRequest = Message<"circus.v1.ReadMainLineRequest"> & {
    * @generated from field: string page_token = 3;
    */
   pageToken: string;
+
+  /**
+   * Required: the repository to read. With a page token, the kind of the
+   * first page (the token is bound to it; another kind is
+   * INVALID_ARGUMENT). UNSPECIFIED is INVALID_ARGUMENT (field "kind").
+   *
+   * @generated from field: circus.v1.RepositoryKind kind = 4;
+   */
+  kind: RepositoryKind;
 };
 
 /**
@@ -798,6 +821,13 @@ export type CheckChangesetRequest = Message<"circus.v1.CheckChangesetRequest"> &
    * @generated from field: repeated circus.v1.FileChange changes = 2;
    */
   changes: FileChange[];
+
+  /**
+   * Optional assertion of the stored kind.
+   *
+   * @generated from field: optional circus.v1.RepositoryKind kind = 3;
+   */
+  kind?: RepositoryKind | undefined;
 };
 
 /**
@@ -822,8 +852,8 @@ export type CheckChangesetResponse = Message<"circus.v1.CheckChangesetResponse">
   problems: LedgerProblem[];
 
   /**
-   * The base's tree is the main line head's tree now: merging needs no
-   * integrator and has no conflicts (unless the main line moves first).
+   * The base's tree is the main line head's tree now: there are no
+   * conflicts. Caller permissions still follow LedgerChangesetService.
    *
    * @generated from field: bool fast_forward = 3;
    */
@@ -941,6 +971,13 @@ export type MergeChangesetRequest = Message<"circus.v1.MergeChangesetRequest"> &
    * @generated from field: repeated circus.v1.FileChange resolved = 3;
    */
   resolved: FileChange[];
+
+  /**
+   * Optional assertion of the stored kind.
+   *
+   * @generated from field: optional circus.v1.RepositoryKind kind = 4;
+   */
+  kind?: RepositoryKind | undefined;
 };
 
 /**
@@ -960,7 +997,8 @@ export type MergeChangesetResponse = Message<"circus.v1.MergeChangesetResponse">
   changeset?: Changeset | undefined;
 
   /**
-   * Temporary number ("D?a") to the assigned number, for new decisions.
+   * Ledger only: temporary number ("D?a") to assigned number for new
+   * decisions. Empty for memory.
    *
    * @generated from field: map<string, uint32> numbers = 2;
    */
@@ -989,6 +1027,13 @@ export type DiscardChangesetRequest = Message<"circus.v1.DiscardChangesetRequest
    * @generated from field: string reason = 2;
    */
   reason: string;
+
+  /**
+   * Optional assertion of the stored kind.
+   *
+   * @generated from field: optional circus.v1.RepositoryKind kind = 3;
+   */
+  kind?: RepositoryKind | undefined;
 };
 
 /**
@@ -1049,6 +1094,13 @@ export type ListChangesetsRequest = Message<"circus.v1.ListChangesetsRequest"> &
    * @generated from field: string session_id = 5;
    */
   sessionId: string;
+
+  /**
+   * Required. Later pages must use the same kind as the first page.
+   *
+   * @generated from field: circus.v1.RepositoryKind kind = 6;
+   */
+  kind: RepositoryKind;
 };
 
 /**
@@ -1115,15 +1167,16 @@ export const GetChangesetResponseSchema: GenMessage<GetChangesetResponse> = /*@_
   messageDesc(file_circus_v1_ledger, 31);
 
 /**
- * SessionLedgerStatus is the state of a session's ledger snapshot: a copy
- * of the project's ledger in a directory on the session's device, outside
- * the workspace, that the session's agent reads and writes. The control
- * plane prepares it when the session is created (the first turn waits for
- * it while its device is offline or it is prepared, as for the workspace),
- * collects its changes after every turn into the session's changeset, and
- * between turns renames new decisions in it after a merge, or writes it
- * again after a discard: turns are held until that is done and the agent
- * is told. The snapshot never takes in others' later main-line changes.
+ * SessionLedgerStatus is the state of a main session's Ledger snapshot:
+ * a copy of the project's Ledger at the device path given by SnapshotLocator.
+ * The control plane prepares it for main sessions created while
+ * Project.ledger_enabled is on. The first turn waits for the snapshot
+ * while the device is offline or preparation runs, as for the workspace.
+ * The control plane collects its changes after every turn into the
+ * session's changeset. Between turns it renames new decisions after a
+ * merge or writes the snapshot again after a discard. Turns are held until
+ * that is done and the agent is told. The snapshot never takes in others'
+ * later main-line changes.
  *
  * @generated from message circus.v1.SessionLedgerStatus
  */
@@ -1593,6 +1646,280 @@ export const MergeSessionLedgerResponseSchema: GenMessage<MergeSessionLedgerResp
   messageDesc(file_circus_v1_ledger, 40);
 
 /**
+ * @generated from message circus.v1.ListMemoryFilesRequest
+ */
+export type ListMemoryFilesRequest = Message<"circus.v1.ListMemoryFilesRequest"> & {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message circus.v1.ListMemoryFilesRequest.
+ * Use `create(ListMemoryFilesRequestSchema)` to create a new message.
+ */
+export const ListMemoryFilesRequestSchema: GenMessage<ListMemoryFilesRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 41);
+
+/**
+ * @generated from message circus.v1.ListMemoryFilesResponse
+ */
+export type ListMemoryFilesResponse = Message<"circus.v1.ListMemoryFilesResponse"> & {
+  /**
+   * Full hex id of the head read; empty when there is no commit yet.
+   *
+   * @generated from field: string head_commit = 1;
+   */
+  headCommit: string;
+
+  /**
+   * @generated from field: repeated circus.v1.MemoryFile files = 2;
+   */
+  files: MemoryFile[];
+};
+
+/**
+ * Describes the message circus.v1.ListMemoryFilesResponse.
+ * Use `create(ListMemoryFilesResponseSchema)` to create a new message.
+ */
+export const ListMemoryFilesResponseSchema: GenMessage<ListMemoryFilesResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 42);
+
+/**
+ * @generated from message circus.v1.MemoryFile
+ */
+export type MemoryFile = Message<"circus.v1.MemoryFile"> & {
+  /**
+   * Exact file name, relative to the flat memory root.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: uint64 size_bytes = 2;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * Best-effort display metadata from the file's YAML front matter.
+   * Each field is unset when missing or not a valid UTF-8 string scalar.
+   * Malformed front matter leaves all three unset and does not fail the read.
+   *
+   * @generated from field: optional string name = 3;
+   */
+  name?: string | undefined;
+
+  /**
+   * @generated from field: optional string description = 4;
+   */
+  description?: string | undefined;
+
+  /**
+   * @generated from field: optional string type = 5;
+   */
+  type?: string | undefined;
+
+  /**
+   * Commit time and originating session of the last commit on the
+   * main line that added or changed this path. The session id is empty
+   * for a changeset opened by a worker instead of a session. Files whose
+   * last change is older than the last 1000 changes have no time or session
+   * metadata.
+   *
+   * @generated from field: int64 updated_at_unix_ms = 6;
+   */
+  updatedAtUnixMs: bigint;
+
+  /**
+   * @generated from field: string session_id = 7;
+   */
+  sessionId: string;
+
+  /**
+   * That session's name; empty when session_id is empty or the session
+   * was deleted.
+   *
+   * @generated from field: string session_name = 8;
+   */
+  sessionName: string;
+};
+
+/**
+ * Describes the message circus.v1.MemoryFile.
+ * Use `create(MemoryFileSchema)` to create a new message.
+ */
+export const MemoryFileSchema: GenMessage<MemoryFile> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 43);
+
+/**
+ * @generated from message circus.v1.GetMemoryFileRequest
+ */
+export type GetMemoryFileRequest = Message<"circus.v1.GetMemoryFileRequest"> & {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * Case-sensitive name matching the memory filename rules.
+   *
+   * @generated from field: string path = 2;
+   */
+  path: string;
+
+  /**
+   * Full commit id (40 or 64 lowercase hex digits); empty reads the head.
+   *
+   * @generated from field: string commit = 3;
+   */
+  commit: string;
+};
+
+/**
+ * Describes the message circus.v1.GetMemoryFileRequest.
+ * Use `create(GetMemoryFileRequestSchema)` to create a new message.
+ */
+export const GetMemoryFileRequestSchema: GenMessage<GetMemoryFileRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 44);
+
+/**
+ * @generated from message circus.v1.GetMemoryFileResponse
+ */
+export type GetMemoryFileResponse = Message<"circus.v1.GetMemoryFileResponse"> & {
+  /**
+   * Full hex id of the commit read.
+   *
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * Complete UTF-8 Markdown, including front matter, at most 64 KiB.
+   *
+   * @generated from field: string content = 2;
+   */
+  content: string;
+};
+
+/**
+ * Describes the message circus.v1.GetMemoryFileResponse.
+ * Use `create(GetMemoryFileResponseSchema)` to create a new message.
+ */
+export const GetMemoryFileResponseSchema: GenMessage<GetMemoryFileResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 45);
+
+/**
+ * @generated from message circus.v1.ListMemoryHistoryRequest
+ */
+export type ListMemoryHistoryRequest = Message<"circus.v1.ListMemoryHistoryRequest"> & {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * 1 to 100; 0 selects 50.
+   *
+   * @generated from field: uint32 page_size = 2;
+   */
+  pageSize: number;
+
+  /**
+   * Opaque next_page_token from the previous page. Empty starts at the
+   * current head. A token binds the page to the original project and
+   * head, so a merge between pages cannot change the traversal. A control
+   * plane restart invalidates tokens from an earlier server process.
+   *
+   * @generated from field: string page_token = 3;
+   */
+  pageToken: string;
+};
+
+/**
+ * Describes the message circus.v1.ListMemoryHistoryRequest.
+ * Use `create(ListMemoryHistoryRequestSchema)` to create a new message.
+ */
+export const ListMemoryHistoryRequestSchema: GenMessage<ListMemoryHistoryRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 46);
+
+/**
+ * @generated from message circus.v1.ListMemoryHistoryResponse
+ */
+export type ListMemoryHistoryResponse = Message<"circus.v1.ListMemoryHistoryResponse"> & {
+  /**
+   * Empty when there is no commit yet.
+   *
+   * @generated from field: repeated circus.v1.MemoryCommit commits = 1;
+   */
+  commits: MemoryCommit[];
+
+  /**
+   * Empty after the last commit.
+   *
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message circus.v1.ListMemoryHistoryResponse.
+ * Use `create(ListMemoryHistoryResponseSchema)` to create a new message.
+ */
+export const ListMemoryHistoryResponseSchema: GenMessage<ListMemoryHistoryResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 47);
+
+/**
+ * @generated from message circus.v1.MemoryCommit
+ */
+export type MemoryCommit = Message<"circus.v1.MemoryCommit"> & {
+  /**
+   * Full hex id of a memory main-line commit.
+   *
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: int64 committed_at_unix_ms = 2;
+   */
+  committedAtUnixMs: bigint;
+
+  /**
+   * The originating session, even when an integrator merged its changeset.
+   * Empty for a changeset opened by a worker instead of a session.
+   *
+   * @generated from field: string session_id = 3;
+   */
+  sessionId: string;
+
+  /**
+   * That session's name; empty when session_id is empty or the session
+   * was deleted.
+   *
+   * @generated from field: string session_name = 5;
+   */
+  sessionName: string;
+
+  /**
+   * Added, changed and removed paths relative to the first parent (or
+   * the empty tree for the initial commit), in bytewise order. At most
+   * 400 paths (the union of two trees of at most 200 files each).
+   *
+   * @generated from field: repeated string changed_paths = 4;
+   */
+  changedPaths: string[];
+};
+
+/**
+ * Describes the message circus.v1.MemoryCommit.
+ * Use `create(MemoryCommitSchema)` to create a new message.
+ */
+export const MemoryCommitSchema: GenMessage<MemoryCommit> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 48);
+
+/**
  * LedgerService reads a project's ledger: its numbered decisions, filed in
  * directories. The ledger is read-only here; it changes only through
  * changesets (LedgerChangesetService).
@@ -1649,10 +1976,11 @@ export const LedgerService: GenService<{
     output: typeof ListDecisionHistoryResponseSchema;
   },
   /**
-   * GetSessionLedger returns a session's ledger snapshot: its status, the
-   * open changeset's changes as one entry per decision, the problems of
-   * its last collection and the session's merged changesets. NOT_FOUND for
-   * a session of another user's project, like an unknown one.
+   * GetSessionLedger returns a main session's Ledger snapshot status, the
+   * open changeset's changes as one entry per decision, the problems of its
+   * last collection and the session's merged changesets. Returns an empty
+   * response for a main session without a Ledger snapshot. NOT_FOUND for an
+   * agent, a session of another user's project or an unknown session.
    *
    * @generated from rpc circus.v1.LedgerService.GetSessionLedger
    */
@@ -1664,7 +1992,8 @@ export const LedgerService: GenService<{
   /**
    * GetSessionLedgerDiff returns one changed file of the session's open
    * changeset next to its version in the changeset's base, for showing a
-   * diff. NOT_FOUND when the open changeset does not change that path.
+   * diff. NOT_FOUND for an agent or when the open changeset does not change
+   * that path.
    *
    * @generated from rpc circus.v1.LedgerService.GetSessionLedgerDiff
    */
@@ -1674,15 +2003,17 @@ export const LedgerService: GenService<{
     output: typeof GetSessionLedgerDiffResponseSchema;
   },
   /**
-   * MergeSessionLedger merges the session's open changeset when it
+   * MergeSessionLedger merges a main session's open Ledger changeset when it
    * fast-forwards, for the project's owner (no integrator is needed). It
-   * first collects the snapshot from the device. FAILED_PRECONDITION with
+   * first collects the snapshot from the device. An agent is NOT_FOUND.
+   * A memory changeset id is refused as CHANGESET_CHANGED.
+   * FAILED_PRECONDITION with
    * a google.rpc.PreconditionFailure whose type is:
    *   - "TURN_RUNNING": a turn is running or about to start; merge after
    *     it ends;
-   *   - "NOT_FAST_FORWARD": the base differs from the main line's head; an
-   *     integrator merges it with `circus ledger merge` (the page shows it
-   *     as waiting to be merged);
+   *   - "NOT_FAST_FORWARD": the base and the main-line head have different
+   *     trees; an integrator merges it with `circus ledger merge` (the
+   *     page shows it as waiting to be merged);
    *   - "DEVICE_OFFLINE": the device is offline and a turn ended after the
    *     last collection, so the changes on the device are not known yet;
    *   - "PROBLEMS": the changeset fails validation;
@@ -1702,10 +2033,15 @@ export const LedgerService: GenService<{
   serviceDesc(file_circus_v1_ledger, 0);
 
 /**
- * LedgerChangesetService changes a project's ledger through changesets: a
- * changeset starts from a main-line commit (its base), carries the complete
- * set of file changes relative to that base, and is either merged into the
- * main line or discarded. The `circus ledger` command uses it.
+ * LedgerChangesetService changes a project's Ledger and memory through
+ * changesets. A changeset starts from a main-line commit of one repository
+ * (its base), carries all file changes relative to that base, and is either
+ * merged into that repository's main line or discarded. The `circus ledger`
+ * command serves both kinds, including the integrator workflow.
+ *
+ * The two bare repositories live beside the database at
+ * ledger/<project_id>.git and memory/<project_id>.git. They share the
+ * changeset lifecycle and recovery rules and are deleted with the project.
  *
  * Every call needs "Authorization: Bearer <token>" with a worker
  * credential (UNAUTHENTICATED otherwise, also for daemon credentials and
@@ -1713,6 +2049,14 @@ export const LedgerService: GenService<{
  * another user is NOT_FOUND, like an unknown one, and so is another user's
  * changeset. Invalid input is INVALID_ARGUMENT with a google.rpc.BadRequest
  * field violation.
+ *
+ * For an id-only call, the control plane resolves the stored kind after
+ * checking ownership. An explicit kind on an id-based call asserts that
+ * kind and a mismatch is NOT_FOUND. A supplied kind of UNSPECIFIED or an
+ * unknown value is INVALID_ARGUMENT (field "kind"), as is omitting a kind
+ * on a call that requires it. Validation, ref and commit lookup, repair,
+ * and project settings all use the resolved kind. The worker's single
+ * integrator grant applies to both Ledger and memory under the rules below.
  *
  * Who may do what:
  *   - any worker of the user: OpenChangeset, ReadChangesetBase,
@@ -1728,7 +2072,7 @@ export const LedgerService: GenService<{
  * missing, it carries google.rpc.ErrorInfo with reason
  * "INTEGRATOR_REQUIRED".
  *
- * Files: paths are relative to the ledger root, '/'-separated, and name
+ * Ledger files: paths are relative to the ledger root, '/'-separated, and name
  * decision files "<dir>/D<n>-<name>.md" as on the main line. A new decision
  * uses a temporary number "D?<letters>" (one to four lowercase ASCII
  * letters, unique within the changeset) in its front matter, its file name
@@ -1736,26 +2080,44 @@ export const LedgerService: GenService<{
  * numbers and rewrites them. The generated root INDEX.md is not a decision
  * and is never part of a changeset.
  *
- * Fast-forward: a changeset fast-forwards when its base commit's tree
- * equals the tree of the main line's head. A changeset opened here has a
- * main-line commit as its base, so this is "the base is the head"; a
- * session's later changeset has as its base the session's view after its
- * earlier merge (a commit whose parent is that merge commit), which equals
- * the main line until someone else merges.
+ * Memory files follow RepositoryKind.REPOSITORY_KIND_MEMORY. The rules
+ * apply to the entire resulting tree, including unchanged files, after
+ * applying changes or integrator resolutions. Front matter is optional
+ * and is parsed only for display.
  *
- * Sessions: a session with a ledger snapshot has at most one open
- * changeset, opened by the control plane when a collection first finds
- * changes. CheckChangeset on it takes no changes: it collects the snapshot
+ * Fast-forward: a changeset fast-forwards when its base commit's tree
+ * equals the tree of the main line's head, even if the commit ids differ.
+ * A session's later changeset may have as its base the session's rebased
+ * view after its earlier merge (a commit whose parent is that merge commit).
+ *
+ * Sessions: the control plane collects each main session's ready snapshots
+ * after every turn in the background, using the same scheduling and write
+ * slots for both kinds. A collection due while the device is offline waits
+ * for reconnection; if another turn starts first it waits for that turn to
+ * end. There is at most one open changeset per (session, kind), opened
+ * by the control plane when a collection first finds changes.
+ * CheckChangeset on it takes no changes: it collects the snapshot
  * from the device first, or, with the device offline, uses the last
  * collection and says so in a warning. MergeChangeset and DiscardChangeset
  * of it are refused with FAILED_PRECONDITION, violation type TURN_RUNNING,
  * while a turn of the session runs or is about to start (its inputs are
  * taken); once one succeeds, the session's turns
- * wait until the snapshot follows (new decisions renamed, or the snapshot
- * written again) and the agent is told.
+ * wait until the snapshot follows (rebased after a merge or written again
+ * after a discard) and the agent is told.
  *
- * Bounds: as LedgerService, plus at most 8 MiB of changed file content per
- * changeset and at most 64 open changesets per project, sessions' included
+ * After a successful collection with changes and no validation problems,
+ * the control plane merges a fast-forwarding memory changeset in the
+ * session's name and then rebases that snapshot as for the Ledger. The
+ * fast-forward condition is rechecked under the repository lock before
+ * publishing. If it fails, the entire changeset stays open for an
+ * integrator, even when the changes touch disjoint files or the same
+ * content was written on both sides. No files are published early and no
+ * per-file or per-line automatic merge runs. There is no session-page
+ * merge action for memory.
+ *
+ * Bounds: as LedgerService for Ledger and RepositoryKind for memory,
+ * plus at most 8 MiB of changed file content per
+ * changeset and at most 64 open changesets per project and kind, sessions' included
  * (RESOURCE_EXHAUSTED beyond).
  *
  * @generated from service circus.v1.LedgerChangesetService
@@ -1842,16 +2204,19 @@ export const LedgerChangesetService: GenService<{
    * MergeChangeset merges an open changeset into the main line, under the
    * project's lock, re-checking everything there:
    *   - it fast-forwards when its base's tree equals the tree of the main
-   *     line's head at that moment; the opener may then merge it;
+   *     line's head at that moment; a worker-opened changeset may then be
+   *     merged by its opener;
    *   - otherwise only an integrator may merge it, even when no file it
    *     changes was changed on the main line after its base, and every
    *     conflicting file must be given its final content in resolved.
    * A conflicting file is one the changeset changed that the main line
    * also changed after the base, even when the texts could be merged.
-   * Merging assigns numbers, renames new decisions' files and rewrites
-   * their temporary references, commits on the main line (one ordinary
-   * commit; the main line stays linear), rebuilds the index and records
-   * code_commit. It is idempotent: merging a merged changeset again
+   * For memory, identical resulting content (or deletion on both sides)
+   * needs no resolution, but a non-fast-forward still needs an integrator.
+   * A merge publishes one ordinary commit on the selected main line and
+   * records code_commit. A Ledger merge also assigns numbers, renames
+   * new decisions' files, rewrites their temporary references and rebuilds
+   * the index. A merge is idempotent: merging a merged changeset again
    * returns the same result. FAILED_PRECONDITION, with the problems in
    * google.rpc.PreconditionFailure, when validation fails, a conflict is
    * unresolved, or the changeset was discarded.
@@ -1876,7 +2241,8 @@ export const LedgerChangesetService: GenService<{
     output: typeof DiscardChangesetResponseSchema;
   },
   /**
-   * ListChangesets lists a project's changesets, newest first.
+   * ListChangesets lists a project's changesets of the selected kind,
+   * newest first.
    *
    * @generated from rpc circus.v1.LedgerChangesetService.ListChangesets
    */
@@ -1895,4 +2261,55 @@ export const LedgerChangesetService: GenService<{
   },
 }> = /*@__PURE__*/
   serviceDesc(file_circus_v1_ledger, 1);
+
+/**
+ * MemoryService provides read-only access to a project's memory main line.
+ * It uses LedgerService's browser session cookie, Origin and project
+ * ownership checks. The project's Ledger and auto memory settings do not
+ * gate these reads. Invalid input is INVALID_ARGUMENT with a
+ * google.rpc.BadRequest field violation naming the field ("project_id",
+ * "path", "commit", "page_size" or "page_token").
+ *
+ * @generated from service circus.v1.MemoryService
+ */
+export const MemoryService: GenService<{
+  /**
+   * ListMemoryFiles lists every current file (at most 200) from one head.
+   * The exact path "MEMORY.md", when present, comes first; the other files
+   * are in bytewise path order.
+   *
+   * @generated from rpc circus.v1.MemoryService.ListMemoryFiles
+   */
+  listMemoryFiles: {
+    methodKind: "unary";
+    input: typeof ListMemoryFilesRequestSchema;
+    output: typeof ListMemoryFilesResponseSchema;
+  },
+  /**
+   * GetMemoryFile returns a file as stored at a main-line commit.
+   * NOT_FOUND if the commit is not on this project's memory main line
+   * or the file does not exist there. Render the Markdown as untrusted
+   * input without raw HTML. When showing MEMORY.md, mark the part after
+   * line 200 as outside the native index's line limit.
+   *
+   * @generated from rpc circus.v1.MemoryService.GetMemoryFile
+   */
+  getMemoryFile: {
+    methodKind: "unary";
+    input: typeof GetMemoryFileRequestSchema;
+    output: typeof GetMemoryFileResponseSchema;
+  },
+  /**
+   * ListMemoryHistory lists the project's memory commits from the head
+   * backwards along the first-parent line (newest first, by ancestry).
+   *
+   * @generated from rpc circus.v1.MemoryService.ListMemoryHistory
+   */
+  listMemoryHistory: {
+    methodKind: "unary";
+    input: typeof ListMemoryHistoryRequestSchema;
+    output: typeof ListMemoryHistoryResponseSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_circus_v1_ledger, 2);
 

@@ -26,6 +26,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	msqlite "modernc.org/sqlite"
@@ -191,7 +192,9 @@ type migration struct {
 	sql     string
 }
 
-func migrations() ([]migration, error) {
+// Embedded migrations are immutable and shared by every database opened
+// in this process.
+var migrations = sync.OnceValues(func() ([]migration, error) {
 	entries, err := fs.ReadDir(migrationFS, "migrations")
 	if err != nil {
 		return nil, err
@@ -210,7 +213,7 @@ func migrations() ([]migration, error) {
 		ms = append(ms, migration{version: v, name: e.Name(), sql: string(body)})
 	}
 	return ms, nil
-}
+})
 
 func (d *DB) migrate(ctx context.Context) error {
 	ms, err := migrations()

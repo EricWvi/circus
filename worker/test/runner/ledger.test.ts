@@ -4,7 +4,7 @@ import {
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { describe, expect, test } from "vitest";
 import { libraryPrompt } from "../../src/library/index.js";
-import { ledgerNoteMarker, ledgerPrompt } from "../../src/runner/ledger.js";
+import { ledgerNoteMarker, ledgerPrompt, memoryNotePrompt } from "../../src/runner/ledger.js";
 import { Harness, waitFor, type HarnessOptions } from "./harness.js";
 import { fixture, type Step } from "./replay.js";
 
@@ -13,13 +13,13 @@ const ended = (h: Harness) => h.link.reports.filter((r) => r.phase === ReportTur
 const started = (h: Harness) => h.link.reports.filter((r) => r.phase === ReportTurn_Phase.STARTED);
 const NOTE = "00000000-0000-4000-8000-0000000000a1";
 const USER = "00000000-0000-4000-8000-0000000000a2";
-const LEDGER = "/home/worker/.local/state/circus/ledger/session-1";
+const LEDGER = "/home/worker/project/.circus/session-one/ledger";
 
 describe("ledger snapshot in the system prompt", () => {
   test("the section states the directory and the decision file rules", () => {
     const prompt = ledgerPrompt(LEDGER);
     expect(prompt).toContain(`\`${LEDGER}\``);
-    expect(prompt).toContain("not a git repository and not part of the working directory");
+    expect(prompt).toContain("`.circus/<main session name>/ledger/` in the main session's working tree");
     expect(prompt).toContain("`<dir>/D<n>-<title>.md`");
     expect(prompt).toContain("the directory is its category");
     expect(prompt).toContain("exactly `number` (e.g. `D12`) and `title`");
@@ -34,9 +34,19 @@ describe("ledger snapshot in the system prompt", () => {
 
   test("the section keeps the agent to the directory and its index", () => {
     const prompt = ledgerPrompt(LEDGER);
-    expect(prompt).toContain("Its files live only there: never look for ledger files anywhere else");
+    expect(prompt).toContain("Read and edit the snapshot with your usual tools.");
     expect(prompt).toContain("The generated `INDEX.md` there is the full list of decisions: read it first, do not edit it");
     expect(prompt).toContain("If it lists none, the ledger has no decisions yet");
+  });
+
+  test("a read-only lease gets a short Ledger section", () => {
+    const prompt = ledgerPrompt(LEDGER, true);
+    expect(prompt).toContain(LEDGER);
+    expect(prompt).toContain("The directory is read-only for this session.");
+    expect(prompt).toContain("`INDEX.md`");
+    expect(prompt).toContain("in your reply or an issue comment for the main session");
+    expect(prompt).not.toContain("front matter");
+    expect(prompt).not.toContain("temporary number");
   });
 
   test("the section names the ledger notes' marker and which of them asks for action", () => {
@@ -55,17 +65,31 @@ describe("ledger snapshot in the system prompt", () => {
     h.link.addInput({ inputId: NOTE, text: "hello" });
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
-    expect(h.query.options.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: ledgerPrompt(LEDGER) + "\n\n" + libraryPrompt });
+    expect(h.query.options.systemPrompt).toEqual({
+      type: "preset", preset: "claude_code", append: [ledgerPrompt(LEDGER), memoryNotePrompt, libraryPrompt].join("\n\n"),
+    });
     h.runner.shutdown();
     await h.done;
   });
 
-  test("a lease without a ledger path appends the Library section", async () => {
+  test("a memory note is ordinary user input and its prefix is explained without a ledger path", async () => {
     const h = new Harness([text()]);
-    h.link.addInput({ inputId: NOTE, text: "hello" });
+    const content = "[circus memory] Your memory changes were merged.";
+    h.link.addInput({ inputId: NOTE, text: content, kind: InputKind.NOTE, note: "ledger_merged" });
+    h.link.addInput({ inputId: USER, text: "hello" });
     await h.start();
     await waitFor(() => ended(h).length === 1, "ENDED");
-    expect(h.query.options.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: libraryPrompt });
+    expect(h.query.options.systemPrompt).toMatchObject({
+      type: "preset", preset: "claude_code", append: expect.stringContaining(
+        "A message that starts with `[circus memory]` comes from circus's memory collector on the user's behalf",
+      ),
+    });
+    const pushed = h.query.pushed.find((m) => m.uuid === NOTE);
+    expect(pushed).toMatchObject({ message: { role: "user", content }, shouldQuery: false });
+    expect(pushed).not.toHaveProperty("isSynthetic");
+    const event = h.link.durable().find((e) => e.kind === Kind.USER && e.payload.uuid === NOTE)?.payload;
+    expect(event).toMatchObject({ circus_note: "ledger_merged", message: { content } });
+    expect(event).not.toHaveProperty("isSynthetic");
     h.runner.shutdown();
     await h.done;
   });

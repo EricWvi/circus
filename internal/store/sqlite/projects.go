@@ -14,7 +14,7 @@ import (
 // projectQuery reads projects with their locations, one row per location
 // (one row with NULL location columns for a project without locations), in
 // one statement (one snapshot).
-const projectQuery = `SELECT p.id, p.user_id, p.name, p.repo_url, p.last_used_location, p.created_at, p.updated_at, p.ledger_enabled, p.setup_script,
+const projectQuery = `SELECT p.id, p.user_id, p.name, p.repo_url, p.last_used_location, p.created_at, p.updated_at, p.ledger_enabled, p.setup_script, p.auto_memory,
 	l.device_id, d.name, l.path, d.deleted_at IS NOT NULL, ` + workspaceCols + `
 	FROM projects p LEFT JOIN project_locations l ON l.project_id = p.id LEFT JOIN devices d ON d.id = l.device_id
 	LEFT JOIN workspaces w ON l.path = '' AND w.project_id = p.id AND w.device_id = l.device_id
@@ -32,7 +32,7 @@ func (o *ops) queryProjects(ctx context.Context, where string, args ...any) ([]s
 		var l store.ProjectLocation
 		var hasLocation sql.NullString
 		var workspace workspaceScan
-		dest := []any{&p.ID, &p.UserID, &p.Name, nullStr{&p.RepoURL}, &p.LastUsedLocation, &p.CreatedAt, &p.UpdatedAt, &p.LedgerEnabled, &p.SetupScript,
+		dest := []any{&p.ID, &p.UserID, &p.Name, nullStr{&p.RepoURL}, &p.LastUsedLocation, &p.CreatedAt, &p.UpdatedAt, &p.LedgerEnabled, &p.SetupScript, &p.AutoMemory,
 			&hasLocation, nullStr{&l.DeviceName}, nullStr{&l.Path}, &l.DeviceRevoked}
 		if err := rows.Scan(append(dest, workspace.dest()...)...); err != nil {
 			return nil, mapErr(err)
@@ -210,7 +210,7 @@ func (o *ops) UpdateProject(ctx context.Context, userID, projectID string, patch
 		if edits && patch.ExpectedUpdatedAt != nil && *patch.ExpectedUpdatedAt != cur.UpdatedAt {
 			return store.ErrProjectStale
 		}
-		if !edits && patch.LastUsedLocation == nil && patch.LedgerEnabled == nil {
+		if !edits && patch.LastUsedLocation == nil && patch.LedgerEnabled == nil && patch.AutoMemory == nil {
 			out = cur
 			return nil
 		}
@@ -259,8 +259,8 @@ func (o *ops) UpdateProject(ctx context.Context, userID, projectID string, patch
 		if patch.LedgerEnabled != nil {
 			ledgerEnabled = *patch.LedgerEnabled
 		}
-		if _, err := tx.exec(ctx, `UPDATE projects SET last_used_location = ?, updated_at = ?, ledger_enabled = ?, setup_script = coalesce(?, setup_script) WHERE id = ?`,
-			last, updatedAt, ledgerEnabled, patch.SetupScript, projectID); err != nil {
+		if _, err := tx.exec(ctx, `UPDATE projects SET last_used_location = ?, updated_at = ?, ledger_enabled = ?, setup_script = coalesce(?, setup_script), auto_memory = coalesce(?, auto_memory) WHERE id = ?`,
+			last, updatedAt, ledgerEnabled, patch.SetupScript, patch.AutoMemory, projectID); err != nil {
 			return err
 		}
 		if edits {

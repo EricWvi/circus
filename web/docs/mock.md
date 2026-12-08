@@ -15,8 +15,8 @@ provider names it "Ada Admin", as a provider's `name` claim would), and
 the account settings change it, with the server's rules (trimmed, 1 to 64
 characters, no control characters). An account saved before display names
 existed is called by the part of its email before "@". Projects, devices and
-accounts persist in `localStorage`; sessions, workers, providers, ledgers
-and the Library live in the tab's memory.
+accounts persist in `localStorage`; sessions, workers, providers, ledgers,
+project memory and the Library live in the tab's memory.
 
 ## URL parameters
 
@@ -559,6 +559,24 @@ decisions and to `palace#D1`. `palace` has two decisions and `toolbox` none.
 `?mock=stress` adds two decisions to `palace` for that page load: `Layout
 torture` (long words, inline code, headings, links, deep lists and quotes,
 footnotes) and `Large body` (about 250 KiB with some 25,000 references).
+
+## Memory
+
+Project memory lives in the tab's memory too (`src/api/mock/memory.ts`,
+demo data in `src/mock/memory.ts`), rebuilt on every page load and read
+only, as on the server; no session writes it. `circus` has eight files and
+thirty commits, so the history pages: a `MEMORY.md` index of about 240
+lines (past the 200 lines sessions load), files with front matter of each
+type (`user`, `feedback`, `project` in Chinese, `reference`), one without
+front matter, one whose front matter can't be read, and
+`untrusted-html.md`, whose raw HTML, image and links must not run, load or
+link (but its link to `user_role.md` opens that file, as the index's links
+to memory files do). Its commits name the demo sessions, a session deleted since (shown
+by a short id) and one change not from a session; `old_notes.md` was added
+and later removed. `palace` has two files, and its auto memory is off (the
+page says so; the memory still reads); `toolbox` has none. A project
+created in the mock has auto memory on, as a new project on the server
+does; its settings turn it off and on.
 
 ## Library
 

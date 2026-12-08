@@ -466,6 +466,7 @@ func TestSessionColdStorage(t *testing.T) {
 
 func appendColdFixture(t *testing.T, c *coldHarness, s *sessionBrowser, subpath string, entries []store.TranscriptEntry) {
 	t.Helper()
+	c.waitForMemorySnapshot(t, s.id)
 	now := time.Now().UnixMilli()
 	r, err := c.st.AcquireLease(s.ctx, store.LeaseRequest{SessionID: s.id, WorkerID: c.worker.PrincipalID, BootID: "test-boot",
 		ConnID: "test-conn", Now: now, ExpiresAt: now + 10000})

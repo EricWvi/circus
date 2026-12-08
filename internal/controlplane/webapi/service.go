@@ -117,6 +117,7 @@ type Config struct {
 	Secrets    *providers.Box
 	Workspaces *workspaces.Manager
 	Ledger     *ledger.Manager
+	Memory     *ledger.Manager
 	// Snapshots keeps sessions' ledger snapshots; nil without a ledger.
 	Snapshots *ledgersnaps.Manager
 	// LedgerWrites are the ledger write slots shared with Snapshots; nil
@@ -165,6 +166,7 @@ type Service struct {
 	secrets         *providers.Box
 	workspaces      *workspaces.Manager
 	ledger          *ledger.Manager
+	memory          *ledger.Manager
 	snapshots       *ledgersnaps.Manager
 	writes          *ledgerslots.Slots
 	workers         *auth.Authenticator
@@ -200,7 +202,7 @@ func New(cfg Config) (*Service, error) {
 		keepaliveTiming: cfg.KeepaliveTiming, wakeKeepalive: cfg.WakeKeepalive, agentSessionDeleting: cfg.AgentSessionDeleting,
 		bus: cfg.Bus, waker: cfg.Waker, stopJobs: cfg.StopJobs, scheduler: cfg.Scheduler, onlineWorkers: cfg.OnlineWorkers, secrets: cfg.Secrets, keepalive: cfg.WatchKeepalive, recheck: cfg.WatchRecheck,
 		maxLifetime: cfg.WatchMaxLifetime, writeTimeout: cfg.WatchWriteTimeout,
-		query: cfg.Query, workspaces: cfg.Workspaces, ledger: cfg.Ledger, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,
+		query: cfg.Query, workspaces: cfg.Workspaces, ledger: cfg.Ledger, memory: cfg.Memory, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,
 		workers: cfg.Workers, updates: cfg.Updates, dialer: cfg.Dialer, rejoinOnline: cfg.RejoinOnline, deviceQueries: make(map[string]int)}
 	if s.writes == nil {
 		s.writes = ledgerslots.New(ledgerslots.Writes, ledgerslots.WritesPerUser, ledgerslots.MaxWaiters)
@@ -259,6 +261,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		connect.WithCompression("gzip", nil, nil))
 	mux.Handle(path, withStreamWriter(h, s.writeTimeout))
 	s.registerLedger(mux)
+	s.registerMemory(mux)
 	s.registerIssues(mux)
 	s.registerChangesets(mux)
 }

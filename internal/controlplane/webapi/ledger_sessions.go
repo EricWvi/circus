@@ -33,18 +33,30 @@ const (
 	maxMergeSessionBytes      = store.MaxLedgerDecisions*32 + 8<<10
 )
 
-// sessionLedger reads the snapshot of one of the user's sessions.
-func (s *Service) sessionLedger(ctx context.Context, sessionID string) (store.Session, store.SessionLedger, error) {
+// ownLedgerSession checks ownership and excludes agents, which have no snapshots.
+func (s *Service) ownLedgerSession(ctx context.Context, sessionID string) (store.Session, error) {
 	u, err := user(ctx)
 	if err != nil {
-		return store.Session{}, store.SessionLedger{}, err
+		return store.Session{}, err
 	}
 	if err := sessionIDArg(sessionID); err != nil {
-		return store.Session{}, store.SessionLedger{}, err
+		return store.Session{}, err
 	}
 	sess, err := ownSession(ctx, s.st, u, sessionID, s.now().UnixMilli())
 	if err != nil {
-		return store.Session{}, store.SessionLedger{}, s.sessionError(ctx, "read session ledger", err)
+		return store.Session{}, s.sessionError(ctx, "read session ledger", err)
+	}
+	if sess.ParentSessionID != "" {
+		return store.Session{}, connect.NewError(connect.CodeNotFound, store.ErrNotFound)
+	}
+	return sess, nil
+}
+
+// sessionLedger reads the snapshot of one of the user's sessions.
+func (s *Service) sessionLedger(ctx context.Context, sessionID string) (store.Session, store.SessionLedger, error) {
+	sess, err := s.ownLedgerSession(ctx, sessionID)
+	if err != nil {
+		return store.Session{}, store.SessionLedger{}, err
 	}
 	l, err := s.st.GetSessionLedger(ctx, sessionID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -185,14 +197,33 @@ func refusalError(r *ledgersnaps.Refusal) error {
 }
 
 func (s *Service) MergeSessionLedger(ctx context.Context, req *connect.Request[circusv1.MergeSessionLedgerRequest]) (*connect.Response[circusv1.MergeSessionLedgerResponse], error) {
-	sess, l, err := s.sessionLedger(ctx, req.Msg.GetSessionId())
+	sess, err := s.ownLedgerSession(ctx, req.Msg.GetSessionId())
 	if err != nil {
 		return nil, err
 	}
 	if len(req.Msg.GetExpectedChangesetId()) > store.MaxIDBytes {
 		return nil, invalidField("expected_changeset_id", "changeset id is too long")
 	}
-	if l.SessionID == "" || s.snapshots == nil {
+	if expected := req.Msg.GetExpectedChangesetId(); expected != "" {
+		c, err := s.st.GetLedgerChangeset(ctx, expected)
+		if err == nil && c.Kind == store.MemoryKind {
+			if c.ProjectID != sess.ProjectID {
+				_, err = s.st.GetProject(ctx, sess.UserID, c.ProjectID)
+			}
+			if err == nil {
+				return nil, refusalError(&ledgersnaps.Refusal{Type: ledgersnaps.RefuseChangesetChanged, Subject: expected,
+					Description: "the expected changeset belongs to memory"})
+			}
+		}
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return nil, s.internal(ctx, "read expected changeset", err)
+		}
+	}
+	_, err = s.st.GetSessionLedger(ctx, sess.ID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, s.internal(ctx, "read session ledger", err)
+	}
+	if errors.Is(err, store.ErrNotFound) || s.snapshots == nil {
 		return nil, refusalError(&ledgersnaps.Refusal{Type: ledgersnaps.RefuseNoChanges, Subject: sess.ID, Description: "the session has no ledger snapshot"})
 	}
 	merged, err := s.snapshots.MergeSession(ctx, sess.ID, req.Msg.GetExpectedChangesetId())

@@ -11,7 +11,7 @@ import (
 )
 
 func newChangeset(id, project string, at int64) store.LedgerChangeset {
-	return store.LedgerChangeset{ID: id, ProjectID: project, State: store.LedgerChangesetOpen, OpenerWorkerID: "w1",
+	return store.LedgerChangeset{ID: id, ProjectID: project, Kind: store.LedgerKind, State: store.LedgerChangesetOpen, OpenerWorkerID: "w1",
 		CreatedAt: at, UpdatedAt: at, Archived: true}
 }
 
@@ -211,8 +211,24 @@ func testLedgerChangesetOpenLimit(t *testing.T, b Backend) {
 			mustIs(t, err, store.ErrExists)
 		}
 	}
+	memory := newChangeset("memory-over", project, t0)
+	memory.Kind = store.MemoryKind
+	for i := range store.MaxOpenLedgerChangesets {
+		c := memory
+		c.ID = fmt.Sprintf("memory-%d", i)
+		must(t, s.CreateLedgerChangeset(ctx, c))
+	}
+	for _, c := range []store.LedgerChangeset{newChangeset("ledger-over", project, t0), memory} {
+		err := s.CreateLedgerChangeset(ctx, c)
+		var quota *store.OpenChangesetLimitError
+		if !errors.Is(err, store.ErrLimit) || !errors.As(err, &quota) || quota.Kind != c.Kind ||
+			!strings.Contains(err.Error(), c.Kind.String()) {
+			t.Fatalf("limit for %s: %v", c.Kind, err)
+		}
+	}
+
 	mustIs(t, s.CreateLedgerChangeset(ctx, newChangeset("over", project, t0+200)), store.ErrLimit)
-	page, _, err := s.ListLedgerChangesets(ctx, store.LedgerChangesetFilter{ProjectID: project, Limit: 1})
+	page, _, err := s.ListLedgerChangesets(ctx, store.LedgerChangesetFilter{ProjectID: project, Kind: store.LedgerKind, Limit: 1})
 	must(t, err)
 	ok, err := s.DiscardLedgerChangeset(ctx, page[0].ID, "make room", true, t0+300)
 	must(t, err)

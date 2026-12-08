@@ -973,3 +973,34 @@ func TestDownloadStopsReportingProgressWhenDiskStalls(t *testing.T) {
 		noDownloadRequest(t, d)
 	})
 }
+
+func TestPrepareWorkspacePreservesIgnoreRules(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		prepare func(string) (*os.Root, error)
+	}{
+		{"worktree", PrepareWorkspace},
+		{"library", prepareWorkspace},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cwd := t.TempDir()
+			ignore := filepath.Join(cwd, ".circus", ".gitignore")
+			must(t, os.MkdirAll(filepath.Dir(ignore), 0700))
+			for _, test := range []struct{ before, want string }{
+				{"# existing\ncustom", "# existing\ncustom\n*\n"},
+				{"# existing\n*\n", "# existing\n*\n"},
+				{"*\n!keep/\n", "*\n!keep/\n*\n"},
+			} {
+				must(t, os.WriteFile(ignore, []byte(test.before), 0600))
+				circus, err := tc.prepare(cwd)
+				must(t, err)
+				must(t, circus.Close())
+				got, err := os.ReadFile(ignore)
+				must(t, err)
+				if string(got) != test.want {
+					t.Errorf("preparing %q wrote %q, want %q", test.before, got, test.want)
+				}
+			}
+		})
+	}
+}

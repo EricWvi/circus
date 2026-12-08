@@ -71,6 +71,7 @@ type session struct {
 	// ledgerPath is the lease's ledger snapshot on the default device,
 	// empty when the session has none.
 	ledgerPath string
+	memoryPath string
 
 	totalUsage    usageTotals
 	usageBatchSeq uint64
@@ -267,6 +268,7 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	s.usedTokens = 15000
 	s.device = lease.GetConfig().GetDefaultDevice()
 	s.ledgerPath = lease.GetLedgerPath()
+	s.memoryPath = lease.GetMemoryPath()
 	for _, dir := range lease.GetConfig().GetCwds() {
 		if dir.GetDevice() == s.device {
 			s.root = dir.GetCwd()

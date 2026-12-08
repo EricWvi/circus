@@ -749,10 +749,10 @@ type Worker struct {
 	// Names of the user's devices on the same machine: sessions in their
 	// locations run in local mode on this worker.
 	LocalDevices []string `protobuf:"bytes,9,rep,name=local_devices,json=localDevices,proto3" json:"local_devices,omitempty"`
-	// The integrator grant: the worker's credential may merge ledger
-	// changesets that do not fast-forward and discard changesets it did not
-	// open, for this user's projects (LedgerChangesetService). Off by
-	// default; it ends with the credential.
+	// The integrator grant: the worker's credential may merge Ledger and
+	// memory changesets that do not fast-forward and discard changesets
+	// it did not open, for this user's projects (LedgerChangesetService).
+	// Off by default; it ends with the credential.
 	Integrator bool `protobuf:"varint,10,opt,name=integrator,proto3" json:"integrator,omitempty"`
 	// One entry per agent the worker reported or the user asked for, ordered
 	// by AgentKind.

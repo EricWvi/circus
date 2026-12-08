@@ -12,6 +12,13 @@ var sessionNamePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // CheckSessionName validates a name shared by main sessions and agents.
 func CheckSessionName(name string) error {
+	switch name {
+	case "worktrees", "tmp", "local", "library":
+		return invalid("session name %q is reserved", name)
+	}
+	if strings.HasPrefix(name, ".") {
+		return invalid("session names starting with a dot are reserved")
+	}
 	if len(name) > MaxSessionNameBytes || !sessionNamePattern.MatchString(name) {
 		return invalid("session name must be 1 to %d bytes of lowercase letters and digits separated by single hyphens", MaxSessionNameBytes)
 	}
@@ -66,5 +73,10 @@ var sessionNouns = strings.Fields(`
 
 // DrawSessionName returns one candidate. The store reserves it atomically.
 func DrawSessionName() string {
-	return sessionAdjectives[rand.IntN(len(sessionAdjectives))] + "-" + sessionNouns[rand.IntN(len(sessionNouns))]
+	for {
+		name := sessionAdjectives[rand.IntN(len(sessionAdjectives))] + "-" + sessionNouns[rand.IntN(len(sessionNouns))]
+		if CheckSessionName(name) == nil {
+			return name
+		}
+	}
 }

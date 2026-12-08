@@ -36,6 +36,7 @@ const (
 // Repository I/O is bounded across projects, with no shared Git object
 // cache. The queue for each project is released when its last user leaves.
 type Manager struct {
+	kind   store.RepositoryKind
 	root   string
 	st     store.LedgerOps
 	now    func() time.Time
@@ -122,6 +123,14 @@ type projectLock struct {
 // New opens the private ledger directory beside the SQLite database.
 // Reconcile should be called before the server starts accepting requests.
 func New(dbPath string, st store.LedgerOps, now func() time.Time, logger *slog.Logger) (*Manager, error) {
+	return NewRepository(dbPath, st, store.LedgerKind, now, logger)
+}
+
+// NewRepository opens the private directory for one repository kind.
+func NewRepository(dbPath string, st store.LedgerOps, kind store.RepositoryKind, now func() time.Time, logger *slog.Logger) (*Manager, error) {
+	if !kind.Valid() {
+		return nil, store.ErrInvalid
+	}
 	if dbPath == "" {
 		return nil, errors.New("ledger: database path is required")
 	}
@@ -129,7 +138,7 @@ func New(dbPath string, st store.LedgerOps, now func() time.Time, logger *slog.L
 	if err != nil {
 		return nil, err
 	}
-	root := filepath.Join(filepath.Dir(abs), "ledger")
+	root := filepath.Join(filepath.Dir(abs), kind.String())
 	if err := privateDir(root); err != nil {
 		return nil, fmt.Errorf("ledger: create repository directory: %w", err)
 	}
@@ -140,9 +149,10 @@ func New(dbPath string, st store.LedgerOps, now func() time.Time, logger *slog.L
 		logger = slog.New(slog.DiscardHandler)
 	}
 	checkCtx, stopChecks := context.WithCancel(context.Background())
-	return &Manager{root: root, st: st, now: now, logger: logger, slots: make(chan struct{}, 4), locks: make(map[string]*projectLock),
+	m := &Manager{kind: kind, root: root, st: st, now: now, logger: logger, slots: make(chan struct{}, 4), locks: make(map[string]*projectLock),
 		retryBudget: projectRetryBudget, checkCtx: checkCtx, stopChecks: stopChecks,
-		checkSlots: make(chan struct{}, maxProjectChecks)}, nil
+		checkSlots: make(chan struct{}, maxProjectChecks)}
+	return m, nil
 }
 
 func privateDir(dir string) error {
@@ -289,6 +299,9 @@ func (m *Manager) Deleting(id string) func() {
 // its repository has a main line. Only a project with a repository costs
 // a store read.
 func (m *Manager) noticeClearedIndex(ctx context.Context, id string) error {
+	if m.kind == store.MemoryKind {
+		return nil
+	}
 	m.mu.Lock()
 	known := m.broken[id] != nil || m.deleting[id] > 0
 	m.mu.Unlock()
@@ -413,6 +426,7 @@ func (m *Manager) repoPath(id string) string {
 }
 
 type repository struct {
+	kind store.RepositoryKind
 	*git.Repository
 	storage      *filesystem.Storage
 	dir          string
@@ -426,6 +440,7 @@ func (m *Manager) open(dir string) (*repository, error) {
 	r, err := openRepository(dir)
 	if r != nil {
 		r.faults = &m.faults
+		r.kind = m.kind
 	}
 	return r, err
 }

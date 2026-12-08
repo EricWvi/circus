@@ -66,7 +66,7 @@ func (m *Manager) reachable(ctx context.Context, l store.SessionLedger) bool {
 		m.logError("read device", l.SessionID, err)
 		return false
 	case deleted:
-		m.fail(ctx, l.SessionID, circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_UNSPECIFIED, errRevoked.Error())
+		m.fail(ctx, l.SessionID, l.Kind, circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_UNSPECIFIED, errRevoked.Error())
 		return false
 	}
 	return m.cfg.Online(l.DeviceID)

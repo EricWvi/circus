@@ -89,6 +89,13 @@ describe("the issues link", () => {
   })
 })
 
+describe("the memory link", () => {
+  it("is there whatever the project's Ledger and auto memory", async () => {
+    await renderProject("circus", withCircus((p) => Object.assign(p, { ledgerEnabled: false, autoMemory: false })))
+    expect(screen.getByRole("link", { name: "Memory" }).getAttribute("href")).toBe("/p/circus/memory")
+  })
+})
+
 describe("a project without a usable location", () => {
   it("can't start a session and links to the settings to add one", async () => {
     const { router } = await renderProject(

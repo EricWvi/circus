@@ -323,10 +323,10 @@ export type Worker = Message<"circus.v1.Worker"> & {
   localDevices: string[];
 
   /**
-   * The integrator grant: the worker's credential may merge ledger
-   * changesets that do not fast-forward and discard changesets it did not
-   * open, for this user's projects (LedgerChangesetService). Off by
-   * default; it ends with the credential.
+   * The integrator grant: the worker's credential may merge Ledger and
+   * memory changesets that do not fast-forward and discard changesets
+   * it did not open, for this user's projects (LedgerChangesetService).
+   * Off by default; it ends with the credential.
    *
    * @generated from field: bool integrator = 10;
    */
@@ -1183,7 +1183,8 @@ export const MachineService: GenService<{
   },
   /**
    * Turns a grant of one of the caller's workers on or off and returns the
-   * worker. NOT_FOUND for another user's or an unknown worker.
+   * worker. The integrator grant covers both Ledger and memory changesets.
+   * NOT_FOUND for another user's or an unknown worker.
    *
    * @generated from rpc circus.v1.MachineService.SetWorkerGrant
    */

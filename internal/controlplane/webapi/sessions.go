@@ -401,15 +401,20 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		if err != nil {
 			return err
 		}
-		if res.Created && p.LedgerEnabled && s.snapshots != nil {
-			// The session's ledger snapshot starts from the main line's
-			// head; the first turn waits until it is ready or failed.
-			head, err := tx.GetLedgerHead(ctx, p.ID)
-			if err != nil {
-				return err
+		if res.Created && s.snapshots != nil {
+			if p.LedgerEnabled {
+				head, err := tx.GetLedgerHead(ctx, p.ID)
+				if err != nil {
+					return err
+				}
+				if err := tx.CreateSessionLedger(ctx, ledgersnaps.NewSessionLedger(res.Session, head)); err != nil {
+					return err
+				}
 			}
-			if err := tx.CreateSessionLedger(ctx, ledgersnaps.NewSessionLedger(res.Session, head)); err != nil {
-				return err
+			if p.AutoMemoryEnabled() && s.memory != nil {
+				if err := tx.CreateSessionLedger(ctx, ledgersnaps.NewSessionLedger(res.Session, "", store.MemoryKind)); err != nil {
+					return err
+				}
 			}
 			if res.Session, err = tx.GetSession(ctx, id, now); err != nil {
 				return err
@@ -458,7 +463,7 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 	}
 	s.workspaceCommitted(workspaceChange)
 	if c := created; c.ID != "" {
-		if s.snapshots != nil && out.GetLedger() != nil {
+		if s.snapshots != nil {
 			s.snapshots.Kick(c.ID)
 		}
 		s.logger.LogAttrs(ctx, slog.LevelInfo, "session created", slog.String("session_id", c.ID), slog.String("user_id", c.UserID),
@@ -1214,9 +1219,6 @@ func (s *Service) DeleteSession(ctx context.Context, req *connect.Request[circus
 			held = before.KeepaliveHold()
 			if err := visitSessionAgents(ctx, tx, id, now, func(agent store.Session) error {
 				children = append(children, agent.ID)
-				if !discard {
-					return ledgersnaps.CheckRecordedDeletion(ctx, tx, agent.ID, now)
-				}
 				return nil
 			}); err != nil {
 				return err

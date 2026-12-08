@@ -28,7 +28,7 @@ func (h *harness) enrollBox(t *testing.T, ctx context.Context, user string, now 
 }
 
 // attachTestDaemon completes the real daemon connection and its empty job sync.
-func (h *harness) attachTestDaemon(t *testing.T, ctx context.Context, id, token string) {
+func (h *harness) attachTestDaemon(t *testing.T, ctx context.Context, id, token string) *wire.Link {
 	t.Helper()
 	url := "ws://" + strings.TrimPrefix(h.base, "http://") + "/v1/link/daemon"
 	conn, _, err := wire.DialWebSocket(ctx, url, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + token}}})
@@ -52,4 +52,5 @@ func (h *harness) attachTestDaemon(t *testing.T, ctx context.Context, id, token 
 	if err := link.Send(ctx, &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_JobSnapshot{JobSnapshot: &circusv1.JobSnapshot{}}}); err != nil {
 		t.Fatal(err)
 	}
+	return link
 }

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { Link } from "react-router"
-import { BookOpenIcon, ChevronRightIcon, CircleDotIcon, PlusIcon } from "lucide-react"
+import { BookOpenIcon, BrainIcon, ChevronRightIcon, CircleDotIcon, PlusIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { useProjects, useSessionList } from "@/api/hooks"
@@ -25,7 +25,7 @@ import { listStateLabel } from "@/lib/session-state"
 import { rollupState } from "@/lib/status"
 import { formatRelative } from "@/lib/time"
 import { sessionTitle } from "@/lib/title"
-import { buildTree, issuesPath, ledgerPath, projectPath, sessionPath, type ProjectNode } from "@/lib/tree"
+import { buildTree, issuesPath, ledgerPath, memoryPath, projectPath, sessionPath, type ProjectNode } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 
 import { SidebarTop } from "./sidebar-top"
@@ -57,14 +57,17 @@ export function SessionsSidebar({
   activeProjectId,
   ledgerProjectId,
   issuesProjectId,
+  memoryProjectId,
 }: {
   activeSessionId?: string
-  /** The project whose own page (home, settings, ledger or issues) is open. */
+  /** The project whose own page (home, settings, ledger, issues or memory) is open. */
   activeProjectId?: string
   /** The project whose ledger is open. */
   ledgerProjectId?: string
   /** The project whose issues are open. */
   issuesProjectId?: string
+  /** The project whose memory is open. */
+  memoryProjectId?: string
 }) {
   const { t } = useTranslation()
   const openNewProject = useOpenNewProject()
@@ -91,6 +94,7 @@ export function SessionsSidebar({
                 active={node.project.projectId === activeProjectId}
                 ledgerActive={node.project.projectId === ledgerProjectId}
                 issuesActive={node.project.projectId === issuesProjectId}
+                memoryActive={node.project.projectId === memoryProjectId}
               />
             ))}
             {!tree && !loadFailed && (
@@ -128,12 +132,14 @@ function ProjectGroup({
   active,
   ledgerActive,
   issuesActive,
+  memoryActive,
 }: {
   node: ProjectNode
   activeSessionId?: string
   active: boolean
   ledgerActive: boolean
   issuesActive: boolean
+  memoryActive: boolean
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(true)
@@ -147,7 +153,7 @@ function ProjectGroup({
   return (
     <Collapsible asChild open={open} onOpenChange={setOpen} className="group/collapsible">
       <SidebarMenuItem>
-        <SidebarMenuButton asChild isActive={active} className={cn("pl-8", project.ledgerEnabled && "group-has-data-[sidebar=menu-action]/menu-item:pr-14", rowStates)}>
+        <SidebarMenuButton asChild isActive={active} className={cn("pl-8", project.ledgerEnabled ? "group-has-data-[sidebar=menu-action]/menu-item:pr-20" : "group-has-data-[sidebar=menu-action]/menu-item:pr-14", rowStates)}>
           <Link
             to={projectPath(project.projectId)}
             aria-current={active ? "page" : undefined}
@@ -167,7 +173,7 @@ function ProjectGroup({
           </Link>
         </SidebarMenuButton>
         {/*
-          The issues and the ledger (when the project keeps one), quietly:
+          The issues, the memory and the ledger (when the project keeps one), quietly:
           shown while the row is hovered or focused (always on touch
           screens, and while one of them is open).
         */}
@@ -176,6 +182,7 @@ function ProjectGroup({
             "absolute top-1.5 right-1.5 flex items-center gap-1 group-data-[collapsible=icon]:hidden",
             !ledgerActive &&
               !issuesActive &&
+              !memoryActive &&
               "md:opacity-0 md:peer-hover/menu-button:opacity-100 md:peer-focus-visible/menu-button:opacity-100 md:focus-within:opacity-100 md:hover:opacity-100",
           )}
         >
@@ -186,6 +193,14 @@ function ProjectGroup({
             active={issuesActive}
           >
             <CircleDotIcon />
+          </ProjectAction>
+          <ProjectAction
+            to={memoryPath(project.projectId)}
+            label={t("memory.memoryOf", { name: project.name })}
+            title={t("memory.title")}
+            active={memoryActive}
+          >
+            <BrainIcon />
           </ProjectAction>
           {project.ledgerEnabled && (
             <ProjectAction

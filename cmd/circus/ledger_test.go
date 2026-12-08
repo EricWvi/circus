@@ -218,13 +218,13 @@ func TestLedgerCommand(t *testing.T) {
 		t.Fatalf("merged:\n%s", out)
 	}
 
-	// Mistakes are reported before anything is sent.
+	// Invalid arguments and unknown changesets report distinct errors.
 	for _, tc := range []struct {
 		args []string
 		want string
 	}{
 		{[]string{"check", "../x"}, "invalid changeset id"},
-		{[]string{"check", "unknown"}, "no local copy"},
+		{[]string{"check", "unknown"}, "changeset not found"},
 		{[]string{"merge", first, "--commit", "HEAD"}, "--commit"},
 		{[]string{"list", "Notes", "--state", "closed"}, "--state"},
 		{[]string{"open"}, "usage"},

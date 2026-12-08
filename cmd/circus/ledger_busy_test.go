@@ -191,7 +191,7 @@ func TestLedgerRetriesOnlyBusy(t *testing.T) {
 	}
 	start := time.Now()
 	_, errOut, code := h.run("open", "Notes")
-	if code != 1 || !strings.Contains(errOut, "open changesets") || strings.Contains(errOut, "busy") || time.Since(start) > 5*time.Second {
+	if code != 1 || !strings.Contains(errOut, "open ledger changesets") || strings.Contains(errOut, "busy") || time.Since(start) > 5*time.Second {
 		t.Fatalf("open at the limit: exit %d after %v\n%s", code, time.Since(start), errOut)
 	}
 }

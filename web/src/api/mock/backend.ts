@@ -42,10 +42,12 @@ import {
 import { isEffort, resolvedModel } from "@/lib/models"
 import { sessionPermissionMode } from "@/lib/permission-mode"
 import { seedLedgers } from "@/mock/ledger"
+import { seedMemories } from "@/mock/memory"
 
 import { listMockDirectory, readMockGitRemote } from "./directories"
 import { issueCommentsOf, issueDetailsOf, listIssuesOf, type MockIssues } from "./issues"
 import { decisionOf, historyOf, ledgerOf, type MockLedgers } from "./ledger"
+import { memoryFileOf, memoryFilesOf, memoryHistoryOf, type MockMemories } from "./memory"
 import {
   createMockLibrary,
   defaultUploadTiming,
@@ -151,6 +153,12 @@ export interface MockBackendOptions {
    */
   ledgers?: MockLedgers
   /**
+   * Every project's memory, by project id (the demo memories by default).
+   * In memory only, like the ledgers; a project without one has no memory
+   * files.
+   */
+  memories?: MockMemories
+  /**
    * Every project's issues, by project id (none by default). In memory
    * only, like the sessions.
    */
@@ -209,6 +217,7 @@ export function createMockBackend({
   note = () => {},
   oidc = true,
   ledgers = seedLedgers(now()),
+  memories = seedMemories(now()),
   issues = new Map(),
   largeSnapshotChange = false,
   codexLoginsLeft = [],
@@ -294,9 +303,15 @@ export function createMockBackend({
     }
   }
 
-  const getSessionLedger = call(({ sessionId }: { sessionId: string }) => sessionLedgerOf(ownSession(sessionId).ledger))
+  /** A main session; an agent has no Ledger snapshot, so its Ledger reads are `not_found`, as an unknown session's. */
+  const mainSession = (sessionId: string) => {
+    const s = ownSession(sessionId)
+    if (s.parentSessionId) throw new ApiError("not_found", "Session not found.")
+    return s
+  }
+  const getSessionLedger = call(({ sessionId }: { sessionId: string }) => sessionLedgerOf(mainSession(sessionId).ledger))
   const getSessionLedgerDiff = call(({ sessionId, path }: { sessionId: string; path: string }) =>
-    sessionLedgerDiffOf(ownSession(sessionId).ledger, path),
+    sessionLedgerDiffOf(mainSession(sessionId).ledger, path),
   )
 
   /** The signed-in user's id. */
@@ -462,6 +477,19 @@ export function createMockBackend({
     const project = ownedProject(currentUser(), projectId)
     if (!project.ledgerEnabled) throw new ApiError("failed_precondition", LEDGER_OFF)
     return ledgers.get(project.projectId) ?? []
+  }
+
+  /**
+   * The memory main line of one of the signed-in user's projects; empty
+   * for a project without memory. Neither the Ledger nor auto memory
+   * gates it.
+   */
+  function memoryLine(projectId: string) {
+    const project = ownedProject(currentUser(), projectId)
+    // A session deleted since has no name.
+    const nameOf = (sessionId: string) =>
+      state.sessions.find((s) => s.sessionId === sessionId && s.projectId === project.projectId)?.name ?? ""
+    return { commits: memories.get(project.projectId) ?? [], nameOf }
   }
 
   /** The issues of one of the signed-in user's projects, with its id. */
@@ -787,8 +815,10 @@ export function createMockBackend({
     },
   })
 
-  const publicProject = ({ owner, updatedAtUnixMs, setupScript, ...project }: MockProject): Project => ({
+  const publicProject = ({ owner, updatedAtUnixMs, setupScript, autoMemory, ...project }: MockProject): Project => ({
     ...project,
+    // Unset means on, as on the server.
+    autoMemory: autoMemory ?? true,
     setupScript: setupScript ?? "",
     locations: project.locations.map(({ deviceId, ...l }) => {
       const workspace = l.path === "" ? workspaces.get(`${project.projectId}/${deviceId}`) : undefined
@@ -929,6 +959,7 @@ export function createMockBackend({
           repoUrl?: string
           lastUsedLocation?: number
           ledgerEnabled?: boolean
+          autoMemory?: boolean
           setupScript?: string
           expectedUpdatedAt?: string
         }) => {
@@ -973,6 +1004,7 @@ export function createMockBackend({
           if (moved) project.updatedAtUnixMs = nextVersion(project.updatedAtUnixMs)
           // Neither guarded nor versioned, like the last used location.
           const ledgerEnabled = req.ledgerEnabled ?? project.ledgerEnabled
+          if (req.autoMemory !== undefined) project.autoMemory = req.autoMemory
           Object.assign(project, { name, repoUrl, locations, lastUsedLocation: lastUsed, ledgerEnabled, setupScript })
           changed()
           return publicProject(project)
@@ -998,6 +1030,7 @@ export function createMockBackend({
         state.projects = state.projects.filter((p) => p !== project)
         workspaces.forget(project.projectId)
         ledgers.delete(project.projectId)
+        memories.delete(project.projectId)
         changed()
         return { workspaceRemovals }
       }),
@@ -1300,7 +1333,7 @@ export function createMockBackend({
       getSessionLedger: (req: { sessionId: string }) => getSessionLedger(req),
       getSessionLedgerDiff: (req: { sessionId: string; path: string }) => getSessionLedgerDiff(req),
       mergeSessionLedger: call(({ sessionId, expectedChangesetId }: { sessionId: string; expectedChangesetId: string }) => {
-        const s = ownSession(sessionId)
+        const s = mainSession(sessionId)
         const commits = ledgers.get(s.projectId) ?? []
         const device = state.devices.find((d) => d.owner === ownerOf(s) && d.name === s.device)
         const { commit, merged } = mergeSessionLedger(
@@ -1318,6 +1351,19 @@ export function createMockBackend({
           }
         }
         return { changeset: merged.changeset, numbers: merged.numbers }
+      }),
+    },
+    memory: {
+      listMemoryFiles: call(({ projectId }: { projectId: string }) => {
+        const { commits, nameOf } = memoryLine(projectId)
+        return memoryFilesOf(commits, nameOf)
+      }),
+      getMemoryFile: call(({ projectId, path, commit }: { projectId: string; path: string; commit?: string }) =>
+        memoryFileOf(memoryLine(projectId).commits, path, commit),
+      ),
+      listMemoryHistory: call((req: { projectId: string; pageSize?: number; pageToken?: string }) => {
+        const { commits, nameOf } = memoryLine(req.projectId)
+        return memoryHistoryOf(commits, req.pageSize, req.pageToken, nameOf)
       }),
     },
     issues: {

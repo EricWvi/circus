@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"path"
 	"strings"
 	"sync"
 	"testing"
@@ -18,8 +19,16 @@ import (
 )
 
 // fakeLedgerBases holds the base commit of each snapshot ledgerAnswer
-// prepared or rebased, by snapshot id, as a manifest would.
+// prepared or rebased, keyed by its path.
 var fakeLedgerBases sync.Map
+
+func fakeSnapshotPath(l *pb.SnapshotLocator) string {
+	kind := "ledger"
+	if l.GetKind() == pb.RepositoryKind_REPOSITORY_KIND_MEMORY {
+		kind = "memory"
+	}
+	return path.Join(l.GetWorkRoot(), ".circus", l.GetSessionName(), kind)
+}
 
 // ledgerAnswer answers a session ledger snapshot call the way a daemon
 // that keeps no files would: prepared, collected without changes, rebased,
@@ -33,12 +42,13 @@ func ledgerAnswer(c *pb.DeviceCall) *pb.DeviceResult {
 	case *pb.DeviceCall_PrepareLedger:
 		r := &pb.PrepareLedgerResult{Outcome: pb.PrepareLedgerResult_OUTCOME_CHUNK_ACCEPTED}
 		if t.PrepareLedger.GetLast() {
-			r = &pb.PrepareLedgerResult{Outcome: pb.PrepareLedgerResult_OUTCOME_READY, Path: "/fake/ledger/" + t.PrepareLedger.GetSnapshotId()}
-			fakeLedgerBases.Store(t.PrepareLedger.GetSnapshotId(), t.PrepareLedger.GetBaseCommit())
+			p := fakeSnapshotPath(t.PrepareLedger.GetLocator())
+			r = &pb.PrepareLedgerResult{Outcome: pb.PrepareLedgerResult_OUTCOME_READY, Path: p}
+			fakeLedgerBases.Store(p, t.PrepareLedger.GetBaseCommit())
 		}
 		out.Detail = &pb.DeviceResult_PrepareLedger{PrepareLedger: r}
 	case *pb.DeviceCall_CollectLedger:
-		base, ok := fakeLedgerBases.Load(t.CollectLedger.GetSnapshotId())
+		base, ok := fakeLedgerBases.Load(fakeSnapshotPath(t.CollectLedger.GetLocator()))
 		if !ok {
 			out.Detail = &pb.DeviceResult_CollectLedger{CollectLedger: &pb.CollectLedgerResult{Outcome: pb.CollectLedgerResult_OUTCOME_FAILED,
 				Error: pb.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_ABSENT}}
@@ -47,10 +57,11 @@ func ledgerAnswer(c *pb.DeviceCall) *pb.DeviceResult {
 		out.Detail = &pb.DeviceResult_CollectLedger{CollectLedger: &pb.CollectLedgerResult{Outcome: pb.CollectLedgerResult_OUTCOME_COLLECTED,
 			CurrentBaseCommit: base.(string)}}
 	case *pb.DeviceCall_RebaseLedger:
-		fakeLedgerBases.Store(t.RebaseLedger.GetSnapshotId(), t.RebaseLedger.GetBaseCommit())
+		fakeLedgerBases.Store(fakeSnapshotPath(t.RebaseLedger.GetLocator()), t.RebaseLedger.GetBaseCommit())
 		out.Detail = &pb.DeviceResult_RebaseLedger{RebaseLedger: &pb.RebaseLedgerResult{Outcome: pb.RebaseLedgerResult_OUTCOME_REBASED,
 			CurrentBaseCommit: t.RebaseLedger.GetBaseCommit()}}
 	case *pb.DeviceCall_RemoveLedger:
+		fakeLedgerBases.Delete(fakeSnapshotPath(t.RemoveLedger.GetLocator()))
 		out.Detail = &pb.DeviceResult_RemoveLedger{RemoveLedger: &pb.RemoveLedgerResult{Outcome: pb.RemoveLedgerResult_OUTCOME_REMOVED}}
 	default:
 		return nil

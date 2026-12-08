@@ -4,9 +4,10 @@ import { fileURLToPath } from "node:url";
 import type { ChildProcess } from "node:child_process";
 import { query, type Options, type SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { ProjectContextResult_ContextFile_Scope as Scope } from "@circus/proto/circus/v1/device_pb";
+import { ProjectContextResult_ContextFile_Scope as Scope, ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
+import { SessionEvent_Kind as Kind } from "@circus/proto/circus/v1/session_pb";
 import {
-  PatchSessionState_CwdSchema, ReportKeepalive_Outcome as Outcome, ReleaseLease_Reason, SessionReply_Rejected_Code as Code, TranscriptEntrySchema, WorkerEventSchema,
+  CallUpdateSchema, PatchSessionState_CwdSchema, ReportKeepalive_Outcome as Outcome, ReleaseLease_Reason, SessionReply_Rejected_Code as Code, TranscriptEntrySchema, WorkerEventSchema,
   WorkerEvent_KeepaliveSchema, WorkerEvent_Nudge_Reason as Reason, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { afterEach, expect, test, vi } from "vitest";
@@ -175,7 +176,7 @@ test("a keepalive-only lease runs one isolated fork and reports before releasing
       env: { CLAUDE_CODE_OAUTH_TOKEN: "fake-provider-token", CLAUDE_CODE_MAX_RETRIES: "0", API_TIMEOUT_MS: "2000", CLAUDE_CODE_PROMPT_CACHE_TTL: "5m" },
     });
     expect(cli.options.settings).toEqual({
-      env: { CLAUDE_CODE_MAX_RETRIES: "0", API_TIMEOUT_MS: "2000" }, disableAllHooks: true,
+      autoMemoryEnabled: false, env: { CLAUDE_CODE_MAX_RETRIES: "0", API_TIMEOUT_MS: "2000" }, disableAllHooks: true,
     });
     expect(cli.args).toContain("--no-session-persistence");
     expect(cli.options.sessionStore).toBeDefined();
@@ -554,7 +555,7 @@ test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI pre
   const link = withDeviceContext({ deviceCall: async () => { throw new Error("unexpected device tool call"); } });
   const submit = vi.fn(async (call: SubmitCall, _signal: AbortSignal) => contextReply(call, [
     { scope: Scope.PROJECT, path: "/remote/project/CLAUDE.md", content: "Run checks from the device." },
-  ]));
+  ], { outcome: IndexOutcome.READ, content: Buffer.from("Saved prefix index") }));
   const h = setup([{ deviceMcp: remote, circusMcp: true }], {
     remote: { root, tools: async () => ["TaskStop", "Agent"], link: { ...link, deviceCall: submit } },
     agentLink: { async agent() { throw new Error("unexpected live agent request"); } },
@@ -564,6 +565,12 @@ test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI pre
     h.link.lease.config!.cwds[0].cwd = "/remote/project";
     h.link.lease.ledgerPath = "/remote/ledger";
   }
+  const memoryPath = remote ? "/remote/project/.circus/main/memory" : join(root, ".circus/main/memory");
+  h.link.lease.memoryPath = memoryPath;
+  h.link.lease.config!.fast = true;
+  const provider = h.link.launchEnv();
+  h.link.launchEnv = () => provider.result.case === "launchEnv"
+    ? reply({ case: "launchEnv", value: { ...provider.result.value, memoryPath } }) : provider;
   const clients: Client[] = [];
   const connect = async (options: Options, name = "device") => {
     const server = options.mcpServers![name];
@@ -592,6 +599,11 @@ test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI pre
     const prefix = ({ cwd, tools, toolAliases, settingSources, systemPrompt }: Options) =>
       ({ cwd, tools, toolAliases, settingSources, systemPrompt });
     expect(prefix(fork)).toEqual(prefix(main));
+    expect(main.settings).toEqual({ fastMode: true, autoMemoryEnabled: true, autoMemoryDirectory: memoryPath });
+    expect(fork.settings).toEqual({
+      fastMode: true, autoMemoryEnabled: true, autoMemoryDirectory: memoryPath,
+      env: { CLAUDE_CODE_MAX_RETRIES: "0", API_TIMEOUT_MS: "2000" }, disableAllHooks: true,
+    });
     expect(fork.strictMcpConfig).toBe(true);
     expect(main.strictMcpConfig).toBe(remote ? true : undefined);
     if (remote) expect(fork.systemPrompt).toMatchObject({ append: expect.stringContaining("Run checks from the device.") });
@@ -600,12 +612,16 @@ test.for(["local", "remote"])("the %s keepalive fork reproduces the main CLI pre
     const { TMPDIR: _mainTmp, CLAUDE_CODE_MAX_RETRIES: _mainRetries, API_TIMEOUT_MS: _mainTimeout, ...mainEnv } = main.env!;
     expect(forkEnv).toEqual(mainEnv);
     if (remote) {
+      expect(fork.env!.CLAUDE_COWORK_MEMORY_INDEX_CONTENT).toBe("Saved prefix index");
       const deviceResult = cli.ready + ".device";
       await waitFor(() => existsSync(deviceResult), "fork MCP replies");
       expect(JSON.parse(readFileSync(deviceResult, "utf8"))).toEqual({
         listing, tool: { isError: true, content: [{ type: "text", text: "Keepalive does not run tools." }] },
       });
-      expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ toolUseId: "circus-context-1" }), expect.any(AbortSignal));
+      expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        toolUseId: "circus-context-1",
+        call: expect.objectContaining({ tool: { case: "projectContext", value: expect.objectContaining({ memoryDir: memoryPath }) } }),
+      }), expect.any(AbortSignal));
     } else {
       expect(submit).not.toHaveBeenCalled();
     }
@@ -637,6 +653,41 @@ test("remote keepalive without a remembered prefix reports failure without calli
     expect(h.reports()).toEqual([expect.objectContaining({ outcome: Outcome.FAILED })]);
     expect(h.children).toEqual([]);
     expect(submit).not.toHaveBeenCalled();
+  } finally { await h.pool.shutdown(2_000); }
+});
+
+test("a keepalive refresh with a whole context error releases the lease without starting the fork", async () => {
+  const before = "/remote/main/.circus/main/memory";
+  const after = "/remote/another/.circus/another/memory";
+  const error = "The device could not read project context.";
+  const submit = vi.fn(async ({ call }: SubmitCall) => create(CallUpdateSchema, {
+    callId: call!.callId, update: { case: "result", value: { callId: call!.callId, output: {
+      isError: true, content: [{ block: { case: "text", value: error } }],
+    } } },
+  })).mockImplementationOnce(async (call) => contextReply(call));
+  const h = setup([], {
+    remote: { root: testRoot, tools: async () => ["Agent"], link: { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit } },
+  });
+  h.link.lease.config!.local = false;
+  h.link.lease.config!.cwds[0].cwd = "/remote/main";
+  h.link.lease.memoryPath = before;
+  let memoryPath = before;
+  h.link.launchEnv = () => reply({ case: "launchEnv", value: { memoryPath } });
+  try {
+    h.link.addInput({ inputId: crypto.randomUUID(), text: "Run the main turn first." });
+    await h.offer(false);
+    await waitFor(() => h.link.reports.length >= 2, "the main turn ended");
+    h.hint({ case: "releaseIdle", value: { sessionId: h.link.sessionId, epoch: h.link.epoch } });
+    await waitFor(() => h.pool.held === 0, "main CLI released");
+    memoryPath = after;
+    await h.offer();
+    h.dispatch("context-error");
+    await waitFor(() => h.pool.held === 0, "the failed keepalive lease was released");
+    expect(h.children).toEqual([]);
+    expect(h.link.released).toEqual([ReleaseLease_Reason.IDLE, ReleaseLease_Reason.ERROR]);
+    expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload)).toEqual([{ message: error }]);
+    expect(submit.mock.calls.map(([{ call }]) => call?.tool.case === "projectContext" && call.tool.value.memoryDir))
+      .toEqual([before, after]);
   } finally { await h.pool.shutdown(2_000); }
 });
 

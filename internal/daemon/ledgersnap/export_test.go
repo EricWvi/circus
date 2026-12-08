@@ -1,6 +1,7 @@
 package ledgersnap
 
 import (
+	"context"
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/ledger/snapshot"
 )
@@ -36,3 +37,18 @@ func SetFoldsNames(t interface{ Cleanup(func()) }, folds bool) {
 func OrderEdits(edits []*circusv1.RebaseLedgerRequest_Edit) []*circusv1.RebaseLedgerRequest_Edit {
 	return aliased(&snapshot.Manifest{}, &snapshot.Result{}, edits).order(edits)
 }
+
+// SetBeforeInstall runs fn after staging and before layout revalidation.
+func SetBeforeInstall(s *Service, fn func()) { s.beforeInstall = fn }
+
+// SetBeforeRemove runs fn after opening the owned directory and before removal.
+func SetBeforeRemove(s *Service, fn func()) { s.beforeRemove = fn }
+
+// SetBeforeRename runs fn just before the non-replacing install.
+func SetBeforeRename(s *Service, fn func()) { s.beforeRename = fn }
+
+// RunCleanup exercises a maintenance tick without waiting for its timer.
+func RunCleanup(s *Service, ctx context.Context, entries int) { s.cleanupBatch(ctx, entries) }
+
+// CloseCleanup closes the cursor used by manually driven tests.
+func CloseCleanup(s *Service) { s.closeCleanupCursor() }

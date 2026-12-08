@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -145,6 +146,11 @@ func NewDispatcher(opts Options) (*Dispatcher, error) {
 		}
 		d.tools[name] = tool
 	}
+	for _, tool := range d.tools {
+		if background, ok := tool.(interface{ StartBackground() }); ok {
+			background.StartBackground()
+		}
+	}
 	tick := opts.Clock.After(time.Minute)
 	go d.sweep(tick)
 	go d.deliverResults()
@@ -237,6 +243,21 @@ func (d *Dispatcher) Submit(call *circusv1.DeviceCall) (*circusv1.CallStatus, er
 	return d.SubmitDispatch(call, 0)
 }
 
+// Snapshot calls prefix the full session ID, which may already be 128 bytes.
+func validCallSessionID(call *circusv1.DeviceCall) bool {
+	if identifier.Valid(call.GetSessionId(), false) {
+		return true
+	}
+	switch call.GetTool().(type) {
+	case *circusv1.DeviceCall_PrepareLedger, *circusv1.DeviceCall_CollectLedger,
+		*circusv1.DeviceCall_RebaseLedger, *circusv1.DeviceCall_RemoveLedger:
+		id, prefixed := strings.CutPrefix(call.GetSessionId(), "ledger-")
+		return prefixed && identifier.Valid(id, false)
+	default:
+		return false
+	}
+}
+
 // SubmitDispatch snapshots and executes a daemon-link call independently of its
 // submitter. dispatchAge is anchored to this connection's Welcome. Running and
 // retained IDs return their existing state without executing again, including
@@ -245,7 +266,7 @@ func (d *Dispatcher) Submit(call *circusv1.DeviceCall) (*circusv1.CallStatus, er
 func (d *Dispatcher) SubmitDispatch(call *circusv1.DeviceCall, dispatchAge time.Duration) (*circusv1.CallStatus, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if call == nil || !identifier.Valid(call.GetCallId(), false) || !identifier.Valid(call.GetSessionId(), false) || !identifier.Valid(call.GetAgentId(), true) {
+	if call == nil || !identifier.Valid(call.GetCallId(), false) || !validCallSessionID(call) || !identifier.Valid(call.GetAgentId(), true) {
 		return nil, ErrInvalidCall
 	}
 	msg := call.ProtoReflect()

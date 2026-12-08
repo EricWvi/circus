@@ -1127,9 +1127,11 @@ type Session struct {
 	// The control plane keeps this value in memory and announces changes with
 	// live KIND_WORKER events.
 	WorkerDisconnectedAtUnixMs int64 `protobuf:"varint,17,opt,name=worker_disconnected_at_unix_ms,json=workerDisconnectedAtUnixMs,proto3" json:"worker_disconnected_at_unix_ms,omitempty"`
-	// The session's ledger snapshot (LedgerService.GetSessionLedger has its
-	// changes). Unset for a session created before snapshots existed. While
-	// it is PENDING or PREPARING the session runs no turn, as for the
+	// The Ledger snapshot status for a main session created while
+	// Project.ledger_enabled was on. Unset for an agent or a main session
+	// without a Ledger snapshot. The session page shows the Ledger drawer
+	// when this status is set. LedgerService.GetSessionLedger has its changes.
+	// While it is PENDING or PREPARING the session runs no turn, as for the
 	// workspace, nor while a merge or discard of its changeset is still being
 	// applied to the snapshot (unless problems of the snapshot, which the
 	// agent is told to fix, stop that); FAILED does not hold turns: the
@@ -1177,9 +1179,11 @@ type Session struct {
 	Cache *SessionCache `protobuf:"bytes,24,opt,name=cache,proto3" json:"cache,omitempty"`
 	// The session's name (D131): 1 to 48 bytes matching
 	// ^[a-z0-9]+(-[a-z0-9]+)*$, unique in the project among main sessions and
-	// agents together, and never reused there: the name stays taken after
-	// the session is shut down or deleted (only an agent whose creation
-	// failed frees it). A main session's name is generated at CreateSession
+	// agents together, and never reused there.
+	// Names starting with a dot or equal to worktrees, tmp, local or library
+	// are reserved. The name stays taken after shutdown or deletion. Only
+	// an agent whose creation failed frees its name.
+	// A main session's name is generated at CreateSession
 	// as "<adjective>-<noun>" (for example "brave-otter"), drawn again on a
 	// collision; an agent's is the one its main session gave
 	// (AgentRequest.Create). Sessions that existed before names get one
@@ -3030,15 +3034,16 @@ func (*StopBackgroundTaskResponse) Descriptor() ([]byte, []int) {
 // that was already accepted.
 // DeleteSession refuses with FAILED_PRECONDITION, a
 // google.rpc.PreconditionFailure of type "LEDGER_CHANGES", when the
-// session's ledger changeset is open with changes, or a collection is due,
-// unless discard_ledger_changes is set. Deleting discards the open
-// changeset (reason "session deleted") and removes the snapshot from the
-// device (DeviceCall remove_ledger), later if the device is offline.
-// Deleting a main session deletes its agents with it (their ledger
-// changes are discarded with the main session's when
-// discard_ledger_changes is set; otherwise one with changes refuses the
-// whole call). Deleting a session never touches an agent's worktree on the
-// device, and its name stays taken (Session.name).
+// session has an open Ledger or memory changeset with changes, unless
+// discard_ledger_changes is set. A due Ledger collection also requires the
+// flag, as does a ready Ledger snapshot during a live lease or running turn.
+// A due memory collection alone allows deletion.
+// Deleting discards open changesets (reason "session deleted") and
+// removes the snapshots from the device (DeviceCall remove_ledger),
+// later if the device is offline.
+// Deleting a main session deletes its agents with it. Deleting a session
+// never touches an agent's worktree on the device, and its name stays
+// taken (Session.name).
 type DeleteSessionRequest struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
 	SessionId            string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`

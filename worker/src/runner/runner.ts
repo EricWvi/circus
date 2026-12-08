@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { posix } from "node:path";
 import { isMainThread } from "node:worker_threads";
 import { create } from "@bufbuild/protobuf";
 import {
@@ -9,14 +11,15 @@ import {
 import {
   ApprovalKind, FastStateSchema, FastState_State, InputPriority, TurnOutcome, type FastState, type SessionConfig,
 } from "@circus/proto/circus/v1/session_pb";
-import { ProjectContextRequestSchema } from "@circus/proto/circus/v1/device_pb";
+import { ProjectContextRequestSchema, type ProjectContextResult } from "@circus/proto/circus/v1/device_pb";
 import {
   CallUpdate_Rejected_Code as CallCode, GetLaunchEnvSchema, GetSessionStateSchema, GetSessionState_Section, PatchSessionStateSchema,
   PatchSessionState_BackgroundTaskSchema, ReleaseLease_Reason,
   ProviderReportSchema, ReportTurn_PersistedSchema, SessionReply_Inputs_Input_Kind as InputKind,
   SessionReply_Rejected_Code as RejectCode,
   ReportKeepaliveSchema, TranscriptRepairedSchema, WorkerEvent_Nudge_Reason as Reason,
-  type PatchSessionState_BackgroundTask, type ReportTurn_Persisted, type SessionReply_Inputs_Input, type SessionReply_Lease, type SessionState_Call, type WorkerEvent_Keepalive,
+  type PatchSessionState_BackgroundTask, type ReportTurn_Persisted, type SessionReply_Inputs_Input, type SessionReply_Lease, type SessionState,
+  type SessionState_Call, type WorkerEvent_Keepalive,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
 import { agentToolNames, identityPrompt } from "../agent-tools.js";
@@ -46,10 +49,10 @@ import {
 import {
   BrokenError, FencedError, RejectedError, SessionOps, ReleaseRequiredError, Semaphore, sleep,
 } from "./ops.js";
-import { isEffortLevel, launchPlan, type LaunchOptions } from "./launch.js";
+import { isEffortLevel, launchPlan, memoryIndexText, withMemory, type LaunchOptions, type LaunchPrefix } from "./launch.js";
 import { CacheReporter } from "./cache.js";
 import { elapsedMs, type AttemptResult, type Keepalives } from "./keepalive.js";
-import { ledgerPrompt } from "./ledger.js";
+import { ledgerPrompt, memoryNotePrompt } from "./ledger.js";
 import { SessionInputs, inputView } from "./inputs.js";
 import { modelsOf, offeredModels, usageOf, type Resolved, type UsageWindow } from "./provider-state.js";
 import { LeaseLost, SessionCore, isLeaseAbort, type LeaseEnd, type LeaseStart, type RunnerEnd, type SessionCoreDeps } from "./session-core.js";
@@ -57,10 +60,11 @@ import { PushQueue } from "./push.js";
 import { RetainedBudget, TranscriptLostError, TranscriptStore } from "./store.js";
 import { TurnReporter, type ReportedTurn } from "./turns.js";
 import { isResult, triage } from "./triage.js";
-import { DeviceOfflineError, RemoteDevice, denyReadOnlyMutation, deviceAliases, deviceOutput, isReadOnlyMutation, keepaliveDeviceServer,
-  nativeDeviceTool, outputText, readOnlyAgentMatcher, readOnlyDeviceMatcher, readOnlyIssueMatcher, taskStopNotFound, taskStopResult, type RecoveryLink } from "./device.js";
+import { DeviceOfflineError, RemoteDevice, denyReadOnlyMutation, deviceAliases, deviceOutput, isReadOnlyMutation, isReadOnlySubagent, keepaliveDeviceServer,
+  nativeDeviceTool, outputText, readOnlyAgentMatcher, readOnlyIssueMatcher, taskStopNotFound, taskStopResult, type RecoveryLink } from "./device.js";
 import { devicePrompt, remoteEnvironment } from "./remote-launch.js";
 import { RemoteTasks, type RemoteNote } from "./remote-tasks.js";
+import { expandToolHome, inDirectory, inLocalSnapshot, snapshotDenial, snapshotWritePath, snapshotWriteTools } from "./snapshots.js";
 
 export type QueryFactory = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => Query;
 
@@ -233,7 +237,7 @@ export class SessionRunner {
   readonly #publisher: EventPublisher;
   readonly #store: TranscriptStore;
   readonly #cache: CacheReporter;
-  #lastLaunch?: LaunchOptions;
+  #lastLaunch?: LaunchPrefix;
   #keepaliveOnly: boolean;
   #promoting = false;
   readonly #reportedAttempts = new Set<string>();
@@ -247,6 +251,8 @@ export class SessionRunner {
   readonly #gapAtLease: bigint;
   /** The session's ledger snapshot, empty when none; fixed for the lease. */
   readonly #ledgerPath: string;
+  readonly #memoryPath: string;
+  readonly #snapshotsReadOnly: boolean;
   readonly #identityPrompt: string;
 
   #cwd: string;
@@ -254,6 +260,7 @@ export class SessionRunner {
   #startCwd: string;
   #remoteCwd?: string;
   #remotePrompt?: string;
+  #remoteMemory?: { path: string; index: string };
   #deviceTools?: RemoteDevice;
   #remoteTasks?: RemoteTasks;
   #beginning: boolean;
@@ -341,6 +348,8 @@ export class SessionRunner {
     this.#cwd = lease.state?.cwds.find((entry) => entry.device === this.#device && !entry.agentId)?.cwd ?? this.#startCwd;
     this.#gapAtLease = lease.transcriptGapTurnNo;
     this.#ledgerPath = lease.ledgerPath;
+    this.#memoryPath = lease.memoryPath;
+    this.#snapshotsReadOnly = lease.snapshotPathsReadOnly;
     this.#identityPrompt = lease.identity ? identityPrompt(lease.identity) : "";
     this.#shutdownGraceMs = deps.shutdownGraceMs ?? SHUTDOWN_GRACE_MS;
     this.epoch = lease.epoch;
@@ -432,14 +441,24 @@ export class SessionRunner {
       });
       const remote = this.#config?.local === false;
       const remembered = this.#lastLaunch ?? attempts.lastLaunch(this.#claudeSessionId);
-      if (remote && !remembered?.toolAliases) throw new Error("No remote CLI launch is available to reproduce the prefix.");
-      const launch = remembered ?? this.#launchOptions(this.deps.agentExecutable(AgentKind.CLAUDE_CODE));
+      if (remote && !remembered?.options.toolAliases) throw new Error("No remote CLI launch is available to reproduce the prefix.");
+      const launch = remembered?.options ?? this.#launchOptions(this.deps.agentExecutable(AgentKind.CLAUDE_CODE));
       if (!launch.cwd || !launch.pathToClaudeCodeExecutable || !this.#hasTranscript) {
         throw new Error("session has no launch options or transcript");
       }
       const { env } = launchPlan(reply, this.deps.env ?? process.env, launch.cwd);
+      let index: string | undefined;
       if (remote) {
         Object.assign(env, remoteEnvironment);
+        if (reply.memoryPath) {
+          if (remembered?.memoryPath === reply.memoryPath) {
+            index = remembered.memoryIndex;
+          } else {
+            const context = await this.#loadDeviceContext(this.#deviceTools ?? this.#remoteDevice(), reply.memoryPath, signal);
+            if (!context) throw new Error("Could not refresh the device's project context.");
+            index = this.#memoryIndex(context);
+          }
+        }
         if (this.#keepaliveOnly && !this.#remoteCwd) {
           mkdirSync(launch.cwd, { recursive: true, mode: 0o700 });
           this.#remoteCwd = launch.cwd;
@@ -451,7 +470,7 @@ export class SessionRunner {
       return {
         ops, claudeSessionId: this.#claudeSessionId, loadSlots: this.deps.loadSlots,
         options: {
-          ...launch, env,
+          ...withMemory(launch, env, reply.memoryPath, this.#snapshotsReadOnly, index), env,
           mcpServers: {
             circus: mountClaudeTools(new LibraryTools(undefined, this.sessionId, this.epoch, signal, undefined, agentLink, undefined,
               this.deps.issueLink ? { link: issueLink, cwd: () => this.#workingDirectory() } : undefined).definitions),
@@ -697,29 +716,11 @@ export class SessionRunner {
       const remote = this.deps.remote;
       if (!remote) throw new Error("Device tools are unavailable.");
       this.#remoteCwd ??= makeCliDirectory(remote.root, "remote");
-      const device = new RemoteDevice(remote.link, this.sessionId, this.epoch, this.#device, this.#startCwd, state,
-        async (patch, signal) => {
-          const ops = signal
-            ? new SessionOps(this.deps.link, this.sessionId, this.epoch, signal, this.deps.ready, this.deps.slots) : this.ops;
-          await ops.call({ case: "patchState", value: create(PatchSessionStateSchema, patch) });
-        },
-        (callId) => this.#returnedCalls.add(callId));
-      try {
-        this.#remotePrompt = await this.#loadDevicePrompt(device, this.#core.signal);
-      } catch (error) {
-        if (error instanceof DeviceOfflineError) {
-          this.#offlineAtStart = true;
-          this.#core.finish({ release: ReleaseLease_Reason.IDLE });
-          return;
-        }
-        if (!(error instanceof ProjectContextError)) throw error;
-        if (!this.#core.ending) {
-          this.#publisher.add(Kind.ERROR, errorPayload(error.message));
-          this.#core.finish({ release: ReleaseLease_Reason.ERROR });
-        }
-        return;
-      }
-      if (this.#core.ending) return;
+      const device = this.#remoteDevice(state);
+      const context = await this.#loadDeviceContext(device, this.#memoryPath, this.#core.signal);
+      if (!context || this.#core.ending) return;
+      this.#remotePrompt = devicePrompt(this.#startCwd, context);
+      this.#remoteMemory = { path: this.#memoryPath, index: this.#memoryIndex(context) };
       this.#deviceTools = device;
       this.#remoteTasks = new RemoteTasks(device, remote.link, this.#claudeSessionId, this.#publisher, this.#log,
         this.#core.signal, (error) => this.#core.fatal(error), this.deps.taskOutputIntervalMs ?? TASK_OUTPUT_INTERVAL_MS,
@@ -757,8 +758,26 @@ export class SessionRunner {
     this.#kickInputs();
   }
 
-  async #loadDevicePrompt(device: RemoteDevice, lease: AbortSignal): Promise<string> {
-    const request = { case: "projectContext", value: create(ProjectContextRequestSchema, { cwd: this.#startCwd }) } as const;
+  #remoteDevice(state?: SessionState): RemoteDevice {
+    return new RemoteDevice(this.deps.remote!.link, this.sessionId, this.epoch, this.#device, this.#startCwd, state,
+      async (patch, signal) => {
+        const ops = signal
+          ? new SessionOps(this.deps.link, this.sessionId, this.epoch, signal, this.deps.ready, this.deps.slots) : this.ops;
+        await ops.call({ case: "patchState", value: create(PatchSessionStateSchema, patch) });
+      },
+      (callId) => this.#returnedCalls.add(callId));
+  }
+
+  #memoryIndex(context: ProjectContextResult): string {
+    return memoryIndexText(context.memoryIndex, (reason) => {
+      this.#log.warn("invalid remote memory index", { session_id: this.sessionId, reason });
+    });
+  }
+
+  async #loadDeviceContext(device: RemoteDevice, memoryDir: string, lease: AbortSignal) {
+    const request = { case: "projectContext", value: create(ProjectContextRequestSchema, {
+      cwd: this.#startCwd, memoryDir,
+    }) } as const;
     const timeout = new AbortController();
     const timer = setTimeout(() => timeout.abort(new ProjectContextError("Reading the device's project context timed out.")), 30_000);
     const signal = AbortSignal.any([lease, timeout.signal]);
@@ -779,10 +798,27 @@ export class SessionRunner {
         if (update.case === "result") {
           if (update.value.output?.isError) throw new ProjectContextError(outputText(deviceOutput(response)));
           const detail = update.value.detail;
-          if (detail.case === "projectContext" && detail.value.environment) return devicePrompt(this.#startCwd, detail.value);
+          if (detail.case === "projectContext" && detail.value.environment) {
+            device.home = detail.value.environment.home;
+            return detail.value;
+          }
         }
         throw new ProjectContextError("The device could not provide the session's project context.");
       }
+    } catch (error) {
+      if (lease.aborted) throw error;
+      if (error instanceof DeviceOfflineError) {
+        this.#offlineAtStart = true;
+        this.#core.finish({ release: ReleaseLease_Reason.IDLE });
+      } else if (error instanceof ProjectContextError) {
+        if (!this.#core.ending) {
+          this.#publisher.add(Kind.ERROR, errorPayload(error.message));
+          this.#core.finish({ release: ReleaseLease_Reason.ERROR });
+        }
+      } else {
+        this.#core.fatal(error);
+      }
+      return undefined;
     } finally {
       clearTimeout(timer);
     }
@@ -903,7 +939,21 @@ export class SessionRunner {
     const tools = this.#deviceTools ? await this.deps.remote!.tools(executable) : undefined;
     if (!this.#mayStart()) return undefined;
     const plan = launchPlan(reply, this.deps.env ?? process.env, this.#remoteCwd ?? this.#cwd);
-    if (tools) Object.assign(plan.env, remoteEnvironment);
+    let index: string | undefined;
+    if (this.#deviceTools) {
+      Object.assign(plan.env, remoteEnvironment);
+      if (this.#remoteMemory?.path !== reply.memoryPath) {
+        if (reply.memoryPath) {
+          const context = await this.#loadDeviceContext(this.#deviceTools, reply.memoryPath, this.#core.signal);
+          if (!context) return undefined;
+          this.#remoteMemory = { path: reply.memoryPath, index: this.#memoryIndex(context) };
+        } else {
+          this.#remoteMemory = { path: "", index: "" };
+        }
+      }
+      if (reply.memoryPath) index = this.#remoteMemory.index;
+    }
+    if (!this.#mayStart()) return undefined;
     if (plan.skipped.length) {
       this.#log.warn("launch environment variables not applied", {
         session_id: this.sessionId, provider_id: plan.providerId.slice(0, 128), names: plan.skipped.slice(0, 16).join(","),
@@ -933,6 +983,8 @@ export class SessionRunner {
     const libraryAbort = new AbortController();
     const library = this.#core.tools(() => this.#workingDirectory(),
       AbortSignal.any([libraryAbort.signal, this.#core.signal]), (signal) => this.#retryLibraryPreparation(signal));
+    const readSnapshots = [this.#ledgerPath, reply.memoryPath].filter(Boolean);
+    const writeSnapshots = [...new Set([...readSnapshots, this.#memoryPath].filter(Boolean))];
     const device = this.#deviceTools?.mount(AbortSignal.any([libraryAbort.signal, this.#core.signal]),
       (toolUseId) => this.#toolUses.get(toolUseId)?.agentId, (error) => this.#core.fatal(error),
       (agentId) => this.#foregroundDeviceAgent(agentId), {
@@ -953,7 +1005,7 @@ export class SessionRunner {
       if (isReadOnlyMutation(input)) this.#trackDenial(input.tool_use_id);
       return denyReadOnlyMutation(input, toolUseId, options);
     };
-    const hook: HookCallback = (input, _toolUseId, { signal }) => this.#preToolUse(input, signal, device);
+    const hook: HookCallback = (input, _toolUseId, { signal }) => this.#preToolUse(input, signal, device, readSnapshots, writeSnapshots);
     const uploadHook: HookCallback = async (input, _toolUseId, { signal }) => {
       if (input.hook_event_name !== "PreToolUse" || input.tool_name !== UPLOAD_TOOL) return {};
       const decision = await this.#authorizeUpload(library, published, input.tool_input, input.tool_use_id, input.agent_id ?? "", signal);
@@ -970,8 +1022,7 @@ export class SessionRunner {
     const subagentContext = remotePrompt && this.#core.isAgent ? `${remotePrompt}\n\n${this.#identityPrompt}` : remotePrompt;
     const launch = this.#launchOptions(executable, tools, remotePrompt);
     const options: Options = {
-      ...launch,
-      ...(this.#config?.fast ? { settings: { fastMode: true } } : {}),
+      ...withMemory(launch, plan.env, reply.memoryPath, this.#snapshotsReadOnly, index),
       mcpServers: { circus: mountClaudeTools(library.definitions), ...(device ? { device: device.server } : {}) },
       includePartialMessages: true,
       ...(this.#hasTranscript ? { resume: this.#claudeSessionId } : { sessionId: this.#claudeSessionId }),
@@ -980,8 +1031,7 @@ export class SessionRunner {
       hooks: { ...(subagentContext ? { SubagentStart: [{ hooks: [async () => ({
         hookSpecificOutput: { hookEventName: "SubagentStart" as const, additionalContext: subagentContext },
       })] }] } : {}), PreToolUse: [
-        { hooks: [hook] },
-        ...(device ? [{ matcher: readOnlyDeviceMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
+        { hooks: [hook], onFailure: "block" },
         ...(this.deps.issueLink ? [{ matcher: readOnlyIssueMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
         ...(!this.#core.isAgent && this.deps.agentLink ? [{ matcher: readOnlyAgentMatcher, hooks: [readOnlyHook], onFailure: "block" as const }] : []),
         { matcher: UPLOAD_TOOL, hooks: [uploadHook], onFailure: "block" },
@@ -993,8 +1043,8 @@ export class SessionRunner {
       env: plan.env,
     };
     const query = this.deps.query({ prompt, options });
-    this.#lastLaunch = launch;
-    this.deps.keepalives?.rememberLaunch(this.#claudeSessionId, launch);
+    this.#lastLaunch = { options: launch, memoryPath: reply.memoryPath, memoryIndex: index };
+    this.deps.keepalives?.rememberLaunch(this.#claudeSessionId, this.#lastLaunch);
     this.#cache.launch(plan.providerId, plan.env.CLAUDE_CODE_PROMPT_CACHE_TTL, options.resume !== undefined);
     const poller = new TaskOutputPoller(
       (taskId) => readTaskOutput(query, taskId),
@@ -1024,7 +1074,8 @@ export class SessionRunner {
       cwd: this.#remoteCwd ?? (this.#cwd || undefined),
       settingSources: tools ? [] : ["user", "project", "local"],
       systemPrompt: { type: "preset", preset: "claude_code", append: [
-        this.#ledgerPath ? ledgerPrompt(this.#ledgerPath) : "", this.#core.isAgent ? agentLibraryPrompt : libraryPrompt,
+        this.#ledgerPath ? ledgerPrompt(this.#ledgerPath, this.#snapshotsReadOnly) : "", memoryNotePrompt,
+        this.#core.isAgent ? agentLibraryPrompt : libraryPrompt,
         remotePrompt, this.#identityPrompt,
       ].filter(Boolean).join("\n\n") },
       ...(tools ? { tools: [...tools], toolAliases: deviceAliases, strictMcpConfig: true } : {}),
@@ -1039,6 +1090,7 @@ export class SessionRunner {
       ...(isEffortLevel(effort) ? { effort } : {}),
       disallowedTools: this.#core.isAgent ? [...DISALLOWED_TOOLS, QUESTION_TOOL, UPLOAD_TOOL] : DISALLOWED_TOOLS,
       pathToClaudeCodeExecutable: executable,
+      ...(this.#config?.fast ? { settings: { fastMode: true } } : {}),
     };
   }
 
@@ -2151,12 +2203,17 @@ export class SessionRunner {
   }
 
   #approvalSubject(tool: string, input: unknown): ApprovalSubject | undefined {
-    return this.#deviceTools
-      ? approvalSubject(nativeDeviceTool(tool), input, this.#deviceTools.cwd)
-      : approvalSubject(tool, input, this.#cwd);
+    if (!this.#deviceTools) return approvalSubject(tool, input, this.#cwd);
+    const native = nativeDeviceTool(tool);
+    const args = input as Record<string, unknown> | undefined;
+    if (native !== tool && typeof args?.file_path === "string") {
+      input = { ...args, file_path: expandToolHome(args.file_path, this.#deviceTools.home) };
+    }
+    return approvalSubject(native, input, this.#deviceTools.cwd);
   }
 
-  async #preToolUse(input: Parameters<HookCallback>[0], signal: AbortSignal, device: Generation["device"]): Promise<HookJSONOutput> {
+  async #preToolUse(input: Parameters<HookCallback>[0], signal: AbortSignal, device: Generation["device"],
+    readSnapshots: readonly string[], writeSnapshots: readonly string[]): Promise<HookJSONOutput> {
     if (input.hook_event_name !== "PreToolUse") return {};
     const agentId = input.agent_id ?? "";
     if (!device && !agentId && input.cwd) this.#localCwd = input.cwd;
@@ -2168,8 +2225,34 @@ export class SessionRunner {
     if (this.#core.ending) {
       return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "The session is ending." } };
     }
-    if ((device && isReadOnlyMutation(input, "device")) || (this.deps.issueLink && isReadOnlyMutation(input, "issue")) ||
+    if (snapshotWriteTools.has(input.tool_name)) {
+      let reason: string | undefined;
+      if (isReadOnlySubagent(input)) {
+        reason = "This agent is read-only: it cannot write or edit files.";
+      } else if (this.#snapshotsReadOnly && writeSnapshots.length) {
+        const path = snapshotWritePath(input.tool_name, input.tool_input);
+        const cwd = this.#deviceTools?.cwd ?? input.cwd;
+        if (!path || !posix.isAbsolute(cwd) || cwd.includes("\0") ||
+          writeSnapshots.some((root) => !posix.isAbsolute(root) || root.includes("\0"))) {
+          reason = snapshotDenial;
+        } else {
+          const home = this.#deviceTools ? this.#deviceTools.home : homedir();
+          const target = posix.resolve(cwd, expandToolHome(path, home));
+          if (writeSnapshots.some((root) => inDirectory(root, target)) ||
+            (!device && await inLocalSnapshot(target, writeSnapshots)) || signal.aborted) reason = snapshotDenial;
+        }
+      }
+      if (reason) {
+        this.#trackDenial(input.tool_use_id);
+        return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } };
+      }
+    }
+    if ((this.deps.issueLink && isReadOnlyMutation(input, "issue")) ||
       (!this.#core.isAgent && this.deps.agentLink && isReadOnlyMutation(input, "agent"))) return {};
+    if (!signal.aborted && this.#snapshotsReadOnly && device?.allowSnapshotRead(input.tool_use_id, input.tool_name, input.tool_input, readSnapshots)) {
+      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow",
+        permissionDecisionReason: "The session is allowed to read this snapshot." } };
+    }
     const subject = this.#approvalSubject(input.tool_name, input.tool_input);
     const granted = subject && await this.#consumeGrant(subject, input.tool_use_id, signal);
     if (granted) device?.allowGrant(input.tool_use_id);

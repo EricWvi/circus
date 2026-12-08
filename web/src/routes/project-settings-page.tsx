@@ -103,7 +103,20 @@ export function ProjectSettingsPage() {
             otherProjects={projects.data.filter((p) => p.projectId !== project.projectId)}
             reload={reload}
           />
-          <LedgerField project={project} />
+          <SwitchField
+            project={project}
+            setting="ledgerEnabled"
+            label={t("ledger.title")}
+            description={t("projects.ledgerDescription")}
+            failed={(on, error) => t(on ? "projects.ledgerOnFailed" : "projects.ledgerOffFailed", { error })}
+          />
+          <SwitchField
+            project={project}
+            setting="autoMemory"
+            label={t("projects.autoMemory")}
+            description={t("projects.autoMemoryDescription")}
+            failed={(on, error) => t(on ? "projects.autoMemoryOnFailed" : "projects.autoMemoryOffFailed", { error })}
+          />
           <DeleteSection project={project} />
         </div>
       </div>
@@ -474,45 +487,62 @@ function SetupScriptField({
   )
 }
 
+/** The project's settings that are switches, each saved on its own. */
+type SwitchSetting = "ledgerEnabled" | "autoMemory"
+
+const switchIds: Record<SwitchSetting, string> = { ledgerEnabled: "project-ledger", autoMemory: "project-auto-memory" }
+
 /**
- * The project's Ledger switch, saved on its own as soon as it is flipped
- * (not with the form, and not guarded by the form's version, which it
- * doesn't move). While a change is in flight the switch shows the
- * requested state and ignores further presses (it stays enabled, only
- * marked busy, so focus stays on it); then it shows the project the server
- * returned. A failure is shown until the next try.
+ * A project's switch (the Ledger, auto memory), saved on its own as soon
+ * as it is flipped (not with the form, and not guarded by the form's
+ * version, which it doesn't move). While a change is in flight the switch
+ * shows the requested state and ignores further presses (it stays
+ * enabled, only marked busy, so focus stays on it); then it shows the
+ * project the server returned. A failure is shown until the next try.
  */
-function LedgerField({ project }: { project: Project }) {
+function SwitchField({
+  project,
+  setting,
+  label,
+  description,
+  failed,
+}: {
+  project: Project
+  setting: SwitchSetting
+  label: string
+  description: string
+  /** What a failure to turn it on or off says, with the server's message. */
+  failed: (on: boolean, error: string) => string
+}) {
   const { t } = useTranslation()
   const change = useUpdateProject()
   const pending = change.isPending
-  const checked = pending ? change.variables.ledgerEnabled === true : project.ledgerEnabled
+  const checked = pending ? change.variables[setting] === true : project[setting]
+  const id = switchIds[setting]
   return (
     <section className="flex flex-col gap-2">
       <Field orientation="horizontal">
         <Switch
-          id="project-ledger"
+          id={id}
           checked={checked}
           aria-busy={pending || undefined}
-          aria-describedby="project-ledger-description"
+          aria-describedby={`${id}-description`}
           className="aria-busy:cursor-progress aria-busy:opacity-70"
           onCheckedChange={(on) => {
-            if (!pending) change.mutate({ projectId: project.projectId, ledgerEnabled: on })
+            if (!pending) change.mutate({ projectId: project.projectId, [setting]: on })
           }}
         />
         <FieldContent>
           <div className="flex items-center gap-2">
-            <FieldLabel htmlFor="project-ledger">{t("ledger.title")}</FieldLabel>
+            <FieldLabel htmlFor={id}>{label}</FieldLabel>
             {pending && <Spinner className="size-3 text-muted-foreground" aria-label={t("common.saving")} />}
           </div>
-          <FieldDescription id="project-ledger-description">{t("projects.ledgerDescription")}</FieldDescription>
+          <FieldDescription id={`${id}-description`}>{description}</FieldDescription>
         </FieldContent>
       </Field>
       {change.isError && (
         <p role="alert" className="text-sm text-destructive">
-          {t(change.variables.ledgerEnabled ? "projects.ledgerOnFailed" : "projects.ledgerOffFailed", {
-            error: projectErrorMessage(change.error),
-          })}
+          {failed(change.variables[setting] === true, projectErrorMessage(change.error))}
         </p>
       )}
     </section>

@@ -19,10 +19,13 @@ func DefaultTools(manager *jobs.Manager, options bashtool.Options) []Tool {
 func DefaultToolsWithRead(manager *jobs.Manager, options bashtool.Options, read *fstools.Read) []Tool {
 	bash := bashtool.NewBash(manager, options)
 	ws := workspace.Options{Jobs: manager, Environment: bash, Home: options.Home}
+	snapshots := ledgersnap.New(ledgersnap.Options{Home: options.Home})
+	project := projectcontext.New(options.Home, bashtool.CommandShell)
+	project.OpenMemorySnapshot = snapshots.OpenMemorySnapshot
 	tools := []Tool{read, fstools.NewWrite(), fstools.NewEdit(), bash, bashtool.NewTaskStop(manager),
-		projectcontext.New(options.Home, bashtool.CommandShell),
+		project,
 		workspace.NewPrepare(ws), workspace.NewRemove(ws)}
-	for _, tool := range ledgersnap.New(ledgersnap.Options{Home: options.Home}).Tools() {
+	for _, tool := range snapshots.Tools() {
 		tools = append(tools, tool)
 	}
 	return tools

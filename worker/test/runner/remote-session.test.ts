@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
-import { JobEvent_State as State, ProjectContextResult_ContextFile_Scope as Scope } from "@circus/proto/circus/v1/device_pb";
+import { JobEvent_State as State, ProjectContextResult_ContextFile_Scope as Scope, ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
 import { SessionEvent_Kind as Kind, TurnOrigin } from "@circus/proto/circus/v1/session_pb";
 import {
   CallOutcome, CallUpdate_Rejected_Code as CallCode, CallUpdateSchema, PatchSessionState_BackgroundTaskSchema, PatchSessionState_CwdSchema,
@@ -201,6 +201,46 @@ test("releases with the exact project context error", async () => {
   expect(h.link.released).toEqual([ReleaseLease_Reason.ERROR]);
   expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload)).toEqual([{ message: error }]);
   expect(h.query).toBeUndefined();
+});
+
+test.each(["error", "offline"] as const)("a memory refresh handles a whole context %s like lease start", async (failure) => {
+  const error = "The device could not read project context.";
+  const submit = vi.fn(async (call: SubmitCall) => failure === "error"
+    ? result(call, { text: error, isError: true }) : response(call, { case: "offline", value: {} }))
+    .mockImplementationOnce(async (call) => contextReply(call));
+  const memoryPath = "/Users/demo/project/.circus/main/memory";
+  const h = remote([], { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit }, (_lease, link) => {
+    link.launchEnv = () => reply({ case: "launchEnv", value: { memoryPath } });
+  });
+  const pending = input(h);
+  await h.start();
+  expect(await h.done).toBe(failure === "error" ? "failed" : "released");
+  expect(h.link.released).toEqual([failure === "error" ? ReleaseLease_Reason.ERROR : ReleaseLease_Reason.IDLE]);
+  expect(h.link.events.filter(({ kind }) => kind === Kind.ERROR).map(({ payload }) => payload))
+    .toEqual(failure === "error" ? [{ message: error }] : []);
+  expect(h.link.persistedInputs.has(pending.inputId)).toBe(false);
+  expect(h.query).toBeUndefined();
+  expect(submit.mock.calls.map(([{ call }]) => call?.tool.case === "projectContext" && call.tool.value.memoryDir))
+    .toEqual(["", memoryPath]);
+});
+
+test("logs an invalid remote memory index and starts with an explicit empty value", async () => {
+  const submit = vi.fn(async (call: SubmitCall) => contextReply(call, [], {
+    outcome: IndexOutcome.READ, content: Uint8Array.of(0xc3, 0x28),
+  }));
+  const h = remote(turn(0), { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit }, (lease, link) => {
+    lease.memoryPath = "/Users/demo/project/.circus/main/memory";
+    link.launchEnv = () => reply({ case: "launchEnv", value: { memoryPath: lease.memoryPath } });
+  });
+  input(h);
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "turn completed");
+  expect(h.query.options.env?.CLAUDE_COWORK_MEMORY_INDEX_CONTENT).toBe("");
+  expect(h.log.lines).toContainEqual({
+    level: "warn", message: "invalid remote memory index",
+    fields: { session_id: h.link.sessionId, reason: "the index is not valid UTF-8" },
+  });
+  expect(h.link.released).toEqual([]);
 });
 
 test("times out a hung project context after thirty seconds and reports a lease error", async () => {

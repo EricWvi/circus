@@ -197,3 +197,48 @@ func runFileTool(ctx context.Context, tool, cwd, path, allowed, old, next string
 		return nil, fmt.Errorf("unknown tool: %s", tool)
 	}
 }
+
+func TestMainSessionSnapshotReadScope(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cwd := filepath.Join(base, "agent-worktree")
+	if err := os.Mkdir(cwd, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"ledger", "memory"} {
+		t.Run(kind, func(t *testing.T) {
+			root := filepath.Join(base, "main-worktree", ".circus", "main-session", kind)
+			if err := os.MkdirAll(root, 0700); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(root, "notes.md")
+			if err := os.WriteFile(path, []byte("main session notes"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			read, err := runFileTool(t.Context(), "read", cwd, path, root, "", "")
+			if err != nil || read.GetOutput().GetIsError() || !strings.Contains(read.GetOutput().GetContent()[0].GetText(), "main session notes") {
+				t.Fatalf("read from snapshot: %v, %v", read, err)
+			}
+			if err := os.Symlink(filepath.Join(root, ".."), filepath.Join(root, "escape")); err != nil {
+				t.Fatal(err)
+			}
+			escape, err := runFileTool(t.Context(), "read", cwd, filepath.Join(root, "escape", "outside.md"), root, "", "")
+			if err != nil || !escape.GetOutput().GetIsError() || !strings.Contains(escape.GetOutput().GetContent()[0].GetText(), "outside the working directory") {
+				t.Fatalf("read through snapshot symlink: %v, %v", escape, err)
+			}
+			// Each write tool receives only its own request's confinement.
+			for _, tool := range []string{"write", "edit"} {
+				result, err := runFileTool(t.Context(), tool, cwd, path, cwd, "main session notes", "agent edit")
+				if err != nil || !result.GetOutput().GetIsError() ||
+					!strings.Contains(result.GetOutput().GetContent()[0].GetText(), "outside the working directory") {
+					t.Fatalf("%s inherited read scope: %v, %v", tool, result, err)
+				}
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != "main session notes" {
+				t.Fatalf("snapshot after writes: %q, %v", data, err)
+			}
+		})
+	}
+}

@@ -170,29 +170,26 @@ func (d *differences) add(format string, args ...any) {
 
 func (d *differences) String() string { return fmt.Sprintf("%d: %s", d.n, d.text.String()) }
 
-// rebase also returns the base commit the manifest records when it ends,
-// empty when there is no manifest.
-func (s *Service) rebase(ctx context.Context, req *circusv1.RebaseLedgerRequest) (string, string, *failure) {
-	current := ""
+func rebaseInputs(l locator, req *circusv1.RebaseLedgerRequest) (map[string]*rebaseEdit, map[string]*knownChange, *failure) {
 	if !snapshot.ValidCommit(req.BaseCommit) {
-		return "", current, fail(errInvalidRequest, "base_commit must be a full lowercase hex commit id")
+		return nil, nil, fail(errInvalidRequest, "base_commit must be a full lowercase hex commit id")
 	}
 	paths, contents := make([]string, len(req.Edits)), make([]string, len(req.Edits))
 	edits := make(map[string]*rebaseEdit, len(req.Edits))
 	for i, e := range req.Edits {
 		paths[i], contents[i] = e.GetPath(), e.GetContent()
 		if e.GetChange() == nil {
-			return "", current, fail(errInvalidRequest, "edit of %q has neither content nor deleted", e.GetPath())
+			return nil, nil, fail(errInvalidRequest, "edit of %q has neither content nor deleted", e.GetPath())
 		}
 		if e.ExpectedSha256 != "" && !snapshot.ValidHash(e.ExpectedSha256) {
-			return "", current, fail(errInvalidRequest, "edit of %q: expected_sha256 must be a lowercase hex sha256", e.GetPath())
+			return nil, nil, fail(errInvalidRequest, "edit of %q: expected_sha256 must be a lowercase hex sha256", e.GetPath())
 		}
 		edits[e.GetPath()] = e
 	}
-	if f := checkFiles(paths, contents); f != nil {
-		return "", current, f
+	if f := checkFiles(l, paths, contents); f != nil {
+		return nil, nil, f
 	}
-	if foldsNames {
+	{
 		// A deletion makes no name: a case-only rename (delete, then
 		// write) is fine.
 		var written []string
@@ -201,34 +198,56 @@ func (s *Service) rebase(ctx context.Context, req *circusv1.RebaseLedgerRequest)
 				written = append(written, e.Path)
 			}
 		}
-		if f := collision(written); f != nil {
+		if f := l.collision(written); f != nil {
+			return nil, nil, f
+		}
+	}
+	known, f := parseKnown(l, req.Known)
+	return edits, known, f
+}
+
+// rebase also returns the base commit the manifest records when it ends,
+// empty when there is no manifest.
+func (s *Service) rebase(ctx context.Context, req *circusv1.RebaseLedgerRequest) (string, string, *failure) {
+	current := ""
+	l, f := parseLocator(req.Locator)
+	if f != nil {
+		return "", current, f
+	}
+	edits, known, requestFailure := rebaseInputs(l, req)
+	c, done, f := s.begin(l, false)
+	if f != nil {
+		return "", current, f
+	}
+	defer done()
+	if f := c.openLayout(); f != nil {
+		return "", current, f
+	}
+	base, f := c.openSnapshot()
+	if base != nil {
+		current = base.BaseCommit
+	}
+	if requestFailure != nil {
+		return "", current, requestFailure
+	}
+	if f != nil {
+		return "", current, f
+	}
+	if c.pendingInstalled() {
+		if f := c.openStage(); f != nil {
+			return "", current, f
+		}
+		if f := c.finishInstall(); f != nil {
 			return "", current, f
 		}
 	}
-	known, f := parseKnown(req.Known)
-	if f != nil {
-		return "", current, f
-	}
-	c, f := s.begin(ctx, req.SnapshotId, false)
-	if f != nil {
-		return "", current, f
-	}
-	if c == nil {
-		return "", current, fail(errAbsent, "no ledger snapshots on this device")
-	}
-	defer c.end()
-	dir, base, f := c.openSnapshot()
-	if f != nil {
-		return "", current, f
-	}
-	current = base.BaseCommit
-	defer dir.Close()
-	if f := c.recoverAside(dir); f != nil {
+	dir := c.target.File
+	if f := c.recoverAside(); f != nil {
 		return "", current, f
 	}
 	// Known changes and edits together name at most 8192 paths, so more
 	// changes than that cannot match.
-	res, err := snapshot.Compare(ctx, dir, base, snapshot.Limits{MaxChanges: snapshot.MaxEntries, HashesOnly: true})
+	res, err := snapshot.Compare(ctx, dir, base, snapshot.Limits{MaxChanges: snapshot.MaxEntries, HashesOnly: true, Memory: l.memory()})
 	if err != nil {
 		return "", current, fsFailure("compare the snapshot", err)
 	}
@@ -238,16 +257,9 @@ func (s *Service) rebase(ctx context.Context, req *circusv1.RebaseLedgerRequest)
 	// agent's.
 	if base.BaseCommit == req.BaseCommit {
 		if len(res.Changes) == 0 && len(res.Problems) == 0 && res.Complete {
-			return c.path, current, nil
+			return c.path, current, c.verifyTarget()
 		}
 		return "", current, fail(errStale, "the snapshot is already on %s and changed since; collect again. Nothing was changed", req.BaseCommit)
-	}
-	var alias aliases
-	if foldsNames {
-		if f := editCollision(base, res, req.Edits); f != nil {
-			return "", current, f
-		}
-		alias = aliased(base, res, req.Edits)
 	}
 	plan := &rebasePlan{base: base, known: known, edits: edits}
 
@@ -257,6 +269,21 @@ func (s *Service) rebase(ctx context.Context, req *circusv1.RebaseLedgerRequest)
 	var bad differences
 	if plan.checkCurrent(res, &bad); bad.n > 0 {
 		return "", current, fail(errStale, "the snapshot differs from the collected changes; collect again. Nothing was changed. Differences %s", &bad)
+	}
+	var memorySizes map[string]int64
+	if l.memory() {
+		memorySizes = plan.memorySizes(res)
+		if f := plan.checkMemoryRebase(memorySizes); f != nil {
+			return "", current, f
+		}
+	} else if foldsNames {
+		if f := editCollision(base, res, req.Edits); f != nil {
+			return "", current, f
+		}
+	}
+	var alias aliases
+	if foldsNames || l.memory() {
+		alias = aliased(base, res, req.Edits)
 	}
 	var pending []*rebaseEdit
 	for _, e := range req.Edits {
@@ -278,27 +305,45 @@ func (s *Service) rebase(ctx context.Context, req *circusv1.RebaseLedgerRequest)
 		return "", current, fail(errStale, "edits do not find what they expect; collect again. Nothing was changed. Differences %s", &bad)
 	}
 
-	pending = alias.order(pending)
+	if l.memory() {
+		orderMemoryEdits(pending, memorySizes)
+	} else {
+		pending = alias.order(pending)
+	}
 	// The checks and the ordering may have outlasted the call's deadline:
 	// then nothing is changed.
 	if err := ctx.Err(); err != nil {
 		return "", current, fsFailure("start the edits (nothing was changed)", err)
 	}
-	staging, err := c.openDir(stagingDir, true)
-	if err != nil {
-		return "", current, fsFailure("open the staging directory", err)
+	if f := c.verifyTarget(); f != nil {
+		return "", current, f
 	}
-	defer staging.Close()
-	if changed, f := s.apply(c, dir, staging, pending, alias); f != nil || changed != "" {
+	if f := c.createStage(); f != nil {
+		return "", current, f
+	}
+	if len(pending) > 0 && !c.owner.Recovery {
+		o := c.owner
+		o.Recovery = true
+		if err := c.saveOwner(o); err != nil {
+			return "", current, fsFailure("record rebase recovery", err)
+		}
+	}
+	if changed, f := s.apply(c, dir, pending, alias); f != nil || changed != "" {
 		if f != nil {
 			return "", current, f
 		}
 		return "", current, fail(errStale, "%s changed while the rebase ran; collect again. The edits before it are applied, the base is unchanged", changed)
 	}
+	if f := c.clearRecovery(); f != nil {
+		return "", current, f
+	}
 	if s.afterApply != nil {
 		s.afterApply()
 	}
-	m, problems, err := snapshot.Rebuild(ctx, dir, snapshot.Clock{Dir: staging, Name: clockName(c.id)}, req.BaseCommit)
+	m, problems, err := c.rebuild(ctx, dir, req.BaseCommit)
+	if errors.Is(err, snapshot.ErrTreeLimit) {
+		return "", current, fail(errStale, "the snapshot changed while it was rebased; %v", err)
+	}
 	if err != nil {
 		return "", current, fsFailure("read the snapshot", err)
 	}
@@ -308,12 +353,15 @@ func (s *Service) rebase(ctx context.Context, req *circusv1.RebaseLedgerRequest)
 	if plan.checkRebuilt(m, problems, &bad); bad.n > 0 {
 		return "", current, fail(errStale, "the snapshot changed while it was rebased; collect again. The edits are applied, the base is unchanged. Differences %s", &bad)
 	}
-	manifests, err := c.openDir(manifestsDir, true)
+	if f := c.verifyTarget(); f != nil {
+		return "", current, f
+	}
+	manifests, err := c.manifests(true)
 	if err != nil {
 		return "", current, fsFailure("open the manifests directory", err)
 	}
-	defer manifests.Close()
-	if err := snapshot.WriteManifest(manifests, c.manifestName(), m); err != nil {
+	defer manifests.close()
+	if err := snapshot.WriteManifest(manifests.File, c.manifestName(), m); err != nil {
 		return "", current, fsFailure("write the manifest", err)
 	}
 	return c.path, req.BaseCommit, nil
@@ -459,8 +507,8 @@ func (alias aliases) order(pending []*rebaseEdit) []*rebaseEdit {
 // the same request sent again finds that path neither collected nor its
 // target and is STALE, and a rebase built from the new collection
 // finishes. Directories are synced once, after the renames.
-func (s *Service) apply(c *call, dir, staging *os.File, pending []*rebaseEdit, alias aliases) (string, *failure) {
-	ap := snapshot.NewApplier(dir, staging, tmpName(c.id), asideName(c.id))
+func (s *Service) apply(c *call, dir *os.File, pending []*rebaseEdit, alias aliases) (string, *failure) {
+	ap := c.applier()
 	changed := ""
 	var applyErr error
 	for _, e := range pending {
@@ -478,6 +526,12 @@ func (s *Service) apply(c *call, dir, staging *os.File, pending []*rebaseEdit, a
 		}
 		if s.beforeEdit != nil {
 			s.beforeEdit(e.Path)
+		}
+		if f := c.verifyTarget(); f != nil {
+			return "", f
+		}
+		if err := c.stage.revalidate(); err != nil {
+			return "", fsFailure("revalidate staging", err)
 		}
 		if e.GetDeleted() {
 			err = ap.Delete(e.Path, e.ExpectedSha256)

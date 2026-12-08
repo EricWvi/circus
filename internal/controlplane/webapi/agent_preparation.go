@@ -11,7 +11,6 @@ import (
 
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/controlplane/calls"
-	"github.com/EricWvi/circus/internal/controlplane/ledgersnaps"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/wire"
@@ -311,7 +310,6 @@ func (a *AgentService) finishPreparation(ctx context.Context, child store.Sessio
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var ready store.Session
-	ledger := false
 	err := a.cfg.Store.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		now := a.cfg.Clock.Now().UnixMilli()
 		current, err := tx.GetSession(ctx, child.ID, now)
@@ -330,22 +328,7 @@ func (a *AgentService) finishPreparation(ctx context.Context, child store.Sessio
 			return err
 		}
 		ready, err = tx.GetSession(ctx, child.ID, now)
-		if err != nil {
-			return err
-		}
-		if a.cfg.KickLedger == nil || ready.State == store.SessionReadOnly {
-			return nil
-		}
-		project, err := tx.GetProject(ctx, ready.UserID, ready.ProjectID)
-		if err != nil || !project.LedgerEnabled {
-			return err
-		}
-		head, err := tx.GetLedgerHead(ctx, ready.ProjectID)
-		if err != nil {
-			return err
-		}
-		ledger = true
-		return tx.CreateSessionLedger(ctx, ledgersnaps.NewSessionLedger(ready, head))
+		return err
 	})
 	if err != nil {
 		return err
@@ -356,9 +339,6 @@ func (a *AgentService) finishPreparation(ctx context.Context, child store.Sessio
 		return nil
 	}
 	wait.settle(agentCreated(ready, output))
-	if ledger {
-		a.cfg.KickLedger(child.ID)
-	}
 	a.cfg.Sessions.Wake(child.ID, pb.WorkerEvent_Nudge_REASON_INPUT)
 	return nil
 }

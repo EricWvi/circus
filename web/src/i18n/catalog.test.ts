@@ -53,6 +53,7 @@ describe("catalogs", () => {
       "devices.add.expires": ["in"],
       "folders.startFailed": ["reason"],
       "ledger.updated": ["ago"],
+      "memory.updated": ["ago"],
       "issues.updated": ["ago"],
       "issues.opened": ["ago"],
       "issues.closedAt": ["ago"],

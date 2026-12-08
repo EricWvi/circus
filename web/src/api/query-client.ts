@@ -49,6 +49,12 @@ export const queryKeys = {
   decision: (projectId: string, number: number, commit: string) =>
     ["ledger", projectId, "decision", number, commit] as const,
   decisionHistory: (projectId: string, number: number) => ["ledger", projectId, "history", number] as const,
+  /** Everything of one project's memory: the listing, files and the history. */
+  memoryAll: (projectId: string) => ["memory", projectId] as const,
+  memoryFiles: (projectId: string) => ["memory", projectId, "files"] as const,
+  /** A file now (`commit` empty) or at a commit. */
+  memoryFile: (projectId: string, path: string, commit: string) => ["memory", projectId, "file", path, commit] as const,
+  memoryHistory: (projectId: string) => ["memory", projectId, "history"] as const,
   /** Everything of one project's issues: the lists, issues and their comments. */
   issuesAll: (projectId: string) => ["issues", projectId] as const,
   /** A page-by-page list (an infinite query) for one filter. */

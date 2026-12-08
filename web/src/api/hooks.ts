@@ -1572,6 +1572,7 @@ export function useDeleteProject() {
       queryClient.removeQueries({ queryKey: queryKeys.sessions(projectId), exact: true })
       queryClient.removeQueries({ queryKey: queryKeys.archivedSessions(projectId), exact: true })
       queryClient.removeQueries({ queryKey: queryKeys.ledgerAll(projectId) })
+      queryClient.removeQueries({ queryKey: queryKeys.memoryAll(projectId) })
       queryClient.setQueryData<Project[]>(queryKeys.projects, (list) =>
         list?.filter((p) => p.projectId !== projectId),
       )

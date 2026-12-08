@@ -43,15 +43,20 @@ var beforeFlock func()
 
 // dirLock is a non-blocking flock on ".<name>.circus-lock" beside a
 // workspace. The kernel releases it when the daemon dies. Releasing it
-// removes the file; a locker that finds the file it locked removed or
+// an exclusive lock removes the file; a locker that finds it removed or
 // replaced retries on the current one, so two holders never coexist.
 type dirLock struct {
-	dir  *os.File
-	name string
-	fd   int
+	dir    *os.File
+	name   string
+	fd     int
+	shared bool
 }
 
 func lockIn(dir *os.File, name string) (*dirLock, error) {
+	return lockInMode(dir, name, unix.LOCK_EX)
+}
+
+func lockInMode(dir *os.File, name string, mode int) (*dirLock, error) {
 	dirFd, file := int(dir.Fd()), lockName(name)
 	for range 3 {
 		fd, err := unix.Openat(dirFd, file, unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
@@ -61,7 +66,7 @@ func lockIn(dir *os.File, name string) (*dirLock, error) {
 		if beforeFlock != nil {
 			beforeFlock()
 		}
-		if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		if err := unix.Flock(fd, mode|unix.LOCK_NB); err != nil {
 			_ = unix.Close(fd)
 			if errors.Is(err, unix.EWOULDBLOCK) {
 				return nil, errBusy
@@ -71,7 +76,7 @@ func lockIn(dir *os.File, name string) (*dirLock, error) {
 		var held, current unix.Stat_t
 		if unix.Fstat(fd, &held) == nil && unix.Fstatat(dirFd, file, &current, unix.AT_SYMLINK_NOFOLLOW) == nil &&
 			held.Dev == current.Dev && held.Ino == current.Ino {
-			return &dirLock{dir: dir, name: file, fd: fd}, nil
+			return &dirLock{dir: dir, name: file, fd: fd, shared: mode == unix.LOCK_SH}, nil
 		}
 		// The previous holder removed the file while we were opening it.
 		_ = unix.Flock(fd, unix.LOCK_UN)
@@ -80,11 +85,14 @@ func lockIn(dir *os.File, name string) (*dirLock, error) {
 	return nil, errBusy
 }
 
-// release removes the lock file while still holding it, then unlocks. The
-// explicit unlock matters: a child forked concurrently shares the open file
+// release removes the file only for an exclusive holder. Shared readers
+// keep the same inode available for other readers and writers. The explicit
+// unlock matters: a child forked concurrently shares the open file
 // description until it execs, and closing alone would keep the lock.
 func (l *dirLock) release() {
-	_ = unix.Unlinkat(int(l.dir.Fd()), l.name, 0)
+	if !l.shared {
+		_ = unix.Unlinkat(int(l.dir.Fd()), l.name, 0)
+	}
 	_ = unix.Flock(l.fd, unix.LOCK_UN)
 	_ = unix.Close(l.fd)
 }

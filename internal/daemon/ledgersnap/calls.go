@@ -1,17 +1,17 @@
 package ledgersnap
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"runtime"
 	"slices"
 	"unicode/utf8"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
-	"github.com/EricWvi/circus/internal/daemon/workspace"
 	"github.com/EricWvi/circus/internal/ledger/snapshot"
+	"github.com/EricWvi/circus/internal/memoryfmt"
 	"golang.org/x/sys/unix"
 )
 
@@ -22,6 +22,20 @@ type (
 	removeResult  = circusv1.RemoveLedgerResult
 )
 
+func kindLabel(l *circusv1.SnapshotLocator) string {
+	if l.GetKind() == circusv1.RepositoryKind_REPOSITORY_KIND_MEMORY {
+		return "memory"
+	}
+	return "ledger"
+}
+
+func kindTitle(l *circusv1.SnapshotLocator) string {
+	if l.GetKind() == circusv1.RepositoryKind_REPOSITORY_KIND_MEMORY {
+		return "Memory"
+	}
+	return "Ledger"
+}
+
 func (s *Service) logFailure(name string, call *circusv1.DeviceCall, f *failure) {
 	s.opts.Logger.Info("ledger snapshot call failed", "tool", name, "session_id", call.SessionId, "call_id", call.CallId,
 		"error", f.code.String(), "detail", f.detail)
@@ -31,7 +45,7 @@ func (s *Service) logFailure(name string, call *circusv1.DeviceCall, f *failure)
 // differing in case or Unicode normalization for one (macOS). There
 // requested paths that would collide are refused up front, naming them;
 // elsewhere the last chunk's check that the file system holds exactly the
-// requested paths (samePaths) catches a file system that folds anyway.
+// requested paths (sameTree) catches a file system that folds anyway.
 // Tests replace it.
 var foldsNames = runtime.GOOS == "darwin"
 
@@ -62,14 +76,14 @@ func collision(paths []string) *failure {
 
 // checkFiles validates the files of a chunk or the edits of a rebase:
 // valid, distinct paths and contents of valid UTF-8 within the bounds.
-func checkFiles(paths []string, contents []string) *failure {
+func checkFiles(l locator, paths []string, contents []string) *failure {
 	if len(paths) > maxChunkFiles {
 		return fail(errInvalidRequest, "more than %d files", maxChunkFiles)
 	}
 	seen := make(map[string]bool, len(paths))
 	total := 0
 	for i, p := range paths {
-		if !snapshot.ValidPath(p) {
+		if !l.validPath(p) {
 			return fail(errInvalidRequest, "invalid path %q", p)
 		}
 		if seen[p] {
@@ -77,10 +91,10 @@ func checkFiles(paths []string, contents []string) *failure {
 		}
 		seen[p] = true
 		c := contents[i]
-		if len(c) > snapshot.MaxBytes(p) || !utf8.ValidString(c) {
-			return fail(errInvalidRequest, "%s: content must be valid UTF-8 of at most %d bytes", p, snapshot.MaxBytes(p))
+		if len(c) > l.maxBytes(p) || !utf8.ValidString(c) {
+			return fail(errInvalidRequest, "%s: content must be valid UTF-8 of at most %d bytes", p, l.maxBytes(p))
 		}
-		if p == snapshot.IndexPath {
+		if !l.memory() && p == snapshot.IndexPath {
 			// The generated index has its own bound.
 			continue
 		}
@@ -95,14 +109,14 @@ type knownChange = circusv1.CollectLedgerRequest_KnownChange
 
 // parseKnown validates known changes and maps them by path: at most
 // 4096, valid distinct paths, each with a lowercase hex SHA-256 or deleted.
-func parseKnown(list []*knownChange) (map[string]*knownChange, *failure) {
+func parseKnown(l locator, list []*knownChange) (map[string]*knownChange, *failure) {
 	if len(list) > snapshot.MaxChanges {
 		return nil, fail(errInvalidRequest, "more than %d known changes", snapshot.MaxChanges)
 	}
 	known := make(map[string]*knownChange, len(list))
 	for _, k := range list {
-		if !snapshot.ValidPath(k.Path) {
-			return nil, fail(errInvalidRequest, "invalid known path %q", k.Path)
+		if !l.validPath(k.GetPath()) {
+			return nil, fail(errInvalidRequest, "invalid known path %q", k.GetPath())
 		}
 		if known[k.Path] != nil {
 			return nil, fail(errInvalidRequest, "known path %q appears twice", k.Path)
@@ -131,16 +145,20 @@ func (t *prepareTool) Run(ctx context.Context, dc *circusv1.DeviceCall) (*circus
 	case f != nil:
 		t.s.logFailure(t.Name(), dc, f)
 		r = &prepareResult{Outcome: circusv1.PrepareLedgerResult_OUTCOME_FAILED, Error: f.code, ErrorDetail: f.detail}
-		text = fmt.Sprintf("Couldn't prepare the ledger snapshot: %s", codeText(f.code))
+		text = fmt.Sprintf("Couldn't prepare the %s snapshot: %s", kindLabel(req.Locator), codeText(f.code))
 	case r.Outcome == circusv1.PrepareLedgerResult_OUTCOME_READY:
-		text = "Ledger snapshot ready at " + r.Path
+		text = kindTitle(req.Locator) + " snapshot ready at " + r.Path
 	default:
-		text = fmt.Sprintf("Staged chunk %d of the ledger snapshot", req.ChunkIndex)
+		text = fmt.Sprintf("Staged chunk %d of the %s snapshot", req.ChunkIndex, kindLabel(req.Locator))
 	}
 	return &circusv1.DeviceResult{Output: textResult(text, f != nil), Detail: &circusv1.DeviceResult_PrepareLedger{PrepareLedger: r}}, nil
 }
 
 func (s *Service) prepare(ctx context.Context, req *circusv1.PrepareLedgerRequest) (*prepareResult, *failure) {
+	l, f := parseLocator(req.Locator)
+	if f != nil {
+		return nil, f
+	}
 	if !snapshot.ValidCommit(req.BaseCommit) {
 		return nil, fail(errInvalidRequest, "base_commit must be a full lowercase hex commit id")
 	}
@@ -148,225 +166,303 @@ func (s *Service) prepare(ctx context.Context, req *circusv1.PrepareLedgerReques
 	for i, f := range req.Files {
 		paths[i], contents[i] = f.GetPath(), f.GetContent()
 	}
-	if f := checkFiles(paths, contents); f != nil {
+	if f := checkFiles(l, paths, contents); f != nil {
 		return nil, f
 	}
-	if foldsNames {
-		if f := collision(paths); f != nil {
-			return nil, f
-		}
+	if f := l.collision(paths); f != nil {
+		return nil, f
 	}
-	if req.Last && req.TotalFiles > snapshot.MaxEntries {
-		return nil, fail(errInvalidRequest, "more than %d files", snapshot.MaxEntries)
+	maxFiles := snapshot.MaxEntries
+	if l.memory() {
+		maxFiles = memoryfmt.MaxFiles
 	}
-	c, f := s.begin(ctx, req.SnapshotId, true)
+	if req.Last && req.TotalFiles > uint32(maxFiles) {
+		return nil, fail(errInvalidRequest, "more than %d files", maxFiles)
+	}
+	c, done, f := s.begin(l, req.ChunkIndex == 0)
 	if f != nil {
 		return nil, f
 	}
-	defer c.end()
-	ready := &prepareResult{Outcome: circusv1.PrepareLedgerResult_OUTCOME_READY, Path: c.path}
+	defer done()
+	if f := c.openLayout(); f != nil {
+		return nil, f
+	}
+	ready := func() (*prepareResult, *failure) {
+		if f := c.ensureIgnore(); f != nil {
+			return nil, f
+		}
+		if f := c.verifyTarget(); f != nil {
+			return nil, f
+		}
+		if c.memory() {
+			if err := c.ensureMemoryBinding(); err != nil {
+				return nil, fsFailure("record memory path binding", err)
+			}
+		}
+		return &prepareResult{Outcome: circusv1.PrepareLedgerResult_OUTCOME_READY, Path: c.path}, nil
+	}
 
-	kind, err := c.snapshotKind()
-	if err != nil {
-		return nil, fsFailure("examine the snapshot", err)
-	}
-	if kind == snapshotOther && !req.Reset_ {
-		return nil, fail(errPathConflict, "%s is a symlink or not a directory", c.path)
-	}
-	if kind == snapshotDir {
+	if c.target != nil {
+		if c.pendingInstalled() {
+			pending, err := snapshot.ReadManifest(c.state.File, c.candidateName())
+			if err != nil {
+				return nil, fsFailure("read the pending manifest", err)
+			}
+			if f := c.openStage(); f != nil {
+				return nil, f
+			}
+			if pending.BaseCommit == req.BaseCommit {
+				if f := c.publish(pending); f != nil {
+					return nil, f
+				}
+				return ready()
+			}
+			if !req.Reset_ || req.ChunkIndex != 0 {
+				return nil, fail(errInvalidRequest, "the snapshot holds base %s; reset starting from chunk 0 replaces it", pending.BaseCommit)
+			}
+			if f := c.publish(pending); f != nil {
+				return nil, f
+			}
+		}
 		m, err := c.readManifest()
 		switch {
+		case errors.Is(err, snapshot.ErrNoManifest) && req.Reset_:
 		case errors.Is(err, snapshot.ErrNoManifest):
-			// Left by an interrupted preparation or removal: replaced.
+			return nil, fail(errInvalidRequest, "the owned snapshot has no manifest; reset replaces it")
 		case err != nil:
 			return nil, fsFailure("read the manifest", err)
 		case m.BaseCommit == req.BaseCommit && !req.Reset_:
-			if staging, err := c.openDir(stagingDir, false); err == nil && staging != nil {
-				_, _ = removeStaging(ctx, staging, c.id, true)
-				_ = staging.Close()
-			}
-			return ready, nil
+			return ready()
 		case !req.Reset_:
 			return nil, fail(errInvalidRequest, "the snapshot holds base %s; reset replaces it", m.BaseCommit)
 		}
 	}
 
-	staging, err := c.openDir(stagingDir, true)
-	if err != nil {
-		return nil, fsFailure("open the staging directory", err)
+	if f := c.openStage(); f != nil {
+		return nil, f
 	}
-	defer staging.Close()
-	restart := fmt.Sprintf("chunk %d without the chunks before it; start again from chunk 0", req.ChunkIndex)
-	if req.ChunkIndex == 0 {
-		if _, err := removeStaging(ctx, staging, c.id, false); err != nil {
-			return nil, fsFailure("remove earlier staging", err)
+	st, f := c.checkChunk(req)
+	if f != nil {
+		return nil, f
+	}
+	chunk := make([]chunkFile, len(paths))
+	for i, path := range paths {
+		chunk[i] = chunkFile{Path: path, Hash: snapshot.Hash(contents[i]), Size: len(contents[i])}
+	}
+	if st != nil && req.ChunkIndex == st.Chunk {
+		last, err := readChunkFiles(c.stage.File, st.Chunk)
+		if err != nil {
+			return nil, fsFailure("read the accepted chunk", err)
 		}
-		if err := unix.Mkdirat(int(staging.Fd()), c.id, 0o700); err != nil {
-			return nil, fsFailure("create the staging directory", err)
-		}
-		if err := staging.Sync(); err != nil {
-			return nil, fsFailure("sync the staging directory", err)
-		}
-	} else {
-		st, err := readChunkState(staging, c.id)
-		switch {
-		case err != nil:
-			return nil, fail(errInvalidRequest, "%s", restart)
-		case st.BaseCommit != req.BaseCommit:
-			return nil, fail(errInvalidRequest, "the staged chunks are of base %s", st.BaseCommit)
-		case req.ChunkIndex != st.Chunk && req.ChunkIndex != st.Chunk+1:
-			return nil, fail(errInvalidRequest, "expected chunk %d (or %d again), got %d", st.Chunk+1, st.Chunk, req.ChunkIndex)
+		if !slices.Equal(last, chunk) {
+			return nil, fail(errInvalidRequest, "chunk %d differs from the accepted chunk", st.Chunk)
 		}
 	}
-	fd, err := unix.Openat(int(staging.Fd()), c.id, dirFlags, 0)
-	if errors.Is(err, unix.ENOENT) {
-		return nil, fail(errInvalidRequest, "%s", restart)
+	requested, f := c.requestedFiles(req.ChunkIndex, chunk, req.Last, req.TotalFiles)
+	if f != nil {
+		return nil, f
 	}
-	if err != nil {
-		return nil, fsFailure("open the staging directory", err)
+
+	if f := c.createStage(); f != nil {
+		return nil, f
 	}
-	dir := os.NewFile(uintptr(fd), c.id)
-	defer dir.Close()
-	w := snapshot.NewWriter(dir)
-	w.Sync = true
+	dir, f := c.prepareTree(ctx, st != nil)
+	if f != nil {
+		return nil, f
+	}
+	defer func() {
+		if dir != c.target {
+			dir.close()
+		}
+	}()
 	for i, p := range paths {
-		if err := w.Add(p, contents[i]); err != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, fsFailure("stage the snapshot", err)
+		}
+		if err := snapshot.StageFile(dir.File, c.stage.File, p, contents[i]); err != nil {
+			if errors.Is(err, snapshot.ErrInvalidPath) {
+				return nil, fail(errInvalidRequest, "%v", err)
+			}
 			return nil, fsFailure("write "+p, err)
 		}
 	}
 	if !req.Last {
-		if err := writeChunkPaths(staging, c.id, req.ChunkIndex, paths); err != nil {
+		if err := writeChunkFiles(c.stage.File, req.ChunkIndex, chunk); err != nil {
 			return nil, fsFailure("record the chunk", err)
 		}
-		if err := writeChunkState(staging, c.id, chunkState{BaseCommit: req.BaseCommit, Chunk: req.ChunkIndex}); err != nil {
+		if err := writeChunkState(c.stage.File, chunkState{BaseCommit: req.BaseCommit, Chunk: req.ChunkIndex, Reset: req.Reset_}); err != nil {
 			return nil, fsFailure("record the chunk", err)
 		}
 		return &prepareResult{Outcome: circusv1.PrepareLedgerResult_OUTCOME_CHUNK_ACCEPTED}, nil
 	}
 
-	requested, f := c.requestedPaths(staging, req.ChunkIndex, paths, req.TotalFiles)
-	if f != nil {
-		return nil, f
+	m, problems, err := c.rebuild(ctx, dir.File, req.BaseCommit)
+	if errors.Is(err, snapshot.ErrTreeLimit) {
+		return nil, fail(errInvalidRequest, "%v", err)
 	}
-	m, problems, err := snapshot.Rebuild(ctx, dir, snapshot.Clock{Dir: staging, Name: clockName(c.id)}, req.BaseCommit)
 	if err != nil {
 		return nil, fsFailure("read the staged files", err)
 	}
 	if len(problems) > 0 {
-		return nil, fsFailure("read the staged files", errors.New(problems[0].Path+": "+problems[0].Message))
+		return nil, fail(errInvalidRequest, "%s", problemText(problems[0]))
 	}
-	// The file system may have merged names the checks above did not
-	// know as one (another file system's rules): the base must hold
-	// exactly the requested paths.
-	if f := samePaths(m, requested); f != nil {
+	// A filesystem may fold names that the collision check did not know
+	// as one. The base must hold exactly the requested paths.
+	if f := sameTree(m, requested); f != nil {
 		return nil, f
 	}
-	if f := c.install(ctx, staging, m); f != nil {
+	if f := c.install(ctx, dir, m); f != nil {
 		return nil, f
 	}
-	return ready, nil
+	return ready()
 }
 
-// requestedPaths returns every path the chunks asked for, sorted, after
-// checking that they are total distinct paths that do not collide and
-// that the snapshot can hold them with their directories.
-func (c *call) requestedPaths(staging *os.File, last uint32, lastPaths []string, total uint32) ([]string, *failure) {
-	all := slices.Clone(lastPaths)
-	for n := range last {
-		paths, err := readChunkPaths(staging, c.id, n)
+func (c *call) checkChunk(req *circusv1.PrepareLedgerRequest) (*chunkState, *failure) {
+	var st *chunkState
+	if c.stage != nil {
+		var err error
+		st, err = readChunkState(c.stage.File)
+		if err != nil && !errors.Is(err, unix.ENOENT) {
+			return nil, fsFailure("read the staged chunk", err)
+		}
+	}
+	switch {
+	case st == nil && req.ChunkIndex == 0:
+		return nil, nil
+	case st == nil:
+		return nil, fail(errInvalidRequest, "chunk %d without the chunks before it; start again from chunk 0", req.ChunkIndex)
+	case req.ChunkIndex != st.Chunk && req.ChunkIndex != st.Chunk+1:
+		return nil, fail(errInvalidRequest, "expected chunk %d (or %d again), got %d", st.Chunk+1, st.Chunk, req.ChunkIndex)
+	case st.BaseCommit != req.BaseCommit || st.Reset != req.Reset_:
+		return nil, fail(errInvalidRequest, "the staged chunks are of base %s (reset=%t)", st.BaseCommit, st.Reset)
+	default:
+		return st, nil
+	}
+}
+
+func (c *call) prepareTree(ctx context.Context, continuing bool) (*directory, *failure) {
+	o := c.owner
+	dir, f := openOwnedDirectory(c.stage, o.TreeName, o.Tree)
+	if f != nil {
+		return nil, f
+	}
+	if continuing {
+		if dir == nil {
+			return nil, fail(errInvalidRequest, "the staged tree is missing; start again from chunk 0")
+		}
+		return dir, nil
+	}
+	// An empty directory from an incomplete intent can be adopted on
+	// retry. Otherwise discard the previous attempt before creating one.
+	if dir != nil && o.Tree != (persistentIdentity{}) {
+		err := removeDirectory(ctx, dir)
+		dir.close()
+		dir = nil
 		if err != nil {
-			return nil, fail(errInvalidRequest, "the paths of chunk %d are lost; start again from chunk 0", n)
-		}
-		all = append(all, paths...)
-	}
-	if uint32(len(all)) != total {
-		return nil, fail(errInvalidRequest, "total_files is %d but the chunks sent %d files; start again from chunk 0", total, len(all))
-	}
-	slices.Sort(all)
-	for i := 1; i < len(all); i++ {
-		if all[i] == all[i-1] {
-			return nil, fail(errInvalidRequest, "path %q is in two chunks; start again from chunk 0", all[i])
+			return nil, fsFailure("remove earlier staged tree", err)
 		}
 	}
-	if foldsNames {
-		if f := collision(all); f != nil {
+	if dir == nil {
+		if o.TreeName == "" || o.Tree != (persistentIdentity{}) {
+			o.TreeName, o.Tree, o.Pending = randomStageName(), persistentIdentity{}, false
+			if err := c.saveOwner(o); err != nil {
+				return nil, fsFailure("record staged tree intent", err)
+			}
+		}
+		dir, f = exclusiveDir(c.stage, o.TreeName)
+		if f != nil {
 			return nil, f
 		}
 	}
+	var err error
+	o.Tree, err = dir.persistentID()
+	if err == nil {
+		err = c.saveOwner(o)
+	}
+	if err != nil {
+		dir.close()
+		return nil, fsFailure("record staged tree ownership", err)
+	}
+	return dir, nil
+}
+
+// requestedFiles checks the combined tree the chunks asked for. Its
+// result is sorted by path so it can be compared with the staged manifest.
+func (c *call) requestedFiles(index uint32, files []chunkFile, last bool, total uint32) ([]chunkFile, *failure) {
+	all := slices.Clone(files)
+	for n := range index {
+		files, err := readChunkFiles(c.stage.File, n)
+		if err != nil {
+			return nil, fail(errInvalidRequest, "the files of chunk %d are lost; start again from chunk 0", n)
+		}
+		all = append(all, files...)
+	}
+	if last && uint32(len(all)) != total {
+		return nil, fail(errInvalidRequest, "total_files is %d but the chunks sent %d files", total, len(all))
+	}
+	slices.SortFunc(all, func(a, b chunkFile) int { return cmp.Compare(a.Path, b.Path) })
+	paths := make([]string, len(all))
+	var bytes int64
+	for i, f := range all {
+		paths[i] = f.Path
+		bytes += int64(f.Size)
+		if i > 0 && paths[i] == paths[i-1] {
+			return nil, fail(errInvalidRequest, "path %q is in two chunks", f.Path)
+		}
+	}
+	if f := c.collision(paths); f != nil {
+		return nil, f
+	}
+	if c.memory() {
+		if problems := memoryfmt.TreeLimitProblems(len(paths), bytes); len(problems) != 0 {
+			return nil, fail(errInvalidRequest, "%s", problems[0])
+		}
+		return all, nil
+	}
 	dirs := map[string]bool{}
-	for _, p := range all {
+	for _, p := range paths {
 		for i := range len(p) {
 			if p[i] == '/' {
 				dirs[p[:i]] = true
 			}
 		}
 	}
-	if n := len(all) + len(dirs); n > snapshot.MaxEntries {
-		return nil, fail(errInvalidRequest, "%d files in %d directories are more than the %d entries a snapshot holds", len(all), len(dirs), snapshot.MaxEntries)
+	for _, p := range paths {
+		if dirs[p] {
+			return nil, fail(errInvalidRequest, "%q is both a file and a directory", p)
+		}
+	}
+	if n := len(paths) + len(dirs); n > snapshot.MaxEntries {
+		return nil, fail(errInvalidRequest, "%d files in %d directories are more than the %d entries a snapshot holds", len(paths), len(dirs), snapshot.MaxEntries)
 	}
 	return all, nil
 }
 
-// samePaths refuses a rebuilt base whose paths are not exactly the
-// requested ones (both sorted), naming one held and one missing.
-func samePaths(m *snapshot.Manifest, requested []string) *failure {
-	held := make([]string, len(m.Files))
-	for i, e := range m.Files {
-		held[i] = e.Path
-	}
-	if slices.Equal(held, requested) {
-		return nil
-	}
+// sameTree checks that the staged tree still contains exactly what the
+// control plane sent, including the contents of previously accepted chunks.
+func sameTree(m *snapshot.Manifest, requested []chunkFile) *failure {
+	// Find mismatched names first to diagnose unexpected filesystem folding.
 	extra, missing := "", ""
-	for _, p := range held {
-		if _, ok := slices.BinarySearch(requested, p); !ok {
-			extra = p
+	for _, e := range m.Files {
+		if _, ok := slices.BinarySearchFunc(requested, e.Path, func(f chunkFile, p string) int { return cmp.Compare(f.Path, p) }); !ok {
+			extra = e.Path
 			break
 		}
 	}
-	for _, p := range requested {
-		if _, ok := slices.BinarySearch(held, p); !ok {
-			missing = p
+	for _, f := range requested {
+		if m.Lookup(f.Path) == nil {
+			missing = f.Path
 			break
 		}
 	}
-	return fail(errInvalidRequest, "the device's file system holds %q but not the requested %q (%d files held, %d requested); start again from chunk 0",
-		extra, missing, len(held), len(requested))
-}
-
-// install puts the staged directory in place of the snapshot. The old
-// manifest goes first, whether or not a directory is there (one removed
-// from outside leaves its manifest), and the chunk state with it, so a
-// re-sent last chunk starts again; the new manifest is written last. A
-// crash in between leaves a directory without a manifest, which is no
-// snapshot.
-func (c *call) install(ctx context.Context, staging *os.File, m *snapshot.Manifest) *failure {
-	manifests, err := c.openDir(manifestsDir, true)
-	if err != nil {
-		return fsFailure("open the manifests directory", err)
+	if extra != "" || missing != "" {
+		return fail(errInvalidRequest, "the device's file system holds %q but not the requested %q (%d files held, %d requested); start again from chunk 0",
+			extra, missing, len(m.Files), len(requested))
 	}
-	defer manifests.Close()
-	rootFd, stagingFd := int(c.root.Fd()), int(staging.Fd())
-	if _, err := snapshot.RemoveManifest(manifests, c.manifestName()); err != nil {
-		return fsFailure("remove the old manifest", err)
-	}
-	if err := unix.Unlinkat(stagingFd, stateName(c.id), 0); err != nil && !errors.Is(err, unix.ENOENT) {
-		return fsFailure("remove the chunk state", err)
-	}
-	if err := unix.Renameat(rootFd, c.id, stagingFd, c.id+".old"); err != nil && !errors.Is(err, unix.ENOENT) {
-		return fsFailure("move the old snapshot aside", err)
-	}
-	if err := unix.Renameat(stagingFd, c.id, rootFd, c.id); err != nil {
-		return fsFailure("move the snapshot into place", err)
-	}
-	if err := errors.Join(c.root.Sync(), staging.Sync()); err != nil {
-		return fsFailure("sync the ledger directory", err)
-	}
-	if err := snapshot.WriteManifest(manifests, c.manifestName(), m); err != nil {
-		return fsFailure("write the manifest", err)
-	}
-	if _, err := removeStaging(ctx, staging, c.id, false); err != nil {
-		c.s.opts.Logger.Warn("ledger staging removal failed", "snapshot_id", c.id, "error", err)
+	for i, e := range m.Files {
+		if e.SHA256 != requested[i].Hash {
+			return fail(errInvalidRequest, "the staged content of %q changed", e.Path)
+		}
 	}
 	return nil
 }
@@ -389,7 +485,7 @@ func (t *collectTool) Run(ctx context.Context, dc *circusv1.DeviceCall) (*circus
 	}
 	r.CurrentBaseCommit = base
 	if f != nil {
-		text = fmt.Sprintf("Couldn't collect the ledger snapshot: %s", codeText(f.code))
+		text = fmt.Sprintf("Couldn't collect the %s snapshot: %s", kindLabel(req.Locator), codeText(f.code))
 	} else {
 		text = fmt.Sprintf("Collected %d changes, %d reverted and %d problems from %s", len(r.Changes), len(r.Reverted), len(r.Problems), path)
 		if r.TooLarge {
@@ -403,30 +499,38 @@ func (t *collectTool) Run(ctx context.Context, dc *circusv1.DeviceCall) (*circus
 // there is no manifest.
 func (s *Service) collect(ctx context.Context, req *circusv1.CollectLedgerRequest) (*collectResult, string, string, *failure) {
 	base := ""
-	known, f := parseKnown(req.Known)
+	l, f := parseLocator(req.Locator)
 	if f != nil {
 		return nil, "", base, f
 	}
-	c, f := s.begin(ctx, req.SnapshotId, false)
+	known, requestFailure := parseKnown(l, req.Known)
+	c, done, f := s.begin(l, false)
 	if f != nil {
 		return nil, "", base, f
 	}
-	if c == nil {
-		return nil, "", base, fail(errAbsent, "no ledger snapshots on this device")
+	defer done()
+	if f := c.openLayout(); f != nil {
+		return nil, "", base, f
 	}
-	defer c.end()
-	dir, m, f := c.openSnapshot()
+	m, f := c.openSnapshot()
+	if m != nil {
+		base = m.BaseCommit
+	}
+	if requestFailure != nil {
+		return nil, "", base, requestFailure
+	}
 	if f != nil {
 		return nil, "", base, f
 	}
-	base = m.BaseCommit
-	defer dir.Close()
-	if f := c.recoverAside(dir); f != nil {
+	if f := c.recoverAside(); f != nil {
 		return nil, "", base, f
 	}
-	res, err := snapshot.Compare(ctx, dir, m, snapshot.Limits{})
+	res, err := snapshot.Compare(ctx, c.target.File, m, snapshot.Limits{Memory: l.memory()})
 	if err != nil {
 		return nil, "", base, fsFailure("compare the snapshot", err)
+	}
+	if f := c.verifyTarget(); f != nil {
+		return nil, "", base, f
 	}
 	out := &collectResult{Outcome: circusv1.CollectLedgerResult_OUTCOME_COLLECTED, TooLarge: res.TooLarge}
 	changed := make(map[string]bool, len(res.Changes))
@@ -474,11 +578,11 @@ func (t *rebaseTool) Run(ctx context.Context, dc *circusv1.DeviceCall) (*circusv
 	}
 	path, base, f := t.s.rebase(ctx, req)
 	r := &rebaseResult{Outcome: circusv1.RebaseLedgerResult_OUTCOME_REBASED, CurrentBaseCommit: base}
-	text := fmt.Sprintf("Rebased the ledger snapshot at %s on %s", path, req.BaseCommit)
+	text := fmt.Sprintf("Rebased the %s snapshot at %s on %s", kindLabel(req.Locator), path, req.BaseCommit)
 	if f != nil {
 		t.s.logFailure(t.Name(), dc, f)
 		r = &rebaseResult{Outcome: circusv1.RebaseLedgerResult_OUTCOME_FAILED, Error: f.code, ErrorDetail: f.detail, CurrentBaseCommit: base}
-		text = fmt.Sprintf("Couldn't rebase the ledger snapshot: %s", codeText(f.code))
+		text = fmt.Sprintf("Couldn't rebase the %s snapshot: %s", kindLabel(req.Locator), codeText(f.code))
 	}
 	return &circusv1.DeviceResult{Output: textResult(text, f != nil), Detail: &circusv1.DeviceResult_RebaseLedger{RebaseLedger: r}}, nil
 }
@@ -500,13 +604,13 @@ func (t *removeTool) Run(ctx context.Context, dc *circusv1.DeviceCall) (*circusv
 	case f != nil:
 		t.s.logFailure(t.Name(), dc, f)
 		r = &removeResult{Outcome: circusv1.RemoveLedgerResult_OUTCOME_FAILED, Error: f.code, ErrorDetail: f.detail}
-		text = fmt.Sprintf("Couldn't remove the ledger snapshot: %s", codeText(f.code))
+		text = fmt.Sprintf("Couldn't remove the %s snapshot: %s", kindLabel(req.Locator), codeText(f.code))
 	case removed:
 		r = &removeResult{Outcome: circusv1.RemoveLedgerResult_OUTCOME_REMOVED}
-		text = "Removed the ledger snapshot at " + path
+		text = "Removed the " + kindLabel(req.Locator) + " snapshot at " + path
 	default:
 		r = &removeResult{Outcome: circusv1.RemoveLedgerResult_OUTCOME_ABSENT}
-		text = "No ledger snapshot to remove"
+		text = "No " + kindLabel(req.Locator) + " snapshot to remove"
 		if path != "" {
 			text += " at " + path
 		}
@@ -515,54 +619,21 @@ func (t *removeTool) Run(ctx context.Context, dc *circusv1.DeviceCall) (*circusv
 }
 
 func (s *Service) remove(ctx context.Context, req *circusv1.RemoveLedgerRequest) (bool, string, *failure) {
-	c, f := s.begin(ctx, req.SnapshotId, false)
-	if f != nil || c == nil {
+	l, f := parseLocator(req.Locator)
+	if f != nil {
 		return false, "", f
 	}
-	defer c.end()
-	kind, err := c.snapshotKind()
-	if err != nil {
-		return false, c.path, fsFailure("examine the snapshot", err)
+	c, done, f := s.begin(l, false)
+	if f != nil {
+		return false, "", f
 	}
-	if kind == snapshotOther {
-		return false, c.path, fail(errPathConflict, "%s is a symlink or not a directory; nothing was removed", c.path)
-	}
-	removed := false
-	// The manifest goes first: a directory left without one is no snapshot.
-	manifests, err := c.openDir(manifestsDir, false)
-	if err != nil {
-		return false, c.path, fsFailure("open the manifests directory", err)
-	}
-	if manifests != nil {
-		removed, err = snapshot.RemoveManifest(manifests, c.manifestName())
-		_ = manifests.Close()
-		if err != nil {
-			return false, c.path, fsFailure("remove the manifest", err)
+	defer done()
+	if f := c.openLayout(); f != nil {
+		if f.code == errWorkRootMissing {
+			_, cleanup := c.removeState()
+			return false, c.path, cleanup
 		}
+		return false, c.path, f
 	}
-	if kind == snapshotDir {
-		if err := workspace.RemoveTree(ctx, int(c.root.Fd()), c.id); err != nil {
-			if workspace.IsNotRemovable(err) {
-				return false, c.path, fail(errPathConflict, "%s is a symlink or not a directory", c.path)
-			}
-			return false, c.path, fsFailure("remove the snapshot", err)
-		}
-		removed = true
-	}
-	staging, err := c.openDir(stagingDir, false)
-	if err != nil {
-		return false, c.path, fsFailure("open the staging directory", err)
-	}
-	if staging != nil {
-		stagedRemoved, err := removeStaging(ctx, staging, c.id, false)
-		_ = staging.Close()
-		if err != nil {
-			return false, c.path, fsFailure("remove the staging", err)
-		}
-		removed = removed || stagedRemoved
-	}
-	if err := c.root.Sync(); err != nil {
-		return false, c.path, fsFailure("sync the ledger directory", err)
-	}
-	return removed, c.path, nil
+	return c.remove(ctx)
 }

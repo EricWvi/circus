@@ -213,11 +213,11 @@ func (m *Manager) CheckSessionChangeset(ctx context.Context, sc SessionCheck) (S
 		return SessionCheckResult{}, err
 	}
 	defer l.close()
-	c, err := m.st.GetOpenSessionChangeset(ctx, sc.SessionID)
+	c, err := m.st.GetOpenSessionChangeset(ctx, sc.SessionID, m.kind)
 	open := err == nil
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		c = store.LedgerChangeset{BaseCommit: sc.ViewBase}
+		c = store.LedgerChangeset{BaseCommit: sc.ViewBase, Kind: m.kind}
 	case err != nil:
 		return SessionCheckResult{}, err
 	case c.ProjectID != sc.ProjectID:
@@ -257,7 +257,7 @@ func (m *Manager) CheckSessionChangeset(ctx context.Context, sc SessionCheck) (S
 		}
 	} else {
 		// The empty ledger, without a repository: its index alone.
-		empty := map[string]plumbing.Hash{indexName: emptyIndexHash}
+		empty := emptyReference(m.kind).files
 		snapBase, viewFiles, source = empty, empty, empty
 	}
 	files, contents, err := r.snapshotFiles(snapBase, source, sc.Changes)
@@ -284,7 +284,7 @@ func (m *Manager) CheckSessionChangeset(ctx context.Context, sc SessionCheck) (S
 			return SessionCheckResult{}, fmt.Errorf("%w: invalid changeset id", store.ErrInvalid)
 		}
 		now := m.now().UnixMilli()
-		c = store.LedgerChangeset{ID: sc.NewChangesetID, ProjectID: sc.ProjectID, State: store.LedgerChangesetOpen,
+		c = store.LedgerChangeset{ID: sc.NewChangesetID, ProjectID: sc.ProjectID, Kind: m.kind, State: store.LedgerChangesetOpen,
 			BaseCommit: sc.ViewBase, CreatedAt: now, UpdatedAt: now, Archived: true, SessionID: sc.SessionID}
 		if err := m.st.CreateLedgerChangeset(ctx, c); err != nil {
 			return SessionCheckResult{}, err
@@ -294,6 +294,15 @@ func (m *Manager) CheckSessionChangeset(ctx context.Context, sc SessionCheck) (S
 	res, effective, baseRef, err := m.check(ctx, l, c, SessionAuthor(sc.SessionID), changes)
 	if err != nil {
 		return SessionCheckResult{}, err
+	}
+	if m.kind == store.MemoryKind {
+		out.CheckResult = res
+		for _, ch := range effective {
+			_, exists := baseRef.files[ch.path]
+			out.Entries = append(out.Entries, SessionEntry{Path: ch.path, Added: !exists, ContentChanged: exists && !ch.deleted, Deleted: ch.deleted})
+		}
+		slices.SortFunc(out.Entries, func(a, b SessionEntry) int { return strings.Compare(a.Path, b.Path) })
+		return out, nil
 	}
 	assigned, err := m.mergedLetters(ctx, sc.ProjectID, sc.SessionID)
 	if err != nil {
@@ -421,7 +430,7 @@ type SessionChangeset struct {
 // files maps the branch's files to their blobs.
 func (m *Manager) readSession(ctx context.Context, id string, visit func(r *repository, c store.LedgerChangeset, baseRef reference,
 	changes []parsedChange, files map[string]plumbing.Hash, head plumbing.Hash) error) error {
-	c, err := m.st.GetLedgerChangeset(ctx, id)
+	c, err := m.getChangeset(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -637,7 +646,7 @@ func renumber(p string, data []byte, numbers map[string]uint32) (string, []byte,
 // lockMergedSession locks the project of the merged session changeset id
 // and reads it again under the lock.
 func (m *Manager) lockMergedSession(ctx context.Context, id string) (*locked, store.LedgerChangeset, error) {
-	c, err := m.st.GetLedgerChangeset(ctx, id)
+	c, err := m.getChangeset(ctx, id)
 	if err != nil {
 		return nil, c, err
 	}
@@ -696,6 +705,30 @@ func (m *Manager) sessionView(ctx context.Context, r *repository, c store.Ledger
 	}
 	numbers := c.Merge.Numbers
 	view := maps.Clone(baseRef.files)
+	if m.kind == store.MemoryKind {
+		for _, p := range diff(baseRef.files, v.branchFiles) {
+			if hash, ok := mergeRef.files[p]; ok {
+				view[p] = hash
+			} else {
+				delete(view, p)
+			}
+		}
+		problems, err := r.checkMemoryFiles(ctx, view, nil)
+		if err != nil {
+			return v, err
+		}
+		if len(problems) != 0 {
+			// Keeping the old unrelated paths would violate the tree rules.
+			view = mergeRef.files
+		}
+		v.files, v.when = view, merge.Committer.When
+		v.commit = merge.Hash
+		if !maps.Equal(view, mergeRef.files) {
+			v.commit, err = m.putSessionCommit(ctx, r, c.SessionID, view, merge.Hash, v.when,
+				"Session view after merging changeset "+c.ID)
+		}
+		return v, err
+	}
 	delete(view, indexName)
 	v.renamed = make(map[string]string)
 	entries := make(map[string]store.LedgerEntry)
@@ -718,6 +751,26 @@ func (m *Manager) sessionView(ctx context.Context, r *repository, c store.Ledger
 			view[target] = hash
 			entries[target] = mergeRef.byPath[target].LedgerEntry
 		}
+	}
+	// A resolution can keep a decision at a different path on main.
+	// Integrate it by number even when that path was outside the branch diff.
+	resolved := make(map[uint32]snapshotEntry, len(c.Merge.ConflictFiles))
+	for _, p := range c.Merge.ConflictFiles {
+		if e, ok := mergeRef.byPath[p]; ok {
+			resolved[e.Number] = e
+		}
+	}
+	for p, e := range entries {
+		if merged, ok := resolved[e.Number]; ok && p != merged.Path {
+			delete(view, p)
+			delete(entries, p)
+		}
+	}
+	for _, e := range resolved {
+		if old, ok := baseRef.entries[e.Number]; ok && old.Path != e.Path && !v.branchFiles[old.Path].IsZero() {
+			v.renamed[old.Path] = e.Path
+		}
+		view[e.Path], entries[e.Path] = e.blob, e.LedgerEntry
 	}
 	list := make([]store.LedgerEntry, 0, len(entries))
 	for _, e := range entries {
@@ -812,62 +865,84 @@ func (m *Manager) PlanSessionRebase(ctx context.Context, in RebaseInput) (Rebase
 	target := maps.Clone(view)
 	written := make(map[string][]byte)
 	later := diff(branchFiles, files)
-	laterData := make(map[string][]byte)
-	for _, p := range later {
-		if hash, ok := files[p]; ok {
+	if m.kind == store.MemoryKind {
+		for _, p := range later {
+			hash, ok := files[p]
+			if !ok {
+				delete(target, p)
+				continue
+			}
 			data, err := read(p, hash)
 			if err != nil {
 				return RebasePlan{}, err
 			}
-			laterData[p] = data
+			target[p], written[p] = hash, data
 		}
-	}
-	id := identify(files, branchFiles, viewRenamed, laterData, numbers)
-	for _, p := range later {
-		if _, merged := branchFiles[p]; merged {
-			delete(target, p)
-			if q, ok := viewRenamed[p]; ok && !id.restore[q] {
-				delete(target, q)
+		problems, err := r.checkMemoryFiles(ctx, target, written)
+		if err != nil {
+			return RebasePlan{}, err
+		}
+		if len(problems) != 0 {
+			return RebasePlan{Problems: problems}, nil
+		}
+	} else {
+		laterData := make(map[string][]byte)
+		for _, p := range later {
+			if hash, ok := files[p]; ok {
+				data, err := read(p, hash)
+				if err != nil {
+					return RebasePlan{}, err
+				}
+				laterData[p] = data
 			}
 		}
-	}
-	plan.Restored = slices.Sorted(maps.Keys(id.restore))
-	moved := make(map[string]string)
-	for _, p := range later {
-		data, ok := laterData[p]
-		if !ok {
-			continue
+		id := identify(files, branchFiles, viewRenamed, laterData, numbers)
+		for _, p := range later {
+			if _, merged := branchFiles[p]; merged {
+				delete(target, p)
+				if q, ok := viewRenamed[p]; ok && !id.restore[q] {
+					delete(target, q)
+				}
+			}
 		}
-		var q string
-		var content []byte
-		var renumbered bool
-		if letters, ok := id.fresh[p]; ok {
-			q, content = id.freshFile(p, data)
-			renumbered = true
-			plan.Problems = append(plan.Problems, Problem{Path: q, Message: fmt.Sprintf(
-				"this new decision reused the temporary number %s%s of %s, which the merge numbered %s; it is %s%s now. "+
-					"If it was meant as a change of %s, make that change in %s and remove this file",
-				temporaryPrefix, id.reused[p], id.merged[id.reused[p]], numberName(numbers[id.reused[p]]), temporaryPrefix, letters,
-				numberName(numbers[id.reused[p]]), viewRenamed[id.merged[id.reused[p]]])})
-		} else {
-			q, content, renumbered = renumber(p, data, numbers)
+		plan.Restored = slices.Sorted(maps.Keys(id.restore))
+		moved := make(map[string]string)
+		for _, p := range later {
+			data, ok := laterData[p]
+			if !ok {
+				continue
+			}
+			var q string
+			var content []byte
+			var renumbered bool
+			if letters, ok := id.fresh[p]; ok {
+				q, content = id.freshFile(p, data)
+				renumbered = true
+				plan.Problems = append(plan.Problems, Problem{Path: q, Message: fmt.Sprintf(
+					"this new decision reused the temporary number %s%s of %s, which the merge numbered %s; it is %s%s now. "+
+						"If it was meant as a change of %s, make that change in %s and remove this file",
+					temporaryPrefix, id.reused[p], id.merged[id.reused[p]], numberName(numbers[id.reused[p]]), temporaryPrefix, letters,
+					numberName(numbers[id.reused[p]]), viewRenamed[id.merged[id.reused[p]]])})
+			} else {
+				q, content, renumbered = renumber(p, data, numbers)
+			}
+			if _, taken := written[q]; taken {
+				// Another file the agent changed took the name: this one
+				// stays as it is, for the agent to sort out.
+				q, content, renumbered = p, data, false
+			}
+			target[q] = plumbing.ComputeHash(plumbing.BlobObject, content)
+			written[q] = content
+			if renumbered {
+				moved[p] = q
+			}
 		}
-		if _, taken := written[q]; taken {
-			// Another file the agent changed took the name: this one
-			// stays as it is, for the agent to sort out.
-			q, content, renumbered = p, data, false
-		}
-		target[q] = plumbing.ComputeHash(plumbing.BlobObject, content)
-		written[q] = content
-		if renumbered {
-			moved[p] = q
-		}
-	}
-	for p := range files {
-		if q, ok := moved[p]; ok {
-			plan.Renamed[p] = q
-		} else if q, ok := viewRenamed[p]; ok && files[p] == branchFiles[p] {
-			plan.Renamed[p] = q
+		for p := range files {
+			if q, ok := moved[p]; ok {
+				plan.Renamed[p] = q
+			} else if q, ok := viewRenamed[p]; ok && files[p] == branchFiles[p] {
+				plan.Renamed[p] = q
+			}
 		}
 	}
 
@@ -885,7 +960,7 @@ func (m *Manager) PlanSessionRebase(ctx context.Context, in RebaseInput) (Rebase
 		switch {
 		case !ok:
 			e.Deleted = true
-		case written[p] != nil:
+		case hasFile(written, p):
 			e.Content = written[p]
 		default:
 			data, err := r.mainFile(p, hash, true)
@@ -1230,7 +1305,7 @@ func (m *Manager) ReadSnapshotFiles(ctx context.Context, projectID, commit, afte
 		return SnapshotPage{}, err
 	}
 	if commit == "" {
-		return SnapshotPage{Files: emptyFiles(after)}, nil
+		return SnapshotPage{Files: m.emptyFiles(after)}, nil
 	}
 	if err := m.CheckProject(ctx, projectID); err != nil {
 		return SnapshotPage{}, err
@@ -1263,7 +1338,7 @@ func (m *Manager) ReadSnapshotFiles(ctx context.Context, projectID, commit, afte
 			return full
 		}
 		limit := maxBytes
-		if f.path == indexName {
+		if m.kind == store.LedgerKind && f.path == indexName {
 			// The generated index may exceed a page; it comes alone.
 			limit = max(limit, snapshotfiles.MaxIndexBytes)
 		}
@@ -1283,4 +1358,9 @@ func (m *Manager) ReadSnapshotFiles(ctx context.Context, projectID, commit, afte
 		err = nil
 	}
 	return out, err
+}
+
+func hasFile(files map[string][]byte, path string) bool {
+	_, ok := files[path]
+	return ok
 }

@@ -76,10 +76,20 @@ describe("projects over Connect", () => {
       ],
       lastUsedLocation: 1,
       ledgerEnabled: true,
+      // Unset: on, as for a project that predates the setting.
+      autoMemory: true,
       setupScript: "pnpm install",
       createdAtUnixMs: 1_700_000_000_000,
       updatedAtUnixMs: "9007199254740993",
     })
+  })
+
+  it("reads auto memory as on unless the server says false", async () => {
+    const read = (autoMemory: boolean | undefined) =>
+      projects({ getProject: () => ({ project: { ...protoProject, autoMemory } }) }).getProject({ projectId: "p1" })
+    expect((await read(false)).autoMemory).toBe(false)
+    expect((await read(true)).autoMemory).toBe(true)
+    expect((await read(undefined)).autoMemory).toBe(true)
   })
 
   it("sends the version back unchanged as the expected one", async () => {
@@ -122,6 +132,12 @@ describe("projects over Connect", () => {
     expect(received?.locations).toBeUndefined()
     expect(received?.expectedUpdatedAtUnixMs).toBeUndefined()
     expect(received?.ledgerEnabled).toBeUndefined()
+    expect(received?.autoMemory).toBeUndefined()
+    // Auto memory goes alone, false included.
+    await client.updateProject({ projectId: "p1", autoMemory: false })
+    expect(received?.autoMemory).toBe(false)
+    expect(received?.ledgerEnabled).toBeUndefined()
+    expect(received?.expectedUpdatedAtUnixMs).toBeUndefined()
     // The Ledger switch goes alone, false included.
     await client.updateProject({ projectId: "p1", ledgerEnabled: false })
     expect(received?.ledgerEnabled).toBe(false)

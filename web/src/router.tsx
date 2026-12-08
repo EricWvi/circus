@@ -8,6 +8,7 @@ import { IssuesPage } from "@/routes/issues-page"
 import { LedgerPage } from "@/routes/ledger-page"
 import { LibraryFolderPage, LibraryPage } from "@/routes/library-page"
 import { LoginPage } from "@/routes/login-page"
+import { MemoryPage } from "@/routes/memory-page"
 import { ProjectPage } from "@/routes/project-page"
 import { ProjectSettingsPage } from "@/routes/project-settings-page"
 import { RouteError } from "@/routes/route-error"
@@ -31,6 +32,8 @@ export function createAppRouter() {
             { path: "/p/:projectId/settings", element: <ProjectSettingsPage /> },
             { path: "/p/:projectId/ledger", element: <LedgerPage /> },
             { path: "/p/:projectId/ledger/:decision", element: <LedgerPage /> },
+            { path: "/p/:projectId/memory", element: <MemoryPage /> },
+            { path: "/p/:projectId/memory/:file", element: <MemoryPage /> },
             { path: "/p/:projectId/issues", element: <IssuesPage /> },
             { path: "/p/:projectId/issues/:issue", element: <IssuesPage /> },
             { path: "/p/:projectId/s/:sessionId", element: <SessionPage /> },

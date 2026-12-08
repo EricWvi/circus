@@ -278,3 +278,49 @@ func TestNonSessionCallOtherUsersSession(t *testing.T) {
 		t.Fatalf("refused call was stored: %v", err)
 	}
 }
+
+func TestSnapshotCallRequiresStoredLocator(t *testing.T) {
+	f := setup(t)
+	link := f.connect("boot")
+	_, err := f.db.CreateProject(f.ctx, store.Project{ID: "p", UserID: "u", Name: "Project", CreatedAt: 1, UpdatedAt: 1})
+	must(t, err)
+	created, err := f.db.CreateSession(f.ctx, store.Session{ID: "main", UserID: "u", ProjectID: "p",
+		ClientRequestID: "main", ClaudeSessionID: "claude-main", DefaultDeviceID: "d", CreatedAt: 1}, nil, 10)
+	must(t, err)
+	const workRoot = "/work"
+	tName := created.Session.Name
+	must(t, f.db.CreateSessionLedger(f.ctx, store.SessionLedger{SessionID: "main", UserID: "u", ProjectID: "p", DeviceID: "d",
+		Kind: store.MemoryKind, WorkRoot: workRoot, SessionName: tName, State: store.SessionLedgerPreparing, CreatedAt: 1, UpdatedAt: 1}))
+	newCall := func(id, root, name string, kind circusv1.RepositoryKind) *circusv1.DeviceCall {
+		return &circusv1.DeviceCall{CallId: "lg-" + id, SessionId: "ledger-main",
+			Tool: &circusv1.DeviceCall_CollectLedger{CollectLedger: &circusv1.CollectLedgerRequest{
+				Locator: &circusv1.SnapshotLocator{SessionId: "main", WorkRoot: root, SessionName: name, Kind: kind},
+			}}}
+	}
+	const memory = circusv1.RepositoryKind_REPOSITORY_KIND_MEMORY
+	for _, call := range []*circusv1.DeviceCall{
+		newCall("root", "/elsewhere", tName, memory),
+		newCall("name", workRoot, "different-name", memory),
+		newCall("kind", workRoot, tName, circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER),
+	} {
+		s, err := f.router.Submit(f.ctx, "u", "desk", call)
+		must(t, err)
+		u, err := s.Next(f.ctx)
+		must(t, err)
+		must(t, s.Close())
+		if u.GetRejected().GetCode() != circusv1.CallUpdate_Rejected_CODE_INVALID {
+			t.Fatalf("incorrect locator forwarded: %v", u)
+		}
+	}
+	good := newCall("good", workRoot, tName, memory)
+	s, err := f.router.Submit(f.ctx, "u", "desk", good)
+	must(t, err)
+	defer s.Close()
+	down := receive(t, f.ctx, link)
+	got := down.GetDispatchCall().GetCall().GetCollectLedger().GetLocator()
+	if got.GetWorkRoot() != workRoot || got.GetSessionName() != tName || got.GetKind() != memory {
+		t.Fatalf("dispatched locator: %v", got)
+	}
+	f.result(link, good.CallId)
+	nextResult(t, f.ctx, s)
+}

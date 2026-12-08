@@ -705,6 +705,16 @@ const (
 	// starts a turn when the session is idle; merged and discarded
 	// notes are held and taken with the next input that starts a turn.
 	//
+	// ledger_merged lists the files whose merged contents or presence
+	// differ from the session's collected version after ordinary
+	// number assignment, reference rewriting and canonical rendering.
+	// Compare by decision identity and record the resulting snapshot
+	// paths, including resolutions that kept main's version. Persist
+	// the full list with the merge record before publishing, so a lost
+	// merge or rebase reply can reconstruct the same note. List at
+	// most 100 paths in bytewise order, give the count of any omitted
+	// paths and ask the agent to re-read the affected files.
+	//
 	// agent_stopped (D131): one of the session's agents ended a turn
 	// (or its creation failed after AgentRequest.Create had answered).
 	// It starts a turn when the main session is idle, and is taken like
@@ -4569,7 +4579,7 @@ func (*TranscriptRepaired) Descriptor() ([]byte, []int) {
 // In SessionRequest it uses the lease's provider. For Claude Code the worker
 // calls it before every CLI start (a new session, a resume, a replacement
 // query) and never caches it across starts, so edits of the lease's provider
-// reach the next CLI. The worker
+// and the project's auto memory setting reach the next CLI. The worker
 // first removes every inherited authentication and endpoint variable
 // (ANTHROPIC_*, CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_USE_BEDROCK,
 // CLAUDE_CODE_USE_VERTEX, CLAUDE_CODE_USE_FOUNDRY, AWS_BEARER_TOKEN_BEDROCK
@@ -8705,18 +8715,39 @@ type SessionReply_Lease struct {
 	// it with Persisted.gap_notice_turn_no; only an acknowledgement of the
 	// equal value clears it.
 	TranscriptGapTurnNo uint64 `protobuf:"varint,8,opt,name=transcript_gap_turn_no,json=transcriptGapTurnNo,proto3" json:"transcript_gap_turn_no,omitempty"`
-	// Absolute path of the session's ledger snapshot on default_device,
-	// empty when the session has none (SessionLedgerStatus not READY). The
-	// worker tells the model about it in the system prompt: the directory,
-	// the decision file format, and "D?<letters>" for new decisions.
+	// Absolute path of the main session's READY Ledger snapshot on
+	// default_device. Only main sessions created while the project's
+	// Ledger was enabled get a snapshot. An agent gets its main session's
+	// path with read-only access. When the main session has no ready
+	// snapshot, this path is empty and the worker omits the Ledger prompt.
+	// Otherwise the prompt includes the path and its access mode. For
+	// writable access it also describes the format and temporary numbers.
 	LedgerPath string `protobuf:"bytes,9,opt,name=ledger_path,json=ledgerPath,proto3" json:"ledger_path,omitempty"`
 	// Who the session is, for its prompt. Always set. Codex puts the circus
 	// identity, Library and issue instructions in turn/start.additionalContext,
 	// at most 4000 UTF-8 bytes per entry. Codex reads project AGENTS.md from
 	// the session's local working directory.
-	Identity      *SessionReply_Identity `protobuf:"bytes,10,opt,name=identity,proto3" json:"identity,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Identity *SessionReply_Identity `protobuf:"bytes,10,opt,name=identity,proto3" json:"identity,omitempty"`
+	// Absolute path of the main session's memory snapshot on
+	// default_device. Empty when auto memory is off or the snapshot is
+	// not ready or failed. For a Claude agent this is its main session's
+	// path. Codex sessions receive no memory path.
+	MemoryPath string `protobuf:"bytes,11,opt,name=memory_path,json=memoryPath,proto3" json:"memory_path,omitempty"`
+	// True for an agent: both nonempty snapshot paths are read-only.
+	// The worker's PreToolUse hook refuses Write, Edit, NotebookEdit and
+	// their applicable remote device aliases under either path, in any
+	// permission mode, before automatic allowances or grants. The same
+	// guard applies to read-only subagents (such as Explore and Plan) in
+	// any session, even when the lease flag is false. Check paths in the
+	// tool's local or device working directory, including real path
+	// aliases, and refuse a write if it cannot be checked. The denial
+	// directs the agent to report proposed changes in its reply or an
+	// issue comment. The agent's prompt also states the restriction.
+	// Bash keeps its normal access. In remote mode the agent may read
+	// from both snapshot paths (ReadRequest.allowed_root).
+	SnapshotPathsReadOnly bool `protobuf:"varint,12,opt,name=snapshot_paths_read_only,json=snapshotPathsReadOnly,proto3" json:"snapshot_paths_read_only,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *SessionReply_Lease) Reset() {
@@ -8817,6 +8848,20 @@ func (x *SessionReply_Lease) GetIdentity() *SessionReply_Identity {
 		return x.Identity
 	}
 	return nil
+}
+
+func (x *SessionReply_Lease) GetMemoryPath() string {
+	if x != nil {
+		return x.MemoryPath
+	}
+	return ""
+}
+
+func (x *SessionReply_Lease) GetSnapshotPathsReadOnly() bool {
+	if x != nil {
+		return x.SnapshotPathsReadOnly
+	}
+	return false
 }
 
 // The worker gives the model these identity instructions:
@@ -9299,7 +9344,7 @@ func (x *SessionReply_Devices) GetDevices() []*SessionReply_Devices_Device {
 	return nil
 }
 
-// At most 72 variables and 96 KiB in all.
+// At most 72 variables and 96 KiB of environment variables in all.
 type SessionReply_LaunchEnv struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The provider selected by GetLaunchEnv.
@@ -9314,8 +9359,32 @@ type SessionReply_LaunchEnv struct {
 	CodexApiKey *string `protobuf:"bytes,4,opt,name=codex_api_key,json=codexApiKey,proto3,oneof" json:"codex_api_key,omitempty"`
 	// Codex only: Provider.updated_at_unix_ms, echoed in CodexProviderReport.
 	ProviderUpdatedAtUnixMs int64 `protobuf:"varint,5,opt,name=provider_updated_at_unix_ms,json=providerUpdatedAtUnixMs,proto3" json:"provider_updated_at_unix_ms,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// Claude Code leased launches only. The effective memory path for
+	// this CLI start, resolved as for Lease.memory_path using the current
+	// project setting and snapshot readiness. This value supersedes the
+	// lease's initial value for the launch. It also binds a subsequent
+	// ProjectContextRequest.memory_dir on this lease.
+	//
+	// Remove inherited and provider values of
+	// CLAUDE_COWORK_MEMORY_PATH_OVERRIDE, CLAUDE_CODE_REMOTE_MEMORY_DIR,
+	// and CLAUDE_COWORK_MEMORY_INDEX_CONTENT. With an empty path, set
+	// CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 in both local and remote mode.
+	// Otherwise unset that variable and set autoMemoryDirectory to the
+	// device path in the CLI's settings, alongside settings such as
+	// fastMode. Use those settings on resume and in keepalive forks.
+	// In local mode Claude Code loads the index directly. In remote mode
+	// use the typed project_context index at lease start, refreshing it
+	// if a later launch enables memory or changes its path. Pass the
+	// returned UTF-8 text as CLAUDE_COWORK_MEMORY_INDEX_CONTENT, including
+	// an empty index. For an absent or failed index, or bytes containing
+	// NUL (which cannot be sent in the environment), use an empty value.
+	// A keepalive fork with the same memory path reuses the index of the
+	// launch whose prefix it reproduces. Leave native prompt and index
+	// loading rules in place. Remote file tools read and write the device
+	// paths without staging a worker-local copy.
+	MemoryPath    string `protobuf:"bytes,6,opt,name=memory_path,json=memoryPath,proto3" json:"memory_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SessionReply_LaunchEnv) Reset() {
@@ -9374,6 +9443,13 @@ func (x *SessionReply_LaunchEnv) GetProviderUpdatedAtUnixMs() int64 {
 		return x.ProviderUpdatedAtUnixMs
 	}
 	return 0
+}
+
+func (x *SessionReply_LaunchEnv) GetMemoryPath() string {
+	if x != nil {
+		return x.MemoryPath
+	}
+	return ""
 }
 
 type SessionReply_Resumed struct {
@@ -14211,7 +14287,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\"\r\n" +
 	"\vListDevices\">\n" +
 	"\fReportAgents\x12.\n" +
-	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xda\x1b\n" +
+	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xd5\x1c\n" +
 	"\fSessionReply\x12,\n" +
 	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.SessionReply.OkH\x00R\x02ok\x128\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
@@ -14251,7 +14327,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x12CODE_PROVIDER_FULL\x10\n" +
 	"\x12\x11\n" +
 	"\rCODE_DELETING\x10\v\x12\x15\n" +
-	"\x11CODE_STORAGE_FULL\x10\f\x1a\xb6\x03\n" +
+	"\x11CODE_STORAGE_FULL\x10\f\x1a\x90\x04\n" +
 	"\x05Lease\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12*\n" +
 	"\x11claude_session_id\x18\x02 \x01(\tR\x0fclaudeSessionId\x12%\n" +
@@ -14266,7 +14342,10 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\vledger_path\x18\t \x01(\tR\n" +
 	"ledgerPath\x12<\n" +
 	"\bidentity\x18\n" +
-	" \x01(\v2 .circus.v1.SessionReply.IdentityR\bidentity\x1a\xa6\x01\n" +
+	" \x01(\v2 .circus.v1.SessionReply.IdentityR\bidentity\x12\x1f\n" +
+	"\vmemory_path\x18\v \x01(\tR\n" +
+	"memoryPath\x127\n" +
+	"\x18snapshot_paths_read_only\x18\f \x01(\bR\x15snapshotPathsReadOnly\x1a\xa6\x01\n" +
 	"\bIdentity\x12!\n" +
 	"\fsession_name\x18\x01 \x01(\tR\vsessionName\x12\x1b\n" +
 	"\tuser_name\x18\x02 \x01(\tR\buserName\x12.\n" +
@@ -14314,13 +14393,15 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x02os\x18\x03 \x01(\tR\x02os\x12\x12\n" +
 	"\x04arch\x18\x04 \x01(\tR\x04arch\x12\x1a\n" +
 	"\bhostname\x18\x05 \x01(\tR\bhostname\x12)\n" +
-	"\x11last_seen_unix_ms\x18\x06 \x01(\x03R\x0elastSeenUnixMs\x1a\xa2\x02\n" +
+	"\x11last_seen_unix_ms\x18\x06 \x01(\x03R\x0elastSeenUnixMs\x1a\xc3\x02\n" +
 	"\tLaunchEnv\x12\x1f\n" +
 	"\vprovider_id\x18\x02 \x01(\tR\n" +
 	"providerId\x127\n" +
 	"\x03env\x18\x03 \x03(\v2%.circus.v1.SessionReply.LaunchEnv.VarR\x03env\x12'\n" +
 	"\rcodex_api_key\x18\x04 \x01(\tH\x00R\vcodexApiKey\x88\x01\x01\x12<\n" +
-	"\x1bprovider_updated_at_unix_ms\x18\x05 \x01(\x03R\x17providerUpdatedAtUnixMs\x1a/\n" +
+	"\x1bprovider_updated_at_unix_ms\x18\x05 \x01(\x03R\x17providerUpdatedAtUnixMs\x12\x1f\n" +
+	"\vmemory_path\x18\x06 \x01(\tR\n" +
+	"memoryPath\x1a/\n" +
 	"\x03Var\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05valueB\x10\n" +

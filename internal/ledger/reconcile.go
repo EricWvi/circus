@@ -52,21 +52,23 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		return fmt.Errorf("ledger: list repository directory: %w", err)
 	}
 
-	for after := ""; ; {
-		ids, err := m.st.ListLedgerProjects(ctx, after)
-		if err != nil {
-			m.logger.ErrorContext(ctx, "ledger startup index scan failed", "error", err)
-			break
-		}
-		if len(ids) == 0 {
-			break
-		}
-		for _, id := range ids {
-			if err := m.clearMissingIndex(ctx, id, exclusive); err != nil {
-				m.logger.ErrorContext(ctx, "ledger index skipped at startup", "project_id", id, "error", err)
+	if m.kind == store.LedgerKind {
+		for after := ""; ; {
+			ids, err := m.st.ListLedgerProjects(ctx, after)
+			if err != nil {
+				m.logger.ErrorContext(ctx, "ledger startup index scan failed", "error", err)
+				break
 			}
+			if len(ids) == 0 {
+				break
+			}
+			for _, id := range ids {
+				if err := m.clearMissingIndex(ctx, id, exclusive); err != nil {
+					m.logger.ErrorContext(ctx, "ledger index skipped at startup", "project_id", id, "error", err)
+				}
+			}
+			after = ids[len(ids)-1]
 		}
-		after = ids[len(ids)-1]
 	}
 	if err := m.st.PurgeOrphanLedgerChangesets(ctx); err != nil {
 		m.logger.ErrorContext(ctx, "ledger startup changeset purge failed", "error", err)
@@ -177,20 +179,26 @@ func (m *Manager) reconcileProject(ctx context.Context, id string, exclusive boo
 	if err != nil {
 		return err
 	}
-	if !head.IsZero() {
-		if _, err := r.commit(head); err != nil {
-			return fmt.Errorf("read main commit %s: %w", head, err)
-		}
-	}
-	indexed, err := m.st.GetLedgerHead(ctx, id)
-	if err != nil {
-		return err
-	}
-	if indexed != commitID(head) {
-		if err := m.rebuild(ctx, r, id, indexed, head); err != nil {
+	if m.kind == store.MemoryKind {
+		if _, err := r.readReference(ctx, head, snapshot{}, false); err != nil {
 			return err
 		}
-		m.logger.InfoContext(ctx, "rebuilt ledger index", "project_id", id, "head", commitID(head))
+	} else {
+		if !head.IsZero() {
+			if _, err := r.commit(head); err != nil {
+				return fmt.Errorf("read main commit %s: %w", head, err)
+			}
+		}
+		indexed, err := m.st.GetLedgerHead(ctx, id)
+		if err != nil {
+			return err
+		}
+		if indexed != commitID(head) {
+			if err := m.rebuild(ctx, r, id, indexed, head); err != nil {
+				return err
+			}
+			m.logger.InfoContext(ctx, "rebuilt ledger index", "project_id", id, "head", commitID(head))
+		}
 	}
 	// Merges interrupted after main moved are recorded, and discarded
 	// changesets' branches archived. A changeset that cannot be repaired

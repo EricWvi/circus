@@ -31,6 +31,9 @@ type CommitOptions struct {
 // returns a nonempty ID with an error, Git advanced but durability or the
 // index update failed. Reconcile or the next CommitMain can rebuild the index.
 func (m *Manager) CommitMain(ctx context.Context, projectID string, decisions []Decision, options CommitOptions) (string, error) {
+	if m.kind != store.LedgerKind {
+		return "", store.ErrInvalid
+	}
 	message, err := commitMessage(options)
 	if err != nil {
 		return "", err
@@ -121,6 +124,7 @@ type publication struct {
 	indexed      string
 	previous     snapshot
 	prepared     []preparedDecision
+	fileTree     *plumbing.Hash
 	message      string
 	options      CommitOptions
 	// beforePublish, when set, runs after the commit object is written
@@ -133,12 +137,19 @@ type publication struct {
 // durability or the index update failed.
 func (m *Manager) publish(ctx context.Context, projectID string, p publication) (string, error) {
 	r := p.r
-	if err := checkRetained(p.previous, p.prepared); err != nil {
-		return "", err
-	}
-	tree, current, err := r.putSnapshot(ctx, p.prepared, p.previous)
-	if err != nil {
-		return "", err
+	var tree plumbing.Hash
+	var current snapshot
+	var err error
+	if p.fileTree != nil {
+		tree = *p.fileTree
+	} else {
+		if err := checkRetained(p.previous, p.prepared); err != nil {
+			return "", err
+		}
+		tree, current, err = r.putSnapshot(ctx, p.prepared, p.previous)
+		if err != nil {
+			return "", err
+		}
 	}
 	author := object.Signature{Name: p.options.Author, Email: "ledger@circus.invalid", When: m.now().UTC().Truncate(time.Second)}
 	commit := &object.Commit{Author: author, Committer: author, Message: p.message, TreeHash: tree}
@@ -193,6 +204,10 @@ func (m *Manager) publish(ctx context.Context, projectID string, p publication) 
 		return commit.Hash.String(), fmt.Errorf("ledger: main published but durability check failed: %w", err)
 	}
 
+	if m.kind == store.MemoryKind {
+		m.setProjectError(projectID, nil)
+		return commit.Hash.String(), nil
+	}
 	if p.indexed != commitID(p.parent) {
 		if staging != "" {
 			// The Git storage still refers to the staging path after rename.

@@ -260,7 +260,9 @@ export function SessionView({
     onDone: () => menuTrigger.current?.querySelector("button")?.focus({ preventScroll: true }),
   })
 
-  useSessionLedgerFollows(sessionId, session.ledger?.updatedAtUnixMs ?? 0)
+  // Only a main session has a Ledger snapshot: an agent has no Ledger drawer or entry.
+  const ledger = agent ? undefined : session.ledger
+  useSessionLedgerFollows(sessionId, ledger?.updatedAtUnixMs ?? 0)
 
   const devices = useDevices()
   const composer = useRef<HTMLDivElement>(null)
@@ -484,7 +486,7 @@ export function SessionView({
   const deleteTarget: DeleteSessionTarget = {
     sessionId,
     remove: removeSession,
-    ledger: session.ledger,
+    ledger,
     // Its agents go with it, and running ones are interrupted too.
     running:
       busy ||
@@ -538,7 +540,7 @@ export function SessionView({
                 <BgTaskIndicator tasks={listed} />
                 <AgentIndicator agents={agents} />
                 {/* The session's repository state will sit beside its Ledger. */}
-                <LedgerButton ref={ledgerButton} status={session.ledger} onOpen={() => openLedger(true)} />
+                <LedgerButton ref={ledgerButton} status={ledger} onOpen={() => openLedger(true)} />
                 <DeviceMark device={session.device} offline={deviceOffline} className="hidden @4xl:inline-flex" />
                 {/* In a narrow header, the folder's badge and banner already say it. */}
                 {deviceOffline && !waitsForFolder && (
@@ -608,15 +610,17 @@ export function SessionView({
             )}
           </PageHeader>
 
-          <SessionLedgerSheet
-            open={ledgerOpen}
-            onOpenChange={openLedger}
-            onCloseAutoFocus={ledgerCloseFocus}
-            sessionId={sessionId}
-            projectId={project.projectId}
-            turnRunning={busy}
-            deviceOffline={deviceOffline}
-          />
+          {ledger && (
+            <SessionLedgerSheet
+              open={ledgerOpen}
+              onOpenChange={openLedger}
+              onCloseAutoFocus={ledgerCloseFocus}
+              sessionId={sessionId}
+              projectId={project.projectId}
+              turnRunning={busy}
+              deviceOffline={deviceOffline}
+            />
+          )}
           <ConnectionBanner connection={connection} noticed={watch.lossNoticed} onRetryNow={watch.retryNow} />
           <span aria-live="polite" className="sr-only" data-workspace-announcement>
             {announcement}

@@ -212,6 +212,13 @@ export interface Project {
    */
   ledgerEnabled: boolean
   /**
+   * Claude Code's auto memory for the project's sessions, kept as the
+   * project's memory: on unless turned off (a server that doesn't say
+   * means on). A change applies from each session's next start; turning
+   * it off keeps the memory, which can still be read.
+   */
+  autoMemory: boolean
+  /**
    * The agent setup script, empty for none: at most `MAX_SETUP_SCRIPT_BYTES`
    * of UTF-8 without NUL. It runs in each new agent's worktree.
    */
@@ -233,7 +240,7 @@ export interface ProjectService {
    * Changes the fields that are set. With `expectedUpdatedAt`, a change of
    * the name, the locations, the repository URL or the setup script applies
    * only if the project is still at that version, and fails with `aborted` otherwise.
-   * Setting only `lastUsedLocation` or `ledgerEnabled` is never refused
+   * Setting only `lastUsedLocation`, `ledgerEnabled` or `autoMemory` is never refused
    * that way, and neither moves the version.
    */
   updateProject(req: {
@@ -246,6 +253,8 @@ export interface ProjectService {
     lastUsedLocation?: number
     /** Turns the project's Ledger on or off. */
     ledgerEnabled?: boolean
+    /** Turns auto memory on or off; neither guarded nor versioned, like `ledgerEnabled`. */
+    autoMemory?: boolean
     /** "" clears it; guarded and versioned like the name. */
     setupScript?: string
     expectedUpdatedAt?: ProjectVersion
@@ -685,8 +694,10 @@ export interface SessionSummary {
    */
   workerDisconnectedAtUnixMs: number
   /**
-   * The session's ledger snapshot; unset for a session created before
-   * snapshots existed. `LedgerService.getSessionLedger` has its changes.
+   * The session's Ledger snapshot: set only for a main session created
+   * while its project's Ledger was on, never for an agent. The session
+   * page offers the Ledger drawer only while it is set.
+   * `LedgerService.getSessionLedger` has its changes.
    */
   ledger?: SessionLedgerStatus
   /** The provider of the session's current lease; empty while no lease is held. Not announced live. */
@@ -1122,6 +1133,7 @@ export interface CircusClient {
   machines: MachineService
   sessions: SessionService
   ledger: LedgerService
+  memory: MemoryService
   issues: IssueService
   modelProviders: ModelProviderService
   library: LibraryService
@@ -1616,6 +1628,9 @@ export type LedgerSnapshotError =
   | "stale"
   | "busy"
   | "io"
+  | "not_owned"
+  | "cross_device"
+  | "work_root_missing"
   | "timeout"
 
 /**
@@ -1883,4 +1898,59 @@ export interface IssueService {
     pageSize?: number
     pageToken?: string
   }): Promise<{ comments: IssueComment[]; nextPageToken: string }>
+}
+
+/** One file of a project's memory, as the memory's listing shows it. */
+export interface MemoryFile {
+  /** The file's name in the flat memory directory, e.g. "MEMORY.md". */
+  path: string
+  sizeBytes: number
+  /** From the file's front matter, when it has these as strings. Written by agents: untrusted. */
+  name?: string
+  description?: string
+  type?: string
+  /** When the last main-line commit that added or changed the file was made. */
+  updatedAtUnixMs: number
+  /** The session whose changes that commit merged; empty for changes not from a session. */
+  sessionId: string
+  /** That session's name; empty without a session, or when the session was deleted. */
+  sessionName: string
+}
+
+/** A project's memory: its files on the main line. */
+export interface MemoryFiles {
+  /** Full hex id of the main line's head commit; empty while the memory has no commit. */
+  headCommit: string
+  /** "MEMORY.md" first (when there is one), then the others by path in byte order. */
+  files: MemoryFile[]
+}
+
+/** One commit of a project's memory main line. */
+export interface MemoryCommit {
+  commit: string
+  committedAtUnixMs: number
+  /** The session whose changes it merged; empty for changes not from a session. */
+  sessionId: string
+  /** That session's name; empty without a session, or when the session was deleted. */
+  sessionName: string
+  /** The files it added, changed or removed, in byte order. */
+  changedPaths: string[]
+}
+
+/** Read-only access to projects' memory. A project of another user is `not_found`. */
+export interface MemoryService {
+  listMemoryFiles(req: { projectId: string }): Promise<MemoryFiles>
+  /**
+   * A file as it is now, or with `commit` as it was at that main-line
+   * commit (`not_found` if it didn't exist there, or the commit isn't on
+   * the memory's main line). The content is Markdown written by agents:
+   * untrusted input.
+   */
+  getMemoryFile(req: { projectId: string; path: string; commit?: string }): Promise<{ commit: string; content: string }>
+  /** Newest first. `pageSize` 1 to 100 (0 or missing: 50); `nextPageToken` is empty after the last page. */
+  listMemoryHistory(req: {
+    projectId: string
+    pageSize?: number
+    pageToken?: string
+  }): Promise<{ commits: MemoryCommit[]; nextPageToken: string }>
 }

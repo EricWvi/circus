@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Options, Query, SessionStore, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import type { CacheTtl } from "@circus/proto/circus/v1/session_pb";
 import { ListTranscriptKeysSchema, ReportKeepalive_Outcome as Outcome, type WorkerEvent_Keepalive } from "@circus/proto/circus/v1/worker_link_pb";
-import type { LaunchOptions } from "./launch.js";
+import type { LaunchPrefix } from "./launch.js";
 import type { QueryFactory } from "./runner.js";
 import { create } from "@bufbuild/protobuf";
 import { PushQueue } from "./push.js";
@@ -64,7 +64,7 @@ export async function sweepKeepalives(root: string): Promise<void> {
 export class Keepalives {
   readonly #queue: Attempt[] = [];
   readonly #running = new Set<string>();
-  readonly #sessions = new Map<string, { launch?: LaunchOptions; ttl?: CacheTtl }>();
+  readonly #sessions = new Map<string, { launch?: LaunchPrefix; ttl?: CacheTtl }>();
   #timer?: ReturnType<typeof setTimeout>;
 
   constructor(
@@ -73,11 +73,11 @@ export class Keepalives {
     readonly log: Pick<Logger, "warn"> = createLogger("warn"),
   ) {}
 
-  rememberLaunch(id: string, launch: LaunchOptions): void {
+  rememberLaunch(id: string, launch: LaunchPrefix): void {
     this.#remember(id, { ...this.#sessions.get(id), launch });
   }
 
-  lastLaunch(id: string): LaunchOptions | undefined {
+  lastLaunch(id: string): LaunchPrefix | undefined {
     const record = this.#sessions.get(id);
     if (record) this.#remember(id, record);
     return record?.launch;
@@ -92,7 +92,7 @@ export class Keepalives {
     return this.#sessions.get(id)?.ttl;
   }
 
-  #remember(id: string, record: { launch?: LaunchOptions; ttl?: CacheTtl }): void {
+  #remember(id: string, record: { launch?: LaunchPrefix; ttl?: CacheTtl }): void {
     this.#sessions.delete(id);
     this.#sessions.set(id, record);
     if (this.#sessions.size > MAX_REMEMBERED_SESSIONS) this.#sessions.delete(this.#sessions.keys().next().value!);
@@ -194,7 +194,10 @@ export class Keepalives {
           includePartialMessages: true,
           strictMcpConfig: true,
           hooks: undefined,
-          settings: { env: limits, disableAllHooks: true },
+          settings: {
+            ...(typeof options.settings === "object" ? options.settings : {}),
+            env: limits, disableAllHooks: true,
+          },
           env: {
             ...options.env, TMPDIR: tmp,
             ...limits,

@@ -20,7 +20,8 @@ service MachineService {
   // stores only their hashes.
   rpc CreateEnrollLink(CreateEnrollLinkRequest) returns (CreateEnrollLinkResponse);
   // Turns a grant of one of the caller's workers on or off and returns the
-  // worker. NOT_FOUND for another user's or an unknown worker.
+  // worker. The integrator grant covers both Ledger and memory changesets.
+  // NOT_FOUND for another user's or an unknown worker.
   rpc SetWorkerGrant(SetWorkerGrantRequest) returns (SetWorkerGrantResponse);
   // Installs or uninstalls an agent on one of the caller's workers and
   // returns the worker. The wish is stored and pushed to the worker when it
@@ -226,10 +227,10 @@ message Worker {
   // Names of the user's devices on the same machine: sessions in their
   // locations run in local mode on this worker.
   repeated string local_devices = 9;
-  // The integrator grant: the worker's credential may merge ledger
-  // changesets that do not fast-forward and discard changesets it did not
-  // open, for this user's projects (LedgerChangesetService). Off by
-  // default; it ends with the credential.
+  // The integrator grant: the worker's credential may merge Ledger and
+  // memory changesets that do not fast-forward and discard changesets
+  // it did not open, for this user's projects (LedgerChangesetService).
+  // Off by default; it ends with the credential.
   bool integrator = 10;
   // One entry per agent the worker reported or the user asked for, ordered
   // by AgentKind.

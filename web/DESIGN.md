@@ -93,7 +93,9 @@ changing it. Start with [README.md](README.md) for running and testing it.
 
 ## Session Ledger drawer
 
-The control plane runs one read of a session's Ledger (the snapshot or a
+Only a main session created while its project's Ledger was on has a Ledger
+snapshot (`Session.ledger`), and only then does its page offer the drawer;
+an agent's page never does. The control plane runs one read of a session's Ledger (the snapshot or a
 file's diff) per user at a time and refuses another meanwhile as busy
 (`resource_exhausted` with the ErrorInfo reason `LEDGER_BUSY`). The drawer
 sends them one after another (`oneSessionLedgerRead` in
@@ -126,3 +128,23 @@ whatever order the server lists: subdirectories by name, then decisions by
 number. A switch next to its filter shows instead one list of every decision,
 newest (highest number) first, with each one's directory after its title;
 the choice is kept in `localStorage` as `circus-ledger-view`.
+
+## Memory page
+
+`/p/:projectId/memory` shows what Claude Code's auto memory keeps for a
+project's sessions, read-only and whatever the project's Ledger and auto
+memory settings: its files (`MEMORY.md`, the index, first), `?view=history`
+its commits newest first with the files each changed, and
+`/p/:projectId/memory/<file>` one file, `?at=<commit>` as of that commit.
+Files are written by agents: their front matter shows as plain text and
+their Markdown renders like a Library preview
+(`src/components/memory/memory-content.tsx`): raw HTML as text, images
+never loaded, only `http:`, `https:` and `mailto:` links, except that a
+relative link whose target is a memory file's name (as the index writes
+`[Title](feedback_x.md)`) opens that file in the page, as of the commit
+being viewed. Sessions load only the first 200 lines or 25 KB (25600
+UTF-8 bytes) of `MEMORY.md`, whichever comes first (`splitIndex` in
+`src/lib/memory.ts`), so the index is split there, with a note naming that
+limit between the two parts (none when only blank lines follow). Each
+change names its session as the server gives it (`session_name`); a
+session id without a name is a deleted session.

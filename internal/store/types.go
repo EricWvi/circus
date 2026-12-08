@@ -1148,7 +1148,8 @@ type Lease struct {
 	// ProviderID is the provider the lease was acquired under (the
 	// worker's provider for the session's agent then), empty when the
 	// lease has no holder.
-	ProviderID string
+	ProviderID             string
+	LedgerPath, MemoryPath string
 }
 
 // IdleLease is a lease ListIdleLeases found idle, with its session's

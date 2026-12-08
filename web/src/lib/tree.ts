@@ -58,6 +58,15 @@ export function parseDecisionSegment(segment: string | undefined): number | null
   return number <= MAX_DECISION_NUMBER ? number : null
 }
 
+/** A project's memory page: its files, or (`history`) its commits. */
+export const memoryPath = (projectId: string, { history = false }: { history?: boolean } = {}) =>
+  `${projectPath(projectId)}/memory${history ? "?view=history" : ""}`
+
+/** A memory file's page; `at` shows it as of that commit. */
+export function memoryFilePath(projectId: string, path: string, { at }: { at?: string } = {}): string {
+  return `${projectPath(projectId)}/memory/${encodeURIComponent(path)}${at ? `?at=${encodeURIComponent(at)}` : ""}`
+}
+
 /** A project's issue list; `search` keeps its filters ("?state=closed"). */
 export const issuesPath = (projectId: string, search = "") => `${projectPath(projectId)}/issues${search}`
 

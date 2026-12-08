@@ -1050,6 +1050,70 @@ describe("the Ledger switch", () => {
   })
 })
 
+const autoMemorySwitch = () => screen.getByRole("switch", { name: "Auto memory" })
+
+describe("the auto memory switch", () => {
+  it("is on by default, says when a change applies, and turns it off and on at once, on its own", async () => {
+    const { requests, wrapClient } = recordUpdates()
+    const { state } = await renderSettings("circus", seedState(), wrapClient)
+    const stored = state.projects.find((p) => p.projectId === "circus")!
+    // Never set: on, as on the server.
+    expect(stored.autoMemory).toBeUndefined()
+    expect(autoMemorySwitch().getAttribute("aria-checked")).toBe("true")
+    expect(autoMemorySwitch().getAttribute("aria-describedby")).toBe("project-auto-memory-description")
+    expect(
+      screen.getByText(
+        "Sessions keep what they learn about the project as its memory and load it when they start. A change takes effect from the next session start.",
+      ),
+    ).toBeTruthy()
+    const version = stored.updatedAtUnixMs
+    fireEvent.change(nameInput(), { target: { value: "circus-web" } })
+
+    fireEvent.click(autoMemorySwitch())
+    await advance(10)
+    expect(autoMemorySwitch().getAttribute("aria-checked")).toBe("false")
+    expect(autoMemorySwitch().getAttribute("aria-busy")).toBe("true")
+    // The Ledger's switch is its own.
+    expect(ledgerSwitch().getAttribute("aria-checked")).toBe("true")
+    expect(ledgerSwitch().getAttribute("aria-busy")).toBeNull()
+    fireEvent.click(autoMemorySwitch())
+    await advance(UPDATE_MS)
+    expect(requests).toEqual([{ projectId: "circus", autoMemory: false }])
+    expect(autoMemorySwitch().getAttribute("aria-checked")).toBe("false")
+    expect(stored.autoMemory).toBe(false)
+    expect(stored.updatedAtUnixMs).toBe(version)
+    expect(nameInput().value).toBe("circus-web")
+
+    fireEvent.click(autoMemorySwitch())
+    await advance(UPDATE_MS + 50)
+    expect(requests.at(-1)).toEqual({ projectId: "circus", autoMemory: true })
+    expect(autoMemorySwitch().getAttribute("aria-checked")).toBe("true")
+    expect(stored.autoMemory).toBe(true)
+  })
+
+  it("shows a project whose auto memory is off", async () => {
+    await renderSettings("palace")
+    expect(autoMemorySwitch().getAttribute("aria-checked")).toBe("false")
+  })
+
+  it("says why a change failed, in Chinese too", async () => {
+    const { wrapClient } = recordUpdates([new ApiError("unavailable", "down"), new ApiError("unavailable", "down")])
+    await renderSettings("circus", seedState(), wrapClient)
+    fireEvent.click(autoMemorySwitch())
+    await advance(UPDATE_MS + 50)
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't turn auto memory off: Can't reach the server. Try again.")
+    expect(autoMemorySwitch().getAttribute("aria-checked")).toBe("true")
+
+    await act(() => i18n.changeLanguage("zh-CN"))
+    cleanup()
+    await renderSettings("palace", seedState(), wrapClient)
+    expect(screen.getByText("会话会把了解到的项目信息保存为项目的记忆，并在启动时加载。更改从下一次会话启动时生效。")).toBeTruthy()
+    fireEvent.click(screen.getByRole("switch", { name: "自动记忆" }))
+    await advance(UPDATE_MS + 50)
+    expect(screen.getByRole("alert").textContent).toBe("无法开启自动记忆：无法连接服务器，请重试。")
+  })
+})
+
 describe("providers", () => {
   it("are not the project's to choose: new sessions choose a model", async () => {
     await renderSettings("circus")

@@ -180,7 +180,7 @@ export class CodexSessionRunner {
       ending: () => this.#core.ending,
     });
     this.#context = codexInstructions([
-      lease.ledgerPath ? ledgerPrompt(lease.ledgerPath) : "",
+      lease.ledgerPath ? ledgerPrompt(lease.ledgerPath, lease.snapshotPathsReadOnly) : "",
       this.#core.isAgent ? agentLibraryPrompt : libraryPrompt,
       lease.identity ? identityPrompt(lease.identity) : "",
     ]);

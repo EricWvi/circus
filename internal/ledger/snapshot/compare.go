@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/EricWvi/circus/internal/memoryfmt"
 	"golang.org/x/sys/unix"
 )
 
@@ -22,6 +23,8 @@ type Limits struct {
 	// more sets TooLarge and leaves every content out. Zero means
 	// MaxChangedBytes. Ignored with HashesOnly.
 	MaxChangedBytes int
+	// Memory applies the flat memory tree rules.
+	Memory bool
 	// HashesOnly leaves every content out: changes carry paths, hashes
 	// and sizes, and the comparison holds no file beyond its read buffer.
 	HashesOnly bool
@@ -104,19 +107,22 @@ type scan struct {
 	problems []Problem
 	opaque   map[string]bool
 	// whole is the problem of the whole snapshot that stopped the scan.
-	whole string
-	buf   []byte
-	visit func(dirFd int, name, path string, st *unix.Stat_t) error
+	whole       string
+	buf         []byte
+	memory      bool
+	memoryNames []string
+	memoryCount int
+	memoryBytes int64
+	visit       func(dirFd int, name, path string, st *unix.Stat_t) error
 }
 
-func newScan(ctx context.Context) *scan {
-	return &scan{ctx: ctx, opaque: make(map[string]bool)}
+func newScan(ctx context.Context, memory bool) *scan {
+	return &scan{ctx: ctx, memory: memory, opaque: make(map[string]bool)}
 }
 
 func (s *scan) problem(path, format string, args ...any) {
-	path = strings.ToValidUTF8(path, "�")
 	s.opaque[path] = true
-	s.problems = append(s.problems, Problem{Path: path, Message: clip(fmt.Sprintf(format, args...))})
+	s.problems = append(s.problems, Problem{Path: strings.ToValidUTF8(path, "�"), Message: clip(fmt.Sprintf(format, args...))})
 }
 
 // clip bounds a message to 1024 bytes of valid UTF-8.
@@ -141,6 +147,19 @@ func (s *scan) run(dir *os.File) error {
 	err = s.walk(fd, "", 0)
 	if errors.Is(err, errOverflow) {
 		return nil
+	}
+	if err == nil && s.memory {
+		slices.Sort(s.memoryNames)
+		seen := make(map[string]string, len(s.memoryNames))
+		for _, name := range s.memoryNames {
+			key := memoryfmt.FoldKey(name)
+			if first, ok := seen[key]; ok {
+				s.opaque[first] = true
+				s.problem(name, "name differs from %q only in case", first)
+			} else {
+				seen[key] = name
+			}
+		}
 	}
 	return err
 }
@@ -182,16 +201,18 @@ func (s *scan) entry(dirFd int, prefix, name string, depth int) error {
 		return errOverflow
 	}
 	path := prefix + name
-	switch {
-	case !utf8.ValidString(name):
-		s.problem(path, "name not valid UTF-8")
-		return nil
-	case hasControl(name):
-		s.problem(path, "name with a control character")
-		return nil
-	case len(path) > MaxPathBytes || len(name) > maxSegmentBytes:
-		s.problem(clipPath(path), "path longer than %d bytes", MaxPathBytes)
-		return nil
+	if !s.memory {
+		switch {
+		case !utf8.ValidString(name):
+			s.problem(path, "name not valid UTF-8")
+			return nil
+		case hasControl(name):
+			s.problem(path, "name with a control character")
+			return nil
+		case len(path) > MaxPathBytes || len(name) > maxSegmentBytes:
+			s.problem(clipPath(path), "path longer than %d bytes", MaxPathBytes)
+			return nil
+		}
 	}
 	var st unix.Stat_t
 	if err := unix.Fstatat(dirFd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
@@ -199,6 +220,38 @@ func (s *scan) entry(dirFd int, prefix, name string, depth int) error {
 			s.problem(path, "could not be examined: %v", errnoText(err))
 		}
 		return nil
+	}
+	if err := CheckMount(dirFd, dirFd, name); err != nil {
+		switch {
+		case errors.Is(err, unix.ENOENT):
+		case errors.Is(err, unix.EXDEV), errors.Is(err, unix.ENOTSUP):
+			return &os.PathError{Op: "check mount", Path: path, Err: err}
+		default:
+			s.problem(path, "could not be examined: %v", errnoText(err))
+		}
+		return nil
+	}
+	if s.memory {
+		s.memoryNames = append(s.memoryNames, name)
+		if isDir(&st) {
+			s.problem(path, "a directory; memory holds only regular files in a flat directory")
+			return nil
+		}
+		if !isRegular(&st) {
+			s.problem(path, "%s; memory holds only regular files", kindName(&st))
+			return nil
+		}
+		if !memoryfmt.ValidName(name) {
+			s.problem(path, "%s", memoryfmt.CheckFile(name, nil)[0].Message)
+			return nil
+		}
+		s.memoryCount++
+		// Saturate so very large sparse files cannot overflow the total.
+		s.memoryBytes += min(st.Size, memoryfmt.MaxTotalBytes+1)
+		if problems := memoryfmt.TreeLimitProblems(s.memoryCount, s.memoryBytes); len(problems) != 0 {
+			s.whole = problems[0]
+			return errOverflow
+		}
 	}
 	switch {
 	case isDir(&st):
@@ -215,6 +268,10 @@ func (s *scan) entry(dirFd int, prefix, name string, depth int) error {
 			}
 			return nil
 		}
+		if err := CheckMount(dirFd, child, ""); err != nil {
+			_ = unix.Close(child)
+			return &os.PathError{Op: "check mount", Path: path, Err: err}
+		}
 		return s.walk(child, path+"/", depth+1)
 	case isRegular(&st):
 		return s.visit(dirFd, name, path, &st)
@@ -227,31 +284,45 @@ func (s *scan) entry(dirFd int, prefix, name string, depth int) error {
 // read reads a regular file for visit. It returns false, after recording
 // a problem, when the file cannot be used; ok with nil data means it
 // vanished.
-func (s *scan) read(dirFd int, name, path string, st *unix.Stat_t) (*unix.Stat_t, []byte, bool) {
+func (s *scan) read(dirFd int, name, path string, st *unix.Stat_t) (*unix.Stat_t, []byte, bool, error) {
 	limit := MaxBytes(path)
+	repository := "ledger"
+	if s.memory {
+		limit = memoryfmt.MaxFileBytes
+		repository = "memory"
+	}
 	if st.Size > int64(limit) {
-		s.problem(path, "%d bytes, over the %d-byte limit of a ledger file", st.Size, limit)
-		return nil, nil, false
+		s.problem(path, "%d bytes, over the %d-byte limit of a %s file", st.Size, limit, repository)
+		return nil, nil, false, nil
 	}
 	fst, data, err := readRegular(dirFd, name, s.buf, limit)
 	s.buf = data
+	if err == nil && s.memory {
+		s.memoryBytes += min(max(fst.Size, int64(len(data))), memoryfmt.MaxTotalBytes+1) - min(st.Size, memoryfmt.MaxTotalBytes+1)
+		if problems := memoryfmt.TreeLimitProblems(s.memoryCount, s.memoryBytes); len(problems) != 0 {
+			s.whole = problems[0]
+			return nil, nil, false, errOverflow
+		}
+	}
 	switch {
 	case errors.Is(err, unix.ENOENT):
-		return nil, nil, true
+		return nil, nil, true, nil
 	case errors.Is(err, errNotRegular):
 		s.problem(path, "replaced while it was being read")
-		return nil, nil, false
+		return nil, nil, false, nil
+	case errors.Is(err, unix.EXDEV):
+		return nil, nil, false, err
 	case err != nil:
 		s.problem(path, "could not be read: %v", errnoText(err))
-		return nil, nil, false
+		return nil, nil, false, nil
 	case len(data) > limit:
-		s.problem(path, "%d bytes, over the %d-byte limit of a ledger file", max(fst.Size, int64(len(data))), limit)
-		return nil, nil, false
+		s.problem(path, "%d bytes, over the %d-byte limit of a %s file", max(fst.Size, int64(len(data))), limit, repository)
+		return nil, nil, false, nil
 	case !utf8.Valid(data):
 		s.problem(path, "not valid UTF-8")
-		return nil, nil, false
+		return nil, nil, false, nil
 	}
-	return &fst, data, true
+	return &fst, data, true, nil
 }
 
 func (s *scan) sortedProblems() []Problem {
@@ -287,7 +358,7 @@ func errnoText(err error) string {
 // or ctx ends.
 func Compare(ctx context.Context, dir *os.File, m *Manifest, limits Limits) (*Result, error) {
 	limits = limits.withDefaults()
-	s := newScan(ctx)
+	s := newScan(ctx, limits.Memory)
 	seen := make([]bool, len(m.Files))
 	var changes []Change
 	count, bytes, tooLarge := 0, 0, false
@@ -320,7 +391,10 @@ func Compare(ctx context.Context, dir *os.File, m *Manifest, limits Limits) (*Re
 		if base != nil && base.Size == st.Size && base.MtimeNs == mtime && base.CtimeNs == ctimeNs(st) && base.Inode == uint64(st.Ino) && mtime < m.WrittenAtNs { //nolint:unconvert // uint32 on some platforms
 			return nil
 		}
-		_, data, ok := s.read(dirFd, name, path, st)
+		_, data, ok, err := s.read(dirFd, name, path, st)
+		if err != nil {
+			return err
+		}
 		if !ok || data == nil {
 			if ok && found {
 				// Removed while being scanned.
@@ -357,10 +431,16 @@ func Compare(ctx context.Context, dir *os.File, m *Manifest, limits Limits) (*Re
 		r.Problems = append([]Problem{{Message: fmt.Sprintf("more than %d files changed; nothing was collected", limits.MaxChanges)}}, r.Problems...)
 		return r, nil
 	}
+	if limits.Memory {
+		changes = slices.DeleteFunc(changes, func(c Change) bool { return r.Unknown(c.Path) })
+	}
 	slices.SortFunc(changes, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
 	r.Changes, r.TooLarge = changes, tooLarge
 	return r, nil
 }
+
+// ErrTreeLimit indicates that a rebuilt Ledger exceeded the scan bound.
+var ErrTreeLimit = errors.New("snapshot tree limit exceeded")
 
 // Rebuild makes the whole current content of dir a new base: it takes the
 // manifest's time first, then reads and hashes every regular file,
@@ -368,17 +448,29 @@ func Compare(ctx context.Context, dir *os.File, m *Manifest, limits Limits) (*Re
 // left out of the manifest and returned as problems; a problem of the
 // whole snapshot (too many entries) is an error.
 func Rebuild(ctx context.Context, dir *os.File, clock Clock, baseCommit string) (*Manifest, []Problem, error) {
-	if !SameFileSystem(dir, clock.Dir) {
-		return nil, nil, fmt.Errorf("the clock directory %s is not on the file system of %s", clock.Dir.Name(), dir.Name())
+	return rebuild(ctx, dir, clock, baseCommit, false)
+}
+
+// RebuildMemory rebuilds the base under the memory repository's rules.
+func RebuildMemory(ctx context.Context, dir *os.File, clock Clock, baseCommit string) (*Manifest, []Problem, error) {
+	return rebuild(ctx, dir, clock, baseCommit, true)
+}
+
+func rebuild(ctx context.Context, dir *os.File, clock Clock, baseCommit string, memory bool) (*Manifest, []Problem, error) {
+	if err := CheckMount(int(dir.Fd()), int(clock.Dir.Fd()), ""); err != nil {
+		return nil, nil, fmt.Errorf("check the clock directory %s against %s: %w", clock.Dir.Name(), dir.Name(), err)
 	}
 	now, err := nextTick(clock)
 	if err != nil {
 		return nil, nil, err
 	}
-	s := newScan(ctx)
+	s := newScan(ctx, memory)
 	m := &Manifest{Version: manifestVersion, BaseCommit: baseCommit, WrittenAtNs: now}
 	s.visit = func(dirFd int, name, path string, st *unix.Stat_t) error {
-		fst, data, ok := s.read(dirFd, name, path, st)
+		fst, data, ok, err := s.read(dirFd, name, path, st)
+		if err != nil {
+			return err
+		}
 		if ok && data != nil {
 			m.Files = append(m.Files, entryOf(path, fst, Hash(data)))
 		}
@@ -387,8 +479,11 @@ func Rebuild(ctx context.Context, dir *os.File, clock Clock, baseCommit string) 
 	if err := s.run(dir); err != nil {
 		return nil, nil, err
 	}
-	if s.whole != "" {
-		return nil, nil, errors.New(s.whole)
+	if s.whole != "" && !memory {
+		return nil, nil, fmt.Errorf("%w: %s", ErrTreeLimit, s.whole)
+	}
+	if memory {
+		m.Files = slices.DeleteFunc(m.Files, func(e Entry) bool { return s.opaque[e.Path] })
 	}
 	slices.SortFunc(m.Files, func(a, b Entry) int { return strings.Compare(a.Path, b.Path) })
 	return m, s.sortedProblems(), nil

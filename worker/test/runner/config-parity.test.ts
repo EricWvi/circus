@@ -1,21 +1,25 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { query, type Options, type SessionStore, type SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import { create } from "@bufbuild/protobuf";
+import { ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
+import { TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
-  ReportKeepalive_Outcome, WorkerEvent_KeepaliveSchema,
+  ReportKeepalive_Outcome, ReportTurn_Phase, WorkerEvent_KeepaliveSchema, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { expect, test, vi } from "vitest";
+import { platformKey } from "../../src/agents/install.js";
 import { CliProcesses, spawnKeepalive } from "../../src/process.js";
 import { Keepalives } from "../../src/runner/keepalive.js";
 import { Semaphore, SessionOps } from "../../src/runner/ops.js";
 import { PushQueue } from "../../src/runner/push.js";
 import { FakeLink, reply } from "./fake-link.js";
-import { captureLogger } from "./harness.js";
+import { Harness, captureLogger, waitFor } from "./harness.js";
+import { contextReply, withDeviceContext } from "./remote-fixtures.js";
 
 type MessageBody = { model: string; tools?: Array<{ name: string }>; system: Array<{ text?: string }>; messages: Array<{ role: string; content: unknown }> };
 
@@ -133,6 +137,7 @@ test("fresh, resumed and forked CLIs send the same user configuration to Message
       ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_API_KEY: "local-fixture-only",
       HTTP_PROXY: baseUrl, HTTPS_PROXY: baseUrl, ALL_PROXY: baseUrl, NO_PROXY: "127.0.0.1",
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+      CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
     };
     const options: Options = {
       cwd, env, model: "claude-haiku-5-5", permissionMode: "default", settingSources: ["user", "project", "local"],
@@ -212,7 +217,7 @@ test("fresh, resumed and forked CLIs send the same user configuration to Message
     expect(requests).toHaveLength(3);
     const [fresh, resumed, fork] = requests;
     const system = (body: MessageBody) => body.system.filter((block) => !block.text?.startsWith("x-anthropic-billing-header:"));
-    expect(JSON.stringify(fresh)).toContain(memory);
+    expect(JSON.stringify(fresh)).not.toContain(memory);
     for (const body of [resumed, fork]) {
       expect(body.tools).toEqual(fresh.tools);
       expect(system(body)).toEqual(system(fresh));
@@ -228,3 +233,135 @@ test("fresh, resumed and forked CLIs send the same user configuration to Message
     rmSync(root, { recursive: true, force: true });
   }
 }, 10_000);
+
+test.for([
+  { local: true, enabled: true },
+  { local: false, enabled: true },
+  { local: true, enabled: false },
+  { local: false, enabled: false },
+])("managed memory in the pinned CLI with local=$local and enabled=$enabled", { timeout: 10_000 }, async ({ local, enabled }) => {
+  const temp = resolve(import.meta.dirname, "../../../.tmp");
+  mkdirSync(temp, { recursive: true });
+  const root = mkdtempSync(join(temp, "managed-memory-"));
+  const executable = resolve(import.meta.dirname, `../../../node_modules/@anthropic-ai/claude-agent-sdk-${platformKey()}/claude`);
+  vi.stubEnv("TMPDIR", root);
+  const requests: MessageBody[] = [];
+  const server = fakeMessages(requests);
+  const config = join(root, "config");
+  const cwd = join(root, "project");
+  const deviceCwd = local ? cwd : join(root, "remote-only");
+  const memoryPath = join(deviceCwd, ".circus/main/memory");
+  const deviceIndex = local ? "The local managed memory fixture." : "The injected remote memory fixture.";
+  const nativeMemory = join(config, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), "memory");
+  const inherited = {
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_COWORK_MEMORY_PATH_OVERRIDE: nativeMemory,
+    CLAUDE_CODE_REMOTE_MEMORY_DIR: nativeMemory, CLAUDE_COWORK_MEMORY_INDEX_CONTENT: "The inherited memory fixture.",
+  };
+  const submit = vi.fn(async (call: SubmitCall) => contextReply(call, [], enabled ? {
+    outcome: IndexOutcome.READ, content: Buffer.from(deviceIndex),
+  } : undefined));
+  let h: Harness | undefined;
+  try {
+    mkdirSync(nativeMemory, { recursive: true });
+    writeFileSync(join(nativeMemory, "MEMORY.md"), memory + "\n");
+    mkdirSync(cwd);
+    execFileSync("git", ["init", "--quiet"], { cwd });
+    writeFileSync(join(config, "settings.json"), JSON.stringify({ autoMemoryEnabled: !enabled }));
+    if (local) {
+      mkdirSync(memoryPath, { recursive: true });
+      writeFileSync(join(memoryPath, "MEMORY.md"), deviceIndex + "\n");
+    }
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (typeof address !== "object" || !address) throw new Error("local Messages server did not start");
+    const baseUrl = "http://127.0.0.1:" + address.port;
+    const env = {
+      HOME: root, PATH: process.env.PATH, TMPDIR: root, CLAUDE_CONFIG_DIR: config,
+      HTTP_PROXY: baseUrl, HTTPS_PROXY: baseUrl, ALL_PROXY: baseUrl, NO_PROXY: "127.0.0.1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    };
+    if (local && !enabled) {
+      const prompt = new PushQueue();
+      prompt.push({ type: "user", session_id: "", parent_tool_use_id: null, message: {
+        role: "user", content: "Reply to the native memory control.",
+      } });
+      const cli = query({ prompt, options: {
+        cwd, pathToClaudeCodeExecutable: executable, model: "claude-haiku-5-5", permissionMode: "default",
+        settingSources: ["user", "project", "local"], systemPrompt: { type: "preset", preset: "claude_code" },
+        env: { ...env, ANTHROPIC_BASE_URL: baseUrl, ANTHROPIC_API_KEY: "local-fixture-only" },
+        persistSession: false,
+      } });
+      try {
+        for await (const message of cli) {
+          if (message.type === "result") {
+            prompt.end();
+            expect(message.is_error).toBe(false);
+          }
+        }
+      } finally {
+        cli.close();
+      }
+      expect(requests).toHaveLength(1);
+      expect(JSON.stringify(requests.pop()!.messages)).toContain(memory);
+    }
+    for (const [name, value] of Object.entries(inherited)) vi.stubEnv(name, value);
+    h = new Harness([], {
+      lease: (lease, link) => {
+        lease.config!.local = local;
+        lease.config!.cwds[0].cwd = deviceCwd;
+        lease.config!.model = "claude-haiku-5-5";
+        lease.config!.permissionMode = "default";
+        lease.memoryPath = enabled ? memoryPath : "";
+        link.launchEnv = () => reply({ case: "launchEnv", value: {
+          memoryPath: lease.memoryPath,
+          env: [{ name: "ANTHROPIC_BASE_URL", value: baseUrl }, { name: "ANTHROPIC_API_KEY", value: "local-fixture-only" }],
+        } });
+      },
+      deps: {
+        query, agentExecutable: () => executable, processes: new CliProcesses(root, undefined, captureLogger()),
+        remote: { root, tools: async () => ["Agent"], link: { ...withDeviceContext({ deviceCall: submit }), deviceCall: submit } },
+        env: { ...env, ...inherited },
+      },
+    });
+    h.link.addInput({ inputId: randomUUID(), text: "Reply to the memory fixture." });
+    await h.start();
+    const ended = () => h!.link.reports.find((report) => report.phase === ReportTurn_Phase.ENDED);
+    await waitFor(() => !!ended(), "managed memory turn");
+    expect(ended()?.outcome).toBe(TurnOutcome.COMPLETED);
+    expect(requests).toHaveLength(1);
+    const system = JSON.stringify(requests[0].system);
+    const messages = JSON.stringify(requests[0].messages);
+    if (enabled) {
+      expect(system).toContain(memoryPath);
+      expect(messages).toContain(deviceIndex);
+    } else {
+      expect(system).not.toContain(memoryPath);
+      expect(system).not.toContain("# Memory");
+    }
+    expect(system).not.toContain(memory);
+    expect(messages).not.toContain(memory);
+    expect(messages).not.toContain("The inherited memory fixture.");
+    if (!enabled) expect(messages).not.toContain(deviceIndex);
+    if (local) {
+      expect(submit).not.toHaveBeenCalled();
+    } else {
+      // The CLI may create the directory if the device path is writable
+      // locally. The worker never stages a copy of the index there.
+      expect(existsSync(memoryPath) ? readdirSync(memoryPath) : []).toEqual([]);
+      if (!enabled) expect(existsSync(memoryPath)).toBe(false);
+      expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        call: expect.objectContaining({ tool: { case: "projectContext", value: expect.objectContaining({
+          cwd: deviceCwd, memoryDir: enabled ? memoryPath : "",
+        }) } }),
+      }), expect.any(AbortSignal));
+    }
+  } finally {
+    h?.runner?.shutdown();
+    await h?.done;
+    server.closeAllConnections();
+    server.close();
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

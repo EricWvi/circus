@@ -12,8 +12,10 @@ import (
 	"unicode/utf8"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/ledger"
 	"github.com/EricWvi/circus/internal/ledger/snapshot"
+	"github.com/EricWvi/circus/internal/memoryfmt"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/google/uuid"
 )
@@ -50,9 +52,8 @@ const (
 	// status; the step is tried again after the agent's next turn or its
 	// backoff.
 	maxDeviceFailures = 3
-	// emptyTree is the base commit a snapshot of an empty ledger records:
-	// the id of Git's empty tree, as the ledger has no commit to name.
-	emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+	// emptyTree is the snapshot base when the repository has no commit.
+	emptyTree = ledger.EmptyTreeID
 )
 
 // Events of KIND_LEDGER: "prepared" for changes of the preparation,
@@ -100,14 +101,14 @@ var errRaced = errors.New("ledgersnaps: the snapshot row changed")
 // writes it, with the note fn returns, when fn returns true; it announces
 // the change with a KIND_LEDGER event and wakes the session for a new
 // note that is not deferred.
-func (m *Manager) change(ctx context.Context, sessionID, event string,
+func (m *Manager) change(ctx context.Context, sessionID string, kind store.RepositoryKind, event string,
 	fn func(ctx context.Context, tx store.Ops, l *store.SessionLedger) (bool, *note, error)) (store.SessionLedger, bool, error) {
 	for range 8 {
 		var out store.SessionLedger
 		var wrote, noted bool
 		err := m.cfg.Store.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
 			wrote, noted = false, false
-			l, err := tx.GetSessionLedger(ctx, sessionID)
+			l, err := tx.GetSessionLedger(ctx, sessionID, kind)
 			if err != nil {
 				return err
 			}
@@ -118,7 +119,7 @@ func (m *Manager) change(ctx context.Context, sessionID, event string,
 				return err
 			}
 			if n != nil {
-				created, err := m.submitNote(ctx, tx, sessionID, l.Path, n)
+				created, err := m.submitNote(ctx, tx, l, n)
 				switch {
 				case errors.Is(err, store.ErrReadOnly) || errors.Is(err, store.ErrLimit) || errors.Is(err, store.ErrNotFound):
 					if n.refused != nil {
@@ -159,8 +160,8 @@ func (m *Manager) change(ctx context.Context, sessionID, event string,
 }
 
 // update is change without a note.
-func (m *Manager) update(ctx context.Context, sessionID, event string, fn func(l *store.SessionLedger) bool) (store.SessionLedger, bool, error) {
-	return m.change(ctx, sessionID, event, func(_ context.Context, _ store.Ops, l *store.SessionLedger) (bool, *note, error) {
+func (m *Manager) update(ctx context.Context, sessionID string, kind store.RepositoryKind, event string, fn func(l *store.SessionLedger) bool) (store.SessionLedger, bool, error) {
+	return m.change(ctx, sessionID, kind, event, func(_ context.Context, _ store.Ops, l *store.SessionLedger) (bool, *note, error) {
 		return fn(l), nil, nil
 	})
 }
@@ -168,14 +169,26 @@ func (m *Manager) update(ctx context.Context, sessionID, event string, fn func(l
 // submitNote gives the agent n in tx. A deferred note at the bound of
 // the session's held notes first folds them into one (foldedText), so
 // none is dropped without a word.
-func (m *Manager) submitNote(ctx context.Context, tx store.Ops, sessionID, snapshotPath string, n *note) (bool, error) {
+func (m *Manager) submitNote(ctx context.Context, tx store.Ops, snapshot store.SessionLedger, n *note) (bool, error) {
 	input := func(category, text string) (store.Input, error) {
 		id, err := uuid.NewV7()
-		return store.Input{InputID: id.String(), SessionID: sessionID, ClientMsgID: "ledger-note:" + id.String(), Kind: store.InputNote,
+		return store.Input{InputID: id.String(), SessionID: snapshot.SessionID, ClientMsgID: "ledger-note:" + id.String(), Kind: store.InputNote,
 			Note: category, Text: clipText(text, store.MaxInputTextBytes), Priority: store.InputNormal, CreatedAt: m.now(), Deferred: n.deferred}, err
 	}
 	if n.deferred {
-		folded, err := input(noteMerged, foldedText(snapshotPath))
+		text := foldedText(snapshot.Path)
+		if snapshot.Kind == store.MemoryKind {
+			text = memoryNoteMarker + "Earlier snapshot updates had too many notes to keep. Re-read your memory and any other session snapshots you use."
+		} else if m.cfg.Memory != nil {
+			_, err := tx.GetSessionLedger(ctx, snapshot.SessionID, store.MemoryKind)
+			switch {
+			case err == nil:
+				text = noteMarker + "Earlier snapshot updates had too many notes to keep. Re-read the Ledger and memory snapshots available to this session before using their contents."
+			case !errors.Is(err, store.ErrNotFound):
+				return false, err
+			}
+		}
+		folded, err := input(noteMerged, text)
 		if err != nil {
 			return false, err
 		}
@@ -204,6 +217,12 @@ func problemsNote(ctx context.Context, tx store.Ops, l *store.SessionLedger, all
 	case l.NotedHash == hash:
 		return nil, nil
 	}
+	if l.Kind == store.MemoryKind {
+		prev := l.NotedHash
+		l.NotedHash = hash
+		return &note{category: noteProblems, text: memoryProblemsText(l.Path, all),
+			deferred: true, refused: func(x *store.SessionLedger) { x.NotedHash = prev }}, nil
+	}
 	n, err := tx.CountNotesSinceUserInput(ctx, l.SessionID)
 	if err != nil || n >= maxNotesWithoutUser {
 		return nil, err
@@ -215,7 +234,7 @@ func problemsNote(ctx context.Context, tx store.Ops, l *store.SessionLedger, all
 
 // publish announces a change of the session's snapshot to its watchers.
 func (m *Manager) publish(l store.SessionLedger, event string) {
-	if m.cfg.Bus == nil {
+	if m.cfg.Bus == nil || l.Kind == store.MemoryKind {
 		return
 	}
 	payload := fmt.Sprintf(`{"event":%q,"changeset_id":%q}`, event, l.ChangesetID)
@@ -236,9 +255,9 @@ func (m *Manager) publishDurable(ctx context.Context, sessionID string) {
 }
 
 // later schedules the session's next attempt after a backoff.
-func (m *Manager) later(ctx context.Context, sessionID string, cause error) {
+func (m *Manager) later(ctx context.Context, sessionID string, kind store.RepositoryKind, cause error) {
 	m.logError("snapshot step", sessionID, cause)
-	l, ok, err := m.update(ctx, sessionID, eventCollected, func(l *store.SessionLedger) bool {
+	l, ok, err := m.update(ctx, sessionID, kind, eventCollected, func(l *store.SessionLedger) bool {
 		l.Attempts++
 		l.RetryAt = m.now() + backoff(l.Attempts-1).Milliseconds()
 		return true
@@ -253,8 +272,8 @@ func (m *Manager) later(ctx context.Context, sessionID string, cause error) {
 }
 
 // fail ends a snapshot: the session runs without a ledger.
-func (m *Manager) fail(ctx context.Context, sessionID string, code circusv1.LedgerSnapshotError, detail string) {
-	_, ok, err := m.update(ctx, sessionID, eventFailed, func(l *store.SessionLedger) bool {
+func (m *Manager) fail(ctx context.Context, sessionID string, kind store.RepositoryKind, code circusv1.LedgerSnapshotError, detail string) {
+	_, ok, err := m.update(ctx, sessionID, kind, eventFailed, func(l *store.SessionLedger) bool {
 		if l.State == store.SessionLedgerFailed {
 			return false
 		}
@@ -269,14 +288,14 @@ func (m *Manager) fail(ctx context.Context, sessionID string, code circusv1.Ledg
 }
 
 // failUnusable fails the snapshot of a device that cannot take its calls.
-func (m *Manager) failUnusable(ctx context.Context, sessionID string, err error) {
-	m.fail(ctx, sessionID, circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_UNSPECIFIED, cmpErr(err, errRevoked).Error())
+func (m *Manager) failUnusable(ctx context.Context, sessionID string, kind store.RepositoryKind, err error) {
+	m.fail(ctx, sessionID, kind, circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_UNSPECIFIED, cmpErr(err, errRevoked).Error())
 }
 
 // wait records that a preparation waits for its offline device; it holds
 // the session's turns, as for a workspace.
-func (m *Manager) wait(ctx context.Context, sessionID string) {
-	_, _, err := m.update(ctx, sessionID, eventPrepared, func(l *store.SessionLedger) bool {
+func (m *Manager) wait(ctx context.Context, sessionID string, kind store.RepositoryKind) {
+	_, _, err := m.update(ctx, sessionID, kind, eventPrepared, func(l *store.SessionLedger) bool {
 		if !l.State.Unprepared() || l.State == store.SessionLedgerPending && l.ErrorCode == 0 {
 			return false
 		}
@@ -303,16 +322,16 @@ func clipText(s string, n int) string {
 func (m *Manager) send(ctx context.Context, l store.SessionLedger, commit string, reset bool) (snapshotPath string, o outcome, failed *circusv1.PrepareLedgerResult, err error) {
 	after, total := "", uint32(0)
 	for chunk := uint32(0); ; chunk++ {
-		page, err := m.cfg.Ledger.ReadSnapshotFiles(ctx, l.ProjectID, commit, after, min(chunkBytes, m.cfg.MaxMessageBytes/2), chunkFiles)
+		page, err := m.repository(l.Kind).ReadSnapshotFiles(ctx, l.ProjectID, commit, after, min(chunkBytes, m.cfg.MaxMessageBytes/2), chunkFiles)
 		if err != nil {
 			return "", transient, nil, err
 		}
-		req := &circusv1.PrepareLedgerRequest{SnapshotId: l.SessionID, BaseCommit: deviceCommit(commit), ChunkIndex: chunk, Reset_: reset}
+		req := &circusv1.PrepareLedgerRequest{Locator: locator(l.SessionID, l.WorkRoot, l.SessionName, l.Kind), BaseCommit: deviceCommit(commit), ChunkIndex: chunk, Reset_: reset}
 		for _, f := range page.Files {
-			if len(f.Content) > snapshot.MaxBytes(f.Path) {
+			if len(f.Content) > maxSnapshotFileBytes(l.Kind, f.Path) {
 				return "", gotResult, &circusv1.PrepareLedgerResult{Outcome: circusv1.PrepareLedgerResult_OUTCOME_FAILED,
 					Error:       circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_INVALID_REQUEST,
-					ErrorDetail: clipText(fmt.Sprintf("%s exceeds the %d bytes a snapshot file may hold", f.Path, snapshot.MaxBytes(f.Path)), 1024)}, nil
+					ErrorDetail: clipText(fmt.Sprintf("%s exceeds the %d bytes a snapshot file may hold", f.Path, maxSnapshotFileBytes(l.Kind, f.Path)), 1024)}, nil
 			}
 			req.Files = append(req.Files, &circusv1.SnapshotFile{Path: f.Path, Content: string(f.Content)})
 			after = f.Path
@@ -336,8 +355,8 @@ func (m *Manager) send(ctx context.Context, l store.SessionLedger, commit string
 			continue
 		case circusv1.PrepareLedgerResult_OUTCOME_READY:
 			p := got.GetPath()
-			if !path.IsAbs(p) || path.Clean(p) != p || len(p) > 4096 || !utf8.ValidString(p) || strings.ContainsRune(p, 0) {
-				return "", transient, nil, errors.New("ledgersnaps: invalid snapshot path")
+			if p != path.Join(l.WorkRoot, ".circus", l.SessionName, l.Kind.String()) || len(p) > store.MaxSnapshotPathBytes || !utf8.ValidString(p) || strings.ContainsRune(p, 0) {
+				return "", gotResult, &circusv1.PrepareLedgerResult{Error: circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_INVALID_REQUEST, ErrorDetail: "the device returned a path outside the snapshot binding"}, nil
 			}
 			return p, gotResult, nil, nil
 		case circusv1.PrepareLedgerResult_OUTCOME_FAILED:
@@ -349,35 +368,64 @@ func (m *Manager) send(ctx context.Context, l store.SessionLedger, commit string
 
 // prepare writes the session's snapshot on its device, from the main
 // line's head when the preparation starts.
-func (m *Manager) prepare(ctx context.Context, l store.SessionLedger) {
+func (m *Manager) prepare(ctx context.Context, l store.SessionLedger, sess store.Session) {
 	sid := l.SessionID
 	if _, deleted, err := m.deviceName(ctx, l.DeviceID); err != nil {
 		m.logError("read device", sid, err)
 		return
 	} else if deleted {
-		m.failUnusable(ctx, sid, errRevoked)
+		m.failUnusable(ctx, sid, l.Kind, errRevoked)
 		return
 	}
 	if !m.cfg.Online(l.DeviceID) {
-		m.wait(ctx, sid)
+		m.wait(ctx, sid, l.Kind)
 		return
 	}
-	// A preparation that starts late (its device was offline) starts from
-	// the head of now: the session's first changeset is based on it.
-	head, err := m.cfg.Store.GetLedgerHead(ctx, l.ProjectID)
-	if err != nil {
-		m.later(ctx, sid, err)
-		return
+	// Pin the resolved start directory and base before the first device call.
+	var err error
+	root, head := l.WorkRoot, l.BaseCommit
+	if root == "" {
+		if sess.Workspace {
+			w, err := m.cfg.Store.GetWorkspace(ctx, l.ProjectID, l.DeviceID)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				m.later(ctx, sid, l.Kind, err)
+				return
+			}
+			if w.State != store.WorkspaceReady {
+				// Workspace readiness kicks the session. The scan also
+				// picks up ready workspaces if that hint was dropped.
+				return
+			}
+		}
+		root, err = sessions.DefaultStartDirectory(ctx, m.cfg.Store, sess)
+		if err != nil {
+			m.later(ctx, sid, l.Kind, err)
+			return
+		}
+		if err := store.CheckSnapshotLocator(sid, root, sess.Name, l.Kind); err != nil {
+			m.fail(ctx, sid, l.Kind, circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_INVALID_REQUEST,
+				"the main session has no valid absolute start directory")
+			return
+		}
 	}
-	l, _, err = m.update(ctx, sid, eventPrepared, func(x *store.SessionLedger) bool {
+	if l.ChangesetID == "" {
+		head, err = m.repository(l.Kind).Head(ctx, l.ProjectID)
+		if err != nil {
+			m.later(ctx, sid, l.Kind, err)
+			return
+		}
+	}
+	// A preparation may have installed a snapshot before its reply was lost.
+	// There has been no turn yet, so a retry without a changeset can reset it.
+	reset := l.WorkRoot != "" && l.ChangesetID == ""
+	l, _, err = m.update(ctx, sid, l.Kind, eventPrepared, func(x *store.SessionLedger) bool {
 		if !x.State.Unprepared() {
 			return false
 		}
-		moved := x.ChangesetID == "" && x.BaseCommit != head
-		if x.State == store.SessionLedgerPreparing && !moved {
-			return false
+		if x.WorkRoot == "" {
+			x.WorkRoot, x.SessionName = root, sess.Name
 		}
-		if moved {
+		if x.ChangesetID == "" {
 			x.BaseCommit, x.ViewCommit = head, head
 		}
 		x.State, x.ErrorCode, x.ErrorDetail = store.SessionLedgerPreparing, 0, ""
@@ -387,31 +435,31 @@ func (m *Manager) prepare(ctx context.Context, l store.SessionLedger) {
 		m.logError("start preparation", sid, err)
 		return
 	}
-	p, o, failed, err := m.send(ctx, l, l.BaseCommit, false)
+	p, o, failed, err := m.send(ctx, l, l.BaseCommit, reset)
 	switch o {
 	case offline:
-		m.wait(ctx, sid)
+		m.wait(ctx, sid, l.Kind)
 		return
 	case unusable:
-		m.failUnusable(ctx, sid, err)
+		m.failUnusable(ctx, sid, l.Kind, err)
 		return
 	case transient:
-		m.later(ctx, sid, err)
+		m.later(ctx, sid, l.Kind, err)
 		return
 	}
 	if failed != nil {
 		code := failed.GetError()
 		switch {
 		case code == circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_BUSY:
-			m.later(ctx, sid, errors.New("ledgersnaps: snapshot busy"))
+			m.later(ctx, sid, l.Kind, errors.New("ledgersnaps: snapshot busy"))
 		case code > 0 && code < 100 && circusv1.LedgerSnapshotError_name[int32(code)] != "":
-			m.fail(ctx, sid, code, failed.GetErrorDetail())
+			m.fail(ctx, sid, l.Kind, code, failed.GetErrorDetail())
 		default:
-			m.later(ctx, sid, errors.New("ledgersnaps: invalid prepare error"))
+			m.later(ctx, sid, l.Kind, errors.New("ledgersnaps: invalid prepare error"))
 		}
 		return
 	}
-	_, ok, err := m.update(ctx, sid, eventPrepared, func(x *store.SessionLedger) bool {
+	_, ok, err := m.update(ctx, sid, l.Kind, eventPrepared, func(x *store.SessionLedger) bool {
 		if !x.State.Unprepared() || x.BaseCommit != l.BaseCommit {
 			return false
 		}
@@ -433,13 +481,13 @@ func (m *Manager) reset(ctx context.Context, l store.SessionLedger) {
 	case o == offline:
 		return
 	case o == unusable:
-		m.failUnusable(ctx, sid, err)
+		m.failUnusable(ctx, sid, l.Kind, err)
 		return
 	case o != gotResult:
-		m.later(ctx, sid, err)
+		m.later(ctx, sid, l.Kind, err)
 		return
 	case failed != nil && transientError(failed.GetError()):
-		m.later(ctx, sid, fmt.Errorf("ledgersnaps: reset failed: %s", failed.GetError()))
+		m.later(ctx, sid, l.Kind, fmt.Errorf("ledgersnaps: reset failed: %s", failed.GetError()))
 		return
 	case failed != nil:
 		m.failedStep(ctx, l, fmt.Sprintf("the snapshot could not be written again after the discard of changeset %s: the device answered %s. "+
@@ -448,13 +496,17 @@ func (m *Manager) reset(ctx context.Context, l store.SessionLedger) {
 			l.PendingChangeset, deviceAnswer(failed.GetError(), failed.GetErrorDetail())))
 		return
 	}
-	_, ok, err := m.change(ctx, sid, eventCollected, func(_ context.Context, _ store.Ops, x *store.SessionLedger) (bool, *note, error) {
+	_, ok, err := m.change(ctx, sid, l.Kind, eventCollected, func(_ context.Context, _ store.Ops, x *store.SessionLedger) (bool, *note, error) {
 		if x.Pending != store.SessionLedgerReset || x.PendingChangeset != l.PendingChangeset {
 			return false, nil, nil
 		}
 		n := &note{category: noteDiscarded, text: discardedText(x.Path, x.PendingChangeset, x.PendingReason), deferred: true}
+		if x.Kind == store.MemoryKind {
+			n.text = memoryDiscardedText(x.Path, x.PendingChangeset, x.PendingReason)
+		}
 		x.BaseCommit, x.Known, x.Problems, x.Warnings, x.ChangeCount, x.ProblemCount = x.ViewCommit, nil, nil, nil, 0, 0
 		x.Pending, x.PendingChangeset, x.PendingReason, x.RebaseTarget, x.NotedHash, x.Attempts, x.RetryAt = "", "", "", "", "", 0, 0
+		x.RebaseHadEdits = false
 		return true, n, nil
 	})
 	if err != nil || !ok {
@@ -531,7 +583,7 @@ var errCollectFailed = errors.New("ledgersnaps: the device could not collect the
 // so the decoded result is not kept while the collection is checked.
 func (m *Manager) collectDevice(ctx context.Context, l store.SessionLedger, known []store.LedgerKnownChange) (collection, *circusv1.CollectLedgerResult, outcome, error) {
 	res, o, err := m.call(ctx, l.UserID, l.DeviceID, l.SessionID, collectTimeout, &circusv1.DeviceCall{
-		Tool: &circusv1.DeviceCall_CollectLedger{CollectLedger: &circusv1.CollectLedgerRequest{SnapshotId: l.SessionID, Known: knownChanges(known)}}})
+		Tool: &circusv1.DeviceCall_CollectLedger{CollectLedger: &circusv1.CollectLedgerRequest{Locator: locator(l.SessionID, l.WorkRoot, l.SessionName, l.Kind), Known: knownChanges(known)}}})
 	switch o {
 	case offline:
 		return collection{}, nil, o, errOffline
@@ -553,8 +605,14 @@ func (m *Manager) collectDevice(ctx context.Context, l store.SessionLedger, know
 	}
 	if got.GetTooLarge() {
 		out.tooLarge = true
-		out.problems = append(out.problems, store.LedgerProblem{Message: fmt.Sprintf(
-			"the changed files exceed %d MiB, more than a changeset holds; this collection was not used", ledger.MaxChangesetBytes>>20)})
+		if l.Kind == store.MemoryKind {
+			if len(out.problems) == 0 {
+				out.problems = append(out.problems, store.LedgerProblem{Message: "the memory snapshot exceeds its file count or total size limit"})
+			}
+		} else {
+			out.problems = append(out.problems, store.LedgerProblem{Message: fmt.Sprintf(
+				"the changed files exceed %d MiB, more than a changeset holds; this collection was not used", ledger.MaxChangesetBytes>>20)})
+		}
 		return out, nil, gotResult, nil
 	}
 	for _, c := range got.GetChanges() {
@@ -575,17 +633,17 @@ func (m *Manager) collectDevice(ctx context.Context, l store.SessionLedger, know
 // collectFailed handles a collection that ended without a usable result:
 // a missing snapshot or a device that cannot take calls fails the
 // snapshot; anything else but an offline device is tried again later.
-func (m *Manager) collectFailed(ctx context.Context, sessionID string, got *circusv1.CollectLedgerResult, o outcome, err error) {
+func (m *Manager) collectFailed(ctx context.Context, sessionID string, kind store.RepositoryKind, got *circusv1.CollectLedgerResult, o outcome, err error) {
 	switch {
 	case o == offline:
 	case o == unusable:
-		m.failUnusable(ctx, sessionID, err)
+		m.failUnusable(ctx, sessionID, kind, err)
 	case got.GetError() == circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_ABSENT:
-		m.fail(ctx, sessionID, got.GetError(), "the snapshot is missing on the device: "+got.GetErrorDetail())
+		m.fail(ctx, sessionID, kind, got.GetError(), "the snapshot is missing on the device: "+got.GetErrorDetail())
 	case got != nil:
-		m.later(ctx, sessionID, fmt.Errorf("%w: %s", err, got.GetError()))
+		m.later(ctx, sessionID, kind, fmt.Errorf("%w: %s", err, got.GetError()))
 	default:
-		m.later(ctx, sessionID, err)
+		m.later(ctx, sessionID, kind, err)
 	}
 }
 
@@ -598,19 +656,19 @@ func (m *Manager) collectFailed(ctx context.Context, sessionID string, got *circ
 func (m *Manager) adoptBase(ctx context.Context, l store.SessionLedger, base string) bool {
 	sid := l.SessionID
 	if base != "" {
-		has, err := m.cfg.Ledger.HasCommit(ctx, l.ProjectID, base)
+		has, err := m.repository(l.Kind).HasCommit(ctx, l.ProjectID, base)
 		if err != nil {
-			m.later(ctx, sid, err)
+			m.later(ctx, sid, l.Kind, err)
 			return false
 		}
 		if !has {
-			m.fail(ctx, sid, circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_UNSPECIFIED,
+			m.fail(ctx, sid, l.Kind, circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_UNSPECIFIED,
 				"the snapshot's manifest records base commit "+base+", which the project's ledger does not hold")
 			return false
 		}
 	}
 	m.cfg.Logger.Warn("ledger snapshot found on another base", "session_id", sid)
-	_, ok, err := m.update(ctx, sid, eventCollected, func(x *store.SessionLedger) bool {
+	_, ok, err := m.update(ctx, sid, l.Kind, eventCollected, func(x *store.SessionLedger) bool {
 		if x.State != store.SessionLedgerReady || x.BaseCommit != l.BaseCommit || x.Pending != l.Pending {
 			return false
 		}
@@ -618,7 +676,7 @@ func (m *Manager) adoptBase(ctx context.Context, l store.SessionLedger, base str
 		return true
 	})
 	if err != nil {
-		m.later(ctx, sid, err)
+		m.later(ctx, sid, l.Kind, err)
 	}
 	return ok
 }
@@ -635,15 +693,14 @@ func cmpErr(err, otherwise error) error {
 func asProblem(err error) (store.LedgerProblem, bool) {
 	var limit *ledger.LimitError
 	var request *ledger.RequestError
+	var quota *store.OpenChangesetLimitError
 	switch {
 	case errors.As(err, &limit):
 		return store.LedgerProblem{Message: limit.Message}, true
 	case errors.As(err, &request):
 		return store.LedgerProblem{Message: request.Field + ": " + request.Message}, true
-	case errors.Is(err, store.ErrLimit):
-		return store.LedgerProblem{Message: fmt.Sprintf(
-			"the project has %d open changesets, the most it may have; the changes are kept on the device until one of them is merged or discarded",
-			store.MaxOpenLedgerChangesets)}, true
+	case errors.As(err, &quota):
+		return store.LedgerProblem{Message: quota.Error() + ". The changes stay on the device until a changeset of this kind is merged or discarded."}, true
 	}
 	return store.LedgerProblem{}, false
 }
@@ -667,7 +724,7 @@ func (m *Manager) checkSession(ctx context.Context, l store.SessionLedger, chang
 	}
 	var res ledger.SessionCheckResult
 	err = m.withSlot(ctx, l.UserID, func() (err error) {
-		res, err = m.cfg.Ledger.CheckSessionChangeset(ctx, ledger.SessionCheck{ProjectID: l.ProjectID, SessionID: l.SessionID,
+		res, err = m.repository(l.Kind).CheckSessionChangeset(ctx, ledger.SessionCheck{ProjectID: l.ProjectID, SessionID: l.SessionID,
 			NewChangesetID: id.String(), ViewBase: l.ViewCommit, SnapshotBase: l.BaseCommit, Changes: changes})
 		return err
 	})
@@ -697,7 +754,7 @@ func (m *Manager) collect(ctx context.Context, l store.SessionLedger) (collected
 		var err error
 		c, got, o, err = m.collectDevice(ctx, l, known)
 		if err != nil {
-			m.collectFailed(ctx, sid, got, o, err)
+			m.collectFailed(ctx, sid, l.Kind, got, o, err)
 			return collected{Ledger: l}, err
 		}
 		if c.base != l.BaseCommit {
@@ -706,7 +763,7 @@ func (m *Manager) collect(ctx context.Context, l store.SessionLedger) (collected
 			if attempt == maxRebaseAttempts || !m.adoptBase(ctx, l, c.base) {
 				return collected{Ledger: l}, errCollectFailed
 			}
-			if l, err = m.cfg.Store.GetSessionLedger(ctx, sid); err != nil {
+			if l, err = m.cfg.Store.GetSessionLedger(ctx, sid, l.Kind); err != nil {
 				return collected{Ledger: l}, err
 			}
 			known = nil
@@ -725,7 +782,7 @@ func (m *Manager) collect(ctx context.Context, l store.SessionLedger) (collected
 			break
 		}
 		if err != nil {
-			m.later(ctx, sid, err)
+			m.later(ctx, sid, l.Kind, err)
 			return collected{Ledger: l}, err
 		}
 		check = &res
@@ -739,21 +796,32 @@ func (m *Manager) collect(ctx context.Context, l store.SessionLedger) (collected
 	}
 	all = append(all, c.problems...)
 	slices.SortStableFunc(all, func(a, b store.LedgerProblem) int { return strings.Compare(a.Path, b.Path) })
-	l, ok, err := m.change(ctx, sid, eventCollected, func(ctx context.Context, tx store.Ops, x *store.SessionLedger) (bool, *note, error) {
+	l, ok, err := m.change(ctx, sid, l.Kind, eventCollected, func(ctx context.Context, tx store.Ops, x *store.SessionLedger) (bool, *note, error) {
 		if x.State != store.SessionLedgerReady || x.Pending != "" || x.BaseCommit != l.BaseCommit {
 			return false, nil, nil
 		}
 		x.CollectedAt = m.now()
+		x.Problems, x.ProblemCount = boundProblems(all), uint32(len(all))
+		automatic := autoMergeCandidate(*x, check)
 		if x.DueAt <= startedAt {
 			x.DueAt = 0
+			if automatic {
+				// Leave durable work until publication records the rebase.
+				x.DueAt = startedAt
+			}
 		}
-		x.Attempts, x.RetryAt = 0, 0
+		x.RetryAt = 0
+		if !automatic {
+			x.Attempts = 0
+		}
 		if check != nil {
 			x.Known = check.Known
 			x.ChangeCount = uint32(len(check.Entries))
 			x.Warnings = boundProblems(problemsOf(check.Warnings))
 		}
-		x.Problems, x.ProblemCount = boundProblems(all), uint32(len(all))
+		if check != nil {
+			x.ChangesetID = check.Changeset.ID
+		}
 		n, err := problemsNote(ctx, tx, x, all)
 		return err == nil, n, err
 	})
@@ -826,17 +894,18 @@ const (
 // edits and known changes are dropped once copied into the request.
 func (m *Manager) sendRebase(ctx context.Context, l store.SessionLedger, plan *ledger.RebasePlan) rebaseAnswer {
 	sid := l.SessionID
-	if _, ok, err := m.update(ctx, sid, eventCollected, func(x *store.SessionLedger) bool {
+	if _, ok, err := m.update(ctx, sid, l.Kind, eventCollected, func(x *store.SessionLedger) bool {
 		if x.Pending != store.SessionLedgerRebase || x.PendingChangeset != l.PendingChangeset || x.BaseCommit != l.BaseCommit {
 			return false
 		}
 		x.RebaseTarget = plan.Target
+		x.RebaseHadEdits = x.RebaseHadEdits || len(plan.Edits) != 0
 		return true
 	}); err != nil || !ok {
 		m.logError("record rebase target", sid, err)
 		return stopped
 	}
-	req := &circusv1.RebaseLedgerRequest{SnapshotId: sid, BaseCommit: deviceCommit(plan.Target), Known: knownChanges(plan.Known)}
+	req := &circusv1.RebaseLedgerRequest{Locator: locator(sid, l.WorkRoot, l.SessionName, l.Kind), BaseCommit: deviceCommit(plan.Target), Known: knownChanges(plan.Known)}
 	for _, e := range plan.Edits {
 		edit := &circusv1.RebaseLedgerRequest_Edit{Path: e.Path, ExpectedSha256: e.ExpectedSHA256}
 		if e.Deleted {
@@ -852,10 +921,10 @@ func (m *Manager) sendRebase(ctx context.Context, l store.SessionLedger, plan *l
 	case offline:
 		return stopped
 	case unusable:
-		m.failUnusable(ctx, sid, err)
+		m.failUnusable(ctx, sid, l.Kind, err)
 		return stopped
 	case transient:
-		m.later(ctx, sid, err)
+		m.later(ctx, sid, l.Kind, err)
 		return stopped
 	}
 	got := res.GetRebaseLedger()
@@ -868,10 +937,10 @@ func (m *Manager) sendRebase(ctx context.Context, l store.SessionLedger, plan *l
 	case got.GetError() == circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_STALE:
 		return stale
 	case got.GetError() == circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_ABSENT:
-		m.fail(ctx, sid, got.GetError(), "the snapshot is missing on the device: "+got.GetErrorDetail())
+		m.fail(ctx, sid, l.Kind, got.GetError(), "the snapshot is missing on the device: "+got.GetErrorDetail())
 		return stopped
 	case transientError(got.GetError()):
-		m.later(ctx, sid, fmt.Errorf("ledgersnaps: rebase failed: %s", got.GetError()))
+		m.later(ctx, sid, l.Kind, fmt.Errorf("ledgersnaps: rebase failed: %s", got.GetError()))
 		return stopped
 	}
 	m.failedStep(ctx, l, rebaseFailure(l.PendingChangeset, "the device answered "+deviceAnswer(got.GetError(), got.GetErrorDetail())))
@@ -903,18 +972,18 @@ func (m *Manager) rebase(ctx context.Context, l store.SessionLedger) {
 				m.failedStep(ctx, l, rebaseFailure(changeset, "the device could not collect it: "+deviceAnswer(code, got.GetErrorDetail())))
 				return
 			}
-			m.collectFailed(ctx, sid, got, o, err)
+			m.collectFailed(ctx, sid, l.Kind, got, o, err)
 			return
 		}
 		switch {
 		case l.RebaseTarget != "" && c.base == l.RebaseTarget && c.base != l.BaseCommit:
 			var view string
 			err := m.withSlot(ctx, l.UserID, func() (err error) {
-				view, err = m.cfg.Ledger.SessionView(ctx, changeset)
+				view, err = m.repository(l.Kind).SessionView(ctx, changeset)
 				return err
 			})
 			if err != nil {
-				m.later(ctx, sid, err)
+				m.later(ctx, sid, l.Kind, err)
 				return
 			}
 			// What the target renamed is not known any more, and the agent
@@ -925,8 +994,8 @@ func (m *Manager) rebase(ctx context.Context, l store.SessionLedger) {
 			if !m.adoptBase(ctx, l, c.base) {
 				return
 			}
-			if l, err = m.cfg.Store.GetSessionLedger(ctx, sid); err != nil {
-				m.later(ctx, sid, err)
+			if l, err = m.cfg.Store.GetSessionLedger(ctx, sid, l.Kind); err != nil {
+				m.later(ctx, sid, l.Kind, err)
 				return
 			}
 			known = nil
@@ -939,7 +1008,7 @@ func (m *Manager) rebase(ctx context.Context, l store.SessionLedger) {
 		}
 		var plan ledger.RebasePlan
 		err = m.withSlot(ctx, l.UserID, func() (err error) {
-			plan, err = m.cfg.Ledger.PlanSessionRebase(ctx, ledger.RebaseInput{ChangesetID: changeset, SnapshotBase: l.BaseCommit, Changes: c.changes})
+			plan, err = m.repository(l.Kind).PlanSessionRebase(ctx, ledger.RebaseInput{ChangesetID: changeset, SnapshotBase: l.BaseCommit, Changes: c.changes})
 			return err
 		})
 		if errors.Is(err, ledger.ErrKnownChanged) && known != nil {
@@ -951,13 +1020,17 @@ func (m *Manager) rebase(ctx context.Context, l store.SessionLedger) {
 			return
 		}
 		if err != nil {
-			m.later(ctx, sid, err)
+			m.later(ctx, sid, l.Kind, err)
 			return
 		}
-		if err := checkEdits(plan.Edits); err != nil {
+		if plan.Target == "" && len(plan.Problems) != 0 {
+			m.pendingProblems(ctx, l, problemsOf(plan.Problems))
+			return
+		}
+		if err := checkEdits(l.Kind, plan.Edits); err != nil {
 			// A snapshot this far from the merge cannot be rebased by
 			// edits.
-			m.fail(ctx, sid, circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_INVALID_REQUEST, err.Error())
+			m.fail(ctx, sid, l.Kind, circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_INVALID_REQUEST, err.Error())
 			return
 		}
 		// Only the request holds contents from here on.
@@ -974,7 +1047,7 @@ func (m *Manager) rebase(ctx context.Context, l store.SessionLedger) {
 		}
 		// Changed outside a turn (by hand on the device): planned again
 		// from what it holds now.
-		if l, err = m.cfg.Store.GetSessionLedger(ctx, sid); err != nil || l.Pending != store.SessionLedgerRebase || l.PendingChangeset != changeset {
+		if l, err = m.cfg.Store.GetSessionLedger(ctx, sid, l.Kind); err != nil || l.Pending != store.SessionLedgerRebase || l.PendingChangeset != changeset {
 			m.logError("read snapshot", sid, err)
 			return
 		}
@@ -994,7 +1067,7 @@ func (m *Manager) pendingProblems(ctx context.Context, l store.SessionLedger, pr
 // in a row on, it records problems as well (pendingProblems).
 func (m *Manager) stepProblems(ctx context.Context, l store.SessionLedger, problems []store.LedgerProblem, after int64) {
 	recorded := false
-	l, ok, err := m.change(ctx, l.SessionID, eventCollected, func(ctx context.Context, tx store.Ops, x *store.SessionLedger) (bool, *note, error) {
+	l, ok, err := m.change(ctx, l.SessionID, l.Kind, eventCollected, func(ctx context.Context, tx store.Ops, x *store.SessionLedger) (bool, *note, error) {
 		if x.Pending == "" || x.Pending != l.Pending || x.PendingChangeset != l.PendingChangeset {
 			return false, nil, nil
 		}
@@ -1027,20 +1100,28 @@ func (m *Manager) stepProblems(ctx context.Context, l store.SessionLedger, probl
 // started.
 func (m *Manager) rebased(ctx context.Context, l store.SessionLedger, plan ledger.RebasePlan, found, changed bool, startedAt int64) {
 	sid, changeset := l.SessionID, l.PendingChangeset
-	numbers := plan.Numbers
-	if found {
-		if c, err := m.cfg.Store.GetLedgerChangeset(ctx, changeset); err == nil {
-			numbers = c.Merge.Numbers
-		}
+	c, err := m.cfg.Store.GetLedgerChangeset(ctx, changeset)
+	if err != nil {
+		m.later(ctx, sid, l.Kind, err)
+		return
 	}
-	l, ok, err := m.change(ctx, sid, eventCollected, func(_ context.Context, _ store.Ops, x *store.SessionLedger) (bool, *note, error) {
+	numbers := c.Merge.Numbers
+	l, ok, err := m.change(ctx, sid, l.Kind, eventCollected, func(_ context.Context, _ store.Ops, x *store.SessionLedger) (bool, *note, error) {
 		if x.Pending != store.SessionLedgerRebase || x.PendingChangeset != changeset {
 			return false, nil, nil
 		}
 		n := &note{category: noteMerged, text: mergedText(x.Path, changeset, mergeNote{numbers: numbers, renamed: plan.Renamed,
-			restored: plan.Restored, problems: plan.Problems, found: found, kept: plan.Target != plan.View}), deferred: true}
+			restored: plan.Restored, conflicts: c.Merge.ConflictFiles, problems: plan.Problems, found: found, kept: plan.Target != plan.View}), deferred: true}
+		if x.Kind == store.MemoryKind {
+			if c.Merge.Automatic && !x.RebaseHadEdits {
+				n = nil
+			} else {
+				n.text = memoryMergedText(x.Path, changeset, x.RebaseHadEdits)
+			}
+		}
 		x.BaseCommit, x.ViewCommit, x.Known, x.Problems, x.Warnings, x.ChangeCount, x.ProblemCount = plan.Target, plan.View, nil, nil, nil, 0, 0
 		x.Pending, x.PendingChangeset, x.PendingReason, x.RebaseTarget, x.NotedHash, x.Attempts, x.RetryAt = "", "", "", "", "", 0, 0
+		x.RebaseHadEdits = false
 		switch {
 		case changed:
 			x.DueAt = max(x.DueAt, m.now())
@@ -1061,16 +1142,16 @@ func (m *Manager) rebased(ctx context.Context, l store.SessionLedger, plan ledge
 }
 
 // checkEdits refuses edits a rebase cannot carry.
-func checkEdits(edits []ledger.SnapshotEdit) error {
+func checkEdits(kind store.RepositoryKind, edits []ledger.SnapshotEdit) error {
 	if len(edits) > chunkFiles {
 		return fmt.Errorf("the merge changes %d files of the snapshot, more than one rebase applies", len(edits))
 	}
 	total := 0
 	for _, e := range edits {
-		if len(e.Content) > snapshot.MaxBytes(e.Path) {
-			return fmt.Errorf("%s exceeds the %d bytes a snapshot file may hold after the merge", e.Path, snapshot.MaxBytes(e.Path))
+		if len(e.Content) > maxSnapshotFileBytes(kind, e.Path) {
+			return fmt.Errorf("%s exceeds the %d bytes a snapshot file may hold after the merge", e.Path, maxSnapshotFileBytes(kind, e.Path))
 		}
-		if e.Path != snapshot.IndexPath {
+		if kind == store.MemoryKind || e.Path != snapshot.IndexPath {
 			// The generated index has its own bound.
 			total += len(e.Content)
 		}
@@ -1087,8 +1168,14 @@ const removalKey = "rm:"
 // removals queues the removals that can run now: of one device, or of all
 // online devices.
 func (m *Manager) removals(ctx context.Context, deviceID string) {
+	for _, kind := range m.kinds() {
+		m.removeKind(ctx, deviceID, kind)
+	}
+}
+
+func (m *Manager) removeKind(ctx context.Context, deviceID string, kind store.RepositoryKind) {
 	for after, read := "", 0; read < scanLimit && ctx.Err() == nil; {
-		rows, err := m.cfg.Store.ListLedgerSnapshotRemovals(ctx, deviceID, after, store.MaxPageSize)
+		rows, err := m.cfg.Store.ListLedgerSnapshotRemovals(ctx, deviceID, after, store.MaxPageSize, kind)
 		if err != nil {
 			m.logError("list removals", "", err)
 			return
@@ -1096,9 +1183,10 @@ func (m *Manager) removals(ctx context.Context, deviceID string) {
 		for _, r := range rows {
 			if m.cfg.Online(r.DeviceID) {
 				m.mu.Lock()
-				m.pendingRemovals[r.SessionID] = r
+				key := kind.String() + ":" + r.SessionID
+				m.pendingRemovals[key] = r
 				m.mu.Unlock()
-				m.enqueue(removalKey + r.SessionID)
+				m.enqueue(removalKey + key)
 			}
 		}
 		if len(rows) < store.MaxPageSize {
@@ -1113,11 +1201,11 @@ func (m *Manager) removals(ctx context.Context, deviceID string) {
 // the removal once it is done.
 func (m *Manager) remove(ctx context.Context, r store.LedgerSnapshotRemoval) {
 	res, o, err := m.call(ctx, r.UserID, r.DeviceID, r.SessionID, removeTimeout, &circusv1.DeviceCall{
-		Tool: &circusv1.DeviceCall_RemoveLedger{RemoveLedger: &circusv1.RemoveLedgerRequest{SnapshotId: r.SessionID}}})
+		Tool: &circusv1.DeviceCall_RemoveLedger{RemoveLedger: &circusv1.RemoveLedgerRequest{Locator: locator(r.SessionID, r.WorkRoot, r.SessionName, r.Kind)}}})
 	switch o {
 	case unusable:
 		// The device is gone: so is its snapshot.
-		m.logError("remove snapshot", r.SessionID, m.cfg.Store.DeleteLedgerSnapshotRemoval(ctx, r.SessionID))
+		m.logError("remove snapshot", r.SessionID, m.cfg.Store.DeleteLedgerSnapshotRemoval(ctx, r.SessionID, r.Kind))
 		return
 	case gotResult:
 	default:
@@ -1126,10 +1214,47 @@ func (m *Manager) remove(ctx context.Context, r store.LedgerSnapshotRemoval) {
 	}
 	switch res.GetRemoveLedger().GetOutcome() {
 	case circusv1.RemoveLedgerResult_OUTCOME_REMOVED, circusv1.RemoveLedgerResult_OUTCOME_ABSENT:
-		m.logError("forget removal", r.SessionID, m.cfg.Store.DeleteLedgerSnapshotRemoval(ctx, r.SessionID))
+		m.logError("forget removal", r.SessionID, m.cfg.Store.DeleteLedgerSnapshotRemoval(ctx, r.SessionID, r.Kind))
 	default:
 		// Kept for the next connection, until the removal expires.
 		m.cfg.Logger.Warn("ledger snapshot removal failed", "session_id", r.SessionID,
 			"error", res.GetRemoveLedger().GetError().String())
+	}
+}
+
+func locator(sessionID, root, name string, kind store.RepositoryKind) *circusv1.SnapshotLocator {
+	return &circusv1.SnapshotLocator{SessionId: sessionID, WorkRoot: root, SessionName: name, Kind: circusv1.RepositoryKind(kind)}
+}
+
+func maxSnapshotFileBytes(kind store.RepositoryKind, path string) int {
+	if kind == store.MemoryKind {
+		return memoryfmt.MaxFileBytes
+	}
+	return snapshot.MaxBytes(path)
+}
+
+func autoMergeCandidate(l store.SessionLedger, check *ledger.SessionCheckResult) bool {
+	return l.Kind == store.MemoryKind && l.ProblemCount == 0 && check != nil && check.FastForward && len(check.Entries) != 0
+}
+
+func (m *Manager) autoMerge(ctx context.Context, sess store.Session, l store.SessionLedger) {
+	_, err := m.merge(ctx, l.ChangesetID, sess.ID, sess.UserID, store.MemoryKind, ledger.MergeOptions{Author: sess.Name, Automatic: true,
+		Authorize: func(_ context.Context, fastForward bool) error {
+			if !fastForward {
+				return errNotFastForward
+			}
+			return nil
+		}})
+	var refusal *ledger.PreconditionError
+	switch {
+	case errors.As(err, &refusal) && len(refusal.Violations) == 1 && refusal.Violations[0].Type == RefuseTurnRunning:
+		// The next turn end queues the durable due collection again.
+	case err == nil:
+		m.Kick(sess.ID)
+	case errors.Is(err, errNotFastForward):
+		// Collect again against the new head, keeping the whole changeset open.
+		m.Kick(sess.ID)
+	default:
+		m.later(ctx, sess.ID, store.MemoryKind, err)
 	}
 }

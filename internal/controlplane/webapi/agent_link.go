@@ -31,14 +31,13 @@ type AgentService struct {
 }
 
 type AgentConfig struct {
-	Store      store.Store
-	Clock      clock.Clock
-	Submit     workspaces.SubmitFunc
-	Supports   func(string, string) (bool, bool)
-	Sessions   *sessions.Service
-	Bus        *sessions.Bus
-	Logger     *slog.Logger
-	KickLedger func(string)
+	Store    store.Store
+	Clock    clock.Clock
+	Submit   workspaces.SubmitFunc
+	Supports func(string, string) (bool, bool)
+	Sessions *sessions.Service
+	Bus      *sessions.Bus
+	Logger   *slog.Logger
 }
 
 type agentWaiter struct {

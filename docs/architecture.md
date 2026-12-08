@@ -17,7 +17,7 @@ circus has three programs and a Web UI:
 - The **device daemon** (`circus daemon`, Go, `internal/daemon`) runs on a
   user's machine. It executes **device calls** (Bash, Read, Write, Edit,
   background jobs, directory listings), prepares project workspaces, moves
-  Library files, and keeps ledger snapshots. It keeps no conversation
+  Library files, and keeps Ledger and memory snapshots. It keeps no conversation
   state.
 - The **worker** (TypeScript, `worker/`) runs the agent of each session:
   Claude Code through the Claude Agent SDK and Codex through app-server.
@@ -26,8 +26,8 @@ circus has three programs and a Web UI:
   Codex agents share one app-server per worker and provider and store
   rollouts in the provider's local state directory.
 - The **Web UI** (React, `web/`) is how the user works: projects,
-  sessions, devices and workers, model providers, the Library and the
-  Ledger. It talks only to the control plane.
+  sessions, devices and workers, model providers, the Library, Ledger
+  and project memory. It talks only to the control plane.
 
 A **machine** enrolls once per role with `circus join`: as a **device**
 (daemon role), as a **worker**, or both. Each role is a separate identity
@@ -42,7 +42,7 @@ flowchart LR
     CP["control plane<br/>circus server"]
     DB[(SQLite)]
     OBJ[(Library objects<br/>local dir or S3)]
-    GIT[(Ledger<br/>Git repositories)]
+    GIT[(Ledger and memory<br/>Git repositories)]
     CP --- DB
     CP --- OBJ
     CP --- GIT
@@ -72,24 +72,21 @@ dials the machine instead (`internal/controlplane/machinedial`,
 
 | Runs on | Program | Holds |
 | --- | --- | --- |
-| Server | `circus server` | users, browser sessions, machine identities and credential hashes, projects, sessions (leases, inputs, transcripts, view events, approvals, grants), call metadata, provider secrets (encrypted), Library objects, Ledger repositories |
-| User's machine | `circus daemon` | its credential; running calls and recent results in memory; background jobs; workspaces under `~/circus/projects/`; Library copies under `<cwd>/.circus/`; ledger snapshots under the state directory |
+| Server | `circus server` | users, browser sessions, machine identities and credential hashes, projects, sessions (leases, inputs, transcripts, view events, approvals, grants), call metadata, provider secrets (encrypted), Library objects, Ledger and project memory repositories |
+| User's machine | `circus daemon` | its credential; running calls and recent results in memory; background jobs; workspaces under `~/circus/projects/`; Library copies under `<cwd>/.circus/`; Ledger and memory snapshots under `<work_root>/.circus/<session_name>/` |
 | User's machine | worker and its agents | its credential; agents installed under `<data>/agents/`; Claude Code CLIs and Codex app-servers, with Codex rollouts and ChatGPT credentials stored locally |
 | Browser | Web UI | nothing durable but a few preferences in `localStorage` |
 
 ### Local mode
 
-The protocol lets a worker run anywhere and execute each tool on the
-session's device through the daemon link (a `SubmitCall`, below). The
-Claude Code runner currently supports **local** sessions. Those sessions
-are pinned to a worker on the device's machine, where Claude Code runs its
-built-in tools directly. Codex agents always use local mode and pin the
-eligible worker when they acquire their first lease.
-The daemon on the same machine still prepares the workspace, moves
-Library files, keeps the ledger snapshot and serves the path picker. The
-remote path is used by `circus call`, by the scripted test worker
-(`internal/testutil/fakeworker`) and by the control plane's own device
-calls. See [wire.md, "Local mode"](wire.md#local-mode).
+Claude Code supports local and remote sessions. Local sessions are pinned
+to a worker on the device's machine, where Claude Code runs its built-in
+tools directly. In remote sessions the worker gets project context and
+runs file and shell tools on the session's device through the daemon
+link. Codex agents always use local mode and pin the eligible worker
+when they acquire their first lease. The daemon prepares workspaces,
+moves Library files, keeps session snapshots and serves the path picker.
+See [wire.md, "Local mode"](wire.md#local-mode).
 
 ## Trust boundaries
 
@@ -297,12 +294,16 @@ and runs the project's setup script inside it, or uses the shared directory
 outside Git. The agent's first input stays held until the device reports
 the directory ready. Worktrees are left in place after deletion or shutdown.
 
-### The Ledger
+### Ledger and project memory
 
-A project's decisions, kept in a Git repository per project. Each session
-gets a copy on its device (a ledger snapshot); its changes are collected
-after every turn into a **changeset**, which the owner or an integrator
-merges into the main line. See [ledger.md](ledger.md). Code:
+Each project has separate Git repositories for its decision Ledger and
+its Markdown memory. Main sessions get snapshots of the kinds enabled
+at creation. Agents receive their main session's ready snapshot paths
+with read-only access for file tools.
+The control plane collects changes after every main-session turn. An
+owner or integrator merges Ledger changesets. Problem-free memory
+changesets that fast-forward are published automatically in the session's
+name, and divergent changesets wait for an integrator. See [ledger.md](ledger.md). Code:
 `internal/ledger`, `internal/ledger/snapshot`,
 `internal/controlplane/ledgersnaps`, `internal/controlplane/ledgerslots`,
 `internal/daemon/ledgersnap`. Protocol:
@@ -347,14 +348,14 @@ the machine. Code: `internal/selfupdate`, `internal/workerservice`,
 | `internal/controlplane/coldstorage/` | Daily session maintenance: auto-archive, transcript packing and clearing |
 | `internal/controlplane/gateway/` | Authenticated daemon links, their shared wire budget and registry |
 | `internal/controlplane/ledgerslots/` | Bounds the ledger's memory-heavy operations, in total and per user |
-| `internal/controlplane/ledgersnaps/` | Sessions' ledger snapshots: preparation, collection, rebase |
+| `internal/controlplane/ledgersnaps/` | Session Ledger and memory snapshot preparation, collection and rebase |
 | `internal/controlplane/machinedial/` | The control plane's outbound links to listen-mode machines |
 | `internal/controlplane/providers/` | Sealing model provider secrets and building the CLI's launch environment |
 | `internal/controlplane/questions/` | Validation of the model's AskUserQuestion input and the user's answers |
 | `internal/controlplane/sessions/` | Session service on the worker link: operations, leases, scheduling, event bus |
 | `internal/controlplane/timers/` | Lease-based runner for durable control-plane timers |
 | `internal/controlplane/updates/` | Machine updates started from the Web UI |
-| `internal/controlplane/webapi/` | Connect services of the Web UI (projects, machines, sessions, Library, Ledger) and Library HTTP transfers |
+| `internal/controlplane/webapi/` | Connect services of the Web UI (projects, machines, sessions, Library, Ledger, memory) and Library HTTP transfers |
 | `internal/controlplane/workerlink/` | The worker/CLI side of the call path at `/v1/link/worker` |
 | `internal/controlplane/workspaces/` | Preparation of project default directories through device calls |
 | `internal/daemon/` | Device daemon: tool registry, call dispatcher, background-job wiring |
@@ -368,7 +369,7 @@ the machine. Code: `internal/selfupdate`, `internal/workerservice`,
 | `internal/daemon/workspace/` | Workspace preparation and removal on the device |
 | `internal/daemon/workspace/library/` | Library transfers on the session's device |
 | `internal/daemonlock/` | One daemon process per state directory |
-| `internal/ledger/` | Ledger decisions as Git snapshots and their SQLite index |
+| `internal/ledger/` | Ledger and memory Git repositories and the Ledger SQLite index |
 | `internal/ledger/snapshot/` | Plain-directory copies of a ledger and change detection |
 | `internal/auth/` | Machine credentials, password and OIDC human login, setup tokens and browser sessions |
 | `internal/config/` | Strict server YAML configuration and OIDC secret override |

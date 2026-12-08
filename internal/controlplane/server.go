@@ -225,6 +225,7 @@ type Server struct {
 	// ledger is the projects' ledger, nil without a database path; then
 	// sessions get no ledger snapshots (snapshots is nil).
 	ledger      *ledger.Manager
+	memory      *ledger.Manager
 	snapshots   *ledgersnaps.Manager
 	ledgerSlots *ledgerslots.Slots
 	// secrets seals and opens provider secrets.
@@ -344,6 +345,14 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 		// Background checks of broken ledgers stop with the server.
 		s.hooks = append(s.hooks, shutdownHook{"ledger checks", ledgerManager.Close})
 		s.ledger = ledgerManager
+		s.memory, err = ledger.NewRepository(cfg.DBPath, st, store.MemoryKind, now, s.logger)
+		if err != nil {
+			return nil, err
+		}
+		s.hooks = append(s.hooks, shutdownHook{"memory checks", s.memory.Close})
+		if err := s.memory.Reconcile(ctx); err != nil {
+			return nil, err
+		}
 	}
 	s.authn = auth.NewAuthenticator(st, auth.Options{Now: now, Logger: s.logger})
 
@@ -402,7 +411,7 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 	s.hooks = append(s.hooks, shutdownHook{"session watchers", func(context.Context) error { s.bus.Close(); return nil }})
 	web, err := webapi.New(webapi.Config{Store: st, Interceptor: s.webAuth.Interceptor(), Online: s.onlineDevices, Now: now, Logger: s.logger,
 		Bus: s.bus, KeepaliveTiming: cfg.keepaliveTiming, WakeKeepalive: s.sessions.WakeKeepalive, AgentSessionDeleting: s.agentLinks.SessionDeleting, StopJobs: s.router.StopSessionJobs, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
-		PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Workspaces: s.workspaces, Ledger: ledgerManager,
+		PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Workspaces: s.workspaces, Ledger: ledgerManager, Memory: s.memory,
 		Workers: s.authn, Snapshots: s.snapshots, LedgerWrites: s.ledgerSlots, Updates: s.updates, Dialer: s.dialer, RejoinOnline: s.identityOnline})
 	if err != nil {
 		libraryOwned = true // Shutdown releases the backend.

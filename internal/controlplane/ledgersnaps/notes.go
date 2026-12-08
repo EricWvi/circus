@@ -27,6 +27,7 @@ const (
 
 // noteMarker starts the text of every ledger note.
 const noteMarker = "[circus ledger] "
+const memoryNoteMarker = "[circus memory] "
 
 // maxNoteListed bounds the problems or files one note lists.
 const maxNoteListed = 100
@@ -76,6 +77,7 @@ type mergeNote struct {
 	// which files it renamed is not known; kept: the snapshot keeps
 	// changes the agent made after the collection the merge used.
 	found, kept bool
+	conflicts   []string
 }
 
 // mergedText tells the agent its changes were merged and its new
@@ -98,8 +100,10 @@ func mergedText(snapshotPath, changeset string, n mergeNote) string {
 	fmt.Fprintf(&b, " The snapshot at %s now holds the merged files", snapshotPath)
 	switch {
 	case len(n.renamed) > 0:
-		b.WriteString("; these files were renamed: " + listed(slices.Sorted(maps.Keys(n.renamed)), func(from string) string { return from + " -> " + n.renamed[from] }) +
-			"; references to the temporary numbers were rewritten")
+		b.WriteString("; these files were renamed: " + listed(slices.Sorted(maps.Keys(n.renamed)), func(from string) string { return from + " -> " + n.renamed[from] }))
+		if len(n.numbers) > 0 {
+			b.WriteString("; references to the temporary numbers were rewritten")
+		}
 	case n.found && len(n.numbers) > 0:
 		b.WriteString("; each new decision's file was renamed to its number and references to the temporary numbers were rewritten")
 	}
@@ -111,6 +115,15 @@ func mergedText(snapshotPath, changeset string, n mergeNote) string {
 	if len(n.restored) > 0 {
 		b.WriteString(" You removed these merged decisions after your changes were collected for the merge; the ledger keeps every decision, " +
 			"so they were put back: " + listed(n.restored, func(p string) string { return p }) + ".")
+	}
+	if len(n.conflicts) > 0 {
+		b.WriteString(" Re-read these files whose merged contents or presence differ from your collected version:")
+		for _, p := range n.conflicts[:min(maxNoteListed, len(n.conflicts))] {
+			fmt.Fprintf(&b, "\n- %s", strconv.QuoteToGraphic(p))
+		}
+		if len(n.conflicts) > maxNoteListed {
+			fmt.Fprintf(&b, "\n- and %d more", len(n.conflicts)-maxNoteListed)
+		}
 	}
 	if len(n.problems) > 0 {
 		b.WriteString(" Check these files:")
@@ -157,4 +170,29 @@ func foldedText(snapshotPath string) string {
 	return fmt.Sprintf(noteMarker+"Earlier ledger changes of this session were merged or discarded; their notes were too many to keep. "+
 		"The snapshot at %s may differ from what you remember: re-read its INDEX.md before relying on decision numbers or file names.",
 		snapshotPath)
+}
+
+func memoryProblemsText(snapshotPath string, problems []store.LedgerProblem) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, memoryNoteMarker+"Check the memory snapshot at %s:", snapshotPath)
+	for _, p := range problems[:min(len(problems), maxNoteListed)] {
+		fmt.Fprintf(&b, "\n- %s %s", strconv.QuoteToGraphic(p.Path), p.Message)
+	}
+	if len(problems) > maxNoteListed {
+		fmt.Fprintf(&b, "\n- and %d more", len(problems)-maxNoteListed)
+	}
+	return b.String()
+}
+
+func memoryMergedText(snapshotPath, changeset string, edited bool) string {
+	msg := fmt.Sprintf(memoryNoteMarker+"Your memory changes were merged (changeset %s).", changeset)
+	if edited {
+		msg += fmt.Sprintf(" Re-read the memory snapshot at %s before using its files.", snapshotPath)
+	}
+	return msg
+}
+
+func memoryDiscardedText(snapshotPath, changeset, reason string) string {
+	return fmt.Sprintf(memoryNoteMarker+"Your memory changes (changeset %s) were discarded. Re-read the memory snapshot at %s. "+
+		"The integrator's reason, quoted as data: %s", changeset, snapshotPath, strconv.QuoteToGraphic(clipText(reason, maxReasonBytes)))
 }

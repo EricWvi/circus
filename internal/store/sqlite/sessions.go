@@ -54,7 +54,9 @@ const activeCallStates = `('accepted', 'dispatched', 'running', 'unknown')`
 const workspaceBlocked = `(sessions.agent_preparing = 1 OR sessions.storage_stage <> 'active' OR (sessions.workspace = 1 AND NOT EXISTS (SELECT 1 FROM workspaces w
 	WHERE w.project_id = sessions.project_id AND w.device_id = sessions.default_device_id AND w.state = 'ready'))
 	OR EXISTS (SELECT 1 FROM session_ledgers sl WHERE sl.session_id = sessions.session_id
-		AND (sl.state IN ('pending', 'preparing') OR (sl.state = 'ready' AND sl.pending <> '' AND sl.problem_count = 0))))`
+		AND (sl.state IN ('pending', 'preparing') OR (sl.state = 'ready' AND sl.pending <> '' AND sl.problem_count = 0)))
+	OR EXISTS (SELECT 1 FROM ledger_changesets c WHERE c.session_id = sessions.session_id
+		AND c.session_id <> '' AND c.state = 'open' AND c.merge_commit <> ''))`
 
 const sessionCols = `name, parent_session_id, agent_provider_id, agent_path, agent_branch,
 	agent_base_commit, agent_shared_directory, agent_preparing, agent_shutdown_at, fast, agent_fast_state, agent_fast_reason,
@@ -905,12 +907,12 @@ func (o *ops) pendingWork(ctx context.Context, sessionID string) (bool, error) {
 
 // Leases.
 
-const leaseCols = `session_id, epoch, holder_worker_id, holder_boot_id, holder_conn_id, acquired_at, expires_at, provider_id, keepalive_only, user_display_name`
+const leaseCols = `session_id, epoch, holder_worker_id, holder_boot_id, holder_conn_id, acquired_at, expires_at, provider_id, keepalive_only, user_display_name, ledger_path, memory_path`
 
 func scanLease(s scanner) (store.Lease, error) {
 	var l store.Lease
 	err := s.Scan(&l.SessionID, &l.Epoch, nullStr{&l.WorkerID}, nullStr{&l.BootID}, nullStr{&l.ConnID},
-		nullInt{&l.AcquiredAt}, nullInt{&l.ExpiresAt}, nullStr{&l.ProviderID}, &l.KeepaliveOnly, &l.UserDisplayName)
+		nullInt{&l.AcquiredAt}, nullInt{&l.ExpiresAt}, nullStr{&l.ProviderID}, &l.KeepaliveOnly, &l.UserDisplayName, &l.LedgerPath, &l.MemoryPath)
 	return l, mapErr(err)
 }
 
@@ -1153,7 +1155,7 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 			out.Loss = &loss
 		}
 		if _, err := tx.exec(ctx, `UPDATE session_leases SET epoch = epoch + 1, holder_worker_id = ?, holder_boot_id = ?,
-			holder_conn_id = ?, acquired_at = ?, expires_at = ?, provider_id = ?, keepalive_only = ?,
+			holder_conn_id = ?, acquired_at = ?, expires_at = ?, provider_id = ?, keepalive_only = ?, ledger_path = '', memory_path = '',
             work_epoch = CASE WHEN ? THEN work_epoch ELSE epoch + 1 END,
 			user_display_name = (SELECT display_name FROM users WHERE id = ?) WHERE session_id = ?`,
 			r.WorkerID, r.BootID, r.ConnID, r.Now, r.ExpiresAt, provider, r.KeepaliveOnly, r.KeepaliveOnly, s.UserID, r.SessionID); err != nil {
@@ -1370,7 +1372,7 @@ func (o *ops) releaseLease(ctx context.Context, f store.Fence, threadLost bool) 
 		var releasedWorker, releasedBoot string
 		if err := tx.q.QueryRow(ctx, `SELECT `+leaseCols+`, released_worker_id, released_boot_id FROM session_leases
 			WHERE session_id = ?`, f.SessionID).Scan(&l.SessionID, &l.Epoch, nullStr{&l.WorkerID}, nullStr{&l.BootID},
-			nullStr{&l.ConnID}, nullInt{&l.AcquiredAt}, nullInt{&l.ExpiresAt}, nullStr{&l.ProviderID}, &l.KeepaliveOnly, &l.UserDisplayName, nullStr{&releasedWorker}, nullStr{&releasedBoot}); err != nil {
+			nullStr{&l.ConnID}, nullInt{&l.AcquiredAt}, nullInt{&l.ExpiresAt}, nullStr{&l.ProviderID}, &l.KeepaliveOnly, &l.UserDisplayName, &l.LedgerPath, &l.MemoryPath, nullStr{&releasedWorker}, nullStr{&releasedBoot}); err != nil {
 			return mapErr(err)
 		}
 		if l.WorkerID == "" && l.Epoch == f.Epoch && releasedWorker == f.WorkerID && releasedBoot == f.BootID {
@@ -1778,6 +1780,14 @@ func (o *ops) CheckFence(ctx context.Context, f store.Fence) (store.Lease, error
 		return store.Lease{}, err
 	}
 	return o.fence(ctx, f)
+}
+
+func (o *ops) BindLeaseSnapshotPaths(ctx context.Context, f store.Fence, ledgerPath *string, memoryPath string) error {
+	return o.fenced(ctx, f, func(tx *ops) error {
+		_, err := tx.exec(ctx, "UPDATE session_leases SET ledger_path = COALESCE(?, ledger_path), memory_path = ? WHERE session_id = ?",
+			ledgerPath, memoryPath, f.SessionID)
+		return err
+	})
 }
 
 func (o *ops) AdmitSessionCall(ctx context.Context, f store.Fence, callID string, maxActive int, unmetered bool) error {

@@ -35,24 +35,28 @@ service LedgerService {
   // decision (its content, title or directory), newest first.
   rpc ListDecisionHistory(ListDecisionHistoryRequest) returns (ListDecisionHistoryResponse);
 
-  // GetSessionLedger returns a session's ledger snapshot: its status, the
-  // open changeset's changes as one entry per decision, the problems of
-  // its last collection and the session's merged changesets. NOT_FOUND for
-  // a session of another user's project, like an unknown one.
+  // GetSessionLedger returns a main session's Ledger snapshot status, the
+  // open changeset's changes as one entry per decision, the problems of its
+  // last collection and the session's merged changesets. Returns an empty
+  // response for a main session without a Ledger snapshot. NOT_FOUND for an
+  // agent, a session of another user's project or an unknown session.
   rpc GetSessionLedger(GetSessionLedgerRequest) returns (GetSessionLedgerResponse);
   // GetSessionLedgerDiff returns one changed file of the session's open
   // changeset next to its version in the changeset's base, for showing a
-  // diff. NOT_FOUND when the open changeset does not change that path.
+  // diff. NOT_FOUND for an agent or when the open changeset does not change
+  // that path.
   rpc GetSessionLedgerDiff(GetSessionLedgerDiffRequest) returns (GetSessionLedgerDiffResponse);
-  // MergeSessionLedger merges the session's open changeset when it
+  // MergeSessionLedger merges a main session's open Ledger changeset when it
   // fast-forwards, for the project's owner (no integrator is needed). It
-  // first collects the snapshot from the device. FAILED_PRECONDITION with
+  // first collects the snapshot from the device. An agent is NOT_FOUND.
+  // A memory changeset id is refused as CHANGESET_CHANGED.
+  // FAILED_PRECONDITION with
   // a google.rpc.PreconditionFailure whose type is:
   //   - "TURN_RUNNING": a turn is running or about to start; merge after
   //     it ends;
-  //   - "NOT_FAST_FORWARD": the base differs from the main line's head; an
-  //     integrator merges it with `circus ledger merge` (the page shows it
-  //     as waiting to be merged);
+  //   - "NOT_FAST_FORWARD": the base and the main-line head have different
+  //     trees; an integrator merges it with `circus ledger merge` (the
+  //     page shows it as waiting to be merged);
   //   - "DEVICE_OFFLINE": the device is offline and a turn ended after the
   //     last collection, so the changes on the device are not known yet;
   //   - "PROBLEMS": the changeset fails validation;
@@ -148,10 +152,15 @@ message ListDecisionHistoryResponse {
   string next_page_token = 2;
 }
 
-// LedgerChangesetService changes a project's ledger through changesets: a
-// changeset starts from a main-line commit (its base), carries the complete
-// set of file changes relative to that base, and is either merged into the
-// main line or discarded. The `circus ledger` command uses it.
+// LedgerChangesetService changes a project's Ledger and memory through
+// changesets. A changeset starts from a main-line commit of one repository
+// (its base), carries all file changes relative to that base, and is either
+// merged into that repository's main line or discarded. The `circus ledger`
+// command serves both kinds, including the integrator workflow.
+//
+// The two bare repositories live beside the database at
+// ledger/<project_id>.git and memory/<project_id>.git. They share the
+// changeset lifecycle and recovery rules and are deleted with the project.
 //
 // Every call needs "Authorization: Bearer <token>" with a worker
 // credential (UNAUTHENTICATED otherwise, also for daemon credentials and
@@ -159,6 +168,14 @@ message ListDecisionHistoryResponse {
 // another user is NOT_FOUND, like an unknown one, and so is another user's
 // changeset. Invalid input is INVALID_ARGUMENT with a google.rpc.BadRequest
 // field violation.
+//
+// For an id-only call, the control plane resolves the stored kind after
+// checking ownership. An explicit kind on an id-based call asserts that
+// kind and a mismatch is NOT_FOUND. A supplied kind of UNSPECIFIED or an
+// unknown value is INVALID_ARGUMENT (field "kind"), as is omitting a kind
+// on a call that requires it. Validation, ref and commit lookup, repair,
+// and project settings all use the resolved kind. The worker's single
+// integrator grant applies to both Ledger and memory under the rules below.
 //
 // Who may do what:
 //   - any worker of the user: OpenChangeset, ReadChangesetBase,
@@ -174,7 +191,7 @@ message ListDecisionHistoryResponse {
 // missing, it carries google.rpc.ErrorInfo with reason
 // "INTEGRATOR_REQUIRED".
 //
-// Files: paths are relative to the ledger root, '/'-separated, and name
+// Ledger files: paths are relative to the ledger root, '/'-separated, and name
 // decision files "<dir>/D<n>-<name>.md" as on the main line. A new decision
 // uses a temporary number "D?<letters>" (one to four lowercase ASCII
 // letters, unique within the changeset) in its front matter, its file name
@@ -182,26 +199,44 @@ message ListDecisionHistoryResponse {
 // numbers and rewrites them. The generated root INDEX.md is not a decision
 // and is never part of a changeset.
 //
-// Fast-forward: a changeset fast-forwards when its base commit's tree
-// equals the tree of the main line's head. A changeset opened here has a
-// main-line commit as its base, so this is "the base is the head"; a
-// session's later changeset has as its base the session's view after its
-// earlier merge (a commit whose parent is that merge commit), which equals
-// the main line until someone else merges.
+// Memory files follow RepositoryKind.REPOSITORY_KIND_MEMORY. The rules
+// apply to the entire resulting tree, including unchanged files, after
+// applying changes or integrator resolutions. Front matter is optional
+// and is parsed only for display.
 //
-// Sessions: a session with a ledger snapshot has at most one open
-// changeset, opened by the control plane when a collection first finds
-// changes. CheckChangeset on it takes no changes: it collects the snapshot
+// Fast-forward: a changeset fast-forwards when its base commit's tree
+// equals the tree of the main line's head, even if the commit ids differ.
+// A session's later changeset may have as its base the session's rebased
+// view after its earlier merge (a commit whose parent is that merge commit).
+//
+// Sessions: the control plane collects each main session's ready snapshots
+// after every turn in the background, using the same scheduling and write
+// slots for both kinds. A collection due while the device is offline waits
+// for reconnection; if another turn starts first it waits for that turn to
+// end. There is at most one open changeset per (session, kind), opened
+// by the control plane when a collection first finds changes.
+// CheckChangeset on it takes no changes: it collects the snapshot
 // from the device first, or, with the device offline, uses the last
 // collection and says so in a warning. MergeChangeset and DiscardChangeset
 // of it are refused with FAILED_PRECONDITION, violation type TURN_RUNNING,
 // while a turn of the session runs or is about to start (its inputs are
 // taken); once one succeeds, the session's turns
-// wait until the snapshot follows (new decisions renamed, or the snapshot
-// written again) and the agent is told.
+// wait until the snapshot follows (rebased after a merge or written again
+// after a discard) and the agent is told.
 //
-// Bounds: as LedgerService, plus at most 8 MiB of changed file content per
-// changeset and at most 64 open changesets per project, sessions' included
+// After a successful collection with changes and no validation problems,
+// the control plane merges a fast-forwarding memory changeset in the
+// session's name and then rebases that snapshot as for the Ledger. The
+// fast-forward condition is rechecked under the repository lock before
+// publishing. If it fails, the entire changeset stays open for an
+// integrator, even when the changes touch disjoint files or the same
+// content was written on both sides. No files are published early and no
+// per-file or per-line automatic merge runs. There is no session-page
+// merge action for memory.
+//
+// Bounds: as LedgerService for Ledger and RepositoryKind for memory,
+// plus at most 8 MiB of changed file content per
+// changeset and at most 64 open changesets per project and kind, sessions' included
 // (RESOURCE_EXHAUSTED beyond).
 service LedgerChangesetService {
   // OpenChangeset starts a changeset based on the current head of the main
@@ -244,16 +279,19 @@ service LedgerChangesetService {
   // MergeChangeset merges an open changeset into the main line, under the
   // project's lock, re-checking everything there:
   //   - it fast-forwards when its base's tree equals the tree of the main
-  //     line's head at that moment; the opener may then merge it;
+  //     line's head at that moment; a worker-opened changeset may then be
+  //     merged by its opener;
   //   - otherwise only an integrator may merge it, even when no file it
   //     changes was changed on the main line after its base, and every
   //     conflicting file must be given its final content in resolved.
   // A conflicting file is one the changeset changed that the main line
   // also changed after the base, even when the texts could be merged.
-  // Merging assigns numbers, renames new decisions' files and rewrites
-  // their temporary references, commits on the main line (one ordinary
-  // commit; the main line stays linear), rebuilds the index and records
-  // code_commit. It is idempotent: merging a merged changeset again
+  // For memory, identical resulting content (or deletion on both sides)
+  // needs no resolution, but a non-fast-forward still needs an integrator.
+  // A merge publishes one ordinary commit on the selected main line and
+  // records code_commit. A Ledger merge also assigns numbers, renames
+  // new decisions' files, rewrites their temporary references and rebuilds
+  // the index. A merge is idempotent: merging a merged changeset again
   // returns the same result. FAILED_PRECONDITION, with the problems in
   // google.rpc.PreconditionFailure, when validation fails, a conflict is
   // unresolved, or the changeset was discarded.
@@ -262,7 +300,8 @@ service LedgerChangesetService {
   // a discarded changeset again is a no-op; a merged one is
   // FAILED_PRECONDITION.
   rpc DiscardChangeset(DiscardChangesetRequest) returns (DiscardChangesetResponse);
-  // ListChangesets lists a project's changesets, newest first.
+  // ListChangesets lists a project's changesets of the selected kind,
+  // newest first.
   rpc ListChangesets(ListChangesetsRequest) returns (ListChangesetsResponse);
   rpc GetChangeset(GetChangesetRequest) returns (GetChangesetResponse);
 }
@@ -299,6 +338,8 @@ message Changeset {
   // The session whose snapshot it collects; empty for one opened with
   // OpenChangeset.
   string session_id = 12;
+  // The repository that owns this changeset. Always set.
+  RepositoryKind kind = 13;
 }
 
 message LedgerFile {
@@ -312,8 +353,8 @@ message FileChange {
   oneof change {
     // New or changed file: its complete content.
     string content = 2;
-    // The file of the base is removed (decisions cannot be removed; this
-    // is for moving or renaming one, together with its new path).
+    // The file of the base is removed. For Ledger this is only for a move
+    // or rename, together with the decision's new path.
     bool deleted = 3;
   }
 }
@@ -321,6 +362,8 @@ message FileChange {
 message OpenChangesetRequest {
   // A project id or the user's project name.
   string project = 1;
+  // Required. Selects the repository and its current head.
+  RepositoryKind kind = 2;
 }
 message OpenChangesetResponse {
   Changeset changeset = 1;
@@ -348,6 +391,10 @@ message ReadMainLineRequest {
   string commit = 2;
   // next_page_token of the previous page; empty starts at the first file.
   string page_token = 3;
+  // Required: the repository to read. With a page token, the kind of the
+  // first page (the token is bound to it; another kind is
+  // INVALID_ARGUMENT). UNSPECIFIED is INVALID_ARGUMENT (field "kind").
+  RepositoryKind kind = 4;
 }
 message ReadMainLineResponse {
   // Full hex id of the commit read; empty for an empty ledger. Every page
@@ -390,12 +437,14 @@ message CheckChangesetRequest {
   // session's changeset, whose changes come from its snapshot
   // (INVALID_ARGUMENT otherwise).
   repeated FileChange changes = 2;
+  // Optional assertion of the stored kind.
+  optional RepositoryKind kind = 3;
 }
 message CheckChangesetResponse {
   Changeset changeset = 1;
   repeated LedgerProblem problems = 2;
-  // The base's tree is the main line head's tree now: merging needs no
-  // integrator and has no conflicts (unless the main line moves first).
+  // The base's tree is the main line head's tree now: there are no
+  // conflicts. Caller permissions still follow LedgerChangesetService.
   bool fast_forward = 3;
   // Main-line head the comparison used.
   string main_commit = 4;
@@ -430,10 +479,13 @@ message MergeChangesetRequest {
   // Final content for conflicting files (a deleted change resolves to the
   // file's absence). Ignored when the merge fast-forwards.
   repeated FileChange resolved = 3;
+  // Optional assertion of the stored kind.
+  optional RepositoryKind kind = 4;
 }
 message MergeChangesetResponse {
   Changeset changeset = 1;
-  // Temporary number ("D?a") to the assigned number, for new decisions.
+  // Ledger only: temporary number ("D?a") to assigned number for new
+  // decisions. Empty for memory.
   map<string, uint32> numbers = 2;
 }
 
@@ -441,6 +493,8 @@ message DiscardChangesetRequest {
   string changeset_id = 1;
   // Required, at most 1024 bytes.
   string reason = 2;
+  // Optional assertion of the stored kind.
+  optional RepositoryKind kind = 3;
 }
 message DiscardChangesetResponse {
   Changeset changeset = 1;
@@ -455,6 +509,8 @@ message ListChangesetsRequest {
   string page_token = 4;
   // Only this session's changesets.
   string session_id = 5;
+  // Required. Later pages must use the same kind as the first page.
+  RepositoryKind kind = 6;
 }
 message ListChangesetsResponse {
   repeated Changeset changesets = 1;
@@ -468,15 +524,16 @@ message GetChangesetResponse {
   Changeset changeset = 1;
 }
 
-// SessionLedgerStatus is the state of a session's ledger snapshot: a copy
-// of the project's ledger in a directory on the session's device, outside
-// the workspace, that the session's agent reads and writes. The control
-// plane prepares it when the session is created (the first turn waits for
-// it while its device is offline or it is prepared, as for the workspace),
-// collects its changes after every turn into the session's changeset, and
-// between turns renames new decisions in it after a merge, or writes it
-// again after a discard: turns are held until that is done and the agent
-// is told. The snapshot never takes in others' later main-line changes.
+// SessionLedgerStatus is the state of a main session's Ledger snapshot:
+// a copy of the project's Ledger at the device path given by SnapshotLocator.
+// The control plane prepares it for main sessions created while
+// Project.ledger_enabled is on. The first turn waits for the snapshot
+// while the device is offline or preparation runs, as for the workspace.
+// The control plane collects its changes after every turn into the
+// session's changeset. Between turns it renames new decisions after a
+// merge or writes the snapshot again after a discard. Turns are held until
+// that is done and the agent is told. The snapshot never takes in others'
+// later main-line changes.
 message SessionLedgerStatus {
   enum State {
     STATE_UNSPECIFIED = 0;
@@ -600,4 +657,102 @@ message MergeSessionLedgerRequest {
 message MergeSessionLedgerResponse {
   Changeset changeset = 1;
   map<string, uint32> numbers = 2;
+}
+
+// MemoryService provides read-only access to a project's memory main line.
+// It uses LedgerService's browser session cookie, Origin and project
+// ownership checks. The project's Ledger and auto memory settings do not
+// gate these reads. Invalid input is INVALID_ARGUMENT with a
+// google.rpc.BadRequest field violation naming the field ("project_id",
+// "path", "commit", "page_size" or "page_token").
+service MemoryService {
+  // ListMemoryFiles lists every current file (at most 200) from one head.
+  // The exact path "MEMORY.md", when present, comes first; the other files
+  // are in bytewise path order.
+  rpc ListMemoryFiles(ListMemoryFilesRequest) returns (ListMemoryFilesResponse);
+  // GetMemoryFile returns a file as stored at a main-line commit.
+  // NOT_FOUND if the commit is not on this project's memory main line
+  // or the file does not exist there. Render the Markdown as untrusted
+  // input without raw HTML. When showing MEMORY.md, mark the part after
+  // line 200 as outside the native index's line limit.
+  rpc GetMemoryFile(GetMemoryFileRequest) returns (GetMemoryFileResponse);
+  // ListMemoryHistory lists the project's memory commits from the head
+  // backwards along the first-parent line (newest first, by ancestry).
+  rpc ListMemoryHistory(ListMemoryHistoryRequest) returns (ListMemoryHistoryResponse);
+}
+
+message ListMemoryFilesRequest {
+  string project_id = 1;
+}
+message ListMemoryFilesResponse {
+  // Full hex id of the head read; empty when there is no commit yet.
+  string head_commit = 1;
+  repeated MemoryFile files = 2;
+}
+message MemoryFile {
+  // Exact file name, relative to the flat memory root.
+  string path = 1;
+  uint64 size_bytes = 2;
+  // Best-effort display metadata from the file's YAML front matter.
+  // Each field is unset when missing or not a valid UTF-8 string scalar.
+  // Malformed front matter leaves all three unset and does not fail the read.
+  optional string name = 3;
+  optional string description = 4;
+  optional string type = 5;
+  // Commit time and originating session of the last commit on the
+  // main line that added or changed this path. The session id is empty
+  // for a changeset opened by a worker instead of a session. Files whose
+  // last change is older than the last 1000 changes have no time or session
+  // metadata.
+  int64 updated_at_unix_ms = 6;
+  string session_id = 7;
+  // That session's name; empty when session_id is empty or the session
+  // was deleted.
+  string session_name = 8;
+}
+
+message GetMemoryFileRequest {
+  string project_id = 1;
+  // Case-sensitive name matching the memory filename rules.
+  string path = 2;
+  // Full commit id (40 or 64 lowercase hex digits); empty reads the head.
+  string commit = 3;
+}
+message GetMemoryFileResponse {
+  // Full hex id of the commit read.
+  string commit = 1;
+  // Complete UTF-8 Markdown, including front matter, at most 64 KiB.
+  string content = 2;
+}
+
+message ListMemoryHistoryRequest {
+  string project_id = 1;
+  // 1 to 100; 0 selects 50.
+  uint32 page_size = 2;
+  // Opaque next_page_token from the previous page. Empty starts at the
+  // current head. A token binds the page to the original project and
+  // head, so a merge between pages cannot change the traversal. A control
+  // plane restart invalidates tokens from an earlier server process.
+  string page_token = 3;
+}
+message ListMemoryHistoryResponse {
+  // Empty when there is no commit yet.
+  repeated MemoryCommit commits = 1;
+  // Empty after the last commit.
+  string next_page_token = 2;
+}
+message MemoryCommit {
+  // Full hex id of a memory main-line commit.
+  string commit = 1;
+  int64 committed_at_unix_ms = 2;
+  // The originating session, even when an integrator merged its changeset.
+  // Empty for a changeset opened by a worker instead of a session.
+  string session_id = 3;
+  // That session's name; empty when session_id is empty or the session
+  // was deleted.
+  string session_name = 5;
+  // Added, changed and removed paths relative to the first parent (or
+  // the empty tree for the initial commit), in bytewise order. At most
+  // 400 paths (the union of two trees of at most 200 files each).
+  repeated string changed_paths = 4;
 }

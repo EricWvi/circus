@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { BookOpenIcon, BotOffIcon, CircleDotIcon, FolderIcon, SettingsIcon, WifiOffIcon } from "lucide-react"
+import { BookOpenIcon, BotOffIcon, BrainIcon, CircleDotIcon, FolderIcon, SettingsIcon, WifiOffIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Trans, useTranslation } from "react-i18next"
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router"
@@ -30,7 +30,7 @@ import { locationDirectory, pickLocation, projectErrorMessage } from "@/lib/loca
 import { DEFAULT_PERMISSION_MODE, type PermissionMode } from "@/lib/permission-mode"
 import { localWorker, runsAgent } from "@/lib/agents"
 import { effectiveModel } from "@/lib/models"
-import { issuesPath, ledgerPath, newSessionLocation, projectSettingsPath, sessionPath } from "@/lib/tree"
+import { issuesPath, ledgerPath, memoryPath, newSessionLocation, projectSettingsPath, sessionPath } from "@/lib/tree"
 import { cn } from "@/lib/utils"
 import { projectDraftKey } from "@/state/composer-drafts"
 import { useOutbox } from "@/state/outbox-context"
@@ -160,6 +160,11 @@ function ProjectHome({ project }: { project: Project }) {
             <Button variant="ghost" size="icon-sm" asChild>
               <Link to={issuesPath(project.projectId)} aria-label={t("issues.title")} title={t("issues.title")}>
                 <CircleDotIcon />
+              </Link>
+            </Button>
+            <Button variant="ghost" size="icon-sm" asChild>
+              <Link to={memoryPath(project.projectId)} aria-label={t("memory.title")} title={t("memory.title")}>
+                <BrainIcon />
               </Link>
             </Button>
             <Button variant="ghost" size="icon-sm" asChild>

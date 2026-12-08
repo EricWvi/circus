@@ -229,20 +229,45 @@ func (cs *changesetService) fail(ctx context.Context, op string, err error) erro
 	case errors.Is(err, store.ErrNotFound):
 		return connect.NewError(connect.CodeNotFound, errors.New("changeset or project not found"))
 	case errors.Is(err, store.ErrLimit):
-		return connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("a project has at most %d open changesets", store.MaxOpenLedgerChangesets))
+		return connect.NewError(connect.CodeResourceExhausted, err)
 	}
 	return cs.internal(ctx, op, err)
 }
 
+func repositoryKind(kind circusv1.RepositoryKind) (store.RepositoryKind, error) {
+	k := store.RepositoryKind(kind)
+	if !k.Valid() {
+		return 0, invalidField("kind", "kind must be ledger or memory")
+	}
+	return k, nil
+}
+
+func (cs *changesetService) repository(kind store.RepositoryKind) *ledger.Manager {
+	if kind == store.MemoryKind {
+		return cs.memory
+	}
+	return cs.ledger
+}
+
+func (cs *changesetService) checkKind(p store.Project, kind store.RepositoryKind) error {
+	if kind == store.LedgerKind {
+		return checkLedgerEnabled(p)
+	}
+	if cs.memory == nil {
+		return connect.NewError(connect.CodeUnavailable, errors.New("the memory repository is unavailable"))
+	}
+	return nil
+}
+
 // project resolves an enabled Ledger by project id or one of the user's project names.
-func (cs *changesetService) project(ctx context.Context, userID, ref string) (string, error) {
+func (cs *changesetService) project(ctx context.Context, userID, ref string, kind store.RepositoryKind) (string, error) {
 	if ref == "" || len(ref) > maxProjectRefBytes {
 		return "", invalidField("project", "project must be a project id or name")
 	}
 	if ledger.ValidProjectID(ref) {
 		p, err := cs.st.GetProject(ctx, userID, ref)
 		if err == nil {
-			return p.ID, checkLedgerEnabled(p)
+			return p.ID, cs.checkKind(p, kind)
 		}
 		if !errors.Is(err, store.ErrNotFound) {
 			return "", cs.internal(ctx, "read ledger project", err)
@@ -255,28 +280,29 @@ func (cs *changesetService) project(ctx context.Context, userID, ref string) (st
 	key := store.ProjectNameKey(ref)
 	for _, p := range projects {
 		if store.ProjectNameKey(p.Name) == key {
-			return p.ID, checkLedgerEnabled(p)
+			return p.ID, cs.checkKind(p, kind)
 		}
 	}
 	return "", connect.NewError(connect.CodeNotFound, errProjectNotFound)
 }
 
-// projectByID checks for an enabled Ledger on one of the user's projects.
-func (cs *changesetService) projectByID(ctx context.Context, userID, id string) (string, error) {
+// projectByID looks up an owned project by id for a main-line page.
+func (cs *changesetService) projectByID(ctx context.Context, userID, id string) (store.Project, error) {
 	if !ledger.ValidProjectID(id) {
-		return "", invalidField("project", "with a page token, project must be the project_id of the first page")
+		return store.Project{}, invalidField("project", "with a page token, project must be the project_id of the first page")
 	}
 	p, err := cs.st.GetProject(ctx, userID, id)
 	if errors.Is(err, store.ErrNotFound) {
-		return "", connect.NewError(connect.CodeNotFound, errProjectNotFound)
-	} else if err != nil {
-		return "", cs.internal(ctx, "read ledger project", err)
+		return store.Project{}, connect.NewError(connect.CodeNotFound, errProjectNotFound)
 	}
-	return p.ID, checkLedgerEnabled(p)
+	if err != nil {
+		return store.Project{}, cs.internal(ctx, "read ledger project", err)
+	}
+	return p, nil
 }
 
 // changeset reads one of the user's changesets.
-func (cs *changesetService) changeset(ctx context.Context, userID, id string) (store.LedgerChangeset, error) {
+func (cs *changesetService) changeset(ctx context.Context, userID, id string, assertion ...*circusv1.RepositoryKind) (store.LedgerChangeset, error) {
 	if !ledger.ValidChangesetID(id) {
 		return store.LedgerChangeset{}, invalidField("changeset_id", "invalid changeset id")
 	}
@@ -291,7 +317,16 @@ func (cs *changesetService) changeset(ctx context.Context, userID, id string) (s
 	if err != nil {
 		return store.LedgerChangeset{}, cs.internal(ctx, "read changeset", err)
 	}
-	if err := checkLedgerEnabled(p); err != nil {
+	if len(assertion) > 0 && assertion[0] != nil {
+		kind, err := repositoryKind(*assertion[0])
+		if err != nil {
+			return store.LedgerChangeset{}, err
+		}
+		if kind != c.Kind {
+			return store.LedgerChangeset{}, connect.NewError(connect.CodeNotFound, errors.New("changeset not found"))
+		}
+	}
+	if err := cs.checkKind(p, c.Kind); err != nil {
 		return store.LedgerChangeset{}, err
 	}
 	return c, nil
@@ -382,7 +417,7 @@ func repairRefusal(e *ledger.RepairError) error {
 
 func changesetMessage(c store.LedgerChangeset) *circusv1.Changeset {
 	out := &circusv1.Changeset{ChangesetId: c.ID, ProjectId: c.ProjectID, BaseCommit: c.BaseCommit, OpenerWorkerId: c.OpenerWorkerID,
-		CreatedAtUnixMs: c.CreatedAt, UpdatedAtUnixMs: c.UpdatedAt, SessionId: c.SessionID}
+		CreatedAtUnixMs: c.CreatedAt, UpdatedAtUnixMs: c.UpdatedAt, SessionId: c.SessionID, Kind: circusv1.RepositoryKind(c.Kind)}
 	switch c.State {
 	case store.LedgerChangesetOpen:
 		out.State = circusv1.Changeset_STATE_OPEN
@@ -401,7 +436,11 @@ func (cs *changesetService) OpenChangeset(ctx context.Context, req *connect.Requ
 	if err != nil {
 		return nil, err
 	}
-	projectID, err := cs.project(ctx, p.UserID, req.Msg.GetProject())
+	kind, err := repositoryKind(req.Msg.GetKind())
+	if err != nil {
+		return nil, err
+	}
+	projectID, err := cs.project(ctx, p.UserID, req.Msg.GetProject(), kind)
 	if err != nil {
 		return nil, err
 	}
@@ -409,7 +448,7 @@ func (cs *changesetService) OpenChangeset(ctx context.Context, req *connect.Requ
 	if err != nil {
 		return nil, cs.internal(ctx, "changeset id", err)
 	}
-	c, err := cs.ledger.OpenChangeset(ctx, projectID, id.String(), p.ID)
+	c, err := cs.repository(kind).OpenChangeset(ctx, projectID, id.String(), p.ID)
 	if err != nil {
 		return nil, cs.fail(ctx, "open changeset", err)
 	}
@@ -429,7 +468,7 @@ func (cs *changesetService) ReadChangesetBase(ctx context.Context, req *connect.
 	if !ok {
 		return nil, invalidField("page_token", "invalid base page token")
 	}
-	files, more, err := cs.ledger.ReadChangesetBase(ctx, c, after, basePageBytes)
+	files, more, err := cs.repository(c.Kind).ReadChangesetBase(ctx, c, after, basePageBytes)
 	if err != nil {
 		return nil, cs.fail(ctx, "read changeset base", err)
 	}
@@ -453,29 +492,36 @@ func (cs *changesetService) ReadMainLine(ctx context.Context, req *connect.Reque
 	if err != nil {
 		return nil, err
 	}
+	kind, err := repositoryKind(req.Msg.GetKind())
+	if err != nil {
+		return nil, err
+	}
 	commit := req.Msg.GetCommit()
 	if commit != "" && !store.IsLedgerCommitID(commit) {
 		return nil, invalidField("commit", "commit must be a full commit id: 40 lowercase hexadecimal digits")
 	}
 	token := req.Msg.GetPageToken()
-	var projectID string
+	var projectID, after string
 	if token == "" {
-		projectID, err = cs.project(ctx, p.UserID, req.Msg.GetProject())
+		projectID, err = cs.project(ctx, p.UserID, req.Msg.GetProject(), kind)
+		if err != nil {
+			return nil, err
+		}
 	} else {
-		projectID, err = cs.projectByID(ctx, p.UserID, req.Msg.GetProject())
-	}
-	if err != nil {
-		return nil, err
-	}
-	after := ""
-	if token != "" {
-		read, path, ok := decodeMainLineCursor(token, projectID)
+		project, err := cs.projectByID(ctx, p.UserID, req.Msg.GetProject())
+		if err != nil {
+			return nil, err
+		}
+		read, path, ok := decodeMainLineCursor(token, kind.String()+":"+project.ID)
 		if !ok || commit != "" && commit != read {
 			return nil, invalidField("page_token", "invalid main line page token")
 		}
-		commit, after = read, path
+		if err := cs.checkKind(project, kind); err != nil {
+			return nil, err
+		}
+		projectID, commit, after = project.ID, read, path
 	}
-	read, files, more, err := cs.ledger.ReadMainLine(ctx, projectID, commit, after, basePageBytes)
+	read, files, more, err := cs.repository(kind).ReadMainLine(ctx, projectID, commit, after, basePageBytes)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("the commit is not on the main line"))
 	}
@@ -485,7 +531,11 @@ func (cs *changesetService) ReadMainLine(ctx context.Context, req *connect.Reque
 	if read == "" {
 		// A project deleted after it was resolved has lost its repository
 		// too, and reads as empty: its row goes first, so check it again.
-		if _, err := cs.projectByID(ctx, p.UserID, projectID); err != nil {
+		project, err := cs.projectByID(ctx, p.UserID, projectID)
+		if err != nil {
+			return nil, err
+		}
+		if err := cs.checkKind(project, kind); err != nil {
 			return nil, err
 		}
 	}
@@ -494,7 +544,7 @@ func (cs *changesetService) ReadMainLine(ctx context.Context, req *connect.Reque
 		out.Files = append(out.Files, &circusv1.LedgerFile{Path: f.Path, Content: string(f.Content)})
 	}
 	if more && len(files) > 0 {
-		out.NextPageToken = encodeMainLineCursor(projectID, read, files[len(files)-1].Path)
+		out.NextPageToken = encodeMainLineCursor(kind.String()+":"+projectID, read, files[len(files)-1].Path)
 	}
 	return connect.NewResponse(out), nil
 }
@@ -522,7 +572,12 @@ func (cs *changesetService) CheckChangeset(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, err
 	}
-	c, err := cs.changeset(ctx, p.UserID, req.Msg.GetChangesetId())
+	if req.Msg.Kind != nil {
+		if _, err := repositoryKind(*req.Msg.Kind); err != nil {
+			return nil, err
+		}
+	}
+	c, err := cs.changeset(ctx, p.UserID, req.Msg.GetChangesetId(), req.Msg.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -549,7 +604,7 @@ func (cs *changesetService) CheckChangeset(ctx context.Context, req *connect.Req
 		}
 		res, problems, warning = check.CheckResult, problemMessages(check.Problems), check.Warning
 	} else {
-		if res, err = cs.ledger.CheckChangeset(ctx, c.ID, cs.workerName(ctx, c.OpenerWorkerID), in); err != nil {
+		if res, err = cs.repository(c.Kind).CheckChangeset(ctx, c.ID, cs.workerName(ctx, c.OpenerWorkerID), in); err != nil {
 			return nil, cs.fail(ctx, "check changeset", err)
 		}
 		for _, problem := range res.Problems {
@@ -599,7 +654,7 @@ func (cs *changesetService) ReadChangesetConflicts(ctx context.Context, req *con
 			Type: ledger.ViolationMainMoved, Subject: main,
 			Description: "the page token was read against another main-line commit; check again and read from the first page"}}})
 	}
-	page, err := cs.ledger.ReadChangesetConflicts(ctx, c.ID, main, branch, after, basePageBytes)
+	page, err := cs.repository(c.Kind).ReadChangesetConflicts(ctx, c.ID, main, branch, after, basePageBytes)
 	if err != nil {
 		return nil, cs.fail(ctx, "read changeset conflicts", err)
 	}
@@ -622,7 +677,12 @@ func (cs *changesetService) MergeChangeset(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, err
 	}
-	c, err := cs.changeset(ctx, p.UserID, req.Msg.GetChangesetId())
+	if req.Msg.Kind != nil {
+		if _, err := repositoryKind(*req.Msg.Kind); err != nil {
+			return nil, err
+		}
+	}
+	c, err := cs.changeset(ctx, p.UserID, req.Msg.GetChangesetId(), req.Msg.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -639,7 +699,7 @@ func (cs *changesetService) MergeChangeset(ctx context.Context, req *connect.Req
 	}
 	o := ledger.MergeOptions{Author: p.Name, CodeCommit: code, Resolved: resolved,
 		Authorize: func(ctx context.Context, fastForward bool) error {
-			if fastForward {
+			if fastForward && c.SessionID == "" && c.OpenerWorkerID == p.ID {
 				return nil
 			}
 			ok, err := cs.integrator(ctx, p)
@@ -657,7 +717,7 @@ func (cs *changesetService) MergeChangeset(ctx context.Context, req *connect.Req
 		if err != nil {
 			return nil, cs.fail(ctx, "merge session changeset", err)
 		}
-	} else if merged, err = cs.ledger.MergeChangeset(ctx, c.ID, o); err != nil {
+	} else if merged, err = cs.repository(c.Kind).MergeChangeset(ctx, c.ID, o); err != nil {
 		return nil, cs.fail(ctx, "merge changeset", err)
 	}
 	out := &circusv1.MergeChangesetResponse{Changeset: changesetMessage(merged), Numbers: make(map[string]uint32, len(merged.Merge.Numbers))}
@@ -672,7 +732,12 @@ func (cs *changesetService) DiscardChangeset(ctx context.Context, req *connect.R
 	if err != nil {
 		return nil, err
 	}
-	c, err := cs.changeset(ctx, p.UserID, req.Msg.GetChangesetId())
+	if req.Msg.Kind != nil {
+		if _, err := repositoryKind(*req.Msg.Kind); err != nil {
+			return nil, err
+		}
+	}
+	c, err := cs.changeset(ctx, p.UserID, req.Msg.GetChangesetId(), req.Msg.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -691,7 +756,7 @@ func (cs *changesetService) DiscardChangeset(ctx context.Context, req *connect.R
 		if err != nil {
 			return nil, cs.fail(ctx, "discard session changeset", err)
 		}
-	} else if discarded, err = cs.ledger.DiscardChangeset(ctx, c.ID, reason, p.Name); err != nil {
+	} else if discarded, err = cs.repository(c.Kind).DiscardChangeset(ctx, c.ID, reason, p.Name); err != nil {
 		return nil, cs.fail(ctx, "discard changeset", err)
 	}
 	return connect.NewResponse(&circusv1.DiscardChangesetResponse{Changeset: changesetMessage(discarded)}), nil
@@ -702,11 +767,15 @@ func (cs *changesetService) ListChangesets(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, err
 	}
-	projectID, err := cs.project(ctx, p.UserID, req.Msg.GetProject())
+	kind, err := repositoryKind(req.Msg.GetKind())
 	if err != nil {
 		return nil, err
 	}
-	f := store.LedgerChangesetFilter{ProjectID: projectID, Limit: int(req.Msg.GetPageSize()), SessionID: req.Msg.GetSessionId()}
+	projectID, err := cs.project(ctx, p.UserID, req.Msg.GetProject(), kind)
+	if err != nil {
+		return nil, err
+	}
+	f := store.LedgerChangesetFilter{ProjectID: projectID, Kind: kind, Limit: int(req.Msg.GetPageSize()), SessionID: req.Msg.GetSessionId()}
 	if len(f.SessionID) > store.MaxIDBytes {
 		return nil, invalidField("session_id", "session id is too long")
 	}
@@ -728,7 +797,7 @@ func (cs *changesetService) ListChangesets(ctx context.Context, req *connect.Req
 		f.Limit = 50
 	}
 	if token := req.Msg.GetPageToken(); token != "" {
-		after, ok := decodeChangesetCursor(token, projectID)
+		after, ok := decodeChangesetCursor(token, kind.String()+":"+projectID)
 		if !ok {
 			return nil, invalidField("page_token", "invalid changeset page token")
 		}
@@ -763,7 +832,7 @@ func (cs *changesetService) ListChangesets(ctx context.Context, req *connect.Req
 	// recorded, with why.
 	var failed map[string]error
 	if slices.ContainsFunc(page, needsRepair) {
-		if failed, err = cs.ledger.RepairChangesets(ctx, projectID); err != nil {
+		if failed, err = cs.repository(kind).RepairChangesets(ctx, projectID); err != nil {
 			return nil, cs.fail(ctx, "repair changesets", err)
 		}
 		if page, more, err = cs.st.ListLedgerChangesets(ctx, f); err != nil {
@@ -776,7 +845,7 @@ func (cs *changesetService) ListChangesets(ctx context.Context, req *connect.Req
 	}
 	if more {
 		last := page[len(page)-1]
-		out.NextPageToken = encodeChangesetCursor(projectID, store.LedgerChangesetCursor{CreatedAt: last.CreatedAt, ID: last.ID})
+		out.NextPageToken = encodeChangesetCursor(kind.String()+":"+projectID, store.LedgerChangesetCursor{CreatedAt: last.CreatedAt, ID: last.ID})
 	}
 	return connect.NewResponse(out), nil
 }
@@ -793,7 +862,7 @@ func (cs *changesetService) GetChangeset(ctx context.Context, req *connect.Reque
 	var failed map[string]error
 	if needsRepair(c) {
 		// As for List: repaired first, or returned as recorded with why.
-		if failed, err = cs.ledger.RepairChangesets(ctx, c.ProjectID); err != nil {
+		if failed, err = cs.repository(c.Kind).RepairChangesets(ctx, c.ProjectID); err != nil {
 			return nil, cs.fail(ctx, "repair changeset", err)
 		}
 		if c, err = cs.changeset(ctx, p.UserID, c.ID); err != nil {
@@ -823,7 +892,8 @@ func decodePathCursor(token, id string) (string, bool) {
 }
 
 // A main-line cursor names the last path of a main-line page, bound to the
-// project and the commit read: version, the id's length, the id, the
+// repository kind, project and commit read: version, the length of the
+// kind-prefixed project id, that id, the
 // commit's 20 bytes, the path. It is not signed: every page checks again
 // that the project is the caller's and the commit on its main line, and the
 // path only positions a read the caller may make from the start anyway.

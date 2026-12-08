@@ -128,7 +128,7 @@ func TestChangesetServiceWhileOff(t *testing.T) {
 	project := createLedgerProject(t, owner)
 	ledgerCommit(t, h, project, []ledger.Decision{{Title: "Keep settings"}}, "Seed", "")
 	w := h.worker(t, h.owner.ID, "agent", false)
-	opened, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: project}))
+	opened, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,15 +136,15 @@ func TestChangesetServiceWhileOff(t *testing.T) {
 	setProjectLedger(t, owner, project, false)
 
 	t.Run("project_id", func(t *testing.T) {
-		_, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: project}))
+		_, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project}))
 		wantLedgerOff(t, err)
 	})
 	t.Run("project_name", func(t *testing.T) {
-		_, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: "Ledger"}))
+		_, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger"}))
 		wantLedgerOff(t, err)
 	})
 	t.Run("main_line", func(t *testing.T) {
-		_, err := w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project}))
+		_, err := w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project}))
 		wantLedgerOff(t, err)
 	})
 	t.Run("base", func(t *testing.T) {
@@ -158,13 +158,13 @@ func TestChangesetServiceWhileOff(t *testing.T) {
 	t.Run("isolation", func(t *testing.T) {
 		h.signIn(t, "other", "other@example.com")
 		stranger := h.worker(t, "other", "stranger", false)
-		_, err := stranger.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: project}))
+		_, err := stranger.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project}))
 		wantCode(t, err, connect.CodeNotFound)
 		_, err = stranger.GetChangeset(ctx, connect.NewRequest(&circusv1.GetChangesetRequest{ChangesetId: id}))
 		wantCode(t, err, connect.CodeNotFound)
 	})
 	setProjectLedger(t, owner, project, true)
-	listed, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: project}))
+	listed, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project}))
 	if err != nil || len(listed.Msg.GetChangesets()) != 1 || listed.Msg.GetChangesets()[0].GetChangesetId() != id {
 		t.Fatalf("changesets after re-enabling Ledger = %v, %v", listed, err)
 	}
@@ -185,9 +185,9 @@ func TestChangesetServiceAuthentication(t *testing.T) {
 		"revoked": h.changesets(t, revoked), "cookie": cookie, "json": h.changesets(t, device, connect.WithProtoJSON()),
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := api.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: project}))
+			_, err := api.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project}))
 			wantCode(t, err, connect.CodeUnauthenticated)
-			_, err = api.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: project}))
+			_, err = api.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project}))
 			wantCode(t, err, connect.CodeUnauthenticated)
 		})
 	}
@@ -203,7 +203,7 @@ func TestChangesetServicePermissions(t *testing.T) {
 	h.signIn(t, "stranger", "stranger@example.com")
 	stranger := h.worker(t, "stranger", "w-stranger", true)
 
-	opened, err := opener.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: "ledger"}))
+	opened, err := opener.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "ledger"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestChangesetServicePermissions(t *testing.T) {
 		t.Fatalf("opened = %v", c)
 	}
 	id := c.ChangesetId
-	_, err = stranger.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: c.ProjectId}))
+	_, err = stranger.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: c.ProjectId}))
 	wantCode(t, err, connect.CodeNotFound)
 	_, err = stranger.GetChangeset(ctx, connect.NewRequest(&circusv1.GetChangesetRequest{ChangesetId: id}))
 	wantCode(t, err, connect.CodeNotFound)
@@ -246,7 +246,7 @@ func TestChangesetServicePermissions(t *testing.T) {
 	}
 	// A second changeset from the same base is behind main after the first
 	// merges.
-	behind, err := opener.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: c.ProjectId}))
+	behind, err := opener.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: c.ProjectId}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestChangesetServicePermissions(t *testing.T) {
 	}
 
 	// Discards: the reason is required; a merged changeset stays merged.
-	third, err := opener.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: c.ProjectId}))
+	third, err := opener.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: c.ProjectId}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +335,7 @@ func TestChangesetServicePermissions(t *testing.T) {
 	var listed []string
 	token := ""
 	for {
-		page, err := other.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: "Ledger", PageSize: 1, PageToken: token}))
+		page, err := other.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger", PageSize: 1, PageToken: token}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -349,19 +349,19 @@ func TestChangesetServicePermissions(t *testing.T) {
 	if strings.Join(listed, ",") != strings.Join([]string{thirdID, behindID, id}, ",") {
 		t.Fatalf("listed %v", listed)
 	}
-	page, err := other.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: "Ledger", State: circusv1.Changeset_STATE_DISCARDED}))
+	page, err := other.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger", State: circusv1.Changeset_STATE_DISCARDED}))
 	if err != nil || len(page.Msg.Changesets) != 1 || page.Msg.Changesets[0].ChangesetId != thirdID {
 		t.Fatalf("discarded page = %v, %v", page, err)
 	}
-	_, err = other.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: "Ledger", PageToken: "bad"}))
+	_, err = other.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger", PageToken: "bad"}))
 	wantField(t, err, connect.CodeInvalidArgument, "page_token")
-	_, err = other.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: "Ledger", PageSize: 101}))
+	_, err = other.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger", PageSize: 101}))
 	wantField(t, err, connect.CodeInvalidArgument, "page_size")
-	_, err = other.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: "Elsewhere"}))
+	_, err = other.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Elsewhere"}))
 	wantCode(t, err, connect.CodeNotFound)
 
 	// The base of the last merge holds both decisions and the index.
-	fourth, err := other.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: "Ledger"}))
+	fourth, err := other.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,13 +379,13 @@ func TestChangesetServiceLimits(t *testing.T) {
 	w := h.worker(t, h.owner.ID, "w1", false)
 	var id string
 	for i := range store.MaxOpenLedgerChangesets {
-		res, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: project}))
+		res, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project}))
 		if err != nil {
 			t.Fatalf("open %d: %v", i, err)
 		}
 		id = res.Msg.Changeset.ChangesetId
 	}
-	_, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: project}))
+	_, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project}))
 	wantCode(t, err, connect.CodeResourceExhausted)
 	big := strings.Repeat("x", 200<<10)
 	var changes []*circusv1.FileChange
@@ -443,7 +443,7 @@ func TestChangesetWriteSlotsPerUser(t *testing.T) {
 	b := h.worker(t, "stranger", "w-b", false)
 
 	h.holdWriteSlot(t, a, tokenA)
-	opened, err := b.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: "Other"}))
+	opened, err := b.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Other"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +475,7 @@ func TestChangesetReadsRepairInterruptedMerges(t *testing.T) {
 	t.Cleanup(func() { _ = crashing.Close(context.Background()) })
 	interrupt := func() string {
 		t.Helper()
-		opened, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: "Ledger"}))
+		opened, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger"}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -499,7 +499,7 @@ func TestChangesetReadsRepairInterruptedMerges(t *testing.T) {
 		t.Fatalf("get = %v, %v", got, err)
 	}
 	second := interrupt()
-	page, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: "Ledger"}))
+	page, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger"}))
 	if err != nil || len(page.Msg.Changesets) != 2 || page.Msg.Changesets[0].ChangesetId != second ||
 		page.Msg.Changesets[0].State != circusv1.Changeset_STATE_MERGED || page.Msg.Changesets[1].State != circusv1.Changeset_STATE_MERGED {
 		t.Fatalf("list = %v, %v", page, err)
@@ -651,7 +651,7 @@ func TestReadChangesetConflictsService(t *testing.T) {
 	other := h.worker(t, h.owner.ID, "w2", false)
 	open := func() string {
 		t.Helper()
-		res, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: "Ledger"}))
+		res, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger"}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -683,7 +683,7 @@ func TestReadChangesetConflictsService(t *testing.T) {
 	}
 	list := func() int {
 		t.Helper()
-		res, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: "Ledger"}))
+		res, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger"}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -731,7 +731,7 @@ func TestChangesetRepairFailureReads(t *testing.T) {
 	var commits []string
 	var ids []string
 	for i := range 3 {
-		opened, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: "Ledger"}))
+		opened, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger"}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -750,7 +750,7 @@ func TestChangesetRepairFailureReads(t *testing.T) {
 	// An open changeset with a recorded merge whose commit never reached
 	// the main line: finding that walks back to the first commit, past a
 	// commit whose object is now missing.
-	opened, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: "Ledger"}))
+	opened, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -764,7 +764,7 @@ func TestChangesetRepairFailureReads(t *testing.T) {
 	}
 	// A discarded changeset whose branch is still to archive, while its
 	// branch commit's object is missing.
-	opened, err = w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: "Ledger"}))
+	opened, err = w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -785,7 +785,7 @@ func TestChangesetRepairFailureReads(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: "Ledger"}))
+	page, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -862,7 +862,7 @@ func TestReadChangesetConflictsLargePage(t *testing.T) {
 	asJSON := h.changesets(t, token, connect.WithProtoJSON())
 	open := func() string {
 		t.Helper()
-		res, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: "Ledger"}))
+		res, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger"}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -961,7 +961,7 @@ func mainLine(t *testing.T, api circusv1connect.LedgerChangesetServiceClient, pr
 	var files []*circusv1.LedgerFile
 	read, token, pages := "", "", 0
 	for {
-		res, err := api.ReadMainLine(t.Context(), connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, Commit: commit, PageToken: token}))
+		res, err := api.ReadMainLine(t.Context(), connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project, Commit: commit, PageToken: token}))
 		if err != nil {
 			t.Fatalf("page %d: %v", pages, err)
 		}
@@ -1000,7 +1000,7 @@ func TestReadMainLineService(t *testing.T) {
 	if commit != "" || len(files) != 1 || files[0].Path != "INDEX.md" || files[0].Content == "" {
 		t.Fatalf("empty ledger: %q %v", commit, files)
 	}
-	_, err := w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, Commit: strings.Repeat("b", 40)}))
+	_, err := w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project, Commit: strings.Repeat("b", 40)}))
 	wantCode(t, err, connect.CodeNotFound)
 
 	// Decisions of 200 KiB of control characters, six JSON bytes each:
@@ -1014,7 +1014,7 @@ func TestReadMainLineService(t *testing.T) {
 
 	// Another user's worker finds neither the project nor its name.
 	for _, ref := range []string{project, "Ledger"} {
-		_, err = stranger.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: ref}))
+		_, err = stranger.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: ref}))
 		wantCode(t, err, connect.CodeNotFound)
 	}
 
@@ -1051,7 +1051,7 @@ func TestReadMainLineService(t *testing.T) {
 	}
 
 	// A commit that is not on the main line: a changeset's branch.
-	opened, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: project}))
+	opened, err := w.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1068,45 +1068,53 @@ func TestReadMainLineService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, Commit: branch.Hash().String()}))
+	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project, Commit: branch.Hash().String()}))
 	wantCode(t, err, connect.CodeNotFound)
 
 	// Invalid input.
-	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, Commit: "HEAD"}))
+	for _, kind := range []circusv1.RepositoryKind{circusv1.RepositoryKind_REPOSITORY_KIND_UNSPECIFIED, 99} {
+		_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, Kind: kind}))
+		wantField(t, err, connect.CodeInvalidArgument, "kind")
+	}
+	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project, Commit: "HEAD"}))
 	wantField(t, err, connect.CodeInvalidArgument, "commit")
-	first, err := w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, Commit: old}))
+	first, err := w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project, Commit: old}))
 	if err != nil || first.Msg.NextPageToken == "" {
 		t.Fatalf("first page = %v, %v", first, err)
 	}
-	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, Commit: head, PageToken: first.Msg.NextPageToken}))
+	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{
+		Kind: circusv1.RepositoryKind_REPOSITORY_KIND_MEMORY, Project: project, PageToken: first.Msg.NextPageToken,
+	}))
 	wantField(t, err, connect.CodeInvalidArgument, "page_token")
-	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, PageToken: "bad"}))
+	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project, Commit: head, PageToken: first.Msg.NextPageToken}))
+	wantField(t, err, connect.CodeInvalidArgument, "page_token")
+	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project, PageToken: "bad"}))
 	wantField(t, err, connect.CodeInvalidArgument, "page_token")
 	// Later pages name the project by id, and only the caller's.
 	if first.Msg.ProjectId != project {
 		t.Fatalf("project_id = %q", first.Msg.ProjectId)
 	}
 	// A name is not resolved there: it is looked up as an id.
-	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: "Ledger", PageToken: first.Msg.NextPageToken}))
+	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Ledger", PageToken: first.Msg.NextPageToken}))
 	wantCode(t, err, connect.CodeNotFound)
-	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: "a/b", PageToken: first.Msg.NextPageToken}))
+	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "a/b", PageToken: first.Msg.NextPageToken}))
 	wantField(t, err, connect.CodeInvalidArgument, "project")
-	_, err = stranger.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, PageToken: first.Msg.NextPageToken}))
+	_, err = stranger.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project, PageToken: first.Msg.NextPageToken}))
 	wantCode(t, err, connect.CodeNotFound)
 	other := owner.mustCreate(t, "Other")
 	setProjectLedger(t, owner, other.ProjectId, true)
-	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: other.ProjectId, PageToken: first.Msg.NextPageToken}))
+	_, err = w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: other.ProjectId, PageToken: first.Msg.NextPageToken}))
 	wantField(t, err, connect.CodeInvalidArgument, "page_token")
 
 	t.Run("pagination_while_off", func(t *testing.T) {
 		setProjectLedger(t, owner, project, false)
-		_, err := w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, PageToken: first.Msg.NextPageToken}))
+		_, err := w.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project, PageToken: first.Msg.NextPageToken}))
 		wantLedgerOff(t, err)
 	})
 	setProjectLedger(t, owner, project, true)
 
 	// Nothing was created: the only changeset is the one opened above.
-	listed, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: project}))
+	listed, err := w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project}))
 	if err != nil || len(listed.Msg.Changesets) != 1 {
 		t.Fatalf("changesets = %v, %v", listed, err)
 	}
@@ -1137,10 +1145,10 @@ func TestReadMainLineDeletedProject(t *testing.T) {
 	w := h.worker(t, h.owner.ID, "w1", false)
 	st.reads.Store(0)
 	st.limit = 1
-	_, err := w.ReadMainLine(t.Context(), connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project}))
+	_, err := w.ReadMainLine(t.Context(), connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project}))
 	wantCode(t, err, connect.CodeNotFound)
 	st.reads.Store(-1 << 30)
-	if res, err := w.ReadMainLine(t.Context(), connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project})); err != nil || res.Msg.Commit != "" {
+	if res, err := w.ReadMainLine(t.Context(), connect.NewRequest(&circusv1.ReadMainLineRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: project})); err != nil || res.Msg.Commit != "" {
 		t.Fatalf("empty ledger = %v, %v", res, err)
 	}
 }
@@ -1152,12 +1160,12 @@ func TestListChangesetsSessionMustBeVisibleInProject(t *testing.T) {
 	w := h.worker(t, h.owner.ID, "w1", false)
 	other := owner.mustCreate(t, "Other")
 	setProjectLedger(t, owner, other.ProjectId, true)
-	request := &circusv1.ListChangesetsRequest{Project: "Project", SessionId: sess.SessionId}
+	request := &circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Project", SessionId: sess.SessionId}
 	page, err := w.ListChangesets(ctx, connect.NewRequest(request))
 	if err != nil || len(page.Msg.GetChangesets()) != 1 {
 		t.Fatalf("visible session changesets = %v, %v", page, err)
 	}
-	_, err = w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: "Other", SessionId: sess.SessionId}))
+	_, err = w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Other", SessionId: sess.SessionId}))
 	wantCode(t, err, connect.CodeNotFound)
 	if _, err := owner.sessions.DeleteSession(ctx, connect.NewRequest(&circusv1.DeleteSessionRequest{SessionId: sess.SessionId, DiscardLedgerChanges: true})); err != nil {
 		t.Fatal(err)
@@ -1169,7 +1177,7 @@ func TestListChangesetsSessionMustBeVisibleInProject(t *testing.T) {
 	}
 	_, err = w.ListChangesets(ctx, connect.NewRequest(request))
 	wantCode(t, err, connect.CodeNotFound)
-	page, err = w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: "Project"}))
+	page, err = w.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: "Project"}))
 	if err != nil || len(page.Msg.GetChangesets()) != 1 {
 		t.Fatalf("project history = %v, %v", page, err)
 	}

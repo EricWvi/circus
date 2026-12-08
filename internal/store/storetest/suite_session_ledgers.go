@@ -10,7 +10,7 @@ import (
 )
 
 func newSessionLedger(sessionID string, f fixture) store.SessionLedger {
-	return store.SessionLedger{SessionID: sessionID, UserID: f.user.ID, ProjectID: "session-project", DeviceID: f.device.ID,
+	return store.SessionLedger{Kind: store.LedgerKind, SessionID: sessionID, UserID: f.user.ID, ProjectID: "session-project", DeviceID: f.device.ID,
 		State: store.SessionLedgerPending, CreatedAt: t0, UpdatedAt: t0}
 }
 
@@ -54,7 +54,7 @@ func testSessionLedgers(t *testing.T, b Backend) {
 
 	// Updates go from the version read, to a later time.
 	ready := got
-	ready.State, ready.Path, ready.ErrorCode, ready.UpdatedAt = store.SessionLedgerReady, "/state/circus/ledger/s1", 0, t0+2
+	ready.State, ready.Path, ready.ErrorCode, ready.UpdatedAt = store.SessionLedgerReady, "/work/.circus/s1/ledger", 0, t0+2
 	ok, err = s.UpdateSessionLedger(ctx, ready, t0+1)
 	must(t, err)
 	mustEqual(t, "update", ok, true)
@@ -228,7 +228,9 @@ func testSessionLedgerRemovals(t *testing.T, b Backend) {
 	f := seed(t, s)
 	createSession(t, s, f, "s1")
 	createSession(t, s, f, "s2")
-	must(t, s.CreateSessionLedger(ctx, newSessionLedger("s1", f)))
+	l := newSessionLedger("s1", f)
+	l.WorkRoot, l.SessionName = "/work", "s1"
+	must(t, s.CreateSessionLedger(ctx, l))
 	for _, id := range []string{"s1", "s2"} {
 		err := s.MarkSessionDeleting(ctx, id, t0+1)
 		must(t, err)
@@ -238,7 +240,7 @@ func testSessionLedgerRemovals(t *testing.T, b Backend) {
 	mustIs(t, err, store.ErrNotFound)
 	r, err := s.GetLedgerSnapshotRemoval(ctx, "s1")
 	must(t, err)
-	mustEqual(t, "removal", r, store.LedgerSnapshotRemoval{SessionID: "s1", UserID: f.user.ID, DeviceID: f.device.ID, CreatedAt: t0 + 2})
+	mustEqual(t, "removal", r, store.LedgerSnapshotRemoval{Kind: l.Kind, WorkRoot: l.WorkRoot, SessionName: l.SessionName, SessionID: "s1", UserID: f.user.ID, DeviceID: f.device.ID, CreatedAt: t0 + 2})
 	_, err = s.GetLedgerSnapshotRemoval(ctx, "s2")
 	mustIs(t, err, store.ErrNotFound)
 	list, err := s.ListLedgerSnapshotRemovals(ctx, f.device.ID, "", 10)
@@ -787,4 +789,68 @@ func testFoldKeepsTakenNotes(t *testing.T, b Backend) {
 	}
 	mustEqual(t, "after the loss", strings.Join(ids, ","),
 		"taken-0,taken-1,taken-2,taken-3,taken-4,taken-5,taken-6,taken-7,fold,s1-in100")
+}
+
+func testMemorySnapshotIsolation(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	f := seed(t, s)
+	createSession(t, s, f, "s1")
+	l := newSessionLedger("s1", f)
+	l.WorkRoot, l.SessionName = "/work", "session-one"
+	for _, kind := range []store.RepositoryKind{store.LedgerKind, store.MemoryKind} {
+		l.Kind = kind
+		l.State, l.Path = store.SessionLedgerReady, "/work/.circus/session-one/"+kind.String()
+		must(t, s.CreateSessionLedger(ctx, l))
+		c := newChangeset(kind.String(), l.ProjectID, t0)
+		c.Kind, c.SessionID, c.OpenerWorkerID = kind, l.SessionID, ""
+		must(t, s.CreateLedgerChangeset(ctx, c))
+		got, err := s.GetSessionLedger(ctx, l.SessionID, kind)
+		must(t, err)
+		mustEqual(t, "same-kind change", got.ChangesetID, c.ID)
+	}
+	got, err := s.GetOpenSessionChangeset(ctx, l.SessionID, store.MemoryKind)
+	must(t, err)
+	mustEqual(t, "memory kind", got.Kind, store.MemoryKind)
+	merge := store.LedgerMerge{Commit: strings.Repeat("1", 40)}
+	_, err = s.PrepareLedgerMerge(ctx, got.ID, merge, t0+1)
+	must(t, err)
+	_, err = s.FinishLedgerMerge(ctx, got.ID, merge.Commit, t0+2)
+	must(t, err)
+	ledgerRow, err := s.GetSessionLedger(ctx, l.SessionID, store.LedgerKind)
+	must(t, err)
+	memoryRow, err := s.GetSessionLedger(ctx, l.SessionID, store.MemoryKind)
+	must(t, err)
+	mustEqual(t, "Ledger status unchanged", ledgerRow.Pending, store.SessionLedgerNoWork)
+	mustEqual(t, "memory rebase pending", memoryRow.Pending, store.SessionLedgerRebase)
+	mustEqual(t, "Ledger changeset still open", ledgerRow.ChangesetID, "ledger")
+
+	must(t, s.MarkSessionDeleting(ctx, l.SessionID, t0+3))
+	must(t, s.DeleteSession(ctx, l.SessionID, t0+4))
+	for _, kind := range []store.RepositoryKind{store.LedgerKind, store.MemoryKind} {
+		r, err := s.GetLedgerSnapshotRemoval(ctx, l.SessionID, kind)
+		must(t, err)
+		mustEqual(t, "removed locator", r, store.LedgerSnapshotRemoval{SessionID: l.SessionID, UserID: l.UserID,
+			DeviceID: l.DeviceID, Kind: kind, WorkRoot: l.WorkRoot, SessionName: l.SessionName, CreatedAt: t0 + 4})
+	}
+}
+
+func testAutoMemorySetting(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	f := seed(t, s)
+	p, err := s.GetProject(ctx, f.user.ID, "session-project")
+	must(t, err)
+	if p.AutoMemory != nil || !p.AutoMemoryEnabled() {
+		t.Fatalf("unset value: %+v", p)
+	}
+	stale := p.UpdatedAt - 1
+	got, err := s.UpdateProject(ctx, p.UserID, p.ID,
+		store.ProjectPatch{AutoMemory: new(false), UpdatedAt: t0 + 1, ExpectedUpdatedAt: &stale})
+	must(t, err)
+	mustEqual(t, "setting-only timestamp", got.UpdatedAt, p.UpdatedAt)
+	mustEqual(t, "explicitly disabled", got.AutoMemoryEnabled(), false)
+	got, err = s.UpdateProject(ctx, p.UserID, p.ID, store.ProjectPatch{LedgerEnabled: new(true), UpdatedAt: t0 + 2})
+	must(t, err)
+	mustEqual(t, "Ledger enable leaves auto memory disabled", got.AutoMemoryEnabled(), false)
 }

@@ -10,8 +10,8 @@ func (o *faultyOps) CreateSessionLedger(ctx context.Context, l store.SessionLedg
 	return o.write(ctx, func(s store.Ops) error { return s.CreateSessionLedger(ctx, l) })
 }
 
-func (o *faultyOps) GetSessionLedger(ctx context.Context, sessionID string) (v store.SessionLedger, err error) {
-	err = o.read(ctx, func(s store.Ops) error { v, err = s.GetSessionLedger(ctx, sessionID); return err })
+func (o *faultyOps) GetSessionLedger(ctx context.Context, sessionID string, kind ...store.RepositoryKind) (v store.SessionLedger, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.GetSessionLedger(ctx, sessionID, kind...); return err })
 	return v, err
 }
 
@@ -30,21 +30,21 @@ func (o *faultyOps) ListSessionLedgerStatuses(ctx context.Context, ids []string)
 	return v, err
 }
 
-func (o *faultyOps) GetOpenSessionChangeset(ctx context.Context, sessionID string) (v store.LedgerChangeset, err error) {
-	err = o.read(ctx, func(s store.Ops) error { v, err = s.GetOpenSessionChangeset(ctx, sessionID); return err })
+func (o *faultyOps) GetOpenSessionChangeset(ctx context.Context, sessionID string, kind ...store.RepositoryKind) (v store.LedgerChangeset, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.GetOpenSessionChangeset(ctx, sessionID, kind...); return err })
 	return v, err
 }
 
-func (o *faultyOps) ListLedgerSnapshotRemovals(ctx context.Context, deviceID, after string, limit int) (v []store.LedgerSnapshotRemoval, err error) {
+func (o *faultyOps) ListLedgerSnapshotRemovals(ctx context.Context, deviceID, after string, limit int, kind ...store.RepositoryKind) (v []store.LedgerSnapshotRemoval, err error) {
 	err = o.read(ctx, func(s store.Ops) error {
-		v, err = s.ListLedgerSnapshotRemovals(ctx, deviceID, after, limit)
+		v, err = s.ListLedgerSnapshotRemovals(ctx, deviceID, after, limit, kind...)
 		return err
 	})
 	return v, err
 }
 
-func (o *faultyOps) DeleteLedgerSnapshotRemoval(ctx context.Context, sessionID string) error {
-	return o.write(ctx, func(s store.Ops) error { return s.DeleteLedgerSnapshotRemoval(ctx, sessionID) })
+func (o *faultyOps) DeleteLedgerSnapshotRemoval(ctx context.Context, sessionID string, kind ...store.RepositoryKind) error {
+	return o.write(ctx, func(s store.Ops) error { return s.DeleteLedgerSnapshotRemoval(ctx, sessionID, kind...) })
 }
 
 func (o *faultyOps) PruneLedgerSnapshotRemovals(ctx context.Context, before int64, limit int) (n int, err error) {
@@ -57,8 +57,8 @@ func (o *faultyOps) PruneLedgerCalls(ctx context.Context, limit int) (n int, err
 	return n, err
 }
 
-func (o *faultyOps) GetLedgerSnapshotRemoval(ctx context.Context, sessionID string) (v store.LedgerSnapshotRemoval, err error) {
-	err = o.read(ctx, func(s store.Ops) error { v, err = s.GetLedgerSnapshotRemoval(ctx, sessionID); return err })
+func (o *faultyOps) GetLedgerSnapshotRemoval(ctx context.Context, sessionID string, kind ...store.RepositoryKind) (v store.LedgerSnapshotRemoval, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.GetLedgerSnapshotRemoval(ctx, sessionID, kind...); return err })
 	return v, err
 }
 
@@ -67,13 +67,16 @@ func (o *faultyOps) CountNotesSinceUserInput(ctx context.Context, sessionID stri
 	return n, err
 }
 
-func (o *faultyOps) ListLedgerSessionRefRemovals(ctx context.Context, after string, limit int) (rows []store.LedgerSessionRefRemoval, err error) {
-	err = o.read(ctx, func(x store.Ops) error { rows, err = x.ListLedgerSessionRefRemovals(ctx, after, limit); return err })
+func (o *faultyOps) ListLedgerSessionRefRemovals(ctx context.Context, after string, limit int, kind ...store.RepositoryKind) (rows []store.LedgerSessionRefRemoval, err error) {
+	err = o.read(ctx, func(x store.Ops) error {
+		rows, err = x.ListLedgerSessionRefRemovals(ctx, after, limit, kind...)
+		return err
+	})
 	return rows, err
 }
 
-func (o *faultyOps) DeleteLedgerSessionRefRemoval(ctx context.Context, sessionID string) error {
-	return o.write(ctx, func(x store.Ops) error { return x.DeleteLedgerSessionRefRemoval(ctx, sessionID) })
+func (o *faultyOps) DeleteLedgerSessionRefRemoval(ctx context.Context, sessionID string, kind ...store.RepositoryKind) error {
+	return o.write(ctx, func(x store.Ops) error { return x.DeleteLedgerSessionRefRemoval(ctx, sessionID, kind...) })
 }
 
 func (o *faultyOps) ListOrphanSessionChangesets(ctx context.Context, after string, limit int) (v []store.LedgerChangeset, err error) {

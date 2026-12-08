@@ -15,7 +15,7 @@ import (
 const sessionLedgerCols = `l.session_id, l.user_id, l.project_id, l.device_id, l.state, l.path, l.error_code, l.error_detail,
 	l.base_commit, l.view_commit, l.collected_at, l.due_at, l.known, l.problems, l.warnings, l.change_count, l.problem_count,
 	l.noted_hash, l.pending, l.pending_changeset, l.pending_reason, l.rebase_target, l.attempts, l.retry_at, l.created_at, l.updated_at,
-	COALESCE((SELECT c.id FROM ledger_changesets c WHERE c.session_id = l.session_id AND c.state = 'open'), '')`
+	COALESCE((SELECT c.id FROM ledger_changesets c WHERE c.session_id = l.session_id AND c.session_id <> '' AND c.kind = l.kind AND c.state = 'open'), ''), l.kind, l.work_root, l.session_name, l.rebase_had_edits`
 
 func scanSessionLedger(s scanner) (store.SessionLedger, error) {
 	var l store.SessionLedger
@@ -23,7 +23,7 @@ func scanSessionLedger(s scanner) (store.SessionLedger, error) {
 	err := s.Scan(&l.SessionID, &l.UserID, &l.ProjectID, &l.DeviceID, &state, &l.Path, &l.ErrorCode, &l.ErrorDetail,
 		&l.BaseCommit, &l.ViewCommit, &l.CollectedAt, &l.DueAt, &known, &problems, &warnings, &l.ChangeCount, &l.ProblemCount,
 		&l.NotedHash, &pending, &l.PendingChangeset, &l.PendingReason, &l.RebaseTarget, &l.Attempts, &l.RetryAt, &l.CreatedAt, &l.UpdatedAt,
-		&l.ChangesetID)
+		&l.ChangesetID, &l.Kind, &l.WorkRoot, &l.SessionName, &l.RebaseHadEdits)
 	if err != nil {
 		return l, mapErr(err)
 	}
@@ -62,13 +62,20 @@ func checkSessionLedger(l store.SessionLedger) error {
 			return err
 		}
 	}
+	if l.WorkRoot != "" || l.SessionName != "" {
+		if err := store.CheckSnapshotLocator(l.SessionID, l.WorkRoot, l.SessionName, l.Kind); err != nil {
+			return err
+		}
+	}
 	switch {
+	case !l.Kind.Valid():
+		return invalid("invalid repository kind")
 	case !l.State.Valid():
 		return invalid("unknown session ledger state %q", l.State)
 	case l.State != store.SessionLedgerReady && l.Path != "":
 		return invalid("only a ready snapshot has a path")
-	case l.State == store.SessionLedgerReady && (l.Path == "" || len(l.Path) > 4096 || !utf8.ValidString(l.Path) || strings.ContainsRune(l.Path, 0)):
-		return invalid("a ready snapshot has a path of at most 4096 bytes")
+	case l.State == store.SessionLedgerReady && (l.Path == "" || len(l.Path) > store.MaxSnapshotPathBytes || !utf8.ValidString(l.Path) || strings.ContainsRune(l.Path, 0)):
+		return invalid("a ready snapshot has a path of at most %d bytes", store.MaxSnapshotPathBytes)
 	case l.ErrorCode < 0 || len(l.ErrorDetail) > store.MaxSessionLedgerMessageBytes || !utf8.ValidString(l.ErrorDetail):
 		return invalid("invalid session ledger error")
 	case l.BaseCommit != "" && !store.IsLedgerCommitID(l.BaseCommit), l.ViewCommit != "" && !store.IsLedgerCommitID(l.ViewCommit),
@@ -95,6 +102,7 @@ func checkSessionLedger(l store.SessionLedger) error {
 }
 
 func (o *ops) CreateSessionLedger(ctx context.Context, l store.SessionLedger) error {
+	l.Kind = store.RepositoryKindOrLedger(l.Kind)
 	if err := checkSessionLedger(l); err != nil {
 		return err
 	}
@@ -112,8 +120,9 @@ func (o *ops) CreateSessionLedger(ctx context.Context, l store.SessionLedger) er
 	}
 	return o.unit(ctx, func(tx *ops) error {
 		var exists bool
-		if err := tx.q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sessions WHERE session_id = ? AND user_id = ?)`,
-			l.SessionID, l.UserID).Scan(&exists); err != nil {
+		if err := tx.q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sessions WHERE session_id = ? AND user_id = ?
+			AND project_id = ? AND default_device_id = ? AND parent_session_id IS NULL)`,
+			l.SessionID, l.UserID, l.ProjectID, l.DeviceID).Scan(&exists); err != nil {
 			return mapErr(err)
 		}
 		if !exists {
@@ -121,23 +130,24 @@ func (o *ops) CreateSessionLedger(ctx context.Context, l store.SessionLedger) er
 		}
 		_, err := tx.exec(ctx, `INSERT INTO session_ledgers (session_id, user_id, project_id, device_id, state, path, error_code,
 			error_detail, base_commit, view_commit, collected_at, due_at, known, problems, warnings, change_count, problem_count,
-			noted_hash, pending, pending_changeset, pending_reason, rebase_target, attempts, retry_at, created_at, updated_at)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			noted_hash, pending, pending_changeset, pending_reason, rebase_target, attempts, retry_at, created_at, updated_at, kind, work_root, session_name, rebase_had_edits)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			l.SessionID, l.UserID, l.ProjectID, l.DeviceID, string(l.State), l.Path, l.ErrorCode, l.ErrorDetail,
 			l.BaseCommit, l.ViewCommit, l.CollectedAt, l.DueAt, known, problems, warnings, l.ChangeCount, l.ProblemCount,
-			l.NotedHash, string(l.Pending), l.PendingChangeset, l.PendingReason, l.RebaseTarget, l.Attempts, l.RetryAt, l.CreatedAt, l.UpdatedAt)
+			l.NotedHash, string(l.Pending), l.PendingChangeset, l.PendingReason, l.RebaseTarget, l.Attempts, l.RetryAt, l.CreatedAt, l.UpdatedAt, l.Kind, l.WorkRoot, l.SessionName, l.RebaseHadEdits)
 		return err
 	})
 }
 
-func (o *ops) GetSessionLedger(ctx context.Context, sessionID string) (store.SessionLedger, error) {
+func (o *ops) GetSessionLedger(ctx context.Context, sessionID string, kind ...store.RepositoryKind) (store.SessionLedger, error) {
 	if err := store.CheckID("session id", sessionID); err != nil {
 		return store.SessionLedger{}, err
 	}
-	return scanSessionLedger(o.q.QueryRow(ctx, `SELECT `+sessionLedgerCols+` FROM session_ledgers l WHERE l.session_id = ?`, sessionID))
+	return scanSessionLedger(o.q.QueryRow(ctx, `SELECT `+sessionLedgerCols+` FROM session_ledgers l WHERE l.session_id = ? AND l.kind = ?`, sessionID, store.RepositoryKindOrLedger(kind...)))
 }
 
 func (o *ops) UpdateSessionLedger(ctx context.Context, l store.SessionLedger, expect int64) (bool, error) {
+	l.Kind = store.RepositoryKindOrLedger(l.Kind)
 	if err := checkSessionLedger(l); err != nil {
 		return false, err
 	}
@@ -161,10 +171,11 @@ func (o *ops) UpdateSessionLedger(ctx context.Context, l store.SessionLedger, ex
 		n, err := tx.exec(ctx, `UPDATE session_ledgers SET state = ?, path = ?, error_code = ?, error_detail = ?, base_commit = ?,
 			view_commit = ?, collected_at = ?, due_at = ?, known = ?, problems = ?, warnings = ?, change_count = ?, problem_count = ?,
 			noted_hash = ?, pending = ?, pending_changeset = ?, pending_reason = ?, rebase_target = ?, attempts = ?, retry_at = ?,
-			updated_at = ? WHERE session_id = ? AND updated_at = ?`,
+			work_root = ?, session_name = ?, rebase_had_edits = ?, updated_at = ? WHERE session_id = ? AND kind = ? AND updated_at = ?
+			AND (work_root = '' OR (work_root = ? AND session_name = ?))`,
 			string(l.State), l.Path, l.ErrorCode, l.ErrorDetail, l.BaseCommit, l.ViewCommit, l.CollectedAt, l.DueAt, known, problems,
 			warnings, l.ChangeCount, l.ProblemCount, l.NotedHash, string(l.Pending), l.PendingChangeset, l.PendingReason, l.RebaseTarget,
-			l.Attempts, l.RetryAt, l.UpdatedAt, l.SessionID, expect)
+			l.Attempts, l.RetryAt, l.WorkRoot, l.SessionName, l.RebaseHadEdits, l.UpdatedAt, l.SessionID, l.Kind, expect, l.WorkRoot, l.SessionName)
 		if err != nil {
 			return err
 		}
@@ -173,7 +184,7 @@ func (o *ops) UpdateSessionLedger(ctx context.Context, l store.SessionLedger, ex
 			return nil
 		}
 		var exists bool
-		if err := tx.q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM session_ledgers WHERE session_id = ?)`, l.SessionID).Scan(&exists); err != nil {
+		if err := tx.q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM session_ledgers WHERE session_id = ? AND kind = ?)`, l.SessionID, l.Kind).Scan(&exists); err != nil {
 			return mapErr(err)
 		}
 		if !exists {
@@ -193,9 +204,11 @@ func (o *ops) ListSessionLedgers(ctx context.Context, f store.SessionLedgerFilte
 	if err := store.CheckOptionalID("device id", f.DeviceID); err != nil {
 		return nil, err
 	}
-	query := `SELECT ` + sessionLedgerCols + ` FROM session_ledgers l WHERE ` + sessionLedgerWork + ` AND l.session_id > ?
-		AND EXISTS (SELECT 1 FROM sessions s WHERE s.session_id = l.session_id AND s.deleting = 0)`
-	args := []any{f.After}
+	query := `SELECT ` + sessionLedgerCols + ` FROM session_ledgers l WHERE ` + sessionLedgerWork + ` AND l.kind = ? AND l.session_id > ?
+		AND EXISTS (SELECT 1 FROM sessions s WHERE s.session_id = l.session_id AND s.deleting = 0
+			AND (l.work_root <> '' OR s.workspace = 0 OR EXISTS (SELECT 1 FROM workspaces w
+				WHERE w.project_id = l.project_id AND w.device_id = l.device_id AND w.state = 'ready')))`
+	args := []any{store.RepositoryKindOrLedger(f.Kind), f.After}
 	if f.DeviceID != "" {
 		query += ` AND l.device_id = ?`
 		args = append(args, f.DeviceID)
@@ -218,7 +231,7 @@ func (o *ops) ListSessionLedgerStatuses(ctx context.Context, sessionIDs []string
 	if len(sessionIDs) == 0 {
 		return out, nil
 	}
-	rows, err := o.q.QueryContext(ctx, `SELECT `+sessionLedgerCols+` FROM session_ledgers l WHERE l.session_id IN (`+
+	rows, err := o.q.QueryContext(ctx, `SELECT `+sessionLedgerCols+` FROM session_ledgers l WHERE l.kind = 1 AND l.session_id IN (`+
 		placeholders(len(sessionIDs))+`)`, anys(sessionIDs)...)
 	if err != nil {
 		return nil, mapErr(err)
@@ -233,23 +246,23 @@ func (o *ops) ListSessionLedgerStatuses(ctx context.Context, sessionIDs []string
 	return out, nil
 }
 
-func (o *ops) GetOpenSessionChangeset(ctx context.Context, sessionID string) (store.LedgerChangeset, error) {
+func (o *ops) GetOpenSessionChangeset(ctx context.Context, sessionID string, kind ...store.RepositoryKind) (store.LedgerChangeset, error) {
 	if err := store.CheckID("session id", sessionID); err != nil {
 		return store.LedgerChangeset{}, err
 	}
 	return scanChangeset(o.q.QueryRow(ctx, `SELECT `+changesetCols+` FROM ledger_changesets
-		WHERE session_id = ? AND state = 'open'`, sessionID))
+		WHERE session_id = ? AND session_id <> '' AND kind = ? AND state = 'open'`, sessionID, store.RepositoryKindOrLedger(kind...)))
 }
 
-func (o *ops) ListLedgerSnapshotRemovals(ctx context.Context, deviceID, after string, limit int) ([]store.LedgerSnapshotRemoval, error) {
+func (o *ops) ListLedgerSnapshotRemovals(ctx context.Context, deviceID, after string, limit int, kind ...store.RepositoryKind) ([]store.LedgerSnapshotRemoval, error) {
 	if err := store.CheckLimit(limit); err != nil {
 		return nil, err
 	}
 	if err := store.CheckOptionalID("device id", deviceID); err != nil {
 		return nil, err
 	}
-	query := `SELECT session_id, user_id, device_id, created_at FROM ledger_snapshot_removals WHERE session_id > ?`
-	args := []any{after}
+	query := `SELECT session_id, user_id, device_id, created_at, kind, work_root, session_name FROM ledger_snapshot_removals WHERE session_id > ? AND kind = ?`
+	args := []any{after, store.RepositoryKindOrLedger(kind...)}
 	if deviceID != "" {
 		query += ` AND device_id = ?`
 		args = append(args, deviceID)
@@ -260,25 +273,25 @@ func (o *ops) ListLedgerSnapshotRemovals(ctx context.Context, deviceID, after st
 	}
 	return collect(rows, func(s scanner) (store.LedgerSnapshotRemoval, error) {
 		var r store.LedgerSnapshotRemoval
-		return r, mapErr(s.Scan(&r.SessionID, &r.UserID, &r.DeviceID, &r.CreatedAt))
+		return r, mapErr(s.Scan(&r.SessionID, &r.UserID, &r.DeviceID, &r.CreatedAt, &r.Kind, &r.WorkRoot, &r.SessionName))
 	})
 }
 
-func (o *ops) GetLedgerSnapshotRemoval(ctx context.Context, sessionID string) (store.LedgerSnapshotRemoval, error) {
+func (o *ops) GetLedgerSnapshotRemoval(ctx context.Context, sessionID string, kind ...store.RepositoryKind) (store.LedgerSnapshotRemoval, error) {
 	if err := store.CheckID("session id", sessionID); err != nil {
 		return store.LedgerSnapshotRemoval{}, err
 	}
 	var r store.LedgerSnapshotRemoval
-	err := o.q.QueryRow(ctx, `SELECT session_id, user_id, device_id, created_at FROM ledger_snapshot_removals WHERE session_id = ?`,
-		sessionID).Scan(&r.SessionID, &r.UserID, &r.DeviceID, &r.CreatedAt)
+	err := o.q.QueryRow(ctx, `SELECT session_id, user_id, device_id, created_at, kind, work_root, session_name FROM ledger_snapshot_removals WHERE session_id = ? AND kind = ?`,
+		sessionID, store.RepositoryKindOrLedger(kind...)).Scan(&r.SessionID, &r.UserID, &r.DeviceID, &r.CreatedAt, &r.Kind, &r.WorkRoot, &r.SessionName)
 	return r, mapErr(err)
 }
 
-func (o *ops) DeleteLedgerSnapshotRemoval(ctx context.Context, sessionID string) error {
+func (o *ops) DeleteLedgerSnapshotRemoval(ctx context.Context, sessionID string, kind ...store.RepositoryKind) error {
 	if err := store.CheckID("session id", sessionID); err != nil {
 		return err
 	}
-	_, err := o.exec(ctx, `DELETE FROM ledger_snapshot_removals WHERE session_id = ?`, sessionID)
+	_, err := o.exec(ctx, `DELETE FROM ledger_snapshot_removals WHERE session_id = ? AND kind = ?`, sessionID, store.RepositoryKindOrLedger(kind...))
 	return err
 }
 
@@ -286,8 +299,8 @@ func (o *ops) PruneLedgerSnapshotRemovals(ctx context.Context, before int64, lim
 	if err := store.CheckLimit(limit); err != nil {
 		return 0, err
 	}
-	return o.exec(ctx, `DELETE FROM ledger_snapshot_removals WHERE session_id IN (
-		SELECT session_id FROM ledger_snapshot_removals WHERE created_at < ? ORDER BY created_at LIMIT ?)`, before, limit)
+	return o.exec(ctx, `DELETE FROM ledger_snapshot_removals WHERE (session_id, kind) IN (
+		SELECT session_id, kind FROM ledger_snapshot_removals WHERE created_at < ? ORDER BY created_at LIMIT ?)`, before, limit)
 }
 
 func (o *ops) CountNotesSinceUserInput(ctx context.Context, sessionID string) (int, error) {
@@ -298,24 +311,24 @@ func (o *ops) CountNotesSinceUserInput(ctx context.Context, sessionID string) (i
 		AND created_at > COALESCE((SELECT MAX(created_at) FROM session_inputs WHERE session_id = ?1 AND kind IN ('user', 'answer')), 0)`, sessionID)
 }
 
-func (o *ops) ListLedgerSessionRefRemovals(ctx context.Context, after string, limit int) ([]store.LedgerSessionRefRemoval, error) {
+func (o *ops) ListLedgerSessionRefRemovals(ctx context.Context, after string, limit int, kind ...store.RepositoryKind) ([]store.LedgerSessionRefRemoval, error) {
 	if err := store.CheckLimit(limit); err != nil {
 		return nil, err
 	}
-	rows, err := o.q.QueryContext(ctx, `SELECT session_id, project_id FROM ledger_session_ref_removals
-		WHERE session_id > ? ORDER BY session_id LIMIT ?`, after, limit)
+	rows, err := o.q.QueryContext(ctx, `SELECT session_id, project_id, kind FROM ledger_session_ref_removals
+		WHERE session_id > ? AND kind = ? ORDER BY session_id LIMIT ?`, after, store.RepositoryKindOrLedger(kind...), limit)
 	if err != nil {
 		return nil, mapErr(err)
 	}
 	return collect(rows, func(s scanner) (store.LedgerSessionRefRemoval, error) {
 		var r store.LedgerSessionRefRemoval
-		err := s.Scan(&r.SessionID, &r.ProjectID)
+		err := s.Scan(&r.SessionID, &r.ProjectID, &r.Kind)
 		return r, mapErr(err)
 	})
 }
 
-func (o *ops) DeleteLedgerSessionRefRemoval(ctx context.Context, sessionID string) error {
-	_, err := o.exec(ctx, `DELETE FROM ledger_session_ref_removals WHERE session_id = ?`, sessionID)
+func (o *ops) DeleteLedgerSessionRefRemoval(ctx context.Context, sessionID string, kind ...store.RepositoryKind) error {
+	_, err := o.exec(ctx, `DELETE FROM ledger_session_ref_removals WHERE session_id = ? AND kind = ?`, sessionID, store.RepositoryKindOrLedger(kind...))
 	return err
 }
 
@@ -345,12 +358,12 @@ func (o *ops) PruneLedgerCalls(ctx context.Context, limit int) (int, error) {
 // removeSessionLedger turns a deleted session's snapshot into a removal;
 // the caller deletes the session in the same transaction.
 func (o *ops) removeSessionLedger(ctx context.Context, sessionID string, now int64) error {
-	if _, err := o.exec(ctx, `INSERT INTO ledger_session_ref_removals (session_id, project_id)
-		SELECT session_id, project_id FROM session_ledgers WHERE session_id = ?`, sessionID); err != nil {
+	if _, err := o.exec(ctx, `INSERT INTO ledger_session_ref_removals (session_id, project_id, kind)
+		SELECT session_id, project_id, kind FROM session_ledgers WHERE session_id = ?`, sessionID); err != nil {
 		return err
 	}
-	_, err := o.exec(ctx, `INSERT OR IGNORE INTO ledger_snapshot_removals (session_id, user_id, device_id, created_at)
-		SELECT session_id, user_id, device_id, ? FROM session_ledgers WHERE session_id = ?`, now, sessionID)
+	_, err := o.exec(ctx, `INSERT OR IGNORE INTO ledger_snapshot_removals (session_id, user_id, device_id, created_at, kind, work_root, session_name)
+		SELECT session_id, user_id, device_id, ?, kind, work_root, session_name FROM session_ledgers WHERE session_id = ? AND work_root <> ''`, now, sessionID)
 	return err
 }
 
@@ -407,7 +420,7 @@ func (o *ops) sessionChangesetClosed(ctx context.Context, changesetID string, wo
 		return err
 	}
 	var updated int64
-	err = o.q.QueryRow(ctx, `SELECT updated_at FROM session_ledgers WHERE session_id = ?`, c.SessionID).Scan(&updated)
+	err = o.q.QueryRow(ctx, `SELECT updated_at FROM session_ledgers WHERE session_id = ? AND kind = ?`, c.SessionID, c.Kind).Scan(&updated)
 	if err != nil {
 		if isNotFound(mapErr(err)) {
 			return nil
@@ -419,11 +432,14 @@ func (o *ops) sessionChangesetClosed(ctx context.Context, changesetID string, wo
 	if work == store.SessionLedgerReset {
 		event, reason = "discarded", c.DiscardReason
 	}
-	if _, err := o.exec(ctx, `UPDATE session_ledgers SET pending = ?, pending_changeset = ?, pending_reason = ?, rebase_target = '',
+	if _, err := o.exec(ctx, `UPDATE session_ledgers SET pending = ?, pending_changeset = ?, pending_reason = ?, rebase_target = '', rebase_had_edits = 0,
 		attempts = 0, retry_at = 0, change_count = 0, problem_count = 0, problems = '[]', warnings = '[]', updated_at = ?
-		WHERE session_id = ? AND state = 'ready'`,
-		string(work), changesetID, reason, now, c.SessionID); err != nil {
+		WHERE session_id = ? AND kind = ? AND state = 'ready'`,
+		string(work), changesetID, reason, now, c.SessionID, c.Kind); err != nil {
 		return err
+	}
+	if c.Kind == store.MemoryKind {
+		return nil
 	}
 	body, err := ledgerEventPayload(event, changesetID, c.Merge.Numbers, reason)
 	if err != nil {

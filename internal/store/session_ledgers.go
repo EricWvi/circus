@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"path"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -52,6 +54,8 @@ const (
 	MaxSessionLedgerKnown = 4096
 	// MaxSessionLedgerPathBytes bounds a known or problem path.
 	MaxSessionLedgerPathBytes = 4096
+	// MaxSnapshotPathBytes includes the longest locator suffix.
+	MaxSnapshotPathBytes = MaxPathBytes + len("/.circus//memory") + MaxSessionNameBytes
 	// MaxSessionLedgerMessageBytes bounds a problem's message and an
 	// error detail.
 	MaxSessionLedgerMessageBytes = 1024
@@ -81,6 +85,8 @@ type LedgerProblem struct {
 // SessionLedger is the state of a session's ledger snapshot.
 type SessionLedger struct {
 	SessionID, UserID, ProjectID, DeviceID string
+	Kind                                   RepositoryKind
+	WorkRoot, SessionName                  string
 	State                                  SessionLedgerState
 	// Path is the snapshot's absolute path on the device, once ready.
 	Path string
@@ -94,8 +100,8 @@ type SessionLedger struct {
 	BaseCommit, ViewCommit string
 	// CollectedAt is the time of the last successful collection, 0 before.
 	CollectedAt int64
-	// DueAt is the latest turn end no successful collection has seen; 0
-	// when no collection is due.
+	// DueAt marks the latest uncollected turn end or a collection that
+	// still needs auto-merge. Zero means no collection is due.
 	DueAt int64
 	// Known is the last collection's complete change set relative to
 	// BaseCommit, in path order.
@@ -115,6 +121,8 @@ type SessionLedger struct {
 	// RebaseTarget is the base commit of the last rebase sent whose
 	// outcome is not known yet: the device's manifest may record it.
 	RebaseTarget string
+	// RebaseHadEdits records whether the pending rebase changes snapshot files.
+	RebaseHadEdits bool
 	// Attempts counts consecutive failed attempts of the current step;
 	// RetryAt is when the next may start (0: at once).
 	Attempts, RetryAt    int64
@@ -131,14 +139,16 @@ func (l SessionLedger) HoldsTurns() bool {
 	return l.State.Unprepared() || l.State == SessionLedgerReady && l.Pending != SessionLedgerNoWork && l.ProblemCount == 0
 }
 
-// CollectionDue reports whether a turn ended after the last successful
-// collection.
+// CollectionDue reports whether a collection is owed, including while
+// a collected memory changeset is waiting for automatic publication.
 func (l SessionLedger) CollectionDue() bool { return l.DueAt > 0 }
 
 // LedgerSnapshotRemoval is the snapshot of a deleted session that is
 // still to be removed from its device.
 type LedgerSnapshotRemoval struct {
 	SessionID, UserID, DeviceID string
+	Kind                        RepositoryKind
+	WorkRoot, SessionName       string
 	CreatedAt                   int64
 }
 
@@ -146,6 +156,7 @@ type LedgerSnapshotRemoval struct {
 // due collection, a rebase or a reset. DeviceID, when set, selects one
 // device's; After continues after a session id.
 type SessionLedgerFilter struct {
+	Kind     RepositoryKind
 	DeviceID string
 	After    string
 	Limit    int // 1..MaxPageSize
@@ -154,6 +165,7 @@ type SessionLedgerFilter struct {
 // SessionLedgerOps are the operations on session ledger snapshots.
 // LedgerSessionRefRemoval records a Git ref left by physical session removal.
 type LedgerSessionRefRemoval struct {
+	Kind      RepositoryKind
 	SessionID string
 	ProjectID string
 }
@@ -164,7 +176,7 @@ type SessionLedgerOps interface {
 	CreateSessionLedger(ctx context.Context, l SessionLedger) error
 	// GetSessionLedger returns the session's snapshot with its open
 	// changeset, or ErrNotFound.
-	GetSessionLedger(ctx context.Context, sessionID string) (SessionLedger, error)
+	GetSessionLedger(ctx context.Context, sessionID string, kind ...RepositoryKind) (SessionLedger, error)
 	// UpdateSessionLedger replaces the mutable fields of the session's
 	// snapshot if its UpdatedAt is still expect, and reports whether it
 	// did. l.UpdatedAt must be later than expect. ErrNotFound if absent.
@@ -178,13 +190,13 @@ type SessionLedgerOps interface {
 
 	// ListLedgerSnapshotRemovals lists pending removals, of one device
 	// when deviceID is set, by session id after after.
-	ListLedgerSnapshotRemovals(ctx context.Context, deviceID, after string, limit int) ([]LedgerSnapshotRemoval, error)
+	ListLedgerSnapshotRemovals(ctx context.Context, deviceID, after string, limit int, kind ...RepositoryKind) ([]LedgerSnapshotRemoval, error)
 	// GetLedgerSnapshotRemoval returns the removal of a deleted session's
 	// snapshot, or ErrNotFound.
-	GetLedgerSnapshotRemoval(ctx context.Context, sessionID string) (LedgerSnapshotRemoval, error)
+	GetLedgerSnapshotRemoval(ctx context.Context, sessionID string, kind ...RepositoryKind) (LedgerSnapshotRemoval, error)
 	// DeleteLedgerSnapshotRemoval forgets a removal; a missing one is no
 	// error.
-	DeleteLedgerSnapshotRemoval(ctx context.Context, sessionID string) error
+	DeleteLedgerSnapshotRemoval(ctx context.Context, sessionID string, kind ...RepositoryKind) error
 	// PruneLedgerSnapshotRemovals drops at most limit removals created
 	// before the given time and returns how many.
 	PruneLedgerSnapshotRemovals(ctx context.Context, before int64, limit int) (int, error)
@@ -194,8 +206,8 @@ type SessionLedgerOps interface {
 	CountNotesSinceUserInput(ctx context.Context, sessionID string) (int, error)
 	// ListOrphanSessionChangesets lists at most limit open changesets of
 	// sessions that no longer exist, by id after after.
-	ListLedgerSessionRefRemovals(ctx context.Context, after string, limit int) ([]LedgerSessionRefRemoval, error)
-	DeleteLedgerSessionRefRemoval(ctx context.Context, sessionID string) error
+	ListLedgerSessionRefRemovals(ctx context.Context, after string, limit int, kind ...RepositoryKind) ([]LedgerSessionRefRemoval, error)
+	DeleteLedgerSessionRefRemoval(ctx context.Context, sessionID string, kind ...RepositoryKind) error
 
 	ListOrphanSessionChangesets(ctx context.Context, after string, limit int) ([]LedgerChangeset, error)
 	// PruneLedgerCalls deletes at most limit terminal snapshot device
@@ -244,4 +256,20 @@ func isHexLen(s string, n int) bool {
 	return len(s) == n && strings.IndexFunc(s, func(r rune) bool {
 		return !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f')
 	}) == -1
+}
+
+var snapshotSessionID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+// CheckSnapshotLocator validates the stored components of a device snapshot.
+func CheckSnapshotLocator(id, workRoot, name string, kind RepositoryKind) error {
+	if !kind.Valid() || !snapshotSessionID.MatchString(id) {
+		return invalid("invalid snapshot session id or kind")
+	}
+	if err := CheckText("snapshot work root", workRoot, MaxPathBytes, false); err != nil {
+		return err
+	}
+	if !utf8.ValidString(workRoot) || strings.ContainsRune(workRoot, 0) || !path.IsAbs(workRoot) || path.Clean(workRoot) != workRoot {
+		return invalid("snapshot work root must be absolute and lexically clean")
+	}
+	return CheckSessionName(name)
 }

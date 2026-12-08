@@ -75,6 +75,7 @@ type Project struct {
 	SetupScript string
 	// LedgerEnabled controls Ledger access and whether new sessions get a ledger.
 	LedgerEnabled bool
+	AutoMemory    *bool
 	CreatedAt     int64
 	UpdatedAt     int64
 }
@@ -117,6 +118,7 @@ type ProjectPatch struct {
 	SetupScript *string
 	// LedgerEnabled, when set, changes the Ledger setting for the project.
 	LedgerEnabled *bool
+	AutoMemory    *bool
 	// ExpectedUpdatedAt, when set, must equal the project's UpdatedAt, else
 	// ErrProjectStale: an edit applies only to the version the caller read.
 	// It is checked only when Name, RepoURL, SetupScript or Locations is set.
@@ -259,3 +261,6 @@ func CheckSetupScript(script string) error {
 	}
 	return nil
 }
+
+// AutoMemoryEnabled reports the effective project setting.
+func (p Project) AutoMemoryEnabled() bool { return p.AutoMemory == nil || *p.AutoMemory }

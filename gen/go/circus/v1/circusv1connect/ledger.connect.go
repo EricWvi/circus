@@ -25,6 +25,8 @@ const (
 	LedgerServiceName = "circus.v1.LedgerService"
 	// LedgerChangesetServiceName is the fully-qualified name of the LedgerChangesetService service.
 	LedgerChangesetServiceName = "circus.v1.LedgerChangesetService"
+	// MemoryServiceName is the fully-qualified name of the MemoryService service.
+	MemoryServiceName = "circus.v1.MemoryService"
 )
 
 // These constants are the fully-qualified names of the RPCs defined in this package. They're
@@ -79,6 +81,15 @@ const (
 	// LedgerChangesetServiceGetChangesetProcedure is the fully-qualified name of the
 	// LedgerChangesetService's GetChangeset RPC.
 	LedgerChangesetServiceGetChangesetProcedure = "/circus.v1.LedgerChangesetService/GetChangeset"
+	// MemoryServiceListMemoryFilesProcedure is the fully-qualified name of the MemoryService's
+	// ListMemoryFiles RPC.
+	MemoryServiceListMemoryFilesProcedure = "/circus.v1.MemoryService/ListMemoryFiles"
+	// MemoryServiceGetMemoryFileProcedure is the fully-qualified name of the MemoryService's
+	// GetMemoryFile RPC.
+	MemoryServiceGetMemoryFileProcedure = "/circus.v1.MemoryService/GetMemoryFile"
+	// MemoryServiceListMemoryHistoryProcedure is the fully-qualified name of the MemoryService's
+	// ListMemoryHistory RPC.
+	MemoryServiceListMemoryHistoryProcedure = "/circus.v1.MemoryService/ListMemoryHistory"
 )
 
 // LedgerServiceClient is a client for the circus.v1.LedgerService service.
@@ -93,24 +104,28 @@ type LedgerServiceClient interface {
 	// ListDecisionHistory lists the main-line commits that changed one
 	// decision (its content, title or directory), newest first.
 	ListDecisionHistory(context.Context, *connect.Request[v1.ListDecisionHistoryRequest]) (*connect.Response[v1.ListDecisionHistoryResponse], error)
-	// GetSessionLedger returns a session's ledger snapshot: its status, the
-	// open changeset's changes as one entry per decision, the problems of
-	// its last collection and the session's merged changesets. NOT_FOUND for
-	// a session of another user's project, like an unknown one.
+	// GetSessionLedger returns a main session's Ledger snapshot status, the
+	// open changeset's changes as one entry per decision, the problems of its
+	// last collection and the session's merged changesets. Returns an empty
+	// response for a main session without a Ledger snapshot. NOT_FOUND for an
+	// agent, a session of another user's project or an unknown session.
 	GetSessionLedger(context.Context, *connect.Request[v1.GetSessionLedgerRequest]) (*connect.Response[v1.GetSessionLedgerResponse], error)
 	// GetSessionLedgerDiff returns one changed file of the session's open
 	// changeset next to its version in the changeset's base, for showing a
-	// diff. NOT_FOUND when the open changeset does not change that path.
+	// diff. NOT_FOUND for an agent or when the open changeset does not change
+	// that path.
 	GetSessionLedgerDiff(context.Context, *connect.Request[v1.GetSessionLedgerDiffRequest]) (*connect.Response[v1.GetSessionLedgerDiffResponse], error)
-	// MergeSessionLedger merges the session's open changeset when it
+	// MergeSessionLedger merges a main session's open Ledger changeset when it
 	// fast-forwards, for the project's owner (no integrator is needed). It
-	// first collects the snapshot from the device. FAILED_PRECONDITION with
+	// first collects the snapshot from the device. An agent is NOT_FOUND.
+	// A memory changeset id is refused as CHANGESET_CHANGED.
+	// FAILED_PRECONDITION with
 	// a google.rpc.PreconditionFailure whose type is:
 	//   - "TURN_RUNNING": a turn is running or about to start; merge after
 	//     it ends;
-	//   - "NOT_FAST_FORWARD": the base differs from the main line's head; an
-	//     integrator merges it with `circus ledger merge` (the page shows it
-	//     as waiting to be merged);
+	//   - "NOT_FAST_FORWARD": the base and the main-line head have different
+	//     trees; an integrator merges it with `circus ledger merge` (the
+	//     page shows it as waiting to be merged);
 	//   - "DEVICE_OFFLINE": the device is offline and a turn ended after the
 	//     last collection, so the changes on the device are not known yet;
 	//   - "PROBLEMS": the changeset fails validation;
@@ -224,24 +239,28 @@ type LedgerServiceHandler interface {
 	// ListDecisionHistory lists the main-line commits that changed one
 	// decision (its content, title or directory), newest first.
 	ListDecisionHistory(context.Context, *connect.Request[v1.ListDecisionHistoryRequest]) (*connect.Response[v1.ListDecisionHistoryResponse], error)
-	// GetSessionLedger returns a session's ledger snapshot: its status, the
-	// open changeset's changes as one entry per decision, the problems of
-	// its last collection and the session's merged changesets. NOT_FOUND for
-	// a session of another user's project, like an unknown one.
+	// GetSessionLedger returns a main session's Ledger snapshot status, the
+	// open changeset's changes as one entry per decision, the problems of its
+	// last collection and the session's merged changesets. Returns an empty
+	// response for a main session without a Ledger snapshot. NOT_FOUND for an
+	// agent, a session of another user's project or an unknown session.
 	GetSessionLedger(context.Context, *connect.Request[v1.GetSessionLedgerRequest]) (*connect.Response[v1.GetSessionLedgerResponse], error)
 	// GetSessionLedgerDiff returns one changed file of the session's open
 	// changeset next to its version in the changeset's base, for showing a
-	// diff. NOT_FOUND when the open changeset does not change that path.
+	// diff. NOT_FOUND for an agent or when the open changeset does not change
+	// that path.
 	GetSessionLedgerDiff(context.Context, *connect.Request[v1.GetSessionLedgerDiffRequest]) (*connect.Response[v1.GetSessionLedgerDiffResponse], error)
-	// MergeSessionLedger merges the session's open changeset when it
+	// MergeSessionLedger merges a main session's open Ledger changeset when it
 	// fast-forwards, for the project's owner (no integrator is needed). It
-	// first collects the snapshot from the device. FAILED_PRECONDITION with
+	// first collects the snapshot from the device. An agent is NOT_FOUND.
+	// A memory changeset id is refused as CHANGESET_CHANGED.
+	// FAILED_PRECONDITION with
 	// a google.rpc.PreconditionFailure whose type is:
 	//   - "TURN_RUNNING": a turn is running or about to start; merge after
 	//     it ends;
-	//   - "NOT_FAST_FORWARD": the base differs from the main line's head; an
-	//     integrator merges it with `circus ledger merge` (the page shows it
-	//     as waiting to be merged);
+	//   - "NOT_FAST_FORWARD": the base and the main-line head have different
+	//     trees; an integrator merges it with `circus ledger merge` (the
+	//     page shows it as waiting to be merged);
 	//   - "DEVICE_OFFLINE": the device is offline and a turn ended after the
 	//     last collection, so the changes on the device are not known yet;
 	//   - "PROBLEMS": the changeset fails validation;
@@ -385,17 +404,20 @@ type LedgerChangesetServiceClient interface {
 	// MergeChangeset merges an open changeset into the main line, under the
 	// project's lock, re-checking everything there:
 	//   - it fast-forwards when its base's tree equals the tree of the main
-	//     line's head at that moment; the opener may then merge it;
+	//     line's head at that moment; a worker-opened changeset may then be
+	//     merged by its opener;
 	//   - otherwise only an integrator may merge it, even when no file it
 	//     changes was changed on the main line after its base, and every
 	//     conflicting file must be given its final content in resolved.
 	//
 	// A conflicting file is one the changeset changed that the main line
 	// also changed after the base, even when the texts could be merged.
-	// Merging assigns numbers, renames new decisions' files and rewrites
-	// their temporary references, commits on the main line (one ordinary
-	// commit; the main line stays linear), rebuilds the index and records
-	// code_commit. It is idempotent: merging a merged changeset again
+	// For memory, identical resulting content (or deletion on both sides)
+	// needs no resolution, but a non-fast-forward still needs an integrator.
+	// A merge publishes one ordinary commit on the selected main line and
+	// records code_commit. A Ledger merge also assigns numbers, renames
+	// new decisions' files, rewrites their temporary references and rebuilds
+	// the index. A merge is idempotent: merging a merged changeset again
 	// returns the same result. FAILED_PRECONDITION, with the problems in
 	// google.rpc.PreconditionFailure, when validation fails, a conflict is
 	// unresolved, or the changeset was discarded.
@@ -404,7 +426,8 @@ type LedgerChangesetServiceClient interface {
 	// a discarded changeset again is a no-op; a merged one is
 	// FAILED_PRECONDITION.
 	DiscardChangeset(context.Context, *connect.Request[v1.DiscardChangesetRequest]) (*connect.Response[v1.DiscardChangesetResponse], error)
-	// ListChangesets lists a project's changesets, newest first.
+	// ListChangesets lists a project's changesets of the selected kind,
+	// newest first.
 	ListChangesets(context.Context, *connect.Request[v1.ListChangesetsRequest]) (*connect.Response[v1.ListChangesetsResponse], error)
 	GetChangeset(context.Context, *connect.Request[v1.GetChangesetRequest]) (*connect.Response[v1.GetChangesetResponse], error)
 }
@@ -578,17 +601,20 @@ type LedgerChangesetServiceHandler interface {
 	// MergeChangeset merges an open changeset into the main line, under the
 	// project's lock, re-checking everything there:
 	//   - it fast-forwards when its base's tree equals the tree of the main
-	//     line's head at that moment; the opener may then merge it;
+	//     line's head at that moment; a worker-opened changeset may then be
+	//     merged by its opener;
 	//   - otherwise only an integrator may merge it, even when no file it
 	//     changes was changed on the main line after its base, and every
 	//     conflicting file must be given its final content in resolved.
 	//
 	// A conflicting file is one the changeset changed that the main line
 	// also changed after the base, even when the texts could be merged.
-	// Merging assigns numbers, renames new decisions' files and rewrites
-	// their temporary references, commits on the main line (one ordinary
-	// commit; the main line stays linear), rebuilds the index and records
-	// code_commit. It is idempotent: merging a merged changeset again
+	// For memory, identical resulting content (or deletion on both sides)
+	// needs no resolution, but a non-fast-forward still needs an integrator.
+	// A merge publishes one ordinary commit on the selected main line and
+	// records code_commit. A Ledger merge also assigns numbers, renames
+	// new decisions' files, rewrites their temporary references and rebuilds
+	// the index. A merge is idempotent: merging a merged changeset again
 	// returns the same result. FAILED_PRECONDITION, with the problems in
 	// google.rpc.PreconditionFailure, when validation fails, a conflict is
 	// unresolved, or the changeset was discarded.
@@ -597,7 +623,8 @@ type LedgerChangesetServiceHandler interface {
 	// a discarded changeset again is a no-op; a merged one is
 	// FAILED_PRECONDITION.
 	DiscardChangeset(context.Context, *connect.Request[v1.DiscardChangesetRequest]) (*connect.Response[v1.DiscardChangesetResponse], error)
-	// ListChangesets lists a project's changesets, newest first.
+	// ListChangesets lists a project's changesets of the selected kind,
+	// newest first.
 	ListChangesets(context.Context, *connect.Request[v1.ListChangesetsRequest]) (*connect.Response[v1.ListChangesetsResponse], error)
 	GetChangeset(context.Context, *connect.Request[v1.GetChangesetRequest]) (*connect.Response[v1.GetChangesetResponse], error)
 }
@@ -726,4 +753,146 @@ func (UnimplementedLedgerChangesetServiceHandler) ListChangesets(context.Context
 
 func (UnimplementedLedgerChangesetServiceHandler) GetChangeset(context.Context, *connect.Request[v1.GetChangesetRequest]) (*connect.Response[v1.GetChangesetResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.LedgerChangesetService.GetChangeset is not implemented"))
+}
+
+// MemoryServiceClient is a client for the circus.v1.MemoryService service.
+type MemoryServiceClient interface {
+	// ListMemoryFiles lists every current file (at most 200) from one head.
+	// The exact path "MEMORY.md", when present, comes first; the other files
+	// are in bytewise path order.
+	ListMemoryFiles(context.Context, *connect.Request[v1.ListMemoryFilesRequest]) (*connect.Response[v1.ListMemoryFilesResponse], error)
+	// GetMemoryFile returns a file as stored at a main-line commit.
+	// NOT_FOUND if the commit is not on this project's memory main line
+	// or the file does not exist there. Render the Markdown as untrusted
+	// input without raw HTML. When showing MEMORY.md, mark the part after
+	// line 200 as outside the native index's line limit.
+	GetMemoryFile(context.Context, *connect.Request[v1.GetMemoryFileRequest]) (*connect.Response[v1.GetMemoryFileResponse], error)
+	// ListMemoryHistory lists the project's memory commits from the head
+	// backwards along the first-parent line (newest first, by ancestry).
+	ListMemoryHistory(context.Context, *connect.Request[v1.ListMemoryHistoryRequest]) (*connect.Response[v1.ListMemoryHistoryResponse], error)
+}
+
+// NewMemoryServiceClient constructs a client for the circus.v1.MemoryService service. By default,
+// it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and
+// sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC()
+// or connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewMemoryServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) MemoryServiceClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	memoryServiceMethods := v1.File_circus_v1_ledger_proto.Services().ByName("MemoryService").Methods()
+	return &memoryServiceClient{
+		listMemoryFiles: connect.NewClient[v1.ListMemoryFilesRequest, v1.ListMemoryFilesResponse](
+			httpClient,
+			baseURL+MemoryServiceListMemoryFilesProcedure,
+			connect.WithSchema(memoryServiceMethods.ByName("ListMemoryFiles")),
+			connect.WithClientOptions(opts...),
+		),
+		getMemoryFile: connect.NewClient[v1.GetMemoryFileRequest, v1.GetMemoryFileResponse](
+			httpClient,
+			baseURL+MemoryServiceGetMemoryFileProcedure,
+			connect.WithSchema(memoryServiceMethods.ByName("GetMemoryFile")),
+			connect.WithClientOptions(opts...),
+		),
+		listMemoryHistory: connect.NewClient[v1.ListMemoryHistoryRequest, v1.ListMemoryHistoryResponse](
+			httpClient,
+			baseURL+MemoryServiceListMemoryHistoryProcedure,
+			connect.WithSchema(memoryServiceMethods.ByName("ListMemoryHistory")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// memoryServiceClient implements MemoryServiceClient.
+type memoryServiceClient struct {
+	listMemoryFiles   *connect.Client[v1.ListMemoryFilesRequest, v1.ListMemoryFilesResponse]
+	getMemoryFile     *connect.Client[v1.GetMemoryFileRequest, v1.GetMemoryFileResponse]
+	listMemoryHistory *connect.Client[v1.ListMemoryHistoryRequest, v1.ListMemoryHistoryResponse]
+}
+
+// ListMemoryFiles calls circus.v1.MemoryService.ListMemoryFiles.
+func (c *memoryServiceClient) ListMemoryFiles(ctx context.Context, req *connect.Request[v1.ListMemoryFilesRequest]) (*connect.Response[v1.ListMemoryFilesResponse], error) {
+	return c.listMemoryFiles.CallUnary(ctx, req)
+}
+
+// GetMemoryFile calls circus.v1.MemoryService.GetMemoryFile.
+func (c *memoryServiceClient) GetMemoryFile(ctx context.Context, req *connect.Request[v1.GetMemoryFileRequest]) (*connect.Response[v1.GetMemoryFileResponse], error) {
+	return c.getMemoryFile.CallUnary(ctx, req)
+}
+
+// ListMemoryHistory calls circus.v1.MemoryService.ListMemoryHistory.
+func (c *memoryServiceClient) ListMemoryHistory(ctx context.Context, req *connect.Request[v1.ListMemoryHistoryRequest]) (*connect.Response[v1.ListMemoryHistoryResponse], error) {
+	return c.listMemoryHistory.CallUnary(ctx, req)
+}
+
+// MemoryServiceHandler is an implementation of the circus.v1.MemoryService service.
+type MemoryServiceHandler interface {
+	// ListMemoryFiles lists every current file (at most 200) from one head.
+	// The exact path "MEMORY.md", when present, comes first; the other files
+	// are in bytewise path order.
+	ListMemoryFiles(context.Context, *connect.Request[v1.ListMemoryFilesRequest]) (*connect.Response[v1.ListMemoryFilesResponse], error)
+	// GetMemoryFile returns a file as stored at a main-line commit.
+	// NOT_FOUND if the commit is not on this project's memory main line
+	// or the file does not exist there. Render the Markdown as untrusted
+	// input without raw HTML. When showing MEMORY.md, mark the part after
+	// line 200 as outside the native index's line limit.
+	GetMemoryFile(context.Context, *connect.Request[v1.GetMemoryFileRequest]) (*connect.Response[v1.GetMemoryFileResponse], error)
+	// ListMemoryHistory lists the project's memory commits from the head
+	// backwards along the first-parent line (newest first, by ancestry).
+	ListMemoryHistory(context.Context, *connect.Request[v1.ListMemoryHistoryRequest]) (*connect.Response[v1.ListMemoryHistoryResponse], error)
+}
+
+// NewMemoryServiceHandler builds an HTTP handler from the service implementation. It returns the
+// path on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewMemoryServiceHandler(svc MemoryServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	memoryServiceMethods := v1.File_circus_v1_ledger_proto.Services().ByName("MemoryService").Methods()
+	memoryServiceListMemoryFilesHandler := connect.NewUnaryHandler(
+		MemoryServiceListMemoryFilesProcedure,
+		svc.ListMemoryFiles,
+		connect.WithSchema(memoryServiceMethods.ByName("ListMemoryFiles")),
+		connect.WithHandlerOptions(opts...),
+	)
+	memoryServiceGetMemoryFileHandler := connect.NewUnaryHandler(
+		MemoryServiceGetMemoryFileProcedure,
+		svc.GetMemoryFile,
+		connect.WithSchema(memoryServiceMethods.ByName("GetMemoryFile")),
+		connect.WithHandlerOptions(opts...),
+	)
+	memoryServiceListMemoryHistoryHandler := connect.NewUnaryHandler(
+		MemoryServiceListMemoryHistoryProcedure,
+		svc.ListMemoryHistory,
+		connect.WithSchema(memoryServiceMethods.ByName("ListMemoryHistory")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/circus.v1.MemoryService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case MemoryServiceListMemoryFilesProcedure:
+			memoryServiceListMemoryFilesHandler.ServeHTTP(w, r)
+		case MemoryServiceGetMemoryFileProcedure:
+			memoryServiceGetMemoryFileHandler.ServeHTTP(w, r)
+		case MemoryServiceListMemoryHistoryProcedure:
+			memoryServiceListMemoryHistoryHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedMemoryServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedMemoryServiceHandler struct{}
+
+func (UnimplementedMemoryServiceHandler) ListMemoryFiles(context.Context, *connect.Request[v1.ListMemoryFilesRequest]) (*connect.Response[v1.ListMemoryFilesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.MemoryService.ListMemoryFiles is not implemented"))
+}
+
+func (UnimplementedMemoryServiceHandler) GetMemoryFile(context.Context, *connect.Request[v1.GetMemoryFileRequest]) (*connect.Response[v1.GetMemoryFileResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.MemoryService.GetMemoryFile is not implemented"))
+}
+
+func (UnimplementedMemoryServiceHandler) ListMemoryHistory(context.Context, *connect.Request[v1.ListMemoryHistoryRequest]) (*connect.Response[v1.ListMemoryHistoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.MemoryService.ListMemoryHistory is not implemented"))
 }

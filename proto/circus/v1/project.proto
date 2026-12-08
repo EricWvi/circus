@@ -76,14 +76,13 @@ message Project {
   string repo_url = 7;
   reserved 8;
   reserved "default_provider_id";
-  // The project keeps a Ledger (decision record): new sessions get a
-  // session ledger and the Ledger prompt, and the Ledger can be read and
-  // changed. Off for new projects; turned on in the project's settings.
-  // Turning it off keeps the Ledger's data (shown again when turned back
-  // on) and leaves existing sessions' session ledgers as they are; only
-  // sessions created afterwards follow it. While off, project-level
-  // Ledger reads and the LedgerChangesetService fail with
-  // FAILED_PRECONDITION ("the Ledger is off for this project").
+  // Off for new projects. When on, main sessions created in the project
+  // get a Ledger snapshot and the Ledger prompt once the snapshot is
+  // ready. Changes to this setting apply to subsequently created sessions.
+  // Turning it off keeps the Ledger's data and existing session snapshots.
+  // While off, project-level Ledger reads and LedgerChangesetService calls
+  // for Ledger fail with FAILED_PRECONDITION ("the Ledger is off for this
+  // project"). Project.auto_memory governs memory independently.
   bool ledger_enabled = 9;
   // Agent setup script (D131), empty for none; at most 16 KiB of valid
   // UTF-8 without NUL. When a main session creates an agent in a git
@@ -100,6 +99,12 @@ message Project {
   // agents already created keep what their script did; a change applies
   // to agents created afterwards.
   string setup_script = 10;
+  // Managed project auto memory for Claude Code. An unset value means
+  // on, including for newly created projects and projects that predate
+  // this setting. An explicit false turns it off. Changes take effect
+  // at the next CLI start, including a resume, via GetLaunchEnv. Turning
+  // it off keeps the project's memory and its read-only Web views.
+  optional bool auto_memory = 11;
 }
 
 message CreateProjectRequest {
@@ -146,6 +151,10 @@ message UpdateProjectRequest {
   // expected_updated_at_unix_ms and moves updated_at_unix_ms as name,
   // locations and repo_url do.
   optional string setup_script = 9;
+  // Only the project owner may set this. Omission leaves the setting
+  // unchanged. Like ledger_enabled, this is not guarded by
+  // expected_updated_at_unix_ms and does not move updated_at_unix_ms.
+  optional bool auto_memory = 10;
   reserved 7;
   reserved "default_provider_id";
   // When set, and name, locations, repo_url or setup_script is set,

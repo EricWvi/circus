@@ -16,6 +16,7 @@ import { issueExportTools, issueWriteTools } from "../issue-tools.js";
 import type { DeviceCallInterrupt } from "../link/index.js";
 import { FencedError, ReleaseRequiredError, Semaphore } from "./ops.js";
 import { ProtocolError } from "../wire/codec.js";
+import { expandToolHome, inDirectory } from "./snapshots.js";
 import nativeTools from "./native-device-tools.json" with { type: "json" };
 
 const names = { Bash: "bash", Read: "read", Write: "write", Edit: "edit", TaskStop: "task_stop" } as const;
@@ -35,14 +36,17 @@ const definitions = new Map<string, Tool>(nativeTools.map(({ name, input_schema,
 }));
 
 const deviceWrites = [deviceAliases.Write, deviceAliases.Edit];
-export const readOnlyDeviceMatcher = deviceWrites.join("|");
 export const readOnlyIssueMatcher = [...issueWriteTools, ...issueExportTools].join("|");
 export const readOnlyAgentMatcher = agentWriteTools.join("|");
 
 type ReadOnlyMutation = PreToolUseHookInput & { agent_type: "Explore" | "Plan" };
 
+export function isReadOnlySubagent(input: PreToolUseHookInput): boolean {
+  return input.agent_type === "Explore" || input.agent_type === "Plan";
+}
+
 export function isReadOnlyMutation(input: Parameters<HookCallback>[0], scope?: "device" | "issue" | "agent"): input is ReadOnlyMutation {
-  if (input.hook_event_name !== "PreToolUse" || (input.agent_type !== "Explore" && input.agent_type !== "Plan")) return false;
+  if (input.hook_event_name !== "PreToolUse" || !isReadOnlySubagent(input)) return false;
   if ((!scope || scope === "device") && deviceWrites.includes(input.tool_name)) return true;
   if ((!scope || scope === "agent") && agentWriteTools.includes(input.tool_name)) return true;
   return (!scope || scope === "issue") && (issueWriteTools.includes(input.tool_name) ||
@@ -168,6 +172,7 @@ const MAX_FILE_RECORDS = 4096;
 const MAX_PATH_BYTES = 4096;
 
 export class RemoteDevice {
+  home = "";
   #cwd: string;
   #slots = new Semaphore(MAX_ACTIVE_CALLS);
   #files = new Map<string, string>();
@@ -209,8 +214,7 @@ export class RemoteDevice {
   #autoAllows(tool: string, input: unknown, mode: string): boolean {
     const path = (input as { file_path?: unknown } | undefined)?.file_path;
     if (typeof path !== "string" || !path || !posix.isAbsolute(this.startCwd)) return false;
-    const relative = posix.relative(this.startCwd, posix.resolve(this.#cwd, path));
-    if (relative === ".." || relative.startsWith("../")) return false;
+    if (!inDirectory(this.startCwd, posix.resolve(this.#cwd, expandToolHome(path, this.home)))) return false;
     if (tool === deviceAliases.Read) return mode === "default" || mode === "acceptEdits" || mode === "auto";
     return mode === "acceptEdits" && (tool === deviceAliases.Write || tool === deviceAliases.Edit);
   }
@@ -225,7 +229,7 @@ export class RemoteDevice {
     const lifetime = AbortSignal.any([signal, abandoned.signal]);
     const calls = new Set<{ agentId: string; user: AbortController }>();
     // Carry the permission decision into MCP dispatch even if the cwd changes.
-    const lexicalAllows = new Set<string>();
+    const lexicalAllows = new Map<string, { root: string; cwd?: string }>();
     const server = deviceServer();
     const inner = server.instance.server;
     inner.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
@@ -238,7 +242,8 @@ export class RemoteDevice {
       const metaAgentId = (extra._meta ?? params._meta)?.["claudecode/agentId"];
       const agentId = typeof metaAgentId === "string" ? metaAgentId : agentFor(toolUseId) ?? "";
       if (agentId && !/^[A-Za-z0-9_-]{1,128}$/.test(agentId)) return failure("Invalid device tool agent ID.");
-      const allowedRoot = lexicalAllows.delete(toolUseId) ? this.startCwd : "";
+      const allowed = lexicalAllows.get(toolUseId);
+      lexicalAllows.delete(toolUseId);
       const active = { agentId, user: new AbortController() };
       calls.add(active);
       const callSignal = AbortSignal.any([lifetime, extra.signal, active.user.signal]);
@@ -254,7 +259,8 @@ export class RemoteDevice {
         const release = await this.#slots.acquire(callSignal);
         try {
           callSignal.throwIfAborted();
-          return await this.#invoke(definition, input, toolUseId, agentId, allowedRoot, callSignal,
+          return await this.#invoke(definition, input, toolUseId, agentId, allowed?.root ?? "",
+            allowed?.cwd ?? this.#cwd, callSignal,
             { lifetime, user: active.user.signal }, onError, tasks?.start);
         } finally {
           release();
@@ -268,9 +274,19 @@ export class RemoteDevice {
     });
     return {
       server,
+      allowSnapshotRead: (toolUseId: string, tool: string, input: unknown, roots: readonly string[]): boolean => {
+        const path = (input as { file_path?: unknown } | undefined)?.file_path;
+        const cwd = this.#cwd;
+        if (tool !== deviceAliases.Read || typeof path !== "string" || !path || path.includes("\0") || !posix.isAbsolute(cwd)) return false;
+        const target = posix.resolve(cwd, expandToolHome(path, this.home));
+        const root = roots.find((root) => posix.isAbsolute(root) && inDirectory(root, target));
+        if (!root) return false;
+        lexicalAllows.set(toolUseId, { root, cwd });
+        return true;
+      },
       allowLexically: (toolUseId: string, tool: string, input: unknown, mode: string): boolean => {
         if (!this.#autoAllows(tool, input, mode)) return false;
-        lexicalAllows.add(toolUseId);
+        lexicalAllows.set(toolUseId, { root: this.startCwd });
         return true;
       },
       allowGrant: (toolUseId: string) => lexicalAllows.delete(toolUseId),
@@ -283,10 +299,10 @@ export class RemoteDevice {
     };
   }
 
-  async #invoke(definition: Tool, input: Record<string, unknown>, toolUseId: string, agentId: string, allowedRoot: string,
+  async #invoke(definition: Tool, input: Record<string, unknown>, toolUseId: string, agentId: string, allowedRoot: string, cwd: string,
     signal: AbortSignal, interrupt: DeviceCallInterrupt, onError: (error: unknown) => void,
     startJob?: (bash: BashResult, toolUseId: string, callId: string, description: string) => Promise<void>): Promise<CallToolResult> {
-    const call = this.#build(definition.name, input, agentId, allowedRoot);
+    const call = this.#build(definition.name, input, agentId, allowedRoot, cwd);
     let result: DeviceResult | undefined;
     let output: CallToolResult;
     try {
@@ -332,9 +348,8 @@ export class RemoteDevice {
     return output;
   }
 
-  #build(name: string, input: Record<string, unknown>, agentId: string, allowedRoot: string): DeviceCall {
-    const cwd = this.#cwd;
-    const file = input.file_path as string;
+  #build(name: string, input: Record<string, unknown>, agentId: string, allowedRoot: string, cwd: string): DeviceCall {
+    const file = typeof input.file_path === "string" ? expandToolHome(input.file_path, this.home) : "";
     const expectedSha256 = file ? this.#files.get(posix.resolve(cwd, file)) : undefined;
     const base = { sessionId: this.sessionId, agentId, callId: randomUUID() };
     switch (name) {

@@ -92,6 +92,9 @@ const snapshotErrors: Record<ProtoSnapshotError, LedgerSnapshotError> = {
   [ProtoSnapshotError.STALE]: "stale",
   [ProtoSnapshotError.BUSY]: "busy",
   [ProtoSnapshotError.IO]: "io",
+  [ProtoSnapshotError.NOT_OWNED]: "not_owned",
+  [ProtoSnapshotError.CROSS_DEVICE]: "cross_device",
+  [ProtoSnapshotError.WORK_ROOT_MISSING]: "work_root_missing",
   [ProtoSnapshotError.TIMEOUT]: "timeout",
 }
 

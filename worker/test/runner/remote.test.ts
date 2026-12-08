@@ -151,7 +151,7 @@ test("approves a remote file tool under its native name and resolves relative pa
     expect(await preToolUse({
       hook_event_name: "PreToolUse", session_id: h.link.claudeSessionId, transcript_path: "", cwd: h.query.options.cwd!,
       agent_type: "Explore", agent_id: "subagent", tool_name: deviceAliases.Write, tool_input: second, tool_use_id: "toolu_denied",
-    }, "toolu_denied", { signal })).toEqual({});
+    }, "toolu_denied", { signal })).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
     expect(h.link.ops("consumeGrant")).toEqual([]);
     expect(await canUse(deviceAliases.Write, second, { ...call, toolUseID: "toolu_retry" })).toMatchObject({ behavior: "allow" });
     expect(h.link.consumed.get("toolu_retry")).toBe(`Write\nbox\n${subject.matchKey}`);

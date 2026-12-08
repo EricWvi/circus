@@ -303,3 +303,53 @@ func TestStartErrors(t *testing.T) {
 		t.Fatalf("missing working directory = %v (%v)", err, fsErrorCode(err))
 	}
 }
+
+func TestPinnedRemovalRefusesReplacedDirectory(t *testing.T) {
+	if !mountCheckAvailable() {
+		t.Skip("strict removal requires openat2 on Linux")
+	}
+	t.Run("before opening", func(t *testing.T) {
+		root := t.TempDir()
+		parent := openDir(t, root)
+		path := filepath.Join(root, "snapshot")
+		pinned := openDir(t, path)
+		write(t, filepath.Join(path, "owned.md"), "owned")
+		if err := os.Rename(path, path+"-original"); err != nil {
+			t.Fatal(err)
+		}
+		foreign := filepath.Join(path, "foreign.md")
+		write(t, foreign, "foreign")
+		if err := RemovePinnedTree(t.Context(), int(parent.Fd()), pinned, "snapshot"); !errors.Is(err, ErrDirectoryChanged) {
+			t.Fatalf("remove through replaced name: %v", err)
+		}
+		if got, err := os.ReadFile(foreign); err != nil || string(got) != "foreign" {
+			t.Fatalf("foreign file: %q, %v", got, err)
+		}
+	})
+	t.Run("before unlinking", func(t *testing.T) {
+		root := t.TempDir()
+		parent := openDir(t, root)
+		path := filepath.Join(root, "snapshot")
+		pinned := openDir(t, path)
+		var st unix.Stat_t
+		if err := unix.Fstat(int(pinned.Fd()), &st); err != nil {
+			t.Fatal(err)
+		}
+		remove := newRemoval(t.Context(), true)
+		remove.expected = &st
+		remove.afterRead = func(string) {
+			if err := os.Rename(path, path+"-original"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := remove.removeDir(int(parent.Fd()), "snapshot", 0, true); !errors.Is(err, ErrDirectoryChanged) {
+			t.Fatalf("unlink of substituted directory: %v", err)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("foreign directory removed: %v", err)
+		}
+	})
+}

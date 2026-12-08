@@ -10,6 +10,7 @@ import { createConnectAuth } from "./connect/auth"
 import { createConnectIssues } from "./connect/issues"
 import { createConnectLedger } from "./connect/ledger"
 import { createConnectLibrary } from "./connect/library"
+import { createConnectMemory } from "./connect/memory"
 import { createConnectMachines } from "./connect/machines"
 import { createConnectModelProviders } from "./connect/model-providers"
 import { createConnectProjects } from "./connect/projects"
@@ -50,6 +51,7 @@ export function startBackend(): Backend {
       machines: createConnectMachines(transport),
       sessions: createConnectSessions(transport),
       ledger: createConnectLedger(transport),
+      memory: createConnectMemory(transport),
       issues: createConnectIssues(transport),
       modelProviders: createConnectModelProviders(transport),
       library: createConnectLibrary(transport),

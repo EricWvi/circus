@@ -1,6 +1,7 @@
 package projectcontext
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 )
@@ -20,3 +21,9 @@ func openContextFile(path, dir string) (*os.File, error) {
 	defer root.Close()
 	return root.Open(rel)
 }
+
+// Snapshot paths are unavailable on Windows.
+func openMemoryDirectory(path string) (*os.File, error) {
+	return nil, &os.PathError{Op: "open memory directory", Path: path, Err: errors.ErrUnsupported}
+}
+func openMemoryFile(*os.File) (*os.File, error) { return nil, errors.ErrUnsupported }

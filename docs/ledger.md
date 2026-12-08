@@ -212,7 +212,7 @@ discarded changeset whose archive cannot be finished too. Changeset rows are del
 transactions of 64 rows; rows of a deleted project are never read, and
 startup deletes any that a crash left.
 
-A project has at most 64 open changesets. A check carries at most 8 MiB of
+A project has at most 64 open changesets of each kind. A check carries at most 8 MiB of
 changed content in at most 8194 files, and a merge's resolutions as much
 again. `LedgerChangesetService` admits up to four requests at once, two per
 user, before reading their bodies, and of them at most three checks,
@@ -231,10 +231,18 @@ See [Memory](#memory) for the worst cases at these bounds.
 
 ## Session snapshots
 
-Every session created on a server with a ledger gets a **ledger snapshot**:
-a copy of the project's ledger on the session's device, outside the
-workspace, at `$XDG_STATE_HOME/circus/ledger/<session>/`
-([wire.md, "Session ledger snapshots"](wire.md#session-ledger-snapshots)). The control plane prepares it from the main
+A main session created while its project's Ledger setting is on gets a
+copy at `<work_root>/.circus/<session_name>/ledger/` on its default device.
+`work_root` is the session's absolute start directory and `session_name`
+is its immutable name. The control plane stores both and the device
+before the first prepare and reuses that binding for every call. The
+daemon records the real work root separately when the start path has a
+symlinked ancestor.
+Agents receive their main session's ready snapshot paths as read-only
+lease paths.
+([Session ledger snapshots](wire.md#session-ledger-snapshots))
+
+The control plane prepares it from the main
 line's head when the preparation starts, sending the files in chunks of at
 most 8 MiB (and half the message limit) and 4096 files, the generated
 `INDEX.md` apart (up to about 11 MiB, the most 4096 decisions make). Every
@@ -243,7 +251,12 @@ the empty ledger (no commit yet) is its index alone, an empty table that
 says the ledger has no decisions yet, so the agent never has to look for
 it anywhere else. The session's first turn waits while the device is offline or the snapshot is
 prepared, as for a workspace, and the worker gets the snapshot's path in
-the lease (`Lease.ledger_path`) and tells the model about it. A failure,
+the lease (`Lease.ledger_path`) and tells the model about it. Agents receive
+the main session's path and a shorter prompt that asks them to put proposed
+Ledger decisions in their reply or an issue comment. In Claude Code, the
+worker blocks file-writing tools for these snapshots in agent sessions and
+for Explore and Plan subagents. Remote Claude agents can read the snapshot
+even when it lies outside their own starting directory. A failure,
 a daemon without the ledger calls or a revoked device included, leaves the
 session without a ledger (`FAILED`). Sessions created before snapshots
 existed have none.
@@ -252,8 +265,8 @@ After every turn the control plane collects the snapshot in the
 background: the daemon compares it with its manifest and sends the
 contents only of files that differ from what the control plane already
 holds. The changes become the session's changeset, opened by the first
-collection that finds any (at most one open per session, no opener,
-counted in the project's 64 open changesets); a collection is skipped when
+collection that finds any (at most one open per session and repository kind, no opener,
+counted in the project's 64 open Ledger changesets); a collection is skipped when
 a new turn has started and runs when that one ends, and one due while the
 device is offline runs when it connects (the session's status shows
 `collection_due` meanwhile, and the turn's end is announced as a
@@ -283,9 +296,8 @@ towards the three. A turn the CLI starts by itself (a background task
 ending) takes no input and so carries none of them. Held notes count towards
 no bound of the session's open inputs, so they never keep the user's
 messages or an approval's retry out; at most eight are held per session,
-and one more folds them into a single note telling the agent that earlier
-ledger changes were merged or discarded and to re-read the snapshot's
-`INDEX.md` before relying on decision numbers. If a lease is lost after
+and one more folds them into a single note asking the agent to re-read
+the relevant snapshots. If a lease is lost after
 the CLI got the input a held note was taken with but not the note itself,
 the note comes back as one that starts a turn: it can no longer go before
 that input, so it goes as soon as possible. The reason an integrator gives
@@ -373,16 +385,71 @@ and the agent is told what to do with it. After an integrator discards a
 session's changeset the snapshot is written again from the view, between
 turns as well, and the agent told (`ledger_discarded`).
 
+The Ledger merge note lists up to 100 affected paths in bytewise order
+and gives the remaining count. It asks the agent to re-read files whose
+merged contents or presence differ from what the session collected after
+normal numbering, reference rewriting and canonical rendering. The full
+list is recorded with the merge intent before main moves so the note can
+be reconstructed after a restart or a lost reply.
+
+## Project memory
+
+Project memory is the shared Markdown that Claude Code's auto memory
+reads and writes across sessions in one project. Its Git repository at
+`memory/<project_id>.git` beside SQLite shares the Ledger changeset,
+publication and recovery machinery. Its main line holds up to 200 flat
+Markdown files, with at most 64 KiB per file and 2 MiB total. Names match
+`[A-Za-z0-9._-]+\.md`, are at most 255 bytes and are distinct under ASCII
+case folding. Files retain their original UTF-8 bytes. `MEMORY.md` can be
+added, edited or removed like any other file.
+
+**Auto memory** in project settings defaults to on and is independent of
+**Ledger**. Main sessions created with it on get a snapshot at
+`<work_root>/.circus/<session_name>/memory/`. The daemon ensures
+`.circus/.gitignore` ignores the generated directories. Preparation
+starts from the memory main line's head, or an empty tree before the
+first commit. Agents have no snapshots of their own and receive their
+main session's ready paths with read-only access for Claude Code's file
+tools. Each Claude CLI start uses the current setting and the available
+snapshot. A user's `settings.json` can override that launch behavior
+through its `env` entries.
+[Wire protocol](wire.md#session-ledger-snapshots)
+
+The control plane collects both kinds after every main-session turn
+using the same queue and write slots. It automatically publishes a
+problem-free memory changeset in the session's name when its base tree
+still equals main under the repository lock. Then it rebases the device
+snapshot. A memory changeset with a different base tree stays open in full
+for an integrator, even if its files are disjoint or both sides wrote the
+same bytes. Identical file contents or a deletion on both sides need no
+resolution during integration. One worker integrator grant covers both
+Ledger and memory changesets. An automatic merge with no file edits
+during rebase sends no reminder. Memory notes start with
+`[circus memory]` and wait for the next input that starts a turn.
+
+Use `circus ledger open|list|export --kind memory` to select the memory
+repository. Exports send the repository kind in `ReadMainLine` on every
+page. Changeset ids select their repository for check, base and
+conflict reads, merge and discard. The read-only **Memory** page at
+`/p/<project>/memory` lists files and their optional front matter fields.
+It shows first-parent history and links to the originating session when
+available. `MemoryService` retains the session ID after deletion and
+returns an empty name. A history page token remains valid across server
+restarts while its commit is on the main line's first-parent history.
+The page remains available with Auto memory or Ledger turned off.
+
 ## Deleting sessions and projects
 
-Deleting a session needs `discard_ledger_changes` when it has unmerged Ledger changes or a
-collection is due. A READY snapshot with a running turn or held lease also
-requires confirmation because the worker may have written to it. The sweep
+Deleting a session needs `discard_ledger_changes` when either snapshot
+has an open changeset with changes. A due Ledger collection or a ready
+Ledger snapshot with a running turn or live lease also requires the
+flag. A due memory collection alone allows deletion, which may discard
+edits that have yet to be collected. The sweep
 discards open changesets and removes session Git refs after physical
 deletion. It removes device snapshots when the device is reachable, for up
-to 30 days. Deleting a project discards all its Ledger data. A daemon without
-the Ledger calls fails the snapshot for good, and the session runs without
-a Ledger even after the daemon is updated.
+to 30 days. Deleting a project removes its Ledger and memory repositories.
+A daemon without the snapshot calls permanently fails the affected
+snapshot. The session continues without that snapshot.
 
 ## Memory
 

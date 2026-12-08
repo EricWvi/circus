@@ -45,6 +45,9 @@ const snapshotErrorKeys = {
   stale: "sessionLedger.error.stale",
   busy: "sessionLedger.error.busy",
   io: "sessionLedger.error.io",
+  not_owned: "sessionLedger.error.not_owned",
+  cross_device: "sessionLedger.error.cross_device",
+  work_root_missing: "sessionLedger.error.work_root_missing",
   timeout: "sessionLedger.error.timeout",
 } as const satisfies Record<LedgerSnapshotError, string>
 

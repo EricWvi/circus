@@ -1,6 +1,7 @@
 package ledgersnap_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -56,7 +57,7 @@ func TestRebaseAgentWritesDuringApply(t *testing.T) {
 			if got := changes(f.collect()); !strings.Contains(got, tc.collect) {
 				t.Fatalf("collect: %s", got)
 			}
-			if got := entries(t, filepath.Join(f.ledger, ".staging")); len(got) != 0 {
+			if got := entries(t, f.stage(id)); len(got) != 0 {
 				t.Fatalf("staging: %v", got)
 			}
 			// It stopped at the changed file: no later edit was applied.
@@ -161,45 +162,69 @@ func TestRebaseOnItsOwnBaseIsDone(t *testing.T) {
 	}
 }
 
-// TestPrepareRemovesOrphanedManifest: a manifest whose directory was
-// removed from outside goes before anything is installed, so a new
-// directory is never described by it, even when the new manifest cannot
-// be written; the sweep removes such manifests too.
-func TestPrepareRemovesOrphanedManifest(t *testing.T) {
+// A failed replacement and an unrelated sweep leave the previous
+// manifest on disk so temporarily missing targets cannot lose their base.
+func TestPrepareRetainsManifestUntilReplacement(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes into read-only directories")
 	}
 	f := newFixture(t, ledgersnap.Options{})
 	path := f.ready(base1, "A.md", "one")
-	if err := os.RemoveAll(path); err != nil {
+	if err := os.Rename(path, path+"-away"); err != nil {
 		t.Fatal(err)
 	}
-	manifests := filepath.Join(f.ledger, ".manifests")
-	if err := os.Chmod(manifests, 0o500); err != nil {
+	f.ageStage(id)
+	ledgersnap.RunCleanup(f.svc, t.Context(), 100)
+	if m, err := snapshot.ReadManifestFile(f.manifestPath()); err != nil || m.BaseCommit != base1 {
+		t.Fatalf("manifest while snapshot is missing: %v, %v", m, err)
+	}
+	if err := os.Rename(path+"-away", path); err != nil {
 		t.Fatal(err)
 	}
-	r := f.prepare(&circusv1.PrepareLedgerRequest{BaseCommit: base2, Reset_: true, Files: files("B.md", "two"), Last: true, TotalFiles: 1})
-	if err := os.Chmod(manifests, 0o700); err != nil {
+	if r := f.collect(); r.CurrentBaseCommit != base1 || changes(r) != "" {
+		t.Fatalf("restored snapshot: %v", r)
+	}
+	manifests := filepath.Dir(f.manifestPath())
+	if err := os.Chmod(manifests, 0500); err != nil {
 		t.Fatal(err)
 	}
-	if r.Error != circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_PERMISSION_DENIED || !strings.Contains(r.ErrorDetail, "remove the old manifest") {
+	reset := func() *circusv1.PrepareLedgerResult {
+		return f.prepare(&circusv1.PrepareLedgerRequest{BaseCommit: base2, Reset_: true, Files: files("B.md", "two"), Last: true, TotalFiles: 1})
+	}
+	r := reset()
+	if err := os.Chmod(manifests, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if r.Error != circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_PERMISSION_DENIED || !strings.Contains(r.ErrorDetail, "write the manifest") {
 		t.Fatalf("prepare: %v", r)
 	}
-	if c := f.collect(); c.Error != circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_ABSENT {
-		t.Fatalf("collect after the failed prepare: %v", c)
+	if r := f.collect(); r.Error != circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_ABSENT {
+		t.Fatalf("collect before manifest publication: %v", r)
 	}
-	// Another id's call removes the orphaned manifest.
-	f.run(&circusv1.CollectLedgerRequest{SnapshotId: "other"})
-	if got := entries(t, manifests); len(got) != 0 {
-		t.Fatalf("manifests after the sweep: %v", got)
+	if m, err := snapshot.ReadManifestFile(f.manifestPath()); err != nil || m.BaseCommit != base1 {
+		t.Fatalf("manifest after failed publication: %v, %v", m, err)
 	}
-	if f.ready(base2, "B.md", "two") != path || changes(f.collect()) != "" {
-		t.Fatal("prepare after the sweep")
+	// A pending install can also be temporarily out of view. Maintenance
+	// may reap the stage, but must leave the pending target's ownership.
+	if err := os.Rename(path, path+"-pending-away"); err != nil {
+		t.Fatal(err)
+	}
+	f.ageStage(id)
+	stage := f.stage(id)
+	ledgersnap.RunCleanup(f.svc, t.Context(), 100)
+	if _, err := os.Stat(stage); !os.IsNotExist(err) {
+		t.Fatalf("expired pending stage: %v", err)
+	}
+	if err := os.Rename(path+"-pending-away", path); err != nil {
+		t.Fatal(err)
+	}
+	if r := reset(); r.GetPath() != path || changes(f.collect()) != "" || f.collect().CurrentBaseCommit != base2 {
+		t.Fatalf("retry: %v", r)
 	}
 }
 
 // TestResendLastChunkAfterSwap: a last chunk that failed after the swap
-// (here at the manifest) sent again starts the preparation over.
+// (here at the manifest) resumes installation with the recorded base.
 func TestResendLastChunkAfterSwap(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes into read-only directories")
@@ -208,7 +233,7 @@ func TestResendLastChunkAfterSwap(t *testing.T) {
 	if r := f.prepare(&circusv1.PrepareLedgerRequest{Files: files("A.md", "one")}); r.Outcome != circusv1.PrepareLedgerResult_OUTCOME_CHUNK_ACCEPTED {
 		t.Fatal(r)
 	}
-	manifests := filepath.Join(f.ledger, ".manifests")
+	manifests := filepath.Join(f.state, ".manifests")
 	if err := os.MkdirAll(manifests, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -225,18 +250,19 @@ func TestResendLastChunkAfterSwap(t *testing.T) {
 	if r.Error != circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_PERMISSION_DENIED || !strings.Contains(r.ErrorDetail, "write the manifest") {
 		t.Fatalf("last chunk: %v", r)
 	}
-	// The chunk state went before the swap.
-	if got := entries(t, filepath.Join(f.ledger, ".staging")); slices.Contains(got, id+".state") {
-		t.Fatalf("staging after the swap: %v", got)
+	path := f.target(id)
+	if got := read(t, filepath.Join(path, "B.md")); got != "two" {
+		t.Fatalf("staged files before retry: %q", got)
 	}
-	if r := last(); r.Error != invalid || !strings.Contains(r.ErrorDetail, "start again from chunk 0") {
+	write(t, filepath.Join(path, "B.md"), "written after install")
+	if r := last(); r.Outcome != circusv1.PrepareLedgerResult_OUTCOME_READY || r.Path != path {
 		t.Fatalf("re-sent last chunk: %v", r)
 	}
-	if r := f.prepare(&circusv1.PrepareLedgerRequest{Files: files("A.md", "one")}); r.Outcome != circusv1.PrepareLedgerResult_OUTCOME_CHUNK_ACCEPTED {
-		t.Fatal(r)
+	if got := changes(f.collect()); got != "+B.md:written after install" {
+		t.Fatalf("retry collected %s", got)
 	}
-	if r := last(); r.Outcome != circusv1.PrepareLedgerResult_OUTCOME_READY || changes(f.collect()) != "" {
-		t.Fatalf("started over: %v", r)
+	if got := entries(t, f.stage(id)); len(got) != 0 {
+		t.Fatalf("staged records after retry: %v", got)
 	}
 }
 
@@ -267,12 +293,15 @@ func TestPathCollisions(t *testing.T) {
 	if r := f.prepare(&circusv1.PrepareLedgerRequest{Files: files("A.md", "1")}); r.Outcome != circusv1.PrepareLedgerResult_OUTCOME_CHUNK_ACCEPTED {
 		t.Fatal(r)
 	}
-	staged := filepath.Join(f.ledger, ".staging", id)
+	staged := f.tree(id)
 	if err := os.Rename(filepath.Join(staged, "A.md"), filepath.Join(staged, "a.md")); err != nil {
 		t.Fatal(err)
 	}
 	if r := f.prepare(&circusv1.PrepareLedgerRequest{ChunkIndex: 1, Files: files("B.md", "2"), Last: true, TotalFiles: 2}); r.Error != invalid || !strings.Contains(r.ErrorDetail, `holds "a.md"`) {
 		t.Fatalf("merged by the file system: %v", r)
+	}
+	if r := f.run(&circusv1.RemoveLedgerRequest{}).GetRemoveLedger(); r.Outcome != circusv1.RemoveLedgerResult_OUTCOME_REMOVED {
+		t.Fatalf("clear the corrupted staged tree: %v", r)
 	}
 	f.ready(base1, "a.md", "1")
 	r := f.rebase(nil, []*circusv1.RebaseLedgerRequest_Edit{rebaseEdit("X.md", "", ptr("x")), rebaseEdit("x.md", "", ptr("y"))})
@@ -286,7 +315,7 @@ func TestPathCollisions(t *testing.T) {
 		t.Fatal(pr)
 	}
 	path := pr.Path
-	r = f.run(&circusv1.RebaseLedgerRequest{SnapshotId: id, BaseCommit: strings.Repeat("4", 40),
+	r = f.run(&circusv1.RebaseLedgerRequest{Locator: f.locator(id), BaseCommit: strings.Repeat("4", 40),
 		Edits: []*circusv1.RebaseLedgerRequest_Edit{rebaseEdit("Docs/D92.md", "", ptr("x"))}}).GetRebaseLedger()
 	if r.Error != invalid || !strings.Contains(r.ErrorDetail, `"Docs" and "docs"`) {
 		t.Fatalf("rebase against an existing name: %v", r)
@@ -294,26 +323,32 @@ func TestPathCollisions(t *testing.T) {
 	settle(t, path)
 	write(t, filepath.Join(path, "notes.md"), "n")
 	known := []*circusv1.CollectLedgerRequest_KnownChange{knownSha("notes.md", "n")}
-	r = f.run(&circusv1.RebaseLedgerRequest{SnapshotId: id, BaseCommit: strings.Repeat("3", 40), Known: known,
+	r = f.run(&circusv1.RebaseLedgerRequest{Locator: f.locator(id), BaseCommit: strings.Repeat("3", 40), Known: known,
 		Edits: []*circusv1.RebaseLedgerRequest_Edit{rebaseEdit("A.md", "a", nil), rebaseEdit("a.md", "", ptr("a"))}}).GetRebaseLedger()
 	if r.Outcome != circusv1.RebaseLedgerResult_OUTCOME_REBASED {
 		t.Fatalf("case-only rename: %v", r)
 	}
 }
 
-// TestPathCollisionsWhereNamesDoNotFold: where the file system keeps
-// names apart, names that differ only in case or normalization are
-// prepared like any others.
+// TestPathCollisionsWhereNamesDoNotFold verifies that names with the same
+// fold key can coexist when the work volume keeps them distinct.
 func TestPathCollisionsWhereNamesDoNotFold(t *testing.T) {
 	ledgersnap.SetFoldsNames(t, false)
-	opts := ledgersnap.Options{}
+	var workRoot string
 	if runtime.GOOS == "darwin" {
-		// macOS's own volume folds names: use one that keeps them apart.
+		// Snapshots are staged on the work volume, which must keep these
+		// names apart even if the daemon's state volume folds them.
 		volume := filepath.Join(t.TempDir(), "volume")
 		diskimage.Mount(t, "Case-sensitive HFS+", "16m", volume)
-		opts.Root = filepath.Join(volume, "ledger")
+		workRoot = filepath.Join(volume, "work")
+		if err := os.Mkdir(workRoot, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	f := newFixture(t, opts)
+	f := newFixture(t, ledgersnap.Options{})
+	if workRoot != "" {
+		f.root = workRoot
+	}
 	path := f.ready(base1, "Docs/D1.md", "1", "docs/D2.md", "2", "Stra\u00dfe.md", "3", "Strasse.md", "4")
 	if got := entries(t, path); !slices.Equal(got, []string{"Docs", "Strasse.md", "Stra\u00dfe.md", "docs"}) {
 		t.Fatalf("snapshot: %v", got)
@@ -332,14 +367,14 @@ func TestPrepareEntryBounds(t *testing.T) {
 			for i := c * 4096; i < min(n, (c+1)*4096); i++ {
 				kv = append(kv, name(i), "")
 			}
-			r = f.prepare(&circusv1.PrepareLedgerRequest{SnapshotId: sid, ChunkIndex: uint32(c), Files: files(kv...), Last: (c+1)*4096 >= n, TotalFiles: uint32(n)})
+			r = f.prepare(&circusv1.PrepareLedgerRequest{Locator: f.locator(sid), ChunkIndex: uint32(c), Files: files(kv...), Last: (c+1)*4096 >= n, TotalFiles: uint32(n)})
 		}
 		return r
 	}
 	if r := chunks("flat", func(i int) string { return fmt.Sprintf("f%05d.md", i) }, 8192); r.Outcome != circusv1.PrepareLedgerResult_OUTCOME_READY {
 		t.Fatalf("8192 files: %v", r)
 	}
-	if r := f.prepare(&circusv1.PrepareLedgerRequest{SnapshotId: "over", Files: files("a.md", ""), Last: true, TotalFiles: 8193}); r.Error != invalid {
+	if r := f.prepare(&circusv1.PrepareLedgerRequest{Locator: f.locator("over"), Files: files("a.md", ""), Last: true, TotalFiles: 8193}); r.Error != invalid {
 		t.Fatalf("8193 files: %v", r)
 	}
 	r := chunks("dirs", func(i int) string { return fmt.Sprintf("d%d/f%05d.md", i%2, i) }, 8192)
@@ -368,21 +403,32 @@ func TestStaleDetailClipped(t *testing.T) {
 func TestRecoverAside(t *testing.T) {
 	f := newFixture(t, ledgersnap.Options{})
 	path := f.ready(base1, "a.md", "a")
-	staging := filepath.Join(f.ledger, ".staging")
+	f.editOwnership(id, func(record map[string]json.RawMessage) { record["Recovery"] = json.RawMessage("true") })
+	staging := f.stage(id)
 	if err := os.Remove(filepath.Join(path, "a.md")); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(staging, id+".aside"), "the agent's write")
-	write(t, filepath.Join(staging, id+".aside.path"), `{"path":"a.md","expected":"`+snapshot.Hash("a")+`"}`)
-	// A sweep for another id leaves it alone, however old.
+	write(t, filepath.Join(staging, "aside"), "the agent's write")
+	write(t, filepath.Join(staging, "aside.path"), `{"path":"a.md","expected":"`+snapshot.Hash("a")+`"}`)
+	// Prove that an expired, unrelated stage was collected in the same run.
+	other := f.locator("other")
+	if r := f.prepare(&circusv1.PrepareLedgerRequest{Locator: other}); r.Outcome != circusv1.PrepareLedgerResult_OUTCOME_CHUNK_ACCEPTED {
+		t.Fatal(r)
+	}
 	old := time.Now().Add(-2 * ledgersnap.StagingTTL)
-	for _, name := range []string{id + ".aside", id + ".aside.path"} {
+	for _, name := range []string{"aside", "aside.path"} {
 		if err := os.Chtimes(filepath.Join(staging, name), old, old); err != nil {
 			t.Fatal(err)
 		}
 	}
-	f.run(&circusv1.CollectLedgerRequest{SnapshotId: "other"})
-	if got := entries(t, staging); !slices.Equal(got, []string{id + ".aside", id + ".aside.path"}) {
+	f.ageStage(id)
+	f.ageStage("other")
+	otherStage := f.stage("other")
+	ledgersnap.RunCleanup(f.svc, t.Context(), 100)
+	if _, err := os.Stat(otherStage); !os.IsNotExist(err) {
+		t.Fatalf("maintenance did not remove unrelated staging: %v", err)
+	}
+	if got := entries(t, staging); !slices.Equal(got, []string{"aside", "aside.path"}) {
 		t.Fatalf("staging after another id's sweep: %v", got)
 	}
 	if got := changes(f.collect()); got != "+a.md:the agent's write" {
@@ -398,12 +444,13 @@ func TestRecoverAside(t *testing.T) {
 // the snapshot, and is not the collected state.
 func TestRebaseRecoversAside(t *testing.T) {
 	f, path, known, edits := renaming(t)
-	staging := filepath.Join(f.ledger, ".staging")
+	f.editOwnership(id, func(record map[string]json.RawMessage) { record["Recovery"] = json.RawMessage("true") })
+	staging := f.stage(id)
 	if err := os.Remove(filepath.Join(path, "D1-x.md")); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(staging, id+".aside"), "one, rewritten by the agent")
-	write(t, filepath.Join(staging, id+".aside.path"), `{"path":"D1-x.md","expected":"`+snapshot.Hash("one, see D?a")+`"}`)
+	write(t, filepath.Join(staging, "aside"), "one, rewritten by the agent")
+	write(t, filepath.Join(staging, "aside.path"), `{"path":"D1-x.md","expected":"`+snapshot.Hash("one, see D?a")+`"}`)
 	if r := f.rebase(known, edits); r.Error != stale || !strings.Contains(r.ErrorDetail, "D1-x.md") {
 		t.Fatalf("rebase: %v", r)
 	}
@@ -418,9 +465,10 @@ func TestRebaseRecoversAside(t *testing.T) {
 func TestMalformedJournal(t *testing.T) {
 	f := newFixture(t, ledgersnap.Options{})
 	f.ready(base1, "a.md", "a")
-	staging := filepath.Join(f.ledger, ".staging")
-	write(t, filepath.Join(staging, id+".aside"), "kept")
-	write(t, filepath.Join(staging, id+".aside.path"), "\x00garbage")
+	f.editOwnership(id, func(record map[string]json.RawMessage) { record["Recovery"] = json.RawMessage("true") })
+	staging := f.stage(id)
+	write(t, filepath.Join(staging, "aside"), "kept")
+	write(t, filepath.Join(staging, "aside.path"), "\x00garbage")
 	got := changes(f.collect())
 	if !strings.HasPrefix(got, "+recovered.conflict-") || !strings.HasSuffix(got, ":kept") {
 		t.Fatalf("collect: %s", got)
@@ -434,11 +482,11 @@ func TestMalformedJournal(t *testing.T) {
 // not stop the next rebase, and is gone afterwards.
 func TestLeftoverClockProbe(t *testing.T) {
 	f, _, known, edits := renaming(t)
-	staging := filepath.Join(f.ledger, ".staging")
+	staging := f.stage(id)
 	if err := os.MkdirAll(staging, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(staging, id+".clock"), "")
+	write(t, filepath.Join(staging, "clock"), "")
 	if r := f.rebase(known, edits); r.Outcome != circusv1.RebaseLedgerResult_OUTCOME_REBASED {
 		t.Fatalf("rebase: %v", r)
 	}

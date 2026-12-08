@@ -20,8 +20,8 @@ follows sessions and renders the Ledger is in [DESIGN.md](DESIGN.md).
 | Path | What it holds |
 | --- | --- |
 | `src/main.tsx`, `src/App.tsx`, `src/router.tsx` | Entry point and routes |
-| `src/routes/` | One component per page: home, project, session, devices, Library, Ledger, settings, login and setup |
-| `src/components/` | Page parts by area (`session`, `devices`, `library`, `ledger`, `projects`, `model-providers`, ...); `ui` and `ai-elements` are vendored |
+| `src/routes/` | One component per page: home, project, session, devices, Library, Ledger, issues, memory, settings, login and setup |
+| `src/components/` | Page parts by area (`session`, `devices`, `library`, `ledger`, `memory`, `projects`, `model-providers`, ...); `ui` and `ai-elements` are vendored |
 | `src/api/` | The client interface (`types.ts`), the choice of backend (`backend.ts`), the server backend over Connect (`connect/`), the mock (`mock/`), Library HTTP transfers, validation ports and their fixtures |
 | `src/state/` | Session watches, the outbox, background stream slots, connection state, composer drafts and Library uploads |
 | `src/lib/` | View models and pure helpers, including the session event reducer (`session-events/`) |

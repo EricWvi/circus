@@ -35,8 +35,8 @@ const SessionDeleted = "session deleted"
 
 // NewSessionLedger is the snapshot row of a new session: waiting to be
 // prepared from head, the main line's head (empty for an empty ledger).
-func NewSessionLedger(sess store.Session, head string) store.SessionLedger {
-	return store.SessionLedger{SessionID: sess.ID, UserID: sess.UserID, ProjectID: sess.ProjectID, DeviceID: sess.DefaultDeviceID,
+func NewSessionLedger(sess store.Session, head string, kind ...store.RepositoryKind) store.SessionLedger {
+	return store.SessionLedger{Kind: store.RepositoryKindOrLedger(kind...), SessionID: sess.ID, UserID: sess.UserID, ProjectID: sess.ProjectID, DeviceID: sess.DefaultDeviceID,
 		State: store.SessionLedgerPending, BaseCommit: head, ViewCommit: head, CreatedAt: sess.CreatedAt, UpdatedAt: sess.CreatedAt}
 }
 
@@ -58,8 +58,8 @@ func offlineWarning(l store.SessionLedger) string {
 }
 
 // force collects the session's snapshot now, with the session's lock held.
-func (m *Manager) force(ctx context.Context, sessionID string) (forced, error) {
-	l, err := m.cfg.Store.GetSessionLedger(ctx, sessionID)
+func (m *Manager) force(ctx context.Context, sessionID string, kind store.RepositoryKind) (forced, error) {
+	l, err := m.cfg.Store.GetSessionLedger(ctx, sessionID, kind)
 	if err != nil {
 		return forced{}, err
 	}
@@ -83,7 +83,7 @@ func (m *Manager) force(ctx context.Context, sessionID string) (forced, error) {
 	if !errors.Is(err, errOffline) {
 		m.logError("forced collection", sessionID, err)
 	}
-	if l, err = m.cfg.Store.GetSessionLedger(ctx, sessionID); err != nil {
+	if l, err = m.cfg.Store.GetSessionLedger(ctx, sessionID, kind); err != nil {
 		return forced{}, err
 	}
 	return forced{Ledger: l, Offline: true}, nil
@@ -94,7 +94,7 @@ func (m *Manager) force(ctx context.Context, sessionID string) (forced, error) {
 // (merged or discarded, the snapshot owing its rebase or reset): the last
 // collection is not c's then.
 func (m *Manager) recheck(ctx context.Context, sessionID string, c store.LedgerChangeset) (ledger.SessionCheckResult, error) {
-	l, err := m.cfg.Store.GetSessionLedger(ctx, sessionID)
+	l, err := m.cfg.Store.GetSessionLedger(ctx, sessionID, c.Kind)
 	if err != nil {
 		return ledger.SessionCheckResult{}, err
 	}
@@ -151,7 +151,7 @@ func (m *Manager) CheckChangeset(ctx context.Context, c store.LedgerChangeset) (
 		return ChangesetCheck{}, err
 	}
 	defer leave()
-	f, err := m.force(ctx, c.SessionID)
+	f, err := m.force(ctx, c.SessionID, c.Kind)
 	if err != nil {
 		return ChangesetCheck{}, err
 	}
@@ -202,7 +202,7 @@ func (m *Manager) MergeChangeset(ctx context.Context, userID string, c store.Led
 		return authorize(ctx, fastForward)
 	}
 	if c.State == store.LedgerChangesetOpen {
-		f, err := m.force(ctx, c.SessionID)
+		f, err := m.force(ctx, c.SessionID, c.Kind)
 		if err != nil {
 			return store.LedgerChangeset{}, err
 		}
@@ -213,7 +213,7 @@ func (m *Manager) MergeChangeset(ctx context.Context, userID string, c store.Led
 			return store.LedgerChangeset{}, problemsError(f.Ledger.Problems)
 		}
 	}
-	return m.merge(ctx, c.ID, c.SessionID, userID, o)
+	return m.merge(ctx, c.ID, c.SessionID, userID, c.Kind, o)
 }
 
 func problemsError(problems []store.LedgerProblem) error {
@@ -232,14 +232,16 @@ var errNotFastForward = errors.New("ledgersnaps: the changeset does not fast-for
 
 // merge merges a session's changeset through a write slot of userID and
 // announces it.
-func (m *Manager) merge(ctx context.Context, id, sessionID, userID string, o ledger.MergeOptions) (store.LedgerChangeset, error) {
+func (m *Manager) merge(ctx context.Context, id, sessionID, userID string, kind store.RepositoryKind, o ledger.MergeOptions) (store.LedgerChangeset, error) {
 	if err := m.cfg.Slots.Take(ctx, userID); err != nil {
 		return store.LedgerChangeset{}, err
 	}
-	merged, err := m.cfg.Ledger.MergeChangeset(ctx, id, o)
+	merged, err := m.repository(kind).MergeChangeset(ctx, id, o)
 	m.cfg.Slots.Release(userID)
 	if err == nil {
-		m.publishDurable(context.WithoutCancel(ctx), sessionID)
+		if kind == store.LedgerKind {
+			m.publishDurable(context.WithoutCancel(ctx), sessionID)
+		}
 		m.holdStarts(sessionID)
 	}
 	return merged, asTurnRunning(err, sessionID)
@@ -298,9 +300,11 @@ func (m *Manager) DiscardChangeset(ctx context.Context, c store.LedgerChangeset,
 	if err := m.turnRunning(ctx, c.SessionID); err != nil {
 		return store.LedgerChangeset{}, err
 	}
-	discarded, err := m.cfg.Ledger.DiscardChangeset(ctx, c.ID, reason, author)
+	discarded, err := m.repository(c.Kind).DiscardChangeset(ctx, c.ID, reason, author)
 	if err == nil {
-		m.publishDurable(context.WithoutCancel(ctx), c.SessionID)
+		if c.Kind == store.LedgerKind {
+			m.publishDurable(context.WithoutCancel(ctx), c.SessionID)
+		}
 		m.holdStarts(c.SessionID)
 	}
 	return discarded, asTurnRunning(err, c.SessionID)
@@ -335,7 +339,7 @@ func (m *Manager) MergeSession(ctx context.Context, sessionID, expected string) 
 	if err := running(); err != nil {
 		return store.LedgerChangeset{}, err
 	}
-	f, err := m.force(ctx, sessionID)
+	f, err := m.force(ctx, sessionID, store.LedgerKind)
 	if err != nil {
 		return store.LedgerChangeset{}, err
 	}
@@ -356,7 +360,7 @@ func (m *Manager) MergeSession(ctx context.Context, sessionID, expected string) 
 	if err := running(); err != nil {
 		return store.LedgerChangeset{}, err
 	}
-	merged, err := m.merge(ctx, l.ChangesetID, sessionID, l.UserID, ledger.MergeOptions{Author: ledger.SessionAuthor(sessionID),
+	merged, err := m.merge(ctx, l.ChangesetID, sessionID, l.UserID, l.Kind, ledger.MergeOptions{Author: ledger.SessionAuthor(sessionID),
 		Authorize: func(_ context.Context, fastForward bool) error {
 			if !fastForward {
 				return errNotFastForward
@@ -396,18 +400,28 @@ func (m *Manager) MarkSessionDeleting(ctx context.Context, id string, discard bo
 	return mark(ctx)
 }
 
-// CheckRecordedDeletion checks the persisted Ledger and lease state. The
+// CheckRecordedDeletion checks the persisted snapshot and lease state. The
 // caller repeats it in the transaction that marks a session deleting.
 func CheckRecordedDeletion(ctx context.Context, tx store.Ops, id string, now int64) error {
-	l, err := tx.GetSessionLedger(ctx, id)
+	for _, kind := range []store.RepositoryKind{store.LedgerKind, store.MemoryKind} {
+		if err := checkSnapshotDeletion(ctx, tx, id, now, kind); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkSnapshotDeletion(ctx context.Context, tx store.Ops, id string, now int64, kind store.RepositoryKind) error {
+	l, err := tx.GetSessionLedger(ctx, id, kind)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	changes := l.ChangesetID != "" && l.ChangeCount > 0 || l.CollectionDue()
-	if !changes && l.State == store.SessionLedgerReady {
+	changes := l.ChangesetID != "" && l.ChangeCount > 0 ||
+		kind == store.LedgerKind && l.CollectionDue()
+	if kind == store.LedgerKind && !changes && l.State == store.SessionLedgerReady {
 		sess, err := tx.GetSession(ctx, id, now)
 		if err != nil {
 			return err
@@ -424,9 +438,16 @@ func CheckRecordedDeletion(ctx context.Context, tx store.Ops, id string, now int
 	}
 	if changes {
 		return &Refusal{Type: RefuseLedgerChanges, Subject: l.SessionID,
-			Description: "the session may have unmerged ledger changes; delete it with discard_ledger_changes to discard them"}
+			Description: deletionRefusalText(kind)}
 	}
 	return nil
+}
+
+func deletionRefusalText(kind store.RepositoryKind) string {
+	if kind == store.MemoryKind {
+		return "the session has unmerged memory changes. Use discard_ledger_changes to delete it anyway."
+	}
+	return "the session may have unmerged Ledger changes. Use discard_ledger_changes to delete it anyway."
 }
 
 // sweep processes one page per queue. The cursor lets other sessions make
@@ -437,7 +458,7 @@ func (m *Manager) sweep(ctx context.Context) {
 		m.logError("list orphaned changesets", "", err)
 	} else {
 		for _, c := range orphans {
-			_, err := m.cfg.Ledger.DiscardChangeset(ctx, c.ID, SessionDeleted, ledger.SessionAuthor(c.SessionID))
+			_, err := m.repository(c.Kind).DiscardChangeset(ctx, c.ID, SessionDeleted, ledger.SessionAuthor(c.SessionID))
 			m.logError("discard deleted session's changeset", c.SessionID, err)
 		}
 		m.sweepAfter = ""
@@ -446,21 +467,23 @@ func (m *Manager) sweep(ctx context.Context) {
 		}
 	}
 
-	refs, err := m.cfg.Store.ListLedgerSessionRefRemovals(ctx, m.refRemovalAfter, sweepPage)
-	if err != nil {
-		m.logError("list session Git ref removals", "", err)
-		return
-	}
-	for _, ref := range refs {
-		err := m.cfg.Ledger.RemoveSession(ctx, ref.ProjectID, ref.SessionID)
-		if err == nil {
-			err = m.cfg.Store.DeleteLedgerSessionRefRemoval(ctx, ref.SessionID)
+	for _, kind := range m.kinds() {
+		refs, err := m.cfg.Store.ListLedgerSessionRefRemovals(ctx, m.refRemovalAfter[kind], sweepPage, kind)
+		if err != nil {
+			m.logError("list session Git ref removals", "", err)
+			continue
 		}
-		m.logError("remove session Git ref", ref.SessionID, err)
-	}
-	m.refRemovalAfter = ""
-	if len(refs) == sweepPage {
-		m.refRemovalAfter = refs[len(refs)-1].SessionID
+		for _, ref := range refs {
+			err := m.repository(kind).RemoveSession(ctx, ref.ProjectID, ref.SessionID)
+			if err == nil {
+				err = m.cfg.Store.DeleteLedgerSessionRefRemoval(ctx, ref.SessionID, kind)
+			}
+			m.logError("remove session Git ref", ref.SessionID, err)
+		}
+		m.refRemovalAfter[kind] = ""
+		if len(refs) == sweepPage {
+			m.refRemovalAfter[kind] = refs[len(refs)-1].SessionID
+		}
 	}
 }
 

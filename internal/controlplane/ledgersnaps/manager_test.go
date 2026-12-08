@@ -21,8 +21,8 @@ import (
 	"github.com/EricWvi/circus/internal/controlplane/ledgerslots"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/controlplane/workspaces"
-	"github.com/EricWvi/circus/internal/daemon/ledgersnap"
 	"github.com/EricWvi/circus/internal/ledger"
+	"github.com/EricWvi/circus/internal/ledger/snapshot"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/store/sqlite"
 	"github.com/EricWvi/circus/internal/store/sqlite/sqlitetest"
@@ -31,13 +31,10 @@ import (
 	"github.com/EricWvi/circus/internal/testutil/wait"
 )
 
-// device runs the daemon's real snapshot tools in-process, online or not.
+// device exercises the manager through a local snapshot protocol shim.
 type device struct {
-	root    string
-	service *ledgersnap.Service
-	tools   map[string]interface {
-		Run(context.Context, *pb.DeviceCall) (*pb.DeviceResult, error)
-	}
+	root   string
+	chunks map[string][]snapshot.File
 	online atomic.Bool
 	// unsupported: the daemon does not run ledger calls (a fault
 	// TOOL_UNAVAILABLE).
@@ -61,14 +58,7 @@ type device struct {
 }
 
 func newDevice(t *testing.T) *device {
-	d := &device{root: t.TempDir()}
-	d.service = ledgersnap.New(ledgersnap.Options{Root: d.root})
-	d.tools = map[string]interface {
-		Run(context.Context, *pb.DeviceCall) (*pb.DeviceResult, error)
-	}{}
-	for _, tool := range d.service.Tools() {
-		d.tools[tool.Name()] = tool
-	}
+	d := &device{root: t.TempDir(), chunks: make(map[string][]snapshot.File)}
 	d.online.Store(true)
 	return d
 }
@@ -145,7 +135,7 @@ func (d *device) submit(ctx context.Context, _, _ string, call *pb.DeviceCall) (
 		}
 		lose = loseHook != nil && loseHook(n)
 	}
-	res, err := d.tools[toolName(call)].Run(ctx, call)
+	res, err := d.runSnapshot(ctx, call)
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +190,7 @@ type fixture struct {
 	dbPath string
 	st     *sqlite.DB
 	ledger *ledger.Manager
+	memory *ledger.Manager
 	dev    *device
 	slots  *ledgerslots.Slots
 	m      *Manager
@@ -244,7 +235,7 @@ func newFixture(t *testing.T) *fixture {
 
 // start runs a manager on st.
 func (f *fixture) start(st store.Store) {
-	f.m = New(Config{Store: st, Ledger: f.ledger, Submit: f.dev.submit, Online: f.dev.isOnline, Slots: f.slots, Bus: f.bus, Waker: f.wake})
+	f.m = New(Config{Store: st, Ledger: f.ledger, Memory: f.memory, Submit: f.dev.submit, Online: f.dev.isOnline, Slots: f.slots, Bus: f.bus, Waker: f.wake})
 	runCtx, cancel := context.WithCancel(context.Background())
 	f.cancel, f.done = cancel, make(chan struct{})
 	go func() {
@@ -402,7 +393,7 @@ func (f *fixture) createIn(id, project string) {
 	ctx := f.t.Context()
 	now := time.Now().UnixMilli()
 	res, err := f.st.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u1", ProjectID: project, ClaudeSessionID: "c-" + id, Model: providertest.Model,
-		DefaultDeviceID: "d1", CreatedAt: now}, nil, 100)
+		DefaultDeviceID: "d1", StartDirectory: f.dev.root, CreatedAt: now}, nil, 100)
 	check(f.t, err)
 	head, err := f.st.GetLedgerHead(ctx, project)
 	check(f.t, err)
@@ -536,7 +527,7 @@ func TestSnapshotLifecycle(t *testing.T) {
 	f := newFixture(t)
 	f.worker()
 	l := f.session("s1")
-	if want := filepath.Join(f.dev.root, "s1"); l.Path != want {
+	if want := filepath.Join(f.dev.root, ".circus", l.SessionName, "ledger"); l.Path != want {
 		t.Fatalf("ready at %s, want %s", l.Path, want)
 	}
 	// The session's turns are no longer held: it is woken.
@@ -1704,14 +1695,14 @@ type countingStore struct {
 	calls *atomic.Int64
 }
 
-func (c countingStore) ListLedgerSnapshotRemovals(ctx context.Context, deviceID, after string, limit int) ([]store.LedgerSnapshotRemoval, error) {
+func (c countingStore) ListLedgerSnapshotRemovals(ctx context.Context, deviceID, after string, limit int, kind ...store.RepositoryKind) ([]store.LedgerSnapshotRemoval, error) {
 	c.calls.Add(1)
-	return c.Store.ListLedgerSnapshotRemovals(ctx, deviceID, after, limit)
+	return c.Store.ListLedgerSnapshotRemovals(ctx, deviceID, after, limit, kind...)
 }
 
-func (c countingStore) DeleteLedgerSnapshotRemoval(ctx context.Context, sessionID string) error {
+func (c countingStore) DeleteLedgerSnapshotRemoval(ctx context.Context, sessionID string, kind ...store.RepositoryKind) error {
 	c.calls.Add(1)
-	return c.Store.DeleteLedgerSnapshotRemoval(ctx, sessionID)
+	return c.Store.DeleteLedgerSnapshotRemoval(ctx, sessionID, kind...)
 }
 
 // TestRemovalOnABusyDevice: a removal whose device runs maxPerDevice
@@ -1739,7 +1730,7 @@ func TestRemovalOnABusyDevice(t *testing.T) {
 	wait.For(t, func() bool {
 		f.m.mu.Lock()
 		defer f.m.mu.Unlock()
-		return slices.Contains(f.m.blocked["d1"], removalKey+"s3")
+		return slices.Contains(f.m.blocked["d1"], removalKey+"ledger:s3")
 	})
 	before := n.Load()
 	time.Sleep(500 * time.Millisecond)
@@ -1749,7 +1740,7 @@ func TestRemovalOnABusyDevice(t *testing.T) {
 	f.dev.gate.Store(nil)
 	close(gate)
 	wait.For(t, func() bool {
-		_, statErr := os.Stat(filepath.Join(f.dev.root, "s3"))
+		_, statErr := os.Stat(f.dev.pathForSession("s3"))
 		_, err := f.st.GetLedgerSnapshotRemoval(ctx, "s3")
 		return errors.Is(statErr, os.ErrNotExist) && errors.Is(err, store.ErrNotFound)
 	})
@@ -1849,7 +1840,7 @@ func TestResetRefusedByTheDevice(t *testing.T) {
 	f.settled("s1")
 	f.setRow("s1", func(l *store.SessionLedger) { l.Attempts = maxDeviceFailures - 1 })
 	// A file in the way of the staging directory.
-	staging := filepath.Join(f.dev.root, ".staging")
+	staging := filepath.Join(f.dev.root, ".circus", ".snapshot-staging")
 	check(t, os.RemoveAll(staging))
 	check(t, os.WriteFile(staging, []byte("x"), 0o644))
 	f.online()
@@ -2207,7 +2198,7 @@ func TestSweepMovesOn(t *testing.T) {
 	for i := range sweepPage + 1 {
 		id := fmt.Sprintf("s%02d", i)
 		_, err := f.st.CreateSession(ctx, store.Session{ID: id, ClientRequestID: id, UserID: "u1", ProjectID: "p1", ClaudeSessionID: "c-" + id, Model: providertest.Model,
-			DefaultDeviceID: "d1", CreatedAt: now}, nil, 100)
+			DefaultDeviceID: "d1", StartDirectory: f.dev.root, CreatedAt: now}, nil, 100)
 		check(t, err)
 		cs := fmt.Sprintf("01a20000-0000-7000-8000-0000000000%02d", i)
 		check(t, f.st.CreateLedgerChangeset(ctx, store.LedgerChangeset{ID: cs, ProjectID: "p1", SessionID: id, State: store.LedgerChangesetOpen,
@@ -2448,7 +2439,7 @@ func TestLedgerNoteRefusedWhileSessionDeleting(t *testing.T) {
 	l := f.session("s1")
 	ctx := t.Context()
 	check(t, f.st.MarkSessionDeleting(ctx, l.SessionID, time.Now().UnixMilli()))
-	_, updated, err := f.m.change(ctx, l.SessionID, eventCollected,
+	_, updated, err := f.m.change(ctx, l.SessionID, l.Kind, eventCollected,
 		func(_ context.Context, _ store.Ops, _ *store.SessionLedger) (bool, *note, error) {
 			return true, &note{category: noteMerged, text: "The changeset was merged.", deferred: true, refused: func(l *store.SessionLedger) {
 				l.Attempts++
@@ -2498,5 +2489,55 @@ func TestRebaseNoteRidesFirstFullInputBatch(t *testing.T) {
 	check(t, err)
 	if len(batch) != 0 {
 		t.Fatalf("unexpected inputs after draining the queue: %v", batch)
+	}
+}
+
+func TestRecoveredLedgerMergeNoteListsConflictFiles(t *testing.T) {
+	f := newFixture(t)
+	f.worker()
+	ctx := t.Context()
+	_, err := f.ledger.CommitMain(ctx, "p1", []ledger.Decision{
+		{Number: 0, Title: "Storage", Body: []byte("SQLite.\n")},
+		{Number: 1, Title: "Clients", Body: []byte("HTTP.\n")},
+	}, ledger.CommitOptions{Author: "seed", Message: "Seed client decision"})
+	check(t, err)
+	l := f.session("s1")
+	writeFile(t, l.Path, "D0-Storage.md", decision("D0", "Storage", "Collected storage.\n"))
+	writeFile(t, l.Path, "D1-Clients.md", decision("D1", "Clients", "Collected clients.\n"))
+	l = f.due("s1")
+	_, err = f.ledger.CommitMain(ctx, "p1", []ledger.Decision{
+		{Number: 0, Title: "Storage", Body: []byte("Main storage.\n")},
+		{Number: 1, Title: "Clients", Body: []byte("Main clients.\n")},
+	}, ledger.CommitOptions{Author: "main", Message: "Update both decisions"})
+	check(t, err)
+	c, err := f.st.GetLedgerChangeset(ctx, l.ChangesetID)
+	check(t, err)
+	f.dev.mu.Lock()
+	f.dev.loseRebase = func(n int) bool { return n == 1 }
+	f.dev.mu.Unlock()
+	merged, err := f.m.MergeChangeset(ctx, "u1", c, ledger.MergeOptions{Author: "integrator", Resolved: []ledger.Change{
+		{Path: "D0-Storage.md", Content: []byte(decision("D0", "Storage", "Resolved storage.\n"))},
+		{Path: "D1-Clients.md", Content: []byte(decision("D1", "Clients", "Main clients.\n"))},
+	}})
+	check(t, err)
+	want := []string{"D0-Storage.md", "D1-Clients.md"}
+	if !slices.Equal(merged.Merge.ConflictFiles, want) {
+		t.Fatalf("conflict files: %v, want %v", merged.Merge.ConflictFiles, want)
+	}
+	f.waitFor("s1", "lost rebase reply", func(l store.SessionLedger) bool { return l.RebaseTarget != "" && l.RetryAt > 0 })
+	f.stop()
+	f.setRow("s1", func(l *store.SessionLedger) { l.RetryAt = 0 })
+	f.start(f.st)
+	l = f.rebasedAndCollected("s1")
+	for i, body := range []string{"Resolved storage.\n", "Main clients.\n"} {
+		got, exists := readFile(t, l.Path, want[i])
+		if !exists || !strings.HasSuffix(got, body) {
+			t.Fatalf("%s: %q", want[i], got)
+		}
+	}
+	notes := f.notes("s1", noteMerged)
+	if len(notes) != 1 || !strings.Contains(notes[0].Text, "Re-read these files") ||
+		!strings.Contains(notes[0].Text, "\"D0-Storage.md\"\n- \"D1-Clients.md\"") {
+		t.Fatalf("merge note after reply loss: %+v", notes)
 	}
 }

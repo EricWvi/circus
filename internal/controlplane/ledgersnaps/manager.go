@@ -1,6 +1,5 @@
-// Package ledgersnaps keeps sessions' ledger snapshots: a copy of the
-// project's ledger on the session's device, which the session's agent
-// edits with ordinary tools. It prepares a snapshot when the session is
+// Package ledgersnaps keeps Ledger and memory snapshots on main sessions'
+// default devices. It prepares enabled snapshots when a main session is
 // created (the first turn waits for it), collects its changes after every
 // turn into the session's changeset, renames new decisions in it after a
 // merge (rebase_ledger), writes it again after a discard, tells the agent
@@ -70,6 +69,7 @@ const (
 type Config struct {
 	Store  store.Store
 	Ledger *ledger.Manager
+	Memory *ledger.Manager
 	Clock  clock.Clock
 	// Submit sends a device call without a lease (control-plane only).
 	Submit workspaces.SubmitFunc
@@ -116,7 +116,7 @@ type Manager struct {
 	// sweepAfter is where the next sweep of orphaned changesets starts;
 	// only Run's goroutine uses it.
 	sweepAfter      string
-	refRemovalAfter string
+	refRemovalAfter map[store.RepositoryKind]string
 	ready           chan struct{}
 }
 
@@ -139,7 +139,7 @@ func New(cfg Config) *Manager {
 	return &Manager{cfg: cfg, hints: make(chan string, 1024), online: make(chan string, 256), flight: make(chan struct{}, maxInFlight),
 		locks: make(map[string]*sessionLock), queued: make(map[string]bool), running: make(map[string]string),
 		devices: make(map[string]int), retries: make(map[string]int64), pendingRemovals: make(map[string]store.LedgerSnapshotRemoval),
-		blocked: make(map[string][]string), ready: make(chan struct{}, 1), removalHint: make(chan struct{}, 1)}
+		refRemovalAfter: make(map[store.RepositoryKind]string), blocked: make(map[string][]string), ready: make(chan struct{}, 1), removalHint: make(chan struct{}, 1)}
 }
 
 // Kick asks for the session's snapshot work to be looked at. It never
@@ -157,22 +157,23 @@ func (m *Manager) Kick(sessionID string) {
 // problems stopped is tried again at once, without its backoff: the
 // agent may have fixed them in that turn.
 func (m *Manager) Due(ctx context.Context, sessionID string) {
-	l, err := m.cfg.Store.GetSessionLedger(ctx, sessionID)
-	if err != nil {
-		m.Kick(sessionID)
-		return
-	}
-	if l.Pending != "" && l.ProblemCount > 0 && l.RetryAt > 0 {
-		_, _, err = m.update(ctx, sessionID, eventCollected, func(x *store.SessionLedger) bool {
-			if x.Pending == "" || x.ProblemCount == 0 || x.RetryAt == 0 {
-				return false
-			}
-			x.RetryAt = 0
-			return true
-		})
-		m.logError("retry after a turn", sessionID, err)
-	} else {
-		m.publish(l, eventCollected)
+	for _, kind := range m.kinds() {
+		l, err := m.cfg.Store.GetSessionLedger(ctx, sessionID, kind)
+		if err != nil {
+			continue
+		}
+		if l.Pending != "" && l.ProblemCount > 0 && l.RetryAt > 0 {
+			_, _, err = m.update(ctx, sessionID, kind, eventCollected, func(x *store.SessionLedger) bool {
+				if x.Pending == "" || x.ProblemCount == 0 || x.RetryAt == 0 {
+					return false
+				}
+				x.RetryAt = 0
+				return true
+			})
+			m.logError("retry after a turn", sessionID, err)
+		} else {
+			m.publish(l, eventCollected)
+		}
 	}
 	m.Kick(sessionID)
 }
@@ -275,7 +276,9 @@ func (m *Manager) retryAt(sessionID string, at int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.retries) < maxQueue {
-		m.retries[sessionID] = at
+		if previous := m.retries[sessionID]; previous == 0 || at < previous {
+			m.retries[sessionID] = at
+		}
 	}
 }
 
@@ -294,7 +297,10 @@ func (m *Manager) Run(ctx context.Context) {
 	for range maxInFlight {
 		wg.Go(func() { m.worker(ctx) })
 	}
-	after := m.scan(ctx, "", "")
+	after := make(map[store.RepositoryKind]string)
+	for _, kind := range m.kinds() {
+		after[kind] = m.scan(ctx, "", "", kind)
+	}
 	m.removals(ctx, "")
 	ticker := m.cfg.Clock.After(scanEvery)
 	retries := m.cfg.Clock.After(retryEvery)
@@ -305,7 +311,9 @@ func (m *Manager) Run(ctx context.Context) {
 		case id := <-m.hints:
 			m.enqueue(id)
 		case device := <-m.online:
-			m.scan(ctx, device, "")
+			for _, kind := range m.kinds() {
+				m.scan(ctx, device, "", kind)
+			}
 			m.removals(ctx, device)
 		case <-m.removalHint:
 			m.sweep(ctx)
@@ -315,7 +323,9 @@ func (m *Manager) Run(ctx context.Context) {
 			m.dueRetries()
 		case <-ticker:
 			ticker = m.cfg.Clock.After(scanEvery)
-			after = m.scan(ctx, "", after)
+			for _, kind := range m.kinds() {
+				after[kind] = m.scan(ctx, "", after[kind], kind)
+			}
 			m.removals(ctx, "")
 			m.prune(ctx)
 			m.sweep(ctx)
@@ -341,10 +351,10 @@ func (m *Manager) dueRetries() {
 
 // scan queues sessions with work, of one device or of all from after on,
 // and returns where the next full scan continues.
-func (m *Manager) scan(ctx context.Context, deviceID, after string) string {
+func (m *Manager) scan(ctx context.Context, deviceID, after string, kind store.RepositoryKind) string {
 	for read := 0; read < scanLimit && ctx.Err() == nil; {
 		limit := min(store.MaxPageSize, scanLimit-read)
-		rows, err := m.cfg.Store.ListSessionLedgers(ctx, store.SessionLedgerFilter{DeviceID: deviceID, After: after, Limit: limit})
+		rows, err := m.cfg.Store.ListSessionLedgers(ctx, store.SessionLedgerFilter{Kind: kind, DeviceID: deviceID, After: after, Limit: limit})
 		if err != nil {
 			m.logError("scan", "", err)
 			return after
@@ -450,55 +460,96 @@ func (m *Manager) process(ctx context.Context, sessionID string) {
 		return
 	}
 	defer unlock()
-	sess, err := m.cfg.Store.GetSession(ctx, sessionID, m.now())
-	if err != nil {
-		if !errors.Is(err, store.ErrNotFound) {
-			m.logError("read session", sessionID, err)
+	for _, kind := range m.kinds() {
+		l, err := m.cfg.Store.GetSessionLedger(ctx, sessionID, kind)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
 		}
-		return
-	}
-	l, err := m.cfg.Store.GetSessionLedger(ctx, sessionID)
-	if err != nil {
-		m.logError("read snapshot", sessionID, err)
-		return
-	}
-	if l.RetryAt > m.now() {
-		m.retryAt(sessionID, l.RetryAt)
-		return
-	}
-	if l.State.Unprepared() {
-		device, ok := m.takeDevice(l.DeviceID, sessionID)
-		if !ok {
+		if err != nil {
+			m.logError("read snapshot", sessionID, err)
+			continue
+		}
+		sess, err := m.cfg.Store.GetSession(ctx, sessionID, m.now())
+		if err != nil {
+			if !errors.Is(err, store.ErrNotFound) {
+				m.logError("read session", sessionID, err)
+			}
 			return
 		}
-		defer device()
-		m.prepare(ctx, l)
+		m.processSnapshot(ctx, sess, l)
+	}
+}
+
+func (m *Manager) processSnapshot(ctx context.Context, sess store.Session, l store.SessionLedger) {
+	if l.RetryAt > m.now() {
+		m.retryAt(l.SessionID, l.RetryAt)
 		return
 	}
-	if l.State != store.SessionLedgerReady || l.Pending == "" && !l.CollectionDue() || !m.reachable(ctx, l) {
-		// An offline device's work is queued when it connects.
-		return
+	if l.State == store.SessionLedgerReady && l.ChangesetID != "" {
+		c, err := m.cfg.Store.GetLedgerChangeset(ctx, l.ChangesetID)
+		if err != nil {
+			m.later(ctx, l.SessionID, l.Kind, err)
+			return
+		}
+		if c.Pending() {
+			failed, err := m.repository(l.Kind).RepairChangesets(ctx, l.ProjectID)
+			if err = errors.Join(err, failed[c.ID]); err != nil {
+				m.later(ctx, l.SessionID, l.Kind, err)
+				return
+			}
+			l, err = m.cfg.Store.GetSessionLedger(ctx, l.SessionID, l.Kind)
+			if err != nil {
+				m.logError("read repaired snapshot", sess.ID, err)
+				return
+			}
+		}
 	}
-	if sess.State == store.SessionRunning {
-		// Nothing changes the snapshot during a turn; the turn's end
-		// queues the work again.
-		return
+	if !l.State.Unprepared() {
+		if l.State != store.SessionLedgerReady || l.Pending == "" && !l.CollectionDue() || !m.reachable(ctx, l) {
+			return
+		}
+		if sess.State == store.SessionRunning {
+			return
+		}
 	}
-	device, ok := m.takeDevice(l.DeviceID, sessionID)
+	device, ok := m.takeDevice(l.DeviceID, l.SessionID)
 	if !ok {
 		return
 	}
 	defer device()
 	switch {
+	case l.State.Unprepared():
+		m.prepare(ctx, l, sess)
 	case l.Pending == store.SessionLedgerReset:
 		m.reset(ctx, l)
 	case l.Pending == store.SessionLedgerRebase:
 		m.rebase(ctx, l)
 	default:
-		if _, err := m.collect(ctx, l); err != nil && !errors.Is(err, errOffline) {
-			m.logError("collect", sessionID, err)
+		collected, err := m.collect(ctx, l)
+		if err != nil {
+			if !errors.Is(err, errOffline) {
+				m.logError("collect", l.SessionID, err)
+			}
+			return
+		}
+		if autoMergeCandidate(collected.Ledger, collected.Check) {
+			m.autoMerge(ctx, sess, collected.Ledger)
 		}
 	}
+}
+
+func (m *Manager) repository(kind store.RepositoryKind) *ledger.Manager {
+	if kind == store.MemoryKind {
+		return m.cfg.Memory
+	}
+	return m.cfg.Ledger
+}
+
+func (m *Manager) kinds() []store.RepositoryKind {
+	if m.cfg.Memory == nil {
+		return []store.RepositoryKind{store.LedgerKind}
+	}
+	return []store.RepositoryKind{store.LedgerKind, store.MemoryKind}
 }
 
 // takeDevice counts an operation on the device, at most maxPerDevice. When

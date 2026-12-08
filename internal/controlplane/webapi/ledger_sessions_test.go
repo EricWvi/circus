@@ -47,7 +47,7 @@ func readySession(t *testing.T, h *harness, super *client) (*circusv1.Session, s
 		t.Fatal(err)
 	}
 	prev := l.UpdatedAt
-	l.State, l.Path, l.Known, l.ChangeCount, l.CollectedAt, l.UpdatedAt = store.SessionLedgerReady, "/state/circus/ledger/"+l.SessionID,
+	l.State, l.Path, l.Known, l.ChangeCount, l.CollectedAt, l.UpdatedAt = store.SessionLedgerReady, "/work/.circus/"+sess.Name+"/ledger",
 		res.Known, uint32(len(res.Entries)), h.clock.Load(), prev+1
 	if ok, err := h.st.UpdateSessionLedger(ctx, l, prev); err != nil || !ok {
 		t.Fatalf("update: %v %v", ok, err)
@@ -203,7 +203,7 @@ func TestSessionChangesetService(t *testing.T) {
 		session string
 		want    int
 	}{{sess.SessionId, 1}, {other.SessionId, 0}} {
-		listed, err := agent.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: sess.ProjectId, SessionId: c.session}))
+		listed, err := agent.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Kind: circusv1.RepositoryKind_REPOSITORY_KIND_LEDGER, Project: sess.ProjectId, SessionId: c.session}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -308,5 +308,57 @@ func TestDeleteProjectDiscardsSessionLedger(t *testing.T) {
 	marked, err := h.st.GetSessionIncludingDeleting(ctx, sess.SessionId, h.clock.Load())
 	if err != nil || !marked.Deleting {
 		t.Fatalf("project session was not marked: %+v, %v", marked, err)
+	}
+}
+
+func TestSessionLedgerRPCsDoNotExposeAgentSnapshots(t *testing.T) {
+	h, super := newHarness(t, withSnapshots)
+	ctx := t.Context()
+	parent, _ := readySession(t, h, super)
+	main, err := h.st.GetSession(ctx, parent.GetSessionId(), h.clock.Load())
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := store.Session{ID: "child", Name: "helper", ParentSessionID: main.ID, ProjectID: main.ProjectID,
+		UserID: main.UserID, DefaultDeviceID: main.DefaultDeviceID, ClaudeSessionID: "claude-child",
+		Model: main.Model, CreatedAt: h.clock.Load(), AgentInfo: store.AgentInfo{ProviderID: "provider", Preparing: true}}
+	if _, err := h.st.CreateSession(ctx, agent, nil, store.DefaultMaxSessionsPerUser); err != nil {
+		t.Fatal(err)
+	}
+	api := circusv1connect.NewLedgerServiceClient(super.http, h.server.URL)
+	_, err = api.GetSessionLedger(ctx, connect.NewRequest(&circusv1.GetSessionLedgerRequest{SessionId: agent.ID}))
+	wantCode(t, err, connect.CodeNotFound)
+	_, err = api.GetSessionLedgerDiff(ctx, connect.NewRequest(&circusv1.GetSessionLedgerDiffRequest{SessionId: agent.ID, Path: "D?a-Backups.md"}))
+	wantCode(t, err, connect.CodeNotFound)
+	_, err = api.MergeSessionLedger(ctx, connect.NewRequest(&circusv1.MergeSessionLedgerRequest{SessionId: agent.ID, ExpectedChangesetId: "scs-1"}))
+	wantCode(t, err, connect.CodeNotFound)
+}
+
+func TestMergeSessionLedgerRefusesMemoryIDBeforeCollection(t *testing.T) {
+	var memory *ledger.Manager
+	h, super := newHarness(t, withWorkers, withSnapshots, func(cfg *webapi.Config) { memory = memoryRepository(t, cfg) })
+	ctx := t.Context()
+	sess, row := readySession(t, h, super)
+	prev := row.UpdatedAt
+	row.DueAt, row.UpdatedAt = h.clock.Load(), prev+1
+	ok, err := h.st.UpdateSessionLedger(ctx, row, prev)
+	if err != nil || !ok {
+		t.Fatalf("mark ledger due: %v %v", ok, err)
+	}
+	h.worker(t, h.owner.ID, "opener", false)
+	other := super.mustCreate(t, "Another project")
+	api := circusv1connect.NewLedgerServiceClient(super.http, h.server.URL)
+	for _, projectID := range []string{sess.ProjectId, other.ProjectId} {
+		cs, err := memory.OpenChangeset(ctx, projectID, "memory-"+projectID, "opener")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Any attempt to collect the due ledger would refuse DEVICE_OFFLINE.
+		_, err = api.MergeSessionLedger(ctx, connect.NewRequest(&circusv1.MergeSessionLedgerRequest{
+			SessionId: sess.SessionId, ExpectedChangesetId: cs.ID,
+		}))
+		if got := preconditionType(t, err); got != ledgersnaps.RefuseChangesetChanged {
+			t.Fatalf("merge refused with %s: %v", got, err)
+		}
 	}
 }

@@ -29,18 +29,19 @@ import (
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/ledger"
 	"github.com/EricWvi/circus/internal/ledger/snapshot"
+	"github.com/EricWvi/circus/internal/memoryfmt"
 	"github.com/EricWvi/circus/internal/store"
 	"golang.org/x/sys/unix"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 )
 
 const ledgerUsage = `usage:
-  circus ledger open <project> [--dir DIR]
+  circus ledger open <project> [--kind ledger|memory] [--dir DIR]
   circus ledger check <changeset>
   circus ledger merge <changeset> [--commit SHA] [--resolved DIR]
   circus ledger discard <changeset> --reason TEXT
-  circus ledger list <project> [--state open|merged|discarded] [--session ID]
-  circus ledger export <project> --dir DIR
+  circus ledger list <project> [--state open|merged|discarded] [--session ID] [--kind ledger|memory]
+  circus ledger export <project> --dir DIR [--kind ledger|memory]
 
 Changes a project's ledger through a changeset, or exports it, with the
 worker credential that dials the control plane. All forms accept --credentials PATH and
@@ -54,6 +55,10 @@ other files may refer to it as D?<letters>; inside Markdown code (inline
 code spans and fenced code blocks) the notation is text, not a reference.
 Remove a decision's file only to move or rename it, together with its new
 path.
+
+Use --kind memory with open, list or export for project memory. Memory
+changesets accept plain UTF-8 Markdown files in a single directory.
+MEMORY.md can be edited or deleted like any other file.
 
 check sends the directory's changes, prints validation problems and
 whether the changeset fast-forwards, and writes each conflicting file's
@@ -106,6 +111,7 @@ type ledgerRecord struct {
 
 // ledgerCLI is one invocation's connection and local state.
 type ledgerCLI struct {
+	kind     store.RepositoryKind
 	api      circusv1connect.LedgerChangesetServiceClient
 	url      string
 	stateDir string
@@ -126,6 +132,7 @@ func ledgerCommand(args []string, out, errOut io.Writer) error {
 	reason := fs.String("reason", "", "discard: why the changeset is discarded")
 	state := fs.String("state", "", "list: open, merged or discarded")
 	session := fs.String("session", "", "list: only the changesets of this session")
+	kindArg := fs.String("kind", "", "open, list and export: ledger (default) or memory")
 	pos, err := parseArgs(fs, args)
 	if err != nil {
 		return err
@@ -146,6 +153,19 @@ func ledgerCommand(args []string, out, errOut io.Writer) error {
 		}
 	default:
 		return errors.New(ledgerUsage)
+	}
+	kind := store.LedgerKind
+	if *kindArg != "" {
+		if command != "open" && command != "list" && command != "export" {
+			return errors.New("--kind is for open, list and export")
+		}
+		switch *kindArg {
+		case "ledger":
+		case "memory":
+			kind = store.MemoryKind
+		default:
+			return errors.New("--kind must be ledger or memory")
+		}
 	}
 	if *commit != "" && !store.IsLedgerCommitID(*commit) {
 		return errors.New("--commit must be a full commit id: 40 lowercase hexadecimal digits")
@@ -174,6 +194,7 @@ func ledgerCommand(args []string, out, errOut io.Writer) error {
 	if err != nil {
 		return err
 	}
+	cli.kind = kind
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	switch command {
@@ -360,7 +381,7 @@ func localPath(dir, p string) (string, error) {
 }
 
 func (c *ledgerCLI) open(ctx context.Context, project, dir string) error {
-	res, err := c.api.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: project}))
+	res, err := c.api.OpenChangeset(ctx, connect.NewRequest(&circusv1.OpenChangesetRequest{Project: project, Kind: c.protoKind()}))
 	if err != nil {
 		return c.fail(err)
 	}
@@ -439,7 +460,7 @@ func (c *ledgerCLI) export(ctx context.Context, project, dir string) error {
 		return fmt.Errorf("the export is in %s but may not be durable: syncing %s failed: %w", dir, parent, err)
 	}
 	if commit == "" {
-		commit = "none (the ledger is empty)"
+		commit = fmt.Sprintf("none (the %s is empty)", store.RepositoryKindOrLedger(c.kind))
 	}
 	fmt.Fprintf(c.out, "commit: %s\ndirectory: %s\n", commit, dir)
 	return nil
@@ -480,7 +501,8 @@ func (c *ledgerCLI) writeExport(ctx context.Context, d *os.File, project string,
 	e := snapshot.NewExporter(d)
 	commit, token := "", ""
 	for first := true; ; first = false {
-		page, err := c.api.ReadMainLine(ctx, connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, Commit: commit, PageToken: token}))
+		req := connect.NewRequest(&circusv1.ReadMainLineRequest{Project: project, Commit: commit, PageToken: token, Kind: c.protoKind()})
+		page, err := c.api.ReadMainLine(ctx, req)
 		if err != nil {
 			// Let export clean up and report the refusal as sent.
 			if connect.CodeOf(err) == connect.CodeFailedPrecondition {
@@ -639,34 +661,34 @@ func collect(ctx context.Context, r ledgerRecord, m *snapshot.Manifest) ([]*circ
 // result even when it found problems or conflicts, with a callExit of 3.
 // readOmitted reads the contents of conflicts the check left out.
 func (c *ledgerCLI) check(ctx context.Context, id string, readOmitted bool) (*circusv1.CheckChangesetResponse, error) {
-	r, err := c.readRecord(id)
-	var changes []*circusv1.FileChange
-	session := ""
-	if errors.Is(err, errNoRecord) {
-		// A session's changeset has no local copy: the server collects
-		// the session's snapshot.
-		current, getErr := c.api.GetChangeset(ctx, connect.NewRequest(&circusv1.GetChangesetRequest{ChangesetId: id}))
-		if connect.CodeOf(getErr) == connect.CodeNotFound {
-			return nil, err
-		}
-		if getErr != nil {
-			return nil, c.fail(getErr)
-		}
-		if session = current.Msg.GetChangeset().GetSessionId(); session == "" {
-			return nil, err
-		}
-		r, err = ledgerRecord{ChangesetID: id}, nil
-	}
+	current, err := c.api.GetChangeset(ctx, connect.NewRequest(&circusv1.GetChangesetRequest{ChangesetId: id}))
 	if err != nil {
-		return nil, err
+		return nil, c.fail(err)
 	}
+	return c.checkCurrent(ctx, current.Msg.GetChangeset(), readOmitted)
+}
+
+func (c *ledgerCLI) checkCurrent(ctx context.Context, current *circusv1.Changeset, readOmitted bool) (*circusv1.CheckChangesetResponse, error) {
+	id, session, kind := current.GetChangesetId(), current.GetSessionId(), current.GetKind()
+	r := ledgerRecord{ChangesetID: id}
+	var changes []*circusv1.FileChange
 	var problems []snapshot.Problem
 	if session == "" {
+		var err error
+		r, err = c.readRecord(id)
+		if err != nil {
+			return nil, err
+		}
 		base, err := c.manifest(r)
 		if err != nil {
 			return nil, err
 		}
-		if changes, problems, err = collect(ctx, r, base); err != nil {
+		if kind == circusv1.RepositoryKind_REPOSITORY_KIND_MEMORY {
+			changes, problems, err = collectMemory(ctx, r.Dir, base)
+		} else {
+			changes, problems, err = collect(ctx, r, base)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -682,7 +704,7 @@ func (c *ledgerCLI) check(ctx context.Context, id string, readOmitted bool) (*ci
 		}
 		return nil, callExit{code: 3, err: errLocalProblems}
 	}
-	res, err := c.api.CheckChangeset(ctx, connect.NewRequest(&circusv1.CheckChangesetRequest{ChangesetId: id, Changes: changes}))
+	res, err := c.api.CheckChangeset(ctx, connect.NewRequest(&circusv1.CheckChangesetRequest{ChangesetId: id, Changes: changes, Kind: kindAssertion(kind)}))
 	if err != nil {
 		return nil, c.fail(err)
 	}
@@ -827,11 +849,11 @@ func (c *ledgerCLI) merge(ctx context.Context, id, code, resolvedDir string) err
 		return c.fail(err)
 	}
 	if current.Msg.GetChangeset().GetState() == circusv1.Changeset_STATE_MERGED {
-		return c.sendMerge(ctx, &circusv1.MergeChangesetRequest{ChangesetId: id, CodeCommit: code})
+		return c.sendMerge(ctx, &circusv1.MergeChangesetRequest{ChangesetId: id, CodeCommit: code, Kind: kindAssertion(current.Msg.GetChangeset().GetKind())})
 	}
 	// The files in --resolved are what the merge sends: it needs no
 	// contents the check left out.
-	checked, err := c.check(ctx, id, resolvedDir == "")
+	checked, err := c.checkCurrent(ctx, current.Msg.GetChangeset(), resolvedDir == "")
 	if errors.Is(err, errLocalProblems) {
 		// Exit 3, as for the problems the server finds.
 		return callExit{code: 3, err: errors.New("the local copy has problems (listed above); nothing was merged")}
@@ -840,7 +862,7 @@ func (c *ledgerCLI) merge(ctx context.Context, id, code, resolvedDir string) err
 	if err != nil && !(errors.As(err, &exit) && exit.code == 3 && len(checked.GetProblems()) == 0) {
 		return err
 	}
-	req := &circusv1.MergeChangesetRequest{ChangesetId: id, CodeCommit: code}
+	req := &circusv1.MergeChangesetRequest{ChangesetId: id, CodeCommit: code, Kind: kindAssertion(current.Msg.GetChangeset().GetKind())}
 	if resolvedDir != "" && !checked.GetFastForward() {
 		for _, cf := range checked.GetConflicts() {
 			final, err := localPath(resolvedDir, cf.GetPath())
@@ -890,7 +912,7 @@ func (c *ledgerCLI) list(ctx context.Context, project string, state circusv1.Cha
 	token := ""
 	for {
 		res, err := c.api.ListChangesets(ctx, connect.NewRequest(&circusv1.ListChangesetsRequest{Project: project, State: state, PageSize: 100,
-			PageToken: token, SessionId: session}))
+			PageToken: token, SessionId: session, Kind: c.protoKind()}))
 		if err != nil {
 			return c.fail(err)
 		}
@@ -964,4 +986,86 @@ func (c *ledgerCLI) fail(err error) error {
 		return fmt.Errorf("%s: the worker credential was not accepted; run circus join again if it was revoked", ce.Message())
 	}
 	return errors.New(ce.Message())
+}
+
+func (c *ledgerCLI) protoKind() circusv1.RepositoryKind {
+	return circusv1.RepositoryKind(store.RepositoryKindOrLedger(c.kind))
+}
+
+func kindAssertion(kind circusv1.RepositoryKind) *circusv1.RepositoryKind {
+	if kind == circusv1.RepositoryKind_REPOSITORY_KIND_UNSPECIFIED {
+		return nil
+	}
+	return &kind
+}
+
+func collectMemory(ctx context.Context, path string, base *snapshot.Manifest) ([]*circusv1.FileChange, []snapshot.Problem, error) {
+	dir, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer dir.Close()
+	names, err := dir.Readdirnames(memoryfmt.MaxFiles + 1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, nil, err
+	}
+	if len(names) > memoryfmt.MaxFiles {
+		return nil, []snapshot.Problem{{Message: fmt.Sprintf("memory holds at most %d files", memoryfmt.MaxFiles)}}, nil
+	}
+	slices.Sort(names)
+	var files []memoryfmt.File
+	var problems []snapshot.Problem
+	for _, name := range names {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		if !memoryfmt.ValidName(name) {
+			problems = append(problems, snapshot.Problem{Path: name, Message: "invalid memory file name"})
+			continue
+		}
+		data, err := readMemoryCopyFile(dir, name)
+		if err != nil {
+			problems = append(problems, snapshot.Problem{Path: name, Message: err.Error()})
+			continue
+		}
+		files = append(files, memoryfmt.File{Name: name, Content: data})
+	}
+	for _, p := range memoryfmt.CheckTree(files) {
+		problems = append(problems, snapshot.Problem{Path: p.Name, Message: p.Message})
+	}
+	if len(problems) != 0 {
+		return nil, problems, nil
+	}
+	var changes []*circusv1.FileChange
+	seen := make(map[string]bool, len(files))
+	for _, f := range files {
+		seen[f.Name] = true
+		if e := base.Lookup(f.Name); e == nil || snapshot.Hash(f.Content) != e.SHA256 {
+			changes = append(changes, &circusv1.FileChange{Path: f.Name, Change: &circusv1.FileChange_Content{Content: string(f.Content)}})
+		}
+	}
+	for _, e := range base.Files {
+		if !seen[e.Path] {
+			changes = append(changes, &circusv1.FileChange{Path: e.Path, Change: &circusv1.FileChange_Deleted{Deleted: true}})
+		}
+	}
+	slices.SortFunc(changes, func(a, b *circusv1.FileChange) int { return strings.Compare(a.Path, b.Path) })
+	return changes, nil, nil
+}
+
+func readMemoryCopyFile(dir *os.File, name string) ([]byte, error) {
+	fd, err := unix.Openat(int(dir.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), name)
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, errors.New("memory holds only regular files")
+	}
+	return io.ReadAll(io.LimitReader(f, memoryfmt.MaxFileBytes+1))
 }

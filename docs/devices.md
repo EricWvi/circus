@@ -4,7 +4,7 @@ A user's machines run two roles, each enrolled with `circus join` and
 holding its own credential:
 
 - the **device daemon** (`circus daemon`), which executes tool calls,
-  Library transfers, workspace preparation and ledger snapshots on the
+  Library transfers, workspace preparation and Ledger and memory snapshots on the
   machine;
 - the **worker** (the TypeScript program in `worker/`), which runs the
   user's Claude Code sessions.
@@ -24,9 +24,14 @@ The CLI keeps its local files in the XDG directories: credentials in
 directory instead (`$CIRCUS_HOME/config`, `$CIRCUS_HOME/state`,
 `$CIRCUS_HOME/cache`; a relative value is relative to the working
 directory). It changes only circus's own paths, so tools the daemon runs
-still see the usual XDG defaults. The daemon keeps sessions' ledger
-snapshots in the state directory too, at `ledger/<session>/`
-([wire protocol](wire.md#session-ledger-snapshots)).
+still see the usual XDG defaults. Each enabled main-session snapshot lives
+in the session's start directory, at `.circus/<session-name>/ledger/` or
+`.circus/<session-name>/memory/`. The daemon keeps their locks, ownership
+records, manifests and memory path bindings under `snapshots/` in its
+state directory. It stages installs under `.circus/.snapshot-staging/`
+and appends the wildcard `*` to `.circus/.gitignore` when needed,
+preserving existing rules.
+See the [wire protocol](wire.md#session-ledger-snapshots).
 
 A credential file holds the control plane URL, the principal ID, the
 bearer token and an optional CA bundle (`circus join --ca-file`). It is

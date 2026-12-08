@@ -119,7 +119,7 @@ func (m *Manager) ReadMainLine(ctx context.Context, projectID, commit, after str
 		if commit != "" {
 			return "", nil, false, store.ErrNotFound
 		}
-		return "", emptyFiles(after), false, nil
+		return "", m.emptyFiles(after), false, nil
 	}
 	c, err := r.mainCommit(ctx, commit)
 	if err != nil {

@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest"
 
 import type { CircusClient, RawSessionEvent } from "@/api/types"
 
+import { TEAM_AGENT_IDS, TEAM_MAIN_ID } from "./agent-team"
 import { createMockBackend } from "./backend"
 import { NOT_A_DECISION } from "./session-ledger"
-import { SEED_OWNER_ID, seedState, type MockState } from "./state"
+import { addTeamDemo, SEED_OWNER_ID, seedState, type MockState } from "./state"
 
 function mock(state: MockState = seedState()) {
   state.cookie = SEED_OWNER_ID
@@ -206,5 +207,23 @@ describe("mock session ledgers", () => {
       await client.sessions.deleteSession({ sessionId })
       await expect(client.sessions.getSession({ sessionId })).rejects.toMatchObject({ code: "not_found" })
     }
+  })
+})
+
+describe("an agent's Ledger", () => {
+  it("doesn't exist: its snapshot, diff and merge are not_found, as for an unknown session", async () => {
+    const state = seedState()
+    addTeamDemo(state)
+    const { client } = mock(state)
+    const agentId = TEAM_AGENT_IDS["docs-sweep"]!
+    const agent = await client.sessions.getSession({ sessionId: agentId })
+    expect(agent.ledger).toBeUndefined()
+    await expect(client.ledger.getSessionLedger({ sessionId: agentId })).rejects.toMatchObject({ code: "not_found" })
+    await expect(client.ledger.getSessionLedgerDiff({ sessionId: agentId, path: "x.md" })).rejects.toMatchObject({ code: "not_found" })
+    await expect(client.ledger.mergeSessionLedger({ sessionId: agentId, expectedChangesetId: "c" })).rejects.toMatchObject({
+      code: "not_found",
+    })
+    // Its main session's still reads.
+    await expect(client.ledger.getSessionLedger({ sessionId: TEAM_MAIN_ID })).resolves.toBeTruthy()
   })
 })

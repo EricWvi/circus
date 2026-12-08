@@ -78,6 +78,8 @@ func Run(t *testing.T, b Backend) {
 		{"LedgerChangesetDeletion", testLedgerChangesetDeletion},
 		{"SessionLedgers", testSessionLedgers},
 		{"SessionLedgerChangesets", testSessionLedgerChangesets},
+		{"MemorySnapshotIsolation", testMemorySnapshotIsolation},
+		{"AutoMemorySetting", testAutoMemorySetting},
 		{"SessionLedgerOpenAtomic", testSessionLedgerOpenAtomic},
 		{"SessionLedgerRemovals", testSessionLedgerRemovals},
 		{"NoteInputs", testNoteInputs},

@@ -157,8 +157,9 @@ repository per project with a generated `INDEX.md` and a SQLite index.
 See [ledger.md](ledger.md).
 
 **Ledger snapshot.** A session's copy of its project's Ledger on the
-session's device, outside the workspace, which the agent edits with
-ordinary tools and the control plane collects after every turn. Code:
+session's device, at `.circus/<session-name>/ledger/` in its start
+directory. The agent edits it with ordinary tools and the control plane
+collects it after every turn. Code:
 `internal/controlplane/ledgersnaps`, `internal/daemon/ledgersnap`; wire:
 "Session ledger snapshots".
 

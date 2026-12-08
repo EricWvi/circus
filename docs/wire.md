@@ -1047,61 +1047,85 @@ retried. Workspace records cascade with the project.
 
 ### Session ledger snapshots
 
-A session's **ledger snapshot** is a plain directory on the session's
-device holding a copy of the project's ledger, which the session's agent
-reads and edits with ordinary tools. Four device calls manage it:
-`PrepareLedgerRequest` (`DeviceCall.prepare_ledger`) writes it from a base
-commit's files, `CollectLedgerRequest` (`collect_ledger`) reports its
-changes relative to that base, `RebaseLedgerRequest` (`rebase_ledger`)
-applies edits and makes the result the new base, and
-`RemoveLedgerRequest` (`remove_ledger`) deletes it. Only the control plane
-sends them, with a `session_id` of `ledger-<snapshot_id>`, where
-`snapshot_id` is the circus session id, to any connected daemon: a daemon
-without these calls answers with a `DaemonFault`, which fails the
-snapshot's preparation. Results carry the
-matching `DeviceResult` detail; `output` holds one human-readable line and
-`is_error` matches `OUTCOME_FAILED`. `error_detail` is at most 1024 bytes
-of valid UTF-8. Daemon failures remain `DaemonFault`s.
+A main session has a plain directory on its default device for each
+repository enabled at creation. Ledger uses
+`<work_root>/.circus/<session_name>/ledger/` and memory uses
+`<work_root>/.circus/<session_name>/memory/`. The control plane persists
+the device and the `SnapshotLocator` before preparing the snapshot.
+Its work root is the absolute start directory, including a project
+workspace when applicable. Its session name is immutable. The
+control plane sends four device calls using that locator and the outer
+session id `ledger-<session_id>` for both kinds.
+The worker includes the ready Ledger path in its Ledger prompt. Agents
+get their main session's ready paths with read-only access for file tools.
+
+| Call | Operation |
+| --- | --- |
+| `prepare_ledger` | Install a snapshot in ordered chunks from the recorded base. A retry of an existing owned snapshot on that base can return READY immediately. Reset replaces the owned snapshot. |
+| `collect_ledger` | Compare the tree with its manifest and return changed contents, deletions, reversions and problems. Omit bytes when the control plane supplied the same hash. Oversized collections leave the changeset unchanged. |
+| `rebase_ledger` | Verify the known changes and expected file hashes, apply edits, then record the new base. A stale result causes a fresh collection and also reports the current manifest base when it exists. |
+| `remove_ledger` | Remove the owned snapshot and its metadata using the stored binding, including after session deletion. |
+
+A prepare chunk holds up to 4096 files and 8 MiB of content, excluding
+Ledger's generated `INDEX.md`. With no main-line commit, the base is the
+Git empty tree id. An empty Ledger preparation carries its generated
+index. An empty memory preparation is one final chunk with zero files.
+The control plane checks the device and locator binding on every call and
+requires the READY path to match it.
+
+Claude Code's worker denies file-writing tools from Explore and Plan
+subagents. For agent sessions, it checks writes against the Ledger and
+memory snapshots before granting permission. The remote check uses the
+cleaned device path, while the local check also resolves symlinks for
+existing paths. Remote agent reads within a snapshot available to the
+current launch carry that snapshot as
+`ReadRequest.allowed_root`, so the daemon verifies that the resolved
+file stays within it. Bash retains its normal access.
 
 #### Daemon
 
-**Layout.** Below the ledger directory `$XDG_STATE_HOME/circus/ledger`
-(`$CIRCUS_HOME/state/ledger` when that is set; `~/.local/state` when
-`XDG_STATE_HOME` is unset or relative):
+**Layout.** Snapshot data lives at
+`<work_root>/.circus/<session_name>/<ledger|memory>/`. The daemon creates
+the layout below an existing work root and appends a wildcard `*` to
+`.circus/.gitignore` when needed, preserving existing contents. Under the reserved `.circus/.snapshot-staging/`,
+each snapshot key has its own directory for chunks, rebase recovery
+files and the manifest's clock probe. In the daemon state directory
+(`$XDG_STATE_HOME/circus/snapshots` or `$CIRCUS_HOME/state/snapshots`),
+the key derived from the session ID and kind identifies the lock, durable
+ownership record and manifest. The daemon resolves symlinked ancestors
+of the state directory before opening the directory and its contents
+without following symlinks.
 
-| Path | Holds |
-| --- | --- |
-| `<id>/` | the snapshot |
-| `.<id>.circus-lock` | the lock serializing calls on `<id>` |
-| `.manifests/<id>.json` | its manifest (and `<id>.json.tmp` while it is replaced) |
-| `.staging/<id>/`, `.staging/<id>.state`, `.staging/<id>.paths.<n>` | the chunks of a preparation, the last chunk accepted, and each chunk's paths |
-| `.staging/<id>.old`, `.staging/<id>.tmp` | a replaced snapshot being removed; a file a rebase is writing |
-| `.staging/<id>.aside`, `.staging/<id>.aside.path` | a file a rebase moved aside to check it, and its path and expected hash |
-| `.staging/<id>.clock` | the probe file whose timestamp a manifest records |
-
-`cli/` beside them belongs to `circus ledger`; the id `cli` (in any case)
-is `INVALID_REQUEST`, as is any id outside 1–128 bytes of
-`[A-Za-z0-9_-]`. The directories above the ledger directory are created
-as needed and may be symlinks; the ledger directory and everything below
-it are opened relative to their open parent with `O_NOFOLLOW`, so a symlink
-there is `PATH_CONFLICT`, never followed. A state directory that cannot
-be resolved is `STATE_DIR_UNKNOWN`; a Windows daemon answers
-`UNSUPPORTED_OS`.
+The first prepare resolves the work root and records its real path.
+Later calls refuse with `NOT_OWNED` if the locator now resolves to a
+different path. The daemon opens the recorded path and layout through
+pinned directory descriptors without following symlinks. It rechecks
+device and inode before returning a snapshot path or removing data.
+READY returns the path in the locator's original form. Durable directory
+identity uses the inode and, on Linux ext4 and ZFS, the filesystem ID.
+Other filesystems and macOS use the inode because their statfs IDs may be
+absent or depend on the mount.
+`PATH_CONFLICT` indicates a symlink or unexpected file in the layout.
+`CROSS_DEVICE` indicates a mount crossing below the work root.
+`WORK_ROOT_MISSING` indicates a missing work root. An existing target
+without matching durable ownership is `NOT_OWNED`, even on reset or
+removal. A locator that differs from the stored binding for the key is
+`INVALID_REQUEST`. An unresolved state directory is
+`STATE_DIR_UNKNOWN`. Windows snapshot calls are unsupported.
 
 **Manifest.** JSON: for each base file its path, size, modification time
 and inode change time in nanoseconds, inode and lowercase hex SHA-256, in
 path order, plus the base commit and `written_at_ns`, a timestamp of the
-snapshot's own file system taken from a probe file in `.staging/`, outside
-the snapshot, so a daemon killed while the probe exists never leaves it
-where a collection would see it. It is replaced atomically (temporary
-file, fsync, rename, fsync of the directory). A snapshot exists exactly
-when its manifest does: a directory without one is `ABSENT` to collect and
-rebase, and a manifest without its directory (removed from outside) is
-removed by the next ledger call that can take its id's lock. Every
-directory the daemon creates is followed by a sync of its parent; syncs
-use `F_FULLFSYNC` on macOS.
+snapshot's own file system taken from a probe file in staging, outside the snapshot. The daemon replaces
+the manifest atomically with a synced temporary file and syncs its
+directory. Collect and rebase require both the owned directory and its
+manifest. An owned directory without a manifest is `ABSENT` for those
+calls. A temporarily missing target leaves its manifest in state.
+Explicit removal or a committed replacement clears the old manifest.
+Directory syncs use `F_FULLFSYNC` where supported
+on macOS.
 
-**Paths and content.** A path is relative, `/`-separated, valid UTF-8
+**Ledger paths and content.** A path is relative, `/`-separated, valid UTF-8
 without control characters, at most 4096 bytes, with no empty, `.` or `..`
 segment and no segment over 255 bytes. Content is valid UTF-8 of at most
 256 KiB, except the ledger's generated index, `INDEX.md` at the top (every
@@ -1123,30 +1147,29 @@ folds them anyway. The ledger's validation refuses such names in
 changesets (a problem naming both paths), so a ledger written through
 changesets holds none.
 
-**Preparation.** Chunks hold at most 4096 files and 8 MiB of content.
-Chunk 0 discards any staging of the id and starts a new one; chunk *n*
-must follow chunk *n*−1 of the same base, or repeat the last chunk
-accepted (its files are written again); any other index is
-`INVALID_REQUEST` and changes nothing. Files are written and fsynced into
-`.staging/<id>/`, never through a symlink, and each chunk's paths are
-recorded. The last chunk checks all the chunks' paths together: they must
-be `total_files` (at most 8192) distinct paths, free of the collisions
-above, which with their directories make at most 8192 entries; anything
-else is `INVALID_REQUEST`. It then reads the staged files back into the
-manifest, which must hold exactly the requested paths (another file
-system's rules may still merge names), else `INVALID_REQUEST`. It removes
-the old manifest (whether or not a directory is there) and the chunk
-state, moves an existing snapshot aside, renames the staging directory
-onto `<id>`, writes the new manifest last and deletes the old directory
-without following symlinks. A last chunk sent again after a failure past
-the chunk state's removal is `INVALID_REQUEST` "start again from chunk 0". Before staging anything every chunk checks the
-existing snapshot: the same `base_commit` without `reset` answers `READY`
-at once and changes nothing; another base without `reset` is
-`INVALID_REQUEST`; a symlink or non-directory at `<id>` is
-`PATH_CONFLICT` unless `reset` (it is then unlinked, never followed); a
-directory without a manifest is replaced without `reset`. Staging of any
-id untouched for an hour is removed by the next ledger call that can take
-that id's lock.
+**Memory paths and content.** Memory has a flat directory of at most
+200 regular UTF-8 files. Names match `[A-Za-z0-9._-]+\.md` and are unique
+under ASCII case folding on every device. Each file can hold 64 KiB and
+the whole tree can hold 2 MiB. `MEMORY.md` is an ordinary file. An empty
+repository has zero files and uses Git's empty tree ID as its base.
+
+**Preparation.** Chunks hold up to 4096 files and 8 MiB of content,
+excluding the generated Ledger index. Chunk numbers advance from zero in
+order. The last accepted chunk can be repeated. Other indices are
+`INVALID_REQUEST` while a preparation is in progress. Staged files are
+synced and installed without replacing an existing file. The last
+chunk checks the combined tree, content and `total_files`. If valid,
+the daemon durably records the staged directory identity and candidate
+manifest, moves an owned target aside if resetting, and installs the
+staged directory with an exclusive rename. It records an intent with a
+random name before creating each staging directory. It publishes the
+manifest after the install. If interrupted after the rename, a retry can publish
+the recorded base while preserving subsequent edits as changes against
+it. An owned snapshot with the requested base and no reset returns
+`READY` after checking `.circus/.gitignore`. Replacing an owned snapshot
+requires reset. Background maintenance processes stale owned staging at
+most once an hour. It limits entries and time per run and resumes from its
+directory cursor. It keeps rebase files that may contain uncollected edits.
 
 **Collection.** The daemon compares the directory with the manifest as
 git compares a work tree with its index (with `core.trustctime`, git's
@@ -1160,7 +1183,9 @@ are taken once the file system clock has moved past the files written
 are ordinary files. Directories are opened with `O_NOFOLLOW`; other
 entries are examined without following them and regular files are opened
 with `O_NOFOLLOW|O_NONBLOCK` and checked again on the descriptor, so a
-symlink, FIFO, socket or device is a problem and is never opened. Bounds:
+symlink, FIFO, socket or device is a problem and is never opened. The
+table gives the Ledger bounds. Collection of memory enforces the
+memory file and tree limits.
 
 | Bound | Beyond it |
 | --- | --- |
@@ -1170,6 +1195,11 @@ symlink, FIFO, socket or device is a problem and is never opened. Bounds:
 | 4096 changes, deletions included | a problem of the whole snapshot, `too_large`, no changes |
 | 8 MiB of changed content | `too_large`; every change has path, hash and size, `known` set, no content |
 | 1024 problems | the first 1024 in path order |
+
+Memory reports invalid names, case-fold collisions, non-regular entries,
+subdirectories, files over 64 KiB and invalid UTF-8 as problems.
+A tree over 200 files or 2 MiB yields a whole-snapshot problem and
+`too_large`, with no changes or reversions.
 
 Invalid UTF-8 content or names, and names with control characters, are
 problems too. A base file at or below a problem path is not reported as
@@ -1197,21 +1227,20 @@ the daemon compares the snapshot with its manifest as a collection does
 path with an edit, the edit's target (its content, or nothing for a
 deletion); and every edit must find `expected_sha256` (empty: nothing at
 the path) or its target. Any other state, and any problem a collection
-would report (a symlink or other non-regular file, a file over 256 KiB,
+would report (a symlink or other non-regular file, a file over its size limit,
 invalid UTF-8, too many entries), is `STALE` and nothing changes: the
 agent changed the snapshot after the collection the merge used, and
 **a STALE rebase means "collect again"**, merge what is new and send the
 rebase with the new `known`. Accepting an edit's target is what lets the
 same request finish a rebase that stopped after some edits.
 
-The edits are then applied in order, each only if its file still holds
-what the edit expects, checked again right before and enforced by the
-file operations themselves, since the agent may be writing meanwhile. A
-file to replace or delete is first renamed to `.staging/<id>.aside` (its
-path and expected hash recorded in `.staging/<id>.aside.path` beforehand,
-and never while an earlier one is there) and hashed there; anything but
-the expected content is renamed back. A new file, written
-and fsynced as `.staging/<id>.tmp`, is installed only where nothing
+The daemon checks each file again immediately before applying its edit.
+For memory, it runs deletions and size reductions before additions and
+size increases. This keeps a partially applied rebase within the memory
+limits. A file to replace or delete is first renamed into the snapshot's staging
+directory. Its journal records the path and expected hash first. The daemon
+hashes the moved file and restores it when the hash does not match. A new
+file is written and synced in staging, then installed only where nothing
 exists: `renameat2(RENAME_NOREPLACE)` on Linux, `renameatx_np(RENAME_EXCL)`
 on macOS, else a hard link (which fails on an existing name) and an
 unlink, else a check followed by a plain rename. So a file the agent
@@ -1246,7 +1275,7 @@ a directory the agent removed:
 A conflict file is an ordinary file of the snapshot: the agent sees it,
 and the next collection reports it as an added file, which ledger
 validation reports as a file that is not a decision, for the agent to
-resolve. Nothing of the agent's is dropped, and no recovery fails a call.
+resolve. Nothing of the agent's is dropped, and memory uses a `.md` suffix for recovered conflict files.
 
 Finally the daemon reads the whole directory into a new manifest with the
 request's `base_commit`. That manifest must be exactly the merged view
@@ -1257,16 +1286,16 @@ The manifest is written last: a crash before it leaves the old one, the
 next collection reports the applied edits as changes against the old
 base, and the same rebase sent again completes it.
 
-**Removal.** The daemon refuses (`PATH_CONFLICT`) a symlink or
-non-directory at `<id>` and removes nothing. Otherwise it removes the
-manifest first, then the directory (with the removal walk of "Workspace
-preparation", which never follows a symlink or enters another mount), then
-any staging of the id: `OUTCOME_REMOVED`, or `OUTCOME_ABSENT` when none of
-them existed.
+**Removal.** The daemon removes the owned snapshot, its owned staging
+and state records. The removal walk rechecks directory identities,
+unlinks symlinks without following them and refuses mount crossings.
+The result is `OUTCOME_REMOVED`, or `OUTCOME_ABSENT` when there was no
+snapshot, staging or manifest. A missing work root returns
+`OUTCOME_ABSENT` after clearing snapshot state under its lock.
 
 **Concurrency and resources.** A non-blocking `flock` on
-`.<id>.circus-lock` serializes the calls on one snapshot (`BUSY` when
-held); at most two ledger calls run at once per daemon (`BUSY` beyond).
+the per-key state lock serializes the calls on one snapshot (`BUSY` when
+held). At most two calls across both kinds run at once per daemon.
 `EACCES`/`EPERM` is `PERMISSION_DENIED`, `ENOSPC`/`EDQUOT` `NO_SPACE`, a
 symlink or file in the way `PATH_CONFLICT`, anything else `IO`. One
 collection holds at most 8 MiB of changed content plus one read buffer
@@ -1275,8 +1304,50 @@ a real ledger; with every path at 4096 bytes the bound is about 100 MiB).
 A chunk holds its request (at most 8 MiB of content, plus the generated
 index of up to about 11 MiB) and the last chunk
 reads the staged files back one at a time. Disk holds one copy of the
-ledger per session, its manifest and, while a preparation or reset runs,
-a staged copy.
+repository per enabled main session and kind, with its manifest and a
+staged copy during preparation or reset.
+
+**Remote reads and memory index.** For a remote file read, the main
+session's snapshot path can be used as `ReadRequest.allowed_root`. The
+daemon applies the existing real-path containment check. Write and edit
+calls use their own request's confinement. When `project_context`
+supplies `memory_dir`, the daemon reads only the regular file
+`MEMORY.md` through descriptors without following symlinks or imports.
+For an owned snapshot path in locator form, the daemon validates the
+binding and opens the snapshot through its recorded real work root.
+A durable index maps the hash of the locator path to its owner record.
+The daemon records the index before creating ownership and removes it
+after deleting ownership. An unverifiable binding produces `FAILED`.
+Index readers share the snapshot lock and wait up to five seconds for
+an exclusive snapshot operation, within the call deadline.
+It returns `READ` with up to 64 KiB of original UTF-8 bytes and a
+truncation flag, `ABSENT` for a missing index in an existing directory,
+or `FAILED` for an invalid directory or unreadable index. The exact-name
+check examines at most 4096 directory entries and reports `FAILED` if
+the directory exceeds that bound. The environment and instruction files
+are returned independently of the index outcome.
+
+#### Control plane
+
+Preparation waits for a project's workspace to become ready. A workspace
+readiness notification queues the session, and the periodic scan picks up
+ready workspaces whose notification was missed.
+
+The control plane collects ready snapshots after each main-session turn.
+A successful problem-free memory collection publishes the entire
+changeset automatically when its base still fast-forwards under the
+repository lock. The normal rebase then updates the session's snapshot.
+A non-fast-forward memory changeset waits for an integrator.
+
+`Lease.ledger_path` and `Lease.memory_path` identify ready snapshots on the
+lease's default device. An agent receives its main session's paths with
+`snapshot_paths_read_only`. `GetLaunchEnv` supplies the effective memory
+path at each Claude Code CLI start using the current setting and snapshot
+readiness. A worker that submits `ProjectContextRequest.memory_dir` must
+use the latest assigned path on the addressed device with a current
+fenced lease. Remote agents may use an assigned snapshot as
+`ReadRequest.allowed_root` on that device. The daemon checks real-path
+containment for scoped reads.
 
 ## 7. Worker link operations
 
@@ -1723,6 +1794,25 @@ and produces no session-view event or model-visible output blocks. It counts
 toward the active call limit and is excluded from model recovery and the
 unpersisted call limit.
 
+At lease start, a remote Claude worker supplies the lease's `memory_path`
+as `ProjectContextRequest.memory_dir`. Before each Claude CLI launch,
+`LaunchEnv.memory_path` supplies the current path. An empty path sets
+`autoMemoryEnabled` to false in the CLI flag settings and sets
+`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`. With a path, the flag settings enable
+auto memory and set `autoMemoryDirectory` so local Claude Code can load
+the index directly. The flag settings override the user's native memory
+toggle. Environment entries in the user's `settings.json` can still
+override this behavior, including `CLAUDE_CODE_DISABLE_AUTO_MEMORY=0`
+and `CLAUDE_COWORK_MEMORY_PATH_OVERRIDE`.
+
+In remote mode, the worker passes the device's typed index in
+`CLAUDE_COWORK_MEMORY_INDEX_CONTENT`. Absent or failed index reads
+yield an empty value. The worker also logs and discards a returned index
+that exceeds 64 KiB, contains NUL, or is invalid UTF-8. If a later
+launch enables memory or changes its path, the worker refreshes the
+index. A failure of the context call itself is handled as at lease start.
+A keepalive fork using the same path reuses the original launch's index.
+
 **Connection binding.** A lease is bound to the connection that acquired or
 last resumed it. ResumeLeases and an idempotent AcquireLease rebind it to the
 calling connection; from then on, session operations and SubmitCalls for it
@@ -2105,9 +2195,8 @@ TakeInputs retries return everything taken in this epoch and not yet
 persisted, in the order it was first delivered. Taken inputs still use
 slots and text budget. A deferred note can accompany a starter selected
 in the same batch. A held peer note requires a user input selected in
-that batch. While a session's turns are held (its workspace or ledger
-snapshot is not ready, or the snapshot owes a merge's rebase or a discard's
-reset) TakeInputs takes and returns nothing, and Nudges leave out
+that batch. While a session's turns are held (its workspace or an enabled snapshot is awaiting preparation, or a
+snapshot owes a merge's rebase or a discard's reset) TakeInputs takes and returns nothing, and Nudges leave out
 `REASON_INPUT`, `REASON_JOB` and `REASON_APPROVAL`; they stay pending and
 are sent when the hold ends. A turn the CLI starts on its own still runs. Push to the SDK with uuid=input_id, avoiding duplicate pushes
 within the epoch. NORMAL (and unspecified priority) merges into a running
@@ -2292,21 +2381,22 @@ with StopBackgroundTask; see Stopping a background task) and
 `history_missing` (the missing-history reminder).
 A note input the control plane writes (`Inputs.Input` of `KIND_NOTE`) is
 published with its `note` as the kind: `ledger_problems` (the problems of
-a collection of the session's ledger snapshot), `ledger_merged` (the
-session's ledger changes were merged and its new decisions renamed) and
-`ledger_discarded` (they were discarded). The control plane records no view
+a collection of the session's snapshot), `ledger_merged` (the
+session's snapshot changes were merged) and
+`ledger_discarded` (they were discarded). A Ledger merge note lists up to 100 files affected by conflict resolutions, gives the omitted count and asks the agent to re-read. The control plane records no view
 event for a note itself: the view shows it when the worker delivers it.
-These three ledger notes, whose text starts with `[circus ledger]`, are
-pushed to the CLI as ordinary user messages, not synthetic ones, and their
-view events carry `circus_note` without `isSynthetic`; any other note is
-synthetic. The control plane holds `ledger_merged` and `ledger_discarded`
-back (deferred inputs): `TakeInputs` returns them only with an input that
+Ledger and memory notes use these same three categories. Their text
+starts with `[circus ledger]` or `[circus memory]` and the worker pushes
+them to the CLI as ordinary user messages on the user's behalf. The view
+events carry `circus_note` without `isSynthetic`. Other note categories
+are synthetic. The control plane defers merge and discard notes for both
+kinds and also defers memory problem notes. `TakeInputs` returns them only with an input that
 starts a turn, before it, so they never start one themselves (a turn the
 CLI starts by itself takes no input and does not carry them); they reach
 the agent in that input's turn (see "Inputs and turns"). Held notes do
 not count towards the 32 open inputs; at most 8 are held, and one more
-replaces them with a single `ledger_merged` note that tells the agent to
-re-read `INDEX.md`.
+replaces them with a single `ledger_merged` note asking the agent to
+re-read its relevant snapshots.
 Clients treat an unknown kind, or a synthetic user message without one, as
 a generic note to the model.
 
@@ -3103,10 +3193,12 @@ or dismisses a pending question. Both do so in the same transaction as
 the user action. Repeats, refusals, and background activity preserve the
 archive state. Archived sessions remain eligible for real turns.
 
-DeleteSession requires `discard_ledger_changes` if Ledger changes are
-unmerged, collection is due, or a READY snapshot has a running turn or a
-held lease. In those cases, omitting the flag returns FAILED_PRECONDITION
-with LEDGER_CHANGES.
+DeleteSession requires `discard_ledger_changes` when there is an open
+Ledger or memory changeset with changes. A due Ledger collection also
+requires the flag, as does a READY Ledger snapshot while a turn runs or
+a live lease is held. In those cases, omitting the flag returns
+FAILED_PRECONDITION with LEDGER_CHANGES. A due memory collection alone
+allows deletion.
 On success it marks the session deleting. ListSessions omits it, session
 RPCs return NOT_FOUND, and an open watch ends. A session filter in
 ListChangesets requires a visible session in the named project.
@@ -3119,8 +3211,8 @@ SubmitCall, including calls without an epoch, refuses deleting and
 tombstoned sessions. Job reports for those sessions are dropped and
 running reports trigger StopSessionJobs on the reporting daemon. Ad hoc
 session IDs keep their usual job handling. Deleting a device marks its
-running jobs lost. Session removal also queues its Ledger Git ref and
-device snapshot for cleanup.
+running jobs lost. Session removal also queues the session's Git refs and
+device snapshots for cleanup.
 
 #### Library
 

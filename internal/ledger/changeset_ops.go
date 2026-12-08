@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/EricWvi/circus/internal/memoryfmt"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
@@ -182,7 +183,7 @@ func (m *Manager) OpenChangeset(ctx context.Context, projectID, id, openerWorker
 		}
 	}
 	now := m.now().UnixMilli()
-	c := store.LedgerChangeset{ID: id, ProjectID: projectID, State: store.LedgerChangesetOpen, BaseCommit: commitID(base),
+	c := store.LedgerChangeset{ID: id, ProjectID: projectID, Kind: m.kind, State: store.LedgerChangesetOpen, BaseCommit: commitID(base),
 		OpenerWorkerID: openerWorkerID, CreatedAt: now, UpdatedAt: now, Archived: true}
 	if err := m.st.CreateLedgerChangeset(ctx, c); err != nil {
 		return store.LedgerChangeset{}, err
@@ -194,8 +195,11 @@ func (m *Manager) OpenChangeset(ctx context.Context, projectID, id, openerWorker
 // path order, until their encoded size reaches budget; a file larger than
 // the budget comes alone. more reports that files follow.
 func (m *Manager) ReadChangesetBase(ctx context.Context, c store.LedgerChangeset, after string, budget int) (files []File, more bool, _ error) {
+	if c.Kind != m.kind {
+		return nil, false, store.ErrNotFound
+	}
 	if c.BaseCommit == "" {
-		return emptyFiles(after), false, nil
+		return m.emptyFiles(after), false, nil
 	}
 	if err := m.CheckProject(ctx, c.ProjectID); err != nil {
 		return nil, false, err
@@ -234,7 +238,9 @@ func (r *repository) readFiles(ctx context.Context, tree plumbing.Hash, after st
 			return full
 		}
 		limit := int64(MaxDecisionFileBytes)
-		if f.path == indexName {
+		if r.kind == store.MemoryKind {
+			limit = memoryfmt.MaxFileBytes
+		} else if f.path == indexName {
 			limit = maxIndexBytes
 		}
 		data, err := r.blob(f.hash, limit, nil)
@@ -259,11 +265,15 @@ func (r *repository) readFiles(ctx context.Context, tree plumbing.Hash, after st
 // when trees is true; cache supplies parsed entries by blob.
 func (r *repository) readReference(ctx context.Context, commit plumbing.Hash, cache snapshot, trees bool) (reference, error) {
 	if commit.IsZero() {
-		return newReference(emptySnapshot()), nil
+		return emptyReference(r.kind), nil
 	}
 	c, err := r.commit(commit)
 	if err != nil {
 		return reference{}, err
+	}
+	if r.kind == store.MemoryKind {
+		files, err := r.commitFiles(ctx, commit, false)
+		return reference{files: files}, err
 	}
 	s, err := r.readSnapshot(ctx, c.TreeHash, cache, trees)
 	if err != nil {
@@ -298,7 +308,15 @@ func (r *repository) sameTree(a, b plumbing.Hash) (bool, error) {
 		return true, nil
 	}
 	if a.IsZero() || b.IsZero() {
-		return false, nil
+		if r.kind != store.MemoryKind {
+			return false, nil
+		}
+		other := a
+		if other.IsZero() {
+			other = b
+		}
+		c, err := r.commit(other)
+		return err == nil && c.TreeHash == plumbing.NewHash(EmptyTreeID), err
 	}
 	ca, err := r.commit(a)
 	if err != nil {
@@ -335,7 +353,7 @@ func (m *Manager) CheckChangeset(ctx context.Context, id, author string, changes
 	if err := CheckChanges("changes", changes); err != nil {
 		return CheckResult{}, err
 	}
-	c, err := m.st.GetLedgerChangeset(ctx, id)
+	c, err := m.getChangeset(ctx, id)
 	if err != nil {
 		return CheckResult{}, err
 	}
@@ -372,7 +390,7 @@ func (m *Manager) check(ctx context.Context, l *locked, c store.LedgerChangeset,
 			return CheckResult{}, nil, reference{}, err
 		}
 	} else {
-		baseRef = newReference(emptySnapshot())
+		baseRef = emptyReference(m.kind)
 	}
 
 	// Apply the changes to the base's files.
@@ -425,8 +443,14 @@ func (m *Manager) check(ctx context.Context, l *locked, c store.LedgerChangeset,
 		}
 	}
 
-	problems, temporary := validateChanges(baseRef, effective)
-	out := CheckResult{Problems: boundProblems(problems), Warnings: unknownReferences(effective, temporary)}
+	problems, temporary, err := m.validate(ctx, l.r, baseRef, effective)
+	if err != nil {
+		return CheckResult{}, nil, reference{}, err
+	}
+	out := CheckResult{Problems: boundProblems(problems)}
+	if m.kind == store.LedgerKind {
+		out.Warnings = unknownReferences(effective, temporary)
+	}
 	var head plumbing.Hash
 	if l.r != nil {
 		if head, err = l.r.head(); err != nil {
@@ -466,7 +490,7 @@ func (m *Manager) writeBranch(ctx context.Context, r *repository, c store.Ledger
 			}
 		}
 	}
-	if files[indexName] == emptyIndexHash {
+	if m.kind == store.LedgerKind && files[indexName] == emptyIndexHash {
 		// A changeset of the empty ledger keeps its index, which no
 		// commit stored.
 		if err := r.storeObject(plumbing.BlobObject, emptyIndexHash, emptyIndex); err != nil {
@@ -553,7 +577,11 @@ func (r *repository) conflicts(ctx context.Context, baseRef, mainRef reference, 
 	for _, ch := range effective {
 		baseHash, inBase := baseRef.files[ch.path]
 		mainHash, inMain := mainRef.files[ch.path]
-		if inBase == inMain && baseHash == mainHash {
+		var collected plumbing.Hash
+		if !ch.deleted {
+			collected = plumbing.ComputeHash(plumbing.BlobObject, ch.content)
+		}
+		if !r.conflicting(baseHash, mainHash, collected) {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -608,7 +636,7 @@ func (m *Manager) ReadChangesetConflicts(ctx context.Context, id, mainCommit, br
 	if mainCommit != "" && !store.IsLedgerCommitID(mainCommit) {
 		return ConflictPage{}, &RequestError{Field: "main_commit", Message: "main commit must be 40 lowercase hexadecimal characters"}
 	}
-	c, err := m.st.GetLedgerChangeset(ctx, id)
+	c, err := m.getChangeset(ctx, id)
 	if err != nil {
 		return ConflictPage{}, err
 	}
@@ -667,7 +695,7 @@ func (m *Manager) ReadChangesetConflicts(ctx context.Context, id, mainCommit, br
 	for _, p := range diff(baseFiles, files) {
 		baseHash, inBase := baseFiles[p]
 		mainHash, inMain := mainFiles[p]
-		if p <= after || inBase == inMain && baseHash == mainHash {
+		if p <= after || !r.conflicting(baseHash, mainHash, files[p]) {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -708,7 +736,9 @@ func (m *Manager) ReadChangesetConflicts(ctx context.Context, id, mainCommit, br
 func (r *repository) commitFiles(ctx context.Context, commit plumbing.Hash, lenient bool) (map[string]plumbing.Hash, error) {
 	files := make(map[string]plumbing.Hash)
 	if commit.IsZero() {
-		files[indexName] = emptyIndexHash
+		if r == nil || r.kind == store.LedgerKind {
+			files[indexName] = emptyIndexHash
+		}
 		return files, nil
 	}
 	c, err := r.commit(commit)
@@ -722,6 +752,13 @@ func (r *repository) commitFiles(ctx context.Context, commit plumbing.Hash, leni
 		files[f.path] = f.hash
 		return nil
 	})
+	if err == nil && !lenient && r.kind == store.MemoryKind {
+		var problems []Problem
+		problems, err = r.checkMemoryFiles(ctx, files, nil)
+		if err == nil && len(problems) != 0 {
+			err = &ValidationError{Problems: problems}
+		}
+	}
 	return files, err
 }
 
@@ -731,7 +768,9 @@ func (r *repository) mainFile(p string, hash plumbing.Hash, exists bool) ([]byte
 		return nil, nil
 	}
 	limit := int64(MaxDecisionFileBytes)
-	if p == indexName {
+	if r.kind == store.MemoryKind {
+		limit = memoryfmt.MaxFileBytes
+	} else if p == indexName {
 		limit = maxIndexBytes
 	}
 	data, err := r.blob(hash, limit, nil)
@@ -743,6 +782,8 @@ func (r *repository) mainFile(p string, hash plumbing.Hash, exists bool) ([]byte
 
 // MergeOptions configures a merge.
 type MergeOptions struct {
+	// Automatic marks publication by the memory snapshot manager.
+	Automatic bool
 	// Author names the merging worker on the main-line commit.
 	Author     string
 	CodeCommit string
@@ -762,7 +803,7 @@ func (m *Manager) MergeChangeset(ctx context.Context, id string, o MergeOptions)
 	if o.CodeCommit != "" && !store.IsLedgerCommitID(o.CodeCommit) {
 		return store.LedgerChangeset{}, &RequestError{Field: "code_commit", Message: "code commit must be 40 lowercase hexadecimal characters"}
 	}
-	c, err := m.st.GetLedgerChangeset(ctx, id)
+	c, err := m.getChangeset(ctx, id)
 	if err != nil {
 		return store.LedgerChangeset{}, err
 	}
@@ -837,12 +878,11 @@ func (m *Manager) MergeChangeset(ctx context.Context, id string, o MergeOptions)
 	}
 	var final []change
 	var problems []Problem
-	var unresolved []string
+	var unresolved, resolvedPaths []string
 	budget := MaxChangesetBytes
 	for _, p := range diff(baseRef.files, files) {
-		baseHash, inBase := baseRef.files[p]
 		mainHash, inMain := mainRef.files[p]
-		conflict := inBase != inMain || baseHash != mainHash
+		conflict := r.conflicting(baseRef.files[p], mainHash, files[p])
 		var ch change
 		if conflict {
 			res, ok := resolved[p]
@@ -851,6 +891,7 @@ func (m *Manager) MergeChangeset(ctx context.Context, id string, o MergeOptions)
 				continue
 			}
 			delete(resolved, p)
+			resolvedPaths = append(resolvedPaths, p)
 			ch = change{path: p, content: res.Content, deleted: res.Deleted}
 		} else if hash, ok := files[p]; ok {
 			data, err := r.blob(hash, int64(budget), nil)
@@ -873,45 +914,71 @@ func (m *Manager) MergeChangeset(ctx context.Context, id string, o MergeOptions)
 	for _, p := range slices.Sorted(maps.Keys(resolved)) {
 		problems = append(problems, Problem{Path: p, Message: "is not a conflicting file; resolved holds only conflicting files"})
 	}
-	validation, temporary := validateChanges(mainRef, final)
+	validation, temporary, err := m.validate(ctx, r, mainRef, final)
+	if err != nil {
+		return store.LedgerChangeset{}, err
+	}
 	problems = append(problems, validation...)
 	if err := violations(boundProblems(problems), unresolved); err != nil {
 		return store.LedgerChangeset{}, err
 	}
 
-	next, err := m.st.GetLedgerNextNumber(ctx, c.ProjectID)
+	var numbers map[string]uint32
+	var prepared []preparedDecision
+	var fileTree *plumbing.Hash
+	var conflictFiles []string
+	if m.kind == store.MemoryKind {
+		if len(final) == 0 {
+			return store.LedgerChangeset{}, nothingToMerge()
+		}
+		tree, err := r.putFileTree(ctx, mainRef.files, final)
+		if err != nil {
+			return store.LedgerChangeset{}, err
+		}
+		fileTree = &tree
+	} else {
+		next, err := m.st.GetLedgerNextNumber(ctx, c.ProjectID)
+		if err != nil {
+			return store.LedgerChangeset{}, err
+		}
+		for n := range mainRef.entries {
+			next = max(next, n+1)
+		}
+		numbers, err = assignNumbers(temporary, next)
+		if err != nil {
+			return store.LedgerChangeset{}, err
+		}
+		prepared, err = mergedDecisions(ctx, mainRef, final, numbers)
+		if err != nil {
+			return store.LedgerChangeset{}, err
+		}
+		if unchanged(mainRef, prepared) {
+			// As for a changeset without changes: the commit would change
+			// nothing, as when every conflict is resolved to the main line's
+			// version.
+			return store.LedgerChangeset{}, nothingToMerge()
+		}
+		if c.SessionID != "" && len(resolvedPaths) != 0 {
+			conflictFiles, err = r.resolutionFiles(files, baseRef, mainRef, prepared, resolvedPaths, numbers)
+			if err != nil {
+				return store.LedgerChangeset{}, err
+			}
+		}
+	}
+	message, err := commitMessage(CommitOptions{Author: signatureName(o.Author), Message: changesetMessage(c), CodeCommit: o.CodeCommit})
 	if err != nil {
 		return store.LedgerChangeset{}, err
 	}
-	for n := range mainRef.entries {
-		next = max(next, n+1)
+	var indexed string
+	if m.kind == store.LedgerKind {
+		indexed, err = m.st.GetLedgerHead(ctx, c.ProjectID)
+		if err != nil {
+			return store.LedgerChangeset{}, err
+		}
 	}
-	numbers, err := assignNumbers(temporary, next)
-	if err != nil {
-		return store.LedgerChangeset{}, err
-	}
-	prepared, err := mergedDecisions(ctx, mainRef, final, numbers)
-	if err != nil {
-		return store.LedgerChangeset{}, err
-	}
-	if unchanged(mainRef, prepared) {
-		// As for a changeset without changes: the commit would change
-		// nothing, as when every conflict is resolved to the main line's
-		// version.
-		return store.LedgerChangeset{}, &PreconditionError{Violations: []Violation{{Type: ViolationProblem, Subject: ".",
-			Description: "nothing to merge: the main line already holds the changeset's final content; discard it"}}}
-	}
-	message, err := commitMessage(CommitOptions{Author: signatureName(o.Author), Message: "Merge changeset " + id, CodeCommit: o.CodeCommit})
-	if err != nil {
-		return store.LedgerChangeset{}, err
-	}
-	indexed, err := m.st.GetLedgerHead(ctx, c.ProjectID)
-	if err != nil {
-		return store.LedgerChangeset{}, err
-	}
-	merge := store.LedgerMerge{Parent: commitID(head), CodeCommit: o.CodeCommit, Numbers: numbers}
+	merge := store.LedgerMerge{Parent: commitID(head), CodeCommit: o.CodeCommit, Numbers: numbers, ConflictFiles: conflictFiles, Automatic: m.kind == store.MemoryKind && o.Automatic}
 	published, err := m.publish(ctx, c.ProjectID, publication{r: r, parent: head, indexed: indexed, previous: mainRef.snapshot,
-		prepared: prepared, message: message, options: CommitOptions{Author: signatureName(o.Author), CodeCommit: o.CodeCommit},
+		prepared: prepared, fileTree: fileTree, message: message, options: CommitOptions{Author: signatureName(o.Author), CodeCommit: o.CodeCommit},
 		beforePublish: func(commit plumbing.Hash) error {
 			merge.Commit = commit.String()
 			ok, err := m.st.PrepareLedgerMerge(ctx, id, merge, m.now().UnixMilli())
@@ -937,6 +1004,11 @@ func (m *Manager) MergeChangeset(ctx context.Context, id string, o MergeOptions)
 		return store.LedgerChangeset{}, err
 	}
 	return m.st.GetLedgerChangeset(context.WithoutCancel(ctx), id)
+}
+
+func nothingToMerge() error {
+	return &PreconditionError{Violations: []Violation{{Type: ViolationProblem, Subject: ".",
+		Description: "nothing to merge: the main line already holds the changeset's final content; discard it"}}}
 }
 
 // mergedDecisions prepares the main line's decisions after a merge: the
@@ -1019,7 +1091,7 @@ func (m *Manager) markStale(projectID string, err error) {
 // its branch; author names the discarding worker on the archive. A
 // discarded changeset is returned as it is.
 func (m *Manager) DiscardChangeset(ctx context.Context, id, reason, author string) (store.LedgerChangeset, error) {
-	c, err := m.st.GetLedgerChangeset(ctx, id)
+	c, err := m.getChangeset(ctx, id)
 	if err != nil {
 		return store.LedgerChangeset{}, err
 	}
@@ -1114,7 +1186,7 @@ func (m *Manager) archive(ctx context.Context, r *repository, c store.LedgerChan
 // main line stays the truth for later merges, and the merge is finished
 // or forgotten by where its commit is once its repair succeeds.
 func (m *Manager) repair(ctx context.Context, r *repository, projectID string) (failed map[string]error, _ error) {
-	repairs, err := m.st.ListLedgerRepairs(ctx, projectID)
+	repairs, err := m.st.ListLedgerRepairs(ctx, projectID, m.kind)
 	if err != nil {
 		return nil, err
 	}

@@ -592,11 +592,19 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 			return err
 		}
 		lease.TranscriptGapTurnNo = uint64(max(sess.TranscriptGapTurnNo, 0))
-		switch l, err := tx.GetSessionLedger(ctx, id); {
-		case err == nil && l.State == store.SessionLedgerReady:
-			lease.LedgerPath = l.Path
-		case err != nil && !errors.Is(err, store.ErrNotFound):
+		lease.SnapshotPathsReadOnly = sess.ParentSessionID != ""
+		if reattached {
+			lease.LedgerPath, lease.MemoryPath = held.LedgerPath, held.MemoryPath
+			return nil
+		}
+		if lease.LedgerPath, err = readySnapshotPath(ctx, tx, sess, store.LedgerKind); err != nil {
 			return err
+		}
+		if lease.MemoryPath, err = effectiveMemoryPath(ctx, tx, sess); err != nil {
+			return err
+		}
+		if lease.LedgerPath != held.LedgerPath || lease.MemoryPath != held.MemoryPath {
+			return tx.BindLeaseSnapshotPaths(ctx, f, &lease.LedgerPath, lease.MemoryPath)
 		}
 		return nil
 	})
@@ -631,6 +639,7 @@ func unavailableReason(unreadable bool, err error) circusv1.QueueReason {
 // of it is logged.
 func (c *Conn) launchEnv(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 	var p store.Provider
+	var reply *circusv1.SessionReply
 	unavailable := ""
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		l, err := tx.CheckFence(ctx, f)
@@ -670,7 +679,21 @@ func (c *Conn) launchEnv(ctx context.Context, f store.Fence) *circusv1.SessionRe
 		case !fork && !p.Offers(sess.Model):
 			unavailable = "the lease's provider does not offer the session's model"
 		}
-		return err
+		if unavailable != "" {
+			return nil
+		}
+		memoryPath, err := effectiveMemoryPath(ctx, tx, sess)
+		if err != nil {
+			return err
+		}
+		reply = c.providerLaunchEnv(p)
+		if env := reply.GetLaunchEnv(); env != nil {
+			env.MemoryPath = memoryPath
+			if l.MemoryPath != memoryPath {
+				return tx.BindLeaseSnapshotPaths(ctx, f, nil, memoryPath)
+			}
+		}
+		return nil
 	})
 	switch {
 	case err != nil:
@@ -678,7 +701,7 @@ func (c *Conn) launchEnv(ctx context.Context, f store.Fence) *circusv1.SessionRe
 	case unavailable != "":
 		return rejected(circusv1.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE, unavailable)
 	}
-	return c.providerLaunchEnv(p)
+	return reply
 }
 
 func (c *Conn) release(ctx context.Context, f store.Fence, reason circusv1.ReleaseLease_Reason) *circusv1.SessionReply {

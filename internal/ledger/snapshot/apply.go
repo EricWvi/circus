@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/EricWvi/circus/internal/memoryfmt"
 	"golang.org/x/sys/unix"
 )
 
@@ -38,6 +39,8 @@ var ErrChanged = errors.New("the file changed")
 // hash in a journal file beside it, so that a process killed in between
 // leaves enough for Recover. Directory syncs are deferred to Sync, once per directory.
 type Applier struct {
+	// Memory preserves flat Markdown names when restoring a conflict.
+	Memory       bool
 	dir, staging *os.File
 	// tmp, aside and journal are names inside staging.
 	tmp, aside, journal string
@@ -167,11 +170,17 @@ func (a *Applier) moveAside(dirFd int, name, p, expected string) (bool, error) {
 	if err := unix.Fstatat(int(a.staging.Fd()), a.journal, &st, unix.AT_SYMLINK_NOFOLLOW); !errors.Is(err, unix.ENOENT) {
 		return false, fmt.Errorf("%s from an interrupted run is still there; recover it first", a.journal)
 	}
-	if err := writeAtomic(a.staging, a.journal, entry, 0o600); err != nil {
+	if err := CheckMount(dirFd, dirFd, name); err != nil {
+		if errors.Is(err, unix.ENOENT) {
+			return false, nil
+		}
+		return false, err
+	}
+	if err := a.writeJournal(entry); err != nil {
 		return false, err
 	}
 	stagingFd := int(a.staging.Fd())
-	err = unix.Renameat(dirFd, name, stagingFd, a.aside)
+	err = renameNoReplace(dirFd, name, stagingFd, a.aside)
 	if errors.Is(err, unix.ENOENT) {
 		return false, a.dropJournal()
 	}
@@ -184,6 +193,17 @@ func (a *Applier) moveAside(dirFd int, name, p, expected string) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+func (a *Applier) writeJournal(data []byte) error {
+	dir := int(a.staging.Fd())
+	fd, err := unix.Openat(dir, a.journal, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
+	if err != nil {
+		return err
+	}
+	file := os.NewFile(uintptr(fd), a.journal)
+	_, err = file.Write(data)
+	return errors.Join(err, file.Sync(), file.Close(), syncFd(dir))
 }
 
 // asideHash returns the hash of the aside file, or "" when it is not a
@@ -271,7 +291,12 @@ func (a *Applier) restoreConflict(dirFd int, name, sum string) error {
 			_, _ = rand.Read(b[:])
 			tag = hex.EncodeToString(b[:])
 		}
-		err := renameNoReplace(int(a.staging.Fd()), a.aside, dirFd, conflictName(name, tag[:12]))
+		tag = tag[:12]
+		conflict := conflictName(name, tag)
+		if a.Memory {
+			conflict = conflictName(strings.TrimSuffix(name, ".md"), tag+".md")
+		}
+		err := renameNoReplace(int(a.staging.Fd()), a.aside, dirFd, conflict)
 		if err == nil {
 			return errors.Join(syncFd(dirFd), a.dropJournal())
 		}
@@ -356,7 +381,11 @@ func (a *Applier) Recover() (bool, error) {
 	}
 	var entry journalEntry
 	data, err := readJournal(stagingFd, a.journal)
-	if err != nil || json.Unmarshal(data, &entry) != nil || !ValidPath(entry.Path) || entry.Expected != "" && !ValidHash(entry.Expected) {
+	if errors.Is(err, unix.EXDEV) {
+		return true, err
+	}
+	if err != nil || json.Unmarshal(data, &entry) != nil || !ValidPath(entry.Path) ||
+		a.Memory && !memoryfmt.ValidName(entry.Path) || entry.Expected != "" && !ValidHash(entry.Expected) {
 		top, err := unix.Openat(int(a.dir.Fd()), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 		if err != nil {
 			return true, err
@@ -400,6 +429,11 @@ func (a *Applier) nearestDir(p string) (int, error) {
 		if err != nil {
 			break
 		}
+		if err := CheckMount(fd, next, ""); err != nil {
+			_ = unix.Close(next)
+			_ = unix.Close(fd)
+			return -1, err
+		}
 		_ = unix.Close(fd)
 		fd = next
 	}
@@ -414,6 +448,9 @@ func readJournal(dirFd int, name string) ([]byte, error) {
 	}
 	f := os.NewFile(uintptr(fd), name)
 	defer f.Close()
+	if err := CheckMount(dirFd, fd, ""); err != nil {
+		return nil, err
+	}
 	return io.ReadAll(io.LimitReader(f, 2*MaxPathBytes+256))
 }
 

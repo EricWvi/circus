@@ -68,8 +68,8 @@ func (o *faultyOps) ListLedgerChangesets(ctx context.Context, f store.LedgerChan
 	return
 }
 
-func (o *faultyOps) ListLedgerRepairs(ctx context.Context, projectID string) (v []store.LedgerChangeset, err error) {
-	err = o.read(ctx, func(x store.Ops) error { v, err = x.ListLedgerRepairs(ctx, projectID); return err })
+func (o *faultyOps) ListLedgerRepairs(ctx context.Context, projectID string, kind ...store.RepositoryKind) (v []store.LedgerChangeset, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.ListLedgerRepairs(ctx, projectID, kind...); return err })
 	return
 }
 

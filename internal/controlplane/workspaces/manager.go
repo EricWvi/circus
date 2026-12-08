@@ -50,7 +50,9 @@ type Config struct {
 	StopJobs func(ctx context.Context, userID, sessionID string) error
 	Bus      *sessions.Bus
 	Waker    sessions.Waker
-	Logger   *slog.Logger
+	// WorkspaceReady queues snapshots of each session using the ready workspace.
+	WorkspaceReady func(sessionID string)
+	Logger         *slog.Logger
 }
 
 type Manager struct {
@@ -123,6 +125,11 @@ func (m *Manager) WorkspaceJobEnded(_, sessionID, _ string) {
 // Publish delivers notices after the transaction commits.
 func (m *Manager) Publish(change store.WorkspaceChange) {
 	Publish(m.cfg.Bus, m.cfg.Waker, change)
+	if m.cfg.WorkspaceReady != nil && change.Workspace.State == store.WorkspaceReady {
+		for _, notice := range change.Notices {
+			m.cfg.WorkspaceReady(notice.SessionID)
+		}
+	}
 }
 
 // Publish is shared with API writes, which commit before notifying watchers.

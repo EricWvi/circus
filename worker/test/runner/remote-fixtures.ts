@@ -7,9 +7,10 @@ export const deviceEnvironment = {
   platform: "darwin", arch: "arm64", osVersion: "Darwin 24.1.0", hostname: "device.local", shell: "zsh",
 };
 
-export function contextReply({ call }: SubmitCall, files: MessageInitShape<typeof ProjectContextResultSchema>["files"] = []) {
+export function contextReply({ call }: SubmitCall, files: MessageInitShape<typeof ProjectContextResultSchema>["files"] = [],
+  memoryIndex?: MessageInitShape<typeof ProjectContextResultSchema>["memoryIndex"], home = "") {
   return create(CallUpdateSchema, { callId: call!.callId, update: { case: "result", value: {
-    callId: call!.callId, output: {}, detail: { case: "projectContext", value: { environment: deviceEnvironment, files } },
+    callId: call!.callId, output: {}, detail: { case: "projectContext", value: { environment: { ...deviceEnvironment, home }, files, memoryIndex } },
   } } });
 }
 

@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/device.proto.
  */
 export const file_circus_v1_device: GenFile = /*@__PURE__*/
-  fileDesc("ChZjaXJjdXMvdjEvZGV2aWNlLnByb3RvEgljaXJjdXMudjEi1wUKCkRldmljZUNhbGwSDwoHY2FsbF9pZBgBIAEoCRISCgpzZXNzaW9uX2lkGAIgASgJEhAKCGFnZW50X2lkGAMgASgJEhIKCnRpbWVvdXRfbXMYBCABKA0SJgoEYmFzaBgKIAEoCzIWLmNpcmN1cy52MS5CYXNoUmVxdWVzdEgAEiYKBHJlYWQYCyABKAsyFi5jaXJjdXMudjEuUmVhZFJlcXVlc3RIABIoCgV3cml0ZRgMIAEoCzIXLmNpcmN1cy52MS5Xcml0ZVJlcXVlc3RIABImCgRlZGl0GA0gASgLMhYuY2lyY3VzLnYxLkVkaXRSZXF1ZXN0SAASLwoJdGFza19zdG9wGA4gASgLMhouY2lyY3VzLnYxLlRhc2tTdG9wUmVxdWVzdEgAEj8KEXByZXBhcmVfd29ya3NwYWNlGA8gASgLMiIuY2lyY3VzLnYxLlByZXBhcmVXb3Jrc3BhY2VSZXF1ZXN0SAASPQoQcmVtb3ZlX3dvcmtzcGFjZRgQIAEoCzIhLmNpcmN1cy52MS5SZW1vdmVXb3Jrc3BhY2VSZXF1ZXN0SAASOQoOcHJlcGFyZV9sZWRnZXIYESABKAsyHy5jaXJjdXMudjEuUHJlcGFyZUxlZGdlclJlcXVlc3RIABI5Cg5jb2xsZWN0X2xlZGdlchgSIAEoCzIfLmNpcmN1cy52MS5Db2xsZWN0TGVkZ2VyUmVxdWVzdEgAEjcKDXJlYmFzZV9sZWRnZXIYEyABKAsyHi5jaXJjdXMudjEuUmViYXNlTGVkZ2VyUmVxdWVzdEgAEjcKDXJlbW92ZV9sZWRnZXIYFCABKAsyHi5jaXJjdXMudjEuUmVtb3ZlTGVkZ2VyUmVxdWVzdEgAEjsKD3Byb2plY3RfY29udGV4dBgVIAEoCzIgLmNpcmN1cy52MS5Qcm9qZWN0Q29udGV4dFJlcXVlc3RIAEIGCgR0b29sIuMFCgxEZXZpY2VSZXN1bHQSDwoHY2FsbF9pZBgBIAEoCRIlCgZvdXRwdXQYAiABKAsyFS5jaXJjdXMudjEuVG9vbE91dHB1dBIlCgVmYXVsdBgDIAEoCzIWLmNpcmN1cy52MS5EYWVtb25GYXVsdBIlCgRiYXNoGAogASgLMhUuY2lyY3VzLnYxLkJhc2hSZXN1bHRIABIlCgRyZWFkGAsgASgLMhUuY2lyY3VzLnYxLlJlYWRSZXN1bHRIABInCgV3cml0ZRgMIAEoCzIWLmNpcmN1cy52MS5Xcml0ZVJlc3VsdEgAEiUKBGVkaXQYDSABKAsyFS5jaXJjdXMudjEuRWRpdFJlc3VsdEgAEi4KCXRhc2tfc3RvcBgOIAEoCzIZLmNpcmN1cy52MS5UYXNrU3RvcFJlc3VsdEgAEj4KEXByZXBhcmVfd29ya3NwYWNlGA8gASgLMiEuY2lyY3VzLnYxLlByZXBhcmVXb3Jrc3BhY2VSZXN1bHRIABI8ChByZW1vdmVfd29ya3NwYWNlGBAgASgLMiAuY2lyY3VzLnYxLlJlbW92ZVdvcmtzcGFjZVJlc3VsdEgAEjgKDnByZXBhcmVfbGVkZ2VyGBEgASgLMh4uY2lyY3VzLnYxLlByZXBhcmVMZWRnZXJSZXN1bHRIABI4Cg5jb2xsZWN0X2xlZGdlchgSIAEoCzIeLmNpcmN1cy52MS5Db2xsZWN0TGVkZ2VyUmVzdWx0SAASNgoNcmViYXNlX2xlZGdlchgTIAEoCzIdLmNpcmN1cy52MS5SZWJhc2VMZWRnZXJSZXN1bHRIABI2Cg1yZW1vdmVfbGVkZ2VyGBQgASgLMh0uY2lyY3VzLnYxLlJlbW92ZUxlZGdlclJlc3VsdEgAEjoKD3Byb2plY3RfY29udGV4dBgVIAEoCzIfLmNpcmN1cy52MS5Qcm9qZWN0Q29udGV4dFJlc3VsdEgAQggKBmRldGFpbCKJAgoLRGFlbW9uRmF1bHQSKQoEY29kZRgBIAEoDjIbLmNpcmN1cy52MS5EYWVtb25GYXVsdC5Db2RlEg8KB21lc3NhZ2UYAiABKAkivQEKBENvZGUSFAoQQ09ERV9VTlNQRUNJRklFRBAAEhEKDUNPREVfSU5URVJOQUwQARIOCgpDT0RFX1BBTklDEAISIAocQ09ERV9BQkFORE9ORURfQUZURVJfVElNRU9VVBADEh8KG0NPREVfQUJBTkRPTkVEX0FGVEVSX0NBTkNFTBAEEh4KGkNPREVfUFJFUEFSQVRJT05fRVhIQVVTVEVEEAUSGQoVQ09ERV9UT09MX1VOQVZBSUxBQkxFEAYiSAoKVG9vbE91dHB1dBIoCgdjb250ZW50GAEgAygLMhcuY2lyY3VzLnYxLkNvbnRlbnRCbG9jaxIQCghpc19lcnJvchgCIAEoCCJPCgxDb250ZW50QmxvY2sSDgoEdGV4dBgBIAEoCUgAEiYKBWltYWdlGAIgASgLMhUuY2lyY3VzLnYxLkltYWdlQmxvY2tIAEIHCgVibG9jayIuCgpJbWFnZUJsb2NrEhIKCm1lZGlhX3R5cGUYASABKAkSDAoEZGF0YRgCIAEoDCJxCgtCYXNoUmVxdWVzdBIPCgdjb21tYW5kGAEgASgJEgsKA2N3ZBgCIAEoCRIZChFydW5faW5fYmFja2dyb3VuZBgDIAEoCBITCgtkZXNjcmlwdGlvbhgEIAEoCRIUCgx3b3JraW5nX2RpcnMYBSADKAkikwEKCkJhc2hSZXN1bHQSEQoJZXhpdF9jb2RlGAEgASgFEgsKA2N3ZBgCIAEoCRIRCgl0aW1lZF9vdXQYAyABKAgSEwoLaW50ZXJydXB0ZWQYBCABKAgSGAoQb3V0cHV0X3RydW5jYXRlZBgFIAEoCBITCgtvdXRwdXRfcGF0aBgGIAEoCRIOCgZqb2JfaWQYByABKAkibQoLUmVhZFJlcXVlc3QSDAoEcGF0aBgBIAEoCRITCgZvZmZzZXQYAiABKA1IAIgBARINCgVsaW1pdBgDIAEoDRILCgNjd2QYBCABKAkSFAoMYWxsb3dlZF9yb290GAUgASgJQgkKB19vZmZzZXQiSAoKUmVhZFJlc3VsdBIOCgZzaGEyNTYYASABKAkSFQoNbXRpbWVfdW5peF9tcxgCIAEoAxITCgt0b3RhbF9saW5lcxgDIAEoDSIkChVQcm9qZWN0Q29udGV4dFJlcXVlc3QSCwoDY3dkGAEgASgJIvEDChRQcm9qZWN0Q29udGV4dFJlc3VsdBJACgtlbnZpcm9ubWVudBgBIAEoCzIrLmNpcmN1cy52MS5Qcm9qZWN0Q29udGV4dFJlc3VsdC5FbnZpcm9ubWVudBI6CgVmaWxlcxgCIAMoCzIrLmNpcmN1cy52MS5Qcm9qZWN0Q29udGV4dFJlc3VsdC5Db250ZXh0RmlsZRpwCgtFbnZpcm9ubWVudBIQCghwbGF0Zm9ybRgBIAEoCRIMCgRhcmNoGAIgASgJEhIKCm9zX3ZlcnNpb24YAyABKAkSEAoIaG9zdG5hbWUYBCABKAkSDQoFc2hlbGwYBSABKAkSDAoEaG9tZRgGIAEoCRroAQoLQ29udGV4dEZpbGUSQAoFc2NvcGUYASABKA4yMS5jaXJjdXMudjEuUHJvamVjdENvbnRleHRSZXN1bHQuQ29udGV4dEZpbGUuU2NvcGUSDAoEcGF0aBgCIAEoCRITCgtpbXBvcnRlZF9ieRgDIAEoCRIPCgdjb250ZW50GAQgASgJEhEKCXRydW5jYXRlZBgFIAEoCBINCgVlcnJvchgGIAEoCSJBCgVTY29wZRIVChFTQ09QRV9VTlNQRUNJRklFRBAAEg4KClNDT1BFX1VTRVIQARIRCg1TQ09QRV9QUk9KRUNUEAIiggEKDFdyaXRlUmVxdWVzdBIMCgRwYXRoGAEgASgJEg8KB2NvbnRlbnQYAiABKAkSHAoPZXhwZWN0ZWRfc2hhMjU2GAMgASgJSACIAQESCwoDY3dkGAQgASgJEhQKDGFsbG93ZWRfcm9vdBgFIAEoCUISChBfZXhwZWN0ZWRfc2hhMjU2Ii4KC1dyaXRlUmVzdWx0Eg4KBnNoYTI1NhgBIAEoCRIPCgdjcmVhdGVkGAIgASgIIq0BCgtFZGl0UmVxdWVzdBIMCgRwYXRoGAEgASgJEhIKCm9sZF9zdHJpbmcYAiABKAkSEgoKbmV3X3N0cmluZxgDIAEoCRITCgtyZXBsYWNlX2FsbBgEIAEoCBIcCg9leHBlY3RlZF9zaGEyNTYYBSABKAlIAIgBARILCgNjd2QYBiABKAkSFAoMYWxsb3dlZF9yb290GAcgASgJQhIKEF9leHBlY3RlZF9zaGEyNTYiSgoKRWRpdFJlc3VsdBIOCgZzaGEyNTYYASABKAkSGwoTbW9kaWZpZWRfc2luY2VfcmVhZBgCIAEoCBIPCgdjcmVhdGVkGAMgASgIIiEKD1Rhc2tTdG9wUmVxdWVzdBIOCgZqb2JfaWQYASABKAkiEAoOVGFza1N0b3BSZXN1bHQiHAoJQ2FsbFF1ZXJ5Eg8KB2NhbGxfaWQYASABKAkiygEKCkNhbGxTdGF0dXMSDwoHY2FsbF9pZBgBIAEoCRIqCgVzdGF0ZRgCIAEoDjIbLmNpcmN1cy52MS5DYWxsU3RhdHVzLlN0YXRlEicKBnJlc3VsdBgDIAEoCzIXLmNpcmN1cy52MS5EZXZpY2VSZXN1bHQiVgoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABIRCg1TVEFURV9SVU5OSU5HEAESEwoPU1RBVEVfQ09NUExFVEVEEAISDgoKU1RBVEVfTE9TVBADIh0KCkNhbmNlbENhbGwSDwoHY2FsbF9pZBgBIAEoCSKFAgoISm9iRXZlbnQSDgoGam9iX2lkGAEgASgJEhIKCnNlc3Npb25faWQYAiABKAkSKAoFc3RhdGUYAyABKA4yGS5jaXJjdXMudjEuSm9iRXZlbnQuU3RhdGUSEQoJZXhpdF9jb2RlGAQgASgFEhMKC291dHB1dF9wYXRoGAUgASgJEgsKA3NlcRgGIAEoBBIPCgdjYWxsX2lkGAcgASgJImUKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASEQoNU1RBVEVfUlVOTklORxABEhAKDFNUQVRFX0VYSVRFRBACEhAKDFNUQVRFX0tJTExFRBADEg4KClNUQVRFX0xPU1QQBCLaAQoXUHJlcGFyZVdvcmtzcGFjZVJlcXVlc3QSDAoEcGF0aBgBIAEoCRIQCghyZXBvX3VybBgCIAEoCRIVCg1yZXN1bWVfam9iX2lkGAMgASgJEj0KCHdvcmt0cmVlGAQgASgLMisuY2lyY3VzLnYxLlByZXBhcmVXb3Jrc3BhY2VSZXF1ZXN0Lldvcmt0cmVlGkkKCFdvcmt0cmVlEgsKA2RpchgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBGJhc2UYAyABKAkSFAoMc2V0dXBfc2NyaXB0GAQgASgJIsIEChZQcmVwYXJlV29ya3NwYWNlUmVzdWx0EjoKB291dGNvbWUYASABKA4yKS5jaXJjdXMudjEuUHJlcGFyZVdvcmtzcGFjZVJlc3VsdC5PdXRjb21lEgwKBHBhdGgYAiABKAkSOAoGYWN0aW9uGAMgASgOMiguY2lyY3VzLnYxLlByZXBhcmVXb3Jrc3BhY2VSZXN1bHQuQWN0aW9uEg4KBmpvYl9pZBgEIAEoCRIoCgVlcnJvchgFIAEoDjIZLmNpcmN1cy52MS5Xb3Jrc3BhY2VFcnJvchIUCgxlcnJvcl9kZXRhaWwYBiABKAkSDgoGYnJhbmNoGAcgASgJEhMKC2Jhc2VfY29tbWl0GAggASgJEhQKDHNldHVwX291dHB1dBgJIAEoCSJkCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABIRCg1PVVRDT01FX1JFQURZEAESGQoVT1VUQ09NRV9JTl9CQUNLR1JPVU5EEAISEgoOT1VUQ09NRV9GQUlMRUQQAyKyAQoGQWN0aW9uEhYKEkFDVElPTl9VTlNQRUNJRklFRBAAEhIKDkFDVElPTl9DUkVBVEVEEAESFQoRQUNUSU9OX1VTRURfRU1QVFkQAhIRCg1BQ1RJT05fQ0xPTkVEEAMSGgoWQUNUSU9OX1VTRURfUkVQT1NJVE9SWRAEEhsKF0FDVElPTl9XT1JLVFJFRV9DUkVBVEVEEAUSGQoVQUNUSU9OX05PVF9SRVBPU0lUT1JZEAYiJgoWUmVtb3ZlV29ya3NwYWNlUmVxdWVzdBIMCgRwYXRoGAEgASgJIoECChVSZW1vdmVXb3Jrc3BhY2VSZXN1bHQSOQoHb3V0Y29tZRgBIAEoDjIoLmNpcmN1cy52MS5SZW1vdmVXb3Jrc3BhY2VSZXN1bHQuT3V0Y29tZRIMCgRwYXRoGAIgASgJEigKBWVycm9yGAMgASgOMhkuY2lyY3VzLnYxLldvcmtzcGFjZUVycm9yEhQKDGVycm9yX2RldGFpbBgEIAEoCSJfCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABITCg9PVVRDT01FX1JFTU9WRUQQARISCg5PVVRDT01FX0FCU0VOVBACEhIKDk9VVENPTUVfRkFJTEVEEAMiLQoMU25hcHNob3RGaWxlEgwKBHBhdGgYASABKAkSDwoHY29udGVudBgCIAEoCSKvAQoUUHJlcGFyZUxlZGdlclJlcXVlc3QSEwoLc25hcHNob3RfaWQYASABKAkSEwoLYmFzZV9jb21taXQYAiABKAkSEwoLY2h1bmtfaW5kZXgYAyABKA0SJgoFZmlsZXMYBCADKAsyFy5jaXJjdXMudjEuU25hcHNob3RGaWxlEgwKBGxhc3QYBSABKAgSEwoLdG90YWxfZmlsZXMYBiABKA0SDQoFcmVzZXQYByABKAgiiAIKE1ByZXBhcmVMZWRnZXJSZXN1bHQSNwoHb3V0Y29tZRgBIAEoDjImLmNpcmN1cy52MS5QcmVwYXJlTGVkZ2VyUmVzdWx0Lk91dGNvbWUSDAoEcGF0aBgCIAEoCRItCgVlcnJvchgDIAEoDjIeLmNpcmN1cy52MS5MZWRnZXJTbmFwc2hvdEVycm9yEhQKDGVycm9yX2RldGFpbBgEIAEoCSJlCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABIaChZPVVRDT01FX0NIVU5LX0FDQ0VQVEVEEAESEQoNT1VUQ09NRV9SRUFEWRACEhIKDk9VVENPTUVfRkFJTEVEEAMiswEKFENvbGxlY3RMZWRnZXJSZXF1ZXN0EhMKC3NuYXBzaG90X2lkGAEgASgJEjoKBWtub3duGAIgAygLMisuY2lyY3VzLnYxLkNvbGxlY3RMZWRnZXJSZXF1ZXN0Lktub3duQ2hhbmdlGkoKC0tub3duQ2hhbmdlEgwKBHBhdGgYASABKAkSEAoGc2hhMjU2GAIgASgJSAASEQoHZGVsZXRlZBgDIAEoCEgAQggKBmNoYW5nZSK3BAoTQ29sbGVjdExlZGdlclJlc3VsdBI3CgdvdXRjb21lGAEgASgOMiYuY2lyY3VzLnYxLkNvbGxlY3RMZWRnZXJSZXN1bHQuT3V0Y29tZRI2CgdjaGFuZ2VzGAIgAygLMiUuY2lyY3VzLnYxLkNvbGxlY3RMZWRnZXJSZXN1bHQuQ2hhbmdlEhAKCHJldmVydGVkGAMgAygJEjgKCHByb2JsZW1zGAQgAygLMiYuY2lyY3VzLnYxLkNvbGxlY3RMZWRnZXJSZXN1bHQuUHJvYmxlbRIRCgl0b29fbGFyZ2UYBSABKAgSLQoFZXJyb3IYBiABKA4yHi5jaXJjdXMudjEuTGVkZ2VyU25hcHNob3RFcnJvchIUCgxlcnJvcl9kZXRhaWwYByABKAkSGwoTY3VycmVudF9iYXNlX2NvbW1pdBgIIAEoCRp1CgZDaGFuZ2USDAoEcGF0aBgBIAEoCRIRCgdjb250ZW50GAIgASgJSAASEQoHZGVsZXRlZBgDIAEoCEgAEg8KBWtub3duGAQgASgISAASDgoGc2hhMjU2GAUgASgJEgwKBHNpemUYBiABKARCCAoGY2hhbmdlGigKB1Byb2JsZW0SDAoEcGF0aBgBIAEoCRIPCgdtZXNzYWdlGAIgASgJIk0KB091dGNvbWUSFwoTT1VUQ09NRV9VTlNQRUNJRklFRBAAEhUKEU9VVENPTUVfQ09MTEVDVEVEEAESEgoOT1VUQ09NRV9GQUlMRUQQAiKOAgoTUmViYXNlTGVkZ2VyUmVxdWVzdBITCgtzbmFwc2hvdF9pZBgBIAEoCRITCgtiYXNlX2NvbW1pdBgCIAEoCRIyCgVlZGl0cxgDIAMoCzIjLmNpcmN1cy52MS5SZWJhc2VMZWRnZXJSZXF1ZXN0LkVkaXQSOgoFa25vd24YBCADKAsyKy5jaXJjdXMudjEuQ29sbGVjdExlZGdlclJlcXVlc3QuS25vd25DaGFuZ2UaXQoERWRpdBIMCgRwYXRoGAEgASgJEhcKD2V4cGVjdGVkX3NoYTI1NhgCIAEoCRIRCgdjb250ZW50GAMgASgJSAASEQoHZGVsZXRlZBgEIAEoCEgAQggKBmNoYW5nZSL7AQoSUmViYXNlTGVkZ2VyUmVzdWx0EjYKB291dGNvbWUYASABKA4yJS5jaXJjdXMudjEuUmViYXNlTGVkZ2VyUmVzdWx0Lk91dGNvbWUSLQoFZXJyb3IYAiABKA4yHi5jaXJjdXMudjEuTGVkZ2VyU25hcHNob3RFcnJvchIUCgxlcnJvcl9kZXRhaWwYAyABKAkSGwoTY3VycmVudF9iYXNlX2NvbW1pdBgEIAEoCSJLCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABITCg9PVVRDT01FX1JFQkFTRUQQARISCg5PVVRDT01FX0ZBSUxFRBACIioKE1JlbW92ZUxlZGdlclJlcXVlc3QSEwoLc25hcHNob3RfaWQYASABKAki8gEKElJlbW92ZUxlZGdlclJlc3VsdBI2CgdvdXRjb21lGAEgASgOMiUuY2lyY3VzLnYxLlJlbW92ZUxlZGdlclJlc3VsdC5PdXRjb21lEi0KBWVycm9yGAIgASgOMh4uY2lyY3VzLnYxLkxlZGdlclNuYXBzaG90RXJyb3ISFAoMZXJyb3JfZGV0YWlsGAMgASgJIl8KB091dGNvbWUSFwoTT1VUQ09NRV9VTlNQRUNJRklFRBAAEhMKD09VVENPTUVfUkVNT1ZFRBABEhIKDk9VVENPTUVfQUJTRU5UEAISEgoOT1VUQ09NRV9GQUlMRUQQAyrsBQoOV29ya3NwYWNlRXJyb3ISHwobV09SS1NQQUNFX0VSUk9SX1VOU1BFQ0lGSUVEEAASIwofV09SS1NQQUNFX0VSUk9SX0lOVkFMSURfUkVRVUVTVBABEiAKHFdPUktTUEFDRV9FUlJPUl9IT01FX1VOS05PV04QAhIiCh5XT1JLU1BBQ0VfRVJST1JfVU5TVVBQT1JURURfT1MQAxIhCh1XT1JLU1BBQ0VfRVJST1JfUEFUSF9DT05GTElDVBAEEh0KGVdPUktTUEFDRV9FUlJPUl9OT1RfRU1QVFkQBRIjCh9XT1JLU1BBQ0VfRVJST1JfUkVNT1RFX01JU01BVENIEAYSIwofV09SS1NQQUNFX0VSUk9SX0dJVF9VTkFWQUlMQUJMRRAHEiAKHFdPUktTUEFDRV9FUlJPUl9DTE9ORV9GQUlMRUQQCBIcChhXT1JLU1BBQ0VfRVJST1JfTk9fU1BBQ0UQCRIlCiFXT1JLU1BBQ0VfRVJST1JfUEVSTUlTU0lPTl9ERU5JRUQQChIbChdXT1JLU1BBQ0VfRVJST1JfVElNRU9VVBALEhgKFFdPUktTUEFDRV9FUlJPUl9CVVNZEAwSHQoZV09SS1NQQUNFX0VSUk9SX0NBTkNFTExFRBANEhYKEldPUktTUEFDRV9FUlJPUl9JTxAOEhsKF1dPUktTUEFDRV9FUlJPUl9SRUZVU0VEEA8SIwofV09SS1NQQUNFX0VSUk9SX1dPUktUUkVFX0VYSVNUUxAQEiIKHldPUktTUEFDRV9FUlJPUl9CQVNFX05PVF9GT1VORBAREiAKHFdPUktTUEFDRV9FUlJPUl9TRVRVUF9GQUlMRUQQEhIiCh5XT1JLU1BBQ0VfRVJST1JfREVWSUNFX1JFVk9LRUQQZBIfChtXT1JLU1BBQ0VfRVJST1JfSU5URVJSVVBURUQQZRIgChxXT1JLU1BBQ0VfRVJST1JfREFFTU9OX0ZBVUxUEGYq3AMKE0xlZGdlclNuYXBzaG90RXJyb3ISJQohTEVER0VSX1NOQVBTSE9UX0VSUk9SX1VOU1BFQ0lGSUVEEAASKQolTEVER0VSX1NOQVBTSE9UX0VSUk9SX0lOVkFMSURfUkVRVUVTVBABEisKJ0xFREdFUl9TTkFQU0hPVF9FUlJPUl9TVEFURV9ESVJfVU5LTk9XThACEigKJExFREdFUl9TTkFQU0hPVF9FUlJPUl9VTlNVUFBPUlRFRF9PUxADEicKI0xFREdFUl9TTkFQU0hPVF9FUlJPUl9QQVRIX0NPTkZMSUNUEAQSKwonTEVER0VSX1NOQVBTSE9UX0VSUk9SX1BFUk1JU1NJT05fREVOSUVEEAUSIgoeTEVER0VSX1NOQVBTSE9UX0VSUk9SX05PX1NQQUNFEAYSIAocTEVER0VSX1NOQVBTSE9UX0VSUk9SX0FCU0VOVBAHEh8KG0xFREdFUl9TTkFQU0hPVF9FUlJPUl9TVEFMRRAIEh4KGkxFREdFUl9TTkFQU0hPVF9FUlJPUl9CVVNZEAkSHAoYTEVER0VSX1NOQVBTSE9UX0VSUk9SX0lPEAoSIQodTEVER0VSX1NOQVBTSE9UX0VSUk9SX1RJTUVPVVQQZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw");
+  fileDesc("ChZjaXJjdXMvdjEvZGV2aWNlLnByb3RvEgljaXJjdXMudjEi1wUKCkRldmljZUNhbGwSDwoHY2FsbF9pZBgBIAEoCRISCgpzZXNzaW9uX2lkGAIgASgJEhAKCGFnZW50X2lkGAMgASgJEhIKCnRpbWVvdXRfbXMYBCABKA0SJgoEYmFzaBgKIAEoCzIWLmNpcmN1cy52MS5CYXNoUmVxdWVzdEgAEiYKBHJlYWQYCyABKAsyFi5jaXJjdXMudjEuUmVhZFJlcXVlc3RIABIoCgV3cml0ZRgMIAEoCzIXLmNpcmN1cy52MS5Xcml0ZVJlcXVlc3RIABImCgRlZGl0GA0gASgLMhYuY2lyY3VzLnYxLkVkaXRSZXF1ZXN0SAASLwoJdGFza19zdG9wGA4gASgLMhouY2lyY3VzLnYxLlRhc2tTdG9wUmVxdWVzdEgAEj8KEXByZXBhcmVfd29ya3NwYWNlGA8gASgLMiIuY2lyY3VzLnYxLlByZXBhcmVXb3Jrc3BhY2VSZXF1ZXN0SAASPQoQcmVtb3ZlX3dvcmtzcGFjZRgQIAEoCzIhLmNpcmN1cy52MS5SZW1vdmVXb3Jrc3BhY2VSZXF1ZXN0SAASOQoOcHJlcGFyZV9sZWRnZXIYESABKAsyHy5jaXJjdXMudjEuUHJlcGFyZUxlZGdlclJlcXVlc3RIABI5Cg5jb2xsZWN0X2xlZGdlchgSIAEoCzIfLmNpcmN1cy52MS5Db2xsZWN0TGVkZ2VyUmVxdWVzdEgAEjcKDXJlYmFzZV9sZWRnZXIYEyABKAsyHi5jaXJjdXMudjEuUmViYXNlTGVkZ2VyUmVxdWVzdEgAEjcKDXJlbW92ZV9sZWRnZXIYFCABKAsyHi5jaXJjdXMudjEuUmVtb3ZlTGVkZ2VyUmVxdWVzdEgAEjsKD3Byb2plY3RfY29udGV4dBgVIAEoCzIgLmNpcmN1cy52MS5Qcm9qZWN0Q29udGV4dFJlcXVlc3RIAEIGCgR0b29sIuMFCgxEZXZpY2VSZXN1bHQSDwoHY2FsbF9pZBgBIAEoCRIlCgZvdXRwdXQYAiABKAsyFS5jaXJjdXMudjEuVG9vbE91dHB1dBIlCgVmYXVsdBgDIAEoCzIWLmNpcmN1cy52MS5EYWVtb25GYXVsdBIlCgRiYXNoGAogASgLMhUuY2lyY3VzLnYxLkJhc2hSZXN1bHRIABIlCgRyZWFkGAsgASgLMhUuY2lyY3VzLnYxLlJlYWRSZXN1bHRIABInCgV3cml0ZRgMIAEoCzIWLmNpcmN1cy52MS5Xcml0ZVJlc3VsdEgAEiUKBGVkaXQYDSABKAsyFS5jaXJjdXMudjEuRWRpdFJlc3VsdEgAEi4KCXRhc2tfc3RvcBgOIAEoCzIZLmNpcmN1cy52MS5UYXNrU3RvcFJlc3VsdEgAEj4KEXByZXBhcmVfd29ya3NwYWNlGA8gASgLMiEuY2lyY3VzLnYxLlByZXBhcmVXb3Jrc3BhY2VSZXN1bHRIABI8ChByZW1vdmVfd29ya3NwYWNlGBAgASgLMiAuY2lyY3VzLnYxLlJlbW92ZVdvcmtzcGFjZVJlc3VsdEgAEjgKDnByZXBhcmVfbGVkZ2VyGBEgASgLMh4uY2lyY3VzLnYxLlByZXBhcmVMZWRnZXJSZXN1bHRIABI4Cg5jb2xsZWN0X2xlZGdlchgSIAEoCzIeLmNpcmN1cy52MS5Db2xsZWN0TGVkZ2VyUmVzdWx0SAASNgoNcmViYXNlX2xlZGdlchgTIAEoCzIdLmNpcmN1cy52MS5SZWJhc2VMZWRnZXJSZXN1bHRIABI2Cg1yZW1vdmVfbGVkZ2VyGBQgASgLMh0uY2lyY3VzLnYxLlJlbW92ZUxlZGdlclJlc3VsdEgAEjoKD3Byb2plY3RfY29udGV4dBgVIAEoCzIfLmNpcmN1cy52MS5Qcm9qZWN0Q29udGV4dFJlc3VsdEgAQggKBmRldGFpbCKJAgoLRGFlbW9uRmF1bHQSKQoEY29kZRgBIAEoDjIbLmNpcmN1cy52MS5EYWVtb25GYXVsdC5Db2RlEg8KB21lc3NhZ2UYAiABKAkivQEKBENvZGUSFAoQQ09ERV9VTlNQRUNJRklFRBAAEhEKDUNPREVfSU5URVJOQUwQARIOCgpDT0RFX1BBTklDEAISIAocQ09ERV9BQkFORE9ORURfQUZURVJfVElNRU9VVBADEh8KG0NPREVfQUJBTkRPTkVEX0FGVEVSX0NBTkNFTBAEEh4KGkNPREVfUFJFUEFSQVRJT05fRVhIQVVTVEVEEAUSGQoVQ09ERV9UT09MX1VOQVZBSUxBQkxFEAYiSAoKVG9vbE91dHB1dBIoCgdjb250ZW50GAEgAygLMhcuY2lyY3VzLnYxLkNvbnRlbnRCbG9jaxIQCghpc19lcnJvchgCIAEoCCJPCgxDb250ZW50QmxvY2sSDgoEdGV4dBgBIAEoCUgAEiYKBWltYWdlGAIgASgLMhUuY2lyY3VzLnYxLkltYWdlQmxvY2tIAEIHCgVibG9jayIuCgpJbWFnZUJsb2NrEhIKCm1lZGlhX3R5cGUYASABKAkSDAoEZGF0YRgCIAEoDCJxCgtCYXNoUmVxdWVzdBIPCgdjb21tYW5kGAEgASgJEgsKA2N3ZBgCIAEoCRIZChFydW5faW5fYmFja2dyb3VuZBgDIAEoCBITCgtkZXNjcmlwdGlvbhgEIAEoCRIUCgx3b3JraW5nX2RpcnMYBSADKAkikwEKCkJhc2hSZXN1bHQSEQoJZXhpdF9jb2RlGAEgASgFEgsKA2N3ZBgCIAEoCRIRCgl0aW1lZF9vdXQYAyABKAgSEwoLaW50ZXJydXB0ZWQYBCABKAgSGAoQb3V0cHV0X3RydW5jYXRlZBgFIAEoCBITCgtvdXRwdXRfcGF0aBgGIAEoCRIOCgZqb2JfaWQYByABKAkibQoLUmVhZFJlcXVlc3QSDAoEcGF0aBgBIAEoCRITCgZvZmZzZXQYAiABKA1IAIgBARINCgVsaW1pdBgDIAEoDRILCgNjd2QYBCABKAkSFAoMYWxsb3dlZF9yb290GAUgASgJQgkKB19vZmZzZXQiSAoKUmVhZFJlc3VsdBIOCgZzaGEyNTYYASABKAkSFQoNbXRpbWVfdW5peF9tcxgCIAEoAxITCgt0b3RhbF9saW5lcxgDIAEoDSI4ChVQcm9qZWN0Q29udGV4dFJlcXVlc3QSCwoDY3dkGAEgASgJEhIKCm1lbW9yeV9kaXIYAiABKAkiogYKFFByb2plY3RDb250ZXh0UmVzdWx0EkAKC2Vudmlyb25tZW50GAEgASgLMisuY2lyY3VzLnYxLlByb2plY3RDb250ZXh0UmVzdWx0LkVudmlyb25tZW50EjoKBWZpbGVzGAIgAygLMisuY2lyY3VzLnYxLlByb2plY3RDb250ZXh0UmVzdWx0LkNvbnRleHRGaWxlEkEKDG1lbW9yeV9pbmRleBgDIAEoCzIrLmNpcmN1cy52MS5Qcm9qZWN0Q29udGV4dFJlc3VsdC5NZW1vcnlJbmRleBpwCgtFbnZpcm9ubWVudBIQCghwbGF0Zm9ybRgBIAEoCRIMCgRhcmNoGAIgASgJEhIKCm9zX3ZlcnNpb24YAyABKAkSEAoIaG9zdG5hbWUYBCABKAkSDQoFc2hlbGwYBSABKAkSDAoEaG9tZRgGIAEoCRroAQoLQ29udGV4dEZpbGUSQAoFc2NvcGUYASABKA4yMS5jaXJjdXMudjEuUHJvamVjdENvbnRleHRSZXN1bHQuQ29udGV4dEZpbGUuU2NvcGUSDAoEcGF0aBgCIAEoCRITCgtpbXBvcnRlZF9ieRgDIAEoCRIPCgdjb250ZW50GAQgASgJEhEKCXRydW5jYXRlZBgFIAEoCBINCgVlcnJvchgGIAEoCSJBCgVTY29wZRIVChFTQ09QRV9VTlNQRUNJRklFRBAAEg4KClNDT1BFX1VTRVIQARIRCg1TQ09QRV9QUk9KRUNUEAIa6wEKC01lbW9yeUluZGV4EkQKB291dGNvbWUYASABKA4yMy5jaXJjdXMudjEuUHJvamVjdENvbnRleHRSZXN1bHQuTWVtb3J5SW5kZXguT3V0Y29tZRIPCgdjb250ZW50GAIgASgMEhEKCXRydW5jYXRlZBgDIAEoCBIUCgxlcnJvcl9kZXRhaWwYBCABKAkiXAoHT3V0Y29tZRIXChNPVVRDT01FX1VOU1BFQ0lGSUVEEAASEAoMT1VUQ09NRV9SRUFEEAESEgoOT1VUQ09NRV9BQlNFTlQQAhISCg5PVVRDT01FX0ZBSUxFRBADIoIBCgxXcml0ZVJlcXVlc3QSDAoEcGF0aBgBIAEoCRIPCgdjb250ZW50GAIgASgJEhwKD2V4cGVjdGVkX3NoYTI1NhgDIAEoCUgAiAEBEgsKA2N3ZBgEIAEoCRIUCgxhbGxvd2VkX3Jvb3QYBSABKAlCEgoQX2V4cGVjdGVkX3NoYTI1NiIuCgtXcml0ZVJlc3VsdBIOCgZzaGEyNTYYASABKAkSDwoHY3JlYXRlZBgCIAEoCCKtAQoLRWRpdFJlcXVlc3QSDAoEcGF0aBgBIAEoCRISCgpvbGRfc3RyaW5nGAIgASgJEhIKCm5ld19zdHJpbmcYAyABKAkSEwoLcmVwbGFjZV9hbGwYBCABKAgSHAoPZXhwZWN0ZWRfc2hhMjU2GAUgASgJSACIAQESCwoDY3dkGAYgASgJEhQKDGFsbG93ZWRfcm9vdBgHIAEoCUISChBfZXhwZWN0ZWRfc2hhMjU2IkoKCkVkaXRSZXN1bHQSDgoGc2hhMjU2GAEgASgJEhsKE21vZGlmaWVkX3NpbmNlX3JlYWQYAiABKAgSDwoHY3JlYXRlZBgDIAEoCCIhCg9UYXNrU3RvcFJlcXVlc3QSDgoGam9iX2lkGAEgASgJIhAKDlRhc2tTdG9wUmVzdWx0IhwKCUNhbGxRdWVyeRIPCgdjYWxsX2lkGAEgASgJIsoBCgpDYWxsU3RhdHVzEg8KB2NhbGxfaWQYASABKAkSKgoFc3RhdGUYAiABKA4yGy5jaXJjdXMudjEuQ2FsbFN0YXR1cy5TdGF0ZRInCgZyZXN1bHQYAyABKAsyFy5jaXJjdXMudjEuRGV2aWNlUmVzdWx0IlYKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASEQoNU1RBVEVfUlVOTklORxABEhMKD1NUQVRFX0NPTVBMRVRFRBACEg4KClNUQVRFX0xPU1QQAyIdCgpDYW5jZWxDYWxsEg8KB2NhbGxfaWQYASABKAkihQIKCEpvYkV2ZW50Eg4KBmpvYl9pZBgBIAEoCRISCgpzZXNzaW9uX2lkGAIgASgJEigKBXN0YXRlGAMgASgOMhkuY2lyY3VzLnYxLkpvYkV2ZW50LlN0YXRlEhEKCWV4aXRfY29kZRgEIAEoBRITCgtvdXRwdXRfcGF0aBgFIAEoCRILCgNzZXEYBiABKAQSDwoHY2FsbF9pZBgHIAEoCSJlCgVTdGF0ZRIVChFTVEFURV9VTlNQRUNJRklFRBAAEhEKDVNUQVRFX1JVTk5JTkcQARIQCgxTVEFURV9FWElURUQQAhIQCgxTVEFURV9LSUxMRUQQAxIOCgpTVEFURV9MT1NUEAQi2gEKF1ByZXBhcmVXb3Jrc3BhY2VSZXF1ZXN0EgwKBHBhdGgYASABKAkSEAoIcmVwb191cmwYAiABKAkSFQoNcmVzdW1lX2pvYl9pZBgDIAEoCRI9Cgh3b3JrdHJlZRgEIAEoCzIrLmNpcmN1cy52MS5QcmVwYXJlV29ya3NwYWNlUmVxdWVzdC5Xb3JrdHJlZRpJCghXb3JrdHJlZRILCgNkaXIYASABKAkSDAoEbmFtZRgCIAEoCRIMCgRiYXNlGAMgASgJEhQKDHNldHVwX3NjcmlwdBgEIAEoCSLCBAoWUHJlcGFyZVdvcmtzcGFjZVJlc3VsdBI6CgdvdXRjb21lGAEgASgOMikuY2lyY3VzLnYxLlByZXBhcmVXb3Jrc3BhY2VSZXN1bHQuT3V0Y29tZRIMCgRwYXRoGAIgASgJEjgKBmFjdGlvbhgDIAEoDjIoLmNpcmN1cy52MS5QcmVwYXJlV29ya3NwYWNlUmVzdWx0LkFjdGlvbhIOCgZqb2JfaWQYBCABKAkSKAoFZXJyb3IYBSABKA4yGS5jaXJjdXMudjEuV29ya3NwYWNlRXJyb3ISFAoMZXJyb3JfZGV0YWlsGAYgASgJEg4KBmJyYW5jaBgHIAEoCRITCgtiYXNlX2NvbW1pdBgIIAEoCRIUCgxzZXR1cF9vdXRwdXQYCSABKAkiZAoHT3V0Y29tZRIXChNPVVRDT01FX1VOU1BFQ0lGSUVEEAASEQoNT1VUQ09NRV9SRUFEWRABEhkKFU9VVENPTUVfSU5fQkFDS0dST1VORBACEhIKDk9VVENPTUVfRkFJTEVEEAMisgEKBkFjdGlvbhIWChJBQ1RJT05fVU5TUEVDSUZJRUQQABISCg5BQ1RJT05fQ1JFQVRFRBABEhUKEUFDVElPTl9VU0VEX0VNUFRZEAISEQoNQUNUSU9OX0NMT05FRBADEhoKFkFDVElPTl9VU0VEX1JFUE9TSVRPUlkQBBIbChdBQ1RJT05fV09SS1RSRUVfQ1JFQVRFRBAFEhkKFUFDVElPTl9OT1RfUkVQT1NJVE9SWRAGIiYKFlJlbW92ZVdvcmtzcGFjZVJlcXVlc3QSDAoEcGF0aBgBIAEoCSKBAgoVUmVtb3ZlV29ya3NwYWNlUmVzdWx0EjkKB291dGNvbWUYASABKA4yKC5jaXJjdXMudjEuUmVtb3ZlV29ya3NwYWNlUmVzdWx0Lk91dGNvbWUSDAoEcGF0aBgCIAEoCRIoCgVlcnJvchgDIAEoDjIZLmNpcmN1cy52MS5Xb3Jrc3BhY2VFcnJvchIUCgxlcnJvcl9kZXRhaWwYBCABKAkiXwoHT3V0Y29tZRIXChNPVVRDT01FX1VOU1BFQ0lGSUVEEAASEwoPT1VUQ09NRV9SRU1PVkVEEAESEgoOT1VUQ09NRV9BQlNFTlQQAhISCg5PVVRDT01FX0ZBSUxFRBADIncKD1NuYXBzaG90TG9jYXRvchISCgpzZXNzaW9uX2lkGAEgASgJEhEKCXdvcmtfcm9vdBgCIAEoCRIUCgxzZXNzaW9uX25hbWUYAyABKAkSJwoEa2luZBgEIAEoDjIZLmNpcmN1cy52MS5SZXBvc2l0b3J5S2luZCItCgxTbmFwc2hvdEZpbGUSDAoEcGF0aBgBIAEoCRIPCgdjb250ZW50GAIgASgJItoBChRQcmVwYXJlTGVkZ2VyUmVxdWVzdBITCgtiYXNlX2NvbW1pdBgCIAEoCRITCgtjaHVua19pbmRleBgDIAEoDRImCgVmaWxlcxgEIAMoCzIXLmNpcmN1cy52MS5TbmFwc2hvdEZpbGUSDAoEbGFzdBgFIAEoCBITCgt0b3RhbF9maWxlcxgGIAEoDRINCgVyZXNldBgHIAEoCBIrCgdsb2NhdG9yGAggASgLMhouY2lyY3VzLnYxLlNuYXBzaG90TG9jYXRvckoECAEQAlILc25hcHNob3RfaWQiiAIKE1ByZXBhcmVMZWRnZXJSZXN1bHQSNwoHb3V0Y29tZRgBIAEoDjImLmNpcmN1cy52MS5QcmVwYXJlTGVkZ2VyUmVzdWx0Lk91dGNvbWUSDAoEcGF0aBgCIAEoCRItCgVlcnJvchgDIAEoDjIeLmNpcmN1cy52MS5MZWRnZXJTbmFwc2hvdEVycm9yEhQKDGVycm9yX2RldGFpbBgEIAEoCSJlCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABIaChZPVVRDT01FX0NIVU5LX0FDQ0VQVEVEEAESEQoNT1VUQ09NRV9SRUFEWRACEhIKDk9VVENPTUVfRkFJTEVEEAMi3gEKFENvbGxlY3RMZWRnZXJSZXF1ZXN0EjoKBWtub3duGAIgAygLMisuY2lyY3VzLnYxLkNvbGxlY3RMZWRnZXJSZXF1ZXN0Lktub3duQ2hhbmdlEisKB2xvY2F0b3IYAyABKAsyGi5jaXJjdXMudjEuU25hcHNob3RMb2NhdG9yGkoKC0tub3duQ2hhbmdlEgwKBHBhdGgYASABKAkSEAoGc2hhMjU2GAIgASgJSAASEQoHZGVsZXRlZBgDIAEoCEgAQggKBmNoYW5nZUoECAEQAlILc25hcHNob3RfaWQitwQKE0NvbGxlY3RMZWRnZXJSZXN1bHQSNwoHb3V0Y29tZRgBIAEoDjImLmNpcmN1cy52MS5Db2xsZWN0TGVkZ2VyUmVzdWx0Lk91dGNvbWUSNgoHY2hhbmdlcxgCIAMoCzIlLmNpcmN1cy52MS5Db2xsZWN0TGVkZ2VyUmVzdWx0LkNoYW5nZRIQCghyZXZlcnRlZBgDIAMoCRI4Cghwcm9ibGVtcxgEIAMoCzImLmNpcmN1cy52MS5Db2xsZWN0TGVkZ2VyUmVzdWx0LlByb2JsZW0SEQoJdG9vX2xhcmdlGAUgASgIEi0KBWVycm9yGAYgASgOMh4uY2lyY3VzLnYxLkxlZGdlclNuYXBzaG90RXJyb3ISFAoMZXJyb3JfZGV0YWlsGAcgASgJEhsKE2N1cnJlbnRfYmFzZV9jb21taXQYCCABKAkadQoGQ2hhbmdlEgwKBHBhdGgYASABKAkSEQoHY29udGVudBgCIAEoCUgAEhEKB2RlbGV0ZWQYAyABKAhIABIPCgVrbm93bhgEIAEoCEgAEg4KBnNoYTI1NhgFIAEoCRIMCgRzaXplGAYgASgEQggKBmNoYW5nZRooCgdQcm9ibGVtEgwKBHBhdGgYASABKAkSDwoHbWVzc2FnZRgCIAEoCSJNCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABIVChFPVVRDT01FX0NPTExFQ1RFRBABEhIKDk9VVENPTUVfRkFJTEVEEAIiuQIKE1JlYmFzZUxlZGdlclJlcXVlc3QSEwoLYmFzZV9jb21taXQYAiABKAkSMgoFZWRpdHMYAyADKAsyIy5jaXJjdXMudjEuUmViYXNlTGVkZ2VyUmVxdWVzdC5FZGl0EjoKBWtub3duGAQgAygLMisuY2lyY3VzLnYxLkNvbGxlY3RMZWRnZXJSZXF1ZXN0Lktub3duQ2hhbmdlEisKB2xvY2F0b3IYBSABKAsyGi5jaXJjdXMudjEuU25hcHNob3RMb2NhdG9yGl0KBEVkaXQSDAoEcGF0aBgBIAEoCRIXCg9leHBlY3RlZF9zaGEyNTYYAiABKAkSEQoHY29udGVudBgDIAEoCUgAEhEKB2RlbGV0ZWQYBCABKAhIAEIICgZjaGFuZ2VKBAgBEAJSC3NuYXBzaG90X2lkIvsBChJSZWJhc2VMZWRnZXJSZXN1bHQSNgoHb3V0Y29tZRgBIAEoDjIlLmNpcmN1cy52MS5SZWJhc2VMZWRnZXJSZXN1bHQuT3V0Y29tZRItCgVlcnJvchgCIAEoDjIeLmNpcmN1cy52MS5MZWRnZXJTbmFwc2hvdEVycm9yEhQKDGVycm9yX2RldGFpbBgDIAEoCRIbChNjdXJyZW50X2Jhc2VfY29tbWl0GAQgASgJIksKB091dGNvbWUSFwoTT1VUQ09NRV9VTlNQRUNJRklFRBAAEhMKD09VVENPTUVfUkVCQVNFRBABEhIKDk9VVENPTUVfRkFJTEVEEAIiVQoTUmVtb3ZlTGVkZ2VyUmVxdWVzdBIrCgdsb2NhdG9yGAIgASgLMhouY2lyY3VzLnYxLlNuYXBzaG90TG9jYXRvckoECAEQAlILc25hcHNob3RfaWQi8gEKElJlbW92ZUxlZGdlclJlc3VsdBI2CgdvdXRjb21lGAEgASgOMiUuY2lyY3VzLnYxLlJlbW92ZUxlZGdlclJlc3VsdC5PdXRjb21lEi0KBWVycm9yGAIgASgOMh4uY2lyY3VzLnYxLkxlZGdlclNuYXBzaG90RXJyb3ISFAoMZXJyb3JfZGV0YWlsGAMgASgJIl8KB091dGNvbWUSFwoTT1VUQ09NRV9VTlNQRUNJRklFRBAAEhMKD09VVENPTUVfUkVNT1ZFRBABEhIKDk9VVENPTUVfQUJTRU5UEAISEgoOT1VUQ09NRV9GQUlMRUQQAyrsBQoOV29ya3NwYWNlRXJyb3ISHwobV09SS1NQQUNFX0VSUk9SX1VOU1BFQ0lGSUVEEAASIwofV09SS1NQQUNFX0VSUk9SX0lOVkFMSURfUkVRVUVTVBABEiAKHFdPUktTUEFDRV9FUlJPUl9IT01FX1VOS05PV04QAhIiCh5XT1JLU1BBQ0VfRVJST1JfVU5TVVBQT1JURURfT1MQAxIhCh1XT1JLU1BBQ0VfRVJST1JfUEFUSF9DT05GTElDVBAEEh0KGVdPUktTUEFDRV9FUlJPUl9OT1RfRU1QVFkQBRIjCh9XT1JLU1BBQ0VfRVJST1JfUkVNT1RFX01JU01BVENIEAYSIwofV09SS1NQQUNFX0VSUk9SX0dJVF9VTkFWQUlMQUJMRRAHEiAKHFdPUktTUEFDRV9FUlJPUl9DTE9ORV9GQUlMRUQQCBIcChhXT1JLU1BBQ0VfRVJST1JfTk9fU1BBQ0UQCRIlCiFXT1JLU1BBQ0VfRVJST1JfUEVSTUlTU0lPTl9ERU5JRUQQChIbChdXT1JLU1BBQ0VfRVJST1JfVElNRU9VVBALEhgKFFdPUktTUEFDRV9FUlJPUl9CVVNZEAwSHQoZV09SS1NQQUNFX0VSUk9SX0NBTkNFTExFRBANEhYKEldPUktTUEFDRV9FUlJPUl9JTxAOEhsKF1dPUktTUEFDRV9FUlJPUl9SRUZVU0VEEA8SIwofV09SS1NQQUNFX0VSUk9SX1dPUktUUkVFX0VYSVNUUxAQEiIKHldPUktTUEFDRV9FUlJPUl9CQVNFX05PVF9GT1VORBAREiAKHFdPUktTUEFDRV9FUlJPUl9TRVRVUF9GQUlMRUQQEhIiCh5XT1JLU1BBQ0VfRVJST1JfREVWSUNFX1JFVk9LRUQQZBIfChtXT1JLU1BBQ0VfRVJST1JfSU5URVJSVVBURUQQZRIgChxXT1JLU1BBQ0VfRVJST1JfREFFTU9OX0ZBVUxUEGYqaQoOUmVwb3NpdG9yeUtpbmQSHwobUkVQT1NJVE9SWV9LSU5EX1VOU1BFQ0lGSUVEEAASGgoWUkVQT1NJVE9SWV9LSU5EX0xFREdFUhABEhoKFlJFUE9TSVRPUllfS0lORF9NRU1PUlkQAirWBAoTTGVkZ2VyU25hcHNob3RFcnJvchIlCiFMRURHRVJfU05BUFNIT1RfRVJST1JfVU5TUEVDSUZJRUQQABIpCiVMRURHRVJfU05BUFNIT1RfRVJST1JfSU5WQUxJRF9SRVFVRVNUEAESKwonTEVER0VSX1NOQVBTSE9UX0VSUk9SX1NUQVRFX0RJUl9VTktOT1dOEAISKAokTEVER0VSX1NOQVBTSE9UX0VSUk9SX1VOU1VQUE9SVEVEX09TEAMSJwojTEVER0VSX1NOQVBTSE9UX0VSUk9SX1BBVEhfQ09ORkxJQ1QQBBIrCidMRURHRVJfU05BUFNIT1RfRVJST1JfUEVSTUlTU0lPTl9ERU5JRUQQBRIiCh5MRURHRVJfU05BUFNIT1RfRVJST1JfTk9fU1BBQ0UQBhIgChxMRURHRVJfU05BUFNIT1RfRVJST1JfQUJTRU5UEAcSHwobTEVER0VSX1NOQVBTSE9UX0VSUk9SX1NUQUxFEAgSHgoaTEVER0VSX1NOQVBTSE9UX0VSUk9SX0JVU1kQCRIcChhMRURHRVJfU05BUFNIT1RfRVJST1JfSU8QChIjCh9MRURHRVJfU05BUFNIT1RfRVJST1JfTk9UX09XTkVEEAsSJgoiTEVER0VSX1NOQVBTSE9UX0VSUk9SX0NST1NTX0RFVklDRRAMEisKJ0xFREdFUl9TTkFQU0hPVF9FUlJPUl9XT1JLX1JPT1RfTUlTU0lORxANEiEKHUxFREdFUl9TTkFQU0hPVF9FUlJPUl9USU1FT1VUEGVCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM");
 
 /**
  * DeviceCall is one tool invocation from the worker to a device daemon.
@@ -123,7 +123,7 @@ export type DeviceCall = Message<"circus.v1.DeviceCall"> & {
     case: "removeWorkspace";
   } | {
     /**
-     * Session ledger snapshot calls (control plane only).
+     * Session Ledger and memory snapshot calls (control plane only).
      *
      * @generated from field: circus.v1.PrepareLedgerRequest prepare_ledger = 17;
      */
@@ -150,7 +150,7 @@ export type DeviceCall = Message<"circus.v1.DeviceCall"> & {
   } | {
     /**
      * Remote-mode session context: the device's environment and its
-     * CLAUDE.md files, read when a lease starts.
+     * CLAUDE.md files and an optional memory index, read at lease start.
      *
      * @generated from field: circus.v1.ProjectContextRequest project_context = 21;
      */
@@ -257,7 +257,7 @@ export type DeviceResult = Message<"circus.v1.DeviceResult"> & {
     case: "removeWorkspace";
   } | {
     /**
-     * Session ledger snapshot outcomes.
+     * Session Ledger and memory snapshot outcomes.
      *
      * @generated from field: circus.v1.PrepareLedgerResult prepare_ledger = 17;
      */
@@ -658,12 +658,16 @@ export type ReadRequest = Message<"circus.v1.ReadRequest"> & {
 
   /**
    * Set by the worker only for a call it auto-allowed because the path is
-   * lexically inside this directory (the session's start folder). The daemon
+   * lexically inside this directory. A remote-mode agent may read under
+   * its lease's main-session Ledger or memory path even outside its own
+   * start directory; for such a read use that snapshot path as allowed_root.
+   * Otherwise use the session's start directory. The daemon
    * then requires the resolved real path (symlinks followed; for a new file,
    * its nearest existing parent) to be inside the resolved real root, and
    * otherwise refuses with an error naming the real path and saying it is
    * outside the working directory, so a retry with that path goes through
    * the approval the worker asks for paths outside it. Empty: no check.
+   * The snapshot allowance applies only to reads.
    *
    * @generated from field: string allowed_root = 5;
    */
@@ -730,6 +734,21 @@ export type ProjectContextRequest = Message<"circus.v1.ProjectContextRequest"> &
    * @generated from field: string cwd = 1;
    */
   cwd: string;
+
+  /**
+   * Optional absolute directory from Lease.memory_path, for reading
+   * MEMORY.md. Empty skips the read. The control plane forwards this only
+   * for a current fenced lease and only if it equals that lease's assigned
+   * memory path on the addressed device, including the main session's
+   * path for an agent. A mismatch is refused before forwarding with
+   * CallUpdate.Rejected INVALID. For an owned memory snapshot the daemon
+   * accepts its original locator path and opens it through the recorded
+   * real work root, checking ownership and the work-root binding. Other
+   * directories are opened without following symlinks in any component.
+   *
+   * @generated from field: string memory_dir = 2;
+   */
+  memoryDir: string;
 };
 
 /**
@@ -763,6 +782,14 @@ export type ProjectContextResult = Message<"circus.v1.ProjectContextResult"> & {
    * @generated from field: repeated circus.v1.ProjectContextResult.ContextFile files = 2;
    */
   files: ProjectContextResult_ContextFile[];
+
+  /**
+   * Set when memory_dir was requested and cwd passed validation. An index
+   * failure does not fail the other parts of the context.
+   *
+   * @generated from field: circus.v1.ProjectContextResult.MemoryIndex memory_index = 3;
+   */
+  memoryIndex?: ProjectContextResult_MemoryIndex | undefined;
 };
 
 /**
@@ -829,7 +856,7 @@ export const ProjectContextResult_EnvironmentSchema: GenMessage<ProjectContextRe
   messageDesc(file_circus_v1_device, 11, 0);
 
 /**
- * One memory file. Imports follow Claude Code's rules: an "@path" token in
+ * One instruction file. Imports follow Claude Code's rules: an "@path" token in
  * Markdown text (not in code spans, code blocks or HTML comments), a
  * "#fragment" stripped, relative to the importing file's real directory,
  * "~/" for the home directory, or absolute; only text file extensions
@@ -924,6 +951,88 @@ export enum ProjectContextResult_ContextFile_Scope {
  */
 export const ProjectContextResult_ContextFile_ScopeSchema: GenEnum<ProjectContextResult_ContextFile_Scope> = /*@__PURE__*/
   enumDesc(file_circus_v1_device, 11, 1, 0);
+
+/**
+ * @generated from message circus.v1.ProjectContextResult.MemoryIndex
+ */
+export type ProjectContextResult_MemoryIndex = Message<"circus.v1.ProjectContextResult.MemoryIndex"> & {
+  /**
+   * @generated from field: circus.v1.ProjectContextResult.MemoryIndex.Outcome outcome = 1;
+   */
+  outcome: ProjectContextResult_MemoryIndex_Outcome;
+
+  /**
+   * READ only. Open each component relative to its parent directory
+   * descriptor without following symlinks. Read only the regular file
+   * MEMORY.md and follow no imports. Return its original bytes, at most
+   * 64 KiB, ending at a complete UTF-8 code point. Read at most one extra
+   * byte to detect truncation. Invalid UTF-8 is FAILED. If there are
+   * more bytes beyond the limit, drop an incomplete terminal code point
+   * before validating the prefix.
+   *
+   * @generated from field: bytes content = 2;
+   */
+  content: Uint8Array;
+
+  /**
+   * READ only: the file contained more bytes than returned.
+   *
+   * @generated from field: bool truncated = 3;
+   */
+  truncated: boolean;
+
+  /**
+   * FAILED only: at most 1024 bytes of valid UTF-8.
+   *
+   * @generated from field: string error_detail = 4;
+   */
+  errorDetail: string;
+};
+
+/**
+ * Describes the message circus.v1.ProjectContextResult.MemoryIndex.
+ * Use `create(ProjectContextResult_MemoryIndexSchema)` to create a new message.
+ */
+export const ProjectContextResult_MemoryIndexSchema: GenMessage<ProjectContextResult_MemoryIndex> = /*@__PURE__*/
+  messageDesc(file_circus_v1_device, 11, 2);
+
+/**
+ * @generated from enum circus.v1.ProjectContextResult.MemoryIndex.Outcome
+ */
+export enum ProjectContextResult_MemoryIndex_Outcome {
+  /**
+   * @generated from enum value: OUTCOME_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A regular UTF-8 file was read, including a zero-byte file.
+   *
+   * @generated from enum value: OUTCOME_READ = 1;
+   */
+  READ = 1,
+
+  /**
+   * The memory directory exists, but MEMORY.md is absent.
+   *
+   * @generated from enum value: OUTCOME_ABSENT = 2;
+   */
+  ABSENT = 2,
+
+  /**
+   * The directory is missing or invalid, or the index could not be
+   * read (including a symlink, non-regular file or invalid UTF-8).
+   *
+   * @generated from enum value: OUTCOME_FAILED = 3;
+   */
+  FAILED = 3,
+}
+
+/**
+ * Describes the enum circus.v1.ProjectContextResult.MemoryIndex.Outcome.
+ */
+export const ProjectContextResult_MemoryIndex_OutcomeSchema: GenEnum<ProjectContextResult_MemoryIndex_Outcome> = /*@__PURE__*/
+  enumDesc(file_circus_v1_device, 11, 2, 0);
 
 /**
  * WriteRequest asks the daemon to create or overwrite a file.
@@ -1868,6 +1977,97 @@ export const RemoveWorkspaceResult_OutcomeSchema: GenEnum<RemoveWorkspaceResult_
   enumDesc(file_circus_v1_device, 25, 0);
 
 /**
+ * SnapshotLocator identifies a snapshot on the main session's default
+ * device. The control plane creates Ledger snapshots for main sessions
+ * created while Project.ledger_enabled is on. For main sessions, memory
+ * snapshots are enabled independently by Project.auto_memory. Agents
+ * have no snapshots.
+ * The paths are <work_root>/.circus/<session_name>/ledger/ and
+ * <work_root>/.circus/<session_name>/memory/.
+ *
+ * Only the control plane may send the four snapshot calls. Before the
+ * first prepare it stores the locator and device after resolving the
+ * session's start directory. Every call, including retries and removal
+ * after session deletion, uses those stored values. The control plane
+ * verifies the call matches that binding and accepts a READY path only
+ * when it matches the locator. The outer DeviceCall.session_id is
+ * "ledger-<session_id>" for both kinds.
+ *
+ * The daemon keeps locks, durable ownership records and manifests in
+ * its state directory, keyed by (session_id, kind). A manifest records
+ * the base commit and each base file's path, size, modification and inode
+ * change times, inode and SHA-256. Calls on one snapshot are serialized
+ * (BUSY when locked); at most two snapshot calls of either kind run at
+ * once per daemon (BUSY beyond). The daemon stages under the reserved
+ * <work_root>/.circus/.snapshot-staging/ on the snapshot's filesystem,
+ * with separate entries for each (session_id, kind), and ensures
+ * <work_root>/.circus/.gitignore ignores everything in .circus/ with
+ * the pattern "*".
+ *
+ * On the first prepare the daemon resolves and records the real work root.
+ * Later calls open that recorded path and refuse with NOT_OWNED if the
+ * locator's work_root now resolves elsewhere. READY reports the path in
+ * the locator's original form. Open each component of the real path and
+ * the layout relative to its open parent, without following symlinks.
+ * Pin the directories, and revalidate
+ * their device and inode identities before publishing a snapshot path or
+ * removing it. Refuse a symlink or unexpected file in the layout with
+ * PATH_CONFLICT and an unexpected mount crossing below work_root with
+ * CROSS_DEVICE. A target directory that exists without matching durable
+ * ownership (the locator and directory identity), or is owned by
+ * another snapshot, is NOT_OWNED on every call, including reset and
+ * removal. A request that disagrees with an already stored locator for
+ * the key is INVALID_REQUEST. These refusals leave the conflicting
+ * entries untouched. Create staging entries exclusively. Record ownership
+ * of the staged directory durably before installing it so a retry can
+ * recognize its identity even if the manifest write was interrupted.
+ * Use a no-replace install so a concurrent creation at the destination
+ * cannot be overwritten. Remove only owned staging and snapshots.
+ *
+ * @generated from message circus.v1.SnapshotLocator
+ */
+export type SnapshotLocator = Message<"circus.v1.SnapshotLocator"> & {
+  /**
+   * Required. The main session's circus id, 1 to 128 bytes matching
+   * [A-Za-z0-9_-]+.
+   *
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * Required. The main session's absolute start directory on its
+   * default device, at most 4096 bytes, lexically clean. A worktree
+   * start uses that worktree's start directory.
+   *
+   * @generated from field: string work_root = 2;
+   */
+  workRoot: string;
+
+  /**
+   * Required. The immutable main Session.name, 1 to 48 bytes matching
+   * [a-z0-9]+(-[a-z0-9]+)*.
+   *
+   * @generated from field: string session_name = 3;
+   */
+  sessionName: string;
+
+  /**
+   * Required. UNSPECIFIED or an unknown kind is INVALID_REQUEST.
+   *
+   * @generated from field: circus.v1.RepositoryKind kind = 4;
+   */
+  kind: RepositoryKind;
+};
+
+/**
+ * Describes the message circus.v1.SnapshotLocator.
+ * Use `create(SnapshotLocatorSchema)` to create a new message.
+ */
+export const SnapshotLocatorSchema: GenMessage<SnapshotLocator> = /*@__PURE__*/
+  messageDesc(file_circus_v1_device, 26);
+
+/**
  * SnapshotFile is a file sent to or from a snapshot.
  *
  * @generated from message circus.v1.SnapshotFile
@@ -1881,7 +2081,9 @@ export type SnapshotFile = Message<"circus.v1.SnapshotFile"> & {
   path: string;
 
   /**
-   * Complete content, valid UTF-8, at most 256 KiB.
+   * Complete UTF-8 content. Ledger files are at most 256 KiB, except its
+   * generated INDEX.md (at most 64 + 4096 * 2848 bytes). Memory paths and
+   * bytes follow REPOSITORY_KIND_MEMORY, including MEMORY.md.
    *
    * @generated from field: string content = 2;
    */
@@ -1893,29 +2095,29 @@ export type SnapshotFile = Message<"circus.v1.SnapshotFile"> & {
  * Use `create(SnapshotFileSchema)` to create a new message.
  */
 export const SnapshotFileSchema: GenMessage<SnapshotFile> = /*@__PURE__*/
-  messageDesc(file_circus_v1_device, 26);
+  messageDesc(file_circus_v1_device, 27);
 
 /**
  * PrepareLedgerRequest writes a snapshot from a base commit's files, sent
- * in chunks of at most 8 MiB of content and 4096 files. Chunks go into a hidden staging
- * directory beside the snapshot, in order from 0 (a repeated chunk is
- * accepted again; any other index restarts nothing and is
- * INVALID_REQUEST); the last chunk checks total_files, writes the manifest
- * and renames the staging directory onto the snapshot, replacing an
- * existing one only with reset. Idempotent: when the snapshot exists with
+ * in chunks of at most 8 MiB of content and 4096 files. Chunks go into the
+ * staging directory, in order from 0 (the last accepted chunk can be
+ * repeated; any other index is INVALID_REQUEST and changes nothing).
+ * The Ledger's generated INDEX.md is outside the chunk's byte budget.
+ * The last chunk validates the complete tree, checks total_files, renames
+ * the staged directory onto the snapshot and writes the manifest last.
+ * Only reset may replace an owned snapshot. When an owned snapshot has
  * the same base_commit and reset is false, it reports READY at once.
- * Staging left for an hour is removed.
+ * Preparing a memory repository with no commits uses the Git empty tree
+ * id as base_commit and one final chunk with zero files. Invalid
+ * trees and content limits are INVALID_REQUEST. Owned staging left for
+ * an hour is removed.
  *
  * @generated from message circus.v1.PrepareLedgerRequest
  */
 export type PrepareLedgerRequest = Message<"circus.v1.PrepareLedgerRequest"> & {
   /**
-   * @generated from field: string snapshot_id = 1;
-   */
-  snapshotId: string;
-
-  /**
-   * Full hex commit the files come from; recorded in the manifest.
+   * The base commit (or Git empty tree) as 40 or 64 lowercase hex digits;
+   * recorded in the manifest.
    *
    * @generated from field: string base_commit = 2;
    */
@@ -1952,6 +2154,13 @@ export type PrepareLedgerRequest = Message<"circus.v1.PrepareLedgerRequest"> & {
    * @generated from field: bool reset = 7;
    */
   reset: boolean;
+
+  /**
+   * Required.
+   *
+   * @generated from field: circus.v1.SnapshotLocator locator = 8;
+   */
+  locator?: SnapshotLocator | undefined;
 };
 
 /**
@@ -1959,7 +2168,7 @@ export type PrepareLedgerRequest = Message<"circus.v1.PrepareLedgerRequest"> & {
  * Use `create(PrepareLedgerRequestSchema)` to create a new message.
  */
 export const PrepareLedgerRequestSchema: GenMessage<PrepareLedgerRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_device, 27);
+  messageDesc(file_circus_v1_device, 28);
 
 /**
  * @generated from message circus.v1.PrepareLedgerResult
@@ -1997,7 +2206,7 @@ export type PrepareLedgerResult = Message<"circus.v1.PrepareLedgerResult"> & {
  * Use `create(PrepareLedgerResultSchema)` to create a new message.
  */
 export const PrepareLedgerResultSchema: GenMessage<PrepareLedgerResult> = /*@__PURE__*/
-  messageDesc(file_circus_v1_device, 28);
+  messageDesc(file_circus_v1_device, 29);
 
 /**
  * @generated from enum circus.v1.PrepareLedgerResult.Outcome
@@ -2032,21 +2241,19 @@ export enum PrepareLedgerResult_Outcome {
  * Describes the enum circus.v1.PrepareLedgerResult.Outcome.
  */
 export const PrepareLedgerResult_OutcomeSchema: GenEnum<PrepareLedgerResult_Outcome> = /*@__PURE__*/
-  enumDesc(file_circus_v1_device, 28, 0);
+  enumDesc(file_circus_v1_device, 29, 0);
 
 /**
  * CollectLedgerRequest compares a snapshot with its manifest. The daemon
  * keeps no record of earlier collections: known is what the control plane
  * already holds, and the result sends contents only where they differ.
+ * A file whose size, modification time, inode change time and inode
+ * match its manifest entry is unchanged unless its modification time is
+ * at or after the manifest's write time. Other files are read and hashed.
  *
  * @generated from message circus.v1.CollectLedgerRequest
  */
 export type CollectLedgerRequest = Message<"circus.v1.CollectLedgerRequest"> & {
-  /**
-   * @generated from field: string snapshot_id = 1;
-   */
-  snapshotId: string;
-
   /**
    * The changes the control plane holds for the snapshot relative to its
    * base, at most 4096.
@@ -2054,6 +2261,13 @@ export type CollectLedgerRequest = Message<"circus.v1.CollectLedgerRequest"> & {
    * @generated from field: repeated circus.v1.CollectLedgerRequest.KnownChange known = 2;
    */
   known: CollectLedgerRequest_KnownChange[];
+
+  /**
+   * Required.
+   *
+   * @generated from field: circus.v1.SnapshotLocator locator = 3;
+   */
+  locator?: SnapshotLocator | undefined;
 };
 
 /**
@@ -2061,7 +2275,7 @@ export type CollectLedgerRequest = Message<"circus.v1.CollectLedgerRequest"> & {
  * Use `create(CollectLedgerRequestSchema)` to create a new message.
  */
 export const CollectLedgerRequestSchema: GenMessage<CollectLedgerRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_device, 29);
+  messageDesc(file_circus_v1_device, 30);
 
 /**
  * @generated from message circus.v1.CollectLedgerRequest.KnownChange
@@ -2097,7 +2311,7 @@ export type CollectLedgerRequest_KnownChange = Message<"circus.v1.CollectLedgerR
  * Use `create(CollectLedgerRequest_KnownChangeSchema)` to create a new message.
  */
 export const CollectLedgerRequest_KnownChangeSchema: GenMessage<CollectLedgerRequest_KnownChange> = /*@__PURE__*/
-  messageDesc(file_circus_v1_device, 29, 0);
+  messageDesc(file_circus_v1_device, 30, 0);
 
 /**
  * @generated from message circus.v1.CollectLedgerResult
@@ -2127,16 +2341,24 @@ export type CollectLedgerResult = Message<"circus.v1.CollectLedgerResult"> & {
   reverted: string[];
 
   /**
-   * What the daemon could not collect: non-regular files, files over
-   * 256 KiB, invalid UTF-8, more than 8192 entries. At most 1024.
+   * Content violations in path order, at most 1024. For Ledger these
+   * include non-regular files, files over their size limit, invalid
+   * UTF-8 and more than 8192 entries. For memory these include any
+   * REPOSITORY_KIND_MEMORY violation, such as a directory, a case-fold
+   * collision, an invalid filename or a file over 64 KiB. An invalid
+   * entry is not reported as a deletion of the corresponding base file.
    *
    * @generated from field: repeated circus.v1.CollectLedgerResult.Problem problems = 4;
    */
   problems: CollectLedgerResult_Problem[];
 
   /**
-   * The changed content exceeds 8 MiB: changes carry paths and sizes but
-   * no content, and nothing of this collection is used.
+   * Ledger changed content exceeds 8 MiB: changes carry paths and sizes
+   * but no content. More than 4096 changes or 8192 scanned entries also
+   * sets this flag and returns no changes or reversions. Memory sets this
+   * flag and returns a whole-snapshot problem, no changes and no
+   * reversions when the tree exceeds 200 files or 2 MiB. The control
+   * plane does not use an oversized collection to update a changeset.
    *
    * @generated from field: bool too_large = 5;
    */
@@ -2168,7 +2390,7 @@ export type CollectLedgerResult = Message<"circus.v1.CollectLedgerResult"> & {
  * Use `create(CollectLedgerResultSchema)` to create a new message.
  */
 export const CollectLedgerResultSchema: GenMessage<CollectLedgerResult> = /*@__PURE__*/
-  messageDesc(file_circus_v1_device, 30);
+  messageDesc(file_circus_v1_device, 31);
 
 /**
  * @generated from message circus.v1.CollectLedgerResult.Change
@@ -2225,7 +2447,7 @@ export type CollectLedgerResult_Change = Message<"circus.v1.CollectLedgerResult.
  * Use `create(CollectLedgerResult_ChangeSchema)` to create a new message.
  */
 export const CollectLedgerResult_ChangeSchema: GenMessage<CollectLedgerResult_Change> = /*@__PURE__*/
-  messageDesc(file_circus_v1_device, 30, 0);
+  messageDesc(file_circus_v1_device, 31, 0);
 
 /**
  * @generated from message circus.v1.CollectLedgerResult.Problem
@@ -2251,7 +2473,7 @@ export type CollectLedgerResult_Problem = Message<"circus.v1.CollectLedgerResult
  * Use `create(CollectLedgerResult_ProblemSchema)` to create a new message.
  */
 export const CollectLedgerResult_ProblemSchema: GenMessage<CollectLedgerResult_Problem> = /*@__PURE__*/
-  messageDesc(file_circus_v1_device, 30, 1);
+  messageDesc(file_circus_v1_device, 31, 1);
 
 /**
  * @generated from enum circus.v1.CollectLedgerResult.Outcome
@@ -2277,24 +2499,27 @@ export enum CollectLedgerResult_Outcome {
  * Describes the enum circus.v1.CollectLedgerResult.Outcome.
  */
 export const CollectLedgerResult_OutcomeSchema: GenEnum<CollectLedgerResult_Outcome> = /*@__PURE__*/
-  enumDesc(file_circus_v1_device, 30, 0);
+  enumDesc(file_circus_v1_device, 31, 0);
 
 /**
  * RebaseLedgerRequest applies edits to a snapshot and then makes its whole
  * current content the new base (manifest rewritten with base_commit). The
- * control plane sends it after merging the snapshot's changeset, to rename
- * new decisions ("D?a-x.md" to "D92-x.md") and rewrite their temporary
- * references, so the snapshot equals the merged view.
+ * control plane sends it after merging the snapshot's changeset so the
+ * snapshot equals the merged session view. For Ledger the edits include
+ * renaming new decisions and rewriting temporary references. For memory
+ * it uses the same rebase after the control plane fast-forwards a
+ * collection in the session's name, or after an integrator merges the
+ * whole changeset. A non-fast-forward collection stays open for an
+ * integrator and causes no rebase or partial publication.
  *
  * Before changing anything the daemon compares the snapshot with its
  * manifest and requires the result to be exactly known, path by path,
  * except that a path of an edit may already hold the edit's target (its
  * content, or nothing for a deletion), so a rebase interrupted after some
  * edits finishes when sent again. Every edit must find expected_sha256 or
- * its target. Anything else, including any problem a collection would
- * report (a non-regular file, a file over 256 KiB, ...), is STALE and
- * changes nothing: the agent changed the snapshot after the collection the
- * merge used, and the control plane collects again. After applying the
+ * its target. Any other snapshot content, including a problem a collection
+ * would report under that kind's rules, is STALE and leaves the snapshot
+ * untouched. The control plane collects again. After applying the
  * edits the daemon requires the rebuilt base to be exactly the merged view
  * (the base, then known, then the edits) before writing the manifest; a
  * file the agent wrote meanwhile makes it STALE with the edits applied and
@@ -2303,11 +2528,6 @@ export const CollectLedgerResult_OutcomeSchema: GenEnum<CollectLedgerResult_Outc
  * @generated from message circus.v1.RebaseLedgerRequest
  */
 export type RebaseLedgerRequest = Message<"circus.v1.RebaseLedgerRequest"> & {
-  /**
-   * @generated from field: string snapshot_id = 1;
-   */
-  snapshotId: string;
-
   /**
    * @generated from field: string base_commit = 2;
    */
@@ -2327,6 +2547,14 @@ export type RebaseLedgerRequest = Message<"circus.v1.RebaseLedgerRequest"> & {
    * @generated from field: repeated circus.v1.CollectLedgerRequest.KnownChange known = 4;
    */
   known: CollectLedgerRequest_KnownChange[];
+
+  /**
+   * Required. Edits and the resulting tree obey the selected kind's
+   * rules; invalid requested content is INVALID_REQUEST.
+   *
+   * @generated from field: circus.v1.SnapshotLocator locator = 5;
+   */
+  locator?: SnapshotLocator | undefined;
 };
 
 /**
@@ -2334,7 +2562,7 @@ export type RebaseLedgerRequest = Message<"circus.v1.RebaseLedgerRequest"> & {
  * Use `create(RebaseLedgerRequestSchema)` to create a new message.
  */
 export const RebaseLedgerRequestSchema: GenMessage<RebaseLedgerRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_device, 31);
+  messageDesc(file_circus_v1_device, 32);
 
 /**
  * @generated from message circus.v1.RebaseLedgerRequest.Edit
@@ -2376,7 +2604,7 @@ export type RebaseLedgerRequest_Edit = Message<"circus.v1.RebaseLedgerRequest.Ed
  * Use `create(RebaseLedgerRequest_EditSchema)` to create a new message.
  */
 export const RebaseLedgerRequest_EditSchema: GenMessage<RebaseLedgerRequest_Edit> = /*@__PURE__*/
-  messageDesc(file_circus_v1_device, 31, 0);
+  messageDesc(file_circus_v1_device, 32, 0);
 
 /**
  * @generated from message circus.v1.RebaseLedgerResult
@@ -2413,7 +2641,7 @@ export type RebaseLedgerResult = Message<"circus.v1.RebaseLedgerResult"> & {
  * Use `create(RebaseLedgerResultSchema)` to create a new message.
  */
 export const RebaseLedgerResultSchema: GenMessage<RebaseLedgerResult> = /*@__PURE__*/
-  messageDesc(file_circus_v1_device, 32);
+  messageDesc(file_circus_v1_device, 33);
 
 /**
  * @generated from enum circus.v1.RebaseLedgerResult.Outcome
@@ -2439,20 +2667,23 @@ export enum RebaseLedgerResult_Outcome {
  * Describes the enum circus.v1.RebaseLedgerResult.Outcome.
  */
 export const RebaseLedgerResult_OutcomeSchema: GenEnum<RebaseLedgerResult_Outcome> = /*@__PURE__*/
-  enumDesc(file_circus_v1_device, 32, 0);
+  enumDesc(file_circus_v1_device, 33, 0);
 
 /**
- * RemoveLedgerRequest deletes a snapshot, its manifest and any staging of
- * it, when its session is deleted. It refuses anything but a real
- * directory directly under "<state>/circus/ledger/".
+ * RemoveLedgerRequest deletes an owned snapshot, its manifest and its
+ * owned staging when the main session is deleted. Removal never follows
+ * symlinks or enters another mount. If the work root is missing, removal
+ * clears the state records under the snapshot lock and returns ABSENT.
  *
  * @generated from message circus.v1.RemoveLedgerRequest
  */
 export type RemoveLedgerRequest = Message<"circus.v1.RemoveLedgerRequest"> & {
   /**
-   * @generated from field: string snapshot_id = 1;
+   * Required.
+   *
+   * @generated from field: circus.v1.SnapshotLocator locator = 2;
    */
-  snapshotId: string;
+  locator?: SnapshotLocator | undefined;
 };
 
 /**
@@ -2460,7 +2691,7 @@ export type RemoveLedgerRequest = Message<"circus.v1.RemoveLedgerRequest"> & {
  * Use `create(RemoveLedgerRequestSchema)` to create a new message.
  */
 export const RemoveLedgerRequestSchema: GenMessage<RemoveLedgerRequest> = /*@__PURE__*/
-  messageDesc(file_circus_v1_device, 33);
+  messageDesc(file_circus_v1_device, 34);
 
 /**
  * @generated from message circus.v1.RemoveLedgerResult
@@ -2487,7 +2718,7 @@ export type RemoveLedgerResult = Message<"circus.v1.RemoveLedgerResult"> & {
  * Use `create(RemoveLedgerResultSchema)` to create a new message.
  */
 export const RemoveLedgerResultSchema: GenMessage<RemoveLedgerResult> = /*@__PURE__*/
-  messageDesc(file_circus_v1_device, 34);
+  messageDesc(file_circus_v1_device, 35);
 
 /**
  * @generated from enum circus.v1.RemoveLedgerResult.Outcome
@@ -2518,7 +2749,7 @@ export enum RemoveLedgerResult_Outcome {
  * Describes the enum circus.v1.RemoveLedgerResult.Outcome.
  */
 export const RemoveLedgerResult_OutcomeSchema: GenEnum<RemoveLedgerResult_Outcome> = /*@__PURE__*/
-  enumDesc(file_circus_v1_device, 34, 0);
+  enumDesc(file_circus_v1_device, 35, 0);
 
 /**
  * WorkspaceError classifies workspace failures. Daemons send values up to
@@ -2696,7 +2927,44 @@ export const WorkspaceErrorSchema: GenEnum<WorkspaceError> = /*@__PURE__*/
   enumDesc(file_circus_v1_device, 0);
 
 /**
- * LedgerSnapshotError classifies ledger snapshot failures on a device.
+ * RepositoryKind selects a project's bare Git repository and its file rules.
+ *
+ * @generated from enum circus.v1.RepositoryKind
+ */
+export enum RepositoryKind {
+  /**
+   * @generated from enum value: REPOSITORY_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Numbered decisions with a generated INDEX.md.
+   *
+   * @generated from enum value: REPOSITORY_KIND_LEDGER = 1;
+   */
+  LEDGER = 1,
+
+  /**
+   * A flat directory of regular UTF-8 files, named [A-Za-z0-9._-]+\.md
+   * (the whole name must match). Names must be distinct under ASCII case
+   * folding on every device. At most 200 files, 64 KiB per file and 2 MiB
+   * total, measured in bytes. No numbering, temporary-number rewriting
+   * or generated index. MEMORY.md is an ordinary file and can be added,
+   * modified or deleted. Empty memory contains zero files.
+   *
+   * @generated from enum value: REPOSITORY_KIND_MEMORY = 2;
+   */
+  MEMORY = 2,
+}
+
+/**
+ * Describes the enum circus.v1.RepositoryKind.
+ */
+export const RepositoryKindSchema: GenEnum<RepositoryKind> = /*@__PURE__*/
+  enumDesc(file_circus_v1_device, 1);
+
+/**
+ * LedgerSnapshotError classifies Ledger and memory snapshot failures.
  * Daemons send values up to 99; values from 100 are set by the control
  * plane only.
  *
@@ -2709,7 +2977,8 @@ export enum LedgerSnapshotError {
   UNSPECIFIED = 0,
 
   /**
-   * Bad snapshot id, chunk order, path or content.
+   * Missing, invalid or inconsistent locator; bad chunk order, path or
+   * content in a request.
    *
    * @generated from enum value: LEDGER_SNAPSHOT_ERROR_INVALID_REQUEST = 1;
    */
@@ -2747,7 +3016,8 @@ export enum LedgerSnapshotError {
   NO_SPACE = 6,
 
   /**
-   * No snapshot (or no manifest) exists for the id.
+   * Collect or rebase found no snapshot or no manifest for the key. An
+   * existing target without proof of ownership is NOT_OWNED instead.
    *
    * @generated from enum value: LEDGER_SNAPSHOT_ERROR_ABSENT = 7;
    */
@@ -2765,7 +3035,7 @@ export enum LedgerSnapshotError {
   STALE = 8,
 
   /**
-   * Another call on the same snapshot holds its lock.
+   * Another call holds the snapshot lock, or both daemon slots are taken.
    *
    * @generated from enum value: LEDGER_SNAPSHOT_ERROR_BUSY = 9;
    */
@@ -2775,6 +3045,30 @@ export enum LedgerSnapshotError {
    * @generated from enum value: LEDGER_SNAPSHOT_ERROR_IO = 10;
    */
   IO = 10,
+
+  /**
+   * The target exists but its durable ownership does not match the
+   * requested session, kind, locator and directory identity.
+   *
+   * @generated from enum value: LEDGER_SNAPSHOT_ERROR_NOT_OWNED = 11;
+   */
+  NOT_OWNED = 11,
+
+  /**
+   * A path below work_root crosses a mount boundary, or staging and
+   * destination directories are on different filesystems.
+   *
+   * @generated from enum value: LEDGER_SNAPSHOT_ERROR_CROSS_DEVICE = 12;
+   */
+  CROSS_DEVICE = 12,
+
+  /**
+   * The work root does not exist. The daemon never creates it. Remove
+   * returns ABSENT after clearing the state records in this case.
+   *
+   * @generated from enum value: LEDGER_SNAPSHOT_ERROR_WORK_ROOT_MISSING = 13;
+   */
+  WORK_ROOT_MISSING = 13,
 
   /**
    * The device did not answer within the call's deadline.
@@ -2788,5 +3082,5 @@ export enum LedgerSnapshotError {
  * Describes the enum circus.v1.LedgerSnapshotError.
  */
 export const LedgerSnapshotErrorSchema: GenEnum<LedgerSnapshotError> = /*@__PURE__*/
-  enumDesc(file_circus_v1_device, 1);
+  enumDesc(file_circus_v1_device, 2);
 

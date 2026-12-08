@@ -117,7 +117,7 @@ test.for([
   const options = h.query.options;
   expect(options[resume ? "resume" : "sessionId"]).toBe(h.link.claudeSessionId);
   expect(options.effort).toBe("high");
-  if (fast) expect(options.settings).toEqual({ fastMode: true });
+  if (fast) expect(options.settings).toEqual({ fastMode: true, autoMemoryEnabled: false });
   else expect(options).not.toHaveProperty("settings.fastMode");
 });
 
@@ -258,7 +258,10 @@ test("remote issue file paths use the latest main-thread device cwd", async (t) 
     tool_name: "mcp__circus__issue_read", tool_input: read, tool_use_id: "read",
   };
   const issueHook = hooks.find((hook) => hook.matcher?.includes(input.tool_name))!;
-  expect(hooks.some((hook) => hook.matcher?.includes("mcp__device__write"))).toBe(true);
+  expect(await hooks[0].hooks[0]({
+    ...input, agent_type: "Explore", agent_id: "explorer",
+    tool_name: "mcp__device__write", tool_input: { file_path: "output.md" }, tool_use_id: "write",
+  }, "write", { signal })).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
   expect(await issueHook.hooks[0]({ ...input, agent_type: "Explore", agent_id: "explorer" }, "read", { signal }))
     .toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
   expect(await hooks[0].hooks[0](input, "read", { signal })).toEqual({});

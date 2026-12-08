@@ -63,21 +63,21 @@ func toolName(c *circusv1.DeviceCall) string {
 	return ""
 }
 
-// ledgerSnapshotID returns the snapshot a ledger snapshot call names.
-func ledgerSnapshotID(c *circusv1.DeviceCall) (string, bool) {
+// snapshotLocator returns the locator of a control-plane snapshot call.
+func snapshotLocator(c *circusv1.DeviceCall) (*circusv1.SnapshotLocator, bool) {
 	switch t := c.Tool.(type) {
 	case *circusv1.DeviceCall_PrepareLedger:
-		return t.PrepareLedger.GetSnapshotId(), true
+		return t.PrepareLedger.GetLocator(), true
 	case *circusv1.DeviceCall_CollectLedger:
-		return t.CollectLedger.GetSnapshotId(), true
+		return t.CollectLedger.GetLocator(), true
 	case *circusv1.DeviceCall_RebaseLedger:
-		return t.RebaseLedger.GetSnapshotId(), true
+		return t.RebaseLedger.GetLocator(), true
 	case *circusv1.DeviceCall_RemoveLedger:
-		return t.RemoveLedger.GetSnapshotId(), true
+		return t.RemoveLedger.GetLocator(), true
 	case *circusv1.DeviceCall_ProjectContext:
-		return "", false
+		return nil, false
 	}
-	return "", false
+	return nil, false
 }
 
 // offline lists the user's online device names (bounded by the registry).

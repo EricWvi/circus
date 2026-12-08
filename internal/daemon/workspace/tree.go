@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/EricWvi/circus/internal/ledger/snapshot"
 	"golang.org/x/sys/unix"
 )
 
@@ -42,8 +43,10 @@ type removal struct {
 	uid int
 	// strict refuses removal when the kernel cannot check mount crossings;
 	// otherwise the walk falls back to comparing st_dev.
-	strict  bool
-	removed int
+	strict    bool
+	expected  *unix.Stat_t
+	remaining *int
+	removed   int
 	// afterRead, for tests, runs after each batch of names is read.
 	afterRead func(dir string)
 	// beforeRound, for tests, runs before each round over a directory.
@@ -60,6 +63,12 @@ func (r *removal) removeAt(dirFd int, name string, depth int) error {
 	if err := r.ctx.Err(); err != nil {
 		return err
 	}
+	if r.remaining != nil {
+		if *r.remaining == 0 {
+			return ErrRemovalBudget
+		}
+		*r.remaining--
+	}
 	var st unix.Stat_t
 	if err := unix.Fstatat(dirFd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		if errors.Is(err, unix.ENOENT) {
@@ -68,6 +77,11 @@ func (r *removal) removeAt(dirFd int, name string, depth int) error {
 		return &os.PathError{Op: "stat", Path: name, Err: err}
 	}
 	if st.Mode&unix.S_IFMT != unix.S_IFDIR {
+		if r.expected != nil {
+			if err := snapshot.CheckMount(dirFd, dirFd, name); err != nil && !errors.Is(err, unix.ENOENT) {
+				return &os.PathError{Op: "check mount", Path: name, Err: err}
+			}
+		}
 		return r.unlink(dirFd, name, 0)
 	}
 	return r.removeDir(dirFd, name, depth, false)
@@ -80,6 +94,19 @@ func (r *removal) removeDir(parentFd int, name string, depth int, top bool) erro
 	if depth >= maxDepth {
 		return &os.PathError{Op: "remove", Path: name, Err: errTooDeep}
 	}
+	check := func(fd int) error {
+		if !top || r.expected == nil {
+			return nil
+		}
+		var st unix.Stat_t
+		if err := unix.Fstat(fd, &st); err != nil {
+			return err
+		}
+		if st.Dev != r.expected.Dev || st.Ino != r.expected.Ino {
+			return ErrDirectoryChanged
+		}
+		return nil
+	}
 	widened, original := false, uint32(0)
 	// restore puts back the mode of a directory that stays, when the error
 	// comes between two rounds, after its descriptor was closed.
@@ -88,7 +115,9 @@ func (r *removal) removeDir(parentFd int, name string, depth int, top bool) erro
 			return
 		}
 		if fd, err := openChildDir(parentFd, name, r.strict); err == nil {
-			_ = unix.Fchmod(fd, original)
+			if check(fd) == nil {
+				_ = unix.Fchmod(fd, original)
+			}
 			_ = unix.Close(fd)
 		}
 	}
@@ -116,6 +145,10 @@ func (r *removal) removeDir(parentFd int, name string, depth int, top bool) erro
 			}
 			return &os.PathError{Op: "open", Path: name, Err: err}
 		}
+		if err := check(fd); err != nil {
+			_ = unix.Close(fd)
+			return err
+		}
 		dir := os.NewFile(uintptr(fd), name)
 		if !widened {
 			// A read-only directory of ours (such as a Go module cache)
@@ -132,7 +165,17 @@ func (r *removal) removeDir(parentFd int, name string, depth int, top bool) erro
 		}
 		more, err := r.removeEntries(dir, name, depth)
 		if err == nil && !more {
-			err = r.unlink(parentFd, name, unix.AT_REMOVEDIR)
+			var named, opened unix.Stat_t
+			err = unix.Fstatat(parentFd, name, &named, unix.AT_SYMLINK_NOFOLLOW)
+			if err == nil {
+				err = unix.Fstat(fd, &opened)
+			}
+			if err == nil && (named.Dev != opened.Dev || named.Ino != opened.Ino) {
+				err = ErrDirectoryChanged
+			}
+			if err == nil {
+				err = r.unlink(parentFd, name, unix.AT_REMOVEDIR)
+			}
 			if errors.Is(err, unix.ENOTEMPTY) || errors.Is(err, unix.EEXIST) {
 				if refills < maxRefills {
 					refills++
@@ -160,7 +203,14 @@ func (r *removal) removeDir(parentFd int, name string, depth int, top bool) erro
 // removeEntries deletes up to readBatch entries of the open directory dir
 // and reports whether more may remain.
 func (r *removal) removeEntries(dir *os.File, name string, depth int) (bool, error) {
-	names, err := dir.Readdirnames(readBatch)
+	batch := readBatch
+	if r.remaining != nil {
+		if *r.remaining == 0 {
+			return false, ErrRemovalBudget
+		}
+		batch = min(batch, *r.remaining)
+	}
+	names, err := dir.Readdirnames(batch)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return false, &os.PathError{Op: "read", Path: name, Err: err}
 	}
@@ -177,7 +227,7 @@ func (r *removal) removeEntries(dir *os.File, name string, depth int) (bool, err
 			return false, err
 		}
 	}
-	return len(names) == readBatch, nil
+	return len(names) == batch, nil
 }
 
 func (r *removal) unlink(dirFd int, name string, flags int) error {

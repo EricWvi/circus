@@ -104,11 +104,13 @@ func prepareWorkspaceRoot(cwd string, requireIgnore bool) (*os.Root, error) {
 	if err != nil {
 		return nil, failure(pb.LibraryDeviceError_CODE_IO, "open %q: %v", filepath.Join(cwd, ".circus"), err)
 	}
-	if data, _ := smallRecord(circus, workspaceIgnore, 2); string(data) != workspaceIgnoreData {
-		if err := atomicRecord(circus, ".", workspaceIgnore, []byte(workspaceIgnoreData)); err != nil && requireIgnore {
-			_ = circus.Close()
-			return nil, err
-		}
+	pinned, err := circus.Open(".")
+	if err == nil {
+		err = errors.Join(EnsureWorkspaceIgnoreAt(pinned), pinned.Close())
+	}
+	if err != nil && requireIgnore {
+		_ = circus.Close()
+		return nil, err
 	}
 	_ = privateDirectory(circus, "local")
 	return circus, nil
@@ -119,20 +121,32 @@ func prepareWorkspaceRoot(cwd string, requireIgnore bool) (*os.Root, error) {
 // empty regular file (left by an earlier failed install), which is replaced.
 // A file this call created is removed when writing it fails.
 func EnsureWorkspaceIgnore(circus *os.Root) error {
-	f, err := noFollow(circus, workspaceIgnore, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	return ensureWorkspaceIgnore(
+		func() (*os.File, error) {
+			return noFollow(circus, workspaceIgnore, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		},
+		func() error {
+			info, err := circus.Lstat(workspaceIgnore)
+			if err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+				return err
+			}
+			return atomicRecord(circus, ".", workspaceIgnore, []byte(workspaceIgnoreData))
+		},
+		func() { _ = circus.Remove(workspaceIgnore) },
+	)
+}
+
+func ensureWorkspaceIgnore(create func() (*os.File, error), existing func() error, cleanup func()) error {
+	f, err := create()
 	if errors.Is(err, os.ErrExist) {
-		info, err := circus.Lstat(workspaceIgnore)
-		if err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
-			return err
-		}
-		return atomicRecord(circus, ".", workspaceIgnore, []byte(workspaceIgnoreData))
+		return existing()
 	}
 	if err != nil {
 		return err
 	}
 	_, err = f.WriteString(workspaceIgnoreData)
 	if err = errors.Join(err, f.Close()); err != nil {
-		_ = circus.Remove(workspaceIgnore)
+		cleanup()
 	}
 	return err
 }

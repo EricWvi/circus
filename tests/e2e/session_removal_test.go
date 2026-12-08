@@ -126,6 +126,7 @@ func TestSessionRemoval(t *testing.T) {
 		}))
 		must(t, err)
 		s := &sessionBrowser{t: t, ctx: ctx, api: api, id: created.Msg.GetSession().GetSessionId()}
+		h.waitForMemorySnapshot(t, s.id)
 		now := time.Now().UnixMilli()
 		worker := h.worker.PrincipalID
 		lease, err := h.st.AcquireLease(s.ctx, store.LeaseRequest{
