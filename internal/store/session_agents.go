@@ -20,6 +20,25 @@ type AgentInfo struct {
 	ProviderID, Path, Branch, BaseCommit string
 	SharedDirectory, Preparing           bool
 	ShutdownAt                           int64
+	Fast                                 *FastState
+}
+
+// FastMode is the mode reported by the CLI. Values match the wire enum.
+type FastMode int32
+
+const (
+	FastUnspecified FastMode = iota
+	FastOn
+	FastOff
+	FastCooldown
+)
+
+const MaxFastReasonBytes = 64
+
+// FastState is the CLI's reported mode and opaque disabled reason.
+type FastState struct {
+	State  FastMode
+	Reason string
 }
 
 // AgentPreparation preserves the exact request across device and server reconnects.
@@ -72,8 +91,24 @@ func AgentNoteResult(result string) string {
 }
 
 // AgentNote formats a turn or setup outcome for the main session.
-func AgentNote(name, status, result string) string {
-	return fmt.Sprintf("<agent-notification>\n<name>%s</name>\n<status>%s</status>\n<result>%s</result>\n</agent-notification>", name, status, result)
+func AgentNote(name, status, result string, fast *FastState) string {
+	var mode string
+	if fast != nil {
+		switch fast.State {
+		case FastOff:
+			mode = "off"
+		case FastCooldown:
+			mode = "cooldown"
+		}
+	}
+	var line string
+	if mode != "" {
+		if fast.Reason != "" {
+			mode += " (" + fast.Reason + ")"
+		}
+		line = "<fast>" + mode + "</fast>\n"
+	}
+	return fmt.Sprintf("<agent-notification>\n<name>%s</name>\n<status>%s</status>\n%s<result>%s</result>\n</agent-notification>", name, status, line, result)
 }
 
 const WorktreeSessionPrefix = "worktree-"

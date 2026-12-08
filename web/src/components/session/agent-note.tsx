@@ -1,4 +1,12 @@
-import { BotIcon, ChevronDownIcon, CircleAlertIcon, CircleCheckIcon, CircleStopIcon, TriangleAlertIcon } from "lucide-react"
+import {
+  BotIcon,
+  ChevronDownIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  CircleStopIcon,
+  TriangleAlertIcon,
+  ZapOffIcon,
+} from "lucide-react"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
@@ -6,6 +14,7 @@ import { Link } from "react-router"
 import { MessageResponse } from "@/components/ai-elements/message"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import type { AgentNotification, AgentStopStatus } from "@/lib/agent-sessions"
+import { fastModeText } from "@/lib/fast-mode"
 import { cn } from "@/lib/utils"
 
 import { useSessionNamePath } from "./agent-context"
@@ -43,13 +52,14 @@ export function SessionName({ name, className }: { name: string; className?: str
 
 /**
  * An agent's agent_stopped note in its main session's view: a compact card
- * naming the agent (linked to its page) and how its turn ended, with its
- * final reply collapsed below (Markdown).
+ * naming the agent (linked to its page) and how its turn ended, a quiet
+ * line when the turn ran without the fast mode the agent asked for, and
+ * its final reply collapsed below (Markdown).
  */
 export function AgentStoppedCard({ notification }: { notification: AgentNotification }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const { name, status, result } = notification
+  const { name, status, fast, result } = notification
   const Icon = statusIcons[status]
   const failed = status === "error" || status === "setup_failed"
   return (
@@ -61,6 +71,12 @@ export function AgentStoppedCard({ notification }: { notification: AgentNotifica
           {t(`session.agentNote.status.${status}`)}
         </span>
       </p>
+      {fast && (
+        <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-agent-note-fast={fast.state}>
+          <ZapOffIcon className="mt-px size-3 shrink-0" aria-hidden />
+          <span className="min-w-0 [overflow-wrap:anywhere]">{fastModeText(t, fast.state, fast.reason)}</span>
+        </p>
+      )}
       {result !== "" && (
         <Collapsible open={open} onOpenChange={setOpen} className="group/agent-result">
           <CollapsibleTrigger className="flex items-center gap-1.5 rounded-sm text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50">

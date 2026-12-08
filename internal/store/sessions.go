@@ -623,6 +623,12 @@ type SessionOps interface {
 	// first ENDED of a turn still open sets its end time, outcome and
 	// usage, adds the usage to the session's totals, records the outcome as
 	// the session's last and moves running to idle once no turn is open.
+	// For a session with Fast enabled, an ENDED that closes the turn and
+	// carries Fast replaces the session's reported fast state. Its agent
+	// note includes FastOff and FastCooldown with their reason. A first
+	// ENDED with Fast must name FastOn, FastOff or FastCooldown and supply
+	// a valid UTF-8 reason of at most MaxFastReasonBytes, else ErrInvalid.
+	// Other sessions ignore Fast.
 	// STOPPED means the holder observed a user abort from Interrupt or NOW;
 	// the store does not infer it from an interrupt level or input priority.
 	// The first closure wins: STOPPED and INTERRUPTED each record exactly

@@ -41,6 +41,16 @@ func TestCreateSessionClientRequestID(t *testing.T) {
 	}
 }
 
+func TestCreateSessionRejectsFast(t *testing.T) {
+	h, super := newHarness(t)
+	h.device(t, "d1", "box", "linux")
+	p := super.mustCreate(t, "Project", loc("box", "/work"))
+	_, err := super.createSession(t, &circusv1.CreateSessionRequest{
+		ProjectId: p.ProjectId, ClientRequestId: "fast", Config: &circusv1.SessionConfig{Fast: true},
+	})
+	wantField(t, err, connect.CodeInvalidArgument, "config.fast")
+}
+
 func TestCreateSessionRepeat(t *testing.T) {
 	h, super := newHarness(t)
 	ctx := t.Context()

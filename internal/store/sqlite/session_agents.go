@@ -237,7 +237,7 @@ func (o *ops) FailAgentPreparation(ctx context.Context, agent store.Session, not
 			return err
 		}
 		if note != "" {
-			_, err := tx.agentNote(ctx, agent, "setup_failed", note, 0, now)
+			_, err := tx.agentNote(ctx, agent, "setup_failed", note, nil, 0, now)
 			return err
 		}
 		return nil
@@ -256,7 +256,7 @@ func (o *ops) RecordAgentSetupFailure(ctx context.Context, agent store.Session, 
 	var inserted bool
 	err := o.unit(ctx, func(tx *ops) error {
 		var err error
-		inserted, err = tx.agentNote(ctx, agent, "setup_failed", note, 0, now)
+		inserted, err = tx.agentNote(ctx, agent, "setup_failed", note, nil, 0, now)
 		return err
 	})
 	return inserted, err
@@ -266,7 +266,7 @@ func agentNoteID(agentID string, turn int64) string {
 	return uuid.NewSHA1(uuid.NameSpaceOID, fmt.Appendf(nil, "agent-note-%s-%d", agentID, turn)).String()
 }
 
-func (o *ops) agentNote(ctx context.Context, agent store.Session, status, result string, turn, at int64) (bool, error) {
+func (o *ops) agentNote(ctx context.Context, agent store.Session, status, result string, fast *store.FastState, turn, at int64) (bool, error) {
 	parent, err := o.getSession(ctx, agent.ParentSessionID, at)
 	if isNotFound(err) || (err == nil && (parent.Deleting || parent.State == store.SessionReadOnly)) {
 		return false, nil
@@ -276,7 +276,7 @@ func (o *ops) agentNote(ctx context.Context, agent store.Session, status, result
 	}
 	id := agentNoteID(agent.ID, turn)
 	submitted, err := o.submitInput(ctx, store.Input{InputID: id, ClientMsgID: id, SessionID: parent.ID, CreatedAt: at,
-		Kind: store.InputNote, Note: "agent_stopped", Text: store.AgentNote(agent.Name, status, result),
+		Kind: store.InputNote, Note: "agent_stopped", Text: store.AgentNote(agent.Name, status, result, fast),
 		Priority: store.InputNormal})
 	if err != nil || !submitted.Created {
 		return false, err
@@ -376,7 +376,7 @@ func (o *ops) captureAgentResult(ctx context.Context, sessionID string, events [
 	return err
 }
 
-func (o *ops) noteAgentTurn(ctx context.Context, sessionID string, turn, at int64, outcome store.TurnOutcome) (bool, error) {
+func (o *ops) noteAgentTurn(ctx context.Context, sessionID string, turn, at int64, outcome store.TurnOutcome, fast *store.FastState) (bool, error) {
 	var agent store.Session
 	var silentTurn int64
 	var result, problem string
@@ -391,7 +391,7 @@ func (o *ops) noteAgentTurn(ctx context.Context, sessionID string, turn, at int6
 	if outcome == store.TurnError && problem != "" {
 		result = problem
 	}
-	return o.agentNote(ctx, agent, string(outcome), result, turn, at)
+	return o.agentNote(ctx, agent, string(outcome), result, fast, turn, at)
 }
 
 func (o *ops) AgentTurnRange(ctx context.Context, sessionID string, turn int64) (int64, int64, store.TurnOutcome, error) {

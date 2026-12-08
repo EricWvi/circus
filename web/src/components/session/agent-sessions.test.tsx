@@ -76,10 +76,33 @@ describe("a main session's agents", () => {
     // Why the queued one waits, and each one's model and provider.
     expect(rowOf("e2e-flaky").querySelector("[data-agent-item-queue]")?.textContent).toMatch(/No online worker uses the provider/)
     expect(rowOf("docs-sweep").textContent).toContain("Sonnet 5.5")
-    expect(rowOf("opus-12-review").textContent).toContain("Opus 5.5 · High")
+    // Its fast marker sits between the model and the effort.
+    expect(rowOf("opus-12-review").textContent).toMatch(/Opus 5\.5.*· High/)
     expect(rowOf("docs-sweep").textContent).toContain("Anthropic")
     expect(rowOf("opus-12-review").textContent).toContain("Claude Max")
     expect(rowOf("docs-sweep").getAttribute("href")).toBe("/p/circus/s/agent-docs-sweep")
+  })
+
+  it("marks the agents created with fast mode beside their model, by what their CLI reported", async () => {
+    const { state } = await renderSession(`/p/circus/s/${TEAM_MAIN_ID}`)
+    fireEvent.click(indicator()!)
+    await advance(50)
+    const fast = (name: string) => rowOf(name).querySelector<HTMLElement>("[data-agent-fast]")
+    expect(fast("opus-12-review")?.dataset.agentFast).toBe("on")
+    expect(fast("spike-quic")?.dataset.agentFast).toBe("off")
+    expect(fast("spike-quic")?.textContent).toContain("Fast mode off: extra_usage_disabled")
+    // Beside the model: "Opus 5.5 [fast] · High · Claude Max".
+    expect(rowOf("opus-12-review").textContent).toMatch(/Opus 5\.5fast.*· High · Claude Max/)
+    for (const name of ["docs-sweep", "e2e-flaky", "bench-libvips"]) expect(fast(name)).toBeNull()
+    // An agent created with fast mode whose first turn hasn't reported it, then one paused after a rate limit.
+    const docs = state.sessions.find((s) => s.sessionId === "agent-docs-sweep")!
+    docs.fast = true
+    await advance(5_000)
+    expect(fast("docs-sweep")?.dataset.agentFast).toBe("unreported")
+    expect(fast("docs-sweep")?.textContent).toContain("Fast mode requested, not reported yet")
+    docs.agentInfo = { ...docs.agentInfo!, fast: { state: "cooldown", reason: "" } }
+    await advance(5_000)
+    expect(fast("docs-sweep")?.dataset.agentFast).toBe("cooldown")
   })
 
   it("is hidden for a session without agents", async () => {
@@ -118,6 +141,14 @@ describe("a main session's agents", () => {
     const failed = cards[4]!
     expect(within(failed).getByText("couldn't be set up")).toBeTruthy()
     expect(within(failed).queryByRole("link")).toBeNull()
+    // Only spike-quic's turn ran without the fast mode it asked for.
+    expect(cards.map((card) => card.querySelector<HTMLElement>("[data-agent-note-fast]")?.textContent ?? null)).toEqual([
+      null,
+      null,
+      null,
+      "Fast mode off: extra_usage_disabled",
+      null,
+    ])
   })
 
   it("names the agent tool calls by what they did", async () => {

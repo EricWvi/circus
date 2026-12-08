@@ -1,4 +1,6 @@
-import { SessionEvent_Kind as Kind, InputPriority, TurnOrigin, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
+import { rmSync } from "node:fs";
+import { create } from "@bufbuild/protobuf";
+import { FastStateSchema, FastState_State, SessionEvent_Kind as Kind, InputPriority, TurnOrigin, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
   ReleaseLease_Reason, ReportTurn_Phase, WorkerEvent_Nudge_Reason as Reason,
 } from "@circus/proto/circus/v1/worker_link_pb";
@@ -39,6 +41,40 @@ describe("turns", () => {
     expect(h.link.entries().some((e) => e.type === "assistant")).toBe(true);
     h.runner.shutdown();
     expect(await h.done).toBe("released");
+  });
+
+  const longReason = "界".repeat(24);
+  test.for([
+    { name: "on", state: "on", expected: { state: FastState_State.ON, reason: "" } },
+    { name: "off with a reason", state: "off", reason: "extra_usage_disabled",
+      expected: { state: FastState_State.OFF, reason: "extra_usage_disabled" } },
+    { name: "cooldown", state: "cooldown", expected: { state: FastState_State.COOLDOWN, reason: "" } },
+    { name: "off with a long multibyte reason", state: "off", reason: longReason,
+      expected: { state: FastState_State.OFF, reason: "界".repeat(21) } },
+    { name: "missing state", reason: "extra_usage_disabled" },
+    { name: "unknown state", state: "future" },
+    { name: "state in a standard session", state: "off", reason: "sdk_opt_in_required", fast: false },
+  ])("reports ENDED fast mode for $name", async ({ state, reason, fast = true, expected }, t) => {
+    const script = steps("text");
+    for (const step of script) {
+      if (step.t !== "msg") continue;
+      if (step.m.type === "system" && step.m.subtype === "init") step.m.fast_mode_state = "on";
+      if (step.m.type === "result") {
+        step.m.fast_mode_state = state;
+        step.m.fast_mode_disabled_reason = reason;
+      }
+    }
+    const h = new Harness([script], { lease: (lease) => { lease.config!.fast = fast; } });
+    t.onTestFinished(async () => {
+      h.runner?.shutdown();
+      await h.done;
+      rmSync(h.cwd, { recursive: true, force: true });
+    });
+    h.link.addInput({ inputId: "00000000-0000-4000-8000-000000000001", text: "hello" });
+    await h.start();
+    await waitFor(() => ended(h).length === 1, "ENDED");
+    expect(started(h)[0].fast).toBeUndefined();
+    expect(ended(h)[0].fast).toEqual(expected ? create(FastStateSchema, expected) : undefined);
   });
 
   test("a turn's events are acknowledged before its ENDED and before the next STARTED", async () => {

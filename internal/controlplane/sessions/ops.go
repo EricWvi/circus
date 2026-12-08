@@ -553,7 +553,7 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 			return err
 		}
 		lease.Config = &circusv1.SessionConfig{DefaultDevice: def, Model: sess.Model, Effort: sess.Effort, PermissionMode: sess.PermissionMode,
-			Local: sess.Local, Agent: AgentKindProto(sess.Agent)}
+			Local: sess.Local, Agent: AgentKindProto(sess.Agent), Fast: sess.Fast}
 		if lease.Config.Cwds, err = leaseStartDirs(ctx, tx, d, sess); err != nil {
 			return err
 		}
@@ -836,6 +836,9 @@ func (c *Conn) report(ctx context.Context, f store.Fence, r *circusv1.ReportTurn
 		tr.Phase = store.TurnStarted
 	case circusv1.ReportTurn_PHASE_ENDED:
 		tr.Phase, tr.Outcome, tr.Usage, tr.TranscriptIncomplete = store.TurnEnded, turnOutcome(r.GetOutcome()), usage(r.GetUsageJson()), r.GetTranscriptIncomplete()
+		if fast := r.GetFast(); fast != nil {
+			tr.Fast = &store.FastState{State: store.FastMode(fast.GetState()), Reason: fast.GetReason()}
+		}
 	default:
 		return invalidReply("phase must be STARTED or ENDED")
 	}

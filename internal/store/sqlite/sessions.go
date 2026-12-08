@@ -57,7 +57,8 @@ const workspaceBlocked = `(sessions.agent_preparing = 1 OR sessions.storage_stag
 		AND (sl.state IN ('pending', 'preparing') OR (sl.state = 'ready' AND sl.pending <> '' AND sl.problem_count = 0))))`
 
 const sessionCols = `name, parent_session_id, agent_provider_id, agent_path, agent_branch,
-	agent_base_commit, agent_shared_directory, agent_preparing, agent_shutdown_at, start_directory, session_id, user_id, claude_session_id, state, default_device_id, model, permission_mode,
+	agent_base_commit, agent_shared_directory, agent_preparing, agent_shutdown_at, fast, agent_fast_state, agent_fast_reason,
+	start_directory, session_id, user_id, claude_session_id, state, default_device_id, model, permission_mode,
 	pinned_worker_id, turn_count, last_turn_outcome, interrupt_turn_no, previous_turn_interrupted, transcript_gap_turn_no, input_tokens, output_tokens,
 	cache_read_tokens, cache_create_tokens, cost_micro_usd, duration_ms, transcript_bytes, view_bytes,
 	view_truncated, last_event_seq, dropped_event_batches, created_at, updated_at, deleting, deletion_deadline,
@@ -71,10 +72,13 @@ func scanSession(s scanner) (store.Session, error) {
 	var x store.Session
 	var state, outcome string
 	var truncated int64
+	var fastState sql.Null[store.FastMode]
+	var fastReason string
 	c, a := &x.Cache, &x.Cache.Attempt
 	aInfo := &x.AgentInfo
 	err := s.Scan(&x.Name, nullStr{&x.ParentSessionID}, &aInfo.ProviderID, &aInfo.Path, &aInfo.Branch,
-		&aInfo.BaseCommit, &aInfo.SharedDirectory, &aInfo.Preparing, &aInfo.ShutdownAt, &x.StartDirectory, &x.ID, &x.UserID, &x.ClaudeSessionID, &state, &x.DefaultDeviceID, nullStr{&x.Model},
+		&aInfo.BaseCommit, &aInfo.SharedDirectory, &aInfo.Preparing, &aInfo.ShutdownAt, &x.Fast, &fastState, nullStr{&fastReason},
+		&x.StartDirectory, &x.ID, &x.UserID, &x.ClaudeSessionID, &state, &x.DefaultDeviceID, nullStr{&x.Model},
 		nullStr{&x.PermissionMode}, nullStr{&x.PinnedWorkerID}, &x.TurnCount, nullStr{&outcome}, &x.InterruptTurnNo, &x.PreviousTurnInterrupted, &x.TranscriptGapTurnNo,
 		&x.Usage.InputTokens, &x.Usage.OutputTokens, &x.Usage.CacheReadInputTokens,
 		&x.Usage.CacheCreationInputTokens, &x.Usage.CostMicroUSD, &x.Usage.DurationMs,
@@ -89,6 +93,9 @@ func scanSession(s scanner) (store.Session, error) {
 	x.State = store.SessionState(state)
 	x.LastTurnOutcome = store.TurnOutcome(outcome)
 	x.ViewTruncated = truncated != 0
+	if fastState.Valid {
+		aInfo.Fast = &store.FastState{State: fastState.V, Reason: fastReason}
+	}
 	return x, mapErr(err)
 }
 
@@ -134,7 +141,7 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 		}
 	}
 	if s.ParentSessionID == "" {
-		if s.ClientRequestID == "" || s.Name != "" || s.AgentInfo != (store.AgentInfo{}) {
+		if s.ClientRequestID == "" || s.Name != "" || s.Fast || s.AgentInfo != (store.AgentInfo{}) {
 			return out, store.ErrInvalid
 		}
 	} else {
@@ -234,11 +241,11 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 		if _, err := tx.exec(ctx, `INSERT INTO sessions (session_id, user_id, claude_session_id, state, default_device_id,
 			model, permission_mode, pinned_worker_id, created_at, updated_at, project_id, last_activity_at,
 			client_request_id, location_index, workspace, local, pin_derived, effort, agent, initial_model, initial_effort,
-			name, parent_session_id, agent_provider_id, agent_preparing, start_directory) VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			name, parent_session_id, agent_provider_id, agent_preparing, start_directory, fast) VALUES (?,?,?,'idle',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			s.ID, s.UserID, s.ClaudeSessionID, s.DefaultDeviceID, nstr(s.Model), nstr(s.PermissionMode),
 			nstr(s.PinnedWorkerID), s.CreatedAt, s.CreatedAt, s.ProjectID, s.CreatedAt, nstr(s.ClientRequestID), s.LocationIndex, b2i(s.Workspace),
 			b2i(s.Local), b2i(s.PinDerived), s.Effort, string(s.Agent), s.Model, s.Effort,
-			name, nstr(s.ParentSessionID), s.AgentInfo.ProviderID, s.AgentInfo.Preparing, s.StartDirectory); err != nil {
+			name, nstr(s.ParentSessionID), s.AgentInfo.ProviderID, s.AgentInfo.Preparing, s.StartDirectory, s.Fast); err != nil {
 			return err
 		}
 		if _, err := tx.exec(ctx, `INSERT INTO session_leases (session_id) VALUES (?)`, s.ID); err != nil {

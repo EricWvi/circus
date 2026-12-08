@@ -1443,9 +1443,9 @@ func validateAgentRequest(r *circusv1.AgentRequest) string {
 	switch op := r.GetOp().(type) {
 	case *circusv1.AgentRequest_Create_:
 		create := op.Create
-		if !store.ValidModel(create.GetModel()) || !store.ValidEffort(create.GetEffort()) || create.GetFast() ||
+		if !store.ValidModel(create.GetModel()) || !store.ValidEffort(create.GetEffort()) ||
 			len(create.GetBase()) > 256 || strings.HasPrefix(create.GetBase(), "-") || strings.ContainsRune(create.GetBase(), 0) {
-			return "invalid model, effort, base, or fast flag"
+			return "invalid model, effort, or base"
 		}
 		name, input, needsInput = create.GetName(), create.GetPrompt(), true
 	case *circusv1.AgentRequest_Send_:

@@ -1,4 +1,4 @@
-import { BotIcon } from "lucide-react"
+import { BotIcon, ZapIcon, ZapOffIcon } from "lucide-react"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
@@ -7,10 +7,13 @@ import { useModelProviders } from "@/api/hooks"
 import type { SessionDetails } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useEffortName, useModelNames } from "@/hooks/use-models"
-import { agentRowState } from "@/lib/agent-sessions"
+import { agentFastMark, agentRowState, type AgentFastMark } from "@/lib/agent-sessions"
+import { fastModeText } from "@/lib/fast-mode"
 import { queueReasonText } from "@/lib/queue-reason"
 import { sessionPath } from "@/lib/tree"
+import { cn } from "@/lib/utils"
 
 import { AgentStateDot } from "./agent-session"
 
@@ -18,8 +21,9 @@ import { AgentStateDot } from "./agent-session"
  * "3 agents" in a main session's header, beside its background tasks,
  * counting the agents that are not shut down; on a narrow screen just the
  * count. Hidden while the session has none. It opens the list of them all,
- * each with its state (and why it waits), its model, effort and provider
- * (the listing carries each agent's config); choosing one opens its page.
+ * each with its state (and why it waits), its model (marked when the agent
+ * asked for fast mode), effort and provider (the listing carries each
+ * agent's config); choosing one opens its page.
  */
 export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }) {
   const { t } = useTranslation()
@@ -54,7 +58,8 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
             const state = agentRowState(agent)
             const model = agent.model ? nameOf(agent.model).name : ""
             const provider = providers?.find((p) => p.providerId === agent.agentInfo?.providerId)?.name
-            const details = [model, agent.effort && effortName(agent.effort), provider].filter(Boolean).join(" · ")
+            const fast = agentFastMark(agent)
+            const rest = [agent.effort && effortName(agent.effort), provider].filter(Boolean).join(" · ")
             return (
               <li key={agent.sessionId}>
                 <Link
@@ -75,7 +80,13 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
                       {queueReasonText(agent.queueReason, model || undefined)}
                     </span>
                   )}
-                  {details && <span className="truncate pl-4.5 text-xs text-muted-foreground">{details}</span>}
+                  {(model || fast || rest) && (
+                    <span className="flex min-w-0 items-center gap-1.5 pl-4.5 text-xs text-muted-foreground">
+                      {model && <span className="min-w-0 truncate">{model}</span>}
+                      {fast && <FastMark mark={fast} />}
+                      {rest && <span className="min-w-0 truncate">{model || fast ? `· ${rest}` : rest}</span>}
+                    </span>
+                  )}
                 </Link>
               </li>
             )
@@ -83,5 +94,38 @@ export function AgentIndicator({ agents }: { agents: readonly SessionDetails[] }
         </ul>
       </PopoverContent>
     </Popover>
+  )
+}
+
+/**
+ * "fast" beside an agent's model, for an agent that asked for fast mode:
+ * plain while its CLI runs fast, muted and struck while fast mode is off or
+ * paused, quiet before its first turn reported it. Hovering it says which,
+ * with the CLI's reason as it gave it; screen readers read that instead.
+ */
+export function FastMark({ mark }: { mark: AgentFastMark }) {
+  const { t } = useTranslation()
+  const tip = fastModeText(t, mark.state, mark.reason)
+  const inactive = mark.state === "off" || mark.state === "cooldown"
+  const Icon = inactive ? ZapOffIcon : ZapIcon
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center gap-0.5 rounded-sm border px-1 leading-4",
+            mark.state === "on" && "border-foreground/30 text-foreground",
+            inactive && "border-transparent text-muted-foreground line-through",
+            mark.state === "unreported" && "border-dashed text-muted-foreground",
+          )}
+          data-agent-fast={mark.state}
+        >
+          <Icon className={cn("size-3 shrink-0", mark.state === "on" && "fill-current")} aria-hidden />
+          <span aria-hidden>{t("session.agents.fastMark")}</span>
+          <span className="sr-only">{tip}</span>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{tip}</TooltipContent>
+    </Tooltip>
   )
 }

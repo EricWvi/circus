@@ -6,7 +6,9 @@ import {
   type CanUseTool, type HookCallback, type HookJSONOutput, type Options, type PermissionMode, type PermissionResult, type Query,
   type SDKMessage, type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { ApprovalKind, InputPriority, TurnOrigin, TurnOutcome, type SessionConfig } from "@circus/proto/circus/v1/session_pb";
+import {
+  ApprovalKind, FastStateSchema, FastState_State, InputPriority, TurnOrigin, TurnOutcome, type FastState, type SessionConfig,
+} from "@circus/proto/circus/v1/session_pb";
 import { ProjectContextRequestSchema } from "@circus/proto/circus/v1/device_pb";
 import {
   CallUpdate_Rejected_Code as CallCode, ConsumeGrantSchema, GetLaunchEnvSchema, GetSessionStateSchema, GetSessionState_Section, PatchSessionStateSchema,
@@ -1211,6 +1213,7 @@ export class SessionRunner {
     const launch = this.#launchOptions(executable, tools, remotePrompt);
     const options: Options = {
       ...launch,
+      ...(this.#config?.fast ? { settings: { fastMode: true } } : {}),
       mcpServers: { circus: library.server, ...(device ? { device: device.server } : {}) },
       includePartialMessages: true,
       ...(this.#hasTranscript ? { resume: this.#claudeSessionId } : { sessionId: this.#claudeSessionId }),
@@ -1840,17 +1843,17 @@ export class SessionRunner {
     let outcome: TurnOutcome;
     if (aborted) outcome = turn.userAbort ? TurnOutcome.STOPPED : TurnOutcome.ERROR;
     else outcome = result.subtype === "success" && result.is_error !== true ? TurnOutcome.COMPLETED : TurnOutcome.ERROR;
-    await this.#reportEnded(turn, outcome, usageJson(result), true);
+    await this.#reportEnded(turn, outcome, result);
   }
 
   /** Flushes the turn's events, reports ENDED and applies its persistence marks. */
-  async #reportEnded(turn: Turn, outcome: TurnOutcome, usage: string, sdkResult = false): Promise<void> {
-    const marks = this.#marks(turn, sdkResult);
+  async #reportEnded(turn: Turn, outcome: TurnOutcome, result?: Record<string, unknown>): Promise<void> {
+    const marks = this.#marks(turn, result !== undefined);
     this.#turn = undefined;
     this.#settling = true;
     try {
       await this.#cache.endTurn();
-      await this.#settle(turn, outcome, usage, marks);
+      await this.#settle(turn, outcome, result, marks);
     } finally {
       this.#settling = false;
     }
@@ -1868,7 +1871,7 @@ export class SessionRunner {
     this.#armIdle();
   }
 
-  async #settle(turn: Turn, outcome: TurnOutcome, usage: string, marks?: ReportTurn_Persisted): Promise<void> {
+  async #settle(turn: Turn, outcome: TurnOutcome, result: Record<string, unknown> | undefined, marks?: ReportTurn_Persisted): Promise<void> {
     await this.#publisher.flush();
     // Never mark the items of a turn whose transcript is incomplete.
     if (turn.incomplete && marks) {
@@ -1886,8 +1889,8 @@ export class SessionRunner {
     await this.ops.call({
       case: "reportTurn",
       value: create(ReportTurnSchema, {
-        localSeq: turn.localSeq, phase: ReportTurn_Phase.ENDED, outcome, usageJson: usage,
-        persisted, transcriptIncomplete: turn.incomplete,
+        localSeq: turn.localSeq, phase: ReportTurn_Phase.ENDED, outcome, usageJson: result ? usageJson(result) : "",
+        persisted, transcriptIncomplete: turn.incomplete, fast: this.#config?.fast && result ? fastState(result) : undefined,
       }),
     });
     if (persisted && marks) this.#persisted(marks);
@@ -1996,7 +1999,7 @@ export class SessionRunner {
       turn.lostTasks = [];
       // Their records stay: the next holder tells the model of their loss.
       turn.endedTasks = [];
-      await this.#reportEnded(turn, TurnOutcome.ERROR, "");
+      await this.#reportEnded(turn, TurnOutcome.ERROR);
     }
     this.#turn = undefined;
     this.#finish({ release: ReleaseLease_Reason.ERROR });
@@ -2078,7 +2081,7 @@ export class SessionRunner {
     const turn = this.#turn;
     if (turn?.turnNo) {
       turn.incomplete = true;
-      await this.#reportEnded(turn, TurnOutcome.ERROR, "");
+      await this.#reportEnded(turn, TurnOutcome.ERROR);
     }
     this.#turn = undefined;
     if (this.#ending) return;
@@ -3137,6 +3140,18 @@ function usageJson(result: Record<string, unknown>): string {
     total_cost_usd: result.total_cost_usd, duration_ms: result.duration_ms, num_turns: result.num_turns,
   });
   return Buffer.byteLength(json) <= USAGE_BYTES ? json : "{}";
+}
+
+function fastState(result: Record<string, unknown>): FastState | undefined {
+  let state: FastState_State;
+  switch (result.fast_mode_state) {
+    case "on": state = FastState_State.ON; break;
+    case "off": state = FastState_State.OFF; break;
+    case "cooldown": state = FastState_State.COOLDOWN; break;
+    default: return undefined;
+  }
+  const reason = result.fast_mode_disabled_reason;
+  return create(FastStateSchema, { state, reason: typeof reason === "string" ? clipUtf8(reason, 64) : "" });
 }
 
 /** Resolves when promise settles or at deadline (performance.now() time), whichever comes first. */

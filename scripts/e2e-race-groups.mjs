@@ -51,6 +51,7 @@ export const groups = {
     "TestClaudeRemotePromptContext",
     "TestClaudeWorkerKilled",
     "TestClientCancelWatchedCall",
+    "TestFakeWorkerAgentFastWithDaemon",
     "TestFakeWorkerAgentsWithDaemon",
     "TestFakeWorkerIssuesWithDaemon",
     "TestLedgerChangesets",

@@ -1,0 +1,3 @@
+ALTER TABLE sessions ADD COLUMN fast INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sessions ADD COLUMN agent_fast_state INTEGER;
+ALTER TABLE sessions ADD COLUMN agent_fast_reason TEXT;

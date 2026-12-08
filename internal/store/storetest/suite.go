@@ -124,6 +124,7 @@ func Run(t *testing.T, b Backend) {
 		{"Pages", testPages},
 		{"SessionWebReads", testSessionWebReads},
 		{"SessionAgentNames", testSessionAgentNames},
+		{"AgentFast", testAgentFast},
 		{"AgentNoteDeliveryBatch", testAgentNoteDeliveryBatch},
 		{"AgentStartingInputConsumesBusySlot", testAgentStartingInputConsumesBusySlot},
 		{"HeldLedgerNoteDoesNotConsumeAgentBusySlot", testHeldLedgerNoteDoesNotConsumeAgentBusySlot},

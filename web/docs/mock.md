@@ -365,13 +365,21 @@ starting a turn with a short reply: completed, an error and a setup
 failure. Its agents, listed behind the header's agent count (which counts
 those not shut down):
 
-| Agent | State | Provider |
-| --- | --- | --- |
-| `opus-12-review` | running its second turn (its first failed on an overloaded API; its main session sent it on) | Claude Max |
-| `docs-sweep` | idle after two turns, the second one a follow-up its main session sent | Anthropic |
-| `e2e-flaky` | queued with `provider_unavailable`: no worker uses "Legacy key" | Legacy key |
-| `bench-libvips` | queued with no reason while its worktree and setup script are prepared (its page says so); its first message waits | Anthropic |
-| `spike-quic` | shut down after one turn (read-only, reason `shutdown`) | Claude Max |
+| Agent | State | Provider | Fast mode |
+| --- | --- | --- | --- |
+| `opus-12-review` | running its second turn (its first failed on an overloaded API; its main session sent it on) | Claude Max | on |
+| `docs-sweep` | idle after two turns, the second one a follow-up its main session sent | Anthropic | |
+| `e2e-flaky` | queued with `provider_unavailable`: no worker uses "Legacy key" | Legacy key | |
+| `bench-libvips` | queued with no reason while its worktree and setup script are prepared (its page says so); its first message waits | Anthropic | |
+| `spike-quic` | shut down after one turn (read-only, reason `shutdown`) | Claude Max | off, `extra_usage_disabled` |
+
+The two created with fast mode (`fast` in their `agent_create` call,
+`SessionConfig.fast`) carry the fast mode their CLI reported
+(`AgentInfo.fast`), which their list rows mark beside the model; the
+`agent_list` call shows it too. `spike-quic`'s turn ran without it, so its
+`agent_stopped` note has the line `<fast>off (extra_usage_disabled)</fast>`.
+An agent's turn stopped from its page sends a note with that line too
+when the agent asked for fast mode and its last report is off or cooldown.
 
 Their messages come from `brave-otter` (`KIND_INPUT_ACCEPTED` with
 `sender` and no client message id). The mock refuses what the server

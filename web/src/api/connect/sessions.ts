@@ -1,6 +1,7 @@
 import { createClient, type Transport } from "@connectrpc/connect"
 import {
   ApprovalKind as ProtoApprovalKind,
+  FastState_State,
   CacheTtl as ProtoCacheTtl,
   KeepaliveState as ProtoKeepaliveState,
   KeepaliveStopReason as ProtoKeepaliveStopReason,
@@ -21,6 +22,7 @@ import type {
   AgentInfo,
   ApprovalKind,
   CacheTtl,
+  FastState,
   KeepaliveState,
   KeepaliveStopReason,
   ListSessionsRequest,
@@ -117,7 +119,15 @@ const kinds = Object.fromEntries(
     .map(([name, value]) => [value, name.toLowerCase() as SessionEventKind]),
 ) as Record<number, SessionEventKind>
 
+/** A state this client doesn't know (or unspecified) reads as not reported. */
+const fastStates: Partial<Record<number, FastState["state"]>> = {
+  [FastState_State.ON]: "on",
+  [FastState_State.OFF]: "off",
+  [FastState_State.COOLDOWN]: "cooldown",
+}
+
 function toAgentInfo(agent: ProtoAgentInfo): AgentInfo {
+  const fast = agent.fast && fastStates[agent.fast.state]
   return {
     providerId: agent.providerId,
     path: agent.path,
@@ -126,6 +136,7 @@ function toAgentInfo(agent: ProtoAgentInfo): AgentInfo {
     sharedDirectory: agent.sharedDirectory,
     preparing: agent.preparing,
     shutdownAtUnixMs: Number(agent.shutdownAtUnixMs),
+    ...(fast ? { fast: { state: fast, reason: agent.fast!.reason } } : {}),
   }
 }
 
@@ -174,6 +185,7 @@ export function toDetails(session: ProtoSession | undefined, rpc: string): Sessi
     agent: agentKindOf(session.config.agent) ?? DEFAULT_AGENT,
     model: session.config.model,
     effort: sessionEffort(session.config.effort),
+    fast: session.config.fast,
     local: session.config.local,
     keepalive: session.keepalive,
     cache: session.cache ? toCache(session.cache) : null,

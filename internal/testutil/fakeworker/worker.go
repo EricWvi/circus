@@ -30,6 +30,8 @@
 //	/fake ledger <json>     Change the lease's ledger snapshot: a JSON array of
 //	                        operations on paths relative to it, one device call
 //	                        each (see ledgerOp).
+//	[fake fast off]         In a fast agent's first prompt, report OFF with
+//	                        extra_usage_disabled on each turn (default ON).
 //
 // Like the real worker, it reports what its scripted CLI learns about the
 // lease's provider (provider.go): after each CLI start, what the aliases

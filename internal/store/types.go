@@ -1003,6 +1003,7 @@ type Session struct {
 	// Effort is the reasoning effort the CLI starts with: "" (the CLI's
 	// default) or one of Efforts.
 	Effort         string
+	Fast           bool   // requested at agent creation and never changed
 	PermissionMode string // at most MaxIDBytes
 	// PinnedWorkerID, when set, is the only worker that may hold the lease.
 	PinnedWorkerID string
@@ -1527,7 +1528,7 @@ func (p TurnPersisted) Empty() bool { return p.count() == 0 && p.GapNoticeTurnNo
 func (p TurnPersisted) CountIDs() int { return p.count() }
 
 // TurnReport is one ReportTurn. Origin is read on STARTED (and on an ENDED
-// without STARTED); Outcome, Usage, Persisted and TranscriptIncomplete on
+// without STARTED); Outcome, Usage, Persisted, TranscriptIncomplete and Fast on
 // ENDED.
 type TurnReport struct {
 	// LocalSeq is the worker's turn counter within the epoch, from 1.
@@ -1541,6 +1542,7 @@ type TurnReport struct {
 	// TranscriptIncomplete reports that the SDK dropped a transcript batch
 	// of this turn (mirror_error): the session becomes broken.
 	TranscriptIncomplete bool
+	Fast                 *FastState
 }
 
 // Turn is one recorded turn.

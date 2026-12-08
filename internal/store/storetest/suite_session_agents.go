@@ -117,6 +117,90 @@ func testAgentNoteDeliveryBatch(t *testing.T, b Backend) {
 	mustEqual(t, "pending notes need another take after the turn", ended.PendingInputs, true)
 }
 
+func testAgentFast(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	f := seed(t, s)
+	ctx := t.Context()
+	createSession(t, s, f, "main")
+	main := newSession("fast-main", f)
+	main.Fast = true
+	mustIs(t, errOf(s.CreateSession(ctx, main, nil, store.DefaultMaxSessionsPerUser)), store.ErrInvalid)
+	create := func(name string, fast bool) store.Fence {
+		t.Helper()
+		child := newSession(name, f)
+		child.ClientRequestID, child.ParentSessionID, child.Name = "", "main", name
+		child.AgentInfo = store.AgentInfo{ProviderID: baseProvider, Preparing: true}
+		child.Fast = fast
+		created, err := s.CreateSession(ctx, child, nil, store.DefaultMaxSessionsPerUser)
+		must(t, err)
+		mustEqual(t, "created fast config", created.Session.Fast, fast)
+		mustEqual(t, "initial fast state", created.Session.AgentInfo.Fast, nil)
+		must(t, s.FinishAgentPreparation(ctx, created.Session, store.AgentInfo{Path: "/work"}, "", false, false, t0))
+		mustEqual(t, "stored fast config", getSession(t, s, child.ID).Fast, fast)
+		return acquire(t, s, child.ID, f.worker.ID, "b1", t0+1)
+	}
+	fast := create("fast-agent", true)
+	regular := create("regular-agent", false)
+	on := &store.FastState{State: store.FastOn}
+	off := &store.FastState{State: store.FastOff}
+	reason := "< &" + strings.Repeat("é", 30) + "!"
+	cooldown := &store.FastState{State: store.FastCooldown, Reason: reason}
+	turns := []struct {
+		fence    store.Fence
+		seq      int64
+		reported *store.FastState
+		stored   *store.FastState
+		fastLine string
+	}{
+		{fast, 1, on, on, ""},
+		{fast, 2, off, off, "<fast>off</fast>\n"},
+		{fast, 3, cooldown, cooldown, "<fast>cooldown (" + reason + ")</fast>\n"},
+		{fast, 4, nil, cooldown, ""},
+		{regular, 1, off, nil, ""},
+		{regular, 2, &store.FastState{}, nil, ""},
+	}
+	for i, turn := range turns {
+		fence := at(turn.fence, t0+2+int64(i))
+		report(t, s, fence, store.TurnReport{LocalSeq: turn.seq, Phase: store.TurnStarted, Fast: off})
+		if i == 0 {
+			mustEqual(t, "STARTED ignores fast state", getSession(t, s, fence.SessionID).AgentInfo.Fast, nil)
+			_, err := s.ReportTurn(ctx, fence, store.TurnReport{LocalSeq: turn.seq, Phase: store.TurnEnded, Outcome: store.TurnCompleted,
+				At: fence.Now, Fast: &store.FastState{State: store.FastOff, Reason: "\xff"}})
+			mustIs(t, err, store.ErrInvalid)
+		}
+		ended := report(t, s, fence, store.TurnReport{LocalSeq: turn.seq, Phase: store.TurnEnded, Fast: turn.reported})
+		mustEqual(t, "note inserted", ended.AgentNoteInserted, true)
+		mustEqual(t, "state at end", ended.Session.AgentInfo.Fast, turn.stored)
+		stored, err := s.GetAgentSession(ctx, "main", fence.SessionID, fence.Now)
+		must(t, err)
+		mustEqual(t, "stored fast state", stored.AgentInfo.Fast, turn.stored)
+	}
+	duplicate := report(t, s, at(fast, t0+9), store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, Fast: off})
+	mustEqual(t, "duplicate", duplicate.Duplicate, true)
+	mustEqual(t, "duplicate preserves current fast state", duplicate.Session.AgentInfo.Fast, cooldown)
+
+	late := create("late-agent", true)
+	report(t, s, at(late, t0+10), store.TurnReport{LocalSeq: 1, Phase: store.TurnStarted})
+	report(t, s, at(late, t0+11), store.TurnReport{LocalSeq: 2, Phase: store.TurnStarted})
+	report(t, s, at(late, t0+12), store.TurnReport{LocalSeq: 2, Phase: store.TurnEnded, Fast: on})
+	ended := report(t, s, at(late, t0+13), store.TurnReport{LocalSeq: 1, Phase: store.TurnEnded, Fast: off})
+	mustEqual(t, "late ENDED preserves interrupted outcome", ended.Turn.Outcome, store.TurnInterrupted)
+	mustEqual(t, "late ENDED preserves current fast state", getSession(t, s, late.SessionID).AgentInfo.Fast, on)
+	parent := acquire(t, s, "main", f.worker.ID, "b1", t0+14)
+	notes, err := s.TakeInputs(ctx, parent)
+	must(t, err)
+	mustEqual(t, "note count", len(notes), len(turns)+2)
+	for i, turn := range turns {
+		mustEqual(t, "note category", notes[i].Note, "agent_stopped")
+		want := fmt.Sprintf("<agent-notification>\n<name>%s</name>\n<status>completed</status>\n%s<result></result>\n</agent-notification>",
+			turn.fence.SessionID, turn.fastLine)
+		mustEqual(t, "note text", notes[i].Text, want)
+	}
+	mustEqual(t, "interrupted note category", notes[len(turns)].Note, "agent_stopped")
+	mustEqual(t, "interrupted note text", notes[len(turns)].Text,
+		"<agent-notification>\n<name>late-agent</name>\n<status>interrupted</status>\n<result></result>\n</agent-notification>")
+}
+
 func testAgentStartingInputConsumesBusySlot(t *testing.T, b Backend) {
 	s, _ := open(t, b)
 	f := seed(t, s)

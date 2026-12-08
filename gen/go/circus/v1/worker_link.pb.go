@@ -660,6 +660,7 @@ const (
 	//	<agent-notification>
 	//	<name>NAME</name>
 	//	<status>completed|error|stopped|interrupted|setup_failed</status>
+	//	<fast>FAST</fast>
 	//	<result>RESULT</result>
 	//	</agent-notification>
 	//
@@ -670,7 +671,11 @@ const (
 	// setup script's output tail), cut to 8 KiB at a UTF-8 boundary and
 	// then ending with "[truncated: N more bytes; session_read shows the
 	// whole turn]". Characters "<" and "&" in RESULT are kept as they
-	// are.
+	// are. The <fast> line (D135) is present only when the agent's
+	// SessionConfig.fast is on and this turn's ReportTurn.fast is OFF or
+	// COOLDOWN; FAST is "off" or "cooldown", followed by " (REASON)" when
+	// FastState.reason is not empty, for example
+	// "off (extra_usage_disabled)".
 	//
 	// peer_message: another main session sent a message with
 	// AgentRequest.SendPeer. Text, at most 257 KiB:
@@ -3219,8 +3224,16 @@ type ReportTurn struct {
 	// session becomes BROKEN until TranscriptRepaired. A CLI failure without
 	// mirror_error is ERROR without this flag.
 	TranscriptIncomplete bool `protobuf:"varint,7,opt,name=transcript_incomplete,json=transcriptIncomplete,proto3" json:"transcript_incomplete,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// ENDED only, and only for a session whose SessionConfig.fast is on: the
+	// fast mode in the turn's SDK result (fast_mode_state, and
+	// fast_mode_disabled_reason cut to 64 bytes at a UTF-8 boundary). Unset
+	// when the result carried no fast_mode_state (a CLI failure, say). The
+	// control plane stores it as AgentInfo.fast, replacing the previous one,
+	// and uses it in this turn's agent_stopped note. Ignored for other
+	// sessions.
+	Fast          *FastState `protobuf:"bytes,8,opt,name=fast,proto3" json:"fast,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReportTurn) Reset() {
@@ -3300,6 +3313,13 @@ func (x *ReportTurn) GetTranscriptIncomplete() bool {
 		return x.TranscriptIncomplete
 	}
 	return false
+}
+
+func (x *ReportTurn) GetFast() *FastState {
+	if x != nil {
+		return x.Fast
+	}
+	return nil
 }
 
 // JobKey is globally unique; a daemon's job_id alone is not. Each part is at
@@ -9746,7 +9766,9 @@ type AgentRequest_Create struct {
 	Effort string `protobuf:"bytes,5,opt,name=effort,proto3" json:"effort,omitempty"`
 	// PrepareWorkspaceRequest.Worktree.base; "" for HEAD.
 	Base string `protobuf:"bytes,6,opt,name=base,proto3" json:"base,omitempty"`
-	// Reserved (AgentInfo.fast); must be false.
+	// Fast mode (D135): stored as the agent's SessionConfig.fast and never
+	// changed. Any model is accepted; whether the CLI actually runs fast
+	// shows in AgentInfo.fast and the agent_stopped notes.
 	Fast bool `protobuf:"varint,7,opt,name=fast,proto3" json:"fast,omitempty"`
 	// 0 means no issue. Otherwise the issue must exist in this project (open
 	// or closed), else Rejected NOT_FOUND. Register the agent as a participant
@@ -10733,8 +10755,12 @@ type AgentReply_Agents_Entry struct {
 	LastTurnOutcome      TurnOutcome `protobuf:"varint,10,opt,name=last_turn_outcome,json=lastTurnOutcome,proto3,enum=circus.v1.TurnOutcome" json:"last_turn_outcome,omitempty"`
 	CreatedAtUnixMs      int64       `protobuf:"varint,11,opt,name=created_at_unix_ms,json=createdAtUnixMs,proto3" json:"created_at_unix_ms,omitempty"`
 	LastActivityAtUnixMs int64       `protobuf:"varint,12,opt,name=last_activity_at_unix_ms,json=lastActivityAtUnixMs,proto3" json:"last_activity_at_unix_ms,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// SessionConfig.fast. With it, agent_list shows "fast: STATE" from
+	// agent.fast ("on", "off", "cooldown", "unknown" while unset), with
+	// " (REASON)" when the reason is not empty.
+	Fast          bool `protobuf:"varint,13,opt,name=fast,proto3" json:"fast,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AgentReply_Agents_Entry) Reset() {
@@ -10849,6 +10875,13 @@ func (x *AgentReply_Agents_Entry) GetLastActivityAtUnixMs() int64 {
 		return x.LastActivityAtUnixMs
 	}
 	return 0
+}
+
+func (x *AgentReply_Agents_Entry) GetFast() bool {
+	if x != nil {
+		return x.Fast
+	}
+	return false
 }
 
 type AgentReply_Team_Entry struct {
@@ -13170,7 +13203,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x04uuid\x18\x01 \x01(\tR\x04uuid\x12\x12\n" +
 	"\x04json\x18\x02 \x01(\tR\x04json\"\f\n" +
 	"\n" +
-	"TakeInputs\"\xd2\x04\n" +
+	"TakeInputs\"\xfc\x04\n" +
 	"\n" +
 	"ReportTurn\x12\x1b\n" +
 	"\tlocal_seq\x18\x01 \x01(\x04R\blocalSeq\x121\n" +
@@ -13180,7 +13213,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\n" +
 	"usage_json\x18\x05 \x01(\tR\tusageJson\x12=\n" +
 	"\tpersisted\x18\x06 \x01(\v2\x1f.circus.v1.ReportTurn.PersistedR\tpersisted\x123\n" +
-	"\x15transcript_incomplete\x18\a \x01(\bR\x14transcriptIncomplete\x1a\xbb\x01\n" +
+	"\x15transcript_incomplete\x18\a \x01(\bR\x14transcriptIncomplete\x12(\n" +
+	"\x04fast\x18\b \x01(\v2\x14.circus.v1.FastStateR\x04fast\x1a\xbb\x01\n" +
 	"\tPersisted\x12\x1b\n" +
 	"\tinput_ids\x18\x01 \x03(\tR\binputIds\x12\x19\n" +
 	"\bcall_ids\x18\x02 \x03(\tR\acallIds\x12%\n" +
@@ -13594,7 +13628,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\bSendPeer\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04textB\x04\n" +
-	"\x02op\"\xfa\x1a\n" +
+	"\x02op\"\x8e\x1b\n" +
 	"\n" +
 	"AgentReply\x12*\n" +
 	"\x02ok\x18\x01 \x01(\v2\x18.circus.v1.AgentReply.OkH\x00R\x02ok\x128\n" +
@@ -13640,9 +13674,9 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x04turn\x18\x01 \x01(\x04R\x04turn\x12\x14\n" +
 	"\x05turns\x18\x02 \x01(\x04R\x05turns\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12&\n" +
-	"\x0fnext_page_token\x18\x04 \x01(\tR\rnextPageToken\x1a\xb3\x04\n" +
+	"\x0fnext_page_token\x18\x04 \x01(\tR\rnextPageToken\x1a\xc7\x04\n" +
 	"\x06Agents\x12:\n" +
-	"\x06agents\x18\x01 \x03(\v2\".circus.v1.AgentReply.Agents.EntryR\x06agents\x1a\xec\x03\n" +
+	"\x06agents\x18\x01 \x03(\v2\".circus.v1.AgentReply.Agents.EntryR\x06agents\x1a\x80\x04\n" +
 	"\x05Entry\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
@@ -13658,7 +13692,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x11last_turn_outcome\x18\n" +
 	" \x01(\x0e2\x16.circus.v1.TurnOutcomeR\x0flastTurnOutcome\x12+\n" +
 	"\x12created_at_unix_ms\x18\v \x01(\x03R\x0fcreatedAtUnixMs\x126\n" +
-	"\x18last_activity_at_unix_ms\x18\f \x01(\x03R\x14lastActivityAtUnixMs\x1a\xb2\x06\n" +
+	"\x18last_activity_at_unix_ms\x18\f \x01(\x03R\x14lastActivityAtUnixMs\x12\x12\n" +
+	"\x04fast\x18\r \x01(\bR\x04fast\x1a\xb2\x06\n" +
 	"\x04Team\x12<\n" +
 	"\bsessions\x18\x01 \x03(\v2 .circus.v1.AgentReply.Team.EntryR\bsessions\x12)\n" +
 	"\x10omitted_sessions\x18\x02 \x01(\rR\x0fomittedSessions\x1a\xcf\x03\n" +
@@ -14107,29 +14142,30 @@ var file_circus_v1_worker_link_proto_goTypes = []any{
 	(*UpdateMachine)(nil),                       // 172: circus.v1.UpdateMachine
 	(TurnOrigin)(0),                             // 173: circus.v1.TurnOrigin
 	(TurnOutcome)(0),                            // 174: circus.v1.TurnOutcome
-	(ApprovalKind)(0),                           // 175: circus.v1.ApprovalKind
-	(CacheTtl)(0),                               // 176: circus.v1.CacheTtl
-	(*LibraryDeviceError)(nil),                  // 177: circus.v1.LibraryDeviceError
-	(*LibraryItem)(nil),                         // 178: circus.v1.LibraryItem
-	(*LibraryTransferResult_Downloaded)(nil),    // 179: circus.v1.LibraryTransferResult.Downloaded
-	(*LibraryTransferResult_Scanned)(nil),       // 180: circus.v1.LibraryTransferResult.Scanned
-	(AgentKind)(0),                              // 181: circus.v1.AgentKind
-	(JobEvent_State)(0),                         // 182: circus.v1.JobEvent.State
-	(SessionEvent_Kind)(0),                      // 183: circus.v1.SessionEvent.Kind
-	(*SessionConfig)(nil),                       // 184: circus.v1.SessionConfig
-	(*AgentInfo)(nil),                           // 185: circus.v1.AgentInfo
-	(InputPriority)(0),                          // 186: circus.v1.InputPriority
-	(*FolderEntry)(nil),                         // 187: circus.v1.FolderEntry
-	(Session_State)(0),                          // 188: circus.v1.Session.State
-	(QueueReason)(0),                            // 189: circus.v1.QueueReason
-	(Issue_Type)(0),                             // 190: circus.v1.Issue.Type
-	(Issue_Priority)(0),                         // 191: circus.v1.Issue.Priority
-	(*IssueParticipant)(nil),                    // 192: circus.v1.IssueParticipant
-	(IssueComment_Kind)(0),                      // 193: circus.v1.IssueComment.Kind
-	(*IssueComment_OwnerChange)(nil),            // 194: circus.v1.IssueComment.OwnerChange
-	(*Issue)(nil),                               // 195: circus.v1.Issue
-	(*IssueReference)(nil),                      // 196: circus.v1.IssueReference
-	(*IssueComment)(nil),                        // 197: circus.v1.IssueComment
+	(*FastState)(nil),                           // 175: circus.v1.FastState
+	(ApprovalKind)(0),                           // 176: circus.v1.ApprovalKind
+	(CacheTtl)(0),                               // 177: circus.v1.CacheTtl
+	(*LibraryDeviceError)(nil),                  // 178: circus.v1.LibraryDeviceError
+	(*LibraryItem)(nil),                         // 179: circus.v1.LibraryItem
+	(*LibraryTransferResult_Downloaded)(nil),    // 180: circus.v1.LibraryTransferResult.Downloaded
+	(*LibraryTransferResult_Scanned)(nil),       // 181: circus.v1.LibraryTransferResult.Scanned
+	(AgentKind)(0),                              // 182: circus.v1.AgentKind
+	(JobEvent_State)(0),                         // 183: circus.v1.JobEvent.State
+	(SessionEvent_Kind)(0),                      // 184: circus.v1.SessionEvent.Kind
+	(*SessionConfig)(nil),                       // 185: circus.v1.SessionConfig
+	(*AgentInfo)(nil),                           // 186: circus.v1.AgentInfo
+	(InputPriority)(0),                          // 187: circus.v1.InputPriority
+	(*FolderEntry)(nil),                         // 188: circus.v1.FolderEntry
+	(Session_State)(0),                          // 189: circus.v1.Session.State
+	(QueueReason)(0),                            // 190: circus.v1.QueueReason
+	(Issue_Type)(0),                             // 191: circus.v1.Issue.Type
+	(Issue_Priority)(0),                         // 192: circus.v1.Issue.Priority
+	(*IssueParticipant)(nil),                    // 193: circus.v1.IssueParticipant
+	(IssueComment_Kind)(0),                      // 194: circus.v1.IssueComment.Kind
+	(*IssueComment_OwnerChange)(nil),            // 195: circus.v1.IssueComment.OwnerChange
+	(*Issue)(nil),                               // 196: circus.v1.Issue
+	(*IssueReference)(nil),                      // 197: circus.v1.IssueReference
+	(*IssueComment)(nil),                        // 198: circus.v1.IssueComment
 }
 var file_circus_v1_worker_link_proto_depIdxs = []int32{
 	159, // 0: circus.v1.WorkerUplink.hello:type_name -> circus.v1.Hello
@@ -14203,176 +14239,177 @@ var file_circus_v1_worker_link_proto_depIdxs = []int32{
 	173, // 68: circus.v1.ReportTurn.origin:type_name -> circus.v1.TurnOrigin
 	174, // 69: circus.v1.ReportTurn.outcome:type_name -> circus.v1.TurnOutcome
 	70,  // 70: circus.v1.ReportTurn.persisted:type_name -> circus.v1.ReportTurn.Persisted
-	71,  // 71: circus.v1.PatchSessionState.cwds:type_name -> circus.v1.PatchSessionState.Cwd
-	72,  // 72: circus.v1.PatchSessionState.files:type_name -> circus.v1.PatchSessionState.FileRecord
-	73,  // 73: circus.v1.PatchSessionState.bgtasks_started:type_name -> circus.v1.PatchSessionState.BackgroundTask
-	32,  // 74: circus.v1.PatchSessionState.handed_jobs:type_name -> circus.v1.JobKey
-	70,  // 75: circus.v1.PatchSessionState.persisted:type_name -> circus.v1.ReportTurn.Persisted
-	6,   // 76: circus.v1.GetSessionState.sections:type_name -> circus.v1.GetSessionState.Section
-	71,  // 77: circus.v1.SessionState.cwds:type_name -> circus.v1.PatchSessionState.Cwd
-	72,  // 78: circus.v1.SessionState.files:type_name -> circus.v1.PatchSessionState.FileRecord
-	74,  // 79: circus.v1.SessionState.jobs:type_name -> circus.v1.SessionState.Job
-	75,  // 80: circus.v1.SessionState.calls:type_name -> circus.v1.SessionState.Call
-	76,  // 81: circus.v1.SessionState.grants:type_name -> circus.v1.SessionState.Grant
-	75,  // 82: circus.v1.Recovery.calls:type_name -> circus.v1.SessionState.Call
-	73,  // 83: circus.v1.Recovery.lost_bgtasks:type_name -> circus.v1.PatchSessionState.BackgroundTask
-	77,  // 84: circus.v1.PublishEvents.events:type_name -> circus.v1.PublishEvents.Event
-	175, // 85: circus.v1.RequestApproval.kind:type_name -> circus.v1.ApprovalKind
-	176, // 86: circus.v1.ReportCache.ttl:type_name -> circus.v1.CacheTtl
-	7,   // 87: circus.v1.ReportKeepalive.outcome:type_name -> circus.v1.ReportKeepalive.Outcome
-	78,  // 88: circus.v1.ResumeLeases.leases:type_name -> circus.v1.ResumeLeases.Held
-	171, // 89: circus.v1.ReportAgents.agents:type_name -> circus.v1.AgentStatus
-	79,  // 90: circus.v1.SessionReply.ok:type_name -> circus.v1.SessionReply.Ok
-	80,  // 91: circus.v1.SessionReply.fenced:type_name -> circus.v1.SessionReply.Fenced
-	81,  // 92: circus.v1.SessionReply.rejected:type_name -> circus.v1.SessionReply.Rejected
-	82,  // 93: circus.v1.SessionReply.lease:type_name -> circus.v1.SessionReply.Lease
-	84,  // 94: circus.v1.SessionReply.transcript_page:type_name -> circus.v1.SessionReply.TranscriptPage
-	85,  // 95: circus.v1.SessionReply.transcript_keys:type_name -> circus.v1.SessionReply.TranscriptKeys
-	86,  // 96: circus.v1.SessionReply.inputs:type_name -> circus.v1.SessionReply.Inputs
-	87,  // 97: circus.v1.SessionReply.turn:type_name -> circus.v1.SessionReply.Turn
-	88,  // 98: circus.v1.SessionReply.state:type_name -> circus.v1.SessionReply.SessionStateReply
-	89,  // 99: circus.v1.SessionReply.approval:type_name -> circus.v1.SessionReply.Approval
-	90,  // 100: circus.v1.SessionReply.grant:type_name -> circus.v1.SessionReply.Grant
-	91,  // 101: circus.v1.SessionReply.devices:type_name -> circus.v1.SessionReply.Devices
-	93,  // 102: circus.v1.SessionReply.resumed:type_name -> circus.v1.SessionReply.Resumed
-	92,  // 103: circus.v1.SessionReply.launch_env:type_name -> circus.v1.SessionReply.LaunchEnv
-	98,  // 104: circus.v1.LibraryRequest.list_items:type_name -> circus.v1.LibraryRequest.ListItems
-	99,  // 105: circus.v1.LibraryRequest.get_item:type_name -> circus.v1.LibraryRequest.GetItem
-	100, // 106: circus.v1.LibraryRequest.list_folder:type_name -> circus.v1.LibraryRequest.ListFolder
-	101, // 107: circus.v1.LibraryRequest.read_chunk:type_name -> circus.v1.LibraryRequest.ReadChunk
-	102, // 108: circus.v1.LibraryRequest.download_to_device:type_name -> circus.v1.LibraryRequest.DownloadToDevice
-	103, // 109: circus.v1.LibraryRequest.scan_device_upload:type_name -> circus.v1.LibraryRequest.ScanDeviceUpload
-	104, // 110: circus.v1.LibraryRequest.upload_from_device:type_name -> circus.v1.LibraryRequest.UploadFromDevice
-	106, // 111: circus.v1.LibraryRequest.cancel_transfer:type_name -> circus.v1.LibraryRequest.CancelTransfer
-	105, // 112: circus.v1.LibraryRequest.prepare_device:type_name -> circus.v1.LibraryRequest.PrepareDevice
-	107, // 113: circus.v1.LibraryReply.ok:type_name -> circus.v1.LibraryReply.Ok
-	80,  // 114: circus.v1.LibraryReply.fenced:type_name -> circus.v1.SessionReply.Fenced
-	108, // 115: circus.v1.LibraryReply.rejected:type_name -> circus.v1.LibraryReply.Rejected
-	177, // 116: circus.v1.LibraryReply.device_failed:type_name -> circus.v1.LibraryDeviceError
-	109, // 117: circus.v1.LibraryReply.items:type_name -> circus.v1.LibraryReply.Items
-	178, // 118: circus.v1.LibraryReply.item:type_name -> circus.v1.LibraryItem
-	110, // 119: circus.v1.LibraryReply.entries:type_name -> circus.v1.LibraryReply.Entries
-	111, // 120: circus.v1.LibraryReply.chunk:type_name -> circus.v1.LibraryReply.Chunk
-	179, // 121: circus.v1.LibraryReply.downloaded:type_name -> circus.v1.LibraryTransferResult.Downloaded
-	180, // 122: circus.v1.LibraryReply.scanned:type_name -> circus.v1.LibraryTransferResult.Scanned
-	112, // 123: circus.v1.AgentRequest.create:type_name -> circus.v1.AgentRequest.Create
-	113, // 124: circus.v1.AgentRequest.send:type_name -> circus.v1.AgentRequest.Send
-	114, // 125: circus.v1.AgentRequest.stop:type_name -> circus.v1.AgentRequest.Stop
-	115, // 126: circus.v1.AgentRequest.shutdown:type_name -> circus.v1.AgentRequest.Shutdown
-	116, // 127: circus.v1.AgentRequest.read:type_name -> circus.v1.AgentRequest.Read
-	117, // 128: circus.v1.AgentRequest.usage:type_name -> circus.v1.AgentRequest.Usage
-	118, // 129: circus.v1.AgentRequest.list:type_name -> circus.v1.AgentRequest.List
-	119, // 130: circus.v1.AgentRequest.team:type_name -> circus.v1.AgentRequest.Team
-	120, // 131: circus.v1.AgentRequest.send_peer:type_name -> circus.v1.AgentRequest.SendPeer
-	121, // 132: circus.v1.AgentReply.ok:type_name -> circus.v1.AgentReply.Ok
-	80,  // 133: circus.v1.AgentReply.fenced:type_name -> circus.v1.SessionReply.Fenced
-	122, // 134: circus.v1.AgentReply.rejected:type_name -> circus.v1.AgentReply.Rejected
-	123, // 135: circus.v1.AgentReply.created:type_name -> circus.v1.AgentReply.Created
-	124, // 136: circus.v1.AgentReply.transcript:type_name -> circus.v1.AgentReply.Transcript
-	128, // 137: circus.v1.AgentReply.providers:type_name -> circus.v1.AgentReply.Providers
-	125, // 138: circus.v1.AgentReply.agents:type_name -> circus.v1.AgentReply.Agents
-	126, // 139: circus.v1.AgentReply.team:type_name -> circus.v1.AgentReply.Team
-	127, // 140: circus.v1.AgentReply.peer_sent:type_name -> circus.v1.AgentReply.PeerSent
-	133, // 141: circus.v1.IssueRequest.create:type_name -> circus.v1.IssueRequest.Create
-	134, // 142: circus.v1.IssueRequest.update:type_name -> circus.v1.IssueRequest.Update
-	135, // 143: circus.v1.IssueRequest.comment:type_name -> circus.v1.IssueRequest.Comment
-	136, // 144: circus.v1.IssueRequest.close:type_name -> circus.v1.IssueRequest.Close
-	137, // 145: circus.v1.IssueRequest.reopen:type_name -> circus.v1.IssueRequest.Reopen
-	138, // 146: circus.v1.IssueRequest.read:type_name -> circus.v1.IssueRequest.Read
-	139, // 147: circus.v1.IssueRequest.comments:type_name -> circus.v1.IssueRequest.Comments
-	140, // 148: circus.v1.IssueRequest.updates:type_name -> circus.v1.IssueRequest.Updates
-	141, // 149: circus.v1.IssueRequest.brief:type_name -> circus.v1.IssueRequest.Brief
-	142, // 150: circus.v1.IssueRequest.search:type_name -> circus.v1.IssueRequest.Search
-	143, // 151: circus.v1.IssueReply.ok:type_name -> circus.v1.IssueReply.Ok
-	80,  // 152: circus.v1.IssueReply.fenced:type_name -> circus.v1.SessionReply.Fenced
-	146, // 153: circus.v1.IssueReply.rejected:type_name -> circus.v1.IssueReply.Rejected
-	144, // 154: circus.v1.IssueReply.created:type_name -> circus.v1.IssueReply.Created
-	145, // 155: circus.v1.IssueReply.commented:type_name -> circus.v1.IssueReply.Commented
-	149, // 156: circus.v1.IssueReply.read:type_name -> circus.v1.IssueReply.ReadResult
-	150, // 157: circus.v1.IssueReply.comments:type_name -> circus.v1.IssueReply.CommentsResult
-	151, // 158: circus.v1.IssueReply.updates:type_name -> circus.v1.IssueReply.UpdatesResult
-	152, // 159: circus.v1.IssueReply.brief:type_name -> circus.v1.IssueReply.BriefResult
-	153, // 160: circus.v1.IssueReply.search:type_name -> circus.v1.IssueReply.SearchResult
-	154, // 161: circus.v1.IssueReply.written:type_name -> circus.v1.IssueReply.Written
-	1,   // 162: circus.v1.CallUpdate.Rejected.code:type_name -> circus.v1.CallUpdate.Rejected.Code
-	3,   // 163: circus.v1.WorkerEvent.Nudge.reasons:type_name -> circus.v1.WorkerEvent.Nudge.Reason
-	69,  // 164: circus.v1.WorkerEvent.AgentsWanted.agents:type_name -> circus.v1.WorkerEvent.AgentsWanted.Wanted
-	181, // 165: circus.v1.WorkerEvent.AgentsWanted.Wanted.agent:type_name -> circus.v1.AgentKind
-	32,  // 166: circus.v1.ReportTurn.Persisted.jobs:type_name -> circus.v1.JobKey
-	32,  // 167: circus.v1.SessionState.Job.key:type_name -> circus.v1.JobKey
-	182, // 168: circus.v1.SessionState.Job.state:type_name -> circus.v1.JobEvent.State
-	0,   // 169: circus.v1.SessionState.Call.outcome:type_name -> circus.v1.CallOutcome
-	1,   // 170: circus.v1.SessionState.Call.rejected_code:type_name -> circus.v1.CallUpdate.Rejected.Code
-	183, // 171: circus.v1.PublishEvents.Event.kind:type_name -> circus.v1.SessionEvent.Kind
-	8,   // 172: circus.v1.SessionReply.Rejected.code:type_name -> circus.v1.SessionReply.Rejected.Code
-	35,  // 173: circus.v1.SessionReply.Lease.state:type_name -> circus.v1.SessionState
-	36,  // 174: circus.v1.SessionReply.Lease.recovery:type_name -> circus.v1.Recovery
-	184, // 175: circus.v1.SessionReply.Lease.config:type_name -> circus.v1.SessionConfig
-	83,  // 176: circus.v1.SessionReply.Lease.identity:type_name -> circus.v1.SessionReply.Identity
-	185, // 177: circus.v1.SessionReply.Identity.agent:type_name -> circus.v1.AgentInfo
-	29,  // 178: circus.v1.SessionReply.TranscriptPage.entries:type_name -> circus.v1.TranscriptEntry
-	94,  // 179: circus.v1.SessionReply.Inputs.inputs:type_name -> circus.v1.SessionReply.Inputs.Input
-	35,  // 180: circus.v1.SessionReply.SessionStateReply.state:type_name -> circus.v1.SessionState
-	95,  // 181: circus.v1.SessionReply.Devices.devices:type_name -> circus.v1.SessionReply.Devices.Device
-	96,  // 182: circus.v1.SessionReply.LaunchEnv.env:type_name -> circus.v1.SessionReply.LaunchEnv.Var
-	97,  // 183: circus.v1.SessionReply.Resumed.leases:type_name -> circus.v1.SessionReply.Resumed.Outcome
-	9,   // 184: circus.v1.SessionReply.Inputs.Input.kind:type_name -> circus.v1.SessionReply.Inputs.Input.Kind
-	186, // 185: circus.v1.SessionReply.Inputs.Input.priority:type_name -> circus.v1.InputPriority
-	10,  // 186: circus.v1.LibraryReply.Rejected.code:type_name -> circus.v1.LibraryReply.Rejected.Code
-	178, // 187: circus.v1.LibraryReply.Items.items:type_name -> circus.v1.LibraryItem
-	187, // 188: circus.v1.LibraryReply.Entries.entries:type_name -> circus.v1.FolderEntry
-	11,  // 189: circus.v1.AgentReply.Rejected.code:type_name -> circus.v1.AgentReply.Rejected.Code
-	185, // 190: circus.v1.AgentReply.Created.agent:type_name -> circus.v1.AgentInfo
-	129, // 191: circus.v1.AgentReply.Agents.agents:type_name -> circus.v1.AgentReply.Agents.Entry
-	130, // 192: circus.v1.AgentReply.Team.sessions:type_name -> circus.v1.AgentReply.Team.Entry
-	12,  // 193: circus.v1.AgentReply.PeerSent.disposition:type_name -> circus.v1.AgentReply.PeerSent.Disposition
-	13,  // 194: circus.v1.AgentReply.PeerSent.hold_reason:type_name -> circus.v1.AgentReply.PeerSent.HoldReason
-	188, // 195: circus.v1.AgentReply.PeerSent.state:type_name -> circus.v1.Session.State
-	189, // 196: circus.v1.AgentReply.PeerSent.queue_reason:type_name -> circus.v1.QueueReason
-	132, // 197: circus.v1.AgentReply.Providers.providers:type_name -> circus.v1.AgentReply.Providers.Entry
-	188, // 198: circus.v1.AgentReply.Agents.Entry.state:type_name -> circus.v1.Session.State
-	189, // 199: circus.v1.AgentReply.Agents.Entry.queue_reason:type_name -> circus.v1.QueueReason
-	185, // 200: circus.v1.AgentReply.Agents.Entry.agent:type_name -> circus.v1.AgentInfo
-	174, // 201: circus.v1.AgentReply.Agents.Entry.last_turn_outcome:type_name -> circus.v1.TurnOutcome
-	188, // 202: circus.v1.AgentReply.Team.Entry.state:type_name -> circus.v1.Session.State
-	189, // 203: circus.v1.AgentReply.Team.Entry.queue_reason:type_name -> circus.v1.QueueReason
-	131, // 204: circus.v1.AgentReply.Team.Entry.busy_agents:type_name -> circus.v1.AgentReply.Team.BusyAgent
-	188, // 205: circus.v1.AgentReply.Team.BusyAgent.state:type_name -> circus.v1.Session.State
-	189, // 206: circus.v1.AgentReply.Team.BusyAgent.queue_reason:type_name -> circus.v1.QueueReason
-	165, // 207: circus.v1.AgentReply.Providers.Entry.usage:type_name -> circus.v1.ProviderUsage
-	190, // 208: circus.v1.IssueRequest.Create.type:type_name -> circus.v1.Issue.Type
-	191, // 209: circus.v1.IssueRequest.Create.priority:type_name -> circus.v1.Issue.Priority
-	190, // 210: circus.v1.IssueRequest.Update.type:type_name -> circus.v1.Issue.Type
-	191, // 211: circus.v1.IssueRequest.Update.priority:type_name -> circus.v1.Issue.Priority
-	14,  // 212: circus.v1.IssueReply.Rejected.code:type_name -> circus.v1.IssueReply.Rejected.Code
-	192, // 213: circus.v1.IssueReply.Participant.participant:type_name -> circus.v1.IssueParticipant
-	188, // 214: circus.v1.IssueReply.Participant.state:type_name -> circus.v1.Session.State
-	189, // 215: circus.v1.IssueReply.Participant.queue_reason:type_name -> circus.v1.QueueReason
-	193, // 216: circus.v1.IssueReply.CommentPreview.kind:type_name -> circus.v1.IssueComment.Kind
-	194, // 217: circus.v1.IssueReply.CommentPreview.owner_change:type_name -> circus.v1.IssueComment.OwnerChange
-	195, // 218: circus.v1.IssueReply.ReadResult.issue:type_name -> circus.v1.Issue
-	196, // 219: circus.v1.IssueReply.ReadResult.parent:type_name -> circus.v1.IssueReference
-	196, // 220: circus.v1.IssueReply.ReadResult.children:type_name -> circus.v1.IssueReference
-	196, // 221: circus.v1.IssueReply.ReadResult.dependencies:type_name -> circus.v1.IssueReference
-	147, // 222: circus.v1.IssueReply.ReadResult.participants:type_name -> circus.v1.IssueReply.Participant
-	148, // 223: circus.v1.IssueReply.ReadResult.comments:type_name -> circus.v1.IssueReply.CommentPreview
-	154, // 224: circus.v1.IssueReply.ReadResult.written:type_name -> circus.v1.IssueReply.Written
-	197, // 225: circus.v1.IssueReply.CommentsResult.comments:type_name -> circus.v1.IssueComment
-	155, // 226: circus.v1.IssueReply.UpdatesResult.issues:type_name -> circus.v1.IssueReply.UpdatesResult.Entry
-	157, // 227: circus.v1.IssueReply.BriefResult.issues:type_name -> circus.v1.IssueReply.BriefResult.Entry
-	156, // 228: circus.v1.IssueReply.BriefResult.unowned_issues:type_name -> circus.v1.IssueReply.BriefResult.UnownedIssue
-	158, // 229: circus.v1.IssueReply.SearchResult.hits:type_name -> circus.v1.IssueReply.SearchResult.Hit
-	148, // 230: circus.v1.IssueReply.UpdatesResult.Entry.comments:type_name -> circus.v1.IssueReply.CommentPreview
-	190, // 231: circus.v1.IssueReply.BriefResult.Entry.type:type_name -> circus.v1.Issue.Type
-	191, // 232: circus.v1.IssueReply.BriefResult.Entry.priority:type_name -> circus.v1.Issue.Priority
-	196, // 233: circus.v1.IssueReply.BriefResult.Entry.open_dependencies:type_name -> circus.v1.IssueReference
-	147, // 234: circus.v1.IssueReply.BriefResult.Entry.participants:type_name -> circus.v1.IssueReply.Participant
-	148, // 235: circus.v1.IssueReply.BriefResult.Entry.newest_comment:type_name -> circus.v1.IssueReply.CommentPreview
-	236, // [236:236] is the sub-list for method output_type
-	236, // [236:236] is the sub-list for method input_type
-	236, // [236:236] is the sub-list for extension type_name
-	236, // [236:236] is the sub-list for extension extendee
-	0,   // [0:236] is the sub-list for field type_name
+	175, // 71: circus.v1.ReportTurn.fast:type_name -> circus.v1.FastState
+	71,  // 72: circus.v1.PatchSessionState.cwds:type_name -> circus.v1.PatchSessionState.Cwd
+	72,  // 73: circus.v1.PatchSessionState.files:type_name -> circus.v1.PatchSessionState.FileRecord
+	73,  // 74: circus.v1.PatchSessionState.bgtasks_started:type_name -> circus.v1.PatchSessionState.BackgroundTask
+	32,  // 75: circus.v1.PatchSessionState.handed_jobs:type_name -> circus.v1.JobKey
+	70,  // 76: circus.v1.PatchSessionState.persisted:type_name -> circus.v1.ReportTurn.Persisted
+	6,   // 77: circus.v1.GetSessionState.sections:type_name -> circus.v1.GetSessionState.Section
+	71,  // 78: circus.v1.SessionState.cwds:type_name -> circus.v1.PatchSessionState.Cwd
+	72,  // 79: circus.v1.SessionState.files:type_name -> circus.v1.PatchSessionState.FileRecord
+	74,  // 80: circus.v1.SessionState.jobs:type_name -> circus.v1.SessionState.Job
+	75,  // 81: circus.v1.SessionState.calls:type_name -> circus.v1.SessionState.Call
+	76,  // 82: circus.v1.SessionState.grants:type_name -> circus.v1.SessionState.Grant
+	75,  // 83: circus.v1.Recovery.calls:type_name -> circus.v1.SessionState.Call
+	73,  // 84: circus.v1.Recovery.lost_bgtasks:type_name -> circus.v1.PatchSessionState.BackgroundTask
+	77,  // 85: circus.v1.PublishEvents.events:type_name -> circus.v1.PublishEvents.Event
+	176, // 86: circus.v1.RequestApproval.kind:type_name -> circus.v1.ApprovalKind
+	177, // 87: circus.v1.ReportCache.ttl:type_name -> circus.v1.CacheTtl
+	7,   // 88: circus.v1.ReportKeepalive.outcome:type_name -> circus.v1.ReportKeepalive.Outcome
+	78,  // 89: circus.v1.ResumeLeases.leases:type_name -> circus.v1.ResumeLeases.Held
+	171, // 90: circus.v1.ReportAgents.agents:type_name -> circus.v1.AgentStatus
+	79,  // 91: circus.v1.SessionReply.ok:type_name -> circus.v1.SessionReply.Ok
+	80,  // 92: circus.v1.SessionReply.fenced:type_name -> circus.v1.SessionReply.Fenced
+	81,  // 93: circus.v1.SessionReply.rejected:type_name -> circus.v1.SessionReply.Rejected
+	82,  // 94: circus.v1.SessionReply.lease:type_name -> circus.v1.SessionReply.Lease
+	84,  // 95: circus.v1.SessionReply.transcript_page:type_name -> circus.v1.SessionReply.TranscriptPage
+	85,  // 96: circus.v1.SessionReply.transcript_keys:type_name -> circus.v1.SessionReply.TranscriptKeys
+	86,  // 97: circus.v1.SessionReply.inputs:type_name -> circus.v1.SessionReply.Inputs
+	87,  // 98: circus.v1.SessionReply.turn:type_name -> circus.v1.SessionReply.Turn
+	88,  // 99: circus.v1.SessionReply.state:type_name -> circus.v1.SessionReply.SessionStateReply
+	89,  // 100: circus.v1.SessionReply.approval:type_name -> circus.v1.SessionReply.Approval
+	90,  // 101: circus.v1.SessionReply.grant:type_name -> circus.v1.SessionReply.Grant
+	91,  // 102: circus.v1.SessionReply.devices:type_name -> circus.v1.SessionReply.Devices
+	93,  // 103: circus.v1.SessionReply.resumed:type_name -> circus.v1.SessionReply.Resumed
+	92,  // 104: circus.v1.SessionReply.launch_env:type_name -> circus.v1.SessionReply.LaunchEnv
+	98,  // 105: circus.v1.LibraryRequest.list_items:type_name -> circus.v1.LibraryRequest.ListItems
+	99,  // 106: circus.v1.LibraryRequest.get_item:type_name -> circus.v1.LibraryRequest.GetItem
+	100, // 107: circus.v1.LibraryRequest.list_folder:type_name -> circus.v1.LibraryRequest.ListFolder
+	101, // 108: circus.v1.LibraryRequest.read_chunk:type_name -> circus.v1.LibraryRequest.ReadChunk
+	102, // 109: circus.v1.LibraryRequest.download_to_device:type_name -> circus.v1.LibraryRequest.DownloadToDevice
+	103, // 110: circus.v1.LibraryRequest.scan_device_upload:type_name -> circus.v1.LibraryRequest.ScanDeviceUpload
+	104, // 111: circus.v1.LibraryRequest.upload_from_device:type_name -> circus.v1.LibraryRequest.UploadFromDevice
+	106, // 112: circus.v1.LibraryRequest.cancel_transfer:type_name -> circus.v1.LibraryRequest.CancelTransfer
+	105, // 113: circus.v1.LibraryRequest.prepare_device:type_name -> circus.v1.LibraryRequest.PrepareDevice
+	107, // 114: circus.v1.LibraryReply.ok:type_name -> circus.v1.LibraryReply.Ok
+	80,  // 115: circus.v1.LibraryReply.fenced:type_name -> circus.v1.SessionReply.Fenced
+	108, // 116: circus.v1.LibraryReply.rejected:type_name -> circus.v1.LibraryReply.Rejected
+	178, // 117: circus.v1.LibraryReply.device_failed:type_name -> circus.v1.LibraryDeviceError
+	109, // 118: circus.v1.LibraryReply.items:type_name -> circus.v1.LibraryReply.Items
+	179, // 119: circus.v1.LibraryReply.item:type_name -> circus.v1.LibraryItem
+	110, // 120: circus.v1.LibraryReply.entries:type_name -> circus.v1.LibraryReply.Entries
+	111, // 121: circus.v1.LibraryReply.chunk:type_name -> circus.v1.LibraryReply.Chunk
+	180, // 122: circus.v1.LibraryReply.downloaded:type_name -> circus.v1.LibraryTransferResult.Downloaded
+	181, // 123: circus.v1.LibraryReply.scanned:type_name -> circus.v1.LibraryTransferResult.Scanned
+	112, // 124: circus.v1.AgentRequest.create:type_name -> circus.v1.AgentRequest.Create
+	113, // 125: circus.v1.AgentRequest.send:type_name -> circus.v1.AgentRequest.Send
+	114, // 126: circus.v1.AgentRequest.stop:type_name -> circus.v1.AgentRequest.Stop
+	115, // 127: circus.v1.AgentRequest.shutdown:type_name -> circus.v1.AgentRequest.Shutdown
+	116, // 128: circus.v1.AgentRequest.read:type_name -> circus.v1.AgentRequest.Read
+	117, // 129: circus.v1.AgentRequest.usage:type_name -> circus.v1.AgentRequest.Usage
+	118, // 130: circus.v1.AgentRequest.list:type_name -> circus.v1.AgentRequest.List
+	119, // 131: circus.v1.AgentRequest.team:type_name -> circus.v1.AgentRequest.Team
+	120, // 132: circus.v1.AgentRequest.send_peer:type_name -> circus.v1.AgentRequest.SendPeer
+	121, // 133: circus.v1.AgentReply.ok:type_name -> circus.v1.AgentReply.Ok
+	80,  // 134: circus.v1.AgentReply.fenced:type_name -> circus.v1.SessionReply.Fenced
+	122, // 135: circus.v1.AgentReply.rejected:type_name -> circus.v1.AgentReply.Rejected
+	123, // 136: circus.v1.AgentReply.created:type_name -> circus.v1.AgentReply.Created
+	124, // 137: circus.v1.AgentReply.transcript:type_name -> circus.v1.AgentReply.Transcript
+	128, // 138: circus.v1.AgentReply.providers:type_name -> circus.v1.AgentReply.Providers
+	125, // 139: circus.v1.AgentReply.agents:type_name -> circus.v1.AgentReply.Agents
+	126, // 140: circus.v1.AgentReply.team:type_name -> circus.v1.AgentReply.Team
+	127, // 141: circus.v1.AgentReply.peer_sent:type_name -> circus.v1.AgentReply.PeerSent
+	133, // 142: circus.v1.IssueRequest.create:type_name -> circus.v1.IssueRequest.Create
+	134, // 143: circus.v1.IssueRequest.update:type_name -> circus.v1.IssueRequest.Update
+	135, // 144: circus.v1.IssueRequest.comment:type_name -> circus.v1.IssueRequest.Comment
+	136, // 145: circus.v1.IssueRequest.close:type_name -> circus.v1.IssueRequest.Close
+	137, // 146: circus.v1.IssueRequest.reopen:type_name -> circus.v1.IssueRequest.Reopen
+	138, // 147: circus.v1.IssueRequest.read:type_name -> circus.v1.IssueRequest.Read
+	139, // 148: circus.v1.IssueRequest.comments:type_name -> circus.v1.IssueRequest.Comments
+	140, // 149: circus.v1.IssueRequest.updates:type_name -> circus.v1.IssueRequest.Updates
+	141, // 150: circus.v1.IssueRequest.brief:type_name -> circus.v1.IssueRequest.Brief
+	142, // 151: circus.v1.IssueRequest.search:type_name -> circus.v1.IssueRequest.Search
+	143, // 152: circus.v1.IssueReply.ok:type_name -> circus.v1.IssueReply.Ok
+	80,  // 153: circus.v1.IssueReply.fenced:type_name -> circus.v1.SessionReply.Fenced
+	146, // 154: circus.v1.IssueReply.rejected:type_name -> circus.v1.IssueReply.Rejected
+	144, // 155: circus.v1.IssueReply.created:type_name -> circus.v1.IssueReply.Created
+	145, // 156: circus.v1.IssueReply.commented:type_name -> circus.v1.IssueReply.Commented
+	149, // 157: circus.v1.IssueReply.read:type_name -> circus.v1.IssueReply.ReadResult
+	150, // 158: circus.v1.IssueReply.comments:type_name -> circus.v1.IssueReply.CommentsResult
+	151, // 159: circus.v1.IssueReply.updates:type_name -> circus.v1.IssueReply.UpdatesResult
+	152, // 160: circus.v1.IssueReply.brief:type_name -> circus.v1.IssueReply.BriefResult
+	153, // 161: circus.v1.IssueReply.search:type_name -> circus.v1.IssueReply.SearchResult
+	154, // 162: circus.v1.IssueReply.written:type_name -> circus.v1.IssueReply.Written
+	1,   // 163: circus.v1.CallUpdate.Rejected.code:type_name -> circus.v1.CallUpdate.Rejected.Code
+	3,   // 164: circus.v1.WorkerEvent.Nudge.reasons:type_name -> circus.v1.WorkerEvent.Nudge.Reason
+	69,  // 165: circus.v1.WorkerEvent.AgentsWanted.agents:type_name -> circus.v1.WorkerEvent.AgentsWanted.Wanted
+	182, // 166: circus.v1.WorkerEvent.AgentsWanted.Wanted.agent:type_name -> circus.v1.AgentKind
+	32,  // 167: circus.v1.ReportTurn.Persisted.jobs:type_name -> circus.v1.JobKey
+	32,  // 168: circus.v1.SessionState.Job.key:type_name -> circus.v1.JobKey
+	183, // 169: circus.v1.SessionState.Job.state:type_name -> circus.v1.JobEvent.State
+	0,   // 170: circus.v1.SessionState.Call.outcome:type_name -> circus.v1.CallOutcome
+	1,   // 171: circus.v1.SessionState.Call.rejected_code:type_name -> circus.v1.CallUpdate.Rejected.Code
+	184, // 172: circus.v1.PublishEvents.Event.kind:type_name -> circus.v1.SessionEvent.Kind
+	8,   // 173: circus.v1.SessionReply.Rejected.code:type_name -> circus.v1.SessionReply.Rejected.Code
+	35,  // 174: circus.v1.SessionReply.Lease.state:type_name -> circus.v1.SessionState
+	36,  // 175: circus.v1.SessionReply.Lease.recovery:type_name -> circus.v1.Recovery
+	185, // 176: circus.v1.SessionReply.Lease.config:type_name -> circus.v1.SessionConfig
+	83,  // 177: circus.v1.SessionReply.Lease.identity:type_name -> circus.v1.SessionReply.Identity
+	186, // 178: circus.v1.SessionReply.Identity.agent:type_name -> circus.v1.AgentInfo
+	29,  // 179: circus.v1.SessionReply.TranscriptPage.entries:type_name -> circus.v1.TranscriptEntry
+	94,  // 180: circus.v1.SessionReply.Inputs.inputs:type_name -> circus.v1.SessionReply.Inputs.Input
+	35,  // 181: circus.v1.SessionReply.SessionStateReply.state:type_name -> circus.v1.SessionState
+	95,  // 182: circus.v1.SessionReply.Devices.devices:type_name -> circus.v1.SessionReply.Devices.Device
+	96,  // 183: circus.v1.SessionReply.LaunchEnv.env:type_name -> circus.v1.SessionReply.LaunchEnv.Var
+	97,  // 184: circus.v1.SessionReply.Resumed.leases:type_name -> circus.v1.SessionReply.Resumed.Outcome
+	9,   // 185: circus.v1.SessionReply.Inputs.Input.kind:type_name -> circus.v1.SessionReply.Inputs.Input.Kind
+	187, // 186: circus.v1.SessionReply.Inputs.Input.priority:type_name -> circus.v1.InputPriority
+	10,  // 187: circus.v1.LibraryReply.Rejected.code:type_name -> circus.v1.LibraryReply.Rejected.Code
+	179, // 188: circus.v1.LibraryReply.Items.items:type_name -> circus.v1.LibraryItem
+	188, // 189: circus.v1.LibraryReply.Entries.entries:type_name -> circus.v1.FolderEntry
+	11,  // 190: circus.v1.AgentReply.Rejected.code:type_name -> circus.v1.AgentReply.Rejected.Code
+	186, // 191: circus.v1.AgentReply.Created.agent:type_name -> circus.v1.AgentInfo
+	129, // 192: circus.v1.AgentReply.Agents.agents:type_name -> circus.v1.AgentReply.Agents.Entry
+	130, // 193: circus.v1.AgentReply.Team.sessions:type_name -> circus.v1.AgentReply.Team.Entry
+	12,  // 194: circus.v1.AgentReply.PeerSent.disposition:type_name -> circus.v1.AgentReply.PeerSent.Disposition
+	13,  // 195: circus.v1.AgentReply.PeerSent.hold_reason:type_name -> circus.v1.AgentReply.PeerSent.HoldReason
+	189, // 196: circus.v1.AgentReply.PeerSent.state:type_name -> circus.v1.Session.State
+	190, // 197: circus.v1.AgentReply.PeerSent.queue_reason:type_name -> circus.v1.QueueReason
+	132, // 198: circus.v1.AgentReply.Providers.providers:type_name -> circus.v1.AgentReply.Providers.Entry
+	189, // 199: circus.v1.AgentReply.Agents.Entry.state:type_name -> circus.v1.Session.State
+	190, // 200: circus.v1.AgentReply.Agents.Entry.queue_reason:type_name -> circus.v1.QueueReason
+	186, // 201: circus.v1.AgentReply.Agents.Entry.agent:type_name -> circus.v1.AgentInfo
+	174, // 202: circus.v1.AgentReply.Agents.Entry.last_turn_outcome:type_name -> circus.v1.TurnOutcome
+	189, // 203: circus.v1.AgentReply.Team.Entry.state:type_name -> circus.v1.Session.State
+	190, // 204: circus.v1.AgentReply.Team.Entry.queue_reason:type_name -> circus.v1.QueueReason
+	131, // 205: circus.v1.AgentReply.Team.Entry.busy_agents:type_name -> circus.v1.AgentReply.Team.BusyAgent
+	189, // 206: circus.v1.AgentReply.Team.BusyAgent.state:type_name -> circus.v1.Session.State
+	190, // 207: circus.v1.AgentReply.Team.BusyAgent.queue_reason:type_name -> circus.v1.QueueReason
+	165, // 208: circus.v1.AgentReply.Providers.Entry.usage:type_name -> circus.v1.ProviderUsage
+	191, // 209: circus.v1.IssueRequest.Create.type:type_name -> circus.v1.Issue.Type
+	192, // 210: circus.v1.IssueRequest.Create.priority:type_name -> circus.v1.Issue.Priority
+	191, // 211: circus.v1.IssueRequest.Update.type:type_name -> circus.v1.Issue.Type
+	192, // 212: circus.v1.IssueRequest.Update.priority:type_name -> circus.v1.Issue.Priority
+	14,  // 213: circus.v1.IssueReply.Rejected.code:type_name -> circus.v1.IssueReply.Rejected.Code
+	193, // 214: circus.v1.IssueReply.Participant.participant:type_name -> circus.v1.IssueParticipant
+	189, // 215: circus.v1.IssueReply.Participant.state:type_name -> circus.v1.Session.State
+	190, // 216: circus.v1.IssueReply.Participant.queue_reason:type_name -> circus.v1.QueueReason
+	194, // 217: circus.v1.IssueReply.CommentPreview.kind:type_name -> circus.v1.IssueComment.Kind
+	195, // 218: circus.v1.IssueReply.CommentPreview.owner_change:type_name -> circus.v1.IssueComment.OwnerChange
+	196, // 219: circus.v1.IssueReply.ReadResult.issue:type_name -> circus.v1.Issue
+	197, // 220: circus.v1.IssueReply.ReadResult.parent:type_name -> circus.v1.IssueReference
+	197, // 221: circus.v1.IssueReply.ReadResult.children:type_name -> circus.v1.IssueReference
+	197, // 222: circus.v1.IssueReply.ReadResult.dependencies:type_name -> circus.v1.IssueReference
+	147, // 223: circus.v1.IssueReply.ReadResult.participants:type_name -> circus.v1.IssueReply.Participant
+	148, // 224: circus.v1.IssueReply.ReadResult.comments:type_name -> circus.v1.IssueReply.CommentPreview
+	154, // 225: circus.v1.IssueReply.ReadResult.written:type_name -> circus.v1.IssueReply.Written
+	198, // 226: circus.v1.IssueReply.CommentsResult.comments:type_name -> circus.v1.IssueComment
+	155, // 227: circus.v1.IssueReply.UpdatesResult.issues:type_name -> circus.v1.IssueReply.UpdatesResult.Entry
+	157, // 228: circus.v1.IssueReply.BriefResult.issues:type_name -> circus.v1.IssueReply.BriefResult.Entry
+	156, // 229: circus.v1.IssueReply.BriefResult.unowned_issues:type_name -> circus.v1.IssueReply.BriefResult.UnownedIssue
+	158, // 230: circus.v1.IssueReply.SearchResult.hits:type_name -> circus.v1.IssueReply.SearchResult.Hit
+	148, // 231: circus.v1.IssueReply.UpdatesResult.Entry.comments:type_name -> circus.v1.IssueReply.CommentPreview
+	191, // 232: circus.v1.IssueReply.BriefResult.Entry.type:type_name -> circus.v1.Issue.Type
+	192, // 233: circus.v1.IssueReply.BriefResult.Entry.priority:type_name -> circus.v1.Issue.Priority
+	197, // 234: circus.v1.IssueReply.BriefResult.Entry.open_dependencies:type_name -> circus.v1.IssueReference
+	147, // 235: circus.v1.IssueReply.BriefResult.Entry.participants:type_name -> circus.v1.IssueReply.Participant
+	148, // 236: circus.v1.IssueReply.BriefResult.Entry.newest_comment:type_name -> circus.v1.IssueReply.CommentPreview
+	237, // [237:237] is the sub-list for method output_type
+	237, // [237:237] is the sub-list for method input_type
+	237, // [237:237] is the sub-list for extension type_name
+	237, // [237:237] is the sub-list for extension extendee
+	0,   // [0:237] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_worker_link_proto_init() }

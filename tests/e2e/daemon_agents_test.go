@@ -26,6 +26,7 @@ import (
 	"github.com/EricWvi/circus/internal/testutil/fakeworker"
 	"github.com/EricWvi/circus/internal/testutil/providertest"
 	testwait "github.com/EricWvi/circus/internal/testutil/wait"
+	"google.golang.org/protobuf/proto"
 )
 
 func agentGit(t *testing.T, dir string, args ...string) string {
@@ -218,6 +219,35 @@ func (a *daemonAgentTest) note(name, status, result string) {
 		a.t.Fatalf("main turn notes = %q, want one %s note for %s containing %q", notes, status, name, result)
 	}
 	a.main.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+}
+
+func TestFakeWorkerAgentFastWithDaemon(t *testing.T) {
+	s := newDaemonAgentStack(t)
+	dir := t.TempDir()
+	initAgentRepo(t, dir)
+	a := s.open(t, dir, "")
+	const name = "fast-agent"
+	req := a.createRequest(name, "Check fast mode [fake fast off]")
+	req.GetCreate().Fast = true
+	created := a.create(req)
+	a.note(name, "completed", "<status>completed</status>\n<fast>off (extra_usage_disabled)</fast>\n<result>")
+
+	want := &pb.FastState{State: pb.FastState_STATE_OFF, Reason: "extra_usage_disabled"}
+	child := a.session(created.GetSessionId()).state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+	if !child.GetConfig().GetFast() || !proto.Equal(child.GetAgent().GetFast(), want) {
+		t.Fatalf("GetSession fast config = %t, state = %v, want true and %v", child.GetConfig().GetFast(), child.GetAgent().GetFast(), want)
+	}
+	list, err := a.main.api.ListSessions(a.main.ctx, connect.NewRequest(&pb.ListSessionsRequest{ParentSessionId: a.main.id}))
+	must(t, err)
+	if rows := list.Msg.GetSessions(); len(rows) != 1 || rows[0].GetSessionId() != child.GetSessionId() ||
+		!rows[0].GetConfig().GetFast() || !proto.Equal(rows[0].GetAgent().GetFast(), want) {
+		t.Fatalf("ListSessions = %v, want the fast agent with state %v", list.Msg, want)
+	}
+	listed := a.call(&pb.AgentRequest{Op: &pb.AgentRequest_List_{List: &pb.AgentRequest_List{}}})
+	if rows := listed.GetAgents().GetAgents(); len(rows) != 1 || rows[0].GetName() != name ||
+		!rows[0].GetFast() || !proto.Equal(rows[0].GetAgent().GetFast(), want) {
+		t.Fatalf("agent_list = %v, want the fast agent with state %v", listed, want)
+	}
 }
 
 func TestFakeWorkerAgentsWithDaemon(t *testing.T) {

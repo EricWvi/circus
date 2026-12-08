@@ -1,7 +1,7 @@
 import { create, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { BinaryReader } from "@bufbuild/protobuf/wire";
 import type { WelcomeSchema } from "@circus/proto/circus/v1/link_pb";
-import { QueueReason, Session_State, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
+import { FastState_State, QueueReason, Session_State, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
   AgentReply_PeerSent_Disposition as Disposition, AgentReply_PeerSent_HoldReason as HoldReason, AgentReply_Rejected_Code as Code,
   AgentReplySchema, AgentRequest_CreateSchema, AgentRequest_ListSchema, ReleaseLeaseSchema, WorkerUplinkSchema,
@@ -79,16 +79,34 @@ test("agent_create sends the chosen provider, model, effort and base, and descri
     { case: "create", value: { prompt, effort: "", base: "", issueNumber: 12n } },
     { case: "create", value: { prompt: createArgs.prompt, effort: "", base: "", issueNumber: 0n } },
   ]);
-  for (const op of requests) {
+});
+
+test("agent_create exposes optional fast mode and only sends the wire field when enabled", async (t) => {
+  const shared = created({ path: "/project", sharedDirectory: true });
+  const { call, listTools, requests } = await fake(t, shared, shared, shared);
+  const { tools } = await listTools();
+  const schema = tools.find(({ name }) => name === "agent_create")?.inputSchema;
+  expect(schema?.required).toEqual(["name", "prompt", "provider", "model"]);
+  expect(schema?.properties?.fast).toMatchObject({
+    type: "boolean", default: false,
+    description: expect.stringContaining("Only Opus and Fable support it, and the provider's account must allow it."),
+  });
+  expect(await call("agent_create", { ...createArgs, fast: "true" })).toMatchObject({ isError: true });
+
+  for (const args of [createArgs, { ...createArgs, fast: false }, { ...createArgs, fast: true }]) {
+    expect((await call("agent_create", args)).isError).toBeUndefined();
+  }
+  expect(requests.map((op) => {
     if (op.case !== "create") throw new Error("expected Create");
-    // Field seven is absent from the serialized request.
     const reader = new BinaryReader(toBinary(AgentRequest_CreateSchema, op.value));
+    const fields: number[] = [];
     while (reader.pos < reader.len) {
       const [field, type] = reader.tag();
-      expect(field).not.toBe(7);
+      fields.push(field);
       reader.skip(type, field);
     }
-  }
+    return [op.value.fast, fields.includes(7)];
+  })).toEqual([[false, false], [false, false], [true, true]]);
 });
 
 test("agent_create validates the issue number and the prompt including its issue introduction", async (t) => {
@@ -289,6 +307,25 @@ test("agent_list and usage report status, capacity and usage", async (t) => {
   expect((await call("agent_list")).content).toEqual(content("No agents."));
   expect((await call("usage")).content).toEqual(content("No providers."));
   expect(requests.map(({ case: op }) => op)).toEqual(["list", "usage", "list", "usage"]);
+});
+
+test("agent_list shows the reported fast state and reason for agents that opted in", async (t) => {
+  const { call } = await fake(t, { case: "agents", value: { agents: [
+    { name: "enabled", fast: true, agent: { fast: { state: FastState_State.ON } } },
+    { name: "disabled", fast: true, agent: { fast: { state: FastState_State.OFF, reason: "extra_usage_disabled" } } },
+    { name: "paused", fast: true, agent: { fast: { state: FastState_State.COOLDOWN } } },
+    { name: "pending", fast: true, agent: { preparing: true } },
+    { name: "standard", agent: { fast: { state: FastState_State.OFF } } },
+  ].map((entry) => ({ state: Session_State.RUNNING, ...entry })) } });
+  expect((await call("agent_list")).content).toEqual(content([
+    "| Agent | State | Provider | Model | Effort | Turns | Last outcome | Directory |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| enabled | running, fast: on |  |  |  | 0 |  |  |",
+    "| disabled | running, fast: off (extra_usage_disabled) |  |  |  | 0 |  |  |",
+    "| paused | running, fast: cooldown |  |  |  | 0 |  |  |",
+    "| pending | preparing, fast: unknown |  |  |  | 0 |  |  |",
+    "| standard | running |  |  |  | 0 |  |  |",
+  ].join("\n")));
 });
 
 test.for(Object.values(Code).filter((code) => typeof code === "number" && code !== Code.DELETING))("rejection %s preserves the control plane message", async (code, t) => {

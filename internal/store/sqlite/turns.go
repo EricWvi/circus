@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/EricWvi/circus/internal/store"
 )
@@ -691,6 +692,19 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 		default:
 			// The first ENDED: of an open turn, or late for a turn its
 			// successor closed as interrupted, whose outcome and end time stay.
+			if !s.Fast {
+				r.Fast = nil
+			}
+			if fast := r.Fast; fast != nil {
+				switch fast.State {
+				case store.FastOn, store.FastOff, store.FastCooldown:
+				default:
+					return invalid("fast.state must be ON, OFF, or COOLDOWN")
+				}
+				if len(fast.Reason) > store.MaxFastReasonBytes || !utf8.ValidString(fast.Reason) {
+					return invalid("fast.reason must be valid UTF-8 and at most %d bytes", store.MaxFastReasonBytes)
+				}
+			}
 			if t.EndedAt == 0 {
 				if err := tx.endTurn(ctx, f, r, &out.AgentNoteInserted); err != nil {
 					return err
@@ -773,6 +787,12 @@ func (o *ops) startTurn(ctx context.Context, f store.Fence, r store.TurnReport, 
 // endTurn records the end of the reported turn, adds its usage to the
 // session and leaves running once no turn is open.
 func (o *ops) endTurn(ctx context.Context, f store.Fence, r store.TurnReport, noteInserted *bool) error {
+	if fast := r.Fast; fast != nil {
+		if _, err := o.exec(ctx, `UPDATE sessions SET agent_fast_state = ?, agent_fast_reason = ? WHERE session_id = ?`,
+			fast.State, fast.Reason, f.SessionID); err != nil {
+			return err
+		}
+	}
 	u := r.Usage
 	if _, err := o.exec(ctx, `UPDATE session_turns SET ended_at = ?, outcome = ?, input_tokens = ?, output_tokens = ?,
 		cache_read_tokens = ?, cache_create_tokens = ?, cost_micro_usd = ?, duration_ms = ?,
@@ -787,7 +807,7 @@ func (o *ops) endTurn(ctx context.Context, f store.Fence, r store.TurnReport, no
 		f.SessionID, f.Epoch, r.LocalSeq).Scan(&turnNo); err != nil {
 		return mapErr(err)
 	}
-	inserted, err := o.noteAgentTurn(ctx, f.SessionID, turnNo, r.At, r.Outcome)
+	inserted, err := o.noteAgentTurn(ctx, f.SessionID, turnNo, r.At, r.Outcome, r.Fast)
 	if err != nil {
 		return err
 	}
@@ -825,7 +845,7 @@ func (o *ops) interruptOpenTurns(ctx context.Context, sessionID string, at int64
 		return 0, err
 	}
 	for _, no := range turns {
-		inserted, err := o.noteAgentTurn(ctx, sessionID, no, at, store.TurnInterrupted)
+		inserted, err := o.noteAgentTurn(ctx, sessionID, no, at, store.TurnInterrupted, nil)
 		if err != nil {
 			return 0, err
 		}

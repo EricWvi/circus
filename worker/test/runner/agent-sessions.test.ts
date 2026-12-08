@@ -31,6 +31,9 @@ test("the main prompt describes ownership, notifications, workspace isolation an
   }
   expect(section).toContain("cannot talk to the user");
   expect(section).toContain("agent_stopped");
+  expect(section.split("\n")).toContain(
+    "Use `fast` with `agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.",
+  );
   expect(section).toContain("The note starts a new turn when you are idle, so end your turn instead of polling or sleeping.");
   expect(section).toContain(".circus/worktrees/<name>");
   expect(section).toContain("they share the project directory");
@@ -95,6 +98,28 @@ function startHarness(t: TestContext, opts: HarnessOptions) {
   });
   return h;
 }
+
+test.for([
+  { fast: true, resume: false }, { fast: true, resume: true },
+  { fast: false, resume: false }, { fast: false, resume: true },
+])("agent CLI launch uses fast=$fast with resume=$resume", async ({ fast, resume }, t) => {
+  const h = startHarness(t, {
+    lease: (lease) => {
+      lease.identity = create(SessionReply_IdentitySchema, { ...child, agent: worktree });
+      lease.config!.fast = fast;
+      lease.config!.effort = "high";
+      lease.hasTranscript = resume;
+    },
+  });
+  h.link.addInput({ inputId, text: "hello" });
+  await h.start();
+  await waitFor(() => ended(h).length === 1, "turn to end");
+  const options = h.query.options;
+  expect(options[resume ? "resume" : "sessionId"]).toBe(h.link.claudeSessionId);
+  expect(options.effort).toBe("high");
+  if (fast) expect(options.settings).toEqual({ fastMode: true });
+  else expect(options).not.toHaveProperty("settings.fastMode");
+});
 
 async function connectCircus(t: TestContext, h: Harness, name = "circus"): Promise<Client> {
   const server = h.query.options.mcpServers![name];

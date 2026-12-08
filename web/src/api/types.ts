@@ -738,6 +738,24 @@ export interface AgentInfo {
   preparing: boolean
   /** When its main session shut it down (it is read-only from then on); 0 while it isn't. */
   shutdownAtUnixMs: number
+  /**
+   * The fast mode its CLI last reported, for an agent created with fast
+   * mode (`SessionDetails.fast`); unset until its first turn reports one.
+   */
+  fast?: FastState
+}
+
+/**
+ * The CLI's fast mode as its last turn reported it: on, off, or paused
+ * after a rate limit (`cooldown`, at standard speed meanwhile).
+ */
+export interface FastState {
+  state: "on" | "off" | "cooldown"
+  /**
+   * Why fast mode can't serve, as the CLI names it (`extra_usage_disabled`,
+   * say); empty when it gave none. Opaque: shown as it is.
+   */
+  reason: string
 }
 
 /** One page of a session list. */
@@ -801,6 +819,12 @@ export interface SessionDetails extends SessionSummary {
   model: string
   /** The reasoning effort the CLI starts with; empty for the CLI's default. */
   effort: Effort
+  /**
+   * Fast mode requested; only an agent's main session sets it, when it
+   * creates the agent, and it never changes. Whether the CLI actually runs
+   * fast is `agentInfo.fast`.
+   */
+  fast: boolean
   /**
    * Local mode, set when the session was created: the worker on the
    * device's machine offered its model, so only that worker runs it, with

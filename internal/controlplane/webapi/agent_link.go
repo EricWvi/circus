@@ -301,7 +301,7 @@ func (a *AgentService) listAgents(ctx context.Context, tx store.Ops, parent stor
 			e := &pb.AgentReply_Agents_Entry{Name: row.Name, SessionId: row.ID, State: protoState(row.State), Model: row.Model,
 				Effort: row.Effort, Agent: sessions.ProtoAgentInfo(row), ProviderName: names[row.AgentInfo.ProviderID],
 				TurnCount: uint64(row.TurnCount), LastTurnOutcome: protoOutcome(row.LastTurnOutcome),
-				CreatedAtUnixMs: row.CreatedAt, LastActivityAtUnixMs: row.LastActivityAt}
+				CreatedAtUnixMs: row.CreatedAt, LastActivityAtUnixMs: row.LastActivityAt, Fast: row.Fast}
 			if row.State == store.SessionQueued {
 				e.QueueReason = a.cfg.Sessions.QueueReason(row.ID)
 			}
@@ -396,7 +396,7 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		created, err := tx.CreateSession(ctx, store.Session{
 			ID: id, Name: create.GetName(), ParentSessionID: parent.ID, UserID: userID, ProjectID: parent.ProjectID,
 			ClaudeSessionID: claudeID, CreatedAt: now, DefaultDeviceID: parent.DefaultDeviceID, Agent: parent.Agent,
-			Model: create.GetModel(), Effort: create.GetEffort(), PermissionMode: "bypassPermissions",
+			Model: create.GetModel(), Effort: create.GetEffort(), Fast: create.GetFast(), PermissionMode: "bypassPermissions",
 			AgentInfo: store.AgentInfo{ProviderID: provider.ID, Preparing: true},
 		}, nil, store.DefaultMaxSessionsPerUser)
 		if err != nil {

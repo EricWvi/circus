@@ -876,6 +876,17 @@ export const zhCN = {
         broken: "已损坏",
         read_only: "只读",
       },
+      fastMark: "fast",
+    },
+    fastMode: {
+      on: "Fast 模式已开启",
+      off: "Fast 模式已关闭",
+      offReason: "Fast 模式已关闭：{{reason}}",
+      cooldown: "Fast 模式因限流暂停",
+      cooldownReason: "Fast 模式因限流暂停：{{reason}}",
+      unknown: "Fast 模式未开启",
+      unknownReason: "Fast 模式未开启：{{reason}}",
+      unreported: "已要求 fast 模式，尚未报告实际状态",
     },
     agentNote: {
       status: {

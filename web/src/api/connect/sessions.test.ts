@@ -3,6 +3,7 @@ import { Code, ConnectError, createRouterTransport, type ServiceImpl } from "@co
 import {
   ApprovalKind,
   CacheTtl,
+  FastState_State,
   InputPriority,
   KeepaliveState,
   KeepaliveStopReason,
@@ -75,6 +76,7 @@ describe("the Connect session client", () => {
       agent: "claude_code",
       model: "",
       effort: "",
+      fast: false,
       local: true,
       queueReason: "unspecified",
       workerDisconnectedAtUnixMs: 0,
@@ -97,7 +99,7 @@ describe("the Connect session client", () => {
       parentSessionId: "main-1",
       state: Session_State.QUEUED,
       queueReason: QueueReason.PROVIDER_UNAVAILABLE,
-      config: { defaultDevice: "box", cwds: [{ device: "box", cwd: "/src/.circus/worktrees/docs-sweep" }], model: "sonnet", effort: "high" },
+      config: { defaultDevice: "box", cwds: [{ device: "box", cwd: "/src/.circus/worktrees/docs-sweep" }], model: "sonnet", effort: "high", fast: true },
       agent: {
         providerId: "prov-2",
         path: "/src/.circus/worktrees/docs-sweep",
@@ -106,7 +108,7 @@ describe("the Connect session client", () => {
         sharedDirectory: false,
         preparing: false,
         shutdownAtUnixMs: 5_000n,
-        fast: false,
+        fast: { state: FastState_State.OFF, reason: "extra_usage_disabled" },
       },
     }
     const client = sessions({
@@ -120,6 +122,7 @@ describe("the Connect session client", () => {
     expect(listed).toMatchObject({
       model: "sonnet",
       effort: "high",
+      fast: true,
       cwd: "/src/.circus/worktrees/docs-sweep",
       name: "docs-sweep",
       parentSessionId: "main-1",
@@ -132,8 +135,24 @@ describe("the Connect session client", () => {
         sharedDirectory: false,
         preparing: false,
         shutdownAtUnixMs: 5_000,
+        fast: { state: "off", reason: "extra_usage_disabled" },
       },
     })
+  })
+
+  it("reads an agent's fast mode, none reported or a state it doesn't know as not reported", async () => {
+    const agentInfo = { providerId: "p", path: "", branch: "", baseCommit: "", sharedDirectory: false, preparing: false, shutdownAtUnixMs: 0n }
+    const listed = async (fast: { state: FastState_State; reason: string } | undefined) => {
+      const agent = { ...protoSession, parentSessionId: "main-1", config: { defaultDevice: "box", cwds: [], fast: true }, agent: { ...agentInfo, fast } }
+      const client = sessions({ listSessions: () => ({ sessions: [agent], nextPageToken: "" }) })
+      return (await client.listAgents({ parentSessionId: "main-1" }))[0]!
+    }
+    expect((await listed({ state: FastState_State.ON, reason: "" })).agentInfo?.fast).toEqual({ state: "on", reason: "" })
+    expect((await listed({ state: FastState_State.COOLDOWN, reason: "" })).agentInfo?.fast).toEqual({ state: "cooldown", reason: "" })
+    expect((await listed(undefined)).agentInfo).not.toHaveProperty("fast")
+    expect((await listed({ state: FastState_State.UNSPECIFIED, reason: "" })).agentInfo).not.toHaveProperty("fast")
+    expect((await listed({ state: 99 as FastState_State, reason: "x" })).agentInfo).not.toHaveProperty("fast")
+    expect((await listed(undefined)).fast).toBe(true)
   })
 
   it("maps the keepalive switch and the cache, values it doesn't know as unspecified", async () => {

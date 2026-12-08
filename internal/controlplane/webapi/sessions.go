@@ -203,7 +203,7 @@ func sessionConfig(ctx context.Context, names *deviceNames, sess store.Session) 
 		return nil, err
 	}
 	config := &circusv1.SessionConfig{DefaultDevice: device, Model: sess.Model, PermissionMode: sess.PermissionMode, Local: sess.Local,
-		Agent: sessions.AgentKindProto(sess.Agent), Effort: sess.Effort}
+		Agent: sessions.AgentKindProto(sess.Agent), Effort: sess.Effort, Fast: sess.Fast}
 	for _, c := range cwds {
 		name, err := names.name(ctx, c.DeviceID)
 		if err != nil {
@@ -294,6 +294,8 @@ func (s *Service) CreateSession(ctx context.Context, req *connect.Request[circus
 		return nil, invalidField("config.model", checkSessionModel(cfg.GetModel()))
 	case !store.ValidEffort(cfg.GetEffort()):
 		return nil, invalidField("config.effort", effortProblem)
+	case cfg.GetFast():
+		return nil, invalidField("config.fast", "fast mode is only available when creating an agent")
 	case len(cfg.GetPermissionMode()) > store.MaxIDBytes:
 		return nil, invalidField("config.permission_mode", "permission mode is longer than 128 bytes")
 	case cfg.GetPermissionMode() == "plan":

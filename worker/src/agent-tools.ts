@@ -1,6 +1,6 @@
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { create } from "@bufbuild/protobuf";
-import { QueueReason, Session_State, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
+import { FastState_State, QueueReason, Session_State, TurnOutcome, type FastState } from "@circus/proto/circus/v1/session_pb";
 import {
   AgentReply_PeerSent_Disposition as Disposition, AgentReply_PeerSent_HoldReason as HoldReason,
   AgentReply_Rejected_Code as Code,
@@ -120,12 +120,15 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
       prompt: message.describe("First message to the agent. State its task and what to report back."),
       provider: z.string().min(1).describe("Provider ID from usage."),
       model: z.string().min(1).describe("One of the provider's models from usage."),
+      fast: z.boolean().default(false).describe("Run the agent in fast mode for faster output, billed at a higher rate. " +
+        "Only Opus and Fable support it, and the provider's account must allow it. " +
+        "The actual state appears in agent_list and in <fast> lines of agent notifications."),
       effort: z.enum(["", "low", "medium", "high", "xhigh", "max"]).optional().describe("Reasoning effort. Omit for the CLI default."),
       base: z.string().refine((value) => Buffer.byteLength(value) <= 256 && !value.startsWith("-") && !value.includes("\0"),
         "Use a commit-ish of up to 256 UTF-8 bytes without a leading hyphen or NUL.").optional()
         .describe("Git commit-ish for the worktree. Omit to start at HEAD of your worktree."),
       issue: issueNumber.optional().describe("Issue number, such as 12 or \"#12\". Registers the new agent as a participant."),
-    }, async ({ name, prompt, provider, model, effort, base, issue }, extra) => {
+    }, async ({ name, prompt, provider, model, fast, effort, base, issue }, extra) => {
       const number = issue === undefined ? 0n : parseIssueNumber(issue);
       const firstMessage = number
         ? `You are a participant of issue #${number}. Use issue_read and issue_updates to follow it.\n\n${prompt}`
@@ -134,7 +137,7 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
         return failed("Shorten the prompt so it fits in 256 KiB of UTF-8 with the issue introduction.");
       }
       return call(extra, { case: "create", value: create(AgentRequest_CreateSchema, {
-        name, prompt: firstMessage, providerId: provider, model, effort, base, issueNumber: number,
+        name, prompt: firstMessage, providerId: provider, model, fast, effort, base, issueNumber: number,
       }) }, "created", ({ sessionId, agent, setupOutput }) => {
         if (!agent) throw new Error("The control plane did not return the agent's workspace.");
         const label = `Agent ${name} (${sessionId})`;
@@ -179,12 +182,14 @@ export function agentTools(link: AgentLink, sessionId: string, epoch: bigint, ca
       case: "list", value: create(AgentRequest_ListSchema),
     }, "agents", ({ agents }) => agents.length === 0 ? "No agents." : table(
       ["Agent", "State", "Provider", "Model", "Effort", "Turns", "Last outcome", "Directory"],
-      agents.map(({ name, state, queueReason, providerName, model, effort, turnCount, lastTurnOutcome, agent }) => [
-        name,
-        agent?.preparing ? "preparing" : agent?.shutdownAtUnixMs ? "shut down" : sessionState(state, queueReason),
-        providerName || agent?.providerId || "", model, effort, String(turnCount), lastTurnOutcome ? label(TurnOutcome[lastTurnOutcome]) : "",
-        agent?.path ?? "",
-      ]),
+      agents.map(({ name, state, queueReason, providerName, model, effort, turnCount, lastTurnOutcome, agent, fast }) => {
+        const status = agent?.preparing ? "preparing" : agent?.shutdownAtUnixMs ? "shut down" : sessionState(state, queueReason);
+        return [
+          name, fast ? `${status}, ${renderFast(agent?.fast)}` : status,
+          providerName || agent?.providerId || "", model, effort, String(turnCount), lastTurnOutcome ? label(TurnOutcome[lastTurnOutcome]) : "",
+          agent?.path ?? "",
+        ];
+      }),
     )), readOnly),
     tool("usage", descriptions.usage, {}, (_input, extra) => call(extra, {
       case: "usage", value: create(AgentRequest_UsageSchema),
@@ -210,6 +215,17 @@ function label(value?: string): string {
 
 function sessionState(state: Session_State, reason: QueueReason): string {
   return state === Session_State.QUEUED && reason ? `queued (${label(QueueReason[reason])})` : label(Session_State[state]);
+}
+
+const fastLabels: Partial<Record<FastState_State, string>> = {
+  [FastState_State.ON]: "on",
+  [FastState_State.OFF]: "off",
+  [FastState_State.COOLDOWN]: "cooldown",
+};
+
+function renderFast(fast?: FastState): string {
+  const state = fast ? fastLabels[fast.state] : undefined;
+  return `fast: ${state ?? "unknown"}${fast?.reason ? ` (${fast.reason})` : ""}`;
 }
 
 const relativeTime = new Intl.RelativeTimeFormat("en");
@@ -294,6 +310,7 @@ export function identityPrompt(identity: SessionReply_Identity): string {
     "The note starts a new turn when you are idle, so end your turn instead of polling or sleeping.",
     "Use `mcp__circus__usage` to choose a provider and model, then `mcp__circus__agent_create` to start an agent with a task. " +
       "Use `mcp__circus__agent_list` for status and `mcp__circus__session_read` to read yourself, any agent of the project, or another main session whose CLI is not alive.",
+    "Use `fast` with `agent_create` for Opus or Fable when speed matters more than cost. If a notification shows `<fast>off ...`, the agent ran at standard speed.",
     "Agents get their own Git worktrees under `.circus/worktrees/<name>`. Outside Git they share the project directory, " +
       "so keep their work apart. The create result says which applies.",
     "Use `mcp__circus__agent_send` for an adjustment during the current turn. Set interrupt to stop that turn and change direction. " +

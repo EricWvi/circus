@@ -2057,6 +2057,13 @@ describes what started the turn: input pushed while idle, a notification
 pushed while idle, or the CLI itself (for example subagent completion).
 Report turns of all origins.
 
+For an agent with `SessionConfig.fast` enabled, ENDED may carry
+`ReportTurn.fast` with the CLI's fast state and optional reason. The state
+must be ON, OFF or COOLDOWN, and the reason must be valid UTF-8 of at most
+64 bytes. A report carrying it replaces `AgentInfo.fast` when it closes a
+still-open turn. Late reports, repeats and reports from sessions with fast
+mode disabled leave the stored state alone.
+
 Before sending a turn's ReportTurn ENDED, and before sending its successor's
 STARTED, the worker MUST flush every queued PublishEvents batch belonging
 to the preceding turn and wait for each batch to be acknowledged (or consumed
@@ -2701,7 +2708,10 @@ the negotiated message limit and use the shared send budget.
 | 256 KiB | Create prompt and Send or SendPeer text, each nonempty |
 
 Agent turns publish the same note when they end, except for turns stopped
-by Shutdown or by Send with interrupt. An idle main session starts a turn
+by Shutdown or by Send with interrupt. With fast requested, ENDED adds
+`<fast>FAST</fast>` if it closes the turn with OFF or COOLDOWN. It goes between
+`<status>` and `<result>`. `FAST` is `off` or `cooldown`, followed by
+` (REASON)` when the reason is nonempty. An idle main session starts a turn
 for the note. During a turn it receives the note as a normal input. The
 archive state at scheduling and input delivery controls whether the notes
 are held. An archived main session takes them with the next input that

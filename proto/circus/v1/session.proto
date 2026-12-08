@@ -85,6 +85,15 @@ message SessionConfig {
   // support. After CreateSession it is the effort of the last SendMessage
   // that named one, as model.
   string effort = 7;
+  // Fast mode requested (D135). Set only for an agent, from
+  // AgentRequest.Create.fast, and never changed; CreateSession refuses it set
+  // (INVALID_ARGUMENT with field "config.fast"). Every CLI the worker starts
+  // or resumes for the session gets the flag-tier setting fastMode: true
+  // (Options.settings); without it the key is left out, which keeps the
+  // SDK's default (off). The control plane does not check that the model
+  // supports fast mode: whether the CLI actually runs fast depends on the
+  // model and the provider's account, and is reported as AgentInfo.fast.
+  bool fast = 8;
   message Cwd {
     // At most 128 bytes.
     string device = 1;
@@ -313,9 +322,30 @@ message AgentInfo {
   // Nonzero once the main session shut it down (AgentRequest.Shutdown):
   // the agent is READ_ONLY from then on.
   int64 shutdown_at_unix_ms = 7;
-  // Reserved for the CLI's fast mode, once it can be switched per session;
-  // always false for now and not offered to the model.
-  bool fast = 8;
+  reserved 8;
+  // The fast mode the CLI last reported (ReportTurn.fast of the agent's
+  // latest ENDED turn that carried one). Unset when SessionConfig.fast is
+  // off, and until the first such turn ends.
+  FastState fast = 9;
+}
+
+// FastState is the CLI's fast mode as its SDK result reported it
+// (fast_mode_state and fast_mode_disabled_reason), for a session whose
+// SessionConfig.fast is on (D135).
+message FastState {
+  State state = 1;
+  // Why fast mode cannot serve, as the CLI names it (for example
+  // "extra_usage_disabled", "preference", "not_first_party"), at most 64
+  // bytes; empty when the CLI gave none (a model without fast mode reports
+  // OFF with no reason). Opaque: shown, never interpreted.
+  string reason = 2;
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_ON = 1;
+    STATE_OFF = 2;
+    // Paused after a rate limit; requests run at standard speed meanwhile.
+    STATE_COOLDOWN = 3;
+  }
 }
 
 // SessionCache is what the control plane knows of a session's main-thread

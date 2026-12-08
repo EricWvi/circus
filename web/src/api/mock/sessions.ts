@@ -23,6 +23,7 @@ import type {
   AgentInfo,
   ApprovalAnswer,
   Effort,
+  FastState,
   QueueReason,
   RawSessionEvent,
   SessionApproval,
@@ -113,6 +114,8 @@ export interface MockSession extends MockCacheFields {
   model?: string
   /** The session's effort; missing for the CLI's default. */
   effort?: Effort
+  /** Fast mode requested (`SessionDetails.fast`); only an agent has it. */
+  fast?: true
   /** The provider the lease counts toward, from when it was taken; missing without a lease. */
   leaseProviderId?: string
   /** The permission mode the session was created with; empty or missing for the default. */
@@ -941,15 +944,26 @@ const bgStoppedNote = (task: MockBgTask) => ({
 
 /** A new background task of `script`, started by the Bash call `toolUseId`. */
 /**
+ * An agent_stopped note's fast line: only when the turn ran without the
+ * fast mode the agent asked for.
+ */
+function fastLine(fast: FastState | undefined): string {
+  if (!fast || fast.state === "on") return ""
+  return `<fast>${fast.state}${fast.reason ? ` (${fast.reason})` : ""}</fast>\n`
+}
+
+/**
  * The note a main session gets when one of its agents ended a turn, as the
  * control plane writes it (worker_link.proto, agent_stopped).
  */
-export const agentStoppedNote = (name: string, status: string, text: string) => ({
+export const agentStoppedNote = (name: string, status: string, text: string, fast?: FastState) => ({
   ...envelope("user", nanoid()),
   message: {
     role: "user",
     content: [
-      textBlock(`<agent-notification>\n<name>${name}</name>\n<status>${status}</status>\n<result>${text}</result>\n</agent-notification>`),
+      textBlock(
+        `<agent-notification>\n<name>${name}</name>\n<status>${status}</status>\n${fastLine(fast)}<result>${text}</result>\n</agent-notification>`,
+      ),
     ],
   },
   isSynthetic: true,
@@ -1363,9 +1377,12 @@ export function summaryOf(s: MockSession, leaseProviderOf: LeaseProviderOf = rec
     readSeq: s.readSeq ?? 0,
     name: s.name ?? "",
     parentSessionId: s.parentSessionId ?? "",
-    ...(s.agentInfo ? { agentInfo: { ...s.agentInfo } } : {}),
+    ...(s.agentInfo ? { agentInfo: copyAgentInfo(s.agentInfo) } : {}),
   }
 }
+
+/** A copy: the mock changes its own in place. */
+const copyAgentInfo = ({ fast, ...info }: AgentInfo): AgentInfo => ({ ...info, ...(fast ? { fast: { ...fast } } : {}) })
 
 /**
  * Archives or unarchives a session, as SetSessionsArchived does: one
@@ -1391,6 +1408,7 @@ export const detailsOf = (s: MockSession, leaseProviderOf?: LeaseProviderOf): Se
   agent: "claude_code",
   model: s.model ?? "opus",
   effort: s.effort ?? "",
+  fast: s.fast === true,
   local: s.local === true,
   keepalive: s.keepalive ?? false,
   // A copy: the mock changes its own in place.
@@ -2213,7 +2231,8 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     if (!agent.parentSessionId) return
     const main = host.sessions().find((x) => x.sessionId === agent.parentSessionId)
     if (!main || main.state === "read_only" || main.state === "broken") return
-    const note = agentStoppedNote(agent.name ?? "", status, text)
+    // The turn's fast mode, as the agent's last report has it.
+    const note = agentStoppedNote(agent.name ?? "", status, text, agent.fast ? agent.agentInfo?.fast : undefined)
     const r = recorder(main)
     if (turns.has(main.sessionId)) {
       r.durable("user", note)

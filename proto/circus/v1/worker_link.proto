@@ -690,6 +690,14 @@ message ReportTurn {
   // session becomes BROKEN until TranscriptRepaired. A CLI failure without
   // mirror_error is ERROR without this flag.
   bool transcript_incomplete = 7;
+  // ENDED only, and only for a session whose SessionConfig.fast is on: the
+  // fast mode in the turn's SDK result (fast_mode_state, and
+  // fast_mode_disabled_reason cut to 64 bytes at a UTF-8 boundary). Unset
+  // when the result carried no fast_mode_state (a CLI failure, say). The
+  // control plane stores it as AgentInfo.fast, replacing the previous one,
+  // and uses it in this turn's agent_stopped note. Ignored for other
+  // sessions.
+  FastState fast = 8;
   enum Phase {
     PHASE_UNSPECIFIED = 0;
     PHASE_STARTED = 1;
@@ -1270,6 +1278,7 @@ message SessionReply {
         //   <agent-notification>
         //   <name>NAME</name>
         //   <status>completed|error|stopped|interrupted|setup_failed</status>
+        //   <fast>FAST</fast>
         //   <result>RESULT</result>
         //   </agent-notification>
         // status: the turn's TurnOutcome (stopped: interrupted by its main
@@ -1279,7 +1288,11 @@ message SessionReply {
         // setup script's output tail), cut to 8 KiB at a UTF-8 boundary and
         // then ending with "[truncated: N more bytes; session_read shows the
         // whole turn]". Characters "<" and "&" in RESULT are kept as they
-        // are.
+        // are. The <fast> line (D135) is present only when the agent's
+        // SessionConfig.fast is on and this turn's ReportTurn.fast is OFF or
+        // COOLDOWN; FAST is "off" or "cooldown", followed by " (REASON)" when
+        // FastState.reason is not empty, for example
+        // "off (extra_usage_disabled)".
         //
         // peer_message: another main session sent a message with
         // AgentRequest.SendPeer. Text, at most 257 KiB:
@@ -1645,7 +1658,9 @@ message AgentRequest {
     string effort = 5;
     // PrepareWorkspaceRequest.Worktree.base; "" for HEAD.
     string base = 6;
-    // Reserved (AgentInfo.fast); must be false.
+    // Fast mode (D135): stored as the agent's SessionConfig.fast and never
+    // changed. Any model is accepted; whether the CLI actually runs fast
+    // shows in AgentInfo.fast and the agent_stopped notes.
     bool fast = 7;
     // 0 means no issue. Otherwise the issue must exist in this project (open
     // or closed), else Rejected NOT_FOUND. Register the agent as a participant
@@ -1810,6 +1825,10 @@ message AgentReply {
       TurnOutcome last_turn_outcome = 10;
       int64 created_at_unix_ms = 11;
       int64 last_activity_at_unix_ms = 12;
+      // SessionConfig.fast. With it, agent_list shows "fast: STATE" from
+      // agent.fast ("on", "off", "cooldown", "unknown" while unset), with
+      // " (REASON)" when the reason is not empty.
+      bool fast = 13;
     }
   }
   message Team {

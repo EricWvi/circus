@@ -63,6 +63,8 @@ type session struct {
 	localSeq, appendSeq, batchSeq           uint64
 	interrupt, gap                          uint64
 	broken                                  bool
+	fast                                    bool
+	fastMode                                pb.FastState_State // set by the first user prompt
 
 	// ledgerPath is the lease's ledger snapshot on the default device,
 	// empty when the session has none.
@@ -254,6 +256,7 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	selection := lease.GetConfig().GetModel()
 	s.selectModel(selection)
 	s.effort = lease.GetConfig().GetEffort()
+	s.fast = lease.GetConfig().GetFast()
 	s.usedTokens = 15000
 	s.device = lease.GetConfig().GetDefaultDevice()
 	s.ledgerPath = lease.GetLedgerPath()
@@ -678,6 +681,9 @@ func (s *session) selectInput(in *input) {
 
 func (s *session) deliverInput(t *turn, in *input) error {
 	s.selectInput(in)
+	if in.GetKind() == pb.SessionReply_Inputs_Input_KIND_USER {
+		s.rememberFastPrompt(in.GetText())
+	}
 	note, synthetic := inputNote(in)
 	message := sdkUserMessage(s.sdkID, in.GetInputId(), in.GetText(), note, synthetic)
 	var only object
@@ -781,6 +787,12 @@ func (s *session) finishTurn(t *turn, workErr error) error {
 	report := req.GetReportTurn()
 	report.TranscriptIncomplete = incomplete
 	report.UsageJson = jsonString(usage)
+	if s.fast {
+		report.Fast = &pb.FastState{State: pb.FastState_STATE_ON}
+		if s.fastMode == pb.FastState_STATE_OFF {
+			report.Fast = &pb.FastState{State: pb.FastState_STATE_OFF, Reason: "extra_usage_disabled"}
+		}
+	}
 	r, err := s.request(req)
 	if err != nil {
 		return err
@@ -913,6 +925,9 @@ func (s *session) loadSubpath(key string) error {
 					s.parent = e.GetUuid()
 				}
 				s.loadApprovalCommand(e.GetJson())
+				if s.fast && s.fastMode == pb.FastState_STATE_UNSPECIFIED {
+					s.loadFastPrompt(e.GetJson())
+				}
 			}
 			if s.gap == 0 {
 				continue
@@ -964,6 +979,30 @@ func (s *session) loadApprovalCommand(raw string) {
 	if json.Unmarshal([]byte(raw), &entry) == nil && entry.Type == "user" {
 		if command, ok := strings.CutPrefix(entry.Message.Content, "/fake approve "); ok {
 			s.rememberApproval(command)
+		}
+	}
+}
+
+func (s *session) loadFastPrompt(raw string) {
+	var entry struct {
+		Type      string
+		Synthetic bool   `json:"isSynthetic"`
+		Note      string `json:"circus_note"`
+		Message   struct {
+			Content *string
+		}
+	}
+	if json.Unmarshal([]byte(raw), &entry) == nil && entry.Type == "user" && !entry.Synthetic &&
+		entry.Note == "" && entry.Message.Content != nil {
+		s.rememberFastPrompt(*entry.Message.Content)
+	}
+}
+
+func (s *session) rememberFastPrompt(text string) {
+	if s.fast && s.fastMode == pb.FastState_STATE_UNSPECIFIED {
+		s.fastMode = pb.FastState_STATE_ON
+		if strings.Contains(text, "[fake fast off]") {
+			s.fastMode = pb.FastState_STATE_OFF
 		}
 	}
 }

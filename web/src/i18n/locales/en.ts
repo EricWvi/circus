@@ -894,6 +894,21 @@ export const en = {
         broken: "Broken",
         read_only: "Read-only",
       },
+      // Beside the model of an agent that asked for fast mode; the mode's name.
+      fastMark: "fast",
+    },
+    // An agent's fast mode: the list row marker's tooltip and the line of an
+    // agent_stopped note whose turn ran without it. {{reason}} is the CLI's
+    // own word (extra_usage_disabled, say), shown as it is.
+    fastMode: {
+      on: "Fast mode on",
+      off: "Fast mode off",
+      offReason: "Fast mode off: {{reason}}",
+      cooldown: "Fast mode paused after a rate limit",
+      cooldownReason: "Fast mode paused after a rate limit: {{reason}}",
+      unknown: "Fast mode not on",
+      unknownReason: "Fast mode not on: {{reason}}",
+      unreported: "Fast mode requested, not reported yet",
     },
     // An agent's agent_stopped note in its main session's conversation.
     agentNote: {
