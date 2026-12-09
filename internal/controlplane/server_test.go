@@ -681,28 +681,31 @@ func TestHooksStartAfterListenerCloses(t *testing.T) {
 	// the port may be handed to a listener in another test process, and a
 	// successful dial would then say nothing about this server.
 	for i := range 50 {
-		var ln *closeRecordingListener
-		closedAtHook := make(chan bool, 1)
-		h := newServer(t, controlplane.Config{}, func(s *controlplane.Server) {
-			controlplane.SetListen(s, func(network, addr string) (net.Listener, error) {
-				inner, err := net.Listen(network, addr)
-				if err != nil {
-					return nil, err
-				}
-				ln = &closeRecordingListener{Listener: inner}
-				return ln, nil
+		// Finish cleanup of each server and its SQLite store before the next round.
+		t.Run(fmt.Sprintf("round-%d", i), func(t *testing.T) {
+			var ln *closeRecordingListener
+			closedAtHook := make(chan bool, 1)
+			h := newServer(t, controlplane.Config{}, func(s *controlplane.Server) {
+				controlplane.SetListen(s, func(network, addr string) (net.Listener, error) {
+					inner, err := net.Listen(network, addr)
+					if err != nil {
+						return nil, err
+					}
+					ln = &closeRecordingListener{Listener: inner}
+					return ln, nil
+				})
+				controlplane.AddShutdownHook(s, "observe", func(context.Context) error {
+					closedAtHook <- ln.closed.Load()
+					return nil
+				})
 			})
-			controlplane.AddShutdownHook(s, "observe", func(context.Context) error {
-				closedAtHook <- ln.closed.Load()
-				return nil
-			})
+			if err := h.srv.Shutdown(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if !<-closedAtHook {
+				t.Fatal("a hook started before the listener was closed")
+			}
 		})
-		if err := h.srv.Shutdown(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		if !<-closedAtHook {
-			t.Fatalf("round %d: a hook started before the listener was closed", i)
-		}
 	}
 }
 
