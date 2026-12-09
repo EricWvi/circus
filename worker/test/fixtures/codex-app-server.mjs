@@ -82,6 +82,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       if (params.type === "apiKey") {
         apiKey = true;
         result({ type: "apiKey" });
+        // Like the pinned app-server, finish an API-key login after its response.
+        notify("account/login/completed", { loginId: null, success: true, error: null });
       } else if (params.type === "chatgptAuthTokens") {
         result({ type: "chatgptAuthTokens" });
       } else {

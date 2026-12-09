@@ -11,6 +11,7 @@ import { dataDirectory } from "../agents/install.js";
 import { readBoundedFile } from "../config.js";
 import { ensureStateDirectory, spawnGuardedStdio } from "../process.js";
 import { AppServerClient, ORIGINATOR, REQUEST_MS } from "./client.js";
+import { apiKeyLogin } from "./login.js";
 import type { CodexTunnel } from "./tunnel.js";
 
 const DEFAULT_IDLE_MS = 5 * 60_000;
@@ -283,9 +284,9 @@ export class CodexProcesses {
     const ready = (async () => {
       await client.initialize(CODEX_VERSION, () => detectVersion(binary), this.options.clientVersion);
       if (launch.codexApiKey !== undefined) {
-        const response = await client.request("account/login/start", { type: "apiKey", apiKey: launch.codexApiKey });
-        if (response?.type !== "apiKey") throw new Error("Codex did not accept API-key authentication");
+        await apiKeyLogin(client, launch.codexApiKey);
       } else if (remote) {
+        // This login reloads configuration, republishing the network policy, before it answers.
         client.handleServerRequest(undefined, "account/chatgptAuthTokens/refresh", () => this.#refresh(launch));
         const response = await client.request("account/login/start", { type: "chatgptAuthTokens", ...this.#tokens(launch) });
         if (response?.type !== "chatgptAuthTokens") throw new Error("Codex did not accept ChatGPT authentication");

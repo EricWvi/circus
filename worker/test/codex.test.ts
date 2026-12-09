@@ -1,5 +1,7 @@
 import { create } from "@bufbuild/protobuf";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { AgentKind, AgentStatus_State } from "@circus/proto/circus/v1/agent_pb";
 import {
   CodexAccountCommand_Action as Action, CodexAccountCommandSchema, type CodexAccountUpdate, type CodexProviderReport,
@@ -7,6 +9,8 @@ import {
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
+import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
 import { AgentManager, codex } from "../src/agents/manager.js";
@@ -207,6 +211,58 @@ it("initializes once per process with an isolated home and performs ephemeral AP
   ]);
   first.release();
   second.release();
+});
+
+it("adds a remote environment only after API-key login completes and Codex has republished its network policy", async () => {
+  mkdirSync(scratch, { recursive: true });
+  const root = mkdtempSync(join(scratch, "codex-test-"));
+  const received: string[] = [];
+  const loginAnswered = Promise.withResolvers<() => void>();
+  // An in-process app-server keeps the ordering independent of process scheduling.
+  const processes = new CodexProcesses({
+    clientVersion: "test", executable: () => "/fixture/codex", env: { PATH: process.env.PATH, CIRCUS_HOME: join(root, "data") },
+    spawn: () => {
+      const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+      const send = (message: object) => child.stdout.write(JSON.stringify(message) + "\n");
+      createInterface({ input: child.stdin }).on("line", (line) => {
+        const { id, method } = JSON.parse(line);
+        received.push(method);
+        if (method === "initialize") send({ id, result: { userAgent: "circus/0.172.0 (Fake)" } });
+        if (method === "environment/add") send({ id, result: {} });
+        if (method === "account/login/start") {
+          // The pinned app-server answers before the reload that republishes its revoked network policy.
+          send({ id, result: { type: "apiKey" } });
+          loginAnswered.resolve(() => send({ method: "account/login/completed", params: { loginId: null, success: true, error: null } }));
+        }
+      });
+      const exited = Promise.withResolvers<void>();
+      const stop = () => {
+        child.emit("exit", null, "SIGKILL");
+        exited.resolve();
+      };
+      return { child: child as unknown as ChildProcessWithoutNullStreams, stop, exited: exited.promise };
+    },
+  });
+  cleanup.push(async () => {
+    await processes.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const tunnel = {
+    deviceId: "device", ready: Promise.resolve("ws://127.0.0.1:1/fixture"), registrationUrl: async () => "ws://127.0.0.1:1/registered",
+    closed: new AbortController().signal, claim: () => () => {},
+  } as CodexTunnel;
+  let acquired = false;
+  const acquiring = processes.acquire({ providerId: "api", providerUpdatedAtUnixMs: 1n, codexApiKey: "fake-api-key" }, undefined, undefined, tunnel)
+    .finally(() => { acquired = true; });
+  const completeLogin = await loginAnswered.promise;
+  // Drain every queued callback; nothing here waits for a timer or another process.
+  for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve));
+  expect(received).toEqual(["initialize", "initialized", "account/login/start"]);
+  expect(acquired).toBe(false);
+  completeLogin();
+  const app = await acquiring;
+  expect(received).toEqual(["initialize", "initialized", "account/login/start", "environment/add"]);
+  app.release();
 });
 
 it("accepts Already initialized with a verified binary version and rejects version mismatches", async () => {

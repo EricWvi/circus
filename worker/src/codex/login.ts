@@ -91,3 +91,33 @@ export async function deviceLogin(
   }
   return completed?.success === true;
 }
+
+/**
+ * Logs a fresh app-server in with an API key. The pinned app-server revokes its
+ * application network policy when the account changes and republishes it in the
+ * reload that precedes account/login/completed, while account/login/start
+ * answers before that reload. Until the policy returns, every outbound
+ * connection, including the exec-server WebSocket of a remote environment,
+ * fails deterministically with "application network policy is unavailable".
+ */
+export async function apiKeyLogin(client: AppServerClient, apiKey: string): Promise<void> {
+  const completed = Promise.withResolvers<void>();
+  void completed.promise.catch(() => {}); // The request may fail first.
+  const off = client.onNotification("account/login/completed", (event) => {
+    if (event?.loginId == null) completed.resolve();
+  });
+  const offRetired = client.onRetired(completed.reject);
+  try {
+    const response = await client.request("account/login/start", { type: "apiKey", apiKey });
+    if (response?.type !== "apiKey") throw new Error("Codex did not accept API-key authentication");
+    const timer = setTimeout(() => client.retire(new Error("Codex account/login/completed timed out")), client.deadlineMs);
+    try {
+      await completed.promise;
+    } finally {
+      clearTimeout(timer);
+    }
+  } finally {
+    off();
+    offRetired();
+  }
+}
