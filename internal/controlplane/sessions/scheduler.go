@@ -762,6 +762,14 @@ func (s *Service) nudge(id string, e *entry) {
 	}
 }
 
+// CodexLeaseChanged invalidates tunnel authority after the commit, before
+// the caller publishes its reply or wakes the worker.
+func (s *Service) CodexLeaseChanged(session store.Session, worker, boot string) {
+	if s.cfg.CodexLeaseChanged != nil {
+		s.cfg.CodexLeaseChanged(session, worker, boot)
+	}
+}
+
 // lost applies a committed lease loss: the boundary event is announced,
 // the binding forgotten, the holder's connection told (unless it caused the
 // loss itself: initiator), and the session offered again when it has work
@@ -773,6 +781,7 @@ func (s *Service) lost(l store.LeaseLoss, initiator *Conn, mayOffer bool, reason
 	if l.Repeated {
 		return nil
 	}
+	s.CodexLeaseChanged(l.Session, l.Released.WorkerID, l.Released.BootID)
 	id := l.Released.SessionID
 	s.mu.Lock()
 	// Deferred, so a panicking callback still releases s.mu.
@@ -1171,7 +1180,7 @@ func (s *Service) gateOf(ctx context.Context, sess store.Session, now int64) (ga
 		return g, err
 	}
 	g.providers = s.providerFacts(sess.UserID, ps)
-	if sess.Agent == store.AgentCodex {
+	if sess.Agent == store.AgentCodex && sess.Local {
 		device, err := s.cfg.Store.GetIdentity(tctx, store.KindDevice, sess.DefaultDeviceID)
 		if err != nil {
 			return g, err
@@ -1346,7 +1355,7 @@ func (s *Service) workerReason(worker string, sess store.Session, g gate, e *ent
 	p, ok := g.providers[id]
 	if sess.Agent == store.AgentCodex {
 		c := s.codexWorker(worker)
-		if !ok || !g.codexWorkers[worker] || c == nil || p.codex.Kind != store.ProviderKindCodex ||
+		if !ok || (sess.Local && !g.codexWorkers[worker]) || c == nil || p.codex.Kind != store.ProviderKindCodex || !slices.Contains(p.codex.WorkerIDs, worker) ||
 			p.unreadable || !store.OffersModel(p.models, sess.Model) || !p.codex.OffersEffort(sess.Model, sess.Effort) ||
 			!s.codexAccountAvailable(c, p.codex) {
 			return circusv1.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE, id

@@ -19,9 +19,12 @@ func (c *Client) RunListener(ctx context.Context, path string) (revoked credfile
 	if !c.running.CompareAndSwap(false, true) {
 		return revoked, errors.New("daemon link: already running")
 	}
+	if c.codex != nil {
+		c.codex.Collect()
+	}
 	defer func() {
 		if !c.stopping.Load() {
-			err = errors.Join(err, c.stop(nil))
+			err = errors.Join(err, c.stop(nil, revoked.PrincipalID != ""))
 		}
 	}()
 	var shutdownErr error

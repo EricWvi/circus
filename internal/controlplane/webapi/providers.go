@@ -41,6 +41,8 @@ type Scheduler interface {
 	WorkerDisconnectedAt(sessionID string) int64
 	// WorkerRevoked drops disconnect marks after an identity is removed.
 	WorkerRevoked(workerID string)
+	// CodexLeaseChanged invalidates tunnel authority after a committed change.
+	CodexLeaseChanged(session store.Session, worker, boot string)
 	// Now is the scheduler's clock. Session reads judge leases on it
 	// (Session.lease_provider_id), so the Web API and the scheduler agree
 	// on which lease is live.
@@ -64,6 +66,7 @@ func (n noScheduler) Now() time.Time                                  { return n
 func (noScheduler) QueueReason(string) circusv1.QueueReason           { return 0 }
 func (noScheduler) WorkerDisconnectedAt(string) int64                 { return 0 }
 func (noScheduler) WorkerRevoked(string)                              {}
+func (noScheduler) CodexLeaseChanged(store.Session, string, string)   {}
 func (noScheduler) StorageChanged(string)                             {}
 func (noScheduler) ProvidersChanged(string)                           {}
 func (noScheduler) RefreshWorkerAgents(context.Context, string) error { return nil }

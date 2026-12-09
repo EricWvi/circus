@@ -30,7 +30,7 @@ const (
 	AgentKind_AGENT_KIND_UNSPECIFIED AgentKind = 0
 	// Claude Code, driven through the Claude Agent SDK.
 	AgentKind_AGENT_KIND_CLAUDE_CODE AgentKind = 1
-	// OpenAI Codex, driven through codex app-server. Local-mode agents only.
+	// OpenAI Codex agents, driven through codex app-server in either mode.
 	AgentKind_AGENT_KIND_CODEX AgentKind = 2
 )
 

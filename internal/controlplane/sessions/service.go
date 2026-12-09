@@ -88,8 +88,10 @@ type Events interface {
 
 // Config supplies the service's dependencies.
 type Config struct {
-	KeepaliveTiming KeepaliveTiming
-	Store           store.Store
+	CodexWorkerBoot   func(worker, boot string, sequence uint64)
+	CodexLeaseChanged func(session store.Session, worker, boot string)
+	KeepaliveTiming   KeepaliveTiming
+	Store             store.Store
 	// Bus receives committed durable sequence numbers and live events.
 	Bus Events
 	// InstanceID prefixes connection ids, so an id never repeats across
@@ -621,6 +623,9 @@ func (s *Service) changeBoot(ctx context.Context, c *Conn) ([]logRec, error) {
 		}
 	}
 	s.unlock()
+	if s.cfg.CodexWorkerBoot != nil {
+		s.cfg.CodexWorkerBoot(c.workerID, c.bootID, bootSeq)
+	}
 	// Every connect of a boot releases what other boots still hold, not
 	// only a boot change: a release that failed on an earlier connect (the
 	// connection was closed then) is completed by the next one. It is one
@@ -1119,4 +1124,20 @@ func (s *Service) hintEvents(c *Conn, id string, h *hint) []*circusv1.WorkerEven
 			SessionId: id, Epoch: uint64(h.release)}}})
 	}
 	return out
+}
+
+// CodexTunnelCurrent checks the attached connection and physical generation.
+func (c *Conn) CodexTunnelCurrent() bool {
+	s := c.s
+	s.mu.Lock()
+	defer s.unlock()
+	if !s.codexCurrent(c) {
+		return false
+	}
+	for _, other := range s.conns {
+		if other.workerID == c.workerID && other.bootID == c.bootID && !other.closed && other.seq > c.seq {
+			return false
+		}
+	}
+	return true
 }

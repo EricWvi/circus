@@ -397,14 +397,15 @@ const (
 	// A remote-mode session (SessionConfig.local false) whose default_device
 	// has no attached daemon connection: it is not offered to any worker until
 	// the device connects again, which schedules it at once. A local session
-	// never gets it (its worker shares the device's machine).
+	// never gets it (its worker shares the device's machine). Applies to
+	// remote Claude Code sessions and remote Codex agents.
 	QueueReason_QUEUE_REASON_DEVICE_OFFLINE QueueReason = 12
 	// An agent (AgentInfo.provider_id): no online worker that may run it
 	// uses the agent's provider for its agent kind, or that provider no
 	// longer offers the session's model or its secrets cannot be decrypted.
-	// Also used if no eligible Codex worker on the default device's machine
-	// (the pinned worker once chosen) can run the provider, including when a
-	// ChatGPT provider is not logged in or Codex no longer offers the effort.
+	// For Codex, test eligibility in the configured mode and only on the
+	// pinned worker once chosen. This includes a ChatGPT provider that is
+	// not logged in or Codex no longer offering the effort.
 	// QUEUE_REASON_PROVIDER_FULL when the provider's max_sessions sessions
 	// hold leases.
 	QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE QueueReason = 13
@@ -928,8 +929,9 @@ type SessionConfig struct {
 	// Initial main-thread working directories, at most 256, one per device:
 	// the session's start directories (its location's path, or the project
 	// workspace), never the current directory after a cd. In remote mode the
-	// default device's entry is the start folder (BashRequest.working_dirs[0]);
-	// the current directory comes from the session state's cwds.
+	// default device's entry is the start folder. Claude Code uses it in
+	// BashRequest.working_dirs[0] and tracks its current directories in
+	// session state. Codex uses it as the native device environment's cwd.
 	Cwds []*SessionConfig_Cwd `protobuf:"bytes,2,rep,name=cwds,proto3" json:"cwds,omitempty"`
 	// Required at CreateSession and AgentRequest.Create, 1 to 256 bytes
 	// without whitespace or control characters. The worker's provider must
@@ -949,11 +951,14 @@ type SessionConfig struct {
 	// by the client. Claude Code selects local mode and pins an eligible
 	// worker when one shares the device's machine then. In remote mode its
 	// file and shell tools run through device calls, and a client pin, if any,
-	// limits scheduling. Codex always uses local mode. It pins
-	// to one eligible worker on that machine on first lease acquisition and
-	// retains that pin across leases. If none qualifies, or the pinned worker
-	// stops qualifying, it queues with QUEUE_REASON_PROVIDER_UNAVAILABLE
-	// (PROVIDER_FULL for provider capacity) without remote fallback.
+	// limits scheduling. A Codex agent selects local mode if an eligible
+	// worker of the user offers the chosen provider on the device's machine
+	// at creation. Otherwise it selects remote mode and can lease to any
+	// eligible worker offering that provider. A ChatGPT-login provider uses
+	// only its bound worker and selects local mode exactly when that worker
+	// shares the device's machine. The first lease pins the Codex agent to
+	// its worker in either mode. Remote Codex uses the daemon's native
+	// exec-server tunnel on the default device.
 	Local bool `protobuf:"varint,5,opt,name=local,proto3" json:"local,omitempty"`
 	// The agent that runs the session. CreateSession defaults UNSPECIFIED to
 	// AGENT_KIND_CLAUDE_CODE and refuses other kinds (INVALID_ARGUMENT with
@@ -1091,8 +1096,11 @@ type Session struct {
 	// The 64 MiB durable view filled; only turn boundaries continue to be stored.
 	ViewTruncated bool `protobuf:"varint,8,opt,name=view_truncated,json=viewTruncated,proto3" json:"view_truncated,omitempty"`
 	// Limits scheduling to this worker. Empty permits scheduling on eligible
-	// workers of the user; for Codex they must share the default device's
-	// machine. The first Codex lease fixes this field for later acquisitions.
+	// workers of the user under SessionConfig.local and the provider's
+	// placement rules. The first Codex lease fixes this field for all later
+	// acquisitions. Its rollout stays on that worker, including across
+	// restarts. If the recorded thread's rollout is lost, the agent becomes
+	// read-only (ReleaseLease.REASON_CODEX_THREAD_LOST).
 	PinnedWorkerId string `protobuf:"bytes,9,opt,name=pinned_worker_id,json=pinnedWorkerId,proto3" json:"pinned_worker_id,omitempty"`
 	// The project the session was created in.
 	ProjectId string `protobuf:"bytes,10,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`

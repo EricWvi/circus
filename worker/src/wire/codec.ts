@@ -7,6 +7,9 @@ import { reflect, type ReflectMessage } from "@bufbuild/protobuf/reflect";
 import { WorkerUplinkSchema, type WorkerUplink } from "@circus/proto/circus/v1/worker_link_pb";
 
 export const METADATA_BYTES = 64 << 10;
+export const TUNNEL_DATA_BYTES = 192 << 10;
+export const TUNNEL_DATA_ENVELOPE_BYTES = TUNNEL_DATA_BYTES + 128;
+export const TUNNEL_CONTROL_BYTES = 8 << 10;
 export const MESSAGE_BYTES = 64 << 20;
 export const FRAGMENT_BYTES = 256 << 10;
 export const LIBRARY_FRAME_BYTES = 256 << 10;
@@ -230,6 +233,10 @@ class Scanner extends Budget {
     requireWire(bytes.length <= this.maxBytes, "envelope size limit");
     const removed = this.#message(desc, bytes, 0, 0);
     requireWire(this.#payload !== undefined, "missing envelope payload");
+    if (this.#payload.startsWith("codex_tunnel_")) {
+      requireWire(bytes.length <= (this.#payload === "codex_tunnel_data" ? TUNNEL_DATA_ENVELOPE_BYTES : TUNNEL_CONTROL_BYTES),
+        "Codex tunnel envelope size limit");
+    }
     if (this.#payload === "session") {
       requireWire(this.#sessionOp !== undefined, "missing session operation");
       requireWire(
@@ -290,6 +297,7 @@ class Scanner extends Budget {
         this.#payload = field.name;
         let limit = METADATA_BYTES;
         switch (field.name) {
+          case "codex_tunnel_data": limit = TUNNEL_DATA_ENVELOPE_BYTES; break;
           case "library":
           case "library_reply": limit = Math.min(this.fragmentBytes, LIBRARY_FRAME_BYTES); break;
           case "fragment": limit = this.fragmentBytes + FRAME_OVERHEAD; break;
@@ -504,6 +512,8 @@ export function measureUplink(message: WorkerUplink, maxBytes: number, fragmentB
     limit = Math.min(maxBytes, fragmentBytes, LIBRARY_FRAME_BYTES);
   } else if (payload.case === "fragment") {
     limit = Math.min(maxBytes, fragmentBytes + FRAME_OVERHEAD);
+  } else if (payload.case.startsWith("codexTunnel")) {
+    limit = Math.min(maxBytes, fragmentBytes, payload.case === "codexTunnelData" ? TUNNEL_DATA_ENVELOPE_BYTES : TUNNEL_CONTROL_BYTES);
   }
   return measure(reflect(WorkerUplinkSchema, message), new Budget(), 0, limit);
 }

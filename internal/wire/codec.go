@@ -2,6 +2,7 @@ package wire
 
 import (
 	"fmt"
+	"unicode/utf8"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -64,6 +65,7 @@ func Decode(k Kind, data []byte, maxBytes int) (proto.Message, error) {
 }
 
 type decodeBudget struct {
+	tunnelID      string
 	payload       protoreflect.Name
 	requestID     uint64
 	transferID    string
@@ -84,6 +86,12 @@ func maxMessageCost(n int) int {
 }
 
 func payloadLimit(name protoreflect.Name, fragmentBytes, messageBytes int) int {
+	if isTunnel(name) {
+		if name == "codex_tunnel_data" {
+			return min(fragmentBytes, CodexTunnelDataEnvelope)
+		}
+		return min(fragmentBytes, CodexTunnelControlBytes)
+	}
 	if isLibrary(name) {
 		return min(fragmentBytes, DefaultMaxFragmentBytes)
 	}
@@ -209,6 +217,19 @@ func scanMessage(d protoreflect.MessageDescriptor, data []byte, depth int, b *de
 				}
 			}
 			switch field.FullName() {
+			case "circus.v1.CodexTunnelOpen.tunnel_id", "circus.v1.CodexTunnelOpenResult.tunnel_id",
+				"circus.v1.CodexTunnelData.tunnel_id", "circus.v1.CodexTunnelAck.tunnel_id", "circus.v1.CodexTunnelCredit.tunnel_id",
+				"circus.v1.CodexTunnelSuspended.tunnel_id", "circus.v1.CodexTunnelClose.tunnel_id":
+				raw, _ := protowire.ConsumeBytes(data)
+				b.tunnelID = ""
+				if typ == protowire.BytesType {
+					if !utf8.Valid(raw) {
+						return protocol("invalid UTF-8 in tunnel id")
+					}
+					if len(raw) == 36 {
+						b.tunnelID = string(raw)
+					}
+				}
 			case "circus.v1.LibraryTransferRequest.request_id":
 				if typ == protowire.VarintType {
 					b.requestID, _ = protowire.ConsumeVarint(data)

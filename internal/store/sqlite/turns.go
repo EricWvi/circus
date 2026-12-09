@@ -7,6 +7,8 @@ import (
 	"slices"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/EricWvi/circus/internal/store"
 )
 
@@ -302,7 +304,7 @@ func (o *ops) FoldDeferredNotes(ctx context.Context, in store.Input) (int, error
 		}
 		var oldest int64
 		if err := tx.q.QueryRow(ctx, `SELECT COUNT(*), COALESCE(MIN(created_at), 0) FROM session_inputs
-			WHERE session_id = ? AND state = 'pending' AND deferred = 1 AND note IS NOT 'agent_stopped'
+			WHERE session_id = ? AND state = 'pending' AND deferred = 1 AND note NOT IN ('agent_stopped', 'codex_environment_disconnected')
 			AND NOT EXISTS (SELECT 1 FROM snapshot_notes n WHERE n.input_id = session_inputs.input_id)`, in.SessionID).Scan(&n, &oldest); err != nil {
 			return mapErr(err)
 		}
@@ -310,7 +312,7 @@ func (o *ops) FoldDeferredNotes(ctx context.Context, in store.Input) (int, error
 			n = 0
 			return nil
 		}
-		if _, err := tx.exec(ctx, `DELETE FROM session_inputs WHERE session_id = ? AND state = 'pending' AND deferred = 1 AND note IS NOT 'agent_stopped'
+		if _, err := tx.exec(ctx, `DELETE FROM session_inputs WHERE session_id = ? AND state = 'pending' AND deferred = 1 AND note NOT IN ('agent_stopped', 'codex_environment_disconnected')
 			AND NOT EXISTS (SELECT 1 FROM snapshot_notes n WHERE n.input_id = session_inputs.input_id)`, in.SessionID); err != nil {
 			return err
 		}
@@ -558,6 +560,8 @@ func selectPendingInputs(pending []pendingInput, s store.Session, size inputBatc
 		if !inputStartsTurn(in.Input, s) {
 			kind := anyStarter
 			switch {
+			case in.Note == "codex_environment_disconnected" && s.State == store.SessionRunning:
+				continue
 			case in.Note == "peer_message":
 				kind = userStarter
 			case in.Note == "agent_stopped" && s.State == store.SessionRunning:
@@ -619,6 +623,9 @@ func scanTurn(s scanner) (store.Turn, error) {
 }
 
 func checkTurnReport(r store.TurnReport) error {
+	if r.CodexEnvironmentDisconnected && (r.Phase != store.TurnEnded || r.Outcome != store.TurnInterrupted) {
+		return invalid("environment loss requires an interrupted turn end")
+	}
 	if r.LocalSeq < 1 || r.At == 0 {
 		return invalid("turn report needs a local sequence of at least 1 and a time")
 	}
@@ -663,6 +670,9 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 		s, err := tx.getSession(ctx, f.SessionID, f.Now)
 		if err != nil {
 			return err
+		}
+		if r.CodexEnvironmentDisconnected && (s.Agent != store.AgentCodex || s.Local) {
+			return invalid("environment loss requires remote Codex")
 		}
 		t, err := scanTurn(tx.q.QueryRow(ctx, `SELECT `+turnCols+` FROM session_turns
 			WHERE session_id = ? AND epoch = ? AND local_seq = ?`, f.SessionID, f.Epoch, r.LocalSeq))
@@ -735,6 +745,11 @@ func (o *ops) ReportTurn(ctx context.Context, f store.Fence, r store.TurnReport)
 			}
 			if err := tx.markPersisted(ctx, f, r.Persisted, r.At); err != nil {
 				return err
+			}
+			if r.CodexEnvironmentDisconnected && t.EndedAt == 0 {
+				if err := tx.noteCodexEnvironmentLost(ctx, f.SessionID, t.TurnNo, r.At); err != nil {
+					return err
+				}
 			}
 			if out.LedgerDue, err = tx.ledgerDue(ctx, f.SessionID, r.At); err != nil {
 				return err
@@ -856,25 +871,33 @@ func (o *ops) interruptOpenTurns(ctx context.Context, sessionID string, at int64
 	}
 	rows, err := o.q.QueryContext(ctx, `UPDATE session_turns SET ended_at = ?1, outcome = 'interrupted',
 		agent_last_event_seq = (SELECT last_event_seq FROM sessions WHERE session_id = ?2)
-		WHERE session_id = ?2 AND ended_at IS NULL RETURNING turn_no`, at, sessionID)
+		WHERE session_id = ?2 AND ended_at IS NULL RETURNING turn_no, codex_environment_lost`, at, sessionID)
 	if err != nil {
 		return 0, mapErr(err)
 	}
-	turns, err := collect(rows, func(s scanner) (int64, error) {
-		var no int64
-		err := s.Scan(&no)
-		return no, mapErr(err)
+	type interruptedTurn struct {
+		no              int64
+		environmentLost bool
+	}
+	turns, err := collect(rows, func(s scanner) (turn interruptedTurn, err error) {
+		err = mapErr(s.Scan(&turn.no, &turn.environmentLost))
+		return
 	})
 	if err != nil {
 		return 0, err
 	}
-	for _, no := range turns {
-		inserted, err := o.noteAgentTurn(ctx, sessionID, no, at, store.TurnInterrupted, nil)
+	for _, turn := range turns {
+		if leaseLost && turn.environmentLost {
+			if err := o.noteCodexEnvironmentLost(ctx, sessionID, turn.no, at); err != nil {
+				return 0, err
+			}
+		}
+		inserted, err := o.noteAgentTurn(ctx, sessionID, turn.no, at, store.TurnInterrupted, nil)
 		if err != nil {
 			return 0, err
 		}
 		*noteInserted = *noteInserted || inserted
-		if err := o.turnBoundary(ctx, sessionID, no, at, store.TurnInterrupted); err != nil {
+		if err := o.turnBoundary(ctx, sessionID, turn.no, at, store.TurnInterrupted); err != nil {
 			return 0, err
 		}
 	}
@@ -890,6 +913,18 @@ func (o *ops) interruptOpenTurns(ctx context.Context, sessionID string, at int64
 		}
 	}
 	return len(turns), nil
+}
+
+func (o *ops) noteCodexEnvironmentLost(ctx context.Context, session string, turn, at int64) error {
+	const note = "codex_environment_disconnected"
+	id := uuid.NewSHA1(uuid.NameSpaceOID, fmt.Appendf(nil, "%s/%s/%d", note, session, turn)).String()
+	_, err := o.exec(ctx, `INSERT INTO session_inputs (input_id, session_id, client_msg_id, kind, text, priority, state, created_at, note, deferred)
+		SELECT ?1, session_id, ?1, 'note', ?2, 'normal', 'pending', ?3, ?4, 1 FROM sessions
+		WHERE session_id = ?5 AND state <> 'read_only' AND deleting = 0
+		AND NOT EXISTS (SELECT 1 FROM session_inputs WHERE session_id = ?5 AND note = ?4 AND state <> 'persisted')`,
+		id, "[circus codex] The execution device disconnected. Commands from the interrupted turn may not have completed.",
+		at, note, session)
+	return err
 }
 
 // ledgerDue records that a turn of the session ended at, so a ready

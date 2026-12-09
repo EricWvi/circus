@@ -70,7 +70,7 @@ export class TurnReporter {
     marks?: ReportTurn_Persisted;
     transcriptIncomplete?: boolean;
     beforeReport?: () => Promise<void> | void;
-    details?: () => Partial<Pick<ReportTurn, "usageJson" | "fast">>;
+    details?: () => Partial<Pick<ReportTurn, "usageJson" | "fast" | "codexEnvironmentDisconnected">>;
     onPersisted?: (marks: ReportTurn_Persisted) => void;
   } = {}): Promise<void> {
     await this.publisher.flush();

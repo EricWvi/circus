@@ -15,6 +15,7 @@ import (
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/clock"
+	"github.com/EricWvi/circus/internal/controlplane/codextunnel"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/wire"
 	"github.com/google/uuid"
@@ -98,6 +99,9 @@ func newHandler(c Config) (Handler, error) {
 	budget, err := wire.NewBudget(c.SendPoolBytes, c.ReceivePoolBytes)
 	if err != nil {
 		return nil, err
+	}
+	if c.CodexTunnels != nil {
+		budget.EnableTunnelControl()
 	}
 	c.LinkOptions.Budget = budget
 	h := &handler{config: c, peers: make(map[string]*peer), budget: budget, changed: make(chan struct{})}
@@ -228,6 +232,7 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 		ready(err)
 		return
 	}
+	opts.ReceiveTunnelCredit = h.config.CodexTunnels != nil
 	link, err := wire.New(conn, wire.DaemonControlSide, opts)
 	if err != nil {
 		ready(err)
@@ -275,6 +280,13 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 		}
 	}
 	h.mu.Unlock()
+	var tunnelEnd *codextunnel.Endpoint
+	if h.config.CodexTunnels != nil {
+		tunnelEnd = &codextunnel.Endpoint{Link: link, User: principal.UserID, ID: principal.ID, Boot: hello.GetBootId(),
+			Credential: principal.CredentialID, Generation: p.registered, Abort: p.cancel}
+		h.config.CodexTunnels.Connect(tunnelEnd)
+		defer h.config.CodexTunnels.Disconnect(tunnelEnd)
+	}
 	auth.RefreshHelloMetadata(ctx, &h.metadataUpdates, h.config.MetadataStore, h.config.Logger, principal, hello)
 	if previous != nil {
 		h.config.Logger.WarnContext(ctx, "daemon connection superseded", "device_id", principal.ID, "boot_changed", previous.Target.BootID != hello.BootId)
@@ -316,7 +328,7 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 	}()
 	defer p.library.close()
 	for {
-		m, err := link.Receive(ctx)
+		m, credit, err := link.ReceiveBorrowed(ctx)
 		if refusal, ok := err.(*wire.LibraryReceiveLimit); ok {
 			if err := p.library.request(refusal.RequestID, refusal.TransferID, nil); err != nil {
 				return
@@ -356,6 +368,27 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 			}
 		case *circusv1.DaemonUplink_LibraryTransferResult:
 			p.library.result(v.LibraryTransferResult)
+		case *circusv1.DaemonUplink_CodexTunnelOpenResult:
+			if tunnelEnd == nil {
+				return
+			}
+			h.config.CodexTunnels.Result(tunnelEnd, v.CodexTunnelOpenResult)
+		case *circusv1.DaemonUplink_CodexTunnelData:
+			if tunnelEnd == nil {
+				link.ReturnTunnelFrame(credit)
+				return
+			}
+			h.config.CodexTunnels.Data(tunnelEnd, v.CodexTunnelData, credit)
+		case *circusv1.DaemonUplink_CodexTunnelAck:
+			if tunnelEnd == nil {
+				return
+			}
+			h.config.CodexTunnels.Ack(tunnelEnd, v.CodexTunnelAck)
+		case *circusv1.DaemonUplink_CodexTunnelClose:
+			if tunnelEnd == nil {
+				return
+			}
+			h.config.CodexTunnels.Close(tunnelEnd, v.CodexTunnelClose)
 		case *circusv1.DaemonUplink_Heartbeat:
 		default:
 			err = fmt.Errorf("gateway: unexpected business message")
@@ -371,6 +404,9 @@ func (h *handler) recheck(ctx context.Context, p *peer, principal auth.Principal
 	h.config.Recheck.Watch(ctx, h.config.Clock, func(ctx context.Context) (bool, error) {
 		return h.config.Auth.Valid(ctx, principal.CredentialID)
 	}, func(definitive bool, lastValid time.Time, err error) {
+		if definitive && h.config.CodexTunnels != nil {
+			h.config.CodexTunnels.DeviceRevoked(principal.ID, principal.CredentialID)
+		}
 		h.config.Logger.WarnContext(ctx, "daemon credential revalidation closed link", "device_id", principal.ID, "definitive_revoke", definitive, "last_valid", lastValid, "error", err)
 		h.mu.Lock()
 		link := p.link

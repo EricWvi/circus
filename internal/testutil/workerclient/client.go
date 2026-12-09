@@ -71,10 +71,11 @@ type Client struct {
 	welcome *circusv1.Welcome
 	done    chan struct{}
 
-	mu     sync.Mutex
-	nextID uint64
-	ops    map[uint64]*Stream
-	err    error
+	mu      sync.Mutex
+	nextID  uint64
+	ops     map[uint64]*Stream
+	tunnels map[string]chan *circusv1.WorkerDownlink
+	err     error
 }
 
 // Stream is the queue of one operation's downlinks: CallUpdates of a
@@ -134,7 +135,7 @@ func handshake(hctx context.Context, conn wire.Conn, o Options) (*Client, error)
 		_ = conn.Close()
 		return nil, err
 	}
-	c := &Client{link: l, welcome: welcome, done: make(chan struct{}), ops: make(map[uint64]*Stream)}
+	c := &Client{link: l, welcome: welcome, done: make(chan struct{}), ops: make(map[uint64]*Stream), tunnels: make(map[string]chan *circusv1.WorkerDownlink)}
 	go c.read()
 	return c, nil
 }
@@ -158,17 +159,48 @@ func (c *Client) read() {
 			continue
 		}
 		c.mu.Lock()
-		s := c.ops[d.GetRequestId()]
+		var inbox chan *circusv1.WorkerDownlink
+		if s := c.ops[d.GetRequestId()]; s != nil {
+			inbox = s.ch
+		} else if d.GetRequestId() == 0 {
+			switch v := d.GetPayload().(type) {
+			case *circusv1.WorkerDownlink_CodexTunnelCredit:
+				inbox = c.tunnels[v.CodexTunnelCredit.GetTunnelId()]
+			case *circusv1.WorkerDownlink_CodexTunnelData:
+				inbox = c.tunnels[v.CodexTunnelData.GetTunnelId()]
+			case *circusv1.WorkerDownlink_CodexTunnelAck:
+				inbox = c.tunnels[v.CodexTunnelAck.GetTunnelId()]
+			case *circusv1.WorkerDownlink_CodexTunnelSuspended:
+				inbox = c.tunnels[v.CodexTunnelSuspended.GetTunnelId()]
+			case *circusv1.WorkerDownlink_CodexTunnelClose:
+				inbox = c.tunnels[v.CodexTunnelClose.GetTunnelId()]
+			}
+		}
 		c.mu.Unlock()
-		if s == nil {
-			continue // not open: dropped
+		if inbox == nil {
+			continue
 		}
 		select {
-		case s.ch <- d:
+		case inbox <- d:
 		default:
 			c.fail(ErrOverflow)
 			return
 		}
+	}
+}
+
+// TunnelInbox registers the one-way half of a Codex tunnel before Open.
+func (c *Client) TunnelInbox(id string) (<-chan *circusv1.WorkerDownlink, func()) {
+	in := make(chan *circusv1.WorkerDownlink, 8)
+	c.mu.Lock()
+	c.tunnels[id] = in
+	c.mu.Unlock()
+	return in, func() {
+		c.mu.Lock()
+		if c.tunnels[id] == in {
+			delete(c.tunnels, id)
+		}
+		c.mu.Unlock()
 	}
 }
 

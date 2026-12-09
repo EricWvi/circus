@@ -176,6 +176,32 @@ func requireReaped(t *testing.T, pids map[string]int) {
 	}
 }
 
+func TestStdioParentPIDOneChecksParentIdentity(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, status, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer events.Close()
+	defer status.Close()
+	marker := filepath.Join(testRoot(t), "started")
+	cmd := exec.CommandContext(t.Context(), self, "--stdio", "--parent", "1", "--", "touch", marker)
+	cmd.Env = guardEnv()
+	cmd.ExtraFiles = []*os.File{status}
+	output, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	want := fmt.Sprintf("parent 1 is gone (getppid=%d)", os.Getpid())
+	if !errors.As(err, &exit) || exit.ExitCode() != ExitParentGone || !strings.Contains(string(output), want) {
+		t.Fatalf("guard with --parent 1: %v, output %q", err, output)
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("guard started with a mismatched parent: %v", err)
+	}
+}
+
 func TestParentGoneBeforeWatch(t *testing.T) {
 	root := testRoot(t)
 	marker := filepath.Join(root, "marker")

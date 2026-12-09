@@ -5,9 +5,10 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -17,8 +18,11 @@ import (
 	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/store"
+	"github.com/EricWvi/circus/internal/testutil/fakedaemon"
 	"github.com/EricWvi/circus/internal/testutil/fakeworker"
 	testwait "github.com/EricWvi/circus/internal/testutil/wait"
+	"github.com/EricWvi/circus/internal/wire"
+	"github.com/google/uuid"
 )
 
 func createCodexAPIProvider(t *testing.T, providers circusv1connect.ProviderServiceClient, key string) string {
@@ -429,8 +433,65 @@ func waitCodexProviderQueue(child *sessionBrowser) *pb.Session {
 	return state
 }
 
-func TestFakeWorkerCodexLocalOnly(t *testing.T) {
-	s := newFakeCodexStack(t, fakeworker.Options{})
+func TestFakeWorkerCodexRemotePlacement(t *testing.T) {
+	h := newHarnessWithDaemon(t, false)
+	device := connectWorkspaceDaemon(t, h, uuid.NewString(), wire.FeaturePrepareWorkspace, wire.FeatureRemoveWorkspace)
+	credential, err := credfile.Load(filepath.Join(h.dir, "config/circus/daemon.json"))
+	must(t, err)
+	dir := t.TempDir()
+	// Session cleanup still needs workspace replies after t.Context ends.
+	daemonCtx, stopDaemon := context.WithCancel(context.Background())
+	daemonDone := make(chan error, 1)
+	echos := make(chan string, 8)
+	go func() {
+		echo := fakedaemon.CodexEcho{DeviceID: credential.PrincipalID, Echoed: func(line []byte) { echos <- string(line) }}
+		for {
+			msg, err := device.link.Receive(daemonCtx)
+			if err != nil {
+				daemonDone <- err
+				return
+			}
+			m := msg.(*pb.DaemonDownlink)
+			handled, err := echo.Handle(daemonCtx, m, device.link.Send)
+			if !handled && err == nil {
+				switch {
+				case m.GetListJobs() != nil:
+					err = device.link.Send(daemonCtx, &pb.DaemonUplink{Payload: &pb.DaemonUplink_JobSnapshot{JobSnapshot: &pb.JobSnapshot{}}})
+				case m.GetDispatchCall().GetCall().GetPrepareWorkspace().GetWorktree() != nil:
+					call := m.GetDispatchCall().GetCall()
+					result := workspaceResult(call.GetCallId(), filepath.Join(dir, "remote-worktree"), pb.PrepareWorkspaceResult_ACTION_WORKTREE_CREATED)
+					result.GetPrepareWorkspace().Branch = "agent/remote-codex"
+					result.GetPrepareWorkspace().BaseCommit = strings.Repeat("1", 40)
+					err = device.link.Send(daemonCtx, &pb.DaemonUplink{Payload: &pb.DaemonUplink_Result{Result: result}})
+				case m.GetDispatchCall().GetCall().GetRemoveWorkspace() != nil:
+					call := m.GetDispatchCall().GetCall()
+					result := &pb.DeviceResult{CallId: call.CallId, Output: &pb.ToolOutput{},
+						Detail: &pb.DeviceResult_RemoveWorkspace{RemoveWorkspace: &pb.RemoveWorkspaceResult{
+							Outcome: pb.RemoveWorkspaceResult_OUTCOME_REMOVED, Path: call.GetRemoveWorkspace().GetPath(),
+						}}}
+					err = device.link.Send(daemonCtx, &pb.DaemonUplink{Payload: &pb.DaemonUplink_Result{Result: result}})
+				default:
+					if reply := ledgerReply(m); reply != nil {
+						err = device.link.Send(daemonCtx, reply)
+					}
+				}
+			}
+			if err != nil {
+				daemonDone <- err
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		stopDaemon()
+		if err := testwait.Recv(t, daemonDone); err != nil && !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	})
+	stack := startDaemonAgentStack(t, h, fakeworker.Options{EnableCodex: true})
+	s := &fakeCodexStack{daemonAgentStack: stack,
+		machines:  circusv1connect.NewMachineServiceClient(stack.browser, h.base),
+		providers: circusv1connect.NewProviderServiceClient(stack.browser, h.base)}
 	ctx := testwait.Ctx(t)
 	token, _, err := auth.CreateEnrollToken(ctx, s.h.st, s.h.user(), store.KindWorker, time.Hour, time.Now())
 	must(t, err)
@@ -439,32 +500,27 @@ func TestFakeWorkerCodexLocalOnly(t *testing.T) {
 	}, time.Now())
 	must(t, err)
 	far := credfile.File{ControlPlaneURL: s.h.base, Role: credfile.RoleWorker, PrincipalID: enrolled.Identity.ID, Token: enrolled.Token}
-	var remoteOffers sync.Map
-	startFakeWorker(t, &harness{worker: far}, fakeworker.Options{
-		EnableCodex: true, Offer: func(id string) { remoteOffers.Store(id, true) },
-	})
+	startFakeWorker(t, &harness{worker: far}, fakeworker.Options{EnableCodex: true})
 	s.waitWorker(t, far.PrincipalID)
 	providerID := s.apiProvider(t, far.PrincipalID)
 
-	dir := t.TempDir()
-	initAgentRepo(t, dir)
 	a := s.open(t, dir, "")
-	const name = "local-codex"
-	created := a.create(codexCreate(name, "Run on the device's machine", providerID, fakeworker.CodexModel, false))
+	const name = "remote-codex"
+	const prompt = "Run on the remote execution device"
+	created := a.create(codexCreate(name, prompt, providerID, fakeworker.CodexModel, false))
 	child := a.session(created.GetSessionId())
-	queued := waitCodexProviderQueue(child)
-	if !queued.GetConfig().GetLocal() || queued.GetPinnedWorkerId() != "" || queued.GetTurnCount() != 0 || queued.GetLeaseProviderId() != "" {
-		t.Fatalf("Codex agent without a local provider = %v", queued)
-	}
-	// The local assignment wakes the same queued session.
-	selectCodexProvider(t, s.machines, s.h.worker.PrincipalID, providerID)
-	a.note(name, "completed", "Run on the device's machine")
+	a.note(name, "completed", prompt)
 	ran := child.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
-	if ran.GetPinnedWorkerId() != s.h.worker.PrincipalID || ran.GetTurnCount() != 1 {
-		t.Fatalf("expected exactly one turn on the local worker: %v", ran)
+	if ran.GetConfig().GetLocal() || ran.GetPinnedWorkerId() != far.PrincipalID || ran.GetTurnCount() != 1 {
+		t.Fatalf("expected one remote Codex turn on the selected worker: %v", ran)
 	}
-	if _, offered := remoteOffers.Load(child.id); offered {
-		t.Fatal("Codex agent was offered to a worker on another machine")
+	for _, method := range []string{"initialize", "initialized", "exec/echo"} {
+		line := testwait.Recv(t, echos)
+		var rpc struct{ Method string }
+		must(t, json.Unmarshal([]byte(line), &rpc))
+		if rpc.Method != method {
+			t.Fatalf("daemon saw %q, want %q", rpc.Method, method)
+		}
 	}
 }
 

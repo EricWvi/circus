@@ -693,6 +693,7 @@ func testLeaseAcquire(t *testing.T, b Backend) {
 	must(t, err)
 	must(t, res[0].Err)
 	mustEqual(t, "resumed", []any{res[0].Lease.ExpiresAt, res[0].Lease.ConnID, res[0].ReadOnly}, []any{t0 + 1 + ttl, "c5", false})
+	mustEqual(t, "resumed on another connection", res[0].ConnectionChanged, true)
 	mustFenced(t, res[1].Err, f2.Epoch)
 	mustIs(t, res[2].Err, store.ErrNotFound)
 	_, err = s.CheckFence(ctx, at(f2, t0+2))
@@ -700,6 +701,10 @@ func testLeaseAcquire(t *testing.T, b Backend) {
 	f2.ConnID = "c5"
 	_, err = s.CheckFence(ctx, at(f2, t0+2))
 	must(t, err)
+	unchanged, err := s.ResumeLeases(ctx, "w1", "b1", "c5", []store.SessionEpoch{{SessionID: "s2", Epoch: f2.Epoch}}, t0+1, t0+1+ttl)
+	must(t, err)
+	must(t, unchanged[0].Err)
+	mustEqual(t, "resumed on the same connection", unchanged[0].ConnectionChanged, false)
 	res, err = s.ResumeLeases(ctx, "w1", "b2", "c6", []store.SessionEpoch{{SessionID: "s2", Epoch: f2.Epoch}}, t0+2, t0+2+ttl)
 	must(t, err)
 	mustFenced(t, res[0].Err, f2.Epoch) // another boot

@@ -170,25 +170,15 @@ func (c *Conn) ReportCodexProvider(ctx context.Context, r *pb.CodexProviderRepor
 }
 
 // ProviderOnline checks attached workers without considering lease capacity.
-// Codex candidates are on the default device's machine.
-func (s *Service) ProviderOnline(p store.Provider, workers []store.Identity) bool {
+func (s *Service) ProviderOnline(p store.Provider) bool {
 	if !s.readable(p) {
 		return false
 	}
 	s.mu.Lock()
 	defer s.unlock()
-	if p.Kind != store.ProviderKindCodex {
-		for _, c := range s.conns {
-			if s.attached(c) && slices.Contains(p.WorkerIDs, c.workerID) && s.runsAgent(c.workerID, store.AgentKind(p.Kind)) {
-				return true
-			}
-		}
-		return false
-	}
-	for _, w := range workers {
-		c := s.codexWorker(w.ID)
-		if c != nil && slices.Contains(p.WorkerIDs, w.ID) && s.runsAgent(w.ID, store.AgentCodex) &&
-			s.codexAccountAvailable(c, p) {
+	for _, c := range s.conns {
+		if s.attached(c) && slices.Contains(p.WorkerIDs, c.workerID) && s.runsAgent(c.workerID, store.AgentKind(p.Kind)) &&
+			(p.Kind != store.ProviderKindCodex || s.codexAccountAvailable(c, p)) {
 			return true
 		}
 	}

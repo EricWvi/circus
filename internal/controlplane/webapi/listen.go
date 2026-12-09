@@ -139,6 +139,9 @@ func (s *Service) connectRole(ctx context.Context, userID string, r listenRole, 
 		return nil, s.listenEnrollError(ctx, err)
 	}
 	if old := en.Replaced; old.ID != "" {
+		if s.revokeTunnelIdentity != nil {
+			s.revokeTunnelIdentity(old.Kind, old.ID)
+		}
 		if old.Kind == store.KindWorker {
 			s.scheduler.WorkerRevoked(old.ID)
 		}

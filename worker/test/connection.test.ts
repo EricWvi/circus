@@ -225,3 +225,38 @@ describe("worker transport", () => {
     await expect(wire.done).resolves.toMatchObject({ message: "worker close timeout" });
   });
 });
+
+it("a queued tunnel Ack passes queued Data on the same binding", async () => {
+  const server = await serve();
+  const wire = new WireConnection({ ...workerOptions(server.url), endpoint: workerEndpoint(server.url) }, () => {});
+  const peer = await server.peers.take();
+  await hello(peer);
+  peer.welcome();
+  await wire.ready;
+  const writing = Promise.withResolvers<() => void>();
+  const send = LinkSocket.prototype.send;
+  const blocked = vi.spyOn(LinkSocket.prototype, "send").mockImplementationOnce(function (
+    this: LinkSocket, data, options, callback,
+  ) {
+    send.call(this, data, options, (error) => writing.resolve(() => callback?.(error)));
+  });
+  const tunnelId = "01900000-0000-4000-8000-000000000001";
+  try {
+    wire.send(create(WorkerUplinkSchema, { payload: { case: "codexAccountUpdate", value: { operationId: "writer" } } }));
+    expect((await peer.receive()).payload.case).toBe("codexAccountUpdate");
+    wire.sendTunnel(create(WorkerUplinkSchema, {
+      payload: { case: "codexTunnelData", value: { tunnelId, seq: 1n, data: Buffer.from("{}"), endOfMessage: true } },
+    }), tunnelId);
+    wire.sendTunnel(create(WorkerUplinkSchema, {
+      payload: { case: "codexTunnelAck", value: { tunnelId, receivedSeq: 1n } },
+    }), tunnelId);
+    (await writing.promise)();
+    expect((await peer.receive()).payload.case).toBe("codexTunnelAck");
+    expect((await peer.receive()).payload.case).toBe("codexTunnelData");
+  } finally {
+    blocked.mockRestore();
+    wire.fail(new Error("test finished"));
+    await wire.done;
+    await server.close();
+  }
+});

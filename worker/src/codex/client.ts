@@ -33,6 +33,7 @@ import type { TurnStartParams } from "./protocol/v2/TurnStartParams.js";
 import type { TurnStartResponse } from "./protocol/v2/TurnStartResponse.js";
 import type { TurnSteerParams } from "./protocol/v2/TurnSteerParams.js";
 import type { TurnSteerResponse } from "./protocol/v2/TurnSteerResponse.js";
+import type { TurnEnvironmentParams } from "./protocol/v2/TurnEnvironmentParams.js";
 
 export const REQUEST_MS = 120_000;
 export const HISTORY_PAGE_BYTES = 2 << 20;
@@ -48,11 +49,17 @@ type Requests = {
   "account/logout": [undefined, LogoutAccountResponse];
   "account/rateLimits/read": [GetAccountRateLimitsParams, GetAccountRateLimitsResponse];
   "model/list": [ModelListParams, ModelListResponse];
+  "environment/add": [{ environmentId: string; execServerUrl: string }, Record<string, never>];
+  "environment/info": [{ environmentId: string }, { shell: { name: string; path: string }; cwd: string | null }];
   "thread/start": [ThreadStartParams, ThreadStartResponse];
   "thread/resume": [ThreadResumeParams, ThreadResumeResponse];
   "thread/turns/list": [ThreadTurnsListParams, ThreadTurnsListResponse];
   "thread/unarchive": [ThreadUnarchiveParams, ThreadUnarchiveResponse];
   "thread/unsubscribe": [ThreadUnsubscribeParams, ThreadUnsubscribeResponse];
+  "thread/settings/update": [{
+    threadId: string; cwd: string; environments: TurnEnvironmentParams[];
+    approvalPolicy: "never"; sandboxPolicy: { type: "dangerFullAccess" };
+  }, Record<string, never>];
   "turn/start": [TurnStartParams, TurnStartResponse];
   "turn/steer": [TurnSteerParams, TurnSteerResponse];
   "turn/interrupt": [TurnInterruptParams, TurnInterruptResponse];
@@ -132,14 +139,17 @@ export class AppServerClient {
   #checkedHistory = false;
   #child: ChildProcessWithoutNullStreams;
   #stop: () => void;
+  #endpoints: string[] = [];
 
   constructor(
     child: ChildProcessWithoutNullStreams,
     stop: () => void,
     readonly deadlineMs = REQUEST_MS,
+    endpoint?: string,
   ) {
     this.#child = child;
     this.#stop = stop;
+    if (endpoint) this.hideEndpoint(endpoint);
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => this.#receive(chunk));
     child.stderr.on("data", (chunk: Buffer) => {
       this.#stderr = chunk.length >= STDERR_BYTES
@@ -159,7 +169,19 @@ export class AppServerClient {
 
   /** The raw local diagnostic tail can contain credentials or device codes. */
   get stderrTail(): string {
-    return this.#stderr.toString("utf8");
+    return this.#redactEndpoint(this.#stderr.toString("utf8"));
+  }
+
+  hideEndpoint(endpoint: string): void {
+    this.#endpoints.push(endpoint);
+  }
+
+  #redactEndpoint(text: string): string {
+    for (const endpoint of this.#endpoints) {
+      const token = endpoint.slice(endpoint.lastIndexOf("/") + 1);
+      text = text.replaceAll(endpoint, "[Codex execution endpoint]").replaceAll(token, "[redacted]");
+    }
+    return text;
   }
 
   async initialize(version: string, detectVersion: () => Promise<string>, clientVersion: string): Promise<void> {
@@ -295,7 +317,7 @@ export class AppServerClient {
       start = end + 1;
       if (line.trim() === "") continue;
       let message: Record<string, unknown> | undefined;
-      try { message = record(JSON.parse(line)); } catch { /* Handled below. */ }
+      try { message = record(JSON.parse(this.#redactEndpoint(line))); } catch { /* Handled below. */ }
       if (!message) {
         this.retire(new Error("Invalid JSON from Codex app-server"));
         return;

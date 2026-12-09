@@ -6,6 +6,7 @@ import { agentsDirectory, registryBase } from "./agents/install.js";
 import { AgentManager, claudeCode, codex } from "./agents/manager.js";
 import { CodexProcesses } from "./codex/processes.js";
 import { CodexProviders } from "./codex/providers.js";
+import { CodexTunnels } from "./codex/tunnel.js";
 import { loadConfig } from "./config.js";
 import { TerminalLinkError, WorkerLink } from "./link/index.js";
 import { listenWorker } from "./listener.js";
@@ -100,11 +101,10 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
     } },
   };
   const link = new WorkerLink(config.credential ? linkOptions : { ...config, ...linkOptions });
-  const codexProviders = new CodexProviders(link, codexProcesses, () => !!agents.executable(AgentKind.CODEX), log);
   const pool = new SessionPool({
     link, maxSessions: config.maxSessions, log, processes,
     runner: {
-      query, codexProcesses, libraryLink: link, agentLink: link, issueLink: link,
+      query, codexProcesses, codexTunnels: { hold: (id) => codexTunnels.hold(id) }, libraryLink: link, agentLink: link, issueLink: link,
       remote: { link, root: dir, tools: remotePresetTools(query, processes, dir) },
       idleMs: config.idleMs, agentExecutable: (kind) => agents.executable(kind),
       keepalives: new Keepalives(dir, query, (attemptDir, options, resume) => {
@@ -120,6 +120,8 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
     },
     sessionsChanged: () => agents.sessionsChanged(),
   });
+  const codexTunnels = new CodexTunnels(link);
+  const codexProviders = new CodexProviders(link, codexProcesses, () => !!agents.executable(AgentKind.CODEX), log);
   late.link = link;
   late.pool = pool;
   late.codex = codexProviders;
@@ -171,6 +173,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
       // Keep accepting inbound reconnects while held leases can still be released.
       const listenerClosed = listener?.close();
       await codexProviders.close();
+      codexTunnels.close();
       await link.close();
       await listenerClosed;
     })();
@@ -204,6 +207,7 @@ async function main(running: { credential?: RunningCredential }, argv: readonly 
     if (!stopping) {
       await Promise.all([agents.close(), pool.shutdown(SHUTDOWN_MS)]);
       await codexProviders.close();
+      codexTunnels.close();
     }
     await link.close();
     processes.flush();

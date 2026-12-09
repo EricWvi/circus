@@ -1,5 +1,6 @@
 import { addAbortListener } from "node:events";
 import { statSync } from "node:fs";
+import { posix, win32 } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import {
   FastStateSchema, FastState_State, InputPriority, TurnOutcome, type FastState,
@@ -16,15 +17,18 @@ import { CodexEvents, codexItemJson } from "../codex/events.js";
 import { mountCodexTools, type CodexMcpMount } from "../codex/mcp.js";
 import { whileConnected } from "../codex/processes.js";
 import type { CodexAppServer, CodexProcesses } from "../codex/processes.js";
+import { CodexDeviceUnavailable, type CodexTunnel, type CodexTunnels } from "../codex/tunnel.js";
 import type { ReasoningEffort } from "../codex/protocol/ReasoningEffort.js";
 import type { ErrorNotification } from "../codex/protocol/v2/ErrorNotification.js";
 import type { ItemCompletedNotification } from "../codex/protocol/v2/ItemCompletedNotification.js";
 import type { ThreadItem } from "../codex/protocol/v2/ThreadItem.js";
+import type { ThreadStartParams } from "../codex/protocol/v2/ThreadStartParams.js";
 import type { ThreadTurnsListResponse } from "../codex/protocol/v2/ThreadTurnsListResponse.js";
 import type { ThreadTokenUsageUpdatedNotification } from "../codex/protocol/v2/ThreadTokenUsageUpdatedNotification.js";
 import type { Turn } from "../codex/protocol/v2/Turn.js";
 import type { TurnCompletedNotification } from "../codex/protocol/v2/TurnCompletedNotification.js";
 import type { TurnStartedNotification } from "../codex/protocol/v2/TurnStartedNotification.js";
+import type { TurnStartParams } from "../codex/protocol/v2/TurnStartParams.js";
 import type { UserInput } from "../codex/protocol/v2/UserInput.js";
 import { approvalPolicy, codexInstructions, missingRollout, resumeThread, steerTurnEnded, threadParams,
   threadRequests, waitForStop } from "../codex/thread.js";
@@ -43,9 +47,11 @@ import { TurnReporter, type ReportedTurn } from "./turns.js";
 
 export interface CodexRunnerDeps extends SessionCoreDeps {
   codexProcesses?: Pick<CodexProcesses, "acquire">;
+  codexTunnels?: Pick<CodexTunnels, "hold">;
 }
 
 interface Thread extends CodexAppServer {
+  tunnel?: CodexTunnel;
   id?: string;
   loaded: boolean;
   off: Array<() => void>;
@@ -78,11 +84,13 @@ interface ActiveTurn {
   writes: Promise<void>;
   steering?: Promise<void>;
   interruption?: Promise<void>;
+  interruptSent?: boolean;
   nativeId?: string;
   sent: boolean;
   terminal: boolean;
   steerClosed: boolean;
   userAbort: boolean;
+  environmentDisconnected?: boolean;
   eventBacklog?: boolean;
   answer?: string;
   fast?: FastState;
@@ -129,6 +137,10 @@ export class CodexSessionRunner {
   #usageClient?: AppServerClient;
   readonly #seenTurns = new Set<string>();
   readonly #cwd: string;
+  readonly #deviceId?: string;
+  #remote?: ReturnType<CodexTunnels["hold"]>;
+  #environmentLosses = 0;
+  #waitingForInputNudge = false;
   readonly #model: string;
   readonly #effort: ReasoningEffort | null;
   readonly #tier?: string;
@@ -153,8 +165,11 @@ export class CodexSessionRunner {
     this.epoch = lease.epoch;
     const config = lease.config;
     const device = config?.defaultDevice ?? "";
-    this.#cwd = lease.state?.cwds.find((entry) => entry.device === device && !entry.agentId)?.cwd ??
-      config?.cwds.find((entry) => entry.device === device)?.cwd ?? "";
+    const startDirectory = config?.cwds.find((entry) => entry.device === device)?.cwd ?? "";
+    this.#deviceId = config?.local ? undefined : lease.defaultDeviceId;
+    this.#cwd = config?.local
+      ? lease.state?.cwds.find((entry) => entry.device === device && !entry.agentId)?.cwd ?? startDirectory
+      : startDirectory;
     this.#model = config?.model ?? "";
     this.#effort = (config?.effort || null) as ReasoningEffort | null;
     this.#tier = config?.fast ? "priority" : undefined;
@@ -162,7 +177,10 @@ export class CodexSessionRunner {
     this.#core = new SessionCore(lease, sessionId, deps, {
       begin: (initial) => this.#begin(lease, initial),
       close: (how) => this.#close(how),
-      onLost: () => this.#stopWork(),
+      onLost: () => {
+        this.#stopWork();
+        this.#remote?.release();
+      },
       nudge: (_reasons, inputs) => this.#onNudge(inputs),
       busy: () => this.#busy(),
       keptBy: () => this.#busy() ? "Codex turn or inputs" : "",
@@ -188,7 +206,9 @@ export class CodexSessionRunner {
 
   get ending(): boolean { return this.#core.ending; }
   get releasing(): boolean { return this.#core.releasing; }
-  start(): Promise<RunnerEnd> { return this.#core.start(); }
+  start(): Promise<RunnerEnd> {
+    return this.#core.start().finally(() => this.#remote?.release());
+  }
   releaseIdle(): boolean { return this.#core.releaseIdle(); }
   release(deleting = false): void { this.#core.release(deleting); }
   lose(reason: string): void { this.#core.lose(reason); }
@@ -203,7 +223,12 @@ export class CodexSessionRunner {
   }
 
   #begin(lease: SessionReply_Lease, { state, recovery }: LeaseStart): Promise<void> {
-    if (!lease.config?.local || !this.#cwd || !statSync(this.#cwd, { throwIfNoEntry: false })?.isDirectory()) {
+    if (!lease.config?.local) {
+      if (!this.#deviceId || !this.deps.codexTunnels ||
+          !(posix.isAbsolute(this.#cwd) || /^[a-z]:[\\/]|^\\\\[^\\]/i.test(this.#cwd))) {
+        throw new Error("Remote Codex requires a device ID and an absolute working directory.");
+      }
+    } else if (!this.#cwd || !statSync(this.#cwd, { throwIfNoEntry: false })?.isDirectory()) {
       throw new Error("Codex requires the session's working directory on this worker.");
     }
     this.#core.observeInterrupt(state?.interruptTurnNo ?? 0n);
@@ -226,7 +251,10 @@ export class CodexSessionRunner {
   }
 
   #onNudge(inputs: boolean): void {
-    if (inputs && !this.#storageFull) this.#inputs.kick();
+    if (inputs && !this.#storageFull && (!this.#turn?.environmentDisconnected || this.#turn.terminal)) {
+      this.#waitingForInputNudge = false;
+      this.#inputs.kick();
+    }
     if (this.#turn) this.#checkInterrupt(this.#turn);
   }
 
@@ -241,6 +269,7 @@ export class CodexSessionRunner {
 
   async #takeInputs(): Promise<void> {
     if (!this.#canDeliver()) return;
+    const losses = this.#environmentLosses;
     this.#retake = false;
     let inputs: Input[];
     try {
@@ -257,10 +286,12 @@ export class CodexSessionRunner {
       for (const delivery of this.#turn.deliveries.values()) {
         if (!delivery.recorded) for (const { inputId } of delivery.inputs) attempted.add(inputId);
       }
-      inputs = inputs.filter(({ inputId }) => !attempted.has(inputId));
+      inputs = inputs.filter(({ inputId, kind, note }) =>
+        !attempted.has(inputId) && !(kind === InputKind.NOTE && note === "codex_environment_disconnected"));
     }
+    if (inputs.every(({ kind, note }) => kind === InputKind.NOTE && note === "codex_environment_disconnected")) return;
     if (inputs.some((input) => input.kind === InputKind.APPROVAL)) await this.#approvals.readGrants();
-    while (inputs.length && this.#canDeliver() && !this.#retake) {
+    while (inputs.length && this.#canDeliver() && !this.#retake && losses === this.#environmentLosses) {
       const active = this.#turn;
       if (active && !this.#thread) {
         await active.finished.promise;
@@ -268,7 +299,7 @@ export class CodexSessionRunner {
         return;
       }
       const thread = await this.#ensureThread();
-      if (!thread || !this.#canDeliver()) return;
+      if (!thread || !this.#canDeliver() || losses !== this.#environmentLosses) return;
       const recovered = inputs.filter(({ inputId }) => thread.recentInputs.has(inputId));
       if (recovered.length) {
         await this.#persist(recovered.map(({ inputId }) => inputId));
@@ -287,7 +318,7 @@ export class CodexSessionRunner {
         if (!turn.terminal && !turn.interruption) await this.#interrupt(turn, true);
         else await turn.finished.promise;
         // This snapshot can predate the ending turn's reconciliation.
-        if (this.#canDeliver()) this.#inputs.kick();
+        if (this.#canDeliver() && losses === this.#environmentLosses) this.#inputs.kick();
         return;
       }
       const delivery: Delivery = {
@@ -300,21 +331,35 @@ export class CodexSessionRunner {
   }
 
   #canDeliver(): boolean {
-    return !this.ending && !this.#work.signal.aborted && !this.#core.checkingRelease && !this.#storageFull && !this.#providerChanged;
+    return !this.ending && !this.#work.signal.aborted && !this.#core.checkingRelease && !this.#storageFull &&
+      !this.#providerChanged && !this.#waitingForInputNudge;
   }
 
   async #ensureThread(): Promise<Thread | undefined> {
+    if (this.#attaching) return this.#attaching;
     if (this.#thread?.loaded) return this.#thread;
     if (!this.#canDeliver()) return;
     this.#attaching = this.#openThread();
     try {
       return await this.#attaching;
+    } catch (error) {
+      if (!(error instanceof CodexDeviceUnavailable)) throw error;
+      this.#deferUnavailable(error);
     } finally {
       this.#attaching = undefined;
     }
   }
 
-  async #openThread(): Promise<Thread | undefined> {
+  #deferUnavailable(error?: CodexDeviceUnavailable): boolean {
+    if (!error) return false;
+    if (!this.ending) {
+      this.#core.publisher.add(Kind.ERROR, errorPayload(error.message));
+      this.#core.finish({ release: ReleaseLease_Reason.IDLE });
+    }
+    return true;
+  }
+
+  async #openThread(retrySetup = true): Promise<Thread | undefined> {
     const signal = this.#work.signal;
     signal.throwIfAborted();
     const processes = this.deps.codexProcesses;
@@ -333,14 +378,32 @@ export class CodexSessionRunner {
       signal.throwIfAborted();
       this.#mount = mount;
     }
-    const app = await processes.acquire(launch, signal);
+    if (this.#deviceId) this.#remote ??= this.deps.codexTunnels!.hold(this.#deviceId);
+    let tunnel = this.#remote && await whileConnected(this.#remote.current(), signal);
+    let app;
+    try {
+      app = tunnel ? await processes.acquire(launch, signal, undefined, tunnel) : await processes.acquire(launch, signal);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      if (!this.#remote || !tunnel?.replaceOnAcquire) throw tunnel?.unavailable ?? error;
+      // A replaced app-server may have left RPCs on the old stream.
+      tunnel = await whileConnected(this.#remote.current(), signal);
+      const replacement = tunnel;
+      app = await processes.acquire(launch, signal, undefined, replacement).catch((failure: unknown) => {
+        throw replacement.unavailable ?? failure;
+      });
+    }
     if (signal.aborted) app.release();
     signal.throwIfAborted();
     if (this.#usageClient !== app.client) this.#usage.reset();
     this.#usageClient = app.client;
-    const thread: Thread = { ...app, loaded: false, off: [], closed: Promise.withResolvers<void>(), recentInputs: new Set() };
+    const thread: Thread = { ...app, tunnel, loaded: false, off: [], closed: Promise.withResolvers<void>(), recentInputs: new Set() };
     this.#thread = thread;
     thread.off.push(app.client.onRetired((error) => this.#retired(thread, error)));
+    if (tunnel && !tunnel.closed.aborted) {
+      const closed = addAbortListener(tunnel.closed, () => this.#environmentDisconnected(thread));
+      thread.off.push(() => closed[Symbol.dispose]());
+    }
     const superseded = addAbortListener(app.superseded, () => {
       this.#providerChanged = true;
       if (!this.#turn) this.#core.finish({ release: ReleaseLease_Reason.IDLE });
@@ -348,7 +411,14 @@ export class CodexSessionRunner {
     thread.off.push(() => superseded[Symbol.dispose]());
     if (app.superseded.aborted) return;
     const params = threadParams(this.#cwd, this.#model, this.#effort ?? "", this.#tier, this.#mount);
+    if (tunnel) params.approvalPolicy = "never";
+    const environments = this.#environments();
     try {
+      if (tunnel) {
+        tunnel.closed.throwIfAborted();
+        await whileConnected(app.client.request("environment/info", { environmentId: tunnel.deviceId }), signal);
+        tunnel.closed.throwIfAborted();
+      }
       if (this.#threadId) {
         this.#subscribe(thread, this.#threadId);
         const resumed = await resumeThread(app.client, {
@@ -356,11 +426,21 @@ export class CodexSessionRunner {
         }, thread.closed.promise, signal);
         thread.loaded = true;
         if (resumed.thread.id !== this.#threadId) throw new Error("Codex resumed a different thread.");
+        if (environments) {
+          this.#checkCwd(resumed.cwd);
+          await app.client.request("thread/settings/update", {
+            threadId: this.#threadId, cwd: this.#cwd, environments, approvalPolicy: "never",
+            sandboxPolicy: { type: "dangerFullAccess" },
+          });
+        }
         await this.#readRecentInputs(thread, signal);
       } else {
-        const { thread: started } = await app.client.request("thread/start", params);
+        const startParams: ThreadStartParams = { ...params, environments };
+        const { thread: started, cwd } = await app.client.request("thread/start", startParams);
         thread.id = started.id;
         thread.loaded = true;
+        if (environments) this.#checkCwd(cwd);
+        tunnel?.closed.throwIfAborted();
         signal.throwIfAborted();
         this.#subscribe(thread, started.id);
         await this.#core.ops.call({
@@ -368,15 +448,33 @@ export class CodexSessionRunner {
         });
         this.#threadId = started.id;
       }
+      tunnel?.closed.throwIfAborted();
       signal.throwIfAborted();
       return this.#thread === thread ? thread : undefined;
     } catch (error) {
       if (this.#thread !== thread && thread.loaded && !app.client.retired) void this.#unload(thread);
+      if (retrySetup && tunnel?.closed.aborted && tunnel.replaceOnAcquire && !signal.aborted) {
+        if (this.#thread === thread) await this.#detach(thread);
+        return this.#openThread(false);
+      }
+      const unavailable = tunnel?.unavailable;
+      if (unavailable) throw unavailable;
       if (app.client.retired) return;
       if (this.#threadId && missingRollout(error)) {
         this.#core.publisher.add(Kind.ERROR, errorPayload("The local Codex thread history is missing."));
         this.#core.finish({ release: ReleaseLease_Reason.CODEX_THREAD_LOST });
       } else throw error;
+    }
+  }
+
+  #environments() {
+    return this.#deviceId ? [{ environmentId: this.#deviceId, cwd: this.#cwd }] : undefined;
+  }
+
+  #checkCwd(actual: string): void {
+    const paths = this.#cwd.startsWith("/") ? posix : win32;
+    if (typeof actual !== "string" || !paths.isAbsolute(actual) || paths.relative(this.#cwd, actual)) {
+      throw new Error("Codex did not apply the device working directory.");
     }
   }
 
@@ -428,7 +526,7 @@ export class CodexSessionRunner {
     void this.#detach(thread);
     const turn = this.#turn;
     if (turn?.thread === thread && turn.report.turnNo) this.#finish(turn, TurnOutcome.ERROR, error.message);
-    else if (!thread.loaded || this.#inputs.busy) this.#core.fatal(error);
+    else if ((!thread.loaded || this.#inputs.busy) && !this.#deferUnavailable(thread.tunnel?.unavailable)) this.#core.fatal(error);
   }
 
   async #detach(thread: Thread): Promise<void> {
@@ -445,7 +543,7 @@ export class CodexSessionRunner {
 
   async #startTurn(thread: Thread, delivery: Delivery): Promise<void> {
     const fast = await this.#fast(thread);
-    if (this.ending || this.#core.checkingRelease || this.#thread !== thread) {
+    if (this.ending || this.#core.checkingRelease || this.#deferUnavailable(thread.tunnel?.unavailable) || this.#thread !== thread) {
       this.#notes.unshift(...delivery.notes);
       return;
     }
@@ -467,18 +565,24 @@ export class CodexSessionRunner {
       this.#finish(turn, TurnOutcome.ERROR);
       return;
     }
-    if (turn.terminal || this.#work.signal.aborted) return;
+    if (turn.terminal || this.#work.signal.aborted || turn.environmentDisconnected) return;
     this.#show(delivery);
     await this.#events.idle();
     await this.#core.publisher.flush();
-    if (turn.terminal || this.#work.signal.aborted) return;
+    if (turn.terminal || this.#work.signal.aborted || turn.environmentDisconnected) return;
+    if (this.#deferUnavailable(thread.tunnel?.unavailable)) {
+      this.#finish(turn, TurnOutcome.INTERRUPTED);
+      return;
+    }
     turn.sent = true;
     this.#accept(delivery);
-    const start = thread.client.request("turn/start", {
+    const startParams: TurnStartParams = {
       threadId: thread.id!, clientUserMessageId: delivery.id, input: this.#content(delivery),
       cwd: this.#cwd, model: this.#model, effort: this.#effort, summary: "auto", serviceTier: this.#tier,
-      approvalPolicy, sandboxPolicy: { type: "dangerFullAccess" }, additionalContext: this.#context,
-    }).then(({ turn: native }) => {
+      approvalPolicy: thread.tunnel ? "never" : approvalPolicy, sandboxPolicy: { type: "dangerFullAccess" },
+      additionalContext: this.#context, environments: this.#environments(),
+    };
+    const start = thread.client.request("turn/start", startParams).then(({ turn: native }) => {
       if (this.#seenTurns.has(native.id) && native.id !== turn.nativeId) {
         throw new Error("Codex turn/start returned a turn belonging to an earlier run.");
       }
@@ -488,7 +592,7 @@ export class CodexSessionRunner {
         if (native.status !== "inProgress") this.#complete(turn, native);
       } else {
         this.#rememberTurn(native.id);
-        if (!turn.nativeId && native.status === "inProgress") void this.#stopNative(thread, native.id);
+        if (!turn.nativeId && (native.status === "inProgress" || turn.environmentDisconnected)) this.#requestInterrupt(turn, native.id);
       }
     }).catch((error: unknown) => {
       if (turn.terminal) return;
@@ -587,6 +691,12 @@ export class CodexSessionRunner {
       thread.closed.resolve();
       return;
     }
+    if (method === "thread/environment/disconnected") {
+      if (thread.tunnel && (params as { environmentId?: string }).environmentId === this.#deviceId) {
+        this.#environmentDisconnected(thread);
+      }
+      return;
+    }
     const turn = this.#turn;
     const nativeId = method === "turn/started" || method === "turn/completed"
       ? (params as TurnStartedNotification).turn.id : (params as { turnId?: string }).turnId;
@@ -681,10 +791,12 @@ export class CodexSessionRunner {
     turn.native.resolve(undefined);
     if (error) turn.errors.add(error);
     if (turn.eventBacklog) outcome = TurnOutcome.ERROR;
+    if (turn.environmentDisconnected) outcome = TurnOutcome.INTERRUPTED;
     const durationMs = duration ?? Math.round(performance.now() - turn.startedAt);
     void this.#settle(turn, outcome, durationMs).catch((failure) => this.#core.fatal(failure)).finally(() => {
       if (this.#turn === turn) this.#turn = undefined;
       turn.finished.resolve();
+      if (turn.thread.tunnel?.closed.aborted && this.#thread === turn.thread) void this.#detach(turn.thread);
       if (this.#storageFull) this.#core.release();
       else if (this.#providerChanged) this.#core.finish({ release: ReleaseLease_Reason.IDLE });
       else if (this.#retake && this.#canDeliver()) this.#inputs.kick();
@@ -724,10 +836,26 @@ export class CodexSessionRunner {
     });
     await this.#turns.end(turn.report, outcome, { details: () => ({
       fast: turn.fast, usageJson: JSON.stringify({ ...usage, duration_ms: durationMs }),
+      codexEnvironmentDisconnected: turn.environmentDisconnected ?? false,
     }) });
     // A clean end can leave an accepted steer undelivered. Take it again
     // now. Failed turns leave their unrecorded inputs for the next nudge.
-    if (retry && outcome !== TurnOutcome.ERROR) this.#retake = true;
+    if (retry && outcome !== TurnOutcome.ERROR && !turn.environmentDisconnected) this.#retake = true;
+  }
+
+  #environmentDisconnected(thread: Thread): void {
+    if (this.#thread !== thread) return;
+    const turn = this.#turn;
+    if (!turn || turn.thread !== thread) {
+      if (thread.tunnel?.closed.aborted) void this.#detach(thread);
+      return;
+    }
+    if (turn.terminal || turn.interruption) return;
+    this.#environmentLosses++;
+    this.#retake = false;
+    this.#waitingForInputNudge = true;
+    turn.environmentDisconnected = true;
+    void this.#interrupt(turn, false);
   }
 
   #checkInterrupt(turn: ActiveTurn): void {
@@ -741,12 +869,17 @@ export class CodexSessionRunner {
 
   async #interruptTurn(turn: ActiveTurn): Promise<void> {
     this.#library.interrupt();
+    if (turn.environmentDisconnected && !turn.sent) {
+      this.#finish(turn, TurnOutcome.INTERRUPTED);
+      return turn.finished.promise;
+    }
     if (!turn.sent && this.#work.signal.aborted) {
       this.#finish(turn, TurnOutcome.ERROR);
       return turn.finished.promise;
     }
-    void turn.native.promise.then((nativeId) => {
-      if (nativeId && !turn.terminal) void this.#stopNative(turn.thread, nativeId);
+    if (turn.nativeId) this.#requestInterrupt(turn, turn.nativeId);
+    else void turn.native.promise.then((nativeId) => {
+      if (nativeId && (!turn.terminal || turn.environmentDisconnected)) this.#requestInterrupt(turn, nativeId);
     });
     await waitForStop(turn.completed.promise, this.#core.signal, this.#core.abortGraceMs);
     if (!turn.terminal && !this.#core.signal.aborted) {
@@ -754,6 +887,12 @@ export class CodexSessionRunner {
       this.#finish(turn, turn.userAbort ? TurnOutcome.STOPPED : TurnOutcome.ERROR, "Codex turn interruption timed out.");
     }
     if (!this.#core.signal.aborted) await turn.finished.promise;
+  }
+
+  #requestInterrupt(turn: ActiveTurn, nativeId: string): void {
+    if (turn.interruptSent) return;
+    turn.interruptSent = true;
+    void this.#stopNative(turn.thread, nativeId);
   }
 
   async #stopNative(thread: Thread, nativeId: string): Promise<void> {
@@ -774,7 +913,7 @@ export class CodexSessionRunner {
     this.#stopWork();
     const turn = this.#turn;
     if ("lost" in how) {
-      if (turn?.nativeId && !turn.terminal && !turn.interruption) void this.#stopNative(turn.thread, turn.nativeId);
+      if (turn?.nativeId && !turn.terminal && !turn.interruption) this.#requestInterrupt(turn, turn.nativeId);
       if (turn) this.#finish(turn, TurnOutcome.ERROR);
     } else if (turn && !turn.terminal) {
       await this.#interrupt(turn, false);

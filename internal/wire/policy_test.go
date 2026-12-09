@@ -64,6 +64,15 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 			if id := body.Descriptor().Fields().ByName("provider_id"); id != nil {
 				body.Set(id, protoreflect.ValueOfString("provider-test"))
 			}
+			const tunnelID = "f985b278-b03a-4a5b-aba6-8d683520736c"
+			tunnel := strings.Contains(string(f.Name()), "codex_tunnel")
+			if tunnel {
+				h := body
+				if f.Name() == "open_codex_tunnel" {
+					h = body.Mutable(body.Descriptor().Fields().ByName("open")).Message()
+				}
+				h.Set(h.Descriptor().Fields().ByName("tunnel_id"), protoreflect.ValueOfString(tunnelID))
+			}
 			r.Set(f, protoreflect.ValueOfMessage(body))
 			class, key, err := wire.Classify(m)
 			expected := wire.Data
@@ -72,6 +81,13 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 				expected = wire.Control
 			case "list_jobs", "stop_session_jobs", "unwatch", "attach", "resume_leases":
 				expected = wire.Barrier
+			case "open_codex_tunnel", "codex_tunnel_open", "codex_tunnel_open_result", "codex_tunnel_data", "codex_tunnel_ack", "codex_tunnel_credit", "codex_tunnel_suspended", "codex_tunnel_close":
+				expected = wire.Tunnel
+			}
+			if tunnel {
+				if key != "codex_tunnel/"+tunnelID {
+					t.Errorf("tunnel ordering key for %s: %q", f.FullName(), key)
+				}
 			}
 			if class != expected {
 				t.Errorf("class for %s: %v", f.FullName(), class)

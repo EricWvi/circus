@@ -28,6 +28,7 @@ import (
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/clock"
+	"github.com/EricWvi/circus/internal/controlplane/codextunnel"
 	"github.com/EricWvi/circus/internal/wire"
 )
 
@@ -170,6 +171,7 @@ type Handler interface {
 // ONE wire.NewBudget(SendPoolBytes, ReceivePoolBytes) for every owned link.
 // Each pool must be >= twice its wire.MinBudget(LinkOptions) requirement.
 type Config struct {
+	CodexTunnels                    *codextunnel.Relay
 	InstanceID                      string
 	Clock                           clock.Clock
 	Auth                            auth.LinkAuthenticator

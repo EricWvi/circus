@@ -190,9 +190,9 @@ from the Web UI you also need, for the same Web user:
    sidebar.
 
 Sending a message from the project page creates a session and opens it.
-The worker runs only local-mode sessions: it runs Claude Code's
-own tools on its own machine, so the worker and the project's device must
-be the same machine (see [architecture.md](architecture.md#local-mode)).
+Local sessions run their built-in tools on the worker's machine. Remote
+sessions reach the device over its daemon link. See
+[architecture.md](architecture.md#local-mode).
 
 ## Listen mode
 

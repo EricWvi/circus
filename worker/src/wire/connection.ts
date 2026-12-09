@@ -5,7 +5,7 @@ import {
 } from "@circus/proto/circus/v1/worker_link_pb";
 import {
   decodeEnvelope, encodeUplink, FRAME_OVERHEAD, FRAGMENT_BYTES, MESSAGE_BYTES,
-  LIBRARY_FRAME_BYTES, METADATA_BYTES, ProtocolError, measureUplink,
+  LIBRARY_FRAME_BYTES, METADATA_BYTES, ProtocolError, measureUplink, TUNNEL_DATA_ENVELOPE_BYTES,
 } from "./codec.js";
 import { fragmentFrame, Receiver, type Limits } from "./framing.js";
 import { dialWorkerSocket, LinkSocket } from "./socket.js";
@@ -103,6 +103,7 @@ interface Outbound {
 
 type QueuedOutbound = Outbound & { sequence: number };
 type LibraryOutbound = QueuedOutbound & { started: () => void };
+type TunnelOutbound = Outbound & { kind: string; started?: () => void };
 
 export class WireConnection {
   #socket: LinkSocket;
@@ -125,6 +126,8 @@ export class WireConnection {
   /** Single frames that can pass ordinary frames after a bounded wait. */
   #libraryQueue: LibraryOutbound[] = [];
   #ordinaryFrames = 0;
+  #tunnelFrames = new Map<string, TunnelOutbound[]>();
+  #ordinarySinceTunnel = 0;
   #outboundSequence = 0;
   #writing = false;
   #heartbeat?: Outbound;
@@ -218,6 +221,10 @@ export class WireConnection {
     return Math.min(this.#limits!.fragmentBytes, LIBRARY_FRAME_BYTES);
   }
 
+  get supportsTunnels(): boolean {
+    return this.#limits!.fragmentBytes >= TUNNEL_DATA_ENVELOPE_BYTES;
+  }
+
   measure(message: WorkerUplink): number {
     const { messageBytes, fragmentBytes, inFlightBytes } = this.#limits!;
     const size = measureUplink(message, messageBytes, fragmentBytes);
@@ -239,6 +246,37 @@ export class WireConnection {
     this.#queue.push({ bytes, id: 0n, index: 0, written, barrier, sequence: ++this.#outboundSequence });
     this.#queuedBytes += bytes.length;
     this.#pump();
+  }
+
+  /** Tunnel frames are unfragmented and can bypass ordinary operation barriers. */
+  sendTunnel(message: WorkerUplink, tunnelId: string, started?: () => void, written?: () => void): () => boolean {
+    if (!this.active) throw new Error("worker connection is closed");
+    const bytes = encodeUplink(message, this.messageBytes, this.#limits!.fragmentBytes);
+    const kind = message.payload.case!;
+    let queue = this.#tunnelFrames.get(tunnelId);
+    if (!queue) {
+      queue = [];
+      this.#tunnelFrames.set(tunnelId, queue);
+    }
+    const same = queue.findIndex((frame) => frame.kind === kind);
+    if (same !== -1 && kind !== "codexTunnelAck") throw new ProtocolError("duplicate queued Codex tunnel frame");
+    const item: TunnelOutbound = { kind, bytes, id: 0n, index: 0, started, written };
+    if (same !== -1) queue[same] = item;
+    else if (kind === "codexTunnelAck" && queue[0]?.kind === "codexTunnelData") queue.unshift(item);
+    else queue.push(item);
+    this.#pump();
+    return () => {
+      if (this.#tunnelFrames.get(tunnelId) !== queue) return false;
+      const index = queue.indexOf(item);
+      if (index === -1) return false;
+      queue.splice(index, 1);
+      if (!queue.length) this.#tunnelFrames.delete(tunnelId);
+      return true;
+    };
+  }
+
+  discardTunnel(tunnelId: string): void {
+    this.#tunnelFrames.delete(tunnelId);
   }
 
   /** Queues a Library frame. The returned function withdraws it before it starts. */
@@ -287,7 +325,22 @@ export class WireConnection {
     const library = !useHeartbeat && candidate !== undefined &&
       (!barrier || candidate.sequence < barrier.sequence) &&
       (!head || head.barrier || this.#ordinaryFrames >= ORDINARY_FRAMES_PER_LIBRARY_FRAME);
-    const item = useHeartbeat ? heartbeat : library ? candidate : head;
+    const ordinary = library ? candidate : head;
+    const nextTunnel = this.#tunnelFrames.entries().next().value;
+    if (!useHeartbeat && nextTunnel && (!ordinary || this.#ordinarySinceTunnel >= 8)) {
+      const [key, queue] = nextTunnel;
+      const tunnel = queue.shift()!;
+      this.#tunnelFrames.delete(key);
+      if (queue.length) this.#tunnelFrames.set(key, queue);
+      this.#ordinarySinceTunnel = 0;
+      tunnel.started?.();
+      this.#write(tunnel.bytes, () => {
+        tunnel.written?.();
+        this.#pump();
+      });
+      return;
+    }
+    const item = useHeartbeat ? heartbeat : ordinary;
     if (!item) {
       if (this.#closing && !this.#receiver?.partial) this.#socket.close(1000);
       return;
@@ -312,6 +365,8 @@ export class WireConnection {
     this.#write(frame, () => {
       if (library) this.#ordinaryFrames = 0;
       else if (!useHeartbeat && this.#libraryQueue.length) this.#ordinaryFrames++;
+      if (!useHeartbeat && this.#tunnelFrames.size) this.#ordinarySinceTunnel++;
+      else if (!this.#tunnelFrames.size) this.#ordinarySinceTunnel = 0;
       if (last) {
         if (useHeartbeat) this.#heartbeat = undefined;
         else if (library) item.written?.();
@@ -400,6 +455,7 @@ export class WireConnection {
     this.#receiver?.clear();
     this.#queue = [];
     this.#libraryQueue = [];
+    this.#tunnelFrames.clear();
     this.#heartbeat = undefined;
     this.#ready.reject(this.#error ?? new Error("worker closed before Welcome"));
     this.#done.resolve(this.#error);

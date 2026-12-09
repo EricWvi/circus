@@ -198,6 +198,9 @@ func (o *ops) FinishAgentPreparation(ctx context.Context, agent store.Session, i
 		if current.AgentInfo.ShutdownAt != 0 {
 			return tx.clearAgentPreparation(ctx, agent.ID)
 		}
+		if current.Agent == store.AgentCodex {
+			pin, local, derived = current.PinnedWorkerID, current.Local, current.PinDerived
+		}
 		n, err := tx.exec(ctx, `UPDATE sessions SET agent_preparing = 0, agent_path = ?, agent_branch = ?,
 			agent_base_commit = ?, start_directory = ?, agent_shared_directory = ?, pinned_worker_id = ?, local = ?, pin_derived = ?, updated_at = ?
 			WHERE session_id = ? AND agent_preparing = 1 AND deleting = 0`,

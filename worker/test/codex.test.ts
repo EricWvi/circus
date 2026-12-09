@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { createHash } from "node:crypto";
 import { AgentKind, AgentStatus_State } from "@circus/proto/circus/v1/agent_pb";
 import {
   CodexAccountCommand_Action as Action, CodexAccountCommandSchema, type CodexAccountUpdate, type CodexProviderReport,
@@ -10,9 +11,10 @@ import { fileURLToPath } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
 import { AgentManager, codex } from "../src/agents/manager.js";
 import { REQUEST_MS } from "../src/codex/client.js";
-import { RateLimits, readCatalog } from "../src/codex/discovery.js";
+import { LOGGED_IN, NEEDS_LOGIN, RateLimits, readCatalog } from "../src/codex/discovery.js";
 import { CodexProcesses, type CodexLaunch } from "../src/codex/processes.js";
 import { CodexProviders } from "../src/codex/providers.js";
+import type { CodexTunnel } from "../src/codex/tunnel.js";
 import { spawnGuardedStdio } from "../src/process.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/codex-app-server.mjs", import.meta.url));
@@ -84,6 +86,64 @@ function setup(options: { mode?: string; deadlineMs?: number; idleMs?: number; i
 }
 
 const waitFor = vi.waitFor;
+
+it("logs remote app-servers in from the provider credentials and reports their usage with one refresh owner", async () => {
+  const t = setup({ mode: "remote-auth" });
+  const home = join(t.data, "codex", createHash("sha256").update(t.launch.providerId).digest("hex"));
+  mkdirSync(home, { mode: 0o700, recursive: true });
+  writeFileSync(join(home, "auth.json"), JSON.stringify({
+    auth_mode: "chatgpt", tokens: { access_token: "initial-fixture-token", account_id: "fixture-account" },
+  }), { mode: 0o600 });
+  const tunnel = (deviceId: string) => ({
+    deviceId, ready: Promise.resolve("ws://127.0.0.1:1/fixture"),
+    registrationUrl: async () => "ws://127.0.0.1:1/registered",
+    closed: new AbortController().signal, claim: () => () => {},
+  }) as CodexTunnel;
+
+  t.providers.ready();
+  t.providers.want([t.launch.providerId]);
+  await waitFor(() => expect(t.reports.some(({ account }) => account?.state === LOGGED_IN)).toBe(true));
+  const first = await t.processes.acquire(t.launch, undefined, undefined, tunnel("device-a"));
+  const second = await t.processes.acquire(t.launch, undefined, undefined, tunnel("device-b"));
+  try {
+    expect(t.messages().filter(({ method }) => method === "account/login/start")).toMatchObject(Array.from({ length: 2 }, () => ({
+      params: { type: "chatgptAuthTokens", accessToken: "initial-fixture-token", chatgptAccountId: "fixture-account" },
+    })));
+    await Promise.all([
+      first.client.request("test/emit", { requests: [{ id: "refresh-a", method: "account/chatgptAuthTokens/refresh" }] }),
+      second.client.request("test/emit", { requests: [{ id: "refresh-b", method: "account/chatgptAuthTokens/refresh" }] }),
+    ]);
+    await waitFor(() => expect(t.messages()).toEqual(expect.arrayContaining(["refresh-a", "refresh-b"].map((id) => ({
+      id, result: { accessToken: "refreshed-fixture-token", chatgptAccountId: "fixture-account" },
+    })))));
+    expect(t.spawned.filter(({ cwd }) => cwd === home)).toHaveLength(1);
+    expect(t.messages().filter(({ method, params }) => method === "account/read" && params?.refreshToken)).not.toHaveLength(0);
+
+    const usage = (client: typeof first.client, limitId: string) => client.request("test/emit", { notifications: [{
+      method: "account/rateLimits/updated", params: { rateLimits: { limitId, primary: { usedPercent: 61 } } },
+    }] });
+    await usage(first.client, "device-a");
+    await usage(second.client, "device-b");
+    await waitFor(() => expect(t.reports.at(-1)?.usage?.windows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ codexLimitId: "device-a", utilization: 0.61 }),
+      expect.objectContaining({ codexLimitId: "device-b", utilization: 0.61 }),
+    ])));
+    const owner = await t.processes.acquire(t.launch);
+    owner.release();
+    owner.client.retire(new Error("The local discovery process became idle."));
+    const reported = t.reports.length;
+    await usage(second.client, "device-after-idle");
+    await waitFor(() => expect(t.reports.slice(reported).findLast(({ usage }) => usage)?.usage?.windows)
+      .toEqual(expect.arrayContaining([expect.objectContaining({ codexLimitId: "device-after-idle", utilization: 0.61 })])));
+    await first.client.request("test/emit", { notifications: [{
+      method: "error", params: { error: { message: "refresh token was revoked" }, willRetry: false },
+    }] });
+    await waitFor(() => expect(t.reports.at(-1)?.account?.state).toBe(NEEDS_LOGIN));
+  } finally {
+    second.release();
+    first.release();
+  }
+});
 
 it("selects version-matched native artifacts, reusing Linux binaries on musl", () => {
   expect(codex("linux-x64")).toMatchObject({

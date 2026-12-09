@@ -7,7 +7,20 @@ holding its own credential:
   Library transfers, workspace preparation and Ledger and memory snapshots on the
   machine;
 - the **worker** (the TypeScript program in `worker/`), which runs the
-  user's Claude Code sessions.
+  user's Claude Code sessions and Codex agents.
+
+A remote Codex agent runs its app-server and stores its thread history
+on its pinned worker. The default device runs the native exec-server
+through a lease-authorized tunnel. Commands, file edits and project
+instructions use the device's start directory. A brief connection loss
+can be recovered within two minutes. If the execution environment is
+lost during a turn, the worker reports the interrupted turn and the
+session receives a disconnect note.
+
+Remote Codex agents using different providers on the same device take
+turns using its execution tunnel. A provider switch waits for the
+current turn to finish, then starts the app-server for the next
+provider and resumes its thread.
 
 This page covers installing, running, updating and removing both as
 per-user services, the files the CLI keeps, and what happens when a
@@ -74,13 +87,25 @@ circus daemon uninstall                 # stop and remove the service
 
 Installation records the daemon's environment from the current shell,
 including `PATH`, proxy and TLS certificate settings, XDG directories,
-`CIRCUS_HOME`, `HOME`, `SHELL`, `USER` and locale settings. It resolves
-`CIRCUS_HOME` and any explicit credentials path to absolute paths. Rerun
+`CIRCUS_HOME`, `CIRCUS_NPM_REGISTRY`, `HOME`, `SHELL`, `USER` and locale
+settings. It resolves `CIRCUS_HOME` and any explicit credentials path to
+absolute paths. Rerun
 `circus daemon install` after changing the daemon's settings. The service file
 is readable by the user only; proxy variables are stored in it as set,
 credentials in their URLs included. Bash commands
 rebuild their environment from login Bash startup files, using the daemon's
 home, shell and `LANG`.
+
+The daemon runs the native Codex executor for remote Codex sessions. It
+downloads the worker's pinned platform package and checks its SHA-512
+integrity before installing the executable under `codex/` in the daemon state
+directory. Versions unused for seven days are removed. The executor runs as
+the daemon user, starts in that user's home, and communicates through stdio.
+
+| Daemon environment variable | Default | Use |
+| --- | --- | --- |
+| `CIRCUS_NPM_REGISTRY` | `https://registry.npmjs.org` | HTTP(S) base URL for Codex packages, with an optional mirror path and no userinfo, query or fragment. Redirects stay on the same origin. |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (or lowercase) | unset | Download proxy settings. HTTP proxies can tunnel HTTPS with CONNECT. Host, port, IP and CIDR exclusions apply, and localhost and loopback addresses connect directly. |
 
 The device daemon handles Library copies and uploads from the session's
 working directory. Downloads land in `.circus/library/` as read-only
@@ -117,10 +142,12 @@ circus worker uninstall     # stop and remove the service and the packages (the 
 `circus worker uninstall` leaves the installed agents and the credential in
 place.
 
-The worker runs only local-mode sessions: Claude Code runs its own
-tools on this machine, in the session's working directory, so a session
-runs on the worker of the machine that holds its project location (see
-[architecture.md](architecture.md#local-mode)).
+Local-mode sessions run their built-in tools on this machine, in their
+working directory. Remote Codex agents use a native execution server on
+the selected device, reached through the worker and daemon links. The
+control plane fixes the mode during agent creation and pins the first worker
+to acquire a lease. Remote agents wait for the device to come online.
+See [architecture.md](architecture.md#local-mode).
 
 ### Installing
 

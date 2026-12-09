@@ -1,10 +1,32 @@
 # Codex app-server in the worker
 
 The worker installs the native Codex version pinned in its npm dependencies. It
-runs one stdio app-server per provider and gives it a private directory under
-the worker's persistent data directory. The directory holds ChatGPT credentials and thread
-rollouts. API-key providers authenticate through JSON-RPC and use ephemeral
-credential storage.
+runs a stdio app-server per local provider and a separate app-server per
+active remote device. Each remote app-server keeps its rollouts in a
+private persistent directory for its provider and device. API-key
+providers authenticate through JSON-RPC and use ephemeral credential
+storage. For ChatGPT providers, remote app-servers use ephemeral access
+tokens from the provider's worker-managed file-backed credentials. The
+provider's local app-server handles token refresh for all its processes.
+
+Each device has one tunnel across its remote leases and a single
+app-server socket on a token-authenticated loopback endpoint. The remote
+app-server's `environments.toml` gives that device the only default and
+sets `include_local=false`. Registration rotates the endpoint token and
+closes any bootstrap socket so the registered environment can connect.
+Cold resumes use the default, then reapply the explicit device binding
+before sending input. A replaced app-server
+can reuse a clean exec-server stream, including its cached initialize
+response. An outstanding request or undelivered message requires a fresh
+stream before transferring ownership.
+
+Providers on the same device take turns owning its app-server socket. An
+acquisition for another provider waits for the active turn and lease to
+drain, then starts that provider's app-server and resumes its thread.
+Alternating providers on one device can therefore restart the app-server
+on each switch. Remote app-servers report usage and permanent account
+errors through their provider's shared status while the local
+app-server remains the credential refresh owner.
 
 ## Session runner API
 

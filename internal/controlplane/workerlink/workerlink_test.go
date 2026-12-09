@@ -25,6 +25,7 @@ import (
 	"github.com/EricWvi/circus/internal/store/sqlite/sqlitetest"
 	"github.com/EricWvi/circus/internal/testutil/wait"
 	"github.com/EricWvi/circus/internal/wire"
+	"github.com/EricWvi/circus/internal/wire/wiretest"
 	"github.com/EricWvi/circus/internal/workerclient"
 	"github.com/coder/websocket"
 	"go.uber.org/goleak"
@@ -217,6 +218,64 @@ func read(t *testing.T, c wire.Conn) *circusv1.WorkerDownlink {
 	must(t, err)
 	return m.(*circusv1.WorkerDownlink)
 }
+func TestCodexOpenReceiveBudgetRefusalPreservesRequestID(t *testing.T) {
+	f := setup(t)
+	f.svc.query = func(context.Context, string) (*circusv1.CallUpdate, error) {
+		return nil, store.ErrNotFound
+	}
+	// Fill the handler's shared receive pool with unread Library requests.
+	// Library requests use the shared pool even for a small envelope.
+	budget := workerlink.WireBudget(f.h)
+	src, dst := wiretest.Pipe(wiretest.Options{})
+	filler, err := wire.New(dst, wire.DaemonControlSide, wire.Options{Budget: budget, DisableHeartbeat: true,
+		MaxMessageBytes: 1 << 20, MaxReceiveBytes: budget.Stats().Receive.Limit})
+	must(t, err)
+	t.Cleanup(func() { _ = filler.Close() })
+	fill := func(req *circusv1.LibraryTransferRequest) {
+		envelope := &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_LibraryTransferRequest{LibraryTransferRequest: req}}
+		data, err := proto.Marshal(envelope)
+		must(t, err)
+		cost, err := wire.Charge(envelope, wire.DefaultMaxFragmentBytes)
+		must(t, err)
+		for usage := budget.Stats().Receive; usage.Limit-usage.Used >= int(cost)+len(data); usage = budget.Stats().Receive {
+			want := filler.Stats().ReceivedMessages + 1
+			must(t, src.WriteMessage(t.Context(), data))
+			wait.For(t, func() bool { return filler.Stats().ReceivedMessages == want })
+		}
+	}
+	fill(&circusv1.LibraryTransferRequest{Op: &circusv1.LibraryTransferRequest_WriteChunk_{
+		WriteChunk: &circusv1.LibraryTransferRequest_WriteChunk{Data: make([]byte, 192<<10)},
+	}})
+	fill(&circusv1.LibraryTransferRequest{})
+
+	conn := raw(t, f)
+	write(t, conn, &circusv1.WorkerUplink{Payload: &circusv1.WorkerUplink_Hello{
+		Hello: &circusv1.Hello{ProtocolVersion: wire.ProtocolVersion},
+	}})
+	if read(t, conn).GetWelcome() == nil {
+		t.Fatal("did not receive Welcome")
+	}
+	const tunnel = "c40faa1b-4a39-4cb9-a3b6-eaaeabcd0001"
+	write(t, conn, &circusv1.WorkerUplink{RequestId: 77, Payload: &circusv1.WorkerUplink_CodexTunnelOpen{
+		CodexTunnelOpen: &circusv1.CodexTunnelOpen{TunnelId: tunnel, DeviceId: "device"},
+	}})
+	write(t, conn, &circusv1.WorkerUplink{RequestId: 78, Payload: &circusv1.WorkerUplink_CallQuery{
+		CallQuery: &circusv1.CallQuery{CallId: "ordinary"},
+	}})
+	replies := make(map[uint64]*circusv1.WorkerDownlink)
+	for range 2 {
+		reply := read(t, conn)
+		replies[reply.GetRequestId()] = reply
+	}
+	refusal := replies[77].GetCodexTunnelOpenResult()
+	if refusal.GetTunnelId() != tunnel || refusal.GetRejected().GetCode() != circusv1.CodexTunnelOpenResult_Rejected_CODE_LIMIT {
+		t.Fatalf("request 77 got %v, want LIMIT for %s", replies[77], tunnel)
+	}
+	if got := replies[78].GetCallUpdate(); got.GetCallId() != "ordinary" || got.GetRejected().GetCode() != circusv1.CallUpdate_Rejected_CODE_NOT_FOUND {
+		t.Fatalf("request 78 got %v, want its ordinary query response", replies[78])
+	}
+}
+
 func linked(t *testing.T, f *fixture) *wire.Link { t.Helper(); return linkedAs(t, f, f.f.Token) }
 func linkedAs(t *testing.T, f *fixture, token string) *wire.Link {
 	t.Helper()

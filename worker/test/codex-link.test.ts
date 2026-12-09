@@ -1,7 +1,10 @@
 import { create } from "@bufbuild/protobuf";
+import { CodexTunnelOpenSchema } from "@circus/proto/circus/v1/daemon_link_pb";
 import { CodexAccountUpdateSchema, CodexProviderReportSchema } from "@circus/proto/circus/v1/worker_link_pb";
 import { expect, it, vi } from "vitest";
 import { WorkerLink } from "../src/link/index.js";
+import { LinkSocket } from "../src/wire/socket.js";
+import { GetLaunchEnvSchema } from "@circus/proto/circus/v1/worker_link_pb";
 import { attach, hello, serve, workerOptions } from "./peer.js";
 
 it("coalesces Codex provider hints and sends worker-level requests and one-way reports", async () => {
@@ -49,6 +52,67 @@ it("coalesces Codex provider hints and sends worker-level requests and one-way r
   } finally {
     await hints.return?.();
     await link.close();
+    await server.close();
+  }
+});
+
+it("keeps a cancelled operation slot occupied until Unwatch is written", async () => {
+  const server = await serve();
+  const link = server.link();
+  const ready = Promise.withResolvers<void>();
+  link.onReady(() => ready.resolve());
+  const controllers = Array.from({ length: 63 }, () => new AbortController());
+  try {
+    link.start();
+    const peer = await server.peers.take();
+    await hello(peer);
+    peer.welcome();
+    await attach(peer);
+    peer.resume(await peer.receive(), []);
+    await ready.promise;
+    const sessions = controllers.map((controller) => link.session("s", 1n, {
+      case: "getLaunchEnv", value: create(GetLaunchEnvSchema),
+    }, controller.signal).catch(() => {}));
+    const ids: bigint[] = [];
+    for (const _ of sessions) {
+      const request = await peer.receive();
+      expect(request.payload.case).toBe("session");
+      ids.push(request.requestId);
+    }
+
+    const sent = Promise.withResolvers<() => void>();
+    const send = LinkSocket.prototype.send;
+    const blocked = vi.spyOn(LinkSocket.prototype, "send").mockImplementationOnce(function (
+      this: LinkSocket, data, options, callback,
+    ) {
+      send.call(this, data, options, (error) => sent.resolve(() => callback?.(error)));
+    });
+    try {
+      for (let i = 0; i < 10; i++) {
+        expect(link.updateCodexAccount(create(CodexAccountUpdateSchema, { operationId: String(i) }))).toBe(true);
+      }
+      expect((await peer.receive()).payload.case).toBe("codexAccountUpdate");
+      controllers[0].abort();
+      const reply = vi.fn();
+      const tunnelId = "00000000-0000-4000-8000-000000000001";
+      const opening = link.tunnelConnection()!.openTunnel(create(CodexTunnelOpenSchema, { tunnelId, deviceId: "device" }),
+        reply, new AbortController().signal);
+      void opening.catch(() => {});
+      (await sent.promise)();
+      for (let i = 1; i < 10; i++) expect((await peer.receive()).payload.case).toBe("codexAccountUpdate");
+      expect(await peer.receive()).toMatchObject({ requestId: ids[0], payload: { case: "unwatch" } });
+      const open = await peer.receive();
+      expect(open.payload.case).toBe("codexTunnelOpen");
+      peer.send({
+        case: "codexTunnelOpenResult", value: { tunnelId, result: { case: "opened", value: {} } },
+      }, open.requestId);
+      await opening;
+      expect(reply).toHaveBeenCalledOnce();
+    } finally {
+      blocked.mockRestore();
+    }
+  } finally {
+    for (const controller of controllers) controller.abort();
     await server.close();
   }
 });

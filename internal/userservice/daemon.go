@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/EricWvi/circus/internal/credfile"
+	"github.com/EricWvi/circus/internal/daemon/codextunnel"
 	"github.com/EricWvi/circus/internal/daemonlock"
 )
 
@@ -39,7 +40,7 @@ func InstallDaemon(credentials string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	env, skipped, err := Environment()
+	env, skipped, err := Environment(codextunnel.RegistryEnv)
 	if err != nil {
 		return err
 	}

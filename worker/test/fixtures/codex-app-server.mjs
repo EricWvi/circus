@@ -1,10 +1,11 @@
-import { appendFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const fixture = process.env.FAKE_CODEX_MODE;
 const trace = process.env.FAKE_CODEX_TRACE;
 const credentials = join(process.env.CODEX_HOME, "fake-account");
+const authFile = join(process.env.CODEX_HOME, "auth.json");
 const loginId = "native-login";
 let apiKey = false;
 let loginPending = false;
@@ -81,6 +82,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       if (params.type === "apiKey") {
         apiKey = true;
         result({ type: "apiKey" });
+      } else if (params.type === "chatgptAuthTokens") {
+        result({ type: "chatgptAuthTokens" });
       } else {
         loginPending = true;
         if (fixture === "hold-login") {
@@ -114,7 +117,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         error(-32603, "Account read failed");
         break;
       }
-      result({ account: apiKey ? { type: "apiKey" } : existsSync(credentials) ? account : null });
+      if (fixture === "remote-auth" && params?.refreshToken && existsSync(authFile)) {
+        const auth = JSON.parse(readFileSync(authFile, "utf8"));
+        auth.tokens.access_token = "refreshed-fixture-token";
+        writeFileSync(authFile, JSON.stringify(auth));
+      }
+      result({ account: apiKey ? { type: "apiKey" } : existsSync(credentials) || existsSync(authFile) ? account : null });
       break;
     case "account/logout":
       rmSync(credentials, { force: true });
@@ -193,11 +201,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         });
       });
       break;
+    case "environment/add":
+    case "environment/info":
+    case "thread/settings/update":
+      result({});
+      break;
     case "thread/start": {
       if (fixture === "exit-thread-start") process.exit(18);
       const threadId = `thread-${process.pid}-${++threadCount}`;
       threads.set(threadId, {});
-      result({ thread: { id: threadId, turns: [] } });
+      result({ thread: { id: threadId, turns: [] }, cwd: params.cwd });
       break;
     }
     case "thread/resume": {

@@ -175,8 +175,8 @@ func (o *ops) CreateSession(ctx context.Context, s store.Session, cwds []store.S
 	if s.Agent == "" {
 		s.Agent = store.AgentClaudeCode
 	}
-	if s.Agent == store.AgentCodex && (s.ParentSessionID == "" || !s.Local || s.PermissionMode != "" || s.PinnedWorkerID != "") {
-		return out, invalid("Codex sessions start as local agents without a pin")
+	if s.Agent == store.AgentCodex && (s.ParentSessionID == "" || s.PermissionMode != "" || s.PinnedWorkerID != "") {
+		return out, invalid("Codex sessions start as agents without a pin")
 	}
 	if !s.Agent.Valid() {
 		return out, invalid("unknown agent %q", s.Agent)
@@ -992,7 +992,7 @@ func (o *ops) loseLease(ctx context.Context, l store.Lease, now int64) (store.Le
 	// notes that missed their original starter go as soon as possible
 	// when the CLI received that starter.
 	if _, err := o.exec(ctx, `UPDATE session_inputs SET deferred = 0
-		WHERE session_id = ?1 AND state = 'taken' AND deferred = 1
+		WHERE session_id = ?1 AND state = 'taken' AND deferred = 1 AND note <> 'codex_environment_disconnected'
 		AND NOT EXISTS (SELECT 1 FROM snapshot_notes n WHERE n.input_id = session_inputs.input_id)
 		AND EXISTS (SELECT 1 FROM session_inputs p
 			WHERE p.session_id = ?1 AND p.state = 'persisted' AND p.deferred = 0
@@ -1069,13 +1069,15 @@ func (o *ops) AcquireLease(ctx context.Context, r store.LeaseRequest) (store.Lea
 			if s.PinnedWorkerID != "" && s.PinnedWorkerID != r.WorkerID {
 				return store.ErrProviderUnavailable
 			}
+		}
+		if s.Agent == store.AgentCodex && s.Local {
 			var local bool
 			if err := tx.q.QueryRow(ctx, `SELECT EXISTS (
                 SELECT 1 FROM workers w JOIN devices d ON d.machine_id = w.machine_id AND d.user_id = w.user_id
                 WHERE w.id = ? AND d.id = ? AND d.machine_id <> '')`, r.WorkerID, s.DefaultDeviceID).Scan(&local); err != nil {
 				return mapErr(err)
 			}
-			if !s.Local || !local {
+			if !local {
 				return store.ErrProviderUnavailable
 			}
 		}
@@ -1761,6 +1763,7 @@ func (o *ops) ResumeLeases(ctx context.Context, workerID, bootID, connID string,
 				connID, expiry, k.SessionID); err != nil {
 				return err
 			}
+			out[i].ConnectionChanged = l.ConnID != connID
 			l.ConnID, l.ExpiresAt = connID, expiry
 			out[i].Lease, out[i].ReadOnly, out[i].Deleting = l, s.State == store.SessionReadOnly, s.Deleting
 			stops, err := tx.count(ctx, `SELECT COUNT(*) FROM session_bgtasks WHERE session_id = ? AND stop_requested_at IS NOT NULL`, k.SessionID)

@@ -60,9 +60,11 @@ func minBudget(o Options) (send, receive int) {
 }
 
 type pool struct {
-	mu                sync.Mutex
-	limit, used, peak int
-	changed           chan struct{}
+	mu                       sync.Mutex
+	limit, used, peak        int
+	tunnel                   int
+	allowance, allowanceUsed int
+	changed                  chan struct{}
 }
 
 func (p *pool) init(limit int) { p.limit, p.changed = limit, make(chan struct{}) }
@@ -74,23 +76,76 @@ func (p *pool) stats() PoolStats {
 func (p *pool) reserve(n int) (bool, <-chan struct{}) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if n > p.limit-p.used {
+	if n > p.limit-p.used-(p.allowance-p.allowanceUsed) {
 		return false, p.changed
 	}
 	p.used += n
 	p.peak = max(p.peak, p.used)
 	return true, nil
 }
+func (p *pool) reserveTunnel(n, minimum int) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if n > min(p.limit/4, p.limit-minimum)-p.allowance-p.tunnel ||
+		n > p.limit-p.used-(p.allowance-p.allowanceUsed) {
+		return false
+	}
+	p.tunnel += n
+	p.used += n
+	p.peak = max(p.peak, p.used)
+	return true
+}
+
+func (p *pool) releaseTunnel(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.tunnel -= n
+	p.releaseLocked(n)
+}
+
 func (p *pool) release(n int) {
 	if n == 0 {
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.releaseLocked(n)
+}
+
+func (p *pool) releaseLocked(n int) {
 	if n < 0 || n > p.used {
 		panic("wire: invalid budget release")
 	}
 	p.used -= n
 	close(p.changed)
 	p.changed = make(chan struct{})
+}
+
+// EnableTunnelControl protects a small part of each pool for control
+// traffic that has no binding. Call it before creating physical links.
+func (b *Budget) EnableTunnelControl() {
+	for _, p := range []*pool{&b.send, &b.receive} {
+		p.allowance = min(1<<20, p.limit/16)
+	}
+}
+
+func (p *pool) tunnelAllowanceEnabled() bool { return p.allowance != 0 }
+
+func (p *pool) reserveAllowance(n int) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if n > p.allowance-p.allowanceUsed {
+		return false
+	}
+	p.allowanceUsed += n
+	p.used += n
+	p.peak = max(p.peak, p.used)
+	return true
+}
+
+func (p *pool) releaseAllowance(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.allowanceUsed -= n
+	p.releaseLocked(n)
 }

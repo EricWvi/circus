@@ -11,7 +11,7 @@ enum AgentKind {
   AGENT_KIND_UNSPECIFIED = 0;
   // Claude Code, driven through the Claude Agent SDK.
   AGENT_KIND_CLAUDE_CODE = 1;
-  // OpenAI Codex, driven through codex app-server. Local-mode agents only.
+  // OpenAI Codex agents, driven through codex app-server in either mode.
   AGENT_KIND_CODEX = 2;
 }
 

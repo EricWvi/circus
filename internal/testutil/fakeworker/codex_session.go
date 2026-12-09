@@ -51,9 +51,20 @@ func (s *session) runCodexTurn() error {
 	turnID := uuid.NewString()
 	outcome := pb.TurnOutcome_TURN_OUTCOME_COMPLETED
 	messages := []string{}
+	remote := s.codexDeviceID != ""
+
 	for {
 		if err := s.deliverCodexInput(in); err != nil {
 			return err
+		}
+		if remote {
+			remote = false
+			if err := s.exerciseCodexTunnel(); err != nil {
+				if s.ctx.Err() != nil {
+					return err
+				}
+				return s.finishCodexTurn(t, pb.TurnOutcome_TURN_OUTCOME_INTERRUPTED, []string{err.Error()})
+			}
 		}
 		t.inputTokens += tokens(in.GetText())
 		if codexCommand(in) == "codex-error" {
@@ -155,6 +166,7 @@ func (s *session) finishCodexTurn(t *turn, outcome pb.TurnOutcome, messages []st
 
 	req := wc.Ended(s.id, s.epoch, s.localSeq, outcome, nil)
 	report := req.GetReportTurn()
+	report.CodexEnvironmentDisconnected = s.codexDeviceID != "" && outcome == pb.TurnOutcome_TURN_OUTCOME_INTERRUPTED
 	usage["duration_ms"] = duration
 	report.UsageJson = jsonString(usage)
 	if s.fast {

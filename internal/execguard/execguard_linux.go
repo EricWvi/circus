@@ -39,6 +39,10 @@ var (
 )
 
 func run(parent int, argv []string, stderr io.Writer) int {
+	return runStdio(parent, argv, stderr, nil)
+}
+
+func runStdio(parent int, argv []string, stderr io.Writer, report func(uint32) error) int {
 	// Arm the guard's death signal and fork the command on a thread that
 	// stays alive throughout supervision.
 	runtime.LockOSThread()
@@ -110,20 +114,32 @@ func run(parent int, argv []string, stderr io.Writer) int {
 		return code
 	}
 
-	// Inherit the guard's process group, environment and stdio. The command's
-	// death signal covers loss of the guard itself. Only this supervisor
-	// calls wait4, so it can reap both the command and orphans.
+	if report != nil {
+		// The status channel belongs only to the guard and its parent.
+		unix.CloseOnExec(3)
+	}
+	// Inherit the environment and stdio. Stdio servers own a separate
+	// session. The death signal covers loss of the guard, and only the
+	// guard calls wait4, so it can reap both the command and orphans.
 	command, err := os.StartProcess(path, argv, &os.ProcAttr{
 		Env:   os.Environ(),
 		Files: []*os.File{os.Stdin, os.Stdout, os.Stderr},
-		Sys:   &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL},
+		Sys:   &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL, Setsid: report != nil},
 	})
 	if err != nil {
 		return fail(stderr, ExitSetup, "start %s: %v", path, err)
 	}
 	defer command.Release()
-	code = supervise(parent, command, parentExited, signals, stops, childChanged, stderr)
-	teardown(stderr)
+	if report != nil {
+		if err := report(StdioReady); err != nil {
+			teardown(stderr, true)
+			return fail(stderr, ExitSetup, "report stdio startup: %v", err)
+		}
+		// Only the supervised command and its descendants own stdout.
+		_ = os.Stdout.Close()
+	}
+	code = supervise(parent, command, parentExited, signals, stops, childChanged, stderr, report)
+	teardown(stderr, report != nil)
 	return code
 }
 
@@ -167,18 +183,24 @@ func watchParent(pidfd, stop int) <-chan error {
 	return done
 }
 
-func supervise(parent int, command *os.Process, parentExited <-chan error, signals, stops <-chan os.Signal, childChanged chan os.Signal, stderr io.Writer) int {
+func supervise(parent int, command *os.Process, parentExited <-chan error, signals, stops <-chan os.Signal, childChanged chan os.Signal, stderr io.Writer, report func(uint32) error) int {
 	for {
 		select {
 		case err := <-parentExited:
 			if err != nil {
 				fail(stderr, 0, "watching parent %d: %v; stopping command", parent, err)
 			}
+			if report != nil {
+				return 128 + int(unix.SIGTERM)
+			}
 			return stoppedStatus(command)
 		case sig := <-stops:
 			// A parent thread can exit while its process is still alive.
 			// With a pidfd, let it report the process exit.
 			if sig == unix.SIGUSR1 || parentExited == nil || os.Getppid() != parent {
+				if report != nil {
+					return 128 + int(unix.SIGTERM)
+				}
 				return stoppedStatus(command)
 			}
 			if afterIgnoredDeath != nil {
@@ -198,6 +220,9 @@ func supervise(parent int, command *os.Process, parentExited <-chan error, signa
 					return fail(stderr, ExitSetup, "wait4: %v", err)
 				}
 				if pid == command.Pid && (status.Exited() || status.Signaled()) {
+					if report != nil {
+						_ = report(uint32(status))
+					}
 					return statusCode(status)
 				}
 				if pid == 0 {
@@ -249,18 +274,41 @@ func waitChild(pid int) (int, unix.WaitStatus, error) {
 	}
 }
 
-func teardown(stderr io.Writer) {
-	scan := descendantScan{deadline: time.Now().Add(teardownLimit)}
+func teardown(stderr io.Writer, stdio bool) {
+	grace := teardownLimit
+	if stdio {
+		const reapGrace = time.Second
+		term := descendantScan{
+			deadline: time.Now().Add(StdioTeardownLimit - reapGrace), signal: unix.SIGTERM,
+			sent: make(map[int]struct{}),
+		}
+		if reapTree(stderr, &term) {
+			return
+		}
+		grace = reapGrace
+	}
+	scan := descendantScan{deadline: time.Now().Add(grace), signal: unix.SIGKILL}
+	if reapTree(stderr, &scan) {
+		return
+	}
+	if len(scan.denied) > 0 {
+		fail(stderr, 0, "timed out after %s killing and reaping descendants (permission denied for PIDs %v)", grace, scan.denied)
+	} else {
+		fail(stderr, 0, "timed out after %s killing and reaping descendants", grace)
+	}
+}
+
+func reapTree(stderr io.Writer, scan *descendantScan) bool {
 	for time.Now().Before(scan.deadline) {
-		scan.killDescendants(os.Getpid())
+		scan.signalDescendants(os.Getpid())
 		for time.Now().Before(scan.deadline) {
 			pid, _, err := waitChild(-1)
 			if errors.Is(err, unix.ECHILD) {
-				return
+				return true
 			}
 			if err != nil {
 				fail(stderr, 0, "reaping descendants: %v", err)
-				return
+				return true
 			}
 			if pid == 0 {
 				break
@@ -268,11 +316,7 @@ func teardown(stderr io.Writer) {
 		}
 		time.Sleep(min(5*time.Millisecond, time.Until(scan.deadline)))
 	}
-	if len(scan.denied) > 0 {
-		fail(stderr, 0, "timed out after %s killing and reaping descendants (permission denied for PIDs %v)", teardownLimit, scan.denied)
-	} else {
-		fail(stderr, 0, "timed out after %s killing and reaping descendants", teardownLimit)
-	}
+	return false
 }
 
 type descendant struct {
@@ -281,7 +325,9 @@ type descendant struct {
 
 type descendantScan struct {
 	deadline time.Time
+	signal   unix.Signal
 	byParent map[int][]int
+	sent     map[int]struct{} // TERM grace: signal newly discovered descendants once
 	denied   []int
 }
 
@@ -289,6 +335,11 @@ type descendantScan struct {
 // parent dies, its surviving children are adopted here and the next pass
 // sees them. Only wait4(ECHILD) proves the tree is gone.
 func (scan *descendantScan) killDescendants(self int) {
+	scan.signal = unix.SIGKILL
+	scan.signalDescendants(self)
+}
+
+func (scan *descendantScan) signalDescendants(self int) {
 	scan.byParent = nil
 	pending := scan.appendChildren(nil, self)
 	for len(pending) > 0 && time.Now().Before(scan.deadline) {
@@ -309,17 +360,23 @@ func (scan *descendantScan) killDescendant(pending []descendant, child descendan
 		return pending
 	}
 	next := scan.appendChildren(pending, child.pid)
+	if _, sent := scan.sent[child.pid]; sent {
+		return next
+	}
 	var killErr error
 	if openErr == nil {
-		killErr = unix.PidfdSendSignal(pidfd, unix.SIGKILL, nil, 0)
+		killErr = unix.PidfdSendSignal(pidfd, scan.signal, nil, 0)
 	} else {
 		// Recheck after reading children, before acting on a numeric PID.
 		if procParent(child.pid) != child.parent {
 			return pending
 		}
-		killErr = killDescendantPID(child.pid, unix.SIGKILL)
+		killErr = killDescendantPID(child.pid, scan.signal)
 	}
 	if killErr == nil {
+		if scan.sent != nil {
+			scan.sent[child.pid] = struct{}{}
+		}
 		return next
 	}
 	if errors.Is(killErr, unix.EPERM) {

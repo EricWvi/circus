@@ -49,6 +49,7 @@ var repeatedLimits = [...]struct {
 	{"circus.v1.Recovery.lost_bgtasks", 64},
 	{"circus.v1.PublishEvents.events", 128},
 	{"circus.v1.ResumeLeases.leases", 64},
+	{"circus.v1.CodexTunnelOpen.artifacts", 64},
 	{"circus.v1.Attach.agents", 16},
 	{"circus.v1.ReportAgents.agents", 16},
 	{"circus.v1.WorkerEvent.AgentsWanted.agents", 16},

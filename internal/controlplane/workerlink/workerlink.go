@@ -144,6 +144,7 @@ import (
 	"github.com/EricWvi/circus/internal/auth"
 	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/controlplane/calls"
+	"github.com/EricWvi/circus/internal/controlplane/codextunnel"
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
 	"github.com/EricWvi/circus/internal/controlplane/sessions"
 	"github.com/EricWvi/circus/internal/identifier"
@@ -182,6 +183,7 @@ const (
 // links; it sizes the worst-case memory (see the package comment). Each
 // user may hold at most 16 authenticated links, four per credential.
 type Config struct {
+	CodexTunnels   *codextunnel.Relay
 	Auth           auth.LinkAuthenticator
 	MetadataStore  auth.HelloMetadataStore
 	Router         calls.Service
@@ -393,6 +395,9 @@ func New(c Config) (*Handler, error) {
 		return nil, err
 	}
 	opts.Budget, err = wire.NewBudget(2*s, 2*r)
+	if err == nil && c.CodexTunnels != nil {
+		opts.Budget.EnableTunnelControl()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -532,6 +537,7 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 		ready(err)
 		return
 	}
+	opts.ReceiveTunnelCredit = h.cfg.CodexTunnels != nil
 	link, err := wire.New(conn, wire.WorkerControlSide, opts)
 	if err != nil {
 		ready(err)
@@ -559,6 +565,13 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			return
 		}
 		defer sc.Close()
+	}
+	var tunnelEnd *codextunnel.Endpoint
+	if sc != nil && hello.GetBootId() != "" && h.cfg.CodexTunnels != nil {
+		tunnelEnd = &codextunnel.Endpoint{Link: link, User: principal.UserID, ID: principal.ID, Boot: hello.GetBootId(),
+			Conn: sc.ID(), Generation: seq, Worker: true, Current: sc.CodexTunnelCurrent, Abort: cancel}
+		h.cfg.CodexTunnels.Connect(tunnelEnd)
+		defer h.cfg.CodexTunnels.Disconnect(tunnelEnd)
 	}
 	auth.RefreshHelloMetadata(ctx, &h.metadataUpdates, h.cfg.MetadataStore, h.cfg.Logger, principal, hello)
 	ready(nil)
@@ -1003,10 +1016,19 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			}
 		})
 	}
+	tunnelReads := make(semaphore, maxOperations)
+	finishTunnel := func(id uint64, op *operation) func() bool {
+		return func() bool {
+			finished := ops.end(id, op)
+			op.cancel()
+			return finished
+		}
+	}
 	issueReplies := issueOperations{ctx: ctx, cancel: cancel, link: link, ops: ops, wg: &wg, session: sc,
 		principal: principal, boot: hello.GetBootId(), limit: replyLimit, handler: h, tails: make(map[string]chan struct{})}
+	var attachRequest uint64
 	for {
-		m, err := link.Receive(ctx)
+		m, credit, err := link.ReceiveBorrowed(ctx)
 		if refusal, ok := err.(*wire.LibraryReceiveLimit); ok {
 			if sc == nil || h.cfg.Library == nil {
 				protocolError("unexpected Library payload", refusal.RequestID)
@@ -1017,6 +1039,28 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			}
 			continue
 		}
+		if refusal, ok := err.(*wire.TunnelReceiveLimit); ok {
+			if op, ok := admit(refusal.RequestID); ok {
+				finish := finishTunnel(refusal.RequestID, op)
+				if tunnelEnd == nil {
+					reply := &circusv1.WorkerDownlink{RequestId: refusal.RequestID, Payload: &circusv1.WorkerDownlink_CodexTunnelOpenResult{
+						CodexTunnelOpenResult: refusal.Rejection(),
+					}}
+					_, err := link.SendTunnelAdmit(reply, nil, finish)
+					if err != nil {
+						finish()
+						if !errors.Is(err, wire.ErrBusy) {
+							return
+						}
+					}
+				} else {
+					op.tunnel = true
+					h.cfg.CodexTunnels.RefuseLimit(op.ctx, tunnelEnd, refusal.RequestID, refusal.TunnelID, finish)
+				}
+			}
+			continue
+		}
+
 		if err != nil {
 			return
 		}
@@ -1087,7 +1131,14 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 				protocolError("zero request id", rid)
 				continue
 			}
-			ops.unwatch(rid)
+			if ops.unwatch(rid) {
+				h.cfg.CodexTunnels.Unwatch(tunnelEnd, rid)
+			}
+			if rid == attachRequest && tunnelEnd != nil {
+				// Attach cannot be reopened on this physical connection.
+				attachRequest = 0
+				h.cfg.CodexTunnels.Disconnect(tunnelEnd)
+			}
 			if sc != nil {
 				sc.Unwatched(rid)
 			}
@@ -1112,6 +1163,8 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			})
 			if err != nil {
 				protocolError(err.Error(), rid)
+			} else {
+				attachRequest = rid
 			}
 		case *circusv1.WorkerUplink_Session:
 			if sc == nil {
@@ -1203,6 +1256,46 @@ func (h *Handler) serve(ctx context.Context, cancel context.CancelFunc, principa
 			if op, ok := admit(rid); ok {
 				read(rid, op, sc.CodexLaunchEnv(v.GetLaunchEnv))
 			}
+		case *circusv1.WorkerUplink_CodexTunnelOpen:
+			if tunnelEnd == nil {
+				link.ReturnTunnelFrame(credit)
+				protocolError("unexpected Codex tunnel open", rid)
+				return
+			}
+			if op, ok := admit(rid); ok {
+				op.tunnel = true
+				if !tunnelReads.tryAcquire() {
+					h.cfg.CodexTunnels.RefuseLimit(op.ctx, tunnelEnd, rid, v.CodexTunnelOpen.GetTunnelId(), finishTunnel(rid, op))
+					link.ReturnTunnelFrame(credit)
+					continue
+				}
+				wg.Go(func() {
+					defer tunnelReads.release()
+					defer link.ReturnTunnelFrame(credit)
+					h.cfg.CodexTunnels.Open(op.ctx, tunnelEnd, rid, v.CodexTunnelOpen, finishTunnel(rid, op))
+				})
+			} else {
+				link.ReturnTunnelFrame(credit)
+			}
+		case *circusv1.WorkerUplink_CodexTunnelData:
+			if tunnelEnd == nil || rid != 0 {
+				link.ReturnTunnelFrame(credit)
+				protocolError("unexpected Codex tunnel data", rid)
+				return
+			}
+			h.cfg.CodexTunnels.Data(tunnelEnd, v.CodexTunnelData, credit)
+		case *circusv1.WorkerUplink_CodexTunnelAck:
+			if tunnelEnd == nil || rid != 0 {
+				protocolError("unexpected Codex tunnel acknowledgement", rid)
+				return
+			}
+			h.cfg.CodexTunnels.Ack(tunnelEnd, v.CodexTunnelAck)
+		case *circusv1.WorkerUplink_CodexTunnelClose:
+			if tunnelEnd == nil || rid != 0 {
+				protocolError("unexpected Codex tunnel close", rid)
+				return
+			}
+			h.cfg.CodexTunnels.Close(tunnelEnd, v.CodexTunnelClose)
 		case *circusv1.WorkerUplink_CodexProviderReport:
 			if sc != nil && rid == 0 {
 				sc.ReportCodexProvider(ctx, v.CodexProviderReport)
@@ -1245,6 +1338,7 @@ type operation struct {
 	transferCancel  context.CancelCauseFunc // protected by operations.mu
 	transferSession string
 	transferEpoch   uint64
+	tunnel          bool // set by the reader before admitting another request
 	agent           bool // owns an agent slot, protected by operations.mu
 }
 
@@ -1336,7 +1430,7 @@ func (o *operations) remove(id uint64, op *operation) {
 
 // unwatch releases the slot of operation id at once and stops its work;
 // unknown or finished IDs are a no-op.
-func (o *operations) unwatch(id uint64) {
+func (o *operations) unwatch(id uint64) bool {
 	o.mu.Lock()
 	op := o.byID[id]
 	if op != nil {
@@ -1346,6 +1440,7 @@ func (o *operations) unwatch(id uint64) {
 	if op != nil {
 		op.cancel()
 	}
+	return op != nil && op.tunnel
 }
 
 // pushUpdates forwards sub's updates until deliver returns false or the

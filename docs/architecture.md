@@ -83,8 +83,10 @@ Claude Code supports local and remote sessions. Local sessions are pinned
 to a worker on the device's machine, where Claude Code runs its built-in
 tools directly. In remote sessions the worker gets project context and
 runs file and shell tools on the session's device through the daemon
-link. Codex agents always use local mode and pin the eligible worker
-when they acquire their first lease. The daemon prepares workspaces,
+link. Codex agents run locally when the selected provider is available on
+the device machine at creation. Otherwise the worker reaches the device's
+native execution server through a tunnel over both links. Both modes pin the
+worker on the first lease. The daemon prepares workspaces,
 moves Library files, keeps session snapshots and serves the path picker.
 See [wire.md, "Local mode"](wire.md#local-mode).
 

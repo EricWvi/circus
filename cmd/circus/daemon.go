@@ -16,9 +16,11 @@ import (
 	"time"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/circushome"
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/daemon"
 	"github.com/EricWvi/circus/internal/daemon/bashtool"
+	"github.com/EricWvi/circus/internal/daemon/codextunnel"
 	"github.com/EricWvi/circus/internal/daemon/jobs"
 	daemonlink "github.com/EricWvi/circus/internal/daemon/link"
 	"github.com/EricWvi/circus/internal/daemonlock"
@@ -390,7 +392,17 @@ func daemonRun(path string, service bool, errOut io.Writer) error {
 		}
 		return err
 	}
-	client, err := daemonlink.New(daemonlink.Options{Credentials: file, ClientVersion: version, Service: service})
+	state, err := circushome.DaemonState("")
+	if err != nil {
+		if service {
+			return logServiceExit(errOut, err)
+		}
+		return err
+	}
+	client, err := daemonlink.New(daemonlink.Options{
+		Credentials: file, ClientVersion: version, Service: service,
+		CodexState: state, CodexRegistry: os.Getenv(codextunnel.RegistryEnv),
+	})
 	if err != nil {
 		if service {
 			return logServiceExit(errOut, err)

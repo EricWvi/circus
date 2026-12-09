@@ -66,6 +66,7 @@ export class Receiver {
     const complete = decodeEnvelope(WorkerDownlinkSchema, bytes, messageBytes, fragmentBytes);
     if (complete.payload.case === "fragment") throw new ProtocolError("nested fragment");
     if (complete.payload.case === "libraryReply") throw new ProtocolError("fragmented Library reply");
+    if (complete.payload.case?.startsWith("codexTunnel")) throw new ProtocolError("fragmented Codex tunnel envelope");
     return complete;
   }
 

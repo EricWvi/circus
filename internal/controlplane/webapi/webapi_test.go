@@ -195,6 +195,8 @@ type recordingScheduler struct {
 	refreshed []string
 }
 
+func (*recordingScheduler) CodexLeaseChanged(store.Session, string, string) {}
+
 func (r *recordingScheduler) RefreshWorkerAgents(_ context.Context, workerID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

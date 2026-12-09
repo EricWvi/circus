@@ -88,3 +88,51 @@ func usageObservedAt(u *store.ProviderUsage) int64 {
 	}
 	return u.ObservedAt
 }
+
+func (o *ops) CodexTunnelAuthority(ctx context.Context, user, device, worker, boot, conn, credential string, now int64) (store.CodexTunnelAuthority, error) {
+	out, err := o.CodexTunnelAuthorities(ctx, []store.CodexTunnelScope{{
+		User: user, Device: device, Worker: worker, Boot: boot, Conn: conn, Credential: credential,
+	}}, now)
+	if err != nil {
+		return store.CodexTunnelAuthority{}, err
+	}
+	return out[0], nil
+}
+
+func (o *ops) CodexTunnelAuthorities(ctx context.Context, scopes []store.CodexTunnelScope, now int64) ([]store.CodexTunnelAuthority, error) {
+	data, err := json.Marshal(scopes)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := o.q.QueryContext(ctx, `WITH scopes AS (
+		SELECT key, value->>'User' AS user, value->>'Device' AS device, value->>'Worker' AS worker,
+			value->>'Boot' AS boot, value->>'Conn' AS conn, value->>'Credential' AS credential
+		FROM json_each(?1)
+	)
+	SELECT
+		EXISTS (SELECT 1 FROM devices WHERE id = a.device AND user_id = a.user AND deleted_at IS NULL)
+		AND (a.credential = '' OR EXISTS (SELECT 1 FROM credentials WHERE id = a.credential AND revoked_at IS NULL)),
+		EXISTS (SELECT 1 FROM workers WHERE id = a.worker AND user_id = a.user AND current_boot_id = a.boot AND deleted_at IS NULL),
+		COALESCE((SELECT MAX(l.expires_at) FROM session_leases l JOIN sessions s USING (session_id)
+			WHERE l.holder_worker_id = a.worker AND l.holder_boot_id = a.boot AND (a.conn = '' OR l.holder_conn_id = a.conn)
+			AND l.expires_at > ?2 AND s.user_id = a.user AND s.default_device_id = a.device
+			AND s.agent = 'codex' AND NOT s.local AND s.state <> 'read_only'), 0)
+	FROM scopes a ORDER BY a.key`, string(data), now)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return collect(rows, func(row scanner) (a store.CodexTunnelAuthority, err error) {
+		err = mapErr(row.Scan(&a.DeviceValid, &a.BootCurrent, &a.ExpiresAt))
+		a.LiveLease = a.ExpiresAt > now
+		return
+	})
+}
+
+func (o *ops) MarkCodexEnvironmentLost(ctx context.Context, device, worker, boot string) error {
+	_, err := o.exec(ctx, `UPDATE session_turns SET codex_environment_lost = 1 WHERE ended_at IS NULL
+		AND (session_id, epoch) IN (
+			SELECT s.session_id, l.epoch FROM session_leases l JOIN sessions s USING (session_id)
+			WHERE l.holder_worker_id = ?1 AND l.holder_boot_id = ?2 AND s.default_device_id = ?3
+			AND s.agent = 'codex' AND NOT s.local)`, worker, boot, device)
+	return err
+}

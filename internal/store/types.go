@@ -1242,6 +1242,8 @@ type LeaseResumed struct {
 	Lease     Lease
 	ReadOnly  bool
 	Deleting  bool
+	// ConnectionChanged reports that the lease moved from another connection.
+	ConnectionChanged bool
 	// BgTaskStops reports that the session has a background task whose
 	// stop the user requested and that has not ended (RequestBgTaskStop).
 	BgTaskStops bool
@@ -1529,6 +1531,17 @@ func (p TurnPersisted) Empty() bool { return p.count() == 0 && p.GapNoticeTurnNo
 // CountIDs is the number of ids the set lists.
 func (p TurnPersisted) CountIDs() int { return p.count() }
 
+// CodexTunnelAuthority is the committed eligibility of a worker and device.
+type CodexTunnelAuthority struct {
+	DeviceValid, BootCurrent, LiveLease bool
+	ExpiresAt                           int64
+}
+
+// CodexTunnelScope identifies the lease and credentials to check together.
+type CodexTunnelScope struct {
+	User, Device, Worker, Boot, Conn, Credential string
+}
+
 // TurnReport is one ReportTurn. Origin is read on STARTED (and on an ENDED
 // without STARTED); Outcome, Usage, Persisted, TranscriptIncomplete and Fast on
 // ENDED.
@@ -1545,6 +1558,8 @@ type TurnReport struct {
 	// of this turn (mirror_error): the session becomes broken.
 	TranscriptIncomplete bool
 	Fast                 *FastState
+	// CodexEnvironmentDisconnected records loss during an interrupted remote turn.
+	CodexEnvironmentDisconnected bool
 }
 
 // Turn is one recorded turn.

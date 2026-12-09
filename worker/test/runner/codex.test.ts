@@ -15,6 +15,7 @@ import { expect, test, vi, type TestContext } from "vitest";
 import type { AppServerClient } from "../../src/codex/client.js";
 import { mountCodexTools } from "../../src/codex/mcp.js";
 import { CodexProcesses } from "../../src/codex/processes.js";
+import { CodexDeviceUnavailable, type CodexTunnel } from "../../src/codex/tunnel.js";
 import { tool } from "../../src/library/tool.js";
 import { SessionPool } from "../../src/pool.js";
 import { spawnGuardedStdio } from "../../src/process.js";
@@ -172,6 +173,66 @@ test("a leased launch refusal releases without acquiring the app-server", async 
   expect(await h.done).toBe("released");
   expect(h.link.released).toEqual([Release.PROVIDER]);
   expect(h.acquire).not.toHaveBeenCalled();
+  expect(h.link.reports).toEqual([]);
+});
+
+test("a native environment disconnect interrupts the current turn without closing its tunnel", async (t) => {
+  const controller = new AbortController();
+  const tunnel = { deviceId: "device", closed: controller.signal } as CodexTunnel;
+  const h = new Harness(t, "stop-completed", "", {
+    codexTunnels: { hold: () => ({ current: async () => tunnel, release: () => {} }) },
+  });
+  h.link.lease.config!.local = false;
+  h.link.lease.defaultDeviceId = tunnel.deviceId;
+  h.input("run");
+  await h.start();
+  await h.waitForMethod("turn/start");
+  const notice = (environmentId: string) => ({
+    method: "thread/environment/disconnected", params: { threadId: h.threadId, environmentId },
+  });
+  await h.client.request("test/emit", { notifications: [notice("other-device")] });
+  expect(h.messages("turn/interrupt")).toHaveLength(0);
+  await h.client.request("test/emit", { notifications: [notice("device"), notice("device")] });
+  await waitFor(() => h.ended.length === 1, "native disconnect report");
+  expect(h.messages("turn/interrupt")).toHaveLength(1);
+  expect(h.ended[0]).toMatchObject({ outcome: TurnOutcome.INTERRUPTED, codexEnvironmentDisconnected: true });
+  expect(controller.signal.aborted).toBe(false);
+});
+
+test.for(["suspended", "closed"] as const)("an initialization failure on a %s tunnel keeps the input pending", async (state, t) => {
+  const controller = new AbortController();
+  let unavailable: CodexDeviceUnavailable | undefined;
+  const tunnel = {
+    deviceId: "device", closed: controller.signal,
+    get unavailable() { return unavailable; },
+  } as CodexTunnel;
+  const started = Promise.withResolvers<void>();
+  const rpc = Promise.withResolvers<never>();
+  const h = new Harness(t, undefined, "", {
+    codexTunnels: { hold: () => ({ current: async () => tunnel, release: () => {} }) },
+    codexProcesses: { acquire: async (...args) => {
+      const app = await h.acquire(...args);
+      const request = app.client.request.bind(app.client);
+      app.client.request = ((method: string, ...params: unknown[]) => {
+        if (method !== "environment/info") return Reflect.apply(request, app.client, [method, ...params]);
+        started.resolve();
+        return rpc.promise;
+      }) as AppServerClient["request"];
+      return app;
+    } },
+  });
+  h.link.lease.config!.local = false;
+  h.link.lease.defaultDeviceId = tunnel.deviceId;
+  h.input("pending");
+  await h.start();
+  await started.promise;
+  unavailable = new CodexDeviceUnavailable("The execution device is unavailable. Pending input will wait for the device.");
+  if (state === "closed") controller.abort(new Error("Tunnel closed"));
+  rpc.reject(new Error("Codex environment/info failed"));
+  expect(await h.done).toBe("released");
+  expect(h.link.released).toEqual([Release.IDLE]);
+  expect(h.link.events.some(({ payload }) => String(payload.message).includes("Pending input will wait for the device"))).toBe(true);
+  expect(h.link.persistedInputs.has("pending")).toBe(false);
   expect(h.link.reports).toEqual([]);
 });
 

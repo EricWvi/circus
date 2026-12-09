@@ -10,6 +10,7 @@ import (
 
 	"github.com/EricWvi/circus/internal/clock"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // Conn carries binary messages. Close aborts and unblocks concurrent I/O.
@@ -91,6 +92,7 @@ const (
 	Data Class = iota
 	Control
 	Barrier
+	Tunnel
 )
 
 // Options are negotiated BEFORE New, on the raw Conn using Decode. Zero fields
@@ -100,6 +102,8 @@ const (
 type Options struct {
 	Clock                                 clock.Clock
 	Budget                                *Budget
+	ReceiveTunnelCredit                   bool
+	CodexEndpoint                         bool
 	MaxConsumerStall                      time.Duration
 	MaxFragmentBytes, MaxMessageBytes     int
 	MaxInFlightBytes, MaxInFlightMessages int
@@ -187,29 +191,37 @@ type Stats struct {
 // per-fragment chunks so every written fragment frees its memory. charged is
 // the part still reserved from the shared send pool.
 type outbound struct {
-	written       chan struct{} // closed after the last frame is written
-	library       bool          // uses the single-frame Library reserve
-	data          []byte
-	chunks        [][]byte
-	size, charged int
-	index         uint32
-	id, order     uint64
-	class         Class
-	key           string
-	heartbeat     bool
+	written              chan struct{} // closed after the last frame is written
+	started              chan struct{} // closed when the writer takes ownership
+	terminal             bool
+	library              bool // uses the single-frame Library reserve
+	data                 []byte
+	chunks               [][]byte
+	size, charged        int
+	index                uint32
+	id, order            uint64
+	class                Class
+	key                  string
+	heartbeat            bool
+	request, ackReceived uint64
+	writing              bool
+	tunnelName           protoreflect.Name
+	reservation          *TunnelReservation
 }
 
 type inbound struct {
 	message proto.Message
 	charge  charge
-	refusal *LibraryReceiveLimit
+	refusal error
 }
 
 // A charge records where admission came from; n is also the decoded cost that
 // ReceivedBytes accounts for an accepted message.
 type charge struct {
-	n    int
-	from source
+	n      int
+	from   source
+	tunnel *TunnelReservation
+	borrow bool
 }
 
 type source uint8
@@ -235,21 +247,31 @@ type Link struct {
 	done, wake, notify, space, changed chan struct{}
 	// stopDrain (closed once by Close) ends expireDrain; drainDone is non-nil
 	// while a graceful drain deadline runs. Guarded by mu.
-	stopDrain, drainDone                                       chan struct{}
-	closeOnce                                                  sync.Once
-	testAdmitted                                               func() // test hook between admission and acceptance
-	mu                                                         sync.Mutex
-	err                                                        error
-	closing                                                    bool
-	queue                                                      []*outbound
-	librarySendBytes, librarySendCount, libraryReceiveRefusals int
-	libraryBusinessFrames                                      int
-	received                                                   []inbound
-	stats                                                      Stats
-	lastRead, reassemblyDeadline                               time.Time
-	heartbeat                                                  bool
-	order                                                      uint64
-	wg                                                         sync.WaitGroup
+	stopDrain, drainDone                                        chan struct{}
+	closeOnce                                                   sync.Once
+	testAdmitted                                                func() // test hook between admission and acceptance
+	mu                                                          sync.Mutex
+	err                                                         error
+	closing                                                     bool
+	queue                                                       []*outbound
+	librarySendBytes, librarySendCount, libraryReceiveRefusals  int
+	tunnelIngress                                               map[string]*TunnelReservation
+	tunnelControl                                               map[string]*TunnelReservation
+	tunnelAllowanceSend, tunnelAllowanceReceive, tunnelRefusals int
+	tunnelDataBytes, tunnelControlBytes                         int
+	tunnelSendCount, tunnelBusinessFrames, tunnelQueuedBytes    int
+	tunnelLastKey                                               string
+	tunnelTerminals                                             int
+	tunnelReceivedBytes                                         int
+	codexEndpoints                                              map[string]codexEndpoint
+	tunnelLastWasIdle                                           bool
+	libraryBusinessFrames                                       int
+	received                                                    []inbound
+	stats                                                       Stats
+	lastRead, reassemblyDeadline                                time.Time
+	heartbeat                                                   bool
+	order                                                       uint64
+	wg                                                          sync.WaitGroup
 }
 
 // New takes Conn ownership only on success. Complete Hello/Welcome/Reject on
@@ -267,7 +289,7 @@ func New(conn Conn, side Side, opts Options) (*Link, error) {
 	}
 	conn.SetReadLimit(int64(o.MaxFragmentBytes) + FrameOverhead)
 	ctx, cancel := context.WithCancel(context.Background())
-	l := &Link{conn: conn, incoming: in, outgoing: out, opts: o, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), notify: make(chan struct{}, 1), space: make(chan struct{}, 1), changed: make(chan struct{}, 1), stopDrain: make(chan struct{}), lastRead: o.Clock.Now(), heartbeat: !o.DisableHeartbeat}
+	l := &Link{tunnelIngress: make(map[string]*TunnelReservation), tunnelControl: make(map[string]*TunnelReservation), conn: conn, incoming: in, outgoing: out, opts: o, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), notify: make(chan struct{}, 1), space: make(chan struct{}, 1), changed: make(chan struct{}, 1), stopDrain: make(chan struct{}), lastRead: o.Clock.Now(), heartbeat: !o.DisableHeartbeat}
 	started := l.lastRead
 	tick := o.Clock.After(min(o.HeartbeatInterval, o.FragmentTimeout))
 	l.wg.Add(3)

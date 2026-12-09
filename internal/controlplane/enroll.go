@@ -88,6 +88,7 @@ func (e *enrollService) Enroll(ctx context.Context, req *connect.Request[circusv
 		Name:            en.Identity.Name,
 	}
 	if r := en.Replaced; r.ID != "" {
+		e.s.revokeTunnelIdentity(r.Kind, r.ID)
 		if r.Kind == store.KindWorker {
 			e.s.sessions.WorkerRevoked(r.ID)
 		}

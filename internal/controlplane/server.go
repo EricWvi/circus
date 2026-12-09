@@ -201,6 +201,8 @@ type shutdownHook struct {
 // Server is one control plane process. Its methods are safe for concurrent
 // use.
 type Server struct {
+	revokeTunnelIdentity func(store.PrincipalKind, string)
+
 	cfg        Config
 	st         store.Store
 	instanceID string
@@ -410,7 +412,7 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 	// streams end when the listener has closed, so in-flight requests can
 	// finish; the session service closes with the call plane.
 	s.hooks = append(s.hooks, shutdownHook{"session watchers", func(context.Context) error { s.bus.Close(); return nil }})
-	web, err := webapi.New(webapi.Config{Store: st, Interceptor: s.webAuth.Interceptor(), Online: s.onlineDevices, Now: now, Logger: s.logger,
+	web, err := webapi.New(webapi.Config{Store: st, RevokeTunnelIdentity: s.revokeTunnelIdentity, Interceptor: s.webAuth.Interceptor(), Online: s.onlineDevices, Now: now, Logger: s.logger,
 		Bus: s.bus, KeepaliveTiming: cfg.keepaliveTiming, WakeKeepalive: s.sessions.WakeKeepalive, AgentSessionDeleting: s.agentLinks.SessionDeleting, StopJobs: s.router.StopSessionJobs, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
 		PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Workspaces: s.workspaces, Ledger: ledgerManager, Memory: s.memory,
 		ScanNativeMemory: s.scanNativeMemory,

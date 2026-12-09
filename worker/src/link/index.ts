@@ -44,6 +44,8 @@ import { MAX_LIBRARY_SHORT_REQUESTS, MAX_LIBRARY_TRANSFERS, MAX_UINT64, Terminal
 import { workerEndpoint, type LinkSocket } from "../wire/socket.js";
 import { SendAdmission, type SendPermit } from "./admission.js";
 import { HintQueue, validCodexId, validSessionId } from "./hints.js";
+import type { CodexTunnelOpen, CodexTunnelOpenResult } from "@circus/proto/circus/v1/daemon_link_pb";
+import type { TunnelConnection, TunnelDownlink, TunnelUplink } from "../codex/tunnel-link.js";
 
 export { TerminalLinkError };
 export type { SessionReply, WorkerEvent };
@@ -189,6 +191,8 @@ interface Operation {
   issueReply?: (reply: IssueReply) => void;
   abandon?: (reason: unknown) => void;
   callUpdate?: (reply: CallUpdate) => boolean;
+  tunnelResult?: (result: CodexTunnelOpenResult) => void;
+  withdraw?: () => boolean;
   reject: (error: unknown) => void;
   removeAbort?: () => void;
   sent?: boolean;
@@ -231,7 +235,7 @@ interface LibraryOperation {
  */
 export const MAX_QUEUED_REPORTS = 8;
 
-class Connection {
+class Connection implements TunnelConnection {
   #nextId = 0n;
   /** ProviderReports queued and not yet written (MAX_QUEUED_REPORTS). */
   #reports = 0;
@@ -246,12 +250,14 @@ class Connection {
   #issueQueue = new ToolQueue(IssueOperationsBusyError);
   #slotWaiters = new Set<() => void>();
   #libraryUnwatches = 0;
+  #unwatches = 0;
   #acquiring = new Set<string>();
   #admission?: SendAdmission;
   readonly wire: WireConnection;
 
   constructor(opts: WorkerOptions, principalId: string, source: WireDial | { socket: LinkSocket },
-    hint: (event: WorkerEvent) => void, accountCommand: (command: CodexAccountCommand) => void) {
+    hint: (event: WorkerEvent) => void, accountCommand: (command: CodexAccountCommand) => void,
+    tunnel: (connection: Connection, payload: TunnelDownlink) => void) {
     this.wire = new WireConnection({
       ...source,
       principalId,
@@ -270,6 +276,25 @@ class Connection {
             throw new ProtocolError("invalid Codex account command");
           }
           accountCommand(payload.value);
+          break;
+        case "codexTunnelOpenResult": {
+          if (requestId === 0n || requestId === this.#attachId || this.#libraryOps.has(requestId)) {
+            throw new ProtocolError("invalid Codex tunnel open reply ID");
+          }
+          const op = this.#ops.get(requestId);
+          if (!op) break;
+          if (!op.tunnelResult || !op.sent) throw new ProtocolError("unexpected Codex tunnel open reply");
+          this.#finish(requestId, op);
+          op.tunnelResult(payload.value);
+          break;
+        }
+        case "codexTunnelData":
+        case "codexTunnelAck":
+        case "codexTunnelClose":
+        case "codexTunnelSuspended":
+        case "codexTunnelCredit":
+          if (requestId !== 0n || !this.#attachId) throw new ProtocolError("invalid Codex tunnel message ID");
+          tunnel(this, payload);
           break;
         case "libraryReply": {
           const op = this.#libraryOps.get(requestId);
@@ -363,14 +388,43 @@ class Connection {
     }));
   }
 
+  get ending(): AbortSignal { return this.wire.ending; }
+  get supportsTunnels(): boolean { return this.wire.supportsTunnels; }
+
+  async openTunnel(open: CodexTunnelOpen, result: (reply: CodexTunnelOpenResult) => void, signal: AbortSignal): Promise<void> {
+    const waiting = AbortSignal.any([signal, this.ending]);
+    while (this.wire.active && this.#operationsFull()) await this.#waitForSlot(waiting);
+    const pending = Promise.withResolvers<void>();
+    this.#request({ case: "codexTunnelOpen", value: open }, {
+      reject: pending.reject,
+      tunnelResult: (reply) => {
+        result(reply);
+        pending.resolve();
+      },
+    }, signal);
+    return pending.promise;
+  }
+
+  sendTunnel(payload: TunnelUplink, started?: () => void): void {
+    this.wire.sendTunnel(create(WorkerUplinkSchema, { payload }), payload.value.tunnelId, started);
+  }
+
+  discardTunnel(tunnelId: string): void {
+    this.wire.discardTunnel(tunnelId);
+  }
+
   async request(
     payload: WorkerUplink["payload"], result: SessionReply["result"]["case"],
     signal?: AbortSignal, acquire?: string,
   ): Promise<SessionReply> {
     // The session pool admits more short requests when no device calls
-    // are active. Queue that excess while calls use part of the table.
+    // are active. Calls, tunnel opens and pending cancellations can
+    // consume part of that capacity.
     const waiting = signal ? AbortSignal.any([signal, this.wire.ending]) : this.wire.ending;
-    while (this.wire.active && this.#callOperations && this.#operationsFull()) await this.#waitForSlot(waiting);
+    while (this.wire.active && this.#operationsFull() &&
+      (this.#callOperations || this.#unwatches || [...this.#ops.values()].some((op) => op.tunnelResult))) {
+      await this.#waitForSlot(waiting);
+    }
     const pending = Promise.withResolvers<SessionReply>();
     this.#request(payload, {
       acquire, reject: pending.reject,
@@ -418,7 +472,7 @@ class Connection {
   }
 
   #operationsFull(): boolean {
-    return this.#ops.size + this.#libraryOps.size + this.#libraryUnwatches >= MAX_OPERATIONS - 1;
+    return this.#ops.size + this.#libraryOps.size + this.#libraryUnwatches + this.#unwatches >= MAX_OPERATIONS - 1;
   }
 
   agent(sessionId: string, epoch: bigint, op: AgentOp, signal: AbortSignal): Promise<AgentReply> {
@@ -556,12 +610,17 @@ class Connection {
           op.abandon(signal.reason);
           return;
         }
-        const unwatch = op.sent === true && this.wire.active;
+        const unwatch = op.sent === true && this.wire.active && !op.withdraw?.();
         if (unwatch) {
+          this.#unwatches++;
           try {
             this.wire.send(create(WorkerUplinkSchema, {
               requestId, payload: { case: "unwatch", value: create(UnwatchSchema) },
-            }), undefined, op.retired);
+            }), undefined, () => {
+              this.#unwatches--;
+              op.retired?.();
+              this.#drainLibrary();
+            });
           } catch (error) {
             this.wire.fail(error);
           }
@@ -585,11 +644,19 @@ class Connection {
       };
       try {
         hooks?.beforeSend?.();
-        this.wire.send(message, bytes, () => {
+        const complete = () => {
           written = true;
           if (retired) permit.release();
           else permit.written();
-        });
+        };
+        if (message.payload.case === "codexTunnelOpen") {
+          const withdraw = this.wire.sendTunnel(message, message.payload.value.tunnelId, undefined, complete);
+          op.withdraw = () => {
+            if (!withdraw()) return false;
+            complete();
+            return true;
+          };
+        } else this.wire.send(message, bytes, complete);
         op.sent = true;
         hooks?.sent?.();
       } catch (error) {
@@ -753,6 +820,21 @@ class Connection {
 }
 
 export class WorkerLink {
+  #tunnelListeners = new Set<(connection: TunnelConnection, payload: TunnelDownlink) => void>();
+
+  tunnelConnection(): TunnelConnection | undefined {
+    if (this.#active?.wire.active) return this.#active;
+  }
+
+  onTunnel(listener: (connection: TunnelConnection, payload: TunnelDownlink) => void): () => void {
+    this.#tunnelListeners.add(listener);
+    return () => this.#tunnelListeners.delete(listener);
+  }
+
+  #tunnel = (connection: Connection, payload: TunnelDownlink): void => {
+    if (this.#active !== connection) return;
+    for (const listener of this.#tunnelListeners) listener(connection, payload);
+  };
   #opts: WorkerOptions;
   #dial?: DialOptions;
   #held = new Map<string, bigint>();
@@ -814,7 +896,7 @@ export class WorkerLink {
       throw new Error("worker link cannot accept a socket");
     }
     const connection = new Connection(this.#opts, principalId, { socket },
-      (event) => this.#hints.push(event), this.#accountCommand);
+      (event) => this.#hints.push(event), this.#accountCommand, this.#tunnel);
     this.#accepted = this.#connected(connection).then(({ failure }) => {
       if (failure !== undefined && !this.#stop.signal.aborted) {
         this.#opts.log.warn("worker listener link disconnected", { error: String(failure).slice(0, 1024) });
@@ -1215,7 +1297,7 @@ export class WorkerLink {
         const ca = caFile ? readBoundedFile(caFile, MAX_CA_BYTES) : undefined;
         ({ failure, readyAt } = await this.#connected(
           new Connection(this.#opts, principalId, { endpoint, token, ca },
-            (event) => this.#hints.push(event), this.#accountCommand),
+            (event) => this.#hints.push(event), this.#accountCommand, this.#tunnel),
         ));
       } catch (error) {
         failure = error;

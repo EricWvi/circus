@@ -343,6 +343,9 @@ func (s *Service) deleteIdentity(ctx context.Context, kind store.PrincipalKind, 
 	if err != nil {
 		return s.internal(ctx, "delete "+auth.AdminNoun(kind), err)
 	}
+	if s.revokeTunnelIdentity != nil {
+		s.revokeTunnelIdentity(kind, id)
+	}
 	if kind == store.KindWorker {
 		s.scheduler.WorkerRevoked(id)
 	}

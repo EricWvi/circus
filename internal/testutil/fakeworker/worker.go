@@ -195,6 +195,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 	if o.EnableCodex {
 		w.codexAccounts = make(map[string]bool)
+		w.tunnels = make(map[string]*fakeTunnel)
 	}
 	defer w.agents.Wait()
 	defer w.discardSessions(context.Canceled)
@@ -226,6 +227,7 @@ type worker struct {
 	agents sync.WaitGroup
 	// Accounts survive reconnect; only the current Codex loop accesses them.
 	codexAccounts map[string]bool
+	tunnels       map[string]*fakeTunnel
 }
 
 type outage int
@@ -271,6 +273,9 @@ func (w *worker) run() error {
 
 		if mode == crash {
 			w.discardSessions(errCrash)
+			w.mu.Lock()
+			clear(w.tunnels)
+			w.mu.Unlock()
 			newBoot = true
 		}
 		if mode != unplanned || w.opts.Clock.Now().Sub(connectedAt) >= 10*time.Second {

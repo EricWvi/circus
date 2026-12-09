@@ -24,9 +24,17 @@ func (e *LibraryReceiveLimit) Error() string { return "wire: Library receive lim
 // within MaxConsumerStall) has dropped messages holding shared receive budget, so
 // Receive returns the remaining in-order prefix and then the error.
 func (l *Link) Receive(ctx context.Context) (proto.Message, error) {
+	m, r, err := l.ReceiveBorrowed(ctx)
+	l.ReturnTunnelFrame(r)
+	return m, err
+}
+
+// ReceiveBorrowed transfers the reservation of a credited tunnel frame to
+// the caller. ReturnTunnelFrame must be called when the handler is done.
+func (l *Link) ReceiveBorrowed(ctx context.Context) (proto.Message, *TunnelReservation, error) {
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		l.mu.Lock()
 		if len(l.received) > 0 {
@@ -34,33 +42,45 @@ func (l *Link) Receive(ctx context.Context) (proto.Message, error) {
 			l.received[0] = inbound{}
 			l.received = l.received[1:]
 			l.stats.ReceivedBytes -= entry.charge.n
-			l.releaseLocked(entry.charge)
-			l.stats.ReceivedMessages--
-			if entry.refusal != nil {
-				l.libraryReceiveRefusals--
+			if entry.charge.tunnel != nil {
+				l.tunnelReceivedBytes -= entry.charge.n
 			}
+			var reservation *TunnelReservation
+			if entry.charge.borrow {
+				reservation = entry.charge.tunnel
+			} else {
+				l.releaseLocked(entry.charge)
+			}
+			l.stats.ReceivedMessages--
+			l.consumeRefusalLocked(entry.refusal)
 			if len(l.received) > 0 {
 				signal(l.notify)
 			}
 			l.mu.Unlock()
 			signal(l.space)
 			if entry.refusal != nil {
-				return nil, entry.refusal
+				return nil, nil, entry.refusal
 			}
-			return entry.message, nil
+			return entry.message, reservation, nil
 		}
 		if l.err != nil {
 			err := l.err
 			l.mu.Unlock()
-			return nil, err
+			return nil, nil, err
 		}
 		l.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		case <-l.ctx.Done():
 		case <-l.notify:
 		}
+	}
+}
+
+func (l *Link) ReturnTunnelFrame(r *TunnelReservation) {
+	if r != nil {
+		l.releaseCharge(charge{tunnel: r, borrow: true})
 	}
 }
 
@@ -70,11 +90,12 @@ func (l *Link) dropReceivedLocked(i int) {
 	for j := i; j < len(l.received); j++ {
 		entry := l.received[j]
 		l.stats.ReceivedBytes -= entry.charge.n
+		if entry.charge.tunnel != nil {
+			l.tunnelReceivedBytes -= entry.charge.n
+		}
 		l.releaseLocked(entry.charge)
 		l.stats.ReceivedMessages--
-		if entry.refusal != nil {
-			l.libraryReceiveRefusals--
-		}
+		l.consumeRefusalLocked(entry.refusal)
 		l.received[j] = inbound{}
 	}
 	l.received = l.received[:i]
@@ -116,8 +137,12 @@ func (l *Link) read() {
 		l.stats.FramesRead++
 		l.mu.Unlock()
 		m, c, err := l.decodeReceived(r, data, l.opts.MaxFragmentBytes+FrameOverhead, false)
-		if refusal, ok := err.(*LibraryReceiveLimit); ok {
-			err = l.enqueueLibraryRefusal(refusal)
+		if err == errDiscardTunnelData {
+			continue
+		}
+		switch err.(type) {
+		case *LibraryReceiveLimit, *TunnelReceiveLimit, *CodexReceiveLimit:
+			err = l.enqueueReceiveRefusal(err)
 			if err == nil {
 				continue
 			}
@@ -163,11 +188,13 @@ func (l *Link) read() {
 			l.mu.Unlock()
 			continue
 		}
-		err = l.waitReceive(r, false, func() (bool, <-chan struct{}) {
-			l.mu.Lock()
-			defer l.mu.Unlock()
-			return c.n <= l.opts.MaxReceiveBytes-l.stats.ReceivedBytes, nil
-		})
+		if c.tunnel == nil {
+			err = l.waitReceive(r, false, func() (bool, <-chan struct{}) {
+				l.mu.Lock()
+				defer l.mu.Unlock()
+				return c.n <= l.opts.MaxReceiveBytes-(l.stats.ReceivedBytes-l.tunnelReceivedBytes), nil
+			})
+		}
 		if err != nil {
 			l.releaseCharge(c)
 			l.fail(err)
@@ -182,8 +209,17 @@ func (l *Link) read() {
 			l.mu.Unlock()
 			return
 		}
+		if l.coalesceTunnelAckLocked(m, c) {
+			l.releaseLocked(c)
+			l.mu.Unlock()
+			signal(l.space)
+			continue
+		}
 		l.received = append(l.received, inbound{message: m, charge: c})
 		l.stats.ReceivedBytes += c.n
+		if c.tunnel != nil {
+			l.tunnelReceivedBytes += c.n
+		}
 		l.stats.ReceivedMessages++
 		l.mu.Unlock()
 		signal(l.notify)
@@ -192,16 +228,24 @@ func (l *Link) read() {
 
 // Refusal notices have their own small count bound. They do not consume
 // the per-link reserve used by ordinary frames and heartbeats.
-func (l *Link) enqueueLibraryRefusal(refusal *LibraryReceiveLimit) error {
+func (l *Link) enqueueReceiveRefusal(refusal error) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.err != nil {
 		return l.err
 	}
-	if l.libraryReceiveRefusals >= LibraryRefusals {
-		return protocol("too many unconsumed Library requests")
+	switch refusal.(type) {
+	case *TunnelReceiveLimit, *CodexReceiveLimit:
+		if l.tunnelRefusals >= 64 {
+			return nil
+		}
+		l.tunnelRefusals++
+	default:
+		if l.libraryReceiveRefusals >= LibraryRefusals {
+			return protocol("too many unconsumed Library requests")
+		}
+		l.libraryReceiveRefusals++
 	}
-	l.libraryReceiveRefusals++
 	l.received = append(l.received, inbound{refusal: refusal})
 	l.stats.ReceivedMessages++
 	signal(l.notify)
@@ -212,6 +256,15 @@ func (l *Link) enqueueLibraryRefusal(refusal *LibraryReceiveLimit) error {
 // the shared receive pool (expiry: ErrBudgetExhausted) or for this link's own
 // consumer to free local space (expiry: ErrConsumerStalled). A single reader
 // owns r; receivers may only release admission in parallel.
+func (l *Link) consumeRefusalLocked(refusal error) {
+	switch refusal.(type) {
+	case *TunnelReceiveLimit, *CodexReceiveLimit:
+		l.tunnelRefusals--
+	case *LibraryReceiveLimit:
+		l.libraryReceiveRefusals--
+	}
+}
+
 func (l *Link) waitReceive(r *reassembler, shared bool, acquire func() (bool, <-chan struct{})) error {
 	stalled := ErrConsumerStalled
 	if shared {
@@ -265,15 +318,39 @@ func (l *Link) decodeReceived(r *reassembler, data []byte, limit int, assembled 
 	if err != nil {
 		return nil, charge{}, err
 	}
+	if assembled && isTunnel(b.payload) {
+		return nil, charge{}, protocol("tunnel envelopes may not be fragmented")
+	}
+	if l.opts.ReceiveTunnelCredit && b.payload == "codex_tunnel_data" {
+		return l.decodeTunnelData(b, data)
+	}
 	cost := b.cost(len(data))
 	c := charge{n: cost + len(data)}
+	if isTunnel(b.payload) {
+		id := b.tunnelID
+		if b.payload == "codex_tunnel_open" || b.payload == "open_codex_tunnel" {
+			id = ""
+		}
+		reserved, err := l.reserveTunnelFrame(r, id, b.payload, c.n)
+		if err != nil {
+			if err != ErrBusy {
+				return nil, charge{}, err
+			}
+			if b.payload == "codex_tunnel_open" || b.payload == "open_codex_tunnel" {
+				return nil, charge{}, &TunnelReceiveLimit{RequestID: b.requestID, TunnelID: b.tunnelID}
+			}
+			return nil, charge{}, errDiscardTunnelData
+		}
+		c = reserved
+	}
 	switch {
+	case c.tunnel != nil:
 	case b.payload == "library_transfer_request" || b.payload == "library":
 		if assembled {
 			return nil, charge{}, protocol("Library requests may not be fragmented")
 		}
 		l.mu.Lock()
-		hasSpace := cost <= l.opts.MaxReceiveBytes-l.stats.ReceivedBytes
+		hasSpace := cost <= l.opts.MaxReceiveBytes-(l.stats.ReceivedBytes-l.tunnelReceivedBytes)
 		l.mu.Unlock()
 		if !hasSpace {
 			return nil, charge{}, &LibraryReceiveLimit{RequestID: b.requestID, TransferID: b.transferID}
@@ -285,7 +362,7 @@ func (l *Link) decodeReceived(r *reassembler, data []byte, limit int, assembled 
 			c.from = sharedPool
 		}
 	case l.opts.Budget == nil:
-	case !assembled && c.n <= LinkReserveBytes:
+	case !assembled && !isTunnel(b.payload) && c.n <= LinkReserveBytes:
 		c.from = linkReserve
 		err = l.waitReceive(r, false, func() (bool, <-chan struct{}) {
 			l.mu.Lock()
@@ -308,8 +385,16 @@ func (l *Link) decodeReceived(r *reassembler, data []byte, limit int, assembled 
 		l.releaseCharge(c)
 		return nil, charge{}, protocol("malformed protobuf: %v", err)
 	}
-	l.releaseCharge(charge{n: len(data), from: c.from}) // transient decoder growth credit
+	// Transient decoder storage is returned while the decoded frame stays charged.
+	if c.tunnel != nil {
+		l.mu.Lock()
+		c.tunnel.queued -= len(data)
+		l.mu.Unlock()
+	} else {
+		l.releaseCharge(charge{n: len(data), from: c.from})
+	}
 	c.n = cost
+	c.borrow = c.tunnel != nil && b.payload == "codex_tunnel_open"
 	return m, c, nil
 }
 
@@ -333,6 +418,13 @@ func (l *Link) releaseShared(n int) {
 
 // releaseLocked returns c to where it was admitted. l.mu must be held.
 func (l *Link) releaseLocked(c charge) {
+	if c.tunnel != nil {
+		if c.tunnel.allowance || !c.borrow {
+			c.tunnel.queued -= c.n
+		}
+		c.tunnel.dropLocked()
+		return
+	}
 	switch c.from {
 	case sharedPool:
 		l.releaseShared(c.n)
@@ -342,7 +434,7 @@ func (l *Link) releaseLocked(c charge) {
 }
 
 func (l *Link) releaseCharge(c charge) {
-	if c.from == unbudgeted {
+	if c.from == unbudgeted && c.tunnel == nil {
 		return
 	}
 	l.mu.Lock()

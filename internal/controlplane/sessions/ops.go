@@ -164,6 +164,7 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 	// agents is what the transaction read of the worker's agents, applied
 	// when it refused for them: the view that offered may be behind.
 	var agents store.WorkerAgents
+	var priorConn string
 	// model is the session's model as the transaction read it, for a
 	// refusal (refuse).
 	var model string
@@ -177,6 +178,7 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 		if err != nil {
 			return err
 		}
+		priorConn = l.ConnID
 		own := l.Live(now) && l.WorkerID == c.workerID && l.BootID == c.bootID
 		req := store.LeaseRequest{SessionID: id, WorkerID: c.workerID, BootID: c.bootID, ConnID: c.id,
 			Now: now, ExpiresAt: now + LeaseLifetime.Milliseconds(), Fresh: fresh, KeepaliveOnly: keepaliveOnly}
@@ -207,17 +209,7 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 			if !a.Runs() || a.ProviderID != p.ID || !c.codexLeaseAvailable(p, sess) {
 				return store.ErrProviderUnavailable
 			}
-			device, err := tx.GetIdentity(ctx, store.KindDevice, sess.DefaultDeviceID)
-			if err != nil {
-				return err
-			}
-			worker, err := tx.GetIdentity(ctx, store.KindWorker, c.workerID)
-			if err != nil {
-				return err
-			}
-			if worker.MachineID == "" || worker.MachineID != device.MachineID || !c.runs(sess.PinnedWorkerID) || worker.UserID != sess.UserID {
-				return store.ErrProviderUnavailable
-			}
+
 		}
 		if sess.AgentInfo.ProviderID != "" && (!own || fresh) {
 			chosen, err := tx.ListWorkerAgents(ctx, c.workerID)
@@ -287,6 +279,9 @@ func (c *Conn) acquire(ctx context.Context, rid uint64, id string, fresh bool) (
 			reason = endTakenOver
 		}
 		out = append(out, s.lost(*res.Loss, c, false, reason)...)
+	}
+	if err == nil && res.Reattached && res.Lease.ConnID != priorConn {
+		s.CodexLeaseChanged(res.Session, c.workerID, c.bootID)
 	}
 	providerRefused := unreadable || errors.Is(err, store.ErrProviderUnavailable) || errors.Is(err, store.ErrProviderFull)
 	if (err == nil && noAgent) || providerRefused {
@@ -591,6 +586,9 @@ func (c *Conn) leaseReply(ctx context.Context, id string, epoch int64, reattache
 		if lease.Config.Cwds, err = leaseStartDirs(ctx, tx, d, sess); err != nil {
 			return err
 		}
+		if sess.Agent == store.AgentCodex && !sess.Local {
+			lease.DefaultDeviceId = sess.DefaultDeviceID
+		}
 		lease.TranscriptGapTurnNo = uint64(max(sess.TranscriptGapTurnNo, 0))
 		lease.SnapshotPathsReadOnly = sess.ParentSessionID != ""
 		if reattached {
@@ -770,6 +768,7 @@ func (c *Conn) append(ctx context.Context, f store.Fence, r *circusv1.AppendTran
 		b.Entries[i] = store.TranscriptEntry{UUID: e.GetUuid(), JSON: []byte(e.GetJson())}
 	}
 	var res store.TranscriptAppended
+	var readOnly store.Session
 	var seq int64
 	var storageFilled bool
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
@@ -779,6 +778,10 @@ func (c *Conn) append(ctx context.Context, f store.Fence, r *circusv1.AppendTran
 		case err != nil:
 			return err
 		case res.BecameReadOnly:
+			readOnly, err = tx.GetSessionIncludingDeleting(ctx, f.SessionID, f.Now)
+			if err != nil {
+				return err
+			}
 			seq, err = appendReadOnly(ctx, tx, f.SessionID, f.Now, c.s.cfg.MaxViewBytes)
 		case res.AddedBytes > 0:
 			var usage store.StorageUsage
@@ -789,6 +792,9 @@ func (c *Conn) append(ctx context.Context, f store.Fence, r *circusv1.AppendTran
 	})
 	if err != nil {
 		return c.failed(ctx, f, "append", err)
+	}
+	if res.BecameReadOnly {
+		c.s.CodexLeaseChanged(readOnly, c.workerID, c.bootID)
 	}
 	if storageFilled {
 		c.s.mu.Lock()
@@ -893,7 +899,7 @@ func (c *Conn) report(ctx context.Context, f store.Fence, r *circusv1.ReportTurn
 	if len(r.GetUsageJson()) > maxUsageBytes || r.GetLocalSeq() > math.MaxInt64 {
 		return invalidReply("usage_json over 4 KiB or local_seq out of range")
 	}
-	tr := store.TurnReport{LocalSeq: int64(r.GetLocalSeq()), Origin: turnOrigin(r.GetOrigin()), At: f.Now}
+	tr := store.TurnReport{LocalSeq: int64(r.GetLocalSeq()), Origin: turnOrigin(r.GetOrigin()), At: f.Now, CodexEnvironmentDisconnected: r.GetCodexEnvironmentDisconnected()}
 	switch r.GetPhase() {
 	case circusv1.ReportTurn_PHASE_STARTED:
 		tr.Phase = store.TurnStarted
@@ -1397,6 +1403,11 @@ func (c *Conn) resume(ctx context.Context, r *circusv1.ResumeLeases, sum *resume
 		if err != nil {
 			sum.result = "failed"
 			return s.failure(ctx, "resume", err)
+		}
+		for i, lr := range res {
+			if lr.Err == nil && lr.ConnectionChanged {
+				s.CodexLeaseChanged(sessions[i], c.workerID, c.bootID)
+			}
 		}
 	}
 	s.mu.Lock()

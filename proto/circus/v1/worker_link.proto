@@ -20,8 +20,9 @@ option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 //
 // Operations carry a request_id; one-way reports carry 0. Attach opens a
 // stream, at most once per connection. SessionRequest, ResumeLeases,
-// ListDevices and GetLaunchEnv each receive one SessionReply. All open
-// operations share the 64-slot cap.
+// ListDevices and GetLaunchEnv each receive one SessionReply.
+// CodexTunnelOpen receives one CodexTunnelOpenResult. All open operations
+// share the 64-slot cap.
 // Submit, Query and Cancel also open operations; Unwatch names an open
 // operation. The ID is chosen by the client, must be nonzero
 // and must never be reused on the connection (a per-connection counter
@@ -85,9 +86,15 @@ message WorkerUplink {
     GetLaunchEnv get_launch_env = 26;
     // One-way progress for an account command; see CodexAccountUpdate.
     CodexAccountUpdate codex_account_update = 27;
+    // The worker's native remote Codex bridge uses CodexTunnelOpen. See
+    // the worker bridge rules after WorkerDownlink.
+    CodexTunnelOpen codex_tunnel_open = 28;
+    CodexTunnelData codex_tunnel_data = 29;
+    CodexTunnelAck codex_tunnel_ack = 30;
+    CodexTunnelClose codex_tunnel_close = 31;
   }
   // Nonzero for operations; 0 for Hello, Heartbeat, Fragment, ProviderReport,
-  // CodexProviderReport and CodexAccountUpdate.
+  // CodexProviderReport, CodexAccountUpdate and tunnel traffic after Open.
   uint64 request_id = 20;
 }
 
@@ -239,13 +246,81 @@ message WorkerDownlink {
     IssueReply issue_reply = 16;
     // Unsolicited, with request_id 0.
     CodexAccountCommand codex_account_command = 17;
+    CodexTunnelOpenResult codex_tunnel_open_result = 18;
+    CodexTunnelData codex_tunnel_data = 19;
+    CodexTunnelAck codex_tunnel_ack = 21;
+    CodexTunnelClose codex_tunnel_close = 22;
+    CodexTunnelSuspended codex_tunnel_suspended = 23;
+    CodexTunnelCredit codex_tunnel_credit = 24;
   }
   // On business payloads: the request_id of the operation answered.
   // WorkerEvent carries the Attach request_id; transport payloads and
-  // CodexAccountCommand carry 0.
+  // CodexAccountCommand and tunnel traffic after OpenResult carry 0.
   // A client drops updates for request IDs it no longer has open.
   uint64 request_id = 20;
 }
+
+// Remote Codex worker bridge (CodexTunnelOpen):
+//
+// For each device with remote Codex leases, expose its tunnel as a local
+// WebSocket endpoint bound to 127.0.0.1. Authenticate the exact URL path
+// with an independent random token of 32 bytes in unpadded base64url.
+// Reject a wrong path or token before upgrading. Never send the token or URL
+// on either circus link or log it. Share one app-server WebSocket per device
+// among its threads. Reject concurrent independent sockets for the same
+// exec-server stream. If provider or app-server ownership changes, fence the
+// old socket before accepting a replacement. Reuse the stream across a
+// native WebSocket reconnect. Before handing it to a new app-server process,
+// ensure that the previous process left no outstanding RPCs or undelivered
+// messages. Otherwise close with WORKER_RESET and open a fresh stream.
+// Keep the loopback connection open during link suspension and let the
+// tunnel windows apply backpressure.
+// Accept UTF-8 JSON-RPC in text or binary WebSocket messages, send JSON-RPC
+// as text messages, and handle WebSocket control frames locally.
+//
+// Forward the first initialize once per exec-server process. Cache its first
+// successful result in the worker for the lifetime of that process, including
+// suspension and idle reuse. Answer repeated initialize locally with that
+// result, echoing the new request id. If the first initialize is pending,
+// wait for its result. Consume any repeated initialized notification locally.
+// Forward the first initialized once. With a fresh process clear the cache
+// and perform the handshake again. All other messages retain their native
+// JSON-RPC semantics. If the worker loses the stream or initialize state,
+// close the old stream with WORKER_RESET before opening a fresh one.
+//
+// Before launching a remote app-server, write its worker-owned
+// CODEX_HOME/environments.toml with include_local=false. Keep local sessions'
+// app-server configuration separate. Authentication and rollouts stay on
+// the pinned worker, with a single ChatGPT credential refresh owner per
+// provider. Register the loopback URL through environment/add with
+// environmentId = Lease.default_device_id. Set the initial cwd from the
+// default device entry in Lease.config.cwds. Send only the thread's device
+// environment and its cwd in thread/start.environments and in every
+// turn/start.environments. The pinned app-server has no environments
+// parameter on thread/resume. For every resume, supply the device cwd and
+// run the request with the thread's device as the only selectable default
+// in that app-server's environment configuration. Immediately reapply
+// the explicit single-device binding with thread/settings/update.environments.
+// Use environment/info for that device to establish readiness, then wait
+// for binding to succeed before taking input. Fail setup if the device id
+// or cwd cannot be applied. Never run the thread in the local environment
+// or on a different device.
+//
+// Apply the local Codex approval and sandbox settings (approvalPolicy
+// "never", sandbox "danger-full-access" or sandboxPolicy
+// "dangerFullAccess" as appropriate to the RPC). Codex reads AGENTS.md
+// on the device through native tools. Library and issue MCP calls and web
+// search stay on the worker. Ledger access is constrained by the agent's
+// read-only prompt as in local mode.
+//
+// On thread/environment/disconnected for the thread's device, or terminal
+// tunnel closure while its turn runs, call turn/interrupt for the affected
+// turn once. Report INTERRUPTED and set ReportTurn's
+// codex_environment_disconnected when this loss decides the turn outcome.
+// Even if app-server reports completed after a tool failure, a loss already
+// observed for that running turn decides its outcome unless another stop
+// has already won. Do not interrupt a later turn or automatically start
+// one. A transient link suspension alone does not interrupt a turn.
 
 // Unwatch stops delivery for the operation named by the envelope's
 // request_id and frees its slot immediately. It has no reply and never
@@ -849,6 +924,15 @@ message ReportTurn {
   // and uses it in this turn's agent_stopped note. Ignored for other
   // sessions.
   FastState fast = 8;
+  // True only on ENDED with INTERRUPTED for a remote Codex turn that
+  // lost its execution environment (see CodexTunnelOpen). Other uses are
+  // Rejected INVALID. Enqueue one codex_environment_disconnected note
+  // in the fenced transaction that first ends the turn. A retry carries
+  // the same flag and cannot enqueue another note. A late ENDED for a turn
+  // already ended by the control plane does not enqueue it. If the control
+  // plane ends a turn as INTERRUPTED after fencing its lease and knows its
+  // execution tunnel closed, enqueue the same note in that transaction.
+  bool codex_environment_disconnected = 9;
   enum Phase {
     PHASE_UNSPECIFIED = 0;
     PHASE_STARTED = 1;
@@ -1348,6 +1432,8 @@ message SessionReply {
     bool has_transcript = 3;
     SessionState state = 4;
     Recovery recovery = 5;
+    // Codex uses config.agent and config.local to choose its execution
+    // path. Only remote Codex uses CodexTunnelOpen for default_device_id.
     SessionConfig config = 6;
     // This worker and boot already held the lease; the epoch is unchanged.
     bool reattached = 7;
@@ -1372,7 +1458,7 @@ message SessionReply {
     // Who the session is, for its prompt. Always set. Codex puts the circus
     // identity, Library and issue instructions in turn/start.additionalContext,
     // at most 4000 UTF-8 bytes per entry. Codex reads project AGENTS.md from
-    // the session's local working directory.
+    // the session's working directory on the default device.
     Identity identity = 10;
     // Absolute path of the main session's memory snapshot on
     // default_device. Empty when auto memory is off or the snapshot is
@@ -1382,7 +1468,7 @@ message SessionReply {
     // Codex sessions receive no memory path.
     string memory_path = 11;
     // True for an agent: both nonempty snapshot paths are read-only.
-    // The worker's PreToolUse hook refuses Write, Edit, NotebookEdit and
+    // The Claude Code PreToolUse hook refuses Write, Edit, NotebookEdit and
     // their applicable remote device aliases under either path, in any
     // permission mode, before automatic allowances or grants. The same
     // guard applies to read-only subagents (such as Explore and Plan) in
@@ -1391,9 +1477,14 @@ message SessionReply {
     // aliases, and refuse a write if it cannot be checked. The denial
     // directs the agent to report proposed changes in its reply or an
     // issue comment. The agent's prompt also states the restriction.
-    // Bash keeps its normal access. In remote mode the agent may read
-    // from both snapshot paths (ReadRequest.allowed_root).
+    // In remote Claude Code the agent may read from both snapshot paths
+    // (ReadRequest.allowed_root). Bash keeps its normal access. Codex
+    // receives the read-only restriction in its prompt in either mode.
     bool snapshot_paths_read_only = 12;
+    // Remote Codex only. The default device's stable authenticated id,
+    // distinct from the name in config.default_device. Use it for Open
+    // and as Codex's environment id. Empty for other leases.
+    string default_device_id = 13;
   }
   // The worker gives the model these identity instructions:
   //   - a main session (parent_session_name empty): its name and the
@@ -1454,7 +1545,8 @@ message SessionReply {
       // KIND_NOTE only: the note's category, published as the view
       // event's circus_note (for example "ledger_problems",
       // "ledger_merged", "ledger_synced", "memory_synced",
-      // "ledger_discarded", "agent_stopped", "peer_message");
+      // "ledger_discarded", "agent_stopped", "peer_message",
+      // "codex_environment_disconnected");
       // at most 64 bytes.
       string note = 5;
       // KIND_USER only: the model and effort the message was sent with
@@ -1528,6 +1620,15 @@ message SessionReply {
         // of the rest and ask the agent to re-read affected files,
         // including MEMORY.md when it changed. The CLI's already loaded
         // index stays unchanged.
+        //
+        // codex_environment_disconnected: a remote Codex turn ended after
+        // losing its execution environment. Text is one line:
+        //   [circus codex] The execution device disconnected. Commands from the interrupted turn may not have completed.
+        // Use a synthetic user message with NORMAL priority. Keep at most
+        // one pending note of this category per agent. It never starts or
+        // steers a turn, and is delivered before the next input taken to
+        // start one. It does not unarchive the session. Skip read-only or
+        // deleting sessions. See ReportTurn.codex_environment_disconnected.
         //
         // agent_stopped (D131): one of the session's agents ended a turn
         // (or its creation failed after AgentRequest.Create had answered).
@@ -1938,11 +2039,10 @@ message AgentRequest {
   // (PrepareWorkspaceRequest.Worktree, dir = the main session's start
   // directory, the project's setup_script), only while that device is
   // connected (else Rejected DEVICE_UNAVAILABLE at once, and the agent
-  // is removed). Placement uses only workers assigned to the chosen
-  // provider for this kind. Codex requires an eligible worker on the
-  // default device's machine (only the bound worker for ChatGPT). If none
-  // can run it, the agent queues with QUEUE_REASON_PROVIDER_UNAVAILABLE
-  // and remains in local mode. Provider capacity uses PROVIDER_FULL.
+  // is removed). Placement follows SessionConfig.local and uses only
+  // workers assigned to the chosen provider for this kind. A prepared
+  // remote agent queues with QUEUE_REASON_DEVICE_OFFLINE if the device
+  // disconnects. Provider capacity uses PROVIDER_FULL.
   //
   // Create answers when the preparation ends, or 10 minutes after it
   // began with Created.preparing set (it continues; see AgentInfo).
@@ -2222,8 +2322,7 @@ message AgentReply {
       // Sessions holding leases with it now.
       uint32 leased_sessions = 5;
       // A connected worker can use it for the agent kind, ignoring lease
-      // capacity. For Codex, check only workers on the caller's default
-      // device's machine, and require LOGGED_IN for ChatGPT.
+      // capacity. A ChatGPT provider requires LOGGED_IN on its bound worker.
       bool online = 6;
       ProviderUsage usage = 7;
       Provider.Kind kind = 8;

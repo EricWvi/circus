@@ -136,3 +136,7 @@ func exitCode(err error, stderr io.Writer, path string) int {
 	}
 	return exit.ExitCode()
 }
+
+func runStdio(_ int, _ []string, stderr io.Writer, _ func(uint32) error) int {
+	return fail(stderr, ExitUsage, "stdio supervision requires Linux")
+}

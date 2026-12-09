@@ -35,13 +35,16 @@
 package execguard
 
 import (
+	"encoding/binary"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"os/exec"
 	"strconv"
+	"time"
 )
 
 const (
@@ -66,19 +69,37 @@ var beforeGuard func(parent int)
 
 // Run supervises the command with args (everything after "exec-guard") and
 // returns the guard's exit code.
+// StdioReady precedes the native wait status on the stdio guard's fd 3.
+const StdioReady = ^uint32(0)
+
+// StdioTeardownLimit bounds the TERM grace and KILL/reap phases combined.
+const StdioTeardownLimit = 3 * time.Second
+
 func Run(args []string, stderr io.Writer) int {
-	parent, argv, err := parse(args)
+	stdio := len(args) > 0 && args[0] == "--stdio"
+	if stdio {
+		args = args[1:]
+	}
+	parent, argv, err := parse(args, stdio)
 	if err != nil {
-		if !errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintf(stderr, "exec-guard: %v\n", err)
-		}
+		fmt.Fprintln(stderr, err)
 		fmt.Fprintln(stderr, Usage)
 		return ExitUsage
+	}
+	if stdio {
+		events := os.NewFile(3, "exec-guard status")
+		if events == nil {
+			return fail(stderr, ExitSetup, "missing stdio status pipe")
+		}
+		defer events.Close()
+		return runStdio(parent, argv, stderr, func(status uint32) error {
+			return binary.Write(events, binary.LittleEndian, status)
+		})
 	}
 	return run(parent, argv, stderr)
 }
 
-func parse(args []string) (int, []string, error) {
+func parse(args []string, stdio bool) (int, []string, error) {
 	fs := flag.NewFlagSet("exec-guard", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	parentFlag := fs.String("parent", "", "PID of the process whose exit ends the command")
@@ -96,8 +117,12 @@ func parse(args []string) (int, []string, error) {
 		return 0, nil, errors.New("missing --parent")
 	}
 	parent, err := strconv.Atoi(*parentFlag)
-	if err != nil || parent <= 1 {
-		return 0, nil, fmt.Errorf("bad --parent %q: want a PID above 1", *parentFlag)
+	minimum := 2
+	if stdio {
+		minimum = 1
+	}
+	if err != nil || parent < minimum {
+		return 0, nil, fmt.Errorf("bad --parent %q: want a PID of at least %d", *parentFlag, minimum)
 	}
 	return parent, rest, nil
 }

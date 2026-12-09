@@ -56,6 +56,7 @@ type session struct {
 	providerID                              string
 	codex                                   bool
 	codexThreadID                           string
+	codexDeviceID                           string
 	turnRunning, storageFull                bool
 	sdkID, model, effort, device, cwd, root string
 	parent                                  string
@@ -267,6 +268,7 @@ func (s *session) serve(lease *pb.SessionReply_Lease) error {
 	s.fast = lease.GetConfig().GetFast()
 	s.usedTokens = 15000
 	s.device = lease.GetConfig().GetDefaultDevice()
+	s.codexDeviceID = lease.GetDefaultDeviceId()
 	s.ledgerPath = lease.GetLedgerPath()
 	s.memoryPath = lease.GetMemoryPath()
 	for _, dir := range lease.GetConfig().GetCwds() {

@@ -9,6 +9,7 @@ import { AppServerRpcError, REQUEST_MS } from "./client.js";
 import { LOGGED_IN, NEEDS_LOGIN, RateLimits, permanentAuthFailure, readAccount, readCatalog, type Account } from "./discovery.js";
 import { DEVICE_CODE_MS, DeviceLoginError, deviceLogin } from "./login.js";
 import { whileConnected, type CodexAppServer, type CodexLaunch, type CodexProcesses, type ReadyCodexProcess } from "./processes.js";
+import type { RateLimitSnapshot } from "./protocol/v2/RateLimitSnapshot.js";
 
 type Report = MessageInitShape<typeof CodexProviderReportSchema>;
 type AccountUpdate = NonNullable<MessageInitShape<typeof CodexAccountUpdateSchema>["update"]>;
@@ -32,6 +33,7 @@ interface Discovery {
   retry?: NodeJS.Timeout;
   retryMs: number;
   observation?: Observation;
+  pendingRemote?: { version: bigint; limits: RateLimits };
 }
 interface Observation {
   client: AppServerClient;
@@ -65,7 +67,8 @@ const MAX_RETRY_MS = 30_000;
 export class CodexProviders {
   #connection?: Connection;
   #operations = new Map<string, Operation>();
-  #relogin = new Set<string>();
+  #relogin = new Map<string, bigint>();
+  #remoteListeners = new Set<() => void>();
   #offReady: () => void;
 
   constructor(
@@ -75,6 +78,10 @@ export class CodexProviders {
     private readonly log: Logger,
   ) {
     this.#offReady = processes.onReady((process) => {
+      if (process.remote) {
+        if (process.chatgpt) this.#observeRemote(process);
+        return;
+      }
       const entry = this.#connection?.providers.get(process.providerId);
       if (!entry) return;
       this.#observe(entry, process);
@@ -99,6 +106,7 @@ export class CodexProviders {
 
   async close(): Promise<void> {
     this.#offReady();
+    for (const off of this.#remoteListeners) off();
     this.disconnect();
     await this.processes.close();
     await Promise.all([...this.#operations.values()].map((op) => op.done));
@@ -260,6 +268,7 @@ export class CodexProviders {
         }
         const account = await readAccount(handle.client);
         if (account.state === LOGGED_IN) {
+          this.processes.accountChanged(operation.command.providerId);
           this.#relogin.delete(operation.command.providerId);
           this.#send(operation, { case: "loginResult", value: { state: SUCCEEDED, account } });
           return;
@@ -286,6 +295,7 @@ export class CodexProviders {
       signal.throwIfAborted();
       this.#debug(operation.command, "Sending Codex account/logout");
       await handle.client.request("account/logout");
+      this.processes.accountChanged(operation.command.providerId);
       this.#debug(operation.command, "Codex account/logout returned");
       this.#relogin.delete(operation.command.providerId);
       this.#send(operation, { case: "logoutResult", value: {} });
@@ -377,13 +387,7 @@ export class CodexProviders {
         if (this.#active(entry)) this.#schedule(entry);
       }),
       client.onNotification("account/rateLimits/updated", ({ rateLimits }) => {
-        if (!this.#current(entry, observation, observation.revision) || observation.account?.state !== LOGGED_IN) return;
-        if (observation.updatesDuringRead) observation.updatesDuringRead.update(rateLimits);
-        else {
-          observation.limits.update(rateLimits);
-          observation.usageAvailable ||= !!observation.limits.usage().windows?.length;
-          if (!this.#reportUsage(entry, observation)) this.#retry(entry);
-        }
+        this.#rateLimitsChanged(entry, observation, rateLimits);
       }),
       client.onNotification("error", ({ error, willRetry }) => {
         if (!willRetry && permanentAuthFailure.test(error?.message ?? "")) {
@@ -392,6 +396,57 @@ export class CodexProviders {
       }),
     );
     return observation;
+  }
+
+  #observeRemote({ client, providerId, version }: ReadyCodexProcess): void {
+    const entryForEvent = () => {
+      const entry = this.#connection?.providers.get(providerId);
+      if (entry && this.#active(entry) && (entry.observation?.version ?? version) <= version) return entry;
+    };
+    const usage = client.onNotification("account/rateLimits/updated", ({ rateLimits }) => {
+      const entry = entryForEvent();
+      if (!entry) return;
+      const observation = entry.observation;
+      if (observation?.version === version && observation.account?.state === LOGGED_IN) {
+        this.#rateLimitsChanged(entry, observation, rateLimits);
+      } else if (this.#relogin.get(providerId) !== version && (entry.pendingRemote?.version ?? version) <= version) {
+        if (entry.pendingRemote?.version !== version) entry.pendingRemote = { version, limits: new RateLimits() };
+        entry.pendingRemote.limits.update(rateLimits);
+        // A remote process can still be running after the account probe's
+        // local app-server has gone idle.
+        if (!entry.running) this.#schedule(entry);
+      }
+    });
+    const errors = client.onNotification("error", ({ error, willRetry }) => {
+      if (willRetry || !permanentAuthFailure.test(error?.message ?? "")) return;
+      const entry = entryForEvent();
+      if (!entry || (this.#relogin.get(providerId) ?? version) > version) return;
+      const observation = entry.observation;
+      if (entry.pendingRemote?.version === version) entry.pendingRemote = undefined;
+      if (observation?.version === version) this.#needsLogin(entry, observation, observation.revision);
+      else {
+        this.#relogin.set(providerId, version);
+        this.#schedule(entry);
+      }
+    });
+    const off = () => {
+      usage();
+      errors();
+      retired();
+      this.#remoteListeners.delete(off);
+    };
+    const retired = client.onRetired(off);
+    this.#remoteListeners.add(off);
+  }
+
+  #rateLimitsChanged(entry: Discovery, observation: Observation, rateLimits: RateLimitSnapshot): void {
+    if (!this.#current(entry, observation, observation.revision) || observation.account?.state !== LOGGED_IN) return;
+    if (observation.updatesDuringRead) observation.updatesDuringRead.update(rateLimits);
+    else {
+      observation.limits.update(rateLimits);
+      observation.usageAvailable ||= !!observation.limits.usage().windows?.length;
+      if (!this.#reportUsage(entry, observation)) this.#retry(entry);
+    }
   }
 
   #report(entry: Discovery, observation: Observation, report: Report): boolean {
@@ -412,7 +467,7 @@ export class CodexProviders {
 
   #needsLogin(entry: Discovery, observation: Observation, revision: number): void {
     if (!this.#current(entry, observation, revision)) return;
-    this.#relogin.add(entry.providerId);
+    this.#relogin.set(entry.providerId, observation.version);
     this.#invalidate(observation);
     const account = { state: NEEDS_LOGIN } as const;
     observation.account = account;
@@ -434,10 +489,10 @@ export class CodexProviders {
       const revision = observation.revision;
       if (chatgpt) {
         if (!observation.account) {
-          const account = this.#relogin.has(entry.providerId)
+          const account = this.#relogin.get(entry.providerId) === observation.version
             ? { state: NEEDS_LOGIN } as const : await whileConnected(readAccount(client), signal);
           if (!this.#current(entry, observation, revision)) return false;
-          if (account.state === NEEDS_LOGIN) this.#relogin.add(entry.providerId);
+          if (account.state === NEEDS_LOGIN) this.#relogin.set(entry.providerId, observation.version);
           observation.account = account;
         }
         if (!observation.accountReported) {
@@ -461,6 +516,8 @@ export class CodexProviders {
 
   async #readUsage(entry: Discovery, observation: Observation, revision: number): Promise<boolean> {
     const updates = new RateLimits();
+    if (entry.pendingRemote?.version === observation.version) updates.merge(entry.pendingRemote.limits);
+    if (entry.pendingRemote && entry.pendingRemote.version <= observation.version) entry.pendingRemote = undefined;
     observation.updatesDuringRead = updates;
     try {
       const response = await whileConnected(

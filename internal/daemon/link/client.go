@@ -77,6 +77,7 @@ import (
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/daemon"
 	"github.com/EricWvi/circus/internal/daemon/bashtool"
+	"github.com/EricWvi/circus/internal/daemon/codextunnel"
 	"github.com/EricWvi/circus/internal/daemon/dirlist"
 	"github.com/EricWvi/circus/internal/daemon/fstools"
 	"github.com/EricWvi/circus/internal/daemon/jobs"
@@ -94,10 +95,13 @@ type DialFunc func(context.Context, string, *websocket.DialOptions) (wire.Conn, 
 
 // Options configures the client and its owned execution components.
 type Options struct {
-	Credentials   credfile.File
-	ClientVersion string
-	Clock         clock.Clock
-	Logger        *slog.Logger
+	// CodexState is the daemon state directory. CodexRegistry is the
+	// HTTP(S) npm base used only for Codex artifact downloads.
+	CodexState, CodexRegistry string
+	Credentials               credfile.File
+	ClientVersion             string
+	Clock                     clock.Clock
+	Logger                    *slog.Logger
 	// Tools constructs tools using this boot's job manager; nil uses DefaultTools.
 	Tools                             func(*jobs.Manager) []daemon.Tool
 	Dispatcher                        daemon.Options
@@ -154,6 +158,7 @@ type Stats struct {
 type connection struct {
 	link    *wire.Link
 	library *library.Link
+	codex   *codextunnel.Link
 	// maxUplink is the largest envelope an idle link accepts; larger results
 	// become placeholders instead of failing the connection on every resync.
 	maxUplink       int
@@ -175,6 +180,14 @@ func (a *connection) fail(err error) {
 	a.failOnce.Do(func() { a.failErr = err; close(a.abort) })
 }
 
+func (a *connection) sendCodex(m *circusv1.DaemonUplink) (wire.CodexWrite, error) {
+	receipt, err := a.link.SendCodex(m)
+	if err != nil && !errors.Is(err, wire.ErrClosing) && !errors.Is(err, wire.ErrBusy) {
+		a.fail(fmt.Errorf("daemon link: Codex tunnel uplink refused: %w", err))
+	}
+	return receipt, err
+}
+
 // readerJoinTimeout bounds waiting for a reader after its Receive is cancelled.
 // Every reader branch is non-blocking, so this only covers scheduling latency.
 const readerJoinTimeout = time.Second
@@ -190,6 +203,7 @@ type Client struct {
 	bootID     string
 	dispatcher *daemon.Dispatcher
 	jobs       *jobs.Manager
+	codex      *codextunnel.Manager
 	http       *http.Client
 	endpoint   string
 	machineID  string
@@ -306,6 +320,12 @@ func New(o Options) (*Client, error) {
 	c := &Client{opts: o, bootID: id.String(), endpoint: endpoint, http: httpClient, machineID: machine, hostname: hostname,
 		querySlots: make(chan struct{}, maxDeviceQueries), nativeMemorySlots: make(chan struct{}, maxNativeMemoryScans), directories: dirlist.New(o.DirectoryFS, o.Logger),
 		gitQueries: make(map[chan struct{}]struct{})}
+	if o.CodexState != "" {
+		c.codex, err = codextunnel.New(o.CodexState, o.CodexRegistry, o.Clock, o.Logger)
+		if err != nil {
+			return nil, fmt.Errorf("daemon link: %w", err)
+		}
+	}
 	c.jobs = jobs.NewManager(jobs.Options{Clock: o.Clock, OnEvent: func(e *circusv1.JobEvent) {
 		c.send(c.live.Load(), &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_JobEvent{JobEvent: e}})
 	}, OnOverflow: c.overflow})
@@ -458,9 +478,12 @@ func (c *Client) Run(ctx context.Context) (err error) {
 		return errors.New("daemon link: Run already called")
 	}
 	defer c.http.CloseIdleConnections()
+	if c.codex != nil {
+		c.codex.Collect()
+	}
 	defer func() {
 		if !c.stopping.Load() {
-			err = errors.Join(err, c.stop(nil))
+			err = errors.Join(err, c.stop(nil, codexRevoked(err)))
 		}
 	}()
 	base := 500 * time.Millisecond
@@ -557,6 +580,7 @@ func (c *Client) accept(handshake context.Context, raw wire.Conn, principalID st
 		return nil, errors.New("daemon link: Welcome has no server time")
 	}
 	options.Clock = c.opts.Clock
+	options.CodexEndpoint = c.codex != nil
 	l, err := wire.New(raw, wire.DaemonSide, options)
 	if err != nil {
 		return nil, err
@@ -575,6 +599,16 @@ func (c *Client) accept(handshake context.Context, raw wire.Conn, principalID st
 		welcomeServerMs: welcome.ServerTimeUnixMs,
 		rawFileSlots:    make(chan struct{}, maxRawFileRequests),
 	}
+	if c.codex != nil {
+		a.codex = &codextunnel.Link{
+			DeviceID: principalID,
+			Fits:     l.FitsCodexTunnel(),
+			Fence:    l.FenceCodex,
+			Reserve:  l.ReserveCodex,
+			Release:  l.ReleaseCodex,
+			Send:     a.sendCodex,
+		}
+	}
 	a.library = library.NewLink(a.ctx, options.MaxFragmentBytes, func(ctx context.Context, m *circusv1.DaemonUplink) error {
 		return l.Send(ctx, m)
 	}, a.fail)
@@ -591,6 +625,19 @@ func (c *Client) accept(handshake context.Context, raw wire.Conn, principalID st
 func (c *Client) reader(a *connection) (time.Duration, error) {
 	for {
 		msg, err := a.link.Receive(a.ctx)
+		if refusal, ok := err.(*wire.TunnelReceiveLimit); ok {
+			_, _ = a.sendCodex(&circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_CodexTunnelOpenResult{
+				CodexTunnelOpenResult: refusal.Rejection(),
+			}})
+			continue
+		}
+		var codexLimit *wire.CodexReceiveLimit
+		if errors.As(err, &codexLimit) {
+			if a.codex != nil {
+				c.codex.ReceiveLimit(a.codex, codexLimit.TunnelID)
+			}
+			continue
+		}
 		if err != nil {
 			return 0, err
 		}
@@ -661,6 +708,11 @@ func (c *Client) reader(a *connection) (time.Duration, error) {
 			a.library.Reply(p.LibraryTransferReply)
 		case *circusv1.DaemonDownlink_CancelLibraryTransfer:
 			a.library.Cancel(p.CancelLibraryTransfer.GetTransferId())
+		case *circusv1.DaemonDownlink_OpenCodexTunnel,
+			*circusv1.DaemonDownlink_CodexTunnelData, *circusv1.DaemonDownlink_CodexTunnelAck,
+			*circusv1.DaemonDownlink_CodexTunnelCredit, *circusv1.DaemonDownlink_CodexTunnelSuspended,
+			*circusv1.DaemonDownlink_CodexTunnelClose:
+			c.handleCodex(a, msg.(*circusv1.DaemonDownlink))
 		case *circusv1.DaemonDownlink_GoAway:
 			delay := time.Duration(p.GoAway.GetReconnectAfterMs()) * time.Millisecond
 			return delay, nil
@@ -708,6 +760,9 @@ func (c *Client) serve(ctx context.Context, a *connection) (time.Duration, error
 		r.err = a.failErr
 	}
 	c.detach(a)
+	if a.codex != nil {
+		c.codex.Disconnect(a.codex)
+	}
 	a.library.Stop()
 	if r.err == nil {
 		// GoAway: write what wire accepted. Outer cancellation still bounds it.
@@ -728,6 +783,9 @@ func (c *Client) serve(ctx context.Context, a *connection) (time.Duration, error
 func (c *Client) joinReader(a *connection) error {
 	a.cancel()
 	defer a.library.Close()
+	if a.codex != nil {
+		defer c.codex.Disconnect(a.codex)
+	}
 	join, cancel := clock.WithTimeout(context.Background(), c.opts.Clock, readerJoinTimeout)
 	defer cancel()
 	return waitDone(join, a.readerDone)
@@ -736,7 +794,7 @@ func (c *Client) joinReader(a *connection) error {
 // stop shuts down execution, then the link. Cleanup gets the budget minus
 // FlushReserve; the reserve is left for the final wire.Shutdown. The reader
 // keeps answering during cleanup, so resent known calls report their status.
-func (c *Client) stop(a *connection) error {
+func (c *Client) stop(a *connection, revoked ...bool) error {
 	total, cancel := clock.WithTimeout(context.Background(), c.opts.Clock, c.opts.ShutdownTimeout)
 	defer cancel()
 	cleanup, cancelCleanup := clock.WithTimeout(total, c.opts.Clock, c.opts.ShutdownTimeout-c.opts.FlushReserve)
@@ -747,7 +805,14 @@ func (c *Client) stop(a *connection) error {
 	}
 	jobsDone := make(chan error, 1)
 	go func() { jobsDone <- c.jobs.Shutdown(cleanup) }()
+	codexDone := make(chan error, 1)
+	if c.codex != nil {
+		go func() { codexDone <- c.codex.Shutdown(cleanup, len(revoked) > 0 && revoked[0]) }()
+	} else {
+		codexDone <- nil
+	}
 	err := c.dispatcher.Shutdown(cleanup)
+	err = errors.Join(err, <-codexDone)
 	err = errors.Join(err, <-jobsDone) // bounded: Shutdown returns when cleanup ends
 	err = errors.Join(err, c.waitGitQueries(cleanup))
 	cancelCleanup()

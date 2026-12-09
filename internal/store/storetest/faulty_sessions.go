@@ -348,3 +348,23 @@ func (o *faultyOps) ReleaseCodexThreadLost(ctx context.Context, f store.Fence) (
 	err = o.write(ctx, func(x store.Ops) error { v, err = x.ReleaseCodexThreadLost(ctx, f); return err })
 	return
 }
+
+func (o *faultyOps) CodexTunnelAuthority(ctx context.Context, user, device, worker, boot, conn, credential string, now int64) (v store.CodexTunnelAuthority, err error) {
+	err = o.read(ctx, func(x store.Ops) error {
+		v, err = x.CodexTunnelAuthority(ctx, user, device, worker, boot, conn, credential, now)
+		return err
+	})
+	return v, err
+}
+
+func (o *faultyOps) MarkCodexEnvironmentLost(ctx context.Context, device, worker, boot string) error {
+	return o.write(ctx, func(x store.Ops) error { return x.MarkCodexEnvironmentLost(ctx, device, worker, boot) })
+}
+
+func (o *faultyOps) CodexTunnelAuthorities(ctx context.Context, scopes []store.CodexTunnelScope, now int64) (v []store.CodexTunnelAuthority, err error) {
+	err = o.read(ctx, func(x store.Ops) error {
+		v, err = x.CodexTunnelAuthorities(ctx, scopes, now)
+		return err
+	})
+	return v, err
+}

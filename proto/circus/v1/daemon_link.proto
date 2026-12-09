@@ -18,6 +18,7 @@ option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
 // Pushes are disposable: disconnected pushes are dropped, a full outbound queue
 // closes the link. There is no daemon outbox. Recover using CallQuery (results
 // retained 30 minutes) and ListJobs, never event-log replay.
+// Codex tunnels keep their own replay windows (see CodexTunnelData).
 message DaemonUplink {
   oneof payload {
     Hello hello = 1;
@@ -37,6 +38,10 @@ message DaemonUplink {
     LibraryTransferResult library_transfer_result = 18;
     RawFileResult raw_file_result = 19;
     ScanNativeMemoryResult scan_native_memory_result = 20;
+    CodexTunnelOpenResult codex_tunnel_open_result = 21;
+    CodexTunnelData codex_tunnel_data = 22;
+    CodexTunnelAck codex_tunnel_ack = 23;
+    CodexTunnelClose codex_tunnel_close = 24;
   }
 }
 
@@ -49,7 +54,9 @@ message DaemonUplink {
 // Library transfer messages have their own ordering key per transfer and
 // yield to other business messages (see LibraryTransfer).
 // Unrelated small business messages may bypass large ones with different keys;
-// no business message bypasses a barrier. Fragmented controls obey in-flight caps.
+// ordinary business messages respect barriers. Codex tunnel messages use
+// their own scheduling class (see CodexTunnelCredit). Fragmented controls
+// obey in-flight caps.
 message DaemonDownlink {
   oneof payload {
     Welcome welcome = 1;
@@ -72,6 +79,383 @@ message DaemonDownlink {
     LibraryTransferReply library_transfer_reply = 19;
     RawFileRequest raw_file = 20;
     ScanNativeMemoryRequest scan_native_memory = 21;
+    OpenCodexTunnel open_codex_tunnel = 22;
+    CodexTunnelData codex_tunnel_data = 23;
+    CodexTunnelAck codex_tunnel_ack = 24;
+    CodexTunnelClose codex_tunnel_close = 25;
+    CodexTunnelSuspended codex_tunnel_suspended = 26;
+    CodexTunnelCredit codex_tunnel_credit = 27;
+  }
+}
+
+// CodexTunnelOpen is an operation from an attached worker after any
+// ResumeLeases reply. The control plane answers once with its request_id,
+// using the daemon's result if an order was sent. The pending open ends on
+// reply or worker link loss. Unwatch stops delivery and abandons the pending
+// binding. It does not end the leases or cancel a shared binary download.
+//
+// Authorize only on the worker's newest connection for its current boot,
+// with an unexpired, unfenced lease bound to that connection for a remote
+// Codex agent of the same user and default device. Idle leases count. Check
+// authority before checking device connectivity, again before returning
+// Opened, and throughout relay. Return NOT_AUTHORIZED for missing authority,
+// including a foreign or unknown device. If authority ends after opening,
+// stop admitting data immediately and send Close. If the control plane
+// cannot check authority, refuse with UNAVAILABLE or close with
+// AUTHORITY_UNAVAILABLE. A refused Open admits no data.
+// Refuse a decodable but invalid Open with INVALID. Use an empty tunnel_id
+// in that reply if the supplied id is invalid, and correlate by request_id.
+//
+// There is at most one bound or opening tunnel per (worker connection,
+// device) and one exec-server per (worker id, device id) on the device.
+// On reconnect, use the same id, manifest and worker boot to resume. A retry
+// after an uncertain first result is a reattach with received_seq present
+// (0 if no data arrived). A duplicate on a bound route is refused with
+// LIMIT. Changing the manifest of a retained id is INVALID.
+// A fresh id on the same boot cannot replace a retained stream. Close that
+// stream first or wait for its expiry. A newer worker boot with a live lease
+// can open a fresh id once the daemon has ended and reaped the old process.
+// A new process may be opened after a terminal loss to resume threads on
+// the pinned worker. Its sequence numbers and initialize handshake start over.
+message CodexTunnelOpen {
+  // Worker-generated canonical lowercase UUIDv4. Unique to one exec-server
+  // stream, including its suspended and idle periods. Never reuse an id
+  // for a new stream.
+  string tunnel_id = 1;
+  // Lease.default_device_id. 1 to 64 ASCII letters, digits, '-' or '_',
+  // excluding Codex's reserved ids "local" and "none".
+  string device_id = 2;
+  // The worker build's app-server version, as in its installed AgentStatus
+  // and generated Codex manifest. A dotted numeric major.minor.patch, at
+  // most 64 bytes. Both binaries use this version.
+  string version = 3;
+  // 1 to 4 entries from the worker's generated manifest, one per platform.
+  repeated Artifact artifacts = 4;
+  // Highest contiguous daemon-to-worker sequence accepted. Set on every
+  // reattach, including 0 when no data was accepted. Absent on a fresh
+  // Open. A present value requires retained state and can never start
+  // a new process. If an original Open never reached the daemon, a
+  // reattach returns STATE_LOST and the worker opens a fresh id.
+  optional uint64 received_seq = 5;
+
+  message Artifact {
+    // One of linux-x64, linux-arm64, darwin-x64, darwin-arm64. There is
+    // one Linux artifact per architecture for both glibc and musl.
+    string platform = 1;
+    // The npm package name, "@openai/codex-" followed by platform.
+    string npm_package = 2;
+    // Registry-relative path from the manifest, with one leading slash,
+    // at most 512 bytes, ending in .tgz. Append it to the registry base,
+    // preserving the base path. It consists of nonempty slash-separated
+    // ASCII path components using letters, digits, '@', '.', '_' or '-'.
+    // Reject dot segments, escapes, authority, query and fragment.
+    string tarball_path = 3;
+    // SRI of the compressed tarball. Canonical sha512- plus the padded
+    // standard Base64 encoding of the 64-byte digest (95 bytes in all).
+    string integrity = 4;
+    // npm package-relative path, such as
+    // vendor/x86_64-unknown-linux-musl/bin/codex. Use the tar entry under
+    // package/. At most 512 bytes with the same component rules as
+    // tarball_path, without the leading slash.
+    string binary_path = 5;
+  }
+}
+
+// OpenCodexTunnel is a control-plane-only order to the authenticated daemon
+// for open.device_id. The daemon refuses a mismatched device id as INVALID.
+// The control plane supplies the authenticated worker id and current boot.
+//
+// Installation: select the daemon's own platform (amd64 maps to x64).
+// Download only from the daemon's CIRCUS_NPM_REGISTRY, defaulting to
+// https://registry.npmjs.org. The base is HTTP(S) with optional path and
+// without userinfo, query or fragment. Trim its trailing slashes. Follow
+// at most 5 redirects within the configured origin. The daemon uses the
+// worker's agent download proxy rules (worker/src/agents/proxy.ts): first
+// nonempty HTTPS_PROXY/https_proxy or HTTP_PROXY/http_proxy for the URL's
+// scheme, with NO_PROXY/no_proxy exclusions (including hosts, port-qualified
+// hosts, IPs and CIDRs). Bypass proxies for localhost and loopback addresses.
+// A proxy without a scheme uses HTTP. Support HTTP proxies, using CONNECT
+// for HTTPS. Proxy settings here apply only to the binary download.
+//
+// Allow at most 2 installs in flight per daemon, shared by concurrent opens
+// for the same version and artifact. An identical waiter shares the result.
+// An artifact conflicting with a cached or in-flight version is INVALID.
+// Bound the compressed tarball to 512 MiB, the decompressed tar stream to
+// 1 GiB and the archive to 4096 entries. Download idle timeout is 60 seconds.
+// The absolute open deadline is 30 minutes, including install and spawn.
+// Verify SRI before extraction. Copy only the single regular file at
+// package/<binary_path> to a private staging file. Reject a missing or
+// duplicate match, a link at the requested path, or an invalid archive.
+// Publish the executable and its artifact identity atomically under the
+// daemon state directory, keyed by version. Reuse a successful install
+// until evicted. Remove failed staging, and delete a cached version unused
+// for 7 days. Measure from the last tunnel use (or installation if unused)
+// and never evict a version with a pending open or live process.
+//
+// Spawn the cached binary directly as "codex exec-server --listen stdio"
+// with the daemon user's environment and HOME as cwd. Use supervised
+// pipes and the daemon's subprocess rules (docs/wire.md, Workspace
+// preparation, and internal/daemon/workspace/process.go): its own session
+// and process group and a Linux parent-death signal. On terminal close,
+// close stdin and give the stdio server 2 seconds to shut down its command
+// groups. Then apply group TERM with 2 seconds of grace before KILL and
+// clean up remaining supervised descendants, including command groups.
+// Reap the leader and remaining group members (up to 1 second each for
+// stuck pipes and external reaping).
+// Drain stderr to the daemon log with at most a 64 KiB retained tail.
+// stdout carries protocol messages only. Keep no device-side listener.
+// The process slot is held until cleanup. Once spawn succeeds, send Opened
+// before reporting process exit. Leader exit ends the tunnel with its exit
+// status, including when it exits successfully or leaves an incomplete
+// stdout message. The first terminal close already issued takes precedence.
+message OpenCodexTunnel {
+  CodexTunnelOpen open = 1;
+  // Worker principal id, 1 to 128 bytes.
+  string worker_id = 2;
+  // The worker Hello.boot_id, a canonical lowercase UUIDv7.
+  string worker_boot_id = 3;
+}
+
+// CodexTunnelOpenResult answers one open order on the daemon link and one
+// Open operation on the worker link. Exactly one result is required. Neither
+// end sends data before its Opened is sent or received and it has credit.
+// The control plane discards a late result from an obsolete binding. It
+// suspends any process started for that binding, or closes the tunnel if its
+// authority ended. A lost result stays recoverable like a lost data frame.
+message CodexTunnelOpenResult {
+  string tunnel_id = 1;
+  oneof result {
+    Opened opened = 2;
+    Rejected rejected = 3;
+  }
+  message Opened {
+    // The same exec-server process was already live, including an idle
+    // process or one whose first Opened was lost. False on a new process.
+    bool attached = 1;
+    // Highest contiguous worker-to-daemon sequence accepted, 0 if none.
+    uint64 received_seq = 2;
+  }
+  message Rejected {
+    Code code = 1;
+    // Optional diagnostic, at most 1024 UTF-8 bytes. Omit credentials,
+    // proxy addresses with userinfo and raw process output.
+    string message = 2;
+    enum Code {
+      CODE_UNSPECIFIED = 0;
+      // An invalid id, manifest, version or reattach cursor.
+      CODE_INVALID = 1;
+      // Control plane only. Open requires a live authorizing lease.
+      CODE_NOT_AUTHORIZED = 2;
+      // Control plane only. The daemon is disconnected or disconnected
+      // before it could answer. Retry while the lease and stream allow it.
+      CODE_DEVICE_OFFLINE = 3;
+      // Daemon only. No artifact for the daemon's platform.
+      CODE_UNSUPPORTED_PLATFORM = 4;
+      // Daemon only. Registry, network, archive or installation I/O failure.
+      CODE_DOWNLOAD_FAILED = 5;
+      // Daemon only. The downloaded tarball does not match its declared SRI.
+      CODE_INTEGRITY_MISMATCH = 6;
+      // Daemon only. The verified binary could not be started.
+      CODE_SPAWN_FAILED = 7;
+      // A concurrency, envelope, download or archive bound was exceeded.
+      // The control plane also uses this when the link limits do not fit
+      // the required unfragmented tunnel envelopes.
+      CODE_LIMIT = 8;
+      // A reattach has no retained stream, or a retained opening lost its
+      // process before answering. Open with a fresh id for a new process.
+      CODE_STATE_LOST = 9;
+      CODE_TIMEOUT = 10;
+      // Control plane only. Authorization could not be checked. Retryable.
+      CODE_UNAVAILABLE = 11;
+    }
+  }
+}
+
+// CodexTunnelData carries one complete JSON-RPC message or part of one.
+// Tunnel frame ceiling: 4 MiB for the serialized CodexTunnelData. To fit
+// one physical link frame on both links, data is further limited to
+// 192 KiB. Larger messages use consecutive CodexTunnelData frames, never
+// link Fragment. Use a decode cap of 192 KiB + 128 bytes for the complete
+// envelope carrying Data and 8 KiB for the other tunnel envelopes. Both
+// links must allow the Data cap in one physical frame (see Welcome). The
+// underlying link still applies its protobuf structure and framing checks.
+//
+// One message is one UTF-8 JSON-RPC object, at most 64 MiB without its
+// delimiter. The daemon removes the terminating LF and optional preceding
+// CR from stdout and adds exactly one LF on stdin. The worker maps one
+// WebSocket message to one object. Raw CR or LF is refused within a
+// message. Split by bytes, including within a UTF-8 character. Concatenate
+// through end_of_message before validating or delivering a complete object.
+// Only one message per direction may be partial. The sender admits no
+// message larger than the limit and the receiver closes with BUFFER_LIMIT
+// on excess. A malformed or truncated message closes with PROTOCOL_ERROR.
+//
+// Each end retains the exact unacknowledged frames. The send window per
+// direction is at most 8 MiB of serialized CodexTunnelData and 64 frames,
+// including unsent frames. There is also at most one source message of up
+// to 64 MiB being streamed or staged. Stop reading the source (stdio or
+// WebSocket) when the send window is full, resuming as acknowledgements
+// free space. The receiving end retains at most one assembled or partial
+// message of up to 64 MiB, plus at most one receive window (8 MiB and
+// 64 frames) of queued frames. Never overflow a buffer to keep reading.
+//
+// On successful reattach reclaim frames through the peer's received_seq
+// and send the remaining ones in sequence before any new data. The cursor
+// must be between the last acknowledged sequence and the highest sent
+// sequence, inclusive. Confirmed partial reassembly and pending delivery
+// survive link loss. The receiver drops duplicate sequences and repeats its
+// Ack. Gaps or bytes that differ from a retained copy of the same sequence
+// close with PROTOCOL_ERROR. A successfully reattached stream delivers each
+// complete object once, in order. These guarantees apply to link loss while
+// both endpoint processes and their stream state survive.
+message CodexTunnelData {
+  string tunnel_id = 1;
+  // Starts at 1 in each direction. Increases by one per new frame, without
+  // resetting on reattach or idle reuse. Never wraps.
+  uint64 seq = 2;
+  // Nonempty, at most 192 KiB of the message's bytes.
+  bytes data = 3;
+  bool end_of_message = 4;
+}
+
+// CodexTunnelAck is a standalone cumulative end-to-end acknowledgement,
+// sent by the receiving endpoint through the control plane. Advance to the
+// highest contiguous sequence retained in reassembly or accepted by the
+// local sink (the exec-server's stdin or the app-server-facing WebSocket).
+// A completing frame is acknowledged only after its object is
+// handed off to that sink. Queue an Ack within 10 ms of progress or receipt
+// of a duplicate, coalescing to the greatest cursor. Keep at most one
+// pending Ack per direction at each hop. Acks need no credit and consume no
+// send window. Ignore stale Acks. An Ack beyond the highest sent sequence
+// closes with PROTOCOL_ERROR. The relay never generates Acks.
+message CodexTunnelAck {
+  string tunnel_id = 1;
+  uint64 received_seq = 2;
+}
+
+// CodexTunnelCredit is hop flow control from the control plane to the
+// producer of one direction, for one CodexTunnelData frame. At most one
+// credit per direction is outstanding. Issue the first after Opened and
+// each next credit only after the previous frame is written to the outgoing
+// link. Credits are reset on suspension, close or rebind. They authorize
+// replay as well as new data, independently of end-to-end Acks. Sending
+// without credit closes the tunnel with BUFFER_LIMIT.
+//
+// Reserve and charge each credit, including received, queued and writing
+// copies, to the ingress and egress wire budgets (docs/wire.md). The relay
+// cap is one data frame per direction per tunnel, with at most 1 MiB of
+// charged receive/send ownership combined in that direction. Allow at most
+// 16 bound or opening tunnels and 32 MiB of data charges per physical link
+// across both directions. Reserve at most 64 KiB of additional tunnel
+// control storage per bound or opening tunnel, and at most 1 MiB per link.
+// Charge this storage to the existing link budgets too, outside the wire
+// liveness reserve. Across all links sharing a wire send or receive pool,
+// tunnel reservations may use at most one quarter of that pool and must
+// leave its wire.MinBudget minimum available to ordinary traffic. Keep only
+// bounded cursor and route metadata for dormant tunnels (at most 64
+// retained or pending ids per worker and per device).
+// If data credit cannot be reserved, withhold credit until capacity is
+// freed. If open admission cannot reserve its route or control capacity,
+// return LIMIT. The daemon also caps pending, live and retained processes
+// at 64 slots per device. A slow destination holds its own slot. The relay
+// neither queues a backlog for that direction nor waits on the destination
+// in either link's reader. On suspension it drops unforwarded data and
+// releases credit. Endpoints recover data through their own replay windows.
+//
+// All tunnel envelopes use codex_tunnel/<tunnel_id> on both links. They
+// bypass ordinary operation barriers and do not hold up those barriers.
+// Keep per-key order for Open/OpenResult, Data, Suspended and Close. Ack
+// and Credit may pass queued Data of that key within the current binding.
+// Discard stale queue entries on a binding change. Heartbeats and existing
+// urgent control keep priority. Among eligible nonurgent frames, interleave
+// one tunnel frame per 8 ordinary business frames when both are pending.
+// Give either class the writer immediately when the other has no ready frame.
+// Rotate among ready tunnel keys. A frame already writing may finish.
+// This works between fragments of large ordinary messages and without
+// occupying a link reassembly slot.
+// The relay checks bindings and framing metadata and leaves the JSON-RPC
+// bytes opaque.
+message CodexTunnelCredit {
+  string tunnel_id = 1;
+}
+
+// CodexTunnelSuspended is sent by the control plane to the surviving end
+// when the other link drops or is replaced. Locally losing a link has the
+// same effect. Fence off the old binding and discard stale link traffic,
+// retaining the stream and its counters. Neither end forwards more data
+// until reattached. The daemon keeps its pipes and process open for 2
+// minutes from first observing suspension. Retries and repeated suspensions
+// without a successful reattach do not extend that deadline. If the worker
+// link returns, the worker first restores its leases (ResumeLeases), then
+// opens again. A surviving worker retries Open on DEVICE_OFFLINE while
+// suspended. A newer physical link never inherits a binding implicitly.
+// Lease expiry or revocation may end authorization before the deadline.
+// Known terminal closes go to any still-connected endpoint. If the worker
+// cannot receive one, it treats STATE_LOST or expiry of its own 2-minute
+// suspension timer as terminal for that stream.
+message CodexTunnelSuspended {
+  string tunnel_id = 1;
+}
+
+// CodexTunnelClose ends a binding. The control plane fences the binding
+// before relaying Close and never forwards later data for it. Repeated
+// closes and messages for obsolete bindings are ignored. Only the reason's
+// listed origin may initiate it. An unrecognized or forbidden reason on a
+// live binding is PROTOCOL_ERROR. The worker's NO_LEASES is advisory: the
+// control plane checks the committed lease state and ignores it if any
+// authorizing lease remains. LEASE_ENDED is sent even without a worker
+// advisory.
+//
+// On NO_LEASES or LEASE_ENDED, the daemon keeps the process and stream idle
+// for 10 minutes, with forwarding disabled, and resumes the same stream if
+// the original boot opens it with valid authority and counters in time.
+// While idle, deliver no additional requests to its stdin. Commands
+// already admitted may finish, with output subject to the stream window.
+// If already suspended, its earlier suspension deadline still applies.
+// The worker retains its replay and initialize state for that idle period.
+// Other reasons end the stream and kill and reap the process if still live.
+// A definitive device credential revocation also ends retained processes
+// when discovered off-link. If the peer is gone, a later reattach receives
+// STATE_LOST, except that the idle stream can still be reused as above.
+message CodexTunnelClose {
+  string tunnel_id = 1;
+  Reason reason = 2;
+  // Present for PROCESS_EXITED only, sent by the daemon and relayed to the
+  // worker. Exactly one status is set, including an explicit exit code 0.
+  oneof status {
+    int32 exit_code = 3;
+    // Positive native OS signal number.
+    uint32 signal = 4;
+  }
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    // Worker advisory after releasing the last authorizing lease.
+    REASON_NO_LEASES = 1;
+    // Control plane: the last authorizing lease ended or expired.
+    REASON_LEASE_ENDED = 2;
+    // Control plane: the device was revoked or deleted.
+    REASON_DEVICE_REVOKED = 3;
+    // Daemon: the process exited, with its wait status.
+    REASON_PROCESS_EXITED = 4;
+    // Daemon: the 2-minute suspension deadline expired.
+    REASON_RESUME_TIMEOUT = 5;
+    // Daemon: the 10-minute idle deadline expired.
+    REASON_IDLE_TIMEOUT = 6;
+    // Either endpoint or the relay: a frame, message, buffer or credit
+    // limit was exceeded. Reaching a window limit applies backpressure.
+    REASON_BUFFER_LIMIT = 7;
+    // Either endpoint or the relay: invalid traffic, cursor or stream state.
+    REASON_PROTOCOL_ERROR = 8;
+    // Control plane: a newer worker boot fenced the old stream.
+    REASON_WORKER_REPLACED = 9;
+    // Daemon: it is shutting down and cleaning up its children.
+    REASON_DAEMON_SHUTDOWN = 10;
+    // Worker: it is discarding a stream it owns because the local bridge
+    // or app-server cannot continue it safely. A fresh open may follow
+    // after cleanup.
+    REASON_WORKER_RESET = 11;
+    // Control plane: it could no longer check tunnel authorization.
+    REASON_AUTHORITY_UNAVAILABLE = 12;
   }
 }
 

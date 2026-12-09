@@ -3,9 +3,12 @@
 The worker runs the agent of each session (today Claude Code) for the
 control plane. It is a Node.js program that holds one link to the control
 plane (`/v1/link/worker`), leases the sessions the control plane offers
-it, and drives each with one Claude Code CLI through the Claude Agent SDK.
-The worker runs only local-mode sessions: Claude Code runs its own
-tools on the worker's machine, in the session's working directory.
+it, and drives Claude Code sessions through the Claude Agent SDK and Codex
+agents through the Codex app-server. Local agents execute tools on the
+worker's machine. A remote Codex lease identifies the device on which the
+daemon hosts the native execution server and the control plane relays its
+tunnel. The worker keeps app-server credentials and thread history in either
+mode.
 
 - Installing, updating and configuring the released worker as a service:
   [docs/devices.md](../docs/devices.md#worker-service).

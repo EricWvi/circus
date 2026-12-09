@@ -487,9 +487,6 @@ func placeSession(ctx context.Context, tx store.Ops, userID, requested string, d
 }
 
 func placeSessionWithProvider(ctx context.Context, tx store.Ops, userID, requested string, device store.Identity, agent store.AgentKind, model, providerID string, now int64) (pin string, local, derived bool, err error) {
-	if agent == store.AgentCodex {
-		return "", true, false, nil
-	}
 	if requested != "" {
 		worker, err := tx.GetIdentity(ctx, store.KindWorker, requested)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -1290,6 +1287,9 @@ func (s *Service) RecoverSession(ctx context.Context, req *connect.Request[circu
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the session is not broken"))
 		}
 		return nil, s.sessionError(ctx, "recover session", err)
+	}
+	if res.Loss != nil {
+		s.scheduler.CodexLeaseChanged(res.Loss.Session, res.Loss.Released.WorkerID, res.Loss.Released.BootID)
 	}
 	// The session's last seq covers the gap event and a boundary the lease
 	// release may have recorded.

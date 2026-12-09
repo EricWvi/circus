@@ -402,6 +402,15 @@ type SessionOps interface {
 	// nothing. The lease records that provider (Lease.ProviderID) until it
 	// loses its holder; a re-attachment keeps the provider recorded.
 	AcquireLease(ctx context.Context, r LeaseRequest) (LeaseAcquired, error)
+	// CodexTunnelAuthority checks the committed device and worker identities
+	// and leases. An empty connection matches any lease of the boot.
+	CodexTunnelAuthority(ctx context.Context, user, device, worker, boot, conn, credential string, now int64) (CodexTunnelAuthority, error)
+	// MarkCodexEnvironmentLost marks open turns for the lease-loss path.
+	MarkCodexEnvironmentLost(ctx context.Context, device, worker, boot string) error
+
+	// CodexTunnelAuthorities reads a batch from one committed snapshot, in input order.
+	CodexTunnelAuthorities(ctx context.Context, scopes []CodexTunnelScope, now int64) ([]CodexTunnelAuthority, error)
+
 	// HasLiveLease reports whether workerID holds, under bootID, any lease
 	// that has not expired at now. The worker link uses it to tell whether
 	// the worker's current boot is still alive.

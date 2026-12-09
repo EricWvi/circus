@@ -35,7 +35,7 @@ export interface Runner {
 
 type WorkerEvent_Nudge = Extract<WorkerEvent["event"], { case: "nudge" }>["value"];
 
-type PoolRunnerDeps = RunnerDeps & Pick<CodexRunnerDeps, "codexProcesses">;
+type PoolRunnerDeps = RunnerDeps & Pick<CodexRunnerDeps, "codexProcesses" | "codexTunnels">;
 export type RunnerFactory = (lease: SessionReply_Lease, sessionId: string, deps: PoolRunnerDeps) => Runner;
 
 const runnerTypes: Partial<Record<AgentKind, new (...args: Parameters<RunnerFactory>) => Runner>> = {

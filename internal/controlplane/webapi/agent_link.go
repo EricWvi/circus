@@ -145,6 +145,8 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 	var hint []pb.WorkerEvent_Nudge_Reason
 	var id string
 	var seq int64
+	var shutdownSession store.Session
+	var shutdownLease store.Lease
 	run := a.cfg.Store.Tx
 	if req.GetRead() != nil || req.GetList() != nil || req.GetTeam() != nil {
 		run = a.cfg.Store.ReadTx
@@ -216,8 +218,12 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 				return getErr
 			}
 			seq, err = tx.ShutdownAgent(ctx, agent, fence.Now)
-			if seq != 0 {
+			if err == nil && seq != 0 {
 				id, hint = agent.ID, []pb.WorkerEvent_Nudge_Reason{pb.WorkerEvent_Nudge_REASON_INTERRUPT, pb.WorkerEvent_Nudge_REASON_RELEASE}
+				if agent.Agent == store.AgentCodex && !agent.Local {
+					shutdownSession = agent
+					shutdownLease, err = tx.GetLease(ctx, agent.ID)
+				}
 			}
 		default:
 			return store.ErrInvalid
@@ -226,6 +232,9 @@ func (a *AgentService) LinkAgent(ctx, lease context.Context, userID string, fenc
 	})
 	if err != nil {
 		return a.replyError(ctx, err)
+	}
+	if shutdownLease.WorkerID != "" {
+		a.cfg.Sessions.CodexLeaseChanged(shutdownSession, shutdownLease.WorkerID, shutdownLease.BootID)
 	}
 	if seq != 0 {
 		a.cfg.Bus.Durable(id, uint64(seq))
@@ -323,26 +332,12 @@ func (a *AgentService) agentUsage(ctx context.Context, tx store.Ops, parent stor
 	if err != nil {
 		return nil, err
 	}
-	var localWorkers []store.Identity
-	for _, p := range ps {
-		if p.Kind != store.ProviderKindCodex {
-			continue
-		}
-		device, err := tx.GetIdentity(ctx, store.KindDevice, parent.DefaultDeviceID)
-		if err == nil && device.MachineID != "" {
-			localWorkers, err = tx.ListMachineWorkers(ctx, parent.UserID, device.MachineID)
-			if err != nil {
-				return nil, err
-			}
-		}
-		break
-	}
 	out := &pb.AgentReply_Providers{}
 	for _, p := range ps {
 		e := &pb.AgentReply_Providers_Entry{ProviderId: p.ID, Name: p.Name, Models: p.Models(),
 			MaxSessions: uint32(p.MaxSessions), LeasedSessions: uint32(p.LeasedSessions), Usage: providers.ProtoUsage(p.Usage),
 			Kind: providers.ProtoKind(p.Kind), CodexCatalog: providers.ProtoCodexCatalog(p.CodexCatalog)}
-		e.Online = a.cfg.Sessions.ProviderOnline(p, localWorkers)
+		e.Online = a.cfg.Sessions.ProviderOnline(p)
 		out.Providers = append(out.Providers, e)
 	}
 	return &pb.AgentReply{Result: &pb.AgentReply_Providers_{Providers: out}}, nil
@@ -410,9 +405,20 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 		if err != nil {
 			return err
 		}
+		device, err := tx.GetIdentity(ctx, store.KindDevice, parent.DefaultDeviceID)
+		if err != nil {
+			return err
+		}
+		var local bool
+		if kind == store.AgentCodex {
+			local, err = placeCodexAgent(ctx, tx, device, provider)
+			if err != nil {
+				return err
+			}
+		}
 		created, err := tx.CreateSession(ctx, store.Session{
 			ID: id, Name: create.GetName(), ParentSessionID: parent.ID, UserID: userID, ProjectID: parent.ProjectID,
-			ClaudeSessionID: claudeID, CreatedAt: now, DefaultDeviceID: parent.DefaultDeviceID, Agent: kind, Local: kind == store.AgentCodex,
+			ClaudeSessionID: claudeID, CreatedAt: now, DefaultDeviceID: parent.DefaultDeviceID, Agent: kind, Local: local,
 			Model: create.GetModel(), Effort: create.GetEffort(), Fast: create.GetFast(), PermissionMode: permissionMode,
 			AgentInfo: store.AgentInfo{ProviderID: provider.ID, Preparing: true},
 		}, nil, store.DefaultMaxSessionsPerUser)
@@ -429,10 +435,6 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 			return err
 		}
 		dir, err := sessions.DefaultStartDirectory(ctx, tx, parent)
-		if err != nil {
-			return err
-		}
-		device, err := tx.GetIdentity(ctx, store.KindDevice, child.DefaultDeviceID)
 		if err != nil {
 			return err
 		}
@@ -514,4 +516,33 @@ func (a *AgentService) createAgent(ctx, lease context.Context, userID string, fe
 func agentCallID() (string, error) {
 	id, err := newID()
 	return fmt.Sprintf("agent-prep-%s", id), err
+}
+
+// placeCodexAgent selects the execution mode before the workspace preparation
+// starts. The first lease selects the worker within that mode.
+func placeCodexAgent(ctx context.Context, tx store.Ops, device store.Identity, provider store.Provider) (bool, error) {
+	if device.MachineID == "" {
+		return false, nil
+	}
+	if provider.Credential == store.ProviderCredentialCodexChatGPT {
+		worker, err := tx.GetIdentity(ctx, store.KindWorker, provider.CodexWorkerID)
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		return err == nil && worker.DeletedAt == 0 && worker.UserID == device.UserID && worker.MachineID == device.MachineID, err
+	}
+	workers, err := tx.ListMachineWorkers(ctx, device.UserID, device.MachineID)
+	if err != nil {
+		return false, err
+	}
+	for _, worker := range workers {
+		agents, err := tx.ListWorkerAgents(ctx, worker.ID)
+		if err != nil {
+			return false, err
+		}
+		if agent, ok := agents.Get(store.AgentCodex); ok && agent.Runs() && agent.ProviderID == provider.ID {
+			return true, nil
+		}
+	}
+	return false, nil
 }

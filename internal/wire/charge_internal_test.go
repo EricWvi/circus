@@ -12,8 +12,8 @@ import (
 )
 
 // Every repeatedLimits entry names a real repeated field, and every repeated
-// field reachable from an envelope has an entry, except advisory Hello
-// features. A misspelt name would lift the cap from the decoder and Charge.
+// field reachable from an envelope has an entry, with exceptions for
+// lists that need to be checked by their application handler.
 func TestRepeatedLimitsMatchSchema(t *testing.T) {
 	inTable := map[protoreflect.FullName]bool{}
 	for _, r := range repeatedLimits {
@@ -36,9 +36,11 @@ func TestRepeatedLimitsMatchSchema(t *testing.T) {
 		seen[d.FullName()] = true
 		for i := 0; i < d.Fields().Len(); i++ {
 			f := d.Fields().Get(i)
-			// Excess Hello features are ignored after decoding. The handshake's
-			// whole-envelope byte and field limits bound their transport cost.
-			if f.IsList() && !inTable[f.FullName()] && f.FullName() != "circus.v1.Hello.features" {
+			// The handshake ignores excess features. An open refuses extra
+			// artifacts with a typed INVALID. Both are bounded by their
+			// envelope size before allocating decoded fields.
+			exempt := f.FullName() == "circus.v1.Hello.features" || f.FullName() == "circus.v1.CodexTunnelOpen.artifacts"
+			if f.IsList() && !inTable[f.FullName()] && !exempt {
 				t.Errorf("repeated field %s has no entry in repeatedLimits", f.FullName())
 			}
 			if f.Message() != nil {
@@ -206,6 +208,7 @@ func TestRepeatedLimitsMatchWireDoc(t *testing.T) {
 		"circus.v1.AgentReply.Agents.agents":                  1000,
 		"circus.v1.AgentReply.Providers.providers":            64,
 		"circus.v1.AgentReply.Providers.Entry.models":         16,
+		"circus.v1.CodexTunnelOpen.artifacts":                 64,
 		"circus.v1.CodexModelCatalog.models":                  32,
 		"circus.v1.CodexModelCatalog.Model.supported_efforts": 8,
 		"circus.v1.CodexModelCatalog.Model.service_tiers":     8,

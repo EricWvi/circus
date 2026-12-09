@@ -59,7 +59,7 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 	})
 	session, err := h.st.GetSession(ctx, child, time.Now().UnixMilli())
 	checkAgentTest(t, err)
-	if session.Agent != store.AgentCodex || !session.Local || session.PinnedWorkerID != "" || !session.Fast || session.PermissionMode != "" {
+	if session.Agent != store.AgentCodex || session.Local || session.PinnedWorkerID != "" || !session.Fast || session.PermissionMode != "" {
 		t.Fatalf("Codex session placement = %v, %t, %q, %t, %q",
 			session.Agent, session.Local, session.PinnedWorkerID, session.Fast, session.PermissionMode)
 	}
@@ -112,7 +112,7 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 		}
 	}
 	if !visible().GetOnline() {
-		t.Fatal("local Codex provider was not listed as usable")
+		t.Fatal("Codex provider was not listed as usable")
 	}
 	sessionCall := func(req *pb.SessionRequest) *pb.SessionReply {
 		t.Helper()
@@ -124,8 +124,8 @@ func TestCodexAgentCreateAndRead(t *testing.T) {
 		return resp
 	}
 	lease := sessionCall(wc.Acquire(child, true)).GetLease()
-	if lease == nil {
-		t.Fatal("no Codex lease returned")
+	if lease == nil || lease.GetConfig().GetLocal() || lease.GetDefaultDeviceId() != h.box.Identity.ID {
+		t.Fatalf("expected remote Codex lease with the device id, got %v", lease)
 	}
 	epoch := lease.GetEpoch()
 	sessionCall(wc.Patch(child, epoch, &pb.PatchSessionState{CodexThreadId: new("codex-thread")}))

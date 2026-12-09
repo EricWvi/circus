@@ -226,17 +226,19 @@ Each envelope has a single `oneof payload`.
 
 | Envelope | Payload fields (number) |
 | --- | --- |
-| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16 |
-| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16 |
-| `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, library 22, agent 23, codex_provider_report 25, get_launch_env 26, codex_account_update 27 |
-| `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, library_reply 14, agent_reply 15, codex_account_command 17 (11 and `job_event` reserved) |
+| `DaemonUplink` | hello 1, heartbeat 2, fragment 3, call_ack 10, result 11, call_status 12, job_event 13, job_snapshot 14, device_query_result 15, update_failed 16, codex_tunnel_open_result 21, codex_tunnel_data 22, codex_tunnel_ack 23, codex_tunnel_close 24 |
+| `DaemonDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, go_away 5, dispatch_call 10, cancel_call 11, call_query 12, list_jobs 13, stop_session_jobs 14, device_query 15, update_machine 16, open_codex_tunnel 22, codex_tunnel_data 23, codex_tunnel_ack 24, codex_tunnel_close 25, codex_tunnel_suspended 26, codex_tunnel_credit 27 |
+| `WorkerUplink` | hello 1, heartbeat 2, fragment 3, submit_call 10, cancel_call 11, call_query 12, unwatch 13, attach 14, session 15, resume_leases 16, list_devices 17, report_agents 18, update_failed 19, provider_report 21, library 22, agent 23, codex_provider_report 25, get_launch_env 26, codex_account_update 27, codex_tunnel_open 28, codex_tunnel_data 29, codex_tunnel_ack 30, codex_tunnel_close 31 |
+| `WorkerDownlink` | welcome 1, reject 2, heartbeat 3, fragment 4, call_update 10, session_reply 12, worker_event 13, library_reply 14, agent_reply 15, codex_account_command 17, codex_tunnel_open_result 18, codex_tunnel_data 19, codex_tunnel_ack 21, codex_tunnel_close 22, codex_tunnel_suspended 23, codex_tunnel_credit 24 (11 and `job_event` reserved) |
 
 Both worker envelopes also have `uint64 request_id = 20` beside the oneof
 (section 7). It is 0 (absent) on hello, welcome, reject, heartbeat and
 fragment frames. The one-way provider_report, codex_provider_report and
 codex_account_update uplinks and the unsolicited codex_account_command
 downlink also carry 0. Worker-level get_launch_env opens an operation with
-a nonzero request_id.
+a nonzero request_id. `CodexTunnelOpen` and its matching
+`CodexTunnelOpenResult` use a nonzero request ID. Later tunnel messages
+carry request ID 0 and identify the tunnel by its UUID.
 
 A received envelope MUST contain exactly one field of its `payload` oneof,
 encoded as a length-delimited field (`scan`). Other known fields
@@ -269,14 +271,21 @@ scheduling metadata; nothing about them is on the wire.
 | library_transfer, cancel_library_transfer, library_transfer_request, library_transfer_result | Data | `library/<transfer_id>` |
 | library_transfer_reply | Data | `library/<transfer_id>` resolved from its request |
 | codex_provider_report, codex_account_update, codex_account_command | Data | `codex_provider/<provider_id>` for valid IDs |
+| open_codex_tunnel, codex_tunnel_* | Tunnel | `codex_tunnel/<tunnel_id>` |
 | list_devices, report_agents, get_launch_env, session_reply, library_reply, agent_reply, worker_event, update_machine, update_failed, provider_report | Data | none |
 | result, call_status, job_snapshot (and hello, welcome, reject) | Data | none |
 
 Independently of the class, a message is **small** if its serialized
 envelope is ≤ F bytes (sent as one frame) and **large** otherwise (sent as
-fragments). So there are three service categories: control, small business
+fragments). Ordinary and control messages have three service categories: control, small business
 (Data/Barrier ≤ F), large (anything > F, including a large control such as
 an oversized `call_ack`).
+
+Tunnel envelopes use one physical frame and bypass ordinary barriers.
+The sender rotates among ready tunnel keys and gives tunnel traffic one
+frame after eight ordinary frames when both have work. Fragments of a large
+control count toward that share. Heartbeats and short urgent controls keep priority. An Ack or Credit may pass queued
+Data on the same key within a binding.
 
 Rules the sender enforces (`blocked`):
 - Messages with the same nonempty key are written in enqueue order, and a
@@ -494,6 +503,7 @@ Further size rules:
 | `SessionReply.Devices.devices` | 256 |
 | `SessionReply.LaunchEnv.env` | 72 |
 | `ProviderReport.models`, `ProviderUsage.windows` | 16 each (a frame past them does not fit the transport limits) |
+| `CodexTunnelOpen.artifacts` | 64 at the structural decoder, 4 at open validation |
 | `CodexModelCatalog.models`, `WorkerEvent.CodexProviders.provider_ids` | 32 each, checked by the report handler for `CodexProviderReport` |
 | `CodexModelCatalog.Model.supported_efforts`, `CodexModelCatalog.Model.service_tiers` | 8 each per model, checked by the report handler for `CodexProviderReport` |
 | `PrepareLedgerRequest.files`, `CollectLedgerRequest.known`, `CollectLedgerResult.changes`, `CollectLedgerResult.reverted`, `RebaseLedgerRequest.edits`, `RebaseLedgerRequest.known` | 4096 each (`MaxLedgerSnapshotFiles`) |
@@ -525,7 +535,8 @@ in the envelope, more than one `op` field in a `SessionRequest` (even the same o
 charges this estimate against its local receive memory before decoding; on
 a link with a shared budget, an unfragmented frame whose cost plus its
 length fits 64 KiB (`LinkReserveBytes`) uses a per-link reserve instead of
-the shared pool. Library requests try the shared pool without waiting and
+the shared pool. Codex tunnel traffic uses the shared pools outside the
+liveness reserve. Library requests try the shared pool without waiting and
 receive LIMIT when it has no space. This accounting is local to Go. Other
 implementations can bound their memory differently.
 
@@ -543,6 +554,7 @@ A peer can rely on:
 - **Barriers:** `ListJobs`/`StopSessionJobs`/`Unwatch`/`Attach`/`ResumeLeases` arrive after every
   ordinary Data/Barrier message sent before them. Later Data/Barrier messages
   wait for them. Earlier Library frames can yield to a daemon-link barrier.
+  Codex tunnel envelopes bypass ordinary barriers in either direction.
 - **Interleaving:** small messages and other messages' fragments can arrive
   between the fragments of a large message.
 
@@ -556,6 +568,60 @@ A peer must not assume:
   fragment being written);
 - contiguous `message_id`s, or that only messages larger than F are
   fragmented.
+
+### Native Codex tunnels on daemon links
+
+The control plane orders `OpenCodexTunnel` for its authenticated device and
+identifies the worker and boot. The daemon checks the device ID, tunnel ID and
+manifest and returns one typed `CodexTunnelOpenResult`. It shares a verified
+install between opens for the same version and artifact, with at most two
+downloads in flight. The registry URL is set by the daemon. Downloads are
+limited to 512 MiB compressed, 1 GiB decompressed and 4096 tar entries. The
+daemon checks SRI before atomically publishing the executable and artifact
+identity. The download idle timeout is 60 seconds and the absolute open
+deadline is 30 minutes. Daemon startup clears staging left by interrupted
+installs. A cache hit checks that the executable is still a regular
+executable file. Expired versions are renamed out of the cache before
+their files are deleted.
+
+One `codex exec-server --listen stdio` runs per worker and device. The daemon
+holds the process slot through cleanup and caps pending, live and retained
+slots at 64 per device, with at most 16 bound or opening on one link. The
+executor inherits the daemon environment and runs in its own session in the
+user's home. The daemon logs stderr and retains its last 64 KiB. A terminal
+close closes stdin and allows two seconds for exit. On Linux the daemon's
+exec-guard adopts orphaned descendants, including commands in separate
+sessions. The guard sends TERM, allows two seconds for exit, then kills
+and reaps remaining descendants. On macOS the daemon signals the process
+group, session groups, and descendants it finds at close. A process that
+daemonizes itself and leaves the session and parent tree can escape on
+macOS. The process exit close carries the native signal or exit code,
+including zero.
+
+The daemon removes LF and an optional CR from stdout lines and adds one LF
+on stdin. Each UTF-8 JSON object can occupy up to 64 MiB and is split into
+nonempty data fragments of up to 192 KiB. `end_of_message` marks the last
+fragment. End-to-end sequence numbers are contiguous, and cumulative Acks
+cover retained partial input or complete messages written to stdin. The daemon
+keeps at most 8 MiB or 64 unacknowledged frames, stops reading stdout at the
+window limit, and needs one control-plane credit per outgoing data frame.
+
+The daemon reserves space for credited frames when it admits the binding.
+If it cannot decode an Open within the receive budget, it returns a compact
+refusal through the tunnel control allowance outside the liveness reserve.
+The worker link preserves the operation's request ID for the same refusal.
+
+A lost link or `CodexTunnelSuspended` fences the binding and resets its credit.
+The daemon retains a running process and its stream for two minutes.
+Opening while an install is pending keeps the original open deadline.
+A cursor-bearing reopen from the original worker boot reclaims confirmed
+frames and wakes a stdout reader blocked on the full window. It replays
+the remaining frames before newly staged output. A successful Opened write
+or a subsequent frame from that binding clears the suspension deadline. Already accepted input
+survives the rebind, including partial messages. `NO_LEASES` or `LEASE_ENDED`
+retains the process idle for ten minutes, with the earlier suspension
+deadline taking precedence if already suspended. Terminal closes end the
+stream, and a later cursor-bearing reopen returns `STATE_LOST`.
 
 ### Device queries on daemon links
 
@@ -1569,9 +1635,11 @@ by `internal/controlplane/webapi`.
 A worker runs a local session's native tools on the default device's
 machine, in that device's `cwds` entry. The control plane selects the mode
 on creation and sends it in `Lease.config.local`. Claude Code sessions
-select their local worker during placement. Codex agents are always local
-and pin the worker in `Session.pinned_worker_id` on their first lease. The pin
-survives subsequent leases. The control plane expects no
+select their local worker during placement. Codex agents select local mode
+when an eligible worker on the device machine offers the selected provider
+at creation. A ChatGPT login restricts placement to its bound worker and
+uses that worker's machine to select the mode. A Codex agent's first lease
+pins its worker in `Session.pinned_worker_id` in either mode. The control plane expects no
 SubmitCall from a local session but does not refuse one: it passes the
 same fence and admission as any session call. Everything else in this
 contract (leases, fencing, transcript, events, inputs, turns, approvals,
@@ -1775,12 +1843,78 @@ when available. The control plane stamps usage on receipt. Changing the
 API key, signing out or reporting that the account needs login clears
 the catalog and usage. Observations leave the configuration version intact.
 
-A Codex lease requires an assigned, installed worker on the default
-device's machine, respecting the session's pin once set. Model and effort
-must be available in the catalog. ChatGPT also requires a `LOGGED_IN`
+A Codex lease requires an assigned, installed worker and respects the
+session's pin once set. In local mode that worker must share the default
+device's machine. In remote mode the daemon must be online for a new lease,
+otherwise the agent queues with `DEVICE_OFFLINE`. Model and effort must be
+available in the catalog. ChatGPT also requires a `LOGGED_IN`
 confirmation from the worker's current attachment. A provider at capacity
 queues with `PROVIDER_FULL`. A missing eligible worker or unavailable
-provider queues with `PROVIDER_UNAVAILABLE` in local mode.
+provider queues with `PROVIDER_UNAVAILABLE`.
+
+##### Remote Codex tunnel
+
+A remote Codex lease includes `Lease.default_device_id`, the authenticated
+device id. The worker opens a tunnel on its newest attached connection after
+resuming leases. The control plane requires an unexpired lease for a
+remote Codex agent of the same user and default device. It forwards
+`OpenCodexTunnel` to that device's daemon with the authenticated worker and
+boot ids. The relay forwards JSON-RPC bytes unchanged and checks the binding,
+frame sequence, acknowledgement and reattach cursors.
+
+Tunnel frames are unfragmented envelopes. Data carries up to 192 KiB per frame
+with an envelope cap of 192 KiB + 128 bytes. Other tunnel envelopes have an
+8 KiB cap. Each direction gets one credit only after `Opened` and gets its
+next credit after the current frame finishes writing to the destination.
+End-to-end acknowledgements advance independently of credit. A destination
+that stops reading holds just the current frame. The relay reserves memory
+before granting credit and releases it when the frame is written or discarded.
+It permits up to 16 bound or opening tunnels per physical link, 1 MiB of data
+ownership per direction, 32 MiB of data ownership per link, and 64 KiB of
+control storage per tunnel and 1 MiB per link. Tunnel reservations may use up
+to one quarter of each shared wire pool and leave its `MinBudget` capacity
+available for ordinary traffic.
+
+The writer gives heartbeats and urgent controls priority, rotates among ready
+tunnel keys, and schedules one tunnel frame per eight ordinary frames
+when both classes are ready. Fragments of large controls count toward those eight frames. Either class can write when the other has no work.
+Within a key, acknowledgements and credits can pass data from the same
+binding. Open orders and results, data and lifecycle messages otherwise
+retain their order.
+
+On link loss, the relay suspends the surviving endpoint, discards queued data
+and returns the credits. Reattachment is explicit and carries the last
+accepted sequence in each direction. A newer physical connection fences the
+old binding. Endpoint replay windows retain unacknowledged frames and the
+daemon keeps a suspended process for up to two minutes. The control plane
+bounds retained or opening ids to 64 per worker and per device.
+
+The last authorizing lease ending sends `LEASE_ENDED`. The daemon can reuse
+the idle stream for ten minutes, subject to any earlier suspension deadline.
+Device revocation, worker boot replacement, and loss of authorization checks
+are terminal. The relay delivers the known close to surviving endpoints,
+checks authority before `Opened` and caches it during relay. Lease release,
+lease migration and a transition to read-only invalidate affected routes
+after commit, before the reply. Cancelling Attach fences that tunnel link
+even if the physical connection stays open. Identity events invalidate
+the cache immediately. A background batch reads
+worker and device authority with the five-second session store timeout.
+An established route closes with `AUTHORITY_UNAVAILABLE` after continuing
+failures over five seconds. In-flight data from before reattachment is
+discarded until the new daemon `Opened`. Freed credits serve waiting
+directions in rotation.
+
+An allowance within the shared pools admits unbound tunnel controls and
+replies when ordinary traffic occupies its capacity. If the receive
+allowance itself is full, an Open leaves only a bounded refusal notice.
+Pending refusals and closes retry without waiting in either reader.
+
+For a remote Codex turn ended as interrupted, `ReportTurn` can set
+`codex_environment_disconnected`. The control plane inserts the deferred
+`codex_environment_disconnected` note in the transaction ending that turn.
+Lease fencing also inserts it when the control plane has recorded a terminal
+tunnel loss for the turn. One pending note is kept for the next input that
+starts a turn. It leaves the session's archive and scheduling state alone.
 
 ##### Codex account operations
 
@@ -1807,6 +1941,48 @@ It refuses a provider in use by a lease or login. Acquisitions cannot use
 the provider during logout. On success the control plane clears the
 account details, catalog and usage. After timeout or disconnect, a new
 account report is required to confirm the account state.
+
+##### Remote Codex execution
+
+The worker opens a native exec-server tunnel when a remote Codex lease
+takes actionable input. It uses `Lease.default_device_id` and the
+worker's pinned Codex artifact manifest. A disconnect note by itself
+keeps the input pending without opening a tunnel. If the device is
+offline or the tunnel expires during setup, the worker reports the
+unavailability and releases the lease idle so the control plane can
+queue the pending input. Other leases on that device share the stream. After
+the last lease ends, the worker sends `NO_LEASES` and retains the stream
+state for up to ten minutes. This lets a later lease reuse the device
+process and its initialize exchange.
+
+Each direction caps a UTF-8 JSON-RPC object at 64 MiB and splits it into
+data chunks of at most 192 KiB. The data envelope cap is 192 KiB plus
+128 bytes and the control envelope cap is 8 KiB. One relay credit admits
+one data frame. Each endpoint retains up to 8 MiB of serialized Data and
+64 unacknowledged frames. An endpoint acknowledges a partial message once
+retained and a completing frame once handed to the local sink. After a
+physical reconnect, the worker finishes `ResumeLeases` before reopening
+with the same tunnel ID and its receive cursor. Each endpoint replays its
+unacknowledged frames before generating new ones. The worker retains
+partial messages and keeps the loopback WebSocket open for the two-minute
+suspension window.
+
+The app-server connects to the worker's token-authenticated loopback
+WebSocket. The worker caches the first successful exec-server initialize
+result and reuses it with each new request ID. Every remote app-server
+has a worker-owned environment configuration with `include_local=false`
+and its device as the sole default. The worker rotates the endpoint token
+when registering the device, fences the bootstrap socket, and checks
+readiness through `environment/info`. Every thread start and turn
+start explicitly select that device and its start directory. A resume
+supplies the device cwd and reapplies the binding with
+`thread/settings/update` before sending input to the app-server.
+
+On terminal tunnel loss or an app-server environment disconnect for a
+running turn, the worker requests a native interruption. If the loss
+decides the outcome, the worker reports `INTERRUPTED` with
+`codex_environment_disconnected`. The control plane records the
+disconnect note with that turn end.
 
 ##### Codex thread state and events
 

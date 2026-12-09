@@ -138,11 +138,11 @@ exception: `ListDevices`, for one, lists only the caller's own devices.
 
 ### Where tools run
 
-The worker runs only local-mode sessions: Claude Code executes its
-built-in tools on the worker's machine, which is also the session's device
-(see [architecture.md](architecture.md#local-mode)). In the protocol's
-remote path, a worker submits device calls and the daemon executes them;
-the daemon has no approval step of its own.
+Local sessions execute built-in tools on the worker's machine, which is
+also the session's device. Remote Claude Code sessions use device calls.
+Remote Codex agents use the device daemon's native execution server over a
+tunnel authorized by the control plane for the lifetime of the worker's
+remote Codex leases on that device. See [architecture.md](architecture.md#local-mode).
 
 ### Permission modes, approvals and grants
 

@@ -753,6 +753,17 @@ const (
 	// including MEMORY.md when it changed. The CLI's already loaded
 	// index stays unchanged.
 	//
+	// codex_environment_disconnected: a remote Codex turn ended after
+	// losing its execution environment. Text is one line:
+	//
+	//	[circus codex] The execution device disconnected. Commands from the interrupted turn may not have completed.
+	//
+	// Use a synthetic user message with NORMAL priority. Keep at most
+	// one pending note of this category per agent. It never starts or
+	// steers a turn, and is delivered before the next input taken to
+	// start one. It does not unarchive the session. Skip read-only or
+	// deleting sessions. See ReportTurn.codex_environment_disconnected.
+	//
 	// agent_stopped (D131): one of the session's agents ended a turn
 	// (or its creation failed after AgentRequest.Create had answered).
 	// It starts a turn when the main session is idle, and is taken like
@@ -1267,8 +1278,9 @@ func (IssueReply_Rejected_Code) EnumDescriptor() ([]byte, []int) {
 //
 // Operations carry a request_id; one-way reports carry 0. Attach opens a
 // stream, at most once per connection. SessionRequest, ResumeLeases,
-// ListDevices and GetLaunchEnv each receive one SessionReply. All open
-// operations share the 64-slot cap.
+// ListDevices and GetLaunchEnv each receive one SessionReply.
+// CodexTunnelOpen receives one CodexTunnelOpenResult. All open operations
+// share the 64-slot cap.
 // Submit, Query and Cancel also open operations; Unwatch names an open
 // operation. The ID is chosen by the client, must be nonzero
 // and must never be reused on the connection (a per-connection counter
@@ -1301,9 +1313,13 @@ type WorkerUplink struct {
 	//	*WorkerUplink_CodexProviderReport
 	//	*WorkerUplink_GetLaunchEnv
 	//	*WorkerUplink_CodexAccountUpdate
+	//	*WorkerUplink_CodexTunnelOpen
+	//	*WorkerUplink_CodexTunnelData
+	//	*WorkerUplink_CodexTunnelAck
+	//	*WorkerUplink_CodexTunnelClose
 	Payload isWorkerUplink_Payload `protobuf_oneof:"payload"`
 	// Nonzero for operations; 0 for Hello, Heartbeat, Fragment, ProviderReport,
-	// CodexProviderReport and CodexAccountUpdate.
+	// CodexProviderReport, CodexAccountUpdate and tunnel traffic after Open.
 	RequestId     uint64 `protobuf:"varint,20,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1526,6 +1542,42 @@ func (x *WorkerUplink) GetCodexAccountUpdate() *CodexAccountUpdate {
 	return nil
 }
 
+func (x *WorkerUplink) GetCodexTunnelOpen() *CodexTunnelOpen {
+	if x != nil {
+		if x, ok := x.Payload.(*WorkerUplink_CodexTunnelOpen); ok {
+			return x.CodexTunnelOpen
+		}
+	}
+	return nil
+}
+
+func (x *WorkerUplink) GetCodexTunnelData() *CodexTunnelData {
+	if x != nil {
+		if x, ok := x.Payload.(*WorkerUplink_CodexTunnelData); ok {
+			return x.CodexTunnelData
+		}
+	}
+	return nil
+}
+
+func (x *WorkerUplink) GetCodexTunnelAck() *CodexTunnelAck {
+	if x != nil {
+		if x, ok := x.Payload.(*WorkerUplink_CodexTunnelAck); ok {
+			return x.CodexTunnelAck
+		}
+	}
+	return nil
+}
+
+func (x *WorkerUplink) GetCodexTunnelClose() *CodexTunnelClose {
+	if x != nil {
+		if x, ok := x.Payload.(*WorkerUplink_CodexTunnelClose); ok {
+			return x.CodexTunnelClose
+		}
+	}
+	return nil
+}
+
 func (x *WorkerUplink) GetRequestId() uint64 {
 	if x != nil {
 		return x.RequestId
@@ -1650,6 +1702,24 @@ type WorkerUplink_CodexAccountUpdate struct {
 	CodexAccountUpdate *CodexAccountUpdate `protobuf:"bytes,27,opt,name=codex_account_update,json=codexAccountUpdate,proto3,oneof"`
 }
 
+type WorkerUplink_CodexTunnelOpen struct {
+	// The worker's native remote Codex bridge uses CodexTunnelOpen. See
+	// the worker bridge rules after WorkerDownlink.
+	CodexTunnelOpen *CodexTunnelOpen `protobuf:"bytes,28,opt,name=codex_tunnel_open,json=codexTunnelOpen,proto3,oneof"`
+}
+
+type WorkerUplink_CodexTunnelData struct {
+	CodexTunnelData *CodexTunnelData `protobuf:"bytes,29,opt,name=codex_tunnel_data,json=codexTunnelData,proto3,oneof"`
+}
+
+type WorkerUplink_CodexTunnelAck struct {
+	CodexTunnelAck *CodexTunnelAck `protobuf:"bytes,30,opt,name=codex_tunnel_ack,json=codexTunnelAck,proto3,oneof"`
+}
+
+type WorkerUplink_CodexTunnelClose struct {
+	CodexTunnelClose *CodexTunnelClose `protobuf:"bytes,31,opt,name=codex_tunnel_close,json=codexTunnelClose,proto3,oneof"`
+}
+
 func (*WorkerUplink_Hello) isWorkerUplink_Payload() {}
 
 func (*WorkerUplink_Heartbeat) isWorkerUplink_Payload() {}
@@ -1689,6 +1759,14 @@ func (*WorkerUplink_CodexProviderReport) isWorkerUplink_Payload() {}
 func (*WorkerUplink_GetLaunchEnv) isWorkerUplink_Payload() {}
 
 func (*WorkerUplink_CodexAccountUpdate) isWorkerUplink_Payload() {}
+
+func (*WorkerUplink_CodexTunnelOpen) isWorkerUplink_Payload() {}
+
+func (*WorkerUplink_CodexTunnelData) isWorkerUplink_Payload() {}
+
+func (*WorkerUplink_CodexTunnelAck) isWorkerUplink_Payload() {}
+
+func (*WorkerUplink_CodexTunnelClose) isWorkerUplink_Payload() {}
 
 // ProviderReport tells the control plane what a Claude Code CLI started with
 // a lease's provider learned about that provider; the control plane stores
@@ -2092,10 +2170,16 @@ type WorkerDownlink struct {
 	//	*WorkerDownlink_AgentReply
 	//	*WorkerDownlink_IssueReply
 	//	*WorkerDownlink_CodexAccountCommand
+	//	*WorkerDownlink_CodexTunnelOpenResult
+	//	*WorkerDownlink_CodexTunnelData
+	//	*WorkerDownlink_CodexTunnelAck
+	//	*WorkerDownlink_CodexTunnelClose
+	//	*WorkerDownlink_CodexTunnelSuspended
+	//	*WorkerDownlink_CodexTunnelCredit
 	Payload isWorkerDownlink_Payload `protobuf_oneof:"payload"`
 	// On business payloads: the request_id of the operation answered.
 	// WorkerEvent carries the Attach request_id; transport payloads and
-	// CodexAccountCommand carry 0.
+	// CodexAccountCommand and tunnel traffic after OpenResult carry 0.
 	// A client drops updates for request IDs it no longer has open.
 	RequestId     uint64 `protobuf:"varint,20,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -2238,6 +2322,60 @@ func (x *WorkerDownlink) GetCodexAccountCommand() *CodexAccountCommand {
 	return nil
 }
 
+func (x *WorkerDownlink) GetCodexTunnelOpenResult() *CodexTunnelOpenResult {
+	if x != nil {
+		if x, ok := x.Payload.(*WorkerDownlink_CodexTunnelOpenResult); ok {
+			return x.CodexTunnelOpenResult
+		}
+	}
+	return nil
+}
+
+func (x *WorkerDownlink) GetCodexTunnelData() *CodexTunnelData {
+	if x != nil {
+		if x, ok := x.Payload.(*WorkerDownlink_CodexTunnelData); ok {
+			return x.CodexTunnelData
+		}
+	}
+	return nil
+}
+
+func (x *WorkerDownlink) GetCodexTunnelAck() *CodexTunnelAck {
+	if x != nil {
+		if x, ok := x.Payload.(*WorkerDownlink_CodexTunnelAck); ok {
+			return x.CodexTunnelAck
+		}
+	}
+	return nil
+}
+
+func (x *WorkerDownlink) GetCodexTunnelClose() *CodexTunnelClose {
+	if x != nil {
+		if x, ok := x.Payload.(*WorkerDownlink_CodexTunnelClose); ok {
+			return x.CodexTunnelClose
+		}
+	}
+	return nil
+}
+
+func (x *WorkerDownlink) GetCodexTunnelSuspended() *CodexTunnelSuspended {
+	if x != nil {
+		if x, ok := x.Payload.(*WorkerDownlink_CodexTunnelSuspended); ok {
+			return x.CodexTunnelSuspended
+		}
+	}
+	return nil
+}
+
+func (x *WorkerDownlink) GetCodexTunnelCredit() *CodexTunnelCredit {
+	if x != nil {
+		if x, ok := x.Payload.(*WorkerDownlink_CodexTunnelCredit); ok {
+			return x.CodexTunnelCredit
+		}
+	}
+	return nil
+}
+
 func (x *WorkerDownlink) GetRequestId() uint64 {
 	if x != nil {
 		return x.RequestId
@@ -2294,6 +2432,30 @@ type WorkerDownlink_CodexAccountCommand struct {
 	CodexAccountCommand *CodexAccountCommand `protobuf:"bytes,17,opt,name=codex_account_command,json=codexAccountCommand,proto3,oneof"`
 }
 
+type WorkerDownlink_CodexTunnelOpenResult struct {
+	CodexTunnelOpenResult *CodexTunnelOpenResult `protobuf:"bytes,18,opt,name=codex_tunnel_open_result,json=codexTunnelOpenResult,proto3,oneof"`
+}
+
+type WorkerDownlink_CodexTunnelData struct {
+	CodexTunnelData *CodexTunnelData `protobuf:"bytes,19,opt,name=codex_tunnel_data,json=codexTunnelData,proto3,oneof"`
+}
+
+type WorkerDownlink_CodexTunnelAck struct {
+	CodexTunnelAck *CodexTunnelAck `protobuf:"bytes,21,opt,name=codex_tunnel_ack,json=codexTunnelAck,proto3,oneof"`
+}
+
+type WorkerDownlink_CodexTunnelClose struct {
+	CodexTunnelClose *CodexTunnelClose `protobuf:"bytes,22,opt,name=codex_tunnel_close,json=codexTunnelClose,proto3,oneof"`
+}
+
+type WorkerDownlink_CodexTunnelSuspended struct {
+	CodexTunnelSuspended *CodexTunnelSuspended `protobuf:"bytes,23,opt,name=codex_tunnel_suspended,json=codexTunnelSuspended,proto3,oneof"`
+}
+
+type WorkerDownlink_CodexTunnelCredit struct {
+	CodexTunnelCredit *CodexTunnelCredit `protobuf:"bytes,24,opt,name=codex_tunnel_credit,json=codexTunnelCredit,proto3,oneof"`
+}
+
 func (*WorkerDownlink_Welcome) isWorkerDownlink_Payload() {}
 
 func (*WorkerDownlink_Reject) isWorkerDownlink_Payload() {}
@@ -2315,6 +2477,18 @@ func (*WorkerDownlink_AgentReply) isWorkerDownlink_Payload() {}
 func (*WorkerDownlink_IssueReply) isWorkerDownlink_Payload() {}
 
 func (*WorkerDownlink_CodexAccountCommand) isWorkerDownlink_Payload() {}
+
+func (*WorkerDownlink_CodexTunnelOpenResult) isWorkerDownlink_Payload() {}
+
+func (*WorkerDownlink_CodexTunnelData) isWorkerDownlink_Payload() {}
+
+func (*WorkerDownlink_CodexTunnelAck) isWorkerDownlink_Payload() {}
+
+func (*WorkerDownlink_CodexTunnelClose) isWorkerDownlink_Payload() {}
+
+func (*WorkerDownlink_CodexTunnelSuspended) isWorkerDownlink_Payload() {}
+
+func (*WorkerDownlink_CodexTunnelCredit) isWorkerDownlink_Payload() {}
 
 // Unwatch stops delivery for the operation named by the envelope's
 // request_id and frees its slot immediately. It has no reply and never
@@ -3744,9 +3918,18 @@ type ReportTurn struct {
 	// which tier served the turn. The control plane stores AgentInfo.fast,
 	// and uses it in this turn's agent_stopped note. Ignored for other
 	// sessions.
-	Fast          *FastState `protobuf:"bytes,8,opt,name=fast,proto3" json:"fast,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Fast *FastState `protobuf:"bytes,8,opt,name=fast,proto3" json:"fast,omitempty"`
+	// True only on ENDED with INTERRUPTED for a remote Codex turn that
+	// lost its execution environment (see CodexTunnelOpen). Other uses are
+	// Rejected INVALID. Enqueue one codex_environment_disconnected note
+	// in the fenced transaction that first ends the turn. A retry carries
+	// the same flag and cannot enqueue another note. A late ENDED for a turn
+	// already ended by the control plane does not enqueue it. If the control
+	// plane ends a turn as INTERRUPTED after fencing its lease and knows its
+	// execution tunnel closed, enqueue the same note in that transaction.
+	CodexEnvironmentDisconnected bool `protobuf:"varint,9,opt,name=codex_environment_disconnected,json=codexEnvironmentDisconnected,proto3" json:"codex_environment_disconnected,omitempty"`
+	unknownFields                protoimpl.UnknownFields
+	sizeCache                    protoimpl.SizeCache
 }
 
 func (x *ReportTurn) Reset() {
@@ -3833,6 +4016,13 @@ func (x *ReportTurn) GetFast() *FastState {
 		return x.Fast
 	}
 	return nil
+}
+
+func (x *ReportTurn) GetCodexEnvironmentDisconnected() bool {
+	if x != nil {
+		return x.CodexEnvironmentDisconnected
+	}
+	return false
 }
 
 // JobKey is globally unique; a daemon's job_id alone is not. Each part is at
@@ -8754,10 +8944,12 @@ type SessionReply_Lease struct {
 	// Claude Code only; at most 128 bytes. Codex uses state.codex_thread_id.
 	ClaudeSessionId string `protobuf:"bytes,2,opt,name=claude_session_id,json=claudeSessionId,proto3" json:"claude_session_id,omitempty"`
 	// Claude Code transcript held by the control plane. False for Codex.
-	HasTranscript bool           `protobuf:"varint,3,opt,name=has_transcript,json=hasTranscript,proto3" json:"has_transcript,omitempty"`
-	State         *SessionState  `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
-	Recovery      *Recovery      `protobuf:"bytes,5,opt,name=recovery,proto3" json:"recovery,omitempty"`
-	Config        *SessionConfig `protobuf:"bytes,6,opt,name=config,proto3" json:"config,omitempty"`
+	HasTranscript bool          `protobuf:"varint,3,opt,name=has_transcript,json=hasTranscript,proto3" json:"has_transcript,omitempty"`
+	State         *SessionState `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
+	Recovery      *Recovery     `protobuf:"bytes,5,opt,name=recovery,proto3" json:"recovery,omitempty"`
+	// Codex uses config.agent and config.local to choose its execution
+	// path. Only remote Codex uses CodexTunnelOpen for default_device_id.
+	Config *SessionConfig `protobuf:"bytes,6,opt,name=config,proto3" json:"config,omitempty"`
 	// This worker and boot already held the lease; the epoch is unchanged.
 	Reattached bool `protobuf:"varint,7,opt,name=reattached,proto3" json:"reattached,omitempty"`
 	// A gap the user accepted and the model has not been told: set only by
@@ -8781,7 +8973,7 @@ type SessionReply_Lease struct {
 	// Who the session is, for its prompt. Always set. Codex puts the circus
 	// identity, Library and issue instructions in turn/start.additionalContext,
 	// at most 4000 UTF-8 bytes per entry. Codex reads project AGENTS.md from
-	// the session's local working directory.
+	// the session's working directory on the default device.
 	Identity *SessionReply_Identity `protobuf:"bytes,10,opt,name=identity,proto3" json:"identity,omitempty"`
 	// Absolute path of the main session's memory snapshot on
 	// default_device. Empty when auto memory is off or the snapshot is
@@ -8791,7 +8983,7 @@ type SessionReply_Lease struct {
 	// Codex sessions receive no memory path.
 	MemoryPath string `protobuf:"bytes,11,opt,name=memory_path,json=memoryPath,proto3" json:"memory_path,omitempty"`
 	// True for an agent: both nonempty snapshot paths are read-only.
-	// The worker's PreToolUse hook refuses Write, Edit, NotebookEdit and
+	// The Claude Code PreToolUse hook refuses Write, Edit, NotebookEdit and
 	// their applicable remote device aliases under either path, in any
 	// permission mode, before automatic allowances or grants. The same
 	// guard applies to read-only subagents (such as Explore and Plan) in
@@ -8800,11 +8992,16 @@ type SessionReply_Lease struct {
 	// aliases, and refuse a write if it cannot be checked. The denial
 	// directs the agent to report proposed changes in its reply or an
 	// issue comment. The agent's prompt also states the restriction.
-	// Bash keeps its normal access. In remote mode the agent may read
-	// from both snapshot paths (ReadRequest.allowed_root).
+	// In remote Claude Code the agent may read from both snapshot paths
+	// (ReadRequest.allowed_root). Bash keeps its normal access. Codex
+	// receives the read-only restriction in its prompt in either mode.
 	SnapshotPathsReadOnly bool `protobuf:"varint,12,opt,name=snapshot_paths_read_only,json=snapshotPathsReadOnly,proto3" json:"snapshot_paths_read_only,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Remote Codex only. The default device's stable authenticated id,
+	// distinct from the name in config.default_device. Use it for Open
+	// and as Codex's environment id. Empty for other leases.
+	DefaultDeviceId string `protobuf:"bytes,13,opt,name=default_device_id,json=defaultDeviceId,proto3" json:"default_device_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SessionReply_Lease) Reset() {
@@ -8919,6 +9116,13 @@ func (x *SessionReply_Lease) GetSnapshotPathsReadOnly() bool {
 		return x.SnapshotPathsReadOnly
 	}
 	return false
+}
+
+func (x *SessionReply_Lease) GetDefaultDeviceId() string {
+	if x != nil {
+		return x.DefaultDeviceId
+	}
+	return ""
 }
 
 // The worker gives the model these identity instructions:
@@ -9569,7 +9773,8 @@ type SessionReply_Inputs_Input struct {
 	// KIND_NOTE only: the note's category, published as the view
 	// event's circus_note (for example "ledger_problems",
 	// "ledger_merged", "ledger_synced", "memory_synced",
-	// "ledger_discarded", "agent_stopped", "peer_message");
+	// "ledger_discarded", "agent_stopped", "peer_message",
+	// "codex_environment_disconnected");
 	// at most 64 bytes.
 	Note string `protobuf:"bytes,5,opt,name=note,proto3" json:"note,omitempty"`
 	// KIND_USER only: the model and effort the message was sent with
@@ -10641,11 +10846,10 @@ func (x *LibraryReply_Chunk) GetSha256() string {
 // (PrepareWorkspaceRequest.Worktree, dir = the main session's start
 // directory, the project's setup_script), only while that device is
 // connected (else Rejected DEVICE_UNAVAILABLE at once, and the agent
-// is removed). Placement uses only workers assigned to the chosen
-// provider for this kind. Codex requires an eligible worker on the
-// default device's machine (only the bound worker for ChatGPT). If none
-// can run it, the agent queues with QUEUE_REASON_PROVIDER_UNAVAILABLE
-// and remains in local mode. Provider capacity uses PROVIDER_FULL.
+// is removed). Placement follows SessionConfig.local and uses only
+// workers assigned to the chosen provider for this kind. A prepared
+// remote agent queues with QUEUE_REASON_DEVICE_OFFLINE if the device
+// disconnects. Provider capacity uses PROVIDER_FULL.
 //
 // Create answers when the preparation ends, or 10 minutes after it
 // began with Created.preparing set (it continues; see AgentInfo).
@@ -12021,8 +12225,7 @@ type AgentReply_Providers_Entry struct {
 	// Sessions holding leases with it now.
 	LeasedSessions uint32 `protobuf:"varint,5,opt,name=leased_sessions,json=leasedSessions,proto3" json:"leased_sessions,omitempty"`
 	// A connected worker can use it for the agent kind, ignoring lease
-	// capacity. For Codex, check only workers on the caller's default
-	// device's machine, and require LOGGED_IN for ChatGPT.
+	// capacity. A ChatGPT provider requires LOGGED_IN on its bound worker.
 	Online bool           `protobuf:"varint,6,opt,name=online,proto3" json:"online,omitempty"`
 	Usage  *ProviderUsage `protobuf:"bytes,7,opt,name=usage,proto3" json:"usage,omitempty"`
 	Kind   Provider_Kind  `protobuf:"varint,8,opt,name=kind,proto3,enum=circus.v1.Provider_Kind" json:"kind,omitempty"`
@@ -13909,7 +14112,7 @@ var File_circus_v1_worker_link_proto protoreflect.FileDescriptor
 
 const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\n" +
-	"\x1bcircus/v1/worker_link.proto\x12\tcircus.v1\x1a\x15circus/v1/agent.proto\x1a\x1bcircus/v1/daemon_link.proto\x1a\x16circus/v1/device.proto\x1a\x15circus/v1/issue.proto\x1a\x17circus/v1/library.proto\x1a\x14circus/v1/link.proto\x1a\x18circus/v1/provider.proto\x1a\x17circus/v1/session.proto\"\xd0\t\n" +
+	"\x1bcircus/v1/worker_link.proto\x12\tcircus.v1\x1a\x15circus/v1/agent.proto\x1a\x1bcircus/v1/daemon_link.proto\x1a\x16circus/v1/device.proto\x1a\x15circus/v1/issue.proto\x1a\x17circus/v1/library.proto\x1a\x14circus/v1/link.proto\x1a\x18circus/v1/provider.proto\x1a\x17circus/v1/session.proto\"\xf8\v\n" +
 	"\fWorkerUplink\x12(\n" +
 	"\x05hello\x18\x01 \x01(\v2\x10.circus.v1.HelloH\x00R\x05hello\x124\n" +
 	"\theartbeat\x18\x02 \x01(\v2\x14.circus.v1.HeartbeatH\x00R\theartbeat\x121\n" +
@@ -13934,7 +14137,11 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05issue\x18\x18 \x01(\v2\x17.circus.v1.IssueRequestH\x00R\x05issue\x12T\n" +
 	"\x15codex_provider_report\x18\x19 \x01(\v2\x1e.circus.v1.CodexProviderReportH\x00R\x13codexProviderReport\x12?\n" +
 	"\x0eget_launch_env\x18\x1a \x01(\v2\x17.circus.v1.GetLaunchEnvH\x00R\fgetLaunchEnv\x12Q\n" +
-	"\x14codex_account_update\x18\x1b \x01(\v2\x1d.circus.v1.CodexAccountUpdateH\x00R\x12codexAccountUpdate\x12\x1d\n" +
+	"\x14codex_account_update\x18\x1b \x01(\v2\x1d.circus.v1.CodexAccountUpdateH\x00R\x12codexAccountUpdate\x12H\n" +
+	"\x11codex_tunnel_open\x18\x1c \x01(\v2\x1a.circus.v1.CodexTunnelOpenH\x00R\x0fcodexTunnelOpen\x12H\n" +
+	"\x11codex_tunnel_data\x18\x1d \x01(\v2\x1a.circus.v1.CodexTunnelDataH\x00R\x0fcodexTunnelData\x12E\n" +
+	"\x10codex_tunnel_ack\x18\x1e \x01(\v2\x19.circus.v1.CodexTunnelAckH\x00R\x0ecodexTunnelAck\x12K\n" +
+	"\x12codex_tunnel_close\x18\x1f \x01(\v2\x1b.circus.v1.CodexTunnelCloseH\x00R\x10codexTunnelClose\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x14 \x01(\x04R\trequestIdB\t\n" +
 	"\apayload\"\xc2\x01\n" +
@@ -13981,7 +14188,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05error\x18\x03 \x01(\tR\x05error\x1a$\n" +
 	"\fLogoutResult\x12\x14\n" +
 	"\x05error\x18\x01 \x01(\tR\x05errorB\b\n" +
-	"\x06update\"\xd2\x05\n" +
+	"\x06update\"\xb6\t\n" +
 	"\x0eWorkerDownlink\x12.\n" +
 	"\awelcome\x18\x01 \x01(\v2\x12.circus.v1.WelcomeH\x00R\awelcome\x12+\n" +
 	"\x06reject\x18\x02 \x01(\v2\x11.circus.v1.RejectH\x00R\x06reject\x124\n" +
@@ -13997,7 +14204,13 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"agentReply\x128\n" +
 	"\vissue_reply\x18\x10 \x01(\v2\x15.circus.v1.IssueReplyH\x00R\n" +
 	"issueReply\x12T\n" +
-	"\x15codex_account_command\x18\x11 \x01(\v2\x1e.circus.v1.CodexAccountCommandH\x00R\x13codexAccountCommand\x12\x1d\n" +
+	"\x15codex_account_command\x18\x11 \x01(\v2\x1e.circus.v1.CodexAccountCommandH\x00R\x13codexAccountCommand\x12[\n" +
+	"\x18codex_tunnel_open_result\x18\x12 \x01(\v2 .circus.v1.CodexTunnelOpenResultH\x00R\x15codexTunnelOpenResult\x12H\n" +
+	"\x11codex_tunnel_data\x18\x13 \x01(\v2\x1a.circus.v1.CodexTunnelDataH\x00R\x0fcodexTunnelData\x12E\n" +
+	"\x10codex_tunnel_ack\x18\x15 \x01(\v2\x19.circus.v1.CodexTunnelAckH\x00R\x0ecodexTunnelAck\x12K\n" +
+	"\x12codex_tunnel_close\x18\x16 \x01(\v2\x1b.circus.v1.CodexTunnelCloseH\x00R\x10codexTunnelClose\x12W\n" +
+	"\x16codex_tunnel_suspended\x18\x17 \x01(\v2\x1f.circus.v1.CodexTunnelSuspendedH\x00R\x14codexTunnelSuspended\x12N\n" +
+	"\x13codex_tunnel_credit\x18\x18 \x01(\v2\x1c.circus.v1.CodexTunnelCreditH\x00R\x11codexTunnelCredit\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x14 \x01(\x04R\trequestIdB\t\n" +
 	"\apayloadJ\x04\b\v\x10\fR\tjob_event\"\t\n" +
@@ -14178,7 +14391,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x04uuid\x18\x01 \x01(\tR\x04uuid\x12\x12\n" +
 	"\x04json\x18\x02 \x01(\tR\x04json\"\f\n" +
 	"\n" +
-	"TakeInputs\"\xfc\x04\n" +
+	"TakeInputs\"\xc2\x05\n" +
 	"\n" +
 	"ReportTurn\x12\x1b\n" +
 	"\tlocal_seq\x18\x01 \x01(\x04R\blocalSeq\x121\n" +
@@ -14189,7 +14402,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"usage_json\x18\x05 \x01(\tR\tusageJson\x12=\n" +
 	"\tpersisted\x18\x06 \x01(\v2\x1f.circus.v1.ReportTurn.PersistedR\tpersisted\x123\n" +
 	"\x15transcript_incomplete\x18\a \x01(\bR\x14transcriptIncomplete\x12(\n" +
-	"\x04fast\x18\b \x01(\v2\x14.circus.v1.FastStateR\x04fast\x1a\xbb\x01\n" +
+	"\x04fast\x18\b \x01(\v2\x14.circus.v1.FastStateR\x04fast\x12D\n" +
+	"\x1ecodex_environment_disconnected\x18\t \x01(\bR\x1ccodexEnvironmentDisconnected\x1a\xbb\x01\n" +
 	"\tPersisted\x12\x1b\n" +
 	"\tinput_ids\x18\x01 \x03(\tR\binputIds\x12\x19\n" +
 	"\bcall_ids\x18\x02 \x03(\tR\acallIds\x12%\n" +
@@ -14350,7 +14564,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x05epoch\x18\x02 \x01(\x04R\x05epoch\"\r\n" +
 	"\vListDevices\">\n" +
 	"\fReportAgents\x12.\n" +
-	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\xd5\x1c\n" +
+	"\x06agents\x18\x01 \x03(\v2\x16.circus.v1.AgentStatusR\x06agents\"\x81\x1d\n" +
 	"\fSessionReply\x12,\n" +
 	"\x02ok\x18\x01 \x01(\v2\x1a.circus.v1.SessionReply.OkH\x00R\x02ok\x128\n" +
 	"\x06fenced\x18\x02 \x01(\v2\x1e.circus.v1.SessionReply.FencedH\x00R\x06fenced\x12>\n" +
@@ -14390,7 +14604,7 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	"\x12CODE_PROVIDER_FULL\x10\n" +
 	"\x12\x11\n" +
 	"\rCODE_DELETING\x10\v\x12\x15\n" +
-	"\x11CODE_STORAGE_FULL\x10\f\x1a\x90\x04\n" +
+	"\x11CODE_STORAGE_FULL\x10\f\x1a\xbc\x04\n" +
 	"\x05Lease\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\x04R\x05epoch\x12*\n" +
 	"\x11claude_session_id\x18\x02 \x01(\tR\x0fclaudeSessionId\x12%\n" +
@@ -14408,7 +14622,8 @@ const file_circus_v1_worker_link_proto_rawDesc = "" +
 	" \x01(\v2 .circus.v1.SessionReply.IdentityR\bidentity\x12\x1f\n" +
 	"\vmemory_path\x18\v \x01(\tR\n" +
 	"memoryPath\x127\n" +
-	"\x18snapshot_paths_read_only\x18\f \x01(\bR\x15snapshotPathsReadOnly\x1a\xa6\x01\n" +
+	"\x18snapshot_paths_read_only\x18\f \x01(\bR\x15snapshotPathsReadOnly\x12*\n" +
+	"\x11default_device_id\x18\r \x01(\tR\x0fdefaultDeviceId\x1a\xa6\x01\n" +
 	"\bIdentity\x12!\n" +
 	"\fsession_name\x18\x01 \x01(\tR\vsessionName\x12\x1b\n" +
 	"\tuser_name\x18\x02 \x01(\tR\buserName\x12.\n" +
@@ -15132,44 +15347,51 @@ var file_circus_v1_worker_link_proto_goTypes = []any{
 	(*CancelCall)(nil),                          // 170: circus.v1.CancelCall
 	(*CallQuery)(nil),                           // 171: circus.v1.CallQuery
 	(*UpdateFailed)(nil),                        // 172: circus.v1.UpdateFailed
-	(*ProviderUsage)(nil),                       // 173: circus.v1.ProviderUsage
-	(*ResolvedModel)(nil),                       // 174: circus.v1.ResolvedModel
-	(*CodexModelCatalog)(nil),                   // 175: circus.v1.CodexModelCatalog
-	(*CodexAccount)(nil),                        // 176: circus.v1.CodexAccount
-	(*Welcome)(nil),                             // 177: circus.v1.Welcome
-	(*Reject)(nil),                              // 178: circus.v1.Reject
-	(*DeviceCall)(nil),                          // 179: circus.v1.DeviceCall
-	(*DeviceResult)(nil),                        // 180: circus.v1.DeviceResult
-	(*AgentStatus)(nil),                         // 181: circus.v1.AgentStatus
-	(*UpdateMachine)(nil),                       // 182: circus.v1.UpdateMachine
-	(TurnOrigin)(0),                             // 183: circus.v1.TurnOrigin
-	(TurnOutcome)(0),                            // 184: circus.v1.TurnOutcome
-	(*FastState)(nil),                           // 185: circus.v1.FastState
-	(ApprovalKind)(0),                           // 186: circus.v1.ApprovalKind
-	(CacheTtl)(0),                               // 187: circus.v1.CacheTtl
-	(*LibraryDeviceError)(nil),                  // 188: circus.v1.LibraryDeviceError
-	(*LibraryItem)(nil),                         // 189: circus.v1.LibraryItem
-	(*LibraryTransferResult_Downloaded)(nil),    // 190: circus.v1.LibraryTransferResult.Downloaded
-	(*LibraryTransferResult_Scanned)(nil),       // 191: circus.v1.LibraryTransferResult.Scanned
-	(CodexLogin_State)(0),                       // 192: circus.v1.CodexLogin.State
-	(AgentKind)(0),                              // 193: circus.v1.AgentKind
-	(JobEvent_State)(0),                         // 194: circus.v1.JobEvent.State
-	(SessionEvent_Kind)(0),                      // 195: circus.v1.SessionEvent.Kind
-	(*SessionConfig)(nil),                       // 196: circus.v1.SessionConfig
-	(*AgentInfo)(nil),                           // 197: circus.v1.AgentInfo
-	(InputPriority)(0),                          // 198: circus.v1.InputPriority
-	(*FolderEntry)(nil),                         // 199: circus.v1.FolderEntry
-	(Session_State)(0),                          // 200: circus.v1.Session.State
-	(QueueReason)(0),                            // 201: circus.v1.QueueReason
-	(Provider_Kind)(0),                          // 202: circus.v1.Provider.Kind
-	(Issue_Type)(0),                             // 203: circus.v1.Issue.Type
-	(Issue_Priority)(0),                         // 204: circus.v1.Issue.Priority
-	(*IssueParticipant)(nil),                    // 205: circus.v1.IssueParticipant
-	(IssueComment_Kind)(0),                      // 206: circus.v1.IssueComment.Kind
-	(*IssueComment_OwnerChange)(nil),            // 207: circus.v1.IssueComment.OwnerChange
-	(*Issue)(nil),                               // 208: circus.v1.Issue
-	(*IssueReference)(nil),                      // 209: circus.v1.IssueReference
-	(*IssueComment)(nil),                        // 210: circus.v1.IssueComment
+	(*CodexTunnelOpen)(nil),                     // 173: circus.v1.CodexTunnelOpen
+	(*CodexTunnelData)(nil),                     // 174: circus.v1.CodexTunnelData
+	(*CodexTunnelAck)(nil),                      // 175: circus.v1.CodexTunnelAck
+	(*CodexTunnelClose)(nil),                    // 176: circus.v1.CodexTunnelClose
+	(*ProviderUsage)(nil),                       // 177: circus.v1.ProviderUsage
+	(*ResolvedModel)(nil),                       // 178: circus.v1.ResolvedModel
+	(*CodexModelCatalog)(nil),                   // 179: circus.v1.CodexModelCatalog
+	(*CodexAccount)(nil),                        // 180: circus.v1.CodexAccount
+	(*Welcome)(nil),                             // 181: circus.v1.Welcome
+	(*Reject)(nil),                              // 182: circus.v1.Reject
+	(*CodexTunnelOpenResult)(nil),               // 183: circus.v1.CodexTunnelOpenResult
+	(*CodexTunnelSuspended)(nil),                // 184: circus.v1.CodexTunnelSuspended
+	(*CodexTunnelCredit)(nil),                   // 185: circus.v1.CodexTunnelCredit
+	(*DeviceCall)(nil),                          // 186: circus.v1.DeviceCall
+	(*DeviceResult)(nil),                        // 187: circus.v1.DeviceResult
+	(*AgentStatus)(nil),                         // 188: circus.v1.AgentStatus
+	(*UpdateMachine)(nil),                       // 189: circus.v1.UpdateMachine
+	(TurnOrigin)(0),                             // 190: circus.v1.TurnOrigin
+	(TurnOutcome)(0),                            // 191: circus.v1.TurnOutcome
+	(*FastState)(nil),                           // 192: circus.v1.FastState
+	(ApprovalKind)(0),                           // 193: circus.v1.ApprovalKind
+	(CacheTtl)(0),                               // 194: circus.v1.CacheTtl
+	(*LibraryDeviceError)(nil),                  // 195: circus.v1.LibraryDeviceError
+	(*LibraryItem)(nil),                         // 196: circus.v1.LibraryItem
+	(*LibraryTransferResult_Downloaded)(nil),    // 197: circus.v1.LibraryTransferResult.Downloaded
+	(*LibraryTransferResult_Scanned)(nil),       // 198: circus.v1.LibraryTransferResult.Scanned
+	(CodexLogin_State)(0),                       // 199: circus.v1.CodexLogin.State
+	(AgentKind)(0),                              // 200: circus.v1.AgentKind
+	(JobEvent_State)(0),                         // 201: circus.v1.JobEvent.State
+	(SessionEvent_Kind)(0),                      // 202: circus.v1.SessionEvent.Kind
+	(*SessionConfig)(nil),                       // 203: circus.v1.SessionConfig
+	(*AgentInfo)(nil),                           // 204: circus.v1.AgentInfo
+	(InputPriority)(0),                          // 205: circus.v1.InputPriority
+	(*FolderEntry)(nil),                         // 206: circus.v1.FolderEntry
+	(Session_State)(0),                          // 207: circus.v1.Session.State
+	(QueueReason)(0),                            // 208: circus.v1.QueueReason
+	(Provider_Kind)(0),                          // 209: circus.v1.Provider.Kind
+	(Issue_Type)(0),                             // 210: circus.v1.Issue.Type
+	(Issue_Priority)(0),                         // 211: circus.v1.Issue.Priority
+	(*IssueParticipant)(nil),                    // 212: circus.v1.IssueParticipant
+	(IssueComment_Kind)(0),                      // 213: circus.v1.IssueComment.Kind
+	(*IssueComment_OwnerChange)(nil),            // 214: circus.v1.IssueComment.OwnerChange
+	(*Issue)(nil),                               // 215: circus.v1.Issue
+	(*IssueReference)(nil),                      // 216: circus.v1.IssueReference
+	(*IssueComment)(nil),                        // 217: circus.v1.IssueComment
 }
 var file_circus_v1_worker_link_proto_depIdxs = []int32{
 	167, // 0: circus.v1.WorkerUplink.hello:type_name -> circus.v1.Hello
@@ -15192,245 +15414,255 @@ var file_circus_v1_worker_link_proto_depIdxs = []int32{
 	18,  // 17: circus.v1.WorkerUplink.codex_provider_report:type_name -> circus.v1.CodexProviderReport
 	45,  // 18: circus.v1.WorkerUplink.get_launch_env:type_name -> circus.v1.GetLaunchEnv
 	20,  // 19: circus.v1.WorkerUplink.codex_account_update:type_name -> circus.v1.CodexAccountUpdate
-	173, // 20: circus.v1.ProviderReport.usage:type_name -> circus.v1.ProviderUsage
-	174, // 21: circus.v1.ProviderReport.models:type_name -> circus.v1.ResolvedModel
-	175, // 22: circus.v1.CodexProviderReport.catalog:type_name -> circus.v1.CodexModelCatalog
-	173, // 23: circus.v1.CodexProviderReport.usage:type_name -> circus.v1.ProviderUsage
-	176, // 24: circus.v1.CodexProviderReport.account:type_name -> circus.v1.CodexAccount
-	1,   // 25: circus.v1.CodexAccountCommand.action:type_name -> circus.v1.CodexAccountCommand.Action
-	58,  // 26: circus.v1.CodexAccountUpdate.device_code:type_name -> circus.v1.CodexAccountUpdate.DeviceCode
-	59,  // 27: circus.v1.CodexAccountUpdate.login_result:type_name -> circus.v1.CodexAccountUpdate.LoginResult
-	60,  // 28: circus.v1.CodexAccountUpdate.logout_result:type_name -> circus.v1.CodexAccountUpdate.LogoutResult
-	177, // 29: circus.v1.WorkerDownlink.welcome:type_name -> circus.v1.Welcome
-	178, // 30: circus.v1.WorkerDownlink.reject:type_name -> circus.v1.Reject
-	168, // 31: circus.v1.WorkerDownlink.heartbeat:type_name -> circus.v1.Heartbeat
-	169, // 32: circus.v1.WorkerDownlink.fragment:type_name -> circus.v1.Fragment
-	24,  // 33: circus.v1.WorkerDownlink.call_update:type_name -> circus.v1.CallUpdate
-	51,  // 34: circus.v1.WorkerDownlink.session_reply:type_name -> circus.v1.SessionReply
-	26,  // 35: circus.v1.WorkerDownlink.worker_event:type_name -> circus.v1.WorkerEvent
-	53,  // 36: circus.v1.WorkerDownlink.library_reply:type_name -> circus.v1.LibraryReply
-	55,  // 37: circus.v1.WorkerDownlink.agent_reply:type_name -> circus.v1.AgentReply
-	57,  // 38: circus.v1.WorkerDownlink.issue_reply:type_name -> circus.v1.IssueReply
-	19,  // 39: circus.v1.WorkerDownlink.codex_account_command:type_name -> circus.v1.CodexAccountCommand
-	179, // 40: circus.v1.SubmitCall.call:type_name -> circus.v1.DeviceCall
-	61,  // 41: circus.v1.CallUpdate.accepted:type_name -> circus.v1.CallUpdate.Accepted
-	62,  // 42: circus.v1.CallUpdate.dispatched:type_name -> circus.v1.CallUpdate.Dispatched
-	180, // 43: circus.v1.CallUpdate.result:type_name -> circus.v1.DeviceResult
-	63,  // 44: circus.v1.CallUpdate.offline:type_name -> circus.v1.CallUpdate.DeviceOffline
-	64,  // 45: circus.v1.CallUpdate.unknown:type_name -> circus.v1.CallUpdate.Unknown
-	65,  // 46: circus.v1.CallUpdate.lost:type_name -> circus.v1.CallUpdate.Lost
-	66,  // 47: circus.v1.CallUpdate.rejected:type_name -> circus.v1.CallUpdate.Rejected
-	67,  // 48: circus.v1.CallUpdate.cancelled:type_name -> circus.v1.CallUpdate.Cancelled
-	68,  // 49: circus.v1.Attach.account:type_name -> circus.v1.Attach.Account
-	3,   // 50: circus.v1.Attach.auto_mode_check:type_name -> circus.v1.Attach.AutoModeCheck
-	181, // 51: circus.v1.Attach.agents:type_name -> circus.v1.AgentStatus
-	70,  // 52: circus.v1.WorkerEvent.offer:type_name -> circus.v1.WorkerEvent.Offer
-	73,  // 53: circus.v1.WorkerEvent.nudge:type_name -> circus.v1.WorkerEvent.Nudge
-	74,  // 54: circus.v1.WorkerEvent.lease_revoked:type_name -> circus.v1.WorkerEvent.LeaseRevoked
-	75,  // 55: circus.v1.WorkerEvent.release_idle:type_name -> circus.v1.WorkerEvent.ReleaseIdle
-	76,  // 56: circus.v1.WorkerEvent.agents_wanted:type_name -> circus.v1.WorkerEvent.AgentsWanted
-	182, // 57: circus.v1.WorkerEvent.update_machine:type_name -> circus.v1.UpdateMachine
-	71,  // 58: circus.v1.WorkerEvent.keepalive:type_name -> circus.v1.WorkerEvent.Keepalive
-	72,  // 59: circus.v1.WorkerEvent.keepalive_cancel:type_name -> circus.v1.WorkerEvent.KeepaliveCancel
-	69,  // 60: circus.v1.WorkerEvent.codex_providers:type_name -> circus.v1.WorkerEvent.CodexProviders
-	28,  // 61: circus.v1.SessionRequest.acquire_lease:type_name -> circus.v1.AcquireLease
-	29,  // 62: circus.v1.SessionRequest.release_lease:type_name -> circus.v1.ReleaseLease
-	30,  // 63: circus.v1.SessionRequest.load_transcript:type_name -> circus.v1.LoadTranscript
-	31,  // 64: circus.v1.SessionRequest.list_transcript_keys:type_name -> circus.v1.ListTranscriptKeys
-	32,  // 65: circus.v1.SessionRequest.append_transcript:type_name -> circus.v1.AppendTranscript
-	34,  // 66: circus.v1.SessionRequest.take_inputs:type_name -> circus.v1.TakeInputs
-	35,  // 67: circus.v1.SessionRequest.report_turn:type_name -> circus.v1.ReportTurn
-	37,  // 68: circus.v1.SessionRequest.patch_state:type_name -> circus.v1.PatchSessionState
-	38,  // 69: circus.v1.SessionRequest.get_state:type_name -> circus.v1.GetSessionState
-	41,  // 70: circus.v1.SessionRequest.publish_events:type_name -> circus.v1.PublishEvents
-	42,  // 71: circus.v1.SessionRequest.request_approval:type_name -> circus.v1.RequestApproval
-	43,  // 72: circus.v1.SessionRequest.consume_grant:type_name -> circus.v1.ConsumeGrant
-	44,  // 73: circus.v1.SessionRequest.transcript_repaired:type_name -> circus.v1.TranscriptRepaired
-	45,  // 74: circus.v1.SessionRequest.get_launch_env:type_name -> circus.v1.GetLaunchEnv
-	46,  // 75: circus.v1.SessionRequest.report_cache:type_name -> circus.v1.ReportCache
-	47,  // 76: circus.v1.SessionRequest.report_keepalive:type_name -> circus.v1.ReportKeepalive
-	5,   // 77: circus.v1.ReleaseLease.reason:type_name -> circus.v1.ReleaseLease.Reason
-	33,  // 78: circus.v1.AppendTranscript.entries:type_name -> circus.v1.TranscriptEntry
-	6,   // 79: circus.v1.ReportTurn.phase:type_name -> circus.v1.ReportTurn.Phase
-	183, // 80: circus.v1.ReportTurn.origin:type_name -> circus.v1.TurnOrigin
-	184, // 81: circus.v1.ReportTurn.outcome:type_name -> circus.v1.TurnOutcome
-	78,  // 82: circus.v1.ReportTurn.persisted:type_name -> circus.v1.ReportTurn.Persisted
-	185, // 83: circus.v1.ReportTurn.fast:type_name -> circus.v1.FastState
-	79,  // 84: circus.v1.PatchSessionState.cwds:type_name -> circus.v1.PatchSessionState.Cwd
-	80,  // 85: circus.v1.PatchSessionState.files:type_name -> circus.v1.PatchSessionState.FileRecord
-	81,  // 86: circus.v1.PatchSessionState.bgtasks_started:type_name -> circus.v1.PatchSessionState.BackgroundTask
-	36,  // 87: circus.v1.PatchSessionState.handed_jobs:type_name -> circus.v1.JobKey
-	78,  // 88: circus.v1.PatchSessionState.persisted:type_name -> circus.v1.ReportTurn.Persisted
-	7,   // 89: circus.v1.GetSessionState.sections:type_name -> circus.v1.GetSessionState.Section
-	79,  // 90: circus.v1.SessionState.cwds:type_name -> circus.v1.PatchSessionState.Cwd
-	80,  // 91: circus.v1.SessionState.files:type_name -> circus.v1.PatchSessionState.FileRecord
-	82,  // 92: circus.v1.SessionState.jobs:type_name -> circus.v1.SessionState.Job
-	83,  // 93: circus.v1.SessionState.calls:type_name -> circus.v1.SessionState.Call
-	84,  // 94: circus.v1.SessionState.grants:type_name -> circus.v1.SessionState.Grant
-	83,  // 95: circus.v1.Recovery.calls:type_name -> circus.v1.SessionState.Call
-	81,  // 96: circus.v1.Recovery.lost_bgtasks:type_name -> circus.v1.PatchSessionState.BackgroundTask
-	85,  // 97: circus.v1.PublishEvents.events:type_name -> circus.v1.PublishEvents.Event
-	186, // 98: circus.v1.RequestApproval.kind:type_name -> circus.v1.ApprovalKind
-	187, // 99: circus.v1.ReportCache.ttl:type_name -> circus.v1.CacheTtl
-	8,   // 100: circus.v1.ReportKeepalive.outcome:type_name -> circus.v1.ReportKeepalive.Outcome
-	86,  // 101: circus.v1.ResumeLeases.leases:type_name -> circus.v1.ResumeLeases.Held
-	181, // 102: circus.v1.ReportAgents.agents:type_name -> circus.v1.AgentStatus
-	87,  // 103: circus.v1.SessionReply.ok:type_name -> circus.v1.SessionReply.Ok
-	88,  // 104: circus.v1.SessionReply.fenced:type_name -> circus.v1.SessionReply.Fenced
-	89,  // 105: circus.v1.SessionReply.rejected:type_name -> circus.v1.SessionReply.Rejected
-	90,  // 106: circus.v1.SessionReply.lease:type_name -> circus.v1.SessionReply.Lease
-	92,  // 107: circus.v1.SessionReply.transcript_page:type_name -> circus.v1.SessionReply.TranscriptPage
-	93,  // 108: circus.v1.SessionReply.transcript_keys:type_name -> circus.v1.SessionReply.TranscriptKeys
-	94,  // 109: circus.v1.SessionReply.inputs:type_name -> circus.v1.SessionReply.Inputs
-	95,  // 110: circus.v1.SessionReply.turn:type_name -> circus.v1.SessionReply.Turn
-	96,  // 111: circus.v1.SessionReply.state:type_name -> circus.v1.SessionReply.SessionStateReply
-	97,  // 112: circus.v1.SessionReply.approval:type_name -> circus.v1.SessionReply.Approval
-	98,  // 113: circus.v1.SessionReply.grant:type_name -> circus.v1.SessionReply.Grant
-	99,  // 114: circus.v1.SessionReply.devices:type_name -> circus.v1.SessionReply.Devices
-	101, // 115: circus.v1.SessionReply.resumed:type_name -> circus.v1.SessionReply.Resumed
-	100, // 116: circus.v1.SessionReply.launch_env:type_name -> circus.v1.SessionReply.LaunchEnv
-	106, // 117: circus.v1.LibraryRequest.list_items:type_name -> circus.v1.LibraryRequest.ListItems
-	107, // 118: circus.v1.LibraryRequest.get_item:type_name -> circus.v1.LibraryRequest.GetItem
-	108, // 119: circus.v1.LibraryRequest.list_folder:type_name -> circus.v1.LibraryRequest.ListFolder
-	109, // 120: circus.v1.LibraryRequest.read_chunk:type_name -> circus.v1.LibraryRequest.ReadChunk
-	110, // 121: circus.v1.LibraryRequest.download_to_device:type_name -> circus.v1.LibraryRequest.DownloadToDevice
-	111, // 122: circus.v1.LibraryRequest.scan_device_upload:type_name -> circus.v1.LibraryRequest.ScanDeviceUpload
-	112, // 123: circus.v1.LibraryRequest.upload_from_device:type_name -> circus.v1.LibraryRequest.UploadFromDevice
-	114, // 124: circus.v1.LibraryRequest.cancel_transfer:type_name -> circus.v1.LibraryRequest.CancelTransfer
-	113, // 125: circus.v1.LibraryRequest.prepare_device:type_name -> circus.v1.LibraryRequest.PrepareDevice
-	115, // 126: circus.v1.LibraryReply.ok:type_name -> circus.v1.LibraryReply.Ok
-	88,  // 127: circus.v1.LibraryReply.fenced:type_name -> circus.v1.SessionReply.Fenced
-	116, // 128: circus.v1.LibraryReply.rejected:type_name -> circus.v1.LibraryReply.Rejected
-	188, // 129: circus.v1.LibraryReply.device_failed:type_name -> circus.v1.LibraryDeviceError
-	117, // 130: circus.v1.LibraryReply.items:type_name -> circus.v1.LibraryReply.Items
-	189, // 131: circus.v1.LibraryReply.item:type_name -> circus.v1.LibraryItem
-	118, // 132: circus.v1.LibraryReply.entries:type_name -> circus.v1.LibraryReply.Entries
-	119, // 133: circus.v1.LibraryReply.chunk:type_name -> circus.v1.LibraryReply.Chunk
-	190, // 134: circus.v1.LibraryReply.downloaded:type_name -> circus.v1.LibraryTransferResult.Downloaded
-	191, // 135: circus.v1.LibraryReply.scanned:type_name -> circus.v1.LibraryTransferResult.Scanned
-	120, // 136: circus.v1.AgentRequest.create:type_name -> circus.v1.AgentRequest.Create
-	121, // 137: circus.v1.AgentRequest.send:type_name -> circus.v1.AgentRequest.Send
-	122, // 138: circus.v1.AgentRequest.stop:type_name -> circus.v1.AgentRequest.Stop
-	123, // 139: circus.v1.AgentRequest.shutdown:type_name -> circus.v1.AgentRequest.Shutdown
-	124, // 140: circus.v1.AgentRequest.read:type_name -> circus.v1.AgentRequest.Read
-	125, // 141: circus.v1.AgentRequest.usage:type_name -> circus.v1.AgentRequest.Usage
-	126, // 142: circus.v1.AgentRequest.list:type_name -> circus.v1.AgentRequest.List
-	127, // 143: circus.v1.AgentRequest.team:type_name -> circus.v1.AgentRequest.Team
-	128, // 144: circus.v1.AgentRequest.send_peer:type_name -> circus.v1.AgentRequest.SendPeer
-	129, // 145: circus.v1.AgentReply.ok:type_name -> circus.v1.AgentReply.Ok
-	88,  // 146: circus.v1.AgentReply.fenced:type_name -> circus.v1.SessionReply.Fenced
-	130, // 147: circus.v1.AgentReply.rejected:type_name -> circus.v1.AgentReply.Rejected
-	131, // 148: circus.v1.AgentReply.created:type_name -> circus.v1.AgentReply.Created
-	132, // 149: circus.v1.AgentReply.transcript:type_name -> circus.v1.AgentReply.Transcript
-	136, // 150: circus.v1.AgentReply.providers:type_name -> circus.v1.AgentReply.Providers
-	133, // 151: circus.v1.AgentReply.agents:type_name -> circus.v1.AgentReply.Agents
-	134, // 152: circus.v1.AgentReply.team:type_name -> circus.v1.AgentReply.Team
-	135, // 153: circus.v1.AgentReply.peer_sent:type_name -> circus.v1.AgentReply.PeerSent
-	141, // 154: circus.v1.IssueRequest.create:type_name -> circus.v1.IssueRequest.Create
-	142, // 155: circus.v1.IssueRequest.update:type_name -> circus.v1.IssueRequest.Update
-	143, // 156: circus.v1.IssueRequest.comment:type_name -> circus.v1.IssueRequest.Comment
-	144, // 157: circus.v1.IssueRequest.close:type_name -> circus.v1.IssueRequest.Close
-	145, // 158: circus.v1.IssueRequest.reopen:type_name -> circus.v1.IssueRequest.Reopen
-	146, // 159: circus.v1.IssueRequest.read:type_name -> circus.v1.IssueRequest.Read
-	147, // 160: circus.v1.IssueRequest.comments:type_name -> circus.v1.IssueRequest.Comments
-	148, // 161: circus.v1.IssueRequest.updates:type_name -> circus.v1.IssueRequest.Updates
-	149, // 162: circus.v1.IssueRequest.brief:type_name -> circus.v1.IssueRequest.Brief
-	150, // 163: circus.v1.IssueRequest.search:type_name -> circus.v1.IssueRequest.Search
-	151, // 164: circus.v1.IssueReply.ok:type_name -> circus.v1.IssueReply.Ok
-	88,  // 165: circus.v1.IssueReply.fenced:type_name -> circus.v1.SessionReply.Fenced
-	154, // 166: circus.v1.IssueReply.rejected:type_name -> circus.v1.IssueReply.Rejected
-	152, // 167: circus.v1.IssueReply.created:type_name -> circus.v1.IssueReply.Created
-	153, // 168: circus.v1.IssueReply.commented:type_name -> circus.v1.IssueReply.Commented
-	157, // 169: circus.v1.IssueReply.read:type_name -> circus.v1.IssueReply.ReadResult
-	158, // 170: circus.v1.IssueReply.comments:type_name -> circus.v1.IssueReply.CommentsResult
-	159, // 171: circus.v1.IssueReply.updates:type_name -> circus.v1.IssueReply.UpdatesResult
-	160, // 172: circus.v1.IssueReply.brief:type_name -> circus.v1.IssueReply.BriefResult
-	161, // 173: circus.v1.IssueReply.search:type_name -> circus.v1.IssueReply.SearchResult
-	162, // 174: circus.v1.IssueReply.written:type_name -> circus.v1.IssueReply.Written
-	192, // 175: circus.v1.CodexAccountUpdate.LoginResult.state:type_name -> circus.v1.CodexLogin.State
-	176, // 176: circus.v1.CodexAccountUpdate.LoginResult.account:type_name -> circus.v1.CodexAccount
-	2,   // 177: circus.v1.CallUpdate.Rejected.code:type_name -> circus.v1.CallUpdate.Rejected.Code
-	4,   // 178: circus.v1.WorkerEvent.Nudge.reasons:type_name -> circus.v1.WorkerEvent.Nudge.Reason
-	77,  // 179: circus.v1.WorkerEvent.AgentsWanted.agents:type_name -> circus.v1.WorkerEvent.AgentsWanted.Wanted
-	193, // 180: circus.v1.WorkerEvent.AgentsWanted.Wanted.agent:type_name -> circus.v1.AgentKind
-	36,  // 181: circus.v1.ReportTurn.Persisted.jobs:type_name -> circus.v1.JobKey
-	36,  // 182: circus.v1.SessionState.Job.key:type_name -> circus.v1.JobKey
-	194, // 183: circus.v1.SessionState.Job.state:type_name -> circus.v1.JobEvent.State
-	0,   // 184: circus.v1.SessionState.Call.outcome:type_name -> circus.v1.CallOutcome
-	2,   // 185: circus.v1.SessionState.Call.rejected_code:type_name -> circus.v1.CallUpdate.Rejected.Code
-	195, // 186: circus.v1.PublishEvents.Event.kind:type_name -> circus.v1.SessionEvent.Kind
-	9,   // 187: circus.v1.SessionReply.Rejected.code:type_name -> circus.v1.SessionReply.Rejected.Code
-	39,  // 188: circus.v1.SessionReply.Lease.state:type_name -> circus.v1.SessionState
-	40,  // 189: circus.v1.SessionReply.Lease.recovery:type_name -> circus.v1.Recovery
-	196, // 190: circus.v1.SessionReply.Lease.config:type_name -> circus.v1.SessionConfig
-	91,  // 191: circus.v1.SessionReply.Lease.identity:type_name -> circus.v1.SessionReply.Identity
-	197, // 192: circus.v1.SessionReply.Identity.agent:type_name -> circus.v1.AgentInfo
-	33,  // 193: circus.v1.SessionReply.TranscriptPage.entries:type_name -> circus.v1.TranscriptEntry
-	102, // 194: circus.v1.SessionReply.Inputs.inputs:type_name -> circus.v1.SessionReply.Inputs.Input
-	39,  // 195: circus.v1.SessionReply.SessionStateReply.state:type_name -> circus.v1.SessionState
-	103, // 196: circus.v1.SessionReply.Devices.devices:type_name -> circus.v1.SessionReply.Devices.Device
-	104, // 197: circus.v1.SessionReply.LaunchEnv.env:type_name -> circus.v1.SessionReply.LaunchEnv.Var
-	105, // 198: circus.v1.SessionReply.Resumed.leases:type_name -> circus.v1.SessionReply.Resumed.Outcome
-	10,  // 199: circus.v1.SessionReply.Inputs.Input.kind:type_name -> circus.v1.SessionReply.Inputs.Input.Kind
-	198, // 200: circus.v1.SessionReply.Inputs.Input.priority:type_name -> circus.v1.InputPriority
-	11,  // 201: circus.v1.LibraryReply.Rejected.code:type_name -> circus.v1.LibraryReply.Rejected.Code
-	189, // 202: circus.v1.LibraryReply.Items.items:type_name -> circus.v1.LibraryItem
-	199, // 203: circus.v1.LibraryReply.Entries.entries:type_name -> circus.v1.FolderEntry
-	12,  // 204: circus.v1.AgentReply.Rejected.code:type_name -> circus.v1.AgentReply.Rejected.Code
-	197, // 205: circus.v1.AgentReply.Created.agent:type_name -> circus.v1.AgentInfo
-	137, // 206: circus.v1.AgentReply.Agents.agents:type_name -> circus.v1.AgentReply.Agents.Entry
-	138, // 207: circus.v1.AgentReply.Team.sessions:type_name -> circus.v1.AgentReply.Team.Entry
-	13,  // 208: circus.v1.AgentReply.PeerSent.disposition:type_name -> circus.v1.AgentReply.PeerSent.Disposition
-	14,  // 209: circus.v1.AgentReply.PeerSent.hold_reason:type_name -> circus.v1.AgentReply.PeerSent.HoldReason
-	200, // 210: circus.v1.AgentReply.PeerSent.state:type_name -> circus.v1.Session.State
-	201, // 211: circus.v1.AgentReply.PeerSent.queue_reason:type_name -> circus.v1.QueueReason
-	140, // 212: circus.v1.AgentReply.Providers.providers:type_name -> circus.v1.AgentReply.Providers.Entry
-	200, // 213: circus.v1.AgentReply.Agents.Entry.state:type_name -> circus.v1.Session.State
-	201, // 214: circus.v1.AgentReply.Agents.Entry.queue_reason:type_name -> circus.v1.QueueReason
-	197, // 215: circus.v1.AgentReply.Agents.Entry.agent:type_name -> circus.v1.AgentInfo
-	184, // 216: circus.v1.AgentReply.Agents.Entry.last_turn_outcome:type_name -> circus.v1.TurnOutcome
-	193, // 217: circus.v1.AgentReply.Agents.Entry.agent_kind:type_name -> circus.v1.AgentKind
-	200, // 218: circus.v1.AgentReply.Team.Entry.state:type_name -> circus.v1.Session.State
-	201, // 219: circus.v1.AgentReply.Team.Entry.queue_reason:type_name -> circus.v1.QueueReason
-	139, // 220: circus.v1.AgentReply.Team.Entry.busy_agents:type_name -> circus.v1.AgentReply.Team.BusyAgent
-	200, // 221: circus.v1.AgentReply.Team.BusyAgent.state:type_name -> circus.v1.Session.State
-	201, // 222: circus.v1.AgentReply.Team.BusyAgent.queue_reason:type_name -> circus.v1.QueueReason
-	173, // 223: circus.v1.AgentReply.Providers.Entry.usage:type_name -> circus.v1.ProviderUsage
-	202, // 224: circus.v1.AgentReply.Providers.Entry.kind:type_name -> circus.v1.Provider.Kind
-	175, // 225: circus.v1.AgentReply.Providers.Entry.codex_catalog:type_name -> circus.v1.CodexModelCatalog
-	203, // 226: circus.v1.IssueRequest.Create.type:type_name -> circus.v1.Issue.Type
-	204, // 227: circus.v1.IssueRequest.Create.priority:type_name -> circus.v1.Issue.Priority
-	203, // 228: circus.v1.IssueRequest.Update.type:type_name -> circus.v1.Issue.Type
-	204, // 229: circus.v1.IssueRequest.Update.priority:type_name -> circus.v1.Issue.Priority
-	15,  // 230: circus.v1.IssueReply.Rejected.code:type_name -> circus.v1.IssueReply.Rejected.Code
-	205, // 231: circus.v1.IssueReply.Participant.participant:type_name -> circus.v1.IssueParticipant
-	200, // 232: circus.v1.IssueReply.Participant.state:type_name -> circus.v1.Session.State
-	201, // 233: circus.v1.IssueReply.Participant.queue_reason:type_name -> circus.v1.QueueReason
-	206, // 234: circus.v1.IssueReply.CommentPreview.kind:type_name -> circus.v1.IssueComment.Kind
-	207, // 235: circus.v1.IssueReply.CommentPreview.owner_change:type_name -> circus.v1.IssueComment.OwnerChange
-	208, // 236: circus.v1.IssueReply.ReadResult.issue:type_name -> circus.v1.Issue
-	209, // 237: circus.v1.IssueReply.ReadResult.parent:type_name -> circus.v1.IssueReference
-	209, // 238: circus.v1.IssueReply.ReadResult.children:type_name -> circus.v1.IssueReference
-	209, // 239: circus.v1.IssueReply.ReadResult.dependencies:type_name -> circus.v1.IssueReference
-	155, // 240: circus.v1.IssueReply.ReadResult.participants:type_name -> circus.v1.IssueReply.Participant
-	156, // 241: circus.v1.IssueReply.ReadResult.comments:type_name -> circus.v1.IssueReply.CommentPreview
-	162, // 242: circus.v1.IssueReply.ReadResult.written:type_name -> circus.v1.IssueReply.Written
-	210, // 243: circus.v1.IssueReply.CommentsResult.comments:type_name -> circus.v1.IssueComment
-	163, // 244: circus.v1.IssueReply.UpdatesResult.issues:type_name -> circus.v1.IssueReply.UpdatesResult.Entry
-	165, // 245: circus.v1.IssueReply.BriefResult.issues:type_name -> circus.v1.IssueReply.BriefResult.Entry
-	164, // 246: circus.v1.IssueReply.BriefResult.unowned_issues:type_name -> circus.v1.IssueReply.BriefResult.UnownedIssue
-	166, // 247: circus.v1.IssueReply.SearchResult.hits:type_name -> circus.v1.IssueReply.SearchResult.Hit
-	156, // 248: circus.v1.IssueReply.UpdatesResult.Entry.comments:type_name -> circus.v1.IssueReply.CommentPreview
-	203, // 249: circus.v1.IssueReply.BriefResult.Entry.type:type_name -> circus.v1.Issue.Type
-	204, // 250: circus.v1.IssueReply.BriefResult.Entry.priority:type_name -> circus.v1.Issue.Priority
-	209, // 251: circus.v1.IssueReply.BriefResult.Entry.open_dependencies:type_name -> circus.v1.IssueReference
-	155, // 252: circus.v1.IssueReply.BriefResult.Entry.participants:type_name -> circus.v1.IssueReply.Participant
-	156, // 253: circus.v1.IssueReply.BriefResult.Entry.newest_comment:type_name -> circus.v1.IssueReply.CommentPreview
-	254, // [254:254] is the sub-list for method output_type
-	254, // [254:254] is the sub-list for method input_type
-	254, // [254:254] is the sub-list for extension type_name
-	254, // [254:254] is the sub-list for extension extendee
-	0,   // [0:254] is the sub-list for field type_name
+	173, // 20: circus.v1.WorkerUplink.codex_tunnel_open:type_name -> circus.v1.CodexTunnelOpen
+	174, // 21: circus.v1.WorkerUplink.codex_tunnel_data:type_name -> circus.v1.CodexTunnelData
+	175, // 22: circus.v1.WorkerUplink.codex_tunnel_ack:type_name -> circus.v1.CodexTunnelAck
+	176, // 23: circus.v1.WorkerUplink.codex_tunnel_close:type_name -> circus.v1.CodexTunnelClose
+	177, // 24: circus.v1.ProviderReport.usage:type_name -> circus.v1.ProviderUsage
+	178, // 25: circus.v1.ProviderReport.models:type_name -> circus.v1.ResolvedModel
+	179, // 26: circus.v1.CodexProviderReport.catalog:type_name -> circus.v1.CodexModelCatalog
+	177, // 27: circus.v1.CodexProviderReport.usage:type_name -> circus.v1.ProviderUsage
+	180, // 28: circus.v1.CodexProviderReport.account:type_name -> circus.v1.CodexAccount
+	1,   // 29: circus.v1.CodexAccountCommand.action:type_name -> circus.v1.CodexAccountCommand.Action
+	58,  // 30: circus.v1.CodexAccountUpdate.device_code:type_name -> circus.v1.CodexAccountUpdate.DeviceCode
+	59,  // 31: circus.v1.CodexAccountUpdate.login_result:type_name -> circus.v1.CodexAccountUpdate.LoginResult
+	60,  // 32: circus.v1.CodexAccountUpdate.logout_result:type_name -> circus.v1.CodexAccountUpdate.LogoutResult
+	181, // 33: circus.v1.WorkerDownlink.welcome:type_name -> circus.v1.Welcome
+	182, // 34: circus.v1.WorkerDownlink.reject:type_name -> circus.v1.Reject
+	168, // 35: circus.v1.WorkerDownlink.heartbeat:type_name -> circus.v1.Heartbeat
+	169, // 36: circus.v1.WorkerDownlink.fragment:type_name -> circus.v1.Fragment
+	24,  // 37: circus.v1.WorkerDownlink.call_update:type_name -> circus.v1.CallUpdate
+	51,  // 38: circus.v1.WorkerDownlink.session_reply:type_name -> circus.v1.SessionReply
+	26,  // 39: circus.v1.WorkerDownlink.worker_event:type_name -> circus.v1.WorkerEvent
+	53,  // 40: circus.v1.WorkerDownlink.library_reply:type_name -> circus.v1.LibraryReply
+	55,  // 41: circus.v1.WorkerDownlink.agent_reply:type_name -> circus.v1.AgentReply
+	57,  // 42: circus.v1.WorkerDownlink.issue_reply:type_name -> circus.v1.IssueReply
+	19,  // 43: circus.v1.WorkerDownlink.codex_account_command:type_name -> circus.v1.CodexAccountCommand
+	183, // 44: circus.v1.WorkerDownlink.codex_tunnel_open_result:type_name -> circus.v1.CodexTunnelOpenResult
+	174, // 45: circus.v1.WorkerDownlink.codex_tunnel_data:type_name -> circus.v1.CodexTunnelData
+	175, // 46: circus.v1.WorkerDownlink.codex_tunnel_ack:type_name -> circus.v1.CodexTunnelAck
+	176, // 47: circus.v1.WorkerDownlink.codex_tunnel_close:type_name -> circus.v1.CodexTunnelClose
+	184, // 48: circus.v1.WorkerDownlink.codex_tunnel_suspended:type_name -> circus.v1.CodexTunnelSuspended
+	185, // 49: circus.v1.WorkerDownlink.codex_tunnel_credit:type_name -> circus.v1.CodexTunnelCredit
+	186, // 50: circus.v1.SubmitCall.call:type_name -> circus.v1.DeviceCall
+	61,  // 51: circus.v1.CallUpdate.accepted:type_name -> circus.v1.CallUpdate.Accepted
+	62,  // 52: circus.v1.CallUpdate.dispatched:type_name -> circus.v1.CallUpdate.Dispatched
+	187, // 53: circus.v1.CallUpdate.result:type_name -> circus.v1.DeviceResult
+	63,  // 54: circus.v1.CallUpdate.offline:type_name -> circus.v1.CallUpdate.DeviceOffline
+	64,  // 55: circus.v1.CallUpdate.unknown:type_name -> circus.v1.CallUpdate.Unknown
+	65,  // 56: circus.v1.CallUpdate.lost:type_name -> circus.v1.CallUpdate.Lost
+	66,  // 57: circus.v1.CallUpdate.rejected:type_name -> circus.v1.CallUpdate.Rejected
+	67,  // 58: circus.v1.CallUpdate.cancelled:type_name -> circus.v1.CallUpdate.Cancelled
+	68,  // 59: circus.v1.Attach.account:type_name -> circus.v1.Attach.Account
+	3,   // 60: circus.v1.Attach.auto_mode_check:type_name -> circus.v1.Attach.AutoModeCheck
+	188, // 61: circus.v1.Attach.agents:type_name -> circus.v1.AgentStatus
+	70,  // 62: circus.v1.WorkerEvent.offer:type_name -> circus.v1.WorkerEvent.Offer
+	73,  // 63: circus.v1.WorkerEvent.nudge:type_name -> circus.v1.WorkerEvent.Nudge
+	74,  // 64: circus.v1.WorkerEvent.lease_revoked:type_name -> circus.v1.WorkerEvent.LeaseRevoked
+	75,  // 65: circus.v1.WorkerEvent.release_idle:type_name -> circus.v1.WorkerEvent.ReleaseIdle
+	76,  // 66: circus.v1.WorkerEvent.agents_wanted:type_name -> circus.v1.WorkerEvent.AgentsWanted
+	189, // 67: circus.v1.WorkerEvent.update_machine:type_name -> circus.v1.UpdateMachine
+	71,  // 68: circus.v1.WorkerEvent.keepalive:type_name -> circus.v1.WorkerEvent.Keepalive
+	72,  // 69: circus.v1.WorkerEvent.keepalive_cancel:type_name -> circus.v1.WorkerEvent.KeepaliveCancel
+	69,  // 70: circus.v1.WorkerEvent.codex_providers:type_name -> circus.v1.WorkerEvent.CodexProviders
+	28,  // 71: circus.v1.SessionRequest.acquire_lease:type_name -> circus.v1.AcquireLease
+	29,  // 72: circus.v1.SessionRequest.release_lease:type_name -> circus.v1.ReleaseLease
+	30,  // 73: circus.v1.SessionRequest.load_transcript:type_name -> circus.v1.LoadTranscript
+	31,  // 74: circus.v1.SessionRequest.list_transcript_keys:type_name -> circus.v1.ListTranscriptKeys
+	32,  // 75: circus.v1.SessionRequest.append_transcript:type_name -> circus.v1.AppendTranscript
+	34,  // 76: circus.v1.SessionRequest.take_inputs:type_name -> circus.v1.TakeInputs
+	35,  // 77: circus.v1.SessionRequest.report_turn:type_name -> circus.v1.ReportTurn
+	37,  // 78: circus.v1.SessionRequest.patch_state:type_name -> circus.v1.PatchSessionState
+	38,  // 79: circus.v1.SessionRequest.get_state:type_name -> circus.v1.GetSessionState
+	41,  // 80: circus.v1.SessionRequest.publish_events:type_name -> circus.v1.PublishEvents
+	42,  // 81: circus.v1.SessionRequest.request_approval:type_name -> circus.v1.RequestApproval
+	43,  // 82: circus.v1.SessionRequest.consume_grant:type_name -> circus.v1.ConsumeGrant
+	44,  // 83: circus.v1.SessionRequest.transcript_repaired:type_name -> circus.v1.TranscriptRepaired
+	45,  // 84: circus.v1.SessionRequest.get_launch_env:type_name -> circus.v1.GetLaunchEnv
+	46,  // 85: circus.v1.SessionRequest.report_cache:type_name -> circus.v1.ReportCache
+	47,  // 86: circus.v1.SessionRequest.report_keepalive:type_name -> circus.v1.ReportKeepalive
+	5,   // 87: circus.v1.ReleaseLease.reason:type_name -> circus.v1.ReleaseLease.Reason
+	33,  // 88: circus.v1.AppendTranscript.entries:type_name -> circus.v1.TranscriptEntry
+	6,   // 89: circus.v1.ReportTurn.phase:type_name -> circus.v1.ReportTurn.Phase
+	190, // 90: circus.v1.ReportTurn.origin:type_name -> circus.v1.TurnOrigin
+	191, // 91: circus.v1.ReportTurn.outcome:type_name -> circus.v1.TurnOutcome
+	78,  // 92: circus.v1.ReportTurn.persisted:type_name -> circus.v1.ReportTurn.Persisted
+	192, // 93: circus.v1.ReportTurn.fast:type_name -> circus.v1.FastState
+	79,  // 94: circus.v1.PatchSessionState.cwds:type_name -> circus.v1.PatchSessionState.Cwd
+	80,  // 95: circus.v1.PatchSessionState.files:type_name -> circus.v1.PatchSessionState.FileRecord
+	81,  // 96: circus.v1.PatchSessionState.bgtasks_started:type_name -> circus.v1.PatchSessionState.BackgroundTask
+	36,  // 97: circus.v1.PatchSessionState.handed_jobs:type_name -> circus.v1.JobKey
+	78,  // 98: circus.v1.PatchSessionState.persisted:type_name -> circus.v1.ReportTurn.Persisted
+	7,   // 99: circus.v1.GetSessionState.sections:type_name -> circus.v1.GetSessionState.Section
+	79,  // 100: circus.v1.SessionState.cwds:type_name -> circus.v1.PatchSessionState.Cwd
+	80,  // 101: circus.v1.SessionState.files:type_name -> circus.v1.PatchSessionState.FileRecord
+	82,  // 102: circus.v1.SessionState.jobs:type_name -> circus.v1.SessionState.Job
+	83,  // 103: circus.v1.SessionState.calls:type_name -> circus.v1.SessionState.Call
+	84,  // 104: circus.v1.SessionState.grants:type_name -> circus.v1.SessionState.Grant
+	83,  // 105: circus.v1.Recovery.calls:type_name -> circus.v1.SessionState.Call
+	81,  // 106: circus.v1.Recovery.lost_bgtasks:type_name -> circus.v1.PatchSessionState.BackgroundTask
+	85,  // 107: circus.v1.PublishEvents.events:type_name -> circus.v1.PublishEvents.Event
+	193, // 108: circus.v1.RequestApproval.kind:type_name -> circus.v1.ApprovalKind
+	194, // 109: circus.v1.ReportCache.ttl:type_name -> circus.v1.CacheTtl
+	8,   // 110: circus.v1.ReportKeepalive.outcome:type_name -> circus.v1.ReportKeepalive.Outcome
+	86,  // 111: circus.v1.ResumeLeases.leases:type_name -> circus.v1.ResumeLeases.Held
+	188, // 112: circus.v1.ReportAgents.agents:type_name -> circus.v1.AgentStatus
+	87,  // 113: circus.v1.SessionReply.ok:type_name -> circus.v1.SessionReply.Ok
+	88,  // 114: circus.v1.SessionReply.fenced:type_name -> circus.v1.SessionReply.Fenced
+	89,  // 115: circus.v1.SessionReply.rejected:type_name -> circus.v1.SessionReply.Rejected
+	90,  // 116: circus.v1.SessionReply.lease:type_name -> circus.v1.SessionReply.Lease
+	92,  // 117: circus.v1.SessionReply.transcript_page:type_name -> circus.v1.SessionReply.TranscriptPage
+	93,  // 118: circus.v1.SessionReply.transcript_keys:type_name -> circus.v1.SessionReply.TranscriptKeys
+	94,  // 119: circus.v1.SessionReply.inputs:type_name -> circus.v1.SessionReply.Inputs
+	95,  // 120: circus.v1.SessionReply.turn:type_name -> circus.v1.SessionReply.Turn
+	96,  // 121: circus.v1.SessionReply.state:type_name -> circus.v1.SessionReply.SessionStateReply
+	97,  // 122: circus.v1.SessionReply.approval:type_name -> circus.v1.SessionReply.Approval
+	98,  // 123: circus.v1.SessionReply.grant:type_name -> circus.v1.SessionReply.Grant
+	99,  // 124: circus.v1.SessionReply.devices:type_name -> circus.v1.SessionReply.Devices
+	101, // 125: circus.v1.SessionReply.resumed:type_name -> circus.v1.SessionReply.Resumed
+	100, // 126: circus.v1.SessionReply.launch_env:type_name -> circus.v1.SessionReply.LaunchEnv
+	106, // 127: circus.v1.LibraryRequest.list_items:type_name -> circus.v1.LibraryRequest.ListItems
+	107, // 128: circus.v1.LibraryRequest.get_item:type_name -> circus.v1.LibraryRequest.GetItem
+	108, // 129: circus.v1.LibraryRequest.list_folder:type_name -> circus.v1.LibraryRequest.ListFolder
+	109, // 130: circus.v1.LibraryRequest.read_chunk:type_name -> circus.v1.LibraryRequest.ReadChunk
+	110, // 131: circus.v1.LibraryRequest.download_to_device:type_name -> circus.v1.LibraryRequest.DownloadToDevice
+	111, // 132: circus.v1.LibraryRequest.scan_device_upload:type_name -> circus.v1.LibraryRequest.ScanDeviceUpload
+	112, // 133: circus.v1.LibraryRequest.upload_from_device:type_name -> circus.v1.LibraryRequest.UploadFromDevice
+	114, // 134: circus.v1.LibraryRequest.cancel_transfer:type_name -> circus.v1.LibraryRequest.CancelTransfer
+	113, // 135: circus.v1.LibraryRequest.prepare_device:type_name -> circus.v1.LibraryRequest.PrepareDevice
+	115, // 136: circus.v1.LibraryReply.ok:type_name -> circus.v1.LibraryReply.Ok
+	88,  // 137: circus.v1.LibraryReply.fenced:type_name -> circus.v1.SessionReply.Fenced
+	116, // 138: circus.v1.LibraryReply.rejected:type_name -> circus.v1.LibraryReply.Rejected
+	195, // 139: circus.v1.LibraryReply.device_failed:type_name -> circus.v1.LibraryDeviceError
+	117, // 140: circus.v1.LibraryReply.items:type_name -> circus.v1.LibraryReply.Items
+	196, // 141: circus.v1.LibraryReply.item:type_name -> circus.v1.LibraryItem
+	118, // 142: circus.v1.LibraryReply.entries:type_name -> circus.v1.LibraryReply.Entries
+	119, // 143: circus.v1.LibraryReply.chunk:type_name -> circus.v1.LibraryReply.Chunk
+	197, // 144: circus.v1.LibraryReply.downloaded:type_name -> circus.v1.LibraryTransferResult.Downloaded
+	198, // 145: circus.v1.LibraryReply.scanned:type_name -> circus.v1.LibraryTransferResult.Scanned
+	120, // 146: circus.v1.AgentRequest.create:type_name -> circus.v1.AgentRequest.Create
+	121, // 147: circus.v1.AgentRequest.send:type_name -> circus.v1.AgentRequest.Send
+	122, // 148: circus.v1.AgentRequest.stop:type_name -> circus.v1.AgentRequest.Stop
+	123, // 149: circus.v1.AgentRequest.shutdown:type_name -> circus.v1.AgentRequest.Shutdown
+	124, // 150: circus.v1.AgentRequest.read:type_name -> circus.v1.AgentRequest.Read
+	125, // 151: circus.v1.AgentRequest.usage:type_name -> circus.v1.AgentRequest.Usage
+	126, // 152: circus.v1.AgentRequest.list:type_name -> circus.v1.AgentRequest.List
+	127, // 153: circus.v1.AgentRequest.team:type_name -> circus.v1.AgentRequest.Team
+	128, // 154: circus.v1.AgentRequest.send_peer:type_name -> circus.v1.AgentRequest.SendPeer
+	129, // 155: circus.v1.AgentReply.ok:type_name -> circus.v1.AgentReply.Ok
+	88,  // 156: circus.v1.AgentReply.fenced:type_name -> circus.v1.SessionReply.Fenced
+	130, // 157: circus.v1.AgentReply.rejected:type_name -> circus.v1.AgentReply.Rejected
+	131, // 158: circus.v1.AgentReply.created:type_name -> circus.v1.AgentReply.Created
+	132, // 159: circus.v1.AgentReply.transcript:type_name -> circus.v1.AgentReply.Transcript
+	136, // 160: circus.v1.AgentReply.providers:type_name -> circus.v1.AgentReply.Providers
+	133, // 161: circus.v1.AgentReply.agents:type_name -> circus.v1.AgentReply.Agents
+	134, // 162: circus.v1.AgentReply.team:type_name -> circus.v1.AgentReply.Team
+	135, // 163: circus.v1.AgentReply.peer_sent:type_name -> circus.v1.AgentReply.PeerSent
+	141, // 164: circus.v1.IssueRequest.create:type_name -> circus.v1.IssueRequest.Create
+	142, // 165: circus.v1.IssueRequest.update:type_name -> circus.v1.IssueRequest.Update
+	143, // 166: circus.v1.IssueRequest.comment:type_name -> circus.v1.IssueRequest.Comment
+	144, // 167: circus.v1.IssueRequest.close:type_name -> circus.v1.IssueRequest.Close
+	145, // 168: circus.v1.IssueRequest.reopen:type_name -> circus.v1.IssueRequest.Reopen
+	146, // 169: circus.v1.IssueRequest.read:type_name -> circus.v1.IssueRequest.Read
+	147, // 170: circus.v1.IssueRequest.comments:type_name -> circus.v1.IssueRequest.Comments
+	148, // 171: circus.v1.IssueRequest.updates:type_name -> circus.v1.IssueRequest.Updates
+	149, // 172: circus.v1.IssueRequest.brief:type_name -> circus.v1.IssueRequest.Brief
+	150, // 173: circus.v1.IssueRequest.search:type_name -> circus.v1.IssueRequest.Search
+	151, // 174: circus.v1.IssueReply.ok:type_name -> circus.v1.IssueReply.Ok
+	88,  // 175: circus.v1.IssueReply.fenced:type_name -> circus.v1.SessionReply.Fenced
+	154, // 176: circus.v1.IssueReply.rejected:type_name -> circus.v1.IssueReply.Rejected
+	152, // 177: circus.v1.IssueReply.created:type_name -> circus.v1.IssueReply.Created
+	153, // 178: circus.v1.IssueReply.commented:type_name -> circus.v1.IssueReply.Commented
+	157, // 179: circus.v1.IssueReply.read:type_name -> circus.v1.IssueReply.ReadResult
+	158, // 180: circus.v1.IssueReply.comments:type_name -> circus.v1.IssueReply.CommentsResult
+	159, // 181: circus.v1.IssueReply.updates:type_name -> circus.v1.IssueReply.UpdatesResult
+	160, // 182: circus.v1.IssueReply.brief:type_name -> circus.v1.IssueReply.BriefResult
+	161, // 183: circus.v1.IssueReply.search:type_name -> circus.v1.IssueReply.SearchResult
+	162, // 184: circus.v1.IssueReply.written:type_name -> circus.v1.IssueReply.Written
+	199, // 185: circus.v1.CodexAccountUpdate.LoginResult.state:type_name -> circus.v1.CodexLogin.State
+	180, // 186: circus.v1.CodexAccountUpdate.LoginResult.account:type_name -> circus.v1.CodexAccount
+	2,   // 187: circus.v1.CallUpdate.Rejected.code:type_name -> circus.v1.CallUpdate.Rejected.Code
+	4,   // 188: circus.v1.WorkerEvent.Nudge.reasons:type_name -> circus.v1.WorkerEvent.Nudge.Reason
+	77,  // 189: circus.v1.WorkerEvent.AgentsWanted.agents:type_name -> circus.v1.WorkerEvent.AgentsWanted.Wanted
+	200, // 190: circus.v1.WorkerEvent.AgentsWanted.Wanted.agent:type_name -> circus.v1.AgentKind
+	36,  // 191: circus.v1.ReportTurn.Persisted.jobs:type_name -> circus.v1.JobKey
+	36,  // 192: circus.v1.SessionState.Job.key:type_name -> circus.v1.JobKey
+	201, // 193: circus.v1.SessionState.Job.state:type_name -> circus.v1.JobEvent.State
+	0,   // 194: circus.v1.SessionState.Call.outcome:type_name -> circus.v1.CallOutcome
+	2,   // 195: circus.v1.SessionState.Call.rejected_code:type_name -> circus.v1.CallUpdate.Rejected.Code
+	202, // 196: circus.v1.PublishEvents.Event.kind:type_name -> circus.v1.SessionEvent.Kind
+	9,   // 197: circus.v1.SessionReply.Rejected.code:type_name -> circus.v1.SessionReply.Rejected.Code
+	39,  // 198: circus.v1.SessionReply.Lease.state:type_name -> circus.v1.SessionState
+	40,  // 199: circus.v1.SessionReply.Lease.recovery:type_name -> circus.v1.Recovery
+	203, // 200: circus.v1.SessionReply.Lease.config:type_name -> circus.v1.SessionConfig
+	91,  // 201: circus.v1.SessionReply.Lease.identity:type_name -> circus.v1.SessionReply.Identity
+	204, // 202: circus.v1.SessionReply.Identity.agent:type_name -> circus.v1.AgentInfo
+	33,  // 203: circus.v1.SessionReply.TranscriptPage.entries:type_name -> circus.v1.TranscriptEntry
+	102, // 204: circus.v1.SessionReply.Inputs.inputs:type_name -> circus.v1.SessionReply.Inputs.Input
+	39,  // 205: circus.v1.SessionReply.SessionStateReply.state:type_name -> circus.v1.SessionState
+	103, // 206: circus.v1.SessionReply.Devices.devices:type_name -> circus.v1.SessionReply.Devices.Device
+	104, // 207: circus.v1.SessionReply.LaunchEnv.env:type_name -> circus.v1.SessionReply.LaunchEnv.Var
+	105, // 208: circus.v1.SessionReply.Resumed.leases:type_name -> circus.v1.SessionReply.Resumed.Outcome
+	10,  // 209: circus.v1.SessionReply.Inputs.Input.kind:type_name -> circus.v1.SessionReply.Inputs.Input.Kind
+	205, // 210: circus.v1.SessionReply.Inputs.Input.priority:type_name -> circus.v1.InputPriority
+	11,  // 211: circus.v1.LibraryReply.Rejected.code:type_name -> circus.v1.LibraryReply.Rejected.Code
+	196, // 212: circus.v1.LibraryReply.Items.items:type_name -> circus.v1.LibraryItem
+	206, // 213: circus.v1.LibraryReply.Entries.entries:type_name -> circus.v1.FolderEntry
+	12,  // 214: circus.v1.AgentReply.Rejected.code:type_name -> circus.v1.AgentReply.Rejected.Code
+	204, // 215: circus.v1.AgentReply.Created.agent:type_name -> circus.v1.AgentInfo
+	137, // 216: circus.v1.AgentReply.Agents.agents:type_name -> circus.v1.AgentReply.Agents.Entry
+	138, // 217: circus.v1.AgentReply.Team.sessions:type_name -> circus.v1.AgentReply.Team.Entry
+	13,  // 218: circus.v1.AgentReply.PeerSent.disposition:type_name -> circus.v1.AgentReply.PeerSent.Disposition
+	14,  // 219: circus.v1.AgentReply.PeerSent.hold_reason:type_name -> circus.v1.AgentReply.PeerSent.HoldReason
+	207, // 220: circus.v1.AgentReply.PeerSent.state:type_name -> circus.v1.Session.State
+	208, // 221: circus.v1.AgentReply.PeerSent.queue_reason:type_name -> circus.v1.QueueReason
+	140, // 222: circus.v1.AgentReply.Providers.providers:type_name -> circus.v1.AgentReply.Providers.Entry
+	207, // 223: circus.v1.AgentReply.Agents.Entry.state:type_name -> circus.v1.Session.State
+	208, // 224: circus.v1.AgentReply.Agents.Entry.queue_reason:type_name -> circus.v1.QueueReason
+	204, // 225: circus.v1.AgentReply.Agents.Entry.agent:type_name -> circus.v1.AgentInfo
+	191, // 226: circus.v1.AgentReply.Agents.Entry.last_turn_outcome:type_name -> circus.v1.TurnOutcome
+	200, // 227: circus.v1.AgentReply.Agents.Entry.agent_kind:type_name -> circus.v1.AgentKind
+	207, // 228: circus.v1.AgentReply.Team.Entry.state:type_name -> circus.v1.Session.State
+	208, // 229: circus.v1.AgentReply.Team.Entry.queue_reason:type_name -> circus.v1.QueueReason
+	139, // 230: circus.v1.AgentReply.Team.Entry.busy_agents:type_name -> circus.v1.AgentReply.Team.BusyAgent
+	207, // 231: circus.v1.AgentReply.Team.BusyAgent.state:type_name -> circus.v1.Session.State
+	208, // 232: circus.v1.AgentReply.Team.BusyAgent.queue_reason:type_name -> circus.v1.QueueReason
+	177, // 233: circus.v1.AgentReply.Providers.Entry.usage:type_name -> circus.v1.ProviderUsage
+	209, // 234: circus.v1.AgentReply.Providers.Entry.kind:type_name -> circus.v1.Provider.Kind
+	179, // 235: circus.v1.AgentReply.Providers.Entry.codex_catalog:type_name -> circus.v1.CodexModelCatalog
+	210, // 236: circus.v1.IssueRequest.Create.type:type_name -> circus.v1.Issue.Type
+	211, // 237: circus.v1.IssueRequest.Create.priority:type_name -> circus.v1.Issue.Priority
+	210, // 238: circus.v1.IssueRequest.Update.type:type_name -> circus.v1.Issue.Type
+	211, // 239: circus.v1.IssueRequest.Update.priority:type_name -> circus.v1.Issue.Priority
+	15,  // 240: circus.v1.IssueReply.Rejected.code:type_name -> circus.v1.IssueReply.Rejected.Code
+	212, // 241: circus.v1.IssueReply.Participant.participant:type_name -> circus.v1.IssueParticipant
+	207, // 242: circus.v1.IssueReply.Participant.state:type_name -> circus.v1.Session.State
+	208, // 243: circus.v1.IssueReply.Participant.queue_reason:type_name -> circus.v1.QueueReason
+	213, // 244: circus.v1.IssueReply.CommentPreview.kind:type_name -> circus.v1.IssueComment.Kind
+	214, // 245: circus.v1.IssueReply.CommentPreview.owner_change:type_name -> circus.v1.IssueComment.OwnerChange
+	215, // 246: circus.v1.IssueReply.ReadResult.issue:type_name -> circus.v1.Issue
+	216, // 247: circus.v1.IssueReply.ReadResult.parent:type_name -> circus.v1.IssueReference
+	216, // 248: circus.v1.IssueReply.ReadResult.children:type_name -> circus.v1.IssueReference
+	216, // 249: circus.v1.IssueReply.ReadResult.dependencies:type_name -> circus.v1.IssueReference
+	155, // 250: circus.v1.IssueReply.ReadResult.participants:type_name -> circus.v1.IssueReply.Participant
+	156, // 251: circus.v1.IssueReply.ReadResult.comments:type_name -> circus.v1.IssueReply.CommentPreview
+	162, // 252: circus.v1.IssueReply.ReadResult.written:type_name -> circus.v1.IssueReply.Written
+	217, // 253: circus.v1.IssueReply.CommentsResult.comments:type_name -> circus.v1.IssueComment
+	163, // 254: circus.v1.IssueReply.UpdatesResult.issues:type_name -> circus.v1.IssueReply.UpdatesResult.Entry
+	165, // 255: circus.v1.IssueReply.BriefResult.issues:type_name -> circus.v1.IssueReply.BriefResult.Entry
+	164, // 256: circus.v1.IssueReply.BriefResult.unowned_issues:type_name -> circus.v1.IssueReply.BriefResult.UnownedIssue
+	166, // 257: circus.v1.IssueReply.SearchResult.hits:type_name -> circus.v1.IssueReply.SearchResult.Hit
+	156, // 258: circus.v1.IssueReply.UpdatesResult.Entry.comments:type_name -> circus.v1.IssueReply.CommentPreview
+	210, // 259: circus.v1.IssueReply.BriefResult.Entry.type:type_name -> circus.v1.Issue.Type
+	211, // 260: circus.v1.IssueReply.BriefResult.Entry.priority:type_name -> circus.v1.Issue.Priority
+	216, // 261: circus.v1.IssueReply.BriefResult.Entry.open_dependencies:type_name -> circus.v1.IssueReference
+	155, // 262: circus.v1.IssueReply.BriefResult.Entry.participants:type_name -> circus.v1.IssueReply.Participant
+	156, // 263: circus.v1.IssueReply.BriefResult.Entry.newest_comment:type_name -> circus.v1.IssueReply.CommentPreview
+	264, // [264:264] is the sub-list for method output_type
+	264, // [264:264] is the sub-list for method input_type
+	264, // [264:264] is the sub-list for extension type_name
+	264, // [264:264] is the sub-list for extension extendee
+	0,   // [0:264] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_worker_link_proto_init() }
@@ -15467,6 +15699,10 @@ func file_circus_v1_worker_link_proto_init() {
 		(*WorkerUplink_CodexProviderReport)(nil),
 		(*WorkerUplink_GetLaunchEnv)(nil),
 		(*WorkerUplink_CodexAccountUpdate)(nil),
+		(*WorkerUplink_CodexTunnelOpen)(nil),
+		(*WorkerUplink_CodexTunnelData)(nil),
+		(*WorkerUplink_CodexTunnelAck)(nil),
+		(*WorkerUplink_CodexTunnelClose)(nil),
 	}
 	file_circus_v1_worker_link_proto_msgTypes[4].OneofWrappers = []any{
 		(*CodexAccountUpdate_DeviceCode_)(nil),
@@ -15485,6 +15721,12 @@ func file_circus_v1_worker_link_proto_init() {
 		(*WorkerDownlink_AgentReply)(nil),
 		(*WorkerDownlink_IssueReply)(nil),
 		(*WorkerDownlink_CodexAccountCommand)(nil),
+		(*WorkerDownlink_CodexTunnelOpenResult)(nil),
+		(*WorkerDownlink_CodexTunnelData)(nil),
+		(*WorkerDownlink_CodexTunnelAck)(nil),
+		(*WorkerDownlink_CodexTunnelClose)(nil),
+		(*WorkerDownlink_CodexTunnelSuspended)(nil),
+		(*WorkerDownlink_CodexTunnelCredit)(nil),
 	}
 	file_circus_v1_worker_link_proto_msgTypes[8].OneofWrappers = []any{
 		(*CallUpdate_Accepted_)(nil),

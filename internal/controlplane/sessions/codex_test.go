@@ -103,14 +103,19 @@ func codexDiscovery(t *testing.T, ev wc.Events, want ...string) {
 
 func (f *fixture) codexSession(id, provider string) {
 	f.t.Helper()
+	f.codexSessionInMode(id, provider, true)
+}
+
+func (f *fixture) codexSessionInMode(id, provider string, local bool) {
+	f.t.Helper()
 	ctx := f.t.Context()
 	child, err := f.st.CreateSession(ctx, store.Session{
 		ID: id, Name: id, ParentSessionID: "parent", UserID: f.user.ID, ProjectID: "p1", ClaudeSessionID: "unused-" + id,
 		DefaultDeviceID: f.device.ID, Agent: store.AgentCodex, Model: codexTestModel, Effort: "ultra", Fast: true,
-		Local: true, CreatedAt: ms(f), AgentInfo: store.AgentInfo{ProviderID: provider, Preparing: true},
+		Local: local, CreatedAt: ms(f), AgentInfo: store.AgentInfo{ProviderID: provider, Preparing: true},
 	}, nil, store.DefaultMaxSessionsPerUser)
 	must(f.t, err)
-	must(f.t, f.st.FinishAgentPreparation(ctx, child.Session, store.AgentInfo{Path: "/work/codex"}, "", true, false, ms(f)))
+	must(f.t, f.st.FinishAgentPreparation(ctx, child.Session, store.AgentInfo{Path: "/work/codex"}, "", local, false, ms(f)))
 	f.input(id, "go", store.InputNormal)
 }
 
@@ -155,7 +160,7 @@ func TestCodexWorkerReportsAndLeases(t *testing.T) {
 	if !s.Local || s.PinnedWorkerID != "" {
 		t.Fatalf("queued placement = local %t, pin %q", s.Local, s.PinnedWorkerID)
 	}
-	wantRejected(t, call(t, far, wc.Acquire(s.ID, true)), pb.SessionReply_Rejected_CODE_PROVIDER_UNAVAILABLE)
+	wantRejected(t, call(t, far, wc.Acquire(s.ID, true)), pb.SessionReply_Rejected_CODE_NOT_OFFERED)
 
 	i := f.localCodexWorker("local")
 	localID := f.workers[i].Identity.ID
@@ -201,6 +206,9 @@ func TestCodexWorkerReportsAndLeases(t *testing.T) {
 	if r := call(t, near, wc.Started(s.ID, epoch, 1, pb.TurnOrigin_TURN_ORIGIN_INPUT)); r.GetTurn().GetTurnNo() != 1 {
 		t.Fatalf("start turn = %v", r)
 	}
+	disconnect := wc.Ended(s.ID, epoch, 1, pb.TurnOutcome_TURN_OUTCOME_INTERRUPTED, nil)
+	disconnect.GetReportTurn().CodexEnvironmentDisconnected = true
+	wantRejected(t, call(t, near, disconnect), pb.SessionReply_Rejected_CODE_INVALID)
 	item := &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CODEX_ITEM, Json: `{"type":"agentMessage","text":"partial"}`}
 	delta := &pb.PublishEvents_Event{Kind: pb.SessionEvent_KIND_CODEX_DELTA, Ephemeral: true, Json: `{"method":"item/agentMessage/delta","params":{}}`}
 	wantOk(t, call(t, near, wc.Publish(s.ID, epoch, 1, item, delta)), false)
@@ -327,6 +335,10 @@ func TestCodexKindsRejectedForClaudeLease(t *testing.T) {
 	f.input("claude", "prompt", store.InputNormal)
 	offerTo(t, ev, "claude")
 	epoch := acquire(t, c, "claude")
+	call(t, c, wc.Started("claude", epoch, 1, pb.TurnOrigin_TURN_ORIGIN_INPUT))
+	disconnect := wc.Ended("claude", epoch, 1, pb.TurnOutcome_TURN_OUTCOME_INTERRUPTED, nil)
+	disconnect.GetReportTurn().CodexEnvironmentDisconnected = true
+	wantRejected(t, call(t, c, disconnect), pb.SessionReply_Rejected_CODE_INVALID)
 	wantRejected(t, call(t, c, wc.Patch("claude", epoch, &pb.PatchSessionState{CodexThreadId: new("thread")})), pb.SessionReply_Rejected_CODE_INVALID)
 	for i, kind := range []pb.SessionEvent_Kind{
 		pb.SessionEvent_KIND_CODEX_ITEM, pb.SessionEvent_KIND_CODEX_DELTA, pb.SessionEvent_KIND_CODEX_ERROR,
@@ -522,5 +534,230 @@ func TestCodexLeaseLossUsesViewBudget(t *testing.T) {
 			}
 			t.Fatalf("missing %s boundary", kind)
 		})
+	}
+}
+
+func TestRemoteCodexDeviceOfflineAndPin(t *testing.T) {
+	var online atomic.Bool
+	f := newFixture(t, func(cfg *sessions.Config) {
+		cfg.DeviceAttached = func(string) bool { return online.Load() }
+	})
+	p := f.codexProvider("remote-provider", "")
+	f.useCodex(f.workers[0].Identity.ID, p.ID)
+	c := f.dial(0, "remote-codex")
+	ev := f.attachWith(c, codexAttach())
+	codexDiscovery(t, ev, p.ID)
+	codexReport(t, c, &pb.CodexProviderReport{ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt, Catalog: codexCatalog("ultra")})
+	f.session("parent", -1)
+	f.codexSessionInMode("remote-child", p.ID, false)
+	f.waitReason("remote-child", pb.QueueReason_QUEUE_REASON_DEVICE_OFFLINE)
+	wantRejected(t, call(t, c, wc.Acquire("remote-child", true)), pb.SessionReply_Rejected_CODE_NOT_OFFERED)
+
+	online.Store(true)
+	f.svc.DeviceLinksChanged(f.user.ID)
+	offerTo(t, ev, "remote-child")
+	lease := call(t, c, wc.Acquire("remote-child", true)).GetLease()
+	if lease.GetDefaultDeviceId() != f.device.ID || lease.GetConfig().GetLocal() || f.get("remote-child").PinnedWorkerID != f.workers[0].Identity.ID {
+		t.Fatalf("remote lease = %v, pin = %s", lease, f.get("remote-child").PinnedWorkerID)
+	}
+	stored, err := f.st.GetLease(t.Context(), "remote-child")
+	must(t, err)
+	for _, tc := range []struct {
+		device, conn string
+		allowed      bool
+	}{
+		{f.device.ID, stored.ConnID, true},
+		{f.device.ID, "obsolete-conn", false},
+		{"another-device", stored.ConnID, false},
+	} {
+		a, err := f.st.CodexTunnelAuthority(t.Context(), f.user.ID, tc.device, stored.WorkerID, stored.BootID, tc.conn, "", ms(f))
+		must(t, err)
+		if (a.DeviceValid && a.BootCurrent && a.LiveLease) != tc.allowed {
+			t.Fatalf("authority for device %s, conn %s = %+v", tc.device, tc.conn, a)
+		}
+	}
+	wantOk(t, call(t, c, wc.Release("remote-child", lease.GetEpoch(), pb.ReleaseLease_REASON_IDLE)), false)
+	must(t, c.Close())
+	nearby := f.localCodexWorker("now-local")
+	f.useCodex(f.workers[nearby].Identity.ID, p.ID)
+	near := f.dial(nearby, "nearby")
+	nearEvents := f.attachWith(near, codexAttach())
+	codexDiscovery(t, nearEvents, p.ID)
+	f.waitReason("remote-child", pb.QueueReason_QUEUE_REASON_PROVIDER_UNAVAILABLE)
+	wantRejected(t, call(t, near, wc.Acquire("remote-child", true)), pb.SessionReply_Rejected_CODE_NOT_OFFERED)
+	if child := f.get("remote-child"); child.Local || child.PinnedWorkerID != f.workers[0].Identity.ID {
+		t.Fatalf("placement changed after release: local=%t pin=%q", child.Local, child.PinnedWorkerID)
+	}
+}
+
+func TestCodexEnvironmentDisconnectNote(t *testing.T) {
+	for _, fenced := range []bool{false, true} {
+		name := "worker report"
+		if fenced {
+			name = "lease fencing"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			p := f.codexProvider("remote-provider", "")
+			f.useCodex(f.workers[0].Identity.ID, p.ID)
+			c := f.dial(0, "remote-codex")
+			ev := f.attachWith(c, codexAttach())
+			codexDiscovery(t, ev, p.ID)
+			codexReport(t, c, &pb.CodexProviderReport{ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt, Catalog: codexCatalog("ultra")})
+			f.session("parent", -1)
+			id := "remote-child"
+			f.codexSessionInMode(id, p.ID, false)
+			offerTo(t, ev, id)
+			epoch := acquire(t, c, id)
+			in := call(t, c, wc.TakeInputs(id, epoch)).GetInputs().GetInputs()
+			if len(in) != 1 {
+				t.Fatalf("initial inputs = %v", in)
+			}
+			wantOk(t, call(t, c, wc.Patch(id, epoch, &pb.PatchSessionState{Persisted: &pb.ReportTurn_Persisted{
+				InputIds: []string{in[0].GetInputId()},
+			}})), false)
+			start := wc.Started(id, epoch, 1, pb.TurnOrigin_TURN_ORIGIN_INPUT)
+			start.GetReportTurn().CodexEnvironmentDisconnected = true
+			wantRejected(t, call(t, c, start), pb.SessionReply_Rejected_CODE_INVALID)
+			start.GetReportTurn().CodexEnvironmentDisconnected = false
+			if got := call(t, c, start).GetTurn().GetTurnNo(); got != 1 {
+				t.Fatalf("started turn %d", got)
+			}
+			end := wc.Ended(id, epoch, 1, pb.TurnOutcome_TURN_OUTCOME_COMPLETED, nil)
+			end.GetReportTurn().CodexEnvironmentDisconnected = true
+			wantRejected(t, call(t, c, end), pb.SessionReply_Rejected_CODE_INVALID)
+			end.GetReportTurn().Outcome = pb.TurnOutcome_TURN_OUTCOME_INTERRUPTED
+			if fenced {
+				l, err := f.st.GetLease(t.Context(), id)
+				must(t, err)
+				must(t, f.st.MarkCodexEnvironmentLost(t.Context(), f.device.ID, l.WorkerID, l.BootID))
+				wantOk(t, call(t, c, wc.Release(id, epoch, pb.ReleaseLease_REASON_RELEASED)), false)
+			} else {
+				for range 2 {
+					if got := call(t, c, end).GetTurn().GetTurnNo(); got != 1 {
+						t.Fatalf("ended turn %d", got)
+					}
+				}
+				if got := call(t, c, wc.TakeInputs(id, epoch)).GetInputs().GetInputs(); len(got) != 0 {
+					t.Fatalf("note delivered without a starting input: %v", got)
+				}
+			}
+			if s := f.get(id); s.State != store.SessionIdle || s.TurnCount != 1 {
+				t.Fatalf("note started another turn: %s, turns=%d", s.State, s.TurnCount)
+			}
+			f.input(id, "start again", store.InputNormal)
+			if fenced {
+				offerTo(t, ev, id)
+				epoch = acquire(t, c, id)
+			}
+			got := call(t, c, wc.TakeInputs(id, epoch)).GetInputs().GetInputs()
+			const note = "[circus codex] The execution device disconnected. Commands from the interrupted turn may not have completed."
+			if len(got) != 2 || got[0].GetNote() != "codex_environment_disconnected" || got[0].GetText() != note ||
+				got[0].GetPriority() != pb.InputPriority_INPUT_PRIORITY_NORMAL || got[1].GetText() != "start again" {
+				t.Fatalf("next starter and its note = %v", got)
+			}
+			seq := uint64(2)
+			if fenced {
+				seq = 1
+			}
+			call(t, c, wc.Started(id, epoch, seq, pb.TurnOrigin_TURN_ORIGIN_INPUT))
+			again := wc.Ended(id, epoch, seq, pb.TurnOutcome_TURN_OUTCOME_INTERRUPTED,
+				&pb.ReportTurn_Persisted{InputIds: []string{got[0].InputId, got[1].InputId}})
+			again.GetReportTurn().CodexEnvironmentDisconnected = true
+			if turn := call(t, c, again).GetTurn().GetTurnNo(); turn != 2 {
+				t.Fatalf("second interrupted turn = %d", turn)
+			}
+			f.input(id, "after second loss", store.InputNormal)
+			next := call(t, c, wc.TakeInputs(id, epoch)).GetInputs().GetInputs()
+			if len(next) != 2 || next[0].GetNote() != "codex_environment_disconnected" || next[0].InputId == got[0].InputId {
+				t.Fatalf("second disconnect did not get its own note: %v", next)
+			}
+		})
+	}
+}
+
+func TestCodexEnvironmentNoteStaysDeferredUntilStarter(t *testing.T) {
+	f := newFixture(t)
+	p := f.codexProvider("remote-provider", "")
+	f.useCodex(f.workers[0].Identity.ID, p.ID)
+	c := f.dial(0, "remote-codex")
+	ev := f.attachWith(c, codexAttach())
+	codexDiscovery(t, ev, p.ID)
+	codexReport(t, c, &pb.CodexProviderReport{ProviderId: p.ID, ProviderUpdatedAtUnixMs: p.UpdatedAt, Catalog: codexCatalog("ultra")})
+	f.session("parent", -1)
+	const id = "remote-child"
+	f.codexSessionInMode(id, p.ID, false)
+	offerTo(t, ev, id)
+	epoch := acquire(t, c, id)
+	endInterrupted := func(seq uint64, inputs []*pb.SessionReply_Inputs_Input) {
+		t.Helper()
+		marks := &pb.ReportTurn_Persisted{}
+		for _, input := range inputs {
+			marks.InputIds = append(marks.InputIds, input.InputId)
+		}
+		end := wc.Ended(id, epoch, seq, pb.TurnOutcome_TURN_OUTCOME_INTERRUPTED, marks)
+		end.GetReportTurn().CodexEnvironmentDisconnected = true
+		if got := call(t, c, end).GetTurn(); got == nil {
+			t.Fatal("interrupted report did not end the turn")
+		}
+	}
+	take := func() []*pb.SessionReply_Inputs_Input {
+		return call(t, c, wc.TakeInputs(id, epoch)).GetInputs().GetInputs()
+	}
+	start := func(seq uint64) {
+		t.Helper()
+		if got := call(t, c, wc.Started(id, epoch, seq, pb.TurnOrigin_TURN_ORIGIN_INPUT)).GetTurn(); got == nil {
+			t.Fatal("missing STARTED")
+		}
+	}
+	inputs := take()
+	start(1)
+	endInterrupted(1, inputs)
+
+	// Folding other deferred categories must leave the disconnect note.
+	deferred := func(key string) store.Input {
+		return store.Input{InputID: key, ClientMsgID: key, SessionID: id, Text: "snapshot note", Note: "ledger_merged",
+			Kind: store.InputNote, Priority: store.InputNormal, Deferred: true, CreatedAt: ms(f)}
+	}
+	for i := range store.MaxDeferredNotes {
+		_, err := f.st.SubmitInput(t.Context(), deferred(fmt.Sprintf("snapshot-%d", i)))
+		must(t, err)
+	}
+	n, err := f.st.FoldDeferredNotes(t.Context(), deferred("folded"))
+	must(t, err)
+	if n != store.MaxDeferredNotes {
+		t.Fatalf("folded %d notes", n)
+	}
+
+	start(2)
+	f.input(id, "running input", store.InputNormal)
+	running := take()
+	if len(running) == 0 {
+		t.Fatal("running input was not delivered")
+	}
+	for _, item := range running {
+		if item.Note == "codex_environment_disconnected" {
+			t.Fatal("a disconnect note steered a running turn")
+		}
+	}
+	endInterrupted(2, running)
+	f.input(id, "third starter", store.InputNormal)
+	withNote := take()
+	if len(withNote) != 2 || withNote[0].Note != "codex_environment_disconnected" || withNote[1].Text != "third starter" {
+		t.Fatalf("expected one folded-independent disconnect note and a starter: %v", withNote)
+	}
+	wantOk(t, call(t, c, wc.Patch(id, epoch, &pb.PatchSessionState{Persisted: &pb.ReportTurn_Persisted{
+		InputIds: []string{withNote[1].InputId},
+	}})), false)
+	wantOk(t, call(t, c, wc.Release(id, epoch, pb.ReleaseLease_REASON_IDLE)), false)
+	if got := f.get(id).State; got != store.SessionIdle {
+		t.Fatalf("released lease made the disconnect note runnable: %s", got)
+	}
+	f.input(id, "after release", store.InputNormal)
+	offerTo(t, ev, id)
+	epoch = acquire(t, c, id)
+	replayed := take()
+	if len(replayed) != 2 || replayed[0].InputId != withNote[0].InputId || replayed[1].Text != "after release" {
+		t.Fatalf("deferred note did not accompany the next starter: %v", replayed)
 	}
 }

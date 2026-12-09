@@ -213,7 +213,7 @@ export enum AgentKind {
   CLAUDE_CODE = 1,
 
   /**
-   * OpenAI Codex, driven through codex app-server. Local-mode agents only.
+   * OpenAI Codex agents, driven through codex app-server in either mode.
    *
    * @generated from enum value: AGENT_KIND_CODEX = 2;
    */

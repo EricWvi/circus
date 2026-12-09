@@ -102,7 +102,11 @@ func newDaemonAgentStack(t *testing.T, env ...string) *daemonAgentStack {
 
 func newDaemonAgentStackWithWorker(t *testing.T, opts fakeworker.Options, env ...string) *daemonAgentStack {
 	t.Helper()
-	h := newHarnessWithEnv(t, true, env)
+	return startDaemonAgentStack(t, newHarnessWithEnv(t, true, env), opts)
+}
+
+func startDaemonAgentStack(t *testing.T, h *harness, opts fakeworker.Options) *daemonAgentStack {
+	t.Helper()
 	s := &daemonAgentStack{h: h, browser: h.browser()}
 	observe := opts.AgentOps
 	opts.AgentOps = func(id string, lease *pb.SessionReply_Lease, request fakeworker.AgentRequester, release func(context.Context) error) {

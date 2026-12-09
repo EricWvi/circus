@@ -9,6 +9,7 @@ import (
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
 	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/controlplane/calls"
+	"github.com/EricWvi/circus/internal/controlplane/codextunnel"
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
 	"github.com/EricWvi/circus/internal/controlplane/ledgerslots"
 	"github.com/EricWvi/circus/internal/controlplane/ledgersnaps"
@@ -35,6 +36,8 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 	}
 	// Dispatch commit timestamps and Welcome share one clock on the daemon link.
 	clk := clock.Real{}
+	tunnels := codextunnel.New(s.st, clk, s.logger)
+	s.revokeTunnelIdentity = tunnels.IdentityRevoked
 	// The gateway calls the router's hooks, so it is built second; the
 	// router reaches it through this sender, which is only used once a
 	// device is connected and so after g is set.
@@ -67,6 +70,7 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 	// the service's turn ends reach it through this variable.
 	var snapshots *ledgersnaps.Manager
 	svc, err = sessions.New(sessions.Config{Store: s.st, Bus: bus, InstanceID: s.instanceID, Clock: clk, Logger: s.logger,
+		CodexWorkerBoot: tunnels.WorkerBoot, CodexLeaseChanged: tunnels.LeaseChanged,
 		KeepaliveTiming: c.keepaliveTiming, StopJobs: r.StopSessionJobs, MaxSessionTranscriptBytes: c.MaxSessionTranscriptBytes, UserStorageQuotaBytes: c.UserStorageQuotaBytes,
 		SnapshotsRemoved: func() {
 			if snapshots != nil {
@@ -118,7 +122,7 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 		linkChanged(userID, deviceID)
 		s.workspaces.DeviceOnline(userID, deviceID)
 	}
-	g, err = gateway.New(gateway.Config{InstanceID: s.instanceID, Clock: clk, Auth: s.authn, MetadataStore: metadata, Registry: registry, Hooks: daemonHooks{Hooks: r, online: online, changed: linkChanged}, Logger: s.logger, LinkOptions: opts, SendPoolBytes: c.SendPoolBytes, ReceivePoolBytes: c.ReceivePoolBytes,
+	g, err = gateway.New(gateway.Config{CodexTunnels: tunnels, InstanceID: s.instanceID, Clock: clk, Auth: s.authn, MetadataStore: metadata, Registry: registry, Hooks: daemonHooks{Hooks: r, online: online, changed: linkChanged}, Logger: s.logger, LinkOptions: opts, SendPoolBytes: c.SendPoolBytes, ReceivePoolBytes: c.ReceivePoolBytes,
 		UpdateFailed: func(ctx context.Context, deviceID string, f *circusv1.UpdateFailed) error {
 			return s.updateFailed(ctx, store.KindDevice, deviceID, f)
 		}})
@@ -145,7 +149,7 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 	s.agentLinks = webapi.NewAgentService(webapi.AgentConfig{Store: s.st, Clock: agentClock, Submit: workspaces.SubmitThrough(r),
 		Supports: g.Supports, Sessions: svc, Bus: bus, Logger: s.logger})
 	issues := webapi.IssueLink{Store: s.st, Clock: clk, Files: g, QueueReason: svc.QueueReason, Logger: s.logger}
-	w, err := workerlink.New(workerlink.Config{Auth: s.authn, MetadataStore: metadata, Router: r, InstanceID: s.instanceID, Clock: clk, Wire: opts, Logger: s.logger, MaxConnections: c.WorkerConnections, Sessions: svc, Library: s.library.LinkLibrary, Agent: s.agentLinks.LinkAgent, Issue: issues.LinkIssue,
+	w, err := workerlink.New(workerlink.Config{CodexTunnels: tunnels, Auth: s.authn, MetadataStore: metadata, Router: r, InstanceID: s.instanceID, Clock: clk, Wire: opts, Logger: s.logger, MaxConnections: c.WorkerConnections, Sessions: svc, Library: s.library.LinkLibrary, Agent: s.agentLinks.LinkAgent, Issue: issues.LinkIssue,
 		UpdateFailed: func(ctx context.Context, workerID string, f *circusv1.UpdateFailed) error {
 			return s.updateFailed(ctx, store.KindWorker, workerID, f)
 		}})
@@ -171,6 +175,12 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 		_ = r.Close(ctx)
 		return err
 	}
+	tunnelCtx, stopTunnels := context.WithCancel(context.Background())
+	tunnelsDone := make(chan struct{})
+	go func() {
+		defer close(tunnelsDone)
+		tunnels.Run(tunnelCtx)
+	}()
 	s.router = r
 	s.sessions, s.bus = svc, bus
 	s.registry = registry
@@ -206,6 +216,8 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 			}
 		}
 		callErr := closeCallPlane(ctx, workerSide{w, svc}, g, r, s.stopBg, s.timersDone)
+		stopTunnels()
+		<-tunnelsDone
 		return errors.Join(workspaceErr, callErr, s.dialer.Close(ctx))
 	}
 	s.hooks = append(s.hooks, shutdownHook{"call plane", s.closeCalls})

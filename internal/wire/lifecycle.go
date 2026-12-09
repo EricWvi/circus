@@ -56,7 +56,7 @@ func (l *Link) expireDrain(done chan struct{}) {
 // reserve-only messages. l.mu must be held.
 func (l *Link) dropSharedLocked() {
 	for i, entry := range l.received {
-		if entry.charge.from == sharedPool {
+		if entry.charge.from == sharedPool || entry.charge.tunnel != nil {
 			l.dropReceivedLocked(i)
 			break
 		}
@@ -65,7 +65,7 @@ func (l *Link) dropSharedLocked() {
 
 func (l *Link) holdsSharedLocked() bool {
 	for _, entry := range l.received {
-		if entry.charge.from == sharedPool {
+		if entry.charge.from == sharedPool || entry.charge.tunnel != nil {
 			return true
 		}
 	}

@@ -18,6 +18,13 @@ func (l *Link) Send(ctx context.Context, m proto.Message) error {
 	if err != nil {
 		return err
 	}
+	if class == Tunnel {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, err := l.SendTunnel(m, nil)
+		return err
+	}
 	var written chan struct{}
 	if isLibrary(payload(m).Name()) && l.outgoing != WorkerUplink {
 		written = make(chan struct{})
@@ -77,7 +84,7 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 	if len(orderingKey) > MaxOrderingKeyBytes {
 		return ErrTooLarge
 	}
-	if class > Barrier || payload(m) == nil || m.ProtoReflect().Descriptor() != l.outgoing.newMessage().ProtoReflect().Descriptor() {
+	if class > Tunnel || payload(m) == nil || m.ProtoReflect().Descriptor() != l.outgoing.newMessage().ProtoReflect().Descriptor() {
 		return fmt.Errorf("wire: wrong class, direction or payload")
 	}
 	switch body(m).(type) {
@@ -123,7 +130,10 @@ func (l *Link) send(ctx context.Context, m proto.Message, class Class, orderingK
 	if _, err := scan(l.outgoing, data, l.opts.MaxMessageBytes, l.opts.MaxFragmentBytes); err != nil {
 		return fmt.Errorf("%w: %v", ErrTooLarge, err)
 	}
-	out := &outbound{data: data, size: size, class: class, key: strings.Clone(orderingKey), written: written, library: library}
+	out := &outbound{data: data, size: size, class: class, key: strings.Clone(orderingKey), written: written, library: library, tunnelName: payload(m).Name()}
+	if up, ok := m.(*circusv1.WorkerUplink); ok && (up.GetCodexTunnelOpen() != nil || up.GetUnwatch() != nil) {
+		out.request = up.GetRequestId()
+	}
 	if fragmented {
 		out.data = nil
 		for off := 0; off < size; off += l.opts.MaxFragmentBytes {
@@ -157,8 +167,8 @@ func (l *Link) enqueue(m *outbound) error {
 		}
 		l.librarySendBytes += m.size
 		l.librarySendCount++
-	} else if !m.heartbeat && (m.size > l.opts.MaxQueuedBytes-(l.stats.QueuedBytes-l.librarySendBytes) ||
-		l.stats.QueuedMessages-l.librarySendCount >= l.opts.MaxQueuedMessages) {
+	} else if !m.heartbeat && (m.size > l.opts.MaxQueuedBytes-(l.stats.QueuedBytes-l.librarySendBytes-l.tunnelQueuedBytes) ||
+		l.stats.QueuedMessages-l.librarySendCount-l.tunnelSendCount >= l.opts.MaxQueuedMessages) {
 		l.mu.Unlock()
 		l.fail(ErrQueueFull)
 		return ErrQueueFull
@@ -212,8 +222,17 @@ func (l *Link) blocked(m *outbound) bool {
 		if p.order >= m.order {
 			continue
 		}
-		if m.key != "" && p.key == m.key {
+		if m.tunnelName == "unwatch" && m.request != 0 && p.request == m.request && p.tunnelName == "codex_tunnel_open" {
 			return true
+		}
+		if m.key != "" && p.key == m.key {
+			if m.class != Tunnel || p.tunnelName != "codex_tunnel_data" ||
+				(m.tunnelName != "codex_tunnel_ack" && m.tunnelName != "codex_tunnel_credit") {
+				return true
+			}
+		}
+		if m.class == Tunnel || p.class == Tunnel {
+			continue
 		}
 		if (m.class == Barrier || p.class == Barrier) && p.class != Control && m.class != Control && !p.library {
 			return true
@@ -240,6 +259,26 @@ func (l *Link) canStart(m *outbound) bool {
 // business message, then up to K rotating large fragments. A started large
 // control joins rotation; it cannot monopolize the link until logical completion.
 func (l *Link) next() *outbound {
+	var tunnel, first *outbound
+	if l.tunnelSendCount > 0 {
+		for _, m := range l.queue {
+			if m.class == Control && m.chunks == nil && !l.blocked(m) {
+				return m
+			}
+			if m.class != Tunnel || l.blocked(m) {
+				continue
+			}
+			if preferTunnel(m, first) {
+				first = m
+			}
+			if m.key > l.tunnelLastKey && preferTunnel(m, tunnel) {
+				tunnel = m
+			}
+		}
+		if tunnel == nil {
+			tunnel = first
+		}
+	}
 	var library *outbound
 	if l.librarySendCount > 0 {
 		for _, m := range l.queue {
@@ -256,19 +295,35 @@ func (l *Link) next() *outbound {
 	}
 	controlUsed, smallUsed, largeUsed := l.controlUsed, l.smallUsed, l.largeUsed
 	if business := l.nextBusiness(); business != nil {
-		if business.class != Control {
-			if library != nil && l.libraryBusinessFrames >= 8 {
+		if business.class != Control || business.chunks != nil {
+			if tunnel != nil && l.tunnelBusinessFrames >= 8 {
+				l.controlUsed, l.smallUsed, l.largeUsed = controlUsed, smallUsed, largeUsed
+				l.tunnelBusinessFrames = 0
+				l.tunnelLastKey = tunnel.key
+				return tunnel
+			}
+			if business.class != Control && library != nil && l.libraryBusinessFrames >= 8 {
 				l.controlUsed, l.smallUsed, l.largeUsed = controlUsed, smallUsed, largeUsed
 				l.libraryBusinessFrames = 0
 				return library
 			}
-			if l.librarySendCount > 0 {
+			if tunnel != nil {
+				l.tunnelBusinessFrames = min(8, l.tunnelBusinessFrames+1)
+			}
+			if business.class != Control && l.librarySendCount > 0 {
 				l.libraryBusinessFrames = min(8, l.libraryBusinessFrames+1)
 			}
 		}
 		return business
 	}
 	l.libraryBusinessFrames = 0
+	l.tunnelBusinessFrames = 0
+	if tunnel != nil && (library == nil || !l.tunnelLastWasIdle) {
+		l.tunnelLastKey = tunnel.key
+		l.tunnelLastWasIdle = true
+		return tunnel
+	}
+	l.tunnelLastWasIdle = false
 	return library
 }
 
@@ -287,7 +342,7 @@ func (l *Link) nextBusiness() *outbound {
 		}
 		if !l.smallUsed {
 			for _, m := range l.queue {
-				if m.class != Control && m.chunks == nil && !m.library && !l.blocked(m) {
+				if (m.class == Data || m.class == Barrier) && m.chunks == nil && !m.library && !l.blocked(m) {
 					l.smallUsed = true
 					return m
 				}
@@ -317,6 +372,9 @@ func (l *Link) write() {
 				l.stats.QueuedBytes -= m.size
 				l.stats.QueuedMessages--
 				l.releaseSend(m.charged)
+				if m.class == Tunnel {
+					l.finishTunnelLocked(m)
+				}
 				m.charged = 0
 				if m.library {
 					l.librarySendBytes -= m.size
@@ -339,6 +397,17 @@ func (l *Link) write() {
 		}
 		l.mu.Lock()
 		m := l.next()
+		if m != nil {
+			m.writing = true
+			if m.started != nil {
+				close(m.started)
+			}
+			if m.tunnelName == "codex_tunnel_credit" {
+				if credit := l.tunnelIngress[strings.TrimPrefix(m.key, "codex_tunnel/")]; credit != nil {
+					credit.announced = true
+				}
+			}
+		}
 		if m != nil && m.chunks != nil && m.id == 0 {
 			id++
 			if id == 0 {
@@ -401,6 +470,9 @@ func (l *Link) write() {
 		l.releaseSend(released)
 		if done {
 			m.data = nil
+			if m.class == Tunnel {
+				l.finishTunnelLocked(m)
+			}
 			if m.library {
 				l.librarySendBytes -= m.size
 				l.librarySendCount--

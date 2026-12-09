@@ -75,6 +75,8 @@ type QueryFunc func(ctx context.Context, deviceID string, q *circusv1.DeviceQuer
 
 // Config configures the services.
 type Config struct {
+	RevokeTunnelIdentity func(store.PrincipalKind, string)
+
 	Store store.Store
 	// PublicURL is the base URL for enrollment links.
 	PublicURL string
@@ -151,6 +153,8 @@ type Config struct {
 // Service implements ProjectService, MachineService, SessionService,
 // ProviderService and LedgerService, and serves LedgerChangesetService.
 type Service struct {
+	revokeTunnelIdentity func(store.PrincipalKind, string)
+
 	st              store.Store
 	publicURL       string
 	version         string
@@ -207,8 +211,8 @@ func New(cfg Config) (*Service, error) {
 		bus: cfg.Bus, waker: cfg.Waker, stopJobs: cfg.StopJobs, scheduler: cfg.Scheduler, onlineWorkers: cfg.OnlineWorkers, secrets: cfg.Secrets, keepalive: cfg.WatchKeepalive, recheck: cfg.WatchRecheck,
 		maxLifetime: cfg.WatchMaxLifetime, writeTimeout: cfg.WatchWriteTimeout,
 		query: cfg.Query, workspaces: cfg.Workspaces, ledger: cfg.Ledger, memory: cfg.Memory, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,
-		scanMemory: cfg.ScanNativeMemory,
-		workers:    cfg.Workers, updates: cfg.Updates, dialer: cfg.Dialer, rejoinOnline: cfg.RejoinOnline, deviceQueries: make(map[string]int)}
+		scanMemory:           cfg.ScanNativeMemory,
+		revokeTunnelIdentity: cfg.RevokeTunnelIdentity, workers: cfg.Workers, updates: cfg.Updates, dialer: cfg.Dialer, rejoinOnline: cfg.RejoinOnline, deviceQueries: make(map[string]int)}
 	if s.writes == nil {
 		s.writes = ledgerslots.New(ledgerslots.Writes, ledgerslots.WritesPerUser, ledgerslots.MaxWaiters)
 	}
