@@ -2,6 +2,7 @@ import { addAbortListener } from "node:events";
 import { statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { create } from "@bufbuild/protobuf";
+import { ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
 import {
   FastStateSchema, FastState_State, InputPriority, TurnOutcome, type FastState,
 } from "@circus/proto/circus/v1/session_pb";
@@ -37,17 +38,21 @@ import { agentLibraryPrompt, LibraryTools, libraryPrompt } from "../library/inde
 import { LibraryClient } from "../library/client.js";
 import { ApprovalRpc } from "./approval-rpc.js";
 import { clipUtf8 } from "./approvals.js";
+import { DeviceOfflineError, RemoteDevice, type DeviceLink } from "./device.js";
 import { Kind, errorPayload } from "./events.js";
 import { inputView, SessionInputs } from "./inputs.js";
 import { ledgerPrompt } from "./ledger.js";
+import { memoryIndexText, readLocalMemoryIndex, truncateMemoryIndex } from "./memory.js";
 import { noteEvents, recoveryNotes, systemReminder, type Note } from "./notes.js";
-import { RejectedError, ReleaseRequiredError } from "./ops.js";
+import { FencedError, RejectedError, ReleaseRequiredError } from "./ops.js";
+import { loadDeviceContext } from "./project-context.js";
 import { LeaseLost, SessionCore, type LeaseEnd, type LeaseStart, type RunnerEnd, type SessionCoreDeps } from "./session-core.js";
 import { TurnReporter, type ReportedTurn } from "./turns.js";
 
 export interface CodexRunnerDeps extends SessionCoreDeps {
   codexProcesses?: Pick<CodexProcesses, "acquire">;
   codexTunnels?: Pick<CodexTunnels, "hold">;
+  remote?: { link: DeviceLink };
 }
 
 interface Thread extends CodexAppServer {
@@ -222,7 +227,7 @@ export class CodexSessionRunner {
     if (this.#begun && !this.ending) this.#inputs.kick();
   }
 
-  #begin(lease: SessionReply_Lease, { state, recovery }: LeaseStart): Promise<void> {
+  async #begin(lease: SessionReply_Lease, { state, recovery }: LeaseStart): Promise<void> {
     if (!lease.config?.local) {
       if (!this.#deviceId || !this.deps.codexTunnels ||
           !(posix.isAbsolute(this.#cwd) || /^[a-z]:[\\/]|^\\\\[^\\]/i.test(this.#cwd))) {
@@ -233,10 +238,54 @@ export class CodexSessionRunner {
     }
     this.#core.observeInterrupt(state?.interruptTurnNo ?? 0n);
     this.#notes = recoveryNotes(lease.transcriptGapTurnNo, recovery);
+    if (lease.memoryPath) await this.#loadMemory(lease);
+    if (this.ending) return;
     this.#begun = true;
     void this.#prepareLibrary(this.#work.signal, true);
     this.#inputs.kick();
-    return Promise.resolve();
+  }
+
+  async #loadMemory(lease: SessionReply_Lease): Promise<void> {
+    const path = lease.memoryPath;
+    const local = lease.config?.local;
+    const signal = this.#work.signal;
+    const warn = (reason: string) => this.deps.log.warn("could not read project memory index", { session_id: this.sessionId, reason });
+    let text: string;
+    try {
+      if (local) {
+        text = await readLocalMemoryIndex(path, warn);
+      } else {
+        const link = this.deps.remote?.link;
+        if (!link) throw new Error("The device call link is unavailable.");
+        // Project context is excluded from tool recovery and persistence.
+        const device = new RemoteDevice(link, this.sessionId, this.epoch, lease.config!.defaultDevice, this.#cwd,
+          undefined, async () => {}, () => {});
+        const { memoryIndex } = await loadDeviceContext(device, path, signal);
+        if (memoryIndex?.outcome === IndexOutcome.FAILED) warn(memoryIndex.errorDetail || "the device could not read MEMORY.md");
+        text = memoryIndexText(memoryIndex, warn);
+      }
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof FencedError || error instanceof ReleaseRequiredError) throw error;
+      if (error instanceof DeviceOfflineError) {
+        this.#deferUnavailable(new CodexDeviceUnavailable("The Codex execution device is offline. Pending input will wait for the device."));
+      } else {
+        warn(String(error).slice(0, 1024));
+      }
+      return;
+    }
+    const index = truncateMemoryIndex(text);
+    if (!index) return;
+    // The UTF-16 limit can split a surrogate pair. Send valid Unicode over JSON-RPC.
+    const prompt = [
+      `This is the project's shared memory, written by the main sessions. The memory directory is ${path}${local ? "" : " on the device"}. Below is its index, MEMORY.md.`,
+      "Each memory is one Markdown file with front matter (name, description, type). If a memory is relevant to your task, read its file with your tools.",
+      "Memories can be stale. Verify a fact against the code or other sources before relying on it.",
+      "The memory directory is read-only for you. Do not create, edit, or delete files in it. If you learn something worth remembering, say so in your final reply and let the main session decide.",
+      "",
+      index.toWellFormed(),
+    ].join("\n");
+    Object.assign(this.#context, codexInstructions([prompt], "circus_memory"));
   }
 
   async #prepareLibrary(signal: AbortSignal, retryOnLimit: boolean): Promise<string | undefined> {
@@ -251,7 +300,7 @@ export class CodexSessionRunner {
   }
 
   #onNudge(inputs: boolean): void {
-    if (inputs && !this.#storageFull && (!this.#turn?.environmentDisconnected || this.#turn.terminal)) {
+    if (this.#begun && inputs && !this.#storageFull && (!this.#turn?.environmentDisconnected || this.#turn.terminal)) {
       this.#waitingForInputNudge = false;
       this.#inputs.kick();
     }

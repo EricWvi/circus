@@ -24,7 +24,7 @@ func readySnapshotPath(ctx context.Context, tx store.Ops, sess store.Session, ki
 }
 
 func effectiveMemoryPath(ctx context.Context, tx store.Ops, sess store.Session) (string, error) {
-	if sess.Agent != store.AgentClaudeCode {
+	if sess.Agent != store.AgentClaudeCode && sess.Agent != store.AgentCodex {
 		return "", nil
 	}
 	path, err := readySnapshotPath(ctx, tx, sess, store.MemoryKind)

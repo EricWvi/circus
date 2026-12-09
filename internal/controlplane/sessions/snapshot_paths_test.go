@@ -107,3 +107,71 @@ func TestMainReadAllowsLeaseStartDirectoryAfterLocationChange(t *testing.T) {
 		t.Fatalf("main read in its original start directory: %v %v", ok, err)
 	}
 }
+
+func TestCodexAgentMemorySnapshot(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	provider := f.codexProvider("remote-provider", "")
+	f.useCodex(f.workers[0].Identity.ID, provider.ID)
+	c := f.dial(0, "remote-codex")
+	ev := f.attachWith(c, codexAttach())
+	codexDiscovery(t, ev, provider.ID)
+	codexReport(t, c, &pb.CodexProviderReport{
+		ProviderId: provider.ID, ProviderUpdatedAtUnixMs: provider.UpdatedAt, Catalog: codexCatalog("ultra"),
+	})
+	f.session("parent", -1)
+	parent := f.get("parent")
+	memoryPath := "/work/.circus/parent/memory"
+	must(t, f.st.CreateSessionLedger(ctx, store.SessionLedger{
+		SessionID: parent.ID, ProjectID: parent.ProjectID, UserID: parent.UserID, DeviceID: parent.DefaultDeviceID,
+		Kind: store.MemoryKind, WorkRoot: "/work", SessionName: parent.Name, State: store.SessionLedgerReady,
+		Path: memoryPath, CreatedAt: ms(f), UpdatedAt: ms(f),
+	}))
+	f.codexSessionInMode("enabled", provider.ID, false)
+	offerTo(t, ev, "enabled")
+	lease := call(t, c, wc.Acquire("enabled", true)).GetLease()
+	if lease.GetConfig().GetLocal() || !lease.GetSnapshotPathsReadOnly() || lease.GetMemoryPath() != memoryPath {
+		t.Fatalf("enabled remote Codex lease: %v", lease)
+	}
+	stored := f.lease("enabled")
+	fence := store.Fence{SessionID: "enabled", WorkerID: stored.WorkerID, BootID: stored.BootID,
+		ConnID: stored.ConnID, Epoch: stored.Epoch, Now: ms(f)}
+	assertRead := func(device, directory string, want bool) {
+		t.Helper()
+		allowed, err := sessions.AllowSnapshotRead(ctx, f.st, fence, device, &pb.DeviceCall{
+			Tool: &pb.DeviceCall_ProjectContext{ProjectContext: &pb.ProjectContextRequest{MemoryDir: directory}},
+		})
+		if err != nil || allowed != want {
+			t.Fatalf("project context on %q with path %q = %v, %v, want %v", device, directory, allowed, err, want)
+		}
+	}
+	assertRead(f.device.Name, memoryPath, true)
+	assertRead(f.device.Name, "/work/.circus/other/memory", false)
+	assertRead("other-device", memoryPath, false)
+
+	_, err := f.st.UpdateProject(ctx, parent.UserID, parent.ProjectID, store.ProjectPatch{AutoMemory: new(false), UpdatedAt: ms(f)})
+	must(t, err)
+	launch := call(t, c, wc.LaunchEnv("enabled", lease.GetEpoch())).GetLaunchEnv()
+	if launch == nil {
+		t.Fatal("missing Codex launch environment")
+	}
+	if got := launch.GetMemoryPath(); got != "" {
+		t.Fatalf("Codex launch memory path = %q, want empty", got)
+	}
+	assertRead(f.device.Name, memoryPath, true)
+	inputs := call(t, c, wc.TakeInputs("enabled", lease.GetEpoch())).GetInputs().GetInputs()
+	if len(inputs) != 1 {
+		t.Fatalf("enabled Codex inputs: %v", inputs)
+	}
+	wantOk(t, call(t, c, wc.Patch("enabled", lease.GetEpoch(), &pb.PatchSessionState{Persisted: &pb.ReportTurn_Persisted{
+		InputIds: []string{inputs[0].GetInputId()},
+	}})), false)
+	wantOk(t, call(t, c, wc.Release("enabled", lease.GetEpoch(), pb.ReleaseLease_REASON_IDLE)), false)
+
+	f.codexSessionInMode("disabled", provider.ID, false)
+	offerTo(t, ev, "disabled")
+	lease = call(t, c, wc.Acquire("disabled", true)).GetLease()
+	if lease == nil || lease.GetMemoryPath() != "" {
+		t.Fatalf("disabled Codex lease: %v", lease)
+	}
+}

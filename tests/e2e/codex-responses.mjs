@@ -16,8 +16,10 @@ const server = await responses(({ input, tools }) => {
   const prompt = Object.keys(programs).find((name) => text.endsWith(name));
   const toolOutput = input.filter(({ type }) => type === "custom_tool_call_output")
     .map(({ call_id, output }) => ({ call_id, output }));
+  const developer = input.filter(({ type, role }) => type === "message" && role === "developer")
+    .map(({ content }) => content.map(({ text }) => text).join(""));
   process.stdout.write(JSON.stringify({
-    prompt, text,
+    prompt, text, developer,
     instructions: JSON.stringify(input).includes("DEVICE_CHECKOUT_INSTRUCTIONS"),
     codeMode: [tools ?? [], ...input.filter(({ type }) => type === "additional_tools").map(({ tools }) => tools)]
       .flat().some(({ type, name, tools }) => type === "namespace" && name === "functions" &&

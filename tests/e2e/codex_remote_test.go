@@ -28,6 +28,7 @@ import (
 
 	"connectrpc.com/connect"
 	pb "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/gen/go/circus/v1/circusv1connect"
 	"github.com/EricWvi/circus/internal/credfile"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/EricWvi/circus/internal/testutil/fakemodel"
@@ -40,6 +41,7 @@ const (
 	nativeCodexModel = "gpt-6.2-sol"
 	nativeInitial    = "initial turn"
 	nativeDeviceMark = "DEVICE_CHECKOUT_INSTRUCTIONS"
+	publishMemory    = "Publish the project memory"
 )
 
 type nativeCodexTest struct {
@@ -55,7 +57,7 @@ type nativeCodexTest struct {
 	checkout                 string
 }
 
-func newNativeCodexTest(t *testing.T, local bool) *nativeCodexTest {
+func newNativeCodexTest(t *testing.T, local bool, beforeAgent func(*nativeCodexTest)) *nativeCodexTest {
 	t.Helper()
 	const tool, callID = "mcp__circus__agent_create", "toolu_create_native_codex"
 	const sendTool = "mcp__circus__agent_send"
@@ -68,6 +70,9 @@ func newNativeCodexTest(t *testing.T, local bool) *nativeCodexTest {
 		case <-ready:
 		case <-r.Context().Done():
 			return nil
+		}
+		if strings.Contains(r.Last().Text(), publishMemory) {
+			return fakemodel.Text("The project memory is ready to collect.")
 		}
 		for i := len(r.Messages) - 1; i >= 0; i-- {
 			msg := r.Messages[i]
@@ -210,6 +215,9 @@ enabled = false
 	})
 	close(ready)
 	h.main = s.openPlaced(&pb.SessionConfig{Model: claudeModel, PermissionMode: "default"}, localWorker.PrincipalID)
+	if beforeAgent != nil {
+		beforeAgent(h)
+	}
 	h.main.send("Create a native Codex agent", pb.InputPriority_INPUT_PRIORITY_NORMAL)
 	testwait.For(t, func() bool {
 		list, err := s.api.ListSessions(s.ctx, connect.NewRequest(&pb.ListSessionsRequest{ParentSessionId: h.main.id}))
@@ -248,6 +256,7 @@ func (h *nativeCodexTest) startCodexWorker() *child {
 type codexModelRequest struct {
 	Prompt, Text           string
 	Instructions, CodeMode bool
+	Developer              []string
 	ToolOutput             []struct {
 		CallID string `json:"call_id"`
 		Output json.RawMessage
@@ -343,7 +352,7 @@ func releaseCodexCommand(t *testing.T, gate string) {
 }
 
 func TestNativeCodexRemoteAgent(t *testing.T) {
-	h := newNativeCodexTest(t, false)
+	h := newNativeCodexTest(t, false, nil)
 	h.file("execution-site", "daemon\n")
 	if got := h.daemonNPM.Gets(); got != 1 {
 		t.Fatalf("daemon fetched the pinned Codex tarball %d times, want 1", got)
@@ -450,10 +459,63 @@ func TestNativeCodexRemoteAgent(t *testing.T) {
 }
 
 func TestNativeCodexLocalAgent(t *testing.T) {
-	h := newNativeCodexTest(t, true)
+	h := newNativeCodexTest(t, true, nil)
 	h.file("execution-site", "worker\n")
 	if got := h.daemonNPM.Gets(); got != 0 {
 		t.Fatalf("local mode fetched a daemon Codex binary %d times", got)
+	}
+}
+
+func TestNativeCodexLocalProjectMemory(t *testing.T) {
+	testNativeCodexProjectMemory(t, true)
+}
+
+func TestNativeCodexRemoteProjectMemory(t *testing.T) {
+	testNativeCodexProjectMemory(t, false)
+}
+
+func testNativeCodexProjectMemory(t *testing.T, local bool) {
+	t.Helper()
+	const index = "# Project memory\n\n- [Fixture topic](fixture.md) — instructions for the project.\n"
+	const topic = "---\nname: Fixture topic\ndescription: Instructions for the project\ntype: project\n---\n\nThe fixture's topic body.\n"
+	var memoryPath string
+	h := newNativeCodexTest(t, local, func(h *nativeCodexTest) {
+		snapshot := &sessionLedgerHarness{t: t, h: h.h, ctx: h.ctx, id: h.main.id}
+		row := snapshot.waitMemory("main session memory snapshot", func(row store.SessionLedger) bool {
+			return row.State == store.SessionLedgerReady
+		})
+		memoryPath = row.Path
+		must(t, os.WriteFile(filepath.Join(memoryPath, "MEMORY.md"), []byte(index), 0o600))
+		must(t, os.WriteFile(filepath.Join(memoryPath, "fixture.md"), []byte(topic), 0o600))
+		h.main.send(publishMemory, pb.InputPriority_INPUT_PRIORITY_NORMAL)
+		h.main.state(pb.Session_STATE_IDLE, pb.TurnOutcome_TURN_OUTCOME_COMPLETED)
+		snapshot.waitMemory("merged memory installed in the main session", func(row store.SessionLedger) bool {
+			return row.BaseCommit != "" && !row.CollectionDue() && row.ChangesetID == "" && row.Pending == ""
+		})
+		memory := circusv1connect.NewMemoryServiceClient(h.h.browser(), h.h.base)
+		for name, want := range map[string]string{"MEMORY.md": index, "fixture.md": topic} {
+			got, err := memory.GetMemoryFile(h.ctx, connect.NewRequest(&pb.GetMemoryFileRequest{ProjectId: h.project, Path: name}))
+			must(t, err)
+			if got.Msg.GetContent() != want {
+				t.Fatalf("merged %s = %q, want %q", name, got.Msg.GetContent(), want)
+			}
+		}
+	})
+	requests := h.modelRequests(nativeInitial)
+	wantLocation := "The memory directory is " + memoryPath
+	if !local {
+		wantLocation += " on the device"
+	}
+	if !slices.ContainsFunc(requests[0].Developer, func(message string) bool {
+		return strings.Contains(message, "This is the project's shared memory, written by the main sessions.") &&
+			strings.Contains(message, wantLocation+". Below is its index, MEMORY.md.") &&
+			strings.Contains(message, "front matter (name, description, type)") &&
+			strings.Contains(message, "Memories can be stale.") &&
+			strings.Contains(message, "The memory directory is read-only for you.") &&
+			strings.Contains(message, strings.TrimSpace(index)) &&
+			!strings.Contains(message, strings.TrimSpace(topic))
+	}) {
+		t.Fatalf("first Codex request is missing the read-only memory index from %q: %+v", memoryPath, requests[0])
 	}
 }
 

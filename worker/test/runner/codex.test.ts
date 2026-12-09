@@ -3,28 +3,34 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { create } from "@bufbuild/protobuf";
 import { AgentKind } from "@circus/proto/circus/v1/agent_pb";
+import { ProjectContextResult_MemoryIndex_Outcome as IndexOutcome } from "@circus/proto/circus/v1/device_pb";
 import { FastState_State, InputPriority, SessionEvent_Kind as Kind, TurnOutcome } from "@circus/proto/circus/v1/session_pb";
 import {
-  AcquireLeaseSchema, IssueReplySchema, LibraryReplySchema, ReleaseLease_Reason as Release, ReportTurn_Phase as Phase,
+  AcquireLeaseSchema, CallUpdateSchema, IssueReplySchema, LibraryReplySchema, ReleaseLease_Reason as Release, ReportTurn_Phase as Phase,
   SessionReply_IdentitySchema, SessionReply_Inputs_Input_Kind as InputKind, SessionReply_Rejected_Code as Reject,
-  WorkerEvent_Nudge_Reason as Reason, WorkerEventSchema,
+  WorkerEvent_Nudge_Reason as Reason, WorkerEventSchema, type CallUpdate, type SubmitCall,
 } from "@circus/proto/circus/v1/worker_link_pb";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { expect, test, vi, type TestContext } from "vitest";
+import { identityPrompt } from "../../src/agent-tools.js";
 import type { AppServerClient } from "../../src/codex/client.js";
 import { mountCodexTools } from "../../src/codex/mcp.js";
 import { CodexProcesses } from "../../src/codex/processes.js";
+import { codexInstructions } from "../../src/codex/thread.js";
 import { CodexDeviceUnavailable, type CodexTunnel } from "../../src/codex/tunnel.js";
 import { tool } from "../../src/library/tool.js";
+import { agentLibraryPrompt } from "../../src/library/index.js";
 import { SessionPool } from "../../src/pool.js";
 import { spawnGuardedStdio } from "../../src/process.js";
 import { CodexSessionRunner, type CodexRunnerDeps } from "../../src/runner/codex.js";
 import { EventPublisher } from "../../src/runner/events.js";
 import { SessionInputs } from "../../src/runner/inputs.js";
+import { ledgerPrompt } from "../../src/runner/ledger.js";
 import { Semaphore } from "../../src/runner/ops.js";
 import { FakeLink, rejected, reply } from "./fake-link.js";
 import { captureLogger, FakeProcesses, waitFor } from "./harness.js";
+import { contextReply } from "./remote-fixtures.js";
 
 const fixture = fileURLToPath(new URL("../fixtures/codex-app-server.mjs", import.meta.url));
 const scratch = resolve(import.meta.dirname, "../../../.tmp");
@@ -174,6 +180,113 @@ test("a leased launch refusal releases without acquiring the app-server", async 
   expect(h.link.released).toEqual([Release.PROVIDER]);
   expect(h.acquire).not.toHaveBeenCalled();
   expect(h.link.reports).toEqual([]);
+});
+
+test("keeps local memory context fixed for the lease under its own keys", async (t) => {
+  const h = new Harness(t);
+  const lease = h.link.lease;
+  lease.ledgerPath = join(h.root, "ledger");
+  lease.memoryPath = h.root;
+  lease.snapshotPathsReadOnly = true;
+  const file = join(h.root, "MEMORY.md");
+  const index = `# Project memory\n${"界".repeat(100).concat("\n").repeat(205)}`;
+  writeFileSync(file, index);
+  h.input("first");
+  await h.start();
+  const first = await h.waitForMethod("turn/start");
+  const entries = Object.entries(first.additionalContext) as Array<[string, { kind: string; value: string }]>;
+  const memory = entries.filter(([key]) => key.startsWith("circus_memory_"));
+  expect(memory.length).toBeGreaterThan(1);
+  expect(memory.map(([key]) => key)).toEqual(memory.map((_, index) => `circus_memory_${String(index + 1).padStart(3, "0")}`));
+  for (const [, entry] of memory) {
+    expect(entry.kind).toBe("application");
+    expect(Buffer.byteLength(entry.value)).toBeLessThanOrEqual(4_000);
+  }
+  expect(memory[0][1].value).toContain(h.root);
+  expect(memory.map(([, { value }]) => value).join("").split("\n\n").at(-1)).toBe(index.split("\n").slice(0, 200).join("\n"));
+  expect(Object.fromEntries(entries.filter(([key]) => !key.startsWith("circus_memory_")))).toEqual(codexInstructions([
+    ledgerPrompt(lease.ledgerPath, true), agentLibraryPrompt, identityPrompt(lease.identity!),
+  ]));
+  await h.finish();
+  await waitFor(() => h.ended.length === 1, "first turn ended");
+  writeFileSync(file, "A new index");
+  h.input("second");
+  const second = await h.waitForMethod("turn/start", 2);
+  expect(second.additionalContext).toEqual(first.additionalContext);
+});
+
+test.for(["", " \n\t "])("emits no memory entries for an empty index %j", async (index, t) => {
+  const h = new Harness(t);
+  h.link.lease.memoryPath = h.root;
+  writeFileSync(join(h.root, "MEMORY.md"), index);
+  h.input("first");
+  await h.start();
+  const first = await h.waitForMethod("turn/start");
+  expect(Object.keys(first.additionalContext).every((key) => /^circus_\d{3}$/.test(key))).toBe(true);
+});
+
+test.for(["read", "failed", "offline"] as const)("loads remote memory once at lease start when the call is %s", async (outcome, t) => {
+  const tunnel = { deviceId: "device", closed: new AbortController().signal } as CodexTunnel;
+  const called = Promise.withResolvers<SubmitCall>();
+  const result = Promise.withResolvers<CallUpdate>();
+  const deviceCall = vi.fn((submit: SubmitCall) => {
+    called.resolve(submit);
+    return result.promise;
+  });
+  const libraryConnection = vi.fn(async () => { throw new Error("Unexpected Library connection"); });
+  const kick = vi.spyOn(SessionInputs.prototype, "kick");
+  t.onTestFinished(() => kick.mockRestore());
+  const h = new Harness(t, undefined, "", {
+    codexTunnels: { hold: () => ({ current: async () => tunnel, release: () => {} }) },
+    remote: { link: { deviceCall } },
+    libraryLink: outcome === "offline" ? { libraryConnection } : undefined,
+  });
+  const lease = h.link.lease;
+  lease.config!.local = false;
+  lease.defaultDeviceId = tunnel.deviceId;
+  lease.memoryPath = "/device/memory";
+  await h.start();
+  const submit = await called.promise;
+  expect(submit).toMatchObject({
+    device: lease.config!.defaultDevice, sessionEpoch: h.runner!.epoch,
+    call: { sessionId: h.link.sessionId, tool: { case: "projectContext", value: { cwd: h.root, memoryDir: lease.memoryPath } } },
+  });
+  h.input("pending");
+  expect(h.acquire).not.toHaveBeenCalled();
+  const unavailable = create(CallUpdateSchema, { callId: submit.call!.callId, update: { case: "offline", value: {} } });
+  const index = outcome === "failed" ? { outcome: IndexOutcome.FAILED, errorDetail: "fixture read failed" }
+    : { outcome: IndexOutcome.READ, content: Buffer.from("  # Device index\n") };
+  result.resolve(outcome === "offline" ? unavailable : contextReply(submit, [
+    { path: "/device/CLAUDE.md", content: "unused context file" },
+  ], index));
+  if (outcome === "offline") {
+    expect(await h.done).toBe("released");
+    expect(h.link.released).toEqual([Release.IDLE]);
+    expect(h.link.pending.map(({ inputId }) => inputId)).toEqual(["pending"]);
+    expect(libraryConnection).not.toHaveBeenCalled();
+    expect(h.link.ops("takeInputs")).toEqual([]);
+    // Delivery also checks the lease state. Detect an attempt to start it after release.
+    expect(kick).not.toHaveBeenCalled();
+    expect(h.link.reports).toEqual([]);
+    return;
+  }
+  const first = await h.waitForMethod("turn/start");
+  expect(JSON.stringify(first.additionalContext)).not.toContain("unused context file");
+  if (outcome === "failed") {
+    expect(first.additionalContext).not.toHaveProperty("circus_memory_001");
+    expect(h.log.lines).toContainEqual(expect.objectContaining({
+      level: "warn", message: "could not read project memory index", fields: expect.objectContaining({ reason: "fixture read failed" }),
+    }));
+  } else {
+    expect(first.additionalContext.circus_memory_001).toEqual({
+      kind: "application", value: expect.stringMatching(/\/device\/memory on the device[\s\S]*\n\n# Device index$/),
+    });
+  }
+  await h.finish();
+  await waitFor(() => h.ended.length === 1, "first turn ended");
+  h.input("second");
+  expect((await h.waitForMethod("turn/start", 2)).additionalContext).toEqual(first.additionalContext);
+  expect(deviceCall).toHaveBeenCalledTimes(1);
 });
 
 test("a native environment disconnect interrupts the current turn without closing its tunnel", async (t) => {

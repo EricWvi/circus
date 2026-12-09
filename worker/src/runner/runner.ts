@@ -11,9 +11,9 @@ import {
 import {
   ApprovalKind, FastStateSchema, FastState_State, InputPriority, TurnOutcome, type FastState, type SessionConfig,
 } from "@circus/proto/circus/v1/session_pb";
-import { ProjectContextRequestSchema, type ProjectContextResult } from "@circus/proto/circus/v1/device_pb";
+import type { ProjectContextResult } from "@circus/proto/circus/v1/device_pb";
 import {
-  CallUpdate_Rejected_Code as CallCode, GetLaunchEnvSchema, GetSessionStateSchema, GetSessionState_Section, PatchSessionStateSchema,
+  GetLaunchEnvSchema, GetSessionStateSchema, GetSessionState_Section, PatchSessionStateSchema,
   PatchSessionState_BackgroundTaskSchema, ReleaseLease_Reason,
   ProviderReportSchema, ReportTurn_PersistedSchema, SessionReply_Inputs_Input_Kind as InputKind,
   SessionReply_Rejected_Code as RejectCode,
@@ -47,9 +47,9 @@ import {
   bgtaskStoppedText, lostTaskText, markDelivered, noteEvents, recoveryNotes, systemReminder, undeliveredTaskText, type Note,
 } from "./notes.js";
 import {
-  BrokenError, FencedError, RejectedError, SessionOps, ReleaseRequiredError, Semaphore, sleep,
+  BrokenError, FencedError, RejectedError, SessionOps, ReleaseRequiredError, Semaphore,
 } from "./ops.js";
-import { isEffortLevel, launchPlan, memoryIndexText, withMemory, type LaunchOptions, type LaunchPrefix } from "./launch.js";
+import { isEffortLevel, launchPlan, withMemory, type LaunchOptions, type LaunchPrefix } from "./launch.js";
 import { CacheReporter } from "./cache.js";
 import { elapsedMs, type AttemptResult, type Keepalives } from "./keepalive.js";
 import { ledgerPrompt, memoryNotePrompt } from "./ledger.js";
@@ -60,8 +60,10 @@ import { PushQueue } from "./push.js";
 import { RetainedBudget, TranscriptLostError, TranscriptStore } from "./store.js";
 import { TurnReporter, type ReportedTurn } from "./turns.js";
 import { isResult, triage } from "./triage.js";
-import { DeviceOfflineError, RemoteDevice, denyReadOnlyMutation, deviceAliases, deviceOutput, isReadOnlyMutation, isReadOnlySubagent, keepaliveDeviceServer,
-  nativeDeviceTool, outputText, readOnlyAgentMatcher, readOnlyIssueMatcher, taskStopNotFound, taskStopResult, type RecoveryLink } from "./device.js";
+import { DeviceOfflineError, RemoteDevice, denyReadOnlyMutation, deviceAliases, isReadOnlyMutation, isReadOnlySubagent, keepaliveDeviceServer,
+  nativeDeviceTool, readOnlyAgentMatcher, readOnlyIssueMatcher, taskStopNotFound, taskStopResult, type RecoveryLink } from "./device.js";
+import { memoryIndexText } from "./memory.js";
+import { loadDeviceContext, ProjectContextError } from "./project-context.js";
 import { devicePrompt, remoteEnvironment } from "./remote-launch.js";
 import { RemoteTasks, type RemoteNote } from "./remote-tasks.js";
 import { expandToolHome, inDirectory, inLocalSnapshot, snapshotDenial, snapshotWritePath, snapshotWriteTools } from "./snapshots.js";
@@ -117,8 +119,6 @@ const MAX_TRACKED = 256;
 const USAGE_BYTES = 4096;
 // "plan" is not offered: ExitPlanMode is disallowed until plan approval exists.
 const permissionModes = new Set<PermissionMode>(["default", "acceptEdits", "bypassPermissions", "dontAsk", "auto"]);
-
-class ProjectContextError extends Error {}
 
 /** An input pushed to the SDK, until a turn takes it. */
 interface Delivery {
@@ -775,36 +775,8 @@ export class SessionRunner {
   }
 
   async #loadDeviceContext(device: RemoteDevice, memoryDir: string, lease: AbortSignal) {
-    const request = { case: "projectContext", value: create(ProjectContextRequestSchema, {
-      cwd: this.#startCwd, memoryDir,
-    }) } as const;
-    const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(new ProjectContextError("Reading the device's project context timed out.")), 30_000);
-    const signal = AbortSignal.any([lease, timeout.signal]);
-    let retryMs = 1_000;
     try {
-      for (;;) {
-        const response = await device.internal(request, signal, `circus-context-${this.epoch}`);
-        const { update } = response;
-        if (update.case === "offline") throw new DeviceOfflineError();
-        if (update.case === "lost" || (update.case === "rejected" &&
-          (update.value.code === CallCode.DEVICE_SHUTTING_DOWN || update.value.code === CallCode.STORE_UNAVAILABLE ||
-            update.value.code === CallCode.OVERLOADED))) {
-          // A shutting-down daemon can still be attached, so releasing here would reoffer the same work.
-          await sleep(retryMs, signal);
-          retryMs = Math.min(retryMs * 2, 10_000);
-          continue;
-        }
-        if (update.case === "result") {
-          if (update.value.output?.isError) throw new ProjectContextError(outputText(deviceOutput(response)));
-          const detail = update.value.detail;
-          if (detail.case === "projectContext" && detail.value.environment) {
-            device.home = detail.value.environment.home;
-            return detail.value;
-          }
-        }
-        throw new ProjectContextError("The device could not provide the session's project context.");
-      }
+      return await loadDeviceContext(device, memoryDir, lease);
     } catch (error) {
       if (lease.aborted) throw error;
       if (error instanceof DeviceOfflineError) {
@@ -819,8 +791,6 @@ export class SessionRunner {
         this.#core.fatal(error);
       }
       return undefined;
-    } finally {
-      clearTimeout(timer);
     }
   }
 

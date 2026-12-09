@@ -680,11 +680,15 @@ func (c *Conn) launchEnv(ctx context.Context, f store.Fence) *circusv1.SessionRe
 		if unavailable != "" {
 			return nil
 		}
+		reply = c.providerLaunchEnv(p)
+		if sess.Agent != store.AgentClaudeCode {
+			// Codex keeps the snapshot path bound at lease acquisition.
+			return nil
+		}
 		memoryPath, err := effectiveMemoryPath(ctx, tx, sess)
 		if err != nil {
 			return err
 		}
-		reply = c.providerLaunchEnv(p)
 		if env := reply.GetLaunchEnv(); env != nil {
 			env.MemoryPath = memoryPath
 			if l.MemoryPath != memoryPath {

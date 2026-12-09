@@ -1,6 +1,5 @@
 import { resolve } from "node:path";
 import type { EffortLevel, Options, Settings } from "@anthropic-ai/claude-agent-sdk";
-import { ProjectContextResult_MemoryIndex_Outcome as IndexOutcome, type ProjectContextResult_MemoryIndex } from "@circus/proto/circus/v1/device_pb";
 import type { SessionReply_LaunchEnv } from "@circus/proto/circus/v1/worker_link_pb";
 import { isParentClaudeSessionVariable } from "../agents/claude-env.js";
 
@@ -27,8 +26,6 @@ const DISABLE_MEMORY = "CLAUDE_CODE_DISABLE_AUTO_MEMORY";
 const MEMORY_ENV = [
   "CLAUDE_COWORK_MEMORY_PATH_OVERRIDE", "CLAUDE_CODE_REMOTE_MEMORY_DIR", MEMORY_INDEX, DISABLE_MEMORY,
 ];
-const MAX_MEMORY_INDEX_BYTES = 64 * 1024;
-const memoryIndexDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** The SDK's effort levels; "" (the CLI's default) is not one. */
 const EFFORTS: ReadonlySet<string> = new Set<EffortLevel>(["low", "medium", "high", "xhigh", "max"]);
@@ -108,22 +105,6 @@ export interface LaunchPrefix {
   options: LaunchOptions;
   memoryPath: string;
   memoryIndex?: string;
-}
-
-export function memoryIndexText(index: ProjectContextResult_MemoryIndex | undefined, warn: (reason: string) => void): string {
-  if (index?.outcome !== IndexOutcome.READ) return "";
-  if (index.content.byteLength > MAX_MEMORY_INDEX_BYTES) {
-    warn("the index exceeds 64 KiB");
-  } else if (index.content.includes(0)) {
-    warn("the index contains a NUL byte");
-  } else {
-    try {
-      return memoryIndexDecoder.decode(index.content);
-    } catch {
-      warn("the index is not valid UTF-8");
-    }
-  }
-  return "";
 }
 
 /** Applies the memory settings to a fresh launch or a fork of a saved prefix. */

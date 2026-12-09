@@ -8980,7 +8980,8 @@ type SessionReply_Lease struct {
 	// not ready or failed. Its view follows the memory main line under
 	// the same rules as ledger_path. A Claude agent reads its main
 	// session's directory and sees updates as soon as they are installed.
-	// Codex sessions receive no memory path.
+	// A Codex agent receives its main session's path read-only. The worker
+	// reads the index once per lease and sends it in turn/start.additionalContext.
 	MemoryPath string `protobuf:"bytes,11,opt,name=memory_path,json=memoryPath,proto3" json:"memory_path,omitempty"`
 	// True for an agent: both nonempty snapshot paths are read-only.
 	// The Claude Code PreToolUse hook refuses Write, Edit, NotebookEdit and

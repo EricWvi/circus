@@ -3899,7 +3899,8 @@ export type SessionReply_Lease = Message<"circus.v1.SessionReply.Lease"> & {
    * not ready or failed. Its view follows the memory main line under
    * the same rules as ledger_path. A Claude agent reads its main
    * session's directory and sees updates as soon as they are installed.
-   * Codex sessions receive no memory path.
+   * A Codex agent receives its main session's path read-only. The worker
+   * reads the index once per lease and sends it in turn/start.additionalContext.
    *
    * @generated from field: string memory_path = 11;
    */

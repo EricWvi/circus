@@ -59,6 +59,20 @@ The idle process lifetime is five minutes. Retired processes are stopped and
 their replacements wait for exit. The client keeps an 8 KiB local stderr tail
 for diagnosis. Treat the tail and native payloads as sensitive.
 
+## Project memory
+
+A Codex agent receives its main session's memory snapshot path on the default
+device when project auto memory is enabled and the snapshot is ready. At lease
+start the worker reads `MEMORY.md` from disk in local mode or through the
+device's `project_context` call in remote mode. It applies Claude Code's index
+limits and sends a nonempty index as developer context in
+`turn/start.additionalContext` under `circus_memory_*` keys. The context stays
+fixed for the lease.
+
+The developer instructions tell the agent to treat the directory as read-only,
+verify memory against current sources, and use its tools to read relevant
+topic files.
+
 ## Regenerating the bindings
 
 Run `npm ci` at the repository root, then

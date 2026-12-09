@@ -78,7 +78,7 @@ export async function waitForStop(work: Promise<unknown>, signal: AbortSignal, m
   }
 }
 
-export function codexInstructions(sections: string[]): Record<string, AdditionalContextEntry> {
+export function codexInstructions(sections: string[], keyPrefix = "circus"): Record<string, AdditionalContextEntry> {
   const entries: Record<string, AdditionalContextEntry> = {};
   let index = 0;
   for (let section of sections) {
@@ -87,7 +87,7 @@ export function codexInstructions(sections: string[]): Record<string, Additional
       const newline = head.length < section.length ? head.lastIndexOf("\n") : -1;
       const value = newline > 0 ? head.slice(0, newline + 1) : head;
       section = section.slice(value.length);
-      entries[`circus_${String(++index).padStart(3, "0")}`] = { kind: "application", value };
+      entries[`${keyPrefix}_${String(++index).padStart(3, "0")}`] = { kind: "application", value };
     }
   }
   return entries;
