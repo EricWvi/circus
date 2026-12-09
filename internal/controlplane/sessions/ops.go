@@ -822,7 +822,8 @@ func (c *Conn) append(ctx context.Context, f store.Fence, r *circusv1.AppendTran
 func (c *Conn) take(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 	g := c.s.generation()
 	var inputs []store.Input
-	var promoted bool
+	var promoted, held bool
+	var marked []store.SessionLedger
 	err := c.tx(ctx, func(ctx context.Context, tx store.Ops) error {
 		lease, err := tx.CheckFence(ctx, f)
 		if err != nil {
@@ -841,6 +842,12 @@ func (c *Conn) take(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 				return store.ErrStorageFull
 			}
 		}
+		if sess.Refusal() == nil && sess.State != store.SessionRunning && !sess.WorkspaceBlocked && c.s.cfg.HoldSnapshotTurn != nil {
+			marked, held, err = c.s.cfg.HoldSnapshotTurn(ctx, tx, f.SessionID)
+			if err != nil || held {
+				return err
+			}
+		}
 		inputs, err = tx.TakeInputs(ctx, f)
 		promoted = err == nil && len(inputs) != 0 && lease.KeepaliveOnly
 		return err
@@ -855,6 +862,9 @@ func (c *Conn) take(ctx context.Context, f store.Fence) *circusv1.SessionReply {
 		c.s.countPromotedLease(f)
 	}
 	c.s.clearReasons(f.SessionID, f.Epoch, reasonInput|reasonApproval, g)
+	if held && c.s.cfg.SnapshotTurnHeld != nil {
+		c.s.cfg.SnapshotTurnHeld(f.SessionID, marked)
+	}
 	if c.s.debug(ctx) {
 		c.s.log.LogAttrs(ctx, slog.LevelDebug, "inputs taken", slog.String("session_id", f.SessionID), slog.Int64("epoch", f.Epoch),
 			slog.Int("count", len(inputs)), slog.String("kinds", inputKinds(inputs)))

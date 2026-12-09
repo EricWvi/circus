@@ -430,7 +430,10 @@ func (h *harness) startServer(fault bool) {
 	if listen == "" {
 		listen = "127.0.0.1:0"
 	}
-	extra := []string{}
+	// Setup and login still hash and verify passwords. Use the minimum
+	// bcrypt cost in fixtures so race instrumentation does not spend the
+	// group's time budget on repeated account setup.
+	extra := []string{"CIRCUS_E2E_FAST_AUTH=1"}
 	if fault {
 		extra = append(extra, "CIRCUS_E2E_CRASH_DISPATCH=1")
 	}

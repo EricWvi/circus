@@ -89,6 +89,7 @@ func Run(t *testing.T, b Backend) {
 		{"DeferredNoteBound", testDeferredNoteBound},
 		{"AbsorbedInputs", testAbsorbedInputs},
 		{"FoldKeepsTakenNotes", testFoldKeepsTakenNotes},
+		{"SnapshotNoteStaysHeldAfterLeaseLoss", testSnapshotNoteStaysHeldAfterLeaseLoss},
 		{"SessionLedgerHolds", testSessionLedgerHolds},
 		{"OrphanSessionChangesets", testOrphanSessionChangesets},
 		{"SessionChangesetTurnRefusal", testSessionChangesetTurnRefusal},

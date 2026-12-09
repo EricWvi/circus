@@ -1,5 +1,5 @@
-import { ArrowLeftIcon, BrainIcon, FileTextIcon, HistoryIcon, ListTreeIcon } from "lucide-react"
-import { useEffect, useRef, type ReactNode } from "react"
+import { ArrowLeftIcon, BrainIcon, CircleCheckIcon, FileTextIcon, HistoryIcon, ListTreeIcon } from "lucide-react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { Link, Navigate, useParams, useSearchParams } from "react-router"
 
@@ -8,7 +8,9 @@ import { useProjects } from "@/api/hooks"
 import { useMemoryFile, useMemoryFiles, useMemoryHistory } from "@/api/memory-hooks"
 import type { MemoryFile, Project } from "@/api/types"
 import { MemoryContent } from "@/components/memory/memory-content"
+import { MemoryImport } from "@/components/memory/memory-import"
 import { MemorySession } from "@/components/memory/memory-session"
+import { OpenChangesets } from "@/components/memory/open-changesets"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -108,7 +110,7 @@ function MemoryHome({ project, history }: { project: Project; history: boolean }
           {t("memory.tabHistory")}
         </Link>
       </nav>
-      {history ? <MemoryHistory projectId={project.projectId} /> : <MemoryFileList projectId={project.projectId} />}
+      {history ? <MemoryHistory projectId={project.projectId} /> : <MemoryFileList project={project} />}
       <p className="text-center text-xs text-muted-foreground">{t("memory.readOnly")}</p>
     </div>
   )
@@ -152,19 +154,38 @@ function ListSkeleton() {
   )
 }
 
-/** The files at the head of the memory, the index first. */
-function MemoryFileList({ projectId }: { projectId: string }) {
+/**
+ * The files at the head of the memory, the index first, with the import
+ * from a device (enabled while memory is empty) and the changesets
+ * waiting to be merged above them.
+ */
+function MemoryFileList({ project }: { project: Project }) {
   const { t } = useTranslation()
+  const { projectId } = project
   const files = useMemoryFiles(projectId)
+  const [imported, setImported] = useState<{ device: string; count: number } | null>(null)
   if (files.isError && !files.data) return <LoadFailed message={t("memory.loadFailed")} onRetry={() => void files.refetch()} />
   if (!files.data) return <ListSkeleton />
-  if (files.data.files.length === 0) return <EmptyMemory />
   return (
-    <ul className="flex flex-col divide-y rounded-lg border" aria-label={t("memory.files")}>
-      {files.data.files.map((file) => (
-        <FileRow key={file.path} projectId={projectId} file={file} />
-      ))}
-    </ul>
+    <>
+      <MemoryImport project={project} files={files.data.files} onImported={setImported} />
+      {imported && (
+        <p role="status" className="flex items-center gap-2 text-sm" data-memory-imported>
+          <CircleCheckIcon className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+          {t("memory.imported", { count: imported.count, device: imported.device })}
+        </p>
+      )}
+      <OpenChangesets projectId={projectId} />
+      {files.data.files.length === 0 ? (
+        <EmptyMemory />
+      ) : (
+        <ul className="flex flex-col divide-y rounded-lg border" aria-label={t("memory.files")}>
+          {files.data.files.map((file) => (
+            <FileRow key={file.path} projectId={projectId} file={file} />
+          ))}
+        </ul>
+      )}
+    </>
   )
 }
 
@@ -275,11 +296,16 @@ function MemoryHistory({ projectId }: { projectId: string }) {
               <time dateTime={new Date(c.committedAtUnixMs).toISOString()} className="tabular-nums" title={formatTimeAgo(c.committedAtUnixMs)}>
                 {formatDateTime(c.committedAtUnixMs)}
               </time>
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                <MemorySession projectId={projectId} sessionId={c.sessionId} sessionName={c.sessionName} />
+              <span className="min-w-0 [overflow-wrap:anywhere]" data-memory-commit-author>
+                <MemorySession projectId={projectId} sessionId={c.sessionId} sessionName={c.sessionName} author={c.author} />
               </span>
               <span className="font-mono">{shortCommit(c.commit)}</span>
             </span>
+            {c.summary !== "" && (
+              <p className="text-sm [overflow-wrap:anywhere]" data-memory-commit-summary>
+                {c.summary}
+              </p>
+            )}
             <ul className="flex min-w-0 flex-wrap gap-x-3 gap-y-1" aria-label={t("memory.changedFiles")}>
               {c.changedPaths.map((path) => (
                 <li key={path} className="min-w-0">

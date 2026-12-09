@@ -161,6 +161,8 @@ func (d *device) collectSnapshot(ctx context.Context, req *pb.CollectLedgerReque
 		k := known[c.Path]
 		change := &pb.CollectLedgerResult_Change{Path: c.Path, Sha256: c.SHA256, Size: uint64(c.Size)}
 		switch {
+		case c.Deleted && k.GetDeleted():
+			change.Change = &pb.CollectLedgerResult_Change_Known{Known: true}
 		case c.Deleted:
 			change.Change = &pb.CollectLedgerResult_Change_Deleted{Deleted: true}
 		case c.SHA256 == k.GetSha256() || diff.TooLarge:
@@ -196,16 +198,42 @@ func (d *device) rebaseSnapshot(ctx context.Context, req *pb.RebaseLedgerRequest
 	}
 	stale := &pb.RebaseLedgerResult{Outcome: pb.RebaseLedgerResult_OUTCOME_FAILED, Error: pb.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_STALE, CurrentBaseCommit: base}
 	if base == req.GetBaseCommit() {
-		return &pb.RebaseLedgerResult{Outcome: pb.RebaseLedgerResult_OUTCOME_REBASED, CurrentBaseCommit: base}
-	}
-	if len(diff.Problems) != 0 || diff.TooLarge || len(diff.Changes) != len(req.GetKnown()) {
-		return stale
-	}
-	for i, c := range diff.Changes {
-		k := req.GetKnown()[i]
-		if k.GetPath() != c.Path || k.GetDeleted() != c.Deleted || k.GetSha256() != c.SHA256 {
+		manifest, err := snapshot.ReadManifestFile(d.manifestPath(loc))
+		if err != nil {
+			return fail(err)
+		}
+		if len(diff.Changes) != 0 || len(diff.Problems) != 0 || diff.TooLarge {
+			stale.ErrorDetail = manifest.RebaseReceipt
 			return stale
 		}
+		return &pb.RebaseLedgerResult{Outcome: pb.RebaseLedgerResult_OUTCOME_REBASED,
+			CurrentBaseCommit: base, ErrorDetail: manifest.RebaseReceipt}
+	}
+	if len(diff.Problems) != 0 || diff.TooLarge {
+		return stale
+	}
+	known := make(map[string]*pb.CollectLedgerRequest_KnownChange)
+	for _, k := range req.GetKnown() {
+		known[k.GetPath()] = k
+	}
+	edits := make(map[string]*pb.RebaseLedgerRequest_Edit)
+	for _, e := range req.GetEdits() {
+		edits[e.GetPath()] = e
+	}
+	for _, c := range diff.Changes {
+		if k, ok := known[c.Path]; ok && k.GetDeleted() == c.Deleted && k.GetSha256() == c.SHA256 {
+			delete(known, c.Path)
+			continue
+		}
+		e := edits[c.Path]
+		if e == nil || e.GetDeleted() != c.Deleted || !c.Deleted && snapshot.Hash(e.GetContent()) != c.SHA256 {
+			return stale
+		}
+		delete(known, c.Path)
+		delete(edits, c.Path)
+	}
+	if len(known) != 0 {
+		return stale
 	}
 	dir, err := os.Open(testSnapshotPath(loc))
 	if err != nil {
@@ -219,18 +247,24 @@ func (d *device) rebaseSnapshot(ctx context.Context, req *pb.RebaseLedgerRequest
 	defer stage.Close()
 	key := strings.ReplaceAll(loc.GetSessionId()+"-"+store.RepositoryKind(loc.GetKind()).String(), "/", "-")
 	a := snapshot.NewApplier(dir, stage, key+".tmp", key+".aside")
-	for _, e := range req.GetEdits() {
+	var applied []int
+	for i, e := range req.GetEdits() {
+		if edits[e.GetPath()] == nil {
+			continue
+		}
 		if e.GetDeleted() {
 			err = a.Delete(e.GetPath(), e.GetExpectedSha256())
 		} else {
 			err = a.Replace(e.GetPath(), e.GetExpectedSha256(), e.GetContent())
 		}
 		if errors.Is(err, snapshot.ErrChanged) {
+			stale.ErrorDetail = snapshot.RebaseWriteDetail("", len(req.GetEdits()), applied)
 			return stale
 		}
 		if err != nil {
 			return fail(err)
 		}
+		applied = append(applied, i)
 	}
 	if err := a.Sync(); err != nil {
 		return fail(err)
@@ -242,8 +276,9 @@ func (d *device) rebaseSnapshot(ctx context.Context, req *pb.RebaseLedgerRequest
 	if len(problems) != 0 {
 		return fail(fmt.Errorf("rebuild found %v", problems))
 	}
+	m.RebaseReceipt = snapshot.RebaseWriteDetail("", len(req.GetEdits()), applied)
 	if err := snapshot.WriteManifestFile(d.manifestPath(loc), m); err != nil {
 		return fail(err)
 	}
-	return &pb.RebaseLedgerResult{Outcome: pb.RebaseLedgerResult_OUTCOME_REBASED, CurrentBaseCommit: req.GetBaseCommit()}
+	return &pb.RebaseLedgerResult{Outcome: pb.RebaseLedgerResult_OUTCOME_REBASED, CurrentBaseCommit: req.GetBaseCommit(), ErrorDetail: m.RebaseReceipt}
 }

@@ -267,7 +267,7 @@ func (r *referenceDecode) walk(d protoreflect.MessageDescriptor, data []byte, de
 				payloadName = string(field.Name())
 				cap := 64 << 10
 				switch string(field.Name()) {
-				case "dispatch_call", "submit_call", "result", "call_status", "call_ack", "call_update", "raw_file", "raw_file_result":
+				case "dispatch_call", "submit_call", "result", "call_status", "call_ack", "call_update", "raw_file", "raw_file_result", "scan_native_memory", "scan_native_memory_result":
 					cap = r.messageBytes
 				case "job_snapshot":
 					cap = 8 << 20

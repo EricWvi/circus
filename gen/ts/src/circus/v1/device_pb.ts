@@ -965,10 +965,15 @@ export type ProjectContextResult_MemoryIndex = Message<"circus.v1.ProjectContext
    * READ only. Open each component relative to its parent directory
    * descriptor without following symlinks. Read only the regular file
    * MEMORY.md and follow no imports. Return its original bytes, at most
-   * 64 KiB, ending at a complete UTF-8 code point. Read at most one extra
-   * byte to detect truncation. Invalid UTF-8 is FAILED. If there are
-   * more bytes beyond the limit, drop an incomplete terminal code point
-   * before validating the prefix.
+   * 64 KiB, ending at a complete UTF-8 code point. This is a transport
+   * bound. Claude Code 2.1.330 trims the content and keeps at most the
+   * first 200 lines. If that text exceeds 25000 UTF-16 code units, it cuts
+   * at the last newline at or before index 25000, excluding that newline.
+   * If the first line alone exceeds 25000 code units, it keeps the first
+   * 25000 code units of that line.
+   * Read at most one extra byte to detect truncation. Invalid UTF-8
+   * is FAILED. If there are more bytes beyond the limit, drop an
+   * incomplete terminal code point before validating the prefix.
    *
    * @generated from field: bytes content = 2;
    */
@@ -2502,15 +2507,17 @@ export const CollectLedgerResult_OutcomeSchema: GenEnum<CollectLedgerResult_Outc
   enumDesc(file_circus_v1_device, 31, 0);
 
 /**
- * RebaseLedgerRequest applies edits to a snapshot and then makes its whole
- * current content the new base (manifest rewritten with base_commit). The
- * control plane sends it after merging the snapshot's changeset so the
- * snapshot equals the merged session view. For Ledger the edits include
- * renaming new decisions and rewriting temporary references. For memory
- * it uses the same rebase after the control plane fast-forwards a
- * collection in the session's name, or after an integrator merges the
- * whole changeset. A non-fast-forward collection stays open for an
- * integrator and causes no rebase or partial publication.
+ * RebaseLedgerRequest is a control-plane-only edit to an owned snapshot
+ * of either kind, followed by a manifest rewrite with base_commit.
+ * After a merge of the session's changeset, the control plane targets
+ * the full main-line tree at the merge, with the session's edits since
+ * the collection used for the merge carried on top. The view used as
+ * the next changeset's base is the main-line merge commit. For Ledger,
+ * include assigned decision numbers, rewritten references and the
+ * main-line INDEX.md. For a clean session's sync, target the full pinned
+ * head tree and set the view to that head when installed. The daemon
+ * applies only the requested edits, including path deletions for memory
+ * and the old paths of Ledger moves. It does no merge of its own.
  *
  * Before changing anything the daemon compares the snapshot with its
  * manifest and requires the result to be exactly known, path by path,
@@ -2519,30 +2526,51 @@ export const CollectLedgerResult_OutcomeSchema: GenEnum<CollectLedgerResult_Outc
  * edits finishes when sent again. Every edit must find expected_sha256 or
  * its target. Any other snapshot content, including a problem a collection
  * would report under that kind's rules, is STALE and leaves the snapshot
- * untouched. The control plane collects again. After applying the
- * edits the daemon requires the rebuilt base to be exactly the merged view
- * (the base, then known, then the edits) before writing the manifest; a
- * file the agent wrote meanwhile makes it STALE with the edits applied and
- * the old base kept, which the next collection reports.
+ * untouched. After applying the edits the daemon requires the rebuilt
+ * base to equal the old manifest tree plus known changes and edits
+ * before writing the new manifest. A concurrent write can yield STALE
+ * with some edits applied and the old base kept.
+ *
+ * Persist the plan and full note entries before dispatch. If a reply or
+ * fresh collection reports the requested base in current_base_commit,
+ * finish that installation once. Collect subsequent edits against the
+ * installed base. On STALE with the old base, collect again and use the
+ * recorded expected and target states to distinguish already-applied
+ * edits from uncollected local writes. A sync that finds local writes
+ * defers incoming changes if the fresh collection leaves a changeset
+ * open. A merge rebase keeps local writes made after its merge collection.
+ *
+ * A Ledger installation that exceeds one request's bounds uses ordered,
+ * bounded requests with intermediate manifest bases. These bases are
+ * only installation checkpoints. Keep the original view and the
+ * applying state until the final target is installed. Persist the
+ * checkpoints and their edits with the plan for the same STALE and
+ * lost-reply recovery. A re-collection distinguishes local edits from
+ * already installed checkpoint edits before deciding whether to continue.
  *
  * @generated from message circus.v1.RebaseLedgerRequest
  */
 export type RebaseLedgerRequest = Message<"circus.v1.RebaseLedgerRequest"> & {
   /**
+   * Identifies the exact tree installed in the device manifest. The
+   * control plane separately tracks the main-line view when local edits
+   * remain on top of that view.
+   *
    * @generated from field: string base_commit = 2;
    */
   baseCommit: string;
 
   /**
-   * At most 4096, at most 8 MiB of content.
+   * At most 4096 edits and 8 MiB of content, excluding Ledger's generated
+   * INDEX.md. See RepositoryKind for the resulting memory tree limits.
    *
    * @generated from field: repeated circus.v1.RebaseLedgerRequest.Edit edits = 3;
    */
   edits: RebaseLedgerRequest_Edit[];
 
   /**
-   * The complete set of changes relative to the current base that the
-   * control plane collected and merged, at most 4096.
+   * The complete set of collected changes relative to the current
+   * manifest base, at most 4096. Empty for an unchanged snapshot.
    *
    * @generated from field: repeated circus.v1.CollectLedgerRequest.KnownChange known = 4;
    */
@@ -2630,6 +2658,8 @@ export type RebaseLedgerResult = Message<"circus.v1.RebaseLedgerResult"> & {
    * on every outcome where a manifest exists: the request's base_commit
    * when REBASED, and when a STALE rebase finds the snapshot on it already
    * (an earlier attempt's answer was lost); the base it kept otherwise.
+   * When the manifest already records the requested base, never replay
+   * the edits: return REBASED if unchanged since then, or STALE if edited.
    *
    * @generated from field: string current_base_commit = 4;
    */
@@ -2946,11 +2976,12 @@ export enum RepositoryKind {
 
   /**
    * A flat directory of regular UTF-8 files, named [A-Za-z0-9._-]+\.md
-   * (the whole name must match). Names must be distinct under ASCII case
-   * folding on every device. At most 200 files, 64 KiB per file and 2 MiB
-   * total, measured in bytes. No numbering, temporary-number rewriting
-   * or generated index. MEMORY.md is an ordinary file and can be added,
-   * modified or deleted. Empty memory contains zero files.
+   * (the whole name must match, at most 255 bytes). Names must be
+   * distinct under ASCII case folding on every device. At most 200
+   * files, 64 KiB per file and 2 MiB total, measured in bytes. There is
+   * no numbering, temporary-number rewriting or generated index.
+   * MEMORY.md can be added, modified or deleted like any other file.
+   * Before the first commit, the tree has zero files.
    *
    * @generated from enum value: REPOSITORY_KIND_MEMORY = 2;
    */

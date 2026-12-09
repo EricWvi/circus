@@ -124,6 +124,10 @@ func (m *Manager) CommitMemory(ctx context.Context, projectID string, files []me
 		return "", err
 	}
 	defer l.close()
+	return m.commitMemoryLocked(ctx, l, files, options, message)
+}
+
+func (m *Manager) commitMemoryLocked(ctx context.Context, l *locked, files []memoryfmt.File, options CommitOptions, message string) (string, error) {
 	if l.r == nil {
 		if err := l.createRepository(); err != nil {
 			return "", err
@@ -141,7 +145,7 @@ func (m *Manager) CommitMemory(ctx context.Context, projectID string, files []me
 	if err != nil {
 		return "", err
 	}
-	return m.publish(ctx, projectID, publication{r: l.r, parent: head, fileTree: &tree, options: options, message: message})
+	return m.publish(ctx, l.projectID, publication{r: l.r, parent: head, fileTree: &tree, options: options, message: message})
 }
 
 // Head returns the current main-line commit, or empty before its first commit.
@@ -161,12 +165,4 @@ func (m *Manager) Head(ctx context.Context, projectID string) (string, error) {
 	defer r.storage.Close()
 	head, err := r.head()
 	return commitID(head), err
-}
-
-func changesetMessage(c store.LedgerChangeset) string {
-	message := "Merge changeset " + c.ID
-	if c.Kind == store.MemoryKind && c.SessionID != "" {
-		message += "\n\nCircus-Session: " + c.SessionID
-	}
-	return message
 }

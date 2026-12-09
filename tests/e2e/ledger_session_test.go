@@ -33,6 +33,44 @@ import (
 // collection, a rebase, a reset), which runs after a turn ends.
 const ledgerSessionTimeout = 30 * time.Second
 
+func snapshotChangesetsClient(base string) circusv1connect.LedgerChangesetServiceClient {
+	// Background collections share this user's write slot. The server
+	// refuses busy requests before handling them, so retry the same call.
+	retry := connect.UnaryInterceptorFunc(func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+			ctx, cancel := context.WithTimeout(ctx, ledgerSessionTimeout)
+			defer cancel()
+			for delay := 250 * time.Millisecond; ; delay = min(2*delay, 4*time.Second) {
+				res, err := next(ctx, req)
+				if !isSnapshotLedgerBusy(err) {
+					return res, err
+				}
+				select {
+				case <-ctx.Done():
+					return res, err
+				case <-time.After(delay):
+				}
+			}
+		}
+	})
+	return circusv1connect.NewLedgerChangesetServiceClient(http.DefaultClient, base, connect.WithInterceptors(retry))
+}
+
+func isSnapshotLedgerBusy(err error) bool {
+	var refusal *connect.Error
+	if !errors.As(err, &refusal) || refusal.Code() != connect.CodeResourceExhausted {
+		return false
+	}
+	for _, detail := range refusal.Details() {
+		if value, err := detail.Value(); err == nil {
+			if info, ok := value.(*errdetails.ErrorInfo); ok && info.GetReason() == "LEDGER_BUSY" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // sessionLedgerHarness drives one session's ledger snapshot through the
 // browser API, the fake worker and the real daemon.
 type sessionLedgerHarness struct {
@@ -176,12 +214,17 @@ func (s *sessionLedgerHarness) heldNote(category string, count int, text string)
 		st := r.GetStatus()
 		return st.GetState() == pb.SessionLedgerStatus_STATE_READY && st.GetApplying() == pb.SessionLedgerStatus_APPLYING_UNSPECIFIED
 	})
+	return s.turnWithSnapshotNote(category, "[circus ledger] ", count, text)
+}
+
+func (s *sessionLedgerHarness) turnWithSnapshotNote(category, prefix string, count int, text string) store.SessionEvent {
+	s.t.Helper()
 	turns := s.session().GetTurnCount()
 	s.turn(text)
 	if got := s.session().GetTurnCount(); got != turns+1 {
 		s.t.Fatalf("%d turns for the held note and the message, want 1", got-turns)
 	}
-	notes := s.notes(category)
+	notes := s.snapshotNotes(category, prefix)
 	if len(notes) != count {
 		s.t.Fatalf("%d %s notes, want %d", len(notes), category, count)
 	}
@@ -512,7 +555,7 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 		t.Fatalf("merge %v", merged.Msg)
 	}
 	note = s.heldNote("ledger_merged", 1, "carry on")
-	if !strings.Contains(string(note.Payload), "D?a is now D1") {
+	if !strings.Contains(string(note.Payload), "modified D1 Backups ("+s.session().GetName()+")") {
 		t.Fatalf("merged note %s", note.Payload)
 	}
 	if body, ok := s.file("D1-Backups.md"); !ok || !strings.Contains(body, "number: D1") || !strings.Contains(body, "storage per D0") {
@@ -546,15 +589,19 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	_, err = ledgerAPI.MergeSessionLedger(ctx, connect.NewRequest(&pb.MergeSessionLedgerRequest{SessionId: s.id,
 		ExpectedChangesetId: r.GetStatus().GetChangesetId()}))
 	must(t, err)
-	s.heldNote("ledger_merged", 2, "next")
+	s.turn("next")
+	if notes := s.notes("ledger_merged"); len(notes) != 1 {
+		t.Fatalf("a merge with no installed file changes added a note: %v", notes)
+	}
 
-	// Someone else merges: the session's next changeset no longer
-	// fast-forwards, and only an integrator merges it.
+	// With a changeset open, the session stays on its old view while
+	// another changeset moves main, so only an integrator can merge it.
+	r = s.edit(edit("D1-Backups.md", "hourly", "every hour"))
 	other, otherDir := h.ledgerOpen(nil, "Plans")
 	editInPlace(t, filepath.Join(otherDir, "D0-Storage.md"), "WAL mode.", "WAL mode, checkpointed hourly.")
 	editInPlace(t, filepath.Join(otherDir, "D1-Backups.md"), "hourly", "twice an hour")
 	h.ledgerCLI(nil, 0, "merge", other)
-	r = s.edit(edit("D1-Backups.md", "hourly", "every hour"))
+	r = s.get()
 	if r.GetFastForward() {
 		t.Fatalf("fast-forward after another merge: %v", r)
 	}
@@ -578,15 +625,15 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	resolved := filepath.Join(h.dir, "resolved")
 	writeLedgerFile(t, filepath.Join(resolved, "D1-Backups.md"), ledgerDecision("D1", "Backups", "Back up every hour and at shutdown; storage per D0.\n"))
 	h.ledgerCLI(integratorEnv, 0, "merge", changeset, "--resolved", resolved)
-	note = s.heldNote("ledger_merged", 3, "and on")
-	if !strings.Contains(string(note.Payload), "Re-read these files") || !strings.Contains(string(note.Payload), "D1-Backups.md") {
+	note = s.heldNote("ledger_merged", 2, "and on")
+	if !strings.Contains(string(note.Payload), "modified D1 Backups") || !strings.Contains(string(note.Payload), "modified D0 Storage") {
 		t.Fatalf("conflict resolution note %s", note.Payload)
 	}
 	if body, _ := s.file("D1-Backups.md"); !strings.Contains(body, "every hour and at shutdown") {
 		t.Fatalf("D1 after the integrator's merge %q", body)
 	}
-	if body, _ := s.file("D0-Storage.md"); strings.Contains(body, "checkpointed") {
-		t.Fatalf("the snapshot took in another merge: %q", body)
+	if body, _ := s.file("D0-Storage.md"); !strings.Contains(body, "checkpointed") {
+		t.Fatalf("the snapshot missed another merge: %q", body)
 	}
 
 	// The integrator discards a later changeset: the snapshot is written
@@ -625,11 +672,11 @@ func TestSessionLedgerSnapshots(t *testing.T) {
 	if !strings.Contains(out, "device is offline") || !strings.Contains(out, "D?c -> D2") {
 		t.Fatalf("integrator merge while offline:\n%s", out)
 	}
-	editInPlace(t, filepath.Join(snapshot, "D0-Storage.md"), "WAL mode.", "WAL mode, with a later change.")
+	editInPlace(t, filepath.Join(snapshot, "D0-Storage.md"), "WAL mode, checkpointed hourly.", "WAL mode, with a later change.")
 	restarted := time.Now().UnixMilli()
 	h.restartDaemon()
-	note = s.heldNote("ledger_merged", 4, "the device is back")
-	if !strings.Contains(string(note.Payload), "D?c is now D2") {
+	note = s.heldNote("ledger_merged", 3, "the device is back")
+	if !strings.Contains(string(note.Payload), "modified D2 Cache") {
 		t.Fatalf("merged note %s", note.Payload)
 	}
 	if _, ok := s.file("D2-Cache.md"); !ok {

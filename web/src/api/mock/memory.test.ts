@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import { ApiError } from "@/api/errors"
 import { fakeCommitId } from "@/mock/ledger"
@@ -13,6 +13,7 @@ const commits: MockMemoryCommit[] = [
     commit: fakeCommitId("m0"),
     atUnixMs: 1000,
     sessionId: "s1",
+    author: "gone-name",
     changes: [
       { path: "b.md", content: "---\nname: B\ndescription: 'quoted: yes'\ntype: user\n---\nbody" },
       { path: "MEMORY.md", content: "- [B](b.md)\n" },
@@ -24,6 +25,7 @@ const commits: MockMemoryCommit[] = [
     commit: fakeCommitId("m1"),
     atUnixMs: 2000,
     sessionId: "",
+    author: "cloud-runner",
     changes: [
       { path: "a.md", content: "a" },
       { path: "gone.md", deleted: true },
@@ -31,7 +33,7 @@ const commits: MockMemoryCommit[] = [
       { path: "Z.md", content: "zed" },
     ],
   },
-  { commit: fakeCommitId("m2"), atUnixMs: 3000, sessionId: "s2", changes: [{ path: "b.md", content: "plain" }] },
+  { commit: fakeCommitId("m2"), atUnixMs: 3000, sessionId: "s2", summary: "Plain b", changes: [{ path: "b.md", content: "plain" }] },
 ]
 
 async function rejection(run: () => unknown): Promise<ApiError> {
@@ -113,14 +115,33 @@ describe("memoryHistoryOf", () => {
     const { commits: listed, nextPageToken } = memoryHistoryOf(commits, 0, "", names)
     expect(nextPageToken).toBe("")
     expect(listed).toEqual([
-      { commit: fakeCommitId("m2"), committedAtUnixMs: 3000, sessionId: "s2", sessionName: "second", changedPaths: ["b.md"] },
-      { commit: fakeCommitId("m1"), committedAtUnixMs: 2000, sessionId: "", sessionName: "", changedPaths: ["a.md", "gone.md"] },
+      // Without an author of its own, the session's name.
+      {
+        commit: fakeCommitId("m2"),
+        committedAtUnixMs: 3000,
+        sessionId: "s2",
+        sessionName: "second",
+        changedPaths: ["b.md"],
+        author: "second",
+        summary: "Plain b",
+      },
+      {
+        commit: fakeCommitId("m1"),
+        committedAtUnixMs: 2000,
+        sessionId: "",
+        sessionName: "",
+        changedPaths: ["a.md", "gone.md"],
+        author: "cloud-runner",
+        summary: "Merge memory changes",
+      },
       {
         commit: fakeCommitId("m0"),
         committedAtUnixMs: 1000,
         sessionId: "s1",
         sessionName: "",
         changedPaths: ["MEMORY.md", "Z.md", "b.md", "gone.md"],
+        author: "gone-name",
+        summary: "Merge memory changes",
       },
     ])
   })
@@ -203,5 +224,226 @@ describe("the mock's memory service", () => {
     expect(off.updatedAtUnixMs).toBe(created.updatedAtUnixMs)
     expect((await client.projects.updateProject({ projectId: created.projectId, name: "fresh2" })).autoMemory).toBe(false)
     expect((await client.projects.getProject({ projectId: "palace" })).autoMemory).toBe(false)
+  })
+})
+
+describe("the mock's open memory changesets", () => {
+  it("lists circus's newest opened first, naming live sessions and saying which fast-forward", async () => {
+    const state = seedState()
+    state.cookie = SEED_OWNER_ID
+    const { client } = createMockBackend({ state, latency: () => 0 })
+    const open = await client.memory.listOpenMemoryChangesets({ projectId: "circus" })
+    expect(open.map((c) => [c.changesetId, c.fastForward, c.problemCount])).toEqual([
+      ["mcs-quic-spike", true, 2],
+      ["mcs-web-vite", false, 0],
+      ["mcs-worker", false, 1],
+      ["mcs-gone", false, 0],
+    ])
+    expect(open[0]!.sessionName).toBe(state.sessions.find((s) => s.sessionId === "quic-spike")!.name)
+    expect(open.find((c) => c.changesetId === "mcs-gone")).toMatchObject({ sessionId: GONE_SESSION_ID, sessionName: "" })
+    expect(open.find((c) => c.changesetId === "mcs-worker")).toMatchObject({ sessionId: "", sessionName: "", collectedAtUnixMs: 0 })
+    expect(await client.memory.listOpenMemoryChangesets({ projectId: "toolbox" })).toEqual([])
+  })
+})
+
+describe("the mock's memory import", () => {
+  /** A backend whose toolbox has one more location on devbox at `path`, and that location's id. */
+  async function withLocation(path: string | null) {
+    const state = seedState()
+    state.cookie = SEED_OWNER_ID
+    const toolbox = state.projects.find((p) => p.projectId === "toolbox")!
+    if (path !== null) toolbox.locations.push({ device: "devbox", path, deviceId: "device-devbox" })
+    const { client } = createMockBackend({ state, latency: () => 0 })
+    const project = await client.projects.getProject({ projectId: "toolbox" })
+    const location = project.locations.find((l) => l.device === "devbox" && l.path === (path ?? "/home/eric/src/toolbox"))!
+    return { state, client, locationId: location.locationId, project }
+  }
+
+  const failureOf = async (path: string) => {
+    const { client, locationId } = await withLocation(path)
+    const res = await client.memory.previewMemoryImport({ projectId: "toolbox", locationId })
+    return "failure" in res ? res.failure : null
+  }
+
+  it("gives each location an id that changes with its device or path", async () => {
+    const { project } = await withLocation(null)
+    const ids = project.locations.map((l) => l.locationId)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids.every((id) => /^loc-[0-9a-f]{16}$/.test(id))).toBe(true)
+    expect((await withLocation(null)).project.locations.map((l) => l.locationId)).toEqual(ids)
+  })
+
+  it("previews the native memory: its directory, the files to import, those left out and why", async () => {
+    const { client, locationId } = await withLocation(null)
+    const res = await client.memory.previewMemoryImport({ projectId: "toolbox", locationId })
+    if (!("preview" in res)) throw new Error("no preview")
+    const p = res.preview
+    expect(p).toMatchObject({
+      device: "devbox",
+      locationId,
+      locationPath: "/home/eric/src/toolbox",
+      nativeDir: "/home/eric/.claude/projects/-home-eric-src-toolbox/memory",
+      headCommit: "",
+      memoryEmpty: true,
+    })
+    expect(p.files.map((f) => f.name)).toEqual([
+      "MEMORY.md",
+      "feedback_style.md",
+      "project_release_scripts.md",
+      "reference_links.md",
+      "user_profile.md",
+    ])
+    expect(p.files.every((f) => f.sizeBytes > 0 && /^[0-9a-f]{64}$/.test(f.sha256))).toBe(true)
+    expect(new Set(p.skipped.map((f) => f.reason))).toEqual(new Set(["invalid_name", "case_collision", "too_large", "not_utf8", "not_regular"]))
+    expect(p.fingerprint).toMatch(/^[0-9a-f]{64}$/)
+    // The same files, the same fingerprint.
+    const again = await client.memory.previewMemoryImport({ projectId: "toolbox", locationId })
+    expect("preview" in again && again.preview.fingerprint).toBe(p.fingerprint)
+  })
+
+  it("imports as one commit by the user, then refuses to import into memory that isn't empty any more", async () => {
+    const { client, locationId } = await withLocation(null)
+    const res = await client.memory.previewMemoryImport({ projectId: "toolbox", locationId })
+    if (!("preview" in res)) throw new Error("no preview")
+    const expected = { projectId: "toolbox", locationId, expectedFingerprint: res.preview.fingerprint, expectedHeadCommit: "" }
+    const done = await client.memory.importMemory(expected)
+    if (!("commit" in done)) throw new Error("not imported")
+    const files = await client.memory.listMemoryFiles({ projectId: "toolbox" })
+    expect(files.headCommit).toBe(done.commit)
+    expect(files.files.map((f) => [f.path, f.sessionId])).toEqual(res.preview.files.map((f) => [f.name, ""]))
+    const [commit] = (await client.memory.listMemoryHistory({ projectId: "toolbox" })).commits
+    expect(commit).toMatchObject({
+      sessionId: "",
+      author: "Eric",
+      summary: "Import native memory from devbox:/home/eric/.claude/projects/-home-eric-src-toolbox/memory",
+    })
+
+    // The preview now says memory isn't empty; an import with its expectations is refused.
+    const after = await client.memory.previewMemoryImport({ projectId: "toolbox", locationId })
+    if (!("preview" in after)) throw new Error("no preview")
+    expect(after.preview).toMatchObject({ memoryEmpty: false, headCommit: done.commit })
+    const refused = await client.memory.importMemory({ ...expected, expectedHeadCommit: done.commit })
+    expect("failure" in refused && refused.failure.code).toBe("memory_not_empty")
+    // The old head: changed.
+    const stale = await client.memory.importMemory(expected)
+    expect("failure" in stale && stale.failure.code).toBe("changed")
+  })
+
+  it("keeps an index of headings when the device has none, and refuses an import with nothing to import", async () => {
+    const memories = new Map([
+      ["toolbox", [{ commit: fakeCommitId("t0"), atUnixMs: 1, sessionId: "", author: "Eric", changes: [{ path: "MEMORY.md", content: "# Memory\n\n" }] }]],
+    ])
+    const state = seedState()
+    state.cookie = SEED_OWNER_ID
+    state.projects.find((p) => p.projectId === "toolbox")!.locations.push(
+      { device: "devbox", path: "/home/eric/src/no-index", deviceId: "device-devbox" },
+      { device: "devbox", path: "/home/eric/src/nothing", deviceId: "device-devbox" },
+    )
+    const { client } = createMockBackend({ state, latency: () => 0, memories })
+    const project = await client.projects.getProject({ projectId: "toolbox" })
+    const id = (path: string) => project.locations.find((l) => l.path.endsWith(path))!.locationId
+    const head = fakeCommitId("t0")
+
+    const nothing = await client.memory.previewMemoryImport({ projectId: "toolbox", locationId: id("nothing") })
+    if (!("preview" in nothing)) throw new Error("no preview")
+    expect(nothing.preview).toMatchObject({ files: [], memoryEmpty: true, headCommit: head })
+    const refused = await client.memory.importMemory({
+      projectId: "toolbox",
+      locationId: id("nothing"),
+      expectedFingerprint: nothing.preview.fingerprint,
+      expectedHeadCommit: head,
+    })
+    expect("failure" in refused && refused.failure.code).toBe("nothing_to_import")
+
+    const noIndex = await client.memory.previewMemoryImport({ projectId: "toolbox", locationId: id("no-index") })
+    if (!("preview" in noIndex)) throw new Error("no preview")
+    expect(noIndex.preview.files.map((f) => f.name)).not.toContain("MEMORY.md")
+    await client.memory.importMemory({
+      projectId: "toolbox",
+      locationId: id("no-index"),
+      expectedFingerprint: noIndex.preview.fingerprint,
+      expectedHeadCommit: head,
+    })
+    expect((await client.memory.getMemoryFile({ projectId: "toolbox", path: "MEMORY.md" })).content).toBe("# Memory\n\n")
+  })
+
+  it("fails by code as the words in the path say, offline devices and stale locations too", async () => {
+    expect(await failureOf("/home/eric/src/not-git")).toMatchObject({ code: "not_git_repository", nativeDir: "" })
+    expect(await failureOf("/home/eric/src/no-memory")).toMatchObject({
+      code: "native_directory_missing",
+      nativeDir: "/home/eric/.claude/projects/-home-eric-src-no-memory/memory",
+    })
+    expect((await failureOf("/home/eric/src/unreadable"))?.code).toBe("unreadable")
+    expect((await failureOf("/home/eric/src/busy"))?.code).toBe("busy")
+    expect((await failureOf("/home/eric/src/io-error"))?.code).toBe("io")
+    expect((await failureOf("/home/eric/src/bad-request"))?.code).toBe("invalid_request")
+    expect(await failureOf("/home/eric/src/too-many")).toMatchObject({ code: "over_limit", fileCount: 240, totalBytes: 96_000 })
+    expect(await failureOf("/home/eric/src/too-large")).toMatchObject({ code: "over_limit", fileCount: 150, totalBytes: 2_400_000 })
+    expect((await failureOf("/home/eric/src/rebound"))?.code).toBe("location_not_in_project")
+
+    const { client, project } = await withLocation(null)
+    const offline = project.locations.find((l) => l.device === "eric-win")!
+    const res = await client.memory.previewMemoryImport({ projectId: "toolbox", locationId: offline.locationId })
+    expect("failure" in res && res.failure.code).toBe("device_offline")
+    const unknown = await client.memory.previewMemoryImport({ projectId: "toolbox", locationId: "loc-0000000000000000" })
+    expect("failure" in unknown && unknown.failure.code).toBe("location_not_in_project")
+    expect((await rejection(() => client.memory.previewMemoryImport({ projectId: "toolbox", locationId: "" }))).field).toBe("location_id")
+  })
+
+  it("times out on a device that doesn't answer", async () => {
+    const { client, locationId } = await withLocation("/home/eric/src/timeout")
+    vi.useFakeTimers()
+    try {
+      const pending = client.memory.previewMemoryImport({ projectId: "toolbox", locationId })
+      await vi.advanceTimersByTimeAsync(3000)
+      const res = await pending
+      expect("failure" in res && res.failure.code).toBe("timeout")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("says changed when the device's memory changes after the preview, then imports what a new preview shows", async () => {
+    const { client, locationId } = await withLocation("/home/eric/src/changing")
+    const first = await client.memory.previewMemoryImport({ projectId: "toolbox", locationId })
+    if (!("preview" in first)) throw new Error("no preview")
+    const changed = await client.memory.importMemory({
+      projectId: "toolbox",
+      locationId,
+      expectedFingerprint: first.preview.fingerprint,
+      expectedHeadCommit: "",
+    })
+    expect("failure" in changed && changed.failure.code).toBe("changed")
+    const second = await client.memory.previewMemoryImport({ projectId: "toolbox", locationId })
+    if (!("preview" in second)) throw new Error("no preview")
+    expect(second.preview.fingerprint).not.toBe(first.preview.fingerprint)
+    const done = await client.memory.importMemory({
+      projectId: "toolbox",
+      locationId,
+      expectedFingerprint: second.preview.fingerprint,
+      expectedHeadCommit: "",
+    })
+    expect("commit" in done).toBe(true)
+  })
+
+  it("has a session merge memory while the scan runs at a path with racing, so the preview says memory isn't empty", async () => {
+    const { client, locationId } = await withLocation("/home/eric/src/racing")
+    const res = await client.memory.previewMemoryImport({ projectId: "toolbox", locationId })
+    if (!("preview" in res)) throw new Error("no preview")
+    expect(res.preview.memoryEmpty).toBe(false)
+    expect(res.preview.headCommit).not.toBe("")
+    expect((await client.memory.listMemoryFiles({ projectId: "toolbox" })).files.map((f) => f.path)).toEqual(["project_build_cache.md"])
+  })
+
+  it("is the owner's only: another user is refused, an unknown project not found", async () => {
+    const { project } = await withLocation(null)
+    const state = seedState()
+    state.cookie = "user-dev"
+    const { client } = createMockBackend({ state, latency: () => 0 })
+    const locationId = project.locations[0]!.locationId
+    expect((await rejection(() => client.memory.previewMemoryImport({ projectId: "toolbox", locationId }))).code).toBe("permission_denied")
+    const req = { projectId: "toolbox", locationId, expectedFingerprint: "f".repeat(64), expectedHeadCommit: "" }
+    expect((await rejection(() => client.memory.importMemory(req))).code).toBe("permission_denied")
+    expect((await rejection(() => client.memory.previewMemoryImport({ projectId: "nope", locationId }))).code).toBe("not_found")
   })
 })

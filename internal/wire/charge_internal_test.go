@@ -150,6 +150,8 @@ func TestRepeatedLimitsMatchWireDoc(t *testing.T) {
 	want := map[protoreflect.FullName]int{
 		"circus.v1.JobSnapshot.jobs":                          4096,
 		"circus.v1.ListDirectoryResult.entries":               1000,
+		"circus.v1.ScanNativeMemoryResult.Scan.files":         200,
+		"circus.v1.ScanNativeMemoryResult.Scan.skipped":       200,
 		"circus.v1.ToolOutput.content":                        128,
 		"circus.v1.ProjectContextResult.files":                8185,
 		"circus.v1.BashRequest.working_dirs":                  256,

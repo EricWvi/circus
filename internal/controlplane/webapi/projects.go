@@ -2,6 +2,7 @@ package webapi
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 
@@ -17,7 +18,7 @@ func protoProject(p store.Project) *circusv1.Project {
 		CreatedAtUnixMs: p.CreatedAt, UpdatedAtUnixMs: p.UpdatedAt, RepoUrl: p.RepoURL, LedgerEnabled: p.LedgerEnabled, AutoMemory: p.AutoMemory, SetupScript: p.SetupScript,
 	}
 	for _, l := range p.Locations {
-		loc := &circusv1.Project_Location{Device: l.DeviceName, Path: l.Path, DeviceRevoked: l.DeviceRevoked}
+		loc := &circusv1.Project_Location{Device: l.DeviceName, Path: l.Path, DeviceRevoked: l.DeviceRevoked, LocationId: projectLocationID(p.ID, l)}
 		if l.Path == "" {
 			loc.EffectivePath = defaultDir(p.ID)
 			if l.Workspace != nil {
@@ -27,6 +28,12 @@ func protoProject(p store.Project) *circusv1.Project {
 		out.Locations = append(out.Locations, loc)
 	}
 	return out
+}
+
+// A binding is identified in the store by project, device and stored path.
+func projectLocationID(projectID string, l store.ProjectLocation) string {
+	digest := sha256.Sum256([]byte(projectID + "\x00" + l.DeviceID + "\x00" + l.Path))
+	return fmt.Sprintf("%x", digest)
 }
 
 // defaultDir is the directory a location without a path resolves to on its

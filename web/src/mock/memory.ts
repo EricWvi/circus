@@ -1,4 +1,4 @@
-import type { MockMemories, MockMemoryChange, MockMemoryCommit } from "@/api/mock/memory"
+import type { MockMemories, MockMemoryChange, MockMemoryCommit, MockOpenMemoryChangesets } from "@/api/mock/memory"
 
 import { fakeCommitId } from "./ledger"
 
@@ -7,8 +7,9 @@ import { fakeCommitId } from "./ledger"
  * (thirty commits, so the history pages), a `MEMORY.md` longer than the
  * 200 lines sessions load, files with and without front matter (one
  * malformed, one in Chinese), raw HTML and images that must not run or
- * load, and a file removed since. `palace` has two files and `toolbox`
- * none.
+ * load, and a file removed since. `palace` has two files, imported from
+ * a device, and `toolbox` none. Each commit has its author and summary as
+ * the server writes them.
  */
 
 const HOUR = 60 * 60_000
@@ -16,6 +17,10 @@ const DAY = 24 * HOUR
 
 /** A session deleted since; the history names it but can't link to it. */
 export const GONE_SESSION_ID = "0f3c9a1e-gone-4d2b-9d6e-5a7f1c2b8e40"
+/** The deleted session's name, kept as its commits' author. */
+export const GONE_SESSION_NAME = "brisk-birch"
+/** The worker that opened changesets not from a session, the author of their merges. */
+export const OPENER_WORKER = "cloud-runner"
 
 const facts = [
   "`task web:check` runs typecheck, lint and the Vitest suite; run it before handing work back",
@@ -181,35 +186,42 @@ Thumbnails are made with **libvips** since November; ImageMagick is gone from th
 export function seedMemories(now: number): MockMemories {
   const circus: MockMemoryCommit[] = []
   const sessions = ["fix-auth-refresh", "web-vite", "quic-spike", GONE_SESSION_ID, ""]
-  const commit = (hoursAgo: number, sessionId: string, changes: MockMemoryChange[]) => {
+  // A session's merge is authored by the session's name; the deleted
+  // session's keeps the name it had, a worker's changeset its opener's.
+  const authorOf = (sessionId: string) =>
+    sessionId === GONE_SESSION_ID ? { author: GONE_SESSION_NAME } : sessionId === "" ? { author: OPENER_WORKER } : {}
+  const commit = (hoursAgo: number, sessionId: string, summary: string, changes: MockMemoryChange[]) => {
     circus.push({
       commit: fakeCommitId(`memory:circus:${circus.length}`),
       atUnixMs: now - hoursAgo * HOUR,
       sessionId,
+      ...authorOf(sessionId),
+      summary,
       changes,
     })
   }
-  commit(30 * 24, "quic-spike", [
+  commit(30 * 24, "quic-spike", "Remember the user's role and early notes", [
     { path: "MEMORY.md", content: memoryIndex(4) },
     { path: "user_role.md", content: userRole },
     { path: "old_notes.md", content: oldNotes },
   ])
-  commit(29 * 24, GONE_SESSION_ID, [{ path: "feedback_tests.md", content: feedbackTests(0) }])
-  commit(28 * 24, "", [{ path: "debugging-notes.md", content: debuggingNotes }])
+  commit(29 * 24, GONE_SESSION_ID, "Remember how to run the tests", [{ path: "feedback_tests.md", content: feedbackTests(0) }])
+  commit(28 * 24, "", "Add debugging notes", [{ path: "debugging-notes.md", content: debuggingNotes }])
   // The index grows by some notes with each commit, past 200 lines.
   for (let i = 0; i < 24; i++) {
-    commit(27 * 24 - i * 24, sessions[i % sessions.length]!, [{ path: "MEMORY.md", content: memoryIndex(10 + i * 9) }])
+    const sessionId = sessions[i % sessions.length]!
+    commit(27 * 24 - i * 24, sessionId, `Add notes to the index (${i + 1})`, [{ path: "MEMORY.md", content: memoryIndex(10 + i * 9) }])
   }
-  commit(60, "web-vite", [
+  commit(60, "web-vite", "Record the release plan; drop the old notes", [
     { path: "project_release.md", content: projectRelease },
     { path: "old_notes.md", deleted: true },
   ])
-  commit(26, "quic-spike", [
+  commit(26, "quic-spike", "Add dashboards and two odd files", [
     { path: "reference_dashboards.md", content: referenceDashboards },
     { path: "broken-front-matter.md", content: brokenFrontMatter },
     { path: "untrusted-html.md", content: untrustedHtml },
   ])
-  commit(3, "fix-auth-refresh", [
+  commit(3, "fix-auth-refresh", "Note the load average rule", [
     { path: "MEMORY.md", content: memoryIndex(230) },
     { path: "feedback_tests.md", content: feedbackTests(1) },
   ])
@@ -217,16 +229,80 @@ export function seedMemories(now: number): MockMemories {
   const palace: MockMemoryCommit[] = [
     {
       commit: fakeCommitId("memory:palace:0"),
-      atUnixMs: now - 5 * DAY,
-      sessionId: "libvips",
+      atUnixMs: now - 6 * DAY,
+      sessionId: "",
+      author: "Eric",
+      summary: "Import native memory from palace-builder:/home/eric/.claude/projects/-srv-palace/memory",
       changes: [
         { path: "MEMORY.md", content: palaceIndex },
-        { path: "thumbnails.md", content: palaceThumbnails },
+        { path: "thumbnails.md", content: palaceThumbnails.replace("since November", "since the autumn") },
       ],
+    },
+    {
+      commit: fakeCommitId("memory:palace:1"),
+      atUnixMs: now - 5 * DAY,
+      sessionId: "libvips",
+      summary: "Date the switch to libvips",
+      changes: [{ path: "thumbnails.md", content: palaceThumbnails }],
     },
   ]
   return new Map([
     ["circus", circus],
     ["palace", palace],
+  ])
+}
+
+/**
+ * The demo's open memory changesets: `circus` has four waiting for an
+ * integrator (one from a session whose base is the head, with problems;
+ * two behind the main line, one of them from the deleted session; one a
+ * worker opened). The other projects have none.
+ */
+export function seedOpenMemoryChangesets(now: number, memories: MockMemories): MockOpenMemoryChangesets {
+  const circus = memories.get("circus") ?? []
+  const head = circus.at(-1)?.commit ?? ""
+  const behind = circus.at(-3)?.commit ?? ""
+  return new Map([
+    [
+      "circus",
+      [
+        {
+          changesetId: "mcs-web-vite",
+          sessionId: "web-vite",
+          changeCount: 3,
+          openedAtUnixMs: now - 2 * HOUR,
+          collectedAtUnixMs: now - 20 * 60_000,
+          problemCount: 0,
+          baseCommit: behind,
+        },
+        {
+          changesetId: "mcs-quic-spike",
+          sessionId: "quic-spike",
+          changeCount: 1,
+          openedAtUnixMs: now - 50 * 60_000,
+          collectedAtUnixMs: now - 5 * 60_000,
+          problemCount: 2,
+          baseCommit: head,
+        },
+        {
+          changesetId: "mcs-gone",
+          sessionId: GONE_SESSION_ID,
+          changeCount: 12,
+          openedAtUnixMs: now - 4 * DAY,
+          collectedAtUnixMs: now - 4 * DAY + HOUR,
+          problemCount: 0,
+          baseCommit: behind,
+        },
+        {
+          changesetId: "mcs-worker",
+          sessionId: "",
+          changeCount: 2,
+          openedAtUnixMs: now - 26 * HOUR,
+          collectedAtUnixMs: 0,
+          problemCount: 1,
+          baseCommit: behind,
+        },
+      ],
+    ],
   ])
 }

@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package circus.v1;
 
+import "circus/v1/daemon_link.proto";
 import "circus/v1/device.proto";
 
 option go_package = "github.com/EricWvi/circus/gen/go/circus/v1;circusv1";
@@ -62,8 +63,9 @@ service LedgerService {
   //   - "PROBLEMS": the changeset fails validation;
   //   - "NO_CHANGES": the session has no open changeset with changes;
   //   - "CHANGESET_CHANGED": expected_changeset_id is not the open one.
-  // After merging, the control plane renames the session's new decisions
-  // on the device (DeviceCall rebase_ledger) and tells the agent.
+  // Authorship follows MergeChangeset. After merging, the control plane
+  // rebases the snapshot onto the resulting main-line commit as described
+  // by SessionLedgerStatus and queues any resulting ledger_merged note.
   rpc MergeSessionLedger(MergeSessionLedgerRequest) returns (MergeSessionLedgerResponse);
 }
 
@@ -119,8 +121,9 @@ message DecisionVersion {
   // Full hex id of the main-line commit that made this version.
   string commit = 1;
   int64 committed_at_unix_ms = 2;
-  // Commit author name: a session, a worker that merged a changeset, or
-  // "import".
+  // Git author name. A session's merge uses its main session's name, and
+  // a worker-opened changeset uses its opener's name. See MergeChangeset
+  // for the author email and trailers. Repair commits use "circus".
   string author = 3;
   // First line of the commit message.
   string summary = 4;
@@ -136,6 +139,12 @@ message DecisionVersion {
   bool retitled = 10;
   // Code commit merged together with this version, when there was one.
   string code_commit = 11;
+  // Originating main session id from the Circus-Session trailer. Empty
+  // when the commit did not originate from a session.
+  string session_id = 12;
+  // That session's name. Empty when session_id is empty or the session
+  // was deleted.
+  string session_name = 13;
 }
 
 message ListDecisionHistoryRequest {
@@ -206,8 +215,8 @@ message ListDecisionHistoryResponse {
 //
 // Fast-forward: a changeset fast-forwards when its base commit's tree
 // equals the tree of the main line's head, even if the commit ids differ.
-// A session's later changeset may have as its base the session's rebased
-// view after its earlier merge (a commit whose parent is that merge commit).
+// A session's changeset starts at its view, a commit on the main line.
+// See SessionLedgerStatus for how that view advances.
 //
 // Sessions: the control plane collects each main session's ready snapshots
 // after every turn in the background, using the same scheduling and write
@@ -221,8 +230,8 @@ message ListDecisionHistoryResponse {
 // of it are refused with FAILED_PRECONDITION, violation type TURN_RUNNING,
 // while a turn of the session runs or is about to start (its inputs are
 // taken); once one succeeds, the session's turns
-// wait until the snapshot follows (rebased after a merge or written again
-// after a discard) and the agent is told.
+// wait until the snapshot follows (rebased onto the merge commit or reset
+// to its base after a discard).
 //
 // After a successful collection with changes and no validation problems,
 // the control plane merges a fast-forwarding memory changeset in the
@@ -289,7 +298,17 @@ service LedgerChangesetService {
   // For memory, identical resulting content (or deletion on both sides)
   // needs no resolution, but a non-fast-forward still needs an integrator.
   // A merge publishes one ordinary commit on the selected main line and
-  // records code_commit. A Ledger merge also assigns numbers, renames
+  // records code_commit. For either repository kind, a session changeset's
+  // Git author is its main session's name <ledger@circus.invalid>, even
+  // when the project owner, the control plane or an integrator merges it.
+  // End a session merge message with "Circus-Session: <session id>".
+  // A merge by an integrator also carries "Circus-Integrator:
+  // <integrator name>" in the final trailer block, before Circus-Session
+  // when both are present. A changeset without a session uses its opener's
+  // name with the same email and omits Circus-Session. Repair commits use
+  // "circus".
+  //
+  // A Ledger merge also assigns numbers, renames
   // new decisions' files, rewrites their temporary references and rebuilds
   // the index. A merge is idempotent: merging a merged changeset again
   // returns the same result. FAILED_PRECONDITION, with the problems in
@@ -524,16 +543,65 @@ message GetChangesetResponse {
   Changeset changeset = 1;
 }
 
-// SessionLedgerStatus is the state of a main session's Ledger snapshot:
-// a copy of the project's Ledger at the device path given by SnapshotLocator.
-// The control plane prepares it for main sessions created while
-// Project.ledger_enabled is on. The first turn waits for the snapshot
-// while the device is offline or preparation runs, as for the workspace.
-// The control plane collects its changes after every turn into the
-// session's changeset. Between turns it renames new decisions after a
-// merge or writes the snapshot again after a discard. Turns are held until
-// that is done and the agent is told. The snapshot never takes in others'
-// later main-line changes.
+// SessionLedgerStatus is the state of a main session's Ledger snapshot at
+// the device path given by SnapshotLocator. The same snapshot lifecycle
+// applies independently to memory. Each snapshot is prepared from the
+// main-line head (the empty tree if there are no commits). The first turn
+// waits for preparation, including while the device is offline, as for the
+// workspace. Enablement at session creation determines which snapshots
+// exist. Sessions without a snapshot of a kind are never synced for it.
+// Agents have no snapshots and read the main session's updated directory
+// as soon as an installation completes.
+//
+// The session's view is a main-line commit, or the empty tree before the
+// first commit. After any merge of its own changeset, rebase to exactly
+// the main line at the merge, including the Ledger's generated INDEX.md.
+// Keep the session's edits made after the collection used for the merge
+// on top of that tree as whole-file changes. For Ledger, apply the
+// assigned D<n> numbers and rewrite references in those edits too, using
+// fresh temporary letters for new decisions that reused an assigned
+// temporary number. The next changeset is based on the merge commit.
+// It fast-forwards unless the main-line tree changes meanwhile. A discard
+// resets to the changeset's base; the session can then sync when clean.
+//
+// A session is clean for a kind when it has no open changeset of that
+// kind and its latest collection found no changes or collection problems.
+// Judge changes against the main-line view, including local edits already
+// recorded in the device manifest. Before syncing, collect if the current
+// view has no collection yet or a turn ended since the last collection.
+// Sync only a clean, ready snapshot whose view differs from the head.
+// The control plane plans a rebase_ledger targeting the exact head tree
+// (additions and modifications, plus removals for memory) and records
+// that head as the view after installation. Reuse the existing queue,
+// backoff and stale rebase recovery. An open changeset freezes incoming
+// sync until it is merged or discarded. Never combine session and main
+// line changes by automatic file or line merge.
+//
+// Evaluate sync separately for each kind:
+//   - After the session's turn ends, collect and try any automatic
+//     memory merge first, then sync if clean and behind.
+//   - Whenever the main line moves, immediately schedule eligible idle
+//     main sessions in the same project, excluding the session whose
+//     merge already rebases its snapshot. A running session checks at
+//     its own turn end.
+//   - Before an input-driven turn, compare view and head in the same
+//     SQLite transaction that hands out inputs. A publication just
+//     after the check is equivalent to one just after turn start. The
+//     next changeset may need an integrator if it no longer fast-forwards.
+//     If behind with the device connected, hold
+//     turn-starting inputs in applying while an eligible sync runs or
+//     a collection determines eligibility for a snapshot with no open
+//     changeset. If the collection finds the snapshot is not clean,
+//     release the sync hold.
+//     With the device offline, allow the turn and retry on reconnection
+//     at an idle boundary unless an installation step has been dispatched.
+//     A dispatched installation holds through backoff. Other sync
+//     failures release the hold and leave the work for a later boundary.
+//
+// Do not install a rebase or sync while the main session is running or
+// has any taken, unpersisted input. An already-delivered input may start
+// a turn on the previous view. See TakeInputs for the turn hold and
+// Inputs.Input for change notes.
 message SessionLedgerStatus {
   enum State {
     STATE_UNSPECIFIED = 0;
@@ -567,18 +635,21 @@ message SessionLedgerStatus {
   // Strictly increases on every change of this status; a KIND_LEDGER
   // event carries it as ts_unix_ms.
   int64 updated_at_unix_ms = 10;
-  // A merge or a discard of the session's changeset being applied to the
-  // snapshot (READY only). The session's turns wait for it, unless
-  // problems stop it (problem_count): then the agent is told and the
-  // step is tried again after its next turn.
+  // A merge, discard or sync being applied to the READY snapshot. The
+  // session's turns wait, subject to the offline sync exception above.
+  // When a merge or discard is blocked by problems (problem_count),
+  // tell the agent and retry after its next turn. A sync that finds
+  // uncollected edits recollects and releases its hold if no longer clean.
   Applying applying = 11;
   enum Applying {
     // Nothing is being applied.
     APPLYING_UNSPECIFIED = 0;
-    // The merge: new decisions are renamed in the snapshot.
+    // Rebase onto the main-line commit made by the merge.
     APPLYING_MERGE = 1;
     // The discard: the snapshot is written again.
     APPLYING_DISCARD = 2;
+    // Sync a clean snapshot to the main-line head.
+    APPLYING_SYNC = 3;
   }
 }
 
@@ -659,12 +730,12 @@ message MergeSessionLedgerResponse {
   map<string, uint32> numbers = 2;
 }
 
-// MemoryService provides read-only access to a project's memory main line.
-// It uses LedgerService's browser session cookie, Origin and project
-// ownership checks. The project's Ledger and auto memory settings do not
-// gate these reads. Invalid input is INVALID_ARGUMENT with a
-// google.rpc.BadRequest field violation naming the field ("project_id",
-// "path", "commit", "page_size" or "page_token").
+// MemoryService reads a project's memory and imports native memory from
+// a device. It uses LedgerService's browser session cookie and Origin
+// checks. Reads use LedgerService's project ownership check. The Ledger
+// and auto memory settings do not gate these RPCs. Invalid input is
+// INVALID_ARGUMENT with a google.rpc.BadRequest field violation naming
+// the field.
 service MemoryService {
   // ListMemoryFiles lists every current file (at most 200) from one head.
   // The exact path "MEMORY.md", when present, comes first; the other files
@@ -673,12 +744,51 @@ service MemoryService {
   // GetMemoryFile returns a file as stored at a main-line commit.
   // NOT_FOUND if the commit is not on this project's memory main line
   // or the file does not exist there. Render the Markdown as untrusted
-  // input without raw HTML. When showing MEMORY.md, mark the part after
-  // line 200 as outside the native index's line limit.
+  // input without raw HTML. When showing MEMORY.md, mark the part that
+  // Claude Code 2.1.330 omits. It trims the content and keeps at most the
+  // first 200 lines. If that text exceeds 25000 UTF-16 code units, it cuts
+  // at the last newline at or before index 25000, excluding that newline.
+  // If the first line alone exceeds 25000 code units, it keeps the first
+  // 25000 code units of that line.
   rpc GetMemoryFile(GetMemoryFileRequest) returns (GetMemoryFileResponse);
   // ListMemoryHistory lists the project's memory commits from the head
   // backwards along the first-parent line (newest first, by ancestry).
   rpc ListMemoryHistory(ListMemoryHistoryRequest) returns (ListMemoryHistoryResponse);
+  // ListOpenMemoryChangesets lists open memory changesets for the project
+  // under the same authorization as the other reads. Return at most 64
+  // (the per-kind open limit), without paging, newest opened first with
+  // ties by bytewise ascending changeset id. Compute counts and
+  // fast_forward against one consistent read of changesets and main.
+  rpc ListOpenMemoryChangesets(ListOpenMemoryChangesetsRequest) returns (ListOpenMemoryChangesetsResponse);
+  // PreviewMemoryImport is owner only (PERMISSION_DENIED for any other
+  // authenticated caller, NOT_FOUND for an unknown project). Resolve
+  // location_id against the project's current locations and scan on
+  // that device using ScanNativeMemoryRequest. An unknown or stale
+  // location id is LOCATION_NOT_IN_PROJECT. A disconnected or revoked
+  // device is DEVICE_OFFLINE. Return daemon failures by code.
+  //
+  // Read memory_empty and head_commit from the same main-line state.
+  // A preview can report nonempty project memory or zero accepted files
+  // for display. The server stores no preview state.
+  rpc PreviewMemoryImport(PreviewMemoryImportRequest) returns (PreviewMemoryImportResponse);
+  // ImportMemory uses the same owner and location checks as preview.
+  // Rescan the location. Under the project's memory repository lock,
+  // revalidate the location binding and check the current head, accepted
+  // file fingerprint and whether memory is empty. If the binding changed
+  // during the scan or either expected value differs, return CHANGED.
+  // If both expected values match but memory is nonempty, return
+  // MEMORY_NOT_EMPTY. With no accepted files return NOTHING_TO_IMPORT.
+  // Return the same device and scan failures as preview. Refusals leave
+  // the main line unchanged.
+  //
+  // Publish one commit with exactly the accepted files and their bytes,
+  // preserving the existing MEMORY.md only if there is no accepted
+  // native MEMORY.md. The author is the importing user's name with
+  // ledger@circus.invalid. Put the device and native directory in the
+  // first line of the message, escaping line breaks. End with the
+  // "Circus-Memory-Import: true" trailer, with no Circus-Session
+  // trailer. The main-line advance triggers normal snapshot sync.
+  rpc ImportMemory(ImportMemoryRequest) returns (ImportMemoryResponse);
 }
 
 message ListMemoryFilesRequest {
@@ -700,10 +810,10 @@ message MemoryFile {
   optional string description = 4;
   optional string type = 5;
   // Commit time and originating session of the last commit on the
-  // main line that added or changed this path. The session id is empty
-  // for a changeset opened by a worker instead of a session. Files whose
-  // last change is older than the last 1000 changes have no time or session
-  // metadata.
+  // main line that added or changed this path. The session id comes from
+  // Circus-Session and is empty for worker-opened changesets, imports
+  // and other commits without a session. Files whose last change is
+  // older than the last 1000 commits have no time or session metadata.
   int64 updated_at_unix_ms = 6;
   string session_id = 7;
   // That session's name; empty when session_id is empty or the session
@@ -745,8 +855,9 @@ message MemoryCommit {
   // Full hex id of a memory main-line commit.
   string commit = 1;
   int64 committed_at_unix_ms = 2;
-  // The originating session, even when an integrator merged its changeset.
-  // Empty for a changeset opened by a worker instead of a session.
+  // Originating main session id from the Circus-Session trailer, even
+  // for an integrator merge. Empty for worker-opened changesets, imports
+  // and other commits without a session.
   string session_id = 3;
   // That session's name; empty when session_id is empty or the session
   // was deleted.
@@ -755,4 +866,99 @@ message MemoryCommit {
   // the empty tree for the initial commit), in bytewise order. At most
   // 400 paths (the union of two trees of at most 200 files each).
   repeated string changed_paths = 4;
+  // Git author name. The originating main session for a session merge,
+  // the opener for a worker-opened changeset, the importing user for an
+  // import, or "circus" for a repair. See MergeChangeset and ImportMemory.
+  string author = 6;
+  // First line of the Git commit message.
+  string summary = 7;
+}
+
+message ListOpenMemoryChangesetsRequest {
+  string project_id = 1;
+}
+message ListOpenMemoryChangesetsResponse {
+  repeated OpenMemoryChangeset changesets = 1;
+}
+message OpenMemoryChangeset {
+  string changeset_id = 1;
+  // Originating main session id. Empty for a worker-opened changeset.
+  string session_id = 2;
+  // Empty when session_id is empty or the session was deleted.
+  string session_name = 3;
+  // Number of changed paths relative to the base, including deletions.
+  uint32 change_count = 4;
+  int64 opened_at_unix_ms = 5;
+  // Last successful snapshot collection. Zero before one, and for
+  // worker-opened changesets.
+  int64 collected_at_unix_ms = 6;
+  // Problems recorded by the latest collection or check.
+  uint32 problem_count = 7;
+  // The base tree equals the current main-line tree. Permission and
+  // validation still apply even when true.
+  bool fast_forward = 8;
+}
+
+message PreviewMemoryImportRequest {
+  string project_id = 1;
+  // Required. Project.Location.location_id from the project.
+  string location_id = 2;
+}
+message PreviewMemoryImportResponse {
+  oneof outcome {
+    Preview preview = 1;
+    MemoryImportFailure failure = 2;
+  }
+  message Preview {
+    // Device name and effective absolute path of the selected location.
+    string device = 1;
+    string location_id = 2;
+    string location_path = 3;
+    string native_dir = 4;
+    // In bytewise name order, with no contents. For empty target memory,
+    // if retaining the existing index would cause a case-folding
+    // collision, skip the colliding native name with CASE_COLLISION.
+    // If retaining the index would exceed the resulting tree's limits,
+    // return OVER_LIMIT. Apply these same rules during import.
+    repeated File files = 5;
+    // In bytewise order of the original names.
+    repeated NativeMemorySkippedFile skipped = 6;
+    // Lowercase hex SHA-256 of the concatenated records in files order.
+    // Each record is the ASCII name, a NUL byte, the lowercase hex
+    // content SHA-256, and a line feed. Hash zero bytes for an empty list.
+    string fingerprint = 7;
+    // Full hex id of the previewed main-line head, or empty before the
+    // first commit.
+    string head_commit = 8;
+    // True when the tree has no file other than MEMORY.md and that file
+    // is absent or contains only blank lines and ATX heading lines (a
+    // line whose first non-space character is "#"; Setext underlines
+    // count as text). Native MEMORY.md is for headings and
+    // index lines. Circus does not initialize it.
+    bool memory_empty = 9;
+  }
+  message File {
+    string name = 1;
+    uint64 size_bytes = 2;
+    // Lowercase hex SHA-256 of the complete original file bytes.
+    string sha256 = 3;
+  }
+}
+
+message ImportMemoryRequest {
+  string project_id = 1;
+  // Required. Same Project.Location.location_id used for preview.
+  string location_id = 2;
+  // Required. The preview's 64-character lowercase hex fingerprint.
+  string expected_fingerprint = 3;
+  // The preview's head_commit (40 or 64 lowercase hex digits). Empty
+  // asserts that the repository still has no commits.
+  string expected_head_commit = 4;
+}
+message ImportMemoryResponse {
+  oneof outcome {
+    // Full hex id of the commit published on the memory main line.
+    string commit = 1;
+    MemoryImportFailure failure = 2;
+  }
 }

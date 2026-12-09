@@ -42,7 +42,12 @@ func (s *Service) memoryHandler() http.Handler {
 	_, h := circusv1connect.NewMemoryServiceHandler(s, connect.WithReadMaxBytes(maxLedgerRequestBytes),
 		connect.WithSendMaxBytes(16<<20), connect.WithInterceptors(s.interceptor, admit))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), ledgerRequestTimeout)
+		timeout := ledgerRequestTimeout
+		switch r.URL.Path {
+		case circusv1connect.MemoryServicePreviewMemoryImportProcedure, circusv1connect.MemoryServiceImportMemoryProcedure:
+			timeout = memoryImportRequestTimeout
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		defer boundRequest(ctx, w)()
 		limitBody(w, r, maxLedgerRequestBytes)
@@ -91,7 +96,7 @@ func (s *Service) ListMemoryFiles(ctx context.Context, req *connect.Request[pb.L
 			out.Files = append(out.Files, &pb.MemoryFile{Path: f.Path, SizeBytes: f.Size, Name: f.Name,
 				Description: f.Description, Type: f.Type, UpdatedAtUnixMs: f.UpdatedAt, SessionId: f.SessionID})
 		}
-		names, err := s.memorySessionNames(ctx, id, ids)
+		names, err := s.snapshotSessionNames(ctx, id, ids)
 		if err != nil {
 			return nil, err
 		}
@@ -155,9 +160,9 @@ func (s *Service) ListMemoryHistory(ctx context.Context, req *connect.Request[pb
 		for _, entry := range entries {
 			ids = append(ids, entry.SessionID)
 			out.Commits = append(out.Commits, &pb.MemoryCommit{Commit: entry.ID, CommittedAtUnixMs: entry.CommittedAt,
-				SessionId: entry.SessionID, ChangedPaths: entry.ChangedPaths})
+				SessionId: entry.SessionID, Author: entry.Author, Summary: entry.Summary, ChangedPaths: entry.ChangedPaths})
 		}
-		names, err := s.memorySessionNames(ctx, id, ids)
+		names, err := s.snapshotSessionNames(ctx, id, ids)
 		if err != nil {
 			return nil, err
 		}
@@ -169,9 +174,9 @@ func (s *Service) ListMemoryHistory(ctx context.Context, req *connect.Request[pb
 	return connect.NewResponse(out), nil
 }
 
-// memorySessionNames resolves the distinct origins of one response. GetSessions
+// snapshotSessionNames resolves the distinct origins of one response. GetSessions
 // skips missing and deleting sessions, while the Git history retains their ids.
-func (s *Service) memorySessionNames(ctx context.Context, projectID string, ids []string) (map[string]string, error) {
+func (s *Service) snapshotSessionNames(ctx context.Context, projectID string, ids []string) (map[string]string, error) {
 	seen := make(map[string]bool, len(ids))
 	distinct := ids[:0]
 	for _, id := range ids {
@@ -185,7 +190,7 @@ func (s *Service) memorySessionNames(ctx context.Context, projectID string, ids 
 	}
 	sessions, err := s.st.GetSessions(ctx, distinct, s.now().UnixMilli())
 	if err != nil {
-		return nil, s.internal(ctx, "read memory session names", err)
+		return nil, s.internal(ctx, "read snapshot session names", err)
 	}
 	names := make(map[string]string, len(sessions))
 	for _, session := range sessions {

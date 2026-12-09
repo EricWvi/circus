@@ -80,6 +80,15 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 			conn, ok, err := registry.Lookup(context.Background(), deviceID)
 			return err == nil && ok && conn.Ready
 		},
+		HoldSnapshotTurn: func(ctx context.Context, tx store.Ops, id string) ([]store.SessionLedger, bool, error) {
+			if snapshots == nil {
+				return nil, false, nil
+			}
+			return snapshots.HoldTurn(ctx, tx, id)
+		},
+		SnapshotTurnHeld: func(id string, marked []store.SessionLedger) {
+			snapshots.SyncHeld(id, marked)
+		},
 		LedgerDue: func(ctx context.Context, sessionID string) {
 			if snapshots != nil {
 				snapshots.Due(ctx, sessionID)
@@ -99,14 +108,17 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 	// Hello metadata updates also complete machine updates.
 	metadata := helloMetadata{st: s.st, updates: s.updates, logger: s.logger}
 	opts := wire.Options{Clock: clk, MaxMessageBytes: c.MaxMessageBytes, HeartbeatInterval: c.HeartbeatInterval, HeartbeatTimeout: c.HeartbeatTimeout}
-	online := func(userID, deviceID string) {
+	linkChanged := func(userID, deviceID string) {
 		svc.DeviceLinksChanged(userID)
-		s.workspaces.DeviceOnline(userID, deviceID)
 		if snapshots != nil {
-			snapshots.DeviceOnline(userID, deviceID)
+			snapshots.DeviceLinkChanged(deviceID)
 		}
 	}
-	g, err = gateway.New(gateway.Config{InstanceID: s.instanceID, Clock: clk, Auth: s.authn, MetadataStore: metadata, Registry: registry, Hooks: daemonHooks{Hooks: r, online: online, changed: svc.DeviceLinksChanged}, Logger: s.logger, LinkOptions: opts, SendPoolBytes: c.SendPoolBytes, ReceivePoolBytes: c.ReceivePoolBytes,
+	online := func(userID, deviceID string) {
+		linkChanged(userID, deviceID)
+		s.workspaces.DeviceOnline(userID, deviceID)
+	}
+	g, err = gateway.New(gateway.Config{InstanceID: s.instanceID, Clock: clk, Auth: s.authn, MetadataStore: metadata, Registry: registry, Hooks: daemonHooks{Hooks: r, online: online, changed: linkChanged}, Logger: s.logger, LinkOptions: opts, SendPoolBytes: c.SendPoolBytes, ReceivePoolBytes: c.ReceivePoolBytes,
 		UpdateFailed: func(ctx context.Context, deviceID string, f *circusv1.UpdateFailed) error {
 			return s.updateFailed(ctx, store.KindDevice, deviceID, f)
 		}})
@@ -163,6 +175,7 @@ func (s *Server) buildCallPlane(ctx context.Context) error {
 	s.sessions, s.bus = svc, bus
 	s.registry = registry
 	s.query = g.Query
+	s.scanNativeMemory = g.ScanNativeMemory
 	s.mux.Handle("/v1/link/daemon", g)
 	s.mux.Handle("/v1/link/worker", w)
 	s.checks = append(s.checks, readyCheck{"calls", func(ctx context.Context) error {
@@ -254,7 +267,7 @@ func (s *Server) updateFailed(ctx context.Context, kind store.PrincipalKind, id 
 type daemonHooks struct {
 	gateway.Hooks
 	online  func(userID, deviceID string)
-	changed func(userID string)
+	changed func(userID, deviceID string)
 }
 
 func (h daemonHooks) OnConnected(ctx context.Context, conn gateway.Connection) error {
@@ -267,7 +280,7 @@ func (h daemonHooks) OnConnected(ctx context.Context, conn gateway.Connection) e
 
 func (h daemonHooks) OnDisconnected(ctx context.Context, conn gateway.Connection) error {
 	err := h.Hooks.OnDisconnected(ctx, conn)
-	h.changed(conn.UserID)
+	h.changed(conn.UserID, conn.Target.DeviceID)
 	return err
 }
 

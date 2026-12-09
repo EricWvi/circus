@@ -416,7 +416,7 @@ closing; other senders MUST NOT send what the scan would reject.
 
 | Payload | Max envelope bytes |
 | --- | --- |
-| dispatch_call, submit_call, result, call_status, call_ack, call_update, session, session_reply, agent, agent_reply, issue, issue_reply, raw_file, raw_file_result | M |
+| dispatch_call, submit_call, result, call_status, call_ack, call_update, session, session_reply, agent, agent_reply, issue, issue_reply, raw_file, raw_file_result, scan_native_memory, scan_native_memory_result | M |
 | library, library_reply, library_transfer, cancel_library_transfer, library_transfer_request, library_transfer_reply, library_transfer_result | min(F, 256 KiB), always unfragmented |
 | job_snapshot | 8 MiB (`MaxSnapshotBytes`) |
 | device_query_result | 4 MiB (`MaxDirectoryResultBytes`) |
@@ -452,6 +452,7 @@ Further size rules:
 | Field occurrences: every tag at every level, unknown fields included; each packed uint64 element counts separately | 65536 (`MaxDecodeFields`) |
 | `JobSnapshot.jobs` elements | 4096 (`MaxSnapshotJobs`) |
 | `ListDirectoryResult.entries` elements | 1000 (`MaxDirectoryEntries`) |
+| `ScanNativeMemoryResult.Scan.files`, `ScanNativeMemoryResult.Scan.skipped` | 200 each, with 200 combined at the application layer |
 | `LibraryTransferRequest.DeclareFiles.files` | 1000 |
 | `IssueRequest.Create.depends_on`, `IssueRequest.Update.add_depends_on`, `IssueRequest.Update.remove_depends_on`, `IssueRequest.Comments.comment_ids` | 65534 each, subject to the envelope field budget. The issue handler enforces the smaller operation limits and returns a rejection. |
 | `Issue.depends_on`, `IssueReply.ReadResult.dependencies`, `IssueReply.BriefResult.Entry.open_dependencies` | 64 each, per issue |
@@ -644,6 +645,36 @@ then up to `min(2, max_in_flight_messages)` fragments, rotating between
 started large messages. A started fragmented control message rotates like
 any large message. A sender is conforming as long as it keeps the rules of
 sections 3.2 and 3.3; this round structure is not required.
+
+### Direct file orders on daemon links
+
+`raw_file` reads or writes one absolute path under an allowed root.
+`scan_native_memory` reads the selected project location's native memory.
+Both use a fresh request ID and one result on the same connection. The
+control plane ignores late results, fails pending orders on disconnect
+or after 60 seconds, and sends no replay. The daemon runs filesystem
+work off the link reader.
+
+The scan resolves the stored absolute location path on the device. Git
+finds its checkout and main working tree, including from a subdirectory
+or a linked worktree. The daemon maps every UTF-16 code unit outside
+ASCII alphanumerics to a hyphen. Keys over 200 characters keep the first
+200 and append a hyphen and Claude Code's base-36 hash of the original
+path. The daemon follows symlinks in the path to
+`$HOME/.claude/projects/<key>/memory/` and opens its entries relative to
+the directory descriptor. It ignores subdirectories, skips symlink
+entries and checks the opened file descriptor before reading. The first
+applicable skip reason is non-regular, invalid name, ASCII case-folding
+collision, more than 64 KiB, or invalid UTF-8. Skipped names escape invalid
+bytes as `\xNN`. Both lists are in original byte order.
+
+Entries that vanish during inspection or open are excluded. Unreadable
+directories and other file I/O failures refuse the whole scan. The
+daemon stops enumerating at the first count above 200 non-directory
+entries and returns `OVER_LIMIT` with that count, a zero byte count and
+no lists. More than 2 MiB of accepted bytes also returns `OVER_LIMIT`,
+with the entry and accepted byte counts. Two scans can run concurrently
+on a daemon. Excess orders receive `BUSY` and can be retried with a fresh ID.
 
 ### Library transfers on the daemon link
 
@@ -1072,6 +1103,38 @@ Git empty tree id. An empty Ledger preparation carries its generated
 index. An empty memory preparation is one final chunk with zero files.
 The control plane checks the device and locator binding on every call and
 requires the READY path to match it.
+
+The view is a main-line commit. After a session merge, the control plane
+installs its complete main-line tree with whole-file edits made after
+collection on top. The manifest's base names the exact installed tree,
+which can differ from the view. A discard restores the changeset's base.
+A clean ready snapshot syncs to the pinned head after a turn, when main
+advances while the session is idle, or before an input-driven turn. An
+open changeset freezes sync for its kind. The control plane collects
+before syncing when the current view has not been collected or a turn
+ended since its last collection.
+
+The control plane checks both views and holds turn-starting inputs in
+the `TakeInputs` transaction using the heads recorded in SQLite. A
+publication after the check can leave the turn on its current view, as
+when a publication lands just after turn start. With the device online
+the turn waits for sync or for a collection to establish whether the
+snapshot is clean. Already-delivered inputs can start a turn on the
+previous view. An offline device allows the turn until a step has been
+dispatched. A dispatched installation holds through backoff. Other sync
+failures release the hold and retry at a later idle boundary. The status
+reports an active sync as `APPLYING_SYNC`.
+
+The control plane persists expected and target states, the bounded list
+of note entries and the omitted count before dispatch. Large Ledger
+installs use ordered requests of at most 4,096 edits and 8 MiB of content
+per request, with
+`INDEX.md` excluded from the content limit. Each checkpoint records the
+exact manifest base and a write receipt for the edits the daemon applied.
+Lost replies and stale installs are reconciled using `current_base_commit`,
+the write receipt and a collection. Only the final install advances
+the view. Held merge and sync notes coalesce by repository kind and
+remain held after lease loss. They accompany the next turn starter.
 
 Claude Code's worker denies file-writing tools from Explore and Plan
 subagents. For agent sessions, it checks writes against the Ledger and
@@ -2380,23 +2443,16 @@ with its worker), `bgtask_stopped` (the user asked to stop a background task
 with StopBackgroundTask; see Stopping a background task) and
 `history_missing` (the missing-history reminder).
 A note input the control plane writes (`Inputs.Input` of `KIND_NOTE`) is
-published with its `note` as the kind: `ledger_problems` (the problems of
-a collection of the session's snapshot), `ledger_merged` (the
-session's snapshot changes were merged) and
-`ledger_discarded` (they were discarded). A Ledger merge note lists up to 100 files affected by conflict resolutions, gives the omitted count and asks the agent to re-read. The control plane records no view
-event for a note itself: the view shows it when the worker delivers it.
-Ledger and memory notes use these same three categories. Their text
-starts with `[circus ledger]` or `[circus memory]` and the worker pushes
-them to the CLI as ordinary user messages on the user's behalf. The view
-events carry `circus_note` without `isSynthetic`. Other note categories
-are synthetic. The control plane defers merge and discard notes for both
-kinds and also defers memory problem notes. `TakeInputs` returns them only with an input that
-starts a turn, before it, so they never start one themselves (a turn the
-CLI starts by itself takes no input and does not carry them); they reach
-the agent in that input's turn (see "Inputs and turns"). Held notes do
-not count towards the 32 open inputs; at most 8 are held, and one more
-replaces them with a single `ledger_merged` note asking the agent to
-re-read its relevant snapshots.
+published with its `note` as the kind. Snapshot categories include
+`ledger_problems`, `ledger_merged`, `ledger_discarded`, `ledger_synced`
+and `memory_synced`. The view shows the note when the worker delivers it.
+Snapshot notes start with `[circus ledger]` or `[circus memory]` and
+reach the CLI as ordinary user messages with `circus_note`.
+`TakeInputs` places held notes before a turn-starting input. Snapshot
+merge and sync notes for the same kind coalesce and remain held after
+lease loss. They are outside the 32 open-input limit and the eight-note
+limit for other held notes. See Session ledger snapshots for how the
+control plane records and installs the corresponding changes.
 Clients treat an unknown kind, or a synthetic user message without one, as
 a generic note to the model.
 

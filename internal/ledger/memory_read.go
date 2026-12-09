@@ -25,9 +25,9 @@ type MemoryFile struct {
 }
 
 type MemoryCommit struct {
-	ID, SessionID string
-	CommittedAt   int64
-	ChangedPaths  []string
+	ID, SessionID, Author, Summary string
+	CommittedAt                    int64
+	ChangedPaths                   []string
 }
 
 func (m *Manager) readMemory(ctx context.Context, projectID string, read func(*repository) error) error {
@@ -93,7 +93,7 @@ func (m *Manager) ListMemoryFiles(ctx context.Context, projectID string) (head s
 			for p, i := range unresolved {
 				if previous[p] != hashes[p] {
 					files[i].UpdatedAt = current.Committer.When.UnixMilli()
-					files[i].SessionID = memorySession(current.Message)
+					files[i].SessionID = sessionTrailer(current.Message)
 					delete(unresolved, p)
 				}
 			}
@@ -175,7 +175,7 @@ func (m *Manager) ListMemoryHistory(ctx context.Context, projectID, token string
 				return err
 			}
 			entries = append(entries, MemoryCommit{ID: c.Hash.String(), CommittedAt: c.Committer.When.UnixMilli(),
-				SessionID: memorySession(c.Message), ChangedPaths: diff(previous, files)})
+				SessionID: sessionTrailer(c.Message), Author: c.Author.Name, Summary: summary(c.Message), ChangedPaths: diff(previous, files)})
 			c, files = parent, previous
 		}
 		if c != nil {
@@ -214,15 +214,10 @@ func (r *repository) memoryHashes(ctx context.Context, c *object.Commit) (map[st
 	return files, err
 }
 
-func memorySession(message string) string {
-	// Only the structured trailers on a changeset merge identify a session.
-	if !strings.HasPrefix(message, "Merge changeset ") {
-		return ""
-	}
-	for line := range strings.SplitSeq(message, "\n") {
-		if id, ok := strings.CutPrefix(line, "Circus-Session: "); ok && store.CheckID("session id", id) == nil {
-			return id
-		}
+func sessionTrailer(message string) string {
+	id, _ := commitTrailer(message, "Circus-Session")
+	if store.CheckID("session id", id) == nil {
+		return id
 	}
 	return ""
 }

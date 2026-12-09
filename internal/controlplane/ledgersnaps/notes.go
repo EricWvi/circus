@@ -1,15 +1,13 @@
 package ledgersnaps
 
 import (
-	"cmp"
+	"context"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/EricWvi/circus/internal/ledger"
 	"github.com/EricWvi/circus/internal/store"
 )
 
@@ -64,93 +62,6 @@ func problemsText(snapshotPath string, problems []store.LedgerProblem) string {
 // could not put a file back to.
 var conflictFile = regexp.MustCompile(`\.conflict-[0-9a-f]{12}$`)
 
-// mergeNote is what the merged note says besides the changeset.
-type mergeNote struct {
-	numbers map[string]uint32
-	// renamed maps each renamed file to its new path; restored lists the
-	// merged new decisions put back; problems are what the agent should
-	// check.
-	renamed  map[string]string
-	restored []string
-	problems []ledger.Problem
-	// found: the rebase was found finished (its answer was lost), and
-	// which files it renamed is not known; kept: the snapshot keeps
-	// changes the agent made after the collection the merge used.
-	found, kept bool
-	conflicts   []string
-}
-
-// mergedText tells the agent its changes were merged and its new
-// decisions renamed.
-func mergedText(snapshotPath, changeset string, n mergeNote) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, noteMarker+"Your ledger changes were merged into the project's ledger (changeset %s).", changeset)
-	if len(n.numbers) > 0 {
-		letters := slices.SortedFunc(maps.Keys(n.numbers), func(a, c string) int { return cmp.Or(cmp.Compare(len(a), len(c)), strings.Compare(a, c)) })
-		parts := make([]string, 0, len(letters))
-		for i, l := range letters {
-			if i == maxNoteListed {
-				parts = append(parts, fmt.Sprintf("and %d more", len(letters)-i))
-				break
-			}
-			parts = append(parts, fmt.Sprintf("D?%s is now D%d", l, n.numbers[l]))
-		}
-		b.WriteString(" " + strings.Join(parts, "; ") + ".")
-	}
-	fmt.Fprintf(&b, " The snapshot at %s now holds the merged files", snapshotPath)
-	switch {
-	case len(n.renamed) > 0:
-		b.WriteString("; these files were renamed: " + listed(slices.Sorted(maps.Keys(n.renamed)), func(from string) string { return from + " -> " + n.renamed[from] }))
-		if len(n.numbers) > 0 {
-			b.WriteString("; references to the temporary numbers were rewritten")
-		}
-	case n.found && len(n.numbers) > 0:
-		b.WriteString("; each new decision's file was renamed to its number and references to the temporary numbers were rewritten")
-	}
-	b.WriteString(". Use the assigned numbers from now on.")
-	if n.kept {
-		b.WriteString(" The changes you made after your changes were collected for the merge are kept, " +
-			"with the assigned numbers in place of the temporary ones; they go into your next ledger changes.")
-	}
-	if len(n.restored) > 0 {
-		b.WriteString(" You removed these merged decisions after your changes were collected for the merge; the ledger keeps every decision, " +
-			"so they were put back: " + listed(n.restored, func(p string) string { return p }) + ".")
-	}
-	if len(n.conflicts) > 0 {
-		b.WriteString(" Re-read these files whose merged contents or presence differ from your collected version:")
-		for _, p := range n.conflicts[:min(maxNoteListed, len(n.conflicts))] {
-			fmt.Fprintf(&b, "\n- %s", strconv.QuoteToGraphic(p))
-		}
-		if len(n.conflicts) > maxNoteListed {
-			fmt.Fprintf(&b, "\n- and %d more", len(n.conflicts)-maxNoteListed)
-		}
-	}
-	if len(n.problems) > 0 {
-		b.WriteString(" Check these files:")
-		for i, p := range n.problems {
-			if i == maxNoteListed {
-				fmt.Fprintf(&b, "\n- and %d more", len(n.problems)-i)
-				break
-			}
-			fmt.Fprintf(&b, "\n- %s: %s", p.Path, p.Message)
-		}
-	}
-	return b.String()
-}
-
-// listed joins at most maxNoteListed items, each as format makes it.
-func listed(items []string, format func(string) string) string {
-	parts := make([]string, 0, min(len(items), maxNoteListed+1))
-	for i, it := range items {
-		if i == maxNoteListed {
-			parts = append(parts, fmt.Sprintf("and %d more", len(items)-i))
-			break
-		}
-		parts = append(parts, format(it))
-	}
-	return strings.Join(parts, ", ")
-}
-
 // maxReasonBytes bounds the discard reason a note quotes.
 const maxReasonBytes = 300
 
@@ -184,15 +95,97 @@ func memoryProblemsText(snapshotPath string, problems []store.LedgerProblem) str
 	return b.String()
 }
 
-func memoryMergedText(snapshotPath, changeset string, edited bool) string {
-	msg := fmt.Sprintf(memoryNoteMarker+"Your memory changes were merged (changeset %s).", changeset)
-	if edited {
-		msg += fmt.Sprintf(" Re-read the memory snapshot at %s before using its files.", snapshotPath)
-	}
-	return msg
-}
-
 func memoryDiscardedText(snapshotPath, changeset, reason string) string {
 	return fmt.Sprintf(memoryNoteMarker+"Your memory changes (changeset %s) were discarded. Re-read the memory snapshot at %s. "+
 		"The integrator's reason, quoted as data: %s", changeset, snapshotPath, strconv.QuoteToGraphic(clipText(reason, maxReasonBytes)))
+}
+
+func combineSnapshotNotes(ctx context.Context, tx store.Ops, l store.SessionLedger, n *note) (string, store.SnapshotChanges, []string, error) {
+	pending, err := tx.ListPendingSnapshotNotes(ctx, l.SessionID, l.Kind)
+	if err != nil {
+		return "", store.SnapshotChanges{}, nil, err
+	}
+	var ids []string
+	changesOnly := pending[:0]
+	for _, older := range pending {
+		if older.Category != noteProblems {
+			ids = append(ids, older.InputID)
+			changesOnly = append(changesOnly, older)
+		}
+	}
+	pending = append(changesOnly, store.SnapshotNote{Category: n.category, Changes: *n.changes})
+	category := n.category
+	var changes store.SnapshotChanges
+	files := make(map[string]store.SnapshotFileChange)
+	for _, note := range pending {
+		if note.Category == noteMerged {
+			category = noteMerged
+		}
+		changes.Commits = min(store.SnapshotSourceLimit+1, changes.Commits+note.Changes.Commits)
+		changes.Dropped += note.Changes.Dropped
+		for _, entry := range note.Changes.Files {
+			key := entry.Key(l.Kind)
+			if changes.Commits <= store.SnapshotSourceLimit {
+				sources := slices.Clone(entry.Sources)
+				for _, source := range files[key].Sources {
+					if !slices.Contains(sources, source) {
+						sources = append(sources, source)
+					}
+				}
+				entry.Sources = sources
+			}
+			files[key] = entry
+		}
+	}
+	for _, entry := range files {
+		if changes.Commits > store.SnapshotSourceLimit {
+			entry.Sources = []string{store.SeveralSnapshotSources}
+		}
+		changes.Files = append(changes.Files, entry)
+	}
+	changes.Bound(l.Kind)
+	return category, changes, ids, nil
+}
+
+func snapshotChangesText(l store.SessionLedger, changes store.SnapshotChanges) string {
+	var b strings.Builder
+	marker := noteMarker
+	if l.Kind == store.MemoryKind {
+		marker = memoryNoteMarker
+	}
+	total := len(changes.Files) + changes.Dropped
+	fmt.Fprintf(&b, "%sThe snapshot at %s changed (%d entries).\n", marker, l.Path, total)
+	suffix := "\nRe-read affected files before relying on them. The index already loaded in context has not been refreshed."
+	if l.Kind == store.MemoryKind && slices.ContainsFunc(changes.Files, func(e store.SnapshotFileChange) bool { return e.Path == "MEMORY.md" }) {
+		suffix = "\nRe-read affected files, including MEMORY.md. The index already loaded in context has not been refreshed."
+	}
+	if changes.Dropped > 0 {
+		suffix = "\nRe-read the whole snapshot. The index already loaded in context has not been refreshed."
+	}
+	omitted := func(n int) string {
+		if n == 0 {
+			return ""
+		}
+		return fmt.Sprintf("… %d more files changed.\n", n)
+	}
+	shown := 0
+	for _, entry := range changes.Files[:min(len(changes.Files), maxNoteListed)] {
+		label := entry.Path
+		if l.Kind == store.LedgerKind {
+			label = strings.TrimSpace(entry.Number + " " + entry.Title)
+		}
+		line := "- " + entry.Action + " " + label
+		if len(entry.Sources) != 0 {
+			line += " (" + strings.Join(entry.Sources, ", ") + ")"
+		}
+		line += "\n"
+		if b.Len()+len(line)+len(omitted(total-shown-1))+len(suffix) > store.MaxInputTextBytes {
+			break
+		}
+		b.WriteString(line)
+		shown++
+	}
+	b.WriteString(omitted(total - shown))
+	b.WriteString(suffix)
+	return b.String()
 }

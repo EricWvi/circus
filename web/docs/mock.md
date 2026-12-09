@@ -488,7 +488,14 @@ one too:
    the first three starts a turn there (no user message in between), with
    a short answer; the fourth is held by the peer turn limit.
 4. The user's next message to `brave-otter` brings the held message
-   along: the user's message and the note in the same turn.
+   along: the user's message and the note in the same turn. Before them
+   come the held `memory_synced` and `ledger_synced` notes of the syncs
+   that brought `quiet-heron`'s memory file and decision into
+   `brave-otter`'s snapshots (`[circus memory]` and `[circus ledger]`
+   messages, each listing what changed and which session changed it),
+   which the view shows with their own labels, like a merge note.
+   `quiet-heron`'s turn in step 3 starts with a `ledger_merged` note about
+   its memory (`[circus memory]`), which the view labels as a memory merge.
 
 The results are the worker's exact texts (`renderTeam`, `renderPeerSent`
 and `agentErrorText` in `worker/src/agent-tools.ts`). The `session_send`
@@ -556,6 +563,12 @@ edited many times (its history pages), one moved, one retitled, some with a
 code commit. Its bodies use lists, tables, code, links (absolute, relative
 and `mailto:`), raw HTML, an image, and references to existing and missing
 decisions and to `palace#D1`. `palace` has two decisions and `toolbox` none.
+A decision's history names each version's author and the session it came
+from: the commits of `Which Vite version does web use?`, `Spike: QUIC
+transport for the worker link` and `Fix flaky auth token refresh tests`
+link to those sessions (their names are the authors), one by a session
+deleted since keeps its name (`quiet-heron`) unlinked, and `import` and
+`orchestrator` commits came from no session.
 `?mock=stress` adds two decisions to `palace` for that page load: `Layout
 torture` (long words, inline code, headings, links, deep lists and quotes,
 footnotes) and `Large body` (about 250 KiB with some 25,000 references).
@@ -563,20 +576,79 @@ footnotes) and `Large body` (about 250 KiB with some 25,000 references).
 ## Memory
 
 Project memory lives in the tab's memory too (`src/api/mock/memory.ts`,
-demo data in `src/mock/memory.ts`), rebuilt on every page load and read
-only, as on the server; no session writes it. `circus` has eight files and
+demo data in `src/mock/memory.ts`), rebuilt on every page load; only an
+import from a device writes it. `circus` has eight files and
 thirty commits, so the history pages: a `MEMORY.md` index of about 240
 lines (past the 200 lines sessions load), files with front matter of each
 type (`user`, `feedback`, `project` in Chinese, `reference`), one without
 front matter, one whose front matter can't be read, and
 `untrusted-html.md`, whose raw HTML, image and links must not run, load or
 link (but its link to `user_role.md` opens that file, as the index's links
-to memory files do). Its commits name the demo sessions, a session deleted since (shown
-by a short id) and one change not from a session; `old_notes.md` was added
-and later removed. `palace` has two files, and its auto memory is off (the
-page says so; the memory still reads); `toolbox` has none. A project
-created in the mock has auto memory on, as a new project on the server
-does; its settings turn it off and on.
+to memory files do). Each commit has an author and a summary, as the
+server writes them: the demo sessions (their names are the authors), a
+session deleted since (its commits keep its name, `brisk-birch`, as the
+author; the page doesn't link it), and one change a worker made
+(`cloud-runner`, the worker that opened the changeset); `old_notes.md` was
+added and later removed. `palace` has two files, imported from
+`palace-builder` by Eric (the first commit, no session) and changed by a
+session since; its auto memory is off (the page says so; the memory still
+reads). `toolbox` has none. A project created in the mock has auto memory
+on, as a new project on the server does; its settings turn it off and on.
+
+`circus` also has four memory changesets waiting for an integrator, which
+the memory page lists: one whose base is the head (it fast-forwards) with
+two problems, two behind the main line (one from the deleted session) and
+one a worker opened (no session, never collected). The other projects
+have none, so the page hides the list.
+
+### Importing from a device
+
+The memory page's "Import from a device" is enabled while memory is empty
+(as in `toolbox`, or a new project). Each location gets an id from its
+project, device and path (`mockLocationId` in `src/api/mock/state.ts`), so
+editing a location's device or path gives it another. The preview and the
+import read the location's device (`src/api/mock/memory-import.ts`): an
+offline device (`eric-win`) fails as offline, an unknown location id as
+not in the project, and otherwise the native memory directory is
+`<home>/.claude/projects/<key>/memory`, the key being the location's path
+with every character but letters and digits replaced by `-` (the home is
+`/home/eric`, `/Users/eric` on macOS). What the device finds there depends
+on the first of these words in the location's path:
+
+| Path contains | Outcome |
+| --- | --- |
+| `not-git` | not a Git repository (no native directory) |
+| `no-memory` | the native directory doesn't exist |
+| `unreadable` | the directory can't be read |
+| `busy` | the daemon is busy with another scan |
+| `io-error` | reading failed |
+| `bad-request` | the daemon refuses the request (invalid request) |
+| `too-many` | over the limit: 240 entries, 96 kB |
+| `too-large` | over the limit: 150 entries, 2.4 MB |
+| `timeout` | no answer: times out after three seconds |
+| `nothing` | only files that are left out, so nothing to import |
+| `no-index` | the demo files without `MEMORY.md` (a project's index is kept) |
+| `changing` | the demo files, changed once after the first scan, so the first import after a preview is refused as changed |
+| `slow` | the demo files, after two seconds |
+| `racing` | the demo files, but a session merges a memory file while the first scan runs, so the preview says memory isn't empty |
+| `rebound` | the location's binding changes during the scan (not in the project) |
+
+Any other path finds the demo native memory: `MEMORY.md` and four files
+to import, and seven left out, one for each reason a file is skipped
+(a name that isn't allowed, two names that differ only in case, a file
+too large, one that isn't UTF-8, a link). A native name that differs from
+a kept `MEMORY.md` only in case is left out too. The import is one commit
+by the user (`Import native memory from <device>:<directory>`, no
+session), with exactly the files the preview listed, and refuses as the
+server does: `changed` when the head or the files differ from the
+preview's, then `memory_not_empty`, then `nothing_to_import`. The page
+offers the import only when the preview says memory is empty and lists
+files, so the last two only answer an import it doesn't send (the
+preview shows the same messages); `src/api/mock/memory.test.ts` covers
+them. To try a word, add a location with it to `toolbox` in the project's
+settings (on `devbox`), then import from it. Only the project's owner may
+preview or import: anyone else is refused with `permission_denied`, and an
+unknown project is `not_found`.
 
 ## Library
 

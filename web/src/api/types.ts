@@ -99,6 +99,11 @@ export interface Location {
 /** A location as the server returns it. */
 export interface ProjectLocation extends Location {
   /**
+   * Opaque id of this location's binding, stable across reordering; a
+   * changed device or path is another id. The memory import takes it.
+   */
+  locationId: string
+  /**
    * The directory a default location (empty `path`) resolves to on its
    * device, `~/circus/projects/<project id>`; empty when `path` is set.
    */
@@ -1592,7 +1597,11 @@ export interface Decision {
 export interface DecisionVersion {
   commit: string
   committedAtUnixMs: number
-  /** A session, an orchestrator, or "import". */
+  /**
+   * Git author name: the session's name for a session's merge (kept when
+   * the session is deleted), the opener for a changeset not from a
+   * session, "circus" for a repair.
+   */
   author: string
   /** First line of the commit message. */
   summary: string
@@ -1606,6 +1615,10 @@ export interface DecisionVersion {
   retitled: boolean
   /** The code commit merged together with this version; empty when none. */
   codeCommit: string
+  /** The main session it came from; empty when not from a session. */
+  sessionId: string
+  /** That session's name; empty without a session, or when the session was deleted. */
+  sessionName: string
 }
 
 /** How far a session's ledger snapshot is, by the proto names without `STATE_`. */
@@ -1656,12 +1669,12 @@ export interface SessionLedgerStatus {
   problemCount: number
   /** Increases on every change; a KIND_LEDGER event carries it as its time. */
   updatedAtUnixMs: number
-  /** A merge or a discard of the changeset being applied to the snapshot; the session's turns wait for it. */
+  /** A merge, a discard or a sync to the main line being applied to the snapshot; the session's turns wait for it. */
   applying: LedgerApplying
 }
 
-/** What is being applied to a session's snapshot: nothing, a merge, or a discard. */
-export type LedgerApplying = "none" | "merge" | "discard"
+/** What is being applied to a session's snapshot: nothing, a merge, a discard, or a sync to the main line. */
+export type LedgerApplying = "none" | "merge" | "discard" | "sync"
 
 /** One decision (or other file) a session's open changeset changes, relative to its base. */
 export interface SessionLedgerEntry {
@@ -1935,6 +1948,83 @@ export interface MemoryCommit {
   sessionName: string
   /** The files it added, changed or removed, in byte order. */
   changedPaths: string[]
+  /**
+   * Git author name: the session's name for a session's merge (kept when
+   * the session is deleted), the opener for a changeset not from a
+   * session, the importing user for an import, "circus" for a repair.
+   */
+  author: string
+  /** First line of the commit message. */
+  summary: string
+}
+
+/** A memory changeset waiting to be merged (by the session's auto-merge, or an integrator). */
+export interface OpenMemoryChangeset {
+  changesetId: string
+  /** The main session it came from; empty for one a worker opened. */
+  sessionId: string
+  /** That session's name; empty without a session, or when the session was deleted. */
+  sessionName: string
+  /** Changed paths relative to its base, deletions included. */
+  changeCount: number
+  openedAtUnixMs: number
+  /** Last snapshot collection; 0 before one, and for one a worker opened. */
+  collectedAtUnixMs: number
+  /** Problems the latest collection or check found. */
+  problemCount: number
+  /** Its base is the main line as it is now, so it would merge as it is. */
+  fastForward: boolean
+}
+
+/** Why the native memory of a device can't be imported, by the proto names without `CODE_`. */
+export type MemoryImportFailureCode =
+  | "unspecified"
+  | "invalid_request"
+  | "not_git_repository"
+  | "native_directory_missing"
+  | "unreadable"
+  | "busy"
+  | "io"
+  | "over_limit"
+  | "changed"
+  | "memory_not_empty"
+  | "device_offline"
+  | "location_not_in_project"
+  | "nothing_to_import"
+  | "timeout"
+
+export interface MemoryImportFailure {
+  code: MemoryImportFailureCode
+  /** Diagnostic only; show `code`. */
+  message: string
+  /** The native memory directory, once known; empty otherwise. */
+  nativeDir: string
+  /** `over_limit` only: how many entries and accepted bytes there were. */
+  fileCount: number
+  totalBytes: number
+}
+
+/** Why a native memory file is left out of an import, by the proto names without `REASON_`. */
+export type NativeMemorySkipReason = "unspecified" | "invalid_name" | "too_large" | "not_regular" | "not_utf8" | "case_collision"
+
+/** What importing a location's native memory would do. */
+export interface MemoryImportPreview {
+  /** The device's name and the location's effective absolute path. */
+  device: string
+  locationId: string
+  locationPath: string
+  /** The device's native memory directory that was read. */
+  nativeDir: string
+  /** The files it would import, by name in byte order. */
+  files: { name: string; sizeBytes: number; sha256: string }[]
+  /** The files it leaves out, by original name (invalid UTF-8 escaped as \xNN). */
+  skipped: { name: string; reason: NativeMemorySkipReason }[]
+  /** Goes back with the import, which refuses as `changed` when the files differ. */
+  fingerprint: string
+  /** The memory's head when previewed; empty before its first commit. Goes back with the import. */
+  headCommit: string
+  /** The project's memory is empty as the server sees it: only an index of headings and blank lines, if any. */
+  memoryEmpty: boolean
 }
 
 /** Read-only access to projects' memory. A project of another user is `not_found`. */
@@ -1953,4 +2043,26 @@ export interface MemoryService {
     pageSize?: number
     pageToken?: string
   }): Promise<{ commits: MemoryCommit[]; nextPageToken: string }>
+  /** At most 64, newest opened first. */
+  listOpenMemoryChangesets(req: { projectId: string }): Promise<OpenMemoryChangeset[]>
+  /**
+   * Reads the native memory on a location's device (`locationId` from
+   * `ProjectLocation`). Owner only. A failure to read it is an outcome,
+   * not an error.
+   */
+  previewMemoryImport(req: {
+    projectId: string
+    locationId: string
+  }): Promise<{ preview: MemoryImportPreview } | { failure: MemoryImportFailure }>
+  /**
+   * Imports a previewed location's native memory as one commit, when
+   * the files (`expectedFingerprint`) and the memory's head
+   * (`expectedHeadCommit`) are still as previewed; `changed` otherwise.
+   */
+  importMemory(req: {
+    projectId: string
+    locationId: string
+    expectedFingerprint: string
+    expectedHeadCommit: string
+  }): Promise<{ commit: string } | { failure: MemoryImportFailure }>
 }

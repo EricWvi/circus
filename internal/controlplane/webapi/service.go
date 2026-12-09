@@ -118,6 +118,9 @@ type Config struct {
 	Workspaces *workspaces.Manager
 	Ledger     *ledger.Manager
 	Memory     *ledger.Manager
+
+	ScanNativeMemory ScanNativeMemoryFunc
+
 	// Snapshots keeps sessions' ledger snapshots; nil without a ledger.
 	Snapshots *ledgersnaps.Manager
 	// LedgerWrites are the ledger write slots shared with Snapshots; nil
@@ -167,6 +170,7 @@ type Service struct {
 	workspaces      *workspaces.Manager
 	ledger          *ledger.Manager
 	memory          *ledger.Manager
+	scanMemory      ScanNativeMemoryFunc
 	snapshots       *ledgersnaps.Manager
 	writes          *ledgerslots.Slots
 	workers         *auth.Authenticator
@@ -203,7 +207,8 @@ func New(cfg Config) (*Service, error) {
 		bus: cfg.Bus, waker: cfg.Waker, stopJobs: cfg.StopJobs, scheduler: cfg.Scheduler, onlineWorkers: cfg.OnlineWorkers, secrets: cfg.Secrets, keepalive: cfg.WatchKeepalive, recheck: cfg.WatchRecheck,
 		maxLifetime: cfg.WatchMaxLifetime, writeTimeout: cfg.WatchWriteTimeout,
 		query: cfg.Query, workspaces: cfg.Workspaces, ledger: cfg.Ledger, memory: cfg.Memory, snapshots: cfg.Snapshots, writes: cfg.LedgerWrites,
-		workers: cfg.Workers, updates: cfg.Updates, dialer: cfg.Dialer, rejoinOnline: cfg.RejoinOnline, deviceQueries: make(map[string]int)}
+		scanMemory: cfg.ScanNativeMemory,
+		workers:    cfg.Workers, updates: cfg.Updates, dialer: cfg.Dialer, rejoinOnline: cfg.RejoinOnline, deviceQueries: make(map[string]int)}
 	if s.writes == nil {
 		s.writes = ledgerslots.New(ledgerslots.Writes, ledgerslots.WritesPerUser, ledgerslots.MaxWaiters)
 	}

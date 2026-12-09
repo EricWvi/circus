@@ -13,6 +13,7 @@ import type {
   ListSessionsRequest,
   Location,
   LoginMethods,
+  MemoryImportFailure,
   ModelProviderInput,
   Project,
   ProviderVersion,
@@ -39,15 +40,26 @@ import {
   validatePassword,
 } from "@/api/validation"
 
+import { validCommitId } from "@/lib/memory"
 import { isEffort, resolvedModel } from "@/lib/models"
 import { sessionPermissionMode } from "@/lib/permission-mode"
-import { seedLedgers } from "@/mock/ledger"
-import { seedMemories } from "@/mock/memory"
+import { fakeCommitId, seedLedgers } from "@/mock/ledger"
+import { seedMemories, seedOpenMemoryChangesets } from "@/mock/memory"
 
 import { listMockDirectory, readMockGitRemote } from "./directories"
 import { issueCommentsOf, issueDetailsOf, listIssuesOf, type MockIssues } from "./issues"
 import { decisionOf, historyOf, ledgerOf, type MockLedgers } from "./ledger"
-import { memoryFileOf, memoryFilesOf, memoryHistoryOf, type MockMemories } from "./memory"
+import {
+  headFilesOf,
+  memoryEmptyOf,
+  memoryFileOf,
+  memoryFilesOf,
+  memoryHistoryOf,
+  openChangesetsOf,
+  type MockMemories,
+  type MockOpenMemoryChangesets,
+} from "./memory"
+import { homeOf, importFailure, importPlanOf, scanNativeMemory, type MockNativeScan } from "./memory-import"
 import {
   createMockLibrary,
   defaultUploadTiming,
@@ -99,6 +111,7 @@ import {
   SEED_OWNER_ID,
   SEED_SUPER_EMAIL,
   machineWorker,
+  mockLocationId,
   seedMachine,
   type MockDevice,
   type MockLocation,
@@ -159,6 +172,11 @@ export interface MockBackendOptions {
    */
   memories?: MockMemories
   /**
+   * Every project's open memory changesets, by project id (the demo's by
+   * default, against the default memories). In memory only.
+   */
+  openMemoryChangesets?: MockOpenMemoryChangesets
+  /**
    * Every project's issues, by project id (none by default). In memory
    * only, like the sessions.
    */
@@ -218,6 +236,7 @@ export function createMockBackend({
   oidc = true,
   ledgers = seedLedgers(now()),
   memories = seedMemories(now()),
+  openMemoryChangesets = seedOpenMemoryChangesets(now(), memories),
   issues = new Map(),
   largeSnapshotChange = false,
   codexLoginsLeft = [],
@@ -489,7 +508,53 @@ export function createMockBackend({
     // A session deleted since has no name.
     const nameOf = (sessionId: string) =>
       state.sessions.find((s) => s.sessionId === sessionId && s.projectId === project.projectId)?.name ?? ""
-    return { commits: memories.get(project.projectId) ?? [], nameOf }
+    return { project, commits: memories.get(project.projectId) ?? [], nameOf }
+  }
+
+  /** How many times each location's native memory was scanned, by location id. */
+  const nativeScans = new Map<string, number>()
+
+  /**
+   * Scans the native memory of one of a project's locations on its
+   * device, as `ScanNativeMemory` does, with the control plane's checks
+   * first. A path containing "rebound" changes the location's binding
+   * during the scan; one containing "racing" has a session merge a memory
+   * change while it runs.
+   */
+  async function scanLocation(
+    projectId: string,
+    locationId: string,
+  ): Promise<{ failure: MemoryImportFailure } | { project: MockProject; device: MockDevice; path: string; scan: MockNativeScan }> {
+    const owner = currentUser()
+    // Owner only: another user's project is refused, an unknown one not found.
+    const project = state.projects.find((p) => p.projectId === projectId)
+    if (!project) throw new ApiError("not_found", "Project not found.")
+    if (project.owner !== owner) throw new ApiError("permission_denied", "Only the project's owner can import memory.")
+    if (typeof locationId !== "string" || locationId === "") throw new ApiError("invalid_argument", "Choose a location.", "location_id")
+    const location = project.locations.find((l) => mockLocationId(project.projectId, l) === locationId)
+    if (!location) return { failure: importFailure("location_not_in_project") }
+    const device = state.devices.find((d) => d.owner === owner && d.deviceId === location.deviceId)
+    if (!device?.online) return { failure: importFailure("device_offline") }
+    const path = location.path || defaultPath(project.projectId).replace(/^~/, homeOf(device.os))
+    const attempt = nativeScans.get(locationId) ?? 0
+    nativeScans.set(locationId, attempt + 1)
+    const { delayMs, outcome } = scanNativeMemory(path, homeOf(device.os), attempt)
+    if (delayMs > 0) await sleep(delayMs)
+    if ("code" in outcome) return { failure: outcome }
+    if (path.includes("rebound")) return { failure: importFailure("location_not_in_project") }
+    if (path.includes("racing") && attempt === 0) {
+      const commits = memories.get(project.projectId) ?? []
+      const sessionId = state.sessions.find((s) => s.projectId === project.projectId)?.sessionId ?? ""
+      commits.push({
+        commit: fakeCommitId(`memory:${project.projectId}:race:${commits.length}`),
+        atUnixMs: now(),
+        sessionId,
+        summary: "Remember the build cache",
+        changes: [{ path: "project_build_cache.md", content: "The build cache lives in `.cache/build`; clear it after a toolchain update.\n" }],
+      })
+      memories.set(project.projectId, commits)
+    }
+    return { project, device, path, scan: outcome }
   }
 
   /** The issues of one of the signed-in user's projects, with its id. */
@@ -824,6 +889,7 @@ export function createMockBackend({
       const workspace = l.path === "" ? workspaces.get(`${project.projectId}/${deviceId}`) : undefined
       return {
         ...l,
+        locationId: mockLocationId(project.projectId, { deviceId, path: l.path }),
         effectivePath: l.path === "" ? defaultPath(project.projectId) : "",
         deviceRevoked: !state.devices.some((d) => d.owner === owner && d.deviceId === deviceId),
         ...(workspace ? { workspace: workspaceStatus(workspace) } : {}),
@@ -1327,7 +1393,10 @@ export function createMockBackend({
       ),
       listDecisionHistory: call(
         (req: { projectId: string; number: number; pageSize?: number; pageToken?: string }) =>
-          historyOf(mainLine(req.projectId), req.number, req.pageSize, req.pageToken),
+          historyOf(mainLine(req.projectId), req.number, req.pageSize, req.pageToken, (sessionId) =>
+            // A session deleted since has no name.
+            state.sessions.find((s) => s.sessionId === sessionId && s.projectId === req.projectId)?.name ?? "",
+          ),
       ),
       // The mock answers in a moment, so it ignores the abort signal (which can't be copied like the request).
       getSessionLedger: (req: { sessionId: string }) => getSessionLedger(req),
@@ -1365,6 +1434,67 @@ export function createMockBackend({
         const { commits, nameOf } = memoryLine(req.projectId)
         return memoryHistoryOf(commits, req.pageSize, req.pageToken, nameOf)
       }),
+      listOpenMemoryChangesets: call(({ projectId }: { projectId: string }) => {
+        const { project, commits, nameOf } = memoryLine(projectId)
+        return openChangesetsOf(openMemoryChangesets.get(project.projectId) ?? [], commits, nameOf)
+      }),
+      previewMemoryImport: callAsync(async (req: { projectId: string; locationId: string }) => {
+        await sleep(latency())
+        const scanned = await scanLocation(req.projectId, req.locationId)
+        if ("failure" in scanned) return { failure: scanned.failure }
+        const { project, device, path, scan } = scanned
+        const commits = memories.get(project.projectId) ?? []
+        const plan = importPlanOf(scan, headFilesOf(commits))
+        if ("code" in plan) return { failure: plan }
+        return {
+          preview: {
+            device: device.name,
+            locationId: req.locationId,
+            locationPath: path,
+            nativeDir: scan.nativeDir,
+            files: plan.files,
+            skipped: plan.skipped,
+            fingerprint: plan.fingerprint,
+            headCommit: commits.at(-1)?.commit ?? "",
+            memoryEmpty: memoryEmptyOf(commits),
+          },
+        }
+      }),
+      importMemory: callAsync(
+        async (req: { projectId: string; locationId: string; expectedFingerprint: string; expectedHeadCommit: string }) => {
+          await sleep(latency())
+          if (!/^[0-9a-f]{64}$/.test(req.expectedFingerprint)) {
+            throw new ApiError("invalid_argument", "Invalid expected_fingerprint.", "expected_fingerprint")
+          }
+          if (req.expectedHeadCommit !== "" && !validCommitId(req.expectedHeadCommit)) {
+            throw new ApiError("invalid_argument", "Invalid expected_head_commit.", "expected_head_commit")
+          }
+          const scanned = await scanLocation(req.projectId, req.locationId)
+          if ("failure" in scanned) return { failure: scanned.failure }
+          const { project, device, scan } = scanned
+          const commits = memories.get(project.projectId) ?? []
+          const plan = importPlanOf(scan, headFilesOf(commits))
+          if ("code" in plan) return { failure: plan }
+          const head = commits.at(-1)?.commit ?? ""
+          if (head !== req.expectedHeadCommit || plan.fingerprint !== req.expectedFingerprint) {
+            return { failure: importFailure("changed", { nativeDir: scan.nativeDir }) }
+          }
+          if (!memoryEmptyOf(commits)) return { failure: importFailure("memory_not_empty", { nativeDir: scan.nativeDir }) }
+          if (plan.files.length === 0) return { failure: importFailure("nothing_to_import", { nativeDir: scan.nativeDir }) }
+          const user = state.users.find((u) => u.userId === project.owner)
+          const commit = fakeCommitId(`memory:${project.projectId}:import:${commits.length}:${plan.fingerprint}`)
+          commits.push({
+            commit,
+            atUnixMs: now(),
+            sessionId: "",
+            author: user?.displayName ?? user?.email.split("@")[0] ?? "",
+            summary: `Import native memory from ${device.name}:${scan.nativeDir}`,
+            changes: [...plan.contents].map(([path, content]) => ({ path, content })),
+          })
+          memories.set(project.projectId, commits)
+          return { commit }
+        },
+      ),
     },
     issues: {
       listIssues: call((req: Parameters<CircusClient["issues"]["listIssues"]>[0]) => {

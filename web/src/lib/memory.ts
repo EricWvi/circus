@@ -30,43 +30,75 @@ export function splitFrontMatter(content: string): { frontMatter: string | null;
   return { frontMatter: match[1] ?? "", body: content.slice(match[0].length) }
 }
 
-/** How many bytes (UTF-8) of the index Claude Code loads; the rest isn't loaded. */
-export const MEMORY_INDEX_BYTES = 25 * 1024
+/** How many UTF-16 code units (JavaScript string length) of the index Claude Code loads. */
+export const MEMORY_INDEX_CHARS = 25_000
 
 /** Which of the index's limits ends what sessions load. */
-export type IndexLimit = "lines" | "bytes"
+export type IndexLimit = "lines" | "chars"
 
-/** The length (in UTF-16 units) of the longest prefix of at most `max` UTF-8 bytes; null when all of it fits. */
-function bytePrefix(content: string, max: number): number | null {
-  let bytes = 0
-  let i = 0
-  for (const ch of content) {
-    const cp = ch.codePointAt(0)!
-    bytes += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4
-    if (bytes > max) return i
-    i += ch.length
+/**
+ * The index split where sessions stop loading it, exactly as Claude Code
+ * loads it: the content trimmed, at most its first `MEMORY_INDEX_LINES`
+ * lines, then, when that is longer than `MEMORY_INDEX_CHARS` code units,
+ * cut at the last line break within them (the last kept line's break
+ * doesn't count). A first line longer than the limit is cut inside it, its
+ * first `MEMORY_INDEX_CHARS` units loaded (`partialLine`). `limit` says
+ * which limit ended what is loaded; `rest` and `limit` are null when all of
+ * it loads. `loaded` and `rest` are the content as written, leading and
+ * trailing blanks included.
+ */
+export function splitIndex(content: string): {
+  loaded: string
+  rest: string | null
+  limit: IndexLimit | null
+  partialLine: boolean
+} {
+  const trimmed = content.trim()
+  const lines = trimmed.split("\n")
+  const overLines = lines.length > MEMORY_INDEX_LINES
+  if (!overLines && trimmed.length <= MEMORY_INDEX_CHARS) return { loaded: content, rest: null, limit: null, partialLine: false }
+  let kept = overLines ? lines.slice(0, MEMORY_INDEX_LINES).join("\n") : trimmed
+  let limit: IndexLimit = "lines"
+  let partialLine = false
+  if (kept.length > MEMORY_INDEX_CHARS) {
+    const at = kept.lastIndexOf("\n", MEMORY_INDEX_CHARS)
+    partialLine = at <= 0
+    kept = kept.slice(0, partialLine ? MEMORY_INDEX_CHARS : at)
+    limit = "chars"
   }
-  return null
+  // Where the trimmed content starts in the content as written.
+  const cut = content.length - content.trimStart().length + kept.length
+  return { loaded: content.slice(0, cut), rest: content.slice(cut), limit, partialLine }
 }
 
 /**
- * The index split where sessions stop loading it: after
- * `MEMORY_INDEX_LINES` lines or `MEMORY_INDEX_BYTES` bytes, whichever comes
- * first, and which limit that was. `rest` is null when nothing but blank
- * lines comes after.
+ * A blank or heading line after the white space the server's
+ * `bytes.TrimSpace` trims (Go's `unicode.IsSpace`).
  */
-export function splitIndex(content: string): { loaded: string; rest: string | null; limit: IndexLimit | null } {
-  let lineEnd: number | null = -1
-  for (let line = 0; line < MEMORY_INDEX_LINES && lineEnd !== null; line++) {
-    const at = content.indexOf("\n", lineEnd + 1)
-    lineEnd = at < 0 ? null : at
-  }
-  const byLines = lineEnd === null ? null : lineEnd + 1
-  const byBytes = bytePrefix(content, MEMORY_INDEX_BYTES)
-  const [cut, limit]: [number | null, IndexLimit] =
-    byLines !== null && (byBytes === null || byLines <= byBytes) ? [byLines, "lines"] : [byBytes, "bytes"]
-  if (cut === null) return { loaded: content, rest: null, limit: null }
-  const rest = content.slice(cut)
-  if (rest.trim() === "") return { loaded: content, rest: null, limit: null }
-  return { loaded: content.slice(0, cut), rest, limit }
+const blankOrHeading = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*(?:#|$)/
+
+/**
+ * Whether an index has nothing but blank lines and ATX heading lines (a
+ * line whose first character after white space is "#"; a Setext underline
+ * is text), as the server decides memory is empty for an import: lines
+ * split at CR or LF, Unicode white space trimmed.
+ */
+export function indexIsEmpty(content: string): boolean {
+  return content.split(/\r\n|\r|\n/).every((line) => blankOrHeading.test(line))
+}
+
+/**
+ * Whether memory is empty enough to import into: no file but the index,
+ * and the index (when there is one) only headings and blank lines.
+ * `index` is the index's content; null while it isn't known yet.
+ * Returns null when that isn't known yet, and why not otherwise.
+ */
+export function memoryEmptiness(
+  files: readonly { path: string }[],
+  index: string | null,
+): "empty" | "files" | "index" | null {
+  if (files.some((f) => f.path !== MEMORY_INDEX)) return "files"
+  if (!files.some((f) => f.path === MEMORY_INDEX)) return "empty"
+  if (index === null) return null
+  return indexIsEmpty(index) ? "empty" : "index"
 }

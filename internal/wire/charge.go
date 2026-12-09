@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	circusv1 "github.com/EricWvi/circus/gen/go/circus/v1"
+	"github.com/EricWvi/circus/internal/memoryfmt"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -17,6 +18,8 @@ var repeatedLimits = [...]struct {
 }{
 	{"circus.v1.JobSnapshot.jobs", MaxSnapshotJobs},
 	{"circus.v1.ListDirectoryResult.entries", MaxDirectoryEntries},
+	{"circus.v1.ScanNativeMemoryResult.Scan.files", memoryfmt.MaxFiles},
+	{"circus.v1.ScanNativeMemoryResult.Scan.skipped", memoryfmt.MaxFiles},
 	{"circus.v1.ToolOutput.content", 128},
 	{"circus.v1.ProjectContextResult.files", MaxProjectContextFiles},
 	{"circus.v1.BashRequest.working_dirs", 256},

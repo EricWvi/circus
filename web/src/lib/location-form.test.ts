@@ -46,6 +46,7 @@ const form = (name: string, rows: LocationRow[], repoUrl = "") => ({ name, repoU
 const loc = (d: string, path: string, deviceRevoked = false): ProjectLocation => ({
   device: d,
   path,
+  locationId: `${d}:${path}`,
   effectivePath: path === "" ? "~/circus/projects/p1" : "",
   deviceRevoked,
 })
@@ -248,7 +249,7 @@ describe("pickLocation", () => {
 
 describe("a revoked device whose name is enrolled again", () => {
   const saved = [{ device: "box", path: "/a", deviceRevoked: true }]
-  const rows = rowsOf({ locations: saved.map((l) => ({ ...l, effectivePath: "" })) })
+  const rows = rowsOf({ locations: saved.map((l) => ({ ...l, locationId: "box:/a", effectivePath: "" })) })
 
   it("counts as a change while a device has the name, so saving binds it", () => {
     expect(rows[0].revoked).toBe(true)

@@ -302,14 +302,16 @@ func (o *ops) FoldDeferredNotes(ctx context.Context, in store.Input) (int, error
 		}
 		var oldest int64
 		if err := tx.q.QueryRow(ctx, `SELECT COUNT(*), COALESCE(MIN(created_at), 0) FROM session_inputs
-			WHERE session_id = ? AND state = 'pending' AND deferred = 1 AND note IS NOT 'agent_stopped'`, in.SessionID).Scan(&n, &oldest); err != nil {
+			WHERE session_id = ? AND state = 'pending' AND deferred = 1 AND note IS NOT 'agent_stopped'
+			AND NOT EXISTS (SELECT 1 FROM snapshot_notes n WHERE n.input_id = session_inputs.input_id)`, in.SessionID).Scan(&n, &oldest); err != nil {
 			return mapErr(err)
 		}
 		if n < store.MaxDeferredNotes {
 			n = 0
 			return nil
 		}
-		if _, err := tx.exec(ctx, `DELETE FROM session_inputs WHERE session_id = ? AND state = 'pending' AND deferred = 1 AND note IS NOT 'agent_stopped'`, in.SessionID); err != nil {
+		if _, err := tx.exec(ctx, `DELETE FROM session_inputs WHERE session_id = ? AND state = 'pending' AND deferred = 1 AND note IS NOT 'agent_stopped'
+			AND NOT EXISTS (SELECT 1 FROM snapshot_notes n WHERE n.input_id = session_inputs.input_id)`, in.SessionID); err != nil {
 			return err
 		}
 		in.CreatedAt = oldest
@@ -342,7 +344,7 @@ func (o *ops) SetInputEventSeq(ctx context.Context, sessionID, inputID string, s
 func (o *ops) PendingSessionInputs(ctx context.Context, id string) (bool, error) {
 	var pending bool
 	err := o.q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM session_inputs i JOIN sessions s USING (session_id)
-		WHERE i.session_id = ? AND i.state = 'pending' AND `+startsTurn+`
+		WHERE i.session_id = ? AND i.state <> 'persisted' AND i.state = 'pending' AND `+startsTurn+`
 		AND s.deleting = 0 AND s.state NOT IN ('read_only', 'broken'))`, id).Scan(&pending)
 	return pending, mapErr(err)
 }

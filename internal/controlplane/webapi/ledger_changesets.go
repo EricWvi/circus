@@ -697,14 +697,20 @@ func (cs *changesetService) MergeChangeset(ctx context.Context, req *connect.Req
 	if err != nil {
 		return nil, err
 	}
-	o := ledger.MergeOptions{Author: p.Name, CodeCommit: code, Resolved: resolved,
+	var integrator string
+	o := ledger.MergeOptions{Author: cs.workerName(ctx, c.OpenerWorkerID), CodeCommit: code, Resolved: resolved,
+		Integrator: func() string { return integrator },
 		Authorize: func(ctx context.Context, fastForward bool) error {
-			if fastForward && c.SessionID == "" && c.OpenerWorkerID == p.ID {
+			ok, err := cs.integrator(ctx, p)
+			if err != nil {
+				return err
+			}
+			if ok {
+				integrator = p.Name
 				return nil
 			}
-			ok, err := cs.integrator(ctx, p)
-			if err != nil || ok {
-				return err
+			if fastForward && c.SessionID == "" && c.OpenerWorkerID == p.ID {
+				return nil
 			}
 			return integratorError("the changeset does not fast-forward: its base differs from the main line's head, so only a worker with the integrator grant may merge it")
 		}}

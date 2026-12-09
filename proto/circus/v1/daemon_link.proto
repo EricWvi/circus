@@ -36,6 +36,7 @@ message DaemonUplink {
     // Ends one LibraryTransfer.
     LibraryTransferResult library_transfer_result = 18;
     RawFileResult raw_file_result = 19;
+    ScanNativeMemoryResult scan_native_memory_result = 20;
   }
 }
 
@@ -70,6 +71,7 @@ message DaemonDownlink {
     // Answers one LibraryTransferRequest.
     LibraryTransferReply library_transfer_reply = 19;
     RawFileRequest raw_file = 20;
+    ScanNativeMemoryRequest scan_native_memory = 21;
   }
 }
 
@@ -271,6 +273,121 @@ message RawFileResult {
       CODE_PERMISSION_DENIED = 7;
       CODE_IO = 8;
     }
+  }
+}
+
+// ScanNativeMemoryRequest is a short read-only order from the control plane
+// to the daemon of a project location. Like RawFileRequest, it uses the
+// direct daemon link: the scan needs no session snapshot or DeviceCall
+// lifecycle. Serve it off the read loop and return exactly one result on
+// the same link with the same request_id. Fail on disconnect or after
+// 60 seconds, ignore late results and never replay across reconnects.
+//
+// Resolve location_path using the device's filesystem semantics, then find
+// the Git repository containing it and its main working tree. For a linked
+// worktree use the main repository's root resolved via Git's common directory
+// (git rev-parse --git-common-dir). As in Claude Code, replace each UTF-16
+// code unit of the absolute main root outside [A-Za-z0-9] with one '-'. If
+// the key exceeds 200 characters, keep the first 200, add a '-' and append
+// the absolute value of the original root's signed 32-bit hash in lowercase
+// base 36. Start the hash at zero and update it as hash * 31 + UTF-16 unit,
+// wrapping at 32 bits. Read <daemon user's HOME>/.claude/projects/<key>/memory/,
+// following symlinks in the path to that directory.
+//
+// Scan immediate entries only. Ignore subdirectories. Open regular files
+// relative to the open directory without following symlinks, and check
+// the opened descriptor's type before reading. A symlink entry is skipped,
+// including a symlink to a directory. Leave entries that vanish while being
+// inspected or opened out of the lists and counts. Apply internal/memoryfmt's
+// name, ASCII case folding, UTF-8 and size rules (RepositoryKind). Skip all
+// members of a case-folding collision. For an entry with multiple problems,
+// use the first applicable reason in this order: non-regular, invalid name,
+// collision, too large, invalid UTF-8. Read at most 64 KiB plus one byte from
+// an eligible regular file. Other I/O failures fail the scan instead of
+// returning a partial result.
+//
+// Stop enumerating once more than 200 non-directory entries are seen,
+// including skipped entries. Return OVER_LIMIT with file_count reporting
+// "more than 200" (at least 201), and total_bytes zero since no files were
+// read. If accepted contents instead exceed 2 MiB, return OVER_LIMIT with
+// the entry count and accepted byte count. Omit both lists in either case.
+message ScanNativeMemoryRequest {
+  // Required, 1 to 128 bytes matching [A-Za-z0-9_-]+. Unique for this link.
+  string request_id = 1;
+  // The control plane supplies the selected project's stored location's
+  // effective path on this device. Required, absolute, valid UTF-8, at most
+  // 4096 bytes and without NUL.
+  string location_path = 2;
+}
+
+message ScanNativeMemoryResult {
+  string request_id = 1;
+  oneof outcome {
+    Scan scan = 2;
+    MemoryImportFailure failure = 3;
+  }
+  message Scan {
+    // The computed absolute native memory directory.
+    string native_dir = 1;
+    // Both lists are in bytewise order of the original names.
+    repeated File files = 2;
+    repeated NativeMemorySkippedFile skipped = 3;
+  }
+  message File {
+    string name = 1;
+    // Complete original UTF-8 bytes, including empty files.
+    bytes content = 2;
+  }
+}
+
+message NativeMemorySkippedFile {
+  // Original basename for display. Escape invalid UTF-8 bytes as \xNN.
+  string name = 1;
+  Reason reason = 2;
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    REASON_INVALID_NAME = 1;
+    REASON_TOO_LARGE = 2;
+    REASON_NOT_REGULAR = 3;
+    REASON_NOT_UTF8 = 4;
+    REASON_CASE_COLLISION = 5;
+  }
+}
+
+// MemoryImportFailure is shared by the daemon scan and the Web import
+// RPCs. Values from 100 are set by the control plane only.
+message MemoryImportFailure {
+  Code code = 1;
+  // Diagnostic only, at most 1024 bytes of valid UTF-8. Clients use code.
+  string message = 2;
+  // The computed absolute native directory, empty if not yet known.
+  string native_dir = 3;
+  // OVER_LIMIT only. Counts as specified by ScanNativeMemoryRequest for
+  // a scan refusal, or counts of the proposed import tree if that tree
+  // would exceed the limits after retaining the existing index.
+  uint64 file_count = 4;
+  uint64 total_bytes = 5;
+  enum Code {
+    CODE_UNSPECIFIED = 0;
+    CODE_INVALID_REQUEST = 1;
+    // The location has no Git checkout with a resolvable main work tree.
+    CODE_NOT_GIT_REPOSITORY = 2;
+    // The computed native memory directory does not exist.
+    CODE_NATIVE_DIRECTORY_MISSING = 3;
+    // Permission or type prevents opening the directory, or permission
+    // prevents reading a regular file.
+    CODE_UNREADABLE = 4;
+    // The daemon cannot admit another scan now. Retry with a new scan.
+    CODE_BUSY = 5;
+    CODE_IO = 6;
+    CODE_OVER_LIMIT = 7;
+    // The preview is stale. Obtain a new preview before importing.
+    CODE_CHANGED = 100;
+    CODE_MEMORY_NOT_EMPTY = 101;
+    CODE_DEVICE_OFFLINE = 102;
+    CODE_LOCATION_NOT_IN_PROJECT = 103;
+    CODE_NOTHING_TO_IMPORT = 104;
+    CODE_TIMEOUT = 105;
   }
 }
 

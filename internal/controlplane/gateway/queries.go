@@ -49,6 +49,10 @@ func (p *peer) closeQueries() {
 		close(file.result)
 	}
 	clear(p.rawFiles)
+	for _, scan := range p.nativeMemoryScans {
+		close(scan.result)
+	}
+	clear(p.nativeMemoryScans)
 }
 
 func (h *handler) UpdateMachine(ctx context.Context, deviceID string, u *circusv1.UpdateMachine) error {

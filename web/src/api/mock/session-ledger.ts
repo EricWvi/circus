@@ -370,7 +370,9 @@ export function mergeSessionLedger(
   const commit: MockLedgerCommit = {
     commit: fakeCommitId(`${open.changeset.changesetId}:${now}`),
     atUnixMs: now,
-    author: `session-${req.sessionId}`,
+    // The session's name, as the server writes it.
+    author: "",
+    sessionId: req.sessionId,
     summary: "Merge a session's Ledger changes",
     codeCommit: "",
     changes: open.changes.flatMap((c) => {

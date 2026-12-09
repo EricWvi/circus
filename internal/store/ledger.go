@@ -176,10 +176,15 @@ type LedgerVersion struct {
 	Commit                                        string
 	CommittedAt                                   int64 // Unix milliseconds
 	Author, Summary, Dir, Path, Title, CodeCommit string
+	SessionID                                     string
 	Added, ContentChanged, Moved, Retitled        bool
 }
 
 type LedgerOps interface {
+	GetSnapshotMainHead(context.Context, string, RepositoryKind) (string, error)
+	SetSnapshotMainHead(context.Context, string, RepositoryKind, string) error
+	GetSessions(ctx context.Context, sessionIDs []string, now int64) ([]Session, error)
+	GetIdentity(ctx context.Context, kind PrincipalKind, id string) (Identity, error)
 	// LedgerProjectName reads the project's name, without loading its
 	// locations, and reports whether the project exists.
 	LedgerProjectName(ctx context.Context, projectID string) (string, bool, error)

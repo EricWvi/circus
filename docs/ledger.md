@@ -285,38 +285,15 @@ those in every changeset) are told to the agent in a note,
 set of problems is not told again. Each such note starts a turn without
 the user, so after three of them in a row with no input of the user
 between them, new problems are told only after the user's next input: an
-agent that cannot fix its snapshot does not run on forever. The notes of a
-merge and a discard (below) start no turn: they wait, pending, for the
-next input that starts one (the user's message, an approval's retry or a
-problems note) and reach the agent in that turn, before it: the worker
-hands them to Claude Code to record without a model call of their own, so
-the agent reads them with that input and answers both in one turn, and the
-session view shows them right before that message. They do not count
-towards the three. A turn the CLI starts by itself (a background task
-ending) takes no input and so carries none of them. Held notes count towards
-no bound of the session's open inputs, so they never keep the user's
-messages or an approval's retry out; at most eight are held per session,
-and one more folds them into a single note asking the agent to re-read
-the relevant snapshots. If a lease is lost after
-the CLI got the input a held note was taken with but not the note itself,
-the note comes back as one that starts a turn: it can no longer go before
-that input, so it goes as soon as possible. The reason an integrator gives
-for a discard is quoted in the note as data (escaped, at most 300 bytes),
-marked as not an instruction. A note is written in the transaction that records
-what it tells, so it is given exactly when that is recorded, and it survives
-a worker's restart or a lost lease like the user's inputs. A held note is never dropped silently: past the bound its text is
-replaced, together with the other held notes', by the one summary note
-above, which carries none of their details. A session takes notes before
-the user's messages that arrived with them. On a lost lease, an input
-counts as received when the transcript holds an entry with its id or the
-`queued_command` attachment Claude Code writes for a message it absorbed
-into a running turn (whose `source_uuid` is the input's id); such an input
-is not given again.
-The worker pushes ledger notes to the agent as ordinary user messages,
-not as synthetic ones (which Claude Code marks as not coming from the
-user), each starting with `[circus ledger]`; the system prompt's ledger
-section tells the agent that such a message comes from circus's ledger
-collector on the user's behalf.
+agent that cannot fix its snapshot does not run on forever. Merge, discard and sync notes wait for the next input that starts a turn.
+The worker delivers them first as ordinary user messages with the
+`[circus ledger]` or `[circus memory]` prefix. A turn the CLI starts on
+its own carries no held notes. After losing a lease, an unreceived merge
+or sync note remains held even if the accompanying input was received.
+The transcript identifies delivered inputs by UUID, including queued
+command attachments. Other held notes have an eight-note bound, with
+a summary folding earlier notes if the bound is reached. A discard note
+quotes the integrator's reason as data.
 
 The project's owner merges a session's changeset from the session page
 (`LedgerService.MergeSessionLedger`) when it fast-forwards; the server
@@ -329,68 +306,74 @@ changeset by its id without a local copy (the server collects the snapshot,
 or with the device offline uses the last collection and says so); only a
 worker with the integrator grant may change a session's changeset.
 
-After a merge the control plane builds the session's **view**: the
-changeset's base with the merged files (new decisions renamed, their
-references rewritten, conflicts as resolved), kept on `refs/sessions/<id>`
-as a commit on top of the merge commit. The next changeset starts from the
-view, so it fast-forwards until someone else merges, and the snapshot
-never takes in others' changes. An integrator's merge or discard of a
-session's changeset is refused (`TURN_RUNNING`) while a turn of the
-session runs or is about to start (its worker took inputs for it), as the
-owner's is, checked in the transaction that records the merge or the
-discard; once it succeeds, the session's turns are
-held until the snapshot follows, as for a preparation, the session's status
-says so (`applying`), and a worker that keeps its lease takes no inputs
-meanwhile and is not nudged to start a turn (the session is woken when the
-hold ends). So between the merge's collection and the rebase only a
-process the agent left running in the background, or a turn the Claude CLI
-starts on its own (a subagent or background task finishing, which nothing
-can hold back), can change the snapshot. The control plane collects the
-snapshot and applies the merge's numbers to what the agent holds now
-(`rebase_ledger`): a new decision whose temporary number the merge
-assigned becomes `D<n>` where the agent left it, under its current title,
-its references rewritten as the merge rewrote them, also when the agent
-moved, retitled, revised or rewrote it after the collection the merge
-used; other files keep the agent's content with the temporary references
-replaced. A file stands for the merged decision only when it is at the
-decision's collected path, or that path is gone and it is the only file
-with the decision's temporary number; any other file with that number is
-another new decision, which gets fresh letters while the merged file is
-kept, and the agent is asked to check it; its references to the reused
-letters stay, and are problems of the next changeset ("refers to D?a,
-which no decision of this changeset has") until the agent resolves them. A merged new decision the agent
-deleted is put back, since the ledger keeps every decision. When nothing
-changed since that collection the snapshot is the view; otherwise its base
-is a commit on top of the view holding those later changes, which then go
-into the next changeset as changes of `D<n>` (never a second new
-decision). The agent is told (`ledger_merged`) with one list of the
-renames, what was put back and what to check, in its next turn.
-Every rebase's base commit names exactly the files it installs, and is
-recorded before it is sent; each collection and rebase answer names the
-base the snapshot's manifest records (`current_base_commit`), so a
-collection on that commit finds an attempt whose answer was lost
-finished, and one on a base the control plane does not expect is collected
-again relative to it rather than mixed with the old base. A rebase
-refused as stale (the snapshot changed meanwhile) is planned again from a
-new collection. Files a collection cannot take (a symlink, say) stop the
-rebase: the agent is told, its turns are not held meanwhile, and the
-rebase is tried again at the end of its next turn or after a backoff. A
-rebase or reset the device keeps refusing (permissions, a full disk, a
-file in the way, or a snapshot that keeps changing) is retried after a
-backoff, and after three failed attempts in a row (about 15 seconds) is
-recorded as a problem of the snapshot the same way, so a session is never
-held without a word. A file the daemon could not put back
-(`<name>.conflict-<hash>`) is collected as a file that is not a decision,
-and the agent is told what to do with it. After an integrator discards a
-session's changeset the snapshot is written again from the view, between
-turns as well, and the agent told (`ledger_discarded`).
+After any session merge, the session's **view** is the main-line merge
+commit, including Ledger's generated `INDEX.md`. The next changeset uses
+that commit as its base. The installation overlays whole-file edits made
+after the merge collection. Ledger applies assigned decision numbers and
+rewrites temporary references in those edits. It assigns fresh temporary
+letters to new files that reused an assigned number and restores a merged
+new decision deleted after collection. When the installed tree contains
+later edits, the device manifest names a separate Git commit under
+`refs/sessions/<id>`. The view still names main. A discard resets the
+snapshot to the discarded changeset's base before it can sync again.
 
-The Ledger merge note lists up to 100 affected paths in bytewise order
-and gives the remaining count. It asks the agent to re-read files whose
-merged contents or presence differ from what the session collected after
-normal numbering, reference rewriting and canonical rendering. The full
-list is recorded with the merge intent before main moves so the note can
-be reconstructed after a restart or a lost reply.
+A ready snapshot is clean when it has no open changeset of its kind and
+its latest collection found no changes or problems. A clean snapshot
+behind main syncs to the entire head tree. An open changeset freezes sync
+until merge or discard. The control plane collects first when the
+current view has had no collection or when a turn ended after the last
+collection. After each turn the control plane collects, tries automatic
+memory publication, and checks for sync. Publication also schedules
+eligible idle sessions in the same project. Sessions without that kind
+of snapshot have no sync work.
+
+The transaction taking turn-starting inputs checks the view and head of
+each ready snapshot in SQLite. A publication after the check can leave the
+turn on its current view. When the device is connected, the session waits
+while sync runs or collection determines eligibility. If collection
+finds local changes or problems, it releases the sync hold. An offline
+device allows the turn until an installation step is dispatched. A dispatched
+installation also holds through backoff. Other sync failures release the
+hold. The control plane retries at a later idle boundary. The session status
+reports the installation as applying.
+
+Installations wait while a turn is running or any taken input is unpersisted.
+Inputs already delivered to the worker can start a turn on the previous
+view. Before dispatch, the control plane records the expected
+file states, target commits, checkpoint requests and change entries.
+The daemon records which edits it wrote in each checkpoint and can
+return that receipt again after a lost reply. Stale recovery recollects
+and uses those receipts to distinguish installed edits from local writes.
+Large Ledger installations use ordered bounded checkpoints. The visible
+view advances after the final checkpoint.
+
+On installation, a single held note lists changes relative to the latest
+collection. Ledger entries identify decisions by number and title,
+including moves, retitles, number assignment and rewritten references.
+Memory entries identify added, modified and removed files. Ledger's
+generated index is excluded from the list. Sources come from at most
+1,000 first-parent commits since the previous view. They name originating
+sessions, changeset openers, memory imports or circus repairs. Deleted
+sessions use the commit author name. A larger history is attributed to
+“several sessions.”
+
+Pending merge and sync notes for the same snapshot kind coalesce outside
+the held-note bound. The newest action wins for each memory path or Ledger
+decision. Sources are deduplicated newest first. A combined note keeps `ledger_merged` if it
+includes a merge. Sync alone uses `ledger_synced` or `memory_synced`.
+The control plane stores up to 1,000 entries, ordered by path for memory
+and by decision number for Ledger. The note gives the total and lists up
+to 100 whole entries. It asks the agent to re-read the affected files,
+including `MEMORY.md` when it changed, or the whole snapshot if the stored
+list was capped. The index already loaded into context stays as it was.
+An installation with no changed entries produces no note.
+
+For either kind, a merge commit uses the originating main session's name
+or the changeset opener's name as Git author, with
+`ledger@circus.invalid` as the email. Session commits end with a
+`Circus-Session` trailer. An integrator merge also records
+`Circus-Integrator` before it. Repair commits use `circus`. Decision and
+memory history report the Git author, summary and originating session.
 
 ## Project memory
 
@@ -415,6 +398,12 @@ snapshot. A user's `settings.json` can override that launch behavior
 through its `env` entries.
 [Wire protocol](wire.md#session-ledger-snapshots)
 
+When loading `MEMORY.md`, Claude Code 2.1.330 trims the content and keeps
+at most the first 200 lines. If that text exceeds 25000 UTF-16 code units,
+it cuts at the last newline at or before index 25000, excluding that
+newline. If the first line alone exceeds 25000 code units, it keeps the
+first 25000 code units of that line. The Memory page marks the same cutoff.
+
 The control plane collects both kinds after every main-session turn
 using the same queue and write slots. It automatically publishes a
 problem-free memory changeset in the session's name when its base tree
@@ -423,20 +412,42 @@ snapshot. A memory changeset with a different base tree stays open in full
 for an integrator, even if its files are disjoint or both sides wrote the
 same bytes. Identical file contents or a deletion on both sides need no
 resolution during integration. One worker integrator grant covers both
-Ledger and memory changesets. An automatic merge with no file edits
-during rebase sends no reminder. Memory notes start with
-`[circus memory]` and wait for the next input that starts a turn.
+Ledger and memory changesets. Memory sync follows the same idle and turn-start checks as Ledger.
+Publishing through the memory commit entry point schedules affected
+snapshots through `MainLineAdvanced`.
 
 Use `circus ledger open|list|export --kind memory` to select the memory
 repository. Exports send the repository kind in `ReadMainLine` on every
 page. Changeset ids select their repository for check, base and
-conflict reads, merge and discard. The read-only **Memory** page at
+conflict reads, merge and discard. The **Memory** page at
 `/p/<project>/memory` lists files and their optional front matter fields.
 It shows first-parent history and links to the originating session when
 available. `MemoryService` retains the session ID after deletion and
-returns an empty name. A history page token remains valid across server
-restarts while its commit is on the main line's first-parent history.
+returns an empty name. A history page token pins its first-parent traversal.
 The page remains available with Auto memory or Ledger turned off.
+
+`ListOpenMemoryChangesets` returns up to 64 open changesets for project
+readers, newest opened first and with ties ordered by changeset ID.
+Each row includes its source session when available, changed path and
+problem counts, the last collection time, and whether its base tree
+still matches main.
+
+The project owner can preview native Claude Code memory from a bound
+location on an online device. A default location needs a ready workspace.
+Project reads return a stable opaque ID for each binding, derived from
+the project ID, device ID and stored path. Preview reports accepted files,
+their hashes, skipped files and the current memory head. A confirmation
+scans again and checks the binding, head and accepted-file fingerprint
+before publishing.
+
+Import requires empty project memory. The tree may contain only
+`MEMORY.md`, and that file may contain only blank lines or lines starting
+with `#` after whitespace. An import publishes exactly the accepted
+files and retains the existing index if the scan has no accepted
+`MEMORY.md`. Its commit is authored by the importing user and records
+the source device and native memory directory. The main-line advance
+notifies the snapshot manager.
+[Wire protocol](wire.md#direct-file-orders-on-daemon-links)
 
 ## Deleting sessions and projects
 
@@ -485,8 +496,8 @@ and 1024 problems: about 46 MiB), a copy of its contents for the check
 (8 MiB; the decoded result is dropped before the check) and the known
 changes it sent (about 5 MiB); a rebase holds first such a collection
 (its contents are dropped before the rebase is sent), then its request:
-edits of at most 8 MiB plus the generated index (about 11 MiB; a larger
-merge fails the snapshot) and the known changes, copied into the request
+edits of at most 8 MiB plus the generated index (about 11 MiB) per
+checkpoint, and the known changes, copied into the request
 and encoded (about 48 MiB); a preparation holds one chunk, or the
 generated index alone, and its copy in the request: at most about 67 MiB
 for one operation, 1,072 MiB for 16. The engine work of a collection's

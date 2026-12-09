@@ -159,7 +159,7 @@ func TestMemoryAutoMergeRestartsFromCollectedRowWithoutNote(t *testing.T) {
 	f.start(f.st)
 	t.Cleanup(f.stop)
 	f.waitForMemory("lost rebase reply", func(row store.SessionLedger) bool {
-		return row.Pending == store.SessionLedgerRebase && row.RebaseTarget != "" && row.RetryAt > 0
+		return row.Pending == store.SessionLedgerRebase && row.HasInstallPlan && row.RetryAt > 0
 	})
 	f.stop()
 	f.updateMemoryRow(func(row *store.SessionLedger) { row.RetryAt = 0 })
@@ -358,7 +358,7 @@ func TestSnapshotPreparationWaitsForWorkspaceAndUsesHeadOnRetry(t *testing.T) {
 	}
 }
 
-func TestLedgerConflictNoteListsFirstHundredAndExcludesRenumbering(t *testing.T) {
+func TestLedgerMergeNoteListsFirstHundredIncludingRenumbering(t *testing.T) {
 	f := newFixture(t)
 	f.stop()
 	f.worker()
@@ -399,13 +399,18 @@ func TestLedgerConflictNoteListsFirstHundredAndExcludesRenumbering(t *testing.T)
 	}
 	f.m.process(ctx, "s1")
 	notes := f.notes("s1", noteMerged)
-	if len(notes) != 1 || !strings.Contains(notes[0].Text, "\n- and 1 more") {
+	if len(notes) != 1 || !strings.Contains(notes[0].Text, "2 more files changed") {
 		t.Fatalf("bounded conflict note: %+v", notes)
 	}
-	for i, path := range paths {
-		if got := strings.Contains(notes[0].Text, "\n- \""+path+"\""); got != (i < 100) {
-			t.Errorf("%s listed=%v, position %d", path, got, i)
+	for i := range 102 {
+		if got := strings.Contains(notes[0].Text, fmt.Sprintf("\n- modified D%d ", i)); got != (i < 100) {
+			t.Errorf("entry %d listed=%v", i, got)
 		}
+	}
+	stored, err := f.st.ListPendingSnapshotNotes(ctx, "s1", store.LedgerKind)
+	check(t, err)
+	if len(stored) != 1 || len(stored[0].Changes.Files) != 102 || stored[0].Changes.Files[101].Title != "New" {
+		t.Fatalf("the assigned decision was not stored: %+v", stored)
 	}
 }
 
@@ -436,12 +441,12 @@ func TestMemoryIntegratorMergeAndDiscardNotes(t *testing.T) {
 	f.dev.loseRebase = func(n int) bool { return n == 1 }
 	f.m.process(ctx, "s1")
 	row = f.memoryRow()
-	if !row.RebaseHadEdits || row.Pending != store.SessionLedgerRebase || row.RetryAt == 0 {
+	if len(f.savedInstallation(row).Changes.Files) != 1 || row.Pending != store.SessionLedgerRebase || row.RetryAt == 0 {
 		t.Fatalf("rebase edit status was not recorded before the lost reply: %+v", row)
 	}
 	f.updateMemoryRow(func(row *store.SessionLedger) { row.RetryAt = 0 })
 	f.m.process(ctx, "s1")
-	checkNote(noteMerged, "Re-read the memory snapshot")
+	checkNote(noteMerged, "modified Topic.md ("+row.SessionName+", other)")
 
 	row = f.memoryRow()
 	writeFile(t, row.Path, "Topic.md", "a different topic")

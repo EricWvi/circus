@@ -21,8 +21,8 @@ import { sessionWatches } from "@/state/session-watch-cache"
 
 import { useClient } from "./context"
 import { runBeforeSignOut } from "./before-sign-out"
-import { ApiError, isApiError, isLedgerBusy, serverMessage } from "./errors"
-import { announceAuthChange, queryKeys, resetAuth, type CachedAuth } from "./query-client"
+import { ApiError, isApiError, serverMessage } from "./errors"
+import { announceAuthChange, ledgerBusyRetry, queryKeys, resetAuth, type CachedAuth } from "./query-client"
 import type {
   AgentKind,
   ApprovalAnswer,
@@ -416,11 +416,9 @@ export function oneSessionLedgerRead<T>(
  * retried with backoff, up to six times, while the query keeps what it
  * showed, and an error only once it lasts. Other refusals are errors.
  */
-export const SESSION_LEDGER_BUSY_RETRIES = 6
 const sessionLedgerRetry = (failures: number, error: unknown) =>
-  (isLedgerBusy(error) && failures < SESSION_LEDGER_BUSY_RETRIES) ||
+  ledgerBusyRetry.retry(failures, error) ||
   (isApiError(error, "unavailable") && failures < 2)
-export const sessionLedgerRetryDelay = (attempt: number) => Math.min(250 * 2 ** attempt, 4_000)
 
 /**
  * A session's ledger snapshot with its open changeset's changes. The
@@ -434,7 +432,7 @@ export function useSessionLedger(sessionId: string) {
     queryFn: ({ signal }) =>
       oneSessionLedgerRead((abort) => client.ledger.getSessionLedger({ sessionId }, { signal: abort }), signal),
     retry: sessionLedgerRetry,
-    retryDelay: sessionLedgerRetryDelay,
+    retryDelay: ledgerBusyRetry.retryDelay,
   })
 }
 
@@ -451,7 +449,7 @@ export function useSessionLedgerDiff(sessionId: string, path: string, version: n
       oneSessionLedgerRead((abort) => client.ledger.getSessionLedgerDiff({ sessionId, path }, { signal: abort }), signal),
     placeholderData: keepPreviousData,
     retry: sessionLedgerRetry,
-    retryDelay: sessionLedgerRetryDelay,
+    retryDelay: ledgerBusyRetry.retryDelay,
   })
 }
 
@@ -500,6 +498,7 @@ export function useMergeSessionLedger() {
   const client = useClient()
   const queryClient = useQueryClient()
   return useMutation({
+    ...ledgerBusyRetry,
     mutationFn: (req: { sessionId: string; projectId: string; expectedChangesetId: string }) =>
       client.ledger.mergeSessionLedger({ sessionId: req.sessionId, expectedChangesetId: req.expectedChangesetId }),
     onSuccess: (_data, { sessionId, projectId }) => {

@@ -556,21 +556,13 @@ type SnapshotEdit struct {
 	Deleted        bool
 }
 
-// TargetSHA256 is the SHA-256 of the edit's target, empty for a deletion.
-func (e SnapshotEdit) TargetSHA256() string {
-	if e.Deleted {
-		return ""
-	}
-	return sha256Hex(e.Content)
-}
-
 // RebasePlan is the rebase of a session's snapshot after the merge of its
 // changeset: what the snapshot holds then, and the edits that take it
 // there from what it holds now.
 type RebasePlan struct {
-	// View is the session's view after the merge, the base of its next
-	// changeset: the changeset's base with its merged files.
-	View string
+	// View is the main-line commit underlying the installed tree.
+	View    string
+	Changes store.SnapshotChanges
 	// Target is the commit whose files the rebase installs: the view,
 	// with the agent's changes since the collection the merge used,
 	// renumbered as the merge would have; the view itself without such
@@ -580,7 +572,7 @@ type RebasePlan struct {
 	Known []store.LedgerKnownChange
 	// Edits take the snapshot from what it holds now to Target, each
 	// expecting the file's current content, in path order.
-	Edits []SnapshotEdit
+	Edits []SnapshotFileEdit
 	// Renamed maps the path of each new decision in the snapshot to its
 	// path after the rebase.
 	Renamed map[string]string
@@ -602,6 +594,7 @@ type RebasePlan struct {
 // changeset's files (the collection the merge used).
 type RebaseInput struct {
 	ChangesetID, SnapshotBase string
+	PreviousView              string
 	Changes                   []SnapshotChange
 }
 
@@ -681,7 +674,7 @@ type sessionViewState struct {
 	renamed map[string]string
 }
 
-// sessionView builds the view of merged session changeset c.
+// sessionView loads the merged main-line tree and the collection the merge used.
 func (m *Manager) sessionView(ctx context.Context, r *repository, c store.LedgerChangeset) (sessionViewState, error) {
 	var v sessionViewState
 	branch, err := r.readRef(branchRef(c.ID))
@@ -692,99 +685,27 @@ func (m *Manager) sessionView(ctx context.Context, r *repository, c store.Ledger
 	if err != nil {
 		return v, err
 	}
-	baseRef, err := r.readReference(ctx, plumbing.NewHash(c.BaseCommit), snapshot{}, false)
-	if err != nil {
-		return v, err
-	}
-	mergeRef, err := r.readReference(ctx, merge.Hash, baseRef.snapshot, false)
+	ref, err := r.readReference(ctx, merge.Hash, snapshot{}, false)
 	if err != nil {
 		return v, err
 	}
 	if v.branchFiles, err = r.commitFiles(ctx, branch, true); err != nil {
 		return v, err
 	}
-	numbers := c.Merge.Numbers
-	view := maps.Clone(baseRef.files)
+	v.commit, v.when, v.files = merge.Hash, merge.Committer.When, ref.files
 	if m.kind == store.MemoryKind {
-		for _, p := range diff(baseRef.files, v.branchFiles) {
-			if hash, ok := mergeRef.files[p]; ok {
-				view[p] = hash
-			} else {
-				delete(view, p)
+		return v, nil
+	}
+	v.renamed = make(map[string]string)
+	for p := range v.branchFiles {
+		number, ok := decisionIdentity(p, c.Merge.Numbers)
+		if ok {
+			if e, exists := ref.entries[number]; exists && e.Path != p {
+				v.renamed[p] = e.Path
 			}
 		}
-		problems, err := r.checkMemoryFiles(ctx, view, nil)
-		if err != nil {
-			return v, err
-		}
-		if len(problems) != 0 {
-			// Keeping the old unrelated paths would violate the tree rules.
-			view = mergeRef.files
-		}
-		v.files, v.when = view, merge.Committer.When
-		v.commit = merge.Hash
-		if !maps.Equal(view, mergeRef.files) {
-			v.commit, err = m.putSessionCommit(ctx, r, c.SessionID, view, merge.Hash, v.when,
-				"Session view after merging changeset "+c.ID)
-		}
-		return v, err
 	}
-	delete(view, indexName)
-	v.renamed = make(map[string]string)
-	entries := make(map[string]store.LedgerEntry)
-	for p, e := range baseRef.byPath {
-		entries[p] = e.LedgerEntry
-	}
-	for _, p := range diff(baseRef.files, v.branchFiles) {
-		if p == indexName {
-			continue
-		}
-		delete(view, p)
-		delete(entries, p)
-		target := renamedPath(p, numbers)
-		if target != p {
-			v.renamed[p] = target
-			delete(view, target)
-			delete(entries, target)
-		}
-		if hash, ok := mergeRef.files[target]; ok {
-			view[target] = hash
-			entries[target] = mergeRef.byPath[target].LedgerEntry
-		}
-	}
-	// A resolution can keep a decision at a different path on main.
-	// Integrate it by number even when that path was outside the branch diff.
-	resolved := make(map[uint32]snapshotEntry, len(c.Merge.ConflictFiles))
-	for _, p := range c.Merge.ConflictFiles {
-		if e, ok := mergeRef.byPath[p]; ok {
-			resolved[e.Number] = e
-		}
-	}
-	for p, e := range entries {
-		if merged, ok := resolved[e.Number]; ok && p != merged.Path {
-			delete(view, p)
-			delete(entries, p)
-		}
-	}
-	for _, e := range resolved {
-		if old, ok := baseRef.entries[e.Number]; ok && old.Path != e.Path && !v.branchFiles[old.Path].IsZero() {
-			v.renamed[old.Path] = e.Path
-		}
-		view[e.Path], entries[e.Path] = e.blob, e.LedgerEntry
-	}
-	list := make([]store.LedgerEntry, 0, len(entries))
-	for _, e := range entries {
-		list = append(list, e)
-	}
-	index, err := r.putBlob(renderIndex(list))
-	if err != nil {
-		return v, err
-	}
-	view[indexName] = index
-	v.files, v.when = view, merge.Committer.When
-	v.commit, err = m.putSessionCommit(ctx, r, c.SessionID, view, merge.Hash, v.when,
-		"Session view after merging changeset "+c.ID)
-	return v, err
+	return v, nil
 }
 
 // SessionView is the view of a session after the merge of its changeset
@@ -805,11 +726,7 @@ func (m *Manager) SessionView(ctx context.Context, id string) (string, error) {
 // PlanSessionRebase plans the rebase of a session's snapshot after the
 // merge of its changeset, from a collection of what it holds now.
 //
-// The view is the changeset's base with each path the changeset changed
-// as the merge left it (new decisions renamed, references and conflict
-// resolutions as merged), and its generated index. It is a commit whose
-// parent is the merge commit, with the merge's time, so building it again
-// gives the same commit; refs/sessions/<id> keeps it reachable.
+// The view is the main-line merge commit, including its generated index.
 //
 // The target starts from the view. A file the agent changed after the
 // collection the merge used (the snapshot holds neither that collection's
@@ -834,7 +751,11 @@ func (m *Manager) PlanSessionRebase(ctx context.Context, in RebaseInput) (Rebase
 	if err != nil {
 		return RebasePlan{}, err
 	}
-	defer l.close()
+	defer func() {
+		if l != nil {
+			l.close()
+		}
+	}()
 	r := l.r
 	v, err := m.sessionView(ctx, r, c)
 	if err != nil {
@@ -865,6 +786,9 @@ func (m *Manager) PlanSessionRebase(ctx context.Context, in RebaseInput) (Rebase
 	target := maps.Clone(view)
 	written := make(map[string][]byte)
 	later := diff(branchFiles, files)
+	if m.kind == store.LedgerKind {
+		later = slices.DeleteFunc(later, func(p string) bool { return p == indexName })
+	}
 	if m.kind == store.MemoryKind {
 		for _, p := range later {
 			hash, ok := files[p]
@@ -946,33 +870,19 @@ func (m *Manager) PlanSessionRebase(ctx context.Context, in RebaseInput) (Rebase
 		}
 	}
 
-	// The edits, each expecting what the snapshot holds now.
-	for _, p := range diff(files, target) {
-		e := SnapshotEdit{Path: p}
-		if hash, ok := files[p]; ok {
-			data, err := read(p, hash)
-			if err != nil {
-				return RebasePlan{}, err
-			}
-			e.ExpectedSHA256 = sha256Hex(data)
-		}
-		hash, ok := target[p]
-		switch {
-		case !ok:
-			e.Deleted = true
-		case hasFile(written, p):
-			e.Content = written[p]
-		default:
-			data, err := r.mainFile(p, hash, true)
-			if err != nil {
-				return RebasePlan{}, err
-			}
-			e.Content = data
-		}
-		plan.Edits = append(plan.Edits, e)
+	if plan.Edits, err = r.snapshotEdits(files, target, contents, written); err != nil {
+		return RebasePlan{}, err
+	}
+	previous := in.PreviousView
+	if previous == "" {
+		previous = c.BaseCommit
+	}
+	plan.Changes, err = m.snapshotNoteEntries(r, files, target, written, plan)
+	if err != nil {
+		return RebasePlan{}, err
 	}
 	plan.Target = plan.View
-	if len(diff(view, target)) > 0 {
+	if !maps.Equal(view, target) {
 		for p, data := range written {
 			if _, err := r.putBlob(data); err != nil {
 				return RebasePlan{}, fmt.Errorf("ledger: store %q: %w", p, err)
@@ -988,7 +898,10 @@ func (m *Manager) PlanSessionRebase(ctx context.Context, in RebaseInput) (Rebase
 	if plan.Known, err = r.knownOf(snapBase, files, contents); err != nil {
 		return RebasePlan{}, err
 	}
-	return plan, nil
+	l.close()
+	l = nil
+	plan.Changes, err = m.attributeSnapshotNotes(ctx, c.ProjectID, previous, plan.View, plan.Changes)
+	return plan, err
 }
 
 // identity is how the files the agent changed after the collection a merge
@@ -1232,6 +1145,11 @@ func (m *Manager) putSessionCommit(ctx context.Context, r *repository, sessionID
 		list = append(list, fileObject{path: p, hash: h})
 	}
 	sortedFiles(list)
+	if files[indexName] == emptyIndexHash {
+		if err := r.storeObject(plumbing.BlobObject, emptyIndexHash, emptyIndex); err != nil {
+			return plumbing.ZeroHash, err
+		}
+	}
 	tree, err := r.writeTree(ctx, list, 0, nil)
 	if err != nil {
 		return plumbing.ZeroHash, err
@@ -1260,7 +1178,7 @@ func (m *Manager) putSessionCommit(ctx context.Context, r *repository, sessionID
 }
 
 // RemoveSession removes what the ledger keeps of a deleted session: its
-// view's reference.
+// installed-tree reference used to recover local edits and checkpoints.
 func (m *Manager) RemoveSession(ctx context.Context, projectID, sessionID string) error {
 	if err := store.CheckID("session id", sessionID); err != nil {
 		return err
@@ -1358,9 +1276,4 @@ func (m *Manager) ReadSnapshotFiles(ctx context.Context, projectID, commit, afte
 		err = nil
 	}
 	return out, err
-}
-
-func hasFile(files map[string][]byte, path string) bool {
-	_, ok := files[path]
-	return ok
 }

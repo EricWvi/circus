@@ -47,11 +47,12 @@ type peer struct {
 	// registered is this peer's registration order (0 until registered).
 	registered uint64
 	// Query state belongs to this connection and is guarded by handler.mu.
-	features      map[string]struct{}
-	queries       map[string]pendingQuery
-	queriesClosed bool
-	rawFiles      map[string]pendingRawFile
-	library       *libraryPeer
+	features          map[string]struct{}
+	queries           map[string]pendingQuery
+	queriesClosed     bool
+	rawFiles          map[string]pendingRawFile
+	nativeMemoryScans map[string]pendingScanNativeMemory
+	library           *libraryPeer
 }
 
 func newHandler(c Config) (Handler, error) {
@@ -337,6 +338,8 @@ func (h *handler) serve(ctx context.Context, p *peer, principal auth.Principal, 
 			err = h.config.Hooks.OnJobEvent(ctx, info, v.JobEvent)
 		case *circusv1.DaemonUplink_JobSnapshot:
 			err = h.config.Hooks.OnJobSnapshot(ctx, info, v.JobSnapshot)
+		case *circusv1.DaemonUplink_ScanNativeMemoryResult:
+			h.resolveScanNativeMemory(p, v.ScanNativeMemoryResult)
 		case *circusv1.DaemonUplink_RawFileResult:
 			h.resolveRawFile(p, v.RawFileResult)
 		case *circusv1.DaemonUplink_DeviceQueryResult:

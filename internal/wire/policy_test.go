@@ -101,7 +101,7 @@ func TestEnvelopeSchemaAndPolicyCoverage(t *testing.T) {
 				if key != "codex_provider/provider-test" {
 					t.Errorf("Codex provider ordering key for %s: %q", f.FullName(), key)
 				}
-			case "get_launch_env", "attach", "resume_leases", "list_devices", "report_agents", "session_reply", "issue_reply", "raw_file", "raw_file_result", "library_transfer_reply", "library_reply", "worker_event", "update_machine", "update_failed":
+			case "get_launch_env", "attach", "resume_leases", "list_devices", "report_agents", "session_reply", "issue_reply", "raw_file", "raw_file_result", "scan_native_memory", "scan_native_memory_result", "library_transfer_reply", "library_reply", "worker_event", "update_machine", "update_failed":
 				if key != "" {
 					t.Errorf("unexpected ordering key for %s: %q", f.FullName(), key)
 				}

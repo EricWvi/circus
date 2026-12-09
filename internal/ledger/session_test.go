@@ -13,7 +13,6 @@ import (
 
 	snapshotfiles "github.com/EricWvi/circus/internal/ledger/snapshot"
 	"github.com/EricWvi/circus/internal/store"
-	"github.com/go-git/go-git/v5/plumbing"
 )
 
 func content(p string, data []byte) SnapshotChange { return SnapshotChange{Path: p, Content: data} }
@@ -152,7 +151,7 @@ func TestSessionChangesets(t *testing.T) {
 	if !slices.Equal(edits, []string{"D1-Backups.md", "D?a-Backups.md", "INDEX.md"}) {
 		t.Fatalf("edits %v", edits)
 	}
-	for _, e := range plan.Edits {
+	for _, e := range readPlanEdits(t, m, plan) {
 		switch e.Path {
 		case "D?a-Backups.md":
 			if !e.Deleted || e.ExpectedSHA256 != sha256Hex(newDoc) {
@@ -169,15 +168,11 @@ func TestSessionChangesets(t *testing.T) {
 	}
 	r, err := m.open(m.repoPath("project"))
 	check(t, err)
-	vc, err := r.commit(plumbing.NewHash(view.Commit))
-	check(t, err)
-	mc, err := r.commit(plumbing.NewHash(merged.Merge.Commit))
-	check(t, err)
 	ref, err := r.readRef(sessionRef("s1"))
 	check(t, err)
 	r.storage.Close()
-	if len(vc.ParentHashes) != 1 || vc.ParentHashes[0].String() != merged.Merge.Commit || vc.TreeHash != mc.TreeHash || ref.String() != view.Commit {
-		t.Fatalf("view %s: parents %v, tree %s (merge tree %s), ref %s", view.Commit, vc.ParentHashes, vc.TreeHash, mc.TreeHash, ref)
+	if view.Commit != merged.Merge.Commit || !ref.IsZero() {
+		t.Fatalf("view %s, merge %s, session ref %s", view.Commit, merged.Merge.Commit, ref)
 	}
 
 	// The next changeset starts from the view and fast-forwards.
@@ -242,10 +237,17 @@ func rebasePlan(t *testing.T, m *Manager, id, head string, merged map[string][]b
 	return plan
 }
 
+func readPlanEdits(t *testing.T, m *Manager, plan RebasePlan) []SnapshotEdit {
+	t.Helper()
+	edits, err := m.ReadSnapshotEdits(t.Context(), "project", SnapshotCheckpoint{Edits: plan.Edits})
+	check(t, err)
+	return edits
+}
+
 // snapshotAfter applies a plan's edits to the snapshot's files.
-func snapshotAfter(files map[string][]byte, plan RebasePlan) map[string][]byte {
+func snapshotAfter(t *testing.T, m *Manager, files map[string][]byte, plan RebasePlan) map[string][]byte {
 	out := maps.Clone(files)
-	for _, e := range plan.Edits {
+	for _, e := range readPlanEdits(t, m, plan) {
 		if e.Deleted {
 			delete(out, e.Path)
 		} else {
@@ -253,6 +255,32 @@ func snapshotAfter(files map[string][]byte, plan RebasePlan) map[string][]byte {
 		}
 	}
 	return out
+}
+
+func TestPlanSessionRebaseRejectsOversizedRewrittenFile(t *testing.T) {
+	m, _ := openLedger(t, nil, "project")
+	head := commit(t, m, "project", []Decision{{Number: 999, Title: "Existing", Body: []byte("Already here.\n")}},
+		CommitOptions{Author: "author", Message: "Seed main"})
+	newDoc := doc("D?a", "Cache", "Cache reads.\n")
+	res := sessionCheck(t, m, "s1", head, head, content("D?a-Cache.md", newDoc))
+	merged := mergeCS(t, m, res.Changeset.ID, MergeOptions{Authorize: opener})
+	nearLimit := doc("D?a", "Cache", "See D?a.\n")
+	nearLimit = append(nearLimit, bytes.Repeat([]byte("x"), MaxDecisionFileBytes-len(nearLimit)-1)...)
+	nearLimit = append(nearLimit, '\n')
+	input := RebaseInput{ChangesetID: res.Changeset.ID, SnapshotBase: head,
+		Changes: []SnapshotChange{content("D?a-Cache.md", nearLimit)}}
+	plan, err := m.PlanSessionRebase(t.Context(), input)
+	var limit *LimitError
+	if !errors.As(err, &limit) || !strings.Contains(err.Error(), "after rewriting") || plan.View != "" {
+		t.Fatalf("oversized rewritten file returned plan %+v, error %v", plan, err)
+	}
+	input.Changes[0].Content = doc("D?a", "Cache", "See D?a.\n")
+	plan, err = m.PlanSessionRebase(t.Context(), input)
+	check(t, err)
+	contents := snapshotAfter(t, m, map[string][]byte{}, plan)
+	if plan.View != merged.Merge.Commit || !bytes.Contains(contents["D1000-Cache.md"], []byte("See D1000.")) {
+		t.Fatalf("shortened file was not renumbered and rewritten: %+v", plan)
+	}
 }
 
 // TestPlanSessionRebase: changes the agent made after the collection a
@@ -374,7 +402,7 @@ func TestPlanSessionRebase(t *testing.T) {
 					t.Fatalf("edit %s expects %q, the snapshot holds %v", e.Path, e.ExpectedSHA256, ok)
 				}
 			}
-			snap = snapshotAfter(snap, plan)
+			snap = snapshotAfter(t, m, snap, plan)
 			for p := range snap {
 				if strings.Contains(p, "D?a") {
 					t.Fatalf("temporary file %s kept: %v", p, slices.Sorted(maps.Keys(snap)))
@@ -559,8 +587,9 @@ func TestSessionChangesetOfAnEmptyLedger(t *testing.T) {
 		t.Fatalf("plan = %+v", plan)
 	}
 	// The snapshot holds the empty index, which the rebase replaces.
-	i := slices.IndexFunc(plan.Edits, func(e SnapshotEdit) bool { return e.Path == indexName })
-	if i < 0 || plan.Edits[i].Deleted || plan.Edits[i].ExpectedSHA256 != sha256Hex(RenderIndex(nil)) || !bytes.Contains(plan.Edits[i].Content, []byte("| D0 |  | First |")) {
+	materialized := readPlanEdits(t, m, plan)
+	i := slices.IndexFunc(materialized, func(e SnapshotEdit) bool { return e.Path == indexName })
+	if i < 0 || materialized[i].Deleted || materialized[i].ExpectedSHA256 != sha256Hex(RenderIndex(nil)) || !bytes.Contains(materialized[i].Content, []byte("| D0 |  | First |")) {
 		t.Fatalf("edits = %+v", plan.Edits)
 	}
 	view := struct{ Commit string }{plan.View}

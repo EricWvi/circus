@@ -91,6 +91,9 @@ func TestRebaseAfterStaleApplyFinishes(t *testing.T) {
 	if r.Error != stale {
 		t.Fatalf("rebase: %v", r)
 	}
+	if got := snapshot.RebaseWrittenEdits(r.ErrorDetail, len(edits)); !slices.Equal(got, []int{0, 1}) {
+		t.Fatalf("daemon receipt = %v, want the completed deletion and creation", got)
+	}
 	// The edits before it were applied: they show as changes.
 	if got := changes(f.collect()); got != "+D1-x.md:one, agent +D92-new.md:new, see D1" {
 		t.Fatalf("collect: %s", got)
@@ -492,5 +495,18 @@ func TestLeftoverClockProbe(t *testing.T) {
 	}
 	if got := entries(t, staging); len(got) != 0 {
 		t.Fatalf("staging: %v", got)
+	}
+}
+
+func TestRebaseReplaysConfirmedWriteReceipt(t *testing.T) {
+	f, path, known, edits := renaming(t)
+	settle(t, path)
+	// The daemon must skip the creation because the file is already there.
+	write(t, filepath.Join(path, "D92-new.md"), edits[1].GetContent())
+	for range 2 {
+		r := f.rebase(known, edits)
+		if r.Outcome != rebased || !slices.Equal(snapshot.RebaseWrittenEdits(r.ErrorDetail, len(edits)), []int{0, 2}) {
+			t.Fatalf("rebased with write receipt %q: %v", r.ErrorDetail, r)
+		}
 	}
 }

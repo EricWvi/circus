@@ -14,6 +14,11 @@ func (o *faultyOps) GetProject(ctx context.Context, userID, projectID string) (v
 	err = o.read(ctx, func(x store.Ops) error { v, err = x.GetProject(ctx, userID, projectID); return err })
 	return
 }
+func (o *faultyOps) LiveProjectExists(ctx context.Context, projectID string) (v bool, err error) {
+	err = o.read(ctx, func(x store.Ops) error { v, err = x.LiveProjectExists(ctx, projectID); return err })
+	return
+}
+
 func (o *faultyOps) ListProjects(ctx context.Context, userID string) (v []store.Project, err error) {
 	err = o.read(ctx, func(x store.Ops) error { v, err = x.ListProjects(ctx, userID); return err })
 	return

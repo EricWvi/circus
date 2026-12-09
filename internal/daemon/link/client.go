@@ -35,12 +35,15 @@
 //     4 KiB) or a JobSnapshot (<= 8 MiB encoded, 4096 entries);
 //   - RawFile workers: at most eight per connection, each with one result
 //     containing up to 256 KiB of file content or a small failure;
+//   - native memory scans: at most two across connections, each retaining
+//     at most 200 entry names plus one read batch, and up to 2 MiB of file data;
 //   - wire: its send queue (MaxQueuedBytes, default 2M) within its documented
 //     per-endpoint bound (about 736 MiB at defaults, receive side included).
 //
 // M is the negotiated message limit (default 64 MiB). Excluding wire, that is
 // 136 MiB + 2 x (3M + 6 MiB + 4 KiB), plus up to 2 MiB of RawFile result
-// content and its envelopes per connection with active workers. These are
+// content and its envelopes per connection with active workers and the native
+// memory scans described above. These are
 // live-ownership bounds, not RSS; retained results and jobs (TTL-bounded, no
 // count cap), kernel/TLS buffers, runtime and GC garbage are excluded.
 //
@@ -123,7 +126,8 @@ type Options struct {
 	// UpdateTimeout bounds that command; zero means DefaultUpdateTimeout.
 	UpdateTimeout time.Duration
 
-	rawFileHandler func(context.Context, *circusv1.RawFileRequest) *circusv1.RawFileResult
+	rawFileHandler          func(context.Context, *circusv1.RawFileRequest) *circusv1.RawFileResult
+	scanNativeMemoryHandler func(context.Context, *circusv1.ScanNativeMemoryRequest) *circusv1.ScanNativeMemoryResult
 }
 
 // Stats reports connection lifecycle diagnostics; it retains no payloads.
@@ -196,12 +200,13 @@ type Client struct {
 	stopping   atomic.Bool
 	live       atomic.Pointer[connection]
 	// The last accepted Welcome also applies while calls survive a disconnect.
-	maxUplink   atomic.Int64
-	querySlots  chan struct{}
-	queryCtx    context.Context
-	stopQueries context.CancelFunc
-	directories *dirlist.Lister
-	gitQueries  map[chan struct{}]struct{}
+	maxUplink         atomic.Int64
+	querySlots        chan struct{}
+	nativeMemorySlots chan struct{}
+	queryCtx          context.Context
+	stopQueries       context.CancelFunc
+	directories       *dirlist.Lister
+	gitQueries        map[chan struct{}]struct{}
 	// features are the Hello capabilities, fixed at construction.
 	features []string
 	// updating is set while `circus update` runs for UpdateMachine; at
@@ -295,8 +300,11 @@ func New(o Options) (*Client, error) {
 	if o.rawFileHandler == nil {
 		o.rawFileHandler = fstools.RawFile
 	}
+	if o.scanNativeMemoryHandler == nil {
+		o.scanNativeMemoryHandler = fstools.ScanNativeMemory
+	}
 	c := &Client{opts: o, bootID: id.String(), endpoint: endpoint, http: httpClient, machineID: machine, hostname: hostname,
-		querySlots: make(chan struct{}, maxDeviceQueries), directories: dirlist.New(o.DirectoryFS, o.Logger),
+		querySlots: make(chan struct{}, maxDeviceQueries), nativeMemorySlots: make(chan struct{}, maxNativeMemoryScans), directories: dirlist.New(o.DirectoryFS, o.Logger),
 		gitQueries: make(map[chan struct{}]struct{})}
 	c.jobs = jobs.NewManager(jobs.Options{Clock: o.Clock, OnEvent: func(e *circusv1.JobEvent) {
 		c.send(c.live.Load(), &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_JobEvent{JobEvent: e}})
@@ -631,6 +639,8 @@ func (c *Client) reader(a *connection) (time.Duration, error) {
 			c.send(a, &circusv1.DaemonUplink{Payload: &circusv1.DaemonUplink_CallStatus{CallStatus: c.dispatcher.Query(p.CallQuery.GetCallId())}})
 		case *circusv1.DaemonDownlink_DeviceQuery:
 			c.deviceQuery(a, p.DeviceQuery)
+		case *circusv1.DaemonDownlink_ScanNativeMemory:
+			c.scanNativeMemory(a, p.ScanNativeMemory)
 		case *circusv1.DaemonDownlink_RawFile:
 			c.rawFile(a, p.RawFile)
 		case *circusv1.DaemonDownlink_UpdateMachine:

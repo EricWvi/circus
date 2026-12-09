@@ -335,11 +335,19 @@ func (s *Service) ListDecisionHistory(ctx context.Context, req *connect.Request[
 		return nil, s.internal(ctx, "read ledger history", err)
 	}
 	out := &circusv1.ListDecisionHistoryResponse{}
+	ids := make([]string, 0, len(versions))
+	for _, v := range versions {
+		ids = append(ids, v.SessionID)
+	}
+	names, err := s.snapshotSessionNames(ctx, id, ids)
+	if err != nil {
+		return nil, err
+	}
 	for _, v := range versions {
 		out.Versions = append(out.Versions, &circusv1.DecisionVersion{
 			Commit: v.Commit, CommittedAtUnixMs: v.CommittedAt, Author: v.Author, Summary: v.Summary,
 			Path: v.Path, Title: v.Title, Added: v.Added, ContentChanged: v.ContentChanged, Moved: v.Moved, Retitled: v.Retitled,
-			CodeCommit: v.CodeCommit,
+			CodeCommit: v.CodeCommit, SessionId: v.SessionID, SessionName: names[v.SessionID],
 		})
 	}
 	if more {

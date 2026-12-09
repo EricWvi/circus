@@ -36,16 +36,18 @@ const (
 // Repository I/O is bounded across projects, with no shared Git object
 // cache. The queue for each project is released when its last user leaves.
 type Manager struct {
-	kind   store.RepositoryKind
-	root   string
-	st     store.LedgerOps
-	now    func() time.Time
-	logger *slog.Logger
-	slots  chan struct{}
-	mu     sync.Mutex
-	locks  map[string]*projectLock
-	broken map[string]*projectFault
-	faults objectFaults
+	kind             store.RepositoryKind
+	mainLineAdvanced func(context.Context, string, store.RepositoryKind, string)
+	headRepairs      map[string]bool
+	root             string
+	st               store.LedgerOps
+	now              func() time.Time
+	logger           *slog.Logger
+	slots            chan struct{}
+	mu               sync.Mutex
+	locks            map[string]*projectLock
+	broken           map[string]*projectFault
+	faults           objectFaults
 	// retryBudget bounds one check of a broken project.
 	retryBudget time.Duration
 	// Checks run on checkCtx, which Close cancels, and checks counts them.

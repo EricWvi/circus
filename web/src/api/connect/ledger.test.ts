@@ -85,6 +85,8 @@ describe("ledger over Connect", () => {
               moved: true,
               retitled: false,
               codeCommit: "f00",
+              sessionId: "s1",
+              sessionName: "brave-otter",
             },
           ],
           nextPageToken: req.pageToken === "" ? "next" : "",
@@ -105,6 +107,8 @@ describe("ledger over Connect", () => {
       moved: true,
       retitled: false,
       codeCommit: "f00",
+      sessionId: "s1",
+      sessionName: "brave-otter",
     })
     expect((await client.listDecisionHistory({ projectId: "p", number: 1, pageSize: 20, pageToken: "next" })).nextPageToken).toBe("")
   })

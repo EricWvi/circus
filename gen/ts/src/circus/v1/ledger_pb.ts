@@ -4,6 +4,8 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { MemoryImportFailure, NativeMemorySkippedFile } from "./daemon_link_pb.js";
+import { file_circus_v1_daemon_link } from "./daemon_link_pb.js";
 import type { LedgerSnapshotError, RepositoryKind } from "./device_pb.js";
 import { file_circus_v1_device } from "./device_pb.js";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file circus/v1/ledger.proto.
  */
 export const file_circus_v1_ledger: GenFile = /*@__PURE__*/
-  fileDesc("ChZjaXJjdXMvdjEvbGVkZ2VyLnByb3RvEgljaXJjdXMudjEiYwoLTGVkZ2VyRW50cnkSDgoGbnVtYmVyGAEgASgNEg0KBXRpdGxlGAIgASgJEgsKA2RpchgDIAEoCRIMCgRwYXRoGAQgASgJEhoKEnVwZGF0ZWRfYXRfdW5peF9tcxgFIAEoAyImChBHZXRMZWRnZXJSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkiZgoRR2V0TGVkZ2VyUmVzcG9uc2USEwoLaGVhZF9jb21taXQYASABKAkSJwoHZW50cmllcxgCIAMoCzIWLmNpcmN1cy52MS5MZWRnZXJFbnRyeRITCgtuZXh0X251bWJlchgDIAEoDSKAAQoIRGVjaXNpb24SDgoGbnVtYmVyGAEgASgNEg0KBXRpdGxlGAIgASgJEgsKA2RpchgDIAEoCRIMCgRwYXRoGAQgASgJEgwKBGJvZHkYBSABKAkSDgoGY29tbWl0GAYgASgJEhwKFGNvbW1pdHRlZF9hdF91bml4X21zGAcgASgDIkgKEkdldERlY2lzaW9uUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEg4KBm51bWJlchgCIAEoDRIOCgZjb21taXQYAyABKAkiPAoTR2V0RGVjaXNpb25SZXNwb25zZRIlCghkZWNpc2lvbhgBIAEoCzITLmNpcmN1cy52MS5EZWNpc2lvbiLbAQoPRGVjaXNpb25WZXJzaW9uEg4KBmNvbW1pdBgBIAEoCRIcChRjb21taXR0ZWRfYXRfdW5peF9tcxgCIAEoAxIOCgZhdXRob3IYAyABKAkSDwoHc3VtbWFyeRgEIAEoCRIMCgRwYXRoGAUgASgJEg0KBXRpdGxlGAYgASgJEg0KBWFkZGVkGAcgASgIEhcKD2NvbnRlbnRfY2hhbmdlZBgIIAEoCBINCgVtb3ZlZBgJIAEoCBIQCghyZXRpdGxlZBgKIAEoCBITCgtjb2RlX2NvbW1pdBgLIAEoCSJnChpMaXN0RGVjaXNpb25IaXN0b3J5UmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEg4KBm51bWJlchgCIAEoDRIRCglwYWdlX3NpemUYAyABKA0SEgoKcGFnZV90b2tlbhgEIAEoCSJkChtMaXN0RGVjaXNpb25IaXN0b3J5UmVzcG9uc2USLAoIdmVyc2lvbnMYASADKAsyGi5jaXJjdXMudjEuRGVjaXNpb25WZXJzaW9uEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSK3AwoJQ2hhbmdlc2V0EhQKDGNoYW5nZXNldF9pZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEikKBXN0YXRlGAMgASgOMhouY2lyY3VzLnYxLkNoYW5nZXNldC5TdGF0ZRITCgtiYXNlX2NvbW1pdBgEIAEoCRIYChBvcGVuZXJfd29ya2VyX2lkGAUgASgJEhoKEmNyZWF0ZWRfYXRfdW5peF9tcxgGIAEoAxIaChJ1cGRhdGVkX2F0X3VuaXhfbXMYByABKAMSFQoNbWVyZ2VkX2NvbW1pdBgIIAEoCRITCgtjb2RlX2NvbW1pdBgJIAEoCRIWCg5kaXNjYXJkX3JlYXNvbhgKIAEoCRIWCg5yZXBhaXJfZmFpbHVyZRgLIAEoCRISCgpzZXNzaW9uX2lkGAwgASgJEicKBGtpbmQYDSABKA4yGS5jaXJjdXMudjEuUmVwb3NpdG9yeUtpbmQiVQoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABIOCgpTVEFURV9PUEVOEAESEAoMU1RBVEVfTUVSR0VEEAISEwoPU1RBVEVfRElTQ0FSREVEEAMiKwoKTGVkZ2VyRmlsZRIMCgRwYXRoGAEgASgJEg8KB2NvbnRlbnQYAiABKAkiSgoKRmlsZUNoYW5nZRIMCgRwYXRoGAEgASgJEhEKB2NvbnRlbnQYAiABKAlIABIRCgdkZWxldGVkGAMgASgISABCCAoGY2hhbmdlIlAKFE9wZW5DaGFuZ2VzZXRSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSJwoEa2luZBgCIAEoDjIZLmNpcmN1cy52MS5SZXBvc2l0b3J5S2luZCJAChVPcGVuQ2hhbmdlc2V0UmVzcG9uc2USJwoJY2hhbmdlc2V0GAEgASgLMhQuY2lyY3VzLnYxLkNoYW5nZXNldCJEChhSZWFkQ2hhbmdlc2V0QmFzZVJlcXVlc3QSFAoMY2hhbmdlc2V0X2lkGAEgASgJEhIKCnBhZ2VfdG9rZW4YAiABKAkiWgoZUmVhZENoYW5nZXNldEJhc2VSZXNwb25zZRIkCgVmaWxlcxgBIAMoCzIVLmNpcmN1cy52MS5MZWRnZXJGaWxlEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJzChNSZWFkTWFpbkxpbmVSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDgoGY29tbWl0GAIgASgJEhIKCnBhZ2VfdG9rZW4YAyABKAkSJwoEa2luZBgEIAEoDjIZLmNpcmN1cy52MS5SZXBvc2l0b3J5S2luZCJ5ChRSZWFkTWFpbkxpbmVSZXNwb25zZRIOCgZjb21taXQYASABKAkSJAoFZmlsZXMYAiADKAsyFS5jaXJjdXMudjEuTGVkZ2VyRmlsZRIXCg9uZXh0X3BhZ2VfdG9rZW4YAyABKAkSEgoKcHJvamVjdF9pZBgEIAEoCSIuCg1MZWRnZXJQcm9ibGVtEgwKBHBhdGgYASABKAkSDwoHbWVzc2FnZRgCIAEoCSKqAQoOTGVkZ2VyQ29uZmxpY3QSDAoEcGF0aBgBIAEoCRITCgtiYXNlX2V4aXN0cxgCIAEoCBIMCgRiYXNlGAMgASgJEhgKEGNoYW5nZXNldF9leGlzdHMYBCABKAgSEQoJY2hhbmdlc2V0GAUgASgJEhMKC21haW5fZXhpc3RzGAYgASgIEgwKBG1haW4YByABKAkSFwoPY29udGVudF9vbWl0dGVkGAggASgIIowBChVDaGVja0NoYW5nZXNldFJlcXVlc3QSFAoMY2hhbmdlc2V0X2lkGAEgASgJEiYKB2NoYW5nZXMYAiADKAsyFS5jaXJjdXMudjEuRmlsZUNoYW5nZRIsCgRraW5kGAMgASgOMhkuY2lyY3VzLnYxLlJlcG9zaXRvcnlLaW5kSACIAQFCBwoFX2tpbmQi8gEKFkNoZWNrQ2hhbmdlc2V0UmVzcG9uc2USJwoJY2hhbmdlc2V0GAEgASgLMhQuY2lyY3VzLnYxLkNoYW5nZXNldBIqCghwcm9ibGVtcxgCIAMoCzIYLmNpcmN1cy52MS5MZWRnZXJQcm9ibGVtEhQKDGZhc3RfZm9yd2FyZBgDIAEoCBITCgttYWluX2NvbW1pdBgEIAEoCRIsCgljb25mbGljdHMYBSADKAsyGS5jaXJjdXMudjEuTGVkZ2VyQ29uZmxpY3QSKgoId2FybmluZ3MYBiADKAsyGC5jaXJjdXMudjEuTGVkZ2VyUHJvYmxlbSJeCh1SZWFkQ2hhbmdlc2V0Q29uZmxpY3RzUmVxdWVzdBIUCgxjaGFuZ2VzZXRfaWQYASABKAkSEwoLbWFpbl9jb21taXQYAiABKAkSEgoKcGFnZV90b2tlbhgDIAEoCSJnCh5SZWFkQ2hhbmdlc2V0Q29uZmxpY3RzUmVzcG9uc2USLAoJY29uZmxpY3RzGAEgAygLMhkuY2lyY3VzLnYxLkxlZGdlckNvbmZsaWN0EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSKiAQoVTWVyZ2VDaGFuZ2VzZXRSZXF1ZXN0EhQKDGNoYW5nZXNldF9pZBgBIAEoCRITCgtjb2RlX2NvbW1pdBgCIAEoCRInCghyZXNvbHZlZBgDIAMoCzIVLmNpcmN1cy52MS5GaWxlQ2hhbmdlEiwKBGtpbmQYBCABKA4yGS5jaXJjdXMudjEuUmVwb3NpdG9yeUtpbmRIAIgBAUIHCgVfa2luZCKyAQoWTWVyZ2VDaGFuZ2VzZXRSZXNwb25zZRInCgljaGFuZ2VzZXQYASABKAsyFC5jaXJjdXMudjEuQ2hhbmdlc2V0Ej8KB251bWJlcnMYAiADKAsyLi5jaXJjdXMudjEuTWVyZ2VDaGFuZ2VzZXRSZXNwb25zZS5OdW1iZXJzRW50cnkaLgoMTnVtYmVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoDToCOAEidgoXRGlzY2FyZENoYW5nZXNldFJlcXVlc3QSFAoMY2hhbmdlc2V0X2lkGAEgASgJEg4KBnJlYXNvbhgCIAEoCRIsCgRraW5kGAMgASgOMhkuY2lyY3VzLnYxLlJlcG9zaXRvcnlLaW5kSACIAQFCBwoFX2tpbmQiQwoYRGlzY2FyZENoYW5nZXNldFJlc3BvbnNlEicKCWNoYW5nZXNldBgBIAEoCzIULmNpcmN1cy52MS5DaGFuZ2VzZXQitwEKFUxpc3RDaGFuZ2VzZXRzUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEikKBXN0YXRlGAIgASgOMhouY2lyY3VzLnYxLkNoYW5nZXNldC5TdGF0ZRIRCglwYWdlX3NpemUYAyABKA0SEgoKcGFnZV90b2tlbhgEIAEoCRISCgpzZXNzaW9uX2lkGAUgASgJEicKBGtpbmQYBiABKA4yGS5jaXJjdXMudjEuUmVwb3NpdG9yeUtpbmQiWwoWTGlzdENoYW5nZXNldHNSZXNwb25zZRIoCgpjaGFuZ2VzZXRzGAEgAygLMhQuY2lyY3VzLnYxLkNoYW5nZXNldBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiKwoTR2V0Q2hhbmdlc2V0UmVxdWVzdBIUCgxjaGFuZ2VzZXRfaWQYASABKAkiPwoUR2V0Q2hhbmdlc2V0UmVzcG9uc2USJwoJY2hhbmdlc2V0GAEgASgLMhQuY2lyY3VzLnYxLkNoYW5nZXNldCKoBAoTU2Vzc2lvbkxlZGdlclN0YXR1cxIzCgVzdGF0ZRgBIAEoDjIkLmNpcmN1cy52MS5TZXNzaW9uTGVkZ2VyU3RhdHVzLlN0YXRlEgwKBHBhdGgYAiABKAkSLQoFZXJyb3IYAyABKA4yHi5jaXJjdXMudjEuTGVkZ2VyU25hcHNob3RFcnJvchIUCgxlcnJvcl9kZXRhaWwYBCABKAkSHAoUY29sbGVjdGVkX2F0X3VuaXhfbXMYBSABKAMSFgoOY29sbGVjdGlvbl9kdWUYBiABKAgSFAoMY2hhbmdlc2V0X2lkGAcgASgJEhQKDGNoYW5nZV9jb3VudBgIIAEoDRIVCg1wcm9ibGVtX2NvdW50GAkgASgNEhoKEnVwZGF0ZWRfYXRfdW5peF9tcxgKIAEoAxI5CghhcHBseWluZxgLIAEoDjInLmNpcmN1cy52MS5TZXNzaW9uTGVkZ2VyU3RhdHVzLkFwcGx5aW5nImkKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASEQoNU1RBVEVfUEVORElORxABEhMKD1NUQVRFX1BSRVBBUklORxACEg8KC1NUQVRFX1JFQURZEAMSEAoMU1RBVEVfRkFJTEVEEAQiTgoIQXBwbHlpbmcSGAoUQVBQTFlJTkdfVU5TUEVDSUZJRUQQABISCg5BUFBMWUlOR19NRVJHRRABEhQKEEFQUExZSU5HX0RJU0NBUkQQAiLUAQoSU2Vzc2lvbkxlZGdlckVudHJ5EgwKBHBhdGgYASABKAkSEQoJYmFzZV9wYXRoGAIgASgJEg4KBm51bWJlchgDIAEoCRINCgV0aXRsZRgEIAEoCRISCgpiYXNlX3RpdGxlGAUgASgJEg0KBWFkZGVkGAYgASgIEhcKD2NvbnRlbnRfY2hhbmdlZBgHIAEoCBINCgVtb3ZlZBgIIAEoCBIQCghyZXRpdGxlZBgJIAEoCBIPCgdkZWxldGVkGAogASgIEhAKCHByb2JsZW1zGAsgAygJIi0KF0dldFNlc3Npb25MZWRnZXJSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkixAIKGEdldFNlc3Npb25MZWRnZXJSZXNwb25zZRIuCgZzdGF0dXMYASABKAsyHi5jaXJjdXMudjEuU2Vzc2lvbkxlZGdlclN0YXR1cxInCgljaGFuZ2VzZXQYAiABKAsyFC5jaXJjdXMudjEuQ2hhbmdlc2V0Ei4KB2VudHJpZXMYAyADKAsyHS5jaXJjdXMudjEuU2Vzc2lvbkxlZGdlckVudHJ5EioKCHByb2JsZW1zGAQgAygLMhguY2lyY3VzLnYxLkxlZGdlclByb2JsZW0SKgoId2FybmluZ3MYBSADKAsyGC5jaXJjdXMudjEuTGVkZ2VyUHJvYmxlbRIUCgxmYXN0X2ZvcndhcmQYBiABKAgSMQoGbWVyZ2VkGAcgAygLMiEuY2lyY3VzLnYxLk1lcmdlZFNlc3Npb25DaGFuZ2VzZXQisgEKFk1lcmdlZFNlc3Npb25DaGFuZ2VzZXQSJwoJY2hhbmdlc2V0GAEgASgLMhQuY2lyY3VzLnYxLkNoYW5nZXNldBI/CgdudW1iZXJzGAIgAygLMi4uY2lyY3VzLnYxLk1lcmdlZFNlc3Npb25DaGFuZ2VzZXQuTnVtYmVyc0VudHJ5Gi4KDE51bWJlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKA06AjgBIj8KG0dldFNlc3Npb25MZWRnZXJEaWZmUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEgwKBHBhdGgYAiABKAkiowEKHEdldFNlc3Npb25MZWRnZXJEaWZmUmVzcG9uc2USEwoLYmFzZV9leGlzdHMYASABKAgSDAoEYmFzZRgCIAEoCRIWCg5iYXNlX3RydW5jYXRlZBgDIAEoCBIYChBjaGFuZ2VzZXRfZXhpc3RzGAQgASgIEhEKCWNoYW5nZXNldBgFIAEoCRIbChNjaGFuZ2VzZXRfdHJ1bmNhdGVkGAYgASgIIk4KGU1lcmdlU2Vzc2lvbkxlZGdlclJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIdChVleHBlY3RlZF9jaGFuZ2VzZXRfaWQYAiABKAkiugEKGk1lcmdlU2Vzc2lvbkxlZGdlclJlc3BvbnNlEicKCWNoYW5nZXNldBgBIAEoCzIULmNpcmN1cy52MS5DaGFuZ2VzZXQSQwoHbnVtYmVycxgCIAMoCzIyLmNpcmN1cy52MS5NZXJnZVNlc3Npb25MZWRnZXJSZXNwb25zZS5OdW1iZXJzRW50cnkaLgoMTnVtYmVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoDToCOAEiLAoWTGlzdE1lbW9yeUZpbGVzUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJIlQKF0xpc3RNZW1vcnlGaWxlc1Jlc3BvbnNlEhMKC2hlYWRfY29tbWl0GAEgASgJEiQKBWZpbGVzGAIgAygLMhUuY2lyY3VzLnYxLk1lbW9yeUZpbGUi1gEKCk1lbW9yeUZpbGUSDAoEcGF0aBgBIAEoCRISCgpzaXplX2J5dGVzGAIgASgEEhEKBG5hbWUYAyABKAlIAIgBARIYCgtkZXNjcmlwdGlvbhgEIAEoCUgBiAEBEhEKBHR5cGUYBSABKAlIAogBARIaChJ1cGRhdGVkX2F0X3VuaXhfbXMYBiABKAMSEgoKc2Vzc2lvbl9pZBgHIAEoCRIUCgxzZXNzaW9uX25hbWUYCCABKAlCBwoFX25hbWVCDgoMX2Rlc2NyaXB0aW9uQgcKBV90eXBlIkgKFEdldE1lbW9yeUZpbGVSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkSDAoEcGF0aBgCIAEoCRIOCgZjb21taXQYAyABKAkiOAoVR2V0TWVtb3J5RmlsZVJlc3BvbnNlEg4KBmNvbW1pdBgBIAEoCRIPCgdjb250ZW50GAIgASgJIlUKGExpc3RNZW1vcnlIaXN0b3J5UmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEhEKCXBhZ2Vfc2l6ZRgCIAEoDRISCgpwYWdlX3Rva2VuGAMgASgJIl4KGUxpc3RNZW1vcnlIaXN0b3J5UmVzcG9uc2USKAoHY29tbWl0cxgBIAMoCzIXLmNpcmN1cy52MS5NZW1vcnlDb21taXQSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIn0KDE1lbW9yeUNvbW1pdBIOCgZjb21taXQYASABKAkSHAoUY29tbWl0dGVkX2F0X3VuaXhfbXMYAiABKAMSEgoKc2Vzc2lvbl9pZBgDIAEoCRIUCgxzZXNzaW9uX25hbWUYBSABKAkSFQoNY2hhbmdlZF9wYXRocxgEIAMoCTK0BAoNTGVkZ2VyU2VydmljZRJGCglHZXRMZWRnZXISGy5jaXJjdXMudjEuR2V0TGVkZ2VyUmVxdWVzdBocLmNpcmN1cy52MS5HZXRMZWRnZXJSZXNwb25zZRJMCgtHZXREZWNpc2lvbhIdLmNpcmN1cy52MS5HZXREZWNpc2lvblJlcXVlc3QaHi5jaXJjdXMudjEuR2V0RGVjaXNpb25SZXNwb25zZRJkChNMaXN0RGVjaXNpb25IaXN0b3J5EiUuY2lyY3VzLnYxLkxpc3REZWNpc2lvbkhpc3RvcnlSZXF1ZXN0GiYuY2lyY3VzLnYxLkxpc3REZWNpc2lvbkhpc3RvcnlSZXNwb25zZRJbChBHZXRTZXNzaW9uTGVkZ2VyEiIuY2lyY3VzLnYxLkdldFNlc3Npb25MZWRnZXJSZXF1ZXN0GiMuY2lyY3VzLnYxLkdldFNlc3Npb25MZWRnZXJSZXNwb25zZRJnChRHZXRTZXNzaW9uTGVkZ2VyRGlmZhImLmNpcmN1cy52MS5HZXRTZXNzaW9uTGVkZ2VyRGlmZlJlcXVlc3QaJy5jaXJjdXMudjEuR2V0U2Vzc2lvbkxlZGdlckRpZmZSZXNwb25zZRJhChJNZXJnZVNlc3Npb25MZWRnZXISJC5jaXJjdXMudjEuTWVyZ2VTZXNzaW9uTGVkZ2VyUmVxdWVzdBolLmNpcmN1cy52MS5NZXJnZVNlc3Npb25MZWRnZXJSZXNwb25zZTK/BgoWTGVkZ2VyQ2hhbmdlc2V0U2VydmljZRJSCg1PcGVuQ2hhbmdlc2V0Eh8uY2lyY3VzLnYxLk9wZW5DaGFuZ2VzZXRSZXF1ZXN0GiAuY2lyY3VzLnYxLk9wZW5DaGFuZ2VzZXRSZXNwb25zZRJeChFSZWFkQ2hhbmdlc2V0QmFzZRIjLmNpcmN1cy52MS5SZWFkQ2hhbmdlc2V0QmFzZVJlcXVlc3QaJC5jaXJjdXMudjEuUmVhZENoYW5nZXNldEJhc2VSZXNwb25zZRJPCgxSZWFkTWFpbkxpbmUSHi5jaXJjdXMudjEuUmVhZE1haW5MaW5lUmVxdWVzdBofLmNpcmN1cy52MS5SZWFkTWFpbkxpbmVSZXNwb25zZRJVCg5DaGVja0NoYW5nZXNldBIgLmNpcmN1cy52MS5DaGVja0NoYW5nZXNldFJlcXVlc3QaIS5jaXJjdXMudjEuQ2hlY2tDaGFuZ2VzZXRSZXNwb25zZRJtChZSZWFkQ2hhbmdlc2V0Q29uZmxpY3RzEiguY2lyY3VzLnYxLlJlYWRDaGFuZ2VzZXRDb25mbGljdHNSZXF1ZXN0GikuY2lyY3VzLnYxLlJlYWRDaGFuZ2VzZXRDb25mbGljdHNSZXNwb25zZRJVCg5NZXJnZUNoYW5nZXNldBIgLmNpcmN1cy52MS5NZXJnZUNoYW5nZXNldFJlcXVlc3QaIS5jaXJjdXMudjEuTWVyZ2VDaGFuZ2VzZXRSZXNwb25zZRJbChBEaXNjYXJkQ2hhbmdlc2V0EiIuY2lyY3VzLnYxLkRpc2NhcmRDaGFuZ2VzZXRSZXF1ZXN0GiMuY2lyY3VzLnYxLkRpc2NhcmRDaGFuZ2VzZXRSZXNwb25zZRJVCg5MaXN0Q2hhbmdlc2V0cxIgLmNpcmN1cy52MS5MaXN0Q2hhbmdlc2V0c1JlcXVlc3QaIS5jaXJjdXMudjEuTGlzdENoYW5nZXNldHNSZXNwb25zZRJPCgxHZXRDaGFuZ2VzZXQSHi5jaXJjdXMudjEuR2V0Q2hhbmdlc2V0UmVxdWVzdBofLmNpcmN1cy52MS5HZXRDaGFuZ2VzZXRSZXNwb25zZTKdAgoNTWVtb3J5U2VydmljZRJYCg9MaXN0TWVtb3J5RmlsZXMSIS5jaXJjdXMudjEuTGlzdE1lbW9yeUZpbGVzUmVxdWVzdBoiLmNpcmN1cy52MS5MaXN0TWVtb3J5RmlsZXNSZXNwb25zZRJSCg1HZXRNZW1vcnlGaWxlEh8uY2lyY3VzLnYxLkdldE1lbW9yeUZpbGVSZXF1ZXN0GiAuY2lyY3VzLnYxLkdldE1lbW9yeUZpbGVSZXNwb25zZRJeChFMaXN0TWVtb3J5SGlzdG9yeRIjLmNpcmN1cy52MS5MaXN0TWVtb3J5SGlzdG9yeVJlcXVlc3QaJC5jaXJjdXMudjEuTGlzdE1lbW9yeUhpc3RvcnlSZXNwb25zZUI1WjNnaXRodWIuY29tL0VyaWNXdmkvY2lyY3VzL2dlbi9nby9jaXJjdXMvdjE7Y2lyY3VzdjFiBnByb3RvMw", [file_circus_v1_device]);
+  fileDesc("ChZjaXJjdXMvdjEvbGVkZ2VyLnByb3RvEgljaXJjdXMudjEiYwoLTGVkZ2VyRW50cnkSDgoGbnVtYmVyGAEgASgNEg0KBXRpdGxlGAIgASgJEgsKA2RpchgDIAEoCRIMCgRwYXRoGAQgASgJEhoKEnVwZGF0ZWRfYXRfdW5peF9tcxgFIAEoAyImChBHZXRMZWRnZXJSZXF1ZXN0EhIKCnByb2plY3RfaWQYASABKAkiZgoRR2V0TGVkZ2VyUmVzcG9uc2USEwoLaGVhZF9jb21taXQYASABKAkSJwoHZW50cmllcxgCIAMoCzIWLmNpcmN1cy52MS5MZWRnZXJFbnRyeRITCgtuZXh0X251bWJlchgDIAEoDSKAAQoIRGVjaXNpb24SDgoGbnVtYmVyGAEgASgNEg0KBXRpdGxlGAIgASgJEgsKA2RpchgDIAEoCRIMCgRwYXRoGAQgASgJEgwKBGJvZHkYBSABKAkSDgoGY29tbWl0GAYgASgJEhwKFGNvbW1pdHRlZF9hdF91bml4X21zGAcgASgDIkgKEkdldERlY2lzaW9uUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEg4KBm51bWJlchgCIAEoDRIOCgZjb21taXQYAyABKAkiPAoTR2V0RGVjaXNpb25SZXNwb25zZRIlCghkZWNpc2lvbhgBIAEoCzITLmNpcmN1cy52MS5EZWNpc2lvbiKFAgoPRGVjaXNpb25WZXJzaW9uEg4KBmNvbW1pdBgBIAEoCRIcChRjb21taXR0ZWRfYXRfdW5peF9tcxgCIAEoAxIOCgZhdXRob3IYAyABKAkSDwoHc3VtbWFyeRgEIAEoCRIMCgRwYXRoGAUgASgJEg0KBXRpdGxlGAYgASgJEg0KBWFkZGVkGAcgASgIEhcKD2NvbnRlbnRfY2hhbmdlZBgIIAEoCBINCgVtb3ZlZBgJIAEoCBIQCghyZXRpdGxlZBgKIAEoCBITCgtjb2RlX2NvbW1pdBgLIAEoCRISCgpzZXNzaW9uX2lkGAwgASgJEhQKDHNlc3Npb25fbmFtZRgNIAEoCSJnChpMaXN0RGVjaXNpb25IaXN0b3J5UmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEg4KBm51bWJlchgCIAEoDRIRCglwYWdlX3NpemUYAyABKA0SEgoKcGFnZV90b2tlbhgEIAEoCSJkChtMaXN0RGVjaXNpb25IaXN0b3J5UmVzcG9uc2USLAoIdmVyc2lvbnMYASADKAsyGi5jaXJjdXMudjEuRGVjaXNpb25WZXJzaW9uEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSK3AwoJQ2hhbmdlc2V0EhQKDGNoYW5nZXNldF9pZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEikKBXN0YXRlGAMgASgOMhouY2lyY3VzLnYxLkNoYW5nZXNldC5TdGF0ZRITCgtiYXNlX2NvbW1pdBgEIAEoCRIYChBvcGVuZXJfd29ya2VyX2lkGAUgASgJEhoKEmNyZWF0ZWRfYXRfdW5peF9tcxgGIAEoAxIaChJ1cGRhdGVkX2F0X3VuaXhfbXMYByABKAMSFQoNbWVyZ2VkX2NvbW1pdBgIIAEoCRITCgtjb2RlX2NvbW1pdBgJIAEoCRIWCg5kaXNjYXJkX3JlYXNvbhgKIAEoCRIWCg5yZXBhaXJfZmFpbHVyZRgLIAEoCRISCgpzZXNzaW9uX2lkGAwgASgJEicKBGtpbmQYDSABKA4yGS5jaXJjdXMudjEuUmVwb3NpdG9yeUtpbmQiVQoFU3RhdGUSFQoRU1RBVEVfVU5TUEVDSUZJRUQQABIOCgpTVEFURV9PUEVOEAESEAoMU1RBVEVfTUVSR0VEEAISEwoPU1RBVEVfRElTQ0FSREVEEAMiKwoKTGVkZ2VyRmlsZRIMCgRwYXRoGAEgASgJEg8KB2NvbnRlbnQYAiABKAkiSgoKRmlsZUNoYW5nZRIMCgRwYXRoGAEgASgJEhEKB2NvbnRlbnQYAiABKAlIABIRCgdkZWxldGVkGAMgASgISABCCAoGY2hhbmdlIlAKFE9wZW5DaGFuZ2VzZXRSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSJwoEa2luZBgCIAEoDjIZLmNpcmN1cy52MS5SZXBvc2l0b3J5S2luZCJAChVPcGVuQ2hhbmdlc2V0UmVzcG9uc2USJwoJY2hhbmdlc2V0GAEgASgLMhQuY2lyY3VzLnYxLkNoYW5nZXNldCJEChhSZWFkQ2hhbmdlc2V0QmFzZVJlcXVlc3QSFAoMY2hhbmdlc2V0X2lkGAEgASgJEhIKCnBhZ2VfdG9rZW4YAiABKAkiWgoZUmVhZENoYW5nZXNldEJhc2VSZXNwb25zZRIkCgVmaWxlcxgBIAMoCzIVLmNpcmN1cy52MS5MZWRnZXJGaWxlEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSJzChNSZWFkTWFpbkxpbmVSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDgoGY29tbWl0GAIgASgJEhIKCnBhZ2VfdG9rZW4YAyABKAkSJwoEa2luZBgEIAEoDjIZLmNpcmN1cy52MS5SZXBvc2l0b3J5S2luZCJ5ChRSZWFkTWFpbkxpbmVSZXNwb25zZRIOCgZjb21taXQYASABKAkSJAoFZmlsZXMYAiADKAsyFS5jaXJjdXMudjEuTGVkZ2VyRmlsZRIXCg9uZXh0X3BhZ2VfdG9rZW4YAyABKAkSEgoKcHJvamVjdF9pZBgEIAEoCSIuCg1MZWRnZXJQcm9ibGVtEgwKBHBhdGgYASABKAkSDwoHbWVzc2FnZRgCIAEoCSKqAQoOTGVkZ2VyQ29uZmxpY3QSDAoEcGF0aBgBIAEoCRITCgtiYXNlX2V4aXN0cxgCIAEoCBIMCgRiYXNlGAMgASgJEhgKEGNoYW5nZXNldF9leGlzdHMYBCABKAgSEQoJY2hhbmdlc2V0GAUgASgJEhMKC21haW5fZXhpc3RzGAYgASgIEgwKBG1haW4YByABKAkSFwoPY29udGVudF9vbWl0dGVkGAggASgIIowBChVDaGVja0NoYW5nZXNldFJlcXVlc3QSFAoMY2hhbmdlc2V0X2lkGAEgASgJEiYKB2NoYW5nZXMYAiADKAsyFS5jaXJjdXMudjEuRmlsZUNoYW5nZRIsCgRraW5kGAMgASgOMhkuY2lyY3VzLnYxLlJlcG9zaXRvcnlLaW5kSACIAQFCBwoFX2tpbmQi8gEKFkNoZWNrQ2hhbmdlc2V0UmVzcG9uc2USJwoJY2hhbmdlc2V0GAEgASgLMhQuY2lyY3VzLnYxLkNoYW5nZXNldBIqCghwcm9ibGVtcxgCIAMoCzIYLmNpcmN1cy52MS5MZWRnZXJQcm9ibGVtEhQKDGZhc3RfZm9yd2FyZBgDIAEoCBITCgttYWluX2NvbW1pdBgEIAEoCRIsCgljb25mbGljdHMYBSADKAsyGS5jaXJjdXMudjEuTGVkZ2VyQ29uZmxpY3QSKgoId2FybmluZ3MYBiADKAsyGC5jaXJjdXMudjEuTGVkZ2VyUHJvYmxlbSJeCh1SZWFkQ2hhbmdlc2V0Q29uZmxpY3RzUmVxdWVzdBIUCgxjaGFuZ2VzZXRfaWQYASABKAkSEwoLbWFpbl9jb21taXQYAiABKAkSEgoKcGFnZV90b2tlbhgDIAEoCSJnCh5SZWFkQ2hhbmdlc2V0Q29uZmxpY3RzUmVzcG9uc2USLAoJY29uZmxpY3RzGAEgAygLMhkuY2lyY3VzLnYxLkxlZGdlckNvbmZsaWN0EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSKiAQoVTWVyZ2VDaGFuZ2VzZXRSZXF1ZXN0EhQKDGNoYW5nZXNldF9pZBgBIAEoCRITCgtjb2RlX2NvbW1pdBgCIAEoCRInCghyZXNvbHZlZBgDIAMoCzIVLmNpcmN1cy52MS5GaWxlQ2hhbmdlEiwKBGtpbmQYBCABKA4yGS5jaXJjdXMudjEuUmVwb3NpdG9yeUtpbmRIAIgBAUIHCgVfa2luZCKyAQoWTWVyZ2VDaGFuZ2VzZXRSZXNwb25zZRInCgljaGFuZ2VzZXQYASABKAsyFC5jaXJjdXMudjEuQ2hhbmdlc2V0Ej8KB251bWJlcnMYAiADKAsyLi5jaXJjdXMudjEuTWVyZ2VDaGFuZ2VzZXRSZXNwb25zZS5OdW1iZXJzRW50cnkaLgoMTnVtYmVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoDToCOAEidgoXRGlzY2FyZENoYW5nZXNldFJlcXVlc3QSFAoMY2hhbmdlc2V0X2lkGAEgASgJEg4KBnJlYXNvbhgCIAEoCRIsCgRraW5kGAMgASgOMhkuY2lyY3VzLnYxLlJlcG9zaXRvcnlLaW5kSACIAQFCBwoFX2tpbmQiQwoYRGlzY2FyZENoYW5nZXNldFJlc3BvbnNlEicKCWNoYW5nZXNldBgBIAEoCzIULmNpcmN1cy52MS5DaGFuZ2VzZXQitwEKFUxpc3RDaGFuZ2VzZXRzUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEikKBXN0YXRlGAIgASgOMhouY2lyY3VzLnYxLkNoYW5nZXNldC5TdGF0ZRIRCglwYWdlX3NpemUYAyABKA0SEgoKcGFnZV90b2tlbhgEIAEoCRISCgpzZXNzaW9uX2lkGAUgASgJEicKBGtpbmQYBiABKA4yGS5jaXJjdXMudjEuUmVwb3NpdG9yeUtpbmQiWwoWTGlzdENoYW5nZXNldHNSZXNwb25zZRIoCgpjaGFuZ2VzZXRzGAEgAygLMhQuY2lyY3VzLnYxLkNoYW5nZXNldBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiKwoTR2V0Q2hhbmdlc2V0UmVxdWVzdBIUCgxjaGFuZ2VzZXRfaWQYASABKAkiPwoUR2V0Q2hhbmdlc2V0UmVzcG9uc2USJwoJY2hhbmdlc2V0GAEgASgLMhQuY2lyY3VzLnYxLkNoYW5nZXNldCK7BAoTU2Vzc2lvbkxlZGdlclN0YXR1cxIzCgVzdGF0ZRgBIAEoDjIkLmNpcmN1cy52MS5TZXNzaW9uTGVkZ2VyU3RhdHVzLlN0YXRlEgwKBHBhdGgYAiABKAkSLQoFZXJyb3IYAyABKA4yHi5jaXJjdXMudjEuTGVkZ2VyU25hcHNob3RFcnJvchIUCgxlcnJvcl9kZXRhaWwYBCABKAkSHAoUY29sbGVjdGVkX2F0X3VuaXhfbXMYBSABKAMSFgoOY29sbGVjdGlvbl9kdWUYBiABKAgSFAoMY2hhbmdlc2V0X2lkGAcgASgJEhQKDGNoYW5nZV9jb3VudBgIIAEoDRIVCg1wcm9ibGVtX2NvdW50GAkgASgNEhoKEnVwZGF0ZWRfYXRfdW5peF9tcxgKIAEoAxI5CghhcHBseWluZxgLIAEoDjInLmNpcmN1cy52MS5TZXNzaW9uTGVkZ2VyU3RhdHVzLkFwcGx5aW5nImkKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASEQoNU1RBVEVfUEVORElORxABEhMKD1NUQVRFX1BSRVBBUklORxACEg8KC1NUQVRFX1JFQURZEAMSEAoMU1RBVEVfRkFJTEVEEAQiYQoIQXBwbHlpbmcSGAoUQVBQTFlJTkdfVU5TUEVDSUZJRUQQABISCg5BUFBMWUlOR19NRVJHRRABEhQKEEFQUExZSU5HX0RJU0NBUkQQAhIRCg1BUFBMWUlOR19TWU5DEAMi1AEKElNlc3Npb25MZWRnZXJFbnRyeRIMCgRwYXRoGAEgASgJEhEKCWJhc2VfcGF0aBgCIAEoCRIOCgZudW1iZXIYAyABKAkSDQoFdGl0bGUYBCABKAkSEgoKYmFzZV90aXRsZRgFIAEoCRINCgVhZGRlZBgGIAEoCBIXCg9jb250ZW50X2NoYW5nZWQYByABKAgSDQoFbW92ZWQYCCABKAgSEAoIcmV0aXRsZWQYCSABKAgSDwoHZGVsZXRlZBgKIAEoCBIQCghwcm9ibGVtcxgLIAMoCSItChdHZXRTZXNzaW9uTGVkZ2VyUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJIsQCChhHZXRTZXNzaW9uTGVkZ2VyUmVzcG9uc2USLgoGc3RhdHVzGAEgASgLMh4uY2lyY3VzLnYxLlNlc3Npb25MZWRnZXJTdGF0dXMSJwoJY2hhbmdlc2V0GAIgASgLMhQuY2lyY3VzLnYxLkNoYW5nZXNldBIuCgdlbnRyaWVzGAMgAygLMh0uY2lyY3VzLnYxLlNlc3Npb25MZWRnZXJFbnRyeRIqCghwcm9ibGVtcxgEIAMoCzIYLmNpcmN1cy52MS5MZWRnZXJQcm9ibGVtEioKCHdhcm5pbmdzGAUgAygLMhguY2lyY3VzLnYxLkxlZGdlclByb2JsZW0SFAoMZmFzdF9mb3J3YXJkGAYgASgIEjEKBm1lcmdlZBgHIAMoCzIhLmNpcmN1cy52MS5NZXJnZWRTZXNzaW9uQ2hhbmdlc2V0IrIBChZNZXJnZWRTZXNzaW9uQ2hhbmdlc2V0EicKCWNoYW5nZXNldBgBIAEoCzIULmNpcmN1cy52MS5DaGFuZ2VzZXQSPwoHbnVtYmVycxgCIAMoCzIuLmNpcmN1cy52MS5NZXJnZWRTZXNzaW9uQ2hhbmdlc2V0Lk51bWJlcnNFbnRyeRouCgxOdW1iZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgNOgI4ASI/ChtHZXRTZXNzaW9uTGVkZ2VyRGlmZlJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIMCgRwYXRoGAIgASgJIqMBChxHZXRTZXNzaW9uTGVkZ2VyRGlmZlJlc3BvbnNlEhMKC2Jhc2VfZXhpc3RzGAEgASgIEgwKBGJhc2UYAiABKAkSFgoOYmFzZV90cnVuY2F0ZWQYAyABKAgSGAoQY2hhbmdlc2V0X2V4aXN0cxgEIAEoCBIRCgljaGFuZ2VzZXQYBSABKAkSGwoTY2hhbmdlc2V0X3RydW5jYXRlZBgGIAEoCCJOChlNZXJnZVNlc3Npb25MZWRnZXJSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSHQoVZXhwZWN0ZWRfY2hhbmdlc2V0X2lkGAIgASgJIroBChpNZXJnZVNlc3Npb25MZWRnZXJSZXNwb25zZRInCgljaGFuZ2VzZXQYASABKAsyFC5jaXJjdXMudjEuQ2hhbmdlc2V0EkMKB251bWJlcnMYAiADKAsyMi5jaXJjdXMudjEuTWVyZ2VTZXNzaW9uTGVkZ2VyUmVzcG9uc2UuTnVtYmVyc0VudHJ5Gi4KDE51bWJlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKA06AjgBIiwKFkxpc3RNZW1vcnlGaWxlc1JlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCSJUChdMaXN0TWVtb3J5RmlsZXNSZXNwb25zZRITCgtoZWFkX2NvbW1pdBgBIAEoCRIkCgVmaWxlcxgCIAMoCzIVLmNpcmN1cy52MS5NZW1vcnlGaWxlItYBCgpNZW1vcnlGaWxlEgwKBHBhdGgYASABKAkSEgoKc2l6ZV9ieXRlcxgCIAEoBBIRCgRuYW1lGAMgASgJSACIAQESGAoLZGVzY3JpcHRpb24YBCABKAlIAYgBARIRCgR0eXBlGAUgASgJSAKIAQESGgoSdXBkYXRlZF9hdF91bml4X21zGAYgASgDEhIKCnNlc3Npb25faWQYByABKAkSFAoMc2Vzc2lvbl9uYW1lGAggASgJQgcKBV9uYW1lQg4KDF9kZXNjcmlwdGlvbkIHCgVfdHlwZSJIChRHZXRNZW1vcnlGaWxlUmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEgwKBHBhdGgYAiABKAkSDgoGY29tbWl0GAMgASgJIjgKFUdldE1lbW9yeUZpbGVSZXNwb25zZRIOCgZjb21taXQYASABKAkSDwoHY29udGVudBgCIAEoCSJVChhMaXN0TWVtb3J5SGlzdG9yeVJlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCRIRCglwYWdlX3NpemUYAiABKA0SEgoKcGFnZV90b2tlbhgDIAEoCSJeChlMaXN0TWVtb3J5SGlzdG9yeVJlc3BvbnNlEigKB2NvbW1pdHMYASADKAsyFy5jaXJjdXMudjEuTWVtb3J5Q29tbWl0EhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSKeAQoMTWVtb3J5Q29tbWl0Eg4KBmNvbW1pdBgBIAEoCRIcChRjb21taXR0ZWRfYXRfdW5peF9tcxgCIAEoAxISCgpzZXNzaW9uX2lkGAMgASgJEhQKDHNlc3Npb25fbmFtZRgFIAEoCRIVCg1jaGFuZ2VkX3BhdGhzGAQgAygJEg4KBmF1dGhvchgGIAEoCRIPCgdzdW1tYXJ5GAcgASgJIjUKH0xpc3RPcGVuTWVtb3J5Q2hhbmdlc2V0c1JlcXVlc3QSEgoKcHJvamVjdF9pZBgBIAEoCSJWCiBMaXN0T3Blbk1lbW9yeUNoYW5nZXNldHNSZXNwb25zZRIyCgpjaGFuZ2VzZXRzGAEgAygLMh4uY2lyY3VzLnYxLk9wZW5NZW1vcnlDaGFuZ2VzZXQi0QEKE09wZW5NZW1vcnlDaGFuZ2VzZXQSFAoMY2hhbmdlc2V0X2lkGAEgASgJEhIKCnNlc3Npb25faWQYAiABKAkSFAoMc2Vzc2lvbl9uYW1lGAMgASgJEhQKDGNoYW5nZV9jb3VudBgEIAEoDRIZChFvcGVuZWRfYXRfdW5peF9tcxgFIAEoAxIcChRjb2xsZWN0ZWRfYXRfdW5peF9tcxgGIAEoAxIVCg1wcm9ibGVtX2NvdW50GAcgASgNEhQKDGZhc3RfZm9yd2FyZBgIIAEoCCJFChpQcmV2aWV3TWVtb3J5SW1wb3J0UmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEhMKC2xvY2F0aW9uX2lkGAIgASgJIuUDChtQcmV2aWV3TWVtb3J5SW1wb3J0UmVzcG9uc2USQQoHcHJldmlldxgBIAEoCzIuLmNpcmN1cy52MS5QcmV2aWV3TWVtb3J5SW1wb3J0UmVzcG9uc2UuUHJldmlld0gAEjEKB2ZhaWx1cmUYAiABKAsyHi5jaXJjdXMudjEuTWVtb3J5SW1wb3J0RmFpbHVyZUgAGooCCgdQcmV2aWV3Eg4KBmRldmljZRgBIAEoCRITCgtsb2NhdGlvbl9pZBgCIAEoCRIVCg1sb2NhdGlvbl9wYXRoGAMgASgJEhIKCm5hdGl2ZV9kaXIYBCABKAkSOgoFZmlsZXMYBSADKAsyKy5jaXJjdXMudjEuUHJldmlld01lbW9yeUltcG9ydFJlc3BvbnNlLkZpbGUSMwoHc2tpcHBlZBgGIAMoCzIiLmNpcmN1cy52MS5OYXRpdmVNZW1vcnlTa2lwcGVkRmlsZRITCgtmaW5nZXJwcmludBgHIAEoCRITCgtoZWFkX2NvbW1pdBgIIAEoCRIUCgxtZW1vcnlfZW1wdHkYCSABKAgaOAoERmlsZRIMCgRuYW1lGAEgASgJEhIKCnNpemVfYnl0ZXMYAiABKAQSDgoGc2hhMjU2GAMgASgJQgkKB291dGNvbWUiegoTSW1wb3J0TWVtb3J5UmVxdWVzdBISCgpwcm9qZWN0X2lkGAEgASgJEhMKC2xvY2F0aW9uX2lkGAIgASgJEhwKFGV4cGVjdGVkX2ZpbmdlcnByaW50GAMgASgJEhwKFGV4cGVjdGVkX2hlYWRfY29tbWl0GAQgASgJImYKFEltcG9ydE1lbW9yeVJlc3BvbnNlEhAKBmNvbW1pdBgBIAEoCUgAEjEKB2ZhaWx1cmUYAiABKAsyHi5jaXJjdXMudjEuTWVtb3J5SW1wb3J0RmFpbHVyZUgAQgkKB291dGNvbWUytAQKDUxlZGdlclNlcnZpY2USRgoJR2V0TGVkZ2VyEhsuY2lyY3VzLnYxLkdldExlZGdlclJlcXVlc3QaHC5jaXJjdXMudjEuR2V0TGVkZ2VyUmVzcG9uc2USTAoLR2V0RGVjaXNpb24SHS5jaXJjdXMudjEuR2V0RGVjaXNpb25SZXF1ZXN0Gh4uY2lyY3VzLnYxLkdldERlY2lzaW9uUmVzcG9uc2USZAoTTGlzdERlY2lzaW9uSGlzdG9yeRIlLmNpcmN1cy52MS5MaXN0RGVjaXNpb25IaXN0b3J5UmVxdWVzdBomLmNpcmN1cy52MS5MaXN0RGVjaXNpb25IaXN0b3J5UmVzcG9uc2USWwoQR2V0U2Vzc2lvbkxlZGdlchIiLmNpcmN1cy52MS5HZXRTZXNzaW9uTGVkZ2VyUmVxdWVzdBojLmNpcmN1cy52MS5HZXRTZXNzaW9uTGVkZ2VyUmVzcG9uc2USZwoUR2V0U2Vzc2lvbkxlZGdlckRpZmYSJi5jaXJjdXMudjEuR2V0U2Vzc2lvbkxlZGdlckRpZmZSZXF1ZXN0GicuY2lyY3VzLnYxLkdldFNlc3Npb25MZWRnZXJEaWZmUmVzcG9uc2USYQoSTWVyZ2VTZXNzaW9uTGVkZ2VyEiQuY2lyY3VzLnYxLk1lcmdlU2Vzc2lvbkxlZGdlclJlcXVlc3QaJS5jaXJjdXMudjEuTWVyZ2VTZXNzaW9uTGVkZ2VyUmVzcG9uc2UyvwYKFkxlZGdlckNoYW5nZXNldFNlcnZpY2USUgoNT3BlbkNoYW5nZXNldBIfLmNpcmN1cy52MS5PcGVuQ2hhbmdlc2V0UmVxdWVzdBogLmNpcmN1cy52MS5PcGVuQ2hhbmdlc2V0UmVzcG9uc2USXgoRUmVhZENoYW5nZXNldEJhc2USIy5jaXJjdXMudjEuUmVhZENoYW5nZXNldEJhc2VSZXF1ZXN0GiQuY2lyY3VzLnYxLlJlYWRDaGFuZ2VzZXRCYXNlUmVzcG9uc2USTwoMUmVhZE1haW5MaW5lEh4uY2lyY3VzLnYxLlJlYWRNYWluTGluZVJlcXVlc3QaHy5jaXJjdXMudjEuUmVhZE1haW5MaW5lUmVzcG9uc2USVQoOQ2hlY2tDaGFuZ2VzZXQSIC5jaXJjdXMudjEuQ2hlY2tDaGFuZ2VzZXRSZXF1ZXN0GiEuY2lyY3VzLnYxLkNoZWNrQ2hhbmdlc2V0UmVzcG9uc2USbQoWUmVhZENoYW5nZXNldENvbmZsaWN0cxIoLmNpcmN1cy52MS5SZWFkQ2hhbmdlc2V0Q29uZmxpY3RzUmVxdWVzdBopLmNpcmN1cy52MS5SZWFkQ2hhbmdlc2V0Q29uZmxpY3RzUmVzcG9uc2USVQoOTWVyZ2VDaGFuZ2VzZXQSIC5jaXJjdXMudjEuTWVyZ2VDaGFuZ2VzZXRSZXF1ZXN0GiEuY2lyY3VzLnYxLk1lcmdlQ2hhbmdlc2V0UmVzcG9uc2USWwoQRGlzY2FyZENoYW5nZXNldBIiLmNpcmN1cy52MS5EaXNjYXJkQ2hhbmdlc2V0UmVxdWVzdBojLmNpcmN1cy52MS5EaXNjYXJkQ2hhbmdlc2V0UmVzcG9uc2USVQoOTGlzdENoYW5nZXNldHMSIC5jaXJjdXMudjEuTGlzdENoYW5nZXNldHNSZXF1ZXN0GiEuY2lyY3VzLnYxLkxpc3RDaGFuZ2VzZXRzUmVzcG9uc2USTwoMR2V0Q2hhbmdlc2V0Eh4uY2lyY3VzLnYxLkdldENoYW5nZXNldFJlcXVlc3QaHy5jaXJjdXMudjEuR2V0Q2hhbmdlc2V0UmVzcG9uc2UyyQQKDU1lbW9yeVNlcnZpY2USWAoPTGlzdE1lbW9yeUZpbGVzEiEuY2lyY3VzLnYxLkxpc3RNZW1vcnlGaWxlc1JlcXVlc3QaIi5jaXJjdXMudjEuTGlzdE1lbW9yeUZpbGVzUmVzcG9uc2USUgoNR2V0TWVtb3J5RmlsZRIfLmNpcmN1cy52MS5HZXRNZW1vcnlGaWxlUmVxdWVzdBogLmNpcmN1cy52MS5HZXRNZW1vcnlGaWxlUmVzcG9uc2USXgoRTGlzdE1lbW9yeUhpc3RvcnkSIy5jaXJjdXMudjEuTGlzdE1lbW9yeUhpc3RvcnlSZXF1ZXN0GiQuY2lyY3VzLnYxLkxpc3RNZW1vcnlIaXN0b3J5UmVzcG9uc2UScwoYTGlzdE9wZW5NZW1vcnlDaGFuZ2VzZXRzEiouY2lyY3VzLnYxLkxpc3RPcGVuTWVtb3J5Q2hhbmdlc2V0c1JlcXVlc3QaKy5jaXJjdXMudjEuTGlzdE9wZW5NZW1vcnlDaGFuZ2VzZXRzUmVzcG9uc2USZAoTUHJldmlld01lbW9yeUltcG9ydBIlLmNpcmN1cy52MS5QcmV2aWV3TWVtb3J5SW1wb3J0UmVxdWVzdBomLmNpcmN1cy52MS5QcmV2aWV3TWVtb3J5SW1wb3J0UmVzcG9uc2USTwoMSW1wb3J0TWVtb3J5Eh4uY2lyY3VzLnYxLkltcG9ydE1lbW9yeVJlcXVlc3QaHy5jaXJjdXMudjEuSW1wb3J0TWVtb3J5UmVzcG9uc2VCNVozZ2l0aHViLmNvbS9FcmljV3ZpL2NpcmN1cy9nZW4vZ28vY2lyY3VzL3YxO2NpcmN1c3YxYgZwcm90bzM", [file_circus_v1_daemon_link, file_circus_v1_device]);
 
 /**
  * @generated from message circus.v1.LedgerEntry
@@ -224,8 +226,9 @@ export type DecisionVersion = Message<"circus.v1.DecisionVersion"> & {
   committedAtUnixMs: bigint;
 
   /**
-   * Commit author name: a session, a worker that merged a changeset, or
-   * "import".
+   * Git author name. A session's merge uses its main session's name, and
+   * a worker-opened changeset uses its opener's name. See MergeChangeset
+   * for the author email and trailers. Repair commits use "circus".
    *
    * @generated from field: string author = 3;
    */
@@ -280,6 +283,22 @@ export type DecisionVersion = Message<"circus.v1.DecisionVersion"> & {
    * @generated from field: string code_commit = 11;
    */
   codeCommit: string;
+
+  /**
+   * Originating main session id from the Circus-Session trailer. Empty
+   * when the commit did not originate from a session.
+   *
+   * @generated from field: string session_id = 12;
+   */
+  sessionId: string;
+
+  /**
+   * That session's name. Empty when session_id is empty or the session
+   * was deleted.
+   *
+   * @generated from field: string session_name = 13;
+   */
+  sessionName: string;
 };
 
 /**
@@ -1167,16 +1186,65 @@ export const GetChangesetResponseSchema: GenMessage<GetChangesetResponse> = /*@_
   messageDesc(file_circus_v1_ledger, 31);
 
 /**
- * SessionLedgerStatus is the state of a main session's Ledger snapshot:
- * a copy of the project's Ledger at the device path given by SnapshotLocator.
- * The control plane prepares it for main sessions created while
- * Project.ledger_enabled is on. The first turn waits for the snapshot
- * while the device is offline or preparation runs, as for the workspace.
- * The control plane collects its changes after every turn into the
- * session's changeset. Between turns it renames new decisions after a
- * merge or writes the snapshot again after a discard. Turns are held until
- * that is done and the agent is told. The snapshot never takes in others'
- * later main-line changes.
+ * SessionLedgerStatus is the state of a main session's Ledger snapshot at
+ * the device path given by SnapshotLocator. The same snapshot lifecycle
+ * applies independently to memory. Each snapshot is prepared from the
+ * main-line head (the empty tree if there are no commits). The first turn
+ * waits for preparation, including while the device is offline, as for the
+ * workspace. Enablement at session creation determines which snapshots
+ * exist. Sessions without a snapshot of a kind are never synced for it.
+ * Agents have no snapshots and read the main session's updated directory
+ * as soon as an installation completes.
+ *
+ * The session's view is a main-line commit, or the empty tree before the
+ * first commit. After any merge of its own changeset, rebase to exactly
+ * the main line at the merge, including the Ledger's generated INDEX.md.
+ * Keep the session's edits made after the collection used for the merge
+ * on top of that tree as whole-file changes. For Ledger, apply the
+ * assigned D<n> numbers and rewrite references in those edits too, using
+ * fresh temporary letters for new decisions that reused an assigned
+ * temporary number. The next changeset is based on the merge commit.
+ * It fast-forwards unless the main-line tree changes meanwhile. A discard
+ * resets to the changeset's base; the session can then sync when clean.
+ *
+ * A session is clean for a kind when it has no open changeset of that
+ * kind and its latest collection found no changes or collection problems.
+ * Judge changes against the main-line view, including local edits already
+ * recorded in the device manifest. Before syncing, collect if the current
+ * view has no collection yet or a turn ended since the last collection.
+ * Sync only a clean, ready snapshot whose view differs from the head.
+ * The control plane plans a rebase_ledger targeting the exact head tree
+ * (additions and modifications, plus removals for memory) and records
+ * that head as the view after installation. Reuse the existing queue,
+ * backoff and stale rebase recovery. An open changeset freezes incoming
+ * sync until it is merged or discarded. Never combine session and main
+ * line changes by automatic file or line merge.
+ *
+ * Evaluate sync separately for each kind:
+ *   - After the session's turn ends, collect and try any automatic
+ *     memory merge first, then sync if clean and behind.
+ *   - Whenever the main line moves, immediately schedule eligible idle
+ *     main sessions in the same project, excluding the session whose
+ *     merge already rebases its snapshot. A running session checks at
+ *     its own turn end.
+ *   - Before an input-driven turn, compare view and head in the same
+ *     SQLite transaction that hands out inputs. A publication just
+ *     after the check is equivalent to one just after turn start. The
+ *     next changeset may need an integrator if it no longer fast-forwards.
+ *     If behind with the device connected, hold
+ *     turn-starting inputs in applying while an eligible sync runs or
+ *     a collection determines eligibility for a snapshot with no open
+ *     changeset. If the collection finds the snapshot is not clean,
+ *     release the sync hold.
+ *     With the device offline, allow the turn and retry on reconnection
+ *     at an idle boundary unless an installation step has been dispatched.
+ *     A dispatched installation holds through backoff. Other sync
+ *     failures release the hold and leave the work for a later boundary.
+ *
+ * Do not install a rebase or sync while the main session is running or
+ * has any taken, unpersisted input. An already-delivered input may start
+ * a turn on the previous view. See TakeInputs for the turn hold and
+ * Inputs.Input for change notes.
  *
  * @generated from message circus.v1.SessionLedgerStatus
  */
@@ -1251,10 +1319,11 @@ export type SessionLedgerStatus = Message<"circus.v1.SessionLedgerStatus"> & {
   updatedAtUnixMs: bigint;
 
   /**
-   * A merge or a discard of the session's changeset being applied to the
-   * snapshot (READY only). The session's turns wait for it, unless
-   * problems stop it (problem_count): then the agent is told and the
-   * step is tried again after its next turn.
+   * A merge, discard or sync being applied to the READY snapshot. The
+   * session's turns wait, subject to the offline sync exception above.
+   * When a merge or discard is blocked by problems (problem_count),
+   * tell the agent and retry after its next turn. A sync that finds
+   * uncollected edits recollects and releases its hold if no longer clean.
    *
    * @generated from field: circus.v1.SessionLedgerStatus.Applying applying = 11;
    */
@@ -1324,7 +1393,7 @@ export enum SessionLedgerStatus_Applying {
   UNSPECIFIED = 0,
 
   /**
-   * The merge: new decisions are renamed in the snapshot.
+   * Rebase onto the main-line commit made by the merge.
    *
    * @generated from enum value: APPLYING_MERGE = 1;
    */
@@ -1336,6 +1405,13 @@ export enum SessionLedgerStatus_Applying {
    * @generated from enum value: APPLYING_DISCARD = 2;
    */
   DISCARD = 2,
+
+  /**
+   * Sync a clean snapshot to the main-line head.
+   *
+   * @generated from enum value: APPLYING_SYNC = 3;
+   */
+  SYNC = 3,
 }
 
 /**
@@ -1723,10 +1799,10 @@ export type MemoryFile = Message<"circus.v1.MemoryFile"> & {
 
   /**
    * Commit time and originating session of the last commit on the
-   * main line that added or changed this path. The session id is empty
-   * for a changeset opened by a worker instead of a session. Files whose
-   * last change is older than the last 1000 changes have no time or session
-   * metadata.
+   * main line that added or changed this path. The session id comes from
+   * Circus-Session and is empty for worker-opened changesets, imports
+   * and other commits without a session. Files whose last change is
+   * older than the last 1000 commits have no time or session metadata.
    *
    * @generated from field: int64 updated_at_unix_ms = 6;
    */
@@ -1887,8 +1963,9 @@ export type MemoryCommit = Message<"circus.v1.MemoryCommit"> & {
   committedAtUnixMs: bigint;
 
   /**
-   * The originating session, even when an integrator merged its changeset.
-   * Empty for a changeset opened by a worker instead of a session.
+   * Originating main session id from the Circus-Session trailer, even
+   * for an integrator merge. Empty for worker-opened changesets, imports
+   * and other commits without a session.
    *
    * @generated from field: string session_id = 3;
    */
@@ -1910,6 +1987,22 @@ export type MemoryCommit = Message<"circus.v1.MemoryCommit"> & {
    * @generated from field: repeated string changed_paths = 4;
    */
   changedPaths: string[];
+
+  /**
+   * Git author name. The originating main session for a session merge,
+   * the opener for a worker-opened changeset, the importing user for an
+   * import, or "circus" for a repair. See MergeChangeset and ImportMemory.
+   *
+   * @generated from field: string author = 6;
+   */
+  author: string;
+
+  /**
+   * First line of the Git commit message.
+   *
+   * @generated from field: string summary = 7;
+   */
+  summary: string;
 };
 
 /**
@@ -1918,6 +2011,338 @@ export type MemoryCommit = Message<"circus.v1.MemoryCommit"> & {
  */
 export const MemoryCommitSchema: GenMessage<MemoryCommit> = /*@__PURE__*/
   messageDesc(file_circus_v1_ledger, 48);
+
+/**
+ * @generated from message circus.v1.ListOpenMemoryChangesetsRequest
+ */
+export type ListOpenMemoryChangesetsRequest = Message<"circus.v1.ListOpenMemoryChangesetsRequest"> & {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+};
+
+/**
+ * Describes the message circus.v1.ListOpenMemoryChangesetsRequest.
+ * Use `create(ListOpenMemoryChangesetsRequestSchema)` to create a new message.
+ */
+export const ListOpenMemoryChangesetsRequestSchema: GenMessage<ListOpenMemoryChangesetsRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 49);
+
+/**
+ * @generated from message circus.v1.ListOpenMemoryChangesetsResponse
+ */
+export type ListOpenMemoryChangesetsResponse = Message<"circus.v1.ListOpenMemoryChangesetsResponse"> & {
+  /**
+   * @generated from field: repeated circus.v1.OpenMemoryChangeset changesets = 1;
+   */
+  changesets: OpenMemoryChangeset[];
+};
+
+/**
+ * Describes the message circus.v1.ListOpenMemoryChangesetsResponse.
+ * Use `create(ListOpenMemoryChangesetsResponseSchema)` to create a new message.
+ */
+export const ListOpenMemoryChangesetsResponseSchema: GenMessage<ListOpenMemoryChangesetsResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 50);
+
+/**
+ * @generated from message circus.v1.OpenMemoryChangeset
+ */
+export type OpenMemoryChangeset = Message<"circus.v1.OpenMemoryChangeset"> & {
+  /**
+   * @generated from field: string changeset_id = 1;
+   */
+  changesetId: string;
+
+  /**
+   * Originating main session id. Empty for a worker-opened changeset.
+   *
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * Empty when session_id is empty or the session was deleted.
+   *
+   * @generated from field: string session_name = 3;
+   */
+  sessionName: string;
+
+  /**
+   * Number of changed paths relative to the base, including deletions.
+   *
+   * @generated from field: uint32 change_count = 4;
+   */
+  changeCount: number;
+
+  /**
+   * @generated from field: int64 opened_at_unix_ms = 5;
+   */
+  openedAtUnixMs: bigint;
+
+  /**
+   * Last successful snapshot collection. Zero before one, and for
+   * worker-opened changesets.
+   *
+   * @generated from field: int64 collected_at_unix_ms = 6;
+   */
+  collectedAtUnixMs: bigint;
+
+  /**
+   * Problems recorded by the latest collection or check.
+   *
+   * @generated from field: uint32 problem_count = 7;
+   */
+  problemCount: number;
+
+  /**
+   * The base tree equals the current main-line tree. Permission and
+   * validation still apply even when true.
+   *
+   * @generated from field: bool fast_forward = 8;
+   */
+  fastForward: boolean;
+};
+
+/**
+ * Describes the message circus.v1.OpenMemoryChangeset.
+ * Use `create(OpenMemoryChangesetSchema)` to create a new message.
+ */
+export const OpenMemoryChangesetSchema: GenMessage<OpenMemoryChangeset> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 51);
+
+/**
+ * @generated from message circus.v1.PreviewMemoryImportRequest
+ */
+export type PreviewMemoryImportRequest = Message<"circus.v1.PreviewMemoryImportRequest"> & {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * Required. Project.Location.location_id from the project.
+   *
+   * @generated from field: string location_id = 2;
+   */
+  locationId: string;
+};
+
+/**
+ * Describes the message circus.v1.PreviewMemoryImportRequest.
+ * Use `create(PreviewMemoryImportRequestSchema)` to create a new message.
+ */
+export const PreviewMemoryImportRequestSchema: GenMessage<PreviewMemoryImportRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 52);
+
+/**
+ * @generated from message circus.v1.PreviewMemoryImportResponse
+ */
+export type PreviewMemoryImportResponse = Message<"circus.v1.PreviewMemoryImportResponse"> & {
+  /**
+   * @generated from oneof circus.v1.PreviewMemoryImportResponse.outcome
+   */
+  outcome: {
+    /**
+     * @generated from field: circus.v1.PreviewMemoryImportResponse.Preview preview = 1;
+     */
+    value: PreviewMemoryImportResponse_Preview;
+    case: "preview";
+  } | {
+    /**
+     * @generated from field: circus.v1.MemoryImportFailure failure = 2;
+     */
+    value: MemoryImportFailure;
+    case: "failure";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message circus.v1.PreviewMemoryImportResponse.
+ * Use `create(PreviewMemoryImportResponseSchema)` to create a new message.
+ */
+export const PreviewMemoryImportResponseSchema: GenMessage<PreviewMemoryImportResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 53);
+
+/**
+ * @generated from message circus.v1.PreviewMemoryImportResponse.Preview
+ */
+export type PreviewMemoryImportResponse_Preview = Message<"circus.v1.PreviewMemoryImportResponse.Preview"> & {
+  /**
+   * Device name and effective absolute path of the selected location.
+   *
+   * @generated from field: string device = 1;
+   */
+  device: string;
+
+  /**
+   * @generated from field: string location_id = 2;
+   */
+  locationId: string;
+
+  /**
+   * @generated from field: string location_path = 3;
+   */
+  locationPath: string;
+
+  /**
+   * @generated from field: string native_dir = 4;
+   */
+  nativeDir: string;
+
+  /**
+   * In bytewise name order, with no contents. For empty target memory,
+   * if retaining the existing index would cause a case-folding
+   * collision, skip the colliding native name with CASE_COLLISION.
+   * If retaining the index would exceed the resulting tree's limits,
+   * return OVER_LIMIT. Apply these same rules during import.
+   *
+   * @generated from field: repeated circus.v1.PreviewMemoryImportResponse.File files = 5;
+   */
+  files: PreviewMemoryImportResponse_File[];
+
+  /**
+   * In bytewise order of the original names.
+   *
+   * @generated from field: repeated circus.v1.NativeMemorySkippedFile skipped = 6;
+   */
+  skipped: NativeMemorySkippedFile[];
+
+  /**
+   * Lowercase hex SHA-256 of the concatenated records in files order.
+   * Each record is the ASCII name, a NUL byte, the lowercase hex
+   * content SHA-256, and a line feed. Hash zero bytes for an empty list.
+   *
+   * @generated from field: string fingerprint = 7;
+   */
+  fingerprint: string;
+
+  /**
+   * Full hex id of the previewed main-line head, or empty before the
+   * first commit.
+   *
+   * @generated from field: string head_commit = 8;
+   */
+  headCommit: string;
+
+  /**
+   * True when the tree has no file other than MEMORY.md and that file
+   * is absent or contains only blank lines and ATX heading lines (a
+   * line whose first non-space character is "#"; Setext underlines
+   * count as text). Native MEMORY.md is for headings and
+   * index lines. Circus does not initialize it.
+   *
+   * @generated from field: bool memory_empty = 9;
+   */
+  memoryEmpty: boolean;
+};
+
+/**
+ * Describes the message circus.v1.PreviewMemoryImportResponse.Preview.
+ * Use `create(PreviewMemoryImportResponse_PreviewSchema)` to create a new message.
+ */
+export const PreviewMemoryImportResponse_PreviewSchema: GenMessage<PreviewMemoryImportResponse_Preview> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 53, 0);
+
+/**
+ * @generated from message circus.v1.PreviewMemoryImportResponse.File
+ */
+export type PreviewMemoryImportResponse_File = Message<"circus.v1.PreviewMemoryImportResponse.File"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: uint64 size_bytes = 2;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * Lowercase hex SHA-256 of the complete original file bytes.
+   *
+   * @generated from field: string sha256 = 3;
+   */
+  sha256: string;
+};
+
+/**
+ * Describes the message circus.v1.PreviewMemoryImportResponse.File.
+ * Use `create(PreviewMemoryImportResponse_FileSchema)` to create a new message.
+ */
+export const PreviewMemoryImportResponse_FileSchema: GenMessage<PreviewMemoryImportResponse_File> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 53, 1);
+
+/**
+ * @generated from message circus.v1.ImportMemoryRequest
+ */
+export type ImportMemoryRequest = Message<"circus.v1.ImportMemoryRequest"> & {
+  /**
+   * @generated from field: string project_id = 1;
+   */
+  projectId: string;
+
+  /**
+   * Required. Same Project.Location.location_id used for preview.
+   *
+   * @generated from field: string location_id = 2;
+   */
+  locationId: string;
+
+  /**
+   * Required. The preview's 64-character lowercase hex fingerprint.
+   *
+   * @generated from field: string expected_fingerprint = 3;
+   */
+  expectedFingerprint: string;
+
+  /**
+   * The preview's head_commit (40 or 64 lowercase hex digits). Empty
+   * asserts that the repository still has no commits.
+   *
+   * @generated from field: string expected_head_commit = 4;
+   */
+  expectedHeadCommit: string;
+};
+
+/**
+ * Describes the message circus.v1.ImportMemoryRequest.
+ * Use `create(ImportMemoryRequestSchema)` to create a new message.
+ */
+export const ImportMemoryRequestSchema: GenMessage<ImportMemoryRequest> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 54);
+
+/**
+ * @generated from message circus.v1.ImportMemoryResponse
+ */
+export type ImportMemoryResponse = Message<"circus.v1.ImportMemoryResponse"> & {
+  /**
+   * @generated from oneof circus.v1.ImportMemoryResponse.outcome
+   */
+  outcome: {
+    /**
+     * Full hex id of the commit published on the memory main line.
+     *
+     * @generated from field: string commit = 1;
+     */
+    value: string;
+    case: "commit";
+  } | {
+    /**
+     * @generated from field: circus.v1.MemoryImportFailure failure = 2;
+     */
+    value: MemoryImportFailure;
+    case: "failure";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message circus.v1.ImportMemoryResponse.
+ * Use `create(ImportMemoryResponseSchema)` to create a new message.
+ */
+export const ImportMemoryResponseSchema: GenMessage<ImportMemoryResponse> = /*@__PURE__*/
+  messageDesc(file_circus_v1_ledger, 55);
 
 /**
  * LedgerService reads a project's ledger: its numbered decisions, filed in
@@ -2019,8 +2444,9 @@ export const LedgerService: GenService<{
    *   - "PROBLEMS": the changeset fails validation;
    *   - "NO_CHANGES": the session has no open changeset with changes;
    *   - "CHANGESET_CHANGED": expected_changeset_id is not the open one.
-   * After merging, the control plane renames the session's new decisions
-   * on the device (DeviceCall rebase_ledger) and tells the agent.
+   * Authorship follows MergeChangeset. After merging, the control plane
+   * rebases the snapshot onto the resulting main-line commit as described
+   * by SessionLedgerStatus and queues any resulting ledger_merged note.
    *
    * @generated from rpc circus.v1.LedgerService.MergeSessionLedger
    */
@@ -2087,8 +2513,8 @@ export const LedgerService: GenService<{
  *
  * Fast-forward: a changeset fast-forwards when its base commit's tree
  * equals the tree of the main line's head, even if the commit ids differ.
- * A session's later changeset may have as its base the session's rebased
- * view after its earlier merge (a commit whose parent is that merge commit).
+ * A session's changeset starts at its view, a commit on the main line.
+ * See SessionLedgerStatus for how that view advances.
  *
  * Sessions: the control plane collects each main session's ready snapshots
  * after every turn in the background, using the same scheduling and write
@@ -2102,8 +2528,8 @@ export const LedgerService: GenService<{
  * of it are refused with FAILED_PRECONDITION, violation type TURN_RUNNING,
  * while a turn of the session runs or is about to start (its inputs are
  * taken); once one succeeds, the session's turns
- * wait until the snapshot follows (rebased after a merge or written again
- * after a discard) and the agent is told.
+ * wait until the snapshot follows (rebased onto the merge commit or reset
+ * to its base after a discard).
  *
  * After a successful collection with changes and no validation problems,
  * the control plane merges a fast-forwarding memory changeset in the
@@ -2214,7 +2640,17 @@ export const LedgerChangesetService: GenService<{
    * For memory, identical resulting content (or deletion on both sides)
    * needs no resolution, but a non-fast-forward still needs an integrator.
    * A merge publishes one ordinary commit on the selected main line and
-   * records code_commit. A Ledger merge also assigns numbers, renames
+   * records code_commit. For either repository kind, a session changeset's
+   * Git author is its main session's name <ledger@circus.invalid>, even
+   * when the project owner, the control plane or an integrator merges it.
+   * End a session merge message with "Circus-Session: <session id>".
+   * A merge by an integrator also carries "Circus-Integrator:
+   * <integrator name>" in the final trailer block, before Circus-Session
+   * when both are present. A changeset without a session uses its opener's
+   * name with the same email and omits Circus-Session. Repair commits use
+   * "circus".
+   *
+   * A Ledger merge also assigns numbers, renames
    * new decisions' files, rewrites their temporary references and rebuilds
    * the index. A merge is idempotent: merging a merged changeset again
    * returns the same result. FAILED_PRECONDITION, with the problems in
@@ -2263,12 +2699,12 @@ export const LedgerChangesetService: GenService<{
   serviceDesc(file_circus_v1_ledger, 1);
 
 /**
- * MemoryService provides read-only access to a project's memory main line.
- * It uses LedgerService's browser session cookie, Origin and project
- * ownership checks. The project's Ledger and auto memory settings do not
- * gate these reads. Invalid input is INVALID_ARGUMENT with a
- * google.rpc.BadRequest field violation naming the field ("project_id",
- * "path", "commit", "page_size" or "page_token").
+ * MemoryService reads a project's memory and imports native memory from
+ * a device. It uses LedgerService's browser session cookie and Origin
+ * checks. Reads use LedgerService's project ownership check. The Ledger
+ * and auto memory settings do not gate these RPCs. Invalid input is
+ * INVALID_ARGUMENT with a google.rpc.BadRequest field violation naming
+ * the field.
  *
  * @generated from service circus.v1.MemoryService
  */
@@ -2289,8 +2725,12 @@ export const MemoryService: GenService<{
    * GetMemoryFile returns a file as stored at a main-line commit.
    * NOT_FOUND if the commit is not on this project's memory main line
    * or the file does not exist there. Render the Markdown as untrusted
-   * input without raw HTML. When showing MEMORY.md, mark the part after
-   * line 200 as outside the native index's line limit.
+   * input without raw HTML. When showing MEMORY.md, mark the part that
+   * Claude Code 2.1.330 omits. It trims the content and keeps at most the
+   * first 200 lines. If that text exceeds 25000 UTF-16 code units, it cuts
+   * at the last newline at or before index 25000, excluding that newline.
+   * If the first line alone exceeds 25000 code units, it keeps the first
+   * 25000 code units of that line.
    *
    * @generated from rpc circus.v1.MemoryService.GetMemoryFile
    */
@@ -2309,6 +2749,65 @@ export const MemoryService: GenService<{
     methodKind: "unary";
     input: typeof ListMemoryHistoryRequestSchema;
     output: typeof ListMemoryHistoryResponseSchema;
+  },
+  /**
+   * ListOpenMemoryChangesets lists open memory changesets for the project
+   * under the same authorization as the other reads. Return at most 64
+   * (the per-kind open limit), without paging, newest opened first with
+   * ties by bytewise ascending changeset id. Compute counts and
+   * fast_forward against one consistent read of changesets and main.
+   *
+   * @generated from rpc circus.v1.MemoryService.ListOpenMemoryChangesets
+   */
+  listOpenMemoryChangesets: {
+    methodKind: "unary";
+    input: typeof ListOpenMemoryChangesetsRequestSchema;
+    output: typeof ListOpenMemoryChangesetsResponseSchema;
+  },
+  /**
+   * PreviewMemoryImport is owner only (PERMISSION_DENIED for any other
+   * authenticated caller, NOT_FOUND for an unknown project). Resolve
+   * location_id against the project's current locations and scan on
+   * that device using ScanNativeMemoryRequest. An unknown or stale
+   * location id is LOCATION_NOT_IN_PROJECT. A disconnected or revoked
+   * device is DEVICE_OFFLINE. Return daemon failures by code.
+   *
+   * Read memory_empty and head_commit from the same main-line state.
+   * A preview can report nonempty project memory or zero accepted files
+   * for display. The server stores no preview state.
+   *
+   * @generated from rpc circus.v1.MemoryService.PreviewMemoryImport
+   */
+  previewMemoryImport: {
+    methodKind: "unary";
+    input: typeof PreviewMemoryImportRequestSchema;
+    output: typeof PreviewMemoryImportResponseSchema;
+  },
+  /**
+   * ImportMemory uses the same owner and location checks as preview.
+   * Rescan the location. Under the project's memory repository lock,
+   * revalidate the location binding and check the current head, accepted
+   * file fingerprint and whether memory is empty. If the binding changed
+   * during the scan or either expected value differs, return CHANGED.
+   * If both expected values match but memory is nonempty, return
+   * MEMORY_NOT_EMPTY. With no accepted files return NOTHING_TO_IMPORT.
+   * Return the same device and scan failures as preview. Refusals leave
+   * the main line unchanged.
+   *
+   * Publish one commit with exactly the accepted files and their bytes,
+   * preserving the existing MEMORY.md only if there is no accepted
+   * native MEMORY.md. The author is the importing user's name with
+   * ledger@circus.invalid. Put the device and native directory in the
+   * first line of the message, escaping line breaks. End with the
+   * "Circus-Memory-Import: true" trailer, with no Circus-Session
+   * trailer. The main-line advance triggers normal snapshot sync.
+   *
+   * @generated from rpc circus.v1.MemoryService.ImportMemory
+   */
+  importMemory: {
+    methodKind: "unary";
+    input: typeof ImportMemoryRequestSchema;
+    output: typeof ImportMemoryResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_circus_v1_ledger, 2);

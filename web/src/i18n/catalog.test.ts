@@ -54,6 +54,8 @@ describe("catalogs", () => {
       "folders.startFailed": ["reason"],
       "ledger.updated": ["ago"],
       "memory.updated": ["ago"],
+      "memory.waiting.opened": ["ago"],
+      "memory.waiting.collected": ["ago"],
       "issues.updated": ["ago"],
       "issues.opened": ["ago"],
       "issues.closedAt": ["ago"],

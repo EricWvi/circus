@@ -212,8 +212,9 @@ type Server struct {
 	listen     func(network, addr string) (net.Listener, error) // net.Listen; tests replace it
 	// registry holds the live daemon links: the authority on which devices
 	// are online.
-	registry gateway.Registry
-	query    webapi.QueryFunc
+	registry         gateway.Registry
+	query            webapi.QueryFunc
+	scanNativeMemory webapi.ScanNativeMemoryFunc
 	// sessions is the worker-link session service, which also schedules
 	// sessions (sessions.Waker); bus carries committed session events to
 	// watchers. Both are shared with the user-facing session API.
@@ -412,7 +413,8 @@ func New(ctx context.Context, st store.Store, cfg Config) (*Server, error) {
 	web, err := webapi.New(webapi.Config{Store: st, Interceptor: s.webAuth.Interceptor(), Online: s.onlineDevices, Now: now, Logger: s.logger,
 		Bus: s.bus, KeepaliveTiming: cfg.keepaliveTiming, WakeKeepalive: s.sessions.WakeKeepalive, AgentSessionDeleting: s.agentLinks.SessionDeleting, StopJobs: s.router.StopSessionJobs, Waker: s.sessions, Scheduler: s.sessions, OnlineWorkers: s.sessions.OnlineWorkers, Secrets: s.secrets,
 		PublicURL: cfg.PublicURL, Version: cfg.Version, Query: s.query, Workspaces: s.workspaces, Ledger: ledgerManager, Memory: s.memory,
-		Workers: s.authn, Snapshots: s.snapshots, LedgerWrites: s.ledgerSlots, Updates: s.updates, Dialer: s.dialer, RejoinOnline: s.identityOnline})
+		ScanNativeMemory: s.scanNativeMemory,
+		Workers:          s.authn, Snapshots: s.snapshots, LedgerWrites: s.ledgerSlots, Updates: s.updates, Dialer: s.dialer, RejoinOnline: s.identityOnline})
 	if err != nil {
 		libraryOwned = true // Shutdown releases the backend.
 		cleanup, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)

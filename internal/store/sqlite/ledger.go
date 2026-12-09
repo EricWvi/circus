@@ -465,7 +465,7 @@ func (o *ops) insertLedgerVersions(ctx context.Context, projectID string, genera
 	if len(versions) == 0 {
 		return nil
 	}
-	args := make([]any, 0, len(versions)*16)
+	args := make([]any, 0, len(versions)*17)
 	for _, v := range versions {
 		if v.Number > store.MaxLedgerNumber || !store.IsLedgerCommitID(v.Commit) || !validLedgerEntry(v.Title, v.Path) ||
 			len(v.Dir) > store.MaxLedgerDirBytes || len(v.Author) > store.MaxLedgerAuthorBytes || len(v.Summary) > store.MaxLedgerSummaryBytes ||
@@ -477,11 +477,11 @@ func (o *ops) insertLedgerVersions(ctx context.Context, projectID string, genera
 			v.Position = *position
 		}
 		args = append(args, projectID, generation, v.Number, v.Position, v.Commit, v.CommittedAt, v.Author, v.Summary, v.Dir,
-			v.Path, v.Title, v.CodeCommit, v.Added, v.ContentChanged, v.Moved, v.Retitled)
+			v.Path, v.Title, v.CodeCommit, v.Added, v.ContentChanged, v.Moved, v.Retitled, v.SessionID)
 	}
 	query := `INSERT INTO ledger_versions (project_id, generation, number, position, git_commit, committed_at, author, summary,
-		dir, path, title, code_commit, added, content_changed, moved, retitled) VALUES ` +
-		strings.TrimSuffix(strings.Repeat("(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?),", len(versions)), ",")
+		dir, path, title, code_commit, added, content_changed, moved, retitled, session_id) VALUES ` +
+		strings.TrimSuffix(strings.Repeat("(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?),", len(versions)), ",")
 	_, err := o.exec(ctx, query, args...)
 	return err
 }
@@ -507,7 +507,7 @@ func (o *ops) ListLedgerHistory(ctx context.Context, projectID string, number ui
 			return err
 		}
 		query := `SELECT position, git_commit, committed_at, author, summary, dir, path, title, code_commit,
-			added, content_changed, moved, retitled FROM ledger_versions WHERE project_id = ? AND generation = ? AND number = ?`
+			added, content_changed, moved, retitled, session_id FROM ledger_versions WHERE project_id = ? AND generation = ? AND number = ?`
 		args := []any{projectID, generation, number}
 		if after != "" {
 			var position int64
@@ -530,7 +530,7 @@ func (o *ops) ListLedgerHistory(ctx context.Context, projectID string, number ui
 		for rows.Next() {
 			v := store.LedgerVersion{Number: number}
 			if err := rows.Scan(&v.Position, &v.Commit, &v.CommittedAt, &v.Author, &v.Summary, &v.Dir, &v.Path, &v.Title, &v.CodeCommit,
-				&v.Added, &v.ContentChanged, &v.Moved, &v.Retitled); err != nil {
+				&v.Added, &v.ContentChanged, &v.Moved, &v.Retitled, &v.SessionID); err != nil {
 				return mapErr(err)
 			}
 			out = append(out, v)

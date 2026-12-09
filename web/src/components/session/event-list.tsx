@@ -121,11 +121,20 @@ const noteKeys = {
   history_missing: "session.note.historyMissing",
   ledger_problems: "session.note.ledgerProblems",
   ledger_merged: "session.note.ledgerMerged",
+  ledger_synced: "session.note.ledgerSynced",
+  memory_synced: "session.note.memorySynced",
   ledger_discarded: "session.note.ledgerDiscarded",
   agent_stopped: "session.note.agentStopped",
   peer_message: "session.note.peerMessage",
   other: "session.note.other",
 } as const satisfies Record<NoteKind, string>
+
+/** Labels of the snapshot notes about memory that use a Ledger note's kind. */
+const memoryNoteKeys = {
+  ledger_problems: "session.note.memoryProblems",
+  ledger_merged: "session.note.memoryMerged",
+  ledger_discarded: "session.note.memoryDiscarded",
+} as const satisfies Partial<Record<NoteKind, string>>
 
 /**
  * What the worker told Claude: one quiet row, collapsed, that opens to the
@@ -138,7 +147,9 @@ function NoteRow({ event }: { event: NoteEvent }) {
   if (agent) return <AgentStoppedCard notification={agent} />
   // Another main session's message: a card of its own, its text as it is when it isn't the note's shape.
   if (event.noteKind === "peer_message") return <PeerMessageCard text={event.text} />
-  return <NoteDisclosure label={t(noteKeys[event.noteKind])} text={event.text} />
+  // The collector's notes about memory use the Ledger's kinds but say memory.
+  const key = (event.memory && memoryNoteKeys[event.noteKind as keyof typeof memoryNoteKeys]) || noteKeys[event.noteKind]
+  return <NoteDisclosure label={t(key)} text={event.text} />
 }
 
 /** A recorded change of the session's folder: one quiet line in the conversation. */

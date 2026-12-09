@@ -364,19 +364,30 @@ const shownNotes = new Set<string>([
   "history_missing",
   "ledger_problems",
   "ledger_merged",
+  "ledger_synced",
+  "memory_synced",
   "ledger_discarded",
   "agent_stopped",
   "peer_message",
 ] satisfies NoteKind[])
 
-/** The ledger collector's notes (docs/wire.md). */
-const ledgerNotes = new Set<string>(["ledger_problems", "ledger_merged", "ledger_discarded"] satisfies NoteKind[])
+/** The snapshot collector's notes, of the Ledger or of memory (docs/wire.md). */
+const ledgerNotes = new Set<string>([
+  "ledger_problems",
+  "ledger_merged",
+  "ledger_synced",
+  "memory_synced",
+  "ledger_discarded",
+] satisfies NoteKind[])
 
-/** The marker every ledger note's text starts with; the note's label says it. */
+/** The markers a snapshot note's text starts with, by repository; the note's label says it. */
 const ledgerNoteMarker = "[circus ledger] "
+const memoryNoteMarker = "[circus memory] "
 
-function withoutLedgerMarker(text: string): string {
-  return text.startsWith(ledgerNoteMarker) ? text.slice(ledgerNoteMarker.length) : text
+/** A snapshot note's text without its marker, and whether the marker said memory. */
+function withoutLedgerMarker(text: string): { text: string; memory?: true } {
+  if (text.startsWith(memoryNoteMarker)) return { text: text.slice(memoryNoteMarker.length), memory: true }
+  return { text: text.startsWith(ledgerNoteMarker) ? text.slice(ledgerNoteMarker.length) : text }
 }
 
 /**
@@ -1408,7 +1419,7 @@ class Builder {
       id,
       at,
       noteKind: shownNotes.has(note) ? (note as NoteKind) : "other",
-      text: ledgerNotes.has(note) ? withoutLedgerMarker(text) : text,
+      ...(ledgerNotes.has(note) ? withoutLedgerMarker(text) : { text }),
     })
     this.internal.notesBefore = [...notesBefore, id]
   }

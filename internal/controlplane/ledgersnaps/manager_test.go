@@ -94,7 +94,7 @@ func (d *device) submit(ctx context.Context, _, _ string, call *pb.DeviceCall) (
 	d.mu.Lock()
 	d.requests = append(d.requests, call)
 	d.mu.Unlock()
-	out := make(subscription, 1)
+	out := make(subscription, 2)
 	if !d.online.Load() {
 		out <- &pb.CallUpdate{CallId: call.GetCallId(), Update: &pb.CallUpdate_Offline{Offline: &pb.CallUpdate_DeviceOffline{}}}
 		return out, nil
@@ -146,6 +146,7 @@ func (d *device) submit(ctx context.Context, _, _ string, call *pb.DeviceCall) (
 		alter(r)
 	}
 	if lose {
+		out <- &pb.CallUpdate{CallId: call.GetCallId(), Update: &pb.CallUpdate_Dispatched_{Dispatched: &pb.CallUpdate_Dispatched{}}}
 		out <- &pb.CallUpdate{CallId: call.GetCallId(), Update: &pb.CallUpdate_Lost_{Lost: &pb.CallUpdate_Lost{Reason: "test"}}}
 		return out, nil
 	}
@@ -509,7 +510,7 @@ func (f *fixture) offlineMerge(id string) (store.SessionLedger, store.LedgerChan
 // online brings the device back.
 func (f *fixture) online() {
 	f.dev.online.Store(true)
-	f.m.DeviceOnline("u1", "d1")
+	f.m.DeviceLinkChanged("d1")
 }
 
 // rebasedAndCollected waits for the rebase and the collection after it.
@@ -576,8 +577,7 @@ func TestSnapshotLifecycle(t *testing.T) {
 	if l.BaseCommit != l.ViewCommit || l.ViewCommit == "" || len(l.Known) != 0 || l.CollectionDue() {
 		t.Fatalf("after the rebase %+v", l)
 	}
-	if notes := f.notes("s1", noteMerged); len(notes) != 1 || !strings.Contains(notes[0].Text, "D?a is now D1") ||
-		!strings.Contains(notes[0].Text, "D?a-Backups.md -> D1-Backups.md") {
+	if notes := f.notes("s1", noteMerged); len(notes) != 1 || !strings.Contains(notes[0].Text, "modified D1 Backups ("+l.SessionName+")") {
 		t.Fatalf("merged notes %+v", notes)
 	}
 	// Nothing changed since: no changeset.
@@ -846,18 +846,18 @@ func TestRebaseRenumbersLaterChanges(t *testing.T) {
 		{name: "retitle", change: func(t *testing.T, dir string) {
 			check(t, os.Remove(filepath.Join(dir, "D?a-Cache.md")))
 			writeFile(t, dir, "D?a-Caching.md", decision("D?a", "Caching", "Cache reads.\n"))
-		}, file: "D1-Caching.md", body: "Cache reads.", entries: []string{"D1-Caching.md<-D1-Cache.md"}, renamed: "D?a-Caching.md -> D1-Caching.md"},
+		}, file: "D1-Caching.md", body: "Cache reads.", entries: []string{"D1-Caching.md<-D1-Cache.md"}, renamed: "modified D1 Caching"},
 		{name: "move", change: func(t *testing.T, dir string) {
 			check(t, os.Remove(filepath.Join(dir, "D?a-Cache.md")))
 			writeFile(t, dir, "infra/D?a-Cache.md", decision("D?a", "Cache", "Cache reads.\n"))
-		}, file: "infra/D1-Cache.md", body: "Cache reads.", entries: []string{"infra/D1-Cache.md<-D1-Cache.md"}, renamed: "infra/D?a-Cache.md -> infra/D1-Cache.md"},
+		}, file: "infra/D1-Cache.md", body: "Cache reads.", entries: []string{"infra/D1-Cache.md<-D1-Cache.md"}, renamed: "modified D1 Cache"},
 		{name: "revise", change: func(t *testing.T, dir string) {
 			writeFile(t, dir, "D?a-Cache.md", decision("D?a", "Cache", "Cache reads and writes, per D?a.\n"))
-		}, file: "D1-Cache.md", body: "Cache reads and writes, per D1.", entries: []string{"D1-Cache.md"}, renamed: "D?a-Cache.md -> D1-Cache.md"},
+		}, file: "D1-Cache.md", body: "Cache reads and writes, per D1.", entries: []string{"D1-Cache.md"}, renamed: "modified D1 Cache"},
 		{name: "rewrite", change: func(t *testing.T, dir string) {
 			check(t, os.Remove(filepath.Join(dir, "D?a-Cache.md")))
 			writeFile(t, dir, "ops/D?a-Eviction.md", decision("D?a", "Eviction", "Evict the oldest.\n"))
-		}, file: "ops/D1-Eviction.md", body: "Evict the oldest.", entries: []string{"ops/D1-Eviction.md<-D1-Cache.md"}, renamed: "ops/D?a-Eviction.md -> ops/D1-Eviction.md"},
+		}, file: "ops/D1-Eviction.md", body: "Evict the oldest.", entries: []string{"ops/D1-Eviction.md<-D1-Cache.md"}, renamed: "modified D1 Eviction"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -890,8 +890,7 @@ func TestRebaseRenumbersLaterChanges(t *testing.T) {
 				t.Fatalf("next changeset %v, want %v", got, c.entries)
 			}
 			notes := f.notes("s1", noteMerged)
-			if len(notes) != 1 || !strings.Contains(notes[0].Text, c.renamed) || strings.Contains(notes[0].Text, "D?a-Cache.md -> D1-Cache.md") && c.file != "D1-Cache.md" ||
-				!strings.Contains(notes[0].Text, "are kept") {
+			if len(notes) != 1 || !strings.Contains(notes[0].Text, c.renamed+" ("+l.SessionName+")") {
 				t.Fatalf("merged notes %+v", notes)
 			}
 			if f.dev.calls("rebase_ledger") != 1 {
@@ -939,15 +938,16 @@ func TestRebaseAnswerLost(t *testing.T) {
 	check(t, err)
 	// The first rebase took effect, its answer was lost: the target is
 	// recorded, and the snapshot is renamed.
-	lost := f.waitFor("s1", "the lost answer", func(l store.SessionLedger) bool { return l.RebaseTarget != "" && l.Attempts > 0 })
+	lost := f.waitFor("s1", "the lost answer", func(l store.SessionLedger) bool { return l.HasInstallPlan && l.Attempts > 0 })
+	target := f.savedInstallation(lost).Target
 	if _, ok := readFile(t, l.Path, "D1-Cache.md"); !ok {
 		t.Fatal("not renamed")
 	}
 	writeFile(t, l.Path, "D?b-Later.md", decision("D?b", "Later", "Later.\n"))
 	// The retry, after the backoff, finds it done.
 	l = f.rebasedAndCollected("s1")
-	if l.BaseCommit != l.ViewCommit || l.BaseCommit != lost.RebaseTarget || l.RebaseTarget != "" {
-		t.Fatalf("after the retry %+v (target %s)", l, lost.RebaseTarget)
+	if l.BaseCommit != l.ViewCommit || l.BaseCommit != target || l.HasInstallPlan {
+		t.Fatalf("after the retry %+v (target %s)", l, target)
 	}
 	if got := f.changes(l.ChangesetID); strings.Join(got, ",") != "D?b-Later.md added" {
 		t.Fatalf("next changeset %v", got)
@@ -955,7 +955,7 @@ func TestRebaseAnswerLost(t *testing.T) {
 	if n := f.dev.calls("rebase_ledger"); n != 1 {
 		t.Fatalf("%d rebase calls, want 1", n)
 	}
-	if notes := f.notes("s1", noteMerged); len(notes) != 1 || !strings.Contains(notes[0].Text, "D?a is now D1") {
+	if notes := f.notes("s1", noteMerged); len(notes) != 1 || !strings.Contains(notes[0].Text, "modified D1 Cache ("+l.SessionName+")") {
 		t.Fatalf("merged notes %+v", notes)
 	}
 }
@@ -975,10 +975,11 @@ func TestRebaseAnswerLostWithLaterChanges(t *testing.T) {
 	f.dev.loseRebase = func(n int) bool { return n == 1 }
 	f.dev.mu.Unlock()
 	f.online()
-	lost := f.waitFor("s1", "the lost answer", func(l store.SessionLedger) bool { return l.RebaseTarget != "" && l.Attempts > 0 })
+	lost := f.waitFor("s1", "the lost answer", func(l store.SessionLedger) bool { return l.HasInstallPlan && l.Attempts > 0 })
+	target := f.savedInstallation(lost).Target
 	l = f.rebasedAndCollected("s1")
-	if l.BaseCommit != lost.RebaseTarget || l.BaseCommit == l.ViewCommit {
-		t.Fatalf("after the retry %+v (target %s)", l, lost.RebaseTarget)
+	if l.BaseCommit != target || l.BaseCommit == l.ViewCommit {
+		t.Fatalf("after the retry %+v (target %s)", l, target)
 	}
 	if got := f.changes(l.ChangesetID); strings.Join(got, ",") != "D0-Storage.md" {
 		t.Fatalf("next changeset %v", got)
@@ -1405,7 +1406,7 @@ func TestDeferredNotes(t *testing.T) {
 			}
 		}
 	}
-	if got := len(f.notes("s1", noteMerged)); got != maxNotesWithoutUser {
+	if got := len(f.notes("s1", noteMerged)); got != 1 {
 		t.Fatalf("%d merged notes", got)
 	}
 	// The deferred notes do not count: new problems are told at once.
@@ -1416,16 +1417,14 @@ func TestDeferredNotes(t *testing.T) {
 	}
 	// The problems notes take the held notes with them, in the order
 	// they were written.
-	want := []string{noteProblems, noteMerged, noteMerged, noteMerged, noteDiscarded, noteProblems}
+	want := []string{noteProblems, noteMerged, noteDiscarded, noteProblems}
 	if got := f.takeInputs("s1"); !slices.Equal(got, want) {
 		t.Fatalf("taken %q, want %q", got, want)
 	}
 }
 
-// TestDeferredNotesFolded: past the bound of held notes, the held ones
-// are replaced by one that tells the agent to re-read the index, and the
-// newest is kept after it; the user's input is still accepted.
-func TestDeferredNotesFolded(t *testing.T) {
+// TestMergeNotesCoalesceOutsideHeldBound retains every listed decision.
+func TestMergeNotesCoalesceOutsideHeldBound(t *testing.T) {
 	f := newFixture(t)
 	f.worker()
 	l := f.session("s1")
@@ -1439,15 +1438,14 @@ func TestDeferredNotesFolded(t *testing.T) {
 	f.settled("s1")
 	f.message("s1", "next")
 	taken := f.pendingInputs("s1")
-	if len(taken) != 3 || taken[2].Text != "next" || !taken[0].Deferred || !taken[1].Deferred {
+	if len(taken) != 2 || taken[1].Text != "next" || !taken[0].Deferred ||
+		!strings.HasPrefix(taken[0].Text, "[circus ledger] ") || !strings.Contains(taken[0].Text, l.Path) {
 		t.Fatalf("taken %+v", taken)
 	}
-	if !strings.HasPrefix(taken[0].Text, "[circus ledger] Earlier ledger changes of this session were merged or discarded") ||
-		!strings.Contains(taken[0].Text, "re-read its INDEX.md") || !strings.Contains(taken[0].Text, l.Path) {
-		t.Fatalf("folded note %q", taken[0].Text)
-	}
-	if !strings.Contains(taken[1].Text, fmt.Sprintf("is now D%d", store.MaxDeferredNotes+1)) {
-		t.Fatalf("newest note %q", taken[1].Text)
+	for i := range store.MaxDeferredNotes + 1 {
+		if !strings.Contains(taken[0].Text, fmt.Sprintf("- modified D%d More%d (%s)", i+1, i, l.SessionName)) {
+			t.Fatalf("coalesced note %q misses entry %d", taken[0].Text, i)
+		}
 	}
 }
 
@@ -1866,7 +1864,7 @@ func TestRebaseResultNamesItsBase(t *testing.T) {
 	f.dev.mu.Unlock()
 	f.online()
 	got := f.waitFor("s1", "a failed attempt", func(l store.SessionLedger) bool { return l.Attempts > 0 })
-	if got.Pending != store.SessionLedgerRebase || got.RebaseTarget == "" {
+	if got.Pending != store.SessionLedgerRebase || !got.HasInstallPlan {
 		t.Fatalf("after an answer without its base %+v", got)
 	}
 }
@@ -1920,12 +1918,13 @@ func TestRebaseKeepsATurnEndDuringIt(t *testing.T) {
 // does not hold fails the snapshot.
 func TestCollectionOnAnotherBase(t *testing.T) {
 	f := newFixture(t)
-	l := f.session("s1")
-	prepared := l.BaseCommit
-	later, err := f.ledger.CommitMain(t.Context(), "p1", []ledger.Decision{{Number: 0, Title: "Storage", Body: []byte("SQLite.\n")},
+	prior, err := f.ledger.Head(t.Context(), "p1")
+	check(t, err)
+	prepared, err := f.ledger.CommitMain(t.Context(), "p1", []ledger.Decision{{Number: 0, Title: "Storage", Body: []byte("SQLite.\n")},
 		{Number: 1, Title: "Later", Body: []byte("Later.\n")}}, ledger.CommitOptions{Author: "seed", Message: "later"})
 	check(t, err)
-	f.setRow("s1", func(l *store.SessionLedger) { l.BaseCommit = later })
+	f.session("s1")
+	f.setRow("s1", func(l *store.SessionLedger) { l.BaseCommit = prior })
 	got := f.due("s1")
 	if got.BaseCommit != prepared || got.ChangesetID != "" || got.ProblemCount != 0 {
 		t.Fatalf("collected against the wrong base: %+v", got)
@@ -2038,7 +2037,7 @@ func TestDeletedNewDecisionRestored(t *testing.T) {
 	if body, ok := readFile(t, l.Path, "D1-Cache.md"); !ok || !strings.Contains(body, "Cache reads.") || got.ChangesetID != "" {
 		t.Fatalf("after the rebase %+v: D1 %q", got, body)
 	}
-	if notes := f.notes("s1", noteMerged); len(notes) != 1 || !strings.Contains(notes[0].Text, "put back: D1-Cache.md") {
+	if notes := f.notes("s1", noteMerged); len(notes) != 1 || !strings.Contains(notes[0].Text, "added D1 Cache ("+l.SessionName+")") {
 		t.Fatalf("merged notes %+v", notes)
 	}
 }
@@ -2079,7 +2078,7 @@ func TestReusedLetters(t *testing.T) {
 			t.Fatalf("D1 %q", body)
 		}
 		notes := f.notes("s1", noteMerged)
-		if len(notes) != 1 || !strings.Contains(notes[0].Text, "Check these files:\n- D?b-Queue.md: this new decision reused the temporary number D?a") {
+		if len(notes) != 1 || !strings.Contains(notes[0].Text, "modified D?b Queue ("+got.SessionName+")") {
 			t.Fatalf("merged notes %+v", notes)
 		}
 	})
@@ -2524,7 +2523,7 @@ func TestRecoveredLedgerMergeNoteListsConflictFiles(t *testing.T) {
 	if !slices.Equal(merged.Merge.ConflictFiles, want) {
 		t.Fatalf("conflict files: %v, want %v", merged.Merge.ConflictFiles, want)
 	}
-	f.waitFor("s1", "lost rebase reply", func(l store.SessionLedger) bool { return l.RebaseTarget != "" && l.RetryAt > 0 })
+	f.waitFor("s1", "lost rebase reply", func(l store.SessionLedger) bool { return l.HasInstallPlan && l.RetryAt > 0 })
 	f.stop()
 	f.setRow("s1", func(l *store.SessionLedger) { l.RetryAt = 0 })
 	f.start(f.st)
@@ -2536,8 +2535,8 @@ func TestRecoveredLedgerMergeNoteListsConflictFiles(t *testing.T) {
 		}
 	}
 	notes := f.notes("s1", noteMerged)
-	if len(notes) != 1 || !strings.Contains(notes[0].Text, "Re-read these files") ||
-		!strings.Contains(notes[0].Text, "\"D0-Storage.md\"\n- \"D1-Clients.md\"") {
+	if len(notes) != 1 || !strings.Contains(notes[0].Text, "modified D0 Storage ("+l.SessionName+", main)") ||
+		!strings.Contains(notes[0].Text, "modified D1 Clients (main)") {
 		t.Fatalf("merge note after reply loss: %+v", notes)
 	}
 }

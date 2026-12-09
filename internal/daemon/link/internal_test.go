@@ -24,3 +24,7 @@ func TestFinishedWorkerWinsExpiredBudget(t *testing.T) {
 		}
 	}
 }
+
+func SetNativeMemoryHandlerForTest(o *Options, handler func(context.Context, *pb.ScanNativeMemoryRequest) *pb.ScanNativeMemoryResult) {
+	o.scanNativeMemoryHandler = handler
+}

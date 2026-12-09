@@ -64,6 +64,8 @@ const toVersion = (v: ProtoDecisionVersion): DecisionVersion => ({
   moved: v.moved,
   retitled: v.retitled,
   codeCommit: v.codeCommit,
+  sessionId: v.sessionId,
+  sessionName: v.sessionName,
 })
 
 const snapshotStates: Record<SessionLedgerStatus_State, SessionLedgerState> = {
@@ -78,6 +80,7 @@ const applyings: Record<SessionLedgerStatus_Applying, LedgerApplying> = {
   [SessionLedgerStatus_Applying.UNSPECIFIED]: "none",
   [SessionLedgerStatus_Applying.MERGE]: "merge",
   [SessionLedgerStatus_Applying.DISCARD]: "discard",
+  [SessionLedgerStatus_Applying.SYNC]: "sync",
 }
 
 const snapshotErrors: Record<ProtoSnapshotError, LedgerSnapshotError> = {

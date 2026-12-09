@@ -63,7 +63,11 @@ func (m *Manager) reachable(ctx context.Context, l store.SessionLedger) bool {
 	_, deleted, err := m.deviceName(ctx, l.DeviceID)
 	switch {
 	case err != nil:
-		m.logError("read device", l.SessionID, err)
+		if l.Pending == store.SessionLedgerSync {
+			m.later(ctx, l.SessionID, l.Kind, err)
+		} else {
+			m.logError("read device", l.SessionID, err)
+		}
 		return false
 	case deleted:
 		m.fail(ctx, l.SessionID, l.Kind, circusv1.LedgerSnapshotError_LEDGER_SNAPSHOT_ERROR_UNSPECIFIED, errRevoked.Error())
@@ -75,20 +79,20 @@ func (m *Manager) reachable(ctx context.Context, l store.SessionLedger) bool {
 // call runs one control-plane device call on the snapshot of sessionID to
 // its end. The result is set only for gotResult; a fault TOOL_UNAVAILABLE
 // is unusable with errUnsupported.
-func (m *Manager) call(ctx context.Context, userID, deviceID, sessionID string, timeout time.Duration, call *circusv1.DeviceCall) (*circusv1.DeviceResult, outcome, error) {
+func (m *Manager) call(ctx context.Context, userID, deviceID, sessionID string, timeout time.Duration, call *circusv1.DeviceCall) (*circusv1.DeviceResult, outcome, bool, error) {
 	if !m.cfg.Online(deviceID) {
-		return nil, offline, nil
+		return nil, offline, false, nil
 	}
 	name, deleted, err := m.deviceName(ctx, deviceID)
 	switch {
 	case err != nil:
-		return nil, transient, err
+		return nil, transient, false, err
 	case deleted:
-		return nil, unusable, errRevoked
+		return nil, unusable, false, errRevoked
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
-		return nil, transient, err
+		return nil, transient, false, err
 	}
 	call.CallId = store.LedgerSnapshotCallPrefix + id.String()
 	call.SessionId = store.LedgerSnapshotSessionPrefix + sessionID
@@ -99,45 +103,50 @@ func (m *Manager) call(ctx context.Context, userID, deviceID, sessionID string, 
 	defer cancel()
 	sub, err := m.cfg.Submit(ctx, userID, name, call)
 	if err != nil {
-		return nil, subscriptionOutcome(err), err
+		return nil, m.subscriptionOutcome(deviceID, err), false, err
 	}
 	defer sub.Close()
+	dispatched := false
 	for {
 		update, err := sub.Next(ctx)
 		if err != nil {
-			return nil, subscriptionOutcome(err), err
+			return nil, m.subscriptionOutcome(deviceID, err), dispatched, err
 		}
 		switch u := update.GetUpdate().(type) {
+		case *circusv1.CallUpdate_Dispatched_:
+			dispatched = true
 		case *circusv1.CallUpdate_Result:
 			if fault := u.Result.GetFault(); fault != nil {
 				if fault.GetCode() == circusv1.DaemonFault_CODE_TOOL_UNAVAILABLE {
-					return nil, unusable, errUnsupported
+					return nil, unusable, false, errUnsupported
 				}
-				return nil, transient, errors.New("ledgersnaps: daemon fault " + fault.GetCode().String())
+				return nil, transient, dispatched, errors.New("ledgersnaps: daemon fault " + fault.GetCode().String())
 			}
-			return u.Result, gotResult, nil
+			return u.Result, gotResult, true, nil
 		case *circusv1.CallUpdate_Offline:
-			return nil, offline, nil
+			return nil, offline, dispatched, nil
 		case *circusv1.CallUpdate_Lost_, *circusv1.CallUpdate_Cancelled_:
-			return nil, transient, nil
+			return nil, m.subscriptionOutcome(deviceID, nil), dispatched, errors.New("the device reply was lost or the call was cancelled")
 		case *circusv1.CallUpdate_Rejected_:
 			switch u.Rejected.GetCode() {
 			case circusv1.CallUpdate_Rejected_CODE_UNKNOWN_DEVICE:
-				return nil, unusable, errRevoked
+				return nil, unusable, false, errRevoked
 			case circusv1.CallUpdate_Rejected_CODE_INVALID:
-				return nil, unusable, errors.New("the device refused the call as invalid")
+				return nil, unusable, false, errors.New("the device refused the call as invalid")
+			case circusv1.CallUpdate_Rejected_CODE_OVERLOADED:
+				// The router can commit dispatch before the link refuses
+				// to queue the call. Neither rejection can write files.
+				return nil, transient, false, errors.New("the device link was too busy to queue the call")
 			}
-			return nil, transient, nil
+			return nil, transient, dispatched, errors.New("the device call was rejected: " + u.Rejected.GetCode().String())
 		}
 		// Accepted, dispatched and unknown are not terminal.
 	}
 }
 
-func subscriptionOutcome(err error) outcome {
-	switch {
-	case errors.Is(err, calls.ErrDeviceOffline):
+func (m *Manager) subscriptionOutcome(deviceID string, err error) outcome {
+	if errors.Is(err, calls.ErrDeviceOffline) || !m.cfg.Online(deviceID) {
 		return offline
-	default:
-		return transient
 	}
+	return transient
 }

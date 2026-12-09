@@ -992,6 +992,54 @@ export const peerMessageNote = (name: string, user: string, text: string) => ({
   circus_note: "peer_message",
 })
 
+/**
+ * The note a main session gets when its clean Ledger or memory snapshot
+ * was synced with the main line, listing what other sessions changed, as
+ * the control plane writes it (worker_link.proto, ledger_synced and
+ * memory_synced): an ordinary user message with the repository's marker.
+ */
+export const snapshotSyncedNote = (kind: "ledger_synced" | "memory_synced", entries: readonly string[]) => {
+  const memory = kind === "memory_synced"
+  const text = memory
+    ? [
+        "[circus memory] Your memory snapshot was synced with the main line. Changed since your last turn:",
+        ...entries.map((e) => `- ${e}`),
+        "Re-read the files you rely on, including MEMORY.md: the index loaded at the start of this conversation is unchanged.",
+      ]
+    : [
+        "[circus ledger] Your ledger snapshot was synced with the main line. Changed since your last turn:",
+        ...entries.map((e) => `- ${e}`),
+        "Re-read the decisions you rely on.",
+      ]
+  return {
+    ...envelope("user", nanoid()),
+    message: { role: "user", content: [textBlock(text.join("\n"))] },
+    circus_note: kind,
+  }
+}
+
+/**
+ * The note a main session gets when an integrator merged its memory
+ * changes, as the control plane writes it: a `ledger_merged` note with
+ * the memory marker.
+ */
+export const memoryMergedNote = (entries: readonly string[]) => ({
+  ...envelope("user", nanoid()),
+  message: {
+    role: "user",
+    content: [
+      textBlock(
+        [
+          "[circus memory] Your memory changes were merged into the project's memory. Changed since your last turn:",
+          ...entries.map((e) => `- ${e}`),
+          "Re-read the files you rely on.",
+        ].join("\n"),
+      ),
+    ],
+  },
+  circus_note: "ledger_merged",
+})
+
 const newBgTask = (script: MockBgScript, toolUseId: string): MockBgTask => ({
   taskId: `b${nanoid(8).toLowerCase().replace(/[^a-z0-9]/g, "x")}`,
   toolUseId,

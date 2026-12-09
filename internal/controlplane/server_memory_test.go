@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,7 +31,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestMemorySnapshotAcrossFakeWorkerTurns(t *testing.T) {
+func TestSnapshotsAcrossFakeWorkerTurns(t *testing.T) {
+	for _, kind := range []store.RepositoryKind{store.LedgerKind, store.MemoryKind} {
+		t.Run(kind.String(), func(t *testing.T) { testSnapshotAcrossFakeWorkerTurns(t, kind) })
+	}
+}
+
+func testSnapshotAcrossFakeWorkerTurns(t *testing.T, kind store.RepositoryKind) {
 	dbPath := sqlitetest.Path(t)
 	db, err := sqlite.Open(t.Context(), dbPath, sqlite.Options{})
 	if err != nil {
@@ -63,7 +70,7 @@ func TestMemorySnapshotAcrossFakeWorkerTurns(t *testing.T) {
 	owner := signed.Msg.GetUser().GetUserId()
 	dev := h.enrollBox(t, ctx, owner, time.Now())
 	daemon := h.attachTestDaemon(t, ctx, dev.Identity.ID, dev.Token)
-	serveMemorySnapshotFixture(t, daemon)
+	fake := serveSnapshotFixture(t, daemon, kind)
 	workerToken, _, err := auth.CreateEnrollToken(ctx, db, owner, store.KindWorker, time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -83,6 +90,13 @@ func TestMemorySnapshotAcrossFakeWorkerTurns(t *testing.T) {
 		t.Fatal(err)
 	}
 	project := created.Msg.GetProject()
+	enableLedger, enableMemory := kind == store.LedgerKind, kind == store.MemoryKind
+	_, err = projects.UpdateProject(ctx, connect.NewRequest(&pb.UpdateProjectRequest{
+		ProjectId: project.GetProjectId(), LedgerEnabled: &enableLedger, AutoMemory: &enableMemory,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
 	api := circusv1connect.NewSessionServiceClient(httpClient, h.base)
 	makeSession := func(request string) *pb.Session {
 		t.Helper()
@@ -103,7 +117,7 @@ func TestMemorySnapshotAcrossFakeWorkerTurns(t *testing.T) {
 			}
 		})
 		wait.For(t, func() bool {
-			l, err := db.GetSessionLedger(ctx, s.GetSessionId(), store.MemoryKind)
+			l, err := db.GetSessionLedger(ctx, s.GetSessionId(), kind)
 			if !errors.Is(err, context.DeadlineExceeded) {
 				last, lookupErr = l, err
 			}
@@ -117,45 +131,118 @@ func TestMemorySnapshotAcrossFakeWorkerTurns(t *testing.T) {
 	go func() {
 		done <- fakeworker.Run(wctx, fakeworker.Options{URL: h.base, Credential: credfile.File{Role: credfile.RoleWorker,
 			PrincipalID: worker.Identity.ID, Token: worker.Token}, Logger: slog.New(slog.DiscardHandler),
-			LaunchEnv: func(id string, reply *pb.SessionReply) { launches <- launch{id, reply.GetLaunchEnv().GetMemoryPath()} }})
+			AgentOps: func(id string, lease *pb.SessionReply_Lease, _ fakeworker.AgentRequester, _ func(context.Context) error) {
+				if enableLedger {
+					launches <- launch{id, lease.GetLedgerPath()}
+				}
+			},
+			LaunchEnv: func(id string, reply *pb.SessionReply) {
+				if enableMemory {
+					launches <- launch{id, reply.GetLaunchEnv().GetMemoryPath()}
+				}
+			}})
 	}()
 	t.Cleanup(func() { cancel(); <-done })
-	turn := func(s *pb.Session) {
+	send := func(s *pb.Session, text string) {
 		t.Helper()
 		_, err := api.SendMessage(ctx, connect.NewRequest(&pb.SendMessageRequest{SessionId: s.GetSessionId(),
-			ClientMsgId: "turn", Text: "hello"}))
+			ClientMsgId: "turn", Text: text}))
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+	awaitLaunch := func(s *pb.Session) {
+		t.Helper()
 		select {
 		case got := <-launches:
-			if want := path.Join(workRoot, ".circus", s.GetName(), "memory"); got.id != s.GetSessionId() || got.path != want {
-				t.Fatalf("launch path %+v, want %s for %s", got, want, s.GetSessionId())
+			want := path.Join(workRoot, ".circus", s.GetName(), kind.String())
+			if got.id != s.GetSessionId() || got.path != want {
+				t.Fatalf("launch %+v, want session %s at %s", got, s.GetSessionId(), want)
 			}
 		case <-ctx.Done():
 			t.Fatal("fake worker did not launch")
 		}
 	}
-	turn(first)
-	memory := circusv1connect.NewMemoryServiceClient(httpClient, h.base)
-	wait.For(t, func() bool {
-		l, err := db.GetSessionLedger(ctx, first.GetSessionId(), store.MemoryKind)
-		return err == nil && l.BaseCommit != "" && l.Pending == "" && !l.CollectionDue()
-	})
-	turn(second)
-	wait.For(t, func() bool {
-		l, err := db.GetSessionLedger(ctx, second.GetSessionId(), store.MemoryKind)
-		return err == nil && l.ChangesetID != "" && !l.CollectionDue()
-	})
-	history, err := memory.ListMemoryHistory(ctx, connect.NewRequest(&pb.ListMemoryHistoryRequest{ProjectId: project.GetProjectId()}))
-	if err != nil || len(history.Msg.GetCommits()) != 1 || history.Msg.GetCommits()[0].GetSessionId() != first.GetSessionId() {
-		t.Fatalf("memory history: %v %v", history, err)
+	local, label, category := "Topic.md", "Topic.md", "memory_synced"
+	data := "Remember this.\n"
+	if enableLedger {
+		local, label, category = "D?a-Topic.md", "D0 Topic", "ledger_synced"
+		data = "---\nnumber: D?a\ntitle: Topic\n---\n\nRemember this.\n"
 	}
+	fake.mu.Lock()
+	fake.edits[first.GetSessionId()] = []*pb.CollectLedgerResult_Change{
+		{Path: local, Change: &pb.CollectLedgerResult_Change_Content{Content: data}},
+	}
+	fake.sleepSession = second.GetSessionId()
+	fake.mu.Unlock()
+	send(first, "publish")
+	awaitLaunch(first)
+	if enableLedger {
+		var id string
+		wait.For(t, func() bool {
+			l, err := db.GetSessionLedger(ctx, first.GetSessionId(), kind)
+			id = l.ChangesetID
+			return err == nil && id != "" && !l.CollectionDue()
+		})
+		_, err := circusv1connect.NewLedgerServiceClient(httpClient, h.base).MergeSessionLedger(ctx,
+			connect.NewRequest(&pb.MergeSessionLedgerRequest{SessionId: first.GetSessionId(), ExpectedChangesetId: id}))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	select {
+	case <-fake.syncEntered:
+	case <-ctx.Done():
+		t.Fatal("idle snapshot was not scheduled")
+	}
+	send(second, "read synced snapshot")
+	awaitLaunch(second)
+	pending, err := db.PendingSessionInputs(ctx, second.GetSessionId())
+	if err != nil || !pending {
+		t.Fatalf("the user input escaped while installation was blocked: pending=%v, %v", pending, err)
+	}
+	close(fake.resumeSync)
+
+	wait.For(t, func() bool {
+		l, err := db.GetSessionLedger(ctx, second.GetSessionId(), kind)
+		if err != nil || l.ViewCommit == "" || l.Pending != "" {
+			return false
+		}
+		page, err := db.ReadEvents(ctx, store.EventFilter{SessionID: second.GetSessionId(), Limit: store.MaxPageSize,
+			MaxBytes: store.MaxTranscriptPageBytes})
+		if err != nil {
+			return false
+		}
+		var noteAt, inputAt int64
+		for _, event := range page.Events {
+			payload := string(event.Payload)
+			if event.Kind != "USER" {
+				continue
+			}
+			if strings.Contains(payload, category) && strings.Contains(payload, "added "+label+" ("+first.GetName()+")") {
+				noteAt = event.Seq
+			}
+			if strings.Contains(payload, "read synced snapshot") {
+				inputAt = event.Seq
+			}
+		}
+		return noteAt != 0 && inputAt > noteAt
+	})
 }
 
-func serveMemorySnapshotFixture(t *testing.T, daemon *wire.Link) {
+type syncDaemonFixture struct {
+	mu                      sync.Mutex
+	edits                   map[string][]*pb.CollectLedgerResult_Change
+	sleepSession            string
+	syncEntered, resumeSync chan struct{}
+}
+
+func serveSnapshotFixture(t *testing.T, daemon *wire.Link, kind store.RepositoryKind) *syncDaemonFixture {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
+	fake := &syncDaemonFixture{edits: make(map[string][]*pb.CollectLedgerResult_Change), syncEntered: make(chan struct{}),
+		resumeSync: make(chan struct{})}
 	done := make(chan struct{})
 	t.Cleanup(func() { cancel(); <-done })
 	go func() {
@@ -179,22 +266,37 @@ func serveMemorySnapshotFixture(t *testing.T, daemon *wire.Link) {
 				id := loc.GetSessionId()
 				locators[id] = loc
 				bases[id] = in.PrepareLedger.GetBaseCommit()
-				if bases[id] != ledger.EmptyTreeID || len(in.PrepareLedger.GetFiles()) != 0 || !in.PrepareLedger.GetLast() {
-					t.Error("expected one empty memory prepare chunk")
+				if bases[id] != ledger.EmptyTreeID || !in.PrepareLedger.GetLast() {
+					t.Error("expected one prepare chunk for the empty repository")
 				}
 				res.Detail = &pb.DeviceResult_PrepareLedger{PrepareLedger: &pb.PrepareLedgerResult{
-					Outcome: pb.PrepareLedgerResult_OUTCOME_READY, Path: path.Join(loc.GetWorkRoot(), ".circus", loc.GetSessionName(), "memory")}}
+					Outcome: pb.PrepareLedgerResult_OUTCOME_READY, Path: path.Join(loc.GetWorkRoot(), ".circus", loc.GetSessionName(), kind.String())}}
 			case *pb.DeviceCall_CollectLedger:
 				loc = in.CollectLedger.GetLocator()
 				out := &pb.CollectLedgerResult{Outcome: pb.CollectLedgerResult_OUTCOME_COLLECTED, CurrentBaseCommit: bases[loc.GetSessionId()]}
-				if out.CurrentBaseCommit == ledger.EmptyTreeID {
-					out.Changes = []*pb.CollectLedgerResult_Change{{Path: loc.GetSessionName() + ".md",
-						Change: &pb.CollectLedgerResult_Change_Content{Content: "Remember this.\n"}}}
-				}
+				fake.mu.Lock()
+				out.Changes = fake.edits[loc.GetSessionId()]
+				fake.mu.Unlock()
 				res.Detail = &pb.DeviceResult_CollectLedger{CollectLedger: out}
 			case *pb.DeviceCall_RebaseLedger:
 				loc = in.RebaseLedger.GetLocator()
-				bases[loc.GetSessionId()] = in.RebaseLedger.GetBaseCommit()
+				id := loc.GetSessionId()
+				fake.mu.Lock()
+				pause := fake.sleepSession == id
+				if pause {
+					fake.sleepSession = ""
+				}
+				delete(fake.edits, id)
+				fake.mu.Unlock()
+				if pause {
+					close(fake.syncEntered)
+					select {
+					case <-fake.resumeSync:
+					case <-ctx.Done():
+						return
+					}
+				}
+				bases[id] = in.RebaseLedger.GetBaseCommit()
 				res.Detail = &pb.DeviceResult_RebaseLedger{RebaseLedger: &pb.RebaseLedgerResult{
 					Outcome: pb.RebaseLedgerResult_OUTCOME_REBASED, CurrentBaseCommit: in.RebaseLedger.GetBaseCommit()}}
 			case *pb.DeviceCall_ProjectContext:
@@ -202,7 +304,7 @@ func serveMemorySnapshotFixture(t *testing.T, daemon *wire.Link) {
 			default:
 				t.Errorf("unexpected fixture call %T", in)
 			}
-			if loc != nil && (loc.GetKind() != pb.RepositoryKind_REPOSITORY_KIND_MEMORY ||
+			if loc != nil && (store.RepositoryKind(loc.GetKind()) != kind ||
 				call.GetSessionId() != store.LedgerSnapshotSessionPrefix+loc.GetSessionId() || !proto.Equal(loc, locators[loc.GetSessionId()])) {
 				t.Errorf("invalid or changed snapshot locator %v", loc)
 			}
@@ -211,4 +313,5 @@ func serveMemorySnapshotFixture(t *testing.T, daemon *wire.Link) {
 			}
 		}
 	}()
+	return fake
 }

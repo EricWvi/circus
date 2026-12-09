@@ -26,8 +26,8 @@ const protoProject = {
   name: "web",
   repoUrl: "git@github.com:owner/web.git",
   locations: [
-    { device: "box", path: "/src/web", effectivePath: "", deviceRevoked: false },
-    { device: "old", path: "", effectivePath: "~/circus/projects/p1", deviceRevoked: true },
+    { device: "box", path: "/src/web", effectivePath: "", deviceRevoked: false, locationId: "l1" },
+    { device: "old", path: "", effectivePath: "~/circus/projects/p1", deviceRevoked: true, locationId: "l2" },
   ],
   lastUsedLocation: 1,
   ledgerEnabled: true,
@@ -71,8 +71,8 @@ describe("projects over Connect", () => {
       name: "web",
       repoUrl: "git@github.com:owner/web.git",
       locations: [
-        { device: "box", path: "/src/web", effectivePath: "", deviceRevoked: false },
-        { device: "old", path: "", effectivePath: "~/circus/projects/p1", deviceRevoked: true },
+        { device: "box", path: "/src/web", locationId: "l1", effectivePath: "", deviceRevoked: false },
+        { device: "old", path: "", locationId: "l2", effectivePath: "~/circus/projects/p1", deviceRevoked: true },
       ],
       lastUsedLocation: 1,
       ledgerEnabled: true,

@@ -2080,6 +2080,21 @@ export const TranscriptEntrySchema: GenMessage<TranscriptEntry> = /*@__PURE__*/
  * yet persisted, as usual. A new epoch first returns inputs taken by
  * any earlier epoch to pending, except those whose uuid is already in the
  * transcript, which are marked persisted.
+ *
+ * In the transaction taking inputs that would start a turn, the control
+ * plane checks SnapshotLocator's ready snapshots against their main-line
+ * heads recorded in SQLite, as specified by SessionLedgerStatus. A head
+ * published after this check is equivalent to one published just after
+ * turn start. The next changeset may need an integrator if it no longer
+ * fast-forwards. A turn may also start on the previous view with inputs
+ * already delivered during a running turn. An unpersisted taken input
+ * keeps the installer from treating the session as idle.
+ * For a behind snapshot with a connected device, mark it as applying
+ * while syncing or collecting to decide
+ * whether to sync. An open changeset precludes this hold. Take no
+ * turn-starting inputs while held. If the device is offline, allow the
+ * turn and retry sync after reconnect at an idle boundary unless a step
+ * has been dispatched. A dispatched installation holds through backoff.
  * See KIND_NOTE's peer_message rules for note selection and peer turn counting.
  *
  * @generated from message circus.v1.TakeInputs
@@ -3775,8 +3790,10 @@ export type SessionReply_Lease = Message<"circus.v1.SessionReply.Lease"> & {
   /**
    * Absolute path of the main session's READY Ledger snapshot on
    * default_device. Only main sessions created while the project's
-   * Ledger was enabled get a snapshot. An agent gets its main session's
-   * path with read-only access. When the main session has no ready
+   * Ledger was enabled get a snapshot. Its view follows the main line
+   * as specified by SessionLedgerStatus. An agent gets its main
+   * session's path with read-only access and sees each installed
+   * update through that path. When the main session has no ready
    * snapshot, this path is empty and the worker omits the Ledger prompt.
    * Otherwise the prompt includes the path and its access mode. For
    * writable access it also describes the format and temporary numbers.
@@ -3798,8 +3815,10 @@ export type SessionReply_Lease = Message<"circus.v1.SessionReply.Lease"> & {
   /**
    * Absolute path of the main session's memory snapshot on
    * default_device. Empty when auto memory is off or the snapshot is
-   * not ready or failed. For a Claude agent this is its main session's
-   * path. Codex sessions receive no memory path.
+   * not ready or failed. Its view follows the memory main line under
+   * the same rules as ledger_path. A Claude agent reads its main
+   * session's directory and sees updates as soon as they are installed.
+   * Codex sessions receive no memory path.
    *
    * @generated from field: string memory_path = 11;
    */
@@ -3998,7 +4017,8 @@ export type SessionReply_Inputs_Input = Message<"circus.v1.SessionReply.Inputs.I
   /**
    * KIND_NOTE only: the note's category, published as the view
    * event's circus_note (for example "ledger_problems",
-   * "ledger_merged", "ledger_discarded", "agent_stopped", "peer_message");
+   * "ledger_merged", "ledger_synced", "memory_synced",
+   * "ledger_discarded", "agent_stopped", "peer_message");
    * at most 64 bytes.
    *
    * @generated from field: string note = 5;
@@ -4056,21 +4076,59 @@ export enum SessionReply_Inputs_Input_Kind {
   /**
    * A note the control plane writes for the model, such as the
    * problems a ledger collection found; its view event carries
-   * circus_note = note. Ledger notes (ledger_*) are pushed as ordinary
-   * user messages whose text starts with "[circus ledger]"; any other
-   * note as a synthetic user message (isSynthetic). A problems note
-   * starts a turn when the session is idle; merged and discarded
-   * notes are held and taken with the next input that starts a turn.
+   * circus_note = note. Snapshot notes are ordinary user messages
+   * prefixed "[circus ledger]" for Ledger or "[circus memory]" for
+   * memory. Other notes are synthetic user messages (isSynthetic).
+   * Ledger problems can start a turn while idle. Memory problems
+   * and both kinds' discard, merge and sync notes are held. A held
+   * merge or sync note starts no turn, including on retry, and is
+   * delivered before the next input taken to start one. A turn
+   * started by the CLI takes no input and carries none of these notes.
    *
-   * ledger_merged lists the files whose merged contents or presence
-   * differ from the session's collected version after ordinary
-   * number assignment, reference rewriting and canonical rendering.
-   * Compare by decision identity and record the resulting snapshot
-   * paths, including resolutions that kept main's version. Persist
-   * the full list with the merge record before publishing, so a lost
-   * merge or rebase reply can reconstruct the same note. List at
-   * most 100 paths in bytewise order, give the count of any omitted
-   * paths and ask the agent to re-read the affected files.
+   * Use ledger_merged for either kind's merge and ledger_synced
+   * or memory_synced for a sync without a merge. After a merge
+   * rebase or sync, list every file whose installed content or
+   * presence differs from its latest collected state. Include
+   * changes from other sessions, a memory import, resolutions
+   * (including keeping the main-line version), and Ledger number
+   * assignment and reference rewrites. Send no note for an empty
+   * list. A merge that also brings in main-line changes is one note.
+   *
+   * Each entry has an action (added, modified, or removed) and
+   * sources, with no file contents. For memory use the file name.
+   * For Ledger use one entry per decision, by number and title.
+   * Match decisions by identity, including assigned numbers. A
+   * retitle or move is modified, and removed applies only to
+   * memory. Never list Ledger's INDEX.md.
+   *
+   * Walk first-parent commits from the new view back to, excluding,
+   * the previous view. Compare each commit with its first parent,
+   * matching Ledger decisions by number across moves and retitles.
+   * For each entry list the names of main sessions whose commits
+   * changed it, newest first and de-duplicated. Use Circus-Session
+   * trailers to identify sessions, retaining the commit author
+   * name if a session was deleted. Use "a memory import" for
+   * Circus-Memory-Import commits and the opener's name for a
+   * changeset without a session. Attribute repairs to "circus".
+   * If the walk would exceed 1000 commits, use "several sessions"
+   * for the sources.
+   *
+   * Store the full list with the merge or sync record before
+   * changing the snapshot; a lost reply must rebuild the same
+   * note. Enqueue the note once on installation. Coalesce pending
+   * merge and sync notes of the same kind into one by union of
+   * their lists. A later change at the same path wins the action
+   * and display metadata. Merge its sources in newest-first order,
+   * de-duplicated, using "several sessions" if the combined history
+   * exceeds the commit walk limit. Keep ledger_merged if any
+   * merged note is included.
+   * These coalesced notes are outside the held-note count limit.
+   * Render the first 100 entries in bytewise path order, or the
+   * longest prefix of whole entries that fits the note text limit
+   * if shorter. Use the former path for removals. Give the count
+   * of the rest and ask the agent to re-read affected files,
+   * including MEMORY.md when it changed. The CLI's already loaded
+   * index stays unchanged.
    *
    * agent_stopped (D131): one of the session's agents ended a turn
    * (or its creation failed after AgentRequest.Create had answered).
@@ -4356,9 +4414,14 @@ export type SessionReply_LaunchEnv = Message<"circus.v1.SessionReply.LaunchEnv">
    * an empty index. For an absent or failed index, or bytes containing
    * NUL (which cannot be sent in the environment), use an empty value.
    * A keepalive fork with the same memory path reuses the index of the
-   * launch whose prefix it reproduces. Leave native prompt and index
-   * loading rules in place. Remote file tools read and write the device
-   * paths without staging a worker-local copy.
+   * launch whose prefix it reproduces. Claude Code 2.1.330 trims the
+   * content and keeps at most the first 200 lines. If that text exceeds
+   * 25000 UTF-16 code units, it cuts at the last newline at or before
+   * index 25000, excluding that newline. If the first line alone exceeds
+   * 25000 code units, it keeps the first 25000 code units of that line.
+   * A snapshot sync does not refresh
+   * an index already loaded into the CLI's context. Remote file tools
+   * read and write the device paths without staging a worker-local copy.
    *
    * @generated from field: string memory_path = 6;
    */

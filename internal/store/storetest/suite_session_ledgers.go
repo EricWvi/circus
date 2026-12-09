@@ -854,3 +854,39 @@ func testAutoMemorySetting(t *testing.T, b Backend) {
 	must(t, err)
 	mustEqual(t, "Ledger enable leaves auto memory disabled", got.AutoMemoryEnabled(), false)
 }
+
+func testSnapshotNoteStaysHeldAfterLeaseLoss(t *testing.T, b Backend) {
+	s, _ := open(t, b)
+	ctx := t.Context()
+	f := seed(t, s)
+	createSession(t, s, f, "s1")
+	note := store.Input{SessionID: "s1", InputID: "snapshot-note", ClientMsgID: "snapshot-note", Kind: store.InputNote,
+		Note: "memory_synced", Priority: store.InputNormal, Text: "Shared memory changed", CreatedAt: t0 + 1, Deferred: true}
+	changes := store.SnapshotChanges{Commits: 2, Files: []store.SnapshotFileChange{
+		{Path: "MEMORY.md", Action: "modified", Sources: []string{"session b", "a memory import"}},
+	}}
+	ok, err := s.RecordSnapshotNote(ctx, note, store.MemoryKind, changes, nil)
+	must(t, err)
+	mustEqual(t, "note inserted", ok, true)
+	fence := acquire(t, s, "s1", f.worker.ID, "b1", t0+2)
+	in := newInput("s1", 3)
+	submit(t, s, in)
+	taken, err := s.TakeInputs(ctx, at(fence, t0+4))
+	must(t, err)
+	mustEqual(t, "note precedes starter", []string{taken[0].InputID, taken[1].InputID}, []string{note.InputID, in.InputID})
+	appendEntries(t, s, at(fence, t0+5), "", 1, entry(in.InputID, `{"type":"user"}`))
+	_, err = s.ReleaseLease(ctx, at(fence, t0+6))
+	must(t, err)
+	fence = acquire(t, s, "s1", f.worker.ID, "b2", t0+7)
+	taken, err = s.TakeInputs(ctx, fence)
+	must(t, err)
+	mustEqual(t, "snapshot note cannot start a turn", len(taken), 0)
+	pending, err := s.ListPendingSnapshotNotes(ctx, "s1", store.MemoryKind)
+	must(t, err)
+	mustEqual(t, "full entries survived", pending, []store.SnapshotNote{{InputID: note.InputID, Category: note.Note, Changes: changes}})
+	next := newInput("s1", 8)
+	submit(t, s, next)
+	taken, err = s.TakeInputs(ctx, at(fence, t0+9))
+	must(t, err)
+	mustEqual(t, "retried note precedes next starter", []string{taken[0].InputID, taken[1].InputID}, []string{note.InputID, next.InputID})
+}

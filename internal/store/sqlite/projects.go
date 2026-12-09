@@ -69,6 +69,15 @@ func (o *ops) GetProject(ctx context.Context, userID, projectID string) (store.P
 	return ps[0], nil
 }
 
+func (o *ops) LiveProjectExists(ctx context.Context, projectID string) (bool, error) {
+	if err := store.CheckID("project id", projectID); err != nil {
+		return false, err
+	}
+	var exists bool
+	err := o.q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id = ? AND deleting = 0)`, projectID).Scan(&exists)
+	return exists, mapErr(err)
+}
+
 func (o *ops) ListProjects(ctx context.Context, userID string) ([]store.Project, error) {
 	if err := store.CheckID("user id", userID); err != nil {
 		return nil, err

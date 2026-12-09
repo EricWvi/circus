@@ -892,7 +892,11 @@ type Project_Location struct {
 	// Output only, ignored on input. Set only for a default location whose
 	// workspace exists (a session was created there); its path is absolute
 	// once READY.
-	Workspace     *WorkspaceStatus `protobuf:"bytes,5,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Workspace *WorkspaceStatus `protobuf:"bytes,5,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	// Output only, ignored on input. Opaque id for this project's location
+	// binding, stable across list reordering. A changed device or path
+	// binding has a different id. MemoryService takes this id.
+	LocationId    string `protobuf:"bytes,6,opt,name=location_id,json=locationId,proto3" json:"location_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -962,6 +966,13 @@ func (x *Project_Location) GetWorkspace() *WorkspaceStatus {
 	return nil
 }
 
+func (x *Project_Location) GetLocationId() string {
+	if x != nil {
+		return x.LocationId
+	}
+	return ""
+}
+
 type UpdateProjectRequest_LocationList struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Locations     []*Project_Location    `protobuf:"bytes,1,rep,name=locations,proto3" json:"locations,omitempty"`
@@ -1010,7 +1021,7 @@ var File_circus_v1_project_proto protoreflect.FileDescriptor
 
 const file_circus_v1_project_proto_rawDesc = "" +
 	"\n" +
-	"\x17circus/v1/project.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\x1a\x19circus/v1/workspace.proto\"\xf6\x04\n" +
+	"\x17circus/v1/project.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\x1a\x19circus/v1/workspace.proto\"\x97\x05\n" +
 	"\aProject\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x12\n" +
@@ -1024,13 +1035,15 @@ const file_circus_v1_project_proto_rawDesc = "" +
 	"\fsetup_script\x18\n" +
 	" \x01(\tR\vsetupScript\x12$\n" +
 	"\vauto_memory\x18\v \x01(\bH\x00R\n" +
-	"autoMemory\x88\x01\x01\x1a\xbe\x01\n" +
+	"autoMemory\x88\x01\x01\x1a\xdf\x01\n" +
 	"\bLocation\x12\x16\n" +
 	"\x06device\x18\x01 \x01(\tR\x06device\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12%\n" +
 	"\x0eeffective_path\x18\x03 \x01(\tR\reffectivePath\x12%\n" +
 	"\x0edevice_revoked\x18\x04 \x01(\bR\rdeviceRevoked\x128\n" +
-	"\tworkspace\x18\x05 \x01(\v2\x1a.circus.v1.WorkspaceStatusR\tworkspaceB\x0e\n" +
+	"\tworkspace\x18\x05 \x01(\v2\x1a.circus.v1.WorkspaceStatusR\tworkspace\x12\x1f\n" +
+	"\vlocation_id\x18\x06 \x01(\tR\n" +
+	"locationIdB\x0e\n" +
 	"\f_auto_memoryJ\x04\b\b\x10\tR\x13default_provider_id\"\x9b\x01\n" +
 	"\x14CreateProjectRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x129\n" +

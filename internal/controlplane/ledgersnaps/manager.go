@@ -82,14 +82,15 @@ type Config struct {
 	Logger *slog.Logger
 	// MaxMessageBytes is the links' message limit; zero means the wire
 	// default. A preparation's chunk holds at most half of it.
-	MaxMessageBytes int
+	MaxMessageBytes                  int
+	rebaseEditLimit, rebaseByteLimit int
 }
 
 // Manager runs the snapshot work. Its methods are safe for concurrent use.
 type Manager struct {
 	cfg         Config
 	hints       chan string
-	online      chan string
+	deviceLinks chan string
 	removalHint chan struct{}
 	// flight holds a token per operation in flight.
 	flight chan struct{}
@@ -136,10 +137,22 @@ func New(cfg Config) *Manager {
 	if cfg.MaxMessageBytes <= 0 {
 		cfg.MaxMessageBytes = wire.DefaultMaxMessageBytes
 	}
-	return &Manager{cfg: cfg, hints: make(chan string, 1024), online: make(chan string, 256), flight: make(chan struct{}, maxInFlight),
+	if cfg.rebaseEditLimit == 0 {
+		cfg.rebaseEditLimit = chunkFiles
+	}
+	if cfg.rebaseByteLimit == 0 {
+		cfg.rebaseByteLimit = maxEditBytes
+	}
+	m := &Manager{cfg: cfg, hints: make(chan string, 1024), deviceLinks: make(chan string, 256), flight: make(chan struct{}, maxInFlight),
 		locks: make(map[string]*sessionLock), queued: make(map[string]bool), running: make(map[string]string),
 		devices: make(map[string]int), retries: make(map[string]int64), pendingRemovals: make(map[string]store.LedgerSnapshotRemoval),
 		refRemovalAfter: make(map[store.RepositoryKind]string), blocked: make(map[string][]string), ready: make(chan struct{}, 1), removalHint: make(chan struct{}, 1)}
+	for _, kind := range m.kinds() {
+		if repo := m.repository(kind); repo != nil {
+			repo.OnMainLineAdvanced(m.MainLineAdvanced)
+		}
+	}
+	return m
 }
 
 // Kick asks for the session's snapshot work to be looked at. It never
@@ -178,11 +191,11 @@ func (m *Manager) Due(ctx context.Context, sessionID string) {
 	m.Kick(sessionID)
 }
 
-// DeviceOnline tells the manager that a device connected: its pending
-// preparations, due collections, rebases, resets and removals run.
-func (m *Manager) DeviceOnline(_, deviceID string) {
+// DeviceLinkChanged checks for work on connect and wakes held inputs on
+// disconnect so they can use the offline exception.
+func (m *Manager) DeviceLinkChanged(deviceID string) {
 	select {
-	case m.online <- deviceID:
+	case m.deviceLinks <- deviceID:
 	default:
 	}
 }
@@ -310,7 +323,7 @@ func (m *Manager) Run(ctx context.Context) {
 			return
 		case id := <-m.hints:
 			m.enqueue(id)
-		case device := <-m.online:
+		case device := <-m.deviceLinks:
 			for _, kind := range m.kinds() {
 				m.scan(ctx, device, "", kind)
 			}
@@ -352,15 +365,25 @@ func (m *Manager) dueRetries() {
 // scan queues sessions with work, of one device or of all from after on,
 // and returns where the next full scan continues.
 func (m *Manager) scan(ctx context.Context, deviceID, after string, kind store.RepositoryKind) string {
-	for read := 0; read < scanLimit && ctx.Err() == nil; {
-		limit := min(store.MaxPageSize, scanLimit-read)
-		rows, err := m.cfg.Store.ListSessionLedgers(ctx, store.SessionLedgerFilter{Kind: kind, DeviceID: deviceID, After: after, Limit: limit})
+	connected := deviceID == "" || m.cfg.Online(deviceID)
+	for read := 0; (deviceID != "" || read < scanLimit) && ctx.Err() == nil; {
+		limit := store.MaxPageSize
+		if deviceID == "" {
+			limit = min(limit, scanLimit-read)
+		}
+		rows, err := m.cfg.Store.ListSessionLedgers(ctx, store.SessionLedgerFilter{Kind: kind, DeviceID: deviceID, IncludeReady: deviceID != "" && connected, After: after, Limit: limit})
 		if err != nil {
 			m.logError("scan", "", err)
 			return after
 		}
 		now := m.now()
 		for _, l := range rows {
+			if !connected {
+				if l.Pending == store.SessionLedgerSync && !l.InstallDispatched {
+					m.wake(l.SessionID)
+				}
+				continue
+			}
 			if l.RetryAt > now && deviceID == "" {
 				m.retryAt(l.SessionID, l.RetryAt)
 				continue
@@ -505,11 +528,27 @@ func (m *Manager) processSnapshot(ctx context.Context, sess store.Session, l sto
 		}
 	}
 	if !l.State.Unprepared() {
-		if l.State != store.SessionLedgerReady || l.Pending == "" && !l.CollectionDue() || !m.reachable(ctx, l) {
+		if l.State != store.SessionLedgerReady {
+			return
+		}
+		if l.Pending == "" && (!l.CollectionDue() || l.HasInstallPlan) {
+			if sess.State != store.SessionRunning {
+				m.syncIfBehind(ctx, l)
+			}
+			return
+		}
+		if !m.reachable(ctx, l) {
 			return
 		}
 		if sess.State == store.SessionRunning {
 			return
+		}
+		if l.Pending != "" {
+			idle, err := m.cfg.Store.SnapshotTurnIdle(ctx, l.SessionID)
+			if err != nil || !idle {
+				m.logError("check snapshot turn boundary", l.SessionID, err)
+				return
+			}
 		}
 	}
 	device, ok := m.takeDevice(l.DeviceID, l.SessionID)
@@ -524,6 +563,8 @@ func (m *Manager) processSnapshot(ctx context.Context, sess store.Session, l sto
 		m.reset(ctx, l)
 	case l.Pending == store.SessionLedgerRebase:
 		m.rebase(ctx, l)
+	case l.Pending == store.SessionLedgerSync:
+		m.syncSnapshot(ctx, sess, l)
 	default:
 		collected, err := m.collect(ctx, l)
 		if err != nil {
@@ -534,6 +575,8 @@ func (m *Manager) processSnapshot(ctx context.Context, sess store.Session, l sto
 		}
 		if autoMergeCandidate(collected.Ledger, collected.Check) {
 			m.autoMerge(ctx, sess, collected.Ledger)
+		} else {
+			m.syncIfBehind(ctx, collected.Ledger)
 		}
 	}
 }
@@ -637,6 +680,8 @@ func Status(l store.SessionLedger) *circusv1.SessionLedgerStatus {
 	case l.State != store.SessionLedgerReady:
 	case l.Pending == store.SessionLedgerRebase:
 		out.Applying = circusv1.SessionLedgerStatus_APPLYING_MERGE
+	case l.Pending == store.SessionLedgerSync:
+		out.Applying = circusv1.SessionLedgerStatus_APPLYING_SYNC
 	case l.Pending == store.SessionLedgerReset:
 		out.Applying = circusv1.SessionLedgerStatus_APPLYING_DISCARD
 	}

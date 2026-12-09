@@ -26,7 +26,7 @@ func TestProblemsText(t *testing.T) {
 func TestNotesStartWithTheMarker(t *testing.T) {
 	for _, text := range []string{
 		problemsText("/snap", []store.LedgerProblem{{Path: "notes.txt", Message: "unexpected file"}}),
-		mergedText("/snap", "cs-1", mergeNote{numbers: map[string]uint32{"a": 3}}),
+		snapshotChangesText(store.SessionLedger{Path: "/snap"}, store.SnapshotChanges{Files: []store.SnapshotFileChange{{Path: "topic.md", Action: "modified"}}}),
 		discardedText("/snap", "cs-1", "not now"),
 	} {
 		if !strings.HasPrefix(text, "[circus ledger] ") {

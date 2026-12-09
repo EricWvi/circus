@@ -463,6 +463,43 @@ describe("two main sessions of the team demo", () => {
     expect(router.state.location.pathname).toBe(`/p/circus/s/${TEAM_PEER_ID}`)
   })
 
+  it("shows the sync notes that came before the user's next message, each with its label and the text Claude got", async () => {
+    await renderSession(TEAM_MAIN_ID)
+    const text = () => document.body.textContent ?? ""
+    const memory = screen.getByRole("button", { name: "Told Claude: its memory was synced with the main line" })
+    const ledger = screen.getByRole("button", { name: "Told Claude: its ledger was synced with the main line" })
+    expect(text().indexOf("Told Claude: its memory was synced")).toBeLessThan(text().indexOf("Anything new on the flaky specs?"))
+    fireEvent.click(memory)
+    fireEvent.click(ledger)
+    await advance(50)
+    expect(text()).toContain("Your memory snapshot was synced with the main line. Changed since your last turn:\n- added project_e2e_logs.md (quiet-heron)")
+    expect(text()).toContain("- added D17 Fence the end-to-end log writer (quiet-heron)")
+    // The marker is the label's to say.
+    expect(text()).not.toContain("[circus memory]")
+    expect(text()).not.toContain("[circus ledger]")
+    cleanup()
+
+    await i18n.changeLanguage("zh-CN")
+    await renderSession(TEAM_MAIN_ID)
+    expect(screen.getByRole("button", { name: "已告知 Claude：记忆已与主线同步" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "已告知 Claude：账本已与主线同步" })).toBeTruthy()
+  })
+
+  it("labels a merge note about memory as a memory merge, not a Ledger merge", async () => {
+    await renderSession(TEAM_PEER_ID)
+    const merged = screen.getByRole("button", { name: "Told Claude: its memory changes were merged" })
+    expect(screen.queryByRole("button", { name: "Told Claude: its ledger changes were merged" })).toBeNull()
+    fireEvent.click(merged)
+    await advance(50)
+    expect(document.body.textContent).toContain("Your memory changes were merged into the project's memory.")
+    expect(document.body.textContent).not.toContain("[circus memory]")
+    cleanup()
+
+    await i18n.changeLanguage("zh-CN")
+    await renderSession(TEAM_PEER_ID)
+    expect(screen.getByRole("button", { name: "已告知 Claude：记忆改动已合并" })).toBeTruthy()
+  })
+
   it("shows the other main session the message that started its turn, and its own sends", async () => {
     await renderSession(TEAM_PEER_ID)
     const cards = [...document.querySelectorAll<HTMLElement>("[data-peer-note]")]

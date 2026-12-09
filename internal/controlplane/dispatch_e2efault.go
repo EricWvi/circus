@@ -14,6 +14,7 @@ import (
 	"github.com/EricWvi/circus/internal/clock"
 	"github.com/EricWvi/circus/internal/controlplane/calls"
 	"github.com/EricWvi/circus/internal/controlplane/gateway"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type faultSender struct{ calls.Sender }
@@ -43,6 +44,9 @@ func (c agentCreateClock) After(d time.Duration) <-chan time.Time {
 // configureTestLimits lets process tests exercise production limits and
 // deadlines without large transcripts or long waits.
 func configureTestLimits(cfg *Config) {
+	if cfg.BcryptCost == 0 && os.Getenv("CIRCUS_E2E_FAST_AUTH") == "1" {
+		cfg.BcryptCost = bcrypt.MinCost
+	}
 	if v := os.Getenv("CIRCUS_E2E_AGENT_CREATE_WAIT"); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil || d <= 0 || d >= 10*time.Minute {

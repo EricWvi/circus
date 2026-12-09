@@ -92,6 +92,9 @@ type Manifest struct {
 	// WrittenAtNs is a file system timestamp taken when the manifest was
 	// made; files modified at or after it are always hashed.
 	WrittenAtNs int64 `json:"written_at_ns"`
+	// RebaseReceipt records which edits wrote this checkpoint.
+	RebaseReceipt string `json:"rebase_receipt,omitempty"`
+	RebaseKey     string `json:"rebase_key,omitempty"`
 	// Files are in path order, without duplicates.
 	Files []Entry `json:"files"`
 }
@@ -143,6 +146,9 @@ func Hash[T string | []byte](content T) string {
 }
 
 func (m *Manifest) validate() error {
+	if len(m.RebaseReceipt) > 1024 || m.RebaseKey != "" && !ValidHash(m.RebaseKey) {
+		return errors.New("invalid manifest rebase receipt")
+	}
 	if m.Version != manifestVersion {
 		return fmt.Errorf("unknown manifest version %d", m.Version)
 	}

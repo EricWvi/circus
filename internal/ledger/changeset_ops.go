@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	snapshotfiles "github.com/EricWvi/circus/internal/ledger/snapshot"
 	"github.com/EricWvi/circus/internal/memoryfmt"
 	"github.com/EricWvi/circus/internal/store"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -731,8 +732,8 @@ func (m *Manager) ReadChangesetConflicts(ctx context.Context, id, mainCommit, br
 
 // commitFiles maps the files of a commit to their blobs, reading only its
 // trees; a zero commit (the empty ledger) has only the empty index.
-// lenient accepts the files of a changeset's branch, which the main line
-// could not hold.
+// Lenient reads accept changeset branches and device manifests, which can
+// contain more entries than a main-line tree.
 func (r *repository) commitFiles(ctx context.Context, commit plumbing.Hash, lenient bool) (map[string]plumbing.Hash, error) {
 	files := make(map[string]plumbing.Hash)
 	if commit.IsZero() {
@@ -745,8 +746,12 @@ func (r *repository) commitFiles(ctx context.Context, commit plumbing.Hash, leni
 	if err != nil {
 		return nil, err
 	}
+	limit := store.MaxLedgerDecisions + 1 // Include the generated index.
+	if lenient {
+		limit = snapshotfiles.MaxEntries
+	}
 	err = r.walkTree(ctx, c.TreeHash, "", nil, lenient, func(f fileObject) error {
-		if len(files) > store.MaxLedgerDecisions {
+		if len(files) >= limit {
 			return store.ErrLimit
 		}
 		files[f.path] = f.hash
@@ -784,8 +789,10 @@ func (r *repository) mainFile(p string, hash plumbing.Hash, exists bool) ([]byte
 type MergeOptions struct {
 	// Automatic marks publication by the memory snapshot manager.
 	Automatic bool
-	// Author names the merging worker on the main-line commit.
-	Author     string
+	// Author supplies a name for changesets without an opener or session.
+	Author string
+	// Integrator reports the authorizing integrator after Authorize runs.
+	Integrator func() string
 	CodeCommit string
 	// Resolved gives the final content of conflicting files.
 	Resolved []Change
@@ -965,9 +972,29 @@ func (m *Manager) MergeChangeset(ctx context.Context, id string, o MergeOptions)
 			}
 		}
 	}
-	message, err := commitMessage(CommitOptions{Author: signatureName(o.Author), Message: changesetMessage(c), CodeCommit: o.CodeCommit})
+	author, err := m.mergeAuthor(ctx, c, o.Author)
 	if err != nil {
 		return store.LedgerChangeset{}, err
+	}
+	options := CommitOptions{Author: signatureName(author), Message: "Merge changeset " + c.ID, CodeCommit: o.CodeCommit}
+	message, err := commitMessage(options)
+	if err != nil {
+		return store.LedgerChangeset{}, err
+	}
+	var integrator string
+	if o.Integrator != nil {
+		integrator = o.Integrator()
+	}
+	if integrator != "" || c.SessionID != "" {
+		if o.CodeCommit == "" {
+			message += "\n"
+		}
+		if integrator != "" {
+			message += "Circus-Integrator: " + signatureName(integrator) + "\n"
+		}
+		if c.SessionID != "" {
+			message += "Circus-Session: " + c.SessionID + "\n"
+		}
 	}
 	var indexed string
 	if m.kind == store.LedgerKind {
@@ -978,7 +1005,7 @@ func (m *Manager) MergeChangeset(ctx context.Context, id string, o MergeOptions)
 	}
 	merge := store.LedgerMerge{Parent: commitID(head), CodeCommit: o.CodeCommit, Numbers: numbers, ConflictFiles: conflictFiles, Automatic: m.kind == store.MemoryKind && o.Automatic}
 	published, err := m.publish(ctx, c.ProjectID, publication{r: r, parent: head, indexed: indexed, previous: mainRef.snapshot,
-		prepared: prepared, fileTree: fileTree, message: message, options: CommitOptions{Author: signatureName(o.Author), CodeCommit: o.CodeCommit},
+		prepared: prepared, fileTree: fileTree, message: message, options: options,
 		beforePublish: func(commit plumbing.Hash) error {
 			merge.Commit = commit.String()
 			ok, err := m.st.PrepareLedgerMerge(ctx, id, merge, m.now().UnixMilli())
@@ -1004,6 +1031,29 @@ func (m *Manager) MergeChangeset(ctx context.Context, id string, o MergeOptions)
 		return store.LedgerChangeset{}, err
 	}
 	return m.st.GetLedgerChangeset(context.WithoutCancel(ctx), id)
+}
+
+func (m *Manager) mergeAuthor(ctx context.Context, c store.LedgerChangeset, fallback string) (string, error) {
+	if c.SessionID != "" {
+		sessions, err := m.st.GetSessions(ctx, []string{c.SessionID}, m.now().UnixMilli())
+		if err != nil {
+			return "", err
+		}
+		if len(sessions) != 0 {
+			return sessions[0].Name, nil
+		}
+		return SessionAuthor(c.SessionID), nil
+	}
+	if c.OpenerWorkerID != "" {
+		worker, err := m.st.GetIdentity(ctx, store.KindWorker, c.OpenerWorkerID)
+		if err == nil {
+			return worker.Name, nil
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return "", err
+		}
+	}
+	return fallback, nil
 }
 
 func nothingToMerge() error {

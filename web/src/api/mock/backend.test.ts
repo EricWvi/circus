@@ -353,10 +353,12 @@ describe("the project model", () => {
     const client = await signedIn()
     const p = await create(client, [mbp(""), mbp("/src"), { device: "devbox", path: "  " }])
     expect(p.locations).toEqual([
-      { device: "eric-mbp", path: "", effectivePath: `~/circus/projects/${p.projectId}`, deviceRevoked: false },
-      { device: "eric-mbp", path: "/src", effectivePath: "", deviceRevoked: false },
-      { device: "devbox", path: "", effectivePath: `~/circus/projects/${p.projectId}`, deviceRevoked: false },
+      { device: "eric-mbp", path: "", locationId: expect.stringMatching(/^loc-/), effectivePath: `~/circus/projects/${p.projectId}`, deviceRevoked: false },
+      { device: "eric-mbp", path: "/src", locationId: expect.stringMatching(/^loc-/), effectivePath: "", deviceRevoked: false },
+      { device: "devbox", path: "", locationId: expect.stringMatching(/^loc-/), effectivePath: `~/circus/projects/${p.projectId}`, deviceRevoked: false },
     ])
+    // Each location its own id.
+    expect(new Set(p.locations.map((l) => l.locationId)).size).toBe(3)
     const twice = client.projects.createProject({ name: "twice", repoUrl: "", locations: [mbp(""), mbp(" ")] })
     expect(await fieldOf(twice)).toBe("locations[1].path")
   })
@@ -512,7 +514,7 @@ it("does not share objects with the store", async () => {
   const client = await signedIn()
   const [project] = await client.projects.listProjects()
   project.name = "mutated"
-  project.locations.push({ ...mbp("/elsewhere"), effectivePath: "", deviceRevoked: false })
+  project.locations.push({ ...mbp("/elsewhere"), locationId: "x", effectivePath: "", deviceRevoked: false })
   const again = await client.projects.getProject({ projectId: project.projectId })
   expect(again.name).not.toBe("mutated")
   expect(again.locations).toHaveLength(2)

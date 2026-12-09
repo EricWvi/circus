@@ -26,6 +26,8 @@ import {
   type SeedSession,
 } from "@/mock/data"
 
+import { fakeCommitId } from "@/mock/ledger"
+
 import { seedAgentTeam } from "./agent-team"
 import { sessionName } from "./names"
 import { seedSession, type MockSession } from "./sessions"
@@ -92,6 +94,13 @@ export interface MockProject {
 }
 
 export type MockLocation = Location & { deviceId: string }
+
+/**
+ * A location's id as the server gives it: the same for the same project,
+ * device and path, another one when the device or the path changes.
+ */
+export const mockLocationId = (projectId: string, l: Pick<MockLocation, "deviceId" | "path">) =>
+  `loc-${fakeCommitId(`${projectId}\0${l.deviceId}\0${l.path}`).slice(0, 16)}`
 
 /**
  * How a role runs: true when it runs in the foreground, not as the

@@ -303,7 +303,8 @@ export function seedLedgers(now: number = Date.now()): MockLedgers {
     },
     {
       ago: 57 * DAY,
-      author: "session-7f3a",
+      author: "",
+      sessionId: "web-vite",
       summary: "Record the Web UI decisions",
       codeCommit: fakeCommitId("code:web"),
       changes: [untrusted(false), ...web],
@@ -318,14 +319,17 @@ export function seedLedgers(now: number = Date.now()): MockLedgers {
     },
     {
       ago: 20 * DAY,
-      author: "session-2b91",
+      // A session deleted since: its name stays as the author.
+      author: "quiet-heron",
+      sessionId: "2b91c0de-gone-4f6a-8d1e-3c5b7a9e1f20",
       summary: "Name the worker trade-offs after M3",
       codeCommit: noCode,
       changes: [workerTradeoffs("M3 worker 设计的七项取舍", 1)],
     },
     {
       ago: 10 * DAY,
-      author: "session-9c0d",
+      author: "",
+      sessionId: "quic-spike",
       summary: "Bound ledger sizes",
       codeCommit: fakeCommitId("code:bounds"),
       changes: [bounds, ledgerStorage("architecture/storage", true)],
@@ -339,7 +343,8 @@ export function seedLedgers(now: number = Date.now()): MockLedgers {
     },
     {
       ago: 5 * HOUR,
-      author: "session-a1b2",
+      author: "",
+      sessionId: "fix-auth-refresh",
       summary: "Clarify how long a session waits for its worker",
       codeCommit: fakeCommitId("code:wait"),
       changes: [workerTradeoffs("M3 worker 设计的七项取舍", 2)],

@@ -145,6 +145,8 @@ type ProjectOps interface {
 	CreateProject(ctx context.Context, p Project) (Project, error)
 	// GetProject returns the user's project, or ErrNotFound.
 	GetProject(ctx context.Context, userID, projectID string) (Project, error)
+	// LiveProjectExists reports whether a project is visible to its owner.
+	LiveProjectExists(ctx context.Context, projectID string) (bool, error)
 	// ListProjects returns the user's projects ordered by ProjectNameKey,
 	// then id.
 	ListProjects(ctx context.Context, userID string) ([]Project, error)

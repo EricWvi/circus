@@ -23,6 +23,7 @@ export function toProject(project: ProtoProject | undefined, rpc: string): Proje
     locations: project.locations.map((l) => ({
       device: l.device,
       path: l.path,
+      locationId: l.locationId,
       effectivePath: l.effectivePath,
       deviceRevoked: l.deviceRevoked,
       ...(l.workspace ? { workspace: toWorkspace(l.workspace) } : {}),

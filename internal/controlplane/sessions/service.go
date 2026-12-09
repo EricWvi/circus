@@ -131,7 +131,9 @@ type Config struct {
 	// LedgerDue is told of a session whose ledger snapshot a turn's end
 	// made due for a collection, on the report's path: it may read and
 	// write the store but must not wait for other work. Optional.
-	LedgerDue func(ctx context.Context, sessionID string)
+	LedgerDue        func(ctx context.Context, sessionID string)
+	HoldSnapshotTurn func(context.Context, store.Ops, string) ([]store.SessionLedger, bool, error)
+	SnapshotTurnHeld func(string, []store.SessionLedger)
 }
 
 // Service is the worker-link side of sessions: it serves session operations

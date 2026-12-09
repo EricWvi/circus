@@ -7,6 +7,7 @@ import { Link } from "react-router"
 import { isApiError } from "@/api/errors"
 import { useDecision, useDecisionHistory } from "@/api/hooks"
 import type { DecisionVersion, LedgerEntry } from "@/api/types"
+import { MemorySession } from "@/components/memory/memory-session"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
@@ -256,38 +257,45 @@ function DecisionHistory({ projectId, number, viewing }: { projectId: string; nu
           const current = i === 0
           const open = viewing === v.commit || (viewing === null && current)
           return (
-            <li key={v.commit}>
+            // The summary's link covers the row; the session's link sits above it.
+            <li
+              key={v.commit}
+              className={cn(
+                "relative flex min-w-0 flex-col gap-1 rounded-md px-3 py-2.5 hover:bg-foreground/5",
+                open && "bg-foreground/5",
+              )}
+            >
+              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                <time dateTime={new Date(v.committedAtUnixMs).toISOString()} className="tabular-nums" title={formatDateTime(v.committedAtUnixMs)}>
+                  {formatDateTime(v.committedAtUnixMs)}
+                </time>
+                <span className="min-w-0 [overflow-wrap:anywhere]" data-decision-author>
+                  <MemorySession projectId={projectId} sessionId={v.sessionId} sessionName={v.sessionName} author={v.author} linkClassName="relative z-10" />
+                </span>
+                {current && <span className="rounded-sm bg-foreground/10 px-1.5 text-foreground">{t("ledger.current")}</span>}
+                {open && !current && <span className="rounded-sm bg-amber-500/15 px-1.5 text-foreground">{t("ledger.viewing")}</span>}
+              </span>
               <Link
                 to={decisionPath(projectId, number, current ? {} : { at: v.commit })}
                 aria-current={open ? "true" : undefined}
-                className={cn(
-                  "flex min-w-0 flex-col gap-1 rounded-md px-3 py-2.5 outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/50",
-                  open && "bg-foreground/5",
-                )}
+                className="text-sm [overflow-wrap:anywhere] outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
+                data-decision-version={v.commit}
               >
-                <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                  <time dateTime={new Date(v.committedAtUnixMs).toISOString()} className="tabular-nums" title={formatDateTime(v.committedAtUnixMs)}>
-                    {formatDateTime(v.committedAtUnixMs)}
-                  </time>
-                  <span className="font-mono [overflow-wrap:anywhere]">{v.author}</span>
-                  {current && <span className="rounded-sm bg-foreground/10 px-1.5 text-foreground">{t("ledger.current")}</span>}
-                  {open && !current && <span className="rounded-sm bg-amber-500/15 px-1.5 text-foreground">{t("ledger.viewing")}</span>}
-                </span>
-                <span className="text-sm [overflow-wrap:anywhere]">{v.summary}</span>
-                <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                  {changes(v, versions[i + 1], t).map((c) => (
-                    <span key={c} className="[overflow-wrap:anywhere]">
-                      {c}
-                    </span>
-                  ))}
-                  <span className="font-mono">{shortCommit(v.commit)}</span>
-                  {v.codeCommit && (
-                    <span className="font-mono" title={v.codeCommit}>
-                      {t("ledger.codeCommit", { commit: shortCommit(v.codeCommit) })}
-                    </span>
-                  )}
-                </span>
+                {v.summary}
               </Link>
+              <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                {changes(v, versions[i + 1], t).map((c) => (
+                  <span key={c} className="[overflow-wrap:anywhere]">
+                    {c}
+                  </span>
+                ))}
+                <span className="font-mono">{shortCommit(v.commit)}</span>
+                {v.codeCommit && (
+                  <span className="font-mono" title={v.codeCommit}>
+                    {t("ledger.codeCommit", { commit: shortCommit(v.codeCommit) })}
+                  </span>
+                )}
+              </span>
             </li>
           )
         })}

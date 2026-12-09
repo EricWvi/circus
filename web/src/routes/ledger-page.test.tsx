@@ -424,16 +424,26 @@ describe("a decision", () => {
   })
 })
 
+/** The links that open each version of the history shown, newest first (not the sessions' links). */
+const versionLinks = () => [...document.querySelectorAll<HTMLAnchorElement>("[data-decision-version]")]
+
 describe("history and old versions", () => {
   it("lists what each version changed, and loads more", async () => {
-    await renderLedger("/p/circus/ledger/D6?view=history")
+    const { state } = await renderLedger("/p/circus/ledger/D6?view=history")
     const history = screen.getByRole("region", { name: "History of D6" })
     const versions = within(history).getAllByRole("listitem")
+    const session = state.sessions.find((s) => s.sessionId === "fix-auth-refresh")!
     expect(versions.map((v) => v.textContent)).toEqual([
-      expect.stringMatching(/session-a1b2Current.*Clarify how long a session waits for its worker.*Content changed.*code /),
-      expect.stringMatching(/session-2b91.*Name the worker trade-offs after M3.*Retitled from “Worker design trade-offs”.*Content changed/),
-      expect.stringMatching(/import.*Import existing decisions.*Added/),
+      expect.stringMatching(new RegExp(`by ${session.name}Current.*Clarify how long a session waits for its worker.*Content changed.*code `)),
+      expect.stringMatching(/by quiet-heron.*Name the worker trade-offs after M3.*Retitled from “Worker design trade-offs”.*Content changed/),
+      expect.stringMatching(/by import.*Import existing decisions.*Added/),
     ])
+    // The session it came from, linked while it exists; a deleted one keeps its name, unlinked.
+    expect(within(versions[0]).getByRole("link", { name: session.name }).getAttribute("href")).toBe("/p/circus/s/fix-auth-refresh")
+    const gone = versions[1].querySelector<HTMLElement>("[data-decision-author] [data-memory-session]")!
+    expect(gone.tagName).toBe("SPAN")
+    expect(gone.title).toBe("Deleted session")
+    expect(versions[2].querySelector("[data-decision-author] a")).toBeNull()
     cleanup()
 
     await renderLedger("/p/circus/ledger/D3?view=history")
@@ -452,7 +462,7 @@ describe("history and old versions", () => {
 
   it("opens an old version, marked as such, with a way back", async () => {
     const { router } = await renderLedger("/p/circus/ledger/D6?view=history")
-    const oldest = within(screen.getByRole("region", { name: "History of D6" })).getAllByRole("link").at(-1)!
+    const oldest = versionLinks().at(-1)!
     fireEvent.click(oldest)
     await advance(50)
     expect(at(router)).toMatch(/^\/p\/circus\/ledger\/D6\?at=[0-9a-f]{40}$/)
@@ -511,17 +521,18 @@ describe("history and old versions", () => {
 
   it("links the newest version without a commit and marks the one being viewed", async () => {
     await renderLedger("/p/circus/ledger/D6?view=history")
-    let links = within(screen.getByRole("region", { name: "History of D6" })).getAllByRole("link")
+    let links = versionLinks()
     expect(links[0].getAttribute("href")).toBe("/p/circus/ledger/D6")
     expect(links[0].getAttribute("aria-current")).toBe("true")
     const oldest = links[2].getAttribute("href")!.split("at=")[1]
     cleanup()
 
     await renderLedger(`/p/circus/ledger/D6?view=history&at=${oldest}`)
-    links = within(screen.getByRole("region", { name: "History of D6" })).getAllByRole("link")
+    links = versionLinks()
     expect(links.map((l) => l.getAttribute("aria-current"))).toEqual([null, null, "true"])
-    expect(links[2].textContent).toContain("Viewing")
-    expect(links[0].textContent).not.toContain("Viewing")
+    const items = within(screen.getByRole("region", { name: "History of D6" })).getAllByRole("listitem")
+    expect(items[2].textContent).toContain("Viewing")
+    expect(items[0].textContent).not.toContain("Viewing")
   })
 
   it("never refetches an old version", async () => {
@@ -567,6 +578,8 @@ describe("history and old versions", () => {
       moved: false,
       retitled: false,
       codeCommit: "",
+      sessionId: "",
+      sessionName: "",
       ...flags,
     })
     await renderLedger(

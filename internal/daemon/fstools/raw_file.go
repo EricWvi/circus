@@ -39,14 +39,7 @@ func RawFile(ctx context.Context, req *pb.RawFileRequest) *pb.RawFileResult {
 	result := &pb.RawFileResult{RequestId: req.GetRequestId()}
 	path, allowedRoot := req.GetPath(), req.GetAllowedRoot()
 	fail := func(code pb.RawFileResult_Failure_Code, message string) *pb.RawFileResult {
-		message = strings.ToValidUTF8(message, "\uFFFD")
-		if len(message) > rawFileMaxError {
-			end := rawFileMaxError
-			for !utf8.RuneStart(message[end]) {
-				end--
-			}
-			message = message[:end]
-		}
+		message = rawDiagnostic(message)
 		result.Outcome = &pb.RawFileResult_Failure_{Failure: &pb.RawFileResult_Failure{Code: code, Message: message}}
 		return result
 	}
@@ -126,6 +119,18 @@ func RawFile(ctx context.Context, req *pb.RawFileRequest) *pb.RawFileResult {
 	}
 	result.Outcome = &pb.RawFileResult_Written_{Written: &pb.RawFileResult_Written{ByteCount: uint32(len(write.GetContent()))}}
 	return result
+}
+
+func rawDiagnostic(message string) string {
+	message = strings.ToValidUTF8(message, "\uFFFD")
+	if len(message) > rawFileMaxError {
+		end := rawFileMaxError
+		for !utf8.RuneStart(message[end]) {
+			end--
+		}
+		message = message[:end]
+	}
+	return message
 }
 
 func validRawPath(path string) bool {

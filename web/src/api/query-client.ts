@@ -1,6 +1,6 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query"
 
-import { isApiError } from "./errors"
+import { isApiError, isLedgerBusy } from "./errors"
 import type { AuthState, LoginMethods } from "./types"
 import { onUnauthenticated, reportIfUnauthenticated } from "./unauthenticated"
 
@@ -55,6 +55,7 @@ export const queryKeys = {
   /** A file now (`commit` empty) or at a commit. */
   memoryFile: (projectId: string, path: string, commit: string) => ["memory", projectId, "file", path, commit] as const,
   memoryHistory: (projectId: string) => ["memory", projectId, "history"] as const,
+  memoryOpenChangesets: (projectId: string) => ["memory", projectId, "open-changesets"] as const,
   /** Everything of one project's issues: the lists, issues and their comments. */
   issuesAll: (projectId: string) => ["issues", projectId] as const,
   /** A page-by-page list (an infinite query) for one filter. */
@@ -138,10 +139,18 @@ export function createQueryClient(): QueryClient {
       queries: {
         staleTime: 10_000,
         // Only transient failures are worth retrying.
-        retry: (failures, error) => isApiError(error, "unavailable") && failures < 2,
+        retry: retryUnavailable,
       },
     },
   })
+
+  const ledgerReads = {
+    retry: (failures: number, error: unknown) => ledgerBusyRetry.retry(failures, error) || retryUnavailable(failures, error),
+    retryDelay: (attempt: number, error: unknown) =>
+      isLedgerBusy(error) ? ledgerBusyRetry.retryDelay(attempt) : Math.min(1_000 * 2 ** attempt, 30_000),
+  }
+  queryClient.setQueryDefaults(["ledger"], ledgerReads)
+  queryClient.setQueryDefaults(["memory"], ledgerReads)
 
   // When a refetch finds a different user (signed out or switched in another
   // tab), drop the previous user's data. Signed out, the guard redirects and
@@ -163,6 +172,15 @@ export function createQueryClient(): QueryClient {
 
 
   return queryClient
+}
+
+const retryUnavailable = (failures: number, error: unknown) => isApiError(error, "unavailable") && failures < 2
+
+// The server refused admission, so the operation can be sent again with
+// the same inputs. Other errors may arrive after a mutation took effect.
+export const ledgerBusyRetry = {
+  retry: (failures: number, error: unknown) => isLedgerBusy(error) && failures < 6,
+  retryDelay: (attempt: number) => Math.min(250 * 2 ** attempt, 4_000),
 }
 
 const AUTH_CHANNEL = "circus-auth"

@@ -4,8 +4,8 @@
 // memory needs.
 
 import { ApiError } from "@/api/errors"
-import type { MemoryCommit, MemoryFile, MemoryFiles } from "@/api/types"
-import { MEMORY_INDEX, splitFrontMatter, validCommitId, validMemoryName } from "@/lib/memory"
+import type { MemoryCommit, MemoryFile, MemoryFiles, OpenMemoryChangeset } from "@/api/types"
+import { MEMORY_INDEX, memoryEmptiness, splitFrontMatter, validCommitId, validMemoryName } from "@/lib/memory"
 
 /** One file a commit adds or changes (its whole content), or removes. */
 export type MockMemoryChange = { path: string; content: string } | { path: string; deleted: true }
@@ -17,11 +17,35 @@ export interface MockMemoryCommit {
   atUnixMs: number
   /** The session whose changes it merged; empty for changes not from a session. */
   sessionId: string
+  /**
+   * The Git author's name; when missing, the session's name (as it is
+   * now), as a session's merge has it.
+   */
+  author?: string
+  /** First line of the message; "Merge memory changes" when missing. */
+  summary?: string
   changes: MockMemoryChange[]
 }
 
 /** Every project's memory main line, oldest commit first, by project id. */
 export type MockMemories = Map<string, MockMemoryCommit[]>
+
+/** A memory changeset waiting to be merged. */
+export interface MockOpenMemoryChangeset {
+  changesetId: string
+  /** Empty for one a worker opened. */
+  sessionId: string
+  changeCount: number
+  openedAtUnixMs: number
+  /** 0 before a collection, and for one a worker opened. */
+  collectedAtUnixMs: number
+  problemCount: number
+  /** The main-line commit it started from; it fast-forwards while that is the head. */
+  baseCommit: string
+}
+
+/** Every project's open memory changesets, by project id. */
+export type MockOpenMemoryChangesets = Map<string, MockOpenMemoryChangeset[]>
 
 /** Memory bounds, as the server applies them. */
 export const MAX_MEMORY_PAGE_SIZE = 100
@@ -78,6 +102,17 @@ function replay(commits: readonly MockMemoryCommit[], last = commits.length - 1)
 }
 
 const bytes = (s: string) => new TextEncoder().encode(s).length
+
+/** The files at the head, by path. */
+export function headFilesOf(commits: readonly MockMemoryCommit[]): Map<string, string> {
+  return new Map([...replay(commits)].map(([path, f]) => [path, f.content]))
+}
+
+/** Whether the memory at the head is empty, as the server decides it for an import. */
+export function memoryEmptyOf(commits: readonly MockMemoryCommit[]): boolean {
+  const files = headFilesOf(commits)
+  return memoryEmptiness([...files.keys()].map((path) => ({ path })), files.get(MEMORY_INDEX) ?? null) === "empty"
+}
 
 /** A session's name, by its id; "" for a session that is gone (or none). */
 export type SessionNames = (sessionId: string) => string
@@ -149,14 +184,36 @@ export function memoryHistoryOf(
     const paths = new Set(c.changes.map((ch) => ch.path))
     // Only paths that differ from the first parent count as changed.
     const changed = [...paths].filter((p) => before.get(p)?.content !== after.get(p)?.content)
+    const sessionName = c.sessionId === "" ? "" : nameOf(c.sessionId)
     return {
       commit: c.commit,
       committedAtUnixMs: c.atUnixMs,
       sessionId: c.sessionId,
-      sessionName: c.sessionId === "" ? "" : nameOf(c.sessionId),
+      sessionName,
       changedPaths: changed.sort(compareBytes),
+      author: c.author ?? sessionName,
+      summary: c.summary ?? "Merge memory changes",
     }
   })
   const next = offset + size < line.length ? `h${line[0]!.commit}o${offset + size}` : ""
   return { commits: page, nextPageToken: next }
+}
+
+/**
+ * The open changesets, newest opened first (ties by id), each saying
+ * whether it fast-forwards onto the head as it is now.
+ */
+export function openChangesetsOf(
+  changesets: readonly MockOpenMemoryChangeset[],
+  commits: readonly MockMemoryCommit[],
+  nameOf: SessionNames = noNames,
+): OpenMemoryChangeset[] {
+  const head = commits.at(-1)?.commit ?? ""
+  return [...changesets]
+    .sort((a, b) => b.openedAtUnixMs - a.openedAtUnixMs || compareBytes(a.changesetId, b.changesetId))
+    .map(({ baseCommit, ...c }) => ({
+      ...c,
+      sessionName: c.sessionId === "" ? "" : nameOf(c.sessionId),
+      fastForward: baseCommit === head,
+    }))
 }

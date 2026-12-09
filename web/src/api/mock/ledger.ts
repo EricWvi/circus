@@ -18,7 +18,10 @@ export interface MockLedgerCommit {
   /** Full hex id. */
   commit: string
   atUnixMs: number
+  /** The Git author's name; when empty, the session's name (as it is now), as a session's merge has it. */
   author: string
+  /** The main session it came from; none when not from a session. */
+  sessionId?: string
   summary: string
   /** Empty when no code commit was merged with it. */
   codeCommit: string
@@ -124,6 +127,7 @@ export function historyOf(
   number: number,
   pageSize = 0,
   pageToken = "",
+  nameOf: (sessionId: string) => string = () => "",
 ): { versions: DecisionVersion[]; nextPageToken: string } {
   checkNumber(number)
   if (!Number.isInteger(pageSize) || pageSize < 0 || pageSize > MAX_PAGE_SIZE) throw invalid("page_size")
@@ -136,10 +140,12 @@ export function historyOf(
   for (const c of commits) {
     const state = c.changes.find((d) => d.number === number)
     if (!state) continue
+    const sessionId = c.sessionId ?? ""
+    const sessionName = sessionId === "" ? "" : nameOf(sessionId)
     versions.push({
       commit: c.commit,
       committedAtUnixMs: c.atUnixMs,
-      author: c.author,
+      author: c.author || sessionName,
       summary: c.summary,
       path: decisionPathOf(state),
       title: state.title,
@@ -148,6 +154,8 @@ export function historyOf(
       moved: previous !== undefined && previous.dir !== state.dir,
       retitled: previous !== undefined && previous.title !== state.title,
       codeCommit: c.codeCommit,
+      sessionId,
+      sessionName,
     })
     previous = state
   }

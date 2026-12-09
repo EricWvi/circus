@@ -576,12 +576,13 @@ func (t *rebaseTool) Run(ctx context.Context, dc *circusv1.DeviceCall) (*circusv
 	if req == nil {
 		return nil, errors.New("rebase_ledger request is required")
 	}
-	path, base, f := t.s.rebase(ctx, req)
-	r := &rebaseResult{Outcome: circusv1.RebaseLedgerResult_OUTCOME_REBASED, CurrentBaseCommit: base}
+	var receipt string
+	path, base, f := t.s.rebase(ctx, req, &receipt)
+	r := &rebaseResult{Outcome: circusv1.RebaseLedgerResult_OUTCOME_REBASED, CurrentBaseCommit: base, ErrorDetail: receipt}
 	text := fmt.Sprintf("Rebased the %s snapshot at %s on %s", kindLabel(req.Locator), path, req.BaseCommit)
 	if f != nil {
 		t.s.logFailure(t.Name(), dc, f)
-		r = &rebaseResult{Outcome: circusv1.RebaseLedgerResult_OUTCOME_FAILED, Error: f.code, ErrorDetail: f.detail, CurrentBaseCommit: base}
+		r = &rebaseResult{Outcome: circusv1.RebaseLedgerResult_OUTCOME_FAILED, Error: f.code, ErrorDetail: clip(receipt + f.detail), CurrentBaseCommit: base}
 		text = fmt.Sprintf("Couldn't rebase the %s snapshot: %s", kindLabel(req.Locator), codeText(f.code))
 	}
 	return &circusv1.DeviceResult{Output: textResult(text, f != nil), Detail: &circusv1.DeviceResult_RebaseLedger{RebaseLedger: r}}, nil

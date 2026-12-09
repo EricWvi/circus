@@ -126,7 +126,7 @@ describe("LocationEditor folder picker", () => {
 })
 
 describe("LocationEditor shared locations", () => {
-  const loc = (device: string, path: string): ProjectLocation => ({ device, path, effectivePath: "", deviceRevoked: false })
+  const loc = (device: string, path: string): ProjectLocation => ({ device, path, locationId: `${device}:${path}`, effectivePath: "", deviceRevoked: false })
   const project = (name: string, ...locations: ProjectLocation[]) => ({ name, locations })
   const pathField = (n: number) => screen.getByRole("textbox", { name: `Path for location ${n}` })
   const note = (n: number) => {

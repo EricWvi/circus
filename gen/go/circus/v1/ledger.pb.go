@@ -137,10 +137,12 @@ type SessionLedgerStatus_Applying int32
 const (
 	// Nothing is being applied.
 	SessionLedgerStatus_APPLYING_UNSPECIFIED SessionLedgerStatus_Applying = 0
-	// The merge: new decisions are renamed in the snapshot.
+	// Rebase onto the main-line commit made by the merge.
 	SessionLedgerStatus_APPLYING_MERGE SessionLedgerStatus_Applying = 1
 	// The discard: the snapshot is written again.
 	SessionLedgerStatus_APPLYING_DISCARD SessionLedgerStatus_Applying = 2
+	// Sync a clean snapshot to the main-line head.
+	SessionLedgerStatus_APPLYING_SYNC SessionLedgerStatus_Applying = 3
 )
 
 // Enum value maps for SessionLedgerStatus_Applying.
@@ -149,11 +151,13 @@ var (
 		0: "APPLYING_UNSPECIFIED",
 		1: "APPLYING_MERGE",
 		2: "APPLYING_DISCARD",
+		3: "APPLYING_SYNC",
 	}
 	SessionLedgerStatus_Applying_value = map[string]int32{
 		"APPLYING_UNSPECIFIED": 0,
 		"APPLYING_MERGE":       1,
 		"APPLYING_DISCARD":     2,
+		"APPLYING_SYNC":        3,
 	}
 )
 
@@ -577,8 +581,9 @@ type DecisionVersion struct {
 	// Full hex id of the main-line commit that made this version.
 	Commit            string `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"`
 	CommittedAtUnixMs int64  `protobuf:"varint,2,opt,name=committed_at_unix_ms,json=committedAtUnixMs,proto3" json:"committed_at_unix_ms,omitempty"`
-	// Commit author name: a session, a worker that merged a changeset, or
-	// "import".
+	// Git author name. A session's merge uses its main session's name, and
+	// a worker-opened changeset uses its opener's name. See MergeChangeset
+	// for the author email and trailers. Repair commits use "circus".
 	Author string `protobuf:"bytes,3,opt,name=author,proto3" json:"author,omitempty"`
 	// First line of the commit message.
 	Summary string `protobuf:"bytes,4,opt,name=summary,proto3" json:"summary,omitempty"`
@@ -593,7 +598,13 @@ type DecisionVersion struct {
 	Moved          bool `protobuf:"varint,9,opt,name=moved,proto3" json:"moved,omitempty"`
 	Retitled       bool `protobuf:"varint,10,opt,name=retitled,proto3" json:"retitled,omitempty"`
 	// Code commit merged together with this version, when there was one.
-	CodeCommit    string `protobuf:"bytes,11,opt,name=code_commit,json=codeCommit,proto3" json:"code_commit,omitempty"`
+	CodeCommit string `protobuf:"bytes,11,opt,name=code_commit,json=codeCommit,proto3" json:"code_commit,omitempty"`
+	// Originating main session id from the Circus-Session trailer. Empty
+	// when the commit did not originate from a session.
+	SessionId string `protobuf:"bytes,12,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// That session's name. Empty when session_id is empty or the session
+	// was deleted.
+	SessionName   string `protobuf:"bytes,13,opt,name=session_name,json=sessionName,proto3" json:"session_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -701,6 +712,20 @@ func (x *DecisionVersion) GetRetitled() bool {
 func (x *DecisionVersion) GetCodeCommit() string {
 	if x != nil {
 		return x.CodeCommit
+	}
+	return ""
+}
+
+func (x *DecisionVersion) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *DecisionVersion) GetSessionName() string {
+	if x != nil {
+		return x.SessionName
 	}
 	return ""
 }
@@ -2375,16 +2400,65 @@ func (x *GetChangesetResponse) GetChangeset() *Changeset {
 	return nil
 }
 
-// SessionLedgerStatus is the state of a main session's Ledger snapshot:
-// a copy of the project's Ledger at the device path given by SnapshotLocator.
-// The control plane prepares it for main sessions created while
-// Project.ledger_enabled is on. The first turn waits for the snapshot
-// while the device is offline or preparation runs, as for the workspace.
-// The control plane collects its changes after every turn into the
-// session's changeset. Between turns it renames new decisions after a
-// merge or writes the snapshot again after a discard. Turns are held until
-// that is done and the agent is told. The snapshot never takes in others'
-// later main-line changes.
+// SessionLedgerStatus is the state of a main session's Ledger snapshot at
+// the device path given by SnapshotLocator. The same snapshot lifecycle
+// applies independently to memory. Each snapshot is prepared from the
+// main-line head (the empty tree if there are no commits). The first turn
+// waits for preparation, including while the device is offline, as for the
+// workspace. Enablement at session creation determines which snapshots
+// exist. Sessions without a snapshot of a kind are never synced for it.
+// Agents have no snapshots and read the main session's updated directory
+// as soon as an installation completes.
+//
+// The session's view is a main-line commit, or the empty tree before the
+// first commit. After any merge of its own changeset, rebase to exactly
+// the main line at the merge, including the Ledger's generated INDEX.md.
+// Keep the session's edits made after the collection used for the merge
+// on top of that tree as whole-file changes. For Ledger, apply the
+// assigned D<n> numbers and rewrite references in those edits too, using
+// fresh temporary letters for new decisions that reused an assigned
+// temporary number. The next changeset is based on the merge commit.
+// It fast-forwards unless the main-line tree changes meanwhile. A discard
+// resets to the changeset's base; the session can then sync when clean.
+//
+// A session is clean for a kind when it has no open changeset of that
+// kind and its latest collection found no changes or collection problems.
+// Judge changes against the main-line view, including local edits already
+// recorded in the device manifest. Before syncing, collect if the current
+// view has no collection yet or a turn ended since the last collection.
+// Sync only a clean, ready snapshot whose view differs from the head.
+// The control plane plans a rebase_ledger targeting the exact head tree
+// (additions and modifications, plus removals for memory) and records
+// that head as the view after installation. Reuse the existing queue,
+// backoff and stale rebase recovery. An open changeset freezes incoming
+// sync until it is merged or discarded. Never combine session and main
+// line changes by automatic file or line merge.
+//
+// Evaluate sync separately for each kind:
+//   - After the session's turn ends, collect and try any automatic
+//     memory merge first, then sync if clean and behind.
+//   - Whenever the main line moves, immediately schedule eligible idle
+//     main sessions in the same project, excluding the session whose
+//     merge already rebases its snapshot. A running session checks at
+//     its own turn end.
+//   - Before an input-driven turn, compare view and head in the same
+//     SQLite transaction that hands out inputs. A publication just
+//     after the check is equivalent to one just after turn start. The
+//     next changeset may need an integrator if it no longer fast-forwards.
+//     If behind with the device connected, hold
+//     turn-starting inputs in applying while an eligible sync runs or
+//     a collection determines eligibility for a snapshot with no open
+//     changeset. If the collection finds the snapshot is not clean,
+//     release the sync hold.
+//     With the device offline, allow the turn and retry on reconnection
+//     at an idle boundary unless an installation step has been dispatched.
+//     A dispatched installation holds through backoff. Other sync
+//     failures release the hold and leave the work for a later boundary.
+//
+// Do not install a rebase or sync while the main session is running or
+// has any taken, unpersisted input. An already-delivered input may start
+// a turn on the previous view. See TakeInputs for the turn hold and
+// Inputs.Input for change notes.
 type SessionLedgerStatus struct {
 	state protoimpl.MessageState    `protogen:"open.v1"`
 	State SessionLedgerStatus_State `protobuf:"varint,1,opt,name=state,proto3,enum=circus.v1.SessionLedgerStatus_State" json:"state,omitempty"`
@@ -2408,10 +2482,11 @@ type SessionLedgerStatus struct {
 	// Strictly increases on every change of this status; a KIND_LEDGER
 	// event carries it as ts_unix_ms.
 	UpdatedAtUnixMs int64 `protobuf:"varint,10,opt,name=updated_at_unix_ms,json=updatedAtUnixMs,proto3" json:"updated_at_unix_ms,omitempty"`
-	// A merge or a discard of the session's changeset being applied to the
-	// snapshot (READY only). The session's turns wait for it, unless
-	// problems stop it (problem_count): then the agent is told and the
-	// step is tried again after its next turn.
+	// A merge, discard or sync being applied to the READY snapshot. The
+	// session's turns wait, subject to the offline sync exception above.
+	// When a merge or discard is blocked by problems (problem_count),
+	// tell the agent and retry after its next turn. A sync that finds
+	// uncollected edits recollects and releases its hold if no longer clean.
 	Applying      SessionLedgerStatus_Applying `protobuf:"varint,11,opt,name=applying,proto3,enum=circus.v1.SessionLedgerStatus_Applying" json:"applying,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3209,10 +3284,10 @@ type MemoryFile struct {
 	Description *string `protobuf:"bytes,4,opt,name=description,proto3,oneof" json:"description,omitempty"`
 	Type        *string `protobuf:"bytes,5,opt,name=type,proto3,oneof" json:"type,omitempty"`
 	// Commit time and originating session of the last commit on the
-	// main line that added or changed this path. The session id is empty
-	// for a changeset opened by a worker instead of a session. Files whose
-	// last change is older than the last 1000 changes have no time or session
-	// metadata.
+	// main line that added or changed this path. The session id comes from
+	// Circus-Session and is empty for worker-opened changesets, imports
+	// and other commits without a session. Files whose last change is
+	// older than the last 1000 commits have no time or session metadata.
 	UpdatedAtUnixMs int64  `protobuf:"varint,6,opt,name=updated_at_unix_ms,json=updatedAtUnixMs,proto3" json:"updated_at_unix_ms,omitempty"`
 	SessionId       string `protobuf:"bytes,7,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	// That session's name; empty when session_id is empty or the session
@@ -3548,8 +3623,9 @@ type MemoryCommit struct {
 	// Full hex id of a memory main-line commit.
 	Commit            string `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"`
 	CommittedAtUnixMs int64  `protobuf:"varint,2,opt,name=committed_at_unix_ms,json=committedAtUnixMs,proto3" json:"committed_at_unix_ms,omitempty"`
-	// The originating session, even when an integrator merged its changeset.
-	// Empty for a changeset opened by a worker instead of a session.
+	// Originating main session id from the Circus-Session trailer, even
+	// for an integrator merge. Empty for worker-opened changesets, imports
+	// and other commits without a session.
 	SessionId string `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	// That session's name; empty when session_id is empty or the session
 	// was deleted.
@@ -3557,7 +3633,13 @@ type MemoryCommit struct {
 	// Added, changed and removed paths relative to the first parent (or
 	// the empty tree for the initial commit), in bytewise order. At most
 	// 400 paths (the union of two trees of at most 200 files each).
-	ChangedPaths  []string `protobuf:"bytes,4,rep,name=changed_paths,json=changedPaths,proto3" json:"changed_paths,omitempty"`
+	ChangedPaths []string `protobuf:"bytes,4,rep,name=changed_paths,json=changedPaths,proto3" json:"changed_paths,omitempty"`
+	// Git author name. The originating main session for a session merge,
+	// the opener for a worker-opened changeset, the importing user for an
+	// import, or "circus" for a repair. See MergeChangeset and ImportMemory.
+	Author string `protobuf:"bytes,6,opt,name=author,proto3" json:"author,omitempty"`
+	// First line of the Git commit message.
+	Summary       string `protobuf:"bytes,7,opt,name=summary,proto3" json:"summary,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3627,11 +3709,697 @@ func (x *MemoryCommit) GetChangedPaths() []string {
 	return nil
 }
 
+func (x *MemoryCommit) GetAuthor() string {
+	if x != nil {
+		return x.Author
+	}
+	return ""
+}
+
+func (x *MemoryCommit) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+type ListOpenMemoryChangesetsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId     string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListOpenMemoryChangesetsRequest) Reset() {
+	*x = ListOpenMemoryChangesetsRequest{}
+	mi := &file_circus_v1_ledger_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListOpenMemoryChangesetsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListOpenMemoryChangesetsRequest) ProtoMessage() {}
+
+func (x *ListOpenMemoryChangesetsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_ledger_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListOpenMemoryChangesetsRequest.ProtoReflect.Descriptor instead.
+func (*ListOpenMemoryChangesetsRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_ledger_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *ListOpenMemoryChangesetsRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+type ListOpenMemoryChangesetsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Changesets    []*OpenMemoryChangeset `protobuf:"bytes,1,rep,name=changesets,proto3" json:"changesets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListOpenMemoryChangesetsResponse) Reset() {
+	*x = ListOpenMemoryChangesetsResponse{}
+	mi := &file_circus_v1_ledger_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListOpenMemoryChangesetsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListOpenMemoryChangesetsResponse) ProtoMessage() {}
+
+func (x *ListOpenMemoryChangesetsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_ledger_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListOpenMemoryChangesetsResponse.ProtoReflect.Descriptor instead.
+func (*ListOpenMemoryChangesetsResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_ledger_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *ListOpenMemoryChangesetsResponse) GetChangesets() []*OpenMemoryChangeset {
+	if x != nil {
+		return x.Changesets
+	}
+	return nil
+}
+
+type OpenMemoryChangeset struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	ChangesetId string                 `protobuf:"bytes,1,opt,name=changeset_id,json=changesetId,proto3" json:"changeset_id,omitempty"`
+	// Originating main session id. Empty for a worker-opened changeset.
+	SessionId string `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// Empty when session_id is empty or the session was deleted.
+	SessionName string `protobuf:"bytes,3,opt,name=session_name,json=sessionName,proto3" json:"session_name,omitempty"`
+	// Number of changed paths relative to the base, including deletions.
+	ChangeCount    uint32 `protobuf:"varint,4,opt,name=change_count,json=changeCount,proto3" json:"change_count,omitempty"`
+	OpenedAtUnixMs int64  `protobuf:"varint,5,opt,name=opened_at_unix_ms,json=openedAtUnixMs,proto3" json:"opened_at_unix_ms,omitempty"`
+	// Last successful snapshot collection. Zero before one, and for
+	// worker-opened changesets.
+	CollectedAtUnixMs int64 `protobuf:"varint,6,opt,name=collected_at_unix_ms,json=collectedAtUnixMs,proto3" json:"collected_at_unix_ms,omitempty"`
+	// Problems recorded by the latest collection or check.
+	ProblemCount uint32 `protobuf:"varint,7,opt,name=problem_count,json=problemCount,proto3" json:"problem_count,omitempty"`
+	// The base tree equals the current main-line tree. Permission and
+	// validation still apply even when true.
+	FastForward   bool `protobuf:"varint,8,opt,name=fast_forward,json=fastForward,proto3" json:"fast_forward,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenMemoryChangeset) Reset() {
+	*x = OpenMemoryChangeset{}
+	mi := &file_circus_v1_ledger_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenMemoryChangeset) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenMemoryChangeset) ProtoMessage() {}
+
+func (x *OpenMemoryChangeset) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_ledger_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenMemoryChangeset.ProtoReflect.Descriptor instead.
+func (*OpenMemoryChangeset) Descriptor() ([]byte, []int) {
+	return file_circus_v1_ledger_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *OpenMemoryChangeset) GetChangesetId() string {
+	if x != nil {
+		return x.ChangesetId
+	}
+	return ""
+}
+
+func (x *OpenMemoryChangeset) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *OpenMemoryChangeset) GetSessionName() string {
+	if x != nil {
+		return x.SessionName
+	}
+	return ""
+}
+
+func (x *OpenMemoryChangeset) GetChangeCount() uint32 {
+	if x != nil {
+		return x.ChangeCount
+	}
+	return 0
+}
+
+func (x *OpenMemoryChangeset) GetOpenedAtUnixMs() int64 {
+	if x != nil {
+		return x.OpenedAtUnixMs
+	}
+	return 0
+}
+
+func (x *OpenMemoryChangeset) GetCollectedAtUnixMs() int64 {
+	if x != nil {
+		return x.CollectedAtUnixMs
+	}
+	return 0
+}
+
+func (x *OpenMemoryChangeset) GetProblemCount() uint32 {
+	if x != nil {
+		return x.ProblemCount
+	}
+	return 0
+}
+
+func (x *OpenMemoryChangeset) GetFastForward() bool {
+	if x != nil {
+		return x.FastForward
+	}
+	return false
+}
+
+type PreviewMemoryImportRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// Required. Project.Location.location_id from the project.
+	LocationId    string `protobuf:"bytes,2,opt,name=location_id,json=locationId,proto3" json:"location_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewMemoryImportRequest) Reset() {
+	*x = PreviewMemoryImportRequest{}
+	mi := &file_circus_v1_ledger_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewMemoryImportRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewMemoryImportRequest) ProtoMessage() {}
+
+func (x *PreviewMemoryImportRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_ledger_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewMemoryImportRequest.ProtoReflect.Descriptor instead.
+func (*PreviewMemoryImportRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_ledger_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *PreviewMemoryImportRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *PreviewMemoryImportRequest) GetLocationId() string {
+	if x != nil {
+		return x.LocationId
+	}
+	return ""
+}
+
+type PreviewMemoryImportResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Outcome:
+	//
+	//	*PreviewMemoryImportResponse_Preview_
+	//	*PreviewMemoryImportResponse_Failure
+	Outcome       isPreviewMemoryImportResponse_Outcome `protobuf_oneof:"outcome"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewMemoryImportResponse) Reset() {
+	*x = PreviewMemoryImportResponse{}
+	mi := &file_circus_v1_ledger_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewMemoryImportResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewMemoryImportResponse) ProtoMessage() {}
+
+func (x *PreviewMemoryImportResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_ledger_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewMemoryImportResponse.ProtoReflect.Descriptor instead.
+func (*PreviewMemoryImportResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_ledger_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *PreviewMemoryImportResponse) GetOutcome() isPreviewMemoryImportResponse_Outcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return nil
+}
+
+func (x *PreviewMemoryImportResponse) GetPreview() *PreviewMemoryImportResponse_Preview {
+	if x != nil {
+		if x, ok := x.Outcome.(*PreviewMemoryImportResponse_Preview_); ok {
+			return x.Preview
+		}
+	}
+	return nil
+}
+
+func (x *PreviewMemoryImportResponse) GetFailure() *MemoryImportFailure {
+	if x != nil {
+		if x, ok := x.Outcome.(*PreviewMemoryImportResponse_Failure); ok {
+			return x.Failure
+		}
+	}
+	return nil
+}
+
+type isPreviewMemoryImportResponse_Outcome interface {
+	isPreviewMemoryImportResponse_Outcome()
+}
+
+type PreviewMemoryImportResponse_Preview_ struct {
+	Preview *PreviewMemoryImportResponse_Preview `protobuf:"bytes,1,opt,name=preview,proto3,oneof"`
+}
+
+type PreviewMemoryImportResponse_Failure struct {
+	Failure *MemoryImportFailure `protobuf:"bytes,2,opt,name=failure,proto3,oneof"`
+}
+
+func (*PreviewMemoryImportResponse_Preview_) isPreviewMemoryImportResponse_Outcome() {}
+
+func (*PreviewMemoryImportResponse_Failure) isPreviewMemoryImportResponse_Outcome() {}
+
+type ImportMemoryRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	ProjectId string                 `protobuf:"bytes,1,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// Required. Same Project.Location.location_id used for preview.
+	LocationId string `protobuf:"bytes,2,opt,name=location_id,json=locationId,proto3" json:"location_id,omitempty"`
+	// Required. The preview's 64-character lowercase hex fingerprint.
+	ExpectedFingerprint string `protobuf:"bytes,3,opt,name=expected_fingerprint,json=expectedFingerprint,proto3" json:"expected_fingerprint,omitempty"`
+	// The preview's head_commit (40 or 64 lowercase hex digits). Empty
+	// asserts that the repository still has no commits.
+	ExpectedHeadCommit string `protobuf:"bytes,4,opt,name=expected_head_commit,json=expectedHeadCommit,proto3" json:"expected_head_commit,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *ImportMemoryRequest) Reset() {
+	*x = ImportMemoryRequest{}
+	mi := &file_circus_v1_ledger_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportMemoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportMemoryRequest) ProtoMessage() {}
+
+func (x *ImportMemoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_ledger_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportMemoryRequest.ProtoReflect.Descriptor instead.
+func (*ImportMemoryRequest) Descriptor() ([]byte, []int) {
+	return file_circus_v1_ledger_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *ImportMemoryRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *ImportMemoryRequest) GetLocationId() string {
+	if x != nil {
+		return x.LocationId
+	}
+	return ""
+}
+
+func (x *ImportMemoryRequest) GetExpectedFingerprint() string {
+	if x != nil {
+		return x.ExpectedFingerprint
+	}
+	return ""
+}
+
+func (x *ImportMemoryRequest) GetExpectedHeadCommit() string {
+	if x != nil {
+		return x.ExpectedHeadCommit
+	}
+	return ""
+}
+
+type ImportMemoryResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Outcome:
+	//
+	//	*ImportMemoryResponse_Commit
+	//	*ImportMemoryResponse_Failure
+	Outcome       isImportMemoryResponse_Outcome `protobuf_oneof:"outcome"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImportMemoryResponse) Reset() {
+	*x = ImportMemoryResponse{}
+	mi := &file_circus_v1_ledger_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImportMemoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImportMemoryResponse) ProtoMessage() {}
+
+func (x *ImportMemoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_ledger_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImportMemoryResponse.ProtoReflect.Descriptor instead.
+func (*ImportMemoryResponse) Descriptor() ([]byte, []int) {
+	return file_circus_v1_ledger_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *ImportMemoryResponse) GetOutcome() isImportMemoryResponse_Outcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return nil
+}
+
+func (x *ImportMemoryResponse) GetCommit() string {
+	if x != nil {
+		if x, ok := x.Outcome.(*ImportMemoryResponse_Commit); ok {
+			return x.Commit
+		}
+	}
+	return ""
+}
+
+func (x *ImportMemoryResponse) GetFailure() *MemoryImportFailure {
+	if x != nil {
+		if x, ok := x.Outcome.(*ImportMemoryResponse_Failure); ok {
+			return x.Failure
+		}
+	}
+	return nil
+}
+
+type isImportMemoryResponse_Outcome interface {
+	isImportMemoryResponse_Outcome()
+}
+
+type ImportMemoryResponse_Commit struct {
+	// Full hex id of the commit published on the memory main line.
+	Commit string `protobuf:"bytes,1,opt,name=commit,proto3,oneof"`
+}
+
+type ImportMemoryResponse_Failure struct {
+	Failure *MemoryImportFailure `protobuf:"bytes,2,opt,name=failure,proto3,oneof"`
+}
+
+func (*ImportMemoryResponse_Commit) isImportMemoryResponse_Outcome() {}
+
+func (*ImportMemoryResponse_Failure) isImportMemoryResponse_Outcome() {}
+
+type PreviewMemoryImportResponse_Preview struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Device name and effective absolute path of the selected location.
+	Device       string `protobuf:"bytes,1,opt,name=device,proto3" json:"device,omitempty"`
+	LocationId   string `protobuf:"bytes,2,opt,name=location_id,json=locationId,proto3" json:"location_id,omitempty"`
+	LocationPath string `protobuf:"bytes,3,opt,name=location_path,json=locationPath,proto3" json:"location_path,omitempty"`
+	NativeDir    string `protobuf:"bytes,4,opt,name=native_dir,json=nativeDir,proto3" json:"native_dir,omitempty"`
+	// In bytewise name order, with no contents. For empty target memory,
+	// if retaining the existing index would cause a case-folding
+	// collision, skip the colliding native name with CASE_COLLISION.
+	// If retaining the index would exceed the resulting tree's limits,
+	// return OVER_LIMIT. Apply these same rules during import.
+	Files []*PreviewMemoryImportResponse_File `protobuf:"bytes,5,rep,name=files,proto3" json:"files,omitempty"`
+	// In bytewise order of the original names.
+	Skipped []*NativeMemorySkippedFile `protobuf:"bytes,6,rep,name=skipped,proto3" json:"skipped,omitempty"`
+	// Lowercase hex SHA-256 of the concatenated records in files order.
+	// Each record is the ASCII name, a NUL byte, the lowercase hex
+	// content SHA-256, and a line feed. Hash zero bytes for an empty list.
+	Fingerprint string `protobuf:"bytes,7,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	// Full hex id of the previewed main-line head, or empty before the
+	// first commit.
+	HeadCommit string `protobuf:"bytes,8,opt,name=head_commit,json=headCommit,proto3" json:"head_commit,omitempty"`
+	// True when the tree has no file other than MEMORY.md and that file
+	// is absent or contains only blank lines and ATX heading lines (a
+	// line whose first non-space character is "#"; Setext underlines
+	// count as text). Native MEMORY.md is for headings and
+	// index lines. Circus does not initialize it.
+	MemoryEmpty   bool `protobuf:"varint,9,opt,name=memory_empty,json=memoryEmpty,proto3" json:"memory_empty,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewMemoryImportResponse_Preview) Reset() {
+	*x = PreviewMemoryImportResponse_Preview{}
+	mi := &file_circus_v1_ledger_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewMemoryImportResponse_Preview) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewMemoryImportResponse_Preview) ProtoMessage() {}
+
+func (x *PreviewMemoryImportResponse_Preview) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_ledger_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewMemoryImportResponse_Preview.ProtoReflect.Descriptor instead.
+func (*PreviewMemoryImportResponse_Preview) Descriptor() ([]byte, []int) {
+	return file_circus_v1_ledger_proto_rawDescGZIP(), []int{53, 0}
+}
+
+func (x *PreviewMemoryImportResponse_Preview) GetDevice() string {
+	if x != nil {
+		return x.Device
+	}
+	return ""
+}
+
+func (x *PreviewMemoryImportResponse_Preview) GetLocationId() string {
+	if x != nil {
+		return x.LocationId
+	}
+	return ""
+}
+
+func (x *PreviewMemoryImportResponse_Preview) GetLocationPath() string {
+	if x != nil {
+		return x.LocationPath
+	}
+	return ""
+}
+
+func (x *PreviewMemoryImportResponse_Preview) GetNativeDir() string {
+	if x != nil {
+		return x.NativeDir
+	}
+	return ""
+}
+
+func (x *PreviewMemoryImportResponse_Preview) GetFiles() []*PreviewMemoryImportResponse_File {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *PreviewMemoryImportResponse_Preview) GetSkipped() []*NativeMemorySkippedFile {
+	if x != nil {
+		return x.Skipped
+	}
+	return nil
+}
+
+func (x *PreviewMemoryImportResponse_Preview) GetFingerprint() string {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return ""
+}
+
+func (x *PreviewMemoryImportResponse_Preview) GetHeadCommit() string {
+	if x != nil {
+		return x.HeadCommit
+	}
+	return ""
+}
+
+func (x *PreviewMemoryImportResponse_Preview) GetMemoryEmpty() bool {
+	if x != nil {
+		return x.MemoryEmpty
+	}
+	return false
+}
+
+type PreviewMemoryImportResponse_File struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Name      string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	SizeBytes uint64                 `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	// Lowercase hex SHA-256 of the complete original file bytes.
+	Sha256        string `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewMemoryImportResponse_File) Reset() {
+	*x = PreviewMemoryImportResponse_File{}
+	mi := &file_circus_v1_ledger_proto_msgTypes[60]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewMemoryImportResponse_File) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewMemoryImportResponse_File) ProtoMessage() {}
+
+func (x *PreviewMemoryImportResponse_File) ProtoReflect() protoreflect.Message {
+	mi := &file_circus_v1_ledger_proto_msgTypes[60]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewMemoryImportResponse_File.ProtoReflect.Descriptor instead.
+func (*PreviewMemoryImportResponse_File) Descriptor() ([]byte, []int) {
+	return file_circus_v1_ledger_proto_rawDescGZIP(), []int{53, 1}
+}
+
+func (x *PreviewMemoryImportResponse_File) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *PreviewMemoryImportResponse_File) GetSizeBytes() uint64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *PreviewMemoryImportResponse_File) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
 var File_circus_v1_ledger_proto protoreflect.FileDescriptor
 
 const file_circus_v1_ledger_proto_rawDesc = "" +
 	"\n" +
-	"\x16circus/v1/ledger.proto\x12\tcircus.v1\x1a\x16circus/v1/device.proto\"\x8e\x01\n" +
+	"\x16circus/v1/ledger.proto\x12\tcircus.v1\x1a\x1bcircus/v1/daemon_link.proto\x1a\x16circus/v1/device.proto\"\x8e\x01\n" +
 	"\vLedgerEntry\x12\x16\n" +
 	"\x06number\x18\x01 \x01(\rR\x06number\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
@@ -3661,7 +4429,7 @@ const file_circus_v1_ledger_proto_rawDesc = "" +
 	"\x06number\x18\x02 \x01(\rR\x06number\x12\x16\n" +
 	"\x06commit\x18\x03 \x01(\tR\x06commit\"F\n" +
 	"\x13GetDecisionResponse\x12/\n" +
-	"\bdecision\x18\x01 \x01(\v2\x13.circus.v1.DecisionR\bdecision\"\xc8\x02\n" +
+	"\bdecision\x18\x01 \x01(\v2\x13.circus.v1.DecisionR\bdecision\"\x8a\x03\n" +
 	"\x0fDecisionVersion\x12\x16\n" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\x12/\n" +
 	"\x14committed_at_unix_ms\x18\x02 \x01(\x03R\x11committedAtUnixMs\x12\x16\n" +
@@ -3675,7 +4443,10 @@ const file_circus_v1_ledger_proto_rawDesc = "" +
 	"\bretitled\x18\n" +
 	" \x01(\bR\bretitled\x12\x1f\n" +
 	"\vcode_commit\x18\v \x01(\tR\n" +
-	"codeCommit\"\x8f\x01\n" +
+	"codeCommit\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\f \x01(\tR\tsessionId\x12!\n" +
+	"\fsession_name\x18\r \x01(\tR\vsessionName\"\x8f\x01\n" +
 	"\x1aListDecisionHistoryRequest\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x16\n" +
@@ -3818,7 +4589,7 @@ const file_circus_v1_ledger_proto_rawDesc = "" +
 	"\x13GetChangesetRequest\x12!\n" +
 	"\fchangeset_id\x18\x01 \x01(\tR\vchangesetId\"J\n" +
 	"\x14GetChangesetResponse\x122\n" +
-	"\tchangeset\x18\x01 \x01(\v2\x14.circus.v1.ChangesetR\tchangeset\"\xae\x05\n" +
+	"\tchangeset\x18\x01 \x01(\v2\x14.circus.v1.ChangesetR\tchangeset\"\xc1\x05\n" +
 	"\x13SessionLedgerStatus\x12:\n" +
 	"\x05state\x18\x01 \x01(\x0e2$.circus.v1.SessionLedgerStatus.StateR\x05state\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x124\n" +
@@ -3837,11 +4608,12 @@ const file_circus_v1_ledger_proto_rawDesc = "" +
 	"\rSTATE_PENDING\x10\x01\x12\x13\n" +
 	"\x0fSTATE_PREPARING\x10\x02\x12\x0f\n" +
 	"\vSTATE_READY\x10\x03\x12\x10\n" +
-	"\fSTATE_FAILED\x10\x04\"N\n" +
+	"\fSTATE_FAILED\x10\x04\"a\n" +
 	"\bApplying\x12\x18\n" +
 	"\x14APPLYING_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eAPPLYING_MERGE\x10\x01\x12\x14\n" +
-	"\x10APPLYING_DISCARD\x10\x02\"\xb9\x02\n" +
+	"\x10APPLYING_DISCARD\x10\x02\x12\x11\n" +
+	"\rAPPLYING_SYNC\x10\x03\"\xb9\x02\n" +
 	"\x12SessionLedgerEntry\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1b\n" +
 	"\tbase_path\x18\x02 \x01(\tR\bbasePath\x12\x16\n" +
@@ -3933,14 +4705,71 @@ const file_circus_v1_ledger_proto_rawDesc = "" +
 	"page_token\x18\x03 \x01(\tR\tpageToken\"v\n" +
 	"\x19ListMemoryHistoryResponse\x121\n" +
 	"\acommits\x18\x01 \x03(\v2\x17.circus.v1.MemoryCommitR\acommits\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xbe\x01\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xf0\x01\n" +
 	"\fMemoryCommit\x12\x16\n" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\x12/\n" +
 	"\x14committed_at_unix_ms\x18\x02 \x01(\x03R\x11committedAtUnixMs\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x03 \x01(\tR\tsessionId\x12!\n" +
 	"\fsession_name\x18\x05 \x01(\tR\vsessionName\x12#\n" +
-	"\rchanged_paths\x18\x04 \x03(\tR\fchangedPaths2\xb4\x04\n" +
+	"\rchanged_paths\x18\x04 \x03(\tR\fchangedPaths\x12\x16\n" +
+	"\x06author\x18\x06 \x01(\tR\x06author\x12\x18\n" +
+	"\asummary\x18\a \x01(\tR\asummary\"@\n" +
+	"\x1fListOpenMemoryChangesetsRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\"b\n" +
+	" ListOpenMemoryChangesetsResponse\x12>\n" +
+	"\n" +
+	"changesets\x18\x01 \x03(\v2\x1e.circus.v1.OpenMemoryChangesetR\n" +
+	"changesets\"\xc1\x02\n" +
+	"\x13OpenMemoryChangeset\x12!\n" +
+	"\fchangeset_id\x18\x01 \x01(\tR\vchangesetId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12!\n" +
+	"\fsession_name\x18\x03 \x01(\tR\vsessionName\x12!\n" +
+	"\fchange_count\x18\x04 \x01(\rR\vchangeCount\x12)\n" +
+	"\x11opened_at_unix_ms\x18\x05 \x01(\x03R\x0eopenedAtUnixMs\x12/\n" +
+	"\x14collected_at_unix_ms\x18\x06 \x01(\x03R\x11collectedAtUnixMs\x12#\n" +
+	"\rproblem_count\x18\a \x01(\rR\fproblemCount\x12!\n" +
+	"\ffast_forward\x18\b \x01(\bR\vfastForward\"\\\n" +
+	"\x1aPreviewMemoryImportRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1f\n" +
+	"\vlocation_id\x18\x02 \x01(\tR\n" +
+	"locationId\"\xf3\x04\n" +
+	"\x1bPreviewMemoryImportResponse\x12J\n" +
+	"\apreview\x18\x01 \x01(\v2..circus.v1.PreviewMemoryImportResponse.PreviewH\x00R\apreview\x12:\n" +
+	"\afailure\x18\x02 \x01(\v2\x1e.circus.v1.MemoryImportFailureH\x00R\afailure\x1a\xed\x02\n" +
+	"\aPreview\x12\x16\n" +
+	"\x06device\x18\x01 \x01(\tR\x06device\x12\x1f\n" +
+	"\vlocation_id\x18\x02 \x01(\tR\n" +
+	"locationId\x12#\n" +
+	"\rlocation_path\x18\x03 \x01(\tR\flocationPath\x12\x1d\n" +
+	"\n" +
+	"native_dir\x18\x04 \x01(\tR\tnativeDir\x12A\n" +
+	"\x05files\x18\x05 \x03(\v2+.circus.v1.PreviewMemoryImportResponse.FileR\x05files\x12<\n" +
+	"\askipped\x18\x06 \x03(\v2\".circus.v1.NativeMemorySkippedFileR\askipped\x12 \n" +
+	"\vfingerprint\x18\a \x01(\tR\vfingerprint\x12\x1f\n" +
+	"\vhead_commit\x18\b \x01(\tR\n" +
+	"headCommit\x12!\n" +
+	"\fmemory_empty\x18\t \x01(\bR\vmemoryEmpty\x1aQ\n" +
+	"\x04File\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x02 \x01(\x04R\tsizeBytes\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256B\t\n" +
+	"\aoutcome\"\xba\x01\n" +
+	"\x13ImportMemoryRequest\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\x12\x1f\n" +
+	"\vlocation_id\x18\x02 \x01(\tR\n" +
+	"locationId\x121\n" +
+	"\x14expected_fingerprint\x18\x03 \x01(\tR\x13expectedFingerprint\x120\n" +
+	"\x14expected_head_commit\x18\x04 \x01(\tR\x12expectedHeadCommit\"w\n" +
+	"\x14ImportMemoryResponse\x12\x18\n" +
+	"\x06commit\x18\x01 \x01(\tH\x00R\x06commit\x12:\n" +
+	"\afailure\x18\x02 \x01(\v2\x1e.circus.v1.MemoryImportFailureH\x00R\afailureB\t\n" +
+	"\aoutcome2\xb4\x04\n" +
 	"\rLedgerService\x12F\n" +
 	"\tGetLedger\x12\x1b.circus.v1.GetLedgerRequest\x1a\x1c.circus.v1.GetLedgerResponse\x12L\n" +
 	"\vGetDecision\x12\x1d.circus.v1.GetDecisionRequest\x1a\x1e.circus.v1.GetDecisionResponse\x12d\n" +
@@ -3957,11 +4786,14 @@ const file_circus_v1_ledger_proto_rawDesc = "" +
 	"\x0eMergeChangeset\x12 .circus.v1.MergeChangesetRequest\x1a!.circus.v1.MergeChangesetResponse\x12[\n" +
 	"\x10DiscardChangeset\x12\".circus.v1.DiscardChangesetRequest\x1a#.circus.v1.DiscardChangesetResponse\x12U\n" +
 	"\x0eListChangesets\x12 .circus.v1.ListChangesetsRequest\x1a!.circus.v1.ListChangesetsResponse\x12O\n" +
-	"\fGetChangeset\x12\x1e.circus.v1.GetChangesetRequest\x1a\x1f.circus.v1.GetChangesetResponse2\x9d\x02\n" +
+	"\fGetChangeset\x12\x1e.circus.v1.GetChangesetRequest\x1a\x1f.circus.v1.GetChangesetResponse2\xc9\x04\n" +
 	"\rMemoryService\x12X\n" +
 	"\x0fListMemoryFiles\x12!.circus.v1.ListMemoryFilesRequest\x1a\".circus.v1.ListMemoryFilesResponse\x12R\n" +
 	"\rGetMemoryFile\x12\x1f.circus.v1.GetMemoryFileRequest\x1a .circus.v1.GetMemoryFileResponse\x12^\n" +
-	"\x11ListMemoryHistory\x12#.circus.v1.ListMemoryHistoryRequest\x1a$.circus.v1.ListMemoryHistoryResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
+	"\x11ListMemoryHistory\x12#.circus.v1.ListMemoryHistoryRequest\x1a$.circus.v1.ListMemoryHistoryResponse\x12s\n" +
+	"\x18ListOpenMemoryChangesets\x12*.circus.v1.ListOpenMemoryChangesetsRequest\x1a+.circus.v1.ListOpenMemoryChangesetsResponse\x12d\n" +
+	"\x13PreviewMemoryImport\x12%.circus.v1.PreviewMemoryImportRequest\x1a&.circus.v1.PreviewMemoryImportResponse\x12O\n" +
+	"\fImportMemory\x12\x1e.circus.v1.ImportMemoryRequest\x1a\x1f.circus.v1.ImportMemoryResponseB5Z3github.com/EricWvi/circus/gen/go/circus/v1;circusv1b\x06proto3"
 
 var (
 	file_circus_v1_ledger_proto_rawDescOnce sync.Once
@@ -3976,96 +4808,107 @@ func file_circus_v1_ledger_proto_rawDescGZIP() []byte {
 }
 
 var file_circus_v1_ledger_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_circus_v1_ledger_proto_msgTypes = make([]protoimpl.MessageInfo, 52)
+var file_circus_v1_ledger_proto_msgTypes = make([]protoimpl.MessageInfo, 61)
 var file_circus_v1_ledger_proto_goTypes = []any{
-	(Changeset_State)(0),                   // 0: circus.v1.Changeset.State
-	(SessionLedgerStatus_State)(0),         // 1: circus.v1.SessionLedgerStatus.State
-	(SessionLedgerStatus_Applying)(0),      // 2: circus.v1.SessionLedgerStatus.Applying
-	(*LedgerEntry)(nil),                    // 3: circus.v1.LedgerEntry
-	(*GetLedgerRequest)(nil),               // 4: circus.v1.GetLedgerRequest
-	(*GetLedgerResponse)(nil),              // 5: circus.v1.GetLedgerResponse
-	(*Decision)(nil),                       // 6: circus.v1.Decision
-	(*GetDecisionRequest)(nil),             // 7: circus.v1.GetDecisionRequest
-	(*GetDecisionResponse)(nil),            // 8: circus.v1.GetDecisionResponse
-	(*DecisionVersion)(nil),                // 9: circus.v1.DecisionVersion
-	(*ListDecisionHistoryRequest)(nil),     // 10: circus.v1.ListDecisionHistoryRequest
-	(*ListDecisionHistoryResponse)(nil),    // 11: circus.v1.ListDecisionHistoryResponse
-	(*Changeset)(nil),                      // 12: circus.v1.Changeset
-	(*LedgerFile)(nil),                     // 13: circus.v1.LedgerFile
-	(*FileChange)(nil),                     // 14: circus.v1.FileChange
-	(*OpenChangesetRequest)(nil),           // 15: circus.v1.OpenChangesetRequest
-	(*OpenChangesetResponse)(nil),          // 16: circus.v1.OpenChangesetResponse
-	(*ReadChangesetBaseRequest)(nil),       // 17: circus.v1.ReadChangesetBaseRequest
-	(*ReadChangesetBaseResponse)(nil),      // 18: circus.v1.ReadChangesetBaseResponse
-	(*ReadMainLineRequest)(nil),            // 19: circus.v1.ReadMainLineRequest
-	(*ReadMainLineResponse)(nil),           // 20: circus.v1.ReadMainLineResponse
-	(*LedgerProblem)(nil),                  // 21: circus.v1.LedgerProblem
-	(*LedgerConflict)(nil),                 // 22: circus.v1.LedgerConflict
-	(*CheckChangesetRequest)(nil),          // 23: circus.v1.CheckChangesetRequest
-	(*CheckChangesetResponse)(nil),         // 24: circus.v1.CheckChangesetResponse
-	(*ReadChangesetConflictsRequest)(nil),  // 25: circus.v1.ReadChangesetConflictsRequest
-	(*ReadChangesetConflictsResponse)(nil), // 26: circus.v1.ReadChangesetConflictsResponse
-	(*MergeChangesetRequest)(nil),          // 27: circus.v1.MergeChangesetRequest
-	(*MergeChangesetResponse)(nil),         // 28: circus.v1.MergeChangesetResponse
-	(*DiscardChangesetRequest)(nil),        // 29: circus.v1.DiscardChangesetRequest
-	(*DiscardChangesetResponse)(nil),       // 30: circus.v1.DiscardChangesetResponse
-	(*ListChangesetsRequest)(nil),          // 31: circus.v1.ListChangesetsRequest
-	(*ListChangesetsResponse)(nil),         // 32: circus.v1.ListChangesetsResponse
-	(*GetChangesetRequest)(nil),            // 33: circus.v1.GetChangesetRequest
-	(*GetChangesetResponse)(nil),           // 34: circus.v1.GetChangesetResponse
-	(*SessionLedgerStatus)(nil),            // 35: circus.v1.SessionLedgerStatus
-	(*SessionLedgerEntry)(nil),             // 36: circus.v1.SessionLedgerEntry
-	(*GetSessionLedgerRequest)(nil),        // 37: circus.v1.GetSessionLedgerRequest
-	(*GetSessionLedgerResponse)(nil),       // 38: circus.v1.GetSessionLedgerResponse
-	(*MergedSessionChangeset)(nil),         // 39: circus.v1.MergedSessionChangeset
-	(*GetSessionLedgerDiffRequest)(nil),    // 40: circus.v1.GetSessionLedgerDiffRequest
-	(*GetSessionLedgerDiffResponse)(nil),   // 41: circus.v1.GetSessionLedgerDiffResponse
-	(*MergeSessionLedgerRequest)(nil),      // 42: circus.v1.MergeSessionLedgerRequest
-	(*MergeSessionLedgerResponse)(nil),     // 43: circus.v1.MergeSessionLedgerResponse
-	(*ListMemoryFilesRequest)(nil),         // 44: circus.v1.ListMemoryFilesRequest
-	(*ListMemoryFilesResponse)(nil),        // 45: circus.v1.ListMemoryFilesResponse
-	(*MemoryFile)(nil),                     // 46: circus.v1.MemoryFile
-	(*GetMemoryFileRequest)(nil),           // 47: circus.v1.GetMemoryFileRequest
-	(*GetMemoryFileResponse)(nil),          // 48: circus.v1.GetMemoryFileResponse
-	(*ListMemoryHistoryRequest)(nil),       // 49: circus.v1.ListMemoryHistoryRequest
-	(*ListMemoryHistoryResponse)(nil),      // 50: circus.v1.ListMemoryHistoryResponse
-	(*MemoryCommit)(nil),                   // 51: circus.v1.MemoryCommit
-	nil,                                    // 52: circus.v1.MergeChangesetResponse.NumbersEntry
-	nil,                                    // 53: circus.v1.MergedSessionChangeset.NumbersEntry
-	nil,                                    // 54: circus.v1.MergeSessionLedgerResponse.NumbersEntry
-	(RepositoryKind)(0),                    // 55: circus.v1.RepositoryKind
-	(LedgerSnapshotError)(0),               // 56: circus.v1.LedgerSnapshotError
+	(Changeset_State)(0),                        // 0: circus.v1.Changeset.State
+	(SessionLedgerStatus_State)(0),              // 1: circus.v1.SessionLedgerStatus.State
+	(SessionLedgerStatus_Applying)(0),           // 2: circus.v1.SessionLedgerStatus.Applying
+	(*LedgerEntry)(nil),                         // 3: circus.v1.LedgerEntry
+	(*GetLedgerRequest)(nil),                    // 4: circus.v1.GetLedgerRequest
+	(*GetLedgerResponse)(nil),                   // 5: circus.v1.GetLedgerResponse
+	(*Decision)(nil),                            // 6: circus.v1.Decision
+	(*GetDecisionRequest)(nil),                  // 7: circus.v1.GetDecisionRequest
+	(*GetDecisionResponse)(nil),                 // 8: circus.v1.GetDecisionResponse
+	(*DecisionVersion)(nil),                     // 9: circus.v1.DecisionVersion
+	(*ListDecisionHistoryRequest)(nil),          // 10: circus.v1.ListDecisionHistoryRequest
+	(*ListDecisionHistoryResponse)(nil),         // 11: circus.v1.ListDecisionHistoryResponse
+	(*Changeset)(nil),                           // 12: circus.v1.Changeset
+	(*LedgerFile)(nil),                          // 13: circus.v1.LedgerFile
+	(*FileChange)(nil),                          // 14: circus.v1.FileChange
+	(*OpenChangesetRequest)(nil),                // 15: circus.v1.OpenChangesetRequest
+	(*OpenChangesetResponse)(nil),               // 16: circus.v1.OpenChangesetResponse
+	(*ReadChangesetBaseRequest)(nil),            // 17: circus.v1.ReadChangesetBaseRequest
+	(*ReadChangesetBaseResponse)(nil),           // 18: circus.v1.ReadChangesetBaseResponse
+	(*ReadMainLineRequest)(nil),                 // 19: circus.v1.ReadMainLineRequest
+	(*ReadMainLineResponse)(nil),                // 20: circus.v1.ReadMainLineResponse
+	(*LedgerProblem)(nil),                       // 21: circus.v1.LedgerProblem
+	(*LedgerConflict)(nil),                      // 22: circus.v1.LedgerConflict
+	(*CheckChangesetRequest)(nil),               // 23: circus.v1.CheckChangesetRequest
+	(*CheckChangesetResponse)(nil),              // 24: circus.v1.CheckChangesetResponse
+	(*ReadChangesetConflictsRequest)(nil),       // 25: circus.v1.ReadChangesetConflictsRequest
+	(*ReadChangesetConflictsResponse)(nil),      // 26: circus.v1.ReadChangesetConflictsResponse
+	(*MergeChangesetRequest)(nil),               // 27: circus.v1.MergeChangesetRequest
+	(*MergeChangesetResponse)(nil),              // 28: circus.v1.MergeChangesetResponse
+	(*DiscardChangesetRequest)(nil),             // 29: circus.v1.DiscardChangesetRequest
+	(*DiscardChangesetResponse)(nil),            // 30: circus.v1.DiscardChangesetResponse
+	(*ListChangesetsRequest)(nil),               // 31: circus.v1.ListChangesetsRequest
+	(*ListChangesetsResponse)(nil),              // 32: circus.v1.ListChangesetsResponse
+	(*GetChangesetRequest)(nil),                 // 33: circus.v1.GetChangesetRequest
+	(*GetChangesetResponse)(nil),                // 34: circus.v1.GetChangesetResponse
+	(*SessionLedgerStatus)(nil),                 // 35: circus.v1.SessionLedgerStatus
+	(*SessionLedgerEntry)(nil),                  // 36: circus.v1.SessionLedgerEntry
+	(*GetSessionLedgerRequest)(nil),             // 37: circus.v1.GetSessionLedgerRequest
+	(*GetSessionLedgerResponse)(nil),            // 38: circus.v1.GetSessionLedgerResponse
+	(*MergedSessionChangeset)(nil),              // 39: circus.v1.MergedSessionChangeset
+	(*GetSessionLedgerDiffRequest)(nil),         // 40: circus.v1.GetSessionLedgerDiffRequest
+	(*GetSessionLedgerDiffResponse)(nil),        // 41: circus.v1.GetSessionLedgerDiffResponse
+	(*MergeSessionLedgerRequest)(nil),           // 42: circus.v1.MergeSessionLedgerRequest
+	(*MergeSessionLedgerResponse)(nil),          // 43: circus.v1.MergeSessionLedgerResponse
+	(*ListMemoryFilesRequest)(nil),              // 44: circus.v1.ListMemoryFilesRequest
+	(*ListMemoryFilesResponse)(nil),             // 45: circus.v1.ListMemoryFilesResponse
+	(*MemoryFile)(nil),                          // 46: circus.v1.MemoryFile
+	(*GetMemoryFileRequest)(nil),                // 47: circus.v1.GetMemoryFileRequest
+	(*GetMemoryFileResponse)(nil),               // 48: circus.v1.GetMemoryFileResponse
+	(*ListMemoryHistoryRequest)(nil),            // 49: circus.v1.ListMemoryHistoryRequest
+	(*ListMemoryHistoryResponse)(nil),           // 50: circus.v1.ListMemoryHistoryResponse
+	(*MemoryCommit)(nil),                        // 51: circus.v1.MemoryCommit
+	(*ListOpenMemoryChangesetsRequest)(nil),     // 52: circus.v1.ListOpenMemoryChangesetsRequest
+	(*ListOpenMemoryChangesetsResponse)(nil),    // 53: circus.v1.ListOpenMemoryChangesetsResponse
+	(*OpenMemoryChangeset)(nil),                 // 54: circus.v1.OpenMemoryChangeset
+	(*PreviewMemoryImportRequest)(nil),          // 55: circus.v1.PreviewMemoryImportRequest
+	(*PreviewMemoryImportResponse)(nil),         // 56: circus.v1.PreviewMemoryImportResponse
+	(*ImportMemoryRequest)(nil),                 // 57: circus.v1.ImportMemoryRequest
+	(*ImportMemoryResponse)(nil),                // 58: circus.v1.ImportMemoryResponse
+	nil,                                         // 59: circus.v1.MergeChangesetResponse.NumbersEntry
+	nil,                                         // 60: circus.v1.MergedSessionChangeset.NumbersEntry
+	nil,                                         // 61: circus.v1.MergeSessionLedgerResponse.NumbersEntry
+	(*PreviewMemoryImportResponse_Preview)(nil), // 62: circus.v1.PreviewMemoryImportResponse.Preview
+	(*PreviewMemoryImportResponse_File)(nil),    // 63: circus.v1.PreviewMemoryImportResponse.File
+	(RepositoryKind)(0),                         // 64: circus.v1.RepositoryKind
+	(LedgerSnapshotError)(0),                    // 65: circus.v1.LedgerSnapshotError
+	(*MemoryImportFailure)(nil),                 // 66: circus.v1.MemoryImportFailure
+	(*NativeMemorySkippedFile)(nil),             // 67: circus.v1.NativeMemorySkippedFile
 }
 var file_circus_v1_ledger_proto_depIdxs = []int32{
 	3,  // 0: circus.v1.GetLedgerResponse.entries:type_name -> circus.v1.LedgerEntry
 	6,  // 1: circus.v1.GetDecisionResponse.decision:type_name -> circus.v1.Decision
 	9,  // 2: circus.v1.ListDecisionHistoryResponse.versions:type_name -> circus.v1.DecisionVersion
 	0,  // 3: circus.v1.Changeset.state:type_name -> circus.v1.Changeset.State
-	55, // 4: circus.v1.Changeset.kind:type_name -> circus.v1.RepositoryKind
-	55, // 5: circus.v1.OpenChangesetRequest.kind:type_name -> circus.v1.RepositoryKind
+	64, // 4: circus.v1.Changeset.kind:type_name -> circus.v1.RepositoryKind
+	64, // 5: circus.v1.OpenChangesetRequest.kind:type_name -> circus.v1.RepositoryKind
 	12, // 6: circus.v1.OpenChangesetResponse.changeset:type_name -> circus.v1.Changeset
 	13, // 7: circus.v1.ReadChangesetBaseResponse.files:type_name -> circus.v1.LedgerFile
-	55, // 8: circus.v1.ReadMainLineRequest.kind:type_name -> circus.v1.RepositoryKind
+	64, // 8: circus.v1.ReadMainLineRequest.kind:type_name -> circus.v1.RepositoryKind
 	13, // 9: circus.v1.ReadMainLineResponse.files:type_name -> circus.v1.LedgerFile
 	14, // 10: circus.v1.CheckChangesetRequest.changes:type_name -> circus.v1.FileChange
-	55, // 11: circus.v1.CheckChangesetRequest.kind:type_name -> circus.v1.RepositoryKind
+	64, // 11: circus.v1.CheckChangesetRequest.kind:type_name -> circus.v1.RepositoryKind
 	12, // 12: circus.v1.CheckChangesetResponse.changeset:type_name -> circus.v1.Changeset
 	21, // 13: circus.v1.CheckChangesetResponse.problems:type_name -> circus.v1.LedgerProblem
 	22, // 14: circus.v1.CheckChangesetResponse.conflicts:type_name -> circus.v1.LedgerConflict
 	21, // 15: circus.v1.CheckChangesetResponse.warnings:type_name -> circus.v1.LedgerProblem
 	22, // 16: circus.v1.ReadChangesetConflictsResponse.conflicts:type_name -> circus.v1.LedgerConflict
 	14, // 17: circus.v1.MergeChangesetRequest.resolved:type_name -> circus.v1.FileChange
-	55, // 18: circus.v1.MergeChangesetRequest.kind:type_name -> circus.v1.RepositoryKind
+	64, // 18: circus.v1.MergeChangesetRequest.kind:type_name -> circus.v1.RepositoryKind
 	12, // 19: circus.v1.MergeChangesetResponse.changeset:type_name -> circus.v1.Changeset
-	52, // 20: circus.v1.MergeChangesetResponse.numbers:type_name -> circus.v1.MergeChangesetResponse.NumbersEntry
-	55, // 21: circus.v1.DiscardChangesetRequest.kind:type_name -> circus.v1.RepositoryKind
+	59, // 20: circus.v1.MergeChangesetResponse.numbers:type_name -> circus.v1.MergeChangesetResponse.NumbersEntry
+	64, // 21: circus.v1.DiscardChangesetRequest.kind:type_name -> circus.v1.RepositoryKind
 	12, // 22: circus.v1.DiscardChangesetResponse.changeset:type_name -> circus.v1.Changeset
 	0,  // 23: circus.v1.ListChangesetsRequest.state:type_name -> circus.v1.Changeset.State
-	55, // 24: circus.v1.ListChangesetsRequest.kind:type_name -> circus.v1.RepositoryKind
+	64, // 24: circus.v1.ListChangesetsRequest.kind:type_name -> circus.v1.RepositoryKind
 	12, // 25: circus.v1.ListChangesetsResponse.changesets:type_name -> circus.v1.Changeset
 	12, // 26: circus.v1.GetChangesetResponse.changeset:type_name -> circus.v1.Changeset
 	1,  // 27: circus.v1.SessionLedgerStatus.state:type_name -> circus.v1.SessionLedgerStatus.State
-	56, // 28: circus.v1.SessionLedgerStatus.error:type_name -> circus.v1.LedgerSnapshotError
+	65, // 28: circus.v1.SessionLedgerStatus.error:type_name -> circus.v1.LedgerSnapshotError
 	2,  // 29: circus.v1.SessionLedgerStatus.applying:type_name -> circus.v1.SessionLedgerStatus.Applying
 	35, // 30: circus.v1.GetSessionLedgerResponse.status:type_name -> circus.v1.SessionLedgerStatus
 	12, // 31: circus.v1.GetSessionLedgerResponse.changeset:type_name -> circus.v1.Changeset
@@ -4074,52 +4917,64 @@ var file_circus_v1_ledger_proto_depIdxs = []int32{
 	21, // 34: circus.v1.GetSessionLedgerResponse.warnings:type_name -> circus.v1.LedgerProblem
 	39, // 35: circus.v1.GetSessionLedgerResponse.merged:type_name -> circus.v1.MergedSessionChangeset
 	12, // 36: circus.v1.MergedSessionChangeset.changeset:type_name -> circus.v1.Changeset
-	53, // 37: circus.v1.MergedSessionChangeset.numbers:type_name -> circus.v1.MergedSessionChangeset.NumbersEntry
+	60, // 37: circus.v1.MergedSessionChangeset.numbers:type_name -> circus.v1.MergedSessionChangeset.NumbersEntry
 	12, // 38: circus.v1.MergeSessionLedgerResponse.changeset:type_name -> circus.v1.Changeset
-	54, // 39: circus.v1.MergeSessionLedgerResponse.numbers:type_name -> circus.v1.MergeSessionLedgerResponse.NumbersEntry
+	61, // 39: circus.v1.MergeSessionLedgerResponse.numbers:type_name -> circus.v1.MergeSessionLedgerResponse.NumbersEntry
 	46, // 40: circus.v1.ListMemoryFilesResponse.files:type_name -> circus.v1.MemoryFile
 	51, // 41: circus.v1.ListMemoryHistoryResponse.commits:type_name -> circus.v1.MemoryCommit
-	4,  // 42: circus.v1.LedgerService.GetLedger:input_type -> circus.v1.GetLedgerRequest
-	7,  // 43: circus.v1.LedgerService.GetDecision:input_type -> circus.v1.GetDecisionRequest
-	10, // 44: circus.v1.LedgerService.ListDecisionHistory:input_type -> circus.v1.ListDecisionHistoryRequest
-	37, // 45: circus.v1.LedgerService.GetSessionLedger:input_type -> circus.v1.GetSessionLedgerRequest
-	40, // 46: circus.v1.LedgerService.GetSessionLedgerDiff:input_type -> circus.v1.GetSessionLedgerDiffRequest
-	42, // 47: circus.v1.LedgerService.MergeSessionLedger:input_type -> circus.v1.MergeSessionLedgerRequest
-	15, // 48: circus.v1.LedgerChangesetService.OpenChangeset:input_type -> circus.v1.OpenChangesetRequest
-	17, // 49: circus.v1.LedgerChangesetService.ReadChangesetBase:input_type -> circus.v1.ReadChangesetBaseRequest
-	19, // 50: circus.v1.LedgerChangesetService.ReadMainLine:input_type -> circus.v1.ReadMainLineRequest
-	23, // 51: circus.v1.LedgerChangesetService.CheckChangeset:input_type -> circus.v1.CheckChangesetRequest
-	25, // 52: circus.v1.LedgerChangesetService.ReadChangesetConflicts:input_type -> circus.v1.ReadChangesetConflictsRequest
-	27, // 53: circus.v1.LedgerChangesetService.MergeChangeset:input_type -> circus.v1.MergeChangesetRequest
-	29, // 54: circus.v1.LedgerChangesetService.DiscardChangeset:input_type -> circus.v1.DiscardChangesetRequest
-	31, // 55: circus.v1.LedgerChangesetService.ListChangesets:input_type -> circus.v1.ListChangesetsRequest
-	33, // 56: circus.v1.LedgerChangesetService.GetChangeset:input_type -> circus.v1.GetChangesetRequest
-	44, // 57: circus.v1.MemoryService.ListMemoryFiles:input_type -> circus.v1.ListMemoryFilesRequest
-	47, // 58: circus.v1.MemoryService.GetMemoryFile:input_type -> circus.v1.GetMemoryFileRequest
-	49, // 59: circus.v1.MemoryService.ListMemoryHistory:input_type -> circus.v1.ListMemoryHistoryRequest
-	5,  // 60: circus.v1.LedgerService.GetLedger:output_type -> circus.v1.GetLedgerResponse
-	8,  // 61: circus.v1.LedgerService.GetDecision:output_type -> circus.v1.GetDecisionResponse
-	11, // 62: circus.v1.LedgerService.ListDecisionHistory:output_type -> circus.v1.ListDecisionHistoryResponse
-	38, // 63: circus.v1.LedgerService.GetSessionLedger:output_type -> circus.v1.GetSessionLedgerResponse
-	41, // 64: circus.v1.LedgerService.GetSessionLedgerDiff:output_type -> circus.v1.GetSessionLedgerDiffResponse
-	43, // 65: circus.v1.LedgerService.MergeSessionLedger:output_type -> circus.v1.MergeSessionLedgerResponse
-	16, // 66: circus.v1.LedgerChangesetService.OpenChangeset:output_type -> circus.v1.OpenChangesetResponse
-	18, // 67: circus.v1.LedgerChangesetService.ReadChangesetBase:output_type -> circus.v1.ReadChangesetBaseResponse
-	20, // 68: circus.v1.LedgerChangesetService.ReadMainLine:output_type -> circus.v1.ReadMainLineResponse
-	24, // 69: circus.v1.LedgerChangesetService.CheckChangeset:output_type -> circus.v1.CheckChangesetResponse
-	26, // 70: circus.v1.LedgerChangesetService.ReadChangesetConflicts:output_type -> circus.v1.ReadChangesetConflictsResponse
-	28, // 71: circus.v1.LedgerChangesetService.MergeChangeset:output_type -> circus.v1.MergeChangesetResponse
-	30, // 72: circus.v1.LedgerChangesetService.DiscardChangeset:output_type -> circus.v1.DiscardChangesetResponse
-	32, // 73: circus.v1.LedgerChangesetService.ListChangesets:output_type -> circus.v1.ListChangesetsResponse
-	34, // 74: circus.v1.LedgerChangesetService.GetChangeset:output_type -> circus.v1.GetChangesetResponse
-	45, // 75: circus.v1.MemoryService.ListMemoryFiles:output_type -> circus.v1.ListMemoryFilesResponse
-	48, // 76: circus.v1.MemoryService.GetMemoryFile:output_type -> circus.v1.GetMemoryFileResponse
-	50, // 77: circus.v1.MemoryService.ListMemoryHistory:output_type -> circus.v1.ListMemoryHistoryResponse
-	60, // [60:78] is the sub-list for method output_type
-	42, // [42:60] is the sub-list for method input_type
-	42, // [42:42] is the sub-list for extension type_name
-	42, // [42:42] is the sub-list for extension extendee
-	0,  // [0:42] is the sub-list for field type_name
+	54, // 42: circus.v1.ListOpenMemoryChangesetsResponse.changesets:type_name -> circus.v1.OpenMemoryChangeset
+	62, // 43: circus.v1.PreviewMemoryImportResponse.preview:type_name -> circus.v1.PreviewMemoryImportResponse.Preview
+	66, // 44: circus.v1.PreviewMemoryImportResponse.failure:type_name -> circus.v1.MemoryImportFailure
+	66, // 45: circus.v1.ImportMemoryResponse.failure:type_name -> circus.v1.MemoryImportFailure
+	63, // 46: circus.v1.PreviewMemoryImportResponse.Preview.files:type_name -> circus.v1.PreviewMemoryImportResponse.File
+	67, // 47: circus.v1.PreviewMemoryImportResponse.Preview.skipped:type_name -> circus.v1.NativeMemorySkippedFile
+	4,  // 48: circus.v1.LedgerService.GetLedger:input_type -> circus.v1.GetLedgerRequest
+	7,  // 49: circus.v1.LedgerService.GetDecision:input_type -> circus.v1.GetDecisionRequest
+	10, // 50: circus.v1.LedgerService.ListDecisionHistory:input_type -> circus.v1.ListDecisionHistoryRequest
+	37, // 51: circus.v1.LedgerService.GetSessionLedger:input_type -> circus.v1.GetSessionLedgerRequest
+	40, // 52: circus.v1.LedgerService.GetSessionLedgerDiff:input_type -> circus.v1.GetSessionLedgerDiffRequest
+	42, // 53: circus.v1.LedgerService.MergeSessionLedger:input_type -> circus.v1.MergeSessionLedgerRequest
+	15, // 54: circus.v1.LedgerChangesetService.OpenChangeset:input_type -> circus.v1.OpenChangesetRequest
+	17, // 55: circus.v1.LedgerChangesetService.ReadChangesetBase:input_type -> circus.v1.ReadChangesetBaseRequest
+	19, // 56: circus.v1.LedgerChangesetService.ReadMainLine:input_type -> circus.v1.ReadMainLineRequest
+	23, // 57: circus.v1.LedgerChangesetService.CheckChangeset:input_type -> circus.v1.CheckChangesetRequest
+	25, // 58: circus.v1.LedgerChangesetService.ReadChangesetConflicts:input_type -> circus.v1.ReadChangesetConflictsRequest
+	27, // 59: circus.v1.LedgerChangesetService.MergeChangeset:input_type -> circus.v1.MergeChangesetRequest
+	29, // 60: circus.v1.LedgerChangesetService.DiscardChangeset:input_type -> circus.v1.DiscardChangesetRequest
+	31, // 61: circus.v1.LedgerChangesetService.ListChangesets:input_type -> circus.v1.ListChangesetsRequest
+	33, // 62: circus.v1.LedgerChangesetService.GetChangeset:input_type -> circus.v1.GetChangesetRequest
+	44, // 63: circus.v1.MemoryService.ListMemoryFiles:input_type -> circus.v1.ListMemoryFilesRequest
+	47, // 64: circus.v1.MemoryService.GetMemoryFile:input_type -> circus.v1.GetMemoryFileRequest
+	49, // 65: circus.v1.MemoryService.ListMemoryHistory:input_type -> circus.v1.ListMemoryHistoryRequest
+	52, // 66: circus.v1.MemoryService.ListOpenMemoryChangesets:input_type -> circus.v1.ListOpenMemoryChangesetsRequest
+	55, // 67: circus.v1.MemoryService.PreviewMemoryImport:input_type -> circus.v1.PreviewMemoryImportRequest
+	57, // 68: circus.v1.MemoryService.ImportMemory:input_type -> circus.v1.ImportMemoryRequest
+	5,  // 69: circus.v1.LedgerService.GetLedger:output_type -> circus.v1.GetLedgerResponse
+	8,  // 70: circus.v1.LedgerService.GetDecision:output_type -> circus.v1.GetDecisionResponse
+	11, // 71: circus.v1.LedgerService.ListDecisionHistory:output_type -> circus.v1.ListDecisionHistoryResponse
+	38, // 72: circus.v1.LedgerService.GetSessionLedger:output_type -> circus.v1.GetSessionLedgerResponse
+	41, // 73: circus.v1.LedgerService.GetSessionLedgerDiff:output_type -> circus.v1.GetSessionLedgerDiffResponse
+	43, // 74: circus.v1.LedgerService.MergeSessionLedger:output_type -> circus.v1.MergeSessionLedgerResponse
+	16, // 75: circus.v1.LedgerChangesetService.OpenChangeset:output_type -> circus.v1.OpenChangesetResponse
+	18, // 76: circus.v1.LedgerChangesetService.ReadChangesetBase:output_type -> circus.v1.ReadChangesetBaseResponse
+	20, // 77: circus.v1.LedgerChangesetService.ReadMainLine:output_type -> circus.v1.ReadMainLineResponse
+	24, // 78: circus.v1.LedgerChangesetService.CheckChangeset:output_type -> circus.v1.CheckChangesetResponse
+	26, // 79: circus.v1.LedgerChangesetService.ReadChangesetConflicts:output_type -> circus.v1.ReadChangesetConflictsResponse
+	28, // 80: circus.v1.LedgerChangesetService.MergeChangeset:output_type -> circus.v1.MergeChangesetResponse
+	30, // 81: circus.v1.LedgerChangesetService.DiscardChangeset:output_type -> circus.v1.DiscardChangesetResponse
+	32, // 82: circus.v1.LedgerChangesetService.ListChangesets:output_type -> circus.v1.ListChangesetsResponse
+	34, // 83: circus.v1.LedgerChangesetService.GetChangeset:output_type -> circus.v1.GetChangesetResponse
+	45, // 84: circus.v1.MemoryService.ListMemoryFiles:output_type -> circus.v1.ListMemoryFilesResponse
+	48, // 85: circus.v1.MemoryService.GetMemoryFile:output_type -> circus.v1.GetMemoryFileResponse
+	50, // 86: circus.v1.MemoryService.ListMemoryHistory:output_type -> circus.v1.ListMemoryHistoryResponse
+	53, // 87: circus.v1.MemoryService.ListOpenMemoryChangesets:output_type -> circus.v1.ListOpenMemoryChangesetsResponse
+	56, // 88: circus.v1.MemoryService.PreviewMemoryImport:output_type -> circus.v1.PreviewMemoryImportResponse
+	58, // 89: circus.v1.MemoryService.ImportMemory:output_type -> circus.v1.ImportMemoryResponse
+	69, // [69:90] is the sub-list for method output_type
+	48, // [48:69] is the sub-list for method input_type
+	48, // [48:48] is the sub-list for extension type_name
+	48, // [48:48] is the sub-list for extension extendee
+	0,  // [0:48] is the sub-list for field type_name
 }
 
 func init() { file_circus_v1_ledger_proto_init() }
@@ -4127,6 +4982,7 @@ func file_circus_v1_ledger_proto_init() {
 	if File_circus_v1_ledger_proto != nil {
 		return
 	}
+	file_circus_v1_daemon_link_proto_init()
 	file_circus_v1_device_proto_init()
 	file_circus_v1_ledger_proto_msgTypes[11].OneofWrappers = []any{
 		(*FileChange_Content)(nil),
@@ -4136,13 +4992,21 @@ func file_circus_v1_ledger_proto_init() {
 	file_circus_v1_ledger_proto_msgTypes[24].OneofWrappers = []any{}
 	file_circus_v1_ledger_proto_msgTypes[26].OneofWrappers = []any{}
 	file_circus_v1_ledger_proto_msgTypes[43].OneofWrappers = []any{}
+	file_circus_v1_ledger_proto_msgTypes[53].OneofWrappers = []any{
+		(*PreviewMemoryImportResponse_Preview_)(nil),
+		(*PreviewMemoryImportResponse_Failure)(nil),
+	}
+	file_circus_v1_ledger_proto_msgTypes[55].OneofWrappers = []any{
+		(*ImportMemoryResponse_Commit)(nil),
+		(*ImportMemoryResponse_Failure)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_circus_v1_ledger_proto_rawDesc), len(file_circus_v1_ledger_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   52,
+			NumMessages:   61,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

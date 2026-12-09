@@ -43,6 +43,7 @@ const (
 	// SessionLedgerReset: the changeset was discarded; the snapshot is
 	// still to be written again from its view (prepare_ledger with reset).
 	SessionLedgerReset SessionLedgerWork = "reset"
+	SessionLedgerSync  SessionLedgerWork = "sync"
 )
 
 // Session ledger bounds.
@@ -100,6 +101,8 @@ type SessionLedger struct {
 	BaseCommit, ViewCommit string
 	// CollectedAt is the time of the last successful collection, 0 before.
 	CollectedAt int64
+	// CollectionCurrent says the present view has been collected.
+	CollectionCurrent bool
 	// DueAt marks the latest uncollected turn end or a collection that
 	// still needs auto-merge. Zero means no collection is due.
 	DueAt int64
@@ -113,16 +116,15 @@ type SessionLedger struct {
 	ProblemCount       uint32
 	// NotedHash identifies the last problem set the agent was told of.
 	NotedHash string
-	// Work owed after a merge or a discard of PendingChangeset, by a ready
-	// snapshot only; the discard's reason in PendingReason.
+	// Pending is installation work owed by a ready snapshot. Merge and
+	// discard name PendingChangeset. PendingReason holds the discard reason.
 	Pending          SessionLedgerWork
 	PendingChangeset string
 	PendingReason    string
-	// RebaseTarget is the base commit of the last rebase sent whose
-	// outcome is not known yet: the device's manifest may record it.
-	RebaseTarget string
-	// RebaseHadEdits records whether the pending rebase changes snapshot files.
-	RebaseHadEdits bool
+	// HasInstallPlan indicates a durable plan in snapshot_installations.
+	HasInstallPlan bool
+	// InstallDispatched indicates that the plan may already have changed the snapshot.
+	InstallDispatched bool
 	// Attempts counts consecutive failed attempts of the current step;
 	// RetryAt is when the next may start (0: at once).
 	Attempts, RetryAt    int64
@@ -136,7 +138,13 @@ type SessionLedger struct {
 // its changeset is still to be applied to it, unless problems of the
 // snapshot stop that until the agent fixes them.
 func (l SessionLedger) HoldsTurns() bool {
-	return l.State.Unprepared() || l.State == SessionLedgerReady && l.Pending != SessionLedgerNoWork && l.ProblemCount == 0
+	return l.State.Unprepared() || l.State == SessionLedgerReady && l.Pending != SessionLedgerNoWork && l.Pending != SessionLedgerSync && l.ProblemCount == 0
+}
+
+// Clean reports whether the latest collection found no changes or problems
+// and there is no open changeset.
+func (l SessionLedger) Clean() bool {
+	return l.ChangesetID == "" && l.ChangeCount == 0 && l.ProblemCount == 0
 }
 
 // CollectionDue reports whether a collection is owed, including while
@@ -156,10 +164,14 @@ type LedgerSnapshotRemoval struct {
 // due collection, a rebase or a reset. DeviceID, when set, selects one
 // device's; After continues after a session id.
 type SessionLedgerFilter struct {
-	Kind     RepositoryKind
-	DeviceID string
-	After    string
-	Limit    int // 1..MaxPageSize
+	Kind RepositoryKind
+	// ProjectID selects ready snapshots of one project, including those without work.
+	ProjectID string
+	// IncludeReady includes ready snapshots without work when a device reconnects.
+	IncludeReady bool
+	DeviceID     string
+	After        string
+	Limit        int // 1..MaxPageSize
 }
 
 // SessionLedgerOps are the operations on session ledger snapshots.
@@ -170,7 +182,18 @@ type LedgerSessionRefRemoval struct {
 	ProjectID string
 }
 
+const MaxSnapshotPlanBytes = 64 << 20
+
 type SessionLedgerOps interface {
+	ReadSnapshotInstallation(context.Context, string, RepositoryKind) (string, error)
+	SaveSnapshotInstallation(context.Context, string, RepositoryKind, string) error
+	SetSnapshotInstallationDispatched(context.Context, string, RepositoryKind, bool) error
+	DeleteSnapshotInstallation(context.Context, string, RepositoryKind) error
+	SnapshotTurnInputPending(context.Context, string) (bool, error)
+	SnapshotTurnCandidate(context.Context, string, RepositoryKind) (SessionLedger, error)
+	SnapshotNoteOps
+	// SnapshotTurnIdle excludes both a running turn and inputs already taken to start it.
+	SnapshotTurnIdle(ctx context.Context, sessionID string) (bool, error)
 	// CreateSessionLedger inserts a session's snapshot row. The session
 	// must exist (ErrNotFound); ErrExists if it has one.
 	CreateSessionLedger(ctx context.Context, l SessionLedger) error

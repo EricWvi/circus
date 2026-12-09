@@ -19,6 +19,7 @@ const project = (...states: (WorkspaceState | `pending/${WorkspaceWaiting}` | un
     return {
     device: "d",
     path: "",
+    locationId: "l",
     effectivePath: "",
     deviceRevoked: false,
     ...(spec

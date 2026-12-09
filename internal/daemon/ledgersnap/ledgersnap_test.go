@@ -633,7 +633,7 @@ func TestRebase(t *testing.T) {
 	wrong := slices.Clone(edits)
 	wrong[2] = rebaseEdit("D1-x.md", "something else", ptr("one, see D92"))
 	if r := f.rebase(known, wrong); r.Error != stale || !strings.Contains(r.ErrorDetail, "D1-x.md") || !strings.Contains(r.ErrorDetail, "collect again") ||
-		r.CurrentBaseCommit != base1 {
+		r.CurrentBaseCommit != base1 || len(snapshot.RebaseWrittenEdits(r.ErrorDetail, len(wrong))) != 0 {
 		t.Fatalf("stale edit: %v", r)
 	}
 	// Known changes that are not the snapshot's: nothing changes.

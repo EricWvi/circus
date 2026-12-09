@@ -179,6 +179,9 @@ func (m *Manager) reconcileProject(ctx context.Context, id string, exclusive boo
 	if err != nil {
 		return err
 	}
+	if err := m.st.SetSnapshotMainHead(ctx, id, m.kind, commitID(head)); err != nil {
+		return err
+	}
 	if m.kind == store.MemoryKind {
 		if _, err := r.readReference(ctx, head, snapshot{}, false); err != nil {
 			return err

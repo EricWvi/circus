@@ -489,6 +489,27 @@ describe("merging", () => {
     )
     expect(reads).toBeGreaterThan(before)
   })
+
+  it("retries a busy merge with the same changeset", async () => {
+    const requests: unknown[] = []
+    await renderSession("/p/circus/s/web-vite", {
+      wrapClient: patch({
+        ledger: (mock) => ({
+          mergeSessionLedger: async (req) => {
+            if (requests.push(req) === 1) {
+              throw new ApiError("resource_exhausted", "ledger is busy", undefined, { reason: "LEDGER_BUSY" })
+            }
+            return mock.mergeSessionLedger(req)
+          },
+        }),
+      }),
+    })
+    await openDrawer()
+    fireEvent.click(within(drawer()).getByRole("button", { name: "Merge Ledger changes" }))
+    await advance(500)
+    expect(requests).toEqual([requests[0], requests[0]])
+    expect(within(drawer()).getByText("No Ledger changes in this session.")).toBeTruthy()
+  })
 })
 
 describe("reading the changes one at a time", () => {

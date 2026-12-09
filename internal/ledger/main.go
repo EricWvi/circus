@@ -135,7 +135,17 @@ type publication struct {
 // publish writes the snapshot and the commit, moves main and updates the
 // index. If it returns a nonempty ID with an error, Git advanced but
 // durability or the index update failed.
-func (m *Manager) publish(ctx context.Context, projectID string, p publication) (string, error) {
+func (m *Manager) publish(ctx context.Context, projectID string, p publication) (result string, publishErr error) {
+	defer func() {
+		if result == "" {
+			return
+		}
+		ctx := context.WithoutCancel(ctx)
+		if err := m.recordSnapshotHead(ctx, projectID, result); err != nil {
+			m.scheduleSnapshotHeadRepair(projectID)
+			publishErr = errors.Join(publishErr, fmt.Errorf("record snapshot main-line head: %w", err))
+		}
+	}()
 	r := p.r
 	var tree plumbing.Hash
 	var current snapshot
@@ -249,11 +259,15 @@ func checkRetained(previous snapshot, entries []preparedDecision) error {
 }
 
 func commitMessage(o CommitOptions) (string, error) {
+	return checkedCommitMessage(o, store.MaxLedgerSummaryBytes)
+}
+
+func checkedCommitMessage(o CommitOptions, summaryLimit int) (string, error) {
 	if len(o.Author) == 0 || len(o.Author) > store.MaxLedgerAuthorBytes || strings.TrimSpace(o.Author) != o.Author ||
 		!utf8.ValidString(o.Author) || strings.ContainsAny(o.Author, "<>") || strings.ContainsFunc(o.Author, unicode.IsControl) {
 		return "", fmt.Errorf("%w: invalid ledger author", store.ErrInvalid)
 	}
-	if len(o.Message) > maxMessageBytes || len(summary(o.Message)) > store.MaxLedgerSummaryBytes || !utf8.ValidString(o.Message) ||
+	if len(o.Message) > maxMessageBytes || len(summary(o.Message)) > summaryLimit || !utf8.ValidString(o.Message) ||
 		strings.ContainsRune(o.Message, 0) || strings.TrimSpace(summary(o.Message)) == "" {
 		return "", fmt.Errorf("%w: invalid ledger commit message", store.ErrInvalid)
 	}
@@ -276,32 +290,41 @@ func summary(message string) string {
 }
 
 func codeTrailer(message string) string {
+	code, _ := commitTrailer(message, "Code-Commit")
+	if store.IsLedgerCommitID(code) {
+		return code
+	}
+	return ""
+}
+
+func commitTrailer(message, name string) (string, bool) {
 	// The final paragraph is the trailer block. CRLF is permitted in the
 	// supplied message, and older commits can have additional trailers.
 	message = strings.ReplaceAll(message, "\r\n", "\n")
 	message = strings.TrimRight(message, "\n")
 	i := strings.LastIndex(message, "\n\n")
 	if i < 0 {
-		return ""
+		return "", false
 	}
-	var code string
+	var found bool
+	var result string
 	for line := range strings.SplitSeq(message[i+2:], "\n") {
 		key, value, ok := strings.Cut(line, ": ")
 		if !ok || strings.ContainsAny(key, " \t") {
-			return ""
+			return "", false
 		}
-		if key == "Code-Commit" && store.IsLedgerCommitID(value) {
-			code = value
+		if key == name {
+			result, found = value, true
 		}
 	}
-	return code
+	return result, found
 }
 
 func version(commit *object.Commit, code string, current, previous snapshotEntry, existed bool) store.LedgerVersion {
 	v := store.LedgerVersion{
 		Number: current.Number, Commit: commit.Hash.String(), CommittedAt: commit.Committer.When.UnixMilli(),
 		Author: commit.Author.Name, Summary: summary(commit.Message), Dir: current.Dir, Path: current.Path, Title: current.Title,
-		CodeCommit: code, Added: !existed,
+		CodeCommit: code, SessionID: sessionTrailer(commit.Message), Added: !existed,
 	}
 	if existed {
 		v.ContentChanged = current.bodyHash != previous.bodyHash
@@ -332,4 +355,13 @@ func (m *Manager) advance(ctx context.Context, projectID, indexed string, previo
 		}
 	}
 	return m.st.AdvanceLedgerIndex(ctx, projectID, indexed, commit.Hash.String(), entries, versions)
+}
+
+// OnMainLineAdvanced registers the callback used for merge and import
+// publications. It runs under the project's publication lock and must not
+// reenter the repository.
+func (m *Manager) OnMainLineAdvanced(fn func(context.Context, string, store.RepositoryKind, string)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.mainLineAdvanced = fn
 }

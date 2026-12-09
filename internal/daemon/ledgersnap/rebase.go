@@ -208,7 +208,7 @@ func rebaseInputs(l locator, req *circusv1.RebaseLedgerRequest) (map[string]*reb
 
 // rebase also returns the base commit the manifest records when it ends,
 // empty when there is no manifest.
-func (s *Service) rebase(ctx context.Context, req *circusv1.RebaseLedgerRequest) (string, string, *failure) {
+func (s *Service) rebase(ctx context.Context, req *circusv1.RebaseLedgerRequest, receipt *string) (string, string, *failure) {
 	current := ""
 	l, f := parseLocator(req.Locator)
 	if f != nil {
@@ -256,6 +256,9 @@ func (s *Service) rebase(ctx context.Context, req *circusv1.RebaseLedgerRequest)
 	// a change since (even one back to a file's collected content) is the
 	// agent's.
 	if base.BaseCommit == req.BaseCommit {
+		if base.RebaseReceipt != "" && base.RebaseKey == rebaseReceiptKey(req.Edits) {
+			*receipt = base.RebaseReceipt
+		}
 		if len(res.Changes) == 0 && len(res.Problems) == 0 && res.Complete {
 			return c.path, current, c.verifyTarget()
 		}
@@ -328,10 +331,21 @@ func (s *Service) rebase(ctx context.Context, req *circusv1.RebaseLedgerRequest)
 			return "", current, fsFailure("record rebase recovery", err)
 		}
 	}
-	if changed, f := s.apply(c, dir, pending, alias); f != nil || changed != "" {
-		if f != nil {
-			return "", current, f
-		}
+	changed, applied, f := s.apply(c, dir, pending, alias)
+	index := make(map[string]int, len(req.Edits))
+	for i, e := range req.Edits {
+		index[e.Path] = i
+	}
+	indices := make([]int, 0, len(applied))
+	for _, p := range applied {
+		indices = append(indices, index[p])
+	}
+	*receipt = snapshot.RebaseWriteDetail("", len(req.Edits), indices)
+
+	if f != nil {
+		return "", current, f
+	}
+	if changed != "" {
 		return "", current, fail(errStale, "%s changed while the rebase ran; collect again. The edits before it are applied, the base is unchanged", changed)
 	}
 	if f := c.clearRecovery(); f != nil {
@@ -361,10 +375,28 @@ func (s *Service) rebase(ctx context.Context, req *circusv1.RebaseLedgerRequest)
 		return "", current, fsFailure("open the manifests directory", err)
 	}
 	defer manifests.close()
+	m.RebaseReceipt = *receipt
+	if *receipt != "" {
+		m.RebaseKey = rebaseReceiptKey(req.Edits)
+	}
 	if err := snapshot.WriteManifest(manifests.File, c.manifestName(), m); err != nil {
 		return "", current, fsFailure("write the manifest", err)
 	}
 	return c.path, req.BaseCommit, nil
+}
+
+// rebaseReceiptKey binds a receipt to the request's edits and their order.
+func rebaseReceiptKey(edits []*rebaseEdit) string {
+	var key strings.Builder
+	for _, e := range edits {
+		key.WriteString(e.Path)
+		key.WriteByte(0)
+		key.WriteString(e.ExpectedSha256)
+		key.WriteByte(0)
+		key.WriteString(targetState(e).sha256)
+		key.WriteByte(0)
+	}
+	return snapshot.Hash(key.String())
 }
 
 // editCollision refuses an edit that writes a path whose name, or a
@@ -507,10 +539,11 @@ func (alias aliases) order(pending []*rebaseEdit) []*rebaseEdit {
 // the same request sent again finds that path neither collected nor its
 // target and is STALE, and a rebase built from the new collection
 // finishes. Directories are synced once, after the renames.
-func (s *Service) apply(c *call, dir *os.File, pending []*rebaseEdit, alias aliases) (string, *failure) {
+func (s *Service) apply(c *call, dir *os.File, pending []*rebaseEdit, alias aliases) (string, []string, *failure) {
 	ap := c.applier()
 	changed := ""
 	var applyErr error
+	var applied []string
 	for _, e := range pending {
 		have, err := alias.readState(dir, e.Path)
 		if err != nil {
@@ -528,10 +561,10 @@ func (s *Service) apply(c *call, dir *os.File, pending []*rebaseEdit, alias alia
 			s.beforeEdit(e.Path)
 		}
 		if f := c.verifyTarget(); f != nil {
-			return "", f
+			return "", applied, f
 		}
 		if err := c.stage.revalidate(); err != nil {
-			return "", fsFailure("revalidate staging", err)
+			return "", applied, fsFailure("revalidate staging", err)
 		}
 		if e.GetDeleted() {
 			err = ap.Delete(e.Path, e.ExpectedSha256)
@@ -546,9 +579,10 @@ func (s *Service) apply(c *call, dir *os.File, pending []*rebaseEdit, alias alia
 			applyErr = fmt.Errorf("apply the edit of %s: %w", e.Path, err)
 			break
 		}
+		applied = append(applied, e.Path)
 	}
 	if err := errors.Join(applyErr, ap.Sync()); err != nil {
-		return "", fsFailure("apply the edits", err)
+		return "", applied, fsFailure("apply the edits", err)
 	}
-	return changed, nil
+	return changed, applied, nil
 }

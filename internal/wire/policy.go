@@ -128,7 +128,7 @@ func classify(m proto.Message) (Class, string, error) {
 			return Data, "", nil
 		}
 		return Data, "codex_provider/" + id, nil
-	case "get_launch_env", "library_transfer_reply", "library_reply", "agent_reply", "issue_reply", "raw_file", "raw_file_result", "list_devices", "report_agents", "session_reply", "worker_event", "update_machine", "update_failed", "provider_report":
+	case "get_launch_env", "library_transfer_reply", "library_reply", "agent_reply", "issue_reply", "raw_file", "raw_file_result", "scan_native_memory", "scan_native_memory_result", "list_devices", "report_agents", "session_reply", "worker_event", "update_machine", "update_failed", "provider_report":
 		return Data, "", nil
 	case "hello", "welcome", "reject", "fragment", "result", "call_status", "job_snapshot":
 		return Data, "", nil

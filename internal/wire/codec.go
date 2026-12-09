@@ -88,7 +88,7 @@ func payloadLimit(name protoreflect.Name, fragmentBytes, messageBytes int) int {
 		return min(fragmentBytes, DefaultMaxFragmentBytes)
 	}
 	switch name {
-	case "dispatch_call", "submit_call", "result", "call_status", "call_ack", "call_update", "session", "session_reply", "agent", "agent_reply", "issue", "issue_reply", "raw_file", "raw_file_result":
+	case "dispatch_call", "submit_call", "result", "call_status", "call_ack", "call_update", "session", "session_reply", "agent", "agent_reply", "issue", "issue_reply", "raw_file", "raw_file_result", "scan_native_memory", "scan_native_memory_result":
 		return messageBytes
 	case "job_snapshot":
 		return MaxSnapshotBytes

@@ -730,6 +730,23 @@ describe("notes to Claude", () => {
     ])
   })
 
+  it("names the sync notes of both repositories without their marker", () => {
+    const snapshot = (seq: number, kind: string, text: string) =>
+      user(seq, { uuid: `u${seq}`, circus_note: kind, message: { role: "user", content: text } })
+    const t = run([
+      snapshot(1, "ledger_synced", "[circus ledger] Your ledger snapshot was synced: modified D3 Title (brisk-birch)."),
+      snapshot(2, "memory_synced", "[circus memory] Your memory snapshot was synced: added a.md (brisk-birch)."),
+      snapshot(3, "ledger_merged", "[circus memory] Your memory changes were merged."),
+    ])
+    expect(notes(t)).toEqual([
+      ["ledger_synced", "Your ledger snapshot was synced: modified D3 Title (brisk-birch)."],
+      ["memory_synced", "Your memory snapshot was synced: added a.md (brisk-birch)."],
+      ["ledger_merged", "Your memory changes were merged."],
+    ])
+    // Which repository each is about: the label says it.
+    expect(ofKind(t, "note").map((n) => n.memory ?? false)).toEqual([false, true, true])
+  })
+
   it("marks by circus_note even without isSynthetic", () => {
     const t = run([user(1, { uuid: "u1", circus_note: "call_notice", message: { role: "user", content: "done" } })])
     expect(notes(t)).toEqual([["call_notice", "done"]])

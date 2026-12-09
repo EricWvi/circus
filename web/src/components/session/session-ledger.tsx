@@ -13,7 +13,7 @@ import { useEffect, useId, useRef, useState, type Ref } from "react"
 import { useTranslation } from "react-i18next"
 
 import { useMergeSessionLedger, useSessionLedger } from "@/api/hooks"
-import type { LedgerProblem, SessionLedger, SessionLedgerEntry, SessionLedgerStatus } from "@/api/types"
+import type { LedgerApplying, LedgerProblem, SessionLedger, SessionLedgerEntry, SessionLedgerStatus } from "@/api/types"
 import { DisabledReason } from "@/components/disabled-reason"
 import { InfoTip } from "@/components/info-tip"
 import { DecisionLink, DecisionLinks, DecisionRefArea } from "@/components/ledger/decision-links"
@@ -219,6 +219,12 @@ function LedgerBody({
   )
 }
 
+const applyingKeys = {
+  merge: "sessionLedger.applying.merge",
+  discard: "sessionLedger.applying.discard",
+  sync: "sessionLedger.applying.sync",
+} as const satisfies Record<Exclude<LedgerApplying, "none">, string>
+
 function StatusLine({ status, deviceOffline }: { status: SessionLedgerStatus | undefined; deviceOffline: boolean }) {
   const { t } = useTranslation()
   if (!status) return null
@@ -240,7 +246,7 @@ function StatusLine({ status, deviceOffline }: { status: SessionLedgerStatus | u
             <>
               <span aria-hidden>·</span>
               <span data-slot="ledger-applying">
-                {status.applying === "merge" ? t("sessionLedger.applying.merge") : t("sessionLedger.applying.discard")}
+                {t(applyingKeys[status.applying])}
               </span>
             </>
           )}

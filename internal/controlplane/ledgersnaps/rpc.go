@@ -63,7 +63,7 @@ func (m *Manager) force(ctx context.Context, sessionID string, kind store.Reposi
 	if err != nil {
 		return forced{}, err
 	}
-	if l.State != store.SessionLedgerReady || l.Pending != "" {
+	if l.State != store.SessionLedgerReady || l.Pending != "" && !l.HasInstallPlan {
 		return forced{Ledger: l, Offline: true}, nil
 	}
 	release, err := m.waitDevice(ctx, l.DeviceID)
@@ -71,6 +71,12 @@ func (m *Manager) force(ctx context.Context, sessionID string, kind store.Reposi
 		return forced{}, err
 	}
 	defer release()
+	if l.HasInstallPlan {
+		l, err = m.recoverBeforeCollection(ctx, l)
+		if err != nil {
+			return forced{}, err
+		}
+	}
 	c, err := m.collect(ctx, l)
 	switch {
 	case err == nil:
@@ -87,6 +93,64 @@ func (m *Manager) force(ctx context.Context, sessionID string, kind store.Reposi
 		return forced{}, err
 	}
 	return forced{Ledger: l, Offline: true}, nil
+}
+
+// recoverBeforeCollection uses the installer before allowing files from its
+// checkpoints to be interpreted as session edits.
+func (m *Manager) recoverBeforeCollection(ctx context.Context, l store.SessionLedger) (store.SessionLedger, error) {
+	if l.Pending == store.SessionLedgerNoWork {
+		err := m.cfg.Store.Tx(ctx, func(ctx context.Context, tx store.Ops) error {
+			idle, err := tx.SnapshotTurnIdle(ctx, l.SessionID)
+			if err != nil {
+				return err
+			}
+			if !idle {
+				return turnRunningError(l.SessionID)
+			}
+			ok, err := m.markSync(ctx, tx, &l)
+			if err == nil && !ok {
+				return store.ErrBusy
+			}
+			return err
+		})
+		if err != nil {
+			return l, err
+		}
+	}
+	for range maxRebaseAttempts + 1 {
+		if !l.HasInstallPlan {
+			if l.Pending == store.SessionLedgerSync {
+				m.clearSync(ctx, l)
+				var err error
+				l, err = m.cfg.Store.GetSessionLedger(ctx, l.SessionID, l.Kind)
+				if err != nil {
+					return l, err
+				}
+			}
+			if l.State == store.SessionLedgerReady && l.Pending == store.SessionLedgerNoWork {
+				return l, nil
+			}
+			break
+		}
+		idle, err := m.cfg.Store.SnapshotTurnIdle(ctx, l.SessionID)
+		if err != nil {
+			return l, err
+		}
+		if !idle {
+			return l, turnRunningError(l.SessionID)
+		}
+		m.resumeInstallation(ctx, l, maxRebaseAttempts)
+		next, err := m.cfg.Store.GetSessionLedger(ctx, l.SessionID, l.Kind)
+		if err != nil {
+			return l, err
+		}
+		if next.HasInstallPlan && (next.UpdatedAt == l.UpdatedAt || next.RetryAt > l.RetryAt) {
+			break
+		}
+		l = next
+	}
+	return l, &ledger.PreconditionError{Violations: []ledger.Violation{{Type: RefuseDeviceOffline, Subject: l.SessionID,
+		Description: "the snapshot installation could not finish. Retry after circus recovers the snapshot"}}}
 }
 
 // recheck checks changeset c with the session's last collection, read
@@ -340,6 +404,11 @@ func (m *Manager) MergeSession(ctx context.Context, sessionID, expected string) 
 		return store.LedgerChangeset{}, err
 	}
 	f, err := m.force(ctx, sessionID, store.LedgerKind)
+	var recovery *ledger.PreconditionError
+	if errors.As(err, &recovery) && len(recovery.Violations) == 1 {
+		v := recovery.Violations[0]
+		return store.LedgerChangeset{}, &Refusal{Type: v.Type, Subject: v.Subject, Description: v.Description}
+	}
 	if err != nil {
 		return store.LedgerChangeset{}, err
 	}

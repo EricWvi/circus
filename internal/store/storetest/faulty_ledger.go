@@ -106,3 +106,12 @@ func (o *faultyOps) ArchiveLedgerChangeset(ctx context.Context, id string) error
 func (o *faultyOps) PurgeOrphanLedgerChangesets(ctx context.Context) error {
 	return o.write(ctx, func(x store.Ops) error { return x.PurgeOrphanLedgerChangesets(ctx) })
 }
+
+func (o *faultyOps) GetSnapshotMainHead(ctx context.Context, id string, kind store.RepositoryKind) (v string, err error) {
+	err = o.read(ctx, func(s store.Ops) error { v, err = s.GetSnapshotMainHead(ctx, id, kind); return err })
+	return
+}
+
+func (o *faultyOps) SetSnapshotMainHead(ctx context.Context, id string, kind store.RepositoryKind, head string) error {
+	return o.write(ctx, func(s store.Ops) error { return s.SetSnapshotMainHead(ctx, id, kind, head) })
+}

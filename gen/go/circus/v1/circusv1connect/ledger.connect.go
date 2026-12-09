@@ -90,6 +90,15 @@ const (
 	// MemoryServiceListMemoryHistoryProcedure is the fully-qualified name of the MemoryService's
 	// ListMemoryHistory RPC.
 	MemoryServiceListMemoryHistoryProcedure = "/circus.v1.MemoryService/ListMemoryHistory"
+	// MemoryServiceListOpenMemoryChangesetsProcedure is the fully-qualified name of the MemoryService's
+	// ListOpenMemoryChangesets RPC.
+	MemoryServiceListOpenMemoryChangesetsProcedure = "/circus.v1.MemoryService/ListOpenMemoryChangesets"
+	// MemoryServicePreviewMemoryImportProcedure is the fully-qualified name of the MemoryService's
+	// PreviewMemoryImport RPC.
+	MemoryServicePreviewMemoryImportProcedure = "/circus.v1.MemoryService/PreviewMemoryImport"
+	// MemoryServiceImportMemoryProcedure is the fully-qualified name of the MemoryService's
+	// ImportMemory RPC.
+	MemoryServiceImportMemoryProcedure = "/circus.v1.MemoryService/ImportMemory"
 )
 
 // LedgerServiceClient is a client for the circus.v1.LedgerService service.
@@ -132,8 +141,9 @@ type LedgerServiceClient interface {
 	//   - "NO_CHANGES": the session has no open changeset with changes;
 	//   - "CHANGESET_CHANGED": expected_changeset_id is not the open one.
 	//
-	// After merging, the control plane renames the session's new decisions
-	// on the device (DeviceCall rebase_ledger) and tells the agent.
+	// Authorship follows MergeChangeset. After merging, the control plane
+	// rebases the snapshot onto the resulting main-line commit as described
+	// by SessionLedgerStatus and queues any resulting ledger_merged note.
 	MergeSessionLedger(context.Context, *connect.Request[v1.MergeSessionLedgerRequest]) (*connect.Response[v1.MergeSessionLedgerResponse], error)
 }
 
@@ -267,8 +277,9 @@ type LedgerServiceHandler interface {
 	//   - "NO_CHANGES": the session has no open changeset with changes;
 	//   - "CHANGESET_CHANGED": expected_changeset_id is not the open one.
 	//
-	// After merging, the control plane renames the session's new decisions
-	// on the device (DeviceCall rebase_ledger) and tells the agent.
+	// Authorship follows MergeChangeset. After merging, the control plane
+	// rebases the snapshot onto the resulting main-line commit as described
+	// by SessionLedgerStatus and queues any resulting ledger_merged note.
 	MergeSessionLedger(context.Context, *connect.Request[v1.MergeSessionLedgerRequest]) (*connect.Response[v1.MergeSessionLedgerResponse], error)
 }
 
@@ -415,7 +426,17 @@ type LedgerChangesetServiceClient interface {
 	// For memory, identical resulting content (or deletion on both sides)
 	// needs no resolution, but a non-fast-forward still needs an integrator.
 	// A merge publishes one ordinary commit on the selected main line and
-	// records code_commit. A Ledger merge also assigns numbers, renames
+	// records code_commit. For either repository kind, a session changeset's
+	// Git author is its main session's name <ledger@circus.invalid>, even
+	// when the project owner, the control plane or an integrator merges it.
+	// End a session merge message with "Circus-Session: <session id>".
+	// A merge by an integrator also carries "Circus-Integrator:
+	// <integrator name>" in the final trailer block, before Circus-Session
+	// when both are present. A changeset without a session uses its opener's
+	// name with the same email and omits Circus-Session. Repair commits use
+	// "circus".
+	//
+	// A Ledger merge also assigns numbers, renames
 	// new decisions' files, rewrites their temporary references and rebuilds
 	// the index. A merge is idempotent: merging a merged changeset again
 	// returns the same result. FAILED_PRECONDITION, with the problems in
@@ -612,7 +633,17 @@ type LedgerChangesetServiceHandler interface {
 	// For memory, identical resulting content (or deletion on both sides)
 	// needs no resolution, but a non-fast-forward still needs an integrator.
 	// A merge publishes one ordinary commit on the selected main line and
-	// records code_commit. A Ledger merge also assigns numbers, renames
+	// records code_commit. For either repository kind, a session changeset's
+	// Git author is its main session's name <ledger@circus.invalid>, even
+	// when the project owner, the control plane or an integrator merges it.
+	// End a session merge message with "Circus-Session: <session id>".
+	// A merge by an integrator also carries "Circus-Integrator:
+	// <integrator name>" in the final trailer block, before Circus-Session
+	// when both are present. A changeset without a session uses its opener's
+	// name with the same email and omits Circus-Session. Repair commits use
+	// "circus".
+	//
+	// A Ledger merge also assigns numbers, renames
 	// new decisions' files, rewrites their temporary references and rebuilds
 	// the index. A merge is idempotent: merging a merged changeset again
 	// returns the same result. FAILED_PRECONDITION, with the problems in
@@ -764,12 +795,51 @@ type MemoryServiceClient interface {
 	// GetMemoryFile returns a file as stored at a main-line commit.
 	// NOT_FOUND if the commit is not on this project's memory main line
 	// or the file does not exist there. Render the Markdown as untrusted
-	// input without raw HTML. When showing MEMORY.md, mark the part after
-	// line 200 as outside the native index's line limit.
+	// input without raw HTML. When showing MEMORY.md, mark the part that
+	// Claude Code 2.1.330 omits. It trims the content and keeps at most the
+	// first 200 lines. If that text exceeds 25000 UTF-16 code units, it cuts
+	// at the last newline at or before index 25000, excluding that newline.
+	// If the first line alone exceeds 25000 code units, it keeps the first
+	// 25000 code units of that line.
 	GetMemoryFile(context.Context, *connect.Request[v1.GetMemoryFileRequest]) (*connect.Response[v1.GetMemoryFileResponse], error)
 	// ListMemoryHistory lists the project's memory commits from the head
 	// backwards along the first-parent line (newest first, by ancestry).
 	ListMemoryHistory(context.Context, *connect.Request[v1.ListMemoryHistoryRequest]) (*connect.Response[v1.ListMemoryHistoryResponse], error)
+	// ListOpenMemoryChangesets lists open memory changesets for the project
+	// under the same authorization as the other reads. Return at most 64
+	// (the per-kind open limit), without paging, newest opened first with
+	// ties by bytewise ascending changeset id. Compute counts and
+	// fast_forward against one consistent read of changesets and main.
+	ListOpenMemoryChangesets(context.Context, *connect.Request[v1.ListOpenMemoryChangesetsRequest]) (*connect.Response[v1.ListOpenMemoryChangesetsResponse], error)
+	// PreviewMemoryImport is owner only (PERMISSION_DENIED for any other
+	// authenticated caller, NOT_FOUND for an unknown project). Resolve
+	// location_id against the project's current locations and scan on
+	// that device using ScanNativeMemoryRequest. An unknown or stale
+	// location id is LOCATION_NOT_IN_PROJECT. A disconnected or revoked
+	// device is DEVICE_OFFLINE. Return daemon failures by code.
+	//
+	// Read memory_empty and head_commit from the same main-line state.
+	// A preview can report nonempty project memory or zero accepted files
+	// for display. The server stores no preview state.
+	PreviewMemoryImport(context.Context, *connect.Request[v1.PreviewMemoryImportRequest]) (*connect.Response[v1.PreviewMemoryImportResponse], error)
+	// ImportMemory uses the same owner and location checks as preview.
+	// Rescan the location. Under the project's memory repository lock,
+	// revalidate the location binding and check the current head, accepted
+	// file fingerprint and whether memory is empty. If the binding changed
+	// during the scan or either expected value differs, return CHANGED.
+	// If both expected values match but memory is nonempty, return
+	// MEMORY_NOT_EMPTY. With no accepted files return NOTHING_TO_IMPORT.
+	// Return the same device and scan failures as preview. Refusals leave
+	// the main line unchanged.
+	//
+	// Publish one commit with exactly the accepted files and their bytes,
+	// preserving the existing MEMORY.md only if there is no accepted
+	// native MEMORY.md. The author is the importing user's name with
+	// ledger@circus.invalid. Put the device and native directory in the
+	// first line of the message, escaping line breaks. End with the
+	// "Circus-Memory-Import: true" trailer, with no Circus-Session
+	// trailer. The main-line advance triggers normal snapshot sync.
+	ImportMemory(context.Context, *connect.Request[v1.ImportMemoryRequest]) (*connect.Response[v1.ImportMemoryResponse], error)
 }
 
 // NewMemoryServiceClient constructs a client for the circus.v1.MemoryService service. By default,
@@ -801,14 +871,35 @@ func NewMemoryServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(memoryServiceMethods.ByName("ListMemoryHistory")),
 			connect.WithClientOptions(opts...),
 		),
+		listOpenMemoryChangesets: connect.NewClient[v1.ListOpenMemoryChangesetsRequest, v1.ListOpenMemoryChangesetsResponse](
+			httpClient,
+			baseURL+MemoryServiceListOpenMemoryChangesetsProcedure,
+			connect.WithSchema(memoryServiceMethods.ByName("ListOpenMemoryChangesets")),
+			connect.WithClientOptions(opts...),
+		),
+		previewMemoryImport: connect.NewClient[v1.PreviewMemoryImportRequest, v1.PreviewMemoryImportResponse](
+			httpClient,
+			baseURL+MemoryServicePreviewMemoryImportProcedure,
+			connect.WithSchema(memoryServiceMethods.ByName("PreviewMemoryImport")),
+			connect.WithClientOptions(opts...),
+		),
+		importMemory: connect.NewClient[v1.ImportMemoryRequest, v1.ImportMemoryResponse](
+			httpClient,
+			baseURL+MemoryServiceImportMemoryProcedure,
+			connect.WithSchema(memoryServiceMethods.ByName("ImportMemory")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // memoryServiceClient implements MemoryServiceClient.
 type memoryServiceClient struct {
-	listMemoryFiles   *connect.Client[v1.ListMemoryFilesRequest, v1.ListMemoryFilesResponse]
-	getMemoryFile     *connect.Client[v1.GetMemoryFileRequest, v1.GetMemoryFileResponse]
-	listMemoryHistory *connect.Client[v1.ListMemoryHistoryRequest, v1.ListMemoryHistoryResponse]
+	listMemoryFiles          *connect.Client[v1.ListMemoryFilesRequest, v1.ListMemoryFilesResponse]
+	getMemoryFile            *connect.Client[v1.GetMemoryFileRequest, v1.GetMemoryFileResponse]
+	listMemoryHistory        *connect.Client[v1.ListMemoryHistoryRequest, v1.ListMemoryHistoryResponse]
+	listOpenMemoryChangesets *connect.Client[v1.ListOpenMemoryChangesetsRequest, v1.ListOpenMemoryChangesetsResponse]
+	previewMemoryImport      *connect.Client[v1.PreviewMemoryImportRequest, v1.PreviewMemoryImportResponse]
+	importMemory             *connect.Client[v1.ImportMemoryRequest, v1.ImportMemoryResponse]
 }
 
 // ListMemoryFiles calls circus.v1.MemoryService.ListMemoryFiles.
@@ -826,6 +917,21 @@ func (c *memoryServiceClient) ListMemoryHistory(ctx context.Context, req *connec
 	return c.listMemoryHistory.CallUnary(ctx, req)
 }
 
+// ListOpenMemoryChangesets calls circus.v1.MemoryService.ListOpenMemoryChangesets.
+func (c *memoryServiceClient) ListOpenMemoryChangesets(ctx context.Context, req *connect.Request[v1.ListOpenMemoryChangesetsRequest]) (*connect.Response[v1.ListOpenMemoryChangesetsResponse], error) {
+	return c.listOpenMemoryChangesets.CallUnary(ctx, req)
+}
+
+// PreviewMemoryImport calls circus.v1.MemoryService.PreviewMemoryImport.
+func (c *memoryServiceClient) PreviewMemoryImport(ctx context.Context, req *connect.Request[v1.PreviewMemoryImportRequest]) (*connect.Response[v1.PreviewMemoryImportResponse], error) {
+	return c.previewMemoryImport.CallUnary(ctx, req)
+}
+
+// ImportMemory calls circus.v1.MemoryService.ImportMemory.
+func (c *memoryServiceClient) ImportMemory(ctx context.Context, req *connect.Request[v1.ImportMemoryRequest]) (*connect.Response[v1.ImportMemoryResponse], error) {
+	return c.importMemory.CallUnary(ctx, req)
+}
+
 // MemoryServiceHandler is an implementation of the circus.v1.MemoryService service.
 type MemoryServiceHandler interface {
 	// ListMemoryFiles lists every current file (at most 200) from one head.
@@ -835,12 +941,51 @@ type MemoryServiceHandler interface {
 	// GetMemoryFile returns a file as stored at a main-line commit.
 	// NOT_FOUND if the commit is not on this project's memory main line
 	// or the file does not exist there. Render the Markdown as untrusted
-	// input without raw HTML. When showing MEMORY.md, mark the part after
-	// line 200 as outside the native index's line limit.
+	// input without raw HTML. When showing MEMORY.md, mark the part that
+	// Claude Code 2.1.330 omits. It trims the content and keeps at most the
+	// first 200 lines. If that text exceeds 25000 UTF-16 code units, it cuts
+	// at the last newline at or before index 25000, excluding that newline.
+	// If the first line alone exceeds 25000 code units, it keeps the first
+	// 25000 code units of that line.
 	GetMemoryFile(context.Context, *connect.Request[v1.GetMemoryFileRequest]) (*connect.Response[v1.GetMemoryFileResponse], error)
 	// ListMemoryHistory lists the project's memory commits from the head
 	// backwards along the first-parent line (newest first, by ancestry).
 	ListMemoryHistory(context.Context, *connect.Request[v1.ListMemoryHistoryRequest]) (*connect.Response[v1.ListMemoryHistoryResponse], error)
+	// ListOpenMemoryChangesets lists open memory changesets for the project
+	// under the same authorization as the other reads. Return at most 64
+	// (the per-kind open limit), without paging, newest opened first with
+	// ties by bytewise ascending changeset id. Compute counts and
+	// fast_forward against one consistent read of changesets and main.
+	ListOpenMemoryChangesets(context.Context, *connect.Request[v1.ListOpenMemoryChangesetsRequest]) (*connect.Response[v1.ListOpenMemoryChangesetsResponse], error)
+	// PreviewMemoryImport is owner only (PERMISSION_DENIED for any other
+	// authenticated caller, NOT_FOUND for an unknown project). Resolve
+	// location_id against the project's current locations and scan on
+	// that device using ScanNativeMemoryRequest. An unknown or stale
+	// location id is LOCATION_NOT_IN_PROJECT. A disconnected or revoked
+	// device is DEVICE_OFFLINE. Return daemon failures by code.
+	//
+	// Read memory_empty and head_commit from the same main-line state.
+	// A preview can report nonempty project memory or zero accepted files
+	// for display. The server stores no preview state.
+	PreviewMemoryImport(context.Context, *connect.Request[v1.PreviewMemoryImportRequest]) (*connect.Response[v1.PreviewMemoryImportResponse], error)
+	// ImportMemory uses the same owner and location checks as preview.
+	// Rescan the location. Under the project's memory repository lock,
+	// revalidate the location binding and check the current head, accepted
+	// file fingerprint and whether memory is empty. If the binding changed
+	// during the scan or either expected value differs, return CHANGED.
+	// If both expected values match but memory is nonempty, return
+	// MEMORY_NOT_EMPTY. With no accepted files return NOTHING_TO_IMPORT.
+	// Return the same device and scan failures as preview. Refusals leave
+	// the main line unchanged.
+	//
+	// Publish one commit with exactly the accepted files and their bytes,
+	// preserving the existing MEMORY.md only if there is no accepted
+	// native MEMORY.md. The author is the importing user's name with
+	// ledger@circus.invalid. Put the device and native directory in the
+	// first line of the message, escaping line breaks. End with the
+	// "Circus-Memory-Import: true" trailer, with no Circus-Session
+	// trailer. The main-line advance triggers normal snapshot sync.
+	ImportMemory(context.Context, *connect.Request[v1.ImportMemoryRequest]) (*connect.Response[v1.ImportMemoryResponse], error)
 }
 
 // NewMemoryServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -868,6 +1013,24 @@ func NewMemoryServiceHandler(svc MemoryServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(memoryServiceMethods.ByName("ListMemoryHistory")),
 		connect.WithHandlerOptions(opts...),
 	)
+	memoryServiceListOpenMemoryChangesetsHandler := connect.NewUnaryHandler(
+		MemoryServiceListOpenMemoryChangesetsProcedure,
+		svc.ListOpenMemoryChangesets,
+		connect.WithSchema(memoryServiceMethods.ByName("ListOpenMemoryChangesets")),
+		connect.WithHandlerOptions(opts...),
+	)
+	memoryServicePreviewMemoryImportHandler := connect.NewUnaryHandler(
+		MemoryServicePreviewMemoryImportProcedure,
+		svc.PreviewMemoryImport,
+		connect.WithSchema(memoryServiceMethods.ByName("PreviewMemoryImport")),
+		connect.WithHandlerOptions(opts...),
+	)
+	memoryServiceImportMemoryHandler := connect.NewUnaryHandler(
+		MemoryServiceImportMemoryProcedure,
+		svc.ImportMemory,
+		connect.WithSchema(memoryServiceMethods.ByName("ImportMemory")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/circus.v1.MemoryService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MemoryServiceListMemoryFilesProcedure:
@@ -876,6 +1039,12 @@ func NewMemoryServiceHandler(svc MemoryServiceHandler, opts ...connect.HandlerOp
 			memoryServiceGetMemoryFileHandler.ServeHTTP(w, r)
 		case MemoryServiceListMemoryHistoryProcedure:
 			memoryServiceListMemoryHistoryHandler.ServeHTTP(w, r)
+		case MemoryServiceListOpenMemoryChangesetsProcedure:
+			memoryServiceListOpenMemoryChangesetsHandler.ServeHTTP(w, r)
+		case MemoryServicePreviewMemoryImportProcedure:
+			memoryServicePreviewMemoryImportHandler.ServeHTTP(w, r)
+		case MemoryServiceImportMemoryProcedure:
+			memoryServiceImportMemoryHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -895,4 +1064,16 @@ func (UnimplementedMemoryServiceHandler) GetMemoryFile(context.Context, *connect
 
 func (UnimplementedMemoryServiceHandler) ListMemoryHistory(context.Context, *connect.Request[v1.ListMemoryHistoryRequest]) (*connect.Response[v1.ListMemoryHistoryResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.MemoryService.ListMemoryHistory is not implemented"))
+}
+
+func (UnimplementedMemoryServiceHandler) ListOpenMemoryChangesets(context.Context, *connect.Request[v1.ListOpenMemoryChangesetsRequest]) (*connect.Response[v1.ListOpenMemoryChangesetsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.MemoryService.ListOpenMemoryChangesets is not implemented"))
+}
+
+func (UnimplementedMemoryServiceHandler) PreviewMemoryImport(context.Context, *connect.Request[v1.PreviewMemoryImportRequest]) (*connect.Response[v1.PreviewMemoryImportResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.MemoryService.PreviewMemoryImport is not implemented"))
+}
+
+func (UnimplementedMemoryServiceHandler) ImportMemory(context.Context, *connect.Request[v1.ImportMemoryRequest]) (*connect.Response[v1.ImportMemoryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("circus.v1.MemoryService.ImportMemory is not implemented"))
 }

@@ -19,7 +19,9 @@ import {
   agentStoppedNote,
   assistantMessage,
   mcpResult,
+  memoryMergedNote,
   peerMessageNote,
+  snapshotSyncedNote,
   Recorder,
   result,
   textBlock,
@@ -510,6 +512,8 @@ function seedPeers(place: TeamPlace, loadedAt: number, m: Recorder, mainClock: (
   // starts a turn of the idle main session; the fourth finds the limit.
   own = Math.max(own, mainClock())
   p.turnStarted("notification")
+  // Its memory changes were merged while it was idle; the note comes with the message.
+  p.durable("user", memoryMergedNote([`modified project_e2e_logs.md (${TEAM_PEER_NAME}, ${TEAM_MAIN_NAME})`]))
   p.durable("user", peerMessageNote(TEAM_MAIN_NAME, TEAM_USER, HANDOVER_MESSAGE))
   PEER_UPDATES.forEach((update, i) => {
     const held = i === PEER_UPDATES.length - 1
@@ -538,11 +542,14 @@ function seedPeers(place: TeamPlace, loadedAt: number, m: Recorder, mainClock: (
   peer.unread = false
   peer.readSeq = peer.events.at(-1)?.seq ?? 0
 
-  // The user's next message there brings the held message along.
+  // The user's next message there brings the held message along, after
+  // the notes of the syncs that brought in quiet-heron's memory and Ledger.
   syncMain(own)
   const nextAsk = "Anything new on the flaky specs?"
   const next = m.input(nextAsk)
   m.turnStarted()
+  m.durable("user", snapshotSyncedNote("memory_synced", [`added project_e2e_logs.md (${TEAM_PEER_NAME})`, `modified MEMORY.md (${TEAM_PEER_NAME})`]))
+  m.durable("user", snapshotSyncedNote("ledger_synced", [`added D17 Fence the end-to-end log writer (${TEAM_PEER_NAME})`]))
   m.durable("user", userMessage(next, nextAsk))
   m.durable("user", peerMessageNote(TEAM_PEER_NAME, TEAM_USER, PEER_UPDATES.at(-1)!))
   const news = "quiet-heron pushed its fix for #4 on `fix/e2e-log-race`, so #2's fencing test can run end to end now."

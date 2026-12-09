@@ -142,9 +142,42 @@ their Markdown renders like a Library preview
 never loaded, only `http:`, `https:` and `mailto:` links, except that a
 relative link whose target is a memory file's name (as the index writes
 `[Title](feedback_x.md)`) opens that file in the page, as of the commit
-being viewed. Sessions load only the first 200 lines or 25 KB (25600
-UTF-8 bytes) of `MEMORY.md`, whichever comes first (`splitIndex` in
-`src/lib/memory.ts`), so the index is split there, with a note naming that
-limit between the two parts (none when only blank lines follow). Each
-change names its session as the server gives it (`session_name`); a
-session id without a name is a deleted session.
+being viewed. Claude Code 2.1.330 trims `MEMORY.md` and keeps at most the
+first 200 lines. If that text exceeds 25000 UTF-16 code units, it cuts at
+the last newline at or before index 25000, excluding that newline. If the
+first line alone exceeds 25000 code units, it keeps the first 25000 code
+units of that line. `splitIndex` in `src/lib/memory.ts` uses the same cutoff.
+The page splits the index there and inserts a note naming the limit or
+explaining that the first line loads in part. Each commit shows its summary and author: the
+session as the server gives it (`session_name`), linked; for a deleted
+session (an id without a name) the author, which kept its name; without a
+session the author alone (the importing user, or the worker that opened
+the changeset). The Ledger's decision history names its sessions the
+same way (`MemorySession` in `src/components/memory/memory-session.tsx`).
+
+Above the files, the memory changesets waiting to be merged
+(`src/components/memory/open-changesets.tsx`; hidden when there are none)
+show where each came from, how many changes it has, when it was opened and
+last collected, its problems and whether it fast-forwards now, with a
+reminder that a session with a waiting changeset gets no other session's
+memory until an integrator merges it. "Import from a device"
+(`src/components/memory/memory-import.tsx`) is enabled only while memory
+is empty by the server's rule (no file but `MEMORY.md`, and that only
+blank lines and ATX heading lines, split at CR or LF with Unicode white
+space trimmed; `memoryEmptiness`), so the index is read to decide;
+otherwise the page says why it is disabled. When the index can't be read,
+the button is enabled and the preview's `memory_empty` decides. Its dialog
+chooses one of the project's locations (by `location_id`), previews the
+device's native memory (the directory read, the files that would come in
+with their sizes, those left out with their reasons, whether the server
+sees memory as empty, and that a native `MEMORY.md` replaces the
+project's) and imports it with the preview's fingerprint and head. It
+offers the import only when the preview has files and says memory is
+empty, and can't be closed while the import runs (Escape, a click outside
+and the close button are refused). Sizes are in binary units (KiB, MiB),
+as the limits are. Failures speak by code, never with the server's
+diagnostic text (`src/lib/memory-import.ts`); `changed` offers to preview
+again, `location_not_in_project` and `memory_not_empty` only Back. Any
+outcome of a preview or an import reads the memory again. Waiting
+changesets a worker opened show no collection time: they are never
+collected.

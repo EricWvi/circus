@@ -332,6 +332,8 @@ export type NoteKind =
   | "history_missing"
   | "ledger_problems"
   | "ledger_merged"
+  | "ledger_synced"
+  | "memory_synced"
   | "ledger_discarded"
   | "agent_stopped"
   | "peer_message"
@@ -341,8 +343,14 @@ export type NoteKind =
 export interface NoteEvent extends EventBase {
   kind: "note"
   noteKind: NoteKind
-  /** Exactly what Claude was sent (its text blocks); not translated. */
+  /**
+   * Exactly what Claude was sent (its text blocks); not translated. A
+   * snapshot note's marker ("[circus ledger] ", "[circus memory] ") is left
+   * out: its label says it.
+   */
   text: string
+  /** A snapshot note about the session's memory (its text began "[circus memory]"), not its Ledger. */
+  memory?: true
 }
 
 /**

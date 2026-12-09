@@ -988,11 +988,13 @@ func (o *ops) loseLease(ctx context.Context, l store.Lease, now int64) (store.Le
 		WHERE session_id = ?1 AND state = 'taken' AND `+inputInTranscript, l.SessionID, now); err != nil {
 		return loss, err
 	}
-	// A deferred note taken with an input the CLI got (and not itself)
-	// can no longer go before that input: it goes as soon as possible
-	// instead, as a note that starts a turn. The others wait again.
+	// Snapshot change notes always wait for a starter. Other deferred
+	// notes that missed their original starter go as soon as possible
+	// when the CLI received that starter.
 	if _, err := o.exec(ctx, `UPDATE session_inputs SET deferred = 0
-		WHERE session_id = ?1 AND state = 'taken' AND deferred = 1 AND EXISTS (SELECT 1 FROM session_inputs p
+		WHERE session_id = ?1 AND state = 'taken' AND deferred = 1
+		AND NOT EXISTS (SELECT 1 FROM snapshot_notes n WHERE n.input_id = session_inputs.input_id)
+		AND EXISTS (SELECT 1 FROM session_inputs p
 			WHERE p.session_id = ?1 AND p.state = 'persisted' AND p.deferred = 0
 			AND p.taken_epoch = session_inputs.taken_epoch AND p.take_batch = session_inputs.take_batch
 			AND (p.take_batch <> 0 OR p.taken_at = session_inputs.taken_at))`, l.SessionID); err != nil {

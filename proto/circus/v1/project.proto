@@ -53,6 +53,10 @@ message Project {
     // workspace exists (a session was created there); its path is absolute
     // once READY.
     WorkspaceStatus workspace = 5;
+    // Output only, ignored on input. Opaque id for this project's location
+    // binding, stable across list reordering. A changed device or path
+    // binding has a different id. MemoryService takes this id.
+    string location_id = 6;
   }
   string project_id = 1;
   // Trimmed, 1 to 64 Unicode code points, no control characters; unique per

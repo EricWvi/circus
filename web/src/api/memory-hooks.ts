@@ -1,10 +1,11 @@
-// Reads of a project's memory, over React Query. Memory is read-only here:
-// only sessions change it, so the page reads it again when shown.
+// Reads of a project's memory, over React Query, and the import of a
+// device's native memory into it. Otherwise only sessions change memory,
+// so the page reads it again when shown.
 
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { useClient } from "./context"
-import { queryKeys } from "./query-client"
+import { ledgerBusyRetry, queryKeys } from "./query-client"
 
 /** How many commits a page of the memory's history holds. */
 export const MEMORY_HISTORY_PAGE_SIZE = 20
@@ -46,5 +47,44 @@ export function useMemoryHistory(projectId: string) {
       client.memory.listMemoryHistory({ projectId, pageSize: MEMORY_HISTORY_PAGE_SIZE, pageToken: pageParam }),
     initialPageParam: "",
     getNextPageParam: (last) => last.nextPageToken || undefined,
+  })
+}
+
+/** The memory changesets waiting to be merged. */
+export function useOpenMemoryChangesets(projectId: string) {
+  const client = useClient()
+  return useQuery({
+    queryKey: queryKeys.memoryOpenChangesets(projectId),
+    queryFn: () => client.memory.listOpenMemoryChangesets({ projectId }),
+  })
+}
+
+/**
+ * Reads a location's native memory to show what importing it would do.
+ * The memory is read again too: the preview reads its head, which may
+ * have moved since the page did.
+ */
+export function usePreviewMemoryImport(projectId: string) {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    ...ledgerBusyRetry,
+    mutationFn: (locationId: string) => client.memory.previewMemoryImport({ projectId, locationId }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.memoryAll(projectId) }),
+  })
+}
+
+/**
+ * Imports a previewed location's native memory. Whatever the outcome, the
+ * memory is read again: a refusal can mean it changed.
+ */
+export function useImportMemory(projectId: string) {
+  const client = useClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    ...ledgerBusyRetry,
+    mutationFn: (req: { locationId: string; expectedFingerprint: string; expectedHeadCommit: string }) =>
+      client.memory.importMemory({ projectId, ...req }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.memoryAll(projectId) }),
   })
 }

@@ -116,7 +116,7 @@ func TestSessionProjectMemory(t *testing.T) {
 	browser := h.browser()
 	projects := circusv1connect.NewProjectServiceClient(browser, h.base)
 	memory := circusv1connect.NewMemoryServiceClient(browser, h.base)
-	changesets := circusv1connect.NewLedgerChangesetServiceClient(http.DefaultClient, h.base)
+	changesets := snapshotChangesetsClient(h.base)
 	root := filepath.Join(h.dir, "project")
 	must(t, os.Mkdir(root, 0o700))
 	initAgentRepo(t, root)
@@ -170,6 +170,11 @@ func TestSessionProjectMemory(t *testing.T) {
 			t.Fatalf("main %s = %q, want %q", path, got.Msg.GetContent(), body)
 		}
 	}
+	// The idle second snapshot has local writes when the first publishes.
+	// The sync collection opens its changeset against the old view.
+	must(t, os.WriteFile(filepath.Join(secondDir, "memory", index), []byte(secondBody), 0o600))
+	must(t, os.WriteFile(filepath.Join(secondDir, "memory", "Build.md"), []byte(topicBody), 0o600))
+	must(t, os.WriteFile(filepath.Join(dirtyDir, "memory", "Draft.md"), []byte("Keep this draft separate.\n"), 0o600))
 	first.writeMemory(firstDir, map[string]string{index: firstBody})
 	// The automatic merge may still be starting when the collection first
 	// arrives. Wait for the published head to be installed on the device.
@@ -196,7 +201,9 @@ func TestSessionProjectMemory(t *testing.T) {
 		}
 	}
 
-	row := second.writeMemory(secondDir, map[string]string{index: secondBody, "Build.md": topicBody})
+	row := second.waitMemory("uncollected edits freeze sync", func(row store.SessionLedger) bool {
+		return row.ChangesetID != "" && row.Pending == ""
+	})
 	if row.ChangesetID == "" || row.ChangeCount != 2 || row.ProblemCount != 0 || row.BaseCommit != "" {
 		t.Fatalf("divergent memory changeset: %+v", row)
 	}
@@ -250,8 +257,8 @@ func TestSessionProjectMemory(t *testing.T) {
 	start := time.Now().UnixMilli()
 	second.turn("Continue after the integrator merge.")
 	notes := second.snapshotNotes("ledger_merged", "[circus memory] ")
-	if len(notes) != 1 || !strings.Contains(string(notes[0].Payload), row.ChangesetID) ||
-		!strings.Contains(string(notes[0].Payload), "Re-read the memory snapshot") {
+	if len(notes) != 1 || !strings.Contains(string(notes[0].Payload), "modified MEMORY.md") ||
+		!strings.Contains(string(notes[0].Payload), "including MEMORY.md") {
 		t.Fatalf("integrator merge notes: %v", notes)
 	}
 	second.waitMemory("clean memory collection after the note", func(row store.SessionLedger) bool {
@@ -269,7 +276,9 @@ func TestSessionProjectMemory(t *testing.T) {
 		_, err := os.Lstat(filepath.Join(secondDir, "memory"))
 		return errors.Is(err, os.ErrNotExist)
 	})
-	dirtyRow := dirty.writeMemory(dirtyDir, map[string]string{"Draft.md": "Keep this draft separate.\n"})
+	dirtyRow := dirty.waitMemory("draft keeps its old view", func(row store.SessionLedger) bool {
+		return row.ChangesetID != "" && row.Pending == ""
+	})
 	if dirtyRow.ChangesetID == "" || dirtyRow.ChangeCount != 1 {
 		t.Fatalf("draft changeset: %+v", dirtyRow)
 	}
