@@ -39,8 +39,37 @@ jobs:
       - run: npm -w @circus/web run build
       - run: npm -w @circus/worker run build
       - run: go build -tags webui -o /dev/null ./cmd/circus
-      # The e2e harness builds bin/circus and the TypeScript worker.
-      - run: task e2e
+
+  # The e2e suite runs once in the nightly's race groups (see
+  # scripts/e2e-race-groups.mjs), one job per group, so no job nears go
+  # test's 10-minute timeout as the suite grows.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [part-1, part-2, part-3, part-4, part-5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # The e2e harness builds bin/circus and the TypeScript worker, which
+      # needs the npm workspace (tsc and the SDK) installed.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: go-task/setup-task@v1
+        with:
+          version: 3.x
+          repo-token: ${{ github.token }}
+      - name: every e2e test is in exactly one group
+        run: node scripts/e2e-race-groups.mjs --check
+      - name: e2e group ${{ matrix.group }}
+        run: task e2e E2E_RUN="$(node scripts/e2e-race-groups.mjs '${{ matrix.group }}')"
 
   # The worker's release package, unpacked outside the repository (so it
   # cannot load the repository's node_modules), installs Claude Code from a

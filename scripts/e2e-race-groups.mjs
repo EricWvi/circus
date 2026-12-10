@@ -1,4 +1,5 @@
-// The groups the nightly race runs of the e2e suite are split into.
+// The groups the e2e suite is split into: the nightly race runs and the CI
+// e2e jobs run one group per job.
 //
 // The whole suite under the race detector outgrows go test's 10-minute
 // timeout, so the nightly workflow runs `task e2e-race` once per group with
