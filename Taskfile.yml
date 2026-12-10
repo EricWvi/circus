@@ -264,3 +264,8 @@ tasks:
       - npm -w @circus/web run typecheck
       - npm -w @circus/web run lint
       - npm -w @circus/web run test
+
+  web:states:
+    desc: Play every scenario of the mock's states panel and check the i18n keys they render (`task web:states -- --shots` for screenshots)
+    cmds:
+      - node web/scripts/states.mjs {{.CLI_ARGS}}

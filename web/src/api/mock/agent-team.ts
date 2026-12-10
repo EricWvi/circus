@@ -13,29 +13,24 @@ import { nanoid } from "nanoid"
 
 import type { AgentInfo, FastState } from "@/api/types"
 
+import { blank, circusCall, TEAM_MAIN_ID, TEAM_MAIN_NAME, TEAM_PEER_ID, TEAM_PEER_NAME, worktreeOf, type TeamPlace } from "./team-base"
+import { seedTeamEdges } from "./team-edges"
 import { codexTurn, codexTurnRead, CODEX_REPLY, CODEX_THREAD_LOST_REPLY, codexThreadLostTurn } from "./codex-team"
 
 import {
   agentStoppedNote,
   assistantMessage,
-  mcpResult,
   memoryMergedNote,
   peerMessageNote,
   snapshotSyncedNote,
   Recorder,
   result,
-  textBlock,
   userMessage,
   type MockSession,
 } from "./sessions"
 
-/** The main session's id. */
-export const TEAM_MAIN_ID = "agent-team"
-/** The main session's name, which its agents' inputs name as their sender. */
-export const TEAM_MAIN_NAME = "brave-otter"
-/** The project's second main session, which works beside the team's. */
-export const TEAM_PEER_ID = "team-peer"
-export const TEAM_PEER_NAME = "quiet-heron"
+export { TEAM_MAIN_ID, TEAM_MAIN_NAME, TEAM_PEER_ID, TEAM_PEER_NAME, type TeamPlace } from "./team-base"
+
 /** An archived main session of the project. */
 export const TEAM_LYNX_ID = "team-lynx"
 /** The display name of the user both main sessions talk with (the demo owner's). */
@@ -46,14 +41,6 @@ const CODEX_CHATGPT = "provider-codex-chatgpt"
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
-
-/** Where the team works: a project location of its device. */
-export interface TeamPlace {
-  projectId: string
-  device: string
-  cwd: string
-  local: boolean
-}
 
 /** `thread_lost`: a Codex agent whose worker lost its thread (read-only). */
 type AgentState = "running" | "idle" | "queued" | "preparing" | "shut_down" | "thread_lost"
@@ -169,8 +156,6 @@ const SETUP_FAILED_NAME = "lint-fixer"
 const SETUP_FAILED_RESULT =
   "WORKSPACE_ERROR_SETUP_FAILED: the setup script exited with status 1\n\n```\n+ pnpm install --frozen-lockfile\nERR_PNPM_OUTDATED_LOCKFILE  Cannot install with \"frozen-lockfile\" because pnpm-lock.yaml is not up to date with package.json\n```"
 
-const worktreeOf = (cwd: string, name: string) => `${cwd}/.circus/worktrees/${name}`
-
 function agentInfoOf(agent: TeamAgent, cwd: string, at: number): AgentInfo {
   const preparing = agent.state === "preparing"
   return {
@@ -183,29 +168,6 @@ function agentInfoOf(agent: TeamAgent, cwd: string, at: number): AgentInfo {
     shutdownAtUnixMs: agent.state === "shut_down" ? at : 0,
     ...(agent.fast ? { fast: { ...agent.fast } } : {}),
     ...(agent.state === "thread_lost" ? { codexThreadLost: true } : {}),
-  }
-}
-
-/** A session with nothing recorded yet. */
-function blank(id: string, place: TeamPlace, at: number, fields: Partial<MockSession>): MockSession {
-  return {
-    sessionId: id,
-    projectId: place.projectId,
-    title: "",
-    device: place.device,
-    cwd: place.cwd,
-    createdAtUnixMs: at,
-    lastActivityAtUnixMs: at,
-    state: "idle",
-    lastTurnOutcome: "unspecified",
-    events: [],
-    approvals: [],
-    queue: [],
-    turns: 0,
-    model: "opus",
-    effort: "",
-    ...(place.local ? { local: true as const } : {}),
-    ...fields,
   }
 }
 
@@ -395,19 +357,14 @@ export function seedAgentTeam(place: TeamPlace, loadedAt: number): MockSession[]
     "lint-fixer couldn't start: the project's setup script failed because the lockfile is out of date. I'll leave the lint fixes until it is updated.",
   )
   const peers = seedPeers(place, loadedAt, m, () => clock, (at) => (clock = Math.max(clock, at)))
+  // keen-lark and its agents, in the states and forms the team's don't show.
+  const edges = seedTeamEdges(place, loadedAt)
   main.state = "idle"
   main.lastTurnOutcome = "completed"
   main.lastActivityAtUnixMs = Math.min(main.lastActivityAtUnixMs, loadedAt - MINUTE)
   main.unread = false
   main.readSeq = main.events.at(-1)?.seq ?? 0
-  return [main, ...peers, ...agents.map((a) => a.session)]
-}
-
-/** A circus MCP tool call of a session's turn with its result; `{ error }` for a failed call. */
-function circusCall(r: Recorder, tool: string, input: object, output: string | { error: string }) {
-  const toolId = `toolu_${nanoid()}`
-  r.durable("assistant", assistantMessage(`msg_${nanoid()}`, { type: "tool_use", id: toolId, name: `mcp__circus__${tool}`, input }))
-  r.durable("user", mcpResult(toolId, typeof output === "string" ? [textBlock(output)] : output.error))
+  return [main, ...peers, ...agents.map((a) => a.session), ...edges]
 }
 
 /**

@@ -191,7 +191,6 @@ function Entries({ itemId, directory, enabled }: { itemId: string; directory: st
       </ul>
     )
   }
-  if (rows.length === 0) return <p className="px-2 text-sm text-muted-foreground">{t("library.folder.empty")}</p>
   return (
     <>
       <ul className="flex flex-col" data-folder-entries={directory}>

@@ -15,7 +15,6 @@ export function useRenameItem() {
           title: i18n.t("library.items.renameFailed", { name: item.name }),
           lines: [{ text: failureText(error) }],
         }),
-        failure: true,
       })
     })
 }

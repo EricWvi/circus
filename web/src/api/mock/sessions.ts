@@ -48,6 +48,7 @@ import {
   type MockCacheFields,
 } from "./keepalive"
 import { ledgerStatusOf, type MockSessionLedger } from "./session-ledger"
+import { sessionWord } from "./session-words"
 import { workspaceStatus, type MockWorkspace } from "./workspaces"
 
 export interface MockApproval {
@@ -63,6 +64,8 @@ export interface MockApproval {
   display?: string
   /** Set for a question: the AskUserQuestion input. */
   question?: MockQuestionInput
+  /** A tool approval's reason, when it isn't the mock's usual one (empty: the permission mode's own). */
+  reason?: string
 }
 
 /** An AskUserQuestion input, as the model writes it. */
@@ -163,6 +166,12 @@ export interface MockSession extends MockCacheFields {
   parentSessionId?: string
   /** Set only for an agent. */
   agentInfo?: AgentInfo
+  /**
+   * The session's durable view filled (`Session.view_truncated`): from now
+   * on only turn boundaries are kept, without their payloads (see
+   * `Recorder.durable`).
+   */
+  viewTruncated?: boolean
 }
 
 /** Event kinds whose recording makes a session unread: a turn's end, and a new approval or question. */
@@ -620,6 +629,34 @@ const TURN_TOKENS = 1_300
 const abortFailure = (reason: "aborted_streaming" | "aborted_tools") =>
   `[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=${reason === "aborted_tools" ? "tool_use" : "null"}`
 
+/** The payload builders the words of `session-words.ts` use. */
+const WORD_PAYLOADS = {
+  askToolUse,
+  assistantMessage,
+  compactSummary: () => COMPACT_SUMMARY,
+  messageDelta,
+  permissionDenied,
+  rateLimitEvent,
+  samplePng: () => SAMPLE_PNG,
+  sdkSystem,
+  streamEvent,
+  syntheticUser,
+  toolResult,
+}
+export type WordPayloads = typeof WORD_PAYLOADS
+
+/** The kinds a full view still keeps (the server's boundary events, and turn ends). */
+const VIEW_BOUNDARIES: ReadonlySet<SessionEventKind> = new Set<SessionEventKind>([
+  "turn_started",
+  "result",
+  "turn_interrupted",
+  "turn_stopped",
+  "session_state",
+  "workspace",
+  "keepalive",
+  "transcript_gap_accepted",
+])
+
 /** Appends events to a session as the control plane records them. */
 export class Recorder {
   constructor(
@@ -633,6 +670,9 @@ export class Recorder {
   /** `tsUnixMs`: the event's time when the change has one of its own (a workspace's `updatedAt`). */
   durable(kind: SessionEventKind, payload: object | null, tsUnixMs = this.now()) {
     const s = this.session
+    // A full view keeps only the boundaries, cut (as the server's storeEvents does); the rest gets no seq.
+    const cut = s.viewTruncated === true
+    if (cut && !VIEW_BOUNDARIES.has(kind)) return
     if (kind === "assistant" && payload !== null) payload = withResponse(withModel(payload, this.model()), s)
     // Claude Code stamps the user and assistant messages it records.
     const type = (payload as { type?: unknown } | null)?.type
@@ -641,9 +681,9 @@ export class Recorder {
       seq: (s.events.at(-1)?.seq ?? 0) + 1,
       tsUnixMs,
       kind,
-      payloadJson: payload === null ? "" : JSON.stringify(payload),
+      payloadJson: payload === null || cut ? "" : JSON.stringify(payload),
       ephemeral: false,
-      truncated: false,
+      truncated: cut,
     }
     s.events.push(event)
     // A keepalive is no activity.
@@ -1120,6 +1160,10 @@ export function seedSession(seed: SeedSession, cwd: string, loadedAt: number, lo
     case "idle":
       break
     case "approval": {
+      // Asked 30 s before its last activity (for the seeded one, the page
+      // load), so the card stays pending for as long after every load:
+      // the Web lets a request lapse 15 minutes after it was asked.
+      clock = at - 30_000
       const inputId = r.input(seed.followUp ?? "Go on")
       r.turnStarted()
       r.durable("user", userMessage(inputId, seed.followUp ?? "Go on"))
@@ -1412,7 +1456,7 @@ export function summaryOf(s: MockSession, leaseProviderOf: LeaseProviderOf = rec
     title: s.title,
     serverState: s.state,
     turnCount: s.turns,
-    viewTruncated: false,
+    viewTruncated: s.viewTruncated ?? false,
     state: viewState({ state: s.state, lastTurnOutcome: s.lastTurnOutcome, pendingApprovalCount }),
     lastActivityAtUnixMs: s.lastActivityAtUnixMs,
     pendingApprovalCount,
@@ -1934,8 +1978,43 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       r.durable("user", userMessage(input.inputId, input.text, note))
     }
     let steps: (() => number | void)[]
+    // The words of `session-words.ts`, before the ones below that they extend.
+    const worded = input.answer
+      ? null
+      : sessionWord({
+          s,
+          text: input.text,
+          inputId: input.inputId,
+          r,
+          now: host.now,
+          timing: host.timing,
+          model: () => runningModel(s),
+          start,
+          finish,
+          failWith,
+          refusedStart,
+          stream: (text) => streamSteps(s, current, text),
+          call: (name, toolInput, output, messageId) => callSteps(s, current, name, toolInput, output, messageId),
+          content: (name, toolInput, content) => contentSteps(s, current, name, toolInput, content),
+          streamToolUse: (toolId, toolInput, name) => streamToolUse(r, current()!, toolId, toolInput, name),
+          begin: (messageId) => begin(r, current()!, messageId),
+          setTool: (toolId) => {
+            current()!.tool = toolId
+          },
+          reportContext: (durable, grow) => reportContext(s, durable, grow),
+          payloads: WORD_PAYLOADS,
+          remove: () => {
+            // As DeleteSession: gone from the list, its streams end as not found.
+            const list = host.sessions()
+            const at = list.indexOf(s)
+            if (at >= 0) list.splice(at, 1)
+            runtime.remove(s)
+          },
+        })
     if (input.answer) {
       steps = [start, ...streamSteps(s, current, "Thanks, I'll go with your answers."), finish("Thanks.")]
+    } else if (worded) {
+      steps = worded
     } else if (/question/i.test(input.text)) {
       const toolId = `toolu_${nanoid()}`
       steps = [
@@ -2442,11 +2521,13 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       if (model !== undefined || effort !== undefined) host.setModel?.(s, { model, effort })
       // Taken: an archived session comes back to the list with it.
       setArchived(s, false, host.now())
+      const before = lastSeqOf(s)
       const inputId = recorder(s).input(text, clientMsgId)
       s.queue.push({ inputId, text, approval: false })
       if (s.state === "idle") s.state = "queued"
       startNext(s)
-      return { inputId, eventSeq: s.events.at(-1)!.seq }
+      // 0 when a full view didn't keep its acceptance.
+      return { inputId, eventSeq: lastSeqOf(s) > before ? s.events.find((e) => e.seq > before)!.seq : 0 }
     },
     watchSession,
     interrupt: async ({ sessionId }) => {
@@ -2496,7 +2577,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
                   tool: a.tool ?? "Bash",
                   device: s.device,
                   display: a.display ?? a.command,
-                  reason: a.tool === LIBRARY_UPLOAD_TOOL ? "" : APPROVAL_REASON,
+                  reason: a.reason ?? (a.tool === LIBRARY_UPLOAD_TOOL ? "" : APPROVAL_REASON),
                   expiresAtUnixMs: a.createdAtUnixMs + 10 * MINUTE,
                   kind: "tool",
                   inputJson: "",
@@ -2572,7 +2653,7 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
     },
   }
 
-  return {
+  const runtime: MockSessionRuntime = {
     service,
     record(s, kind, payload, durable, tsUnixMs) {
       const r = recorder(s)
@@ -2606,4 +2687,5 @@ export function createMockSessionRuntime(host: MockSessionHost): MockSessionRunt
       startNext(s)
     },
   }
+  return runtime
 }

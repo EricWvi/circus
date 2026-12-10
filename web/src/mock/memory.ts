@@ -306,3 +306,72 @@ export function seedOpenMemoryChangesets(now: number, memories: MockMemories): M
     ],
   ])
 }
+
+/** A note of `toolbox`'s long index (`edgeMemories`), about 180 characters. */
+const longNote = (i: number) =>
+  `- ${String(i + 1).padStart(3, "0")}: the installer of toolbox runs on the NAS, the router and both laptops; it must stay POSIX sh, print what it changes and never touch a file outside the user's home folder`
+
+/**
+ * The demo memories with `toolbox` holding only its index (`?mock=memoryedges`),
+ * which isn't empty, so an import is refused. Its first version was one line
+ * longer than sessions load, written by hand on the main line (no session,
+ * no author, no summary); the current one has fewer than 200 lines but more
+ * characters than sessions load.
+ */
+export function edgeMemories(now: number): MockMemories {
+  const memories = seedMemories(now)
+  memories.set("toolbox", [
+    {
+      commit: fakeCommitId("memory:toolbox:0"),
+      atUnixMs: now - 10 * DAY,
+      sessionId: "",
+      author: "",
+      summary: "",
+      changes: [{ path: "MEMORY.md", content: `${Array.from({ length: 160 }, (_, i) => longNote(i).slice(2)).join("; ")}\n` }],
+    },
+    {
+      commit: fakeCommitId("memory:toolbox:1"),
+      atUnixMs: now - 2 * DAY,
+      sessionId: "golangci-v2",
+      summary: "Split the installer notes into lines",
+      changes: [{ path: "MEMORY.md", content: `# Memory\n\n${Array.from({ length: 150 }, (_, i) => longNote(i)).join("\n")}\n` }],
+    },
+  ])
+  return memories
+}
+
+/**
+ * The demo's open changesets, with two in `toolbox` (`?mock=memoryedges`):
+ * one from a session, opened but not collected yet, and one a worker opened.
+ */
+export function edgeOpenMemoryChangesets(now: number, memories: MockMemories): MockOpenMemoryChangesets {
+  const changesets = seedOpenMemoryChangesets(now, memories)
+  const head = memories.get("toolbox")?.at(-1)?.commit ?? ""
+  changesets.set("toolbox", [
+    {
+      changesetId: "mcs-golangci",
+      sessionId: "golangci-v2",
+      changeCount: 1,
+      openedAtUnixMs: now - 15 * 60_000,
+      collectedAtUnixMs: 0,
+      problemCount: 0,
+      baseCommit: head,
+    },
+    {
+      changesetId: "mcs-toolbox-worker",
+      sessionId: "",
+      changeCount: 4,
+      openedAtUnixMs: now - 3 * HOUR,
+      collectedAtUnixMs: 0,
+      problemCount: 0,
+      baseCommit: head,
+    },
+  ])
+  return changesets
+}
+
+/** The memory options of `?mock=memoryedges`: the memories and their open changesets. */
+export function memoryEdges(now: number): { memories: MockMemories; openMemoryChangesets: MockOpenMemoryChangesets } {
+  const memories = edgeMemories(now)
+  return { memories, openMemoryChangesets: edgeOpenMemoryChangesets(now, memories) }
+}

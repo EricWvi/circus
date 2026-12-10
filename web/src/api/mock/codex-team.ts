@@ -48,10 +48,10 @@ export const codexTurnRead = (name: string, prompt: string) =>
   ].join("\n")
 
 /** A durable Codex item. */
-const item = (r: Recorder, payload: object) => r.durable("codex_item", { id: `item_${nanoid(10)}`, ...payload })
+export const item = (r: Recorder, payload: object) => r.durable("codex_item", { id: `item_${nanoid(10)}`, ...payload })
 
 /** circus's RESULT of a Codex turn: the final reply, its errors and usage. */
-const codexResult = (reply: string, durationMs: number, errors: string[] = []) => ({
+export const codexResult = (reply: string, durationMs: number, errors: string[] = []) => ({
   result: reply,
   is_error: errors.length > 0,
   errors,
@@ -285,4 +285,77 @@ export function codexThreadLostTurn(r: Recorder): string {
   item(r, { type: "agentMessage", phase: "final_answer", text: CODEX_THREAD_LOST_REPLY })
   r.durable("result", codexResult(CODEX_THREAD_LOST_REPLY, 41_000))
   return CODEX_THREAD_LOST_REPLY
+}
+
+/** thumb-resize's failed turn: the error its RESULT names. */
+export const CODEX_TURN_ERROR = "unexpected status 401 Unauthorized: Your ChatGPT session expired. Sign in again to continue."
+
+const RESIZE_CWD = "/home/eric/projects/circus/.circus/worktrees/thumb-resize"
+
+/**
+ * thumb-resize's turn, which shows the items the first Codex turn doesn't:
+ * a command the approval policy declined, web searches that open a page,
+ * find in one and search without a query, a file change that failed to
+ * apply, one that moved a file and one without a diff, a retry without a
+ * message, then an error Codex doesn't retry, which fails the turn.
+ */
+export function codexFailedTurn(r: Recorder): string {
+  r.turnStarted()
+  item(r, {
+    type: "reasoning",
+    summary: ["**Resizing**\n\nThe resize code sits beside the cache; it belongs in the imaging package, with a better filter."],
+    content: [],
+  })
+  item(r, {
+    type: "commandExecution",
+    command: "rm -rf internal/thumbs/testdata/large",
+    cwd: RESIZE_CWD,
+    status: "declined",
+    aggregatedOutput: "",
+    exitCode: null,
+    durationMs: null,
+    commandActions: [],
+  })
+  item(r, { type: "webSearch", query: "", action: { type: "openPage", url: "https://pkg.go.dev/golang.org/x/image/draw" } })
+  item(r, {
+    type: "webSearch",
+    query: "",
+    action: { type: "findInPage", url: "https://pkg.go.dev/golang.org/x/image/draw", pattern: "CatmullRom" },
+  })
+  // A search whose query Codex didn't report.
+  item(r, { type: "webSearch", query: "", action: { type: "search", queries: [] } })
+  item(r, {
+    type: "fileChange",
+    status: "failed",
+    changes: [
+      {
+        path: "internal/thumbs/resize.go",
+        kind: { type: "update", move_path: null },
+        diff: "@@ -40,3 +40,3 @@ func resize(src image.Image, w, h int) image.Image {\n-\tdraw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Over, nil)\n+\tdraw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Over, nil)\n",
+      },
+    ],
+  })
+  item(r, {
+    type: "fileChange",
+    status: "completed",
+    changes: [
+      {
+        path: "internal/thumbs/resize.go",
+        kind: { type: "update", move_path: "internal/imaging/resize.go" },
+        diff: "@@ -1,3 +1,3 @@\n-package thumbs\n+package imaging\n",
+      },
+      // Only its mode changed: Codex gives no diff.
+      { path: "scripts/gen-thumbs.sh", kind: { type: "update", move_path: null }, diff: "" },
+    ],
+  })
+  // A retry Codex reported without a message.
+  r.durable("codex_error", { error: { message: "" }, willRetry: true, threadId: "thr_mock_resize", turnId: "turn_mock_resize" })
+  r.durable("codex_error", {
+    error: { message: CODEX_TURN_ERROR },
+    willRetry: false,
+    threadId: "thr_mock_resize",
+    turnId: "turn_mock_resize",
+  })
+  r.durable("result", codexResult("", 52_000, [CODEX_TURN_ERROR]))
+  return CODEX_TURN_ERROR
 }

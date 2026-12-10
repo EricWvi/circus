@@ -125,9 +125,11 @@ export function checkProjectName(raw: string): Checked {
   return accept(name)
 }
 
-/** Session titles, in characters (code points) and in bytes. */
+/**
+ * Session titles, in characters (code points). UpdateSession also allows
+ * at most 1024 bytes, which 200 code points of at most 4 bytes never reach.
+ */
 export const SESSION_TITLE_MAX = 200
-export const SESSION_TITLE_MAX_BYTES = 1024
 
 /** Checks a session title as UpdateSession does; the value is the trimmed title. */
 export function checkSessionTitle(raw: string): Checked {
@@ -135,9 +137,6 @@ export function checkSessionTitle(raw: string): Checked {
   if (title === "") return refuse(i18n.t("validation.sessionTitleRequired"))
   if ([...title].length > SESSION_TITLE_MAX) {
     return refuse(i18n.t("validation.sessionTitleTooLong", { max: SESSION_TITLE_MAX }))
-  }
-  if (new TextEncoder().encode(title).length > SESSION_TITLE_MAX_BYTES) {
-    return refuse(i18n.t("validation.sessionTitleTooManyBytes", { max: SESSION_TITLE_MAX_BYTES }))
   }
   return accept(title)
 }

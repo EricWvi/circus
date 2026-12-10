@@ -1,0 +1,348 @@
+// The app's i18n keys the coverage scan (`task web:states`, see
+// docs/mock.md) accepts as never rendered by a scenario, with the reason.
+// The scan fails on a key here that renders after all: then it belongs out.
+// Plural forms count as one key (`sessionList.count`, not `_one`).
+
+export interface AllowGroup {
+  /**
+   * The kind of reason, for the scan's totals: only the server says it
+   * (`server`); only a race between two changes shows it (`race`); a value
+   * the server doesn't send (`enum`); the browser decides (`browser`);
+   * only screen readers get it (`aria`); it shows while a call is in
+   * flight, which "Hang" holds by hand (`pending`); the API failure switch
+   * shows it when the action is done by hand, which no play does
+   * (`switch`); the mock has no data for it yet (`gap`).
+   */
+  group: "server" | "race" | "enum" | "browser" | "aria" | "pending" | "switch" | "gap"
+  /** One line: why the scan can't reach these. */
+  reason: string
+  keys: string[]
+}
+
+export const COVERAGE_ALLOWLIST: AllowGroup[] = [
+  // Only the server says it.
+  {
+    group: "server",
+    reason: "A field the server refuses although the form's own checks passed; the mock's checks are the form's.",
+    keys: [
+      "validation.baseUrlRejected",
+      "validation.codexCredentialRequired",
+      "validation.codexWorkerRejected",
+      "validation.credentialRequired",
+      "validation.deviceUnknown",
+      "validation.envNameRejected",
+      "validation.envValueRejected",
+      "validation.keyRejected",
+      "validation.locationsTooMany",
+      "validation.modelRejected",
+      "validation.pathRejected",
+      "validation.projectNameRejected",
+      "validation.providerNameRejected",
+      "validation.repoUrlRejected",
+      "validation.tokenRejected",
+      "devices.agents.provider.otherAgent",
+      "devices.agents.unsupported",
+      "auth.errors.invalidEmail",
+      "auth.errors.invalidPassword",
+    ],
+  },
+  {
+    group: "server",
+    reason: "More variables than the form lets anyone add: only a provider stored with more could send them.",
+    keys: ["validation.envTooMany"],
+  },
+  {
+    group: "server",
+    reason: "The server's own refusals of sign-in and setup (another origin, set up meanwhile, not set up), which the mock's pages never get to.",
+    keys: ["auth.errors.wrongOrigin", "auth.errors.alreadySetUp", "auth.errors.notSetUp"],
+  },
+  {
+    group: "server",
+    reason: "A Codex login the worker reports failed without saying why.",
+    keys: ["providers.login.failed"],
+  },
+  {
+    group: "server",
+    reason: "A dial the server's pairing refuses outright (another server, a busy or failed handshake, a name or pairing taken), which the mock's machines don't report.",
+    keys: [
+      "devices.dialProblemsShort.already_paired",
+      "devices.dialProblemsShort.busy",
+      "devices.dialProblemsShort.handshake",
+      "devices.dialProblemsShort.name_taken",
+      "devices.dialProblemsShort.not_circus",
+    ],
+  },
+  {
+    group: "server",
+    reason: "An update the server doesn't offer (it says why; the hint stands in for a missing reason): the mock offers every update.",
+    keys: ["devices.update.notOffered", "devices.update.notOfferedHint"],
+  },
+  {
+    group: "server",
+    reason: "Issuing a link the server refuses: too many open links, or no public URL configured.",
+    keys: ["devices.add.tooManyLinks", "devices.add.noPublicUrl"],
+  },
+  {
+    group: "server",
+    reason: "Merge refusals the mock never gives: a turn running (the button is disabled first) or a refusal without a known type.",
+    keys: ["sessionLedger.mergeError.TURN_RUNNING", "sessionLedger.mergeError.other"],
+  },
+  {
+    group: "server",
+    reason: "An approval the control plane recorded as expired: it records that for questions only.",
+    keys: ["session.tool.approvalExpired"],
+  },
+  // Races.
+  {
+    group: "race",
+    reason: "Something changed between the page's list and the action (gone, renamed, taken or edited elsewhere, a Codex worker deleted); the list refreshes first in the mock.",
+    keys: [
+      "session.actionError.gone",
+      "session.actionError.stale",
+      "session.question.noLongerPending",
+      "projects.projectGone",
+      "projects.locationGone",
+      "projects.startConflict",
+      "models.modelGone",
+      "providers.form.gone",
+      "providers.form.changedElsewhere",
+      "providers.form.discardAndReload",
+      "providers.form.limitReached",
+      "providers.deleteBlocked",
+      "providers.login.refused.busy",
+      "providers.login.refused.gone",
+      "providers.login.refused.loggedIn",
+      "providers.login.refused.other",
+      "providers.logout.refused.busy",
+      "providers.logout.refused.other",
+      "validation.codexWorkerGone",
+      "devices.agents.provider.gone",
+      "devices.agents.provider.boundError",
+      "devices.update.deviceGone",
+      "devices.update.workerGone",
+      "devices.update.goneHint",
+      "devices.integratorWorkerGone",
+      "devices.integratorWorkerGoneHint",
+      "devices.agents.workerGoneHint",
+      "devices.add.rejoinGone",
+      "devices.add.rejoinOnline",
+    ],
+  },
+  {
+    group: "race",
+    reason: "Saving before the device list has loaded: the page waits for the list, so the text never stays.",
+    keys: ["projects.devicesNotReady"],
+  },
+  {
+    group: "race",
+    reason: "A session's worker gone before the server's clock is known: the clock comes with the first answer.",
+    keys: ["session.worker.disconnectedRunningUntimed", "session.worker.disconnectedUntimed"],
+  },
+  // Values the server doesn't send.
+  {
+    group: "enum",
+    reason: "The fallback for a value newer than this client.",
+    keys: [
+      "devices.dialProblems.unknown",
+      "devices.dialProblemsShort.unknown",
+      "providers.schemes.unspecified",
+      "validation.schemeRequired",
+      "session.delivery.other",
+    ],
+  },
+  {
+    group: "enum",
+    reason: "An ApprovalRequested without a pending approval: an awaiting tool call always carries one and shows the approval card instead.",
+    keys: ["session.tool.states.approvalRequested"],
+  },
+  // The browser decides.
+  {
+    group: "browser",
+    reason: "The browser's own state: offline, the Local Font Access API (missing or denied), files dropped or pasted, a clipboard that refuses.",
+    keys: [
+      "session.connection.offline",
+      "settings.fontsUnsupported",
+      "settings.fontsDenied",
+      "settings.tryAgain",
+      "settings.loadingFonts",
+      "settings.noMatchingFonts",
+      "settings.fontInstalled",
+      "settings.current",
+      "session.attachments.drop",
+      "session.attachments.folderRefused",
+      "session.attachments.pastedImage",
+      "session.attachments.unreadable",
+      "session.messageActions.copyFailed",
+      "providers.login.codeCopied",
+      "devices.copied",
+    ],
+  },
+  // Screen readers only.
+  {
+    group: "aria",
+    reason: "The screen-reader title of a narrow window's navigation drawer, open only on a narrow window.",
+    keys: ["sidebar.title", "sidebar.description"],
+  },
+  // While a call is in flight.
+  {
+    group: "pending",
+    reason: "Shows while its call is in flight; the slow network switch (Hang) holds it there, no play waits on it.",
+    keys: [
+      "auth.creatingAccount",
+      "providers.account.canceling",
+      "library.uploads.committing",
+      "session.attachments.percent",
+      "session.attachments.sendWaiting",
+      "providers.login.reconnecting",
+    ],
+  },
+  // The failure switch, by hand.
+  {
+    group: "switch",
+    reason: "The failure of an action no play does: turn API failure on and do it (archive, rename, mark read, settings toggles, sign out, cancel a login).",
+    keys: [
+      "sessionList.archiveFailed",
+      "sessionList.unarchiveFailed",
+      "sessionList.markReadFailed",
+      "sessionList.markUnreadFailed",
+      "sessionList.renameFailed",
+      "settings.autoArchiveFailed",
+      "settings.developerModeFailed",
+      "projects.autoMemoryOnFailed",
+      "projects.autoMemoryOffFailed",
+      "projects.ledgerOnFailed",
+      "projects.ledgerOffFailed",
+      "userMenu.signOutFailed",
+      "library.items.renameFailed",
+      "providers.account.cancelFailed",
+      "devices.integratorFailed",
+      "devices.add.commandFailed",
+      "devices.add.listFailing",
+      "session.attachments.sendFailed",
+    ],
+  },
+  {
+    group: "switch",
+    reason: "Failures with a code the scan's failure passes don't use (resource_exhausted) or of a part only a play opens.",
+    keys: [
+      "errors.tooManyAttempts",
+      "projects.limitReached",
+      "issues.commentsLoadFailed",
+      "issues.loadMoreFailed",
+      "issues.previewFailed",
+      "ledger.decisionLoadFailed",
+      "ledger.historyLoadFailed",
+      "ledger.previewFailed",
+      "library.panel.loadFailed",
+      "sessionLedger.diffLoadFailed",
+      "sessionLedger.loadFailed",
+    ],
+  },
+  {
+    group: "switch",
+    reason: "A route that throws while rendering: no route of the app does, and a debug route would change the production route table.",
+    keys: ["errors.routeFailed", "errors.goHome"],
+  },
+  // The mock has no data for it yet.
+  {
+    group: "gap",
+    reason: "A live Codex turn's streaming states (codex_delta): the mock replays finished Codex items only.",
+    keys: [
+      "session.codex.command.outputCut",
+      "session.codex.command.running",
+      "session.codex.interrupted",
+      "session.codex.truncated",
+    ],
+  },
+  {
+    group: "gap",
+    reason: "Background tasks that ended, were lost, went stale or were cut short: the mock's tasks run or are stopped.",
+    keys: [
+      "session.bgtask.ended.completed",
+      "session.bgtask.ended.failed",
+      "session.bgtask.lost",
+      "session.bgtask.short.completed",
+      "session.bgtask.short.failed",
+      "session.bgtask.stale",
+      "session.bgtask.states.completed",
+      "session.bgtask.states.failed",
+      "session.bgtask.truncated",
+    ],
+  },
+  {
+    group: "gap",
+    reason: "Session Ledger panel states the seeded snapshots don't hold (a path-bound problem, warnings, an unchanged diff, never collected, a merge refused for problems, a discard without a reason).",
+    keys: [
+      "sessionLedger.notCollected",
+      "sessionLedger.pathPrefix",
+      "sessionLedger.warnings",
+      "sessionLedger.diffNoChanges",
+      "sessionLedger.mergeError.PROBLEMS",
+      "session.ledgerDiscardedNoReason",
+    ],
+  },
+  {
+    group: "gap",
+    reason: "Conversation rows the seeded sessions don't hold (named rate-limit windows without a percent, a request of an unknown model, a peer message note, an approval lapsed in view, read-only and model-unavailable deliveries, Continue after a cut-off turn, a refused attachment, a keepalive attempt on the 5-minute tier).",
+    keys: [
+      "session.rateLimit.windowInSentence.five_hour",
+      "session.rateLimit.windowInSentence.seven_day",
+      "session.rateLimit.windowInSentence.seven_day_opus",
+      "session.requestUsage.unknownModel",
+      "session.note.peerMessage",
+      "session.approval.expired",
+      "session.delivery.readOnly",
+      "session.delivery.modelUnavailable",
+      "session.continuePrompt",
+      "session.attachments.reason",
+      "session.keepaliveAttempt.ttlValue.5m",
+    ],
+  },
+  {
+    group: "gap",
+    reason: "Model panel and project states the seed doesn't hold (aliases of Fable and Haiku, no models offered, no workers at all).",
+    keys: [
+      "models.aliasHint",
+      "models.aliases.fable",
+      "models.aliases.haiku",
+      "models.noModelsHint",
+      "projects.noWorkersNotice",
+      "projects.replacedHint",
+      "projects.replacedMark",
+    ],
+  },
+  {
+    group: "gap",
+    reason: "Devices states the seed doesn't hold (a paired worker in listen mode, a worker's dial address, a worker rejoining, an update announced to the keyboard, a revoked device in the memory import).",
+    keys: [
+      "devices.add.paired.worker",
+      "devices.add.pairedNoLink.daemon",
+      "devices.add.pairedNoLink.worker",
+      "devices.dial.inputLabel.worker",
+      "devices.rejoin.descriptionWorker",
+      "devices.update.announceDone",
+      "devices.update.announceRunning",
+      "memory.import.revoked",
+      "workspace.event.created",
+    ],
+  },
+  {
+    group: "gap",
+    reason: "Library and Ledger content the seed doesn't hold (a file too large to preview, Markdown too long, a just-uploaded item, the picker inside a folder, a path that is a file and a directory, an over-long path segment, an image without alt text, a reference to an unknown project).",
+    keys: [
+      "library.panel.tooLarge",
+      "library.panel.markdownTooLong",
+      "library.panel.uploaded",
+      "library.picker.back",
+      "library.problems.fileAndDirectory",
+      "library.problems.path.too_long",
+      "ledger.image",
+      "ledger.unknownProject",
+    ],
+  },
+  {
+    group: "gap",
+    reason: "The session list's delete dialog for one session, with one running: the play selects several.",
+    keys: ["sessionList.deleteBodyOne", "sessionList.runningOne", "sessionList.unarchive"],
+  },
+]

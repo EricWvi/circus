@@ -37,12 +37,26 @@ const serverBackendMarker: Plugin = {
   ],
 }
 
+/**
+ * The backend the UI talks to, from VITE_CIRCUS_BACKEND: "mock" (the
+ * default) or "server". Anything else fails the build.
+ */
+function backendKind(value: string | undefined): "mock" | "server" {
+  if (value === undefined || value === "" || value === "mock") return "mock"
+  if (value === "server") return "server"
+  throw new Error(`VITE_CIRCUS_BACKEND must be "mock" or "server", not "${value}".`)
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, import.meta.dirname, "VITE_")
-  const serverMode = env.VITE_CIRCUS_BACKEND === "server"
+  const backend = backendKind(env.VITE_CIRCUS_BACKEND)
+  const serverMode = backend === "server"
 
   return {
     plugins: [react(), tailwindcss(), serverMode && serverBackendMarker],
+    // A constant in the bundle, so a server build drops the mock as dead
+    // code (src/api/backend.ts).
+    define: { "import.meta.env.VITE_CIRCUS_BACKEND": JSON.stringify(backend) },
     resolve: {
       alias: [
         { find: "@", replacement: path.resolve(import.meta.dirname, "./src") },

@@ -672,7 +672,6 @@ function DeleteSection({ project }: { project: Project }) {
                 title: i18n.t("projects.deleted", { name }),
                 lines: workspaceRemovals.flatMap((r) => removalLine(project.projectId, r) ?? []),
               }),
-              failure: true,
             })
           }
           void navigate("/", { replace: true })

@@ -424,3 +424,45 @@ export function stressLedgers(now: number = Date.now()): MockLedgers {
   ledgers.set("palace", palace)
   return ledgers
 }
+
+/** The title toolbox's one decision had before it moved (`edgeLedgers`). */
+export const EDGE_OLD_TITLE = "Keep scripts in POSIX sh"
+
+/**
+ * The demo ledgers with one decision in `toolbox` (`?mock=ledgeredges`),
+ * whose 25 versions put a move with a new title last on the first page of
+ * its history (20 a page), so that version can't say where it moved from
+ * or what it was called until the next page loads. One wording fix has
+ * neither an author nor a session.
+ */
+export function edgeLedgers(now: number = Date.now()): MockLedgers {
+  const ledgers = seedLedgers(now)
+  const body = (revision: number) =>
+    `Install and helper scripts are written for POSIX \`sh\`, not bash: the NAS and the router have no bash.\n${
+      revision > 0 ? `\n_Revision ${revision}: wording._\n` : ""
+    }`
+  const before = (revision: number) => d(0, "scripts", EDGE_OLD_TITLE, body(revision))
+  const after = (revision: number) => d(0, "scripts/install", "Install scripts stay POSIX sh", body(revision))
+  const commits: Array<Omit<MockLedgerCommit, "commit" | "atUnixMs"> & { ago: number }> = [
+    { ago: 40 * DAY, author: "import", summary: "Import the scripts decision", codeCommit: "", changes: [before(0)] },
+    ...Array.from({ length: 4 }, (_, i) => ({
+      ago: (38 - i) * DAY,
+      author: "orchestrator",
+      summary: `Tidy the scripts decision (${i + 1})`,
+      codeCommit: "",
+      changes: [before(i + 1)],
+    })),
+    // Moved and renamed at once, the body unchanged.
+    { ago: 30 * DAY, author: "orchestrator", summary: "Move the scripts decision under install", codeCommit: "", changes: [after(4)] },
+    ...Array.from({ length: 19 }, (_, i) => ({
+      ago: (29 - i) * DAY,
+      // One commit made by hand on the main line: no author, no session.
+      author: i === 9 ? "" : "orchestrator",
+      summary: `Tidy the install decision (${i + 1})`,
+      codeCommit: "",
+      changes: [after(i + 5)],
+    })),
+  ]
+  ledgers.set("toolbox", commitsOf("toolbox", now, commits))
+  return ledgers
+}

@@ -362,6 +362,21 @@ describe("the add device dialog", () => {
       expect(dialog().queryByText("This link expired")).toBeNull()
     })
 
+    it("keeps a development build's description and no platform after the link expires", async () => {
+      await renderPage({ issue: release("dev") })
+      await openDialog()
+      // Before a link the server's build is unknown: the release's wording.
+      expect(dialog().getByRole("combobox", { name: "Platform" })).toBeTruthy()
+      await generate()
+      const devDescription = "Run a command on the machine to join it to your account."
+      expect(dialog().getByText(devDescription)).toBeTruthy()
+      await advanceTo(HOUR)
+      expect(dialog().getByText("This link expired")).toBeTruthy()
+      expect(dialog().getByText(devDescription)).toBeTruthy()
+      expect(dialog().queryByText(/to install circus and join it/)).toBeNull()
+      expect(dialog().queryByRole("combobox", { name: "Platform" })).toBeNull()
+    })
+
     it("changes the phrase when the time left crosses a whole minute", async () => {
       // 59:40 left: "1 hour" (minutes round up) until 59:00 is left.
       await renderPage({ issue: release("v0.3.0", HOUR - 20 * SECOND) })

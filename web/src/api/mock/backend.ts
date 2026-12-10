@@ -70,6 +70,7 @@ import {
   type MockUploadTiming,
 } from "./library"
 import { createMockAgents, defaultAgentTiming, type MockAgentTiming } from "./agents"
+import { createMockEnroll, defaultEnrollBehavior, type MockEnrollBehavior } from "./enroll"
 import { defaultCodexLoginTiming, type MockCodexLoginTiming } from "./codex-login"
 import { createMockListen } from "./listen"
 import { sessionName } from "./names"
@@ -152,7 +153,7 @@ export interface MockBackendOptions {
   updateTiming?: MockUpdateTiming
   /**
    * Seeds the machine updates demo for the demo owner: eric-mbp's last
-   * update failed, and palace-builder's runs for a minute and a half.
+   * update failed, and palace-builder's runs for as long as the page is open.
    */
   updatesDemo?: boolean
   /** Receives notes about what the mock does in place of the real server. */
@@ -189,12 +190,16 @@ export interface MockBackendOptions {
   serverVersion?: string
   /** How the Library's uploads pace themselves. */
   uploadTiming?: MockUploadTiming
+  /** How long enrollment links last and what their machines do with them (by default: an hour, nothing). */
+  enrollBehavior?: MockEnrollBehavior
   /** Every user's storage quota (default 20 GiB). */
   quotaBytes?: number
   /** How full the demo owner's storage starts (default as seeded). */
   storageFill?: MockStorageFill
   /** The most Library items a user has (default 10000). */
   maxItems?: number
+  /** Adds the many items demo to the demo owner's Library (`?mock=manyitems`). */
+  manyItems?: boolean
 }
 
 /** Failed sign-ins per email within the window before further tries are refused. */
@@ -242,9 +247,11 @@ export function createMockBackend({
   codexLoginsLeft = [],
   serverVersion = "dev",
   uploadTiming = defaultUploadTiming,
+  enrollBehavior = defaultEnrollBehavior,
   quotaBytes = MOCK_QUOTA_BYTES,
   storageFill = "seed",
   maxItems,
+  manyItems = false,
 }: MockBackendOptions): MockBackend {
   const methods = (): LoginMethods =>
     oidc ? structuredClone(MOCK_LOGIN_METHODS) : { password: MOCK_LOGIN_METHODS.password }
@@ -355,7 +362,7 @@ export function createMockBackend({
   if (updatesDemo) {
     // Each state a machine update can show. The seeds are written directly,
     // whatever the persisted state says (a machine that has caught up since
-    // gets none); palace-builder's update starts again on each page load.
+    // gets none); palace-builder's update runs until the page is reloaded.
     updates.seedFailed(
       SEED_OWNER_ID,
       seedMachine("eric-mbp"),
@@ -372,10 +379,11 @@ export function createMockBackend({
     )
     updates.seedFailed(SEED_OWNER_ID, seedMachine("cloud-runner"), "timed_out", "")
     updates.seedFailed(SEED_OWNER_ID, seedMachine("eric-win"), "unreachable", "the device's link closed before the command was sent")
-    updates.seedRunning(SEED_OWNER_ID, seedMachine("palace-builder"), 90_000)
+    updates.seedRunning(SEED_OWNER_ID, seedMachine("palace-builder"))
   }
 
   const listen = createMockListen({ state, now, serverVersion, changed: () => changed(), sleep })
+  const enroll = createMockEnroll({ state, now, serverVersion, behavior: enrollBehavior, changed: () => changed() })
 
   /** A worker as its owner sees it: only their own devices share its machine. */
   function publicWorker(owner: string, mock: MockWorker): Worker {
@@ -611,6 +619,7 @@ export function createMockBackend({
     latency,
   })
   if (storageFill !== "seed") library.fill(SEED_OWNER_ID, storageFill)
+  if (manyItems) library.addMany(SEED_OWNER_ID)
 
   const providers = createMockModelProviders({ state, currentUser, now, ownerOf, leaseProviderOf, reschedule, codexLoginTiming })
   for (const providerId of codexLoginsLeft) providers.leaveCodexLogin(providerId)
@@ -866,6 +875,7 @@ export function createMockBackend({
     timing: workspaceTiming,
     device: (deviceId) => state.devices.find((d) => d.deviceId === deviceId),
     repoUrl: (projectId) => state.projects.find((p) => p.projectId === projectId)?.repoUrl ?? "",
+    seeded: state.sessions.flatMap((s) => (s.workspace ? [s.workspace] : [])),
     changed(ws, durable) {
       for (const s of state.sessions) {
         if (s.workspace === ws && s.state !== "read_only") runtime.record(s, "workspace", workspacePayload(ws), durable, ws.updatedAtUnixMs)
@@ -1161,23 +1171,8 @@ export function createMockBackend({
         updates.forget(owner)
       }),
       updateMachine: call((req: { deviceId: string } | { workerId: string }) => updates.start(currentUser(), req)),
-      // A link that enrolls nothing: the mock has no enrollment endpoint.
-      createEnrollLink: call(({ role, replaceId }: { role: EnrollRole; replaceId?: string }) => {
-        const owner = currentUser()
-        const tokens = { daemon: 1, worker: 1, both: 2 }[role]
-        if (!tokens) throw invalid("role must be daemon, worker or both", "role")
-        if (replaceId) {
-          if (role === "both") throw invalid("a rejoin link enrolls one role", "role")
-          const known =
-            role === "daemon"
-              ? state.devices.some((d) => d.owner === owner && d.deviceId === replaceId)
-              : state.workers.some((w) => w.owner === owner && w.workerId === replaceId)
-          if (!known) throw new ApiError("not_found", "The identity to replace was not found.")
-        }
-        const origin = globalThis.location?.origin ?? "http://localhost:5173"
-        const fragment = Array.from({ length: tokens }, () => nanoid(43)).join(".")
-        return { link: `${origin}/join#${fragment}`, expiresUnixMs: now() + 3_600_000, serverVersion }
-      }),
+      // Enrolls nothing unless a join preset says otherwise (see `enroll.ts`).
+      createEnrollLink: call((req: { role: EnrollRole; replaceId?: string }) => enroll.createLink(currentUser(), req)),
       getServerVersion: call(() => {
         currentUser()
         return serverVersion

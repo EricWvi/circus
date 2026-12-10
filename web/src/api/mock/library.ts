@@ -12,7 +12,12 @@
 // - "busy": refused as too many uploads at once, twice (so past the
 //   client's own retry); the third try goes through;
 // - "diskfull": refused as the server's disk being full, every time;
-// - "overloaded": refused once as the server being busy (503).
+// - "overloaded": refused once as the server being busy (503);
+// - "toolarge": refused as larger than 2 GB, as the server finds a body
+//   that grew past it while it was read (the browser checks the size it
+//   was given first);
+// - "expire" (a folder's file): its folder upload expires as the file is
+//   sent, so the upload is gone (not found), once.
 //
 // Previews are typed from the content (see `library-content.ts`): an
 // uploaded file keeps the Blob it was sent, a seeded one holds content
@@ -218,6 +223,9 @@ function seedItems(owner: string, now: number): MockItem[] {
   ]
 }
 
+/** How many items the demo owner starts with. */
+export const seededItemCount = () => seedItems("", 0).length
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /** A preview as the browser client reads the server's answer. */
@@ -265,6 +273,13 @@ export interface MockLibrary {
   full(owner: string): boolean
   /** Fills the user's storage to a level, with a folder of large files (`?mock=storagehigh`, `?mock=storagefull`). */
   fill(owner: string, level: Exclude<MockStorageFill, "seed">): void
+  /**
+   * Adds the many items demo (`?mock=manyitems`): 60 older files, more than
+   * a page of the list; a folder with 1,200 photos in one directory, more
+   * than a page of its entries; a folder of one file; and a folder a
+   * session's agent uploaded.
+   */
+  addMany(owner: string): void
   /**
    * A session's agent uploads a file or a folder from its device (after the
    * user approved it): a new top-level item that names the session.
@@ -380,6 +395,10 @@ export function createMockLibrary({
       failedOnce.add(`busy503:${key}`)
       await sleep(latency())
       throw httpRefusal(503, "busy; retry")
+    }
+    if (/toolarge/i.test(name)) {
+      await sleep(latency())
+      throw httpRefusal(413, "the file is larger than 2 GiB", FILE_TOO_LARGE)
     }
     if (/busy/i.test(name)) {
       const refused = busyRefusals.get(key) ?? 0
@@ -530,6 +549,13 @@ export function createMockLibrary({
       if (size === undefined) throw httpRefusal(400, "the path was not declared")
       if (size !== req.body.size) throw httpRefusal(400, "the size differs from the declared size")
       const name = req.path.slice(req.path.lastIndexOf("/") + 1)
+      if (/expire/i.test(name) && !failedOnce.has(`expire:${upload.name}`)) {
+        failedOnce.add(`expire:${upload.name}`)
+        await sleep(latency())
+        uploads.delete(upload.uploadId)
+        freed(upload.owner)
+        throw notFound("upload")
+      }
       await receive(upload.owner, name, `${upload.uploadId}:${req.path}`, req)
       // Aborted meanwhile: the upload is gone.
       if (!uploads.has(upload.uploadId)) throw notFound("upload")
@@ -651,6 +677,52 @@ export function createMockLibrary({
       items.push(item)
       changed(owner)
       return publicItem(item)
+    },
+    addMany(owner) {
+      const DAY = 86_400_000
+      const at = (days: number) => host.now() - days * DAY
+      const folder = (itemId: string, name: string, files: MockFolderFile[], days: number, sourceSessionId = ""): MockItem => ({
+        itemId,
+        owner,
+        kind: "folder",
+        name,
+        sizeBytes: files.reduce((n, f) => n + f.sizeBytes, 0),
+        fileCount: files.length,
+        createdAtUnixMs: at(days),
+        sourceSessionId,
+        files,
+      })
+      items.push(
+        folder(
+          "lib_photos",
+          "photo-dump",
+          Array.from({ length: 1200 }, (_, i) => ({ path: `raw/IMG_${String(i + 1).padStart(4, "0")}.jpg`, sizeBytes: 2 * MIB + i })),
+          8,
+        ),
+        folder("lib_single", "one-file-folder", [{ path: "README.md", sizeBytes: 2_100 }], 10),
+        folder(
+          "lib_bench",
+          "bench-results",
+          [
+            { path: "libvips.csv", sizeBytes: 18_400 },
+            { path: "imagemagick.csv", sizeBytes: 17_900 },
+            { path: "charts/latency.svg", sizeBytes: 6_300 },
+          ],
+          11,
+          MOCK_SOURCE_SESSION_ID,
+        ),
+        ...Array.from({ length: 60 }, (_, i): MockItem => ({
+          itemId: `lib_old_${i + 1}`,
+          owner,
+          kind: "file",
+          name: `meeting-notes-${String(i + 1).padStart(2, "0")}.md`,
+          sizeBytes: 3_000 + i * 97,
+          fileCount: 1,
+          createdAtUnixMs: at(30 + i),
+          sourceSessionId: "",
+        })),
+      )
+      changed(owner)
     },
     fill(owner, level) {
       const target = level === "full" ? quotaBytes + 300 * MIB : Math.round(quotaBytes * 0.86)

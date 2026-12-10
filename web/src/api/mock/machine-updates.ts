@@ -21,6 +21,11 @@ export interface MockUpdateTiming {
    * longer fails as timed out when this has passed.
    */
   deadlineMs: number
+  /**
+   * A started update fails this way after `completeMs` instead of
+   * completing (the machine stays at its version); none by default.
+   */
+  failure?: { failure: MachineUpdateFailure; error: string }
 }
 
 export const defaultUpdateTiming: MockUpdateTiming = {
@@ -100,11 +105,18 @@ export function createMockMachineUpdates({
     )
   }
 
-  /** The machine comes back with the target version on every role, unless `update` was replaced since. */
+  /**
+   * The machine comes back with the target version on every role (or the
+   * update fails as `timing.failure` says), unless `update` was replaced since.
+   */
   function complete(owner: string, machine: string, update: MachineUpdate) {
     const k = key(owner, machine)
     timers.delete(k)
     if (updates.get(k) !== update) return
+    if (timing.failure) {
+      updates.set(k, { ...update, state: "failed", ...timing.failure })
+      return
+    }
     updates.delete(k)
     const { devices, workers } = roles(owner, machine)
     for (const d of devices) d.version = update.targetVersion
@@ -190,21 +202,20 @@ export function createMockMachineUpdates({
     },
 
     /**
-     * Seeds a running update on `machine` that takes `completeMs` (the
-     * demo), written directly as seedFailed's. Each page load starts it
-     * again while the machine is behind; once it completed (the new
-     * version is persisted), it is skipped.
+     * Seeds a running update on `machine` (the demo), written directly as
+     * seedFailed's. It never ends: the card shows it running for as long as
+     * the page is open, and the next load seeds it again.
      */
-    seedRunning(owner: string, machine: string, completeMs: number) {
+    seedRunning(owner: string, machine: string) {
       if (!behind(owner, machine)) return
       const at = now()
-      run(owner, machine, {
+      updates.set(key(owner, machine), {
         targetVersion: MOCK_LATEST_RELEASE,
         state: "running",
         error: "",
         startedUnixMs: at,
         deadlineUnixMs: at + timing.deadlineMs,
-      }, completeMs)
+      })
     },
 
     /** The machine's last identity is gone: so is its update. */

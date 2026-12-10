@@ -939,7 +939,6 @@ export function useSetWorkerAgent({ workerId, name }: Pick<Worker, "workerId" | 
           title: i18n.t("devices.integratorWorkerGone", { name }),
           lines: [{ text: i18n.t("devices.agents.workerGoneHint") }],
         }),
-        failure: true,
       })
     },
   })
@@ -1018,7 +1017,6 @@ export function useUpdateMachine(target: MachineUpdateTarget) {
           }
           return { title: i18n.t("devices.update.startFailed", { name: machine }), lines: [{ text: detail }] }
         },
-        failure: true,
       })
     },
   })
@@ -1076,7 +1074,6 @@ export function useSetWorkerGrant({ workerId, name }: Pick<Worker, "workerId" | 
           title: i18n.t("devices.integratorWorkerGone", { name }),
           lines: [{ text: i18n.t("devices.integratorWorkerGoneHint") }],
         }),
-        failure: true,
       })
     },
   })

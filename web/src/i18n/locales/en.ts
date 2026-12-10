@@ -21,8 +21,6 @@ export const en = {
     listSeparator: ", ",
     saving: "Saving",
     tryAgain: "Try again",
-    commandPalette: "Command Palette",
-    commandPaletteHint: "Search for a command to run",
   },
 
   // Compact relative times; longer spans show a date.
@@ -89,7 +87,6 @@ export const en = {
     passwordTooLong: "Password is too long (at most {{max}} bytes).",
     sessionTitleRequired: "Enter a title.",
     sessionTitleTooLong: "Titles are at most {{max}} characters.",
-    sessionTitleTooManyBytes: "This title is too long (at most {{max}} bytes).",
     displayNameRequired: "Enter your name.",
     displayNameTooLong: "Use at most {{max}} characters.",
     displayNameControlChars: "The name can't contain control characters.",
@@ -752,6 +749,8 @@ export const en = {
       "The stored key and variable values can't be read: the server's key file changed. Sessions with this provider wait until you enter them again.",
     secretsUnreadableOAuth:
       "The stored token and variable values can't be read: the server's key file changed. Sessions with this provider wait until you enter them again.",
+    secretsUnreadableCodexKey:
+      "The stored key can't be read: the server's key file changed. Sessions with this provider wait until you enter it again.",
     reenterSecrets: "Enter again",
     editFor: "Edit {{name}}",
     deleteFor: "Delete {{name}}",
@@ -784,7 +783,6 @@ export const en = {
       codexWorkerOffline: "offline",
       codexWorkerNotInstalled: "Codex not installed",
       codexLoginLater: "Once it is added, log in from its row under Providers.",
-      codexNoVariables: "Codex providers take no environment variables.",
       token: "Token",
       tokenHelp: "Paste the token that <cmd>claude setup-token</cmd> prints for your Claude subscription.",
       tokenStored: "Stored: {{masked}}",
@@ -1420,21 +1418,6 @@ export const en = {
     },
     send: "Submit",
     stop: "Stop",
-    attachment: "Attachment",
-    image: "Image",
-    source: "Source",
-    removeAttachment: "Remove",
-    noAttachments: "No attachments",
-    addPhotosOrFiles: "Add photos or files",
-    takeScreenshot: "Take screenshot",
-    fileErrors: {
-      accept: "No files match the accepted types.",
-      maxFileSize: "All files exceed the maximum size.",
-      maxFiles: "Too many files. Some were not added.",
-    },
-    previousBranch: "Previous branch",
-    nextBranch: "Next branch",
-    branchPage: "{{current}} of {{total}}",
     approval: {
       title: "Allow <tool>{{tool}}</tool> on {{device}}?",
       approve: "Approve",
@@ -1581,7 +1564,6 @@ export const en = {
         approvalRequested: "Awaiting Approval",
         approvalResponded: "Approved",
         running: "Running",
-        pending: "Pending",
         completed: "Completed",
         denied: "Denied",
         error: "Error",
@@ -1753,7 +1735,6 @@ export const en = {
       path: {
         empty: "{{path}}: a name in the path is empty.",
         too_long: "{{path}}: a name in the path is longer than 255 bytes.",
-        slash: "{{path}}: a name in the path contains a slash.",
         control: "{{path}}: the path contains control characters.",
         encoding: "{{path}}: the path isn't valid text.",
         dot_segment: "{{path}}: a folder in the path is named \".\" or \"..\".",
@@ -1816,7 +1797,6 @@ export const en = {
       tree: "Directories",
       expandDirectory: "Expand {{name}}",
       collapseDirectory: "Collapse {{name}}",
-      empty: "This directory is empty.",
     },
     sessions: {
       note: "Session transcripts count toward the same storage quota as your files.",

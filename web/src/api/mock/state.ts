@@ -46,6 +46,8 @@ export const SEED_SUPER_EMAIL = "eric@example.com"
 export const SEED_USER_EMAIL = "dev@example.com"
 /** The user id of the seeded super user, who owns the demo data. */
 export const SEED_OWNER_ID = "user-eric"
+/** The user id of the seeded user `dev@example.com`. */
+export const SEED_DEV_ID = "user-dev"
 /** Who setup through the mock's OIDC provider creates. */
 export const OIDC_SETUP_EMAIL = "oidc-admin@example.com"
 
@@ -243,7 +245,7 @@ export function seedState(now: number = Date.now()): MockState {
     setupToken: null,
     users: [
       { userId: owner, email: SEED_SUPER_EMAIL, password: "circus", role: "super", displayName: "Eric" },
-      { userId: "user-dev", email: SEED_USER_EMAIL, password: "circus", role: "user", displayName: "Dev" },
+      { userId: SEED_DEV_ID, email: SEED_USER_EMAIL, password: "circus", role: "user", displayName: "Dev" },
     ],
     cookie: null,
     projects,
@@ -771,4 +773,14 @@ export function isMockState(v: unknown): v is MockState {
     Array.isArray(v.projects) &&
     Array.isArray(v.devices)
   )
+}
+
+/**
+ * Takes the demo owner's display name away, as an account saved before
+ * display names existed has none (`?mock=oldaccount`): it is called by the
+ * part of its email before "@". Saved like any account change.
+ */
+export function forgetDisplayName(state: MockState) {
+  const owner = state.users.find((u) => u.userId === SEED_OWNER_ID)
+  if (owner) delete owner.displayName
 }

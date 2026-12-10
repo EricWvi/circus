@@ -4,9 +4,224 @@ By default (`VITE_CIRCUS_BACKEND=mock`, see
 [README.md](../README.md#backends)) the Web UI runs against an in-browser
 mock of the control plane (`src/api/mock/`, demo data in `src/mock/`). It
 refuses what the server refuses and emits the same raw session events, so
-the pages run the same code as against a server. This page is the
-reference of its demo data, its URL parameters and the words in messages,
-names and URLs that make it play specific behavior.
+the pages run the same code as against a server. The mock is development
+tooling: a server build (`VITE_CIRCUS_BACKEND=server`) has none of it (see
+[Kept out of the production build](#kept-out-of-the-production-build)).
+
+The states panel is the way to every screen and state the mock can show;
+the rest of this page is the reference of the mock's demo data, its URL
+parameters and the words in messages, names and URLs that make it play
+specific behavior.
+
+## The states panel
+
+With the mock backend, a "States" button sits at the bottom right of every
+page; it and <kbd>Shift</kbd>+<kbd>S</kbd> (ignored while typing in a field)
+open a drawer on the right. The page gives up the drawer's width and stays
+usable beside it (on a window narrower than 720 px the drawer covers the
+page). While a switch makes the mock misbehave (slow network, API failure,
+session stream or clock skew), the button carries a red dot and its tooltip
+lists those switches. Automated browsers (`navigator.webdriver`, such as
+Playwright) don't show the panel unless the URL has `?states=show`, which
+the tab remembers (`?states=hide` hides it again).
+
+### Entries and sub-states
+
+An entry is one showcase: a view that shows as many states of one kind of
+thing at once as it can, such as a project page with a session in each
+state, or the devices page with every machine and agent state. Mutually
+exclusive variants of one place (the steps of a dialog, the errors of the
+sign-in page) are the entry's sub-states. Loading and failure states have no
+entries: the global switches layer them over any entry.
+
+The drawer lists the entries by category, the current one highlighted and
+scrolled into view. Each row shows the entry's name and its id; expanding it
+shows what it is, a chip for each sub-state ("Base" is the entry alone) and
+the i18n keys it shows. The search box filters by name (in either
+language), id, sub-state and i18n key, so searching a key finds where its
+text shows.
+
+Clicking an entry or a chip writes the scenario into the URL and reloads
+the page:
+
+```text
+/?[mock=<presets>&]mockState=<entry>[&mockVariant=<sub-state>][&mockKeep=1][&<switches>]
+```
+
+On that load the mock rebuilds its data from the seed (as `?mock=reset`
+does; as `?mock=fresh` for an entry on an uninitialized server), applies the
+presets, signs in the entry's account (`eric@example.com`, `dev@example.com`,
+or nobody), lands on its route and runs its play: a script that opens
+dialogs, menus and popovers, fills forms or sends a message with a magic
+word and waits for the reply. A scenario without a play waits until the
+mock has answered every call for a moment and its landmark, or one of its
+entry's i18n keys, shows in the page's main area or a dialog, menu or
+popover over it (never the rail or the sidebar, whose generic words would
+match any page). Plays find things by role and visible text,
+as tests do; the app's components have no hooks for them. While a play
+runs the drawer's footer names its step; a failing play shows the step it
+failed at in red (and logs it in the console). The footer also has "Replay"
+(set the scenario up again) and "Copy link" (the URL above, which opens the
+same scenario in another tab or browser).
+
+With "Keep data when switching" on, switching neither rebuilds the data nor
+signs in again: when the presets the scenario needs are already active, the
+panel only navigates to its route and runs its play, without a reload;
+otherwise it reloads with `mockKeep=1`, which applies the presets to the data
+as it is (projects, devices and accounts persist; sessions, workers,
+providers and the other in-memory data start from the seed on every load
+anyway).
+
+The scenario's parameters are named so that no page's own parameter (such
+as the issue list's `state` filter) is taken for them, and are removed from
+the address once read. Back and Forward therefore leave the scenario: they
+load the previous address with the data as it is, without its play, while
+the panel still names the scenario last switched to.
+
+### Global switches
+
+| Switch | Effect | URL parameter |
+| --- | --- | --- |
+| Theme | Light, dark or the system's, as the user menu sets it (the menu shows the new choice after a reload) | |
+| Language | English, Chinese or the browser's, as the user menu sets it | |
+| Slow network | Every call but the sign-in ones (`auth.*`, so the app still renders) waits 3 seconds longer, or waits until the switch is turned off ("Hang", for skeletons and pending states; the held calls then carry on) | `mockSlow=3000`, `mockSlow=hang` |
+| API failure | The chosen calls fail with the chosen error code: any client method (`service.method`), a whole service (`service.*`), all queries (`get…`, `list…`, `watch…`, `preview…`, `whoAmI`) or all mutations (everything else); a target with a leading `-` spares the calls it names; a stream fails before its first event | `mockFail=<targets>:<code>`, targets comma-separated: `mockFail=queries:unavailable`, `mockFail=sessions.getSession,ledger.getLedger:not_found`, `mockFail=queries,-auth.*:internal` |
+| Session stream | Session event streams (WatchSession) stay up; drop four seconds after they open, fail the next three reconnects and then stay up ("Drops once"); or drop and never come back ("Stays down"), for the connection banner's countdown and Retry now and the "disconnected" reasons of disabled buttons. Applies on replay; the presets `streamdrop` and `streamdown` do the same for a scenario | `mockStream=flaky`, `mockStream=down` |
+| Developer mode | The signed-in user's developer mode on each load; "As is" leaves it as stored | `mockDev=1`, `mockDev=0` |
+| Clock skew | The mock server's clock that far ahead of the browser's, in seconds (negative: behind) | `mockClockSkew=<seconds>` |
+| Keep data when switching | See above | |
+
+Slow network and API failure apply to the calls that follow at once
+(`src/api/mock/faults.ts` wraps the mock's client); replay the scenario to
+load the whole page with them. The session stream switch, developer mode
+and clock skew apply when the page loads, so changing them replays the
+current scenario. The switches are
+kept for the tab (`sessionStorage`), so a reload keeps them, and switching
+writes them into the URL, so a copied link carries them; a URL parameter
+overrides the stored switch.
+
+Scripts read the panel's state from `window.__circus_states__`: the play's
+`status` (`idle`, `running`, `done` or `failed`), its `entry`, `subState`,
+`step` and `error`, `entries` (each entry's id and its sub-states' ids),
+`rendered()` (the app's i18n keys resolved since the scenario started, as
+i18next resolved them, with plural and context suffixes; the panel's own
+`devStates` keys and the keys plays look up to find things aside),
+`mutations()` (how many mutations the page asked the mock for since it
+loaded) and `landmarkKey()` (the key that made the last scenario without a
+play done).
+A script can open each scenario's URL and wait for `done` or `failed`. The
+plays that copy text (a session's name, Markdown code) need the clipboard:
+in Playwright, give the context the `clipboard-read` and `clipboard-write`
+permissions.
+
+### Adding an entry
+
+Entries live in `src/dev/states/entries/`, one file per category (the
+categories and the `Entry` type are in `src/dev/states/registry.ts`). An
+entry has:
+
+- `id`: `<category>.<name>`, also its code in the URL (`mockState`);
+- `category`, `title`, a one-line `description`, each sub-state's `title`:
+  text in English and Chinese, which the panel adds to i18n as its own
+  `devStates` namespace (the panel's own text is in `src/dev/states/i18n.ts`;
+  none of it is in the app's catalogs);
+- `presets`: the mock presets it needs (`src/api/mock/presets.ts`);
+- `account`: `eric` (the default), `dev`, `signedOut` (the seeded server,
+  nobody signed in) or `none` (an uninitialized server);
+- `route`: the path, with its query, it lands on;
+- `play` (optional): what to do once the page renders, with the helpers of
+  `src/dev/states/play.ts` (find, click, hover, type, send a message and wait
+  for the turn to end, navigate, wait); name things with the app's text
+  (`p.t("key")`), never English literals, so plays run in both languages.
+  `src/dev/states/entries/other-tab.ts` plays another tab of the browser:
+  it changes the stored projects and tells this tab through the `storage`
+  event, as a real second tab does (a project saved, deleted or created
+  elsewhere);
+- `keys`: the main i18n keys it shows, from `src/i18n/locales/en.ts`;
+- `landmark` (optional): what shows once a scenario without a play has
+  loaded, instead of any of its `keys`: an i18n key, or a check of its own
+  (`(p) => …`) for what shows outside the main area, such as the sidebar;
+  give one where the keys are generic words or shared by the sub-states;
+- `subStates` (optional): each with an `id` (the URL's `mockVariant`), a
+  `title`, and its own `presets` (added to the entry's), `account`, `route`,
+  `landmark` and `play` (each replacing the entry's; `NO_PLAY` from `play.ts` shows
+  the sub-state's route without its entry's play).
+
+The rules: one entry per showcase, mutually exclusive variants as
+sub-states, no entries for loading and failure states, at most eight entries
+per category (sub-states don't count). `src/dev/states/registry.test.ts`
+checks ids, the category limit, that keys and presets exist and the Chinese
+text's style. Data the mock can't show yet is a new preset (an entry of
+`MOCK_PRESETS` in `src/api/mock/presets.ts`: a change to the state built for
+the page load and options of the mock server), seed data or a magic word,
+never a change to the app's components.
+
+### Coverage scan
+
+"Every state" is checked, not counted: `task web:states` (`web/scripts/states.mjs`)
+starts the Vite dev server with the mock on a free port, plays every entry
+and sub-state in English and in Chinese with Playwright, and collects the
+i18n keys each one rendered (`rendered()` above). It plays them again under
+the global switches, in English:
+
+- the queries but the sign-in ones failing, once per entry (the page itself
+  can't load), and also sparing the project list, once per route of each
+  entry (each page's own parts fail); every query failing once (the app
+  can't reach the server);
+- the mutations failing (`unavailable`), for every scenario whose play asked
+  for one, until a moment after its first;
+- every call hanging, once per entry, for the loading states;
+- developer mode on, once per session route and once for each entry
+  without one.
+
+A play that fails in English or Chinese fails the scan; under a failing
+switch most plays stop early, which is expected. Then it compares the keys
+with every key of `src/i18n/locales/en.ts` (the forms of one plural count
+as one key) and writes `.tmp/states/coverage.md` and `coverage.json`: the
+counts, the keys not rendered by namespace, which scenarios rendered each
+key, and the page errors seen. A key no scenario can render goes into
+`src/dev/states/coverage-allowlist.ts`, in a group with its reason (only
+the server or a race shows it, an enum value the server doesn't send, the
+browser decides, only screen readers get it, a pending state, an action's
+failure no play does, or data the mock doesn't hold yet). The scan fails
+when a key is neither rendered nor allowlisted, when an allowlisted key
+rendered after all, or when the allowlist names a key the catalog doesn't
+have.
+
+```sh
+task web:states                     # the whole scan, about nine minutes with 12 cores
+task web:states -- --only devices.  # the entries whose id starts so; no verdict on the catalog
+task web:states -- --shard 1/2      # half the entries; then --shard 2/2, and --merge 2 judges both
+task web:states -- --shots          # also screenshots, into .tmp/states/shots/
+task web:states -- --jobs 6         # fewer browser pages at once (default: the cores, at most 12)
+```
+
+`--shots` saves each scenario's page once it is done, in light and dark
+(`<entry>[.<sub-state>].<language>.<light|dark>.png`), and at 390 px wide
+(`….narrow.png`) for the entries whose English description mentions a
+narrow window. The browser gets the clipboard permissions the copying
+plays need.
+
+Playwright is not a dependency of the Web UI. The script takes the package
+named by `PLAYWRIGHT_MODULE`, or one in the workspace's `node_modules`, or
+the main checkout's `.tmp/node_modules/playwright` (install it there with
+`npm i --prefix .tmp playwright` and `npx --prefix .tmp playwright install
+chromium`).
+
+### Kept out of the production build
+
+`VITE_CIRCUS_BACKEND` is a constant in the bundle (`vite.config.ts` defines
+it and refuses any value but `mock` and `server`), and `src/api/backend.ts`
+loads the mock with a dynamic `import()` in the branch a server build
+drops as dead code, so a server build emits no mock chunk. The panel is
+loaded only from the mock's entry (`src/api/mock/index.ts`). The mock's
+entry and the panel each keep a sentinel string (`__circus_mock__`,
+`__circus_states__`); `src/test/production-build.test.ts`, part of
+`npm -w @circus/web run test`, builds the UI in server mode and fails when
+any emitted file contains a sentinel or demo names such as `brave-otter` and
+`eric@example.com`.
+
+## Demo accounts and storage
 
 The demo accounts are `eric@example.com` (super user, display name
 "Eric") and `dev@example.com` ("Dev"), both with password `circus`.
@@ -14,7 +229,8 @@ Setup asks for the super user's name (setting up through the mock's OIDC
 provider names it "Ada Admin", as a provider's `name` claim would), and
 the account settings change it, with the server's rules (trimmed, 1 to 64
 characters, no control characters). An account saved before display names
-existed is called by the part of its email before "@". Projects, devices and
+existed is called by the part of its email before "@" (`?mock=oldaccount`
+makes the demo owner one). Projects, devices and
 accounts persist in `localStorage`; sessions, workers, providers, ledgers,
 project memory and the Library live in the tab's memory.
 
@@ -22,43 +238,75 @@ project memory and the Library live in the tab's memory.
 
 `?mock=<mode>` modes combine with commas (`?mock=reset,nooidc`); the
 parameter is removed from the address once read (`src/api/mock/index.ts`).
-`fresh` and `reset` replace the stored state; every other mode lasts until
-the next page load.
+`fresh` and `reset` replace the stored state; every other mode is a preset
+(`src/api/mock/presets.ts`) that lasts until the next page load. The states
+panel writes these parameters for its scenarios, with the switches'
+`mockSlow`, `mockFail`, `mockStream`, `mockDev` and `mockClockSkew`
+([Global switches](#global-switches)).
 
 | Parameter | Effect |
 | --- | --- |
 | `?mock=fresh` | An uninitialized server; the setup link is printed in the browser console |
 | `?mock=reset` | Restores the demo data |
 | `?mock=nooidc` | Hides the OIDC button |
-| `?mock=queue` | Sessions that wait, one for each queue reason but a missing agent ([Sessions](#sessions), [Workers and agents](#workers-and-agents)) |
+| `?mock=queue` | Sessions that wait, one for each queue reason but a missing agent, and a lease whose provider was deleted ([Sessions](#sessions), [Workers and agents](#workers-and-agents)) |
 | `?mock=worker` | Sessions whose worker lost its connection, one running a turn and one idle; the worker does not come back, so their leases end a minute later |
-| `?mock=agents` | Workers with Claude Code in every state an agent can be in ([Workers and agents](#workers-and-agents)) |
+| `?mock=agents` | Workers with Claude Code in every state an agent can be in, an online worker with wishes it hasn't acted on, a never-reported entry and a failure without an error ([Workers and agents](#workers-and-agents)) |
 | `?mock=noagents` | Takes Claude Code off every worker |
 | `?mock=listen` | Adds `lab-nas`, an offline machine in listen mode ([Listen mode](#listen-mode)) |
 | `?mock=release` | Makes the server a release (`v0.2.0`) instead of a development build, for the setup commands |
 | `?mock=many` | 14 more sessions in `circus`, more than the sidebar shows ([Sessions](#sessions)) |
 | `?mock=archived` | 120 archived sessions in `palace` ([Sessions](#sessions)) |
 | `?mock=unread` | An unread session whose unread part is taller than a screen ([Sessions](#sessions)) |
-| `?mock=cache` | Sessions with the prompt cache and keepalive in each state ([Sessions](#sessions)) |
+| `?mock=cache` | Sessions with the prompt cache and keepalive in each state, edge states included ([Sessions](#sessions)) |
 | `?mock=remote` | A remote-mode session, whose file and shell tools ran on the device ([Remote mode](#remote-mode)) |
-| `?mock=team` | A main session with agents in every state, the notes and agent tool calls between them, a second main session with the messages between the two, and their issues with different owners ([Agents](#agents), [Main sessions](#main-sessions), [Issues](#issues)) |
+| `?mock=team` | A main session with agents in every state, the notes and agent tool calls between them, a second main session with the messages between the two, a third with tool calls in every form, and their issues with different owners ([Agents](#agents), [Main sessions](#main-sessions), [Issues](#issues)) |
 | `?mock=codexlogin` | "ChatGPT Pro" left logging in, as a page closed during its login leaves it ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
+| `?mock=codexlogin-fail` | Logins fail once their code is entered, the bound worker having dropped out ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
+| `?mock=codexlogin-short`, `?mock=codexlogin-expire` | Nobody enters a login's code, which lasts 65 or 6 seconds: its last minute's countdown, or its expiry ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
+| `?mock=codexlease` | With `team`: the Codex agent thumb-cache holds a lease with "ChatGPT Pro", which can't be logged out then ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
+| `?mock=providers` | Providers in their edge states: ChatGPT accounts that need a login, without an email or unknown, catalogs of one model or none, usage near and at its limits, unreadable OAuth and Codex secrets ([Codex providers](#codex-providers-and-the-chatgpt-login)) |
+| `?mock=join`, `?mock=joinoffline`, `?mock=shortlink` | A link's machine joins a moment after the link is issued, connected or never connected; or links expire after 8 seconds ([Adding a machine by link](#adding-a-machine-by-link)) |
+| `?mock=updatefail` | Machine updates started from a card fail after 4 seconds, without output |
 | `?mock=stress` | Ledger decisions at the size limits ([Ledgers](#ledgers)) |
+| `?mock=ledgerstates` | Sessions whose Ledger snapshot is in each state the session page shows: preparing, applying, collection due, every kind of change, big diffs, lost merge races, each error ([Ledgers](#ledgers)) |
+| `?mock=notes` | `Notes demo: every note Claude gets` in circus, with every note the view shows as a row ([Sessions](#sessions)) |
+| `?mock=viewfull` | `View full demo: the session's history filled` in circus, whose durable view is full ([Sessions](#sessions)) |
+| `?mock=streamdrop`, `?mock=streamdown` | Session streams drop as the states panel's stream switch does ("Drops once", "Stays down") when the switch is off ([Global switches](#global-switches)) |
 | `?mock=storagehigh`, `?mock=storagefull` | The demo owner's storage past 80 % or past the quota ([Library](#library)) |
-| `?mockClockSkew=<seconds>` | Puts the mock server's clock that far ahead of this browser's (negative: behind), read once at load; the mock's timestamps and the server time every call reports (the real server's `Circus-Server-Time` header) come from it, so relative times, countdowns and approval expiry can be checked against a browser clock that is off. Combines with `?mock=`. Times saved by an earlier load keep the clock they were made with. |
+| `?mock=workspaces` | Two projects of default folders with a session in each folder, every folder state at once ([Default folders demo](#default-folders-demo)) |
+| `?mock=shared` | Three projects that use circus's folders ([Projects demos](#projects-demos)) |
+| `?mock=longtext` | Projects with 64-character names, sessions with long titles and from 9, 40 and 400 days ago, a project with neither sessions nor locations ([Projects demos](#projects-demos)) |
+| `?mock=ledgeroff` | Turns toolbox's Ledger off ([Ledgers](#ledgers)) |
+| `?mock=ledgeredges` | One decision in toolbox, whose history has a move at a page's end ([Ledgers](#ledgers)) |
+| `?mock=memoryedges` | Only a long `MEMORY.md` in toolbox, and changesets not collected ([Memory](#memory)) |
+| `?mock=manyissues` | 70 issues in palace, with the edge cases of an issue ([Issues](#issues)) |
+| `?mock=manyitems` | More Library items than a page, and a folder with more entries than a page ([Library](#library)) |
+| `?mock=itemsfull` | The Library at its item limit ([Library](#library)) |
+| `?mock=oldaccount` | The demo owner without a display name, as an account saved before they existed ([Demo accounts and storage](#demo-accounts-and-storage)) |
+| `?mockClockSkew=<seconds>` | Puts the mock server's clock that far ahead of this browser's (negative: behind), read at load and kept for the tab like the states panel's other switches; the mock's timestamps and the server time every call reports (the real server's `Circus-Server-Time` header) come from it, so relative times, countdowns and approval expiry can be checked against a browser clock that is off. Combines with `?mock=`. Times saved by an earlier load keep the clock they were made with. |
 
 The demo owner's machines also show each state of a machine update
 (offered, running and failed; `src/api/mock/machine-updates.ts`).
+palace-builder's update runs for as long as the page is open and starts
+again on the next load, while the machine is behind. An update started from
+a card completes after 12 seconds; with `?mock=updatefail` it fails after 4
+seconds as a command failure without output, which the card shows as
+"Update failed" alone.
 
 ## Folder picker
 
 The folder picker of a location's path browses a fake folder tree, the same
 on every mock device (`src/api/mock/directories.ts`): a home folder with
 projects, git repositories, hidden, linked and unreadable folders, an empty
-one and `many-folders` (more than a listing keeps). Folders under `/mnt`
-misbehave: `slow` answers after two seconds, `stale-nfs` times out,
+one and `many-folders` (more than a listing keeps); `~/src/repo-link`
+links to a repository. Folders under `/mnt` misbehave: `slow` answers
+after two seconds, `stale-nfs` times out, `bad-disk` can't be read,
 `busy`, `unreachable` and `hung` fail the request as a busy, unreachable
-(or too old) and silent device. Offline devices fail as offline.
+(or too old) and silent device, `drops-offline` and `removed-device` as a
+device that went offline or was removed while the picker was open, and
+`strange` with an error the picker doesn't know. Offline devices fail as
+offline.
 Its git repositories have origin URLs for reading a project's repository
 URL from a location's folder: `~/src/palace` has no origin and
 `~/src/toolbox` answers after 1.5 seconds.
@@ -97,6 +345,25 @@ address is dialed on its own, so a device at `box.lan` and a worker at
 addresses are dialed at once: one without a problem word brings the
 identity online.
 
+### Adding a machine by link
+
+A link the add device dialog generates for the machine to dial the server
+enrolls nothing by default (the mock has no enrollment endpoint) and lasts
+an hour (`src/api/mock/enroll.ts`). Presets make its machine join:
+
+- `?mock=join`: two seconds after the link is issued the machine joins
+  and connects; a link for both roles enrolls the worker two seconds after
+  the device. A rejoin link replaces the device or worker it is for (the
+  new identity has a new id and the old name).
+- `?mock=joinoffline`: the machine joins but never connects; a link for
+  both roles enrolls the device only, and links last 20 seconds, so the
+  worker's own command is offered until the link expires.
+- `?mock=shortlink`: nothing joins and links expire after 8 seconds.
+
+The server learns the name the machine asks for only when it enrolls, so
+the mock names it: `new-box`, then `new-box-2` and so on. Leave the name
+field empty, or the dialog keeps waiting for the name typed there.
+
 ## Workers and agents
 
 Workers live in the tab's memory. The demo workers all have Claude Code
@@ -108,7 +375,13 @@ seconds; an offline one keeps the wish. The mock refuses what the server
 refuses: an install on a worker that never reported its agents, or that
 reported without Claude Code (`fresh-worker` and `legacy-runner` in
 `?mock=agents`, whose rows offer no Install), and an uninstall while the
-worker holds a session's lease (`devbox` in `?mock=queue`). A session waits
+worker holds a session's lease (`devbox` in `?mock=queue`). `?mock=agents`
+also adds `pending-box`, online, whose wishes (install Claude Code,
+uninstall Codex) it hasn't acted on yet, so they wait for it for as long as
+the page is open; `new-runner`, which never connected, with a Claude Code
+entry it never reported (a provider was chosen for it before it connected;
+an install on it is refused as never reported); and `arm-runner`, whose
+install failed without an error. A session waits
 with the reason `agent_not_installed` while no online worker that may run
 it has Claude Code installed. A session created in a location on a device
 whose machine has a worker runs only on that worker (local mode) when the
@@ -179,11 +452,62 @@ to show the code again (the dialog watches that attempt; closing it
 cancels it) or to cancel it. That attempt never completes on its own: it
 runs until it is canceled or its code expires.
 
+Presets change the script for every login of the page load, the one
+`?mock=codexlogin` leaves running included: with `?mock=codexlogin-fail`
+the login fails five and a half seconds after the start ("the bound worker
+disconnected", the server's reason), and with `?mock=codexlogin-short` or
+`?mock=codexlogin-expire` nobody enters the code, which lasts 65 or 6
+seconds, for the countdown's last minute or the expiry. `?mock=codexlease`
+(with `?mock=team`) gives the team's Codex agent thumb-cache a lease with
+"ChatGPT Pro", as a Codex agent keeps one after its turn: logging out is
+refused because of it.
+
+`?mock=providers` adds providers in their edge states: "ChatGPT Team"
+(bound to `eric-mbp`, its account needing a new login), "ChatGPT Plus"
+(bound to `eric-mbp`, logged in without an email, with a catalog of one
+model and Codex's primary window at 86 %, its secondary one at 100 % and a
+second bucket's primary window without a reset time), "ChatGPT Home"
+(bound to `eric-win`, which is offline and now reported Codex, its account
+state unknown; the ChatGPT form marks `eric-win` offline), "OpenAI staging"
+(a Codex API key that can't be read, with no catalog yet), "Claude Pro" (an
+OAuth token at its five-hour limit, its weekly window at 88 % without a
+status and Sonnet's weekly window without a reset time) and "Old Max" (an
+OAuth token that can't be read).
+
+### Failures on the devices page
+
+The API failure switch ([Global switches](#global-switches)) shows the
+devices page's failures; switch it on before the step named (or replay the
+scenario for those on load):
+
+| Shows | Calls to fail | Code |
+| --- | --- | --- |
+| Machines couldn't load | `machines.listDevices` | any |
+| Providers couldn't load | `modelProviders.listProviders` | any |
+| The link list failing while the add dialog waits for a join | `machines.listDevices` (or `listWorkers`), after generating the link | any |
+| Too many links / no public URL | `machines.createEnrollLink` | `resource_exhausted` / `failed_precondition` |
+| The listen command couldn't load | `machines.getServerVersion` | any |
+| Connecting failed / a rejoin's target online / gone | `machines.connectMachine` | `internal` / `failed_precondition` / `not_found` |
+| The dial address couldn't change | `machines.setDialAddress` | any but `invalid_argument` |
+| The integrator grant failed / the worker is gone | `machines.setWorkerGrant` | `internal` / `not_found` |
+| Deleting failed | `machines.deleteDevice`, `machines.deleteWorker` | any but `not_found` (which counts as deleted) |
+| An update's machine is gone / not offered / didn't start | `machines.updateMachine` | `not_found` / `failed_precondition` / `internal` |
+| Install refused as never reported / unsupported / the worker gone | `machines.setWorkerAgent` (install) | `failed_precondition` / `invalid_argument` / `not_found` |
+| A worker's provider gone / bound elsewhere | `machines.setWorkerAgentProvider` | `not_found` / `failed_precondition` |
+| Canceling a login failed | `modelProviders.cancelCodexLogin`, with `?mock=codexlogin` | any |
+| A login refused for another reason | `modelProviders.startCodexLogin` | `failed_precondition` (or any other, said as it is) |
+| A login left running is gone | `modelProviders.getCodexLogin`, with `?mock=codexlogin`, then Show code | `not_found` |
+| A login reconnecting / failed without a reason | `modelProviders.watchCodexLogin` | `unavailable` / `not_found` |
+| A logout refused for another reason | `modelProviders.logoutCodex` | `failed_precondition` (or any other but `unavailable` and `deadline_exceeded`, which say the worker didn't answer) |
+| A provider gone / over the limit / changed elsewhere | `modelProviders.updateProvider` (or `createProvider`) | `not_found` / `resource_exhausted` / `aborted` |
+
 ## Sessions
 
 Sessions live in `src/api/mock/sessions.ts`, and each page load
 starts with the demo sessions of the demo projects that still exist. One of
-them waits for an approval (`Fix flaky auth token refresh tests`), one was
+them waits for an approval (`Fix flaky auth token refresh tests`, asked
+three minutes before the page loaded, so it stays open for about 12
+minutes after each load), one was
 interrupted (`Rewrite the dotfiles installer in Go`), one is broken
 (`Migrate thumbnailer to libvips`), one is read-only because its last
 reply went over the session's transcript cap (`Spike: QUIC transport for
@@ -194,7 +518,10 @@ server still runs. The stop's and the loss's notes are in those tasks' end
 rows. As after a reload, the dev server's output preview (from the session
 header's background task list) waits for output until the session is
 watched and the mock's worker publishes it again, every two seconds. Every message gets a
-short scripted reply: streamed text, a Bash call and more text. A message
+short scripted reply: streamed text, a Bash call and more text, which
+quotes the message inside its Markdown (`About your message ("…")`), so a
+message made of Markdown shows as rendered Markdown (the `markdown` word
+below shows every kind at once). A message
 containing "approve" asks for approval to run its Bash call instead, and
 runs it once approved. A message containing "run the tests" runs a Bash
 call whose output is long enough to scroll in its card. A message
@@ -261,10 +588,66 @@ four long replies below its line, so its page opens scrolled to the line
 rather than at the end. The mock keeps each user's auto-archive setting
 (14 days at first) but archives nothing by it.
 
-For anything more
-(reconnects, a lost worker, broken transcripts on demand), run against the
-control plane with the scripted worker
+Reconnects come from the states panel's stream switch
+([Global switches](#global-switches)), and failed calls (a message not
+delivered, the keepalive switch or a rename refused) from its API failure
+switch: `sessions.sendMessage` failing with `unavailable` shows the
+message as unreachable, with `failed_precondition` as read-only, with
+another code as not sent. For anything more (broken transcripts on
+demand), run against the control plane with the scripted worker
 ([control-plane.md](control-plane.md)).
+
+`?mock=viewfull` adds `View full demo: the session's history filled` to
+circus, whose durable view filled as the server's 64 MiB cap does
+(`Session.view_truncated`): an earlier response too large to keep shows
+as a placeholder, the conversation ends with the line that the history
+grew too large, and from the fill on the mock keeps only the turn
+boundaries, without their payloads (`Recorder.durable`). A message sent
+there is taken but not kept (`SendMessage` answers `event_seq` 0): it
+shows as "won't show after a reload", and its reply streams but is gone
+after a reload. `?mock=notes` adds `Notes demo: every note Claude gets`
+to circus, whose two turns carry every note the view shows as a row, in
+the worker's and the control plane's words: the recovery notes of a new
+lease (history missing, previous turn interrupted, a recovered device
+call, a lost background task, a stopped one), a device call's late notice,
+the snapshot collector's Ledger notes (problems, merged, discarded) and
+memory notes (problems, discarded), a note of a kind the Web doesn't know,
+and an agent's and another main session's notes not in their usual shape
+(no `<agent-notification>`; no user, and not a `<peer-notification>`).
+
+These words in a message play the cards of Claude Code's own tools
+(`src/api/mock/session-words.ts`):
+
+- `all tools`: one call of every native tool the Web has a card for
+  (Glob, Grep, WebSearch, WebFetch, TodoWrite, Agent, MultiEdit, Skill,
+  ExitPlanMode, TaskStop, Bash, Read, Edit, Write, NotebookEdit), one
+  WebFetch failing and a Bash call the permission mode denied; then Read,
+  Edit, Write, NotebookEdit, Grep and an image Read, each alone between
+  texts, so its group shows the call's own label;
+- `tool running`: a Bash call that runs for ten minutes (until stopped);
+- `tool cut off`: the worker is lost while a Bash call runs: the turn
+  ends interrupted and the call shows as cut off;
+- `tool no result`: the turn's result comes while a call has none (it was
+  too large for the view): the call ends with "no result";
+- `think`: thinking that streams for a few seconds, then shows "Thought
+  for 12 seconds" (Claude Code's `thinking_duration_ms`);
+- `markdown`: a reply with every kind of Markdown: headings, lists, task
+  lists, a quote, a table, a long code block, a Mermaid diagram, math, an
+  image and a missing one, raw HTML, issue references, a decision link
+  (shown as text) and a Library chip;
+- `delete me`: a short reply, then the session is deleted three seconds
+  later, as DeleteSession does, while its page is open.
+
+And these the corners of questions and approvals:
+
+- `question one`: a single question;
+- `question unsent`: the question never reached the user: the worker told
+  Claude so and the turn ended (the card says it didn't reach you);
+- `question unshowable`: a question request whose questions can't be read:
+  its card can only be dismissed;
+- `mode denied`: a Bash approval the permission mode asks for, with no
+  reason of its own;
+- `library upload folder`: as `library upload`, for a folder of 24 files.
 
 These words in a message play what the session's storage does:
 
@@ -327,6 +710,23 @@ play what only the SDK's notices tell (`KIND_SDK_NOTICE`):
 - `declined`: refused without a model to switch to: an error row and the
   CLI's synthetic error (hidden).
 
+Parameters after these words play their other variants:
+
+- `retry 429`, `retry 500`, `retry other`: two retries for a rate limit, a
+  server error or another reason;
+- `ratelimit` and `ratewarn` with `weekly`, `opus`, `sonnet` or `unnamed`
+  (a window the Web doesn't name): that window's limit reached or near
+  (a weekly one resets in three days, so its time shows with the date);
+  `notime` drops the reset time of a reached limit, `nopercent` the
+  percentage of a warning;
+- `autocompact`: the CLI compacts by itself in the middle of a turn, its
+  notice with the tokens before and after; `autocompact pre` with the
+  tokens before only; `compact pre` and `compact bare`: a typed `/compact`
+  whose notice has the tokens before only, or none;
+- `fallback once` (the switch is for one response, the session keeps its
+  model), `fallback nocategory`, `fallback unnamed` (without the models'
+  names); `declined nocategory`, `declined unnamed`.
+
 With each context report the mock also keeps the main thread's prompt
 cache as the control plane does (`src/api/mock/keepalive.ts`): it expires
 an hour after the report (the session's `Session.cache`, announced live
@@ -361,7 +761,22 @@ switch on: scheduled, running (it ends a few seconds after the session
 opens), waiting for the first resume, waiting for the next turn, and
 stopped for each reason (its limit, a changed prefix, missed, the
 provider unavailable). Those kept alive have recorded attempts with each
-outcome.
+outcome. It also adds the states the mock's own timing never reaches
+(`src/api/mock/session-edges.ts`), which stay as seeded until the next
+turn or a change of the switch: scheduled with no time yet, running with no
+start time, stopped for a reason the Web doesn't know, and a cache whose
+tier the Web doesn't know with an attempt whose outcome and tier it doesn't
+know either (listed in developer mode).
+
+`?mock=queue` also adds two sessions that wait for reasons the mock's
+scheduler never gives by itself, which they keep until let go:
+`Update the Windows terminal profile` (toolbox, remote mode on the offline
+`eric-win`: `device_offline`) and `Revisit the old quota spike` (circus:
+`restoring`, its history coming back from cold storage). It adds
+`Lease demo: its provider was deleted` too, an idle session whose lease
+names a provider no longer listed, so its model panel says so. (The server
+refuses to delete a provider a lease counts toward; this stands for the
+Web reading such a lease.)
 
 A session started in a project's default location (an empty path) waits
 for that folder on its device (`src/api/mock/workspaces.ts`, in this tab's
@@ -375,7 +790,33 @@ seconds), and `not-empty`, `mismatch`, `clone-fails` and `no-space` fail
 the first attempt that way (Retry then succeeds). With `remove-fails`,
 deleting the folder along with the project fails. An offline device
 (`eric-win`) waits until it is online; a Windows device that is online
-fails as unsupported.
+fails as unsupported. A device whose name contains `flaky` drops offline as
+a project's deletion reaches it, so its folder is kept (the deletion's
+notice says so).
+
+### Default folders demo
+
+`?mock=workspaces` (`src/api/mock/workspaces-demo.ts`) adds two projects
+whose locations are all default folders, each on a demo device of its own
+(added to the devices, which keeps them), with a session in each folder
+named after what it shows. The folders are as the control plane last
+recorded them and stay so (the sessions' messages wait) until a Retry,
+which goes on as the scripted preparation does. `folders` holds: waiting
+to start, waiting for an offline device (`sleepy-nuc`), waiting for
+circus to be updated (`old-daemon`), creating (20 seconds in), cloning
+(over a minute in), cloning in the background for over an hour
+(`slow-link`), ready as created, cloned, an existing repository used, an
+empty folder used, and ready without a recorded action (as an older
+control plane records it); `gone-dark`'s folder is ready but the device
+went offline since, so deleting the project says the folder stays, and
+`flaky-link` keeps its folder when the deletion reaches it. Its page opens
+on `cloned-here`, whose machine has a worker named `build-runner-7`
+without Claude Code, so the page names that worker.
+`folder-failures` has one failed folder for each reason (sixteen, the most
+locations a project has): a different remote with and without its name,
+an online Windows device (`win-lab`), a device removed since
+(`removed-box`, its location marked removed), and each other error code
+the daemon reports, with the daemon's detail where it gives one.
 
 A message that mentions "question" makes the agent ask `AskUserQuestion`
 questions. In a project whose Ledger is on, a message that mentions
@@ -392,6 +833,20 @@ to load, and new sessions a random `<adjective>-<noun>`
 `circus` comes with an agent setup script (project settings), which the
 mock keeps (at most 16 KiB, no NUL; saved with the form and its version
 guard, like the name) but never runs.
+
+## Projects demos
+
+`?mock=shared` (`src/api/mock/projects-demo.ts`) adds `circus-docs`,
+`circus-web` and `circus-site`, which use circus's folders: its devbox
+folder is shared with two of them, its eric-mbp folder with all three, so
+circus's settings name two projects on one location and "and 1 more" on
+the other. `?mock=longtext` adds `Photo archive migration: thumbnails,
+backups and the new gallery` (64 characters, the longest name a project
+may have) with a long repository URL and folder path and sessions whose
+titles are cut at their limit (one without spaces) or are 9, 40 (its tool
+results cleared on the Library's Sessions tab) and 400 days old (shown as
+dates); a 64-character name without spaces; and `empty-project`, with
+neither sessions nor locations. Both keep the projects they add, like any.
 
 ## Agents
 
@@ -424,6 +879,9 @@ The two created with fast mode (`fast` in their `agent_create` call,
 An agent's turn stopped from its page sends a note with that line too
 when the agent asked for fast mode and its last report is off or cooldown.
 
+`keen-lark` ([Main sessions](#main-sessions)) has agents in the states
+these don't show.
+
 Their messages come from `brave-otter` (`KIND_INPUT_ACCEPTED` with
 `sender` and no client message id). The mock refuses what the server
 refuses for an agent: a message from the user (`failed_precondition`),
@@ -442,8 +900,8 @@ provider.
 
 ### Codex agents
 
-`thumb-cache` and `codex-migrate` run Codex (`src/api/mock/codex-team.ts`):
-their list rows carry Codex's mark and their model's name from the
+`thumb-cache`, `codex-migrate` and keen-lark's `thumb-resize` run Codex
+(`src/api/mock/codex-team.ts`): their list rows carry Codex's mark and their model's name from the
 provider's catalog, and their pages draw their events with the Codex
 renderer (`src/components/session/codex-item.tsx`). Their turns are
 recorded as a Codex worker records them: the main session's input
@@ -457,7 +915,14 @@ Codex retries (`KIND_CODEX_ERROR` with `willRetry`, a quiet row), a fix,
 the passing run, a context compaction, an `imageView` item the Web has no
 card for (a closed card with its JSON) and the final answer, which its
 `agent_stopped` note carries. `codex-migrate`'s page says why it is
-read-only. The mock streams no Codex deltas: its agents run no live turns.
+read-only. `thumb-resize`'s turn has the rarer items: a command the
+approval policy declined, web searches that open a page, find in a page
+and search without a query, a file change that failed to apply, one that
+moves a file and one without a diff, a retry without a message, and an
+error Codex doesn't retry, which fails the turn (its RESULT has
+`is_error` and the error in `errors`). The mock streams no Codex deltas:
+its agents run no live turns, so a command's streaming output and the
+items an interruption or a too-large item ends are not shown.
 In developer mode each Codex turn ends with its usage line (the session's
 model, the cache hit ratio, tokens read and not cached, and the turn's
 duration, from its RESULT). `brave-otter` reads `thumb-cache`'s turn with
@@ -506,6 +971,37 @@ result) and the `team` card renders the Markdown with each heading linked;
 see `src/lib/peer-sessions.ts`. Messages and team results render raw HTML
 as text.
 
+`?mock=team` also adds `keen-lark` (`Start the remaining checks…`,
+`src/api/mock/team-edges.ts`), a third main session, with agents in the
+states `brave-otter`'s don't show:
+
+| Agent | State | Provider | Fast mode |
+| --- | --- | --- | --- |
+| `migration-review` | broken: its turn's transcript couldn't be saved | Claude Max | cooldown, `rate_limit` |
+| `log-scan` | read-only with a full history (reason `transcript_full`; its page says so) | Anthropic | off, no reason |
+| `profile-cpu` | idle after two turns | Claude Max | cooldown, no reason |
+| `profile-io` | running its second turn (its first was lost with its worker) | Claude Max | requested, not reported yet |
+| `thumb-resize` | Codex: idle after a failed turn ([Codex agents](#codex-agents)) | ChatGPT Pro | |
+
+Their `agent_stopped` notes arrive in three notification turns, several
+notes to a turn: errors with the fast lines `cooldown (rate_limit)` and
+`off`, the status `interrupted`, and a status and fast states the control
+plane doesn't write (`paused`, `throttled (burst_limit)`, `throttled`),
+which the view reads as an unknown status and "fast mode not on". Then
+it tidies up the team with the agent and session tool calls in the forms
+`brave-otter`'s don't use: calls that failed (`agent_create` with a taken
+name and without a name, `agent_send`, `agent_stop`, `agent_shutdown`, a
+numbered `session_read`, `agent_list`, `usage`, `team`; the worker's
+error texts where it writes them, made-up control plane rejections
+otherwise), an interrupting `agent_send`, an `agent_stop`,
+`session_read` of turn 2, an `agent_create` naming a provider deleted
+since (shown by its id), and a `session_send` to `quiet-heron` for each
+outcome: joins the running turn, accepted, held for earlier inputs, for
+the target's state and without a reason, and delivery unknown (the
+worker's "The connection closed before a reply arrived…" error). Its
+last turn still runs: an `agent_create` and a `session_send` wait for
+their results.
+
 ## Issues
 
 Issues live in the tab's memory; without `?mock=team` every project has
@@ -533,6 +1029,12 @@ Owners: `brave-otter` has #1 to #3, `quiet-heron` #4, #6 and #7,
 
 `brave-otter`'s summary of its agents names #1 to #4, so the references
 in a chat message (links with a preview) show there too.
+
+`?mock=manyissues` gives `palace` 70 issues (56 open, more than the list's
+page of 50) opened by `calm-finch`, with no owner. The three updated last
+show what the team's never do: #1 has no body, #2's body refers to #1 and
+to `#99`, which doesn't exist, and #3's type and priority are unspecified
+(values a newer server could send).
 
 ## Remote mode
 
@@ -572,6 +1074,29 @@ deleted since keeps its name (`quiet-heron`) unlinked, and `import` and
 `?mock=stress` adds two decisions to `palace` for that page load: `Layout
 torture` (long words, inline code, headings, links, deep lists and quotes,
 footnotes) and `Large body` (about 250 KiB with some 25,000 references).
+`?mock=ledgeredges` gives `toolbox` one decision (the summary's singular)
+with 25 versions: the 20th newest, the last of the history's first page,
+moved it and gave it a new title, so it says where it moved to and that
+it was retitled until the next page brings the version before; one
+version has neither an author nor a session ("not from a session").
+`?mock=ledgeroff` turns `toolbox`'s Ledger off, as its settings would.
+
+A session's Ledger diff sends each side whole up to 256 KiB, and cuts a
+longer one one byte past it, marked truncated, as the server does.
+`?mock=ledgerstates` adds sessions whose snapshot is in each state the
+session page shows (`src/api/mock/ledger-states.ts`, snapshots in
+`session-ledger.ts`), each titled `Ledger demo: …` after what it shows:
+being prepared; applying a merge, a discard and a sync; a collection due
+(in toolbox on the offline `eric-win` too, so the merge waits for the
+device); a deleted decision with deleted, changed and moved files; diffs
+too big to show whole (a revision cut at 256 KiB a side, one with more
+lines than a diff compares, one too different to compare in time); only
+revisions (the merge assigns no numbers); three merges that lose a race
+(just before them a collection opened another changeset, the main line
+moved, or an integrator discarded the changes, so the merge is refused
+with `CHANGESET_CHANGED`, `NOT_FAST_FORWARD` or `NO_CHANGES` once); and a
+failed snapshot for each error but `permission_denied` (which `Fix flaky
+auth token refresh tests` has).
 
 ## Memory
 
@@ -600,6 +1125,14 @@ the memory page lists: one whose base is the head (it fast-forwards) with
 two problems, two behind the main line (one from the deleted session) and
 one a worker opened (no session, never collected). The other projects
 have none, so the page hides the list.
+
+`?mock=memoryedges` gives `toolbox` only a `MEMORY.md`, which isn't
+empty, so an import is refused (and the button checks it first). Its
+current version has fewer than 200 lines but more than 25,000 characters
+(the character limit); its first, a single line longer than that (the
+partial line), was written on the main line by hand: no session, no
+author and no summary. Two changesets wait: one from a session, not
+collected yet, and one a worker opened.
 
 ### Importing from a device
 
@@ -632,6 +1165,8 @@ on the first of these words in the location's path:
 | `slow` | the demo files, after two seconds |
 | `racing` | the demo files, but a session merges a memory file while the first scan runs, so the preview says memory isn't empty |
 | `rebound` | the location's binding changes during the scan (not in the project) |
+| `single` | one file to import and one left out for a reason this Web doesn't know (the singular forms) |
+| `mystery` | a failure code this Web doesn't know |
 
 Any other path finds the demo native memory: `MEMORY.md` and four files
 to import, and seven left out, one for each reason a file is skipped
@@ -656,7 +1191,7 @@ The Library (`/library`) lives in the tab's memory too
 (`src/api/mock/library.ts`), rebuilt on every page load, and only in this
 tab. The demo owner starts with ten files and two folders:
 `project-archive` holds 301 files in nested directories (`docs/design/diagrams`,
-`src/components/ui`, 150 icons under `assets/icons`, which page), and
+`src/components/ui`, 150 icons under `assets/icons`, one page of entries), and
 `design-mockups` six. `thumbnail.py` was uploaded by the agent of
 `Migrate thumbnailer to libvips` and `benchmarks.csv` by a session deleted
 since, which the item list says. The usage counts the items, the transcripts of the
@@ -680,7 +1215,12 @@ folder file's path) play a failure:
   retry is refused too; Retry then succeeds;
 - `diskfull`: refused as the server's disk being full, every time;
 - `overloaded`: refused once as the server being busy (503); Retry then
-  succeeds.
+  succeeds;
+- `toolarge`: refused as larger than 2 GB, as the server finds a body that
+  grew past it while it was read (the browser refuses a file it already
+  knows is that large);
+- `expire` (a folder's file): its folder upload expires as the file is
+  sent, once; Retry declares the folder again and succeeds.
 
 Previews (the session page's right panel) are typed from the content as
 the server types them (`src/api/mock/library-content.ts`): an uploaded file
@@ -697,6 +1237,11 @@ no preview (415).
 
 `?mock=storagehigh` fills the demo owner's storage past 80 % and
 `?mock=storagefull` past the quota, each with a `vm-backups` folder of large
-files, for that page load. Over the quota, uploads are refused and every
+files, for that page load. `?mock=manyitems` adds 60 older files (more
+than a page of the list), `photo-dump` with 1,200 photos in its `raw`
+directory (more than a page of a folder's entries), a folder of one file,
+and `bench-results`, a folder the agent of `Migrate thumbnailer to libvips`
+uploaded. `?mock=itemsfull` sets the item limit to the demo owner's item
+count, so the next upload is refused as too many items. Over the quota, uploads are refused and every
 session's next turn waits as storage full until an item, an upload or a
 session is deleted and the usage is under the quota again.

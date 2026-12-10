@@ -81,7 +81,6 @@ export function useBulkDelete(projectId: string, { onDeleted }: { onDeleted: (se
     if (failed.length > 0) {
       showNotice({
         content: () => ({ title: i18n.t("sessionList.notDeleted", { count: failed.length }), lines: [] }),
-        failure: true,
       })
     }
     onDeleted(deleted)

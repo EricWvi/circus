@@ -8,17 +8,13 @@ export interface NoticeLine {
 }
 
 /**
- * Something that happened that the page the user is on now didn't show.
- * Its text is made when it renders, so it follows the language.
+ * A failure that happened where the page the user is on now didn't show it.
+ * Its text is made when it renders, so it follows the language. It stays
+ * until the user has done something after it appeared (and so has had it
+ * in view), then goes after a while; it can be closed at once.
  */
 export interface Notice {
   content: () => { title: string; lines: NoticeLine[] }
-  /**
-   * It reports a failure: it stays until the user has done something after
-   * it appeared (and so has had it in view), then goes after a while like
-   * the others. Either kind can be closed at once.
-   */
-  failure: boolean
 }
 
 export interface ShownNotice extends Notice {

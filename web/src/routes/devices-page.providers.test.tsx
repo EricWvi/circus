@@ -286,6 +286,26 @@ describe("the provider list", () => {
     expect(input("Value of variable 1").placeholder).toBe("Enter the value again")
   })
 
+  it("names only the key of a Codex API key provider whose secrets can't be read: it has no variables", async () => {
+    const state = seedState(NOW)
+    const legacy = state.providers.find((p) => p.name === "Legacy key")!
+    state.providers.push({
+      ...legacy,
+      providerId: "provider-codex-lost",
+      name: "Codex lost",
+      credential: "codex_api_key",
+      key: "sk-proj-mock-lost-0000-Hq4c",
+      opusModel: "",
+      env: [],
+    })
+    await renderProviders(state)
+    expect(row("Codex lost").getByRole("alert").textContent).toContain(
+      "The stored key can't be read: the server's key file changed.",
+    )
+    expect(row("Codex lost").getByRole("alert").textContent).not.toContain("variable")
+    expect(row("Legacy key").getByRole("alert").textContent).toContain("key and variable values")
+  })
+
   it("needs the key and every value again before saving unreadable secrets", async () => {
     const { state } = await renderProviders()
     fireEvent.click(row("Legacy key").getByRole("button", { name: "Enter again" }))

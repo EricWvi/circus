@@ -17,12 +17,23 @@ import { MOCK_CODEX_CATALOG, type MockProvider, type MockState } from "./state"
 export interface MockCodexLoginTiming {
   /** From the start until the worker supplies the code. */
   challengeMs: number
-  /** From the code until the user has entered it (the login succeeds). */
+  /**
+   * From the code until the user has entered it (the login succeeds);
+   * Infinity when nobody enters it (the login runs until it is canceled or
+   * its code expires).
+   */
   completeMs: number
   /** From a cancel until the worker confirms it. */
   cancelMs: number
   /** How long a code lasts. */
   codeMs: number
+  /**
+   * The bound worker drops out once the user has entered the code: the
+   * login fails with this error instead of succeeding (the server's
+   * "the bound worker disconnected"; an empty one fails without a reason).
+   * The worker itself stays online here: only the attempt plays it.
+   */
+  failure?: string
 }
 
 export const defaultCodexLoginTiming: MockCodexLoginTiming = {
@@ -121,6 +132,8 @@ export function createMockCodexLogins({
   }
 
   function later(a: Attempt, ms: number, step: () => void) {
+    // Never: no timer (setTimeout would run one past its limit at once).
+    if (!Number.isFinite(ms)) return
     a.timers.push(
       setTimeout(() => {
         if (!isTerminalLogin(a.login.state)) step()
@@ -177,7 +190,8 @@ export function createMockCodexLogins({
           update(a, { state: "expired", verificationUrl: "", userCode: "", error: "The code expired." }),
         )
         if (entered) later(a, timing.completeMs, () => {
-          if (!workerOf(p)?.online) update(a, { state: "failed", verificationUrl: "", userCode: "", error: "The worker disconnected." })
+          const failure = workerOf(p)?.online ? timing.failure : "The worker disconnected."
+          if (failure !== undefined) update(a, { state: "failed", verificationUrl: "", userCode: "", error: failure })
           else update(a, { state: "succeeded", verificationUrl: "", userCode: "" })
         })
       })

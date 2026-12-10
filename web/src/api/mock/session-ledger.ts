@@ -6,7 +6,9 @@
 
 import { ApiError } from "@/api/errors"
 import type {
+  LedgerApplying,
   LedgerChangeset,
+  LedgerSnapshotError,
   LedgerProblem,
   MergedSessionChangeset,
   SessionLedger,
@@ -48,6 +50,13 @@ export interface MockSessionLedger {
     fastForward: boolean
   } | null
   merged: MergedSessionChangeset[]
+  /**
+   * The next merge loses a race, as a merge can on the server: just before
+   * it, a collection opened another changeset (CHANGESET_CHANGED), the main
+   * line moved on (NOT_FAST_FORWARD) or an integrator discarded the changes
+   * (NO_CHANGES). Once; for the `ledgerstates` demo.
+   */
+  raceOnMerge?: "CHANGESET_CHANGED" | "NOT_FAST_FORWARD" | "NO_CHANGES"
 }
 
 /** The type of a refused merge or delete, as the server names it. */
@@ -282,6 +291,146 @@ export function seedSessionLedger(
       }
       return ledger
   }
+  if (sessionId.startsWith(LEDGER_DEMO_PREFIX)) return ledgerDemo(sessionId.slice(LEDGER_DEMO_PREFIX.length), { ledger, open, revise, now })
+  return undefined
+}
+
+/** The prefix of the `ledgerstates` demo's session ids (`ledger-states.ts`). */
+export const LEDGER_DEMO_PREFIX = "ledger-"
+
+/** The snapshot errors the `ledgerstates` demo has a session for, with the device's detail (empty: none). */
+export const LEDGER_ERROR_DEMOS: readonly [LedgerSnapshotError, string][] = [
+  ["unspecified", ""],
+  ["invalid_request", "snapshot request: base commit is not a full object id"],
+  ["state_dir_unknown", "neither XDG_STATE_HOME nor HOME is set"],
+  ["unsupported_os", "ledger snapshots are not supported on plan9"],
+  ["path_conflict", "/home/eric/.local/state/circus/ledger is a file"],
+  ["no_space", "write /home/eric/.local/state/circus/ledger/tmp-81f2: no space left on device"],
+  ["absent", ""],
+  ["stale", "D7-Sessions-and-agents.md changed after the snapshot was read"],
+  ["busy", "another snapshot of this session is being prepared"],
+  ["io", "read /home/eric/.local/state/circus/ledger/objects/pack: input/output error"],
+  ["not_owned", "/home/eric/.local/state/circus/ledger is owned by uid 0"],
+  ["cross_device", "rename across devices: /tmp/circus-ledger-3c1 -> /home/eric/.local/state/circus/ledger"],
+  ["work_root_missing", "/home/eric/src/circus does not exist"],
+  ["timeout", ""],
+]
+
+/** The applying kinds the demo has a session for. */
+export const LEDGER_APPLYING_DEMOS = ["merge", "discard", "sync"] as const satisfies readonly LedgerApplying[]
+
+/** A changed file that isn't a decision; `content` null: deleted. */
+function demoFile(path: string, base: string | null, content: string | null, fields: Partial<SessionLedgerEntry> = {}): MockLedgerChange {
+  return {
+    entry: {
+      path,
+      basePath: "",
+      number: "",
+      title: "",
+      baseTitle: "",
+      added: base === null,
+      contentChanged: base !== null && content !== null && base !== content,
+      moved: false,
+      retitled: false,
+      deleted: content === null,
+      problems: content === null ? [] : [NOT_A_DECISION],
+      ...fields,
+    },
+    base,
+    content,
+  }
+}
+
+/** Many lines of `width` characters, numbered from `from`, `count` of them: a big file's body. */
+function manyLines(count: number, width: number, word: (i: number) => string) {
+  const lines: string[] = []
+  for (let i = 0; i < count; i++) lines.push(`${word(i)} `.repeat(Math.ceil(width / (word(i).length + 1))).slice(0, width))
+  return `${lines.join("\n")}\n`
+}
+
+/**
+ * The snapshot of one `ledgerstates` session, by the rest of its id: in
+ * each state, applying each kind, with a collection due (its device
+ * online or not), with every kind of file change, too big to show whole,
+ * with only revisions, losing a merge race, or failed with each error.
+ */
+function ledgerDemo(
+  name: string,
+  { ledger, open, revise, now }: {
+    ledger: MockSessionLedger
+    open: (changes: (MockLedgerChange | null)[], extra?: Partial<NonNullable<MockSessionLedger["open"]>>) => void
+    revise: (n: number, change: (d: MockChangedDecision) => Partial<MockChangedDecision>) => MockLedgerChange | null
+    now: number
+  },
+): MockSessionLedger | undefined {
+  const added = (title: string, body: string, dir = "sessions") => decisionChange(null, { number: "D?a", title, dir, body })
+  const failed = LEDGER_ERROR_DEMOS.find(([code]) => name === `error-${code.replaceAll("_", "-")}`)
+  if (failed) {
+    const [error, errorDetail] = failed
+    ledger.status = { ...ledger.status, state: "failed", path: "", error, errorDetail }
+    return ledger
+  }
+  const applying = LEDGER_APPLYING_DEMOS.find((kind) => name === `applying-${kind}`)
+  if (applying) {
+    // After the merge or discard, or while a clean snapshot catches up: nothing open.
+    ledger.status.collectedAtUnixMs = now - 2 * MINUTE
+    ledger.status.applying = applying
+    return ledger
+  }
+  switch (name) {
+    case "preparing":
+      ledger.status = { ...ledger.status, state: "preparing", path: "" }
+      return ledger
+    case "due":
+      // A turn ended while the collection waits: the device may hold more.
+      open([revise(7, (d) => ({ body: `${d.body}\nAn agent's worktree is removed with its branch only when asked.\n` }))])
+      ledger.status.collectionDue = true
+      return ledger
+    case "due-offline":
+      open([added("Ship the installer as one PowerShell script", "The Windows installer is a single PowerShell script, signed, with no other files.\n", "")])
+      ledger.status.collectionDue = true
+      return ledger
+    case "files": {
+      // Every kind of change but a new decision: a deleted decision, and
+      // files that aren't decisions (each a problem but a deletion, so the
+      // merge waits). Whether the server finds a stray file's deletion a
+      // problem isn't verified here.
+      const gone = revise(8, () => ({}))
+      const deleted: MockLedgerChange[] = gone
+        ? [{ ...gone, entry: { ...gone.entry, contentChanged: false, deleted: true }, content: null, decision: undefined }]
+        : []
+      const probe = "Ask ops which port the load balancer probes.\n"
+      open([
+        ...deleted,
+        demoFile("notes/todo.md", "- [ ] port\n", "- [x] port\n- [ ] retries\n"),
+        demoFile("archive/probe-notes.txt", probe, probe, { basePath: "ops/probe-notes.txt", moved: true }),
+        demoFile("scratch.txt", "draft\n", null),
+      ])
+      return ledger
+    }
+    case "big": {
+      // One revision over the diff's 256 KiB a side, one with more lines
+      // than a diff compares, one too different to compare in time.
+      const wide = manyLines(2_300, 119, (i) => `limit${i % 50}`)
+      const cut = revise(9, () => ({ body: wide }))
+      if (cut) cut.base = decisionFile({ number: "D9", title: cut.entry.title, body: wide.replace("limit7 ", "limit7b ") })
+      const scrambled = (seed: number) => manyLines(9_000, 24, (i) => (((i + seed) * 2654435761) >>> 0).toString(36))
+      const different = revise(12, () => ({ body: scrambled(1) }))
+      if (different) different.base = decisionFile({ number: "D12", title: different.entry.title, body: scrambled(500_000) })
+      open([cut, revise(11, () => ({ body: manyLines(10_500, 7, (i) => `r${i}`) })), different])
+      return ledger
+    }
+    case "revise":
+      // Only revisions: a merge assigns no numbers.
+      open([revise(6, (d) => ({ body: `${d.body}\nThe worker's version is shown on its card.\n` })), revise(13, (d) => ({ title: `${d.title} (revised)` }))])
+      return ledger
+    case "race-changed":
+    case "race-behind":
+    case "race-gone":
+      open([added("Name agents after what they do", "An agent's name says its task, such as `docs-sweep`.\n")])
+      ledger.raceOnMerge = name === "race-changed" ? "CHANGESET_CHANGED" : name === "race-behind" ? "NOT_FAST_FORWARD" : "NO_CHANGES"
+      return ledger
+  }
   return undefined
 }
 
@@ -310,14 +459,30 @@ export function sessionLedgerOf(ledger: MockSessionLedger | undefined): SessionL
 export function sessionLedgerDiffOf(ledger: MockSessionLedger | undefined, path: string): SessionLedgerDiff {
   const change = ledger?.open?.changes.find((c) => c.entry.path === path)
   if (!change) throw new ApiError("not_found", "The open changeset doesn't change that path.")
+  const [base, baseTruncated] = clipDiff(change.base ?? "")
+  const [changeset, changesetTruncated] = clipDiff(change.content ?? "")
   return {
     baseExists: change.base !== null,
-    base: change.base ?? "",
-    baseTruncated: false,
+    base,
+    baseTruncated,
     changesetExists: change.content !== null,
-    changeset: change.content ?? "",
-    changesetTruncated: false,
+    changeset,
+    changesetTruncated,
   }
+}
+
+/** The most of each side a diff holds, in UTF-8 bytes. */
+export const MAX_SESSION_DIFF_BYTES = 256 * 1024
+
+/**
+ * One side of a diff as the server sends it: whole up to the limit, else
+ * cut one byte past it (an incomplete last character dropped) and marked.
+ */
+function clipDiff(text: string): [string, boolean] {
+  const bytes = new TextEncoder().encode(text)
+  if (bytes.length <= MAX_SESSION_DIFF_BYTES) return [text, false]
+  const cut = new TextDecoder("utf-8", { fatal: false }).decode(bytes.subarray(0, MAX_SESSION_DIFF_BYTES + 1))
+  return [cut.replace(/\uFFFD$/, ""), true]
 }
 
 /** Whether deleting the session would lose changes: an open changeset with changes, or a collection due. */
@@ -348,6 +513,7 @@ export function mergeSessionLedger(
   mainLine: readonly MockLedgerCommit[],
   now: number,
 ): { commit: MockLedgerCommit; merged: MergedSessionChangeset } {
+  if (ledger?.raceOnMerge && ledger.open) loseRace(ledger, ledger.raceOnMerge, now)
   const open = ledger?.open
   if (!ledger || !open || open.changes.length === 0) throw refuse("NO_CHANGES", "The session has no Ledger changes.")
   if (open.changeset.changesetId !== req.expectedChangesetId) {
@@ -392,6 +558,19 @@ export function mergeSessionLedger(
   ledger.open = null
   touch(ledger, now)
   return { commit, merged }
+}
+
+/** What happened just before a merge that loses its race (see `raceOnMerge`). */
+function loseRace(ledger: MockSessionLedger, race: NonNullable<MockSessionLedger["raceOnMerge"]>, now: number) {
+  delete ledger.raceOnMerge
+  const open = ledger.open!
+  if (race === "CHANGESET_CHANGED") {
+    // Discarded and collected again: the same changes in a new changeset.
+    open.changeset = { ...open.changeset, changesetId: `${open.changeset.changesetId}-2`, createdAtUnixMs: now, updatedAtUnixMs: now }
+    ledger.status.collectedAtUnixMs = now
+  } else if (race === "NOT_FAST_FORWARD") open.fastForward = false
+  else ledger.open = null
+  touch(ledger, now)
 }
 
 /** The main line moved on: an open changeset based on an older head no longer fast-forwards. */

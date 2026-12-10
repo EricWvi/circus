@@ -2,29 +2,13 @@
 // (main.tsx, through backend.ts) imports this; pages talk to the client
 // through context.
 
-import { createMockBackend, type MockBackend } from "./backend"
-import { teamIssues } from "@/mock/issues"
-import { stressLedgers } from "@/mock/ledger"
-
-import { mockClockSkewMs, withMockServerTime } from "./clock"
+import type { Backend } from "../backend"
+import { createMockBackend } from "./backend"
+import { withMockServerTime } from "./clock"
+import { withFaults, type MockFaults, type StreamFault } from "./faults"
 import { parsePersisted, serialize, STORAGE_KEY } from "./persist"
-import {
-  addAgentsDemo,
-  addArchivedDemo,
-  addCacheDemo,
-  addRemoteDemo,
-  addTeamDemo,
-  addListenDemo,
-  addManySessionsDemo,
-  addQueueDemo,
-  addUnreadDemo,
-  addWorkerDemo,
-  freshState,
-  MOCK_CODEX_CHATGPT_ID,
-  removeAgents,
-  seedState,
-  type MockState,
-} from "./state"
+import { applyPresets, isMockPreset } from "./presets"
+import { freshState, SEED_DEV_ID, SEED_OWNER_ID, seedState, type MockState } from "./state"
 
 export type { MockBackend } from "./backend"
 
@@ -49,70 +33,57 @@ function save(state: MockState) {
 }
 
 /**
- * Starts the mock backend from persisted state. `?mock=fresh` resets it to
- * an uninitialized server and `?mock=reset` restores the demo seed;
- * `?mock=nooidc` turns the OIDC provider off until the next page load and
- * `?mock=stress` adds decisions at the ledger's size limits to `palace`,
- * and one to `web-vite`'s Ledger changes;
- * `?mock=queue` adds sessions that wait for each reason a session can, and
- * `?mock=worker` sessions whose worker lost its connection (it doesn't come
- * back: their leases end a minute later), `?mock=many` more sessions in
- * circus than the sidebar shows, `?mock=archived` 120 archived sessions in
- * palace, `?mock=unread` an unread session whose unread part is taller than
- * a screen, `?mock=team` a main session with agents in every state (see
- * `agent-team.ts`) and their issues in circus (see `src/mock/issues.ts`), `?mock=cache` sessions with a prompt cache and keepalive in
- * each state (see `keepalive.ts`), and `?mock=agents` workers with
- * Claude Code in every state an agent can be in (see `agents.ts` for the
- * simulated installs and uninstalls); `?mock=noagents` takes Claude Code
- * off every worker; `?mock=listen` adds an offline machine in listen mode
- * whose dials fail (see `listen.ts` for the add dialog's words that make
- * them fail); `?mock=release` makes the server a release (v0.2.0)
- * instead of a development build, for the setup commands of the add
- * device dialog; `?mock=storagehigh` and `?mock=storagefull` fill the
- * demo owner's storage past 80 % and past the quota (see `library.ts` for
- * the Library and the words that make uploads fail), and `?mock=codexlogin`
- * leaves the ChatGPT provider logging in with nobody following the attempt,
- * as a page closed during its login does. The demo owner's machines show each state of a
- * machine update (see `machine-updates.ts`): offered, running and failed.
- * Modes combine with commas (`?mock=reset,nooidc`); the query parameter is
- * removed afterwards. `?mockClockSkew=<seconds>` (negative: behind) puts the
- * mock server's clock that far ahead of this browser's, for its timestamps
- * and the server time each call reports; it is read once at startup.
- * Sessions live in this tab's memory only. A message
- * that mentions a "ledger" or "decision" makes the agent add a new
- * decision to the session's Ledger snapshot, and one that mentions a
- * "discard" discards its open changes as an integrator would (see
- * `session-ledger.ts`); one that mentions a "question" makes the agent ask
- * AskUserQuestion questions (see `sessions.ts`).
+ * Marks a bundle that holds the mock; the production build's check
+ * (src/test/production-build.test.ts) fails when one ships it.
  */
-export function startMockBackend(): MockBackend {
+const SENTINEL = "__circus_mock__"
+
+/**
+ * Starts the mock backend from persisted state, with the states panel (see
+ * `src/dev/states/`), which is loaded from here only.
+ *
+ * `?mock=fresh` resets it to an uninitialized server and `?mock=reset`
+ * restores the demo seed; every other mode is a preset (`presets.ts`) that
+ * adds demo data or changes the mock server until the next page load.
+ * Modes combine with commas (`?mock=reset,nooidc`); the query parameter is
+ * removed afterwards. A scenario of the states panel (`?mockState=<entry>`)
+ * rebuilds the data from the seed (unless it keeps the data), applies its
+ * presets, signs its account in and lands on its route before the router
+ * starts. The panel's global switches decide the mock server's clock skew
+ * and the slow and failing calls (`faults.ts`). Sessions, workers and
+ * providers live in this tab's memory only; see docs/mock.md for the demo
+ * data and the words in messages, names and URLs that play behavior.
+ */
+export async function startMockBackend(): Promise<Backend> {
+  ;(window as unknown as Record<string, unknown>)[SENTINEL] = true
+  const states = await import("@/dev/states")
   const url = new URL(window.location.href)
+  const startup = states.takeStartup(url)
+  const scenario = startup.scenario
   const mock = url.searchParams.get("mock")
-  const modes = new Set(mock?.split(",") ?? [])
-  const skewMs = mockClockSkewMs(url.search)
-  const now = () => Date.now() + skewMs
-  const mode = modes.has("fresh") ? "fresh" : modes.has("reset") ? "reset" : null
+  const modes = new Set([...(mock?.split(",").filter(Boolean) ?? []), ...(scenario?.presets ?? [])])
+  const now = () => Date.now() + startup.clockSkewMs
+  const rebuild = scenario !== null && !scenario.keep
+  const mode = modes.has("fresh") || (rebuild && scenario.account === "none") ? "fresh" : modes.has("reset") || rebuild ? "reset" : null
   let state: MockState
   if (mode === "fresh") state = freshState()
   else if (mode === "reset") state = seedState(now())
   else state = load() ?? seedState(now())
+  if (rebuild) state.cookie = scenario.account === "eric" ? SEED_OWNER_ID : scenario.account === "dev" ? SEED_DEV_ID : null
+  const user = state.users.find((u) => u.userId === state.cookie)
+  if (user && startup.developerMode !== null) user.developerMode = startup.developerMode
 
-  if (mock !== null) {
-    url.searchParams.delete("mock")
-    window.history.replaceState(window.history.state, "", url)
+  url.searchParams.delete("mock")
+  if (scenario) {
+    const route = new URL(scenario.route, url.origin)
+    url.pathname = route.pathname
+    url.search = route.search
+    url.hash = route.hash
   }
+  if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url)
   save(state)
-  if (modes.has("queue")) addQueueDemo(state, now())
-  if (modes.has("worker")) addWorkerDemo(state, now())
-  if (modes.has("noagents")) removeAgents(state)
-  if (modes.has("agents")) addAgentsDemo(state, now())
-  if (modes.has("listen")) addListenDemo(state, now())
-  if (modes.has("many")) addManySessionsDemo(state, now())
-  if (modes.has("archived")) addArchivedDemo(state, now())
-  if (modes.has("unread")) addUnreadDemo(state, now())
-  if (modes.has("cache")) addCacheDemo(state, now())
-  if (modes.has("remote")) addRemoteDemo(state, now())
-  if (modes.has("team")) addTeamDemo(state, now())
+  for (const m of modes) if (m !== "fresh" && m !== "reset" && !isMockPreset(m)) console.warn(`Unknown mock mode "${m}".`)
+  const options = applyPresets(modes, state, now())
 
   if (state.setupToken !== null && !state.users.some((u) => u.role === "super")) {
     const link = new URL(`/setup?token=${encodeURIComponent(state.setupToken)}`, url.origin)
@@ -124,13 +95,8 @@ export function startMockBackend(): MockBackend {
     onChange: save,
     note: (message) => console.info(message),
     now,
-    oidc: !modes.has("nooidc"),
     updatesDemo: true,
-    ...(modes.has("release") ? { serverVersion: "v0.2.0" } : {}),
-    ...(modes.has("team") ? { issues: teamIssues(now()) } : {}),
-    ...(modes.has("codexlogin") ? { codexLoginsLeft: [MOCK_CODEX_CHATGPT_ID] } : {}),
-    ...(modes.has("stress") ? { ledgers: stressLedgers(now()), largeSnapshotChange: true } : {}),
-    ...(modes.has("storagefull") ? { storageFill: "full" as const } : modes.has("storagehigh") ? { storageFill: "high" as const } : {}),
+    ...options,
   })
 
   // Another tab changed the store: adopt its state so this tab's next write
@@ -141,5 +107,13 @@ export function startMockBackend(): MockBackend {
     if (next) backend.adopt(next)
   })
 
-  return { ...backend, client: withMockServerTime(backend.client, now) }
+  // The stream presets drop session streams as the panel's stream switch does, unless it is on.
+  const stream: StreamFault | null = modes.has("streamdown") ? "down" : modes.has("streamdrop") ? "flaky" : null
+  const faults = (): MockFaults => {
+    const f = startup.faults()
+    return stream && (f.stream ?? "off") === "off" ? { ...f, stream } : f
+  }
+  const client = withMockServerTime(withFaults(backend.client, faults), now)
+  states.mountPanel({ client, presets: modes })
+  return { client, onExternalChange: backend.onExternalChange }
 }

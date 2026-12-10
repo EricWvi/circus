@@ -26,27 +26,38 @@ follows sessions and renders the Ledger is in [DESIGN.md](DESIGN.md).
 | `src/state/` | Session watches, the outbox, background stream slots, connection state, composer drafts and Library uploads |
 | `src/lib/` | View models and pure helpers, including the session event reducer (`session-events/`) |
 | `src/mock/` | Demo data of the mock |
+| `src/dev/states/` | The mock's states panel and its entries (never in a server build) |
 | `src/i18n/` | Translation catalogs (`locales/en.ts`, `locales/zh-CN.ts`) |
 | `src/settings/`, `src/hooks/` | Per-browser settings and shared hooks |
 | `src/test/` | Test helpers and recorded fixtures |
 
 ## Backends
 
-`VITE_CIRCUS_BACKEND` chooses what the UI talks to. The choice is made in
-`src/api/backend.ts`; pages only see the client interface.
+`VITE_CIRCUS_BACKEND` chooses what the UI talks to, at build time:
+`vite.config.ts` makes it a constant in the bundle (and fails the build for
+any other value), and `src/api/backend.ts` starts that backend; pages only
+see the client interface.
 
 | Value | Serves |
 | --- | --- |
-| `mock` (default) | Everything from an in-browser mock |
+| `mock` (default) | Everything from an in-browser mock, with the states panel |
 | `server` | Everything from the control plane, over Connect |
+
+The mock is loaded with a dynamic `import()` that a server build drops, so
+the server build (`task build:webui`) ships none of the mock, its demo data or the
+states panel; `src/test/production-build.test.ts` checks that.
 
 Both implement the same client interface (`src/api/types.ts`), and the
 mock's sessions emit the same raw session events as the server, so the
 transcript reducer (`src/lib/session-events/`) and the pages run one code
 path either way.
 
-The mock's demo data, URL parameters (`?mock=...`) and the words that make
-it play specific behavior are in [docs/mock.md](docs/mock.md).
+With the mock, the "States" button at the bottom right (or
+<kbd>Shift</kbd>+<kbd>S</kbd>) opens the states panel: entries that land on
+every screen and state the mock can show, and switches for the theme, the
+language, a slow or failing network, developer mode and the clock. The panel,
+the mock's demo data, URL parameters (`?mock=...`) and the words that make it
+play specific behavior are in [docs/mock.md](docs/mock.md).
 
 ## Running against the control plane
 

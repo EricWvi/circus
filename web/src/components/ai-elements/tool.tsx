@@ -11,7 +11,6 @@ import type { DynamicToolUIPart, ToolUIPart } from "ai";
 import {
   CheckCircleIcon,
   ChevronDownIcon,
-  CircleIcon,
   CircleStopIcon,
   ClockIcon,
   WrenchIcon,
@@ -36,10 +35,11 @@ export const Tool = ({ className, ...props }: ToolProps) => (
 export type ToolPart = ToolUIPart | DynamicToolUIPart;
 
 /**
- * The states a tool header shows: the AI SDK's, plus `output-interrupted`
- * for a call that was stopped or cut off before it finished.
+ * The states a tool header shows: the AI SDK's but `input-streaming` (tool
+ * input is never streamed here), plus `output-interrupted` for a call that
+ * was stopped or cut off before it finished.
  */
-export type ToolState = ToolPart["state"] | "output-interrupted";
+export type ToolState = Exclude<ToolPart["state"], "input-streaming"> | "output-interrupted";
 
 export type ToolHeaderProps = {
   title?: string;
@@ -61,7 +61,6 @@ const statusLabels = {
   "approval-requested": "session.tool.states.approvalRequested",
   "approval-responded": "session.tool.states.approvalResponded",
   "input-available": "session.tool.states.running",
-  "input-streaming": "session.tool.states.pending",
   "output-available": "session.tool.states.completed",
   "output-denied": "session.tool.states.denied",
   "output-error": "session.tool.states.error",
@@ -72,7 +71,6 @@ const statusIcons: Record<ToolState, ReactNode> = {
   "approval-requested": <ClockIcon className="size-4 text-foreground" />,
   "approval-responded": <CheckCircleIcon className="size-4 text-muted-foreground" />,
   "input-available": <ClockIcon className="size-4 animate-pulse" />,
-  "input-streaming": <CircleIcon className="size-4" />,
   "output-available": <CheckCircleIcon className="size-4 text-muted-foreground" />,
   "output-denied": <XCircleIcon className="size-4 text-muted-foreground" />,
   "output-error": <XCircleIcon className="size-4 text-destructive" />,

@@ -66,13 +66,13 @@ const reducedMotion = () =>
 function NoticeRow({ notice, onClose }: { notice: ShownNotice; onClose: () => void }) {
   const { t } = useTranslation()
   const { title, lines } = notice.content()
-  const [seen, setSeen] = useState(!notice.failure)
+  const [seen, setSeen] = useState(false)
   // While the pointer is on it or focus in it, it doesn't go by itself.
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
   const [folding, setFolding] = useState(false)
 
-  // A failure counts as seen once the user does anything after it appeared.
+  // It counts as seen once the user does anything after it appeared.
   useEffect(() => {
     if (seen) return
     const mark = () => setSeen(true)
@@ -118,11 +118,10 @@ function NoticeRow({ notice, onClose }: { notice: ShownNotice; onClose: () => vo
     >
       <section
         aria-label={title}
-        data-notice={notice.failure ? "failure" : "info"}
         className="flex min-h-0 gap-2 overflow-hidden border-b bg-muted/60 py-2 pr-2 pl-4 text-sm"
       >
         <TriangleAlertIcon
-          className={notice.failure ? "mt-0.5 size-4 shrink-0 text-destructive" : "mt-0.5 size-4 shrink-0 text-muted-foreground"}
+          className="mt-0.5 size-4 shrink-0 text-destructive"
           aria-hidden
         />
         <div className="flex min-w-0 flex-1 flex-col gap-1">

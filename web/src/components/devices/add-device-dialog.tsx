@@ -278,6 +278,9 @@ function DialAdd({ shared }: { shared: Shared }) {
   const create = useCreateEnrollLink()
   const { rejoin, role, name, nameProblem, nameRef, platform } = shared
   const [expired, setExpired] = useState(false)
+  // The server's version as the last link told it, kept after the link
+  // expires: a development build stays one.
+  const [serverVersion, setServerVersion] = useState<string | undefined>(undefined)
   // Fetching the lists before a link is issued.
   const [preparing, setPreparing] = useState(false)
   // A click arriving before the busy state renders must not issue another link.
@@ -346,13 +349,15 @@ function DialAdd({ shared }: { shared: Shared }) {
     ])
     setPreparing(false)
     create.mutate(request, {
-      onSuccess: () =>
+      onSuccess: (issuedLink) => {
+        setServerVersion(issuedLink.serverVersion)
         setWatch({
           request,
           since,
           devices: ids(listedDevices, (d) => d.deviceId),
           workers: ids(listedWorkers, (w) => w.workerId),
-        }),
+        })
+      },
       onSettled: () => {
         generating.current = false
       },
@@ -398,8 +403,9 @@ function DialAdd({ shared }: { shared: Shared }) {
   // The link's own request, fixed when it was issued.
   const issued = create.variables ?? watch?.request
   // A development build has nothing to install; the server says which it is
-  // only with the link.
-  const devBuild = link !== undefined && !isReleaseVersion(link.serverVersion)
+  // only with a link, and it stays so once that link has expired.
+  const knownVersion = link?.serverVersion ?? serverVersion
+  const devBuild = knownVersion !== undefined && !isReleaseVersion(knownVersion)
   const waitingFor = watch && (watch.request.role === "worker" ? "worker" : "device")
   const listFailing = (watchDevices && devices.isError) || (watchWorkers && workers.isError)
   return (

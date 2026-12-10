@@ -64,7 +64,6 @@ export function useUploadDropped() {
             : []),
         ],
       }),
-      failure: true,
     })
   }
 }
@@ -91,7 +90,7 @@ export function useUploadPickers(): UploadPickers & { inputs: React.ReactNode } 
     if (picked.length === 0) {
       // A folder without files: the picker hands over nothing at all.
       if (asFolder) {
-        showNotice({ content: () => ({ title: i18n.t("library.upload.emptyFolder"), lines: [] }), failure: true })
+        showNotice({ content: () => ({ title: i18n.t("library.upload.emptyFolder"), lines: [] }) })
       }
       return
     }

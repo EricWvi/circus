@@ -1,0 +1,620 @@
+// The states panel's floating button and drawer.
+
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  LayersIcon,
+  LinkIcon,
+  RotateCcwIcon,
+  SearchIcon,
+  XIcon,
+} from "lucide-react"
+import { cn } from "cn"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useTranslation } from "react-i18next"
+
+import { clientMethods, FAULT_CODES, type FaultTarget } from "@/api/mock/faults"
+import type { CircusClient } from "@/api/types"
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Input } from "@/components/ui/input"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Switch } from "@/components/ui/switch"
+import { setLanguagePreference, useLanguagePreference } from "@/i18n/preference"
+import type { LanguagePreference } from "@/i18n/language"
+
+import { ENTRIES, entryById } from "./entries"
+import { categoryTitle, entryDescription, entryTitle, subStateTitle, tt as t } from "./i18n"
+import { CATEGORIES, type Entry } from "./registry"
+import { playStatus, scenarioUrl, subscribePlay, switchTo } from "./runner"
+import { panelState, SLOW_MS, subscribe, updatePanelState, updateSwitches, type Switches } from "./switches"
+
+const THEME_KEY = "circus-theme"
+type Theme = "light" | "dark" | "system"
+
+function readTheme(): Theme {
+  try {
+    const v = localStorage.getItem(THEME_KEY)
+    if (v === "light" || v === "dark") return v
+  } catch {
+    // Unavailable storage: the app follows the system.
+  }
+  return "system"
+}
+
+/**
+ * Sets the app's theme as its own menu does (the stored choice and the
+ * root's class). The app's menu shows the new choice after a reload.
+ */
+function applyTheme(theme: Theme) {
+  try {
+    localStorage.setItem(THEME_KEY, theme)
+  } catch {
+    // It still applies to this page.
+  }
+  const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
+  document.documentElement.classList.toggle("dark", dark)
+  document.documentElement.style.colorScheme = dark ? "dark" : "light"
+}
+
+/** Whether the panel is hidden from automated browsers (`?states=show` shows it). */
+const hidden = () => navigator.webdriver && !panelState().forceShow
+
+const typing = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || target.closest("input, textarea, select, [contenteditable=true]") !== null)
+
+/** The switches that make the mock misbehave, each as a line of the button's tooltip. */
+function activeFaults(s: Switches): string[] {
+  const lines: string[] = []
+  if (s.slow !== 0) lines.push(`${t("slow")}: ${t(s.slow === "hang" ? "slowHang" : "slowDelay")}`)
+  if (s.failTargets.length > 0) {
+    lines.push(`${t("fail")}: ${t("failCount", { count: s.failTargets.length })}, ${s.failCode}`)
+  }
+  if (s.stream !== "off") lines.push(`${t("stream")}: ${t(s.stream === "down" ? "streamDown" : "streamFlaky")}`)
+  if (s.clockSkewSeconds !== 0) lines.push(`${t("clockSkew")}: ${s.clockSkewSeconds}`)
+  return lines
+}
+
+/** The drawer's width, which the page gives up while it is open. */
+const DRAWER_WIDTH = 360
+
+function usePanelState() {
+  return useSyncExternalStore(subscribe, panelState)
+}
+
+export function Panel({ client, activePresets }: { client: CircusClient; activePresets: ReadonlySet<string> }) {
+  // Re-render on language changes: the panel's text comes from the app's i18n.
+  useTranslation()
+  const state = usePanelState()
+  const open = state.open
+  const setOpen = (next: boolean) => updatePanelState({ open: next })
+  const faults = activeFaults(state.switches)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "S" || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || hidden()) return
+      e.preventDefault()
+      updatePanelState({ open: !panelState().open })
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
+
+  if (hidden()) return null
+  return (
+    <>
+      {!open && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="fixed right-4 bottom-4 z-[60] pointer-events-auto shadow-md"
+          title={[t("open"), ...(faults.length > 0 ? [t("activeFaults"), ...faults] : [])].join("\n")}
+          onClick={() => setOpen(true)}
+        >
+          <LayersIcon />
+          {t("button")}
+          {faults.length > 0 && (
+            <span aria-hidden className="absolute -top-1 -right-1 size-2.5 rounded-full bg-destructive ring-2 ring-background" />
+          )}
+        </Button>
+      )}
+      {open && <Drawer client={client} activePresets={activePresets} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+function Drawer({
+  client,
+  activePresets,
+  onClose,
+}: {
+  client: CircusClient
+  activePresets: ReadonlySet<string>
+  onClose: () => void
+}) {
+  const state = usePanelState()
+  const [query, setQuery] = useState("")
+  const current = state.current
+  const currentEntry = current ? entryById(current.entry) : undefined
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(current ? [current.entry] : []))
+  const currentRow = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    currentRow.current?.scrollIntoView({ block: "center" })
+  }, [])
+
+  // The page sits beside the drawer, unless that would leave it too narrow.
+  useEffect(() => {
+    const root = document.documentElement
+    const reserve = () => {
+      root.style.paddingRight = window.innerWidth >= DRAWER_WIDTH * 2 ? `${DRAWER_WIDTH}px` : ""
+    }
+    reserve()
+    window.addEventListener("resize", reserve)
+    return () => {
+      window.removeEventListener("resize", reserve)
+      root.style.paddingRight = ""
+    }
+  }, [])
+
+  const matches = useMemo(() => search(query), [query])
+  const searching = query.trim() !== ""
+
+  return (
+    <aside
+      style={{ width: DRAWER_WIDTH }}
+      role="complementary"
+      aria-label={t("title")}
+      className="fixed inset-y-0 right-0 z-[60] flex max-w-full flex-col border-l bg-background text-foreground shadow-xl pointer-events-auto"
+    >
+      <div className="flex items-center gap-2 border-b px-3 py-2">
+        <LayersIcon className="size-4 text-muted-foreground" />
+        <h2 className="flex-1 text-sm font-medium">{t("title")}</h2>
+        <Button variant="ghost" size="icon-sm" aria-label={t("close")} onClick={onClose}>
+          <XIcon />
+        </Button>
+      </div>
+      <div className="relative border-b px-3 py-2">
+        <SearchIcon className="pointer-events-none absolute top-1/2 left-5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.currentTarget.value)}
+          placeholder={t("search")}
+          aria-label={t("search")}
+          className="pl-7"
+        />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {!searching && <SwitchesSection client={client} />}
+        {CATEGORIES.map((category) => {
+          const entries = ENTRIES.filter((e) => e.category === category.id && (!searching || matches.has(e.id)))
+          if (entries.length === 0) return null
+          return (
+            <section key={category.id} className="border-b py-2 pr-2 pl-1">
+              <h3 className="flex items-baseline justify-between px-2 pb-1 text-xs font-medium text-muted-foreground">
+                <span>{categoryTitle(category.id)}</span>
+                <span className="tabular-nums">{t("entries", { count: entries.length })}</span>
+              </h3>
+              {entries.map((entry) => {
+                const isCurrent = current?.entry === entry.id
+                return (
+                  <EntryRow
+                    key={entry.id}
+                    ref={isCurrent ? currentRow : undefined}
+                    entry={entry}
+                    current={isCurrent ? current.variant : undefined}
+                    expanded={expanded.has(entry.id) || (searching && matches.get(entry.id) === "detail")}
+                    onExpand={(on) =>
+                      setExpanded((prev) => {
+                        const next = new Set(prev)
+                        if (on) next.add(entry.id)
+                        else next.delete(entry.id)
+                        return next
+                      })
+                    }
+                    onSwitch={(subState) => switchTo(entry, subState, activePresets)}
+                  />
+                )
+              })}
+            </section>
+          )
+        })}
+        {searching && matches.size === 0 && <p className="px-4 py-6 text-sm text-muted-foreground">{t("noResults")}</p>}
+      </div>
+      <Footer entry={currentEntry} subState={current?.variant ?? null} activePresets={activePresets} />
+    </aside>
+  )
+}
+
+/**
+ * The entries matching `query` (by title in either language, id, sub-state
+ * or i18n key): "detail" when only a sub-state or key matched, which opens
+ * the entry to show it.
+ */
+function search(query: string): Map<string, "title" | "detail"> {
+  const q = query.trim().toLowerCase()
+  const found = new Map<string, "title" | "detail">()
+  if (!q) return found
+  const has = (s: string) => s.toLowerCase().includes(q)
+  for (const e of ENTRIES) {
+    if (has(e.id) || has(e.title.en) || has(e.title.zh) || has(entryTitle(e))) found.set(e.id, "title")
+    else if (
+      e.keys.some(has) ||
+      (e.subStates ?? []).some((s) => has(s.id) || has(s.title.en) || has(s.title.zh))
+    )
+      found.set(e.id, "detail")
+  }
+  return found
+}
+
+function EntryRow({
+  ref,
+  entry,
+  current,
+  expanded,
+  onExpand,
+  onSwitch,
+}: {
+  ref?: React.Ref<HTMLDivElement>
+  entry: Entry
+  /** The current sub-state (null for the entry itself) when this entry is current. */
+  current: string | null | undefined
+  expanded: boolean
+  onExpand: (on: boolean) => void
+  onSwitch: (subState: string | null) => void
+}) {
+  const title = entryTitle(entry)
+  const isCurrent = current !== undefined
+  return (
+    <div ref={ref} className={cn("rounded-md", isCurrent && "bg-accent/60")}>
+      <div className="flex items-center gap-0.5">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={t(expanded ? "collapse" : "expand", { name: title })}
+          aria-expanded={expanded}
+          onClick={() => onExpand(!expanded)}
+        >
+          <ChevronRightIcon className={cn("transition-transform", expanded && "rotate-90")} />
+        </Button>
+        <button
+          type="button"
+          aria-current={isCurrent ? "true" : undefined}
+          onClick={() => onSwitch(null)}
+          className={cn(
+            "flex min-w-0 flex-1 items-baseline gap-2 rounded-md px-1.5 py-1 text-left text-sm hover:bg-muted",
+            isCurrent && "font-medium",
+          )}
+        >
+          <span className="min-w-0 flex-1 truncate">{title}</span>
+          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{entry.id}</span>
+        </button>
+      </div>
+      {expanded && (
+        <div className="flex flex-col gap-1.5 pr-2 pb-2 pl-7 text-xs">
+          <p className="text-muted-foreground">{entryDescription(entry)}</p>
+          {entry.subStates && entry.subStates.length > 0 && (
+            <div className="flex flex-wrap gap-1" role="group" aria-label={t("subStates")}>
+              <Chip active={current === null} onClick={() => onSwitch(null)}>
+                {t("base")}
+              </Chip>
+              {entry.subStates.map((s) => (
+                <Chip key={s.id} active={current === s.id} onClick={() => onSwitch(s.id)}>
+                  {subStateTitle(entry, s.id)}
+                </Chip>
+              ))}
+            </div>
+          )}
+          {entry.keys.length > 0 && (
+            <details>
+              <summary className="cursor-pointer text-muted-foreground">
+                {t("keys")} ({entry.keys.length})
+              </summary>
+              <ul className="mt-1 flex flex-col gap-0.5 font-mono text-[11px] break-all text-muted-foreground">
+                {entry.keys.map((k) => (
+                  <li key={k}>{k}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        "rounded-full border px-2 py-0.5 text-[11px] leading-4 transition-colors",
+        active ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted",
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** A row of mutually exclusive choices. */
+function Choice<T extends string | number | boolean | null>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: T
+  options: readonly { value: T; label: string }[]
+  onChange: (value: T) => void
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <div role="radiogroup" aria-label={label} className="flex rounded-md border p-0.5">
+        {options.map((o) => (
+          <button
+            key={String(o.value)}
+            type="button"
+            role="radio"
+            aria-checked={o.value === value}
+            onClick={() => onChange(o.value)}
+            className={cn(
+              "rounded px-1.5 py-0.5 text-[11px] leading-4 transition-colors",
+              o.value === value ? "bg-secondary font-medium text-secondary-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Switches that only apply when the page loads replay the current scenario (or reload). */
+function replayAfter(change: Partial<Switches>) {
+  updateSwitches(change)
+  const current = panelState().current
+  const entry = current ? entryById(current.entry) : undefined
+  if (entry) window.location.assign(scenarioUrl(entry, current!.variant, { keep: panelState().switches.keep }))
+  else window.location.reload()
+}
+
+function SwitchesSection({ client }: { client: CircusClient }) {
+  const { switches } = usePanelState()
+  const [theme, setTheme] = useState(readTheme)
+  const language = useLanguagePreference()
+  const [skew, setSkew] = useState(String(switches.clockSkewSeconds))
+
+  return (
+    <section className="flex flex-col gap-2 border-b px-3 py-3">
+      <h3 className="text-xs font-medium text-muted-foreground">{t("switches")}</h3>
+      <Choice<Theme>
+        label={t("theme")}
+        value={theme}
+        options={[
+          { value: "light", label: t("themeLight") },
+          { value: "dark", label: t("themeDark") },
+          { value: "system", label: t("themeSystem") },
+        ]}
+        onChange={(next) => {
+          applyTheme(next)
+          setTheme(next)
+        }}
+      />
+      <Choice<LanguagePreference>
+        label={t("language")}
+        value={language}
+        options={[
+          { value: "en", label: t("languageEn") },
+          { value: "zh-CN", label: t("languageZh") },
+          { value: "system", label: t("languageSystem") },
+        ]}
+        onChange={setLanguagePreference}
+      />
+      <Choice<Switches["slow"]>
+        label={t("slow")}
+        value={switches.slow}
+        options={[
+          { value: 0, label: t("slowOff") },
+          { value: SLOW_MS, label: t("slowDelay") },
+          { value: "hang", label: t("slowHang") },
+        ]}
+        onChange={(slow) => updateSwitches({ slow })}
+      />
+      <FailPicker client={client} switches={switches} />
+      <p className="text-[11px] text-muted-foreground">{t("liveHint")}</p>
+      <Choice<Switches["stream"]>
+        label={t("stream")}
+        value={switches.stream}
+        options={[
+          { value: "off", label: t("streamOff") },
+          { value: "flaky", label: t("streamFlaky") },
+          { value: "down", label: t("streamDown") },
+        ]}
+        onChange={(stream) => replayAfter({ stream })}
+      />
+      <Choice<boolean | null>
+        label={t("developerMode")}
+        value={switches.developerMode}
+        options={[
+          { value: null, label: t("developerAsStored") },
+          { value: true, label: t("developerOn") },
+          { value: false, label: t("developerOff") },
+        ]}
+        onChange={(developerMode) => replayAfter({ developerMode })}
+      />
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor="circus-states-skew" className="text-xs text-muted-foreground" title={t("clockSkewHint")}>
+          {t("clockSkew")}
+        </label>
+        <Input
+          id="circus-states-skew"
+          type="number"
+          value={skew}
+          title={t("clockSkewHint")}
+          onChange={(e) => setSkew(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur()
+          }}
+          onBlur={() => {
+            const seconds = Math.round(Number(skew))
+            if (!Number.isFinite(seconds)) return setSkew(String(switches.clockSkewSeconds))
+            if (seconds !== switches.clockSkewSeconds) replayAfter({ clockSkewSeconds: seconds })
+          }}
+          className="h-6 w-24 text-right text-xs md:text-xs"
+        />
+      </div>
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor="circus-states-keep" className="text-xs text-muted-foreground" title={t("keepHint")}>
+          {t("keep")}
+        </label>
+        <Switch
+          id="circus-states-keep"
+          size="sm"
+          checked={switches.keep}
+          onCheckedChange={(keep) => updateSwitches({ keep })}
+        />
+      </div>
+    </section>
+  )
+}
+
+const ALL_QUERIES: FaultTarget = "queries"
+const ALL_MUTATIONS: FaultTarget = "mutations"
+
+function FailPicker({ client, switches }: { client: CircusClient; switches: Switches }) {
+  const methods = useMemo(() => clientMethods(client).sort(), [client])
+  const [filter, setFilter] = useState("")
+  const targets = new Set<string>(switches.failTargets)
+  const toggle = (target: FaultTarget, on: boolean) => {
+    const next = new Set(targets)
+    if (on) next.add(target)
+    else next.delete(target)
+    updateSwitches({ failTargets: [...next] as FaultTarget[] })
+  }
+  const shown = methods.filter((m) => m.toLowerCase().includes(filter.trim().toLowerCase()))
+  const option = (target: FaultTarget, label: string, mono = false) => (
+    <label key={target} className="flex items-center gap-2 rounded px-1 py-0.5 hover:bg-muted">
+      <Checkbox checked={targets.has(target)} onCheckedChange={(on) => toggle(target, on === true)} />
+      <span className={cn("min-w-0 truncate", mono && "font-mono text-[11px]")}>{label}</span>
+    </label>
+  )
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-xs text-muted-foreground">{t("fail")}</span>
+      <div className="flex items-center gap-1">
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="xs" className={cn(targets.size > 0 && "border-destructive text-destructive")}>
+              {targets.size > 0 ? t("failCount", { count: targets.size }) : t("failNone")}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="z-[70] w-80 gap-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="circus-states-code" className="text-muted-foreground">
+                {t("failCode")}
+              </label>
+              <select
+                id="circus-states-code"
+                value={switches.failCode}
+                onChange={(e) => updateSwitches({ failCode: e.currentTarget.value as Switches["failCode"] })}
+                className="h-6 rounded-md border bg-background px-1 font-mono text-[11px]"
+              >
+                {FAULT_CODES.map((code) => (
+                  <option key={code} value={code}>
+                    {code}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {option(ALL_QUERIES, t("failQueries"))}
+            {option(ALL_MUTATIONS, t("failMutations"))}
+            <Input
+              type="search"
+              value={filter}
+              onChange={(e) => setFilter(e.currentTarget.value)}
+              placeholder={t("failFilter")}
+              aria-label={t("failFilter")}
+              className="h-7 text-xs md:text-xs"
+            />
+            <div className="flex max-h-64 flex-col overflow-y-auto">
+              {shown.map((m) => option(m as FaultTarget, m, true))}
+            </div>
+          </PopoverContent>
+        </Popover>
+        {targets.size > 0 && (
+          <Button variant="ghost" size="xs" onClick={() => updateSwitches({ failTargets: [] })}>
+            {t("failClear")}
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function Footer({
+  entry,
+  subState,
+  activePresets,
+}: {
+  entry: Entry | undefined
+  subState: string | null
+  activePresets: ReadonlySet<string>
+}) {
+  const status = useSyncExternalStore(subscribePlay, playStatus)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 2_000)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  return (
+    <div className="flex flex-col gap-1.5 border-t px-3 py-2 text-xs">
+      <div className="flex items-baseline gap-2">
+        <span className="text-muted-foreground">{t("current")}</span>
+        <span className="min-w-0 flex-1 truncate font-medium">
+          {entry ? entryTitle(entry) : t("noCurrent")}
+          {entry && subState && ` / ${subStateTitle(entry, subState)}`}
+        </span>
+      </div>
+      {status.status === "running" && (
+        <p className="truncate text-muted-foreground">{t("playRunning", { step: status.step })}</p>
+      )}
+      {status.status === "failed" && (
+        <p role="alert" className="break-words text-destructive">
+          {t("playFailed", { step: status.step })}
+          <span className="block font-mono text-[11px]">{status.error}</span>
+        </p>
+      )}
+      {status.status === "done" && status.entry !== null && (
+        <p className="text-muted-foreground">{t("playDone")}</p>
+      )}
+      <div className="flex gap-1.5">
+        <Button variant="outline" size="xs" disabled={!entry} onClick={() => entry && switchTo(entry, subState, activePresets)}>
+          <RotateCcwIcon />
+          {t("replay")}
+        </Button>
+        <Button
+          variant="outline"
+          size="xs"
+          disabled={!entry}
+          onClick={() => {
+            if (!entry) return
+            void navigator.clipboard.writeText(scenarioUrl(entry, subState).href).then(() => setCopied(true))
+          }}
+        >
+          {copied ? <CheckIcon /> : <LinkIcon />}
+          {t(copied ? "copied" : "copyLink")}
+        </Button>
+      </div>
+    </div>
+  )
+}

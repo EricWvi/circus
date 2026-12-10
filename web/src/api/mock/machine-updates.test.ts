@@ -121,22 +121,26 @@ describe("the mock's machine updates", () => {
     state.cookie = SEED_OWNER_ID
     const c = createMockBackend({ state, latency: () => 0, updateTiming: timing, updatesDemo: true }).client
     await c.machines.updateMachine({ deviceId: "device-devbox" })
-    // palace-builder's demo update takes 90 s.
-    await vi.advanceTimersByTimeAsync(90_000)
-    expect((await deviceOf(c, "palace-builder")).version).toBe(MOCK_LATEST_RELEASE)
+    await c.machines.updateMachine({ deviceId: "device-eric-mbp" })
+    // palace-builder's demo update never ends, whatever the deadline.
+    await vi.advanceTimersByTimeAsync(timing.deadlineMs * 2)
+    expect((await deviceOf(c, "palace-builder")).update?.state).toBe("running")
+    expect((await deviceOf(c, "palace-builder")).version).toBe("v0.1.0")
     expect((await deviceOf(c, "devbox")).version).toBe(MOCK_LATEST_RELEASE)
+    expect((await deviceOf(c, "eric-mbp")).version).toBe(MOCK_LATEST_RELEASE)
 
     // A reload: the saved state, with those versions, seeds the demo again.
     const loaded = parsePersisted(serialize(state))!
     expect(loaded).not.toBeNull()
     loaded.cookie = SEED_OWNER_ID
     const again = createMockBackend({ state: loaded, latency: () => 0, updateTiming: timing, updatesDemo: true }).client
-    const palace = await deviceOf(again, "palace-builder")
-    expect(palace.update).toBeUndefined()
-    expect(palace.updateVersion).toBe("")
+    expect((await deviceOf(again, "palace-builder")).update?.state).toBe("running")
+    const mbp = await deviceOf(again, "eric-mbp")
+    expect(mbp.update).toBeUndefined()
+    expect(mbp.updateVersion).toBe("")
     expect((await deviceOf(again, "devbox")).update).toBeUndefined()
     // The machines still behind keep their demo states.
-    expect((await deviceOf(again, "eric-mbp")).update?.failure).toBe("command")
+    expect((await deviceOf(again, "eric-win")).update?.failure).toBe("unreachable")
   })
 
   it("keep a machine updated after a reload although its worker is seeded again at the old version", async () => {

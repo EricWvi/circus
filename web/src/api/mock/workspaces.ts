@@ -13,7 +13,10 @@
 // - "remove-fails": deleting the folder with the project fails.
 //
 // An offline device waits until it is online; a Windows device fails as
-// unsupported.
+// unsupported. A device whose name contains "flaky" drops offline as a
+// project's deletion reaches it, so its folder is kept. Workspaces seeded
+// with the sessions (the `workspaces` preset, workspaces-demo.ts) stay as
+// they are until a retry.
 
 import type {
   WorkspaceAction,
@@ -87,6 +90,8 @@ export interface MockWorkspaceHost {
   changed(ws: MockWorkspace, durable: boolean): void
   /** The workspace is ready: its sessions take its path and may start. */
   ready(ws: MockWorkspace): void
+  /** Workspaces the state starts with (its sessions' own); none when missing. */
+  seeded?: readonly MockWorkspace[]
 }
 
 const homeOf = (os: string) => (os === "darwin" ? "/Users/eric" : "/home/eric")
@@ -142,7 +147,7 @@ export function workspacePayload(ws: MockWorkspace) {
 }
 
 export function createMockWorkspaces(host: MockWorkspaceHost) {
-  const all = new Map<string, MockWorkspace>()
+  const all = new Map((host.seeded ?? []).map((ws) => [ws.key, ws]))
   const timers = new Map<string, ReturnType<typeof setTimeout>[]>()
 
   const clear = (key: string) => {
@@ -274,6 +279,8 @@ export function createMockWorkspaces(host: MockWorkspaceHost) {
       const path = ws?.path ?? defaultPath(projectId)
       const kept: WorkspaceRemoval = { device: name, outcome: "kept", path, error: "unspecified", errorDetail: "" }
       if (!device || !ws || !device.online || ws.state !== "ready") return kept
+      // Offline by the time the deletion asks it, though online when the dialog showed it.
+      if (device.name.includes("flaky")) return kept
       if (has(host.repoUrl(projectId), "remove-fails")) {
         return { ...kept, outcome: "failed", error: "permission_denied", errorDetail: `rm: cannot remove '${path}/.git/objects/pack': Permission denied` }
       }

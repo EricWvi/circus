@@ -126,7 +126,10 @@ export const sessions: SeedSession[] = [
     id: "fix-auth-refresh",
     projectId: "circus",
     title: "Fix flaky auth token refresh tests",
-    minutesAgo: 8,
+    // Its last activity is the approval, asked 30 s before the page
+    // loaded (sessions.ts), so the card stays pending for about 14 minutes
+    // after each load.
+    minutesAgo: 0,
     device: "eric-mbp",
     ending: "approval",
     followUp: "Push the fix to a branch",

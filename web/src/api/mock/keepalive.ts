@@ -47,6 +47,11 @@ export interface MockCacheFields {
   contextTokens?: number
   /** How the next attempts end, one each, first first; `ok` once none are left. */
   keepaliveOutcomes?: MockKeepaliveOutcome[]
+  /**
+   * The keepalive's state stays as seeded until the next report: one the
+   * mock's timing never reaches by itself (no time yet, an unknown tier).
+   */
+  keepaliveFrozen?: boolean
 }
 
 /** The KIND_CACHE payload of the session's switch and cache. */
@@ -252,6 +257,7 @@ export function createMockKeepalive<S extends MockCacheFields & { sessionId: str
 
   return {
     reported(s, turnEnded) {
+      delete s.keepaliveFrozen
       const now = host.now()
       const tier = s.cacheTtl ?? "1h"
       const c: SessionCache = s.cache ?? { expiresAtUnixMs: 0, ttl: tier, prefixStable: false, ...idle }
@@ -275,6 +281,7 @@ export function createMockKeepalive<S extends MockCacheFields & { sessionId: str
     },
     setSwitch(s, on) {
       if ((s.keepalive ?? false) === on) return
+      delete s.keepaliveFrozen
       s.keepalive = on
       const c = s.cache
       if (on && c) {
@@ -287,7 +294,7 @@ export function createMockKeepalive<S extends MockCacheFields & { sessionId: str
     },
     arm(s) {
       const c = s.cache
-      if (!s.keepalive || !c || timers.has(s.sessionId)) return
+      if (!s.keepalive || !c || s.keepaliveFrozen || timers.has(s.sessionId)) return
       if (c.keepaliveState === "running") {
         setTimer(s, c.nextKeepaliveAtUnixMs + host.attemptMs, () => ended(s, c.nextKeepaliveAtUnixMs))
         return

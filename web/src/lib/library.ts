@@ -32,15 +32,15 @@ export function nameProblem(name: string): NameProblem | null {
   return null
 }
 
-/** Why a path inside a folder is refused. */
-export type PathProblem = NameProblem | "dot_segment" | "path_too_long"
+/** Why a path inside a folder is refused: a segment of it never holds a slash. */
+export type PathProblem = Exclude<NameProblem, "slash"> | "dot_segment" | "path_too_long"
 
 /** Why a relative, "/"-separated path is refused; null when it is fine. */
 export function pathProblem(path: string): PathProblem | null {
   if (utf8Length(path) > MAX_PATH_BYTES) return "path_too_long"
   for (const segment of path.split("/")) {
     if (segment === "." || segment === "..") return "dot_segment"
-    const problem = nameProblem(segment)
+    const problem = nameProblem(segment) as Exclude<NameProblem, "slash"> | null
     if (problem) return problem
   }
   return null

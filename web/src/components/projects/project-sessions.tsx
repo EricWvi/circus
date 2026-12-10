@@ -115,7 +115,6 @@ export function ProjectSessions({
             title: i18n.t(toArchive ? "sessionList.archiveFailed" : "sessionList.unarchiveFailed", { count }),
             lines: [{ text: errorMessage(error instanceof ArchiveStopped ? error.cause : error) }],
           }),
-          failure: true,
         })
       })
   const markRead = (sessionIds: string[], read: boolean) =>
@@ -130,14 +129,12 @@ export function ProjectSessions({
               : i18n.t("sessionList.markUnreadFailed"),
             lines: [{ text: errorMessage(error) }],
           }),
-          failure: true,
         })
       })
   const renameRow = (sessionId: string, title: string) =>
     rename.mutateAsync({ sessionId, title }).catch((error: unknown) => {
       showNotice({
         content: () => ({ title: i18n.t("sessionList.renameFailed"), lines: [{ text: errorMessage(error) }] }),
-        failure: true,
       })
     })
 

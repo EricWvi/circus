@@ -1,6 +1,6 @@
 interface ImportMetaEnv {
-  /** "mock" (default) or "server"; see `api/backend.ts`. */
-  readonly VITE_CIRCUS_BACKEND?: string
+  /** "mock" or "server", a constant set by vite.config.ts; see `api/backend.ts`. */
+  readonly VITE_CIRCUS_BACKEND: "mock" | "server"
 }
 
 interface ImportMeta {

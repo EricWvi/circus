@@ -134,7 +134,9 @@ export function scanNativeMemory(
     delayMs: extra.delayMs ?? 0,
     outcome: importFailure(code, { nativeDir: code === "not_git_repository" ? "" : nativeDir, ...extra }),
   })
-  const word = /not-git|no-memory|unreadable|busy|io-error|too-many|too-large|timeout|bad-request|nothing|no-index|changing|slow/.exec(path)?.[0]
+  const word = /not-git|no-memory|unreadable|busy|io-error|too-many|too-large|timeout|bad-request|nothing|no-index|changing|slow|single|mystery/.exec(
+    path,
+  )?.[0]
   switch (word) {
     case "not-git":
       return fail("not_git_repository")
@@ -161,6 +163,19 @@ export function scanNativeMemory(
     case "changing":
       // The device's memory changes once, after the first scan.
       return { delayMs: 0, outcome: { nativeDir, files: nativeFiles(Math.min(attempt, 1)), skipped: nativeSkipped } }
+    case "single":
+      // One file to import and one skipped for a reason this Web doesn't know (a newer daemon's).
+      return {
+        delayMs: 0,
+        outcome: {
+          nativeDir,
+          files: nativeFiles(0).filter((f) => f.name === "user_profile.md"),
+          skipped: [{ name: "notes.lnk", reason: "unspecified" }],
+        },
+      }
+    case "mystery":
+      // A failure code this Web doesn't know (a newer daemon's).
+      return fail("unspecified")
     case "slow":
       return { delayMs: 2000, outcome: { nativeDir, files: nativeFiles(0), skipped: nativeSkipped } }
     default:

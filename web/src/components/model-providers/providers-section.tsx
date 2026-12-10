@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next"
 import { isApiError } from "@/api/errors"
 import { useDeleteModelProvider, useModelProviders, useWorkers } from "@/api/hooks"
 import { queryKeys } from "@/api/query-client"
-import type { ModelProvider, Worker } from "@/api/types"
+import type { ModelProvider, ProviderCredential, Worker } from "@/api/types"
 import { CodexLoginDialog, CodexLogoutDialog } from "@/components/model-providers/codex-login"
 import { CodexAccountLine, CodexCatalog } from "@/components/model-providers/codex-provider"
 import { AgentMark } from "@/components/model-providers/provider-agent"
@@ -211,6 +211,14 @@ function Endpoint({ provider }: { provider: ModelProvider }) {
   return <span className="min-w-0 truncate font-mono">{provider.baseUrl}</span>
 }
 
+/** What can't be read, by what the provider stores: a Codex API key provider has no variables. */
+const unreadableKeys = {
+  api: "providers.secretsUnreadable",
+  oauth: "providers.secretsUnreadableOAuth",
+  codex_api_key: "providers.secretsUnreadableCodexKey",
+  codex_chatgpt: "providers.secretsUnreadable",
+} as const satisfies Record<ProviderCredential, string>
+
 function ProviderRow({
   provider,
   workers,
@@ -303,7 +311,7 @@ function ProviderRow({
         <div role="alert" className="flex items-start gap-2 border border-destructive/40 px-3 py-2 text-sm text-destructive">
           <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">
-            {t(provider.credential === "oauth" ? "providers.secretsUnreadableOAuth" : "providers.secretsUnreadable")}
+            {t(unreadableKeys[provider.credential])}
           </span>
           <Button variant="outline" size="sm" className="shrink-0" onClick={(e) => onEdit(e.currentTarget)}>
             {t("providers.reenterSecrets")}

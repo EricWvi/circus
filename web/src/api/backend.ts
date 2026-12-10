@@ -1,10 +1,12 @@
 // Assembles the client the app talks to. This is the only place that knows
 // which backend serves what; pages only see `CircusClient` through context.
 //
-// VITE_CIRCUS_BACKEND selects it:
+// VITE_CIRCUS_BACKEND selects it at build time (vite.config.ts checks it):
 //   mock   (default) everything is served by the in-browser mock.
 //   server everything goes to the real control plane over Connect (same
 //          origin; in development the Vite server proxies it).
+// The comparison below is a constant after the build, so a server build
+// drops the mock branch, and with it the mock's chunk, as dead code.
 
 import { createConnectAuth } from "./connect/auth"
 import { createConnectIssues } from "./connect/issues"
@@ -16,17 +18,8 @@ import { createConnectModelProviders } from "./connect/model-providers"
 import { createConnectProjects } from "./connect/projects"
 import { createConnectSessions } from "./connect/sessions"
 import { createServerTransport } from "./connect/transport"
-import { startMockBackend } from "./mock"
 import { browserOidcFlow } from "./oidc"
 import type { CircusClient } from "./types"
-
-export type BackendKind = "mock" | "server"
-
-export function backendKind(value: string | undefined): BackendKind {
-  if (value === undefined || value === "" || value === "mock") return "mock"
-  if (value === "server") return "server"
-  throw new Error(`VITE_CIRCUS_BACKEND must be "mock" or "server", not "${value}".`)
-}
 
 export interface Backend {
   client: CircusClient
@@ -38,10 +31,17 @@ export interface Backend {
   onExternalChange(listener: () => void): () => void
 }
 
-/** Starts the backend selected by VITE_CIRCUS_BACKEND. */
-export function startBackend(): Backend {
-  if (backendKind(import.meta.env.VITE_CIRCUS_BACKEND) === "mock") return startMockBackend()
+/**
+ * Starts the backend selected by VITE_CIRCUS_BACKEND. The mock is loaded on
+ * demand and handles its URL switches before this resolves.
+ */
+export function startBackend(): Promise<Backend> {
+  return import.meta.env.VITE_CIRCUS_BACKEND === "server"
+    ? Promise.resolve(startServerBackend())
+    : import("./mock").then((mock) => mock.startMockBackend())
+}
 
+function startServerBackend(): Backend {
   const transport = createServerTransport(window.location.origin)
   return {
     client: {

@@ -63,9 +63,12 @@ export function UserMenu({ user }: { user: User }) {
         </TooltipTrigger>
         <TooltipContent side="right">{user.email}</TooltipContent>
       </Tooltip>
-      <DropdownMenuContent side="right" align="end" {...focus.content}>
+      {/* As wide as the email needs, not the rail button's width; a very long one truncates. */}
+      <DropdownMenuContent side="right" align="end" className="w-auto max-w-80 min-w-56" {...focus.content}>
         <DropdownMenuLabel className="flex items-center gap-2 font-normal">
-          <span className="min-w-0 truncate">{user.email}</span>
+          <span className="min-w-0 truncate" title={user.email}>
+            {user.email}
+          </span>
           {user.role === "super" && (
             <span className="shrink-0 rounded-sm border px-1 text-[0.625rem] leading-4">
               {t("userMenu.superUser")}
@@ -126,7 +129,7 @@ export function UserMenu({ user }: { user: User }) {
           onSelect={() =>
             logout.mutate(undefined, {
               onError: () =>
-                showNotice({ content: () => ({ title: i18n.t("userMenu.signOutFailed"), lines: [] }), failure: true }),
+                showNotice({ content: () => ({ title: i18n.t("userMenu.signOutFailed"), lines: [] }) }),
             })
           }
         >

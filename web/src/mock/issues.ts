@@ -330,3 +330,54 @@ export function teamIssues(loadedAt: number): MockIssues {
   ]
   return new Map([["circus", issues]])
 }
+
+/** Topics `palace`'s many issues are named after (`manyIssues`). */
+const PALACE_TOPICS = [
+  "Thumbnail cache misses after a deploy",
+  "Resize uploads in a worker pool",
+  "Show EXIF dates in the gallery",
+  "Retry failed object storage writes",
+  "Paginate the album API",
+  "Strip GPS data on upload",
+  "Speed up the duplicate finder",
+  "Document the backup restore",
+]
+
+/**
+ * `palace`'s issues (`?mock=manyissues`): 70 (56 open), more than a page of the list
+ * holds, all by a session deleted since. The three most recent show what
+ * the team's issues never do: one without a body, one whose body refers
+ * to an issue that doesn't exist (and to one that does), and one whose
+ * type and priority are unspecified (as a newer server's values read).
+ */
+export function manyIssues(now: number): MockIssues {
+  const issues: MockIssue[] = Array.from({ length: 70 }, (_, i) => {
+    const number = i + 1
+    const updated = now - (number + 3) * HOUR
+    return {
+      number,
+      title: `${PALACE_TOPICS[i % PALACE_TOPICS.length]} (${number})`,
+      body: `Part ${number} of the palace backlog.`,
+      type: (["task", "bug", "idea"] as const)[i % 3]!,
+      priority: (["p0", "p1", "p2", "p3"] as const)[i % 4]!,
+      parentNumber: 0,
+      dependsOn: [],
+      ...DELETED,
+      ...ownedBy(null),
+      createdAtUnixMs: updated - DAY,
+      updatedAtUnixMs: updated,
+      // Every fifth one is closed.
+      closedAtUnixMs: number % 5 === 0 ? updated : 0,
+      participants: [],
+      comments: [],
+    }
+  })
+  const top = (number: number, fields: Partial<MockIssue>) => {
+    const issue = issues[number - 1]!
+    Object.assign(issue, { updatedAtUnixMs: now - (4 - number) * 10 * MINUTE, closedAtUnixMs: 0, ...fields })
+  }
+  top(1, { title: "Decide where originals live", body: "" })
+  top(2, { title: "Follow up on the storage review", body: "Picks up where #1 left off. The old tracker's #99 was never moved here." })
+  top(3, { title: "Imported from the old tracker", type: "unspecified", priority: "unspecified" })
+  return new Map([["palace", issues]])
+}

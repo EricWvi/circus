@@ -3,7 +3,9 @@
 // It holds what the folder picker needs to show: project folders, git
 // repositories, hidden and unreadable folders, symbolic links, an empty
 // folder, a folder with more subfolders than a listing keeps, and under
-// /mnt folders that misbehave (slow, timing out, failing the request).
+// /mnt folders that misbehave (slow, timing out, unreadable, failing the
+// request as a busy, unreachable, offline or removed device, or for no
+// reason the picker knows).
 // The git repositories have origin URLs for the mock's getGitRemote: one
 // has none and one answers slowly.
 
@@ -32,7 +34,7 @@ type Node =
       git?: { origin: string; slow?: boolean }
       unreadable?: boolean
       /** Answered after SLOW_LISTING_MS, with this outcome. */
-      trouble?: "slow" | "timeout" | "busy" | "unavailable" | "deadline"
+      trouble?: "slow" | "timeout" | "io" | "busy" | "unavailable" | "deadline" | "offline" | "gone" | "internal"
     }
 
 type Dir = Extract<Node, { kind: "dir" }>
@@ -78,6 +80,7 @@ function homeTree(home: string): Dir {
       palace: repo(""),
       playground: { "scratch-1": {}, "scratch-2": {} },
       shared: link("/srv"),
+      "repo-link": link(`${home}/src/circus`),
       toolbox: repo("git@gitlab.com:eric/toolbox.git", {}, true),
     },
   })
@@ -91,7 +94,12 @@ function rootTree(os: string): { home: string; root: Dir } {
     etc: { nginx: {}, ssh: {} },
     [homeParent]: { [user]: homeTree(home) },
     mnt: {
+      "bad-disk": dir({}, { trouble: "io" }),
       busy: dir({}, { trouble: "busy" }),
+      // The device went offline, or was removed, while the picker was open.
+      "drops-offline": dir({}, { trouble: "offline" }),
+      "removed-device": dir({}, { trouble: "gone" }),
+      strange: dir({}, { trouble: "internal" }),
       hung: dir({}, { trouble: "deadline" }),
       slow: dir({ archive: {}, media: {} }, { trouble: "slow" }),
       "stale-nfs": dir({}, { trouble: "timeout" }),
@@ -206,12 +214,20 @@ export function listMockDirectory(os: string, req: { path: string; includeHidden
       return { ...listing, delayMs: SLOW_LISTING_MS }
     case "timeout":
       return { ...answer({ path, parent, error: "timeout" }), delayMs: SLOW_LISTING_MS }
+    case "io":
+      return answer({ path, parent, error: "io" })
     case "busy":
       return { delayMs: 0, outcome: new ApiError("resource_exhausted", "The device is busy.") }
     case "unavailable":
       return { delayMs: 0, outcome: new ApiError("unavailable", "The device can't list directories.") }
     case "deadline":
       return { delayMs: SLOW_LISTING_MS, outcome: new ApiError("deadline_exceeded", "The device didn't answer.") }
+    case "offline":
+      return { delayMs: 0, outcome: new ApiError("failed_precondition", "The device is offline.") }
+    case "gone":
+      return { delayMs: 0, outcome: new ApiError("not_found", "Device not found.") }
+    case "internal":
+      return { delayMs: 0, outcome: new ApiError("internal", "internal error") }
   }
 }
 
